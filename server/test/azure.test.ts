@@ -250,6 +250,10 @@ describe("Azure scans", () => {
     expect(vpn.interfaces.find((item: { name: string }) => item.name === "public")).toMatchObject({ ipv4: [{ address: "198.51.100.224", prefix: 32 }] });
     expect(vpn.interfaces.find((item: { name: string }) => item.name === "branch-lng")).toMatchObject({ alias: "hub-to-branch, IPsec, BGP", operStatus: "up" });
     expect(linkLines(vpn.links)).toContain("cloud branch-lng -> branch-lng hub-vpngw (IPsec tunnel)");
+    // BGP over the tunnel: the gateway's address to the local network gateway's, as the connection's status.
+    expect(vpn.routingPeers).toEqual([
+      { protocol: "bgp", source: "azure", localInterface: "branch-lng", localAddress: "203.0.113.142", remoteAddress: "198.51.100.1", remoteId: "", remoteAs: 65020, state: "Connected", up: true, knownDeviceId: null },
+    ]);
 
     const er = await deviceByName(admin, "hub-ergw");
     expect(linkLines(er.links)).toContain("cloud corp-er -> corp-er hub-ergw (ExpressRoute)");
@@ -267,6 +271,12 @@ describe("Azure scans", () => {
         "cloud hub-ergw -> hub-ergw corp-er (ExpressRoute)",
       ]),
     );
+    // Each peering path is a BGP session from Microsoft's address (AS 12076) to the customer's.
+    expect(circuit.routingPeers.map((peer: { localInterface: string; localAddress: string; remoteAddress: string; remoteAs: number; state: string; up: boolean }) => `${peer.localInterface} ${peer.localAddress} -> ${peer.remoteAddress} AS ${peer.remoteAs} ${peer.state} ${peer.up}`)).toEqual([
+      "AzurePrivatePeering primary 198.51.100.246 -> 198.51.100.245 AS 65030 Enabled true",
+      "AzurePrivatePeering secondary 198.51.100.250 -> 198.51.100.249 AS 65030 Enabled true",
+    ]);
+    expect(test!.ctx.db.all("SELECT DISTINCT local_as FROM routing_peers ORDER BY local_as")).toEqual([{ local_as: 12076 }, { local_as: 65515 }]);
 
     const endpoint = await deviceByName(admin, "data-pe");
     expect(endpoint.device).toMatchObject({ role: "endpoint", managementIp: "203.0.113.212" });
@@ -405,6 +415,21 @@ describe("the Azure collector", () => {
     expect(names).not.toContain("app-nat");
     expect(names).not.toContain("app-vm-1");
     expect(collectAzure(rows, { includeInstances: true }).resources.map((resource) => resource.name)).toContain("app-vm-1");
+  });
+
+  it("peers an APIPA local network gateway with the gateway's custom APIPA addresses, and a connection without BGP not at all", () => {
+    const rows = labAzureRows().map(toAzureResource).map((row) => {
+      if (row.name === "hub-vpngw") {
+        const bgpSettings = { asn: 65515, bgpPeeringAddress: "203.0.113.142", bgpPeeringAddresses: [{ ipconfigurationId: "default", defaultBgpIpAddresses: ["203.0.113.142"], customBgpIpAddresses: ["169.254.21.1"] }] };
+        return { ...row, properties: { ...row.properties, bgpSettings } };
+      }
+      if (row.name === "branch-lng") return { ...row, properties: { ...row.properties, bgpSettings: { asn: 65020, bgpPeeringAddress: "169.254.21.2" } } };
+      return row;
+    });
+    const gateway = collectAzure(rows, { includeInstances: false }).resources.find((resource) => resource.name === "hub-vpngw");
+    expect(gateway?.routingPeers).toEqual([{ localInterface: "branch-lng", localAddress: "169.254.21.1", remoteAddress: "169.254.21.2", remoteAs: 65020, localAs: 65515, state: "Connected", up: true }]);
+    const withoutBgp = labAzureRows().map(toAzureResource).map((row) => (row.name === "hub-to-branch" ? { ...row, properties: { ...row.properties, enableBgp: false } } : row));
+    expect(collectAzure(withoutBgp, { includeInstances: false }).resources.find((resource) => resource.name === "hub-vpngw")?.routingPeers).toBeUndefined();
   });
 
   it("gives Azure errors as one line, without trace IDs", () => {

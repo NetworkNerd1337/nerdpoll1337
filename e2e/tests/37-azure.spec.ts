@@ -156,7 +156,8 @@ test("Z4 a VNet's page shows its Cloud card with subscription, location, and rou
   await expect(hubLinks.locator("tr", { hasText: "VNet peering" }).filter({ hasText: "partner-vnet" })).toContainText("peering hub-vnet");
   await hubLinks.locator("tr", { hasText: "GatewaySubnet" }).getByRole("link", { name: "hub-vpngw" }).click();
   await expect(page.locator("h1")).toHaveText("hub-vpngw");
-  await expect(section(page, "Links").locator("tr", { hasText: "IPsec tunnel" })).toContainText("branch-lng");
+  // The local network gateway's address, 198.51.100.1, is br-rtr1's (scanned with the branch): the tunnel ends there.
+  await expect(section(page, "Links").locator("tr", { hasText: "IPsec tunnel" })).toContainText("br-rtr1");
 
   await page.goto(`/devices/${await deviceId(client, "corp-er")}`);
   await expect(section(page, "Cloud")).toContainText("Example Carrier");

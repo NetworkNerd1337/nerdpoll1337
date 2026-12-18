@@ -144,7 +144,9 @@ test("A4 a VPC's page shows its Cloud card with routes, its subnets with their V
   await expect(page.locator("h1")).toHaveText("core-tgw");
   const tunnels = section(page, "Links").locator("tr", { hasText: "IPsec tunnel" });
   await expect(tunnels).toHaveCount(2);
-  await expect(tunnels.first()).toContainText("hq-wan-rtr1");
+  // The customer gateway's address, 203.0.113.46, is wan-rtr1's (scanned with the WAN): the tunnels end there.
+  await expect(tunnels.first()).toContainText("wan-rtr1");
+  await expect(tunnels.first()).toContainText("GigabitEthernet0/0/1");
 });
 
 test("A5 Include EC2 instances adds the account's instances at the next scan, and turning it off removes them", async ({ page }) => {

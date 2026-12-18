@@ -35,6 +35,10 @@ A cloud network is a network whose devices come from a cloud provider's API inst
 - [How GCP resources become devices](#how-gcp-resources-become-devices)
   - [GCP links](#gcp-links)
 - [Projects that cannot be read](#projects-that-cannot-be-read)
+- [Hybrid links](#hybrid-links)
+  - [How the joins work](#how-the-joins-work)
+  - [Ambiguous matches](#ambiguous-matches)
+  - [Hybrid links in diagrams](#hybrid-links-in-diagrams)
 - [Security](#security)
 - [See also](#see-also)
 
@@ -167,8 +171,8 @@ After a scan, a NerdGram connection with **Send a network's diagram after each c
 | Internet gateway, egress-only internet gateway, NAT gateway, virtual private gateway, Direct Connect gateway | A device with the role gateway. A NAT gateway's address is its private address. |
 | Transit gateway | A device with the platform **AWS Transit Gateway** and the role router. |
 | VPC endpoint, load balancer, Network Firewall | A device with the role endpoint, load balancer, or firewall. |
-| VPN tunnel | An interface of its virtual private gateway or transit gateway, holding the tunnel's AWS outside address, up or down as AWS reports it. |
-| Direct Connect virtual interface | An interface of its Direct Connect gateway or virtual private gateway, holding the Amazon side's address. |
+| VPN tunnel | An interface of its virtual private gateway or transit gateway, holding the tunnel's AWS outside address and, from its inside /30, AWS's inside address, up or down as AWS reports it. On a VPN with dynamic routing, the BGP session inside each tunnel is a **Routing peer** of the gateway, learned by **AWS**: from AWS's inside address (the first of the /30) to the customer gateway's (the second), in the customer gateway's AS. AWS reports the tunnel's state, not the session's, so the peer shows `tunnel up` or `tunnel down`. |
+| Direct Connect virtual interface | An interface of its Direct Connect gateway or virtual private gateway, holding the Amazon side's address. Each BGP peer of the virtual interface is a **Routing peer** of its gateway, with the BGP status AWS reports. |
 | EC2 instance | A device with the role server, with one interface per network interface. Only with **Include EC2 instances**. |
 
 Every device shows a **Cloud** card on its page: the resource ID (an ARN for load balancers and firewalls), the account, the region, what AWS says about it, and for a VPC router its routes. The vendor is Amazon Web Services and **Read by** is AWS. A resource keeps the role and site you give it on its page, as a polled device does.
@@ -261,8 +265,8 @@ Done: 1 subscription of 2 read, 12 resources, 12 new.
 | Virtual network | A device with the platform **Azure VNet router** and the role router. |
 | Subnet | An interface of its VNet router, named by the subnet. It holds the subnet's gateway address (the network address + 1, which Azure reserves for the default gateway) and, for IPv6, the subnet's prefix. Its description names its prefixes and network security group. Its VRF is the VNet's name. |
 | Route table | The routes of the VNet router whose subnets use it, on its device page. |
-| VPN gateway, ExpressRoute gateway | A device with the role gateway. Its GatewaySubnet interface holds its BGP peering address, and its public addresses are on an interface named `public`. |
-| ExpressRoute circuit | A device with the role gateway, with an interface per peering and path (such as `AzurePrivatePeering primary`) holding Microsoft's address: the second address of each /30. Its provider, location, and bandwidth are on its Cloud card. |
+| VPN gateway, ExpressRoute gateway | A device with the role gateway. Its GatewaySubnet interface holds its BGP peering address, and its public addresses are on an interface named `public`. An IPsec connection with BGP on is a **Routing peer** of the VPN gateway, learned by **Azure**: from the gateway's BGP address to the local network gateway's, or, when that address is an APIPA one (`169.254.x`), from the gateway's custom APIPA addresses. Azure reports the connection's status, not the session's. |
+| ExpressRoute circuit | A device with the role gateway, with an interface per peering and path (such as `AzurePrivatePeering primary`) holding Microsoft's address: the second address of each /30. Its provider, location, and bandwidth are on its Cloud card. Each path is a BGP session, a **Routing peer** learned by **Azure**, from Microsoft's address (AS 12076) to the customer's. Azure says whether a peering is enabled, not whether its session is established: an enabled peering shows as up. |
 | Azure Firewall, load balancer, application gateway, Bastion, NAT gateway, private endpoint | A device with the role firewall, load balancer, gateway, or endpoint, with an interface on each subnet it is in. |
 | Virtual WAN hub | A device with the platform **Azure Virtual WAN hub** and the role router. Its `hub router` interface holds the hub's router addresses. |
 | Virtual machine | A device with the role server, with one interface per network interface, up when the VM runs. Only with **Include virtual machines**. |
@@ -415,16 +419,55 @@ Links in a GCP network are what GCP states, drawn solid, of kind **Cloud**.
 - A Cloud Router interface links to the tunnel's gateway (**BGP over IPsec**) or to the VLAN attachment it uses.
 - A VLAN attachment links to the customer's router, an external device named by its address, labeled **Interconnect VLAN** and the tag.
 
-A VPC network in a project the scan did not read becomes an external device named with its project. A Cloud Router's BGP peers have link-local addresses, so NerdPoll draws them through the tunnel or attachment they use, and does not add a device for each one.
+A VPC network in a project the scan did not read becomes an external device named with its project. A Cloud Router's BGP peers have link-local addresses, so NerdPoll draws them through the tunnel or attachment they use, and does not add a device for each one, unless a polled router is the other end: see [Hybrid links](#hybrid-links).
 
 ## Projects that cannot be read
 
 A project fails when the service account has no role there, the Compute Engine API is not enabled in it, the project ID is wrong, or Google cannot be reached or throttles too long. NerdPoll logs the error, skips the project, and keeps the devices it found there before. The scan fails only when NerdPoll cannot sign in, or when no project can be read. See [Troubleshooting](troubleshooting.md#gcp-scans).
 
+## Hybrid links
+
+A cloud network meets your own network at a VPN tunnel or a private circuit. NerdPoll draws that join when it holds both ends: the cloud gateway from a cloud scan, and the router at your end from a device scan. Nothing new is read for it, from a device or a cloud: the joins are worked out from what the scans stored, each time a page or a diagram asks for them, so a scan of either side updates them.
+
+### How the joins work
+
+| The cloud side | Your side | What NerdPoll draws |
+| --- | --- | --- |
+| A link whose far end is an address: a VPN tunnel's customer gateway (AWS), local network gateway (Azure), or external VPN gateway or peer (GCP); a Direct Connect, ExpressRoute, or Interconnect customer router | The one polled device that has that address on an interface, or as its management address | The link ends on that device, on the interface that holds the address, instead of on an external device named by the address. Solid, labeled as the cloud labels it (**IPsec tunnel**, **ExpressRoute VLAN 200**, ...). |
+| A BGP session of a cloud gateway or router: an AWS VPN tunnel with dynamic routing or a Direct Connect virtual interface, an Azure IPsec connection with BGP or an ExpressRoute peering, a GCP Cloud Router peer | A polled router's BGP peer at the cloud side's address, with the session's far address on the router, and the cloud side's AS where both know it | A link from the cloud gateway to the router's interface that holds the far address (a tunnel interface, for a VPN), labeled `BGP AS n` and drawn dashed like every BGP link. The router's routing peer links to the cloud gateway's page. |
+
+Matching is by exact address only.
+
+- A link-local address (`169.254.0.0/16`, `fe80::/10`) is never matched on its own: tunnel inside addresses are reused across tunnels and clouds. A BGP session on one matches only together with the AS (the router's peer names the cloud side's AS) or with the outside address of the tunnel the session runs over (the tunnel's far end is on the same router). For a GCP Cloud Router, NerdPoll follows the router's interface to its tunnel for the outside address.
+- A BGP session drawn between the same two interfaces as its tunnel (an Azure gateway whose BGP address is the local network gateway's) is drawn once, as the tunnel.
+- A link-local customer address on a circuit (common on Interconnect and Direct Connect) is joined through the BGP session only.
+
+### Ambiguous matches
+
+When NerdPoll cannot settle a match, it draws neither candidate and says so in the log of the next scan of either network. A routing peer it could not settle links to no device, and the router's link stays drawn to the bare address as before.
+
+- An address that two polled devices have: `core-tgw vpn-… tunnel 1 (IPsec tunnel) ends at 203.0.113.46, an address of 2 polled devices: rtr-a, rtr-b. Not drawn.`
+- A router's peer that fits two cloud sessions equally, such as the same inside address and AS on an AWS tunnel and a GCP Cloud Router: `wan-rtr1's BGP peer 169.254.10.1 (AS 64512) matches 2 cloud BGP sessions: core-tgw (vpn-… tunnel 2, AS 64512), cr-central (if-tunnel-0, AS 64512). Not drawn.` Where one session has more evidence, such as the tunnel's outside address as well as the AS, that one is drawn.
+- A cloud session that fits peers on two polled devices.
+
+Each scan also logs the devices in other networks that its network is joined to, such as `Hybrid links: joined to core-tgw (AWS), ha-vpn-central (GCP) in other networks.`
+
+To settle an ambiguous inside address, give the two clouds different AS numbers, or scan the router that has the tunnel's outside address.
+
+### Hybrid links in diagrams
+
+Each network is still one NerdGram diagram:
+
+- A cloud network's diagram shows the router at its edge, named as in its own network's diagram (such as `wan-rtr1`), with its platform, role, and management address, in place of the external customer gateway.
+- A terrestrial network's diagram shows the cloud gateway at its edge (such as `core-tgw`, platform **AWS Transit Gateway**).
+
+A scan pushes only its own network's diagram, so the other network's diagram shows a new join at its next push. One diagram built from several networks is a separate decision, not built yet. See [Sending diagrams to NerdGram](nerdgram.md#hybrid-links).
+
 ## Security
 
 - The secret access key and the external ID are encrypted at rest like every NerdPoll secret, with the column as associated data. The API returns only whether each is set. See [Security](security.md).
 - NerdPoll never stores, returns, or logs a VPN pre-shared key. AWS returns the keys in `DescribeVpnConnections`; the adapter copies only the fields it needs (the IDs, the state, and each tunnel's outside address and status), and a test checks that no key reaches the database, the API, or the log.
+- A Direct Connect virtual interface carries its BGP MD5 key (`authKey`), on the interface and on each BGP peer. The adapter copies a virtual interface field by field and leaves the key out, and a test checks it.
 - NerdPoll sets no custom endpoint: the AWS SDK picks each region's public endpoint, over TLS.
 - The Azure client secret is encrypted at rest the same way. The API returns the tenant and application IDs, which are not secrets, and only whether the client secret is set.
 - Resource Graph returns whole resources, and some hold key material: a connection's shared key, an ExpressRoute authorization key, a circuit's service key, a VM's admin password. The Azure adapter removes every property whose name is a key, secret, or password as each row arrives, before anything else sees it, and a test checks that none reaches the database, the API, or the log.

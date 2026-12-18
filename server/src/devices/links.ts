@@ -1,6 +1,7 @@
 import { roleFromCapabilities } from "../mibs/vendors.js";
 import { inSubnet, ipFamily, isLocalOnly, subnetOf } from "../discovery/ip.js";
-import type { InterfaceRow, NetworkData } from "./store.js";
+import type { HybridJoin } from "./hybrid.js";
+import type { DeviceRow, InterfaceRow, NetworkData } from "./store.js";
 
 /**
  * Links between devices, worked out from the neutral model. Consumers draw
@@ -18,11 +19,19 @@ import type { InterfaceRow, NetworkData } from "./store.js";
  *              subnet (IPv4 /29 to /31, IPv6 /112 to /127). Drawn dashed.
  *
  * A pair of devices already joined by a more trusted link gets no weaker one.
+ *
+ * Hybrid joins (hybrid.ts) end a cloud link, or a BGP session, on a polled
+ * device. When the far end is in another network it is drawn at this network's
+ * edge, as an external device that names the real one. A hybrid BGP link is
+ * drawn beside the tunnel it runs over when it ends on other interfaces (a
+ * router's tunnel interface rather than its outside one); between the same two
+ * interfaces, the tunnel's link stands for both.
  */
 
 export type LinkKind = "cloud" | "cdp" | "lldp" | "ospf" | "bgp" | "subnet";
 
-export type ExternalEnd = { key: string; label: string; platform: string; role: string; ip: string };
+/** A far end outside the network. deviceId is set when it is a device NerdPoll holds in another network. */
+export type ExternalEnd = { key: string; label: string; platform: string; role: string; ip: string; deviceId?: number };
 
 export type DerivedLink = {
   kind: LinkKind;
@@ -80,8 +89,11 @@ export function addressesOf(item: InterfaceRow): Address[] {
   return [...parse(item.ipv4), ...parse(item.ipv6)];
 }
 
-/** The model of one network. declaredLinks may be left out where there are none. */
-export type LinkData = Omit<NetworkData, "declaredLinks"> & { declaredLinks?: NetworkData["declaredLinks"] };
+/** The hybrid joins that touch one network, with the device rows of their far ends. */
+export type HybridLinkData = { joins: HybridJoin[]; devices: DeviceRow[] };
+
+/** The model of one network. declaredLinks and hybrid may be left out where there are none. */
+export type LinkData = Omit<NetworkData, "declaredLinks" | "hybrid"> & { declaredLinks?: NetworkData["declaredLinks"]; hybrid?: HybridLinkData };
 
 export function deriveLinks(data: LinkData): DerivedLink[] {
   const deviceIds = new Set(data.devices.map((device) => device.id));
@@ -133,11 +145,43 @@ export function deriveLinks(data: LinkData): DerivedLink[] {
     links.push(link);
   };
 
+  // Hybrid joins: a far end that is a device NerdPoll holds, in this network or another.
+  const joins = data.hybrid?.joins ?? [];
+  const farRows = new Map((data.hybrid?.devices ?? []).map((row) => [row.id, row]));
+  const joinByDeclared = new Map(joins.filter((join) => join.declaredLinkId !== undefined).map((join) => [join.declaredLinkId!, join]));
+  const joinByPeer = new Map<number, HybridJoin>();
+  for (const join of joins) {
+    if (join.cloudPeerId !== undefined) joinByPeer.set(join.cloudPeerId, join);
+    if (join.polledPeerId !== undefined) joinByPeer.set(join.polledPeerId, join);
+  }
+  /** One end of a hybrid join, seen from this network, with the key add() pairs it by. */
+  const far = (end: HybridJoin["cloud"]): { side: DerivedLink["b"]; key: number | string } | null => {
+    if (deviceIds.has(end.deviceId)) return { side: { deviceId: end.deviceId, interface: end.interface }, key: end.deviceId };
+    const row = farRows.get(end.deviceId);
+    if (!row) return null;
+    const polled = row.polled_via === "snmp" || row.polled_via === "ssh";
+    const external: ExternalEnd = {
+      key: `device:${row.id}`,
+      label: (polled ? shortName(row.sys_name) || row.management_ip : row.sys_name || row.cloud_resource_id) || `device ${row.id}`,
+      platform: row.platform.slice(0, 120),
+      role: row.role,
+      ip: row.management_ip,
+      deviceId: row.id,
+    };
+    return { side: { deviceId: null, interface: end.interface, external }, key: `x:${external.key}` };
+  };
+
   // 0. Links a cloud provider states.
   for (const declared of data.declaredLinks ?? []) {
     if (!deviceIds.has(declared.device_id) || !declared.local_interface) continue;
     const local = { deviceId: declared.device_id, interface: declared.local_interface };
     const label = declared.label;
+    const join = joinByDeclared.get(declared.id);
+    const joined = join ? far(join.terrestrial) : null;
+    if (joined) {
+      add({ kind: "cloud", a: local, b: joined.side, label, inferred: false }, joined.key);
+      continue;
+    }
     const remoteId = declared.remote_resource_id ? byResource.get(declared.remote_resource_id) : undefined;
     if (remoteId !== undefined) {
       if (remoteId === declared.device_id) continue;
@@ -154,6 +198,17 @@ export function deriveLinks(data: LinkData): DerivedLink[] {
       ip: declared.remote_ip,
     };
     add({ kind: "cloud", a: local, b: { deviceId: null, interface: declared.remote_interface, external }, label, inferred: false }, `x:${key}`);
+  }
+
+  // 0b. The same joins seen from the polled device, when the cloud end is in another network.
+  for (const join of joins) {
+    if (join.kind !== "cloud" || !deviceIds.has(join.terrestrial.deviceId) || deviceIds.has(join.cloud.deviceId)) continue;
+    const joined = far(join.cloud);
+    if (!joined) continue;
+    add(
+      { kind: "cloud", a: { deviceId: join.terrestrial.deviceId, interface: join.terrestrial.interface }, b: joined.side, label: join.terrestrial.label, inferred: false },
+      joined.key,
+    );
   }
 
   // 1. CDP and LLDP neighbors.
@@ -187,6 +242,15 @@ export function deriveLinks(data: LinkData): DerivedLink[] {
   // 2. OSPF and BGP adjacencies that are up.
   for (const peer of data.routingPeers) {
     if (!peer.up || !deviceIds.has(peer.device_id) || !peer.remote_address) continue;
+    const join = joinByPeer.get(peer.id);
+    if (join) {
+      const [own, other] = join.cloudPeerId === peer.id ? [join.cloud, join.terrestrial] : [join.terrestrial, join.cloud];
+      const joined = far(other);
+      if (joined) {
+        add({ kind: "bgp", a: { deviceId: peer.device_id, interface: own.interface }, b: joined.side, label: own.label, inferred: true }, joined.key);
+        continue;
+      }
+    }
     const localInterface = facing(peer.device_id, peer.remote_address) ?? (peer.local_interface || undefined);
     if (!localInterface) continue;
     const label = peer.protocol === "ospf" ? "OSPF" : `BGP${peer.remote_as ? ` AS ${peer.remote_as}` : ""}`;

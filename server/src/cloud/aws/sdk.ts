@@ -3,6 +3,7 @@ import {
   DescribeDirectConnectGatewaysCommand,
   DescribeVirtualInterfacesCommand,
   DirectConnectClient,
+  type VirtualInterface,
 } from "@aws-sdk/client-direct-connect";
 import {
   DescribeCustomerGatewaysCommand,
@@ -27,7 +28,7 @@ import {
 import { DescribeLoadBalancersCommand, ElasticLoadBalancingV2Client } from "@aws-sdk/client-elastic-load-balancing-v2";
 import { DescribeFirewallCommand, ListFirewallsCommand, NetworkFirewallClient } from "@aws-sdk/client-network-firewall";
 import { AssumeRoleCommand, GetCallerIdentityCommand, STSClient } from "@aws-sdk/client-sts";
-import type { AwsApi, AwsApiFactory, AwsCredential, AwsFirewall, AwsRegionApi, AwsVpnConnection } from "./api.js";
+import type { AwsApi, AwsApiFactory, AwsCredential, AwsFirewall, AwsRegionApi, AwsVirtualInterface, AwsVpnConnection } from "./api.js";
 
 /** Stop following NextToken after this many pages: a guard against a loop, far past any real account. */
 const MAX_PAGES = 500;
@@ -67,6 +68,34 @@ export function safeVpnConnection(vpn: VpnConnection): AwsVpnConnection {
           TunnelOptions: vpn.Options.TunnelOptions?.map((tunnel) => ({ OutsideIpAddress: tunnel.OutsideIpAddress, TunnelInsideCidr: tunnel.TunnelInsideCidr })),
         }
       : undefined,
+  };
+}
+
+/** Copy a Direct Connect virtual interface field by field, leaving out its BGP authentication keys. */
+export function safeVirtualInterface(vif: VirtualInterface): AwsVirtualInterface {
+  return {
+    virtualInterfaceId: vif.virtualInterfaceId,
+    virtualInterfaceName: vif.virtualInterfaceName,
+    virtualInterfaceType: vif.virtualInterfaceType,
+    virtualInterfaceState: vif.virtualInterfaceState,
+    connectionId: vif.connectionId,
+    directConnectGatewayId: vif.directConnectGatewayId,
+    virtualGatewayId: vif.virtualGatewayId,
+    location: vif.location,
+    vlan: vif.vlan,
+    asn: vif.asn,
+    amazonSideAsn: vif.amazonSideAsn,
+    addressFamily: vif.addressFamily,
+    amazonAddress: vif.amazonAddress,
+    customerAddress: vif.customerAddress,
+    bgpPeers: vif.bgpPeers?.map((peer) => ({
+      asn: peer.asn,
+      addressFamily: peer.addressFamily,
+      amazonAddress: peer.amazonAddress,
+      customerAddress: peer.customerAddress,
+      bgpPeerState: peer.bgpPeerState,
+      bgpStatus: peer.bgpStatus,
+    })),
   };
 }
 
@@ -211,7 +240,7 @@ export function awsSdkFactory(options: { requestHandler?: Shared["requestHandler
           return out;
         },
         directConnectConnections: async () => (await dx.send(new DescribeConnectionsCommand({}))).connections ?? [],
-        directConnectVirtualInterfaces: async () => (await dx.send(new DescribeVirtualInterfacesCommand({}))).virtualInterfaces ?? [],
+        directConnectVirtualInterfaces: async () => ((await dx.send(new DescribeVirtualInterfacesCommand({}))).virtualInterfaces ?? []).map(safeVirtualInterface),
         directConnectGateways: () =>
           allPages(async (nextToken) => {
             const r = await dx.send(new DescribeDirectConnectGatewaysCommand({ nextToken }));

@@ -1,6 +1,6 @@
-import { inSubnet, ipFamily } from "../../discovery/ip.js";
-import { addressInSubnet, ensureLinkedInterfaces, iface, link, parseCidr, routerAddress, upDown } from "../build.js";
-import type { CloudAddress, CloudInterface, CloudResource } from "../model.js";
+import { inSubnet, ipFamily, isLocalOnly } from "../../discovery/ip.js";
+import { addressInSubnet, asNumber, ensureLinkedInterfaces, iface, link, parseCidr, routerAddress, upDown } from "../build.js";
+import type { CloudAddress, CloudInterface, CloudResource, CloudRoutingPeer } from "../model.js";
 import type { AzureResource } from "./api.js";
 
 /**
@@ -319,6 +319,10 @@ export function collectAzure(rows: AzureResource[], options: { includeInstances:
     resource.details.facts = { "Public IPs": addresses.join(", "), "Idle timeout": nat.properties.idleTimeoutInMinutes ? `${str(nat.properties.idleTimeoutInMinutes)} min` : "" };
   }
 
+  /** A VPN gateway's BGP settings: its AS, its default BGP addresses, and its custom APIPA (169.254.x) addresses. */
+  const gatewayBgp = new Map<string, { asn: number | null; addresses: string[]; apipa: string[] }>();
+  const bgpPeer = (resource: CloudResource, peer: CloudRoutingPeer) => (resource.routingPeers ??= []).push(peer);
+
   // VPN and ExpressRoute gateways.
   for (const gateway of of("microsoft.network/virtualnetworkgateways")) {
     if (gone(gateway.properties)) continue;
@@ -349,6 +353,13 @@ export function collectAzure(rows: AzureResource[], options: { includeInstances:
       .split(",")
       .map((item) => item.trim())
       .filter((item) => ipFamily(item) !== 0);
+    gatewayBgp.set(resource.resourceId, {
+      asn: asNumber(bgp.asn),
+      addresses: bgpAddresses,
+      apipa: arr(bgp.bgpPeeringAddresses)
+        .flatMap((entry) => (Array.isArray(entry.customBgpIpAddresses) ? entry.customBgpIpAddresses.map(str) : []))
+        .filter((address) => ipFamily(address) !== 0),
+    });
     if (subnetId) {
       resource.interfaces.push(
         iface(subnetName(subnetId), {
@@ -412,6 +423,16 @@ export function collectAzure(rows: AzureResource[], options: { includeInstances:
             state: str(properties.state),
           }),
         );
+        // Azure reports whether the peering is enabled, not whether its BGP session is established.
+        bgpPeer(resource, {
+          localInterface: name,
+          localAddress: microsoft.address,
+          remoteAddress: customer.address,
+          remoteAs: asNumber(properties.peerASN),
+          localAs: asNumber(properties.azureASN),
+          state: str(properties.state),
+          up: enabled,
+        });
       }
     }
   }
@@ -446,6 +467,17 @@ export function collectAzure(rows: AzureResource[], options: { includeInstances:
           state: status,
         }),
       );
+      // BGP over the tunnel: the gateway's addresses to the local network gateway's. A peer on an APIPA
+      // address (169.254.x) talks to the gateway's custom APIPA addresses. Azure reports the connection's
+      // status, not the session's.
+      const settings = gatewayBgp.get(owner.resourceId);
+      const peerAddress = str(obj(lngProperties.bgpSettings).bgpPeeringAddress).trim();
+      if (properties.enableBgp === true && settings && ipFamily(peerAddress) !== 0) {
+        const locals = (isLocalOnly(peerAddress) ? settings.apipa : settings.addresses).filter((address) => ipFamily(address) === ipFamily(peerAddress));
+        for (const localAddress of locals) {
+          bgpPeer(owner, { localInterface: name, localAddress, remoteAddress: peerAddress, remoteAs: asNumber(asn), localAs: settings.asn, state: status, up: operStatus === "up" });
+        }
+      }
     } else if (type === "expressroute") {
       const circuitId = ref(properties.peer);
       if (!circuitId) continue;

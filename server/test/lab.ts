@@ -98,6 +98,8 @@ add("198.51.100.1", {
   sysName: "br-rtr1.example.com", sysObjectId: "1.3.6.1.4.1.2636.1.1.1.2.135", sysDescr: "Juniper Networks, Inc. srx345 internet router, kernel JUNOS 22.4R2-S2", model: "SRX345", serial: "LAB0000E001",
   interfaces: [{ ifIndex: 502, name: "ge-0/0/1", ip: "198.51.100.1" }],
   lldp: [{ localPort: 502, remoteName: "br-sw1.example.com", remotePort: "ge-0/0/47", remoteIp: "198.51.100.2" }],
+  // BGP to the fake Azure VPN gateway, whose local network gateway is this router's 198.51.100.1.
+  bgp: [{ remote: "203.0.113.142", as: 65515, local: "198.51.100.1" }],
 });
 add("198.51.100.2", {
   sysName: "br-sw1.example.com", sysObjectId: "1.3.6.1.4.1.2636.1.1.1.2.29", sysDescr: "Juniper Networks, Inc. ex4300-48p Ethernet Switch, kernel JUNOS 21.4R3-S5", model: "EX4300-48P", serial: "LAB0000E002",
@@ -136,6 +138,9 @@ add("198.51.100.65", {
     { ifIndex: 5, name: "GigabitEthernet0/0/4" },
     { ifIndex: 6, name: "Vlan80", ip: "198.51.100.78", mask: "255.255.255.240" },
     { ifIndex: 9, name: "Loopback0", ip: "198.51.100.65", mask: "255.255.255.255" },
+    // IPsec tunnels from 203.0.113.46, the fake AWS account's customer gateway, with BGP inside each.
+    { ifIndex: 11, name: "Tunnel1", ip: "169.254.11.2", mask: "255.255.255.252" },
+    { ifIndex: 12, name: "Tunnel2", ip: "169.254.10.2", mask: "255.255.255.252" },
   ],
   lldp: [
     { localPort: 4, remoteName: "wan-sw1.example.com", remotePort: "Ethernet1", chassisMac: "02:00:00:00:51:01" },
@@ -143,7 +148,13 @@ add("198.51.100.65", {
   ],
   arp: [{ ifIndex: 6, ip: "198.51.100.81", mac: "02:00:00:00:51:01" }],
   ospf: [{ address: "198.51.100.70", routerId: "198.51.100.66" }],
-  bgp: [{ remote: "203.0.113.45", as: 64500 }],
+  // 169.254.11.1 is AWS tunnel 1. 169.254.10.1 in AS 64512 is both AWS tunnel 2 and the GCP Cloud
+  // Router's session over a tunnel from the same address: a match NerdPoll logs and does not draw.
+  bgp: [
+    { remote: "203.0.113.45", as: 64500 },
+    { remote: "169.254.11.1", as: 64512, local: "169.254.11.2" },
+    { remote: "169.254.10.1", as: 64512, local: "169.254.10.2" },
+  ],
 });
 // wan-rtr2 is found through its OSPF neighbor address; wan-rtr1 also answers on its side of that link.
 add("198.51.100.70", {

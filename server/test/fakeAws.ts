@@ -112,8 +112,9 @@ const ID = LAB_AWS_IDS;
  * us-east-1: two VPCs (prod, shared) on a transit gateway, an internet gateway
  * and a NAT gateway for prod, an interface endpoint and an Application Load
  * Balancer in prod, a peering to a VPC in another account, a Site-to-Site VPN
- * on the transit gateway to wan-rtr1's 203.0.113.46 (tunnel 1 up, tunnel 2
- * down), and a Direct Connect gateway with a transit virtual interface.
+ * on the transit gateway to wan-rtr1's 203.0.113.46 with BGP in each tunnel
+ * (tunnel 1 up, inside 169.254.11.0/30; tunnel 2 down, inside 169.254.10.0/30),
+ * and a Direct Connect gateway with a transit virtual interface.
  * Two instances appear only when the network includes instances.
  */
 export function labUsEast1(): RegionData {
@@ -217,8 +218,8 @@ export function labUsEast1(): RegionData {
         Options: {
           StaticRoutesOnly: false,
           TunnelOptions: [
-            { OutsideIpAddress: "203.0.113.100", TunnelInsideCidr: "169.254.10.0/30", PreSharedKey: LAB_AWS_PSK },
-            { OutsideIpAddress: "203.0.113.101", TunnelInsideCidr: "169.254.11.0/30", PreSharedKey: LAB_AWS_PSK },
+            { OutsideIpAddress: "203.0.113.100", TunnelInsideCidr: "169.254.11.0/30", PreSharedKey: LAB_AWS_PSK },
+            { OutsideIpAddress: "203.0.113.101", TunnelInsideCidr: "169.254.10.0/30", PreSharedKey: LAB_AWS_PSK },
           ],
         },
         CustomerGatewayConfiguration: `<vpn_connection><ipsec_tunnel><ike><pre_shared_key>${LAB_AWS_PSK}</pre_shared_key></ike></ipsec_tunnel></vpn_connection>`,
@@ -265,7 +266,8 @@ export function labUsEast1(): RegionData {
         asn: 65010,
         amazonAddress: "198.51.100.241/30",
         customerAddress: "198.51.100.242/30",
-        bgpPeers: [{ bgpStatus: "up", asn: 65010 }],
+        amazonSideAsn: 64513,
+        bgpPeers: [{ bgpStatus: "up", bgpPeerState: "available", asn: 65010, addressFamily: "ipv4", amazonAddress: "198.51.100.241/30", customerAddress: "198.51.100.242/30" }],
       },
     ],
     instances: [

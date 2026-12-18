@@ -115,7 +115,8 @@ test("C10 a name with two addresses is polled at the one that answers, and the c
 test("D9 a router's page lists its OSPF and BGP peers, and its OSPF, BGP, and shared-subnet links as inferred", async ({ page }) => {
   await devicePage(page, "wan-rtr1.example.com");
   const peers = section(page, "Routing peers (");
-  await expect(peers.locator("tbody tr")).toHaveCount(2);
+  // OSPF to wan-rtr2, BGP to the ISP, and BGP inside its two IPsec tunnels.
+  await expect(peers.locator("tbody tr")).toHaveCount(4);
   await expect(peers.locator("tr", { hasText: "203.0.113.45" })).toContainText("64500");
   await expect(peers.locator("tr", { hasText: "203.0.113.45" })).toContainText("Established");
   await expect(peers.locator("tr", { hasText: "OSPF" })).toContainText("Full");

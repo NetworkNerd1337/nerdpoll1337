@@ -13,6 +13,7 @@ NerdPoll sends to [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337
 - [3. Test and send](#3-test-and-send)
 - [Diagram views](#diagram-views)
 - [What is sent](#what-is-sent)
+- [Hybrid links](#hybrid-links)
 - [Where diagrams go](#where-diagrams-go)
 - [NerdGram on another machine or in Docker](#nerdgram-on-another-machine-or-in-docker)
 - [When a sync fails](#when-a-sync-fails)
@@ -77,9 +78,20 @@ For one network, NerdPoll sends NerdGram's network JSON (`format: "network"`), b
 - **Interfaces**: the ones with an address or a link, with name, description, speed, admin and operational status, IPv4 and IPv6 addresses (loopback and link-local addresses are left out), and the VRF (for a cloud subnet, its VPC). Other ports are left out to keep the diagram readable.
 - **Links**: one per pair of interfaces. The two sides of a link that both devices report are sent once. Cloud links (a subnet to its gateway, a VPC to its transit gateway, a VPN tunnel to the customer gateway, a VNet peering) come first, then CDP and LLDP links; OSPF and BGP adjacencies and point-to-point subnets that two polled devices share add links between devices not already joined, with `inferred: true` and a label such as `OSPF`, `BGP AS 64500`, or `subnet 198.51.100.72/30`. NerdGram draws inferred links dashed. See [Links](discovery.md#links). Interface names are sent as the device spells them; NerdGram shortens them for display (`Ethernet49/1` shows as `Eth49/1`).
 
+Where a cloud network meets a polled router, each diagram shows the other side at its edge: see [Hybrid links](#hybrid-links).
+
 NerdGram stores the JSON beside the diagram and regenerates the diagram's generated block. Each later sync replaces that block, so edits you make outside the generated block in NerdGram are kept.
 
 Nothing else is sent: no credentials, no SNMP or SSH output, no scan logs, no users. NerdPoll contacts only the NerdGram addresses an administrator configured, does not follow redirects, and gives up after 20 seconds.
+
+## Hybrid links
+
+A cloud network and the network of the routers it connects to stay two diagrams. Where NerdPoll joins them (see [Hybrid links](cloud.md#hybrid-links)):
+
+- The cloud network's diagram shows the router at its edge, as an extra device named as in its own diagram (`wan-rtr1`), with its platform, role, and management address. The VPN tunnels end on the interface that has the customer gateway's address, and a BGP session inside a tunnel ends on the tunnel interface, as `BGP AS 65010`, dashed.
+- The router's network's diagram shows the cloud gateway at its edge (`core-tgw`, platform `AWS Transit Gateway`), with the tunnels and the BGP session from the router's side.
+
+A scan sends only its own network's diagram, so the other side's diagram shows a new join at its own next sync. A combined diagram of several networks is not built yet.
 
 ## Where diagrams go
 

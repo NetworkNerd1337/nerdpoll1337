@@ -262,7 +262,7 @@ describe("GCP scans", () => {
 
     const router = await deviceByName(admin, "cr-central");
     expect(router.device).toMatchObject({ platform: "GCP Cloud Router", role: "router", site: "us-central1" });
-    expect(router.cloud.facts).toMatchObject({ "BGP AS": "64514", Network: "prod-network", "Cloud NAT": "central-nat", "BGP sessions": "3" });
+    expect(router.cloud.facts).toMatchObject({ "BGP AS": "64512", Network: "prod-network", "Cloud NAT": "central-nat", "BGP sessions": "3" });
     expect(router.cloud.routes).toEqual([
       { table: "Best routes", destination: "192.0.2.0/24", target: "169.254.10.2", state: "ACTIVE" },
       { table: "Best routes", destination: "198.51.100.0/28", target: "169.254.20.2", state: "ACTIVE" },

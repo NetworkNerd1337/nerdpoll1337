@@ -217,13 +217,13 @@ Every read is a GET or a walk. NerdPoll never sets an SNMP value, and over SSH i
 
 ### Links
 
-A device's page lists its **Links**: the lines NerdGram draws for it. They come from these sources, most trusted first, and a pair of devices already joined by a stronger source gets no weaker link.
+A device's page lists its **Links**: the lines NerdGram draws for it. They come from these sources, most trusted first, and a pair of devices already joined by a stronger source gets no weaker link. A link can reach a device in another network, where a cloud network meets a polled router: see [Hybrid links](cloud.md#hybrid-links).
 
 | Kind | Where it comes from | Drawn |
 | --- | --- | --- |
 | Cloud | What a cloud provider's API says is attached: a subnet to its gateway or endpoint, a VPC to its transit gateway, a VPN tunnel to the customer gateway, a peering, a Direct Connect interface. See [Links](cloud.md#links). | Solid. |
 | CDP and LLDP | A neighbor the device reported. | Solid. |
-| OSPF and BGP | An OSPF neighbor in the Full or 2-Way state, or an established BGP peer, labeled `OSPF` or `BGP AS <number>`. A neighbor NerdPoll did not poll is added as a device named by its address, except a GCP Cloud Router's BGP peer, which is drawn through its VPN tunnel or VLAN attachment instead. | Dashed (inferred). |
+| OSPF and BGP | An OSPF neighbor in the Full or 2-Way state, or an established BGP peer, labeled `OSPF` or `BGP AS <number>`. A neighbor NerdPoll did not poll is added as a device named by its address, except a cloud gateway's or router's BGP peer, which is drawn through its VPN tunnel or circuit instead. A BGP session between a polled router and a cloud gateway is drawn between them: see [Hybrid links](cloud.md#hybrid-links). | Dashed (inferred). |
 | Shared subnet | Two polled devices with addresses in the same point-to-point subnet (IPv4 `/29` to `/31`, IPv6 `/112` to `/127`) and no one else in it, labeled `subnet <block>`. | Dashed (inferred). |
 
 ![A router's links on its page: two LLDP links, and inferred BGP, OSPF, and shared-subnet links with their labels.](images/device-links.png)

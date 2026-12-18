@@ -1,4 +1,4 @@
-import type { Connection, DirectConnectGateway, VirtualInterface } from "@aws-sdk/client-direct-connect";
+import type { BGPPeer, Connection, DirectConnectGateway, VirtualInterface } from "@aws-sdk/client-direct-connect";
 import type {
   CustomerGateway,
   EgressOnlyInternetGateway,
@@ -45,6 +45,29 @@ export type AwsVpnConnection = {
   Options?: { StaticRoutesOnly?: boolean; TunnelOptions?: { OutsideIpAddress?: string; TunnelInsideCidr?: string }[] };
 };
 
+/**
+ * A Direct Connect virtual interface, without its BGP authentication keys.
+ * AWS returns the MD5 key as authKey on the interface and on each BGP peer;
+ * the SDK adapter copies only the fields below.
+ */
+export type AwsVirtualInterface = Pick<
+  VirtualInterface,
+  | "virtualInterfaceId"
+  | "virtualInterfaceName"
+  | "virtualInterfaceType"
+  | "virtualInterfaceState"
+  | "connectionId"
+  | "directConnectGatewayId"
+  | "virtualGatewayId"
+  | "location"
+  | "vlan"
+  | "asn"
+  | "amazonSideAsn"
+  | "addressFamily"
+  | "amazonAddress"
+  | "customerAddress"
+> & { bgpPeers?: Pick<BGPPeer, "asn" | "addressFamily" | "amazonAddress" | "customerAddress" | "bgpPeerState" | "bgpStatus">[] };
+
 export type AwsFirewall = { firewall: Firewall; status?: FirewallStatus };
 
 /** The reads NerdPoll makes in one region. */
@@ -67,7 +90,7 @@ export interface AwsRegionApi {
   loadBalancers(): Promise<LoadBalancer[]>;
   firewalls(): Promise<AwsFirewall[]>;
   directConnectConnections(): Promise<Connection[]>;
-  directConnectVirtualInterfaces(): Promise<VirtualInterface[]>;
+  directConnectVirtualInterfaces(): Promise<AwsVirtualInterface[]>;
   directConnectGateways(): Promise<DirectConnectGateway[]>;
 }
 

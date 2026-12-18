@@ -47,6 +47,18 @@ export function routerAddress(cidr: string | undefined): CloudAddress | null {
   return addressInSubnet(cidr, 1);
 }
 
+/** A BGP AS number from a provider's answer (a number or a string), or null when there is none. */
+export function asNumber(value: unknown): number | null {
+  const n = typeof value === "number" ? value : typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value) : NaN;
+  return Number.isInteger(n) && n > 0 && n <= 4294967295 ? n : null;
+}
+
+/** An address without its prefix: "169.254.10.1/30" is 169.254.10.1. */
+export function hostOf(cidr: string | undefined): string {
+  const address = (cidr ?? "").split("/")[0]?.trim() ?? "";
+  return ipFamily(address) ? address : "";
+}
+
 export function upDown(available: boolean): "up" | "down" {
   return available ? "up" : "down";
 }

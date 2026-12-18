@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { AWS_ACTIONS } from "../src/cloud/aws/api.js";
 import { collectAwsRegion } from "../src/cloud/aws/collect.js";
 import { regionErrors } from "../src/cloud/aws/regions.js";
-import { awsSdkFactory, safeVpnConnection } from "../src/cloud/aws/sdk.js";
+import { awsSdkFactory, safeVirtualInterface, safeVpnConnection } from "../src/cloud/aws/sdk.js";
 import { buildNetworkJson } from "../src/consumers/networkJson.js";
 import { Database } from "../src/db/database.js";
 import { MIGRATIONS } from "../src/db/migrations.js";
@@ -303,7 +303,21 @@ describe("AWS scans", () => {
     const tgw = await deviceByName(admin, "core-tgw");
     const tunnels = (tgw.links as { kind: string; localInterface: string; remoteName: string; label: string }[]).filter((entry) => entry.label === "IPsec tunnel");
     expect(tunnels.map((entry) => `${entry.localInterface} -> ${entry.remoteName}`)).toEqual([`${ID.vpn} tunnel 1 -> hq-wan-rtr1`, `${ID.vpn} tunnel 2 -> hq-wan-rtr1`]);
-    expect(tgw.interfaces.find((item: { name: string }) => item.name === `${ID.vpn} tunnel 2`)).toMatchObject({ ipv4: [{ address: "203.0.113.101", prefix: 32 }], operStatus: "down" });
+    expect(tgw.interfaces.find((item: { name: string }) => item.name === `${ID.vpn} tunnel 2`)).toMatchObject({
+      ipv4: [
+        { address: "203.0.113.101", prefix: 32 },
+        { address: "169.254.10.1", prefix: 30 },
+      ],
+      operStatus: "down",
+    });
+    // BGP inside each tunnel: AWS has the first address of the inside /30, the customer gateway the second.
+    expect(tgw.routingPeers).toEqual([
+      { protocol: "bgp", source: "aws", localInterface: `${ID.vpn} tunnel 2`, localAddress: "169.254.10.1", remoteAddress: "169.254.10.2", remoteId: "", remoteAs: 65010, state: "tunnel down", up: false, knownDeviceId: null },
+      { protocol: "bgp", source: "aws", localInterface: `${ID.vpn} tunnel 1`, localAddress: "169.254.11.1", remoteAddress: "169.254.11.2", remoteId: "", remoteAs: 65010, state: "tunnel up", up: true, knownDeviceId: null },
+    ]);
+    // With no polled device at the far end, a tunnel's BGP session is drawn by the tunnel alone.
+    expect(tgw.links.filter((entry: { kind: string }) => entry.kind === "bgp")).toEqual([]);
+    expect(test!.ctx.db.all("SELECT local_as FROM routing_peers ORDER BY id")).toEqual([{ local_as: 64512 }, { local_as: 64512 }, { local_as: 64513 }]);
     expect(tgw.links.some((entry: { remoteName: string }) => entry.remoteName === "corp-dxgw")).toBe(true);
 
     const dx = await deviceByName(admin, "corp-dxgw");
@@ -312,6 +326,9 @@ describe("AWS scans", () => {
       ipv4: [{ address: "198.51.100.241", prefix: 30 }],
     });
     expect(dx.links).toContainEqual(expect.objectContaining({ kind: "cloud", localInterface: ID.dxVif, remoteName: "198.51.100.242", remoteInterface: "VLAN 101", label: "Direct Connect VLAN 101" }));
+    expect(dx.routingPeers).toEqual([
+      { protocol: "bgp", source: "aws", localInterface: ID.dxVif, localAddress: "198.51.100.241", remoteAddress: "198.51.100.242", remoteId: "", remoteAs: 65010, state: "up", up: true, knownDeviceId: null },
+    ]);
 
     // NerdGram gets VRFs, solid links, and the far ends as devices.
     const json = buildNetworkJson(test!.ctx.devices.forNetwork(networkId));
@@ -497,6 +514,25 @@ describe("the AWS SDK adapter", () => {
       expect(item.headers.authorization).toMatch(/Credential=ASIAPLACEHOLDER00001\//);
       expect(item.headers["x-amz-security-token"]).toBe("placeholder-session-token");
     }
+  });
+
+  it("copies a Direct Connect virtual interface without its BGP authentication keys", () => {
+    const key = "placeholder-bgp-md5-key-0001";
+    const safe = safeVirtualInterface({
+      virtualInterfaceId: ID.dxVif,
+      vlan: 101,
+      asn: 65010,
+      amazonSideAsn: 64513,
+      authKey: key,
+      amazonAddress: "198.51.100.241/30",
+      customerAddress: "198.51.100.242/30",
+      bgpPeers: [{ bgpPeerId: "dxpeer-placeholder", asn: 65010, authKey: key, amazonAddress: "198.51.100.241/30", customerAddress: "198.51.100.242/30", bgpStatus: "up" }],
+      routeFilterPrefixes: [{ cidr: "192.0.2.0/24" }],
+    });
+    expect(JSON.stringify(safe)).not.toContain(key);
+    expect(Object.keys(safe)).not.toContain("authKey");
+    expect(safe).toMatchObject({ virtualInterfaceId: ID.dxVif, vlan: 101, amazonSideAsn: 64513, bgpPeers: [{ asn: 65010, amazonAddress: "198.51.100.241/30", customerAddress: "198.51.100.242/30", bgpStatus: "up" }] });
+    expect(Object.keys(safe.bgpPeers![0]!).sort()).toEqual(["addressFamily", "amazonAddress", "asn", "bgpPeerState", "bgpStatus", "customerAddress"]);
   });
 
   it("copies only the safe fields of a VPN connection", () => {
