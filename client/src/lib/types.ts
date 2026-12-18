@@ -24,7 +24,7 @@ export type User = {
   updatedAt: string;
 };
 
-export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh" | "aws";
+export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh" | "aws" | "azure";
 export type SnmpLevel = "noAuthNoPriv" | "authNoPriv" | "authPriv";
 export type SecretField = "secret" | "authKey" | "privKey" | "privateKey" | "passphrase" | "externalId";
 
@@ -40,6 +40,8 @@ export type Credential = {
   context?: string;
   /** AWS: the role NerdPoll assumes, or "" for none. */
   roleArn?: string;
+  /** Azure: the directory (tenant) ID. The application (client) ID is username. */
+  tenantId?: string;
   has?: Record<SecretField, boolean>;
   usedBy?: { id: number; name: string }[];
   createdAt?: string;
@@ -47,13 +49,13 @@ export type Credential = {
 };
 
 export type SshMode = "off" | "fallback" | "always";
-export type NetworkKind = "devices" | "aws";
+export type NetworkKind = "devices" | "aws" | "azure";
 
 export type NetworkInput = {
   name: string;
   kind: NetworkKind;
   cloudCredentialId: number | null;
-  /** Regions, one per line. */
+  /** AWS: regions, one per line. Azure: subscription IDs, one per line, or "" for every subscription the credential can read. */
   cloudScope: string;
   includeInstances: boolean;
   description: string;
@@ -130,7 +132,7 @@ export type Device = {
   status: "up" | "unreachable";
   snmpVersion: string;
   snmpCredentialName: string;
-  polledVia: "snmp" | "ssh" | "aws";
+  polledVia: "snmp" | "ssh" | "aws" | "azure";
   cloudResourceId: string;
   cloudAccount: string;
   cloudRegion: string;

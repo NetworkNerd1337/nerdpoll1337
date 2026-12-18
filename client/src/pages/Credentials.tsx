@@ -37,7 +37,7 @@ export function CredentialsPage() {
         title="Credentials"
         lead={
           isAdmin
-            ? "SNMP communities, SNMPv3 users, SSH logins, and AWS access keys. Secrets are encrypted at rest and never shown again after you save them."
+            ? "SNMP communities, SNMPv3 users, SSH logins, AWS access keys, and Azure service principals. Secrets are encrypted at rest and never shown again after you save them."
             : "Credentials NerdPoll can use. Only administrators can see their details or change them."
         }
       >
@@ -54,6 +54,9 @@ export function CredentialsPage() {
             </button>
             <button type="button" className="btn" onClick={() => setEditing("aws")}>
               Add AWS
+            </button>
+            <button type="button" className="btn" onClick={() => setEditing("azure")}>
+              Add Azure
             </button>
           </>
         ) : null}
@@ -107,6 +110,12 @@ export function CredentialsPage() {
                                 {credential.has?.externalId ? " · external ID stored" : ""}
                               </>
                             ) : null}
+                          </>
+                        ) : null}
+                        {credential.kind === "azure" ? (
+                          <>
+                            Tenant <span className="mono">{credential.tenantId}</span> · app <span className="mono">{credential.username}</span>
+                            {credential.has?.secret ? " · client secret stored" : ""}
                           </>
                         ) : null}
                         {credential.kind === "ssh" ? (
@@ -204,6 +213,7 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
   const [privProtocol, setPrivProtocol] = useState(credential?.privProtocol ?? "aes");
   const [context, setContext] = useState(credential?.context ?? "");
   const [roleArn, setRoleArn] = useState(credential?.roleArn ?? "");
+  const [tenantId, setTenantId] = useState(credential?.tenantId ?? "");
   const [secrets, setSecrets] = useState<Record<SecretField, string>>({ secret: "", authKey: "", privKey: "", privateKey: "", passphrase: "", externalId: "" });
   const [cleared, setCleared] = useState<Record<SecretField, boolean>>({
     secret: false,
@@ -248,7 +258,9 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
             }
           : kind === "aws"
             ? { kind, name, description, username: username.trim(), roleArn: roleArn.trim(), secrets: secretPayload(["secret", "externalId"]) }
-            : { kind, name, description, username, secrets: secretPayload(["secret", "privateKey", "passphrase"]) };
+            : kind === "azure"
+              ? { kind, name, description, tenantId: tenantId.trim(), username: username.trim(), secrets: secretPayload(["secret"]) }
+              : { kind, name, description, username, secrets: secretPayload(["secret", "privateKey", "passphrase"]) };
     try {
       if (credential) await put(`/credentials/${credential.id}`, body);
       else await post("/credentials", body);
@@ -296,7 +308,18 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
               />
             </>
           ) : null}
-          {kind !== "snmp_v2c" && kind !== "aws" ? (
+          {kind === "azure" ? (
+            <>
+              <Field label="Directory (tenant) ID" hint="The Microsoft Entra tenant the service principal is in.">
+                <input value={tenantId} onChange={(event) => setTenantId(event.target.value)} required maxLength={36} autoComplete="off" spellCheck={false} placeholder="00000000-0000-0000-0000-000000000000" />
+              </Field>
+              <Field label="Application (client) ID" hint="The app registration of a service principal with the Reader role.">
+                <input value={username} onChange={(event) => setUsername(event.target.value)} required maxLength={36} autoComplete="off" spellCheck={false} placeholder="00000000-0000-0000-0000-000000000000" />
+              </Field>
+              <SecretInput label="Client secret" hint="The secret's value, not its ID." stored={!!has?.secret} value={secrets.secret} onChange={setSecret("secret")} cleared={false} />
+            </>
+          ) : null}
+          {kind !== "snmp_v2c" && kind !== "aws" && kind !== "azure" ? (
             <Field label={kind === "ssh" ? "SSH user name" : "SNMPv3 user name"}>
               <input value={username} onChange={(event) => setUsername(event.target.value)} required maxLength={64} autoComplete="off" />
             </Field>
@@ -376,7 +399,7 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
 }
 
 function TestCredential({ credential, onClose }: { credential: Credential; onClose: () => void }) {
-  const cloud = credential.kind === "aws";
+  const cloud = credential.kind === "aws" || credential.kind === "azure";
   const [host, setHost] = useState("");
   const [result, setResult] = useState<{ ok: boolean; message: string; details?: Record<string, string> } | null>(null);
   const [error, setError] = useState("");
@@ -397,7 +420,11 @@ function TestCredential({ credential, onClose }: { credential: Credential; onClo
   return (
     <Modal title={`Test ${credential.name}`} onClose={onClose}>
       <p className="muted">
-        {cloud ? "NerdPoll signs in to AWS now with this credential, and shows the account and identity it signs in as." : "NerdPoll contacts the device you name now, with this credential."}
+        {credential.kind === "aws"
+          ? "NerdPoll signs in to AWS now with this credential, and shows the account and identity it signs in as."
+          : credential.kind === "azure"
+            ? "NerdPoll signs in to Azure now with this credential, and lists the subscriptions it can read."
+            : "NerdPoll contacts the device you name now, with this credential."}
       </p>
       <Banner>{error}</Banner>
       {result ? <Banner kind={result.ok ? "ok" : "error"}>{result.message}</Banner> : null}

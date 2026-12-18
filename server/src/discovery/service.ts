@@ -2,6 +2,8 @@ import { isIP } from "node:net";
 import type { AwsApiFactory } from "../cloud/aws/api.js";
 import { collectAwsRegion } from "../cloud/aws/collect.js";
 import { stsRegion } from "../cloud/aws/regions.js";
+import { collectAzure } from "../cloud/azure/collect.js";
+import { AZURE_NETWORK_TYPES, AZURE_TYPES, type AzureApiFactory } from "../cloud/azure/api.js";
 import type { CloudResource } from "../cloud/model.js";
 import type { CredentialStore, ResolvedCredential } from "../credentials/store.js";
 import type { DeviceStore } from "../devices/store.js";
@@ -41,6 +43,8 @@ export type DiscoveryDeps = {
   resolver: Resolver;
   /** Opens the AWS API for a credential. */
   awsApi: AwsApiFactory;
+  /** Opens Azure Resource Graph for a credential. */
+  azureApi: AzureApiFactory;
   /** Called after a scan finishes, completed or not. */
   onScanFinished?: (run: ScanRunRow) => void | Promise<void>;
 };
@@ -153,7 +157,8 @@ export class DiscoveryService {
     const flush = () => this.deps.scans.appendLog(run.id, pendingLog.splice(0));
     try {
       if (network.kind === "devices") await this.scanNetwork(scan, run, network, log, flush);
-      else await this.scanCloud(scan, run, network, log, flush);
+      else if (network.kind === "azure") await this.scanAzure(scan, run, network, log, flush);
+      else await this.scanAws(scan, run, network, log, flush);
       this.deps.scans.appendLog(run.id, pendingLog.splice(0));
       this.deps.scans.finish(run.id, scan.cancelled ? "cancelled" : "completed", scan.cancelled ? "Cancelled." : "");
     } catch (error) {
@@ -348,12 +353,12 @@ export class DiscoveryService {
   }
 
   /**
-   * Read a cloud network: sign in, then read each region in turn. A region that
+   * Read an AWS network: sign in, then read each region in turn. A region that
    * fails (no permission, the region is not enabled) is logged and skipped, and
    * the devices NerdPoll already has there are kept. The scan fails only when
    * NerdPoll cannot sign in, or no region can be read.
    */
-  private async scanCloud(scan: ActiveScan, run: ScanRunRow, network: NetworkRow, log: (line: string) => void, flush: () => void): Promise<void> {
+  private async scanAws(scan: ActiveScan, run: ScanRunRow, network: NetworkRow, log: (line: string) => void, flush: () => void): Promise<void> {
     const credential = network.cloud_credential_id === null ? undefined : this.deps.credentials.resolve(network.cloud_credential_id);
     if (credential?.kind !== "aws") throw new Error("The network has no AWS credential. Choose one on the network's form.");
     const regions = network.cloud_scope
@@ -401,7 +406,7 @@ export class DiscoveryService {
       }
       if (scan.cancelled) return;
       if (read.length === 0) throw new Error("No region could be read. See the log for each region's error.");
-      const stored = this.deps.devices.syncCloud(resources, read, { networkId: network.id, runId: run.id, site: network.site, provider: "aws" });
+      const stored = this.deps.devices.syncCloud(resources, { column: "cloud_region", values: read }, { networkId: network.id, runId: run.id, site: network.site, provider: "aws" });
       this.deps.scans.progress(run.id, { hostsTotal: regions.length, hostsDone: done, devicesFound: stored.found, devicesNew: stored.added });
       if (stored.removed > 0) log(`${count(stored.removed, "resource")} no longer in AWS ${stored.removed === 1 ? "was" : "were"} removed.`);
       log(`Done: ${count(read.length, "region")} of ${regions.length} read, ${count(stored.found, "resource")}, ${stored.added} new.`);
@@ -410,8 +415,93 @@ export class DiscoveryService {
     }
   }
 
+  /**
+   * Read an Azure network: sign in by listing the subscriptions the credential
+   * can read, then read each of the network's subscriptions (or all of them
+   * when it lists none) in turn. A subscription that fails, or that the
+   * credential cannot see, is logged and skipped, and the devices NerdPoll
+   * already has there are kept. The scan fails only when NerdPoll cannot sign
+   * in, or no subscription can be read.
+   */
+  private async scanAzure(scan: ActiveScan, run: ScanRunRow, network: NetworkRow, log: (line: string) => void, flush: () => void): Promise<void> {
+    const credential = network.cloud_credential_id === null ? undefined : this.deps.credentials.resolve(network.cloud_credential_id);
+    if (credential?.kind !== "azure") throw new Error("The network has no Azure credential. Choose one on the network's form.");
+    const listed = network.cloud_scope
+      .split("\n")
+      .map((line) => line.trim().toLowerCase())
+      .filter(Boolean);
+    log(`Signing in to Azure tenant ${credential.tenantId} with ${credential.name}.`);
+    flush();
+    const api = this.deps.azureApi({ tenantId: credential.tenantId, clientId: credential.clientId, clientSecret: credential.clientSecret });
+    try {
+      let visible: { id: string; name: string; state: string }[];
+      try {
+        visible = await api.subscriptions();
+      } catch (error) {
+        throw new Error(`Azure sign-in failed: ${azureErrorText(error)}`, { cause: error });
+      }
+      log(`Signed in. The credential can read ${count(visible.length, "subscription")}.`);
+      const names = new Map(visible.map((item) => [item.id, item.name]));
+      const targets = listed.length > 0 ? listed : visible.map((item) => item.id);
+      if (targets.length === 0) throw new Error("The credential can read no subscription. Give its service principal the Reader role on a subscription.");
+      this.deps.scans.start(run.id, targets.length);
+      const label = (id: string) => (names.get(id) ? `${names.get(id)} (${id})` : id);
+      const rows: Awaited<ReturnType<typeof api.resources>> = [];
+      const read: string[] = [];
+      const types = network.include_instances === 1 ? AZURE_TYPES : AZURE_NETWORK_TYPES;
+      let done = 0;
+      for (const subscription of targets) {
+        if (scan.cancelled || this.#stopped) break;
+        if (!names.has(subscription)) {
+          log(`${subscription}: could not be read: the credential cannot see this subscription. NerdPoll keeps what it found there before.`);
+        } else {
+          try {
+            rows.push(...(await api.resources(subscription, types)));
+            read.push(subscription);
+          } catch (error) {
+            log(`${label(subscription)}: could not be read: ${azureErrorText(error)} NerdPoll keeps what it found there before.`);
+          }
+        }
+        done += 1;
+        this.deps.scans.progress(run.id, { hostsTotal: targets.length, hostsDone: done, devicesFound: 0, devicesNew: 0 });
+        flush();
+      }
+      if (scan.cancelled) return;
+      if (read.length === 0) throw new Error("No subscription could be read. See the log for each subscription's error.");
+      const result = collectAzure(rows, { includeInstances: network.include_instances === 1 });
+      for (const subscription of read) {
+        const found = result.resources.filter((resource) => resource.account === subscription).length;
+        const parts = Object.entries(result.summaries.get(subscription) ?? {})
+          .filter(([, n]) => n > 0)
+          .map(([noun, n]) => count(n, noun));
+        log(`${label(subscription)}: ${count(found, "resource")}${parts.length ? ` (${parts.join(", ")})` : ""}.`);
+      }
+      const stored = this.deps.devices.syncCloud(result.resources, { column: "cloud_account", values: read }, { networkId: network.id, runId: run.id, site: network.site, provider: "azure" });
+      this.deps.scans.progress(run.id, { hostsTotal: targets.length, hostsDone: done, devicesFound: stored.found, devicesNew: stored.added });
+      if (stored.removed > 0) log(`${count(stored.removed, "resource")} no longer in Azure ${stored.removed === 1 ? "was" : "were"} removed.`);
+      log(`Done: ${count(read.length, "subscription")} of ${targets.length} read, ${count(stored.found, "resource")}, ${stored.added} new.`);
+    } finally {
+      api.close();
+    }
+  }
+
   /** Sign in to a cloud account with a credential, for the Credentials page. */
-  async testCloudCredential(credential: Extract<ResolvedCredential, { kind: "aws" }>): Promise<CredentialTestResult> {
+  async testCloudCredential(credential: Extract<ResolvedCredential, { kind: "aws" | "azure" }>): Promise<CredentialTestResult> {
+    if (credential.kind === "azure") {
+      const api = this.deps.azureApi({ tenantId: credential.tenantId, clientId: credential.clientId, clientSecret: credential.clientSecret });
+      try {
+        const subscriptions = await api.subscriptions();
+        return {
+          ok: true,
+          message: `Signed in to Azure tenant ${credential.tenantId}. The credential can read ${count(subscriptions.length, "subscription")}.`,
+          details: Object.fromEntries(subscriptions.slice(0, 50).map((item) => [item.name || item.id, item.id])),
+        };
+      } catch (error) {
+        return { ok: false, message: `Azure sign-in failed: ${azureErrorText(error)}` };
+      } finally {
+        api.close();
+      }
+    }
     const api = this.deps.awsApi(credential, stsRegion([]));
     try {
       const identity = await api.callerIdentity();
@@ -539,7 +629,7 @@ export class DiscoveryService {
   }
 
   /** Check one credential against one host, for the Credentials page. */
-  async testCredential(credential: Exclude<ResolvedCredential, { kind: "aws" }>, host: string, port?: number): Promise<CredentialTestResult> {
+  async testCredential(credential: Exclude<ResolvedCredential, { kind: "aws" | "azure" }>, host: string, port?: number): Promise<CredentialTestResult> {
     if (credential.kind === "ssh") {
       try {
         const known = this.deps.devices.byIp(host)?.ssh_host_key ?? "";
@@ -581,6 +671,24 @@ export class DiscoveryService {
 export function awsErrorText(error: unknown): string {
   const code = error instanceof Error && error.name && error.name !== "Error" ? error.name : "";
   const message = errorSummary(error).replace(/\s*Encoded authorization failure message:.*$/s, "");
+  const text = code && !message.startsWith(code) ? `${code}: ${message}` : message;
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
+/**
+ * An Azure error as one line: its code and message, without the trace and
+ * correlation IDs and timestamps Microsoft Entra ID appends. Azure messages
+ * name resources and roles, never a secret.
+ */
+export function azureErrorText(error: unknown): string {
+  const code = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : "";
+  const message = errorSummary(error)
+    // errorSummary leads with the error's class and code, such as "RestError (AuthorizationFailed): ".
+    .replace(/^\w*Error(?: \([^)]*\))?: /, "")
+    .replace(/\s*Trace ID:.*$/s, "")
+    .replace(/\s*Correlation ID:.*$/s, "")
+    .replace(/\s*Timestamp:.*$/s, "")
+    .trim();
   const text = code && !message.startsWith(code) ? `${code}: ${message}` : message;
   return /[.!?]$/.test(text) ? text : `${text}.`;
 }

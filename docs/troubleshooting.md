@@ -17,6 +17,7 @@ Problems you may meet when starting NerdPoll, signing in, scanning, or sending d
   - [SSH neighbor collection](#ssh-neighbor-collection)
   - [A scan waits or does not start](#a-scan-waits-or-does-not-start)
   - [AWS scans](#aws-scans)
+  - [Azure scans](#azure-scans)
 - [Credentials](#credentials)
 - [NerdGram](#nerdgram)
 - [Report a problem](#report-a-problem)
@@ -139,6 +140,15 @@ SSH runs only when the network asks for it: **SSH neighbors for SNMP devices** s
 - **`AWS sign-in failed: AccessDenied: ... sts:AssumeRole ...`** The key may not assume the role, or the role's trust policy wants another external ID. See [Give NerdPoll read-only access](cloud.md#1-give-nerdpoll-read-only-access).
 - **`<region>: could not be read: UnauthorizedOperation: ...`** The policy lacks an action NerdPoll calls, or a service control policy denies the region. Attach the whole [IAM policy](cloud.md#the-iam-policy). **`AuthFailure`** or **`OptInRequired`** usually means the region is not enabled for the account.
 - A region that cannot be read keeps the resources found there before; the scan fails only when no region can be read. **Test** on the credential checks sign-in alone.
+
+### Azure scans
+
+- **`Azure sign-in failed: ... AADSTS7000215: Invalid client secret provided.`** The client secret is wrong, or you entered the secret's ID instead of its value. **`AADSTS7000222`** means it has expired. Add a new secret to the app registration and edit the credential.
+- **`AADSTS700016: Application ... was not found`** The application (client) ID is wrong, or the app is in another tenant. **`AADSTS90002: Tenant ... not found`** means the directory (tenant) ID is wrong.
+- **`The credential can read no subscription.`** The service principal has no role on any subscription. Give it **Reader**: see [Give NerdPoll the Reader role](cloud.md#azure-1-give-nerdpoll-the-reader-role). A new role assignment can take a few minutes to apply.
+- **`<subscription>: could not be read: the credential cannot see this subscription.`** A subscription you listed is not one the principal can read: check the ID, or give the principal Reader there. **`AuthorizationFailed`** means the same for a subscription it can list but not query.
+- **`RateLimiting`** Resource Graph throttles each principal. NerdPoll waits and retries; if it still fails, scan less often or split the subscriptions across networks.
+- A hub connection to a Virtual WAN hub is missing: see [Virtual WAN hubs](cloud.md#virtual-wan-hubs).
 
 ## Credentials
 

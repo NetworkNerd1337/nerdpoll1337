@@ -196,6 +196,12 @@ export type NetworkData = {
 
 export type CloudSyncContext = { networkId: number; runId: number; site: string; provider: CloudProvider };
 
+/**
+ * What a cloud scan read whole: AWS regions, or Azure subscriptions. Only
+ * resources there that the scan did not find again are removed.
+ */
+export type CloudReadScope = { column: "cloud_region" | "cloud_account"; values: string[] };
+
 function ipSortKey(ip: string): string {
   const parts = ip.split(".");
   if (parts.length === 4 && parts.every((part) => /^\d+$/.test(part))) return parts.map((part) => part.padStart(3, "0")).join(".");
@@ -365,7 +371,7 @@ export class DeviceStore {
    * resource that is gone from a region that was read whole is removed; one
    * in a region that could not be read is kept as it was.
    */
-  syncCloud(resources: CloudResource[], readRegions: string[], context: CloudSyncContext): { found: number; added: number; removed: number } {
+  syncCloud(resources: CloudResource[], read: CloudReadScope, context: CloudSyncContext): { found: number; added: number; removed: number } {
     const now = nowIso();
     let added = 0;
     return this.db.transaction(() => {
@@ -426,12 +432,12 @@ export class DeviceStore {
         }
       }
       let removed = 0;
-      if (readRegions.length > 0) {
+      if (read.values.length > 0) {
         const seen = new Set(resources.map((resource) => resource.resourceId));
         const stale = this.db
           .all<{ id: number; cloud_resource_id: string }>(
-            `SELECT id, cloud_resource_id FROM devices WHERE network_id = ? AND polled_via = ? AND cloud_region IN (${readRegions.map(() => "?").join(",")})`,
-            [context.networkId, context.provider, ...readRegions],
+            `SELECT id, cloud_resource_id FROM devices WHERE network_id = ? AND polled_via = ? AND ${read.column} IN (${read.values.map(() => "?").join(",")})`,
+            [context.networkId, context.provider, ...read.values],
           )
           .filter((row) => !seen.has(row.cloud_resource_id));
         for (const row of stale) this.db.run("DELETE FROM devices WHERE id = ?", [row.id]);

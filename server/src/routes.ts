@@ -4,6 +4,7 @@ import { requireAdmin } from "./auth/middleware.js";
 import { normalizeBaseUrl } from "./consumers/nerdgram.js";
 import type { AppContext } from "./context.js";
 import { regionErrors } from "./cloud/aws/regions.js";
+import { subscriptionErrors } from "./cloud/azure/subscriptions.js";
 import { addressListErrors, parseTargets } from "./discovery/targets.js";
 import { httpFail, parseWith, route } from "./http.js";
 import type { NetworkInput } from "./networks/store.js";
@@ -20,7 +21,7 @@ const PageQuery = z.object({
 const NetworkBody = z
   .object({
     name: z.string().trim().min(1).max(80),
-    kind: z.enum(["devices", "aws"]).default("devices"),
+    kind: z.enum(["devices", "aws", "azure"]).default("devices"),
     cloudCredentialId: z.number().int().positive().nullable().default(null),
     cloudScope: z.string().max(2000).default(""),
     includeInstances: z.boolean().default(false),
@@ -72,16 +73,20 @@ function validateNetwork(ctx: AppContext, body: z.infer<typeof NetworkBody>): Ne
   return { ...body, cloudScope: "", includeInstances: false };
 }
 
-/** A cloud network: a credential of its provider and the regions to read. The device fields do not apply and are stored empty. */
+/**
+ * A cloud network: a credential of its provider and what to read (AWS
+ * regions, or Azure subscriptions, where none means every one the credential
+ * can read). The device fields do not apply and are stored empty.
+ */
 function validateCloudNetwork(ctx: AppContext, body: z.infer<typeof NetworkBody>): NetworkInput {
   const credential = body.cloudCredentialId === null ? undefined : ctx.credentials.byId(body.cloudCredentialId);
-  if (credential?.kind !== body.kind) httpFail("invalid", "cloudCredentialId: Choose an AWS credential.");
+  if (credential?.kind !== body.kind) httpFail("invalid", `cloudCredentialId: Choose an ${body.kind === "azure" ? "Azure" : "AWS"} credential.`);
   const scope = body.cloudScope
     .split(/\r?\n/)
-    .map((line) => line.trim())
+    .map((line) => (body.kind === "azure" ? line.trim().toLowerCase() : line.trim()))
     .filter(Boolean);
-  if (scope.length === 0) httpFail("invalid", "cloudScope: Enter at least one region, such as us-east-1.");
-  const errors = regionErrors(scope);
+  if (body.kind === "aws" && scope.length === 0) httpFail("invalid", "cloudScope: Enter at least one region, such as us-east-1.");
+  const errors = body.kind === "azure" ? subscriptionErrors(scope) : regionErrors(scope);
   if (errors.length > 0) httpFail("invalid", `cloudScope: ${errors.join(" ")}`, { lines: errors });
   return {
     ...body,

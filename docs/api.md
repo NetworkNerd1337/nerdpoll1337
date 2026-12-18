@@ -91,7 +91,7 @@ curl -s -b nerdpoll.cookies http://127.0.0.1:8790/api/devices/12
 - Each interface has `ipv4` and `ipv6`, lists of `{address, prefix}`, and `vrf`: the VRF, or for a cloud subnet its VPC, empty when there is none.
 - Each neighbor has `protocol` (`cdp` or `lldp`), `source` (`snmp` or `ssh`), the remote name, interface, platform, and `remoteIp`, with `remoteIpSource`: empty when the neighbor reported the address, `arp` or `dns` when NerdPoll found it. `knownDeviceId` is set when NerdPoll polled the neighbor.
 - Each entry in `routingPeers` has `protocol` (`ospf` or `bgp`), `source`, `localInterface`, `localAddress`, `remoteAddress`, `remoteId` (the router ID), `remoteAs`, `state`, `up`, and `knownDeviceId`.
-- A resource read from a cloud account has `polledVia` `aws`, `cloudResourceId`, `cloudAccount`, and `cloudRegion` on `device`, an empty `managementIp` unless it has one (an instance), and `cloud`: `{facts, routes}`, where `facts` is a map of what the provider reports and each route has `table`, `destination`, `target`, and `state`. `cloud` is `null` for a polled device.
+- A resource read from a cloud account has `polledVia` `aws` or `azure`, `cloudResourceId`, `cloudAccount` (the AWS account or Azure subscription), and `cloudRegion` (the AWS region or Azure location) on `device`, an empty `managementIp` unless it has one (an instance), and `cloud`: `{facts, routes}`, where `facts` is a map of what the provider reports and each route has `table`, `destination`, `target`, and `state`. `cloud` is `null` for a polled device.
 - Each entry in `links` is a line NerdGram draws: `kind` (`cloud`, `cdp`, `lldp`, `ospf`, `bgp`, or `subnet`), `inferred`, `label`, `localInterface`, `remoteDeviceId` (or `null` for a device NerdPoll did not poll), `remoteName`, and `remoteInterface`.
 
 The inventory as CSV, with the same filters as the list:
@@ -112,7 +112,7 @@ The answer is `202` with `{"run":{...},"alreadyRunning":false}`. If that network
 curl -s -b nerdpoll.cookies http://127.0.0.1:8790/api/scans/41
 ```
 
-`run.status` is `queued`, `running`, `completed`, `failed`, or `cancelled`. Poll every few seconds until it is one of the last three. `run.networkKind` is `devices` or `aws`; for an AWS network, `hostsTotal` and `hostsDone` count regions and `devicesFound` counts resources.
+`run.status` is `queued`, `running`, `completed`, `failed`, or `cancelled`. Poll every few seconds until it is one of the last three. `run.networkKind` is `devices`, `aws`, or `azure`; for an AWS network, `hostsTotal` and `hostsDone` count regions, for an Azure network subscriptions, and `devicesFound` counts resources.
 
 Look up an OID name, or the OID of a name:
 
@@ -200,10 +200,10 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `DELETE /api/users/:id` | admin | Delete a user. Not the built-in admin, not yourself. |
 | `GET /api/credentials` | user | Credential sets. Viewers get name, kind, and description only. |
 | `GET /api/credentials/:id` | admin | One credential set, without secrets. |
-| `POST /api/credentials` | admin | Create a set: `kind` is `snmp_v2c`, `snmp_v3`, `ssh`, or `aws`. An `aws` set has the access key ID in `username`, the secret access key in `secrets.secret`, and optional `roleArn` and `secrets.externalId`. |
+| `POST /api/credentials` | admin | Create a set: `kind` is `snmp_v2c`, `snmp_v3`, `ssh`, `aws`, or `azure`. An `aws` set has the access key ID in `username`, the secret access key in `secrets.secret`, and optional `roleArn` and `secrets.externalId`. An `azure` set has the directory (tenant) ID in `tenantId`, the application (client) ID in `username` (both GUIDs, returned lowercase), and the client secret in `secrets.secret`. |
 | `PUT /api/credentials/:id` | admin | Change a set. |
 | `DELETE /api/credentials/:id` | admin | Delete a set. |
-| `POST /api/credentials/:id/test` | admin | `{host, port?}`. Tries the credential against one device. An `aws` set takes `{}` and signs in to AWS. |
+| `POST /api/credentials/:id/test` | admin | `{host, port?}`. Tries the credential against one device. An `aws` set takes `{}` and signs in to AWS. An `azure` set takes `{}`, signs in to Azure, and returns the subscriptions it can read in `details`, by name. |
 | `GET /api/mibs` | user | Imported and built-in MIB modules. |
 | `GET /api/mibs/vendors` | user | The vendor table used for identification. |
 | `GET /api/mibs/translate` | user | `?oid=` or `?name=`. |
@@ -213,7 +213,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/networks` | user | All networks. |
 | `GET /api/networks/:id` | user | One network. |
 | `POST /api/networks/validate-targets` | user | `{targets}`. Counts the addresses and lists lines it cannot read. |
-| `POST /api/networks` | admin | Create a network. `kind` is `devices` (the default) or `aws`. A `devices` network needs `targets` and at least one id in `snmpCredentialIds`, or `sshDiscovery: true` with at least one id in `sshCredentialIds`. An `aws` network needs `cloudCredentialId` (an `aws` set) and `cloudScope` (regions, one per line), and takes `includeInstances`. |
+| `POST /api/networks` | admin | Create a network. `kind` is `devices` (the default), `aws`, or `azure`. A `devices` network needs `targets` and at least one id in `snmpCredentialIds`, or `sshDiscovery: true` with at least one id in `sshCredentialIds`. An `aws` network needs `cloudCredentialId` (an `aws` set) and `cloudScope` (regions, one per line), and takes `includeInstances`. An `azure` network needs `cloudCredentialId` (an `azure` set); its `cloudScope` is subscription IDs, one per line, or empty for every subscription the credential can read; `includeInstances` adds virtual machines. |
 | `PUT /api/networks/:id` | admin | Change a network. Its `kind` cannot change. |
 | `DELETE /api/networks/:id` | admin | Delete a network. Its devices stay. |
 | `POST /api/networks/:id/scan` | scan | Start a scan. Answers `202`. |

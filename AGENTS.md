@@ -12,11 +12,11 @@ Design rules:
 
 - Discovery and output are separate. Collectors (`server/src/discovery/`) write to a neutral model of devices, interfaces, and neighbors (`server/src/devices/`). Each consumer is an output on top of that model (`server/src/consumers/`). A new consumer must not require changes to the collectors. Cloud collectors (`server/src/cloud/`) follow the same rule: they map provider resources to the neutral model (`server/src/cloud/model.ts`), and `DeviceStore.syncCloud` stores them.
 - NerdPoll holds device and cloud credentials. Their storage and handling are core design, not an afterthought. See [docs/security.md](docs/security.md).
-- Discovery talks to devices through seams (`SnmpClientFactory`, `SshRunner`) so tests use synthetic devices. Cloud collectors talk to providers through read-only seams (`AwsApiFactory` in `server/src/cloud/aws/api.ts`; `AzureApi` and `GcpApi` to follow) so tests use a fake account. Keep new protocols and providers behind a seam the same way. A seam exposes only read calls, and an adapter copies only the fields the collector maps (a VPN pre-shared key never leaves the AWS adapter).
+- Discovery talks to devices through seams (`SnmpClientFactory`, `SshRunner`) so tests use synthetic devices. Cloud collectors talk to providers through read-only seams (`AwsApiFactory` in `server/src/cloud/aws/api.ts`, `AzureApiFactory` in `server/src/cloud/azure/api.ts`; `GcpApi` to follow) so tests use a fake account. Keep new protocols and providers behind a seam the same way. A seam exposes only read calls, and an adapter keeps no key material: the AWS adapter copies only the fields the collector maps (a VPN pre-shared key never leaves it), and the Azure adapter runs `scrubKeys` on every Resource Graph row as it arrives. Azure queries are built only from the fixed type list `AZURE_TYPES`; a new type goes in that list and in `docs/cloud.md`, and `azure.test.ts` fails otherwise.
 
 ## Current state
 
-SNMP v2c/v3 and SSH (CDP/LLDP) discovery, the device inventory, users and roles with TOTP MFA (required for the built-in admin), MIB import, scheduled scans, the NerdGram consumer, and the AWS collector (issues #10, #11) are built. The Azure (#12) and GCP (#13) collectors and hybrid cloud-to-terrestrial links (#14) are next, tracked in epic #8.
+SNMP v2c/v3 and SSH (CDP/LLDP) discovery, the device inventory, users and roles with TOTP MFA (required for the built-in admin), MIB import, scheduled scans, the NerdGram consumer, and the AWS (issues #10, #11) and Azure (#12) collectors are built. The GCP collector (#13) and hybrid cloud-to-terrestrial links (#14) are next, tracked in epic #8.
 
 ## Stack
 
@@ -27,7 +27,7 @@ The stack is fixed. Do not change it without written approval in the issue (see 
 | Runtime | Node.js 24 LTS, 24.11.0 or later (issue #4). The image uses Node 24. Do not lower it: OpenSSL 3.5 gives outbound HTTPS its post-quantum key exchange. |
 | Language | TypeScript, strict. ESM in the server: relative imports end in `.js`, built-ins use the `node:` prefix. |
 | Server | Express 5, zod 4 for every request body and query, net-snmp, ssh2. |
-| Cloud | The providers' SDKs, approved in issue #9: `@aws-sdk/client-ec2`, `-elastic-load-balancing-v2`, `-network-firewall`, `-direct-connect`, `-sts` (in use); `@azure/identity`, `@azure/arm-resourcegraph`, and `@google-cloud/compute` (approved for #12 and #13, added with them). No other cloud package. |
+| Cloud | The providers' SDKs, approved in issue #9: `@aws-sdk/client-ec2`, `-elastic-load-balancing-v2`, `-network-firewall`, `-direct-connect`, `-sts`, `@azure/identity`, and `@azure/arm-resourcegraph` (in use); `@google-cloud/compute` (approved for #13, added with it). No other cloud package. |
 | Storage | `node:sqlite` (built into Node). One file, `<data>/nerdpoll.db`. No ORM, no other database. |
 | Client | React 19, react-router-dom 7, Vite 8, plain CSS in `client/src/index.css`. No CSS framework, no UI kit. |
 | Tests and lint | Vitest and supertest; oxlint. |
@@ -73,11 +73,11 @@ server/src/
   credentials/                   encrypted SNMP, SSH, and cloud credential sets
   mibs/                          MIB import and OID translation, vendor identification
   discovery/                     targets, SNMP and SSH seams, collectors, the scan service
-  cloud/                         the cloud model; aws/: the AWS seam, SDK adapter, collector, regions
+  cloud/                         the cloud model and shared builders; aws/ and azure/: each seam, SDK adapter, collector
   networks/, scans/, devices/    the neutral model and its stores
   consumers/                     outputs: NerdGram first
   routes.ts, scheduler.ts        REST routes for the model, the scan scheduler
-server/test/                     Vitest suites with synthetic devices and fake cloud accounts (fakeAws.ts); lab.ts is the acceptance lab
+server/test/                     Vitest suites with synthetic devices and fake cloud accounts (fakeAws.ts, fakeAzure.ts); lab.ts is the acceptance lab
 e2e/tests/                       the browser gate: one Playwright test per row of docs/acceptance.md
 client/src/                      React UI: pages/, components/, lib/
 scripts/                         repository checks, dev runner, docker smoke test

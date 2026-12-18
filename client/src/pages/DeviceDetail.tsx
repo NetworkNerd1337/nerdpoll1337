@@ -18,7 +18,7 @@ type Detail = {
 
 const LINK_KIND: Record<DeviceLink["kind"], string> = { cloud: "Cloud", cdp: "CDP", lldp: "LLDP", ospf: "OSPF", bgp: "BGP", subnet: "Shared subnet" };
 
-const READ_BY: Record<Device["polledVia"], string> = { snmp: "SNMP", ssh: "SSH only (no SNMP answer)", aws: "AWS" };
+const READ_BY: Record<Device["polledVia"], string> = { snmp: "SNMP", ssh: "SSH only (no SNMP answer)", aws: "AWS", azure: "Azure" };
 
 export function DeviceDetailPage() {
   const { id } = useParams();
@@ -378,7 +378,7 @@ export function DeviceDetailPage() {
   );
 }
 
-/** What the cloud provider says about the resource: its ID, account, region, facts, and routes. */
+/** What the cloud provider says about the resource: its ID, account or subscription, region or location, facts, and routes. */
 function CloudCard({ device, cloud }: { device: Device; cloud: CloudDetails }) {
   const facts = Object.entries(cloud.facts).filter(([, value]) => value !== "");
   return (
@@ -387,9 +387,9 @@ function CloudCard({ device, cloud }: { device: Device; cloud: CloudDetails }) {
       <dl className="facts">
         <dt>Resource ID</dt>
         <dd className="mono">{device.cloudResourceId}</dd>
-        <dt>Account</dt>
+        <dt>{device.polledVia === "azure" ? "Subscription" : "Account"}</dt>
         <dd className="mono">{device.cloudAccount || "—"}</dd>
-        <dt>Region</dt>
+        <dt>{device.polledVia === "azure" ? "Location" : "Region"}</dt>
         <dd>{device.cloudRegion || "—"}</dd>
         {facts.map(([key, value]) => (
           <Fragment key={key}>

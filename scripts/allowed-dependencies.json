@@ -12,6 +12,8 @@
         "@aws-sdk/client-elastic-load-balancing-v2",
         "@aws-sdk/client-network-firewall",
         "@aws-sdk/client-sts",
+        "@azure/arm-resourcegraph",
+        "@azure/identity",
         "express",
         "net-snmp",
         "ssh2",

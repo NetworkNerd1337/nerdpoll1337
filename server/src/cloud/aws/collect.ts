@@ -1,6 +1,7 @@
 import type { Tag } from "@aws-sdk/client-ec2";
-import { intToIpv4, ipFamily, ipv4ToInt } from "../../discovery/ip.js";
-import type { CloudAddress, CloudInterface, CloudLink, CloudResource, CloudRoute } from "../model.js";
+import { ipFamily } from "../../discovery/ip.js";
+import { ensureLinkedInterfaces, iface, link, parseCidr, routerAddress, upDown } from "../build.js";
+import type { CloudResource, CloudRoute } from "../model.js";
 import type { AwsRegionApi } from "./api.js";
 
 /**
@@ -40,35 +41,6 @@ function nameTag(tags: Tag[] | undefined): string {
 
 function gone(state: string | undefined): boolean {
   return !!state && GONE.has(state.toLowerCase());
-}
-
-function parseCidr(cidr: string | undefined): { network: string; prefix: number } | null {
-  if (!cidr) return null;
-  const [network = "", prefixText = ""] = cidr.split("/");
-  const prefix = Number(prefixText);
-  if (!ipFamily(network) || !Number.isInteger(prefix)) return null;
-  return { network, prefix };
-}
-
-/** The VPC router's address in an IPv4 subnet: the network address + 1. */
-function routerAddress(cidr: string | undefined): CloudAddress | null {
-  const parsed = parseCidr(cidr);
-  if (!parsed || ipFamily(parsed.network) !== 4) return null;
-  const base = ipv4ToInt(parsed.network);
-  if (base === null || parsed.prefix > 30) return null;
-  return { address: intToIpv4(base + 1), prefix: parsed.prefix };
-}
-
-function upDown(available: boolean): "up" | "down" {
-  return available ? "up" : "down";
-}
-
-function iface(name: string, fields: Partial<CloudInterface> = {}): CloudInterface {
-  return { name, description: "", ipv4: [], ipv6: [], vrf: "", operStatus: "", ...fields };
-}
-
-function link(fields: Partial<CloudLink> & Pick<CloudLink, "localInterface" | "remoteInterface">): CloudLink {
-  return { remoteResourceId: "", remoteName: "", remotePlatform: "", remoteRole: "", remoteIp: "", label: "", state: "", ...fields };
 }
 
 /** The first target a route names, as AWS spells it. */
@@ -548,14 +520,7 @@ export async function collectAwsRegion(api: AwsRegionApi, region: string, accoun
     );
   }
 
-  // Give every linked end an interface, so the device page and the diagram list it.
-  for (const resource of resources.values()) {
-    for (const entry of resource.links) {
-      ensureInterface(resource, entry.localInterface, entry.label || entry.remoteName || entry.remoteResourceId);
-      const remote = resources.get(entry.remoteResourceId);
-      if (remote) ensureInterface(remote, entry.remoteInterface, entry.label || resource.name);
-    }
-  }
+  ensureLinkedInterfaces(resources);
   for (const resource of resources.values()) {
     if (resource.platform !== "AWS VPC router") continue;
     for (const port of resource.interfaces) port.vrf ||= resource.name;
@@ -572,9 +537,4 @@ export async function collectAwsRegion(api: AwsRegionApi, region: string, accoun
     instance: count("AWS EC2 instance"),
   };
   return { resources: list, summary };
-}
-
-function ensureInterface(resource: CloudResource, name: string, description: string): void {
-  if (!name || resource.interfaces.some((port) => port.name === name)) return;
-  resource.interfaces.push(iface(name, { description }));
 }
