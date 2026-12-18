@@ -444,6 +444,7 @@ export function collectGcp(projects: GcpProjectData[], options: { includeInstanc
       }
     }
     const peers: CloudRoutingPeer[] = [];
+    const routerAsn = Number(str(bgp.asn));
     for (const peer of arr(item.bgpPeers)) {
       const session = sessions.get(str(peer.name));
       const remoteAddress = str(peer.peerIpAddress) || str(session?.peerIpAddress);
@@ -454,6 +455,7 @@ export function collectGcp(projects: GcpProjectData[], options: { includeInstanc
         localAddress: str(peer.ipAddress) || str(session?.ipAddress),
         remoteAddress,
         remoteAs: Number.isInteger(asn) && asn > 0 ? asn : null,
+        localAs: Number.isInteger(routerAsn) && routerAsn > 0 ? routerAsn : null,
         state: str(session?.state) || (str(peer.enable) === "FALSE" ? "Disabled" : ""),
         up: str(session?.status) === "UP",
       });

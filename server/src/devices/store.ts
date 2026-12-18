@@ -2,9 +2,11 @@ import type { CloudDetails, CloudProvider, CloudResource } from "../cloud/model.
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
 import type { DeviceSnapshot } from "../discovery/collect.js";
+import { isLocalOnly } from "../discovery/ip.js";
 import { httpFail } from "../http.js";
 import type { Identity } from "../mibs/vendors.js";
-import { deriveLinks, type DerivedLink } from "./links.js";
+import { joinHybrid, hybridName, isPolled, type HybridNote, type HybridResult } from "./hybrid.js";
+import { deriveLinks, type DerivedLink, type HybridLinkData } from "./links.js";
 
 export type DeviceRow = {
   id: number;
@@ -106,6 +108,8 @@ export type RoutingPeerRow = {
   remote_address: string;
   remote_id: string;
   remote_as: number | null;
+  /** The cloud side's own AS, for a cloud router's session. NULL for a polled device's peers. */
+  local_as: number | null;
   state: string;
   up: number;
 };
@@ -193,6 +197,8 @@ export type NetworkData = {
   neighbors: NeighborRow[];
   routingPeers: RoutingPeerRow[];
   declaredLinks: DeclaredLinkRow[];
+  /** Hybrid joins that touch the network: a cloud link or BGP session that ends on a polled device. */
+  hybrid?: HybridLinkData;
 };
 
 export type CloudSyncContext = { networkId: number; runId: number; site: string; provider: CloudProvider };
@@ -202,6 +208,8 @@ export type CloudSyncContext = { networkId: number; runId: number; site: string;
  * resources there that the scan did not find again are removed.
  */
 export type CloudReadScope = { column: "cloud_region" | "cloud_account"; values: string[] };
+
+const PROVIDER_NAMES: Record<CloudProvider, string> = { aws: "AWS", azure: "Azure", gcp: "GCP" };
 
 function ipSortKey(ip: string): string {
   const parts = ip.split(".");
@@ -425,9 +433,9 @@ export class DeviceStore {
         this.db.run("DELETE FROM routing_peers WHERE device_id = ?", [id]);
         for (const peer of resource.routingPeers ?? []) {
           this.db.run(
-            `INSERT INTO routing_peers (device_id, protocol, source, local_interface, local_address, remote_address, remote_id, remote_as, state, up)
-             VALUES (?, 'bgp', ?, ?, ?, ?, '', ?, ?, ?)`,
-            [id, context.provider, peer.localInterface, peer.localAddress, peer.remoteAddress, peer.remoteAs, peer.state.slice(0, 40), peer.up ? 1 : 0],
+            `INSERT INTO routing_peers (device_id, protocol, source, local_interface, local_address, remote_address, remote_id, remote_as, local_as, state, up)
+             VALUES (?, 'bgp', ?, ?, ?, ?, '', ?, ?, ?, ?)`,
+            [id, context.provider, peer.localInterface, peer.localAddress, peer.remoteAddress, peer.remoteAs, peer.localAs, peer.state.slice(0, 40), peer.up ? 1 : 0],
           );
         }
         this.db.run("DELETE FROM declared_links WHERE device_id = ?", [id]);
@@ -606,9 +614,20 @@ export class DeviceStore {
        FROM neighbors nb WHERE nb.device_id = ? ORDER BY nb.local_interface, nb.protocol`,
       [id],
     );
-    const routingPeers = this.db
-      .all<RoutingPeerRow>("SELECT * FROM routing_peers WHERE device_id = ? ORDER BY protocol, remote_address", [id])
-      .map((peer) => ({ ...peer, known_device_id: this.idByAddress(peer.remote_address) }));
+    const peers = this.db.all<RoutingPeerRow>("SELECT * FROM routing_peers WHERE device_id = ? ORDER BY protocol, remote_address", [id]);
+    // A peer that a hybrid join pairs with a session on another device is that device. A link-local
+    // address (a tunnel's inside address) is reused across tunnels and clouds: on its own it names no device.
+    const joined = new Map<number, number>();
+    if (peers.some((peer) => peer.protocol === "bgp")) {
+      for (const join of this.hybrid().joins) {
+        if (join.cloudPeerId !== undefined) joined.set(join.cloudPeerId, join.terrestrial.deviceId);
+        if (join.polledPeerId !== undefined) joined.set(join.polledPeerId, join.cloud.deviceId);
+      }
+    }
+    const routingPeers = peers.map((peer) => ({
+      ...peer,
+      known_device_id: joined.get(peer.id) ?? (isLocalOnly(peer.remote_address) ? null : this.idByAddress(peer.remote_address)),
+    }));
     let cloud: CloudDetails | null = null;
     if (row.cloud_resource_id) {
       try {
@@ -636,7 +655,7 @@ export class DeviceStore {
         label: link.label,
         inferred: link.inferred,
         localInterface: local.interface,
-        remoteDeviceId: remote.deviceId,
+        remoteDeviceId: remote.deviceId ?? remote.external?.deviceId ?? null,
         remoteName: remote.deviceId !== null ? (names.get(remote.deviceId) ?? "") : (remote.external?.label ?? ""),
         remoteInterface: remote.interface,
       });
@@ -653,13 +672,60 @@ export class DeviceStore {
     const ids = devices.map((device) => device.id);
     if (ids.length === 0) return { devices, interfaces: [], neighbors: [], routingPeers: [], declaredLinks: [] };
     const marks = ids.map(() => "?").join(",");
-    return {
+    const data: NetworkData = {
       devices,
       interfaces: this.db.all<InterfaceRow>(`SELECT * FROM interfaces WHERE device_id IN (${marks}) ORDER BY device_id, if_index`, ids),
       neighbors: this.db.all<NeighborRow>(`SELECT * FROM neighbors WHERE device_id IN (${marks}) ORDER BY device_id, id`, ids),
       routingPeers: this.db.all<RoutingPeerRow>(`SELECT * FROM routing_peers WHERE device_id IN (${marks}) ORDER BY device_id, id`, ids),
       declaredLinks: this.db.all<DeclaredLinkRow>(`SELECT * FROM declared_links WHERE device_id IN (${marks}) ORDER BY device_id, id`, ids),
     };
+    const { joins, devices: rows } = this.hybrid();
+    const own = new Set(ids);
+    const touching = joins.filter((join) => own.has(join.cloud.deviceId) || own.has(join.terrestrial.deviceId));
+    if (touching.length > 0) {
+      const far = new Set(touching.flatMap((join) => [join.cloud.deviceId, join.terrestrial.deviceId]).filter((id) => !own.has(id)));
+      data.hybrid = { joins: touching, devices: [...far].map((id) => rows.get(id)).filter((row): row is DeviceRow => row !== undefined) };
+    }
+    return data;
+  }
+
+  /**
+   * Hybrid joins across the whole inventory: cloud links and BGP sessions that
+   * end on a polled device (devices/hybrid.ts). Worked out from what is stored,
+   * each time it is asked for, so they follow every scan of either side.
+   */
+  hybrid(): HybridResult & { devices: Map<number, DeviceRow> } {
+    const cloudCount = this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM devices WHERE NOT (${POLLED})`)?.n ?? 0;
+    if (cloudCount === 0) return { joins: [], notes: [], devices: new Map() };
+    // Polled devices' interfaces with an address: ipv4 and ipv6 hold JSON arrays, "[]" when empty.
+    const devices = this.db.all<DeviceRow>("SELECT * FROM devices");
+    const interfaces = this.db.all<InterfaceRow>(
+      `SELECT i.* FROM interfaces i JOIN devices d ON d.id = i.device_id WHERE d.polled_via IN ('snmp', 'ssh') AND (i.ipv4 NOT IN ('', '[]') OR i.ipv6 NOT IN ('', '[]'))`,
+    );
+    const declaredLinks = this.db.all<DeclaredLinkRow>("SELECT * FROM declared_links ORDER BY device_id, id");
+    const routingPeers = this.db.all<RoutingPeerRow>("SELECT * FROM routing_peers WHERE protocol = 'bgp' ORDER BY device_id, id");
+    const result = joinHybrid({ devices, interfaces, declaredLinks, routingPeers });
+    return { ...result, devices: new Map(devices.map((device) => [device.id, device])) };
+  }
+
+  /**
+   * What a scan of a network logs about hybrid links: the devices in other
+   * networks its devices are joined to, and each match NerdPoll could not settle.
+   */
+  hybridLog(networkId: number): string[] {
+    const { joins, notes, devices } = this.hybrid();
+    const own = (id: number) => devices.get(id)?.network_id === networkId;
+    const far = new Set<string>();
+    for (const join of joins) {
+      const [here, there] = [join.cloud.deviceId, join.terrestrial.deviceId].sort((a, b) => Number(own(b)) - Number(own(a)));
+      if (here === undefined || there === undefined || !own(here) || own(there)) continue;
+      const device = devices.get(there);
+      if (device) far.add(`${hybridName(device)}${isPolled(device) ? "" : ` (${PROVIDER_NAMES[device.polled_via as CloudProvider]})`}`);
+    }
+    const lines: string[] = [];
+    if (far.size > 0) lines.push(`Hybrid links: joined to ${[...far].sort().join(", ")} in other networks.`);
+    for (const entry of notes as HybridNote[]) if (entry.deviceIds.some(own)) lines.push(`Hybrid links: ${entry.text}`);
+    return lines;
   }
 
   summary(): {

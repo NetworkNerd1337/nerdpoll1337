@@ -1,7 +1,7 @@
 import type { Tag } from "@aws-sdk/client-ec2";
 import { ipFamily } from "../../discovery/ip.js";
-import { ensureLinkedInterfaces, iface, link, parseCidr, routerAddress, upDown } from "../build.js";
-import type { CloudResource, CloudRoute } from "../model.js";
+import { addressInSubnet, asNumber, ensureLinkedInterfaces, hostOf, iface, link, parseCidr, routerAddress, upDown } from "../build.js";
+import type { CloudResource, CloudRoute, CloudRoutingPeer } from "../model.js";
 import type { AwsRegionApi } from "./api.js";
 
 /**
@@ -345,6 +345,10 @@ export async function collectAwsRegion(api: AwsRegionApi, region: string, accoun
     }
   }
 
+  /** Each gateway's Amazon side ASN: the AS of the AWS end of its BGP sessions. */
+  const amazonAsn = new Map<string, number | null>();
+  const bgpPeer = (resource: CloudResource, peer: CloudRoutingPeer) => (resource.routingPeers ??= []).push(peer);
+
   // Transit gateways and their attachments.
   for (const tgw of transitGateways) {
     if (!tgw.TransitGatewayId || gone(tgw.State)) continue;
@@ -357,6 +361,7 @@ export async function collectAwsRegion(api: AwsRegionApi, region: string, accoun
       account: tgw.OwnerId || account,
       details: { facts: { "Amazon side ASN": String(tgw.Options?.AmazonSideAsn ?? ""), State: tgw.State ?? "" }, routes: [] },
     });
+    amazonAsn.set(tgw.TransitGatewayId, asNumber(tgw.Options?.AmazonSideAsn));
   }
   for (const attachment of tgwAttachments) {
     const tgw = attachment.TransitGatewayId ? resources.get(attachment.TransitGatewayId) : undefined;
@@ -415,6 +420,7 @@ export async function collectAwsRegion(api: AwsRegionApi, region: string, accoun
       role: "gateway",
       details: { facts: { "Amazon side ASN": String(gateway.AmazonSideAsn ?? ""), State: gateway.State ?? "" }, routes: [] },
     });
+    amazonAsn.set(gateway.VpnGatewayId, asNumber(gateway.AmazonSideAsn));
     for (const attachment of gateway.VpcAttachments ?? []) if (attachment.State === "attached") toVpc(resource, attachment.VpcId);
   }
   const customers = new Map(customerGateways.filter((gateway) => !gone(gateway.State)).map((gateway) => [gateway.CustomerGatewayId ?? "", gateway]));
@@ -425,16 +431,34 @@ export async function collectAwsRegion(api: AwsRegionApi, region: string, accoun
     if (!gateway || !customer) continue;
     const vpnName = nameTag(vpn.Tags) || vpn.VpnConnectionId;
     const tunnels = (vpn.VgwTelemetry ?? []).length > 0 ? vpn.VgwTelemetry! : (vpn.Options?.TunnelOptions ?? []).map((tunnel) => ({ OutsideIpAddress: tunnel.OutsideIpAddress, Status: undefined }));
+    const tunnelOptions = vpn.Options?.TunnelOptions ?? [];
+    const dynamic = vpn.Options?.StaticRoutesOnly !== true;
     tunnels.forEach((tunnel, index) => {
       const port = `${vpn.VpnConnectionId} tunnel ${index + 1}`;
       const state = (tunnel.Status ?? "").toLowerCase();
+      // The tunnel's inside /30: AWS has the first address, the customer gateway the second.
+      const inside = (tunnelOptions.find((option) => option.OutsideIpAddress && option.OutsideIpAddress === tunnel.OutsideIpAddress) ?? tunnelOptions[index])?.TunnelInsideCidr;
+      const awsInside = addressInSubnet(inside, 1);
+      const customerInside = addressInSubnet(inside, 2);
       gateway.interfaces.push(
         iface(port, {
           description: `VPN ${vpnName}`,
-          ipv4: tunnel.OutsideIpAddress ? [{ address: tunnel.OutsideIpAddress, prefix: 32 }] : [],
+          ipv4: [...(tunnel.OutsideIpAddress ? [{ address: tunnel.OutsideIpAddress, prefix: 32 }] : []), ...(awsInside ? [awsInside] : [])],
           operStatus: state === "up" ? "up" : state === "down" ? "down" : "",
         }),
       );
+      // A VPN with dynamic routing runs BGP inside each tunnel. AWS reports the tunnel's state, not the session's.
+      if (dynamic && awsInside && customerInside) {
+        bgpPeer(gateway, {
+          localInterface: port,
+          localAddress: awsInside.address,
+          remoteAddress: customerInside.address,
+          remoteAs: asNumber(customer.BgpAsn),
+          localAs: amazonAsn.get(gateway.resourceId) ?? null,
+          state: tunnel.Status ? `tunnel ${state}` : "",
+          up: state === "up",
+        });
+      }
       gateway.links.push(
         link({
           localInterface: port,
@@ -487,6 +511,7 @@ export async function collectAwsRegion(api: AwsRegionApi, region: string, accoun
       account: gateway.ownerAccount || account,
       details: { facts: { "Amazon side ASN": String(gateway.amazonSideAsn ?? ""), State: gateway.directConnectGatewayState ?? "" }, routes: [] },
     });
+    amazonAsn.set(gateway.directConnectGatewayId, asNumber(gateway.amazonSideAsn));
   }
   for (const vif of dxInterfaces) {
     const id = vif.virtualInterfaceId;
@@ -506,6 +531,20 @@ export async function collectAwsRegion(api: AwsRegionApi, region: string, accoun
       }),
     );
     const peerUp = (vif.bgpPeers ?? []).some((peer) => peer.bgpStatus === "up");
+    for (const peer of vif.bgpPeers ?? []) {
+      const amazonSide = hostOf(peer.amazonAddress) || hostOf(vif.amazonAddress);
+      const customerSide = hostOf(peer.customerAddress) || hostOf(vif.customerAddress);
+      if (!amazonSide || !customerSide || ipFamily(amazonSide) !== ipFamily(customerSide)) continue;
+      bgpPeer(owner, {
+        localInterface: id,
+        localAddress: amazonSide,
+        remoteAddress: customerSide,
+        remoteAs: asNumber(peer.asn) ?? asNumber(vif.asn),
+        localAs: asNumber(vif.amazonSideAsn) ?? amazonAsn.get(owner.resourceId) ?? null,
+        state: peer.bgpStatus ?? "",
+        up: peer.bgpStatus === "up",
+      });
+    }
     owner.links.push(
       link({
         localInterface: id,

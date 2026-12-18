@@ -142,7 +142,7 @@ test("Q4 a Cloud Router's page shows its project, region, and BGP AS, its BGP se
   await expect(cloud).toContainText(PROJECT);
   await expect(cloud.locator("dt", { hasText: "Region or zone" })).toBeVisible();
   await expect(cloud).toContainText("us-central1");
-  await expect(cloud).toContainText("64514");
+  await expect(cloud).toContainText("64512");
   await expect(cloud.locator("tr", { hasText: "192.0.2.0/24" })).toContainText("169.254.10.2");
   await expect(section(page, "Polling")).toContainText("GCP");
 
@@ -165,7 +165,9 @@ test("Q4 a Cloud Router's page shows its project, region, and BGP AS, its BGP se
   await expect(section(page, "Interfaces").locator("tr", { hasText: "203.0.113.20/32" })).toContainText("interface 0");
   const ipsec = section(page, "Links").locator("tr", { hasText: "IPsec tunnel" });
   await expect(ipsec).toHaveCount(2);
-  await expect(ipsec.first()).toContainText("branch-peer");
+  // tunnel-0's peer, 203.0.113.46, is wan-rtr1 (scanned with the WAN); tunnel-1's, .45, is no polled device.
+  await expect(ipsec.filter({ hasText: "tunnel-0" })).toContainText("wan-rtr1");
+  await expect(ipsec.filter({ hasText: "tunnel-1" })).toContainText("branch-peer");
 
   await page.goto(`/devices/${await deviceId(client, "prod-network")}`);
   const app = section(page, "Interfaces").locator("tr", { hasText: "198.51.100.33/28" });

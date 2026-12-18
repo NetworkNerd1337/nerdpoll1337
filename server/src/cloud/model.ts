@@ -38,14 +38,19 @@ export type CloudLink = {
 };
 
 /**
- * A BGP session the provider reports for a cloud router: a GCP Cloud Router's
- * peer. Stored as a routing peer of the resource, shown on its device page.
+ * A BGP session the provider reports or configures for a cloud gateway or
+ * router: a GCP Cloud Router's peer, an AWS VPN tunnel or Direct Connect
+ * virtual interface, an Azure VPN connection or ExpressRoute peering. Stored as
+ * a routing peer of the resource, shown on its device page, and matched to a
+ * polled router's BGP peer for hybrid links.
  */
 export type CloudRoutingPeer = {
   localInterface: string;
   localAddress: string;
   remoteAddress: string;
   remoteAs: number | null;
+  /** The cloud side's own AS: the Amazon side ASN, the Azure gateway's or Microsoft's AS, the Cloud Router's AS. */
+  localAs: number | null;
   /** The session state as the provider words it, such as "Established". */
   state: string;
   up: boolean;

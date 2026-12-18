@@ -164,6 +164,8 @@ export class DiscoveryService {
       else if (network.kind === "azure") await this.scanAzure(scan, run, network, log, flush);
       else if (network.kind === "gcp") await this.scanGcp(scan, run, network, log, flush);
       else await this.scanAws(scan, run, network, log, flush);
+      // Where this network meets another: cloud links and BGP sessions that end on a polled device.
+      if (!scan.cancelled) for (const line of this.deps.devices.hybridLog(network.id)) log(line);
       this.deps.scans.appendLog(run.id, pendingLog.splice(0));
       this.deps.scans.finish(run.id, scan.cancelled ? "cancelled" : "completed", scan.cancelled ? "Cancelled." : "");
     } catch (error) {

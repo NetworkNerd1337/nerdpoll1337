@@ -198,7 +198,7 @@ export function labGcpProject(): FakeGcpProject {
           selfLink: router,
           region: central,
           network: prodVpc,
-          bgp: { asn: 64514, advertiseMode: "DEFAULT", keepaliveInterval: 20 },
+          bgp: { asn: 64512, advertiseMode: "DEFAULT", keepaliveInterval: 20 },
           interfaces: [
             { name: "if-tunnel-0", ipRange: "169.254.10.1/30", linkedVpnTunnel: tunnel("tunnel-0") },
             { name: "if-tunnel-1", ipRange: "169.254.11.1/30", linkedVpnTunnel: tunnel("tunnel-1") },

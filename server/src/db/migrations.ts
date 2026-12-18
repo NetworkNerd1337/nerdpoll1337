@@ -389,4 +389,13 @@ ALTER TABLE routing_peers_new RENAME TO routing_peers;
 CREATE INDEX routing_peers_device ON routing_peers (device_id);
 `,
   },
+  {
+    id: 6,
+    name: "The cloud side's AS on cloud BGP sessions",
+    sql: `
+-- The AS of the cloud side of a BGP session (an AWS, Azure, or GCP gateway or router), so a
+-- polled router's BGP peer can be matched to it (hybrid links). NULL for a polled device's peers.
+ALTER TABLE routing_peers ADD COLUMN local_as INTEGER;
+`,
+  },
 ];
