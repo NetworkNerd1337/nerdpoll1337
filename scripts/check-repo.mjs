@@ -1,0 +1,127 @@
+// Repository checks that run in CI on every pull request.
+//
+// 1. Relative links in project Markdown point at a file or folder that exists,
+//    and a #anchor into a Markdown file names a real heading.
+// 2. CHANGELOG.md has a "## Unreleased" section.
+//
+// Node built-ins only, so it runs before any install step.
+
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const skipDirs = new Set(["node_modules", ".git", ".venv", "venv", "dist", "build"]);
+
+function markdownFiles(dir, found = []) {
+  for (const name of readdirSync(dir)) {
+    if (skipDirs.has(name)) continue;
+    const full = join(dir, name);
+    const info = statSync(full);
+    if (info.isDirectory()) markdownFiles(full, found);
+    else if (name.endsWith(".md")) found.push(full);
+  }
+  return found;
+}
+
+/** GitHub's heading anchor: lower case, punctuation dropped, spaces to hyphens. */
+export function slugify(heading) {
+  return heading
+    .trim()
+    .toLowerCase()
+    .replace(/<[^>]+>/g, "")
+    .replace(/[`*_~[\]()]/g, "")
+    .replace(/[^\p{L}\p{N}\s-]/gu, "")
+    .replace(/\s/g, "-");
+}
+
+/** Headings and inline links, skipping fenced code blocks and inline code. */
+export function parseMarkdown(text) {
+  const headingIds = new Set();
+  const seen = new Map();
+  const links = [];
+  let fence = null;
+  for (const rawLine of String(text).split(/\r?\n/)) {
+    const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(rawLine);
+    if (fenceMatch) {
+      if (fence === null) fence = fenceMatch[1][0];
+      else if (fenceMatch[1][0] === fence) fence = null;
+      continue;
+    }
+    if (fence !== null) continue;
+    const heading = /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(rawLine);
+    if (heading) {
+      const base = slugify(heading[1]);
+      const count = seen.get(base) ?? 0;
+      seen.set(base, count + 1);
+      headingIds.add(count === 0 ? base : `${base}-${count}`);
+    }
+    const line = rawLine.replace(/`[^`]*`/g, "");
+    for (const match of line.matchAll(/!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g)) {
+      links.push(match[1]);
+    }
+  }
+  return { headingIds, links };
+}
+
+export function linkProblems(repoRoot) {
+  const problems = [];
+  const cache = new Map();
+  const parsed = (file) => {
+    if (!cache.has(file)) cache.set(file, parseMarkdown(readFileSync(file, "utf8")));
+    return cache.get(file);
+  };
+  for (const file of markdownFiles(repoRoot)) {
+    const where = relative(repoRoot, file);
+    for (const target of parsed(file).links) {
+      if (/^[a-z][a-z0-9+.-]*:/i.test(target)) continue;
+      const [pathPart, anchor] = target.split("#", 2);
+      let decoded;
+      try {
+        decoded = decodeURIComponent(pathPart);
+      } catch {
+        problems.push(`${where}: bad link ${target}`);
+        continue;
+      }
+      const dest = decoded === "" ? file : resolve(dirname(file), decoded);
+      if (!existsSync(dest)) {
+        problems.push(`${where}: link ${target} points at a missing path`);
+        continue;
+      }
+      if (anchor && dest.endsWith(".md") && !parsed(dest).headingIds.has(anchor.toLowerCase())) {
+        problems.push(`${where}: link ${target} names a heading that does not exist`);
+      }
+    }
+  }
+  return problems;
+}
+
+export function changelogProblems(repoRoot) {
+  const file = join(repoRoot, "CHANGELOG.md");
+  if (!existsSync(file)) return ["CHANGELOG.md is missing."];
+  if (!/^## Unreleased\s*$/m.test(readFileSync(file, "utf8"))) {
+    return ["CHANGELOG.md has no '## Unreleased' section."];
+  }
+  return [];
+}
+
+function selfCheck() {
+  if (slugify("Technology stack") !== "technology-stack") throw new Error("self-check: slug");
+  if (slugify("Ruleset on `main`.") !== "ruleset-on-main") throw new Error("self-check: slug punctuation");
+  const sample = "# A\n## A\n[x](b.md#a-1)\n```\n[skip](nope.md)\n```\n`[skip](nope2.md)`\n";
+  const { headingIds, links } = parseMarkdown(sample);
+  if (!headingIds.has("a") || !headingIds.has("a-1")) throw new Error("self-check: duplicate headings");
+  if (links.length !== 1 || links[0] !== "b.md#a-1") throw new Error("self-check: links in code were read");
+}
+
+const invoked = Boolean(process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url));
+if (invoked) {
+  selfCheck();
+  const problems = [...linkProblems(root), ...changelogProblems(root)];
+  if (problems.length > 0) {
+    console.error("Repository check failed:");
+    for (const problem of problems) console.error(`  ${problem}`);
+    process.exit(1);
+  }
+  console.log("Markdown links resolve and CHANGELOG.md has an Unreleased section.");
+}

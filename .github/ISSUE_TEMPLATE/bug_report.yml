@@ -1,0 +1,82 @@
+name: Bug report
+description: Something in NerdPoll failed or behaved differently than the docs say.
+title: "[Bug]: "
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: A short description of the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What you did, in order.
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected versus actual behavior
+      description: What you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: NerdPoll version
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Discovery source
+      description: Where the problem shows up.
+      multiple: true
+      options:
+        - Terrestrial network (SNMP, SSH, CDP, LLDP, ...)
+        - AWS
+        - Azure
+        - GCP
+        - Other cloud
+        - Output to NerdGram1337
+        - Scheduling or polling engine
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Install method
+      description: How you run NerdPoll.
+      options:
+        - Docker
+        - From source
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: OS and environment
+      description: Optional. Host OS, and the device platform or cloud region involved.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or output
+      description: Optional. Paste a redacted log excerpt.
+      render: text
+  - type: checkboxes
+    id: redacted
+    attributes:
+      label: Privacy
+      options:
+        - label: I removed credentials, tokens, SNMP communities, cloud account and subscription IDs, and private IPs I don't want public
+          required: true

@@ -1,0 +1,31 @@
+# Dependencies and build output
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+dist/
+build/
+coverage/
+.cache/
+*.tgz
+
+# Local secrets and credentials. NerdPoll handles device and cloud credentials;
+# none of them belong in git.
+.env
+.env.*
+!.env.example
+.npmrc
+*.pem
+*.key
+*.pfx
+*.p12
+credentials*.json
+*service-account*.json
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+*.log
+.idea/
+.vscode/

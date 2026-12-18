@@ -1,0 +1,26 @@
+title: "[Question]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ask how to use NerdPoll. Bugs and feature requests still belong in Issues.
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: What are you trying to do?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: NerdPoll version
+      placeholder: 0.1.0
+  - type: dropdown
+    id: install
+    attributes:
+      label: Install method
+      options:
+        - Docker
+        - From source
+        - Not sure

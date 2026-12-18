@@ -1,0 +1,7 @@
+# Workflow, supply-chain, and package-manifest changes need the maintainer.
+# A ruleset has to require a review from code owners before this file is enforced.
+# Add each package manifest here when the stack lands (for example package.json or pyproject.toml).
+
+/.github/ @NetworkNerd1337
+/scripts/allowed-dependencies.json @NetworkNerd1337
+/scripts/check-supply-chain.mjs @NetworkNerd1337

@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # Repository checks that do not depend on the application stack.
+  # When the stack lands, add its install, lint, build, and test jobs here
+  # and list each one in `needs` under verify.
+  repo-checks:
+    name: repo checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Check supply-chain pins
+        run: node scripts/check-supply-chain.mjs
+
+      - name: Check repository docs and changelog
+        run: node scripts/check-repo.mjs
+
+  # The ruleset requires a check named exactly verify. It passes only when
+  # every job in `needs` succeeded, so new jobs never change the required name.
+  verify:
+    name: verify
+    needs: [repo-checks]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every job
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for result in $RESULTS; do
+            test "$result" = "success" || exit 1
+          done
