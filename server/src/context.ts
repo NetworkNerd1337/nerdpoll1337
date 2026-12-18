@@ -4,6 +4,7 @@ import { ConsumerStore } from "./consumers/store.js";
 import { CredentialStore } from "./credentials/store.js";
 import type { Database } from "./db/database.js";
 import { DeviceStore } from "./devices/store.js";
+import { systemResolver, type Resolver } from "./discovery/resolve.js";
 import { DiscoveryService } from "./discovery/service.js";
 import { netSnmpFactory, type SnmpClientFactory } from "./discovery/snmp.js";
 import { ssh2Runner, type SshRunner } from "./discovery/ssh.js";
@@ -37,7 +38,7 @@ export function createContext(
   config: AppConfig,
   db: Database,
   box: SecretBox,
-  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner } = {},
+  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver } = {},
 ): AppContext {
   const users = new UserStore(db, box);
   const sessions = new SessionStore(db, config);
@@ -59,6 +60,7 @@ export function createContext(
     settings,
     snmpFactory: seams.snmpFactory ?? netSnmpFactory,
     sshRunner: seams.sshRunner ?? ssh2Runner,
+    resolver: seams.resolver ?? systemResolver,
     onScanFinished: (run) => (run.status === "completed" ? consumers.afterScan(run.network_id) : undefined),
   });
   return { config, db, box, users, sessions, audit, credentials, mibs, networks, scans, devices, settings, consumers, discovery };

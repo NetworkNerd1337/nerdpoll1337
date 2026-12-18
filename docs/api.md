@@ -80,13 +80,18 @@ Find devices, 50 to a page, sorted by address:
 curl -s -b nerdpoll.cookies 'http://127.0.0.1:8790/api/devices?search=core&status=up&sort=ip&pageSize=50'
 ```
 
-The answer has `items`, `total`, `page`, `pageSize`, `pages`, and `vendors` (every vendor in the inventory, for a filter list). Each item has the device's `id`, `name`, `managementIp`, `hostname`, `sysName`, `sysDescr`, `sysObjectId`, `sysObjectName`, `sysLocation`, `sysContact`, `uptimeSeconds`, `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site`, `status`, `snmpVersion`, `snmpCredentialName`, `sshHostKey`, `networkId`, `networkName`, `interfaceCount`, `neighborCount`, `firstSeenAt`, `lastSeenAt`, and `lastPolledAt`.
+The answer has `items`, `total`, `page`, `pageSize`, `pages`, and `vendors` (every vendor in the inventory, for a filter list). Each item has the device's `id`, `name`, `managementIp`, `hostname`, `sysName`, `sysDescr`, `sysObjectId`, `sysObjectName`, `sysLocation`, `sysContact`, `uptimeSeconds`, `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site`, `status`, `polledVia` (`snmp`, or `ssh` for a device that answers only SSH), `snmpVersion`, `snmpCredentialName`, `sshHostKey`, `networkId`, `networkName`, `interfaceCount`, `neighborCount`, `firstSeenAt`, `lastSeenAt`, and `lastPolledAt`.
 
-One device, with its interfaces (each with its IPv4 addresses) and neighbors:
+One device, with its interfaces, neighbors, routing peers, and links:
 
 ```bash
 curl -s -b nerdpoll.cookies http://127.0.0.1:8790/api/devices/12
 ```
+
+- Each interface has `ipv4` and `ipv6`, lists of `{address, prefix}`.
+- Each neighbor has `protocol` (`cdp` or `lldp`), `source` (`snmp` or `ssh`), the remote name, interface, platform, and `remoteIp`, with `remoteIpSource`: empty when the neighbor reported the address, `arp` or `dns` when NerdPoll found it. `knownDeviceId` is set when NerdPoll polled the neighbor.
+- Each entry in `routingPeers` has `protocol` (`ospf` or `bgp`), `source`, `localInterface`, `localAddress`, `remoteAddress`, `remoteId` (the router ID), `remoteAs`, `state`, `up`, and `knownDeviceId`.
+- Each entry in `links` is a line NerdGram draws: `kind` (`cdp`, `lldp`, `ospf`, `bgp`, or `subnet`), `inferred`, `label`, `localInterface`, `remoteDeviceId` (or `null` for a device NerdPoll did not poll), `remoteName`, and `remoteInterface`.
 
 The inventory as CSV, with the same filters as the list:
 
@@ -207,7 +212,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/networks` | user | All networks. |
 | `GET /api/networks/:id` | user | One network. |
 | `POST /api/networks/validate-targets` | user | `{targets}`. Counts the addresses and lists lines it cannot read. |
-| `POST /api/networks` | admin | Create a network. |
+| `POST /api/networks` | admin | Create a network. It needs at least one id in `snmpCredentialIds`, or `sshDiscovery: true` with at least one id in `sshCredentialIds`. |
 | `PUT /api/networks/:id` | admin | Change a network. |
 | `DELETE /api/networks/:id` | admin | Delete a network. Its devices stay. |
 | `POST /api/networks/:id/scan` | scan | Start a scan. Answers `202`. |

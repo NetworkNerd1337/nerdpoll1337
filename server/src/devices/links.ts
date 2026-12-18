@@ -1,0 +1,201 @@
+import { roleFromCapabilities } from "../mibs/vendors.js";
+import { inSubnet, ipFamily, isLocalOnly, subnetOf } from "../discovery/ip.js";
+import type { InterfaceRow, NetworkData } from "./store.js";
+
+/**
+ * Links between devices, worked out from the neutral model. Consumers draw
+ * them; the device page lists them. In order of trust:
+ *
+ *   cdp, lldp  a neighbor the device reported. Drawn solid.
+ *   ospf, bgp  a routing adjacency that is up, between interfaces that share a
+ *              subnet. Drawn dashed (inferred): the adjacency is real, but a
+ *              switch NerdPoll does not see may sit between the two ends.
+ *   subnet     the only two polled devices with an address in a point-to-point
+ *              subnet (IPv4 /29 to /31, IPv6 /112 to /127). Drawn dashed.
+ *
+ * A pair of devices already joined by a more trusted link gets no weaker one.
+ */
+
+export type LinkKind = "cdp" | "lldp" | "ospf" | "bgp" | "subnet";
+
+export type ExternalEnd = { key: string; label: string; platform: string; role: string; ip: string };
+
+export type DerivedLink = {
+  kind: LinkKind;
+  a: { deviceId: number; interface: string };
+  b: { deviceId: number | null; interface: string; external?: ExternalEnd };
+  label: string;
+  inferred: boolean;
+};
+
+export const SUBNET_PREFIX = { 4: { min: 29, max: 31 }, 6: { min: 112, max: 127 } } as const;
+
+const PREFIXES: [RegExp, string][] = [
+  [/^(hundredgig(abit)?e(thernet)?|hu)(?=\d)/, "hundredgige"],
+  [/^(fortygig(abit)?e(thernet)?|fo)(?=\d)/, "fortygige"],
+  [/^(twentyfivegig(abit)?e(thernet)?|twe)(?=\d)/, "twentyfivegige"],
+  [/^(tengig(abit)?e(thernet)?|te)(?=\d)/, "tengige"],
+  [/^(gigabitethernet|gige|gi)(?=\d)/, "gige"],
+  [/^(fastethernet|fa)(?=\d)/, "fastethernet"],
+  [/^(ethernet|eth|et)(?=\d)/, "ethernet"],
+  [/^(port-channel|portchannel|po)(?=\d)/, "port-channel"],
+  [/^(vlan|vl)(?=\d)/, "vlan"],
+  [/^(loopback|lo)(?=\d)/, "loopback"],
+  [/^(management|mgmt|ma)(?=\d)/, "mgmt"],
+];
+
+/** A comparison key for interface names: GigabitEthernet1/0/1, Gi1/0/1, and gi1/0/1 match. */
+export function canonicalInterface(name: string): string {
+  let lower = name.trim().toLowerCase().replace(/\s+/g, "");
+  for (const [pattern, replacement] of PREFIXES) {
+    if (pattern.test(lower)) {
+      lower = lower.replace(pattern, replacement);
+      break;
+    }
+  }
+  return lower;
+}
+
+/** A device name from CDP or LLDP: drop a serial in parentheses and the domain. */
+export function shortName(name: string): string {
+  const trimmed = name.trim().replace(/\(.*\)$/, "").trim();
+  if (/^[\d.]+$/.test(trimmed) || trimmed.includes(":")) return trimmed;
+  return trimmed.split(".")[0] ?? trimmed;
+}
+
+type Address = { address: string; prefix: number };
+
+export function addressesOf(item: InterfaceRow): Address[] {
+  const parse = (text: string | undefined) => {
+    try {
+      return (JSON.parse(text || "[]") as Address[]).filter((entry) => entry && typeof entry.address === "string");
+    } catch {
+      return [];
+    }
+  };
+  return [...parse(item.ipv4), ...parse(item.ipv6)];
+}
+
+export function deriveLinks(data: NetworkData): DerivedLink[] {
+  const deviceIds = new Set(data.devices.map((device) => device.id));
+  const byIp = new Map<string, number>();
+  const byName = new Map<string, number>();
+  for (const row of data.devices) {
+    byIp.set(row.management_ip, row.id);
+    for (const key of [row.sys_name, row.hostname, shortName(row.sys_name)]) if (key) byName.set(key.toLowerCase(), row.id);
+  }
+  const interfacesByDevice = new Map<number, InterfaceRow[]>();
+  for (const item of data.interfaces) {
+    interfacesByDevice.set(item.device_id, [...(interfacesByDevice.get(item.device_id) ?? []), item]);
+    for (const entry of addressesOf(item)) if (!byIp.has(entry.address) && !isLocalOnly(entry.address)) byIp.set(entry.address, item.device_id);
+  }
+
+  /** The device's own spelling of an interface name, when it reported one that matches. */
+  const ownName = (deviceId: number, name: string): string => {
+    const key = canonicalInterface(name);
+    const match = (interfacesByDevice.get(deviceId) ?? []).find((item) => canonicalInterface(item.name) === key || canonicalInterface(item.descr) === key);
+    return match?.name || name;
+  };
+  /** The interface that holds an address, with the address's prefix. */
+  const holder = (deviceId: number, address: string) => {
+    for (const item of interfacesByDevice.get(deviceId) ?? []) {
+      const entry = addressesOf(item).find((own) => own.address === address);
+      if (entry) return { name: item.name, prefix: entry.prefix };
+    }
+    return undefined;
+  };
+  /** The interface whose subnet holds an address (not a host route such as a loopback). */
+  const facing = (deviceId: number, address: string) =>
+    (interfacesByDevice.get(deviceId) ?? []).find((item) =>
+      addressesOf(item).some((own) => own.prefix < (ipFamily(address) === 6 ? 128 : 32) && inSubnet(address, own.address, own.prefix)),
+    )?.name;
+
+  const links: DerivedLink[] = [];
+  const endKeys = new Set<string>();
+  const pairs = new Set<string>();
+  const pairKey = (a: number, b: number | string) => [String(a), String(b)].sort().join("~");
+  const add = (link: DerivedLink, remoteKey: number | string) => {
+    const ends = [`${link.a.deviceId}|${canonicalInterface(link.a.interface)}`, `${remoteKey}|${canonicalInterface(link.b.interface)}`].sort().join("~");
+    if (endKeys.has(ends)) return;
+    endKeys.add(ends);
+    pairs.add(pairKey(link.a.deviceId, remoteKey));
+    links.push(link);
+  };
+
+  // 1. CDP and LLDP neighbors.
+  for (const neighbor of data.neighbors) {
+    if (!deviceIds.has(neighbor.device_id) || !neighbor.local_interface || !neighbor.remote_interface) continue;
+    const remoteId =
+      (neighbor.remote_ip ? byIp.get(neighbor.remote_ip) : undefined) ??
+      byName.get(neighbor.remote_name.toLowerCase()) ??
+      byName.get(shortName(neighbor.remote_name).toLowerCase());
+    const localInterface = ownName(neighbor.device_id, neighbor.local_interface);
+    if (remoteId !== undefined) {
+      if (remoteId === neighbor.device_id) continue;
+      add(
+        { kind: neighbor.protocol, a: { deviceId: neighbor.device_id, interface: localInterface }, b: { deviceId: remoteId, interface: ownName(remoteId, neighbor.remote_interface) }, label: "", inferred: false },
+        remoteId,
+      );
+      continue;
+    }
+    const label = shortName(neighbor.remote_name) || neighbor.remote_ip || neighbor.remote_chassis_id;
+    if (!label) continue;
+    const external: ExternalEnd = {
+      key: label.toLowerCase(),
+      label,
+      platform: neighbor.remote_platform.slice(0, 120),
+      role: roleFromCapabilities(neighbor.remote_capabilities),
+      ip: neighbor.remote_ip,
+    };
+    add({ kind: neighbor.protocol, a: { deviceId: neighbor.device_id, interface: localInterface }, b: { deviceId: null, interface: neighbor.remote_interface, external }, label: "", inferred: false }, `x:${external.key}`);
+  }
+
+  // 2. OSPF and BGP adjacencies that are up.
+  for (const peer of data.routingPeers) {
+    if (!peer.up || !deviceIds.has(peer.device_id) || !peer.remote_address) continue;
+    const localInterface = facing(peer.device_id, peer.remote_address) ?? (peer.local_interface || undefined);
+    if (!localInterface) continue;
+    const label = peer.protocol === "ospf" ? "OSPF" : `BGP${peer.remote_as ? ` AS ${peer.remote_as}` : ""}`;
+    const remoteId = byIp.get(peer.remote_address);
+    if (remoteId !== undefined) {
+      if (remoteId === peer.device_id || pairs.has(pairKey(peer.device_id, remoteId))) continue;
+      const remote = holder(remoteId, peer.remote_address);
+      if (!remote || remote.prefix >= (ipFamily(peer.remote_address) === 6 ? 128 : 32)) continue;
+      add({ kind: peer.protocol, a: { deviceId: peer.device_id, interface: localInterface }, b: { deviceId: remoteId, interface: remote.name }, label, inferred: true }, remoteId);
+      continue;
+    }
+    const key = peer.remote_address.toLowerCase();
+    if (pairs.has(pairKey(peer.device_id, `x:${key}`))) continue;
+    const external: ExternalEnd = {
+      key,
+      label: peer.remote_address,
+      platform: peer.protocol === "bgp" ? `BGP peer${peer.remote_as ? `, AS ${peer.remote_as}` : ""}` : `OSPF neighbor${peer.remote_id ? `, router ID ${peer.remote_id}` : ""}`,
+      role: "router",
+      ip: peer.remote_address,
+    };
+    add({ kind: peer.protocol, a: { deviceId: peer.device_id, interface: localInterface }, b: { deviceId: null, interface: peer.remote_address, external }, label, inferred: true }, `x:${key}`);
+  }
+
+  // 3. Point-to-point subnets shared by exactly two polled devices.
+  const subnets = new Map<string, { deviceId: number; interface: string }[]>();
+  for (const item of data.interfaces) {
+    if (!deviceIds.has(item.device_id)) continue;
+    for (const entry of addressesOf(item)) {
+      const family = ipFamily(entry.address);
+      if (family === 0 || isLocalOnly(entry.address)) continue;
+      const range = SUBNET_PREFIX[family];
+      if (entry.prefix < range.min || entry.prefix > range.max) continue;
+      const key = subnetOf(entry.address, entry.prefix);
+      const list = subnets.get(key) ?? [];
+      if (!list.some((own) => own.deviceId === item.device_id)) list.push({ deviceId: item.device_id, interface: item.name });
+      subnets.set(key, list);
+    }
+  }
+  for (const [key, members] of subnets) {
+    if (members.length !== 2) continue;
+    const [a, b] = members as [{ deviceId: number; interface: string }, { deviceId: number; interface: string }];
+    if (pairs.has(pairKey(a.deviceId, b.deviceId))) continue;
+    add({ kind: "subnet", a, b, label: `subnet ${key}`, inferred: true }, b.deviceId);
+  }
+  return links;
+}

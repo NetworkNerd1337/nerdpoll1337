@@ -1,0 +1,245 @@
+import { isIP } from "node:net";
+import type { ArpEntry, InterfaceSnapshot, RoutingPeerSnapshot } from "./collect.js";
+import { canonicalIp, isLocalOnly, normalizeMac } from "./ip.js";
+
+/**
+ * Parsers for the CLI output NerdPoll reads over SSH when a device answers
+ * SSH but not SNMP, or to add routing neighbors. Each parser keeps what it
+ * recognizes and ignores the rest, so extra columns or lines in a newer
+ * release do not break it. Parsers never throw on odd input.
+ */
+
+const MAC_TOKEN = /^(?:[0-9a-f]{4}[.-][0-9a-f]{4}[.-][0-9a-f]{4}|(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2})$/i;
+
+function lines(text: string): string[] {
+  return text.replace(/\r/g, "").split("\n");
+}
+
+function blankInterface(ifIndex: number, name: string): InterfaceSnapshot {
+  return { ifIndex, name, descr: name, alias: "", type: null, mtu: null, speedMbps: null, mac: "", adminStatus: "", operStatus: "", ipv4: [], ipv6: [] };
+}
+
+function addAddress(item: InterfaceSnapshot, text: string): void {
+  const match = /^([0-9a-fA-F:.]+)(?:\/(\d{1,3}))?$/.exec(text.trim());
+  if (!match) return;
+  const family = isIP(match[1]!);
+  if (family === 0) return;
+  const address = family === 6 ? canonicalIp(match[1]!) : match[1]!;
+  if (isLocalOnly(address)) return;
+  const prefix = match[2] ? Number(match[2]) : family === 4 ? 32 : 128;
+  const list = family === 4 ? item.ipv4 : item.ipv6;
+  if (!list.some((own) => own.address === address)) list.push({ address, prefix });
+}
+
+/**
+ * Cisco IOS, IOS-XE, and Arista EOS `show interfaces`; Cisco NX-OS `show interface`.
+ * A block starts at an unindented "<name> is <status>" line.
+ */
+export function parseShowInterfaces(text: string): InterfaceSnapshot[] {
+  const out: InterfaceSnapshot[] = [];
+  let current: InterfaceSnapshot | null = null;
+  for (const line of lines(text)) {
+    const head = /^(\S+) is (administratively down|up|down|deleted)(?:,\s*line protocol is (\w+))?/i.exec(line);
+    if (head) {
+      current = blankInterface(out.length + 1, head[1]!);
+      const status = head[2]!.toLowerCase();
+      current.adminStatus = status === "administratively down" ? "down" : "up";
+      current.operStatus = (head[3] ?? (status === "administratively down" ? "down" : status)).toLowerCase() === "up" ? "up" : "down";
+      out.push(current);
+      continue;
+    }
+    if (!current) continue;
+    const admin = /^\s*admin state is (up|down)/i.exec(line);
+    if (admin) current.adminStatus = admin[1]!.toLowerCase();
+    const mac = /address(?: is|:)\s*([0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4}|(?:[0-9a-f]{2}:){5}[0-9a-f]{2})/i.exec(line);
+    if (mac && !current.mac) current.mac = normalizeMac(mac[1]!);
+    const description = /^\s*Description:\s*(.+)$/.exec(line);
+    if (description) current.alias = description[1]!.trim();
+    const v4 = /Internet [Aa]ddress is ([\d.]+\/\d+)/.exec(line);
+    if (v4) addAddress(current, v4[1]!);
+    const mtu = /MTU (\d+) bytes/.exec(line);
+    if (mtu) current.mtu = Number(mtu[1]);
+    const bw = /BW (\d+) Kbit/.exec(line);
+    if (bw) current.speedMbps = Math.round(Number(bw[1]) / 1000);
+  }
+  return out;
+}
+
+/** Junos `show interfaces terse`. Addresses on unit 0 are kept on the physical port, which LLDP names. */
+export function parseJunosTerse(text: string): InterfaceSnapshot[] {
+  const byName = new Map<string, InterfaceSnapshot>();
+  let last: InterfaceSnapshot | null = null;
+  for (const line of lines(text)) {
+    if (!line.trim() || /^Interface\s+Admin/i.test(line)) continue;
+    const tokens = line.trim().split(/\s+/);
+    if (/^\s/.test(line)) {
+      // A continuation line: "inet6 2001:db8::1/64" for the interface above.
+      const address = tokens.find((token) => isIP(token.split("/")[0]!) !== 0);
+      if (last && address) addAddress(last, address);
+      continue;
+    }
+    const [name = "", admin = "", link = ""] = tokens;
+    if (!/^(up|down)$/i.test(admin)) continue;
+    const unit = /^(.+)\.0$/.exec(name);
+    let item = byName.get(unit && byName.has(unit[1]!) ? unit[1]! : name);
+    if (!item) {
+      item = blankInterface(byName.size + 1, name);
+      item.adminStatus = admin.toLowerCase();
+      item.operStatus = link.toLowerCase() === "up" ? "up" : "down";
+      byName.set(name, item);
+    }
+    last = item;
+    // The Local column; a loopback prints no prefix length.
+    const address = tokens.slice(3).find((token) => isIP(token.split("/")[0]!) !== 0);
+    if (address) addAddress(item, address);
+  }
+  return [...byName.values()];
+}
+
+/**
+ * Huawei VRP and H3C Comware `display ip interface brief`: a name, an address
+ * (with /prefix on VRP), and Physical and Protocol states.
+ */
+export function parseDisplayIpBrief(text: string): InterfaceSnapshot[] {
+  const out: InterfaceSnapshot[] = [];
+  for (const line of lines(text)) {
+    const tokens = line.trim().split(/\s+/);
+    if (tokens.length < 3 || /^Interface$/i.test(tokens[0]!)) continue;
+    const address = tokens.find((token) => isIP(token.split("/")[0]!) === 4);
+    const states = tokens.filter((token) => /^\*?(up|down)(\(s\))?$/i.test(token)).map((token) => (/up/i.test(token) ? "up" : "down"));
+    if (!address || states.length === 0) continue;
+    const item = blankInterface(out.length + 1, tokens[0]!);
+    item.adminStatus = /\*down/i.test(line) ? "down" : "up";
+    item.operStatus = states[states.length > 1 ? 1 : 0]!;
+    addAddress(item, address);
+    out.push(item);
+  }
+  return out;
+}
+
+/** Any ARP table: each line with an IPv4 address and a MAC address is one entry, in whatever column order. */
+export function parseArp(text: string): ArpEntry[] {
+  const out: ArpEntry[] = [];
+  for (const line of lines(text)) {
+    const tokens = line.trim().split(/[\s,]+/);
+    const ip = tokens.find((token) => isIP(token) === 4);
+    const macToken = tokens.find((token) => MAC_TOKEN.test(token));
+    if (!ip || !macToken) continue;
+    const iface = tokens
+      .toReversed()
+      .find((token) => token !== ip && token !== macToken && /[A-Za-z]/.test(token) && /\d/.test(token) && !/^\d+:\d+/.test(token) && !/^(ARPA|D-\d+)$/i.test(token));
+    out.push({ ip, mac: normalizeMac(macToken), interface: iface ?? "" });
+  }
+  return out;
+}
+
+const OSPF_STATE = /^(FULL|2WAY|2-WAY|INIT|EXSTART|EXCHANGE|LOADING|DOWN|ATTEMPT)/i;
+
+/**
+ * Cisco and Arista `show ip ospf neighbor` (Neighbor ID first, then Address)
+ * and Junos `show ospf neighbor` (Address first, then ID).
+ */
+export function parseOspfNeighbors(text: string): RoutingPeerSnapshot[] {
+  const out: RoutingPeerSnapshot[] = [];
+  let addressFirst = false;
+  for (const line of lines(text)) {
+    if (/^\s*Address\s+Interface\s+State/i.test(line)) addressFirst = true;
+    const tokens = line.trim().split(/\s+/);
+    const ips = tokens.filter((token) => isIP(token) === 4);
+    const stateToken = tokens.find((token) => OSPF_STATE.test(token));
+    if (ips.length < 2 || !stateToken) continue;
+    const [firstIp, secondIp] = ips as [string, string];
+    const iface = tokens.toReversed().find((token) => isIP(token) === 0 && /[A-Za-z]/.test(token) && /\d/.test(token) && !OSPF_STATE.test(token)) ?? "";
+    const state = stateToken.split("/")[0]!;
+    out.push({
+      protocol: "ospf",
+      source: "ssh",
+      localInterface: iface,
+      localAddress: "",
+      remoteAddress: addressFirst ? firstIp : secondIp,
+      remoteId: addressFirst ? secondIp : firstIp,
+      remoteAs: null,
+      state: state.toUpperCase() === "2WAY" ? "2-Way" : state[0]!.toUpperCase() + state.slice(1).toLowerCase(),
+      up: /^(FULL|2WAY|2-WAY)/i.test(state),
+    });
+  }
+  return out;
+}
+
+const BGP_STATE = /^(Established|Establ|Estab|Idle|Active|Connect|OpenSent|OpenConfirm)/i;
+
+/**
+ * Cisco IOS, IOS-XE, NX-OS, and Arista EOS `show ip bgp summary`; Junos `show bgp summary`.
+ * A peer line starts with the peer's address. Cisco prints a prefix count
+ * where Junos and EOS print the state, so a number in the last column means Established.
+ */
+export function parseBgpSummary(text: string): RoutingPeerSnapshot[] {
+  const out: RoutingPeerSnapshot[] = [];
+  for (const line of lines(text)) {
+    const tokens = line.trim().split(/\s+/);
+    if (tokens.length < 3 || isIP(tokens[0]!) === 0) continue;
+    const ciscoStyle = tokens[1] === "4" && tokens.length >= 9;
+    const as = Number(ciscoStyle ? tokens[2] : tokens[1]);
+    if (!Number.isInteger(as) || as <= 0) continue;
+    const stateToken = tokens.slice(3).find((token) => BGP_STATE.test(token));
+    const lastNumeric = /^\d+$/.test(tokens.at(-1) ?? "");
+    let state = stateToken ?? (ciscoStyle && lastNumeric ? "Established" : (tokens.at(-1) ?? ""));
+    if (/^Estab/i.test(state)) state = "Established";
+    const address = isIP(tokens[0]!) === 6 ? canonicalIp(tokens[0]!) : tokens[0]!;
+    out.push({ protocol: "bgp", source: "ssh", localInterface: "", localAddress: "", remoteAddress: address, remoteId: "", remoteAs: as, state, up: state === "Established" });
+  }
+  return out;
+}
+
+export type VersionFacts = { platform: string; vendor: string; osVersion: string; hostname: string; model: string; serial: string };
+
+const PLATFORMS: { pattern: RegExp; platform: string; vendor: string }[] = [
+  { pattern: /Cisco Nexus|NX-OS/i, platform: "Cisco NX-OS", vendor: "Cisco" },
+  { pattern: /Cisco IOS XR|IOS-XR/i, platform: "Cisco IOS-XR", vendor: "Cisco" },
+  { pattern: /IOS[ -]XE|IOSXE/i, platform: "Cisco IOS-XE", vendor: "Cisco" },
+  { pattern: /Cisco IOS Software|Internetwork Operating System/i, platform: "Cisco IOS", vendor: "Cisco" },
+  { pattern: /^Arista |Arista Networks EOS|Software image version/im, platform: "Arista EOS", vendor: "Arista Networks" },
+  { pattern: /^Junos:|JUNOS/m, platform: "Junos", vendor: "Juniper Networks" },
+  { pattern: /Comware/i, platform: "H3C Comware", vendor: "H3C" },
+  { pattern: /Huawei Versatile Routing Platform|VRP \(R\) software/i, platform: "Huawei VRP", vendor: "Huawei" },
+];
+
+function first(text: string, patterns: RegExp[]): string {
+  for (const pattern of patterns) {
+    const value = pattern.exec(text)?.[1]?.trim();
+    if (value) return value.replace(/,$/, "");
+  }
+  return "";
+}
+
+/** Platform, version, host name, model, and serial number from version output (plus any extra identity output). Empty platform when unknown. */
+export function parseVersion(text: string): VersionFacts {
+  const clean = text.replace(/\r/g, "");
+  const known = PLATFORMS.find((entry) => entry.pattern.test(clean));
+  const facts: VersionFacts = { platform: known?.platform ?? "", vendor: known?.vendor ?? "", osVersion: "", hostname: "", model: "", serial: "" };
+  facts.hostname = first(clean, [/^(\S+) uptime is /m, /^\s*Device name:\s*(\S+)/m, /^Hostname:\s*(\S+)/m, /^FQDN:\s*(\S+)/m, /^\s*sysname\s+(\S+)/m]);
+  facts.osVersion = first(clean, [
+    /^Junos:\s*(\S+)/m,
+    /Software image version:\s*(\S+)/,
+    /NXOS:\s*version\s+(\S+)/i,
+    /system:\s+version\s+(\S+)/i,
+    /Comware Software, Version ([\w.]+)/i,
+    /VRP \(R\) software, Version ([\w.]+)/i,
+    /Version\s+([\w.()-]+)/,
+  ]);
+  facts.model = first(clean, [
+    /^Model:\s*(\S+)/m,
+    /^Arista (\S+)/m,
+    /^\s*Model [Nn]umber\s*:\s*(\S+)/m,
+    /cisco (Nexus\S*\s\S+|N\dK-\S+) [Cc]hassis/,
+    /^[Cc]isco (\S+) \(.+\) processor/m,
+    /^(?:HUAWEI|H3C) (?!Comware|Versatile)(\S+)/m,
+  ]);
+  facts.serial = first(clean, [
+    /^\s*System [Ss]erial [Nn]umber\s*:\s*(\S+)/m,
+    /^Serial number:\s*(\S+)/m,
+    /Processor [Bb]oard ID (\S+)/,
+    /^Chassis\s+(?:REV \S+\s+\S+\s+)?([A-Z0-9]{6,})\s/m,
+  ]);
+  return facts;
+}

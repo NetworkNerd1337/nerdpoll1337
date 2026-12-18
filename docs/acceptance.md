@@ -65,7 +65,9 @@ Open `http://127.0.0.1:8795`. Set `LAB_PORT` for another port, `LAB_NERDGRAM_POR
 | SNMPv2c community | `placeholder-lab` (any SNMPv3 user and passphrases also answer) |
 | HQ targets | `192.0.2.0/24`: core1, dist1, dist2, access1, access2, ups1 (`.250`), fw1. core1 also reports a neighbor at `203.0.113.1`, outside the scope. |
 | Branch targets | `198.51.100.0/28` and `198.51.100.20`: br-rtr1, br-sw1, br-ap1. br-ap1 stops answering 5 seconds after its first poll. |
-| Edge target | `203.0.113.10`: edge1. It reports no neighbors over SNMP. Over SSH, with any credential, it reports upstream.example.net at `203.0.113.9` and presents a fixed host key, for SSH fallback and **Forget host key**. Every other address refuses SSH. |
+| Edge target | `203.0.113.10`: edge1. It reports no neighbors over SNMP. Over SSH, with any credential, it reports upstream.example.net at `203.0.113.9` and presents a fixed host key, for SSH fallback and **Forget host key**. Every other address but wan-sw3 refuses SSH. |
+| WAN targets | `198.51.100.65`, `198.51.100.74`, `198.51.100.83`, and `wan-dual.example.com`, crawl scope `198.51.100.64/26` and `2001:db8:66::/64`. wan-rtr1 (`.65`, also answering on `.69`) has an OSPF neighbor wan-rtr2 (`.70`), a BGP peer `203.0.113.45` in AS 64500, wan-fw1 (`.74`) on a /30, and LLDP neighbors wan-sw1 and wan-sw2 that report no address: wan-sw1's MAC is `198.51.100.81` in wan-rtr1's ARP table, and wan-sw2.example.com resolves to `198.51.100.82`. wan-rtr2 has an LLDP neighbor v6-sw1 at `2001:db8:66::10`. wan-sw3 (`.83`) answers only SSH, as Junos. |
+| DNS | The lab resolves names from a table, never from DNS: `wan-sw2.example.com` is `198.51.100.82`, and `wan-dual.example.com` is `198.51.100.90` (silent) and `2001:db8:66::20` (an IPv6-only switch). Other names do not resolve. |
 | NerdGram | `http://127.0.0.1:8796`. The token `placeholder-lab-token` has the read-write scope. `placeholder-lab-readonly` has the read scope, and NerdGram refuses its uploads. |
 
 ## Sign-in and first run
@@ -92,6 +94,7 @@ Open `http://127.0.0.1:8795`. Set `LAB_PORT` for another port, `LAB_NERDGRAM_POR
 | D6 | **Edit** on a device saves role and site; a later scan keeps them. | routes › PATCH and DELETE /api/devices/:id |
 | D7 | **Delete** on a device asks first, then returns to **Devices** without an error. A device that still answers comes back on the next scan. | routes › PATCH and DELETE /api/devices/:id |
 | D8 | **Forget host key** clears a pinned SSH key. | discovery › adds SSH neighbors in fallback mode and refuses a changed host key |
+| D9 | After the WAN scan, wan-rtr1's page lists its OSPF and BGP neighbors under **Routing peers** (the OSPF one links to wan-rtr2), and under **Links** an OSPF link to wan-rtr2, a `BGP AS 64500` link to `203.0.113.45`, and a `subnet 198.51.100.72/30` link to wan-fw1, each marked inferred, beside a solid LLDP link to wan-sw1. | reach › collects OSPF and BGP neighbors, crawls OSPF neighbors, and draws OSPF, BGP, and subnet links; reach › draws no subnet link for a LAN, a loopback, or a pair CDP or LLDP already joins |
 
 ## Networks and scans
 
@@ -100,6 +103,7 @@ Open `http://127.0.0.1:8795`. Set `LAB_PORT` for another port, `LAB_NERDGRAM_POR
 | N1 | **Add network** and **Edit** save a network with targets, exclusions, credentials, SSH mode, crawl, and a schedule. Bad targets are listed under the field before saving. | discovery › validates networks; routes › PUT and DELETE /api/networks/:id; targets › * |
 | N2 | The form keeps what you typed while scans finish in the background, and Tab stays inside the form. | — |
 | N3 | **Scan now** starts a scan and opens its page. On a network that is already scanning, it opens the running scan instead of starting another. | discovery › discover devices; routes › POST /api/scans/:id/cancel |
+| N5 | A network with no SNMP credential and SSH discovery off is refused with `Choose at least one SNMP credential, or turn on SSH discovery for devices without SNMP.`; with SSH discovery on and no SSH credential, with `Choose an SSH credential, or turn SSH discovery off.` With both set it saves. An IPv6 /120 counts 255 addresses to probe. | reach › validates SSH discovery settings; reach › accepts small IPv6 blocks as targets and any IPv6 block as an exclusion or scope |
 | N4 | **Delete** on a network asks first; its devices stay in the inventory without a network. Deleting a network while it scans stops the scan. | routes › PUT and DELETE /api/networks/:id; routes › DELETE /api/networks/:id during a scan |
 | C1 | **Scans** lists runs newest first, filters by network, and pages with a choice of page size. | routes › POST /api/scans/:id/cancel |
 | C2 | A running scan's page updates its counters and log every 2 seconds. | — |
@@ -107,6 +111,9 @@ Open `http://127.0.0.1:8795`. Set `LAB_PORT` for another port, `LAB_NERDGRAM_POR
 | C4 | **Scan again** starts a new run of the same network and opens its page. | — |
 | C5 | With HQ crawl on and an empty scope, the log names `isp-edge.example.net (203.0.113.1)` as outside the crawl scope. | routes › logs the neighbors the crawl does not follow |
 | C6 | Scanning the branch twice marks br-ap1 `unreachable`, and the dashboard counts it. | discovery › marks devices unreachable when they stop answering |
+| C8 | Scanning WAN polls wan-sw3, which answers only SSH: the log says it was read with the `Juniper Junos commands`, and its page shows **Read by** `SSH only (no SNMP answer)`, its serial, its address from `show interfaces terse`, and its LLDP neighbor wan-sw2, linked. | reach › polls a device that answers only SSH, picking the command set from its version output; reach › falls back to display version, and skips an SSH host that is not a known network operating system; reach › uses the vendor's own neighbor command when SSH adds neighbors to an SNMP device |
+| C9 | The WAN log finds wan-sw1's address in the ARP table and wan-sw2's in DNS, and the crawl polls both. On wan-rtr1's page those neighbors show `found by ARP` and `found by DNS`. | reach › finds the address in the ARP table, then in DNS, and crawls to it |
+| C10 | The WAN log tries both addresses of `wan-dual.example.com`, and the device is listed at `2001:db8:66::20`. The crawl follows v6-sw1's IPv6 address, and its page shows the IPv6 address under the interface's addresses. | reach › tries every address a name resolves to, polls IPv6 targets, and crawls IPv6 neighbors in scope; reach › read IPv6 addresses, IPv6 management addresses, the ARP table, and BGP and OSPF neighbors |
 | C7 | No scan log, page, or API answer shows a community, passphrase, or password. | discovery › discover devices; config › stores secrets encrypted and never returns them |
 
 ## Credentials

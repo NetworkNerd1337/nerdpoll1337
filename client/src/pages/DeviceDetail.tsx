@@ -4,10 +4,12 @@ import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill, useBu
 import { del, errorText, get, patch, post } from "../lib/api";
 import { dateTime, duration, relativeTime, speed } from "../lib/format";
 import { useSession } from "../lib/session";
-import type { Device, DeviceInterface, DeviceNeighbor } from "../lib/types";
+import type { Device, DeviceInterface, DeviceLink, DeviceNeighbor, RoutingPeer } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
-type Detail = { device: Device; interfaces: DeviceInterface[]; neighbors: DeviceNeighbor[] };
+type Detail = { device: Device; interfaces: DeviceInterface[]; neighbors: DeviceNeighbor[]; routingPeers: RoutingPeer[]; links: DeviceLink[] };
+
+const LINK_KIND: Record<DeviceLink["kind"], string> = { cdp: "CDP", lldp: "LLDP", ospf: "OSPF", bgp: "BGP", subnet: "Shared subnet" };
 
 export function DeviceDetailPage() {
   const { id } = useParams();
@@ -21,8 +23,8 @@ export function DeviceDetailPage() {
 
   if (error && !data) return <Banner>{error}</Banner>;
   if (!data) return <Empty>Loading device…</Empty>;
-  const { device, interfaces, neighbors } = data;
-  const shown = onlyActive ? interfaces.filter((item) => item.operStatus === "up" || item.ipv4.length > 0) : interfaces;
+  const { device, interfaces, neighbors, routingPeers, links } = data;
+  const shown = onlyActive ? interfaces.filter((item) => item.operStatus === "up" || item.ipv4.length > 0 || item.ipv6.length > 0) : interfaces;
 
   const run = async (action: () => Promise<unknown>, done: string) => {
     setActionError("");
@@ -110,6 +112,8 @@ export function DeviceDetailPage() {
           <dl className="facts">
             <dt>Network</dt>
             <dd>{device.networkName || "—"}</dd>
+            <dt>Read by</dt>
+            <dd>{device.polledVia === "ssh" ? "SSH only (no SNMP answer)" : "SNMP"}</dd>
             <dt>SNMP</dt>
             <dd>
               {device.snmpVersion || "—"}
@@ -174,13 +178,101 @@ export function DeviceDetailPage() {
                       {item.knownDeviceId ? <Link to={`/devices/${item.knownDeviceId}`}>{item.remoteName || item.remoteIp}</Link> : item.remoteName || item.remoteChassisId || "—"}
                     </td>
                     <td>{item.remoteInterface || "—"}</td>
-                    <td className="mono">{item.remoteIp || "—"}</td>
+                    <td className="mono">
+                      {item.remoteIp || "—"}
+                      {item.remoteIpSource ? <div className="muted small">found by {item.remoteIpSource === "arp" ? "ARP" : "DNS"}</div> : null}
+                    </td>
                     <td className="small">{item.remotePlatform || "—"}</td>
                     <td>
                       <span className="pill">
                         {item.protocol.toUpperCase()} · {item.source.toUpperCase()}
                       </span>
                     </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <h2>Routing peers ({routingPeers.length})</h2>
+        </div>
+        {routingPeers.length === 0 ? (
+          <Empty>No OSPF or BGP neighbors were reported.</Empty>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Protocol</th>
+                  <th>Local interface</th>
+                  <th>Neighbor address</th>
+                  <th>Router ID</th>
+                  <th>AS</th>
+                  <th>State</th>
+                  <th>Learned by</th>
+                </tr>
+              </thead>
+              <tbody>
+                {routingPeers.map((item, index) => (
+                  <tr key={index}>
+                    <td>{item.protocol.toUpperCase()}</td>
+                    <td>{item.localInterface || "—"}</td>
+                    <td className="mono">{item.knownDeviceId ? <Link to={`/devices/${item.knownDeviceId}`}>{item.remoteAddress}</Link> : item.remoteAddress}</td>
+                    <td className="mono">{item.remoteId || "—"}</td>
+                    <td>{item.remoteAs ?? "—"}</td>
+                    <td>
+                      <StatusPill status={item.up ? "up" : "down"} /> <span className="small">{item.state}</span>
+                    </td>
+                    <td>
+                      <span className="pill">{item.source.toUpperCase()}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <h2>Links ({links.length})</h2>
+        </div>
+        <p className="muted small">
+          The links NerdGram draws for this device. CDP and LLDP links are solid. OSPF, BGP, and shared-subnet links are inferred and drawn dashed: a device
+          NerdPoll does not see may sit between the two ends.
+        </p>
+        {links.length === 0 ? (
+          <Empty>No links.</Empty>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Kind</th>
+                  <th>Local interface</th>
+                  <th>Other end</th>
+                  <th>Its interface</th>
+                  <th>Label</th>
+                </tr>
+              </thead>
+              <tbody>
+                {links.map((item, index) => (
+                  <tr key={index}>
+                    <td>
+                      <span className="pill">
+                        {LINK_KIND[item.kind]}
+                        {item.inferred ? " · inferred" : ""}
+                      </span>
+                    </td>
+                    <td>{item.localInterface}</td>
+                    <td>{item.remoteDeviceId ? <Link to={`/devices/${item.remoteDeviceId}`}>{item.remoteName}</Link> : item.remoteName}</td>
+                    <td>{item.remoteInterface}</td>
+                    <td className="small">{item.label || "—"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -206,7 +298,7 @@ export function DeviceDetailPage() {
                 <th>Description</th>
                 <th>Status</th>
                 <th>Speed</th>
-                <th>IPv4</th>
+                <th>Addresses</th>
                 <th>MAC</th>
               </tr>
             </thead>
@@ -220,7 +312,7 @@ export function DeviceDetailPage() {
                     <StatusPill status={item.adminStatus === "down" ? "disabled" : item.operStatus} />
                   </td>
                   <td>{speed(item.speedMbps)}</td>
-                  <td className="mono small">{item.ipv4.map((address) => `${address.address}/${address.prefix}`).join(", ") || "—"}</td>
+                  <td className="mono small">{[...item.ipv4, ...item.ipv6].map((address) => `${address.address}/${address.prefix}`).join(", ") || "—"}</td>
                   <td className="mono small">{item.mac || "—"}</td>
                 </tr>
               ))}

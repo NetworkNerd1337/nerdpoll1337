@@ -89,8 +89,8 @@ The scan completes and its log ends with `Done: 0 devices answered, 0 new.` Addr
 
 ### Some devices are missing
 
-- **Same device at two addresses.** NerdPoll records each device once, by its management address, then by serial number and sysObjectID, then by sysName and sysObjectID. The log says `same device as ..., already polled at ...`.
-- **Neighbors not followed.** Crawling is off by default, stays inside the **Crawl scope** (private ranges when empty), stops after **Hops from the targets**, and never enters an exclusion. A neighbor that reports no management address cannot be followed. The scan log names each neighbor it skipped and why: `not following 2 neighbors outside the crawl scope: ...` or `not following 1 excluded neighbor: ...`. Add the block to **Crawl scope** to follow them.
+- **Same device at two addresses.** NerdPoll records each device once, by its management address, then by serial number and sysObjectID, then by sysName and sysObjectID (a device read over SSH alone, which has no sysObjectID, by serial number, then name). The log says `same device as ..., already polled at ...`.
+- **Neighbors not followed.** Crawling is off by default, stays inside the **Crawl scope** (private ranges when empty), stops after **Hops from the targets**, and never enters an exclusion. A neighbor that reports no management address is looked up in the polling device's ARP table by its MAC, then in DNS by its name; the log says `reports no management address, is not in the ARP table, and does not resolve.` when both fail. Add a DNS record for it, or make sure the polling device has it in its ARP table (LLDP must advertise the chassis MAC). The scan log names each neighbor it skipped and why: `not following 2 neighbors outside the crawl scope: ...` or `not following 1 excluded neighbor: ...`. Add the block to **Crawl scope** to follow them.
 - **Too many addresses.** `The targets add up to ... addresses. One network can scan at most 65536.` Split the targets into more networks.
 - **Unreachable.** A known device that did not answer is marked **unreachable**, not removed, and only when its address was part of this scan.
 
@@ -100,8 +100,10 @@ The scan completes and its log ends with `Done: 0 devices answered, 0 new.` Addr
 | --- | --- |
 | `<address>: SNMP with <credential> failed: ...` | The device answered with an error for that credential. With SNMPv3, check the user name, the authentication and privacy protocols, and both passphrases against the device. NerdPoll tries the next credential. |
 | `DES privacy is turned off in this Node.js build. ...` | The credential uses SNMPv3 DES privacy, which Node.js 17 and later do not load by default. Change the device and the credential to AES. If you cannot, start NerdPoll with `NODE_OPTIONS=--openssl-legacy-provider`. |
-| `<name>: the name did not resolve.` | A host-name target did not resolve to an IPv4 address on the NerdPoll machine. Check DNS there (in Docker, inside the container). |
-| `Scan failed: ... The network has no SNMP credential. Add one to the network first.` | Edit the network and select at least one SNMP credential. |
+| `<name>: the name did not resolve, or every address it resolves to is excluded.` | A host-name target did not resolve on the NerdPoll machine, or all its addresses are in the exclusions. Check DNS there (in Docker, inside the container). |
+| `<name>: resolves to <a>, <b>; trying each until one answers.` | The name has more than one address. NerdPoll tries them in turn, IPv4 first, and stops at the first that answers. |
+| `<name>: none of its addresses answered.` | No address the name resolves to answered SNMP (or SSH, with SSH discovery on). |
+| `Scan failed: ... The network has no SNMP credential. Add one, or turn on SSH discovery with an SSH credential.` | Edit the network and select at least one SNMP credential, or turn on SSH discovery. |
 | `Scan failed: ... A stored secret cannot be decrypted with the current secret key. ...` | The encryption key changed. See [The encryption key](data-and-backups.md#the-encryption-key). |
 | `<address>: not following <n> neighbors outside the crawl scope: ...` | The device reported neighbors whose addresses are outside **Crawl scope**. Add their block to the scope to follow them. |
 | `<address>: not following <n> excluded neighbors: ...` | The neighbors' addresses are in the network's exclusions. Exclusions always win. |
@@ -116,10 +118,12 @@ The scan completes and its log ends with `Done: 0 devices answered, 0 new.` Addr
 | `The device presented a different SSH host key than the one stored. ...` | NerdPoll stops using SSH with this device until you act. If the key changed for a known reason (new device, new image, regenerated key), open the device and choose **Forget host key**; the next scan stores the new key. If not, find out why before you do. |
 | `SSH with <credential> failed: ... All configured authentication methods failed` | Wrong user name, password, or key, or the account is not allowed SSH. Test the credential on the Credentials page. |
 | `SSH with <credential> failed: ... ECONNREFUSED` or a timeout | SSH (TCP port 22) is closed or filtered on the way. |
-| `The command did not finish in 20 seconds.` | The device was slow to answer `show cdp neighbors detail` or `show lldp neighbors detail`, or the account landed in a menu or a pager instead of a command prompt. |
-| `SSH with <credential> found 0 neighbors.` | The sign-in worked, but the output had no neighbors NerdPoll recognises. Check that CDP or LLDP runs on the device, and that the commands are valid on its platform. |
+| `The command did not finish in 20 seconds.` | The device was slow to answer a command, or the account landed in a menu or a pager instead of a command prompt. |
+| `SSH with <credential> (<platform> commands) found 0 neighbors.` | The sign-in worked, but the output had no neighbors NerdPoll recognises. Check that CDP or LLDP runs on the device, and that the commands in [Command sets](discovery.md#command-sets) are valid on its platform. |
+| `<address>: signed in over SSH with <credential>, but neither show version nor display version names a network operating system NerdPoll knows. Skipped.` | SSH discovery reached something that is not a network device NerdPoll can read, such as a server. Exclude the address, or ignore the line. |
+| `<address>: no SNMP answer; signed in over SSH with <credential> and read it with the <platform> commands.` | SSH discovery polled a device that does not answer SNMP. Give it SNMP for a fuller poll if you can. |
 
-SSH runs only when the network's **SSH neighbor collection** asks for it: **When SNMP finds no neighbors** or **Always, in addition to SNMP**. See [SSH neighbor collection](discovery.md#ssh-neighbor-collection).
+SSH runs only when the network asks for it: **SSH neighbors for SNMP devices** set to **When SNMP finds no neighbors** or **Always, in addition to SNMP**, or **Poll devices that do not answer SNMP over SSH** ticked. An address where nothing listens on port 22 is skipped without a log line. See [SSH neighbor collection](discovery.md#ssh-neighbor-collection) and [SSH discovery](discovery.md#ssh-discovery).
 
 ### A scan waits or does not start
 

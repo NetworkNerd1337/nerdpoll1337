@@ -21,7 +21,7 @@ From a fresh install to a scanned network and a diagram in NerdGram, step by ste
 
 You need:
 
-- A machine that can reach your devices on UDP 161 (SNMP), and on TCP 22 if you want CDP and LLDP over SSH. NerdPoll only sends requests out. Devices never connect to it.
+- A machine that can reach your devices on UDP 161 (SNMP), and on TCP 22 if you want neighbors over SSH or devices that answer only SSH. NerdPoll only sends requests out. Devices never connect to it.
 - Docker with Compose, or Node.js 24 LTS (24.11.0 or later). See [Install](install.md).
 - A read-only SNMP account on your devices: an SNMPv3 user (preferred) or an SNMPv2c community. See [Prepare your devices](discovery.md#prepare-your-devices).
 - Optional: a running [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337) 3.2 or later, if you want diagrams.
@@ -106,7 +106,7 @@ Open **Users**, then **Add user**. Give people the **Viewer** role unless they n
 
 ## What next
 
-- Add the rest of your networks, and SSH credentials for devices that do not expose CDP or LLDP over SNMP. See [Discovering networks](discovery.md).
+- Add the rest of your networks, and SSH credentials for devices that do not expose CDP or LLDP over SNMP or do not run SNMP at all. See [Discovering networks](discovery.md).
 - Import vendor product MIBs so NerdPoll can name models. See [MIBs](discovery.md#mibs).
 - Put NerdPoll behind a TLS reverse proxy before others use it. See [Remote access](configuration.md#remote-access).
 - Set up backups of the data folder, including the encryption key. See [Data and backups](data-and-backups.md).

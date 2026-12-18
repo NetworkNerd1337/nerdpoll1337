@@ -20,7 +20,7 @@ NerdPoll is pre-release, at `0.1.0`, with no published release yet. See [Release
 
 Built and documented:
 
-- Terrestrial discovery: SNMP v2c and v3, CDP and LLDP over SNMP or SSH, neighbor crawling, and scans on demand or on a schedule. See [Discovering networks](discovery.md).
+- Terrestrial discovery: SNMP v2c and v3, devices that answer only SSH (Cisco, Arista, Juniper, Huawei, H3C), CDP and LLDP over SNMP or SSH, OSPF and BGP neighbors, IPv6, neighbor crawling with ARP and DNS lookups for neighbors without an address, inferred routed and subnet links, and scans on demand or on a schedule. See [Discovering networks](discovery.md).
 - The inventory of devices, interfaces, addresses, and neighbors, with search, filters, and CSV export.
 - Vendor and platform identification, built-in standard MIBs, and custom MIB import.
 - Users with administrator and viewer roles, a built-in admin, optional two-factor sign-in, and an audit log. See [Users](users.md).

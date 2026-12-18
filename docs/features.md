@@ -111,9 +111,13 @@ Select a device for everything NerdPoll knows about it.
 ![A device's page: identity, polling details, neighbors with links to known devices, and interfaces.](images/device-detail.png)
 
 - **Identity**: sysName, vendor, platform, version, model, serial, sysObjectID (with its MIB name when known), role, site, location, and contact.
-- **Polling**: the network, the SNMP version and credential that answered, uptime, when the device was first seen, last answered, and last polled, and the pinned SSH host key. **sysDescr** opens the device's full description.
-- **Neighbors**: CDP and LLDP neighbors, with the local and remote interfaces, the neighbor's address and platform, and how it was learned (`LLDP · SNMP`, `CDP · SSH`, and so on). A neighbor that NerdPoll also polled links to its page.
-- **Interfaces**: index, name, description, status, speed, IPv4 addresses, and MAC. **Only up or addressed** hides the rest.
+- **Polling**: the network, **Read by** (`SNMP`, or `SSH only (no SNMP answer)` for a device found by SSH discovery), the SNMP version and credential that answered, uptime, when the device was first seen, last answered, and last polled, and the pinned SSH host key. **sysDescr** opens the device's full description.
+- **Neighbors**: CDP and LLDP neighbors, with the local and remote interfaces, the neighbor's address and platform, and how it was learned (`LLDP · SNMP`, `CDP · SSH`, and so on). A neighbor that NerdPoll also polled links to its page. An address NerdPoll found itself, because the neighbor reported none, says `found by ARP` or `found by DNS`.
+- **Routing peers**: OSPF neighbors and BGP peers, with the local interface, the neighbor's address (linked when NerdPoll polled it), router ID, AS, state (up or down), and whether SNMP or SSH reported it.
+- **Links**: the lines NerdGram draws for this device: CDP and LLDP links, and inferred OSPF, BGP, and shared-subnet links, with the interface at each end and the label. See [Links](discovery.md#links).
+- **Interfaces**: index, name, description, status, speed, IPv4 and IPv6 addresses, and MAC. **Only up or addressed** hides the rest.
+
+![A router's routing peers (a BGP peer and an OSPF neighbor) and its links: two LLDP links, and inferred BGP, OSPF, and shared-subnet links.](images/device-links.png)
 
 Administrators can also:
 
@@ -130,11 +134,11 @@ Administrators can also:
 - **Scan now** starts a scan and opens it. If that network is already scanning, you go to the running scan instead.
 - **Add network**, **Edit**, and **Delete** are for administrators. Deleting a network stops its scan if one is running. Its devices stay in the inventory, without a network.
 
-The network form has the targets, the credentials to try, SNMP timing, SSH neighbor collection, neighbor crawling, and the schedule. As you type targets, it shows how many addresses they add up to.
+The network form has the targets, the credentials to try, SNMP timing, SSH neighbor collection and SSH discovery, neighbor crawling, and the schedule. As you type targets, it shows how many addresses they add up to.
 
 ![The network form: name, site, description, targets, exclusions, and the SNMP credentials to try.](images/network-form.png)
 
-![The rest of the network form: SNMP timing, SSH neighbor collection, neighbor crawl, and the schedule.](images/network-form-options.png)
+![The rest of the network form: SNMP timing, SSH neighbor collection and SSH discovery, and the neighbor crawl with its scope.](images/network-form-options.png)
 
 Every field is explained in [Discovering networks](discovery.md#2-define-a-network).
 
@@ -160,7 +164,7 @@ Open a scan for its counters (**Addresses probed**, **Devices answered**, **New 
 
 ![A finished scan's page: counters and the log.](images/scan-detail.png)
 
-The log names each device that answered, with its platform and how many interfaces and neighbors it has. It also lists names that did not resolve, credentials that failed for a reason other than silence, SSH results, neighbors followed by the crawl, neighbors the crawl did not follow because they are outside its scope or excluded, and devices marked unreachable. It never contains a secret.
+The log names each device that answered, with its platform and how many interfaces and neighbors it has. It also lists names that did not resolve (and the addresses tried for names with several), devices read over SSH alone and the command set used, neighbor addresses found by ARP or DNS, credentials that failed for a reason other than silence, SSH results, neighbors followed by the crawl, neighbors the crawl did not follow because they are outside its scope or excluded, and devices marked unreachable. It never contains a secret.
 
 Administrators can always start and cancel scans. Viewers can when **Settings & NerdGram** allows it.
 

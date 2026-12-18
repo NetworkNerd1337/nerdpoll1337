@@ -15,11 +15,14 @@ Administrators set up credentials and networks. Everyone can browse the results.
   - [Targets and exclusions](#targets-and-exclusions)
   - [SNMP](#snmp)
   - [SSH neighbor collection](#ssh-neighbor-collection)
+  - [SSH discovery](#ssh-discovery)
+  - [Command sets](#command-sets)
   - [Neighbor crawl](#neighbor-crawl)
   - [Schedule](#schedule)
 - [3. Scan](#3-scan)
 - [How a scan works](#how-a-scan-works)
 - [What NerdPoll reads](#what-nerdpoll-reads)
+  - [Links](#links)
 - [Vendor and platform](#vendor-and-platform)
 - [MIBs](#mibs)
 - [The inventory](#the-inventory)
@@ -31,7 +34,9 @@ NerdPoll only reads. Give it accounts that can only read.
 - **SNMPv3 (preferred)**: a user with the authPriv security level, SHA-256 or stronger authentication, AES privacy, and a read-only view that includes at least the system group, IF-MIB, IP-MIB, LLDP-MIB, CISCO-CDP-MIB (on Cisco), and ENTITY-MIB. Allow it only from NerdPoll's address with the device's SNMP access list.
 - **SNMPv2c**: a read-only community, also limited by an access list. SNMPv2c sends the community in clear text, so use it only where SNMPv3 is not available.
 - **LLDP or CDP** turned on, if you want links between devices. Many devices expose neighbors over SNMP (LLDP-MIB, CISCO-CDP-MIB). If yours do not, NerdPoll can read them over SSH.
-- **SSH (optional)**: an account that can run `show cdp neighbors detail` and `show lldp neighbors detail`, and nothing else if the platform allows it.
+- **SSH (optional)**: an account that can run read-only `show` (or, on Huawei and H3C, `display`) commands, and nothing else if the platform allows it. See [Command sets](#command-sets) for the commands each platform gets.
+- **ARP** (optional): for a neighbor that reports no management address, NerdPoll looks up its MAC in the polling device's ARP table (IP-MIB `ipNetToMediaTable` over SNMP). Include IP-MIB in the read view.
+- **OSPF and BGP** (optional): to see routing neighbors and draw routed links, include OSPF-MIB and BGP4-MIB in the read view.
 - **Firewalls**: allow UDP 161 from NerdPoll to the devices, and TCP 22 if you use SSH.
 
 ## 1. Add credentials
@@ -42,7 +47,7 @@ Open **Credentials** and add the sets your devices accept: **Add SNMP v2c**, **A
 | --- | --- |
 | SNMPv2c | **Name**, **Description**, **Community string**. |
 | SNMPv3 | **Name**, **Description**, **SNMPv3 user name**, **Security level** (authPriv, authNoPriv, noAuthNoPriv), **Authentication protocol** (SHA (SHA-1), SHA256, SHA384, SHA512, SHA224, MD5 (legacy)) and **Authentication passphrase**, **Privacy protocol** (AES-128, AES-256 (Blumenthal), AES-256 (Reeder / Cisco), DES (legacy)) and **Privacy passphrase**, and **Context** (usually empty). Passphrases need at least 8 characters. |
-| SSH | **Name**, **Description**, **SSH user name**, then a **Password**, a **Private key** (PEM or OpenSSH format), or both, and the **Key passphrase** if the key has one. Used only for CDP and LLDP. |
+| SSH | **Name**, **Description**, **SSH user name**, then a **Password**, a **Private key** (PEM or OpenSSH format), or both, and the **Key passphrase** if the key has one. Used to read neighbors from the CLI, and to poll devices that do not answer SNMP when the network turns on SSH discovery. |
 
 Secrets must use printable ASCII characters. A private key is checked when you save it: one that cannot be read with the passphrase given is refused.
 
@@ -79,21 +84,23 @@ Open **Networks**, then **Add network**. A network is a set of targets, the cred
 198.51.100.10-198.51.100.40
 203.0.113.5-9
 2001:db8::1
+2001:db8:20::/120
 core-sw1.example.com
 ```
 
 - A block from `/16` to `/32`. It must be written from its network address: `192.0.2.0/24`, not `192.0.2.7/24`. The network and broadcast addresses are skipped for blocks larger than `/31`.
 - A range, written in full (`198.51.100.10-198.51.100.40`) or with the last octet only (`203.0.113.5-9`).
-- A single IPv4 or IPv6 address. IPv6 blocks are too large to sweep, so list IPv6 devices one by one.
-- A host name, resolved to its first IPv4 address when the scan runs.
+- A single IPv4 or IPv6 address. IPv6 is written in any valid form and shown in its short form (`2001:db8::1`).
+- An IPv6 block from `/112` to `/128`, written from its network address (`2001:db8:20::/120`). The all-zeros address, the subnet-router anycast address, is skipped for blocks larger than `/127`. Larger IPv6 blocks are too big to sweep: list those devices one by one, or let the [neighbor crawl](#neighbor-crawl) find them.
+- A host name, resolved when the scan runs to every IPv4 and IPv6 address it has, IPv4 first. Each address is tried in turn until one answers. Addresses in the exclusions are skipped.
 
 One network covers at most 65,536 addresses. The form shows how many addresses the targets add up to as you type, and names any line it cannot read.
 
-**Exclusions** take the same forms and are never probed, not even by the [neighbor crawl](#neighbor-crawl).
+**Exclusions** take the same forms, plus IPv6 blocks of any size, and are never probed, not even by the [neighbor crawl](#neighbor-crawl).
 
 ### SNMP
 
-Tick the credentials to try, in order. For each address NerdPoll tries them one at a time and polls with the first that answers. Put the credential most of your devices use first: every wrong one costs a timeout on each address that does not accept it.
+Tick the credentials to try, in order. For each address NerdPoll tries them one at a time and polls with the first that answers. A network needs at least one SNMP credential unless [SSH discovery](#ssh-discovery) is on. Put the credential most of your devices use first: every wrong one costs a timeout on each address that does not accept it.
 
 | Field | Default | Range | What it does |
 | --- | --- | --- | --- |
@@ -106,34 +113,68 @@ An address that does not answer costs about **Timeout** × (**Retries** + 1) for
 
 ### SSH neighbor collection
 
-**When to use SSH**:
+**SSH neighbors for SNMP devices**:
 
 - **Never**: SNMP only.
-- **When SNMP finds no neighbors**: for a device that answered SNMP but reported no CDP or LLDP neighbors (common when those MIBs are not exposed), sign in over SSH and run `show cdp neighbors detail` and `show lldp neighbors detail`.
+- **When SNMP finds no neighbors**: for a device that answered SNMP but reported no CDP or LLDP neighbors (common when those MIBs are not exposed), sign in over SSH and run the platform's neighbor commands.
 - **Always, in addition to SNMP**: run them on every device that answered SNMP, and merge the results.
 
-Tick the SSH credentials to try. They are tried in order, on port 22, until one signs in. Each command has 20 seconds to finish. The output is read in the Cisco IOS, IOS-XE, NX-OS, and Arista EOS formats.
+Tick the SSH credentials to try. They are tried in order, on port 22, until one signs in. Each command has 20 seconds to finish. The commands come from the platform SNMP identified: see [Command sets](#command-sets).
 
-SSH adds neighbors to a device that answered SNMP. It does not discover a device on its own.
+The first SSH connection to a device, for neighbors or for SSH discovery, records its host key (`SHA256:...`), shown on the device's page. A later connection that presents a different key is refused and logged: `The device presented a different SSH host key than the one stored.` If the change is expected, for example after a replacement or a reinstall, an administrator chooses **Forget host key** on the device, and the next scan records the new key.
 
-The first SSH connection to a device records its host key (`SHA256:...`), shown on the device's page. A later connection that presents a different key is refused and logged: `The device presented a different SSH host key than the one stored.` If the change is expected, for example after a replacement or a reinstall, an administrator chooses **Forget host key** on the device, and the next scan records the new key.
+### SSH discovery
+
+**Poll devices that do not answer SNMP over SSH**: an address that no SNMP credential answers gets the SSH credentials instead, in order, each with 8 seconds to sign in. NerdPoll signs in and runs `show version`; if that is not a command on the device, `display version`. The output names the operating system, and NerdPoll runs that platform's [command set](#command-sets) to read the host name, model, serial number, interfaces and their addresses, neighbors, the ARP table (when the crawl is on), and OSPF and BGP neighbors.
+
+- A device found this way shows **Read by** `SSH only (no SNMP answer)` on its page. It has no sysObjectID, so its vendor and platform come from the version output.
+- An address that refuses or does not answer on port 22 is skipped quietly, the same as an address that does not answer SNMP.
+- A device whose version output names no operating system NerdPoll knows is logged and skipped: `<address>: signed in over SSH with <credential>, but neither show version nor display version names a network operating system NerdPoll knows. Skipped.`
+- With SSH discovery on, a network may have no SNMP credentials at all, for a network polled over SSH alone.
+
+> **Warning:** SSH discovery sends the credential to every address in the targets that answers on port 22 and not on SNMP. Use it only with targets you trust, prefer SSH keys over passwords, and keep the account read-only. See [Security](security.md#discovery).
+
+### Command sets
+
+Every command is read-only. NerdPoll picks the set from the platform name.
+
+| Platform | Identity | Interfaces | Neighbors | ARP | OSPF | BGP |
+| --- | --- | --- | --- | --- | --- | --- |
+| Cisco IOS and IOS-XE | `show version` | `show interfaces` | `show cdp neighbors detail`, `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbor` | `show ip bgp summary` |
+| Cisco NX-OS | `show version` | `show interface` | `show cdp neighbors detail`, `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbors` | `show ip bgp summary` |
+| Arista EOS | `show version`, `show hostname` | `show interfaces` | `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbor` | `show ip bgp summary` |
+| Juniper Junos | `show version`, `show chassis hardware` | `show interfaces terse` | `show lldp neighbors` | `show arp no-resolve` | `show ospf neighbor` | `show bgp summary` |
+| Huawei VRP | `display version`, `display current-configuration \| include sysname` | `display ip interface brief` | `display lldp neighbor` | `display arp` | — | — |
+| H3C and HPE Comware | `display version`, `display current-configuration \| include sysname` | `display ip interface brief` | `display lldp neighbor-information verbose` | `display arp` | — | — |
+| Any other platform | `show version` | — | `show cdp neighbors detail`, `show lldp neighbors detail` | — | — | — |
+
+A device that answered SNMP gets only the neighbor commands: its interfaces, ARP table, and OSPF and BGP neighbors come from SNMP. The other commands run only on devices polled over SSH alone, and the ARP command only when the crawl is on. Cisco IOS-XR uses the IOS and IOS-XE set.
+
+![The rest of the network form: SNMP timing, SSH neighbor collection and SSH discovery, and the neighbor crawl with its scope.](images/network-form-options.png)
 
 ### Neighbor crawl
 
-**Also poll CDP and LLDP neighbors whose management address is inside the crawl scope**: when a polled device reports a neighbor's management address, NerdPoll adds that address to the scan.
+**Also poll CDP, LLDP, OSPF, and BGP neighbors whose address is inside the crawl scope**: when a polled device reports a neighbor's management address, or an OSPF neighbor in the Full or 2-Way state, or an established BGP peer, NerdPoll adds that address to the scan.
 
 - **Hops from the targets** (1 to 5, default 2): how far from the original targets the crawl may go.
-- **Crawl scope**: the blocks a neighbor's address must be in. Left empty, the scope is the private ranges only (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`), so a neighbor's public or IPv6 address is not followed unless you add it (IPv6 as single addresses).
+- **Crawl scope**: the blocks a neighbor's address must be in, IPv4 or IPv6 of any size. Left empty, the scope is the private ranges only (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, and the IPv6 unique local block `fc00::/7`), so a neighbor's public address is not followed unless you add its block.
 - Exclusions always win, and an address is never probed twice in one scan.
 - The scan log says which neighbors were followed, and names those that were not because they are outside the crawl scope or excluded.
 
-The log says which neighbor led to each new address, for example `following LLDP neighbor dist1.example.com at 192.0.2.11.`
+The log says which neighbor led to each new address, for example `following LLDP neighbor dist1.example.com at 192.0.2.11.` or `following OSPF neighbor 198.51.100.70.`
+
+#### Neighbors without a management address
+
+Some devices advertise a neighbor's name and MAC address over CDP or LLDP but no management address, so there is nothing to crawl to. With the crawl on, NerdPoll looks the neighbor up:
+
+1. In the polling device's ARP table: the neighbor's chassis MAC (from LLDP) gives an address. For a device read over SNMP the table is IP-MIB `ipNetToMediaTable`; for one read over SSH alone, the platform's ARP command.
+2. Otherwise in DNS, by the name the neighbor advertised.
+
+The log says which worked, for example `198.51.100.65: LLDP neighbor wan-sw1.example.com reports no management address; its MAC 02:00:00:00:51:01 is 198.51.100.81 in the ARP table.`, or that neither did. The address found is shown on the device's page with `found by ARP` or `found by DNS`, and it must still be inside the crawl scope to be followed. DNS lookups use the NerdPoll machine's resolver (in Docker, the container's).
 
 ### Schedule
 
 Turn on **Scan on a schedule** and pick **How often**: every 15 minutes, 30 minutes, hour, 4 hours, 12 hours, day, or week.
-
-![The rest of the network form: SNMP timing, SSH neighbor collection, neighbor crawl, and the schedule.](images/network-form-options.png)
 
 NerdPoll checks for due networks every 30 seconds. A due network that is already scanning is skipped until its next interval. Scheduled scans show **Schedule** as their trigger. `NERDPOLL_SCHEDULER=off` stops all scheduled scans; on-demand scans still run.
 
@@ -147,10 +188,10 @@ NerdPoll checks for due networks every 30 seconds. A due network that is already
 
 1. NerdPoll expands the targets into addresses, removes the exclusions, and logs how many addresses it will probe.
 2. Up to **Hosts at once** addresses are probed in parallel. For each, the SNMP credentials are tried in order. An address where none answers is quiet in the log. A credential that fails for another reason, such as an authentication error, is logged by name.
-3. With the first credential that answers, NerdPoll reads the system group, the interface, address, and ENTITY tables, and the LLDP and CDP neighbor tables. A table that times out is skipped, and the rest is kept.
+3. With the first credential that answers, NerdPoll reads the system group, the interface, address, and ENTITY tables, the LLDP and CDP neighbor tables, and the OSPF and BGP neighbor tables (and the ARP table when the crawl is on). A table that times out is skipped, and the rest is kept. When no SNMP credential answers and [SSH discovery](#ssh-discovery) is on, NerdPoll tries SSH instead.
 4. If the network asks for it, SSH adds CDP and LLDP neighbors.
-5. NerdPoll matches the answer to a device it already knows: by address, else by serial number and sysObjectID, else by sysName and sysObjectID (unless the name is a factory default such as `switch` or `router`). A device that answers on two addresses in one scan is stored once, and the log says `same device as`.
-6. With the crawl on, neighbors inside the crawl scope join the queue. Neighbors outside it, or excluded, are named in the log and skipped.
+5. NerdPoll matches the answer to a device it already knows: by address, else by serial number and sysObjectID, else by sysName and sysObjectID (unless the name is a factory default such as `switch` or `router`). A device read over SSH alone has no sysObjectID, so it matches by address, then serial number, then name. A device that answers on two addresses in one scan is stored once, and the log says `same device as`.
+6. With the crawl on, neighbors that report no management address are looked up in the ARP table and in DNS, and neighbors and routing peers inside the crawl scope join the queue. Neighbors outside it, or excluded, are named in the log and skipped.
 7. When every address is done, each known device of this network whose address was probed and that did not answer is marked **unreachable**. It keeps its last data. A device whose address is no longer in the targets is left as it was.
 8. If a NerdGram connection sends after each scan, the network's diagram is sent. See [Sending diagrams to NerdGram](nerdgram.md).
 
@@ -165,10 +206,28 @@ For each device that answers SNMP:
 | Name, description, uptime, contact, location, sysObjectID, services | SNMPv2-MIB system group |
 | Interfaces: name, alias, type, MTU, speed, admin and operational status, MAC | IF-MIB `ifTable` and `ifXTable` |
 | IPv4 addresses and prefixes | IP-MIB `ipAddrTable` |
-| Neighbors | LLDP-MIB and CISCO-CDP-MIB, plus SSH when the network asks for it |
+| IPv6 addresses and prefixes | IP-MIB `ipAddressTable` (loopback and link-local addresses are left out) |
+| Neighbors | LLDP-MIB and CISCO-CDP-MIB, with IPv4 or IPv6 management addresses, plus SSH when the network asks for it |
+| ARP table, when the crawl is on | IP-MIB `ipNetToMediaTable` |
+| OSPF neighbors | OSPF-MIB `ospfNbrTable` |
+| BGP peers and the local AS | BGP4-MIB `bgpPeerTable` and `bgpLocalAs` |
 | Model and serial number | ENTITY-MIB |
 
-Every read is a GET or a walk. NerdPoll never sets an SNMP value, and over SSH it runs only the two `show` commands.
+Every read is a GET or a walk. NerdPoll never sets an SNMP value, and over SSH it runs only the read-only commands in [Command sets](#command-sets).
+
+### Links
+
+A device's page lists its **Links**: the lines NerdGram draws for it. They come from three sources, most trusted first, and a pair of devices already joined by a stronger source gets no weaker link.
+
+| Kind | Where it comes from | Drawn |
+| --- | --- | --- |
+| CDP and LLDP | A neighbor the device reported. | Solid. |
+| OSPF and BGP | An OSPF neighbor in the Full or 2-Way state, or an established BGP peer, labeled `OSPF` or `BGP AS <number>`. A neighbor NerdPoll did not poll is added as a device named by its address. | Dashed (inferred). |
+| Shared subnet | Two polled devices with addresses in the same point-to-point subnet (IPv4 `/29` to `/31`, IPv6 `/112` to `/127`) and no one else in it, labeled `subnet <block>`. | Dashed (inferred). |
+
+![A router's links on its page: two LLDP links, and inferred BGP, OSPF, and shared-subnet links with their labels.](images/device-links.png)
+
+Inferred links are a best guess: a device NerdPoll cannot see, such as a provider's switch, may sit between the two ends. LANs and loopbacks never make a subnet link.
 
 ## Vendor and platform
 
@@ -192,7 +251,7 @@ A MIB can be deleted only after the MIBs that import it.
 
 The dashboard shows the first page of discovered devices. **Devices** is the full inventory: search by name, address, vendor, platform, model, or serial; filter by status, vendor, and network; sort any column; choose the page size; and **Export CSV** for the current filter. See [Devices](features.md#devices).
 
-A device's page shows its identity, how it was polled, its neighbors, and its interfaces. Administrators can set its **Role** and **Site** (a later scan keeps them), forget its SSH host key, or delete it. A deleted device returns if a later scan finds it again. Deleting a network keeps its devices, without a network.
+A device's page shows its identity, how it was polled (SNMP, or SSH alone), its neighbors, routing peers, links, and its interfaces. Administrators can set its **Role** and **Site** (a later scan keeps them), forget its SSH host key, or delete it. A deleted device returns if a later scan finds it again. Deleting a network keeps its devices, without a network.
 
 ## See also
 

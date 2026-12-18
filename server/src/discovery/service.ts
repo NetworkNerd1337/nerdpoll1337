@@ -1,4 +1,3 @@
-import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import type { CredentialStore, ResolvedCredential } from "../credentials/store.js";
 import type { DeviceStore } from "../devices/store.js";
@@ -9,14 +8,21 @@ import { identify } from "../mibs/vendors.js";
 import type { NetworkRow, NetworkStore } from "../networks/store.js";
 import type { ScanRunRow, ScanRunStore } from "../scans/store.js";
 import type { SettingsStore } from "../settings/store.js";
+import type { Identity } from "../mibs/vendors.js";
+import { parseVersion } from "./cli.js";
 import { collectDevice, collectSystem, type DeviceSnapshot, type NeighborSnapshot } from "./collect.js";
-import { parseCdpDetail, parseLldpDetail } from "./neighborText.js";
+import { canonicalIp, normalizeMac } from "./ip.js";
+import { parseCdpDetail } from "./neighborText.js";
+import type { Resolver } from "./resolve.js";
 import { SnmpTimeoutError, type SnmpClientFactory, type SnmpCredential } from "./snmp.js";
-import { HostKeyMismatchError, type SshCredential, type SshRunner } from "./ssh.js";
-import { AddressSet, expandTargets, parseTargets, PRIVATE_SCOPE } from "./targets.js";
+import { HostKeyMismatchError, isUnreachable, type SshCredential, type SshRunner } from "./ssh.js";
+import { neighborCommands, parseNeighbors, pollCommands, profileFor, snapshotFromSsh, VERSION_COMMANDS, type SshProfile } from "./sshProfiles.js";
+import { AddressSet, expandTargets, isHostName, parseTargets, PRIVATE_SCOPE } from "./targets.js";
 
 export const SSH_COMMANDS = { cdp: "show cdp neighbors detail", lldp: "show lldp neighbors detail" } as const;
 const SSH_TIMEOUT_MS = 20000;
+/** How long SSH discovery waits for a connection and sign-in at an address that did not answer SNMP. */
+const SSH_CONNECT_TIMEOUT_MS = 8000;
 const PROGRESS_INTERVAL_MS = 1000;
 
 export type DiscoveryDeps = {
@@ -28,11 +34,21 @@ export type DiscoveryDeps = {
   settings: SettingsStore;
   snmpFactory: SnmpClientFactory;
   sshRunner: SshRunner;
+  resolver: Resolver;
   /** Called after a scan finishes, completed or not. */
   onScanFinished?: (run: ScanRunRow) => void | Promise<void>;
 };
 
 type ActiveScan = { runId: number; cancelled: boolean; promise: Promise<void> };
+
+type PollResult = {
+  snapshot: DeviceSnapshot;
+  identity: Identity;
+  /** The SNMP credential that answered, or null for a device polled over SSH alone. */
+  snmpCredential: SnmpCredential | null;
+  sshCredentialId: number | null;
+  sshHostKey: string;
+};
 
 export type CredentialTestResult = { ok: boolean; message: string; details?: Record<string, string> };
 
@@ -148,19 +164,33 @@ export class DiscoveryService {
     const crawlScope = AddressSet.fromText(network.crawl_scope.trim() || PRIVATE_SCOPE);
     const snmpCredentials = this.resolveCredentials(JSON.parse(network.snmp_credential_ids) as number[], ["snmp_v2c", "snmp_v3"]) as SnmpCredential[];
     const sshCredentials = this.resolveCredentials(JSON.parse(network.ssh_credential_ids) as number[], ["ssh"]) as SshCredential[];
-    if (snmpCredentials.length === 0) throw new Error("The network has no SNMP credential. Add one to the network first.");
+    const sshDiscovery = network.ssh_discovery === 1 && sshCredentials.length > 0;
+    if (snmpCredentials.length === 0 && !sshDiscovery) {
+      throw new Error("The network has no SNMP credential. Add one, or turn on SSH discovery with an SSH credential.");
+    }
+    const crawl = network.crawl_neighbors === 1;
 
     const queue: { host: string; depth: number }[] = [...expandTargets(parsed.specs, exclusions)].map((host) => ({ host, depth: 0 }));
     const queued = new Set(queue.map((item) => item.host));
     const probed = new Set<string>();
     const answered = new Set<number>();
+    const names = new Map<string, Promise<string[]>>();
+    const resolve = (name: string) => {
+      const key = name.toLowerCase();
+      if (!names.has(key)) names.set(key, this.deps.resolver(name).catch(() => []));
+      return names.get(key)!;
+    };
     let hostsDone = 0;
     let devicesFound = 0;
     let devicesNew = 0;
     let lastProgress = 0;
 
     this.deps.scans.start(run.id, queue.length);
-    log(`Scanning ${queue.length} address${queue.length === 1 ? "" : "es"} with ${snmpCredentials.length} SNMP credential${snmpCredentials.length === 1 ? "" : "s"}.`);
+    const methods = [
+      ...(snmpCredentials.length > 0 ? [count(snmpCredentials.length, "SNMP credential")] : []),
+      ...(sshDiscovery ? [`SSH discovery (${count(sshCredentials.length, "SSH credential")})`] : []),
+    ];
+    log(`Scanning ${count(queue.length, "address", "addresses")} with ${methods.join(" and ")}.`);
 
     const progress = (force = false) => {
       const now = Date.now();
@@ -172,73 +202,113 @@ export class DiscoveryService {
 
     const options = { port: network.snmp_port, timeoutMs: network.snmp_timeout_ms, retries: network.snmp_retries };
 
-    const scanHost = async (item: { host: string; depth: number }) => {
-      let addresses: string[] = [item.host];
-      if (!isIP(item.host)) {
-        try {
-          addresses = (await lookup(item.host, { all: true, family: 4 })).map((entry) => entry.address);
-        } catch {
-          log(`${item.host}: the name did not resolve.`);
-          return;
+    /** Fill in the address of a neighbor that reported none: the ARP entry for its chassis MAC, else its name in DNS. */
+    const recoverAddresses = async (address: string, snapshot: DeviceSnapshot) => {
+      const arp = new Map(snapshot.arp.map((entry) => [entry.mac, entry.ip]));
+      for (const neighbor of snapshot.neighbors) {
+        if (neighbor.remoteIp) continue;
+        const label = neighbor.remoteName || neighbor.remoteChassisId;
+        const mac = normalizeMac(neighbor.remoteChassisId);
+        const fromArp = mac ? arp.get(mac) : undefined;
+        if (fromArp) {
+          neighbor.remoteIp = fromArp;
+          neighbor.remoteIpSource = "arp";
+          log(`${address}: ${neighbor.protocol.toUpperCase()} neighbor ${label} reports no management address; its MAC ${mac} is ${fromArp} in the ARP table.`);
+          continue;
+        }
+        const name = neighbor.remoteName.replace(/\(.*\)$/, "").trim();
+        if (!isHostName(name)) continue;
+        const found = await resolve(name);
+        const pick = found.find((candidate) => crawlScope.has(candidate) && !exclusions.has(candidate)) ?? found[0];
+        if (pick) {
+          neighbor.remoteIp = pick;
+          neighbor.remoteIpSource = "dns";
+          log(`${address}: ${neighbor.protocol.toUpperCase()} neighbor ${name} reports no management address; DNS gives ${pick}.`);
+        } else {
+          log(`${address}: ${neighbor.protocol.toUpperCase()} neighbor ${name} reports no management address, is not in the ARP table, and does not resolve.`);
         }
       }
-      for (const address of addresses.slice(0, 1)) {
+    };
+
+    const follow = (address: string, item: { depth: number }, snapshot: DeviceSnapshot) => {
+      // Say why a neighbor is not followed, so an empty crawl is never a mystery.
+      const outside: string[] = [];
+      const excluded: string[] = [];
+      const candidates = [
+        ...snapshot.neighbors.map((neighbor) => ({ ip: neighbor.remoteIp, name: neighbor.remoteName, kind: `${neighbor.protocol.toUpperCase()} neighbor` })),
+        ...snapshot.routingPeers
+          .filter((peer) => peer.up)
+          .map((peer) => ({ ip: peer.remoteAddress, name: "", kind: `${peer.protocol.toUpperCase()} ${peer.protocol === "bgp" ? "peer" : "neighbor"}` })),
+      ];
+      for (const candidate of candidates) {
+        const ip = candidate.ip;
+        if (!ip || queued.has(ip)) continue;
+        const label = candidate.name ? `${candidate.name} (${ip})` : ip;
+        if (exclusions.has(ip)) {
+          excluded.push(label);
+          continue;
+        }
+        if (!crawlScope.has(ip)) {
+          outside.push(label);
+          continue;
+        }
+        queued.add(ip);
+        queue.push({ host: ip, depth: item.depth + 1 });
+        log(`${address}: following ${candidate.kind} ${candidate.name || ip}${candidate.name ? ` at ${ip}` : ""}.`);
+      }
+      if (outside.length > 0) log(`${address}: not following ${count(outside.length, "neighbor")} outside the crawl scope: ${outside.join(", ")}.`);
+      if (excluded.length > 0) log(`${address}: not following ${count(excluded.length, "excluded neighbor")}: ${excluded.join(", ")}.`);
+    };
+
+    const scanHost = async (item: { host: string; depth: number }) => {
+      let addresses: string[] = [canonicalIp(item.host)];
+      if (!isIP(item.host)) {
+        addresses = (await resolve(item.host)).filter((address) => !exclusions.has(address));
+        if (addresses.length === 0) {
+          log(`${item.host}: the name did not resolve, or every address it resolves to is excluded.`);
+          return;
+        }
+        if (addresses.length > 1) log(`${item.host}: resolves to ${addresses.join(", ")}; trying each until one answers.`);
+      }
+      for (const address of addresses) {
         probed.add(address);
-        const found = await this.pollHost(address, network, snmpCredentials, sshCredentials, options, log);
+        const found = await this.pollHost(address, network, snmpCredentials, sshDiscovery ? sshCredentials : [], sshCredentials, options, crawl, log);
         if (!found) continue;
-        const { snapshot, credential, sshCredentialId, sshHostKey } = found;
+        const { snapshot, identity } = found;
+        if (crawl) await recoverAddresses(address, snapshot);
         const existing = this.deps.devices.match(snapshot);
         if (existing && answered.has(existing.id)) {
           log(`${address}: same device as ${existing.sys_name || existing.management_ip}, already polled at ${existing.management_ip}.`);
-          continue;
+          return;
         }
-        const identity = identify(snapshot.sysObjectId, snapshot.sysDescr, snapshot.sysServices);
         const result = this.deps.devices.upsert(
           snapshot,
           {
             networkId: network.id,
             runId: run.id,
             site: network.site,
-            snmpCredentialId: credential.id,
-            snmpVersion: credential.kind === "snmp_v2c" ? "v2c" : "v3",
-            sshCredentialId,
-            sshHostKey,
+            snmpCredentialId: found.snmpCredential?.id ?? null,
+            snmpVersion: found.snmpCredential ? (found.snmpCredential.kind === "snmp_v2c" ? "v2c" : "v3") : "",
+            polledVia: found.snmpCredential ? "snmp" : "ssh",
+            sshCredentialId: found.sshCredentialId,
+            sshHostKey: found.sshHostKey,
             identity,
-            productName: this.deps.mibs.productName(snapshot.sysObjectId),
+            productName: snapshot.sysObjectId ? this.deps.mibs.productName(snapshot.sysObjectId) : "",
           },
           existing,
         );
         answered.add(result.id);
         devicesFound += 1;
         if (result.isNew) devicesNew += 1;
+        const peers = snapshot.routingPeers.length > 0 ? `, ${count(snapshot.routingPeers.length, "routing neighbor")}` : "";
         log(
-          `${address}: ${snapshot.sysName || "(no name)"}${identity.platform ? `, ${identity.platform}` : ""}, ` +
-            `${count(snapshot.interfaces.length, "interface")}, ${count(snapshot.neighbors.length, "neighbor")}${result.isNew ? " (new)" : ""}.`,
+          `${address}: ${snapshot.sysName || "(no name)"}${identity.platform ? `, ${identity.platform}` : ""}${found.snmpCredential ? "" : ", over SSH"}, ` +
+            `${count(snapshot.interfaces.length, "interface")}, ${count(snapshot.neighbors.length, "neighbor")}${peers}${result.isNew ? " (new)" : ""}.`,
         );
-        if (network.crawl_neighbors && item.depth < network.crawl_depth) {
-          // Say why a neighbor is not followed, so an empty crawl is never a mystery.
-          const outside: string[] = [];
-          const excluded: string[] = [];
-          for (const neighbor of snapshot.neighbors) {
-            const ip = neighbor.remoteIp;
-            if (!ip || queued.has(ip)) continue;
-            const label = `${neighbor.remoteName || ip} (${ip})`;
-            if (exclusions.has(ip)) {
-              excluded.push(label);
-              continue;
-            }
-            if (!crawlScope.has(ip)) {
-              outside.push(label);
-              continue;
-            }
-            queued.add(ip);
-            queue.push({ host: ip, depth: item.depth + 1 });
-            log(`${address}: following ${neighbor.protocol.toUpperCase()} neighbor ${neighbor.remoteName || ip} at ${ip}.`);
-          }
-          if (outside.length > 0) log(`${address}: not following ${count(outside.length, "neighbor")} outside the crawl scope: ${outside.join(", ")}.`);
-          if (excluded.length > 0) log(`${address}: not following ${count(excluded.length, "excluded neighbor")}: ${excluded.join(", ")}.`);
-        }
+        if (crawl && item.depth < network.crawl_depth) follow(address, item, snapshot);
+        return;
       }
+      if (addresses.length > 1) log(`${item.host}: none of its addresses answered.`);
     };
 
     const workers = Math.max(1, Math.min(network.concurrency, 256));
@@ -271,36 +341,88 @@ export class DiscoveryService {
     log(`Done: ${devicesFound} device${devicesFound === 1 ? "" : "s"} answered, ${devicesNew} new.`);
   }
 
-  /** Try each SNMP credential, poll with the first that answers, then add SSH neighbors if the network asks for them. */
+  /**
+   * Try each SNMP credential and poll with the first that answers, adding SSH
+   * neighbors if the network asks for them. When SNMP is silent and the
+   * network has SSH discovery on, poll the device over SSH instead.
+   */
   private async pollHost(
     address: string,
     network: NetworkRow,
     snmpCredentials: SnmpCredential[],
+    sshDiscoveryCredentials: SshCredential[],
     sshCredentials: SshCredential[],
     options: { port: number; timeoutMs: number; retries: number },
+    crawl: boolean,
     log: (line: string) => void,
-  ): Promise<{ snapshot: DeviceSnapshot; credential: SnmpCredential; sshCredentialId: number | null; sshHostKey: string } | null> {
+  ): Promise<PollResult | null> {
     for (const credential of snmpCredentials) {
       const client = this.deps.snmpFactory(address, credential, options);
       try {
         const system = await collectSystem(client);
-        const snapshot = await collectDevice(client, address, system);
+        const snapshot = await collectDevice(client, address, system, { arp: crawl });
+        const identity = identify(snapshot.sysObjectId, snapshot.sysDescr, snapshot.sysServices);
         let sshCredentialId: number | null = null;
         let sshHostKey = "";
         const wantSsh = network.ssh_mode === "always" || (network.ssh_mode === "fallback" && snapshot.neighbors.length === 0);
         if (wantSsh && sshCredentials.length > 0) {
-          const ssh = await this.sshNeighbors(address, sshCredentials, this.deps.devices.byIp(address)?.ssh_host_key ?? "", log);
+          const ssh = await this.sshNeighbors(address, sshCredentials, this.deps.devices.byIp(address)?.ssh_host_key ?? "", profileFor(identity.platform), log);
           if (ssh) {
             sshCredentialId = ssh.credentialId;
             sshHostKey = ssh.hostKey;
             snapshot.neighbors = mergeNeighbors(snapshot.neighbors, ssh.neighbors);
           }
         }
-        return { snapshot, credential, sshCredentialId, sshHostKey };
+        return { snapshot, identity, snmpCredential: credential, sshCredentialId, sshHostKey };
       } catch (error) {
         if (!(error instanceof SnmpTimeoutError)) log(`${address}: SNMP with ${credential.name} failed: ${errorSummary(error)}`);
       } finally {
         client.close();
+      }
+    }
+    if (sshDiscoveryCredentials.length > 0) return this.sshPoll(address, sshDiscoveryCredentials, crawl, log);
+    return null;
+  }
+
+  /** Poll a device that answers SSH but not SNMP: the version output picks the command set, then one pass reads the rest. */
+  private async sshPoll(address: string, credentials: SshCredential[], crawl: boolean, log: (line: string) => void): Promise<PollResult | null> {
+    const known = this.deps.devices.byIp(address)?.ssh_host_key ?? "";
+    const runner = this.deps.sshRunner;
+    for (const credential of credentials) {
+      try {
+        const first = await runner.run(address, 22, credential, [VERSION_COMMANDS.show], known, SSH_TIMEOUT_MS, SSH_CONNECT_TIMEOUT_MS);
+        let hostKey = first.hostKey || known;
+        let versionText = first.outputs[VERSION_COMMANDS.show] ?? "";
+        if (!parseVersion(versionText).platform) {
+          const second = await runner.run(address, 22, credential, [VERSION_COMMANDS.display], hostKey, SSH_TIMEOUT_MS, SSH_CONNECT_TIMEOUT_MS);
+          hostKey = second.hostKey || hostKey;
+          versionText = second.outputs[VERSION_COMMANDS.display] ?? "";
+        }
+        const platform = parseVersion(versionText).platform;
+        if (!platform) {
+          log(`${address}: signed in over SSH with ${credential.name}, but neither show version nor display version names a network operating system NerdPoll knows. Skipped.`);
+          return null;
+        }
+        const profile = profileFor(platform);
+        const rest = await runner.run(address, 22, credential, pollCommands(profile, { arp: crawl }), hostKey, SSH_TIMEOUT_MS, SSH_CONNECT_TIMEOUT_MS);
+        const { snapshot, facts } = snapshotFromSsh(address, profile, versionText, rest.outputs);
+        log(`${address}: no SNMP answer; signed in over SSH with ${credential.name} and read it with the ${profile.label} commands.`);
+        const role = snapshot.routingPeers.length > 0 ? "router" : "";
+        return {
+          snapshot,
+          identity: { vendor: facts.vendor, platform: facts.platform, osVersion: facts.osVersion, role, enterprise: null },
+          snmpCredential: null,
+          sshCredentialId: credential.id,
+          sshHostKey: rest.hostKey || hostKey,
+        };
+      } catch (error) {
+        if (error instanceof HostKeyMismatchError) {
+          log(`${address}: ${error.message}`);
+          return null;
+        }
+        // Nothing listens on port 22: every credential would fail the same way, and a silent address is not worth a log line.
+        if (isUnreachable(error)) return null;
+        log(`${address}: SSH with ${credential.name} failed: ${errorSummary(error)}`);
       }
     }
     return null;
@@ -310,13 +432,14 @@ export class DiscoveryService {
     address: string,
     credentials: SshCredential[],
     knownHostKey: string,
+    profile: SshProfile,
     log: (line: string) => void,
   ): Promise<{ credentialId: number; hostKey: string; neighbors: NeighborSnapshot[] } | null> {
     for (const credential of credentials) {
       try {
-        const result = await this.deps.sshRunner.run(address, 22, credential, [SSH_COMMANDS.cdp, SSH_COMMANDS.lldp], knownHostKey, SSH_TIMEOUT_MS);
-        const neighbors = [...parseCdpDetail(result.outputs[SSH_COMMANDS.cdp] ?? ""), ...parseLldpDetail(result.outputs[SSH_COMMANDS.lldp] ?? "")];
-        log(`${address}: SSH with ${credential.name} found ${neighbors.length} neighbor${neighbors.length === 1 ? "" : "s"}.`);
+        const result = await this.deps.sshRunner.run(address, 22, credential, neighborCommands(profile), knownHostKey, SSH_TIMEOUT_MS);
+        const neighbors = parseNeighbors(profile, result.outputs);
+        log(`${address}: SSH with ${credential.name} (${profile.label} commands) found ${count(neighbors.length, "neighbor")}.`);
         return { credentialId: credential.id, hostKey: result.hostKey, neighbors };
       } catch (error) {
         if (error instanceof HostKeyMismatchError) {
@@ -365,8 +488,8 @@ export class DiscoveryService {
 }
 
 /** SSH output can repeat what SNMP found. Keep one entry per protocol, local port, and remote name. */
-function count(n: number, noun: string): string {
-  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+function count(n: number, noun: string, plural = `${noun}s`): string {
+  return `${n} ${n === 1 ? noun : plural}`;
 }
 
 export function mergeNeighbors(snmp: NeighborSnapshot[], ssh: NeighborSnapshot[]): NeighborSnapshot[] {

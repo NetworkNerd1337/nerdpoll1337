@@ -16,6 +16,7 @@ const BLANK: NetworkInput = {
   snmpCredentialIds: [],
   sshCredentialIds: [],
   sshMode: "off",
+  sshDiscovery: false,
   snmpPort: 161,
   snmpTimeoutMs: 2000,
   snmpRetries: 1,
@@ -261,10 +262,10 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
                   ? preview.errors.length
                     ? preview.errors.join(" ")
                     : `${preview.hostCount} address${preview.hostCount === 1 ? "" : "es"} to probe.`
-                  : "One per line: a CIDR block (/16 or smaller), a range (10.1.1.10-50), an address, or a host name."
+                  : "One per line: an IPv4 block (/16 or smaller), an IPv6 block (/112 or smaller), a range (10.1.1.10-50), an address, or a host name (every address it resolves to is tried)."
               }
             >
-              <textarea value={form.targets} onChange={(event) => set("targets", event.target.value)} required placeholder={"10.20.0.0/24\n10.20.1.1-10.20.1.20\ncore1.example.com"} />
+              <textarea value={form.targets} onChange={(event) => set("targets", event.target.value)} required placeholder={"10.20.0.0/24\n10.20.1.1-10.20.1.20\nfd00:20::/120\ncore1.example.com"} />
             </Field>
           </div>
           <div className="wide">
@@ -276,7 +277,7 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
 
         <fieldset>
           <legend>SNMP</legend>
-          <p className="muted small">Tried in the order you tick them. The first that answers is used for the full poll.</p>
+          <p className="muted small">Tried in the order you tick them. The first that answers is used for the full poll. Leave them all off only for a network polled over SSH alone.</p>
           <CredentialPicker items={snmp} selected={form.snmpCredentialIds} onChange={(ids) => set("snmpCredentialIds", ids)} />
           <div className="form-grid gap-top">
             <Field label="Port">
@@ -295,9 +296,13 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
         </fieldset>
 
         <fieldset>
-          <legend>SSH neighbor collection</legend>
+          <legend>SSH</legend>
+          <p className="muted small">
+            Read-only show and display commands, chosen for the device&apos;s platform: Cisco IOS, IOS-XE, and NX-OS; Arista EOS; Juniper Junos; Huawei VRP; and
+            H3C or HPE Comware. Other platforms get the Cisco-style commands.
+          </p>
           <div className="form-grid">
-            <Field label="When to use SSH" hint="Runs show cdp/lldp neighbors detail on Cisco IOS, NX-OS, and Arista EOS.">
+            <Field label="SSH neighbors for SNMP devices">
               <select value={form.sshMode} onChange={(event) => set("sshMode", event.target.value as NetworkInput["sshMode"])}>
                 <option value="off">Never</option>
                 <option value="fallback">When SNMP finds no neighbors</option>
@@ -305,7 +310,14 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
               </select>
             </Field>
           </div>
-          {form.sshMode !== "off" ? (
+          <label className="check gap-top">
+            <input type="checkbox" checked={form.sshDiscovery} onChange={(event) => set("sshDiscovery", event.target.checked)} />
+            <span>Poll devices that do not answer SNMP over SSH</span>
+          </label>
+          {form.sshDiscovery ? (
+            <p className="muted small">Each address that does not answer SNMP gets the SSH credentials below, in order. Use targets you trust: a password is sent to any address that answers on port 22.</p>
+          ) : null}
+          {form.sshMode !== "off" || form.sshDiscovery ? (
             <div className="gap-top">
               <CredentialPicker items={ssh} selected={form.sshCredentialIds} onChange={(ids) => set("sshCredentialIds", ids)} />
             </div>
@@ -316,12 +328,13 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
           <legend>Neighbor crawl</legend>
           <label className="check">
             <input type="checkbox" checked={form.crawlNeighbors} onChange={(event) => set("crawlNeighbors", event.target.checked)} />
-            <span>Also poll CDP and LLDP neighbors whose management address is inside the crawl scope</span>
+            <span>Also poll CDP, LLDP, OSPF, and BGP neighbors whose address is inside the crawl scope</span>
           </label>
           {form.crawlNeighbors ? (
             <div className="form-grid gap-top">
+              <p className="muted small wide">A neighbor that reports no management address is looked up in the device&apos;s ARP table by its MAC address, then by name in DNS.</p>
               <div className="wide">
-                <Field label="Crawl scope" hint="Blocks a neighbor must be in. Empty means private address space only (10/8, 172.16/12, 192.168/16, 100.64/10).">
+                <Field label="Crawl scope" hint="Blocks a neighbor must be in. Empty means private address space only (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7).">
                   <textarea value={form.crawlScope} onChange={(event) => set("crawlScope", event.target.value)} rows={2} />
                 </Field>
               </div>

@@ -8,7 +8,7 @@ import type { User } from "../lib/types";
 
 const FEATURES = [
   { title: "SNMP v2c & v3 discovery", text: "Walks system, interface, address, ENTITY, LLDP, and CDP tables on any vendor." },
-  { title: "SSH neighbor collection", text: "Reads CDP and LLDP from the CLI when SNMP is not enough, with pinned host keys." },
+  { title: "SSH discovery", text: "Polls devices without SNMP, and reads neighbors with each vendor's own commands, with pinned host keys." },
   { title: "Scheduled & on-demand scans", text: "Define networks by CIDR, range, or name, then scan now or on a schedule." },
   { title: "Diagrams in NerdGram", text: "Sends what it finds to NerdGram1337, so your diagrams stay current on their own." },
 ];
