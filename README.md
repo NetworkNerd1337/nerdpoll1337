@@ -4,7 +4,7 @@ NerdPoll1337 is a polling engine for network discovery. It finds devices on your
 
 The first consumer is [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337). NerdPoll feeds NerdGram's automation API, so network diagrams are created and kept up to date after every scan.
 
-> **Status:** pre-release. Terrestrial discovery (SNMP v2c and v3, CDP and LLDP over SNMP or SSH), the inventory, users with two-factor sign-in, and the NerdGram integration work. Hyperscaler sources (AWS, Azure, GCP) are planned.
+> **Status:** pre-release. Terrestrial discovery (SNMP v2c and v3, SSH-only devices, CDP, LLDP, OSPF, and BGP neighbors, IPv6), the inventory, users with two-factor sign-in, and the NerdGram integration work. Hyperscaler sources (AWS, Azure, GCP) are planned.
 
 ![The NerdPoll dashboard: device counts, recent scans, and the device inventory.](docs/images/dashboard.png)
 

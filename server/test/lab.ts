@@ -20,6 +20,7 @@ import { createContext } from "../src/context.js";
 import { openDataDatabase } from "../src/db/database.js";
 import { startScheduler } from "../src/scheduler.js";
 import { SSH_COMMANDS } from "../src/discovery/service.js";
+import { tableResolver } from "../src/discovery/resolve.js";
 import { SnmpTimeoutError, type SnmpClientFactory } from "../src/discovery/snmp.js";
 import type { SshRunner } from "../src/discovery/ssh.js";
 import { SecretBox } from "../src/security/secretBox.js";
@@ -116,20 +117,107 @@ add(EDGE, {
   sysName: "edge1.example.com", sysObjectId: "1.3.6.1.4.1.9.1.1", sysDescr: "Cisco IOS Software, ISR4000 Software, Version 17.6.5", model: "ISR4331", serial: "LAB0000F001",
   interfaces: [{ ifIndex: 1, name: "GigabitEthernet0/0/0", ip: EDGE }],
 });
+// WAN: two routers with OSPF between them and BGP to an ISP, a firewall on a
+// shared /30, switches that report no management address over LLDP (one is in
+// the router's ARP table, one is in DNS), an IPv6-only switch, a name with an
+// IPv4 address that does not answer and an IPv6 one that does, and a Junos
+// switch that answers only SSH.
+const IOS_ISR = "Cisco IOS Software, ISR4000 Software (X86_64_LINUX_IOSD-UNIVERSALK9-M), Version 17.6.5";
+add("198.51.100.65", {
+  sysName: "wan-rtr1.example.com", sysObjectId: "1.3.6.1.4.1.9.1.1", sysDescr: IOS_ISR, model: "ISR4451-X", serial: "LAB0000G001",
+  interfaces: [
+    { ifIndex: 1, name: "GigabitEthernet0/0/0", ip: "198.51.100.69", mask: "255.255.255.252" },
+    { ifIndex: 2, name: "GigabitEthernet0/0/1", ip: "203.0.113.46", mask: "255.255.255.252" },
+    { ifIndex: 3, name: "GigabitEthernet0/0/2", ip: "198.51.100.73", mask: "255.255.255.252" },
+    { ifIndex: 4, name: "GigabitEthernet0/0/3" },
+    { ifIndex: 5, name: "GigabitEthernet0/0/4" },
+    { ifIndex: 6, name: "Vlan80", ip: "198.51.100.78", mask: "255.255.255.240" },
+    { ifIndex: 9, name: "Loopback0", ip: "198.51.100.65", mask: "255.255.255.255" },
+  ],
+  lldp: [
+    { localPort: 4, remoteName: "wan-sw1.example.com", remotePort: "Ethernet1", chassisMac: "02:00:00:00:51:01" },
+    { localPort: 5, remoteName: "wan-sw2.example.com", remotePort: "Ethernet1", chassisMac: "02:00:00:00:51:02" },
+  ],
+  arp: [{ ifIndex: 6, ip: "198.51.100.81", mac: "02:00:00:00:51:01" }],
+  ospf: [{ address: "198.51.100.70", routerId: "198.51.100.66" }],
+  bgp: [{ remote: "203.0.113.45", as: 64500 }],
+});
+// wan-rtr2 is found through its OSPF neighbor address; wan-rtr1 also answers on its side of that link.
+add("198.51.100.70", {
+  sysName: "wan-rtr2.example.com", sysObjectId: "1.3.6.1.4.1.9.1.1", sysDescr: IOS_ISR, model: "ISR4451-X", serial: "LAB0000G002",
+  interfaces: [
+    { ifIndex: 1, name: "GigabitEthernet0/0/0", ip: "198.51.100.70", mask: "255.255.255.252" },
+    { ifIndex: 2, name: "GigabitEthernet0/0/1" },
+    { ifIndex: 9, name: "Loopback0", ip: "198.51.100.66", mask: "255.255.255.255" },
+  ],
+  lldp: [{ localPort: 2, remoteName: "v6-sw1.example.com", remotePort: "Ethernet1", remoteIp: "2001:db8:66::10" }],
+  ospf: [{ address: "198.51.100.69", routerId: "198.51.100.65" }],
+});
+agents["198.51.100.69"] = agents["198.51.100.65"]!;
+add("198.51.100.74", {
+  sysName: "wan-fw1.example.com", sysObjectId: "1.3.6.1.4.1.12356.101.1.1004", sysDescr: "FortiGate-100F v7.2.8,build1639,240313 (GA.M)", model: "FG-100F", serial: "LAB0000G003",
+  interfaces: [{ ifIndex: 1, name: "wan1", ip: "198.51.100.74", mask: "255.255.255.252" }],
+});
+for (const [n, ip] of [[1, "198.51.100.81"], [2, "198.51.100.82"]] as const) {
+  add(ip, {
+    sysName: `wan-sw${n}.example.com`, sysObjectId: "1.3.6.1.4.1.30065.1.3011.7050.3741.48", sysDescr: EOS, model: "DCS-7050SX3-48YC8", serial: `LAB0000G00${n + 3}`,
+    interfaces: [
+      { ifIndex: 1, name: "Ethernet1" },
+      { ifIndex: 999001, name: "Management1", ip, mask: "255.255.255.240" },
+    ],
+  });
+}
+const v6Switch = (name: string, address: string, serial: string) =>
+  add(address, {
+    sysName: name, sysObjectId: "1.3.6.1.4.1.30065.1.3011.7050.3741.48", sysDescr: EOS, model: "DCS-7050SX3-48YC8", serial,
+    interfaces: [
+      { ifIndex: 1, name: "Ethernet1" },
+      { ifIndex: 999001, name: "Management1", ipv6: `${address}/64` },
+    ],
+  });
+v6Switch("v6-sw1.example.com", "2001:db8:66::10", "LAB0000G006");
+v6Switch("wan-dual.example.com", "2001:db8:66::20", "LAB0000G007");
+
+const WAN_SSH_ONLY = "198.51.100.83";
+const SSH_DEVICES: Record<string, { hostKey: string; outputs: Record<string, string> }> = {
+  [EDGE]: {
+    hostKey: "SHA256:LabEdge1HostKeyPlaceholder0000000000000000000",
+    outputs: {
+      [SSH_COMMANDS.cdp]:
+        "Device ID: upstream.example.net\n  IP address: 203.0.113.9\nPlatform: cisco ASR1001-X,  Capabilities: Router\nInterface: GigabitEthernet0/0/0,  Port ID (outgoing port): TenGigabitEthernet0/1/0\n",
+      [SSH_COMMANDS.lldp]: "",
+    },
+  },
+  [WAN_SSH_ONLY]: {
+    hostKey: "SHA256:LabWanSw3HostKeyPlaceholder000000000000000000",
+    outputs: {
+      "show version": "Hostname: wan-sw3\nModel: ex4300-48p\nJunos: 21.4R3-S5\nJUNOS OS Kernel 64-bit  [20230315.0b3fd7e_builder_stable_12_214]",
+      "show chassis hardware": "Hardware inventory:\nItem             Version  Part number  Serial number     Description\nChassis                                LAB0000G008      EX4300-48P",
+      "show interfaces terse":
+        "Interface               Admin Link Proto    Local                 Remote\nge-0/0/47               up    up\nge-0/0/47.0             up    up   eth-switch\nirb                     up    up\nirb.0                   up    up   inet     198.51.100.83/28",
+      "show lldp neighbors": "Local Interface    Parent Interface    Chassis Id          Port info          System Name\nge-0/0/47          -                   02:00:00:00:51:02   Ethernet2          wan-sw2.example.com\n",
+      "show ospf neighbor": "",
+      "show bgp summary": "",
+    },
+  },
+};
 const sshRunner: SshRunner = {
-  async run(host) {
+  async run(host, _port, _credential, commands) {
     await new Promise((done) => setTimeout(done, 50));
-    if (host !== EDGE) throw new Error("connect ECONNREFUSED");
+    const device = SSH_DEVICES[host];
+    if (!device) throw Object.assign(new Error(`connect ECONNREFUSED ${host}:22`), { code: "ECONNREFUSED" });
     return {
-      hostKey: "SHA256:LabEdge1HostKeyPlaceholder0000000000000000000",
-      outputs: {
-        [SSH_COMMANDS.cdp]:
-          "Device ID: upstream.example.net\n  IP address: 203.0.113.9\nPlatform: cisco ASR1001-X,  Capabilities: Router\nInterface: GigabitEthernet0/0/0,  Port ID (outgoing port): TenGigabitEthernet0/1/0\n",
-        [SSH_COMMANDS.lldp]: "",
-      },
+      hostKey: device.hostKey,
+      outputs: Object.fromEntries(commands.map((command) => [command, device.outputs[command] ?? "% Invalid input detected at '^' marker."])),
     };
   },
 };
+
+// The lab's DNS: a fixed table, so the lab never asks a real resolver.
+const resolver = tableResolver({
+  "wan-sw2.example.com": ["198.51.100.82"],
+  "wan-dual.example.com": ["198.51.100.90", "2001:db8:66::20"],
+});
 
 // Timing like a real network: a device answers each request after a short
 // delay, and an address with no device, or a wrong community, is silent for
@@ -170,7 +258,7 @@ mkdirSync(dataDir, { recursive: true });
 const port = Number(process.env.LAB_PORT ?? 8795);
 const config = loadConfig({ NERDPOLL_DATA_DIR: dataDir, NERDPOLL_ADMIN_PASSWORD: LAB_ADMIN_PASSWORD }, "0.0.0-lab");
 const db = openDataDatabase(dataDir);
-const ctx = createContext(config, db, new SecretBox(Buffer.alloc(32, 11)), { snmpFactory, sshRunner });
+const ctx = createContext(config, db, new SecretBox(Buffer.alloc(32, 11)), { snmpFactory, sshRunner, resolver });
 await ctx.users.ensureBuiltinAdmin(dataDir, LAB_ADMIN_PASSWORD);
 const stopScheduler = startScheduler(ctx);
 
@@ -203,7 +291,7 @@ nerdgram.on("error", (error) => {
 const server = createApp(ctx).listen(port, "127.0.0.1", () => {
   console.log(`NerdPoll lab on http://127.0.0.1:${port} (synthetic devices only; nothing is sent on the network).`);
   console.log(`Sign in as admin. The first password is in server/test/lab.ts and docs/acceptance.md.`);
-  console.log(`SNMP targets: 192.0.2.0/24 (HQ), 198.51.100.0/28 and 198.51.100.20 (branch), 203.0.113.10 (edge, SSH). Credentials: see docs/acceptance.md.`);
+  console.log(`SNMP targets: 192.0.2.0/24 (HQ), 198.51.100.0/28 and 198.51.100.20 (branch), 203.0.113.10 (edge, SSH), 198.51.100.64/26 and wan-dual.example.com (WAN). Credentials: see docs/acceptance.md.`);
   console.log(`Fake NerdGram on http://127.0.0.1:${nerdgramPort}.`);
 });
 server.on("error", (error) => {

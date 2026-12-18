@@ -16,7 +16,26 @@ export type SshCredential = Extract<ResolvedCredential, { kind: "ssh" }>;
 export type SshResult = { hostKey: string; outputs: Record<string, string> };
 
 export interface SshRunner {
-  run(host: string, port: number, credential: SshCredential, commands: string[], knownHostKey: string, timeoutMs: number): Promise<SshResult>;
+  /**
+   * Run each command on its own exec channel. timeoutMs bounds each command;
+   * connectTimeoutMs, when given, bounds the connection and sign-in, so an
+   * address with nothing listening on port 22 does not hold a scan for long.
+   */
+  run(
+    host: string,
+    port: number,
+    credential: SshCredential,
+    commands: string[],
+    knownHostKey: string,
+    timeoutMs: number,
+    connectTimeoutMs?: number,
+  ): Promise<SshResult>;
+}
+
+/** Errors that mean nothing usable answers SSH at the address, so other credentials would fail the same way. */
+export function isUnreachable(error: unknown): boolean {
+  const text = error instanceof Error ? `${(error as NodeJS.ErrnoException).code ?? ""} ${error.message}` : String(error);
+  return /ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|EHOSTDOWN|Timed out while waiting for handshake/i.test(text);
 }
 
 export class HostKeyMismatchError extends Error {
@@ -89,13 +108,13 @@ function exec(client: ssh2.Client, command: string, timeoutMs: number): Promise<
 }
 
 export const ssh2Runner: SshRunner = {
-  async run(host, port, credential, commands, knownHostKey, timeoutMs) {
+  async run(host, port, credential, commands, knownHostKey, timeoutMs, connectTimeoutMs = timeoutMs) {
     const outputs: Record<string, string> = {};
     let hostKey = knownHostKey;
     // One connection per command: many network operating systems close the
     // session after a single exec channel.
     for (const command of commands) {
-      const { client, hostKey: presented } = await connect(host, port, credential, hostKey, timeoutMs);
+      const { client, hostKey: presented } = await connect(host, port, credential, hostKey, connectTimeoutMs);
       hostKey = presented || hostKey;
       try {
         outputs[command] = await exec(client, command, timeoutMs);

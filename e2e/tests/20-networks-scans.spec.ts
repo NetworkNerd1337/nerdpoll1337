@@ -16,7 +16,7 @@ test("N1 Add network and Edit save a network; bad target lines are listed before
   await modal.getByLabel("Targets").fill("192.0.2.0/24");
   await modal.getByLabel("Exclusions").fill("192.0.2.200-192.0.2.210");
   await modal.getByLabel("Lab v2c").check();
-  await modal.getByText("Also poll CDP and LLDP neighbors").click();
+  await modal.getByText("Also poll CDP, LLDP, OSPF, and BGP neighbors").click();
   await modal.getByRole("button", { name: "Save network" }).click();
   await expect(modal).toHaveCount(0);
   await expect(page.locator(".banner-ok")).toHaveText("Saved HQ.");

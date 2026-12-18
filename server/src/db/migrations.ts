@@ -225,4 +225,29 @@ CREATE TABLE settings (
 );
 `,
   },
+  {
+    id: 2,
+    name: "SSH discovery, IPv6 addresses, neighbor address sources, routing peers",
+    sql: `
+ALTER TABLE networks ADD COLUMN ssh_discovery INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE devices ADD COLUMN polled_via TEXT NOT NULL DEFAULT 'snmp' CHECK (polled_via IN ('snmp', 'ssh'));
+ALTER TABLE interfaces ADD COLUMN ipv6 TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE neighbors ADD COLUMN remote_ip_source TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE routing_peers (
+  id INTEGER PRIMARY KEY,
+  device_id INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+  protocol TEXT NOT NULL CHECK (protocol IN ('bgp', 'ospf')),
+  source TEXT NOT NULL CHECK (source IN ('snmp', 'ssh')),
+  local_interface TEXT NOT NULL DEFAULT '',
+  local_address TEXT NOT NULL DEFAULT '',
+  remote_address TEXT NOT NULL DEFAULT '',
+  remote_id TEXT NOT NULL DEFAULT '',
+  remote_as INTEGER,
+  state TEXT NOT NULL DEFAULT '',
+  up INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX routing_peers_device ON routing_peers (device_id);
+`,
+  },
 ];

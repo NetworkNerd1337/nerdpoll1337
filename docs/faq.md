@@ -29,7 +29,7 @@ Not yet. Cloud collectors are planned. See the [roadmap](roadmap.md).
 
 ### Does it change anything on my devices?
 
-No. SNMP is read only: GET and walk, never SET. Over SSH it runs two `show` commands and nothing else. See [What NerdPoll reads](discovery.md#what-nerdpoll-reads).
+No. SNMP is read only: GET and walk, never SET. Over SSH it runs only read-only `show` and `display` commands. See [What NerdPoll reads](discovery.md#what-nerdpoll-reads).
 
 ### Does it send data anywhere?
 
@@ -45,9 +45,11 @@ Yes, under the [MIT license](../LICENSE).
 
 Anything that answers SNMP v2c or v3 with a credential you give it: switches, routers, firewalls, wireless controllers, servers, and so on. NerdPoll names the vendor from sysObjectID and recognises common platforms from sysDescr. See [Vendor and platform](discovery.md#vendor-and-platform).
 
+With **SSH discovery** on, it also polls network devices that answer only SSH: Cisco IOS, IOS-XE, IOS-XR, and NX-OS, Arista EOS, Juniper Junos, Huawei VRP, and H3C or HPE Comware. See [SSH discovery](discovery.md#ssh-discovery).
+
 ### Does it ping sweep?
 
-No. It sends SNMP requests to each address in the targets, and to neighbors when crawling is on. An address that does not answer SNMP is not recorded, even if it answers ping.
+No. It sends SNMP requests to each address in the targets, and to neighbors when crawling is on. With SSH discovery on, an address that does not answer SNMP is tried on port 22. An address that answers neither is not recorded, even if it answers ping.
 
 ### How large a network can it scan?
 
@@ -55,11 +57,15 @@ Up to 65,536 addresses per network (a /16). Use more networks for more. The time
 
 ### Does it support IPv6?
 
-Partly. A single IPv6 address can be a target, and NerdPoll polls it over IPv6. IPv6 blocks are too large to sweep, so list IPv6 devices one by one, and host names resolve to IPv4 only. See [Targets and exclusions](discovery.md#targets-and-exclusions).
+Yes. A target can be an IPv6 address or a block of `/112` or smaller; a host name is tried at each IPv4 and IPv6 address it resolves to; exclusions and the crawl scope take IPv6 blocks of any size; and the crawl follows neighbors that report only an IPv6 management address. NerdPoll reads interfaces' IPv6 addresses from IP-MIB and sends them to NerdGram. Larger IPv6 blocks are too big to sweep: list those devices, or let the crawl find them. See [Targets and exclusions](discovery.md#targets-and-exclusions).
 
 ### Why is SSH needed if SNMP works?
 
-It is optional. Some devices do not expose CDP or LLDP neighbors over SNMP. With SSH turned on for a network, NerdPoll reads the neighbors from `show cdp neighbors detail` and `show lldp neighbors detail` instead. See [SSH neighbor collection](discovery.md#ssh-neighbor-collection).
+It is optional. Some devices do not expose CDP or LLDP neighbors over SNMP, and some do not run SNMP at all. With SSH neighbor collection on, NerdPoll reads neighbors with the platform's own commands (for example `show lldp neighbors` on Junos, `display lldp neighbor` on Huawei). With SSH discovery on, it polls devices that answer only SSH. See [SSH neighbor collection](discovery.md#ssh-neighbor-collection) and [Command sets](discovery.md#command-sets).
+
+### How does it draw links between devices?
+
+From CDP and LLDP first (solid lines), then from OSPF and BGP adjacencies, then from two polled devices sharing a point-to-point subnet. Those last two are drawn dashed, as inferred. See [Links](discovery.md#links).
 
 ### A device has two addresses and shows up once. Why?
 

@@ -1,9 +1,12 @@
+import { bytesToIpv6, inSubnet, ipFamily, isLocalOnly } from "./ip.js";
 import { asIp, asMac, asNumber, asText, indexOf, SnmpTimeoutError, type SnmpClient, type SnmpVarbind } from "./snmp.js";
 
 /**
  * What one SNMP poll learns about a device. Standard MIBs only, so it works
- * on any vendor: SNMPv2-MIB system group, IF-MIB, IP-MIB ipAddrTable,
- * LLDP-MIB, CISCO-CDP-MIB, and ENTITY-MIB for the model and serial number.
+ * on any vendor: SNMPv2-MIB system group, IF-MIB, IP-MIB (ipAddrTable for
+ * IPv4, ipAddressTable for IPv6, ipNetToMediaTable for ARP), LLDP-MIB,
+ * CISCO-CDP-MIB, ENTITY-MIB for the model and serial number, and BGP4-MIB
+ * and OSPF-MIB for routing neighbors.
  */
 
 export const OID = {
@@ -26,6 +29,18 @@ export const OID = {
   ifAlias: "1.3.6.1.2.1.31.1.1.1.18",
   ipAdEntIfIndex: "1.3.6.1.2.1.4.20.1.2",
   ipAdEntNetMask: "1.3.6.1.2.1.4.20.1.3",
+  ipAddressIfIndex: "1.3.6.1.2.1.4.34.1.3",
+  ipAddressPrefix: "1.3.6.1.2.1.4.34.1.5",
+  ipNetToMediaPhysAddress: "1.3.6.1.2.1.4.22.1.2",
+  bgpLocalAs: "1.3.6.1.2.1.15.2.0",
+  bgpPeerIdentifier: "1.3.6.1.2.1.15.3.1.1",
+  bgpPeerState: "1.3.6.1.2.1.15.3.1.2",
+  bgpPeerLocalAddr: "1.3.6.1.2.1.15.3.1.5",
+  bgpPeerRemoteAddr: "1.3.6.1.2.1.15.3.1.7",
+  bgpPeerRemoteAs: "1.3.6.1.2.1.15.3.1.9",
+  ospfNbrIpAddr: "1.3.6.1.2.1.14.10.1.1",
+  ospfNbrRtrId: "1.3.6.1.2.1.14.10.1.3",
+  ospfNbrState: "1.3.6.1.2.1.14.10.1.6",
   lldpLocPortId: "1.0.8802.1.1.2.1.3.7.1.3",
   lldpLocPortDesc: "1.0.8802.1.1.2.1.3.7.1.4",
   lldpRemChassisIdSubtype: "1.0.8802.1.1.2.1.4.1.1.4",
@@ -49,6 +64,7 @@ export const OID = {
 } as const;
 
 export type Ipv4Address = { address: string; prefix: number };
+export type IpAddressEntry = Ipv4Address;
 
 export type InterfaceSnapshot = {
   ifIndex: number;
@@ -62,6 +78,7 @@ export type InterfaceSnapshot = {
   adminStatus: string;
   operStatus: string;
   ipv4: Ipv4Address[];
+  ipv6: IpAddressEntry[];
 };
 
 export type NeighborSnapshot = {
@@ -74,7 +91,26 @@ export type NeighborSnapshot = {
   remoteIp: string;
   remoteChassisId: string;
   remoteCapabilities: string;
+  /** How remoteIp was learned: "" when the neighbor reported it, "arp" or "dns" when NerdPoll found it. */
+  remoteIpSource?: "" | "arp" | "dns";
 };
+
+export type RoutingPeerSnapshot = {
+  protocol: "bgp" | "ospf";
+  source: "snmp" | "ssh";
+  localInterface: string;
+  localAddress: string;
+  remoteAddress: string;
+  /** BGP identifier or OSPF router ID. */
+  remoteId: string;
+  remoteAs: number | null;
+  /** The protocol's own word for the state: Established, Active, Full, 2-Way, … */
+  state: string;
+  /** Established (BGP) or Full / 2-Way (OSPF). */
+  up: boolean;
+};
+
+export type ArpEntry = { ip: string; mac: string; interface: string };
 
 export type DeviceSnapshot = {
   ip: string;
@@ -89,6 +125,9 @@ export type DeviceSnapshot = {
   serial: string;
   interfaces: InterfaceSnapshot[];
   neighbors: NeighborSnapshot[];
+  routingPeers: RoutingPeerSnapshot[];
+  /** The device's ARP table, read only when the scan crawls neighbors. Not stored. */
+  arp: ArpEntry[];
 };
 
 const STATUS: Record<number, string> = { 1: "up", 2: "down", 3: "testing", 4: "unknown", 5: "dormant", 6: "notPresent", 7: "lowerLayerDown" };
@@ -154,7 +193,9 @@ function lldpId(subtype: number | null, value: SnmpVarbind["value"], macSubtype:
   return asText(value);
 }
 
-export async function collectSystem(client: SnmpClient): Promise<Omit<DeviceSnapshot, "ip" | "model" | "serial" | "interfaces" | "neighbors">> {
+export type SystemSnapshot = Omit<DeviceSnapshot, "ip" | "model" | "serial" | "interfaces" | "neighbors" | "routingPeers" | "arp">;
+
+export async function collectSystem(client: SnmpClient): Promise<SystemSnapshot> {
   const values = await client.get([OID.sysDescr, OID.sysObjectID, OID.sysUpTime, OID.sysContact, OID.sysName, OID.sysLocation, OID.sysServices]);
   if (values.every((value) => value === null)) throw new SnmpTimeoutError();
   const ticks = asNumber(values[2]);
@@ -170,7 +211,7 @@ export async function collectSystem(client: SnmpClient): Promise<Omit<DeviceSnap
 }
 
 export async function collectInterfaces(client: SnmpClient): Promise<InterfaceSnapshot[]> {
-  const [descr, type, mtu, speed, phys, admin, oper, name, highSpeed, alias, ipIndex, ipMask] = await Promise.all([
+  const [descr, type, mtu, speed, phys, admin, oper, name, highSpeed, alias, ipIndex, ipMask, inetIndex, inetPrefix] = await Promise.all([
     walkColumn(client, OID.ifDescr),
     walkColumn(client, OID.ifType),
     walkColumn(client, OID.ifMtu),
@@ -183,6 +224,8 @@ export async function collectInterfaces(client: SnmpClient): Promise<InterfaceSn
     walkColumn(client, OID.ifAlias),
     walkColumn(client, OID.ipAdEntIfIndex),
     walkColumn(client, OID.ipAdEntNetMask),
+    walkColumn(client, OID.ipAddressIfIndex),
+    walkColumn(client, OID.ipAddressPrefix),
   ]);
   const addresses = new Map<number, Ipv4Address[]>();
   for (const [address, ifIndexValue] of ipIndex) {
@@ -192,6 +235,21 @@ export async function collectInterfaces(client: SnmpClient): Promise<InterfaceSn
     const list = addresses.get(ifIndex) ?? [];
     list.push({ address, prefix: mask ? maskToPrefix(mask) : 32 });
     addresses.set(ifIndex, list);
+  }
+  // ipAddressTable index: addrType.length.bytes. Type 2 is IPv6; its prefix is the last arc of the ipAddressPrefix row pointer.
+  const v6 = new Map<number, IpAddressEntry[]>();
+  for (const [index, ifIndexValue] of inetIndex) {
+    const parts = index.split(".").map(Number);
+    const ifIndex = asNumber(ifIndexValue);
+    if (parts[0] !== 2 || parts[1] !== 16 || parts.length !== 18 || ifIndex === null) continue;
+    const address = bytesToIpv6(parts.slice(2));
+    if (isLocalOnly(address)) continue;
+    const pointer = asText(inetPrefix.get(index) ?? null);
+    const last = Number(pointer.split(".").at(-1));
+    const prefix = Number.isInteger(last) && last >= 1 && last <= 128 && pointer.includes(".") ? last : 128;
+    const list = v6.get(ifIndex) ?? [];
+    list.push({ address, prefix });
+    v6.set(ifIndex, list);
   }
   const indexes = new Set<string>([...descr.keys(), ...name.keys()]);
   return [...indexes]
@@ -211,6 +269,7 @@ export async function collectInterfaces(client: SnmpClient): Promise<InterfaceSn
         adminStatus: STATUS[asNumber(admin.get(index)) ?? 0] ?? "",
         operStatus: STATUS[asNumber(oper.get(index)) ?? 0] ?? "",
         ipv4: addresses.get(ifIndex) ?? [],
+        ipv6: v6.get(ifIndex) ?? [],
       };
     })
     .filter((item) => Number.isInteger(item.ifIndex))
@@ -236,13 +295,16 @@ export async function collectLldp(client: SnmpClient, interfaces: InterfaceSnaps
   const byName = new Set(interfaces.flatMap((item) => [item.name.toLowerCase(), item.descr.toLowerCase()]));
 
   // lldpRemManAddrTable index: timeMark.localPort.remIndex.addrSubtype.addrLength.addr...
+  // Subtype 1 is IPv4, 2 is IPv6. An IPv4 address wins when a neighbor reports both.
   const management = new Map<string, string>();
   for (const index of manAddr.keys()) {
     const parts = index.split(".").map(Number);
     const key = parts.slice(0, 3).join(".");
     const subtype = parts[3];
-    if (subtype === 1 && parts[4] === 4 && parts.length >= 9 && !management.has(key)) {
+    if (subtype === 1 && parts[4] === 4 && parts.length >= 9 && ipFamily(management.get(key) ?? "") !== 4) {
       management.set(key, parts.slice(5, 9).join("."));
+    } else if (subtype === 2 && parts[4] === 16 && parts.length >= 21 && !management.has(key)) {
+      management.set(key, bytesToIpv6(parts.slice(5, 21)));
     }
   }
 
@@ -294,7 +356,8 @@ export async function collectCdp(client: SnmpClient, interfaces: InterfaceSnapsh
       remoteName: asText(deviceIds.get(key)),
       remoteInterface: asText(port.get(key)),
       remotePlatform: asText(platform.get(key)),
-      remoteIp: asNumber(addressType.get(key)) === 1 ? asIp(ipValue) : "",
+      // CiscoNetworkProtocol: ip(1), ipv6(20).
+      remoteIp: [1, 20].includes(asNumber(addressType.get(key)) ?? 0) ? asIp(ipValue) : "",
       remoteChassisId: "",
       remoteCapabilities: cdpCapabilities(caps.get(key) ?? null),
     };
@@ -315,14 +378,86 @@ export async function collectEntity(client: SnmpClient): Promise<{ model: string
   return { model: asText(models.get(pick)), serial: asText(serials.get(pick)) };
 }
 
-/** Poll one device fully. Throws SnmpTimeoutError when the system group does not answer. */
-export async function collectDevice(
-  client: SnmpClient,
-  ip: string,
-  known?: Awaited<ReturnType<typeof collectSystem>>,
-): Promise<DeviceSnapshot> {
+const BGP_STATES = ["", "Idle", "Connect", "Active", "OpenSent", "OpenConfirm", "Established"];
+const OSPF_STATES = ["", "Down", "Attempt", "Init", "2-Way", "ExStart", "Exchange", "Loading", "Full"];
+
+/** The local interface whose subnet holds the peer's address. */
+export function interfaceFacing(interfaces: InterfaceSnapshot[], address: string): InterfaceSnapshot | undefined {
+  return interfaces.find((item) => [...item.ipv4, ...item.ipv6].some((own) => own.prefix < (ipFamily(address) === 4 ? 32 : 128) && inSubnet(address, own.address, own.prefix)));
+}
+
+/** BGP4-MIB bgpPeerTable and OSPF-MIB ospfNbrTable. Agents without them answer with nothing. */
+export async function collectRoutingPeers(client: SnmpClient, interfaces: InterfaceSnapshot[]): Promise<RoutingPeerSnapshot[]> {
+  const [bgpState, bgpRemote, bgpLocal, bgpAs, bgpId, ospfAddr, ospfId, ospfState] = await Promise.all([
+    walkColumn(client, OID.bgpPeerState, 2000),
+    walkColumn(client, OID.bgpPeerRemoteAddr, 2000),
+    walkColumn(client, OID.bgpPeerLocalAddr, 2000),
+    walkColumn(client, OID.bgpPeerRemoteAs, 2000),
+    walkColumn(client, OID.bgpPeerIdentifier, 2000),
+    walkColumn(client, OID.ospfNbrIpAddr, 2000),
+    walkColumn(client, OID.ospfNbrRtrId, 2000),
+    walkColumn(client, OID.ospfNbrState, 2000),
+  ]);
+  const peers: RoutingPeerSnapshot[] = [];
+  for (const [index, stateValue] of bgpState) {
+    const state = asNumber(stateValue) ?? 0;
+    const remoteAddress = asIp(bgpRemote.get(index) ?? null) || index;
+    const localAddress = asIp(bgpLocal.get(index) ?? null);
+    peers.push({
+      protocol: "bgp",
+      source: "snmp",
+      localInterface: interfaceFacing(interfaces, remoteAddress)?.name ?? "",
+      localAddress: localAddress === "0.0.0.0" ? "" : localAddress,
+      remoteAddress,
+      remoteId: asIp(bgpId.get(index) ?? null).replace(/^0\.0\.0\.0$/, ""),
+      remoteAs: asNumber(bgpAs.get(index) ?? null),
+      state: BGP_STATES[state] ?? String(state),
+      up: state === 6,
+    });
+  }
+  for (const [index, stateValue] of ospfState) {
+    const state = asNumber(stateValue) ?? 0;
+    const remoteAddress = asIp(ospfAddr.get(index) ?? null) || index.split(".").slice(0, 4).join(".");
+    peers.push({
+      protocol: "ospf",
+      source: "snmp",
+      localInterface: interfaceFacing(interfaces, remoteAddress)?.name ?? "",
+      localAddress: "",
+      remoteAddress,
+      remoteId: asIp(ospfId.get(index) ?? null),
+      remoteAs: null,
+      state: OSPF_STATES[state] ?? String(state),
+      up: state === 8 || state === 4,
+    });
+  }
+  return peers;
+}
+
+/** IP-MIB ipNetToMediaTable: index ifIndex.a.b.c.d, value the MAC address. */
+export async function collectArp(client: SnmpClient, interfaces: InterfaceSnapshot[]): Promise<ArpEntry[]> {
+  const rows = await walkColumn(client, OID.ipNetToMediaPhysAddress, 20000);
+  const byIfIndex = new Map(interfaces.map((item) => [item.ifIndex, item.name]));
+  const out: ArpEntry[] = [];
+  for (const [index, value] of rows) {
+    const parts = index.split(".");
+    if (parts.length !== 5) continue;
+    const mac = asMac(value);
+    if (!mac) continue;
+    out.push({ ip: parts.slice(1).join("."), mac, interface: byIfIndex.get(Number(parts[0])) ?? "" });
+  }
+  return out;
+}
+
+/** Poll one device fully. Throws SnmpTimeoutError when the system group does not answer. The ARP table is read only when asked. */
+export async function collectDevice(client: SnmpClient, ip: string, known?: SystemSnapshot, options: { arp?: boolean } = {}): Promise<DeviceSnapshot> {
   const system = known ?? (await collectSystem(client));
   const interfaces = await collectInterfaces(client);
-  const [lldp, cdp, entity] = await Promise.all([collectLldp(client, interfaces), collectCdp(client, interfaces), collectEntity(client)]);
-  return { ip, ...system, ...entity, interfaces, neighbors: [...lldp, ...cdp] };
+  const [lldp, cdp, entity, routingPeers, arp] = await Promise.all([
+    collectLldp(client, interfaces),
+    collectCdp(client, interfaces),
+    collectEntity(client),
+    collectRoutingPeers(client, interfaces),
+    options.arp ? collectArp(client, interfaces) : Promise.resolve([]),
+  ]);
+  return { ip, ...system, ...entity, interfaces, neighbors: [...lldp, ...cdp], routingPeers, arp };
 }

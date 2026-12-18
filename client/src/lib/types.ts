@@ -55,6 +55,7 @@ export type NetworkInput = {
   snmpCredentialIds: number[];
   sshCredentialIds: number[];
   sshMode: SshMode;
+  sshDiscovery: boolean;
   snmpPort: number;
   snmpTimeoutMs: number;
   snmpRetries: number;
@@ -119,6 +120,7 @@ export type Device = {
   status: "up" | "unreachable";
   snmpVersion: string;
   snmpCredentialName: string;
+  polledVia: "snmp" | "ssh";
   sshHostKey: string;
   interfaceCount: number;
   neighborCount: number;
@@ -141,6 +143,7 @@ export type DeviceInterface = {
   adminStatus: string;
   operStatus: string;
   ipv4: { address: string; prefix: number }[];
+  ipv6: { address: string; prefix: number }[];
 };
 
 export type DeviceNeighbor = {
@@ -153,7 +156,32 @@ export type DeviceNeighbor = {
   remoteIp: string;
   remoteChassisId: string;
   remoteCapabilities: string;
+  /** "" when the neighbor reported its address; "arp" or "dns" when NerdPoll found it. */
+  remoteIpSource: "" | "arp" | "dns";
   knownDeviceId: number | null;
+};
+
+export type RoutingPeer = {
+  protocol: "bgp" | "ospf";
+  source: "snmp" | "ssh";
+  localInterface: string;
+  localAddress: string;
+  remoteAddress: string;
+  remoteId: string;
+  remoteAs: number | null;
+  state: string;
+  up: boolean;
+  knownDeviceId: number | null;
+};
+
+export type DeviceLink = {
+  kind: "cdp" | "lldp" | "ospf" | "bgp" | "subnet";
+  label: string;
+  inferred: boolean;
+  localInterface: string;
+  remoteDeviceId: number | null;
+  remoteName: string;
+  remoteInterface: string;
 };
 
 export type Mib = {

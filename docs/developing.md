@@ -119,7 +119,7 @@ The stack below is approved. Adding, removing, or swapping a dependency, languag
 | express | server | HTTP server and routing. The same as NerdGram. |
 | zod | server | Validates every request body and query. |
 | net-snmp | server | SNMP v2c and v3 client, MIB parsing. Pure JavaScript. |
-| ssh2 | server | SSH to collect CDP and LLDP from the CLI. Uses its JavaScript crypto (install scripts are off). |
+| ssh2 | server | SSH to read neighbors from the CLI, and to poll devices that answer only SSH. Uses its JavaScript crypto (install scripts are off). |
 | node:sqlite | server | The database. Built into Node, so it is not a package. |
 | react, react-dom, react-router-dom | client | The UI. |
 | qrcode-generator | client | The QR code for authenticator-app setup. No dependencies. |

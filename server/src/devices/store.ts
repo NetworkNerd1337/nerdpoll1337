@@ -3,6 +3,7 @@ import { nowIso } from "../db/database.js";
 import type { DeviceSnapshot } from "../discovery/collect.js";
 import { httpFail } from "../http.js";
 import type { Identity } from "../mibs/vendors.js";
+import { deriveLinks, type DerivedLink } from "./links.js";
 
 export type DeviceRow = {
   id: number;
@@ -32,6 +33,7 @@ export type DeviceRow = {
   last_seen_at: string;
   last_polled_at: string;
   last_scan_run_id: number | null;
+  polled_via: "snmp" | "ssh";
 };
 
 export type InterfaceRow = {
@@ -48,6 +50,7 @@ export type InterfaceRow = {
   admin_status: string;
   oper_status: string;
   ipv4: string;
+  ipv6: string;
 };
 
 export type NeighborRow = {
@@ -62,6 +65,21 @@ export type NeighborRow = {
   remote_ip: string;
   remote_chassis_id: string;
   remote_capabilities: string;
+  remote_ip_source: "" | "arp" | "dns";
+};
+
+export type RoutingPeerRow = {
+  id: number;
+  device_id: number;
+  protocol: "bgp" | "ospf";
+  source: "snmp" | "ssh";
+  local_interface: string;
+  local_address: string;
+  remote_address: string;
+  remote_id: string;
+  remote_as: number | null;
+  state: string;
+  up: number;
 };
 
 export type PublicDevice = {
@@ -88,6 +106,8 @@ export type PublicDevice = {
   status: "up" | "unreachable";
   snmpVersion: string;
   snmpCredentialName: string;
+  /** How NerdPoll read the device: SNMP, or SSH alone. */
+  polledVia: "snmp" | "ssh";
   sshHostKey: string;
   interfaceCount: number;
   neighborCount: number;
@@ -125,13 +145,17 @@ export type UpsertContext = {
   networkId: number;
   runId: number;
   site: string;
-  snmpCredentialId: number;
+  snmpCredentialId: number | null;
   snmpVersion: string;
+  polledVia: "snmp" | "ssh";
   sshCredentialId: number | null;
   sshHostKey: string;
   identity: Identity;
   productName: string;
 };
+
+/** Everything NerdPoll knows about one network, for consumers and link derivation. */
+export type NetworkData = { devices: DeviceRow[]; interfaces: InterfaceRow[]; neighbors: NeighborRow[]; routingPeers: RoutingPeerRow[] };
 
 function ipSortKey(ip: string): string {
   const parts = ip.split(".");
@@ -157,10 +181,25 @@ export class DeviceStore {
     return this.db.get<DeviceRow>("SELECT * FROM devices WHERE management_ip = ?", [ip]);
   }
 
-  /** Find the stored device a fresh snapshot belongs to: same address, else same serial, else same name and type. */
+  /**
+   * Find the stored device a fresh snapshot belongs to: same address, else same
+   * serial, else same name and type. A device read over SSH has no sysObjectID,
+   * so it matches by serial alone, or by name among devices that have none.
+   */
   match(snapshot: DeviceSnapshot): DeviceRow | undefined {
     const byIp = this.byIp(snapshot.ip);
     if (byIp) return byIp;
+    if (!snapshot.sysObjectId) {
+      if (snapshot.serial) {
+        const bySerial = this.db.get<DeviceRow>("SELECT * FROM devices WHERE serial = ? ORDER BY id LIMIT 1", [snapshot.serial]);
+        if (bySerial) return bySerial;
+      }
+      if (GENERIC_NAMES.has(snapshot.sysName.toLowerCase())) return undefined;
+      return this.db.get<DeviceRow>(
+        "SELECT * FROM devices WHERE sys_name = ? COLLATE NOCASE AND sys_object_id = '' AND (serial = '' OR serial = ?) ORDER BY id LIMIT 1",
+        [snapshot.sysName, snapshot.serial],
+      );
+    }
     if (snapshot.serial && snapshot.sysObjectId) {
       const bySerial = this.db.get<DeviceRow>("SELECT * FROM devices WHERE serial = ? AND sys_object_id = ? ORDER BY id LIMIT 1", [
         snapshot.serial,
@@ -205,6 +244,7 @@ export class DeviceStore {
         now,
         now,
         context.runId,
+        context.polledVia,
       ];
       if (existing) {
         id = existing.id;
@@ -212,7 +252,7 @@ export class DeviceStore {
           `UPDATE devices SET network_id = ?, management_ip = ?, hostname = ?, sys_name = ?, sys_descr = ?, sys_object_id = ?,
              sys_object_name = ?, sys_location = ?, sys_contact = ?, uptime_seconds = ?, vendor = ?, platform = ?, os_version = ?,
              model = ?, serial = ?, snmp_credential_id = ?, snmp_version = ?, ssh_credential_id = COALESCE(?, ssh_credential_id),
-             last_seen_at = ?, last_polled_at = ?, last_scan_run_id = ?, status = 'up',
+             last_seen_at = ?, last_polled_at = ?, last_scan_run_id = ?, polled_via = ?, status = 'up',
              role = CASE WHEN role = '' THEN ? ELSE role END, site = CASE WHEN site = '' THEN ? ELSE site END,
              ssh_host_key = CASE WHEN ? <> '' THEN ? ELSE ssh_host_key END
            WHERE id = ?`,
@@ -222,16 +262,16 @@ export class DeviceStore {
         id = this.db.run(
           `INSERT INTO devices (network_id, management_ip, hostname, sys_name, sys_descr, sys_object_id, sys_object_name, sys_location,
              sys_contact, uptime_seconds, vendor, platform, os_version, model, serial, snmp_credential_id, snmp_version,
-             ssh_credential_id, last_seen_at, last_polled_at, last_scan_run_id, role, site, ssh_host_key, first_seen_at, status)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'up')`,
+             ssh_credential_id, last_seen_at, last_polled_at, last_scan_run_id, polled_via, role, site, ssh_host_key, first_seen_at, status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'up')`,
           [...values, context.identity.role, context.site, context.sshHostKey, now] as never[],
         ).lastInsertRowid;
       }
       this.db.run("DELETE FROM interfaces WHERE device_id = ?", [id]);
       for (const item of snapshot.interfaces) {
         this.db.run(
-          `INSERT OR REPLACE INTO interfaces (device_id, if_index, name, descr, alias, if_type, mtu, speed_mbps, mac, admin_status, oper_status, ipv4)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT OR REPLACE INTO interfaces (device_id, if_index, name, descr, alias, if_type, mtu, speed_mbps, mac, admin_status, oper_status, ipv4, ipv6)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             id,
             item.ifIndex,
@@ -245,6 +285,7 @@ export class DeviceStore {
             item.adminStatus,
             item.operStatus,
             JSON.stringify(item.ipv4),
+            JSON.stringify(item.ipv6 ?? []),
           ],
         );
       }
@@ -252,7 +293,7 @@ export class DeviceStore {
       for (const neighbor of snapshot.neighbors) {
         this.db.run(
           `INSERT INTO neighbors (device_id, protocol, source, local_interface, remote_name, remote_interface, remote_platform, remote_ip,
-             remote_chassis_id, remote_capabilities) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             remote_chassis_id, remote_capabilities, remote_ip_source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             id,
             neighbor.protocol,
@@ -264,7 +305,16 @@ export class DeviceStore {
             neighbor.remoteIp,
             neighbor.remoteChassisId,
             neighbor.remoteCapabilities,
+            neighbor.remoteIpSource ?? "",
           ],
+        );
+      }
+      this.db.run("DELETE FROM routing_peers WHERE device_id = ?", [id]);
+      for (const peer of snapshot.routingPeers ?? []) {
+        this.db.run(
+          `INSERT INTO routing_peers (device_id, protocol, source, local_interface, local_address, remote_address, remote_id, remote_as, state, up)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [id, peer.protocol, peer.source, peer.localInterface, peer.localAddress, peer.remoteAddress, peer.remoteId, peer.remoteAs, peer.state.slice(0, 40), peer.up ? 1 : 0],
         );
       }
       return { id, isNew: !existing };
@@ -340,6 +390,7 @@ export class DeviceStore {
       status: row.status,
       snmpVersion: row.snmp_version,
       snmpCredentialName: row.snmp_credential_name ?? "",
+      polledVia: row.polled_via ?? "snmp",
       sshHostKey: row.ssh_host_key,
       interfaceCount: row.interface_count ?? 0,
       neighborCount: row.neighbor_count ?? 0,
@@ -393,7 +444,22 @@ export class DeviceStore {
     return { items: rows.map((row) => this.toPublic(row)), total, page, pageSize: query.pageSize, pages };
   }
 
-  detail(id: number): { device: PublicDevice; interfaces: InterfaceRow[]; neighbors: (NeighborRow & { known_device_id: number | null })[] } {
+  /** The device that owns an address: its management address, or an address on one of its interfaces. */
+  idByAddress(address: string): number | null {
+    if (!address) return null;
+    const needle = `"address":${JSON.stringify(address)}`;
+    const row =
+      this.db.get<{ id: number }>("SELECT id FROM devices WHERE management_ip = ?", [address]) ??
+      this.db.get<{ id: number }>("SELECT device_id AS id FROM interfaces WHERE instr(ipv4, ?) > 0 OR instr(ipv6, ?) > 0 ORDER BY device_id LIMIT 1", [needle, needle]);
+    return row?.id ?? null;
+  }
+
+  detail(id: number): {
+    device: PublicDevice;
+    interfaces: InterfaceRow[];
+    neighbors: (NeighborRow & { known_device_id: number | null })[];
+    routingPeers: (RoutingPeerRow & { known_device_id: number | null })[];
+  } {
     const row = this.db.get<DeviceRow>(`${DeviceStore.SELECT} WHERE d.id = ?`, [id]) ?? httpFail("not_found", "Device not found.");
     const interfaces = this.db.all<InterfaceRow>("SELECT * FROM interfaces WHERE device_id = ? ORDER BY if_index", [id]);
     const neighbors = this.db.all<NeighborRow & { known_device_id: number | null }>(
@@ -402,19 +468,50 @@ export class DeviceStore {
        FROM neighbors nb WHERE nb.device_id = ? ORDER BY nb.local_interface, nb.protocol`,
       [id],
     );
-    return { device: this.toPublic(row), interfaces, neighbors };
+    const routingPeers = this.db
+      .all<RoutingPeerRow>("SELECT * FROM routing_peers WHERE device_id = ? ORDER BY protocol, remote_address", [id])
+      .map((peer) => ({ ...peer, known_device_id: this.idByAddress(peer.remote_address) }));
+    return { device: this.toPublic(row), interfaces, neighbors, routingPeers };
+  }
+
+  /** The links a device takes part in, as the consumers draw them, seen from this device. */
+  linksOf(id: number): { kind: string; label: string; inferred: boolean; localInterface: string; remoteDeviceId: number | null; remoteName: string; remoteInterface: string }[] {
+    const row = this.byId(id) ?? httpFail("not_found", "Device not found.");
+    const data = this.forNetwork(row.network_id, id);
+    const names = new Map(data.devices.map((device) => [device.id, device.sys_name || device.management_ip]));
+    const out = [];
+    for (const link of deriveLinks(data)) {
+      const sides =
+        link.a.deviceId === id ? [link.a, link.b] : link.b.deviceId === id ? [link.b, link.a] : null;
+      if (!sides) continue;
+      const [local, remote] = sides as [DerivedLink["a"], DerivedLink["b"]];
+      out.push({
+        kind: link.kind,
+        label: link.label,
+        inferred: link.inferred,
+        localInterface: local.interface,
+        remoteDeviceId: remote.deviceId,
+        remoteName: remote.deviceId !== null ? (names.get(remote.deviceId) ?? "") : (remote.external?.label ?? ""),
+        remoteInterface: remote.interface,
+      });
+    }
+    return out;
   }
 
   /** Everything the consumers need for one network. */
-  forNetwork(networkId: number): { devices: DeviceRow[]; interfaces: InterfaceRow[]; neighbors: NeighborRow[] } {
-    const devices = this.db.all<DeviceRow>("SELECT * FROM devices WHERE network_id = ? ORDER BY sys_name COLLATE NOCASE, management_ip", [networkId]);
+  forNetwork(networkId: number | null, onlyDeviceId?: number): NetworkData {
+    const devices =
+      networkId === null
+        ? this.db.all<DeviceRow>("SELECT * FROM devices WHERE id = ?", [onlyDeviceId ?? 0])
+        : this.db.all<DeviceRow>("SELECT * FROM devices WHERE network_id = ? ORDER BY sys_name COLLATE NOCASE, management_ip", [networkId]);
     const ids = devices.map((device) => device.id);
-    if (ids.length === 0) return { devices, interfaces: [], neighbors: [] };
+    if (ids.length === 0) return { devices, interfaces: [], neighbors: [], routingPeers: [] };
     const marks = ids.map(() => "?").join(",");
     return {
       devices,
       interfaces: this.db.all<InterfaceRow>(`SELECT * FROM interfaces WHERE device_id IN (${marks}) ORDER BY device_id, if_index`, ids),
       neighbors: this.db.all<NeighborRow>(`SELECT * FROM neighbors WHERE device_id IN (${marks}) ORDER BY device_id, id`, ids),
+      routingPeers: this.db.all<RoutingPeerRow>(`SELECT * FROM routing_peers WHERE device_id IN (${marks}) ORDER BY device_id, id`, ids),
     };
   }
 

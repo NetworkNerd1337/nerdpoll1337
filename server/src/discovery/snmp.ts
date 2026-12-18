@@ -1,5 +1,6 @@
 import snmp from "net-snmp";
 import type { ResolvedCredential } from "../credentials/store.js";
+import { bytesToIpv6 } from "./ip.js";
 
 /**
  * The SNMP seam. Discovery talks to SnmpClient, so tests can answer with a
@@ -238,8 +239,10 @@ export function asMac(value: SnmpValue | undefined): string {
   return [...value].map((byte) => byte.toString(16).padStart(2, "0")).join(":");
 }
 
+/** An IpAddress or InetAddress value: 4 bytes as IPv4, 16 bytes as IPv6 in canonical form. */
 export function asIp(value: SnmpValue | undefined): string {
   if (Buffer.isBuffer(value) && value.length === 4) return [...value].join(".");
+  if (Buffer.isBuffer(value) && value.length === 16) return bytesToIpv6(value);
   return typeof value === "string" ? value : "";
 }
 

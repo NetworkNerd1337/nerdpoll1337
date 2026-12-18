@@ -23,9 +23,10 @@ const NetworkBody = z
     site: z.string().trim().max(80).default(""),
     targets: z.string().min(1, "Enter at least one target.").max(20000),
     exclusions: z.string().max(20000).default(""),
-    snmpCredentialIds: z.array(z.number().int().positive()).min(1, "Choose at least one SNMP credential.").max(20),
+    snmpCredentialIds: z.array(z.number().int().positive()).max(20).default([]),
     sshCredentialIds: z.array(z.number().int().positive()).max(20).default([]),
     sshMode: z.enum(["off", "fallback", "always"]).default("off"),
+    sshDiscovery: z.boolean().default(false),
     snmpPort: z.number().int().min(1).max(65535).default(161),
     snmpTimeoutMs: z.number().int().min(250).max(30000).default(2000),
     snmpRetries: z.number().int().min(0).max(5).default(1),
@@ -55,7 +56,11 @@ function validateNetwork(ctx: AppContext, body: z.infer<typeof NetworkBody>): Ne
   for (const id of body.sshCredentialIds) {
     if (ctx.credentials.byId(id)?.kind !== "ssh") httpFail("invalid", "sshCredentialIds: Choose SSH credentials only.");
   }
+  if (body.snmpCredentialIds.length === 0 && !body.sshDiscovery) {
+    httpFail("invalid", "snmpCredentialIds: Choose at least one SNMP credential, or turn on SSH discovery for devices without SNMP.");
+  }
   if (body.sshMode !== "off" && body.sshCredentialIds.length === 0) httpFail("invalid", "sshCredentialIds: Choose an SSH credential, or turn SSH neighbor collection off.");
+  if (body.sshDiscovery && body.sshCredentialIds.length === 0) httpFail("invalid", "sshCredentialIds: Choose an SSH credential, or turn SSH discovery off.");
   return body;
 }
 
@@ -226,7 +231,8 @@ export function deviceRoutes(ctx: AppContext): Router {
   router.get(
     "/:id",
     route((req, res) => {
-      const detail = ctx.devices.detail(parseWith(IdParam, req.params.id));
+      const id = parseWith(IdParam, req.params.id);
+      const detail = ctx.devices.detail(id);
       res.json({
         device: detail.device,
         interfaces: detail.interfaces.map((item) => ({
@@ -241,6 +247,7 @@ export function deviceRoutes(ctx: AppContext): Router {
           adminStatus: item.admin_status,
           operStatus: item.oper_status,
           ipv4: JSON.parse(item.ipv4) as { address: string; prefix: number }[],
+          ipv6: JSON.parse(item.ipv6 || "[]") as { address: string; prefix: number }[],
         })),
         neighbors: detail.neighbors.map((item) => ({
           protocol: item.protocol,
@@ -252,8 +259,22 @@ export function deviceRoutes(ctx: AppContext): Router {
           remoteIp: item.remote_ip,
           remoteChassisId: item.remote_chassis_id,
           remoteCapabilities: item.remote_capabilities,
+          remoteIpSource: item.remote_ip_source,
           knownDeviceId: item.known_device_id,
         })),
+        routingPeers: detail.routingPeers.map((item) => ({
+          protocol: item.protocol,
+          source: item.source,
+          localInterface: item.local_interface,
+          localAddress: item.local_address,
+          remoteAddress: item.remote_address,
+          remoteId: item.remote_id,
+          remoteAs: item.remote_as,
+          state: item.state,
+          up: item.up === 1,
+          knownDeviceId: item.known_device_id,
+        })),
+        links: ctx.devices.linksOf(id),
       });
     }),
   );

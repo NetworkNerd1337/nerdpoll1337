@@ -7,8 +7,10 @@ import { loadConfig } from "../src/config.js";
 import { createContext, type AppContext } from "../src/context.js";
 import { openDataDatabase } from "../src/db/database.js";
 import { OID } from "../src/discovery/collect.js";
+import { ipv6ToBigInt } from "../src/discovery/ip.js";
 import type { SnmpClient, SnmpClientFactory, SnmpValue, SnmpVarbind } from "../src/discovery/snmp.js";
 import { SnmpTimeoutError } from "../src/discovery/snmp.js";
+import { tableResolver, type Resolver } from "../src/discovery/resolve.js";
 import type { SshRunner } from "../src/discovery/ssh.js";
 import { SecretBox } from "../src/security/secretBox.js";
 import { totp } from "../src/security/totp.js";
@@ -41,12 +43,21 @@ export function syntheticDevice(spec: {
   sysObjectId: string;
   sysDescr: string;
   community?: string;
-  interfaces: { ifIndex: number; name: string; ip?: string; mask?: string; mac?: string }[];
-  lldp?: { localPort: number; remoteName: string; remotePort: string; remoteIp?: string }[];
+  /** ipv6 is "address/prefix". */
+  interfaces: { ifIndex: number; name: string; ip?: string; mask?: string; mac?: string; ipv6?: string }[];
+  /** remoteIp may be IPv4 or IPv6; chassisMac replaces the generated chassis ID. */
+  lldp?: { localPort: number; remoteName: string; remotePort: string; remoteIp?: string; chassisMac?: string }[];
   cdp?: { ifIndex: number; remoteName: string; remotePort: string; remoteIp?: string; platform?: string }[];
+  arp?: { ifIndex: number; ip: string; mac: string }[];
+  /** state 6 is established. */
+  bgp?: { remote: string; as: number; state?: number; local?: string; id?: string }[];
+  /** state 8 is full. */
+  ospf?: { address: string; routerId: string; state?: number }[];
   model?: string;
   serial?: string;
 }): FakeAgent {
+  const macBytes = (mac: string) => Buffer.from(mac.split(":").map((part) => Number.parseInt(part, 16)));
+  const ipBytes = (ip: string) => (ip.includes(":") ? v6Bytes(ip) : Buffer.from(ip.split(".").map(Number)));
   const values = new Map<string, SnmpValue>();
   values.set(OID.sysDescr, Buffer.from(spec.sysDescr));
   values.set(OID.sysObjectID, spec.sysObjectId);
@@ -70,18 +81,38 @@ export function syntheticDevice(spec: {
       values.set(`${OID.ipAdEntIfIndex}.${item.ip}`, item.ifIndex);
       values.set(`${OID.ipAdEntNetMask}.${item.ip}`, Buffer.from((item.mask ?? "255.255.255.0").split(".").map(Number)));
     }
+    if (item.ipv6) {
+      const [address = "", prefix = "64"] = item.ipv6.split("/");
+      const arcs = [...v6Bytes(address)].join(".");
+      values.set(`${OID.ipAddressIfIndex}.2.16.${arcs}`, item.ifIndex);
+      values.set(`${OID.ipAddressPrefix}.2.16.${arcs}`, `1.3.6.1.2.1.4.32.1.5.${item.ifIndex}.2.16.${arcs}.${prefix}`);
+    }
+  }
+  for (const entry of spec.arp ?? []) values.set(`${OID.ipNetToMediaPhysAddress}.${entry.ifIndex}.${entry.ip}`, macBytes(entry.mac));
+  for (const peer of spec.bgp ?? []) {
+    values.set(`${OID.bgpPeerState}.${peer.remote}`, peer.state ?? 6);
+    values.set(`${OID.bgpPeerRemoteAddr}.${peer.remote}`, ipBytes(peer.remote));
+    values.set(`${OID.bgpPeerLocalAddr}.${peer.remote}`, ipBytes(peer.local ?? "0.0.0.0"));
+    values.set(`${OID.bgpPeerRemoteAs}.${peer.remote}`, peer.as);
+    values.set(`${OID.bgpPeerIdentifier}.${peer.remote}`, ipBytes(peer.id ?? peer.remote));
+  }
+  for (const neighbor of spec.ospf ?? []) {
+    values.set(`${OID.ospfNbrIpAddr}.${neighbor.address}.0`, ipBytes(neighbor.address));
+    values.set(`${OID.ospfNbrRtrId}.${neighbor.address}.0`, ipBytes(neighbor.routerId));
+    values.set(`${OID.ospfNbrState}.${neighbor.address}.0`, neighbor.state ?? 8);
   }
   (spec.lldp ?? []).forEach((neighbor, i) => {
     const key = `0.${neighbor.localPort}.${i + 1}`;
     values.set(`${OID.lldpRemChassisIdSubtype}.${key}`, 4);
-    values.set(`${OID.lldpRemChassisId}.${key}`, Buffer.from([2, 0, 0, 0, 0, i + 10]));
+    values.set(`${OID.lldpRemChassisId}.${key}`, neighbor.chassisMac ? macBytes(neighbor.chassisMac) : Buffer.from([2, 0, 0, 0, 0, i + 10]));
     values.set(`${OID.lldpRemPortIdSubtype}.${key}`, 5);
     values.set(`${OID.lldpRemPortId}.${key}`, Buffer.from(neighbor.remotePort));
     values.set(`${OID.lldpRemPortDesc}.${key}`, Buffer.from(neighbor.remotePort));
     values.set(`${OID.lldpRemSysName}.${key}`, Buffer.from(neighbor.remoteName));
     values.set(`${OID.lldpRemSysDesc}.${key}`, Buffer.from("Synthetic switch"));
     values.set(`${OID.lldpRemSysCapEnabled}.${key}`, Buffer.from([0x28, 0x00]));
-    if (neighbor.remoteIp) values.set(`${OID.lldpRemManAddrIfSubtype}.${key}.1.4.${neighbor.remoteIp}`, 2);
+    if (neighbor.remoteIp?.includes(":")) values.set(`${OID.lldpRemManAddrIfSubtype}.${key}.2.16.${[...v6Bytes(neighbor.remoteIp)].join(".")}`, 2);
+    else if (neighbor.remoteIp) values.set(`${OID.lldpRemManAddrIfSubtype}.${key}.1.4.${neighbor.remoteIp}`, 2);
     values.set(`${OID.lldpLocPortId}.${neighbor.localPort}`, Buffer.from(spec.interfaces.find((item) => item.ifIndex === neighbor.localPort)?.name ?? ""));
   });
   (spec.cdp ?? []).forEach((neighbor, i) => {
@@ -91,8 +122,8 @@ export function syntheticDevice(spec: {
     values.set(`${OID.cdpCachePlatform}.${key}`, Buffer.from(neighbor.platform ?? "cisco C9300-48P"));
     values.set(`${OID.cdpCacheCapabilities}.${key}`, Buffer.from([0, 0, 0, 0x28]));
     if (neighbor.remoteIp) {
-      values.set(`${OID.cdpCacheAddressType}.${key}`, 1);
-      values.set(`${OID.cdpCacheAddress}.${key}`, Buffer.from(neighbor.remoteIp.split(".").map(Number)));
+      values.set(`${OID.cdpCacheAddressType}.${key}`, neighbor.remoteIp.includes(":") ? 20 : 1);
+      values.set(`${OID.cdpCacheAddress}.${key}`, ipBytes(neighbor.remoteIp));
     }
   });
   if (spec.model) {
@@ -101,6 +132,15 @@ export function syntheticDevice(spec: {
     values.set(`${OID.entPhysicalSerialNum}.1`, Buffer.from(spec.serial ?? ""));
   }
   return { community: spec.community ?? "placeholder-community", values };
+}
+
+/** An IPv6 address as 16 bytes. */
+export function v6Bytes(address: string): Buffer {
+  const value = ipv6ToBigInt(address);
+  if (value === null) throw new Error(`not an IPv6 address: ${address}`);
+  const out = Buffer.alloc(16);
+  for (let i = 15, rest = value; i >= 0; i -= 1, rest >>= 8n) out[i] = Number(rest & 0xffn);
+  return out;
 }
 
 /** A client over a fake agent. Hosts with no agent, or a wrong community, time out. */
@@ -147,13 +187,14 @@ export type TestApp = {
   close: () => Promise<void>;
 };
 
-export async function makeTestApp(seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner } = {}): Promise<TestApp> {
+/** Tests never ask real DNS: names resolve from a table, empty unless a test gives one. */
+export async function makeTestApp(seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver } = {}): Promise<TestApp> {
   const dataDir = mkdtempSync(join(tmpdir(), "nerdpoll-test-"));
   const config = loadConfig({ NERDPOLL_DATA_DIR: dataDir, NERDPOLL_ADMIN_PASSWORD: ADMIN_PASSWORD, NERDPOLL_SCHEDULER: "off" }, "0.0.0-test");
   config.clientDist = join(dataDir, "no-client");
   const box = new SecretBox(Buffer.alloc(32, 7));
   const db = openDataDatabase(dataDir);
-  const ctx = createContext(config, db, box, { snmpFactory: seams.snmpFactory ?? fakeSnmpFactory({}), sshRunner: seams.sshRunner ?? noSsh });
+  const ctx = createContext(config, db, box, { snmpFactory: seams.snmpFactory ?? fakeSnmpFactory({}), sshRunner: seams.sshRunner ?? noSsh, resolver: seams.resolver ?? tableResolver({}) });
   await ctx.users.ensureBuiltinAdmin(dataDir, ADMIN_PASSWORD);
   const app = createApp(ctx);
   return {

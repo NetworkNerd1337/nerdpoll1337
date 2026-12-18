@@ -51,11 +51,13 @@ If the key is lost or replaced, NerdPoll still starts and everything that is not
 
 ## Discovery
 
-- NerdPoll only reads. SNMP is GET and walk; it never sets a value. Over SSH it runs only `show cdp neighbors detail` and `show lldp neighbors detail`.
+- NerdPoll only reads. SNMP is GET and walk; it never sets a value. Over SSH it runs only read-only `show` and `display` commands, chosen for the device's platform. See [Command sets](discovery.md#command-sets).
+- **SSH discovery** (off by default) sends the network's SSH credentials to every target address that answers on port 22 but not SNMP. Something listening on port 22 that is not your device would receive the user name and, for a password credential, the password. Turn it on only for targets you trust, prefer SSH keys (a key is never sent; only a signature is), and give the account read-only rights. A host's key is pinned on the first sign-in like any other SSH connection.
+- Address recovery looks up neighbors' names in DNS with the NerdPoll machine's resolver. The query reveals the name to that resolver, and nothing else.
 - SSH host keys are pinned on first use. A changed key stops SSH to that device until an administrator chooses **Forget host key**.
 - SSH offers modern algorithms first (curve25519 key exchange, Ed25519 and ECDSA host keys, AES-GCM, AES-CTR, and ChaCha20-Poly1305 ciphers, SHA-2 MACs). It still accepts `ssh-rsa` host keys and HMAC-SHA1 when a device offers nothing newer, because many network devices offer only those. It never uses CBC ciphers, 3DES, or SHA-1 key exchange.
 - In the SNMPv3 credential form, MD5, SHA-1, and DES are labelled legacy. NerdPoll supports them for older devices, but prefer SHA256 or stronger and AES.
-- Neighbor crawling stays inside the crawl scope (private ranges by default) and never enters an exclusion.
+- Neighbor crawling, including OSPF and BGP neighbors and addresses found by ARP or DNS, stays inside the crawl scope (private ranges, IPv4 and IPv6, by default) and never enters an exclusion.
 - Scan logs name the credential that was tried, never its secret.
 - Discovered data goes only to the NerdGram connections an administrator configured. NerdPoll sends no telemetry.
 
@@ -107,7 +109,7 @@ NerdPoll needs Node.js 24.11.0 or later, the first long-term-support release of 
 
 ### Gaps
 
-- **SSH to devices.** The SSH library (ssh2) has no post-quantum key exchange, and most network devices do not offer one yet (`mlkem768x25519-sha256`, `sntrup761x25519-sha512`). Discovery sessions are short and read only CDP and LLDP neighbor tables, but they do send the device's SSH password. Prefer SNMPv3 where you can, keep SSH on a management network, and use SSH keys rather than passwords. NerdPoll turns on a post-quantum SSH key exchange when the library and the devices support one.
+- **SSH to devices.** The SSH library (ssh2) has no post-quantum key exchange, and most network devices do not offer one yet (`mlkem768x25519-sha256`, `sntrup761x25519-sha512`). Discovery sessions are short and run only read-only commands, but they do send the device's SSH password, and SSH discovery sends it to any target that answers on port 22. Prefer SNMPv3 where you can, keep SSH on a management network, and use SSH keys rather than passwords. NerdPoll turns on a post-quantum SSH key exchange when the library and the devices support one.
 - **SSH host keys and TLS certificates** are still RSA or elliptic-curve signatures. Forging one needs a quantum computer at the time of the connection, so recorded traffic is not at risk; this waits for ML-DSA certificates and SSH host keys to become available.
 
 ## Supply chain

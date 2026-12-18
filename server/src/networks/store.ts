@@ -14,6 +14,7 @@ export type NetworkRow = {
   snmp_credential_ids: string;
   ssh_credential_ids: string;
   ssh_mode: SshMode;
+  ssh_discovery: number;
   snmp_port: number;
   snmp_timeout_ms: number;
   snmp_retries: number;
@@ -38,6 +39,8 @@ export type NetworkInput = {
   snmpCredentialIds: number[];
   sshCredentialIds: number[];
   sshMode: SshMode;
+  /** Poll a device over SSH when it does not answer SNMP. */
+  sshDiscovery: boolean;
   snmpPort: number;
   snmpTimeoutMs: number;
   snmpRetries: number;
@@ -86,6 +89,7 @@ export class NetworkStore {
       snmpCredentialIds: JSON.parse(row.snmp_credential_ids) as number[],
       sshCredentialIds: JSON.parse(row.ssh_credential_ids) as number[],
       sshMode: row.ssh_mode,
+      sshDiscovery: row.ssh_discovery === 1,
       snmpPort: row.snmp_port,
       snmpTimeoutMs: row.snmp_timeout_ms,
       snmpRetries: row.snmp_retries,
@@ -114,6 +118,7 @@ export class NetworkStore {
       JSON.stringify(input.snmpCredentialIds),
       JSON.stringify(input.sshCredentialIds),
       input.sshMode,
+      input.sshDiscovery ? 1 : 0,
       input.snmpPort,
       input.snmpTimeoutMs,
       input.snmpRetries,
@@ -136,10 +141,10 @@ export class NetworkStore {
     }
     const now = nowIso();
     const { lastInsertRowid } = this.db.run(
-      `INSERT INTO networks (name, description, site, targets, exclusions, snmp_credential_ids, ssh_credential_ids, ssh_mode,
+      `INSERT INTO networks (name, description, site, targets, exclusions, snmp_credential_ids, ssh_credential_ids, ssh_mode, ssh_discovery,
          snmp_port, snmp_timeout_ms, snmp_retries, concurrency, crawl_neighbors, crawl_scope, crawl_depth, schedule_enabled,
          schedule_minutes, next_run_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [...this.values(input), this.nextRun(input), now, now] as never[],
     );
     return this.byId(lastInsertRowid)!;
@@ -155,7 +160,7 @@ export class NetworkStore {
     const nextRunAt = scheduleChanged ? this.nextRun(input) : input.scheduleEnabled ? existing.next_run_at ?? this.nextRun(input) : null;
     this.db.run(
       `UPDATE networks SET name = ?, description = ?, site = ?, targets = ?, exclusions = ?, snmp_credential_ids = ?,
-         ssh_credential_ids = ?, ssh_mode = ?, snmp_port = ?, snmp_timeout_ms = ?, snmp_retries = ?, concurrency = ?,
+         ssh_credential_ids = ?, ssh_mode = ?, ssh_discovery = ?, snmp_port = ?, snmp_timeout_ms = ?, snmp_retries = ?, concurrency = ?,
          crawl_neighbors = ?, crawl_scope = ?, crawl_depth = ?, schedule_enabled = ?, schedule_minutes = ?, next_run_at = ?,
          updated_at = ? WHERE id = ?`,
       [...this.values(input), nextRunAt, nowIso(), id] as never[],

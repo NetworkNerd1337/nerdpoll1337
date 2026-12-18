@@ -63,8 +63,8 @@ With **Send a network's diagram after each completed scan** on, a scan that fini
 
 | View | What NerdGram draws |
 | --- | --- |
-| **Layer 2 (links)** | Devices and the CDP and LLDP links between them, with interface names on each end. |
-| **Layer 3 (subnets)** | Devices joined by their IPv4 subnets. Two interfaces in one `/30` or `/31` are a link. A larger subnet shared by several devices is drawn as a segment. |
+| **Layer 2 (links)** | Devices and the links between them, with interface names on each end: CDP and LLDP links solid, and inferred OSPF, BGP, and shared-subnet links dashed. |
+| **Layer 3 (subnets)** | Devices joined by their IPv4 and IPv6 subnets. Two interfaces in one `/30` or `/31` are a link. A larger subnet shared by several devices is drawn as a segment. |
 | **Layered (both)** | One diagram with the Layer 2 links and the Layer 3 edges, tagged so you can switch layers in NerdGram. |
 
 NerdGram does the drawing. NerdPoll only chooses the view. See NerdGram's own documentation for how each view looks and how layers work.
@@ -73,9 +73,9 @@ NerdGram does the drawing. NerdPoll only chooses the view. See NerdGram's own do
 
 For one network, NerdPoll sends NerdGram's network JSON (`format: "network"`), built from the inventory:
 
-- **Devices**: each polled device's short host name, platform, model, role, site, and management address. A CDP or LLDP neighbor that was not polled is added too, with what the neighbor reported, so the diagram shows the edge of what was scanned.
-- **Interfaces**: the ones with an IPv4 address or a link, with name, description, speed, admin and operational status, and addresses. Other ports are left out to keep the diagram readable.
-- **Links**: one per neighbor pair. The two sides of a link that both devices report are sent once. Interface names are sent as the device spells them; NerdGram shortens them for display (`Ethernet49/1` shows as `Eth49/1`).
+- **Devices**: each polled device's short host name, platform, model, role, site, and management address. A CDP or LLDP neighbor, OSPF neighbor, or BGP peer that was not polled is added too, with what was reported about it (a BGP peer as `BGP peer, AS <number>`), so the diagram shows the edge of what was scanned.
+- **Interfaces**: the ones with an address or a link, with name, description, speed, admin and operational status, and IPv4 and IPv6 addresses (loopback and link-local addresses are left out). Other ports are left out to keep the diagram readable.
+- **Links**: one per pair of interfaces. The two sides of a link that both devices report are sent once. CDP and LLDP links come first; OSPF and BGP adjacencies and point-to-point subnets that two polled devices share add links between devices not already joined, with `inferred: true` and a label such as `OSPF`, `BGP AS 64500`, or `subnet 198.51.100.72/30`. NerdGram draws inferred links dashed. See [Links](discovery.md#links). Interface names are sent as the device spells them; NerdGram shortens them for display (`Ethernet49/1` shows as `Eth49/1`).
 
 NerdGram stores the JSON beside the diagram and regenerates the diagram's generated block. Each later sync replaces that block, so edits you make outside the generated block in NerdGram are kept.
 
