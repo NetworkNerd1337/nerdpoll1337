@@ -1,0 +1,111 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import express, { type Express, type NextFunction, type Request, type Response } from "express";
+import { authenticate, mutationGuard, requireAuth } from "./auth/middleware.js";
+import { authRoutes } from "./auth/routes.js";
+import type { AppContext } from "./context.js";
+import { credentialRoutes } from "./credentials/routes.js";
+import { errorHandler, HttpError, sendError } from "./http.js";
+import { mibRoutes } from "./mibs/routes.js";
+import { auditRoutes, consumerRoutes, dashboardRoutes, deviceRoutes, networkRoutes, scanRoutes, settingsRoutes } from "./routes.js";
+import { profileRoutes, userAdminRoutes } from "./users/routes.js";
+
+const CSP = [
+  "default-src 'self'",
+  "img-src 'self' data:",
+  "script-src 'self'",
+  "style-src 'self'",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+].join("; ");
+
+function securityHeaders(_req: Request, res: Response, next: NextFunction): void {
+  res.setHeader("Content-Security-Policy", CSP);
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+  res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()");
+  next();
+}
+
+function noStore(_req: Request, res: Response, next: NextFunction): void {
+  res.setHeader("Cache-Control", "no-store");
+  next();
+}
+
+export function createApp(ctx: AppContext): Express {
+  const app = express();
+  app.disable("x-powered-by");
+  app.set("trust proxy", ctx.config.trustProxy);
+  app.set("etag", false);
+  app.use(securityHeaders);
+
+  const api = express.Router();
+  api.use(noStore);
+  // MIB files can be large; 3 MB leaves room for JSON escaping of a 2 MB MIB.
+  api.use(express.json({ limit: "3mb", strict: true }));
+  api.use(mutationGuard);
+  api.use(authenticate(ctx));
+
+  api.get("/health", (_req, res) => {
+    res.json({ ok: true, name: "NerdPoll1337", version: ctx.config.version, install: ctx.config.install });
+  });
+
+  api.use("/auth", authRoutes(ctx));
+  api.use("/profile", requireAuth, profileRoutes(ctx));
+  api.use("/users", requireAuth, userAdminRoutes(ctx));
+  api.use("/credentials", requireAuth, credentialRoutes(ctx));
+  api.use("/mibs", requireAuth, mibRoutes(ctx));
+  api.use("/networks", requireAuth, networkRoutes(ctx));
+  api.use("/scans", requireAuth, scanRoutes(ctx));
+  api.use("/devices", requireAuth, deviceRoutes(ctx));
+  api.use("/nerdgram", requireAuth, consumerRoutes(ctx));
+  api.use("/settings", requireAuth, settingsRoutes(ctx));
+  api.use("/dashboard", requireAuth, dashboardRoutes(ctx));
+  api.use("/audit", requireAuth, auditRoutes(ctx));
+  api.get("/about", requireAuth, (_req, res) => {
+    res.json({ version: ctx.config.version, commit: ctx.config.commit, install: ctx.config.install });
+  });
+
+  api.use((_req, res) => sendError(res, new HttpError("not_found", "No such API route.")));
+  api.use(errorHandler);
+  app.use("/api", api);
+
+  const dist = ctx.config.clientDist;
+  const indexHtml = join(dist, "index.html");
+  if (existsSync(indexHtml)) {
+    app.use(
+      express.static(dist, {
+        index: false,
+        setHeaders(res, path) {
+          // Vite fingerprints everything under /assets, so it can be cached for good.
+          if (path.includes(`${join(dist, "assets")}`)) res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+          else res.setHeader("Cache-Control", "no-cache");
+        },
+      }),
+    );
+    app.get(/.*/, (req, res, next) => {
+      if ((req.method !== "GET" && req.method !== "HEAD") || !req.accepts("html")) {
+        next();
+        return;
+      }
+      res.setHeader("Cache-Control", "no-cache");
+      res.sendFile(indexHtml);
+    });
+  } else {
+    app.get("/", (_req, res) => {
+      res.type("text/plain").send("NerdPoll1337 API is running. Build the client (npm run build) to serve the web interface.");
+    });
+  }
+  app.use((_req, res) => {
+    res.status(404).type("text/plain").send("Not found.");
+  });
+  app.use(errorHandler);
+  return app;
+}

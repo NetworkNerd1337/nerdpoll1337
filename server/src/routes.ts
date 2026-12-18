@@ -1,0 +1,466 @@
+import { Router, type Request } from "express";
+import { z } from "zod";
+import { requireAdmin } from "./auth/middleware.js";
+import { normalizeBaseUrl } from "./consumers/nerdgram.js";
+import type { AppContext } from "./context.js";
+import { addressListErrors, parseTargets } from "./discovery/targets.js";
+import { httpFail, parseWith, route } from "./http.js";
+import type { NetworkInput } from "./networks/store.js";
+import { SettingsSchema } from "./settings/store.js";
+
+const IdParam = z.coerce.number().int().positive();
+const PageQuery = z.object({
+  page: z.coerce.number().int().min(1).max(100000).default(1),
+  pageSize: z.coerce.number().int().min(5).max(200).default(25),
+});
+
+// --- networks --------------------------------------------------------------
+
+const NetworkBody = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    description: z.string().max(1000).default(""),
+    site: z.string().trim().max(80).default(""),
+    targets: z.string().min(1, "Enter at least one target.").max(20000),
+    exclusions: z.string().max(20000).default(""),
+    snmpCredentialIds: z.array(z.number().int().positive()).min(1, "Choose at least one SNMP credential.").max(20),
+    sshCredentialIds: z.array(z.number().int().positive()).max(20).default([]),
+    sshMode: z.enum(["off", "fallback", "always"]).default("off"),
+    snmpPort: z.number().int().min(1).max(65535).default(161),
+    snmpTimeoutMs: z.number().int().min(250).max(30000).default(2000),
+    snmpRetries: z.number().int().min(0).max(5).default(1),
+    concurrency: z.number().int().min(1).max(256).default(32),
+    crawlNeighbors: z.boolean().default(false),
+    crawlScope: z.string().max(20000).default(""),
+    crawlDepth: z.number().int().min(1).max(5).default(2),
+    scheduleEnabled: z.boolean().default(false),
+    scheduleMinutes: z.number().int().min(15).max(43200).default(1440),
+  })
+  .strict();
+
+function validateNetwork(ctx: AppContext, body: z.infer<typeof NetworkBody>): NetworkInput {
+  const targets = parseTargets(body.targets);
+  if (targets.errors.length > 0) httpFail("invalid", `targets: ${targets.errors.join(" ")}`, { lines: targets.errors });
+  for (const [field, text] of [
+    ["exclusions", body.exclusions],
+    ["crawlScope", body.crawlScope],
+  ] as const) {
+    const errors = addressListErrors(text);
+    if (errors.length > 0) httpFail("invalid", `${field}: ${errors.join(" ")}`, { lines: errors });
+  }
+  for (const id of body.snmpCredentialIds) {
+    const credential = ctx.credentials.byId(id);
+    if (!credential || (credential.kind !== "snmp_v2c" && credential.kind !== "snmp_v3")) httpFail("invalid", "snmpCredentialIds: Choose SNMP credentials only.");
+  }
+  for (const id of body.sshCredentialIds) {
+    if (ctx.credentials.byId(id)?.kind !== "ssh") httpFail("invalid", "sshCredentialIds: Choose SSH credentials only.");
+  }
+  if (body.sshMode !== "off" && body.sshCredentialIds.length === 0) httpFail("invalid", "sshCredentialIds: Choose an SSH credential, or turn SSH neighbor collection off.");
+  return body;
+}
+
+/** Admins may always scan. Other users may when Settings allows it. */
+function canScan(ctx: AppContext, req: Request): boolean {
+  return req.auth!.user.role === "admin" || ctx.settings.get().allowUserScans;
+}
+
+export function networkRoutes(ctx: AppContext): Router {
+  const router = Router();
+
+  router.get(
+    "/",
+    route((_req, res) => {
+      res.json({ items: ctx.networks.list().map((row) => ctx.networks.toPublic(row)) });
+    }),
+  );
+
+  router.get(
+    "/:id",
+    route((req, res) => {
+      const row = ctx.networks.byId(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "Network not found.");
+      res.json({ network: ctx.networks.toPublic(row) });
+    }),
+  );
+
+  router.post(
+    "/validate-targets",
+    route((req, res) => {
+      const body = parseWith(z.object({ targets: z.string().max(20000) }).strict(), req.body);
+      const parsed = parseTargets(body.targets);
+      res.json({ hostCount: parsed.hostCount, errors: parsed.errors });
+    }),
+  );
+
+  router.post(
+    "/",
+    requireAdmin,
+    route((req, res) => {
+      const input = validateNetwork(ctx, parseWith(NetworkBody, req.body));
+      const row = ctx.networks.create(input);
+      ctx.audit.record(req, "network.create", row.name);
+      res.status(201).json({ network: ctx.networks.toPublic(row) });
+    }),
+  );
+
+  router.put(
+    "/:id",
+    requireAdmin,
+    route((req, res) => {
+      const id = parseWith(IdParam, req.params.id);
+      const input = validateNetwork(ctx, parseWith(NetworkBody, req.body));
+      const row = ctx.networks.update(id, input);
+      ctx.audit.record(req, "network.update", row.name);
+      res.json({ network: ctx.networks.toPublic(row) });
+    }),
+  );
+
+  router.delete(
+    "/:id",
+    requireAdmin,
+    route((req, res) => {
+      const id = parseWith(IdParam, req.params.id);
+      const active = ctx.scans.active(id);
+      if (active) ctx.discovery.cancel(active.id);
+      const row = ctx.networks.delete(id);
+      ctx.audit.record(req, "network.delete", row.name, "devices kept without a network");
+      res.json({ ok: true });
+    }),
+  );
+
+  router.post(
+    "/:id/scan",
+    route((req, res) => {
+      if (!canScan(ctx, req)) httpFail("forbidden", "Starting a scan needs an administrator.");
+      const id = parseWith(IdParam, req.params.id);
+      const network = ctx.networks.byId(id) ?? httpFail("not_found", "Network not found.");
+      const { run, alreadyRunning } = ctx.discovery.request(id, "manual", req.auth!.user.username);
+      if (!alreadyRunning) ctx.audit.record(req, "scan.start", network.name, `run ${run.id}`);
+      res.status(alreadyRunning ? 200 : 202).json({ run: ctx.scans.toPublic(run), alreadyRunning });
+    }),
+  );
+
+  return router;
+}
+
+// --- scans ------------------------------------------------------------------
+
+export function scanRoutes(ctx: AppContext): Router {
+  const router = Router();
+
+  router.get(
+    "/",
+    route((req, res) => {
+      const query = parseWith(PageQuery.extend({ networkId: z.coerce.number().int().positive().optional() }), req.query);
+      const { items, total } = ctx.scans.page({ networkId: query.networkId, offset: (query.page - 1) * query.pageSize, limit: query.pageSize });
+      res.json({ items: items.map((row) => ctx.scans.toPublic(row)), total, page: query.page, pageSize: query.pageSize });
+    }),
+  );
+
+  router.get(
+    "/:id",
+    route((req, res) => {
+      const row = ctx.scans.byId(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "Scan not found.");
+      res.json({ run: ctx.scans.toPublic(row), log: row.log });
+    }),
+  );
+
+  router.post(
+    "/:id/cancel",
+    route((req, res) => {
+      if (!canScan(ctx, req)) httpFail("forbidden", "Cancelling a scan needs an administrator.");
+      const id = parseWith(IdParam, req.params.id);
+      const row = ctx.scans.byId(id) ?? httpFail("not_found", "Scan not found.");
+      if (!ctx.discovery.cancel(id)) httpFail("conflict", "That scan is not running.");
+      ctx.audit.record(req, "scan.cancel", String(row.network_id), `run ${id}`);
+      res.json({ ok: true });
+    }),
+  );
+
+  return router;
+}
+
+// --- devices ------------------------------------------------------------------
+
+const DeviceQuery = PageQuery.extend({
+  search: z.string().trim().max(200).optional(),
+  status: z.enum(["up", "unreachable"]).optional(),
+  networkId: z.coerce.number().int().positive().optional(),
+  vendor: z.string().trim().max(100).optional(),
+  sort: z.enum(["name", "ip", "vendor", "platform", "model", "status", "lastSeen", "network"]).optional(),
+  dir: z.enum(["asc", "desc"]).optional(),
+});
+
+const DeviceUpdate = z.object({ role: z.string().trim().max(40).optional(), site: z.string().trim().max(80).optional() }).strict();
+
+function csvCell(value: unknown): string {
+  let text = value === null || value === undefined ? "" : String(value);
+  // A cell that starts with = + - @ is a formula in a spreadsheet. Neutralize it.
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+export function deviceRoutes(ctx: AppContext): Router {
+  const router = Router();
+
+  router.get(
+    "/",
+    route((req, res) => {
+      const query = parseWith(DeviceQuery, req.query);
+      res.json({ ...ctx.devices.page(query), vendors: ctx.devices.vendors() });
+    }),
+  );
+
+  router.get(
+    "/export.csv",
+    route((req, res) => {
+      const query = parseWith(DeviceQuery.omit({ page: true, pageSize: true }), req.query);
+      const all = ctx.devices.page({ ...query, page: 1, pageSize: 100000 });
+      const columns = ["name", "managementIp", "status", "vendor", "platform", "osVersion", "model", "serial", "role", "site", "networkName", "sysLocation", "lastSeenAt"] as const;
+      const lines = [columns.join(","), ...all.items.map((item) => columns.map((column) => csvCell(item[column])).join(","))];
+      ctx.audit.record(req, "device.export", "", `${all.items.length} rows`);
+      res.setHeader("Content-Disposition", 'attachment; filename="nerdpoll-devices.csv"');
+      res.type("text/csv").send(`${lines.join("\r\n")}\r\n`);
+    }),
+  );
+
+  router.get(
+    "/:id",
+    route((req, res) => {
+      const detail = ctx.devices.detail(parseWith(IdParam, req.params.id));
+      res.json({
+        device: detail.device,
+        interfaces: detail.interfaces.map((item) => ({
+          ifIndex: item.if_index,
+          name: item.name,
+          descr: item.descr,
+          alias: item.alias,
+          type: item.if_type,
+          mtu: item.mtu,
+          speedMbps: item.speed_mbps,
+          mac: item.mac,
+          adminStatus: item.admin_status,
+          operStatus: item.oper_status,
+          ipv4: JSON.parse(item.ipv4) as { address: string; prefix: number }[],
+        })),
+        neighbors: detail.neighbors.map((item) => ({
+          protocol: item.protocol,
+          source: item.source,
+          localInterface: item.local_interface,
+          remoteName: item.remote_name,
+          remoteInterface: item.remote_interface,
+          remotePlatform: item.remote_platform,
+          remoteIp: item.remote_ip,
+          remoteChassisId: item.remote_chassis_id,
+          remoteCapabilities: item.remote_capabilities,
+          knownDeviceId: item.known_device_id,
+        })),
+      });
+    }),
+  );
+
+  router.patch(
+    "/:id",
+    requireAdmin,
+    route((req, res) => {
+      const id = parseWith(IdParam, req.params.id);
+      const row = ctx.devices.update(id, parseWith(DeviceUpdate, req.body));
+      ctx.audit.record(req, "device.update", row.sys_name || row.management_ip);
+      res.json({ device: ctx.devices.detail(id).device });
+    }),
+  );
+
+  router.post(
+    "/:id/clear-host-key",
+    requireAdmin,
+    route((req, res) => {
+      const id = parseWith(IdParam, req.params.id);
+      const row = ctx.devices.byId(id) ?? httpFail("not_found", "Device not found.");
+      ctx.devices.setHostKey(id, "");
+      ctx.audit.record(req, "device.clear_host_key", row.sys_name || row.management_ip);
+      res.json({ ok: true });
+    }),
+  );
+
+  router.delete(
+    "/:id",
+    requireAdmin,
+    route((req, res) => {
+      const row = ctx.devices.delete(parseWith(IdParam, req.params.id));
+      ctx.audit.record(req, "device.delete", row.sys_name || row.management_ip);
+      res.json({ ok: true });
+    }),
+  );
+
+  return router;
+}
+
+// --- NerdGram connections ----------------------------------------------------
+
+const ConsumerBody = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    baseUrl: z.string().trim().min(1).max(500),
+    token: z.string().trim().min(1).max(500).optional(),
+    enabled: z.boolean().default(true),
+    autoSync: z.boolean().default(false),
+    folder: z
+      .string()
+      .trim()
+      .max(200)
+      .regex(/^[A-Za-z0-9 _./-]*$/, "Use letters, digits, spaces, and _ . - / only.")
+      .refine((value) => !value.split("/").includes(".."), "The folder cannot contain ..")
+      .default("NerdPoll"),
+    view: z.enum(["l2", "l3", "layered"]).default("l2"),
+  })
+  .strict();
+
+const SyncBody = z.object({ networkId: z.number().int().positive().optional() }).strict();
+
+export function consumerRoutes(ctx: AppContext): Router {
+  const router = Router();
+  router.use(requireAdmin);
+
+  const input = (body: z.infer<typeof ConsumerBody>) => {
+    let baseUrl: string;
+    try {
+      baseUrl = normalizeBaseUrl(body.baseUrl);
+    } catch (error) {
+      httpFail("invalid", `baseUrl: ${error instanceof Error ? error.message : "Enter a valid address."}`);
+    }
+    return { ...body, baseUrl };
+  };
+
+  router.get(
+    "/",
+    route((_req, res) => {
+      res.json({ items: ctx.consumers.list().map((row) => ctx.consumers.toPublic(row)) });
+    }),
+  );
+
+  router.post(
+    "/",
+    route((req, res) => {
+      const row = ctx.consumers.create(input(parseWith(ConsumerBody, req.body)));
+      ctx.audit.record(req, "nerdgram.create", row.name, row.base_url);
+      res.status(201).json({ consumer: ctx.consumers.toPublic(row) });
+    }),
+  );
+
+  router.put(
+    "/:id",
+    route((req, res) => {
+      const id = parseWith(IdParam, req.params.id);
+      const body = parseWith(ConsumerBody, req.body);
+      const row = ctx.consumers.update(id, input(body));
+      ctx.audit.record(req, "nerdgram.update", row.name, body.token ? "token replaced" : "");
+      res.json({ consumer: ctx.consumers.toPublic(row) });
+    }),
+  );
+
+  router.delete(
+    "/:id",
+    route((req, res) => {
+      const row = ctx.consumers.delete(parseWith(IdParam, req.params.id));
+      ctx.audit.record(req, "nerdgram.delete", row.name);
+      res.json({ ok: true });
+    }),
+  );
+
+  router.post(
+    "/:id/test",
+    route(async (req, res) => {
+      const id = parseWith(IdParam, req.params.id);
+      res.json(await ctx.consumers.test(id));
+    }),
+  );
+
+  router.post(
+    "/:id/sync",
+    route(async (req, res) => {
+      const id = parseWith(IdParam, req.params.id);
+      const body = parseWith(SyncBody, req.body ?? {});
+      const results = await ctx.consumers.sync(id, body.networkId);
+      ctx.audit.record(req, "nerdgram.sync", ctx.consumers.byId(id)?.name ?? String(id), `${results.filter((r) => r.ok).length}/${results.length} networks`);
+      res.json({ results, consumer: ctx.consumers.toPublic(ctx.consumers.byId(id)!) });
+    }),
+  );
+
+  return router;
+}
+
+// --- settings, dashboard, audit --------------------------------------------------
+
+export function settingsRoutes(ctx: AppContext): Router {
+  const router = Router();
+  router.get(
+    "/",
+    route((_req, res) => {
+      res.json({ settings: ctx.settings.get() });
+    }),
+  );
+  router.put(
+    "/",
+    requireAdmin,
+    route((req, res) => {
+      const patch = parseWith(SettingsSchema.partial().strict(), req.body);
+      const settings = ctx.settings.update(patch);
+      ctx.audit.record(req, "settings.update", "", `fields: ${Object.keys(patch).join(", ")}`);
+      res.json({ settings });
+    }),
+  );
+  return router;
+}
+
+export function dashboardRoutes(ctx: AppContext): Router {
+  const router = Router();
+  router.get(
+    "/",
+    route((_req, res) => {
+      const recent = ctx.scans.page({ offset: 0, limit: 8 });
+      res.json({
+        devices: ctx.devices.summary(),
+        networks: ctx.networks.list().length,
+        scheduled: ctx.networks.list().filter((network) => network.schedule_enabled).length,
+        activeScans: ctx.scans.runningCount(),
+        recentScans: recent.items.map((row) => ctx.scans.toPublic(row)),
+        credentials: ctx.credentials.list().length,
+        consumers: ctx.consumers.list().map((row) => ({
+          id: row.id,
+          name: row.name,
+          enabled: row.enabled === 1,
+          lastSyncAt: row.last_sync_at,
+          lastSyncStatus: row.last_sync_status,
+        })),
+      });
+    }),
+  );
+  return router;
+}
+
+export function auditRoutes(ctx: AppContext): Router {
+  const router = Router();
+  router.use(requireAdmin);
+  router.get(
+    "/",
+    route((req, res) => {
+      const query = parseWith(PageQuery.extend({ search: z.string().trim().max(100).optional() }), req.query);
+      const { items, total } = ctx.audit.page((query.page - 1) * query.pageSize, query.pageSize, query.search ?? "");
+      res.json({
+        items: items.map((item) => ({
+          id: item.id,
+          at: item.at,
+          userId: item.user_id,
+          username: item.username,
+          action: item.action,
+          target: item.target,
+          detail: item.detail,
+          ip: item.ip,
+        })),
+        total,
+        page: query.page,
+        pageSize: query.pageSize,
+      });
+    }),
+  );
+  return router;
+}

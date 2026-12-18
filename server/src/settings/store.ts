@@ -1,0 +1,51 @@
+import { z } from "zod";
+import type { Database } from "../db/database.js";
+
+/** Application settings an administrator can change at runtime. */
+export const SettingsSchema = z
+  .object({
+    allowUserScans: z.boolean(),
+    scanHistoryPerNetwork: z.number().int().min(5).max(1000),
+    maxConcurrentScans: z.number().int().min(1).max(8),
+  })
+  .strict();
+
+export type Settings = z.infer<typeof SettingsSchema>;
+
+export const DEFAULT_SETTINGS: Settings = {
+  allowUserScans: false,
+  scanHistoryPerNetwork: 50,
+  maxConcurrentScans: 2,
+};
+
+export class SettingsStore {
+  constructor(private readonly db: Database) {}
+
+  get(): Settings {
+    const rows = this.db.all<{ key: string; value: string }>("SELECT key, value FROM settings");
+    const stored: Record<string, unknown> = {};
+    for (const row of rows) {
+      try {
+        stored[row.key] = JSON.parse(row.value);
+      } catch {
+        // A damaged value falls back to its default.
+      }
+    }
+    const merged = { ...DEFAULT_SETTINGS, ...stored };
+    const parsed = SettingsSchema.safeParse(Object.fromEntries(Object.keys(DEFAULT_SETTINGS).map((key) => [key, merged[key as keyof Settings]])));
+    return parsed.success ? parsed.data : DEFAULT_SETTINGS;
+  }
+
+  update(patch: Partial<Settings>): Settings {
+    const next = SettingsSchema.parse({ ...this.get(), ...patch });
+    this.db.transaction(() => {
+      for (const [key, value] of Object.entries(next)) {
+        this.db.run("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", [
+          key,
+          JSON.stringify(value),
+        ]);
+      }
+    });
+    return next;
+  }
+}

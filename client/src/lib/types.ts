@@ -1,0 +1,209 @@
+// Shapes the NerdPoll API returns. Kept in step with server/src by hand.
+
+export type Role = "admin" | "user";
+
+export type User = {
+  id: number;
+  username: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  notes: string;
+  role: Role;
+  builtin: boolean;
+  disabled: boolean;
+  mustChangePassword: boolean;
+  mfaEnabled: boolean;
+  locked: boolean;
+  lastLoginAt: string | null;
+  passwordChangedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh";
+export type SnmpLevel = "noAuthNoPriv" | "authNoPriv" | "authPriv";
+export type SecretField = "secret" | "authKey" | "privKey" | "privateKey" | "passphrase";
+
+export type Credential = {
+  id: number;
+  name: string;
+  kind: CredentialKind;
+  description: string;
+  username?: string;
+  snmpLevel?: SnmpLevel | null;
+  authProtocol?: string | null;
+  privProtocol?: string | null;
+  context?: string;
+  has?: Record<SecretField, boolean>;
+  usedBy?: { id: number; name: string }[];
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type SshMode = "off" | "fallback" | "always";
+
+export type NetworkInput = {
+  name: string;
+  description: string;
+  site: string;
+  targets: string;
+  exclusions: string;
+  snmpCredentialIds: number[];
+  sshCredentialIds: number[];
+  sshMode: SshMode;
+  snmpPort: number;
+  snmpTimeoutMs: number;
+  snmpRetries: number;
+  concurrency: number;
+  crawlNeighbors: boolean;
+  crawlScope: string;
+  crawlDepth: number;
+  scheduleEnabled: boolean;
+  scheduleMinutes: number;
+};
+
+export type Network = NetworkInput & {
+  id: number;
+  nextRunAt: string | null;
+  lastRunAt: string | null;
+  deviceCount: number;
+  lastRun: { id: number; status: string; finishedAt: string | null; devicesFound: number } | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ScanStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
+
+export type ScanRun = {
+  id: number;
+  networkId: number;
+  networkName: string;
+  trigger: "manual" | "schedule";
+  requestedBy: string;
+  status: ScanStatus;
+  startedAt: string | null;
+  finishedAt: string | null;
+  hostsTotal: number;
+  hostsDone: number;
+  devicesFound: number;
+  devicesNew: number;
+  error: string;
+  createdAt: string;
+};
+
+export type Device = {
+  id: number;
+  networkId: number | null;
+  networkName: string;
+  name: string;
+  managementIp: string;
+  hostname: string;
+  sysName: string;
+  sysDescr: string;
+  sysObjectId: string;
+  sysObjectName: string;
+  sysLocation: string;
+  sysContact: string;
+  uptimeSeconds: number | null;
+  vendor: string;
+  platform: string;
+  osVersion: string;
+  model: string;
+  serial: string;
+  role: string;
+  site: string;
+  status: "up" | "unreachable";
+  snmpVersion: string;
+  snmpCredentialName: string;
+  sshHostKey: string;
+  interfaceCount: number;
+  neighborCount: number;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  lastPolledAt: string;
+};
+
+export type DevicePage = { items: Device[]; total: number; page: number; pageSize: number; pages: number; vendors: string[] };
+
+export type DeviceInterface = {
+  ifIndex: number;
+  name: string;
+  descr: string;
+  alias: string;
+  type: number | null;
+  mtu: number | null;
+  speedMbps: number | null;
+  mac: string;
+  adminStatus: string;
+  operStatus: string;
+  ipv4: { address: string; prefix: number }[];
+};
+
+export type DeviceNeighbor = {
+  protocol: "cdp" | "lldp";
+  source: "snmp" | "ssh";
+  localInterface: string;
+  remoteName: string;
+  remoteInterface: string;
+  remotePlatform: string;
+  remoteIp: string;
+  remoteChassisId: string;
+  remoteCapabilities: string;
+  knownDeviceId: number | null;
+};
+
+export type Mib = {
+  id: number;
+  moduleName: string;
+  fileName: string;
+  objectCount: number;
+  importedBy: string;
+  createdAt: string;
+  imports: string[];
+  loaded: boolean;
+  error: string;
+};
+
+export type Consumer = {
+  id: number;
+  kind: "nerdgram";
+  name: string;
+  baseUrl: string;
+  hasToken: boolean;
+  enabled: boolean;
+  autoSync: boolean;
+  folder: string;
+  view: "l2" | "l3" | "layered";
+  lastSyncAt: string | null;
+  lastSyncStatus: string;
+  lastSyncMessage: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type SyncResult = { networkId: number; networkName: string; path: string; ok: boolean; message: string };
+
+export type Settings = { allowUserScans: boolean; scanHistoryPerNetwork: number; maxConcurrentScans: number };
+
+export type AuditEntry = { id: number; at: string; userId: number | null; username: string; action: string; target: string; detail: string; ip: string };
+
+export type Dashboard = {
+  devices: {
+    total: number;
+    up: number;
+    unreachable: number;
+    newLast24h: number;
+    vendors: { vendor: string; count: number }[];
+    platforms: { platform: string; count: number }[];
+  };
+  networks: number;
+  scheduled: number;
+  activeScans: number;
+  recentScans: ScanRun[];
+  credentials: number;
+  consumers: { id: number; name: string; enabled: boolean; lastSyncAt: string | null; lastSyncStatus: string }[];
+};
+
+export type Session = { current: boolean; createdAt: string; lastSeenAt: string; expiresAt: string; ip: string; userAgent: string };

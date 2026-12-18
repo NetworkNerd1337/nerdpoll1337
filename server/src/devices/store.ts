@@ -1,0 +1,451 @@
+import type { Database } from "../db/database.js";
+import { nowIso } from "../db/database.js";
+import type { DeviceSnapshot } from "../discovery/collect.js";
+import { httpFail } from "../http.js";
+import type { Identity } from "../mibs/vendors.js";
+
+export type DeviceRow = {
+  id: number;
+  network_id: number | null;
+  management_ip: string;
+  hostname: string;
+  sys_name: string;
+  sys_descr: string;
+  sys_object_id: string;
+  sys_object_name: string;
+  sys_location: string;
+  sys_contact: string;
+  uptime_seconds: number | null;
+  vendor: string;
+  platform: string;
+  os_version: string;
+  model: string;
+  serial: string;
+  role: string;
+  site: string;
+  status: "up" | "unreachable";
+  snmp_credential_id: number | null;
+  ssh_credential_id: number | null;
+  snmp_version: string;
+  ssh_host_key: string;
+  first_seen_at: string;
+  last_seen_at: string;
+  last_polled_at: string;
+  last_scan_run_id: number | null;
+};
+
+export type InterfaceRow = {
+  id: number;
+  device_id: number;
+  if_index: number;
+  name: string;
+  descr: string;
+  alias: string;
+  if_type: number | null;
+  mtu: number | null;
+  speed_mbps: number | null;
+  mac: string;
+  admin_status: string;
+  oper_status: string;
+  ipv4: string;
+};
+
+export type NeighborRow = {
+  id: number;
+  device_id: number;
+  protocol: "cdp" | "lldp";
+  source: "snmp" | "ssh";
+  local_interface: string;
+  remote_name: string;
+  remote_interface: string;
+  remote_platform: string;
+  remote_ip: string;
+  remote_chassis_id: string;
+  remote_capabilities: string;
+};
+
+export type PublicDevice = {
+  id: number;
+  networkId: number | null;
+  networkName: string;
+  name: string;
+  managementIp: string;
+  hostname: string;
+  sysName: string;
+  sysDescr: string;
+  sysObjectId: string;
+  sysObjectName: string;
+  sysLocation: string;
+  sysContact: string;
+  uptimeSeconds: number | null;
+  vendor: string;
+  platform: string;
+  osVersion: string;
+  model: string;
+  serial: string;
+  role: string;
+  site: string;
+  status: "up" | "unreachable";
+  snmpVersion: string;
+  snmpCredentialName: string;
+  sshHostKey: string;
+  interfaceCount: number;
+  neighborCount: number;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  lastPolledAt: string;
+};
+
+export type DeviceQuery = {
+  page: number;
+  pageSize: number;
+  search?: string;
+  status?: "up" | "unreachable";
+  networkId?: number;
+  vendor?: string;
+  sort?: "name" | "ip" | "vendor" | "platform" | "model" | "status" | "lastSeen" | "network";
+  dir?: "asc" | "desc";
+};
+
+const SORT_SQL: Record<NonNullable<DeviceQuery["sort"]>, string> = {
+  name: "COALESCE(NULLIF(d.sys_name, ''), d.management_ip) COLLATE NOCASE",
+  ip: "d.ip_sort",
+  vendor: "d.vendor COLLATE NOCASE",
+  platform: "d.platform COLLATE NOCASE",
+  model: "d.model COLLATE NOCASE",
+  status: "d.status",
+  lastSeen: "d.last_seen_at",
+  network: "n.name COLLATE NOCASE",
+};
+
+/** Names devices ship with. Two devices with one of these names are not assumed to be the same device. */
+const GENERIC_NAMES = new Set(["", "switch", "router", "localhost", "ap", "firewall", "gateway", "default"]);
+
+export type UpsertContext = {
+  networkId: number;
+  runId: number;
+  site: string;
+  snmpCredentialId: number;
+  snmpVersion: string;
+  sshCredentialId: number | null;
+  sshHostKey: string;
+  identity: Identity;
+  productName: string;
+};
+
+function ipSortKey(ip: string): string {
+  const parts = ip.split(".");
+  if (parts.length === 4 && parts.every((part) => /^\d+$/.test(part))) return parts.map((part) => part.padStart(3, "0")).join(".");
+  return `z${ip}`;
+}
+
+function likeEscape(text: string): string {
+  return text.replace(/[\\%_]/g, (match) => `\\${match}`);
+}
+
+export class DeviceStore {
+  constructor(private readonly db: Database) {
+    // A sortable IP column without a migration: SQLite computes it per query.
+    this.db.raw.function("ip_sort_key", { deterministic: true }, (value) => ipSortKey(String(value ?? "")));
+  }
+
+  byId(id: number): DeviceRow | undefined {
+    return this.db.get<DeviceRow>("SELECT * FROM devices WHERE id = ?", [id]);
+  }
+
+  byIp(ip: string): DeviceRow | undefined {
+    return this.db.get<DeviceRow>("SELECT * FROM devices WHERE management_ip = ?", [ip]);
+  }
+
+  /** Find the stored device a fresh snapshot belongs to: same address, else same serial, else same name and type. */
+  match(snapshot: DeviceSnapshot): DeviceRow | undefined {
+    const byIp = this.byIp(snapshot.ip);
+    if (byIp) return byIp;
+    if (snapshot.serial && snapshot.sysObjectId) {
+      const bySerial = this.db.get<DeviceRow>("SELECT * FROM devices WHERE serial = ? AND sys_object_id = ? ORDER BY id LIMIT 1", [
+        snapshot.serial,
+        snapshot.sysObjectId,
+      ]);
+      if (bySerial) return bySerial;
+    }
+    if (!GENERIC_NAMES.has(snapshot.sysName.toLowerCase()) && snapshot.sysObjectId) {
+      return this.db.get<DeviceRow>(
+        "SELECT * FROM devices WHERE sys_name = ? COLLATE NOCASE AND sys_object_id = ? AND (serial = '' OR serial = ?) ORDER BY id LIMIT 1",
+        [snapshot.sysName, snapshot.sysObjectId, snapshot.serial],
+      );
+    }
+    return undefined;
+  }
+
+  /** Store a snapshot. Returns the device id and whether it is new. */
+  upsert(snapshot: DeviceSnapshot, context: UpsertContext, existing = this.match(snapshot)): { id: number; isNew: boolean } {
+    const now = nowIso();
+    const hostname = /^[\d.:]+$/.test(snapshot.sysName) ? "" : snapshot.sysName.split(".")[0] ?? "";
+    return this.db.transaction(() => {
+      let id: number;
+      const values = [
+        context.networkId,
+        snapshot.ip,
+        hostname,
+        snapshot.sysName,
+        snapshot.sysDescr.slice(0, 2000),
+        snapshot.sysObjectId,
+        context.productName,
+        snapshot.sysLocation,
+        snapshot.sysContact,
+        snapshot.uptimeSeconds,
+        context.identity.vendor,
+        context.identity.platform,
+        context.identity.osVersion,
+        snapshot.model,
+        snapshot.serial,
+        context.snmpCredentialId,
+        context.snmpVersion,
+        context.sshCredentialId,
+        now,
+        now,
+        context.runId,
+      ];
+      if (existing) {
+        id = existing.id;
+        this.db.run(
+          `UPDATE devices SET network_id = ?, management_ip = ?, hostname = ?, sys_name = ?, sys_descr = ?, sys_object_id = ?,
+             sys_object_name = ?, sys_location = ?, sys_contact = ?, uptime_seconds = ?, vendor = ?, platform = ?, os_version = ?,
+             model = ?, serial = ?, snmp_credential_id = ?, snmp_version = ?, ssh_credential_id = COALESCE(?, ssh_credential_id),
+             last_seen_at = ?, last_polled_at = ?, last_scan_run_id = ?, status = 'up',
+             role = CASE WHEN role = '' THEN ? ELSE role END, site = CASE WHEN site = '' THEN ? ELSE site END,
+             ssh_host_key = CASE WHEN ? <> '' THEN ? ELSE ssh_host_key END
+           WHERE id = ?`,
+          [...values, context.identity.role, context.site, context.sshHostKey, context.sshHostKey, id] as never[],
+        );
+      } else {
+        id = this.db.run(
+          `INSERT INTO devices (network_id, management_ip, hostname, sys_name, sys_descr, sys_object_id, sys_object_name, sys_location,
+             sys_contact, uptime_seconds, vendor, platform, os_version, model, serial, snmp_credential_id, snmp_version,
+             ssh_credential_id, last_seen_at, last_polled_at, last_scan_run_id, role, site, ssh_host_key, first_seen_at, status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'up')`,
+          [...values, context.identity.role, context.site, context.sshHostKey, now] as never[],
+        ).lastInsertRowid;
+      }
+      this.db.run("DELETE FROM interfaces WHERE device_id = ?", [id]);
+      for (const item of snapshot.interfaces) {
+        this.db.run(
+          `INSERT OR REPLACE INTO interfaces (device_id, if_index, name, descr, alias, if_type, mtu, speed_mbps, mac, admin_status, oper_status, ipv4)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            id,
+            item.ifIndex,
+            item.name,
+            item.descr,
+            item.alias,
+            item.type,
+            item.mtu,
+            item.speedMbps,
+            item.mac,
+            item.adminStatus,
+            item.operStatus,
+            JSON.stringify(item.ipv4),
+          ],
+        );
+      }
+      this.db.run("DELETE FROM neighbors WHERE device_id = ?", [id]);
+      for (const neighbor of snapshot.neighbors) {
+        this.db.run(
+          `INSERT INTO neighbors (device_id, protocol, source, local_interface, remote_name, remote_interface, remote_platform, remote_ip,
+             remote_chassis_id, remote_capabilities) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            id,
+            neighbor.protocol,
+            neighbor.source,
+            neighbor.localInterface,
+            neighbor.remoteName,
+            neighbor.remoteInterface,
+            neighbor.remotePlatform.slice(0, 300),
+            neighbor.remoteIp,
+            neighbor.remoteChassisId,
+            neighbor.remoteCapabilities,
+          ],
+        );
+      }
+      return { id, isNew: !existing };
+    });
+  }
+
+  /** Devices of this network that were probed in this run and did not answer. */
+  markUnreachable(networkId: number, probed: Set<string>, answered: Set<number>): number {
+    const rows = this.db.all<{ id: number; management_ip: string }>(
+      "SELECT id, management_ip FROM devices WHERE network_id = ? AND status = 'up'",
+      [networkId],
+    );
+    let count = 0;
+    for (const row of rows) {
+      if (probed.has(row.management_ip) && !answered.has(row.id)) {
+        this.db.run("UPDATE devices SET status = 'unreachable', last_polled_at = ? WHERE id = ?", [nowIso(), row.id]);
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  setHostKey(id: number, hostKey: string): void {
+    this.db.run("UPDATE devices SET ssh_host_key = ? WHERE id = ?", [hostKey, id]);
+  }
+
+  update(id: number, fields: { role?: string; site?: string }): DeviceRow {
+    const row = this.byId(id) ?? httpFail("not_found", "Device not found.");
+    this.db.run("UPDATE devices SET role = ?, site = ? WHERE id = ?", [fields.role ?? row.role, fields.site ?? row.site, id]);
+    return this.byId(id)!;
+  }
+
+  delete(id: number): DeviceRow {
+    const row = this.byId(id) ?? httpFail("not_found", "Device not found.");
+    this.db.run("DELETE FROM devices WHERE id = ?", [id]);
+    return row;
+  }
+
+  refreshProductNames(translate: (oid: string) => string): void {
+    const rows = this.db.all<{ id: number; sys_object_id: string; sys_object_name: string }>(
+      "SELECT id, sys_object_id, sys_object_name FROM devices WHERE sys_object_id <> ''",
+    );
+    this.db.transaction(() => {
+      for (const row of rows) {
+        const name = translate(row.sys_object_id);
+        if (name !== row.sys_object_name) this.db.run("UPDATE devices SET sys_object_name = ? WHERE id = ?", [name, row.id]);
+      }
+    });
+  }
+
+  toPublic(row: DeviceRow & { network_name?: string | null; interface_count?: number; neighbor_count?: number; snmp_credential_name?: string | null }): PublicDevice {
+    return {
+      id: row.id,
+      networkId: row.network_id,
+      networkName: row.network_name ?? "",
+      name: row.sys_name || row.management_ip,
+      managementIp: row.management_ip,
+      hostname: row.hostname,
+      sysName: row.sys_name,
+      sysDescr: row.sys_descr,
+      sysObjectId: row.sys_object_id,
+      sysObjectName: row.sys_object_name,
+      sysLocation: row.sys_location,
+      sysContact: row.sys_contact,
+      uptimeSeconds: row.uptime_seconds,
+      vendor: row.vendor,
+      platform: row.platform,
+      osVersion: row.os_version,
+      model: row.model,
+      serial: row.serial,
+      role: row.role,
+      site: row.site,
+      status: row.status,
+      snmpVersion: row.snmp_version,
+      snmpCredentialName: row.snmp_credential_name ?? "",
+      sshHostKey: row.ssh_host_key,
+      interfaceCount: row.interface_count ?? 0,
+      neighborCount: row.neighbor_count ?? 0,
+      firstSeenAt: row.first_seen_at,
+      lastSeenAt: row.last_seen_at,
+      lastPolledAt: row.last_polled_at,
+    };
+  }
+
+  private static SELECT = `
+    SELECT d.*, n.name AS network_name, c.name AS snmp_credential_name,
+      (SELECT COUNT(*) FROM interfaces i WHERE i.device_id = d.id) AS interface_count,
+      (SELECT COUNT(*) FROM neighbors nb WHERE nb.device_id = d.id) AS neighbor_count
+    FROM (SELECT *, ip_sort_key(management_ip) AS ip_sort FROM devices) d
+    LEFT JOIN networks n ON n.id = d.network_id
+    LEFT JOIN credentials c ON c.id = d.snmp_credential_id`;
+
+  page(query: DeviceQuery): { items: PublicDevice[]; total: number; page: number; pageSize: number; pages: number } {
+    const where: string[] = [];
+    const params: (string | number)[] = [];
+    if (query.search) {
+      const like = `%${likeEscape(query.search)}%`;
+      where.push(
+        `(d.sys_name LIKE ? ESCAPE '\\' OR d.management_ip LIKE ? ESCAPE '\\' OR d.vendor LIKE ? ESCAPE '\\' OR d.platform LIKE ? ESCAPE '\\'
+          OR d.model LIKE ? ESCAPE '\\' OR d.serial LIKE ? ESCAPE '\\' OR d.sys_location LIKE ? ESCAPE '\\' OR d.site LIKE ? ESCAPE '\\')`,
+      );
+      params.push(like, like, like, like, like, like, like, like);
+    }
+    if (query.status) {
+      where.push("d.status = ?");
+      params.push(query.status);
+    }
+    if (query.networkId) {
+      where.push("d.network_id = ?");
+      params.push(query.networkId);
+    }
+    if (query.vendor) {
+      where.push("d.vendor = ?");
+      params.push(query.vendor);
+    }
+    const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
+    const total =
+      this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM (SELECT *, ip_sort_key(management_ip) AS ip_sort FROM devices) d ${clause}`, params)?.n ?? 0;
+    const pages = Math.max(1, Math.ceil(total / query.pageSize));
+    const page = Math.min(Math.max(1, query.page), pages);
+    const order = `${SORT_SQL[query.sort ?? "name"]} ${query.dir === "desc" ? "DESC" : "ASC"}, d.id ASC`;
+    const rows = this.db.all<DeviceRow & { network_name: string | null }>(
+      `${DeviceStore.SELECT} ${clause} ORDER BY ${order} LIMIT ? OFFSET ?`,
+      [...params, query.pageSize, (page - 1) * query.pageSize],
+    );
+    return { items: rows.map((row) => this.toPublic(row)), total, page, pageSize: query.pageSize, pages };
+  }
+
+  detail(id: number): { device: PublicDevice; interfaces: InterfaceRow[]; neighbors: (NeighborRow & { known_device_id: number | null })[] } {
+    const row = this.db.get<DeviceRow>(`${DeviceStore.SELECT} WHERE d.id = ?`, [id]) ?? httpFail("not_found", "Device not found.");
+    const interfaces = this.db.all<InterfaceRow>("SELECT * FROM interfaces WHERE device_id = ? ORDER BY if_index", [id]);
+    const neighbors = this.db.all<NeighborRow & { known_device_id: number | null }>(
+      `SELECT nb.*, (SELECT d.id FROM devices d WHERE (nb.remote_ip <> '' AND d.management_ip = nb.remote_ip)
+          OR (nb.remote_name <> '' AND (d.sys_name = nb.remote_name COLLATE NOCASE OR d.hostname = nb.remote_name COLLATE NOCASE)) LIMIT 1) AS known_device_id
+       FROM neighbors nb WHERE nb.device_id = ? ORDER BY nb.local_interface, nb.protocol`,
+      [id],
+    );
+    return { device: this.toPublic(row), interfaces, neighbors };
+  }
+
+  /** Everything the consumers need for one network. */
+  forNetwork(networkId: number): { devices: DeviceRow[]; interfaces: InterfaceRow[]; neighbors: NeighborRow[] } {
+    const devices = this.db.all<DeviceRow>("SELECT * FROM devices WHERE network_id = ? ORDER BY sys_name COLLATE NOCASE, management_ip", [networkId]);
+    const ids = devices.map((device) => device.id);
+    if (ids.length === 0) return { devices, interfaces: [], neighbors: [] };
+    const marks = ids.map(() => "?").join(",");
+    return {
+      devices,
+      interfaces: this.db.all<InterfaceRow>(`SELECT * FROM interfaces WHERE device_id IN (${marks}) ORDER BY device_id, if_index`, ids),
+      neighbors: this.db.all<NeighborRow>(`SELECT * FROM neighbors WHERE device_id IN (${marks}) ORDER BY device_id, id`, ids),
+    };
+  }
+
+  summary(): {
+    total: number;
+    up: number;
+    unreachable: number;
+    newLast24h: number;
+    vendors: { vendor: string; count: number }[];
+    platforms: { platform: string; count: number }[];
+  } {
+    const counts = this.db.get<{ total: number; up: number; unreachable: number; fresh: number }>(
+      `SELECT COUNT(*) AS total, SUM(status = 'up') AS up, SUM(status = 'unreachable') AS unreachable,
+         SUM(first_seen_at >= ?) AS fresh FROM devices`,
+      [new Date(Date.now() - 24 * 3600 * 1000).toISOString()],
+    );
+    return {
+      total: counts?.total ?? 0,
+      up: counts?.up ?? 0,
+      unreachable: counts?.unreachable ?? 0,
+      newLast24h: counts?.fresh ?? 0,
+      vendors: this.db.all<{ vendor: string; count: number }>(
+        "SELECT CASE WHEN vendor = '' THEN 'Unknown' ELSE vendor END AS vendor, COUNT(*) AS count FROM devices GROUP BY 1 ORDER BY count DESC, vendor LIMIT 8",
+      ),
+      platforms: this.db.all<{ platform: string; count: number }>(
+        "SELECT CASE WHEN platform = '' THEN 'Unknown' ELSE platform END AS platform, COUNT(*) AS count FROM devices GROUP BY 1 ORDER BY count DESC, platform LIMIT 8",
+      ),
+    };
+  }
+
+  vendors(): string[] {
+    return this.db.all<{ vendor: string }>("SELECT DISTINCT vendor FROM devices WHERE vendor <> '' ORDER BY vendor COLLATE NOCASE").map((row) => row.vendor);
+  }
+}

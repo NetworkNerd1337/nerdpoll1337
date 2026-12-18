@@ -1,0 +1,35 @@
+# Build context. The runtime image copies only the production artifacts.
+
+.git
+**/.git
+.github
+**/.github
+
+node_modules
+**/node_modules
+dist
+**/dist
+coverage
+**/.vite
+**/.cache
+
+# Local data: the database, the secret key, and the initial admin password.
+data
+**/data/*.db*
+**/secret.key
+**/initial-admin-password.txt
+
+# Secrets. The committed .npmrc files hold only install settings and are needed.
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.pfx
+**/*.p12
+
+server/test
+client/test
+docs
+*.log
+.DS_Store
+**/Thumbs.db

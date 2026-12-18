@@ -1,0 +1,65 @@
+# NerdPoll1337 in Docker.
+#
+# Inside the container the server listens on 0.0.0.0 (HOST is set in the image).
+# On the host the port is published on 127.0.0.1 only. To reach it from other
+# machines, put it behind a TLS reverse proxy (see docs/install.md) rather than
+# publishing every interface.
+#
+# No image is published yet. Build from this tree and start it:
+#
+#   docker compose up -d --build
+#
+# Then read the one-time admin password (or set NERDPOLL_ADMIN_PASSWORD first):
+#
+#   docker compose exec nerdpoll cat /data/initial-admin-password.txt
+#
+# Open http://127.0.0.1:8790 and sign in as admin.
+#
+# A bind mount instead of the named volume must be writable by uid 1001:
+#
+#   sudo chown -R 1001:1001 /path/to/nerdpoll-data
+
+name: nerdpoll1337
+
+services:
+  nerdpoll:
+    build:
+      context: .
+      args:
+        NERDPOLL_COMMIT: ${NERDPOLL_COMMIT:-}
+    image: nerdpoll1337:local
+    container_name: nerdpoll1337
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports:
+      - "127.0.0.1:8790:8790"
+    environment:
+      NERDPOLL_DATA_DIR: /data
+      NERDPOLL_INSTALL: docker
+      # Optional. An empty value is treated as unset.
+      # First-start password for the built-in admin. Unset: a random one is
+      # written to /data/initial-admin-password.txt. Either way the admin must
+      # change it at first sign-in.
+      NERDPOLL_ADMIN_PASSWORD: ${NERDPOLL_ADMIN_PASSWORD:-}
+      # 64 hex characters (or base64 of 32 bytes) that encrypt stored
+      # credentials. Unset: a key is generated in /data/secret.key. Keep it with
+      # the database backup; without it stored credentials cannot be read.
+      NERDPOLL_SECRET_KEY: ${NERDPOLL_SECRET_KEY:-}
+      # Behind an HTTPS reverse proxy: set both.
+      #   NERDPOLL_COOKIE_SECURE=true
+      #   NERDPOLL_TRUST_PROXY=1
+      NERDPOLL_COOKIE_SECURE: ${NERDPOLL_COOKIE_SECURE:-}
+      NERDPOLL_TRUST_PROXY: ${NERDPOLL_TRUST_PROXY:-}
+    volumes:
+      - nerdpoll-data:/data
+
+volumes:
+  nerdpoll-data:
+    name: nerdpoll-data

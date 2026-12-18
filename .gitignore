@@ -10,12 +10,26 @@ coverage/
 .cache/
 *.tgz
 
+# Local NerdPoll data: the database, its secret key, and the one-time admin
+# password file. The default data directory is ./data.
+/data/
+*.db
+*.db-wal
+*.db-shm
+secret.key
+initial-admin-password.txt
+
 # Local secrets and credentials. NerdPoll handles device and cloud credentials;
 # none of them belong in git.
 .env
 .env.*
 !.env.example
 .npmrc
+# The committed .npmrc files hold install settings only (ignore-scripts and
+# friends). A personal one with a registry token must never be committed.
+!/.npmrc
+!/server/.npmrc
+!/client/.npmrc
 *.pem
 *.key
 *.pfx

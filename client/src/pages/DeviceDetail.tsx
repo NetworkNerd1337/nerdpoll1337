@@ -1,0 +1,271 @@
+import { useState, type FormEvent } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill } from "../components/ui";
+import { del, errorText, get, patch, post } from "../lib/api";
+import { dateTime, duration, relativeTime, speed } from "../lib/format";
+import { useSession } from "../lib/session";
+import type { Device, DeviceInterface, DeviceNeighbor } from "../lib/types";
+import { useLoad } from "../lib/useLoad";
+
+type Detail = { device: Device; interfaces: DeviceInterface[]; neighbors: DeviceNeighbor[] };
+
+export function DeviceDetailPage() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { isAdmin } = useSession();
+  const { data, error, reload } = useLoad(() => get<Detail>(`/devices/${id}`), [id]);
+  const [editing, setEditing] = useState(false);
+  const [message, setMessage] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [onlyActive, setOnlyActive] = useState(false);
+
+  if (error && !data) return <Banner>{error}</Banner>;
+  if (!data) return <p className="muted">Loading…</p>;
+  const { device, interfaces, neighbors } = data;
+  const shown = onlyActive ? interfaces.filter((item) => item.operStatus === "up" || item.ipv4.length > 0) : interfaces;
+
+  const run = async (action: () => Promise<unknown>, done: string) => {
+    setActionError("");
+    try {
+      await action();
+      setMessage(done);
+      await reload();
+    } catch (failure) {
+      setActionError(errorText(failure));
+    }
+  };
+
+  return (
+    <>
+      <PageHead
+        title={device.name}
+        lead={
+          <>
+            <span className="mono">{device.managementIp}</span> · {device.vendor || "Unknown vendor"}
+            {device.platform ? ` · ${device.platform}` : ""}
+          </>
+        }
+      >
+        <StatusPill status={device.status} />
+        {isAdmin ? (
+          <>
+            <button type="button" className="btn" onClick={() => setEditing(true)}>
+              Edit role & site
+            </button>
+            <ConfirmButton
+              label="Delete"
+              className="btn btn-danger"
+              question={`Delete ${device.name}? It comes back if a later scan finds it again.`}
+              onConfirm={() => void run(async () => {
+                await del(`/devices/${device.id}`);
+                navigate("/devices");
+              }, "Deleted.")}
+            />
+          </>
+        ) : null}
+      </PageHead>
+      <Banner kind="ok">{message}</Banner>
+      <Banner>{actionError}</Banner>
+
+      <div className="grid-2">
+        <section className="card">
+          <h2>Identity</h2>
+          <dl className="facts">
+            <dt>sysName</dt>
+            <dd>{device.sysName || "—"}</dd>
+            <dt>Vendor</dt>
+            <dd>{device.vendor || "—"}</dd>
+            <dt>Platform</dt>
+            <dd>{device.platform || "—"}</dd>
+            <dt>Version</dt>
+            <dd>{device.osVersion || "—"}</dd>
+            <dt>Model</dt>
+            <dd>{device.model || "—"}</dd>
+            <dt>Serial</dt>
+            <dd className="mono">{device.serial || "—"}</dd>
+            <dt>sysObjectID</dt>
+            <dd className="mono">
+              {device.sysObjectId || "—"}
+              {device.sysObjectName ? <div className="muted">{device.sysObjectName}</div> : null}
+            </dd>
+            <dt>Role</dt>
+            <dd>{device.role || "—"}</dd>
+            <dt>Site</dt>
+            <dd>{device.site || "—"}</dd>
+            <dt>Location</dt>
+            <dd>{device.sysLocation || "—"}</dd>
+            <dt>Contact</dt>
+            <dd>{device.sysContact || "—"}</dd>
+          </dl>
+        </section>
+        <section className="card">
+          <h2>Polling</h2>
+          <dl className="facts">
+            <dt>Network</dt>
+            <dd>{device.networkName || "—"}</dd>
+            <dt>SNMP</dt>
+            <dd>
+              {device.snmpVersion || "—"}
+              {device.snmpCredentialName ? ` with ${device.snmpCredentialName}` : ""}
+            </dd>
+            <dt>Uptime</dt>
+            <dd>{duration(device.uptimeSeconds)}</dd>
+            <dt>First seen</dt>
+            <dd>{dateTime(device.firstSeenAt)}</dd>
+            <dt>Last answered</dt>
+            <dd>
+              {dateTime(device.lastSeenAt)} ({relativeTime(device.lastSeenAt)})
+            </dd>
+            <dt>Last polled</dt>
+            <dd>{dateTime(device.lastPolledAt)}</dd>
+            <dt>SSH host key</dt>
+            <dd className="mono">
+              {device.sshHostKey || "—"}
+              {device.sshHostKey && isAdmin ? (
+                <div>
+                  <ConfirmButton
+                    label="Forget host key"
+                    className="btn btn-small gap-top"
+                    question="Forget the stored SSH host key? The next SSH connection will trust whatever key the device presents."
+                    onConfirm={() => void run(() => post(`/devices/${device.id}/clear-host-key`), "The host key was cleared.")}
+                  />
+                </div>
+              ) : null}
+            </dd>
+          </dl>
+          <details className="gap-top">
+            <summary>sysDescr</summary>
+            <pre>{device.sysDescr || "—"}</pre>
+          </details>
+        </section>
+      </div>
+
+      <section className="card">
+        <div className="card-head">
+          <h2>Neighbors ({neighbors.length})</h2>
+        </div>
+        {neighbors.length === 0 ? (
+          <Empty>No CDP or LLDP neighbors were reported.</Empty>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Local interface</th>
+                  <th>Neighbor</th>
+                  <th>Remote interface</th>
+                  <th>Address</th>
+                  <th>Platform</th>
+                  <th>Learned by</th>
+                </tr>
+              </thead>
+              <tbody>
+                {neighbors.map((item, index) => (
+                  <tr key={index}>
+                    <td>{item.localInterface}</td>
+                    <td>
+                      {item.knownDeviceId ? <Link to={`/devices/${item.knownDeviceId}`}>{item.remoteName || item.remoteIp}</Link> : item.remoteName || item.remoteChassisId || "—"}
+                    </td>
+                    <td>{item.remoteInterface || "—"}</td>
+                    <td className="mono">{item.remoteIp || "—"}</td>
+                    <td className="small">{item.remotePlatform || "—"}</td>
+                    <td>
+                      <span className="pill">
+                        {item.protocol.toUpperCase()} · {item.source.toUpperCase()}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <h2>Interfaces ({interfaces.length})</h2>
+          <label className="check small">
+            <input type="checkbox" checked={onlyActive} onChange={(event) => setOnlyActive(event.target.checked)} />
+            Only up or addressed
+          </label>
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Name</th>
+                <th>Description</th>
+                <th>Status</th>
+                <th>Speed</th>
+                <th>IPv4</th>
+                <th>MAC</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((item) => (
+                <tr key={item.ifIndex}>
+                  <td className="muted">{item.ifIndex}</td>
+                  <td>{item.name}</td>
+                  <td className="small">{item.alias || (item.descr !== item.name ? item.descr : "")}</td>
+                  <td>
+                    <StatusPill status={item.adminStatus === "down" ? "disabled" : item.operStatus} />
+                  </td>
+                  <td>{speed(item.speedMbps)}</td>
+                  <td className="mono small">{item.ipv4.map((address) => `${address.address}/${address.prefix}`).join(", ") || "—"}</td>
+                  <td className="mono small">{item.mac || "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {shown.length === 0 ? <Empty>No interfaces.</Empty> : null}
+        </div>
+      </section>
+      {editing ? <EditDevice device={device} onClose={() => setEditing(false)} onSaved={() => void run(async () => setEditing(false), "Saved.")} /> : null}
+    </>
+  );
+}
+
+function EditDevice({ device, onClose, onSaved }: { device: Device; onClose: () => void; onSaved: () => void }) {
+  const [role, setRole] = useState(device.role);
+  const [site, setSite] = useState(device.site);
+  const [error, setError] = useState("");
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    try {
+      await patch(`/devices/${device.id}`, { role, site });
+      onSaved();
+    } catch (failure) {
+      setError(errorText(failure));
+    }
+  };
+  return (
+    <Modal title={`Edit ${device.name}`} onClose={onClose}>
+      <Banner>{error}</Banner>
+      <form onSubmit={submit}>
+        <div className="form-grid">
+          <Field label="Role" hint="Used for the device's shape in NerdGram.">
+            <input list="roles" value={role} onChange={(event) => setRole(event.target.value)} maxLength={40} />
+            <datalist id="roles">
+              {["router", "switch", "firewall", "wireless", "server", "phone", "host"].map((value) => (
+                <option key={value} value={value} />
+              ))}
+            </datalist>
+          </Field>
+          <Field label="Site">
+            <input value={site} onChange={(event) => setSite(event.target.value)} maxLength={80} />
+          </Field>
+        </div>
+        <div className="form-actions">
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn btn-primary">
+            Save
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

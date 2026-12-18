@@ -3,41 +3,109 @@
 ## Repository layout
 
 ```
-AGENTS.md                 rules for coding agents. CLAUDE.md points at it
+server/                   API, discovery, storage (Express, node:sqlite). See server/src/
+client/                   web UI (React, Vite). Built to client/dist and served by the server
+scripts/                  repository checks, the dev runner, the Docker smoke test
+docs/                     guides. docs/README.md is the index
+Dockerfile, compose.yaml  the container image and how to run it
 CHANGELOG.md              release notes. Pending work goes under ## Unreleased
 SECURITY.md               vulnerability reporting policy
-docs/                     guides. docs/README.md is the index
-scripts/                  repository checks. Node built-ins only, no install needed
 .github/workflows/ci.yml  runs on pull requests and pushes to main
+```
+
+The server keeps discovery and output apart. Collectors in `server/src/discovery/` write devices, interfaces, and neighbors to the inventory (`server/src/devices/`). Consumers in `server/src/consumers/` read the inventory and send it on. NerdGram is the first consumer. A new consumer needs no change to the collectors.
+
+## Run it from source
+
+You need Node.js 22.13 or later and npm 10 or later.
+
+```bash
+npm ci --prefix server
+```
+
+```bash
+npm ci --prefix client
+```
+
+```bash
+npm run dev
+```
+
+`npm run dev` starts the API on `127.0.0.1:8790` (restarts on save) and Vite on `localhost:5174` (hot reload). Open http://localhost:5174. Vite forwards `/api` to the server. Data goes to `./data`, which git ignores. The first start prints where to find the admin password; see [Install](install.md#first-sign-in).
+
+To run the production build instead:
+
+```bash
+npm run build
+```
+
+```bash
+npm start
 ```
 
 ## Checks
 
-Both scripts need only Node 22 or later. They do not install anything.
-
 | Command | What it checks |
 | --- | --- |
-| `node scripts/check-supply-chain.mjs` | Every workflow `uses:` is a 40-character commit SHA, no `package.json` has an install hook, and direct dependencies match `scripts/allowed-dependencies.json` |
-| `node scripts/check-repo.mjs` | Relative Markdown links and anchors resolve, and `CHANGELOG.md` has `## Unreleased` |
+| `node scripts/check-supply-chain.mjs` | Workflow `uses:` lines are SHA-pinned. No `package.json` has an install hook. Every `package.json` and every direct dependency is on the allowlist. Each lockfile matches its manifest, and every package in it resolves from the npm registry with a sha512 hash and an allowed license. |
+| `node scripts/check-repo.mjs` | Relative Markdown links and anchors resolve, and `CHANGELOG.md` has `## Unreleased`. |
+| `npm run typecheck --prefix server` (and `client`) | TypeScript, strict. |
+| `npm run lint --prefix server` (and `client`) | oxlint. |
+| `npm test --prefix server` (and `client`) | Vitest. Discovery tests use synthetic devices; one suite runs net-snmp's own agent on `127.0.0.1`. |
+| `npm run build --prefix server` (and `client`) | The production build. |
+| `scripts/docker-smoke.sh <image>` | Runs a built image read-only as uid 1001: sign-in, the forced password change, an encrypted credential, a loopback SNMP scan, restart, and an unwritable data directory. |
+
+The two repository scripts use Node built-ins only and need no install.
+
+Tests never touch a real network or cloud account. They use the documentation ranges (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`), `example.com` names, and placeholder credentials.
 
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every pull request and every push to `main`.
 
-- **repo checks** runs both scripts above.
-- **verify** passes only when every job it `needs` succeeded. The branch ruleset requires this one check by name, so jobs added later (install, lint, build, test, Docker) go into its `needs` list and the required check never changes.
+- **repo checks** runs both repository scripts.
+- **server / client (node 22, node 24)** run `npm ci`, `npm audit signatures`, `npm audit --omit=dev --audit-level=high`, typecheck, lint, test, and build.
+- **docker image** builds the image and runs `scripts/docker-smoke.sh`.
+- **verify** passes only when every job it `needs` succeeded. The branch ruleset requires this one check by name, so a new job goes into its `needs` list and the required check never changes.
 
-Release and container publishing workflows are added once the stack and version source are chosen.
+Release and image publishing workflows are added when the first release is planned.
 
 ## Technology stack
 
-The application language, framework, and storage are not chosen yet. Until they are, and afterwards for each new one, adding a dependency, language, runtime, framework, database, or external service needs written approval in the issue first. That includes dev dependencies and swapping one package for another.
+The stack below is approved. Adding, removing, or swapping a dependency, language, runtime, framework, database, or external service needs written approval in an issue first. That includes dev dependencies, `@types` packages, and a package that only replaces one already approved.
 
-`scripts/allowed-dependencies.json` is the allowlist. `packages` maps each manifest path to its approved `dependencies` and `devDependencies`. `licenses` lists the licenses a dependency may use.
+| Package | Where | Why |
+| --- | --- | --- |
+| express | server | HTTP server and routing. The same as NerdGram. |
+| zod | server | Validates every request body and query. |
+| net-snmp | server | SNMP v2c and v3 client, MIB parsing. Pure JavaScript. |
+| ssh2 | server | SSH to collect CDP and LLDP from the CLI. Uses its JavaScript crypto (install scripts are off). |
+| node:sqlite | server | The database. Built into Node, so it is not a package. |
+| react, react-dom, react-router-dom | client | The UI. |
+| qrcode-generator | client | The QR code for authenticator-app setup. No dependencies. |
+| typescript, vite, @vitejs/plugin-react, tsx | dev | Build and dev server. |
+| vitest, supertest, oxlint, @types/* | dev | Tests, API tests, lint, type declarations. |
+
+Not approved without an issue: cloud SDKs (the hyperscaler collectors will need a decision), ORMs and query builders, other databases or caches, CSS frameworks and component libraries, state-management libraries, date libraries, HTTP client libraries (Node has `fetch`), native add-ons, and process managers.
+
+`scripts/allowed-dependencies.json` is the allowlist:
+
+- `packages` maps each manifest path to its approved `dependencies` and `devDependencies`. Every `package.json` in the repository must be listed.
+- `licenses` lists the licenses any installed package may use. `devOnlyLicenses` lists licenses allowed only for packages that never reach the runtime (MPL-2.0, for Vite's `lightningcss`).
+- `licenseOverrides` gives the license for a package whose lockfile entry has none because its `package.json` uses the old `licenses` array. Check the package before you add one.
+- `installScripts` acknowledges a package that declares an install script, with the reason it works without it.
+
+To add an approved package: `npm install <name> --prefix server` (or `client`), add it to the allowlist and to the table above, run every check, and commit the manifest and the lockfile together.
+
+## Install hygiene
+
+- Every `.npmrc` (root, `server/`, `client/`) sets `ignore-scripts=true`, `engine-strict=true`, and `audit-level=high`. Dependency install scripts never run on a developer machine, in CI, or in the image. Those files are committed on purpose and hold no secrets.
+- Install with `npm ci`, never `npm install`, unless you are changing a dependency.
+- Dependabot opens one weekly pull request each for Actions, `server/`, `client/`, and the Docker base image. Those pull requests move versions; they cannot add a package, because the allowlist check would fail.
 
 ## Repository supply chain
 
-Actions in `.github/workflows` are pinned to a full commit SHA, with the version in a comment on the same line. Checkout steps set `persist-credentials: false`, and each workflow starts at `contents: read`. Dependabot opens one weekly pull request for Actions. `.github/CODEOWNERS` names `@NetworkNerd1337` for `.github/` and the supply-chain files.
+Actions in `.github/workflows` are pinned to a full commit SHA, with the version in a comment on the same line. Checkout steps set `persist-credentials: false`, and each workflow starts at `contents: read`. The Docker base image is pinned by digest. `.github/CODEOWNERS` names `@NetworkNerd1337` for `.github/`, the supply-chain files, every manifest, lockfile, and `.npmrc`, the container files, and the security and sign-in code.
 
 ## Repository settings
 

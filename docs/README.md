@@ -2,9 +2,14 @@
 
 | Guide | What it covers |
 | --- | --- |
-| [Developing](developing.md) | Repository layout, checks, CI, the technology stack policy, and repository settings |
+| [Install](install.md) | Docker and Node.js installs, first sign-in, settings, remote access, backup, upgrade, admin recovery |
+| [Discovering networks](discovery.md) | Credentials, networks and targets, SNMP and SSH, crawling, schedules, MIBs, the inventory |
+| [Sending diagrams to NerdGram](nerdgram.md) | Connecting NerdGram1337, what is sent, NerdGram on another machine or in Docker |
+| [Users, roles, and sign-in](users.md) | Administrators and viewers, user management, profiles, passwords, two-factor sign-in |
+| [Security](security.md) | How credentials and accounts are protected, and how to run NerdPoll safely |
+| [Developing](developing.md) | Repository layout, running from source, checks, CI, the technology stack policy, repository settings |
 
-User guides (install, configuration, discovery sources, the NerdGram integration) are added as the features land.
+Hyperscaler sources (AWS, Azure, GCP) are planned. Their guide is added when they land.
 
 ## Adding documentation
 

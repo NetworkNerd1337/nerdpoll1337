@@ -1,0 +1,357 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+import { chmodSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Database } from "../db/database.js";
+import { nowIso } from "../db/database.js";
+import { httpFail } from "../http.js";
+import { logger } from "../logger.js";
+import { generatePassword, hashPassword, passwordProblem } from "../security/passwords.js";
+import type { SecretBox } from "../security/secretBox.js";
+import { generateRecoveryCodes, normalizeRecoveryCode } from "../security/totp.js";
+
+export type Role = "admin" | "user";
+
+export type UserRow = {
+  id: number;
+  username: string;
+  first_name: string;
+  last_name: string;
+  email: string;
+  phone: string;
+  notes: string;
+  role: Role;
+  is_builtin: number;
+  disabled: number;
+  password_hash: string;
+  must_change_password: number;
+  password_changed_at: string | null;
+  mfa_enabled: number;
+  mfa_secret_enc: string | null;
+  mfa_pending_secret_enc: string | null;
+  mfa_last_counter: number | null;
+  failed_logins: number;
+  locked_until: string | null;
+  last_login_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+/** The shape sent to the browser. No hash, no MFA seed, no lockout internals. */
+export type PublicUser = {
+  id: number;
+  username: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  notes: string;
+  role: Role;
+  builtin: boolean;
+  disabled: boolean;
+  mustChangePassword: boolean;
+  mfaEnabled: boolean;
+  locked: boolean;
+  lastLoginAt: string | null;
+  passwordChangedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export const BUILTIN_ADMIN_USERNAME = "admin";
+export const INITIAL_PASSWORD_FILE = "initial-admin-password.txt";
+export const MAX_FAILED_LOGINS = 5;
+export const LOCKOUT_MINUTES = 15;
+
+export function toPublicUser(row: UserRow): PublicUser {
+  return {
+    id: row.id,
+    username: row.username,
+    firstName: row.first_name,
+    lastName: row.last_name,
+    email: row.email,
+    phone: row.phone,
+    notes: row.notes,
+    role: row.role,
+    builtin: row.is_builtin === 1,
+    disabled: row.disabled === 1,
+    mustChangePassword: row.must_change_password === 1,
+    mfaEnabled: row.mfa_enabled === 1,
+    locked: row.locked_until !== null && Date.parse(row.locked_until) > Date.now(),
+    lastLoginAt: row.last_login_at,
+    passwordChangedAt: row.password_changed_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export type ProfileFields = {
+  username?: string;
+  firstName?: string;
+  lastName?: string;
+  email?: string;
+  phone?: string;
+  notes?: string;
+};
+
+function hashRecoveryCode(code: string): string {
+  return createHash("sha256").update(normalizeRecoveryCode(code)).digest("hex");
+}
+
+export class UserStore {
+  constructor(
+    private readonly db: Database,
+    private readonly box: SecretBox,
+  ) {}
+
+  byId(id: number): UserRow | undefined {
+    return this.db.get<UserRow>("SELECT * FROM users WHERE id = ?", [id]);
+  }
+
+  byUsername(username: string): UserRow | undefined {
+    return this.db.get<UserRow>("SELECT * FROM users WHERE username = ? COLLATE NOCASE", [username]);
+  }
+
+  list(): UserRow[] {
+    return this.db.all<UserRow>("SELECT * FROM users ORDER BY is_builtin DESC, username COLLATE NOCASE");
+  }
+
+  countAdmins(): number {
+    return this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND disabled = 0")?.n ?? 0;
+  }
+
+  /**
+   * Create the built-in admin on first start. Its password comes from
+   * NERDPOLL_ADMIN_PASSWORD, or is generated and written to
+   * `<data>/initial-admin-password.txt` (mode 0600). Either way it must be
+   * changed at first sign-in.
+   */
+  async ensureBuiltinAdmin(dataDir: string, initialPassword: string | undefined): Promise<void> {
+    if (this.db.get("SELECT id FROM users WHERE is_builtin = 1")) return;
+    const password = this.chooseAdminPassword(dataDir, initialPassword, "Created the built-in admin account.");
+    const now = nowIso();
+    this.db.run(
+      `INSERT INTO users (username, first_name, last_name, role, is_builtin, password_hash, must_change_password, created_at, updated_at)
+       VALUES (?, 'Built-in', 'Administrator', 'admin', 1, ?, 1, ?, ?)`,
+      [BUILTIN_ADMIN_USERNAME, await hashPassword(password), now, now],
+    );
+  }
+
+  /**
+   * Recovery for a lost admin password or authenticator, run at startup by
+   * someone with access to the host (NERDPOLL_RESET_ADMIN). Gives the built-in
+   * admin a new one-time password, turns its MFA off, unlocks and enables it.
+   * The caller signs out its sessions. Returns the built-in admin's id.
+   */
+  async resetBuiltinAdmin(dataDir: string, newPassword: string | undefined): Promise<number> {
+    const admin = this.db.get<UserRow>("SELECT * FROM users WHERE is_builtin = 1");
+    if (!admin) throw new Error("There is no built-in admin to reset.");
+    const password = this.chooseAdminPassword(dataDir, newPassword, "Reset the built-in admin account.");
+    this.disableMfa(admin.id);
+    const now = nowIso();
+    this.db.run(
+      `UPDATE users SET username = ?, role = 'admin', disabled = 0, password_hash = ?, must_change_password = 1,
+         password_changed_at = ?, failed_logins = 0, locked_until = NULL, updated_at = ? WHERE id = ?`,
+      [BUILTIN_ADMIN_USERNAME, await hashPassword(password), now, now, admin.id],
+    );
+    return admin.id;
+  }
+
+  /** The given password when it passes the policy; otherwise a random one written to the data folder (mode 0600). */
+  private chooseAdminPassword(dataDir: string, given: string | undefined, what: string): string {
+    if (given) {
+      const problem = passwordProblem(given, BUILTIN_ADMIN_USERNAME);
+      if (problem) throw new Error(`NERDPOLL_ADMIN_PASSWORD is not allowed: ${problem}`);
+      return given;
+    }
+    const password = generatePassword();
+    const file = join(dataDir, INITIAL_PASSWORD_FILE);
+    writeFileSync(file, `Username: ${BUILTIN_ADMIN_USERNAME}\nPassword: ${password}\n\nSign in, change the password, then delete this file.\n`, {
+      mode: 0o600,
+    });
+    chmodSync(file, 0o600);
+    logger.warn(`${what} Its one-time password is in the data folder.`, { username: BUILTIN_ADMIN_USERNAME, file: INITIAL_PASSWORD_FILE });
+    return password;
+  }
+
+  async create(input: ProfileFields & { username: string; role: Role; password: string; mustChangePassword: boolean }): Promise<UserRow> {
+    const problem = passwordProblem(input.password, input.username);
+    if (problem) httpFail("invalid", `password: ${problem}`);
+    if (this.byUsername(input.username)) httpFail("conflict", "That username is already taken.");
+    const now = nowIso();
+    const { lastInsertRowid } = this.db.run(
+      `INSERT INTO users (username, first_name, last_name, email, phone, notes, role, password_hash, must_change_password,
+         password_changed_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        input.username,
+        input.firstName ?? "",
+        input.lastName ?? "",
+        input.email ?? "",
+        input.phone ?? "",
+        input.notes ?? "",
+        input.role,
+        await hashPassword(input.password),
+        input.mustChangePassword ? 1 : 0,
+        now,
+        now,
+        now,
+      ],
+    );
+    return this.byId(lastInsertRowid)!;
+  }
+
+  updateProfile(id: number, fields: ProfileFields): UserRow {
+    const user = this.byId(id) ?? httpFail("not_found", "User not found.");
+    if (fields.username !== undefined && fields.username.toLowerCase() !== user.username.toLowerCase()) {
+      if (user.is_builtin) httpFail("forbidden", "The built-in admin's username cannot change.");
+      if (this.byUsername(fields.username)) httpFail("conflict", "That username is already taken.");
+    }
+    this.db.run(
+      `UPDATE users SET username = ?, first_name = ?, last_name = ?, email = ?, phone = ?, notes = ?, updated_at = ? WHERE id = ?`,
+      [
+        fields.username ?? user.username,
+        fields.firstName ?? user.first_name,
+        fields.lastName ?? user.last_name,
+        fields.email ?? user.email,
+        fields.phone ?? user.phone,
+        fields.notes ?? user.notes,
+        nowIso(),
+        id,
+      ],
+    );
+    return this.byId(id)!;
+  }
+
+  setRole(id: number, role: Role): void {
+    const user = this.byId(id) ?? httpFail("not_found", "User not found.");
+    if (user.is_builtin && role !== "admin") httpFail("forbidden", "The built-in admin must stay an administrator.");
+    if (user.role === "admin" && role !== "admin" && this.countAdmins() <= 1) {
+      httpFail("conflict", "At least one administrator must remain.");
+    }
+    this.db.run("UPDATE users SET role = ?, updated_at = ? WHERE id = ?", [role, nowIso(), id]);
+  }
+
+  setDisabled(id: number, disabled: boolean): void {
+    const user = this.byId(id) ?? httpFail("not_found", "User not found.");
+    if (user.is_builtin && disabled) httpFail("forbidden", "The built-in admin cannot be disabled.");
+    if (disabled && user.role === "admin" && !user.disabled && this.countAdmins() <= 1) {
+      httpFail("conflict", "At least one administrator must remain.");
+    }
+    this.db.run("UPDATE users SET disabled = ?, updated_at = ? WHERE id = ?", [disabled ? 1 : 0, nowIso(), id]);
+  }
+
+  async setPassword(id: number, password: string, mustChange: boolean): Promise<void> {
+    const user = this.byId(id) ?? httpFail("not_found", "User not found.");
+    const problem = passwordProblem(password, user.username);
+    if (problem) httpFail("invalid", `password: ${problem}`);
+    const now = nowIso();
+    this.db.run(
+      `UPDATE users SET password_hash = ?, must_change_password = ?, password_changed_at = ?, failed_logins = 0,
+         locked_until = NULL, updated_at = ? WHERE id = ?`,
+      [await hashPassword(password), mustChange ? 1 : 0, now, now, id],
+    );
+  }
+
+  delete(id: number): void {
+    const user = this.byId(id) ?? httpFail("not_found", "User not found.");
+    if (user.is_builtin) httpFail("forbidden", "The built-in admin cannot be deleted.");
+    if (user.role === "admin" && !user.disabled && this.countAdmins() <= 1) {
+      httpFail("conflict", "At least one administrator must remain.");
+    }
+    this.db.run("DELETE FROM users WHERE id = ?", [id]);
+  }
+
+  unlock(id: number): void {
+    this.db.run("UPDATE users SET failed_logins = 0, locked_until = NULL, updated_at = ? WHERE id = ?", [nowIso(), id]);
+  }
+
+  recordFailedLogin(id: number): void {
+    this.db.transaction(() => {
+      this.db.run("UPDATE users SET failed_logins = failed_logins + 1 WHERE id = ?", [id]);
+      const row = this.byId(id);
+      if (row && row.failed_logins >= MAX_FAILED_LOGINS) {
+        const until = new Date(Date.now() + LOCKOUT_MINUTES * 60 * 1000).toISOString();
+        this.db.run("UPDATE users SET locked_until = ?, failed_logins = 0 WHERE id = ?", [until, id]);
+      }
+    });
+  }
+
+  recordLogin(id: number): void {
+    this.db.run("UPDATE users SET failed_logins = 0, locked_until = NULL, last_login_at = ? WHERE id = ?", [nowIso(), id]);
+  }
+
+  // --- MFA -------------------------------------------------------------
+
+  mfaContext(id: number, field: "active" | "pending"): string {
+    return `users:${id}:mfa:${field}`;
+  }
+
+  setPendingMfaSecret(id: number, secret: string): void {
+    this.db.run("UPDATE users SET mfa_pending_secret_enc = ?, updated_at = ? WHERE id = ?", [
+      this.box.encrypt(secret, this.mfaContext(id, "pending")),
+      nowIso(),
+      id,
+    ]);
+  }
+
+  pendingMfaSecret(user: UserRow): string | null {
+    return this.box.decryptOptional(user.mfa_pending_secret_enc, this.mfaContext(user.id, "pending"));
+  }
+
+  activeMfaSecret(user: UserRow): string | null {
+    return this.box.decryptOptional(user.mfa_secret_enc, this.mfaContext(user.id, "active"));
+  }
+
+  /** Turn MFA on with the verified pending secret. Returns the recovery codes to show once. */
+  enableMfa(id: number, secret: string, counter: number): string[] {
+    const codes = generateRecoveryCodes();
+    this.db.transaction(() => {
+      this.db.run(
+        `UPDATE users SET mfa_enabled = 1, mfa_secret_enc = ?, mfa_pending_secret_enc = NULL, mfa_last_counter = ?, updated_at = ?
+         WHERE id = ?`,
+        [this.box.encrypt(secret, this.mfaContext(id, "active")), counter, nowIso(), id],
+      );
+      this.db.run("DELETE FROM recovery_codes WHERE user_id = ?", [id]);
+      for (const code of codes) {
+        this.db.run("INSERT INTO recovery_codes (user_id, code_hash) VALUES (?, ?)", [id, hashRecoveryCode(code)]);
+      }
+    });
+    return codes;
+  }
+
+  disableMfa(id: number): void {
+    this.db.transaction(() => {
+      this.db.run(
+        `UPDATE users SET mfa_enabled = 0, mfa_secret_enc = NULL, mfa_pending_secret_enc = NULL, mfa_last_counter = NULL,
+           updated_at = ? WHERE id = ?`,
+        [nowIso(), id],
+      );
+      this.db.run("DELETE FROM recovery_codes WHERE user_id = ?", [id]);
+    });
+  }
+
+  setMfaCounter(id: number, counter: number): void {
+    this.db.run("UPDATE users SET mfa_last_counter = ? WHERE id = ?", [counter, id]);
+  }
+
+  /** Spend one recovery code. True when it matched an unused code. */
+  useRecoveryCode(id: number, code: string): boolean {
+    const wanted = Buffer.from(hashRecoveryCode(code));
+    const rows = this.db.all<{ id: number; code_hash: string }>(
+      "SELECT id, code_hash FROM recovery_codes WHERE user_id = ? AND used_at IS NULL",
+      [id],
+    );
+    for (const row of rows) {
+      const stored = Buffer.from(row.code_hash);
+      if (stored.length === wanted.length && timingSafeEqual(stored, wanted)) {
+        this.db.run("UPDATE recovery_codes SET used_at = ? WHERE id = ?", [nowIso(), row.id]);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  recoveryCodesLeft(id: number): number {
+    return this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM recovery_codes WHERE user_id = ? AND used_at IS NULL", [id])?.n ?? 0;
+  }
+}

@@ -9,9 +9,8 @@ permissions:
   contents: read
 
 jobs:
-  # Repository checks that do not depend on the application stack.
-  # When the stack lands, add its install, lint, build, and test jobs here
-  # and list each one in `needs` under verify.
+  # Repository checks: SHA pins, the dependency allowlist, lockfile sources and
+  # licenses, docs, and the changelog. Node built-ins only, before any install.
   repo-checks:
     name: repo checks
     runs-on: ubuntu-latest
@@ -30,11 +29,78 @@ jobs:
       - name: Check repository docs and changelog
         run: node scripts/check-repo.mjs
 
+  # Server and client: clean install from the lockfile (install scripts off by
+  # .npmrc), registry signature check, typecheck, lint, test, build. Node 22 is
+  # the oldest supported line (node:sqlite unflagged from 22.13); 24 is the image.
+  app:
+    name: ${{ matrix.package }} (node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [server, client]
+        node: [22, 24]
+    defaults:
+      run:
+        working-directory: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Install from the lockfile
+        run: npm ci
+
+      - name: Verify registry signatures
+        run: npm audit signatures
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  # The container: build the image, then run it read-only as uid 1001 and
+  # exercise sign-in, an encrypted credential, a loopback SNMP scan, restart,
+  # and an unwritable data directory. See scripts/docker-smoke.sh.
+  docker:
+    name: docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Build the image
+        env:
+          COMMIT: ${{ github.sha }}
+        run: docker build --build-arg NERDPOLL_COMMIT="$COMMIT" -t nerdpoll1337:ci .
+
+      - name: Smoke test
+        run: scripts/docker-smoke.sh nerdpoll1337:ci
+
   # The ruleset requires a check named exactly verify. It passes only when
   # every job in `needs` succeeded, so new jobs never change the required name.
   verify:
     name: verify
-    needs: [repo-checks]
+    needs: [repo-checks, app, docker]
     if: always()
     runs-on: ubuntu-latest
     steps:
