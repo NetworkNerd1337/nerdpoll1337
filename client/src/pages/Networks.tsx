@@ -116,7 +116,8 @@ export function NetworksPage() {
                       {network.description ? <div className="muted small">{network.description}</div> : null}
                     </td>
                     <td className="mono small">
-                      {network.kind === "aws" ? <span className="pill">AWS</span> : null} {scopeOf(network).slice(0, 3).join(", ")}
+                      {network.kind !== "devices" ? <span className="pill">{KIND_LABEL[network.kind]}</span> : null}{" "}
+                      {network.kind === "azure" && scopeOf(network).length === 0 ? <span className="muted">Every subscription</span> : scopeOf(network).slice(0, 3).join(", ")}
                       {scopeOf(network).length > 3 ? " …" : ""}
                     </td>
                     <td className="small">
@@ -186,7 +187,7 @@ export function NetworksPage() {
   );
 }
 
-/** What a network scans: its targets, or a cloud network's regions. */
+/** What a network scans: its targets, or a cloud network's regions or subscriptions. */
 function scopeOf(network: Network): string[] {
   return (network.kind === "devices" ? network.targets : network.cloudScope).split(/\n/).filter(Boolean);
 }
@@ -227,7 +228,8 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
   const credentials = useLoad(() => get<{ items: Credential[] }>("/credentials"), []);
   const snmp = (credentials.data?.items ?? []).filter((item) => item.kind === "snmp_v2c" || item.kind === "snmp_v3");
   const ssh = (credentials.data?.items ?? []).filter((item) => item.kind === "ssh");
-  const aws = (credentials.data?.items ?? []).filter((item) => item.kind === "aws");
+  const cloudCredentials = (credentials.data?.items ?? []).filter((item) => item.kind === form.kind);
+  const provider = form.kind === "azure" ? "Azure" : "AWS";
   const isCloud = form.kind !== "devices";
   const set = <K extends keyof NetworkInput>(key: K, value: NetworkInput[K]) => setForm((current) => ({ ...current, [key]: value }));
 
@@ -271,14 +273,19 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
             label="Kind"
             hint={network ? "Fixed once the network is saved." : "Devices are polled with SNMP and SSH. A cloud account is read through its API."}
           >
-            <select value={form.kind} disabled={!!network} onChange={(event) => set("kind", event.target.value as NetworkInput["kind"])}>
+            <select
+              value={form.kind}
+              disabled={!!network}
+              onChange={(event) => setForm((current) => ({ ...current, kind: event.target.value as NetworkInput["kind"], cloudCredentialId: null }))}
+            >
               <option value="devices">Devices (SNMP and SSH)</option>
               <option value="aws">AWS account</option>
+              <option value="azure">Azure subscriptions</option>
             </select>
           </Field>
           <Field
             label="Site"
-            hint={isCloud ? "Given to resources found here. Empty gives each its region." : "Given to devices found here. Shown in NerdGram."}
+            hint={isCloud ? `Given to resources found here. Empty gives each its ${form.kind === "azure" ? "Azure location" : "region"}.` : "Given to devices found here. Shown in NerdGram."}
           >
             <input value={form.site} onChange={(event) => set("site", event.target.value)} maxLength={80} />
           </Field>
@@ -319,20 +326,21 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
 
         {isCloud ? (
           <fieldset>
-            <legend>AWS</legend>
+            <legend>{provider}</legend>
             <p className="muted small">
-              NerdPoll reads VPCs, subnets, gateways, transit gateways, VPNs, peering, load balancers, firewalls, and Direct Connect, with read-only calls. See
-              the documentation for the IAM policy.
+              {form.kind === "azure"
+                ? "NerdPoll reads VNets, subnets, VPN and ExpressRoute gateways, connections, peering, Virtual WAN hubs, load balancers, firewalls, and private endpoints through Azure Resource Graph, with read-only queries. The service principal needs only the Reader role."
+                : "NerdPoll reads VPCs, subnets, gateways, transit gateways, VPNs, peering, load balancers, firewalls, and Direct Connect, with read-only calls. See the documentation for the IAM policy."}
             </p>
             <div className="form-grid">
-              <Field label="AWS credential">
+              <Field label={`${provider} credential`}>
                 <select
                   value={form.cloudCredentialId ?? ""}
                   onChange={(event) => set("cloudCredentialId", event.target.value ? Number(event.target.value) : null)}
                   required
                 >
                   <option value="">Choose…</option>
-                  {aws.map((item) => (
+                  {cloudCredentials.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.name}
                     </option>
@@ -340,21 +348,33 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
                 </select>
               </Field>
               <div className="wide">
-                <Field label="Regions" hint="One AWS region per line, such as us-east-1. Read in this order.">
-                  <textarea
-                    value={form.cloudScope}
-                    onChange={(event) => set("cloudScope", event.target.value)}
-                    required
-                    rows={3}
-                    placeholder={"us-east-1\neu-west-1"}
-                  />
-                </Field>
+                {form.kind === "azure" ? (
+                  <Field label="Subscriptions" hint="Optional. One subscription ID per line. Leave it empty to read every subscription the credential can read.">
+                    <textarea
+                      value={form.cloudScope}
+                      onChange={(event) => set("cloudScope", event.target.value)}
+                      rows={3}
+                      spellCheck={false}
+                      placeholder="00000000-0000-0000-0000-000000000000"
+                    />
+                  </Field>
+                ) : (
+                  <Field label="Regions" hint="One AWS region per line, such as us-east-1. Read in this order.">
+                    <textarea
+                      value={form.cloudScope}
+                      onChange={(event) => set("cloudScope", event.target.value)}
+                      required
+                      rows={3}
+                      placeholder={"us-east-1\neu-west-1"}
+                    />
+                  </Field>
+                )}
               </div>
             </div>
-            {aws.length === 0 ? <p className="muted small">No AWS credential yet. Add one on the Credentials page.</p> : null}
+            {cloudCredentials.length === 0 ? <p className="muted small">No {provider} credential yet. Add one on the Credentials page.</p> : null}
             <label className="check gap-top">
               <input type="checkbox" checked={form.includeInstances} onChange={(event) => set("includeInstances", event.target.checked)} />
-              <span>Include EC2 instances</span>
+              <span>{form.kind === "azure" ? "Include virtual machines" : "Include EC2 instances"}</span>
             </label>
           </fieldset>
         ) : (

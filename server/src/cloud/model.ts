@@ -5,7 +5,7 @@
  * consumers know nothing about the provider.
  */
 
-export type CloudProvider = "aws";
+export type CloudProvider = "aws" | "azure";
 
 export type CloudAddress = { address: string; prefix: number };
 

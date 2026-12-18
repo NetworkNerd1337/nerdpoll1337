@@ -4,7 +4,7 @@ How NerdPoll finds devices with SNMP and SSH, what you set up for it, and what e
 
 [Back to the documentation index](README.md)
 
-Administrators set up credentials and networks. Everyone can browse the results. Cloud accounts are read through the provider's API instead: see [Reading cloud accounts](cloud.md) for AWS. Azure and GCP are next on the [roadmap](roadmap.md).
+Administrators set up credentials and networks. Everyone can browse the results. Cloud accounts are read through the provider's API instead: see [Reading cloud accounts](cloud.md) for AWS and Azure. GCP is next on the [roadmap](roadmap.md).
 
 ## Contents
 

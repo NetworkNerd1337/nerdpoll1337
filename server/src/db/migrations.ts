@@ -356,4 +356,12 @@ CREATE TABLE declared_links (
 CREATE INDEX declared_links_device ON declared_links (device_id);
 `,
   },
+  {
+    id: 4,
+    name: "Azure tenant on cloud credentials",
+    sql: `
+-- Azure: the directory (tenant) a service principal signs in to. Not a secret.
+ALTER TABLE credentials ADD COLUMN cloud_tenant TEXT NOT NULL DEFAULT '';
+`,
+  },
 ];

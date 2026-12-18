@@ -96,7 +96,20 @@ const Aws = Base.extend({
     .default({}),
 }).strict();
 
-const CredentialBody = z.discriminatedUnion("kind", [SnmpV2c, SnmpV3, Ssh, Aws]);
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** Azure: a service principal (application) with a client secret, in one directory (tenant). */
+const Azure = Base.extend({
+  kind: z.literal("azure"),
+  tenantId: z.string().trim().toLowerCase().regex(GUID, "The directory (tenant) ID is a GUID, such as 00000000-0000-0000-0000-000000000000."),
+  username: z.string().trim().toLowerCase().regex(GUID, "The application (client) ID is a GUID, such as 00000000-0000-0000-0000-000000000000."),
+  secrets: z
+    .object({ secret: secret(256, "The client secret", 8) })
+    .strict()
+    .default({}),
+}).strict();
+
+const CredentialBody = z.discriminatedUnion("kind", [SnmpV2c, SnmpV3, Ssh, Aws, Azure]);
 const IdParam = z.coerce.number().int().positive();
 /** host is the device to try; a cloud credential needs none. */
 const TestBody = z.object({ host: z.string().trim().min(1).max(253).optional(), port: z.number().int().min(1).max(65535).optional() }).strict();
@@ -105,6 +118,7 @@ function toInput(body: z.infer<typeof CredentialBody>): CredentialInput {
   const base = { name: body.name, kind: body.kind, description: body.description };
   if (body.kind === "snmp_v2c") return { ...base, secrets: body.secrets };
   if (body.kind === "aws") return { ...base, username: body.username, roleArn: body.roleArn, secrets: body.secrets };
+  if (body.kind === "azure") return { ...base, username: body.username, tenantId: body.tenantId, secrets: body.secrets };
   if (body.kind === "ssh") {
     if (typeof body.secrets.privateKey === "string") {
       const parsed = ssh2.utils.parseKey(body.secrets.privateKey, body.secrets.passphrase ?? undefined);
@@ -201,8 +215,8 @@ export function credentialRoutes(ctx: AppContext): Router {
       const id = parseWith(IdParam, req.params.id);
       const body = parseWith(TestBody, req.body);
       const credential = ctx.credentials.resolve(id) ?? httpFail("not_found", "Credential not found.");
-      if (credential.kind === "aws") {
-        ctx.audit.record(req, "credential.test", credential.name, "AWS");
+      if (credential.kind === "aws" || credential.kind === "azure") {
+        ctx.audit.record(req, "credential.test", credential.name, credential.kind === "aws" ? "AWS" : "Azure");
         res.json(await ctx.discovery.testCloudCredential(credential));
         return;
       }

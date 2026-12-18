@@ -15,7 +15,9 @@ import type { SshRunner } from "../src/discovery/ssh.js";
 import { SecretBox } from "../src/security/secretBox.js";
 import { totp } from "../src/security/totp.js";
 import type { AwsApiFactory } from "../src/cloud/aws/api.js";
+import type { AzureApiFactory } from "../src/cloud/azure/api.js";
 import { fakeAwsFactory } from "./fakeAws.js";
+import { fakeAzureFactory } from "./fakeAzure.js";
 
 /** A placeholder admin password. Tests only. */
 export const ADMIN_PASSWORD = "Placeholder-Root-Pass-1";
@@ -194,14 +196,14 @@ export type TestApp = {
  * Tests never reach AWS: the AWS seam is a fake with no account unless a test gives one.
  */
 export async function makeTestApp(
-  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; awsApi?: AwsApiFactory } = {},
+  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory } = {},
 ): Promise<TestApp> {
   const dataDir = mkdtempSync(join(tmpdir(), "nerdpoll-test-"));
   const config = loadConfig({ NERDPOLL_DATA_DIR: dataDir, NERDPOLL_ADMIN_PASSWORD: ADMIN_PASSWORD, NERDPOLL_SCHEDULER: "off" }, "0.0.0-test");
   config.clientDist = join(dataDir, "no-client");
   const box = new SecretBox(Buffer.alloc(32, 7));
   const db = openDataDatabase(dataDir);
-  const ctx = createContext(config, db, box, { snmpFactory: seams.snmpFactory ?? fakeSnmpFactory({}), sshRunner: seams.sshRunner ?? noSsh, resolver: seams.resolver ?? tableResolver({}), awsApi: seams.awsApi ?? fakeAwsFactory([]) });
+  const ctx = createContext(config, db, box, { snmpFactory: seams.snmpFactory ?? fakeSnmpFactory({}), sshRunner: seams.sshRunner ?? noSsh, resolver: seams.resolver ?? tableResolver({}), awsApi: seams.awsApi ?? fakeAwsFactory([]), azureApi: seams.azureApi ?? fakeAzureFactory([]) });
   await ctx.users.ensureBuiltinAdmin(dataDir, ADMIN_PASSWORD);
   const app = createApp(ctx);
   return {

@@ -3,7 +3,7 @@ import { nowIso } from "../db/database.js";
 import { httpFail } from "../http.js";
 import type { SecretBox } from "../security/secretBox.js";
 
-export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh" | "aws";
+export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh" | "aws" | "azure";
 export type SnmpLevel = "noAuthNoPriv" | "authNoPriv" | "authPriv";
 export type AuthProtocol = "md5" | "sha" | "sha224" | "sha256" | "sha384" | "sha512";
 export type PrivProtocol = "des" | "aes" | "aes256b" | "aes256r";
@@ -39,6 +39,7 @@ export type CredentialRow = {
   passphrase_enc: string | null;
   cloud_role_arn: string;
   external_id_enc: string | null;
+  cloud_tenant: string;
   created_at: string;
   updated_at: string;
 };
@@ -56,6 +57,8 @@ export type PublicCredential = {
   context: string;
   /** AWS: the role NerdPoll assumes, or "" to use the access key's own permissions. */
   roleArn: string;
+  /** Azure: the directory (tenant) ID the service principal signs in to. */
+  tenantId: string;
   has: Record<SecretField, boolean>;
   usedBy: { id: number; name: string }[];
   createdAt: string;
@@ -78,7 +81,8 @@ export type ResolvedCredential =
       context: string;
     }
   | { id: number; name: string; kind: "ssh"; username: string; password: string | null; privateKey: string | null; passphrase: string | null }
-  | { id: number; name: string; kind: "aws"; accessKeyId: string; secretAccessKey: string; roleArn: string; externalId: string | null };
+  | { id: number; name: string; kind: "aws"; accessKeyId: string; secretAccessKey: string; roleArn: string; externalId: string | null }
+  | { id: number; name: string; kind: "azure"; tenantId: string; clientId: string; clientSecret: string };
 
 /** undefined keeps the stored value, null clears it, a string replaces it. */
 export type SecretPatch = Partial<Record<SecretField, string | null>>;
@@ -93,6 +97,7 @@ export type CredentialInput = {
   privProtocol?: PrivProtocol | null;
   context?: string;
   roleArn?: string;
+  tenantId?: string;
   secrets: SecretPatch;
 };
 
@@ -139,6 +144,7 @@ export class CredentialStore {
       privProtocol: row.priv_protocol,
       context: row.snmp_context,
       roleArn: row.cloud_role_arn,
+      tenantId: row.cloud_tenant,
       has: {
         secret: row.secret_enc !== null,
         authKey: row.auth_key_enc !== null,
@@ -161,8 +167,8 @@ export class CredentialStore {
       const now = nowIso();
       const { lastInsertRowid: id } = this.db.run(
         `INSERT INTO credentials (name, kind, description, username, snmp_level, auth_protocol, priv_protocol, snmp_context, cloud_role_arn,
-           created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           cloud_tenant, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           input.name,
           input.kind,
@@ -173,6 +179,7 @@ export class CredentialStore {
           input.privProtocol ?? null,
           input.context ?? "",
           input.roleArn ?? "",
+          input.tenantId ?? "",
           now,
           now,
         ],
@@ -192,7 +199,7 @@ export class CredentialStore {
     return this.db.transaction(() => {
       this.db.run(
         `UPDATE credentials SET name = ?, description = ?, username = ?, snmp_level = ?, auth_protocol = ?, priv_protocol = ?,
-           snmp_context = ?, cloud_role_arn = ?, updated_at = ? WHERE id = ?`,
+           snmp_context = ?, cloud_role_arn = ?, cloud_tenant = ?, updated_at = ? WHERE id = ?`,
         [
           input.name,
           input.description ?? existing.description,
@@ -202,6 +209,7 @@ export class CredentialStore {
           input.privProtocol === undefined ? existing.priv_protocol : input.privProtocol,
           input.context ?? existing.snmp_context,
           input.roleArn ?? existing.cloud_role_arn,
+          input.tenantId ?? existing.cloud_tenant,
           nowIso(),
           id,
         ],
@@ -272,6 +280,8 @@ export class CredentialStore {
           roleArn: row.cloud_role_arn,
           externalId: read("externalId"),
         };
+      case "azure":
+        return { id, name: row.name, kind: "azure", tenantId: row.cloud_tenant, clientId: row.username, clientSecret: read("secret") ?? "" };
     }
   }
 }
@@ -300,6 +310,12 @@ function validateComplete(row: CredentialRow): void {
     if (!row.username) httpFail("invalid", "username: Enter the access key ID.");
     if (!row.secret_enc) httpFail("invalid", "secrets.secret: Enter the secret access key.");
     if (row.external_id_enc && !row.cloud_role_arn) httpFail("invalid", "roleArn: An external ID is used only with a role. Enter the role ARN, or remove the external ID.");
+    return;
+  }
+  if (row.kind === "azure") {
+    if (!row.cloud_tenant) httpFail("invalid", "tenantId: Enter the directory (tenant) ID.");
+    if (!row.username) httpFail("invalid", "username: Enter the application (client) ID.");
+    if (!row.secret_enc) httpFail("invalid", "secrets.secret: Enter the client secret.");
     return;
   }
   if (!row.username) httpFail("invalid", "username: Enter the SSH user name.");

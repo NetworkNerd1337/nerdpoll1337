@@ -20,7 +20,7 @@ NerdPoll holds the keys to your network: SNMP communities, SNMPv3 passphrases, S
 
 ## Stored credentials
 
-- Every secret (community strings, SNMPv3 authentication and privacy passphrases, SSH passwords, private keys and their passphrases, AWS secret access keys and external IDs, NerdGram tokens, authenticator secrets) is encrypted with AES-256-GCM before it reaches the database. Each value has its own random nonce and is bound to its row and column, so a value copied to another row or field does not decrypt.
+- Every secret (community strings, SNMPv3 authentication and privacy passphrases, SSH passwords, private keys and their passphrases, AWS secret access keys and external IDs, Azure client secrets, NerdGram tokens, authenticator secrets) is encrypted with AES-256-GCM before it reaches the database. Each value has its own random nonce and is bound to its row and column, so a value copied to another row or field does not decrypt.
 - The key is `NERDPOLL_SECRET_KEY` if set, otherwise `secret.key` in the data folder, created with mode 0600 on first start. It is never logged and never sent anywhere.
 - The API never returns a secret. Forms show only whether one is set. To change a secret, enter a new one; to remove it, use the clear option.
 - Secrets are decrypted only in memory, at the moment a scan, a credential test, or a sync needs them.
@@ -68,6 +68,9 @@ If the key is lost or replaced, NerdPoll still starts and everything that is not
 - The AWS secret access key is sent only to AWS, as a SigV4 signature, never in clear. When a role is set, NerdPoll assumes it with AWS STS and signs with the short-lived session, which it keeps in memory only.
 - NerdPoll never reads a VPN connection's customer gateway configuration, which holds the tunnels' pre-shared keys: the AWS adapter keeps only the fields it maps, so a pre-shared key is never stored, logged, or returned.
 - AWS calls use HTTPS with Node's TLS, through the provider's own endpoints only; a credential has no custom endpoint.
+- NerdPoll reads Azure with Azure Resource Graph queries it builds from a fixed list of resource types (see [What NerdPoll reads in Azure](cloud.md#what-nerdpoll-reads-in-azure)). Give its service principal the built-in **Reader** role and nothing more.
+- The Azure client secret is sent only to Microsoft Entra ID (`login.microsoftonline.com`), over HTTPS, to get a token for Azure Resource Manager (`management.azure.com`). The token is kept in memory for the scan and never stored. NerdPoll turns off Entra ID's instance discovery, so it contacts no other host.
+- Resource Graph returns whole resources, and some hold key material: a VPN connection's shared key, an ExpressRoute authorization or service key, a VM's admin password. The Azure adapter removes every property whose name is a key, secret, or password as each row arrives, so none is stored, returned, or logged; a test checks this.
 
 ## Running it safely
 
