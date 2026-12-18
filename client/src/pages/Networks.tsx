@@ -229,7 +229,7 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
   const snmp = (credentials.data?.items ?? []).filter((item) => item.kind === "snmp_v2c" || item.kind === "snmp_v3");
   const ssh = (credentials.data?.items ?? []).filter((item) => item.kind === "ssh");
   const cloudCredentials = (credentials.data?.items ?? []).filter((item) => item.kind === form.kind);
-  const provider = form.kind === "azure" ? "Azure" : "AWS";
+  const provider = form.kind === "azure" ? "Azure" : form.kind === "gcp" ? "GCP" : "AWS";
   const isCloud = form.kind !== "devices";
   const set = <K extends keyof NetworkInput>(key: K, value: NetworkInput[K]) => setForm((current) => ({ ...current, [key]: value }));
 
@@ -281,11 +281,12 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
               <option value="devices">Devices (SNMP and SSH)</option>
               <option value="aws">AWS account</option>
               <option value="azure">Azure subscriptions</option>
+              <option value="gcp">GCP projects</option>
             </select>
           </Field>
           <Field
             label="Site"
-            hint={isCloud ? `Given to resources found here. Empty gives each its ${form.kind === "azure" ? "Azure location" : "region"}.` : "Given to devices found here. Shown in NerdGram."}
+            hint={isCloud ? `Given to resources found here. Empty gives each its ${form.kind === "azure" ? "Azure location" : form.kind === "gcp" ? "region or zone" : "region"}.` : "Given to devices found here. Shown in NerdGram."}
           >
             <input value={form.site} onChange={(event) => set("site", event.target.value)} maxLength={80} />
           </Field>
@@ -330,7 +331,9 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
             <p className="muted small">
               {form.kind === "azure"
                 ? "NerdPoll reads VNets, subnets, VPN and ExpressRoute gateways, connections, peering, Virtual WAN hubs, load balancers, firewalls, and private endpoints through Azure Resource Graph, with read-only queries. The service principal needs only the Reader role."
-                : "NerdPoll reads VPCs, subnets, gateways, transit gateways, VPNs, peering, load balancers, firewalls, and Direct Connect, with read-only calls. See the documentation for the IAM policy."}
+                : form.kind === "gcp"
+                  ? "NerdPoll reads VPC networks, subnets, peering, Cloud Routers and their BGP sessions, HA and Classic VPN, VLAN attachments, and forwarding rules through the Compute Engine API, with list and get calls only. See the documentation for the custom role."
+                  : "NerdPoll reads VPCs, subnets, gateways, transit gateways, VPNs, peering, load balancers, firewalls, and Direct Connect, with read-only calls. See the documentation for the IAM policy."}
             </p>
             <div className="form-grid">
               <Field label={`${provider} credential`}>
@@ -358,6 +361,17 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
                       placeholder="00000000-0000-0000-0000-000000000000"
                     />
                   </Field>
+                ) : form.kind === "gcp" ? (
+                  <Field label="Projects" hint="One project ID per line, such as example-project. Read in this order. The service account needs NerdPoll's role in each.">
+                    <textarea
+                      value={form.cloudScope}
+                      onChange={(event) => set("cloudScope", event.target.value)}
+                      required
+                      rows={3}
+                      spellCheck={false}
+                      placeholder={"example-project\nexample-shared-vpc"}
+                    />
+                  </Field>
                 ) : (
                   <Field label="Regions" hint="One AWS region per line, such as us-east-1. Read in this order.">
                     <textarea
@@ -374,7 +388,7 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
             {cloudCredentials.length === 0 ? <p className="muted small">No {provider} credential yet. Add one on the Credentials page.</p> : null}
             <label className="check gap-top">
               <input type="checkbox" checked={form.includeInstances} onChange={(event) => set("includeInstances", event.target.checked)} />
-              <span>{form.kind === "azure" ? "Include virtual machines" : "Include EC2 instances"}</span>
+              <span>{form.kind === "azure" ? "Include virtual machines" : form.kind === "gcp" ? "Include VM instances" : "Include EC2 instances"}</span>
             </label>
           </fieldset>
         ) : (

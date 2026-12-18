@@ -1,7 +1,7 @@
 // The acceptance lab: the real NerdPoll app with synthetic devices behind the
-// SNMP and SSH seams, a fake AWS account and a fake Azure tenant behind the
-// cloud seams, and a fake NerdGram on loopback. Nothing is sent on the
-// network: SNMP, SSH, AWS, and Azure are answered in memory, and the NerdGram listens on 127.0.0.1 only. The browser suite in e2e/ runs docs/acceptance.md against it.
+// SNMP and SSH seams, a fake AWS account, a fake Azure tenant, and a fake GCP
+// service account behind the cloud seams, and a fake NerdGram on loopback.
+// Nothing is sent on the network: SNMP, SSH, AWS, Azure, and GCP are answered in memory, and the NerdGram listens on 127.0.0.1 only. The browser suite in e2e/ runs docs/acceptance.md against it.
 //
 //   npm run build --prefix client
 //   npm run lab --prefix server
@@ -26,6 +26,7 @@ import type { SshRunner } from "../src/discovery/ssh.js";
 import { SecretBox } from "../src/security/secretBox.js";
 import { fakeAwsFactory, labAwsAccount } from "./fakeAws.js";
 import { fakeAzureFactory, labAzureTenant } from "./fakeAzure.js";
+import { fakeGcpFactory, labGcpAccount } from "./fakeGcp.js";
 import { fakeSnmpFactory, syntheticDevice, type FakeAgent } from "./helpers.js";
 
 /** The lab's SNMPv2c community. Any SNMPv3 user and passphrases also answer. */
@@ -264,7 +265,9 @@ const db = openDataDatabase(dataDir);
 const awsApi = fakeAwsFactory([labAwsAccount()]);
 // Azure: one tenant (see fakeAzure.ts). lab-connectivity reads; lab-locked refuses.
 const azureApi = fakeAzureFactory([labAzureTenant()]);
-const ctx = createContext(config, db, new SecretBox(Buffer.alloc(32, 11)), { snmpFactory, sshRunner, resolver, awsApi, azureApi });
+// GCP: one service account (see fakeGcp.ts), which signs in with any RSA key. lab-network-01 reads; lab-locked-01 refuses.
+const gcpApi = fakeGcpFactory([labGcpAccount()]);
+const ctx = createContext(config, db, new SecretBox(Buffer.alloc(32, 11)), { snmpFactory, sshRunner, resolver, awsApi, azureApi, gcpApi });
 await ctx.users.ensureBuiltinAdmin(dataDir, LAB_ADMIN_PASSWORD);
 const stopScheduler = startScheduler(ctx);
 
@@ -300,6 +303,7 @@ const server = createApp(ctx).listen(port, "127.0.0.1", () => {
   console.log(`SNMP targets: 192.0.2.0/24 (HQ), 198.51.100.0/28 and 198.51.100.20 (branch), 203.0.113.10 (edge, SSH), 198.51.100.64/26 and wan-dual.example.com (WAN). Credentials: see docs/acceptance.md.`);
   console.log(`AWS: a fake account; regions us-east-1 (reads) and eu-west-1 (refuses). Access key: see docs/acceptance.md.`);
   console.log(`Azure: a fake tenant; subscriptions lab-connectivity (reads) and lab-locked (refuses). Service principal: see docs/acceptance.md.`);
+  console.log(`GCP: a fake service account; projects lab-network-01 (reads) and lab-locked-01 (refuses). Key file: see docs/acceptance.md.`);
   console.log(`Fake NerdGram on http://127.0.0.1:${nerdgramPort}.`);
 });
 server.on("error", (error) => {

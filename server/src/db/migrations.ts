@@ -364,4 +364,29 @@ CREATE INDEX declared_links_device ON declared_links (device_id);
 ALTER TABLE credentials ADD COLUMN cloud_tenant TEXT NOT NULL DEFAULT '';
 `,
   },
+  {
+    id: 5,
+    name: "Cloud routers' BGP sessions as routing peers",
+    rebuild: true,
+    sql: `
+-- A GCP Cloud Router's BGP peers are stored as routing peers, read from the provider's API.
+CREATE TABLE routing_peers_new (
+  id INTEGER PRIMARY KEY,
+  device_id INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+  protocol TEXT NOT NULL CHECK (protocol IN ('bgp', 'ospf')),
+  source TEXT NOT NULL CHECK (source IN ('snmp', 'ssh', 'aws', 'azure', 'gcp')),
+  local_interface TEXT NOT NULL DEFAULT '',
+  local_address TEXT NOT NULL DEFAULT '',
+  remote_address TEXT NOT NULL DEFAULT '',
+  remote_id TEXT NOT NULL DEFAULT '',
+  remote_as INTEGER,
+  state TEXT NOT NULL DEFAULT '',
+  up INTEGER NOT NULL DEFAULT 0
+);
+INSERT INTO routing_peers_new SELECT id, device_id, protocol, source, local_interface, local_address, remote_address, remote_id, remote_as, state, up FROM routing_peers;
+DROP TABLE routing_peers;
+ALTER TABLE routing_peers_new RENAME TO routing_peers;
+CREATE INDEX routing_peers_device ON routing_peers (device_id);
+`,
+  },
 ];

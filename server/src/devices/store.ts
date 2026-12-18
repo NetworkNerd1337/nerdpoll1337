@@ -99,7 +99,8 @@ export type RoutingPeerRow = {
   id: number;
   device_id: number;
   protocol: "bgp" | "ospf";
-  source: "snmp" | "ssh";
+  /** How the peer was read: from the device, or from a cloud provider's API for a cloud router. */
+  source: "snmp" | "ssh" | CloudProvider;
   local_interface: string;
   local_address: string;
   remote_address: string;
@@ -197,7 +198,7 @@ export type NetworkData = {
 export type CloudSyncContext = { networkId: number; runId: number; site: string; provider: CloudProvider };
 
 /**
- * What a cloud scan read whole: AWS regions, or Azure subscriptions. Only
+ * What a cloud scan read whole: AWS regions, Azure subscriptions, or GCP projects. Only
  * resources there that the scan did not find again are removed.
  */
 export type CloudReadScope = { column: "cloud_region" | "cloud_account"; values: string[] };
@@ -422,6 +423,13 @@ export class DeviceStore {
         });
         this.db.run("DELETE FROM neighbors WHERE device_id = ?", [id]);
         this.db.run("DELETE FROM routing_peers WHERE device_id = ?", [id]);
+        for (const peer of resource.routingPeers ?? []) {
+          this.db.run(
+            `INSERT INTO routing_peers (device_id, protocol, source, local_interface, local_address, remote_address, remote_id, remote_as, state, up)
+             VALUES (?, 'bgp', ?, ?, ?, ?, '', ?, ?, ?)`,
+            [id, context.provider, peer.localInterface, peer.localAddress, peer.remoteAddress, peer.remoteAs, peer.state.slice(0, 40), peer.up ? 1 : 0],
+          );
+        }
         this.db.run("DELETE FROM declared_links WHERE device_id = ?", [id]);
         for (const entry of resource.links) {
           this.db.run(

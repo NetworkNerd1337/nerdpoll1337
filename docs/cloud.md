@@ -1,10 +1,10 @@
 # Cloud networks
 
-How NerdPoll reads network resources from AWS and Azure, what you set up for it, and what each scan turns into devices and links.
+How NerdPoll reads network resources from AWS, Azure, and GCP, what you set up for it, and what each scan turns into devices and links.
 
 [Back to the documentation index](README.md)
 
-A cloud network is a network whose devices come from a cloud provider's API instead of SNMP and SSH. AWS and Azure are built. GCP is planned: see [Roadmap](roadmap.md). Administrators set up the credential and the network. Everyone can browse the results.
+A cloud network is a network whose devices come from a cloud provider's API instead of SNMP and SSH. AWS, Azure, and GCP are built. Administrators set up the credential and the network. Everyone can browse the results.
 
 ## Contents
 
@@ -27,6 +27,14 @@ A cloud network is a network whose devices come from a cloud provider's API inst
   - [Azure links](#azure-links)
   - [Virtual WAN hubs](#virtual-wan-hubs)
 - [Subscriptions that cannot be read](#subscriptions-that-cannot-be-read)
+- [What NerdPoll reads in GCP](#what-nerdpoll-reads-in-gcp)
+- [GCP 1. Give NerdPoll a read-only service account](#gcp-1-give-nerdpoll-a-read-only-service-account)
+- [GCP 2. Add the GCP credential](#gcp-2-add-the-gcp-credential)
+- [GCP 3. Add a GCP network](#gcp-3-add-a-gcp-network)
+- [GCP 4. Scan](#gcp-4-scan)
+- [How GCP resources become devices](#how-gcp-resources-become-devices)
+  - [GCP links](#gcp-links)
+- [Projects that cannot be read](#projects-that-cannot-be-read)
 - [Security](#security)
 - [See also](#see-also)
 
@@ -281,6 +289,138 @@ Resource Graph does not index a hub's VNet connections. NerdPoll finds them from
 
 A subscription fails when the credential has no Reader role there, the subscription is disabled, or Azure cannot be reached or throttles too long. NerdPoll logs the error, skips the subscription, and keeps the devices it found there before. A listed subscription the credential cannot see is logged and kept the same way. The scan fails only when NerdPoll cannot sign in, or when no subscription can be read. See [Troubleshooting](troubleshooting.md#azure-scans).
 
+## What NerdPoll reads in GCP
+
+NerdPoll reads GCP through the Compute Engine API, with list calls and one get call, in each project you list. It reads:
+
+- VPC networks, with their peerings, and subnets, with their secondary ranges and IPv6 ranges.
+- Cloud Routers, with their interfaces, their BGP peers, and their status (`routers.getRouterStatus`): each BGP session's state and the router's best routes.
+- HA VPN gateways, Classic VPN gateways, VPN tunnels, and external VPN gateways.
+- VLAN attachments (Dedicated and Partner Interconnect).
+- Forwarding rules: load balancer frontends, Private Service Connect endpoints, and the addresses of Classic VPN gateways.
+- VM instances, only when the network has **Include VM instances** on.
+
+Regional lists use Compute Engine's aggregated lists, so one call reads every region of a project. NerdPoll only reads: `server/src/cloud/gcp/api.ts` lists each call and the permission it needs, and the role below grants those permissions and nothing else.
+
+## GCP 1. Give NerdPoll a read-only service account
+
+Create a service account for NerdPoll, give it the custom role below in each project it should read, and create a JSON key for it.
+
+<!-- gcp-permissions:start -->
+```yaml
+# nerdpoll-role.yaml: the permissions NerdPoll uses, and no others.
+title: NerdPoll reader
+description: Read-only access to the network resources NerdPoll reads.
+stage: GA
+includedPermissions:
+  - compute.externalVpnGateways.list
+  - compute.forwardingRules.list
+  - compute.instances.list
+  - compute.interconnectAttachments.list
+  - compute.networks.list
+  - compute.routers.get
+  - compute.routers.list
+  - compute.subnetworks.list
+  - compute.targetVpnGateways.list
+  - compute.vpnGateways.list
+  - compute.vpnTunnels.list
+```
+<!-- gcp-permissions:end -->
+
+A test in `server/test/gcp.test.ts` checks that this list is exactly what the code uses. Leave out `compute.instances.list` if no network will include VM instances: a project whose instances cannot be listed fails while **Include VM instances** is on. With the gcloud CLI, for the project `example-project`:
+
+```bash
+gcloud iam roles create nerdPollReader --project example-project --file nerdpoll-role.yaml
+```
+
+```bash
+gcloud iam service-accounts create nerdpoll-reader --project example-project --display-name "NerdPoll reader"
+```
+
+```bash
+gcloud projects add-iam-policy-binding example-project --member serviceAccount:nerdpoll-reader@example-project.iam.gserviceaccount.com --role projects/example-project/roles/nerdPollReader
+```
+
+```bash
+gcloud iam service-accounts keys create nerdpoll-key.json --iam-account nerdpoll-reader@example-project.iam.gserviceaccount.com
+```
+
+A project-level custom role applies only in its own project. To read several projects, create the role in each and bind it there, or create it once with `--organization` and bind it on each project or on a folder. A predefined role such as Compute Network Viewer (`roles/compute.networkViewer`) may cover these permissions, but Google changes predefined roles and NerdPoll's tests check only the custom role. If you use a predefined role, run **Test** and a scan, and read the log for `PERMISSION_DENIED`.
+
+Many organizations forbid service account keys with the organization policy `iam.disableServiceAccountKeyCreation`. NerdPoll needs a key; ask your organization's administrator for an exception for this one service account. A key does not expire unless your organization sets an expiry: create a new key and update the credential from time to time, then delete the old key. Delete the downloaded file once you have pasted it into NerdPoll.
+
+NerdPoll signs in at `oauth2.googleapis.com` and reads from `compute.googleapis.com`, both over HTTPS. It needs no other host. Workload identity federation, service account impersonation, and keys of other types (`authorized_user`, `external_account`) are not supported.
+
+## GCP 2. Add the GCP credential
+
+On **Credentials**, choose **Add GCP**, and paste the whole key file into **Service account key (JSON)**. NerdPoll checks that it is a service account key and keeps three of its fields:
+
+- `client_email`: the service account, shown on the Credentials page.
+- `project_id`: the key's project, shown on the Credentials page and used by **Test**.
+- `private_key`: encrypted at rest and never shown again.
+
+It drops every other field, the key file's `token_uri` among them: NerdPoll signs in only at `oauth2.googleapis.com`. To change the key, paste a new key file; to keep the stored one, leave the box empty.
+
+**Test** signs a token request with the key, exchanges it for an access token with the read-only scope `https://www.googleapis.com/auth/compute.readonly`, and counts the VPC networks in the key's project. It needs no device address.
+
+## GCP 3. Add a GCP network
+
+On **Networks**, choose **Add network**, then set **Kind** to **GCP projects**.
+
+- **GCP credential**: the credential to read with.
+- **Projects**: one project ID per line, such as `example-project`. NerdPoll reads them in this order. A project ID is not a project's name or number. NerdPoll cannot list your projects: that would need the Resource Manager API, which it does not use.
+- **Include VM instances**: also add each VM instance as a device, linked to its subnet. Off by default.
+- **Site**: optional. When it is empty, each device's site is its region or zone, such as `us-central1`, or `global` for a VPC network.
+
+A network's kind is fixed once it is saved. List a Shared VPC's host project with its service projects in one network, so peerings and attachments between them join in one diagram.
+
+## GCP 4. Scan
+
+**Scan now** signs in, then reads each project in turn. The scan page counts projects, and the log has one line per project:
+
+```text
+Signing in to GCP as nerdpoll-reader@lab-network-01.iam.gserviceaccount.com with Lab GCP.
+Signed in.
+lab-locked-01: could not be read: PERMISSION_DENIED: Required 'compute.networks.list' permission for 'projects/lab-locked-01'. NerdPoll keeps what it found there before.
+lab-network-01: 8 resources (2 VPC networks, 3 subnets, 1 Cloud Router, 2 VPN gateways, 3 VPN tunnels, 1 VLAN attachment, 2 forwarding rules).
+Done: 1 project of 2 read, 8 resources, 8 new.
+```
+
+A project that cannot be read is logged when NerdPoll reaches it; the counts of the projects read come at the end. A project counts as read only when every one of its lists was read. When Google throttles a call, NerdPoll waits and tries it again, up to three times.
+
+## How GCP resources become devices
+
+| In GCP | In NerdPoll |
+| --- | --- |
+| VPC network | A device with the platform **GCP VPC router** and the role router, in the region `global`. Its routing mode, MTU, and subnet mode are on its Cloud card. |
+| Subnet | An interface of its VPC router, named `<region>/<subnet>`, such as `us-central1/app`. It holds the subnet's gateway address and, for IPv6, the subnet's prefix. Its description names its range and secondary ranges. Its VRF is the VPC network's name. |
+| Cloud Router | A device with the platform **GCP Cloud Router** and the role router. Each router interface holds its link-local address. Its BGP AS, network, and Cloud NAT gateways are on its Cloud card, with its best routes. Its BGP sessions are its **Routing peers**, learned by **GCP**, with the state Google reports. |
+| HA VPN gateway | A device with the role gateway, with an interface per gateway interface (`interface 0`, `interface 1`) holding its public address, and an interface per tunnel. |
+| Classic VPN gateway | A device with the role gateway. Its public address, from its forwarding rule, is on an interface named `public`. |
+| VPN tunnel | An interface of its gateway, named after the tunnel, up when the tunnel is established. |
+| VLAN attachment | A device with the platform **GCP VLAN attachment** and the role gateway, with an interface `VLAN <tag>`. Its type, bandwidth, partner, and both BGP addresses are on its Cloud card. |
+| Forwarding rule | A device with the role load balancer (or endpoint, for Private Service Connect), holding its address on its subnet's interface, or on `public` for an external rule. A Classic VPN gateway's rules give the gateway its address and are not devices. |
+| VM instance | A device with the role server, with one interface per network interface, up when the instance runs. Only with **Include VM instances**. |
+
+Every device shows a **Cloud** card: the resource ID (its path from `projects/` on), the **Project**, the **Region or zone**, and what GCP says about it. The vendor is Google Cloud and **Read by** is GCP. NerdPoll matches resources by their resource ID; a resource that is gone from a project NerdPoll read is removed.
+
+### GCP links
+
+Links in a GCP network are what GCP states, drawn solid, of kind **Cloud**.
+
+- A forwarding rule or VM instance in a subnet links to the VPC router on that subnet's interface.
+- A Cloud Router, VPN gateway, or Private Service Connect endpoint links to its VPC network.
+- An active VPC peering links the two VPC routers, labeled **VPC peering**. A peering that is not active is not a link.
+- A VPN tunnel links its gateway to the far end, labeled **IPsec tunnel**: to the peer GCP gateway, to the external VPN gateway (an external device named after it, with the interface the tunnel uses), or, for a Classic VPN tunnel, to an external device named by the peer's address.
+- A Cloud Router interface links to the tunnel's gateway (**BGP over IPsec**) or to the VLAN attachment it uses.
+- A VLAN attachment links to the customer's router, an external device named by its address, labeled **Interconnect VLAN** and the tag.
+
+A VPC network in a project the scan did not read becomes an external device named with its project. A Cloud Router's BGP peers have link-local addresses, so NerdPoll draws them through the tunnel or attachment they use, and does not add a device for each one.
+
+## Projects that cannot be read
+
+A project fails when the service account has no role there, the Compute Engine API is not enabled in it, the project ID is wrong, or Google cannot be reached or throttles too long. NerdPoll logs the error, skips the project, and keeps the devices it found there before. The scan fails only when NerdPoll cannot sign in, or when no project can be read. See [Troubleshooting](troubleshooting.md#gcp-scans).
+
 ## Security
 
 - The secret access key and the external ID are encrypted at rest like every NerdPoll secret, with the column as associated data. The API returns only whether each is set. See [Security](security.md).
@@ -288,7 +428,9 @@ A subscription fails when the credential has no Reader role there, the subscript
 - NerdPoll sets no custom endpoint: the AWS SDK picks each region's public endpoint, over TLS.
 - The Azure client secret is encrypted at rest the same way. The API returns the tenant and application IDs, which are not secrets, and only whether the client secret is set.
 - Resource Graph returns whole resources, and some hold key material: a connection's shared key, an ExpressRoute authorization key, a circuit's service key, a VM's admin password. The Azure adapter removes every property whose name is a key, secret, or password as each row arrives, before anything else sees it, and a test checks that none reaches the database, the API, or the log.
-- Tests and the acceptance lab never call AWS or Azure. They use a fake AWS account and a fake Azure tenant, or canned responses through each SDK's request handler or HTTP client.
+- The GCP service account's private key is encrypted at rest the same way. NerdPoll keeps no other field of the key file. The API returns the service account's email and project, which are not secrets, and only whether the key is set. The key signs one token request, with the read-only Compute Engine scope; the token is kept in memory for the scan and never stored.
+- The Compute Engine API returns some key material: a VPN tunnel's shared secret and its hash, a Partner Interconnect pairing key, a Cloud Router's BGP MD5 keys. The GCP adapter removes them as each item arrives, with the same rule as the Azure adapter, and a test checks that none reaches the database, the API, or the log.
+- Tests and the acceptance lab never call AWS, Azure, or GCP. They use a fake AWS account, a fake Azure tenant, and a fake GCP service account, or canned responses through each SDK's request handler, HTTP client, or fetch. Their keys are made at run time; none is committed.
 
 ## See also
 

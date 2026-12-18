@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireAdmin } from "../auth/middleware.js";
 import type { AppContext } from "../context.js";
 import { httpFail, parseWith, route } from "../http.js";
+import { parseGcpKey } from "../cloud/gcp/key.js";
 import { AUTH_PROTOCOLS, PRIV_PROTOCOLS, type CredentialInput } from "./store.js";
 
 const printable = (max: number, label: string) =>
@@ -109,7 +110,19 @@ const Azure = Base.extend({
     .default({}),
 }).strict();
 
-const CredentialBody = z.discriminatedUnion("kind", [SnmpV2c, SnmpV3, Ssh, Aws, Azure]);
+/**
+ * GCP: a service account's JSON key file, pasted whole. NerdPoll keeps its
+ * email, its project, and its private key (encrypted), and drops the rest.
+ */
+const Gcp = Base.extend({
+  kind: z.literal("gcp"),
+  secrets: z
+    .object({ secret: z.union([z.null(), z.string().min(1).max(16384, "The key file is longer than a service account key.")]).optional() })
+    .strict()
+    .default({}),
+}).strict();
+
+const CredentialBody = z.discriminatedUnion("kind", [SnmpV2c, SnmpV3, Ssh, Aws, Azure, Gcp]);
 const IdParam = z.coerce.number().int().positive();
 /** host is the device to try; a cloud credential needs none. */
 const TestBody = z.object({ host: z.string().trim().min(1).max(253).optional(), port: z.number().int().min(1).max(65535).optional() }).strict();
@@ -119,6 +132,13 @@ function toInput(body: z.infer<typeof CredentialBody>): CredentialInput {
   if (body.kind === "snmp_v2c") return { ...base, secrets: body.secrets };
   if (body.kind === "aws") return { ...base, username: body.username, roleArn: body.roleArn, secrets: body.secrets };
   if (body.kind === "azure") return { ...base, username: body.username, tenantId: body.tenantId, secrets: body.secrets };
+  if (body.kind === "gcp") {
+    const file = body.secrets.secret;
+    if (typeof file !== "string") return { ...base, secrets: { secret: file } };
+    const key = parseGcpKey(file);
+    if ("error" in key) httpFail("invalid", `secrets.secret: ${key.error}`);
+    return { ...base, username: key.clientEmail, tenantId: key.projectId, secrets: { secret: key.privateKey } };
+  }
   if (body.kind === "ssh") {
     if (typeof body.secrets.privateKey === "string") {
       const parsed = ssh2.utils.parseKey(body.secrets.privateKey, body.secrets.passphrase ?? undefined);
@@ -215,8 +235,8 @@ export function credentialRoutes(ctx: AppContext): Router {
       const id = parseWith(IdParam, req.params.id);
       const body = parseWith(TestBody, req.body);
       const credential = ctx.credentials.resolve(id) ?? httpFail("not_found", "Credential not found.");
-      if (credential.kind === "aws" || credential.kind === "azure") {
-        ctx.audit.record(req, "credential.test", credential.name, credential.kind === "aws" ? "AWS" : "Azure");
+      if (credential.kind === "aws" || credential.kind === "azure" || credential.kind === "gcp") {
+        ctx.audit.record(req, "credential.test", credential.name, { aws: "AWS", azure: "Azure", gcp: "GCP" }[credential.kind]);
         res.json(await ctx.discovery.testCloudCredential(credential));
         return;
       }

@@ -20,7 +20,7 @@ NerdPoll holds the keys to your network: SNMP communities, SNMPv3 passphrases, S
 
 ## Stored credentials
 
-- Every secret (community strings, SNMPv3 authentication and privacy passphrases, SSH passwords, private keys and their passphrases, AWS secret access keys and external IDs, Azure client secrets, NerdGram tokens, authenticator secrets) is encrypted with AES-256-GCM before it reaches the database. Each value has its own random nonce and is bound to its row and column, so a value copied to another row or field does not decrypt.
+- Every secret (community strings, SNMPv3 authentication and privacy passphrases, SSH passwords, private keys and their passphrases, AWS secret access keys and external IDs, Azure client secrets, GCP service account private keys, NerdGram tokens, authenticator secrets) is encrypted with AES-256-GCM before it reaches the database. Each value has its own random nonce and is bound to its row and column, so a value copied to another row or field does not decrypt.
 - The key is `NERDPOLL_SECRET_KEY` if set, otherwise `secret.key` in the data folder, created with mode 0600 on first start. It is never logged and never sent anywhere.
 - The API never returns a secret. Forms show only whether one is set. To change a secret, enter a new one; to remove it, use the clear option.
 - Secrets are decrypted only in memory, at the moment a scan, a credential test, or a sync needs them.
@@ -71,6 +71,8 @@ If the key is lost or replaced, NerdPoll still starts and everything that is not
 - NerdPoll reads Azure with Azure Resource Graph queries it builds from a fixed list of resource types (see [What NerdPoll reads in Azure](cloud.md#what-nerdpoll-reads-in-azure)). Give its service principal the built-in **Reader** role and nothing more.
 - The Azure client secret is sent only to Microsoft Entra ID (`login.microsoftonline.com`), over HTTPS, to get a token for Azure Resource Manager (`management.azure.com`). The token is kept in memory for the scan and never stored. NerdPoll turns off Entra ID's instance discovery, so it contacts no other host.
 - Resource Graph returns whole resources, and some hold key material: a VPN connection's shared key, an ExpressRoute authorization or service key, a VM's admin password. The Azure adapter removes every property whose name is a key, secret, or password as each row arrives, so none is stored, returned, or logged; a test checks this.
+- A GCP credential is a service account's JSON key file. NerdPoll keeps its email, its project, and its private key (encrypted), and drops every other field, the file's `token_uri` among them. The key signs a token request sent only to `oauth2.googleapis.com`, for the read-only scope `compute.readonly`; reads go only to `compute.googleapis.com`, over HTTPS. The token is kept in memory for the scan and never stored. Give the service account the custom role in [Give NerdPoll a read-only service account](cloud.md#gcp-1-give-nerdpoll-a-read-only-service-account) and nothing more.
+- The Compute Engine API returns a VPN tunnel's shared secret (and its hash), a Partner Interconnect pairing key, and a Cloud Router's BGP MD5 keys. The GCP adapter removes them with the same rule as the Azure adapter, as each item arrives; a test checks that none is stored, returned, or logged.
 
 ## Running it safely
 

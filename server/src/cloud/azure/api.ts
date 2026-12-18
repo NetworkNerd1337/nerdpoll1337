@@ -86,18 +86,5 @@ export function azureResourcesQuery(types: readonly string[]): string {
  * key, a RADIUS secret, a password. Matched anywhere in a property's name,
  * case ignored.
  */
-const KEY_NAMES = /sharedkey|secret|password|privatekey|authkey|authenticationkey|authorizationkey|servicekey|^psk$/i;
-
-/** A copy of a value without any property whose name holds key material, at any depth. */
-export function scrubKeys<T>(value: T): T {
-  if (Array.isArray(value)) return value.map((item) => scrubKeys(item)) as T;
-  if (value && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-      if (KEY_NAMES.test(key)) continue;
-      out[key] = scrubKeys(item);
-    }
-    return out as T;
-  }
-  return value;
-}
+// Key scrubbing is shared by every cloud adapter: see scrubKeys in ../build.ts.
+export { scrubKeys } from "../build.js";
