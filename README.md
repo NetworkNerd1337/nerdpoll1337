@@ -6,6 +6,8 @@ The first consumer is [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram
 
 > **Status:** pre-release. Terrestrial discovery (SNMP v2c and v3, CDP and LLDP over SNMP or SSH), the inventory, users with two-factor sign-in, and the NerdGram integration work. Hyperscaler sources (AWS, Azure, GCP) are planned.
 
+![The NerdPoll dashboard: device counts, recent scans, and the device inventory.](docs/images/dashboard.png)
+
 ## What it does
 
 - **Discovers devices** in the networks you define: CIDR blocks, ranges, single addresses, or host names, scanned on demand or on a schedule, optionally following CDP and LLDP neighbors.
@@ -28,13 +30,17 @@ docker compose up -d --build
 docker compose exec nerdpoll cat /data/initial-admin-password.txt
 ```
 
-Open http://127.0.0.1:8790 and sign in as `admin`. See [Install](docs/install.md) for Node.js, settings, remote access, and backups.
+Open http://127.0.0.1:8790 and sign in as `admin`, then follow [Getting started](docs/getting-started.md). See [Install](docs/install.md) for Node.js and running it as a service.
 
 ## Documentation
 
-- [Documentation index](docs/README.md)
-- [Security policy](SECURITY.md)
-- [Changelog](CHANGELOG.md)
+- [Getting started](docs/getting-started.md): from a fresh install to a scanned network and a NerdGram diagram.
+- [Install](docs/install.md), [Configuration](docs/configuration.md), [Data and backups](docs/data-and-backups.md), and [Upgrading](docs/upgrading.md).
+- [Features](docs/features.md), [Discovering networks](docs/discovery.md), [Sending diagrams to NerdGram](docs/nerdgram.md), and [Users, roles, and sign-in](docs/users.md).
+- [Troubleshooting](docs/troubleshooting.md) and the [FAQ](docs/faq.md).
+- [Security](docs/security.md), the [HTTP API](docs/api.md), and [Developing](docs/developing.md).
+- [Documentation index](docs/README.md) for every page.
+- [Security policy](SECURITY.md) and [Changelog](CHANGELOG.md).
 
 ## License
 

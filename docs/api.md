@@ -1,0 +1,238 @@
+# HTTP API
+
+The JSON API that the web app uses, for scripts that read the inventory or start scans.
+
+[Back to the documentation index](README.md)
+
+## Contents
+
+- [Before you start](#before-you-start)
+- [Sign in from a script](#sign-in-from-a-script)
+  - [Two-factor sign-in](#two-factor-sign-in)
+  - [A script account](#a-script-account)
+- [Examples](#examples)
+- [Requests and responses](#requests-and-responses)
+  - [Errors](#errors)
+  - [Pages](#pages)
+  - [Secrets](#secrets)
+- [Routes](#routes)
+- [See also](#see-also)
+
+## Before you start
+
+- The API is at `/api` on the same address as the web app, for example `http://127.0.0.1:8790/api`.
+- It is the web app's own API. It is not versioned yet and may change between releases; the [changelog](../CHANGELOG.md) names changes that affect it. Pin a version when you depend on it.
+- It uses the same sign-in and the same roles as the web app. A viewer can read; changes to configuration need an administrator. See [Roles](users.md#roles).
+- There are no API tokens yet. A script signs in with a user name and password and keeps the session cookie.
+- Every call is checked and recorded like a click in the web app. Sign-ins, changes, scans, and CSV exports appear in the [audit log](users.md#audit-log).
+
+## Sign in from a script
+
+`curl` keeps the session cookie in a file with `-c`, and sends it back with `-b`. Treat that file like a password while it exists, and sign out at the end.
+
+```bash
+curl -s -c nerdpoll.cookies -H 'Content-Type: application/json' -d '{"username":"reporter","password":"Placeholder-Pass-1"}' http://127.0.0.1:8790/api/auth/login
+```
+
+The answer is `{"mfaRequired":false,"user":{...}}`, and the cookie file now holds the session (`nerdpoll_session`). Use it for the next calls:
+
+```bash
+curl -s -b nerdpoll.cookies http://127.0.0.1:8790/api/auth/me
+```
+
+Sign out when the script is done:
+
+```bash
+curl -s -b nerdpoll.cookies -X POST http://127.0.0.1:8790/api/auth/logout
+```
+
+```bash
+rm nerdpoll.cookies
+```
+
+A session ends after the idle time and the maximum age (30 minutes and 12 hours by default). A long-running script signs in again when it gets `401`.
+
+If the account must change its password, every call except the password change answers `403` with `{"error":"Change your password to continue.","code":"password_change_required"}`. Sign in to the web app once and set a new password, or call `POST /api/profile/password` with `{"currentPassword":"...","newPassword":"..."}`.
+
+### Two-factor sign-in
+
+When the account has two-factor sign-in, `/api/auth/login` answers `{"mfaRequired":true}` and sets a short-lived cookie. Send the current code with the same cookie file, within 5 minutes:
+
+```bash
+curl -s -b nerdpoll.cookies -c nerdpoll.cookies -H 'Content-Type: application/json' -d '{"code":"123456"}' http://127.0.0.1:8790/api/auth/mfa
+```
+
+A script cannot read codes from a phone, so this is mainly for tools that ask a person for the code.
+
+### A script account
+
+For a script, create its own user with the viewer role (`"role":"user"` in the API) when it only reads, and give it a long random password that it reads from a file or a secret store, not from the command line. Viewers can also start and cancel scans when **Settings** allows it. Use an administrator account only when the script must change configuration.
+
+## Examples
+
+All examples assume the cookie file from [Sign in from a script](#sign-in-from-a-script).
+
+Find devices, 50 to a page, sorted by address:
+
+```bash
+curl -s -b nerdpoll.cookies 'http://127.0.0.1:8790/api/devices?search=core&status=up&sort=ip&pageSize=50'
+```
+
+The answer has `items`, `total`, `page`, `pageSize`, `pages`, and `vendors` (every vendor in the inventory, for a filter list). Each item has the device's `id`, `name`, `managementIp`, `hostname`, `sysName`, `sysDescr`, `sysObjectId`, `sysObjectName`, `sysLocation`, `sysContact`, `uptimeSeconds`, `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site`, `status`, `snmpVersion`, `snmpCredentialName`, `sshHostKey`, `networkId`, `networkName`, `interfaceCount`, `neighborCount`, `firstSeenAt`, `lastSeenAt`, and `lastPolledAt`.
+
+One device, with its interfaces (each with its IPv4 addresses) and neighbors:
+
+```bash
+curl -s -b nerdpoll.cookies http://127.0.0.1:8790/api/devices/12
+```
+
+The inventory as CSV, with the same filters as the list:
+
+```bash
+curl -s -b nerdpoll.cookies -o devices.csv 'http://127.0.0.1:8790/api/devices/export.csv?status=up'
+```
+
+Start a scan of network 3, then follow it:
+
+```bash
+curl -s -b nerdpoll.cookies -X POST http://127.0.0.1:8790/api/networks/3/scan
+```
+
+The answer is `202` with `{"run":{...},"alreadyRunning":false}`. If that network is already scanning, `alreadyRunning` is `true` and `run` is the scan in progress. Read the run, and its log, by its `id`:
+
+```bash
+curl -s -b nerdpoll.cookies http://127.0.0.1:8790/api/scans/41
+```
+
+`run.status` is `queued`, `running`, `completed`, `failed`, or `cancelled`. Poll every few seconds until it is one of the last three.
+
+Look up an OID name, or the OID of a name:
+
+```bash
+curl -s -b nerdpoll.cookies 'http://127.0.0.1:8790/api/mibs/translate?oid=1.3.6.1.2.1.1.5.0'
+```
+
+```bash
+curl -s -b nerdpoll.cookies 'http://127.0.0.1:8790/api/mibs/translate?name=SNMPv2-MIB::sysName'
+```
+
+The answers are `{"oid":"1.3.6.1.2.1.1.5.0","name":"SNMPv2-MIB::sysName.0"}` and `{"name":"SNMPv2-MIB::sysName","oid":"1.3.6.1.2.1.1.5"}`. A name needs its module, as in the web app; when nothing matches, `name` or `oid` is `null`.
+
+Send one network to a NerdGram connection now (administrators):
+
+```bash
+curl -s -b nerdpoll.cookies -H 'Content-Type: application/json' -d '{"networkId":3}' http://127.0.0.1:8790/api/nerdgram/1/sync
+```
+
+Without `networkId`, every network is sent. Each entry in `results` has `networkId`, `networkName`, `path`, `ok`, and `message`. A NerdGram failure does not fail the call: it shows as `"ok":false` with the reason in `message`, as **Test** does.
+
+## Requests and responses
+
+- Request and response bodies are JSON (UTF-8). A request with a body must send `Content-Type: application/json`; anything else is refused with `415`. The largest body is 3 MB.
+- Unknown fields in a body or query are refused, so a typo fails loudly instead of being ignored.
+- Requests that change something are refused with `403` (`Cross-site requests are not allowed.`) when they come from another site in a browser. A script that sends no `Origin` header, such as `curl`, is not affected. A script that sends one must send NerdPoll's own address.
+- Times are ISO 8601 in UTC, such as `2026-12-18T09:30:00.000Z`.
+- Responses are never cached (`Cache-Control: no-store`).
+- Sign-in is rate limited, and accounts lock after 5 failed passwords, as in the web app. A locked account gets the same `401` as a wrong password. A `429` answer has a `Retry-After` header in seconds.
+
+### Errors
+
+An error answers with a status code and a body like `{"error":"Network not found.","code":"not_found"}`. The `error` text is meant for people and may change. Use `code` in scripts.
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `invalid` | 400 | The body or query did not pass validation. The message names the field. |
+| `unauthorized` | 401 | Not signed in, or the session ended. |
+| `mfa_required` | 401 | The two-factor code was wrong. Send another. |
+| `forbidden` | 403 | Signed in, but the role does not allow this, or the request came from another site. |
+| `password_change_required` | 403 | The account must change its password first. |
+| `not_found` | 404 | No such item, or no such API route. |
+| `conflict` | 409 | The change clashes with the current state: a name already in use, the last administrator, a scan that is not running, or a stored secret that the current key cannot read. |
+| `too_large` | 413 | The body is over 3 MB. |
+| `unsupported_media` | 415 | The body is not `application/json`. |
+| `rate_limited` | 429 | Too many attempts. Wait for `Retry-After` seconds. |
+| `internal` | 500 | Something went wrong on the server. The server log has the details; the answer never does. |
+
+### Pages
+
+Lists that can grow take `page` (from 1) and `pageSize` (5 to 200, 25 by default), and answer with `items`, `total`, `page`, and `pageSize`. The device list adds `pages`. Ask for the next page until `page * pageSize` reaches `total`.
+
+### Secrets
+
+No answer ever contains a stored secret. A credential set answers with `has`, such as `{"secret":true}` or `{"authKey":true,"privKey":true}`, and a NerdGram connection with `hasToken`. When you change a credential, a secret field you leave out keeps its value, `null` clears it, and a string replaces it.
+
+## Routes
+
+**Who** is who may call the route: *anyone* (no sign-in), *user* (any signed-in user), *admin*, or *scan* (administrators, and viewers when **Settings** allows them to scan).
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
+| `GET /api/health` | anyone | `{"ok":true,"name":"NerdPoll1337","version":...,"install":...}` |
+| `GET /api/about` | user | Version, git commit, and install type. |
+| `POST /api/auth/login` | anyone | `{username, password}`. Starts a session, or asks for a code. |
+| `POST /api/auth/mfa` | anyone | `{code}`: a six-digit code or a recovery code, after `login`. |
+| `POST /api/auth/logout` | user | Ends this session. |
+| `GET /api/auth/me` | user | The signed-in user. |
+| `GET /api/profile` | user | Your profile. |
+| `PUT /api/profile` | user | Change your name, user name, email, phone, or notes. |
+| `POST /api/profile/password` | user | `{currentPassword, newPassword}`. Signs out your other sessions. |
+| `POST /api/profile/mfa/setup` | user | Starts two-factor setup; answers with the secret and its `otpauth://` URI. |
+| `POST /api/profile/mfa/enable` | user | Confirms setup with a code; answers with recovery codes. |
+| `POST /api/profile/mfa/disable` | user | Turns two-factor sign-in off; needs the password and a code. |
+| `GET /api/profile/sessions` | user | Your sessions. |
+| `POST /api/profile/sessions/revoke-others` | user | Signs out your other sessions. |
+| `GET /api/users` | admin | All users. |
+| `GET /api/users/:id` | admin | One user. |
+| `POST /api/users` | admin | Create a user. |
+| `PUT /api/users/:id` | admin | Change a user's profile, role, or disabled state. |
+| `POST /api/users/:id/password` | admin | Set a user's password. |
+| `POST /api/users/:id/mfa/reset` | admin | Turn off a user's two-factor sign-in. |
+| `POST /api/users/:id/unlock` | admin | End a lockout. |
+| `DELETE /api/users/:id` | admin | Delete a user. Not the built-in admin, not yourself. |
+| `GET /api/credentials` | user | Credential sets. Viewers get name, kind, and description only. |
+| `GET /api/credentials/:id` | admin | One credential set, without secrets. |
+| `POST /api/credentials` | admin | Create a set: `kind` is `snmp_v2c`, `snmp_v3`, or `ssh`. |
+| `PUT /api/credentials/:id` | admin | Change a set. |
+| `DELETE /api/credentials/:id` | admin | Delete a set. |
+| `POST /api/credentials/:id/test` | admin | `{host, port?}`. Tries the credential against one device. |
+| `GET /api/mibs` | user | Imported and built-in MIB modules. |
+| `GET /api/mibs/vendors` | user | The vendor table used for identification. |
+| `GET /api/mibs/translate` | user | `?oid=` or `?name=`. |
+| `GET /api/mibs/:id/source` | user | The text of an imported MIB. |
+| `POST /api/mibs` | admin | Import a MIB. |
+| `DELETE /api/mibs/:id` | admin | Remove an imported MIB. |
+| `GET /api/networks` | user | All networks. |
+| `GET /api/networks/:id` | user | One network. |
+| `POST /api/networks/validate-targets` | user | `{targets}`. Counts the addresses and lists lines it cannot read. |
+| `POST /api/networks` | admin | Create a network. |
+| `PUT /api/networks/:id` | admin | Change a network. |
+| `DELETE /api/networks/:id` | admin | Delete a network. Its devices stay. |
+| `POST /api/networks/:id/scan` | scan | Start a scan. Answers `202`. |
+| `GET /api/scans` | user | Scan runs, newest first. `?networkId=` filters. |
+| `GET /api/scans/:id` | user | One run and its log. |
+| `POST /api/scans/:id/cancel` | scan | Cancel a queued or running scan. |
+| `GET /api/devices` | user | The inventory. `?search=`, `status=up\|unreachable`, `networkId=`, `vendor=`, `sort=name\|ip\|vendor\|platform\|model\|status\|lastSeen\|network`, `dir=asc\|desc`. |
+| `GET /api/devices/export.csv` | user | The same filters, as CSV. |
+| `GET /api/devices/:id` | user | `{device, interfaces, neighbors}`. |
+| `PATCH /api/devices/:id` | admin | `{role?, site?}`. |
+| `POST /api/devices/:id/clear-host-key` | admin | Forget the pinned SSH host key. |
+| `DELETE /api/devices/:id` | admin | Delete a device. |
+| `GET /api/nerdgram` | admin | NerdGram connections. |
+| `POST /api/nerdgram` | admin | Create a connection. |
+| `PUT /api/nerdgram/:id` | admin | Change a connection. |
+| `DELETE /api/nerdgram/:id` | admin | Delete a connection. |
+| `POST /api/nerdgram/:id/test` | admin | Check the address and token. |
+| `POST /api/nerdgram/:id/sync` | admin | `{networkId?}`. Send now. |
+| `GET /api/settings` | user | Scan settings. |
+| `PUT /api/settings` | admin | Change scan settings. |
+| `GET /api/dashboard` | user | Counts, recent scans, and NerdGram status for the dashboard. |
+| `GET /api/audit` | admin | The audit log, newest first. `?search=` filters. |
+
+The bodies of the create and change routes are the same as the forms in the web app send. The schemas are in `server/src/routes.ts`, `server/src/credentials/routes.ts`, and `server/src/users/routes.ts`.
+
+## See also
+
+- [Users, roles, and sign-in](users.md)
+- [Security](security.md)
+- [Configuration](configuration.md)
+- [Sending diagrams to NerdGram](nerdgram.md)

@@ -1,5 +1,21 @@
 # Developing NerdPoll1337
 
+How to run NerdPoll from source, run the checks, and change it safely.
+
+[Back to the documentation index](README.md)
+
+## Contents
+
+- [Repository layout](#repository-layout)
+- [Run it from source](#run-it-from-source)
+- [Checks](#checks)
+- [Continuous integration](#continuous-integration)
+- [Technology stack](#technology-stack)
+- [Install hygiene](#install-hygiene)
+- [Repository supply chain](#repository-supply-chain)
+- [Repository settings](#repository-settings)
+- [See also](#see-also)
+
 ## Repository layout
 
 ```
@@ -116,3 +132,9 @@ These are owner settings. The files in the repository do not turn them on.
 - **Secret scanning and push protection.** Turn both on (Settings, Code security).
 - **Private vulnerability reporting.** Turn it on (Settings, Code security) so [SECURITY.md](../SECURITY.md) works.
 - **Discussions.** Turn it on (Settings, General, Features) so the Questions link in the issue chooser works.
+
+## See also
+
+- [Security](security.md)
+- [Releases](releases.md)
+- [HTTP API](api.md)

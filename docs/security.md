@@ -1,6 +1,20 @@
 # Security
 
-NerdPoll holds the keys to your network: SNMP communities, SNMPv3 passphrases, SSH passwords and keys, and the NerdGram token. This page explains how they are protected, and what you should do as the operator. To report a vulnerability, see [SECURITY.md](../SECURITY.md).
+How NerdPoll protects the credentials and data it holds, and what you should do as the operator.
+
+[Back to the documentation index](README.md)
+
+NerdPoll holds the keys to your network: SNMP communities, SNMPv3 passphrases, SSH passwords and keys, and the NerdGram token. To report a vulnerability, see [SECURITY.md](../SECURITY.md).
+
+## Contents
+
+- [Stored credentials](#stored-credentials)
+- [Accounts](#accounts)
+- [The web app](#the-web-app)
+- [Discovery](#discovery)
+- [Running it safely](#running-it-safely)
+- [Supply chain](#supply-chain)
+- [See also](#see-also)
 
 ## Stored credentials
 
@@ -42,14 +56,22 @@ If the key is lost or replaced, NerdPoll still starts and everything that is not
 
 ## Running it safely
 
-- Keep NerdPoll on `127.0.0.1` (the default) and reach it through a TLS reverse proxy. See [Remote access](install.md#remote-access).
+- Keep NerdPoll on `127.0.0.1` (the default) and reach it through a TLS reverse proxy. See [Remote access](configuration.md#remote-access).
 - Use the container as shipped: non-root (uid 1001), read-only root file system, all capabilities dropped, `no-new-privileges`.
 - Turn on two-factor sign-in for every administrator, and keep a second administrator account.
 - Give NerdPoll read-only device accounts: an SNMPv3 user with a read view, and an SSH account limited to `show` commands.
 - Prefer SNMPv3 authPriv with SHA256 or stronger and AES. SNMPv2c sends the community in clear text on the wire.
 - Give the NerdGram token only the read-write scope it needs, and revoke it in NerdGram if NerdPoll is retired.
 - Review the audit log.
+- Back up the data folder, and keep the key apart from it. See [Data and backups](data-and-backups.md).
 
 ## Supply chain
 
 NerdPoll uses a small, fixed set of packages. Dependency install scripts never run. Every package comes from the npm registry with an integrity hash and an allowed license, and CI checks registry signatures. See [Developing](developing.md#technology-stack).
+
+## See also
+
+- [Data and backups](data-and-backups.md)
+- [Users, roles, and sign-in](users.md)
+- [Configuration](configuration.md)
+- [Developing](developing.md)

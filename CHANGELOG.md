@@ -16,5 +16,7 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 - **Added:** `NERDPOLL_RESET_ADMIN` recovers the built-in admin account when its password and authenticator are lost.
 - **Added:** A Docker image (non-root, read-only root file system) with Compose file and health check, and `npm run dev` for development.
 - **Added:** CI for the server and client on Node.js 22 and 24, a Docker build and smoke test, a dependency allowlist that also checks lockfile sources and licenses, and Dependabot for npm and the base image.
-- **Docs:** Install, discovery, NerdGram, users, security, and developing guides.
+- **Docs:** A full user guide in `docs/`, with screenshots: getting started, install, features, discovery, NerdGram, users, configuration, data and backups, upgrading, troubleshooting, FAQ, security, the HTTP API, releases, roadmap, and developing.
+- **Fixed:** `compose.yaml` now passes `NERDPOLL_RESET_ADMIN` to the container, so recovering the built-in admin works in Docker.
+- **Fixed:** When the port is already in use, the log no longer says `NerdPoll1337 is listening` before the error.
 - **Added:** Repository setup: pull request, issue, and discussion templates, code owners, Dependabot for GitHub Actions, and a CI workflow with a required `verify` check that runs the supply-chain and repository checks.

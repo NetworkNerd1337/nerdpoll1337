@@ -57,6 +57,9 @@ services:
       #   NERDPOLL_TRUST_PROXY=1
       NERDPOLL_COOKIE_SECURE: ${NERDPOLL_COOKIE_SECURE:-}
       NERDPOLL_TRUST_PROXY: ${NERDPOLL_TRUST_PROXY:-}
+      # Recovery only: a new value resets the built-in admin at the next start
+      # (see docs/install.md). Each value works once. Leave it unset otherwise.
+      NERDPOLL_RESET_ADMIN: ${NERDPOLL_RESET_ADMIN:-}
     volumes:
       - nerdpoll-data:/data
 

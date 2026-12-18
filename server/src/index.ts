@@ -48,7 +48,9 @@ async function main(): Promise<void> {
 
   const stopScheduler = config.scheduler ? startScheduler(ctx) : () => undefined;
   const app = createApp(ctx);
-  const server = app.listen(config.port, config.host, () => {
+  // Express 5 also calls this on a listen error; the "error" handler below reports that.
+  const server = app.listen(config.port, config.host, (error) => {
+    if (error) return;
     logger.info("NerdPoll1337 is listening", { host: config.host, port: config.port, version: config.version, install: config.install });
   });
   server.on("error", (error) => {
