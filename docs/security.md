@@ -13,6 +13,7 @@ NerdPoll holds the keys to your network: SNMP communities, SNMPv3 passphrases, S
 - [The web app](#the-web-app)
 - [Discovery](#discovery)
 - [Running it safely](#running-it-safely)
+- [Post-quantum readiness](#post-quantum-readiness)
 - [Supply chain](#supply-chain)
 - [See also](#see-also)
 
@@ -30,16 +31,18 @@ If the key is lost or replaced, NerdPoll still starts and everything that is not
 
 ## Accounts
 
-- Passwords are hashed with scrypt (N = 2^15, r = 8, p = 1) and a random salt. The policy is in [Users](users.md#passwords).
-- Optional TOTP two-factor sign-in, with replay protection and 10 single-use recovery codes, stored as hashes.
+- Passwords are hashed with scrypt (N = 2^15, r = 8, p = 3, one of OWASP's recommended settings) and a random 128-bit salt. The parameters are stored with each hash, so a hash made with older, weaker parameters still works and is replaced with a current one at the user's next sign-in. The policy is in [Users](users.md#passwords).
+- TOTP two-factor sign-in, with replay protection: required for the built-in admin, optional for other accounts. The authenticator secret is encrypted like any other secret.
+- 10 single-use recovery codes per account, each 80 random bits. They are stored only as HMAC-SHA-256 values under a key derived from the secret key (HKDF-SHA-256, separate from the encryption key), so a copy of the database without the key gives no way to test guesses offline.
 - Lockout after 5 failed passwords for 15 minutes, and rate limits per address and per user name. Sign-in errors do not reveal whether a user name exists.
 - Sessions are random 256-bit tokens. The database keeps only their SHA-256 hash. They expire when idle and after a maximum age, and are revoked on sign-out, password change, password reset, and disable.
-- The first-start admin password is random unless you set one, and must be changed at first sign-in.
+- The first-start admin password is random unless you set one, and must be changed at first sign-in. NerdPoll then deletes `initial-admin-password.txt`. Two-factor setup comes next; until both are done, the server refuses every other request from the built-in admin.
 
 ## The web app
 
 - Every change request must be JSON and must come from the same origin (`Origin` and `Sec-Fetch-Site` checks), so other sites cannot act with your session. The session cookie is `HttpOnly` and `SameSite=Strict`, and `Secure` over HTTPS.
 - A strict Content Security Policy allows only NerdPoll's own scripts, styles, fonts, and images. No inline scripts, no third-party content, no framing.
+- Over HTTPS (directly, or through a proxy trusted with `NERDPOLL_TRUST_PROXY`), `Strict-Transport-Security: max-age=31536000`, so the browser keeps using HTTPS.
 - Other headers: `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy: same-origin`, and a `Permissions-Policy` that turns off camera, microphone, location, and payment.
 - API responses are `Cache-Control: no-store`.
 - Every request body is validated against a strict schema, and unknown fields are refused. Query parameters are validated too.
@@ -50,6 +53,8 @@ If the key is lost or replaced, NerdPoll still starts and everything that is not
 
 - NerdPoll only reads. SNMP is GET and walk; it never sets a value. Over SSH it runs only `show cdp neighbors detail` and `show lldp neighbors detail`.
 - SSH host keys are pinned on first use. A changed key stops SSH to that device until an administrator chooses **Forget host key**.
+- SSH offers modern algorithms first (curve25519 key exchange, Ed25519 and ECDSA host keys, AES-GCM, AES-CTR, and ChaCha20-Poly1305 ciphers, SHA-2 MACs). It still accepts `ssh-rsa` host keys and HMAC-SHA1 when a device offers nothing newer, because many network devices offer only those. It never uses CBC ciphers, 3DES, or SHA-1 key exchange.
+- In the SNMPv3 credential form, MD5, SHA-1, and DES are labelled legacy. NerdPoll supports them for older devices, but prefer SHA256 or stronger and AES.
 - Neighbor crawling stays inside the crawl scope (private ranges by default) and never enters an exclusion.
 - Scan logs name the credential that was tried, never its secret.
 - Discovered data goes only to the NerdGram connections an administrator configured. NerdPoll sends no telemetry.
@@ -58,12 +63,52 @@ If the key is lost or replaced, NerdPoll still starts and everything that is not
 
 - Keep NerdPoll on `127.0.0.1` (the default) and reach it through a TLS reverse proxy. See [Remote access](configuration.md#remote-access).
 - Use the container as shipped: non-root (uid 1001), read-only root file system, all capabilities dropped, `no-new-privileges`.
-- Turn on two-factor sign-in for every administrator, and keep a second administrator account.
+- Turn on two-factor sign-in for every administrator (the built-in admin always has it), and keep a second administrator account.
 - Give NerdPoll read-only device accounts: an SNMPv3 user with a read view, and an SSH account limited to `show` commands.
 - Prefer SNMPv3 authPriv with SHA256 or stronger and AES. SNMPv2c sends the community in clear text on the wire.
 - Give the NerdGram token only the read-write scope it needs, and revoke it in NerdGram if NerdPoll is retired.
 - Review the audit log.
 - Back up the data folder, and keep the key apart from it. See [Data and backups](data-and-backups.md).
+
+## Post-quantum readiness
+
+A large quantum computer, if one is built, would break today's **public-key** cryptography: RSA, elliptic-curve key exchange (ECDH, X25519), and elliptic-curve signatures. The risk now is "harvest now, decrypt later": someone records encrypted traffic today and decrypts it once such a computer exists. Symmetric encryption and hashes are only modestly weakened. AES-256 keeps about 128 bits of strength against a quantum attacker, and NIST and the NSA's CNSA 2.0 keep AES-256 and SHA-2 for the post-quantum era. The new standards (ML-KEM, FIPS 203, for key exchange; ML-DSA, FIPS 204, for signatures) replace only the public-key part.
+
+### What NerdPoll uses, and where it stands
+
+| Where | Algorithm | Quantum exposure | Status |
+| --- | --- | --- | --- |
+| Stored secrets | AES-256-GCM | Low | Post-quantum grade. No change needed. |
+| Passwords | scrypt | Low (a hash) | No change needed. |
+| Session tokens, recovery codes | 256-bit and 80-bit random values; SHA-256, HMAC-SHA-256 | Low | No change needed. |
+| Two-factor codes | TOTP (HMAC-SHA1, the authenticator-app standard), 30-second codes | Low | No change needed. |
+| SSH host-key fingerprints | SHA-256 | Low | No change needed. |
+| SNMPv3 | HMAC-SHA-2 and AES, keys from passphrases; no key exchange | Low | No change needed. MD5 and DES are the real weakness; avoid them. |
+| NerdPoll → NerdGram | HTTPS from Node.js | Key exchange | **Hybrid post-quantum** (`X25519MLKEM768`) when NerdGram's TLS offers it. |
+| Browser → NerdPoll | TLS at your reverse proxy | Key exchange | **Your proxy's setting.** See below. |
+| NerdPoll → devices over SSH | curve25519, ECDH, Diffie-Hellman | Key exchange | **Not yet.** See [Gaps](#gaps). |
+
+NerdPoll needs Node.js 24.11.0 or later, the first long-term-support release of Node 24, and refuses to start on anything older. Node 24.11 and later ship OpenSSL 3.5, whose TLS client offers the hybrid key exchange `X25519MLKEM768` (X25519 combined with ML-KEM-768) first, by default. A connection is then safe if either X25519 or ML-KEM holds. When the server does not offer it, the connection falls back to X25519, as before. The Docker image uses the same Node.js line, and its smoke test checks the Node.js and OpenSSL versions.
+
+### What you should do
+
+- **Use `https://` for the NerdGram address.** With `http://`, the token and the discovered network travel in clear text, and no key exchange protects them. NerdGram's TLS terminator should offer `X25519MLKEM768`; the same proxy advice below applies to it.
+- **Turn on hybrid key exchange at your reverse proxy**, so browser sessions (and the session cookie) get it too. Current Chrome, Edge, and Firefox offer `X25519MLKEM768` by default; recent Safari releases do as well.
+  - **Caddy** 2.10 or later offers it by default. Nothing to configure.
+  - **nginx** linked against OpenSSL 3.5 or later offers it by default (`ssl_ecdh_curve auto`). To set the order yourself, add `ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;` to the `server` block. Check the OpenSSL version nginx uses with `nginx -V`; a distribution with an older OpenSSL (for example, Ubuntu 24.04 has OpenSSL 3.0) cannot offer it.
+  - Keep TLS 1.2 and 1.3 only; the hybrid exchange needs TLS 1.3.
+- **Check it.** In Chrome, open DevTools, **Security**: the connection should name `X25519MLKEM768`. From a machine with OpenSSL 3.5, the following connects only if the server offers it:
+
+  ```bash
+  openssl s_client -connect nerdpoll.example.com:443 -groups X25519MLKEM768 </dev/null
+  ```
+
+- **Keep Node.js current** within the 24 LTS line (or a later LTS), so OpenSSL keeps its post-quantum updates. See [Upgrading](upgrading.md#upgrade-nodejs).
+
+### Gaps
+
+- **SSH to devices.** The SSH library (ssh2) has no post-quantum key exchange, and most network devices do not offer one yet (`mlkem768x25519-sha256`, `sntrup761x25519-sha512`). Discovery sessions are short and read only CDP and LLDP neighbor tables, but they do send the device's SSH password. Prefer SNMPv3 where you can, keep SSH on a management network, and use SSH keys rather than passwords. NerdPoll turns on a post-quantum SSH key exchange when the library and the devices support one.
+- **SSH host keys and TLS certificates** are still RSA or elliptic-curve signatures. Forging one needs a quantum computer at the time of the connection, so recorded traffic is not at risk; this waits for ML-DSA certificates and SSH host keys to become available.
 
 ## Supply chain
 

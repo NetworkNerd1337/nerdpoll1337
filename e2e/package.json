@@ -6,8 +6,8 @@
   "license": "MIT",
   "description": "The browser acceptance gate: docs/acceptance.md as Playwright tests against the lab.",
   "engines": {
-    "node": ">=22.13.0",
-    "npm": ">=10"
+    "node": ">=24.11.0",
+    "npm": ">=11"
   },
   "scripts": {
     "test": "playwright test",

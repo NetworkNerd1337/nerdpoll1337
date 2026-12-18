@@ -208,10 +208,22 @@ function MfaCard({ user, recoveryCodesLeft, onChanged }: { user: User; recoveryC
             Your account asks for an authenticator code at sign-in.
             {recoveryCodesLeft === undefined ? "" : ` ${recoveryCodesLeft} unused recovery code${recoveryCodesLeft === 1 ? "" : "s"} remain${recoveryCodesLeft === 1 ? "s" : ""}.`}
           </p>
-          {recoveryCodesLeft !== undefined && recoveryCodesLeft <= 3 ? <Banner kind="warn">You are running low on recovery codes. Turn two-factor off and on again to get a new set.</Banner> : null}
-          <button type="button" className="btn btn-danger" onClick={() => { reset(); setStage("disable"); }}>
-            Turn off
-          </button>
+          {user.builtin ? (
+            <>
+              {recoveryCodesLeft !== undefined && recoveryCodesLeft <= 3 ? <Banner kind="warn">You are running low on recovery codes.</Banner> : null}
+              <p className="muted">
+                The built-in admin must use two-factor sign-in, so it cannot be turned off. For a new phone or new recovery codes, another administrator chooses <strong>Reset 2FA</strong> on
+                <strong> Users</strong>, and you set it up again at your next sign-in. With no other administrator, use <code>NERDPOLL_RESET_ADMIN</code> (see the install guide).
+              </p>
+            </>
+          ) : (
+            <>
+              {recoveryCodesLeft !== undefined && recoveryCodesLeft <= 3 ? <Banner kind="warn">You are running low on recovery codes. Turn two-factor off and on again to get a new set.</Banner> : null}
+              <button type="button" className="btn btn-danger" onClick={() => { reset(); setStage("disable"); }}>
+                Turn off
+              </button>
+            </>
+          )}
         </>
       ) : null}
       {stage === "password" ? (

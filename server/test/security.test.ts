@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { errorSummary } from "../src/http.js";
 import { redact } from "../src/logger.js";
-import { generatePassword, hashPassword, passwordProblem, verifyPassword } from "../src/security/passwords.js";
+import { generatePassword, hashPassword, passwordNeedsRehash, passwordProblem, verifyPassword } from "../src/security/passwords.js";
+import { isSupportedNode, MIN_NODE } from "../src/runtime.js";
 import { loadMasterKey, parseKey, SecretBox } from "../src/security/secretBox.js";
 import { Throttle } from "../src/security/throttle.js";
 import {
@@ -49,6 +50,15 @@ describe("SecretBox", () => {
     expect(box.decryptOptional(null, "ctx")).toBeNull();
   });
 
+  it("derives a separate MAC key: keyed, context-bound, and stable", () => {
+    const macBox = new SecretBox(Buffer.alloc(32, 7));
+    const mac = macBox.mac("abcdabcdabcdabcd", "recovery_codes:user:1");
+    expect(mac).toMatch(/^[0-9a-f]{64}$/);
+    expect(macBox.mac("abcdabcdabcdabcd", "recovery_codes:user:1")).toBe(mac);
+    expect(macBox.mac("abcdabcdabcdabcd", "recovery_codes:user:2")).not.toBe(mac);
+    expect(new SecretBox(Buffer.alloc(32, 8)).mac("abcdabcdabcdabcd", "recovery_codes:user:1")).not.toBe(mac);
+  });
+
   it("rejects a wrong-size key", () => {
     expect(() => new SecretBox(Buffer.alloc(16))).toThrow();
     expect(() => parseKey("abc")).toThrow();
@@ -70,10 +80,21 @@ describe("SecretBox", () => {
 describe("passwords", () => {
   it("hashes with scrypt and verifies", async () => {
     const hash = await hashPassword("Placeholder-Pass-123");
-    expect(hash).toMatch(/^scrypt\$32768\$8\$1\$/);
+    // OWASP's N=2^15, r=8, p=3 setting.
+    expect(hash).toMatch(/^scrypt\$32768\$8\$3\$/);
     expect(await verifyPassword("Placeholder-Pass-123", hash)).toBe(true);
     expect(await verifyPassword("Placeholder-Pass-124", hash)).toBe(false);
     expect(await verifyPassword("anything", "not-a-hash")).toBe(false);
+  });
+
+  it("flags hashes made with weaker parameters for a rehash, and refuses absurd ones", async () => {
+    const current = await hashPassword("Placeholder-Pass-123");
+    expect(passwordNeedsRehash(current)).toBe(false);
+    const [, , , , salt, key] = current.split("$");
+    expect(passwordNeedsRehash(["scrypt", 32768, 8, 1, salt, key].join("$"))).toBe(true);
+    expect(passwordNeedsRehash(["scrypt", 16384, 8, 3, salt, key].join("$"))).toBe(true);
+    expect(passwordNeedsRehash("not-a-hash")).toBe(true);
+    expect(await verifyPassword("Placeholder-Pass-123", ["scrypt", 2 ** 30, 8, 3, salt, key].join("$"))).toBe(false);
   });
 
   it("enforces the policy", () => {
@@ -124,8 +145,21 @@ describe("TOTP", () => {
     const codes = generateRecoveryCodes();
     expect(codes).toHaveLength(10);
     expect(new Set(codes).size).toBe(10);
-    for (const code of codes) expect(code).toMatch(/^[a-z2-7]{5}-[a-z2-7]{5}$/);
+    // 16 base32 characters: 80 random bits each.
+    for (const code of codes) expect(code).toMatch(/^[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}$/);
     expect(normalizeRecoveryCode(" ABCDE-fghij ")).toBe("abcdefghij");
+  });
+});
+
+describe("runtime", () => {
+  it("needs Node.js 24.11.0 or later", () => {
+    expect(MIN_NODE).toBe("24.11.0");
+    expect(isSupportedNode("24.11.0")).toBe(true);
+    expect(isSupportedNode("v24.24.0")).toBe(true);
+    expect(isSupportedNode("25.0.0")).toBe(true);
+    expect(isSupportedNode("24.10.9")).toBe(false);
+    expect(isSupportedNode("22.23.5")).toBe(false);
+    expect(isSupportedNode(process.versions.node)).toBe(true);
   });
 });
 

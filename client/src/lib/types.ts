@@ -14,6 +14,8 @@ export type User = {
   builtin: boolean;
   disabled: boolean;
   mustChangePassword: boolean;
+  /** The built-in admin has not set up its required two-factor sign-in yet. */
+  mfaSetupRequired: boolean;
   mfaEnabled: boolean;
   locked: boolean;
   lastLoginAt: string | null;

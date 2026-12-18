@@ -3,14 +3,21 @@ import { randomBytes, scrypt as scryptCallback, timingSafeEqual, type ScryptOpti
 /**
  * Password hashing with scrypt from node:crypto. No native add-on.
  * Stored form: `scrypt$N$r$p$<salt>$<hash>`, base64url. Parameters live in the
- * hash so they can be raised later without breaking existing accounts.
+ * hash, so raising them does not break existing accounts: a hash made with
+ * weaker parameters still verifies, and sign-in replaces it (passwordNeedsRehash).
+ *
+ * N=2^15, r=8, p=3 is one of OWASP's recommended scrypt settings (32 MiB per
+ * hash, the same strength as N=2^17, r=8, p=1 with a quarter of the memory).
  */
 
 const N = 2 ** 15;
 const R = 8;
-const P = 1;
+const P = 3;
 const KEY_LENGTH = 64;
 const MAX_MEMORY = 128 * N * R * 2;
+/** Refuse to run scrypt with absurd stored parameters (a damaged or planted hash). */
+const MAX_COST = 2 ** 20;
+const MAX_PARALLEL = 16;
 
 export const PASSWORD_MIN = 12;
 export const PASSWORD_MAX = 256;
@@ -38,6 +45,7 @@ export async function verifyPassword(password: string, stored: string): Promise<
   const blockSize = Number(r);
   const parallel = Number(p);
   if (![cost, blockSize, parallel].every((value) => Number.isInteger(value) && value > 0)) return false;
+  if (cost > MAX_COST || blockSize > 32 || parallel > MAX_PARALLEL) return false;
   const expected = Buffer.from(hashText, "base64url");
   const actual = await scrypt(password, Buffer.from(saltText, "base64url"), expected.length, {
     N: cost,
@@ -46,6 +54,22 @@ export async function verifyPassword(password: string, stored: string): Promise<
     maxmem: 128 * cost * blockSize * 2,
   });
   return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
+/**
+ * True when a stored hash was made with weaker scrypt parameters than the
+ * current ones. Call it after a successful verify and store a fresh hash.
+ */
+export function passwordNeedsRehash(stored: string): boolean {
+  const parts = stored.split("$");
+  if (parts.length !== 6 || parts[0] !== "scrypt") return true;
+  const [, n, r, p, , hashText] = parts;
+  return (
+    Number(n) < N ||
+    Number(r) < R ||
+    Number(p) < P ||
+    Buffer.from(hashText ?? "", "base64url").length < KEY_LENGTH
+  );
 }
 
 /** A hash to compare against when the user does not exist, so timing does not reveal it. */

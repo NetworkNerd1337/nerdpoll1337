@@ -22,7 +22,7 @@ From a fresh install to a scanned network and a diagram in NerdGram, step by ste
 You need:
 
 - A machine that can reach your devices on UDP 161 (SNMP), and on TCP 22 if you want CDP and LLDP over SSH. NerdPoll only sends requests out. Devices never connect to it.
-- Docker with Compose, or Node.js 22.13 or later. See [Install](install.md).
+- Docker with Compose, or Node.js 24 LTS (24.11.0 or later). See [Install](install.md).
 - A read-only SNMP account on your devices: an SNMPv3 user (preferred) or an SNMPv2c community. See [Prepare your devices](discovery.md#prepare-your-devices).
 - Optional: a running [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337) 3.2 or later, if you want diagrams.
 
@@ -42,11 +42,10 @@ Open http://127.0.0.1:8790. The landing page has the sign-in form.
 
 ![The landing page with the sign-in form on the right.](images/landing.png)
 
-Sign in as `admin` with the password from the file. NerdPoll asks for a new password before anything else. Choose one of at least 12 characters that does not contain `admin`, then delete the password file:
+Sign in as `admin` with the password from the file. Two steps come before anything else:
 
-```bash
-docker compose exec nerdpoll rm /data/initial-admin-password.txt
-```
+1. Choose a new password of at least 12 characters that does not contain `admin`. NerdPoll then deletes the password file.
+2. Set up two-factor sign-in, which the built-in admin must use: confirm your password, scan the QR code with an authenticator app on your phone, enter the code, and save the recovery codes.
 
 Node.js, other options, and the details are in [Install](install.md).
 
@@ -54,8 +53,7 @@ Node.js, other options, and the details are in [Install](install.md).
 
 Open **Profile** from your name at the bottom of the menu.
 
-1. Fill in your name and email under **Details**, then **Save details**.
-2. Under **Two-factor sign-in**, choose **Set up two-factor sign-in**, confirm your password, scan the QR code with an authenticator app, enter the code, and save the recovery codes.
+Fill in your name and email under **Details**, then **Save details**. **Two-factor sign-in** already shows **On**.
 
 Then open **Users** and add a second administrator for someone you trust, so you are never down to one account. See [Users, roles, and sign-in](users.md).
 

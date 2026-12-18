@@ -6,7 +6,7 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
-- **Added:** The NerdPoll1337 application: a Node.js and TypeScript server (Express, `node:sqlite`) and a React web UI in NerdGram's style with light and dark themes. Runs with Node.js 22.13 or later, or in Docker.
+- **Added:** The NerdPoll1337 application: a Node.js and TypeScript server (Express, `node:sqlite`) and a React web UI in NerdGram's style with light and dark themes. Runs with Node.js 24 LTS (24.11.0 or later), or in Docker.
 - **Added:** Sign-in with administrator and viewer roles, a built-in `admin` account that cannot be deleted, user management, profiles (name, user name, email, phone, password, notes), optional authenticator-app two-factor sign-in with recovery codes, account lockout, and an audit log.
 - **Added:** Encrypted credential sets for SNMPv2c, SNMPv3, and SSH. Secrets are encrypted with AES-256-GCM and never returned by the API.
 - **Added:** Network discovery: networks defined by CIDR blocks, ranges, addresses, and host names; scans on demand and on a schedule; SNMP collection of the system group, interfaces, addresses, LLDP, CDP, and ENTITY-MIB; CDP and LLDP over SSH with pinned host keys; and neighbor crawling inside a crawl scope.
@@ -15,7 +15,7 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 - **Added:** NerdGram integration: NerdPoll sends each network to NerdGram1337's automation API as a network diagram, automatically after each scan or on demand.
 - **Added:** `NERDPOLL_RESET_ADMIN` recovers the built-in admin account when its password and authenticator are lost.
 - **Added:** A Docker image (non-root, read-only root file system) with Compose file and health check, and `npm run dev` for development.
-- **Added:** CI for the server and client on Node.js 22 and 24, a Docker build and smoke test, a dependency allowlist that also checks lockfile sources and licenses, and Dependabot for npm and the base image.
+- **Added:** CI for the server and client on Node.js 24, a Docker build and smoke test, a dependency allowlist that also checks lockfile sources and licenses, and Dependabot for npm and the base image.
 - **Docs:** A full user guide in `docs/`, with screenshots: getting started, install, features, discovery, NerdGram, users, configuration, data and backups, upgrading, troubleshooting, FAQ, security, the HTTP API, releases, roadmap, and developing.
 - **Added:** Functional gates. `scripts/check-routes.mjs` (run in CI) fails when a route is missing from the API docs, when a route has no server test of what it does, or when the web app calls a route the server does not have. A server test calls every documented route as an anonymous caller and as a viewer and checks that the server enforces who may call it. Tests now cover every route, including network edit and delete, scan cancel, device edit and delete, MIB source, NerdGram connection delete, two-factor reset, and signing out other sessions.
 - **Added:** `npm run lab --prefix server`: the real app with synthetic devices and realistic SNMP timing, for walking the new acceptance checklist (`docs/acceptance.md`) in a browser. It sends nothing on the network.
@@ -34,6 +34,15 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 - **Fixed:** Deleting a device no longer shows a not-found error while returning to **Devices**.
 - **Fixed:** Editing your own name in **Users** updates the sidebar. Changing your password or turning on two-factor sign-in refreshes the sessions list. The recovery-code count no longer flashes a warning before the profile loads.
 - **Fixed:** Errors while a scan page refreshes are shown, and an error banner scrolls into view. Secret fields on credential forms have one label each, and the dashboard's NerdGram status no longer nests a pill in a pill.
+- **Changed:** The built-in `admin` must use two-factor sign-in. Its first sign-in asks for a new password, then **Set up two-factor sign-in**, and the server refuses every other request until both are done. It cannot turn two-factor sign-in off; after **Reset 2FA** or `NERDPOLL_RESET_ADMIN` it sets it up again at the next sign-in. Other accounts stay optional.
+- **Changed:** NerdPoll deletes `initial-admin-password.txt` once the built-in admin's password has changed.
+- **Changed:** NerdPoll needs Node.js 24 LTS, version 24.11.0 or later (issue #4). `npm ci` refuses an older Node.js, and the server refuses to start on one. Node 24's OpenSSL 3.5 gives HTTPS to NerdGram the hybrid post-quantum key exchange `X25519MLKEM768` when NerdGram offers it.
+- **Changed:** Stronger password hashing: scrypt with N=2^15, r=8, p=3 (an OWASP setting). Existing hashes keep working and are upgraded at the next sign-in.
+- **Changed:** Recovery codes are 16 characters (80 random bits, `xxxx-xxxx-xxxx-xxxx`) and stored as HMAC-SHA-256 under a key derived from the secret key, so a copy of the database alone gives no way to guess them. Codes issued earlier keep working until used.
+- **Changed:** Over HTTPS, NerdPoll sends `Strict-Transport-Security`. The SNMPv3 form labels MD5 and SHA-1 as legacy and says that DES is weak.
+- **Upgrade:** On a Node.js install, move to Node.js 24.11.0 or later before updating. See [Upgrading](docs/upgrading.md#upgrade-nodejs).
+- **Upgrade:** If the built-in admin does not use two-factor sign-in yet, its next sign-in asks to set it up, with an authenticator app, before anything else works. Scripts that sign in as `admin` must use another administrator account.
+- **Docs:** [Post-quantum readiness](docs/security.md#post-quantum-readiness): what NerdPoll's cryptography is exposed to, what is already hybrid post-quantum, how to turn on `X25519MLKEM768` at a Caddy or nginx reverse proxy, and the SSH gap.
 - **Docs:** API docs: `POST /api/auth/logout` works without a session; bare names in OID lookup. Settings is named **Settings & NerdGram** throughout, the crawl's **Hops from the targets** is named as the form names it, and screenshots match the current UI.
 - **Fixed:** `compose.yaml` now passes `NERDPOLL_RESET_ADMIN` to the container, so recovering the built-in admin works in Docker.
 - **Fixed:** When the port is already in use, the log no longer says `NerdPoll1337 is listening` before the error.

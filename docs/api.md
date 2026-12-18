@@ -54,6 +54,8 @@ A session ends after the idle time and the maximum age (30 minutes and 12 hours 
 
 If the account must change its password, every call except the password change answers `403` with `{"error":"Change your password to continue.","code":"password_change_required"}`. Sign in to the web app once and set a new password, or call `POST /api/profile/password` with `{"currentPassword":"...","newPassword":"..."}`.
 
+The built-in `admin` must also use two-factor sign-in. Until it is set up (`"mfaSetupRequired": true` in `/api/auth/me`), every call except `GET /api/auth/me`, `POST /api/auth/logout`, `GET /api/profile`, `POST /api/profile/mfa/setup`, and `POST /api/profile/mfa/enable` answers `403` with `"code":"mfa_setup_required"`. Use a separate administrator account for scripts.
+
 ### Two-factor sign-in
 
 When the account has two-factor sign-in, `/api/auth/login` answers `{"mfaRequired":true}` and sets a short-lived cookie. Send the current code with the same cookie file, within 5 minutes:
@@ -146,6 +148,7 @@ An error answers with a status code and a body like `{"error":"Network not found
 | `mfa_required` | 401 | The two-factor code was wrong. Send another. |
 | `forbidden` | 403 | Signed in, but the role does not allow this, or the request came from another site. |
 | `password_change_required` | 403 | The account must change its password first. |
+| `mfa_setup_required` | 403 | The built-in admin must set up two-factor sign-in first. |
 | `not_found` | 404 | No such item, or no such API route. |
 | `conflict` | 409 | The change clashes with the current state: a name already in use, the last administrator, a scan that is not running, or a stored secret that the current key cannot read. |
 | `too_large` | 413 | The body is over 3 MB. |
@@ -178,7 +181,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `POST /api/profile/password` | user | `{currentPassword, newPassword}`. Signs out your other sessions. |
 | `POST /api/profile/mfa/setup` | user | Starts two-factor setup; answers with the secret and its `otpauth://` URI. |
 | `POST /api/profile/mfa/enable` | user | Confirms setup with a code; answers with recovery codes. |
-| `POST /api/profile/mfa/disable` | user | Turns two-factor sign-in off; needs the password and a code. |
+| `POST /api/profile/mfa/disable` | user | Turns two-factor sign-in off; needs the password and a code. Refused (`403`) for the built-in admin. |
 | `GET /api/profile/sessions` | user | Your sessions. |
 | `POST /api/profile/sessions/revoke-others` | user | Signs out your other sessions. |
 | `GET /api/users` | admin | All users. |
@@ -186,7 +189,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `POST /api/users` | admin | Create a user. |
 | `PUT /api/users/:id` | admin | Change a user's profile, role, or disabled state. |
 | `POST /api/users/:id/password` | admin | Set a user's password. |
-| `POST /api/users/:id/mfa/reset` | admin | Turn off a user's two-factor sign-in. |
+| `POST /api/users/:id/mfa/reset` | admin | Turn off a user's two-factor sign-in. The built-in admin must set it up again at its next sign-in. |
 | `POST /api/users/:id/unlock` | admin | End a lockout. |
 | `DELETE /api/users/:id` | admin | Delete a user. Not the built-in admin, not yourself. |
 | `GET /api/credentials` | user | Credential sets. Viewers get name, kind, and description only. |

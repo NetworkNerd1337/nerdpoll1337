@@ -36,7 +36,7 @@ The server keeps discovery and output apart. Collectors in `server/src/discovery
 
 ## Run it from source
 
-You need Node.js 22.13 or later and npm 10 or later.
+You need Node.js 24 LTS (24.11.0 or later) and npm 11 or later.
 
 ```bash
 npm ci --prefix server
@@ -102,7 +102,7 @@ What is built is shown to work before anything is added.
 `.github/workflows/ci.yml` runs on every pull request and every push to `main`.
 
 - **repo checks** runs the four repository scripts.
-- **server / client (node 22, node 24)** run `npm ci`, `npm audit signatures`, `npm audit --omit=dev --audit-level=high`, typecheck, lint, test, and build.
+- **server / client (node 24)** run `npm ci`, `npm audit signatures`, `npm audit --omit=dev --audit-level=high`, typecheck, lint, test, and build.
 - **docker image** builds the image and runs `scripts/docker-smoke.sh`.
 - **browser acceptance** installs the server, client, and `e2e/` from their lockfiles, builds the client, installs Chromium, and runs every acceptance row in the browser against the lab.
 - **verify** passes only when every job it `needs` succeeded. The branch ruleset requires this one check by name, so a new job goes into its `needs` list and the required check never changes.
@@ -115,6 +115,7 @@ The stack below is approved. Adding, removing, or swapping a dependency, languag
 
 | Package | Where | Why |
 | --- | --- | --- |
+| Node.js 24 LTS, 24.11.0 or later | runtime | The only supported runtime (issue #4). Its OpenSSL 3.5 gives outbound HTTPS a hybrid post-quantum key exchange; see [Security](security.md#post-quantum-readiness). `engines` and `engine-strict` enforce it at install, and the server at start. |
 | express | server | HTTP server and routing. The same as NerdGram. |
 | zod | server | Validates every request body and query. |
 | net-snmp | server | SNMP v2c and v3 client, MIB parsing. Pure JavaScript. |

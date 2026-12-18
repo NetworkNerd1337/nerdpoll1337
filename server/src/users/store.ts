@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
@@ -50,6 +50,8 @@ export type PublicUser = {
   disabled: boolean;
   mustChangePassword: boolean;
   mfaEnabled: boolean;
+  /** The built-in admin must set up two-factor sign-in before anything else works. */
+  mfaSetupRequired: boolean;
   locked: boolean;
   lastLoginAt: string | null;
   passwordChangedAt: string | null;
@@ -61,6 +63,26 @@ export const BUILTIN_ADMIN_USERNAME = "admin";
 export const INITIAL_PASSWORD_FILE = "initial-admin-password.txt";
 export const MAX_FAILED_LOGINS = 5;
 export const LOCKOUT_MINUTES = 15;
+
+/** The built-in admin must use two-factor sign-in. Other accounts may. */
+export function mfaSetupRequired(row: Pick<UserRow, "is_builtin" | "mfa_enabled">): boolean {
+  return row.is_builtin === 1 && row.mfa_enabled !== 1;
+}
+
+/**
+ * Delete the first-start password file once the built-in admin's password has
+ * changed: the password in it no longer works. Returns true when a file was removed.
+ */
+export function removeInitialAdminPasswordFile(dataDir: string): boolean {
+  try {
+    rmSync(join(dataDir, INITIAL_PASSWORD_FILE));
+  } catch {
+    // Already deleted by hand, never written (NERDPOLL_ADMIN_PASSWORD), or on a read-only mount.
+    return false;
+  }
+  logger.info("Deleted the first-start password file: the built-in admin's password has changed.", { file: INITIAL_PASSWORD_FILE });
+  return true;
+}
 
 export function toPublicUser(row: UserRow): PublicUser {
   return {
@@ -76,6 +98,7 @@ export function toPublicUser(row: UserRow): PublicUser {
     disabled: row.disabled === 1,
     mustChangePassword: row.must_change_password === 1,
     mfaEnabled: row.mfa_enabled === 1,
+    mfaSetupRequired: mfaSetupRequired(row),
     locked: row.locked_until !== null && Date.parse(row.locked_until) > Date.now(),
     lastLoginAt: row.last_login_at,
     passwordChangedAt: row.password_changed_at,
@@ -93,9 +116,12 @@ export type ProfileFields = {
   notes?: string;
 };
 
-function hashRecoveryCode(code: string): string {
+/** Recovery codes saved by earlier builds: an unkeyed SHA-256. Still accepted until they are used or replaced. */
+function legacyRecoveryHash(code: string): string {
   return createHash("sha256").update(normalizeRecoveryCode(code)).digest("hex");
 }
+
+const RECOVERY_MAC_PREFIX = "h1:";
 
 export class UserStore {
   constructor(
@@ -165,7 +191,7 @@ export class UserStore {
     }
     const password = generatePassword();
     const file = join(dataDir, INITIAL_PASSWORD_FILE);
-    writeFileSync(file, `Username: ${BUILTIN_ADMIN_USERNAME}\nPassword: ${password}\n\nSign in, change the password, then delete this file.\n`, {
+    writeFileSync(file, `Username: ${BUILTIN_ADMIN_USERNAME}\nPassword: ${password}\n\nSign in and change the password. NerdPoll deletes this file when you do.\n`, {
       mode: 0o600,
     });
     chmodSync(file, 0o600);
@@ -252,6 +278,11 @@ export class UserStore {
     );
   }
 
+  /** Store a fresh hash of a password that just verified, after the hashing parameters were raised. */
+  async rehashPassword(id: number, password: string): Promise<void> {
+    this.db.run("UPDATE users SET password_hash = ? WHERE id = ?", [await hashPassword(password), id]);
+  }
+
   delete(id: number): void {
     const user = this.byId(id) ?? httpFail("not_found", "User not found.");
     if (user.is_builtin) httpFail("forbidden", "The built-in admin cannot be deleted.");
@@ -313,7 +344,7 @@ export class UserStore {
       );
       this.db.run("DELETE FROM recovery_codes WHERE user_id = ?", [id]);
       for (const code of codes) {
-        this.db.run("INSERT INTO recovery_codes (user_id, code_hash) VALUES (?, ?)", [id, hashRecoveryCode(code)]);
+        this.db.run("INSERT INTO recovery_codes (user_id, code_hash) VALUES (?, ?)", [id, this.recoveryHash(id, code)]);
       }
     });
     return codes;
@@ -336,19 +367,26 @@ export class UserStore {
 
   /** Spend one recovery code. True when it matched an unused code. */
   useRecoveryCode(id: number, code: string): boolean {
-    const wanted = Buffer.from(hashRecoveryCode(code));
+    const keyed = Buffer.from(this.recoveryHash(id, code));
+    const legacy = Buffer.from(legacyRecoveryHash(code));
     const rows = this.db.all<{ id: number; code_hash: string }>(
       "SELECT id, code_hash FROM recovery_codes WHERE user_id = ? AND used_at IS NULL",
       [id],
     );
     for (const row of rows) {
       const stored = Buffer.from(row.code_hash);
+      const wanted = row.code_hash.startsWith(RECOVERY_MAC_PREFIX) ? keyed : legacy;
       if (stored.length === wanted.length && timingSafeEqual(stored, wanted)) {
         this.db.run("UPDATE recovery_codes SET used_at = ? WHERE id = ?", [nowIso(), row.id]);
         return true;
       }
     }
     return false;
+  }
+
+  /** HMAC-SHA-256 under a key derived from the secret key, bound to the user. */
+  private recoveryHash(userId: number, code: string): string {
+    return RECOVERY_MAC_PREFIX + this.box.mac(normalizeRecoveryCode(code), `recovery_codes:user:${userId}`);
   }
 
   recoveryCodesLeft(id: number): number {

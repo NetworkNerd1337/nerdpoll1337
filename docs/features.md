@@ -35,6 +35,7 @@ Everyone who is not signed in sees the landing page: what NerdPoll does, and the
 1. Enter your **Username** and **Password**, then **Sign in**.
 2. If your account has two-factor sign-in, NerdPoll asks for the six-digit **Authentication code** from your app, or one of your recovery codes. Choose **Verify**.
 3. If an administrator set a temporary password for you, or this is the built-in admin's first sign-in, NerdPoll asks you to **Choose a new password** before anything else.
+4. The built-in admin must use two-factor sign-in. Until it is on, NerdPoll shows **Set up two-factor sign-in** before anything else.
 
 A failed sign-in always says `Sign-in failed. Check the username and password, or ask an administrator.` It never says which part was wrong. See [Users, roles, and sign-in](users.md).
 
@@ -248,7 +249,7 @@ Open **Profile** from your name at the bottom of the menu.
 
 - **Details**: first name, last name, username, email address, phone number, and notes. **Save details**. The built-in admin's username cannot change.
 - **Password**: the current password and the new one twice. Your other sessions are signed out.
-- **Two-factor sign-in**: set it up or turn it off. See [Two-factor sign-in](users.md#two-factor-sign-in).
+- **Two-factor sign-in**: set it up or turn it off. The built-in admin's is always on. See [Two-factor sign-in](users.md#two-factor-sign-in).
 - **Sessions**: every browser where you are signed in, with its address and times. **Sign out other sessions** ends all but this one.
 
 ## Who can use what

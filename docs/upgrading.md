@@ -112,7 +112,9 @@ Anything that changed after the backup, such as scans and new devices, is lost. 
 
 ## Upgrade Node.js
 
-For a Node.js install you can move to a newer Node.js LTS at any time, as long as it is 22.13 or later. NerdPoll has no native add-ons, so nothing needs rebuilding: stop NerdPoll, upgrade Node.js with your package manager (for NodeSource, run the setup script for the new major line, then `sudo apt-get install -y nodejs`), and start NerdPoll again. The Docker image carries its own Node.js and changes it only through a NerdPoll update.
+For a Node.js install, NerdPoll needs Node.js 24 LTS, version 24.11.0 or later. You can move to a newer Node.js 24 release, or a later LTS line, at any time. NerdPoll has no native add-ons, so nothing needs rebuilding: stop NerdPoll, upgrade Node.js with your package manager (for NodeSource, run the setup script for the new major line, then `sudo apt-get install -y nodejs`), and start NerdPoll again. The Docker image carries its own Node.js and changes it only through a NerdPoll update.
+
+If you run NerdPoll on Node.js 22, upgrade to Node.js 24 before you update NerdPoll: earlier builds ran on Node.js 22.13 or later, and current builds refuse to install (`npm ci` stops with `EBADENGINE`) or start on it. On Ubuntu and Debian with NodeSource, download and run `https://deb.nodesource.com/setup_24.x`, then `sudo apt-get install -y nodejs`. Check that `node -v` prints `v24.11.0` or later.
 
 ## Notes for each version
 

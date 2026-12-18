@@ -1,3 +1,4 @@
+import { createHash, randomBytes, scryptSync } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import request from "supertest";
@@ -46,7 +47,8 @@ describe("sign-in", () => {
     expect(weak.status).toBe(400);
     const changed = await agent.post("/api/profile/password").send({ currentPassword: ADMIN_PASSWORD, newPassword: NEW_ADMIN_PASSWORD });
     expect(changed.status).toBe(200);
-    expect((await agent.get("/api/devices")).status).toBe(200);
+    // The built-in admin then has to set up two-factor sign-in (see the next test).
+    expect((await agent.get("/api/devices")).body.code).toBe("mfa_setup_required");
 
     await agent.post("/api/auth/logout").send();
     expect((await agent.get("/api/auth/me")).status).toBe(401);
@@ -80,6 +82,98 @@ describe("sign-in", () => {
     test = await makeTestApp();
     // makeTestApp passes a password, so no file is written.
     expect(existsSync(join(test.dataDir, "initial-admin-password.txt"))).toBe(false);
+  });
+});
+
+describe("built-in admin two-factor", () => {
+  it("must set up two-factor sign-in after the password change, before anything else works", async () => {
+    test = await makeTestApp();
+    const agent = await signIn(test.app, "admin", ADMIN_PASSWORD);
+    // Step 1: the password. Two-factor setup is not offered yet.
+    expect((await agent.post("/api/profile/mfa/setup").send({ password: ADMIN_PASSWORD })).body.code).toBe("password_change_required");
+    await agent.post("/api/profile/password").send({ currentPassword: ADMIN_PASSWORD, newPassword: NEW_ADMIN_PASSWORD });
+
+    // Step 2: two-factor. Everything but the setup routes is refused, for the API as well as the page.
+    const me = await agent.get("/api/auth/me");
+    expect(me.body.user).toMatchObject({ mustChangePassword: false, mfaEnabled: false, mfaSetupRequired: true });
+    for (const [method, path] of [["get", "/api/devices"], ["get", "/api/users"], ["get", "/api/settings"], ["get", "/api/profile/sessions"]] as const) {
+      const refused = await agent[method](path);
+      expect(refused.status, path).toBe(403);
+      expect(refused.body.code, path).toBe("mfa_setup_required");
+    }
+    const created = await agent.post("/api/users").send({ username: "sneaky", role: "admin", password: "Placeholder-User-Pass-1" });
+    expect(created.body.code).toBe("mfa_setup_required");
+    expect(test.ctx.users.byUsername("sneaky")).toBeUndefined();
+    expect((await agent.get("/api/profile")).status).toBe(200);
+    const setup = await agent.post("/api/profile/mfa/setup").send({ password: NEW_ADMIN_PASSWORD });
+    expect(setup.status).toBe(200);
+    const enable = await agent.post("/api/profile/mfa/enable").send({ code: totp(setup.body.secret as string) });
+    expect(enable.status).toBe(200);
+    expect(enable.body.user).toMatchObject({ mfaEnabled: true, mfaSetupRequired: false });
+    expect((await agent.get("/api/devices")).status).toBe(200);
+
+    // It cannot turn two-factor off for itself, even with a valid code.
+    const off = await agent.post("/api/profile/mfa/disable").send({ password: NEW_ADMIN_PASSWORD, code: enable.body.recoveryCodes[0] });
+    expect(off.status).toBe(403);
+    expect(test.ctx.users.byUsername("admin")!.mfa_enabled).toBe(1);
+
+    // Password alone no longer signs in.
+    expect((await request(test.app).post("/api/auth/login").send({ username: "admin", password: NEW_ADMIN_PASSWORD })).body).toEqual({ mfaRequired: true });
+  });
+
+  it("sets it up again after another administrator resets it; other users stay optional", async () => {
+    test = await makeTestApp();
+    const admin = await adminAgent(test);
+    const { agent: viewer } = await userAgent(test, admin, "plainuser");
+    expect((await viewer.get("/api/devices")).status).toBe(200);
+    expect((await viewer.get("/api/auth/me")).body.user.mfaSetupRequired).toBe(false);
+    await admin.post("/api/users").send({ username: "second", role: "admin", password: "Placeholder-User-Pass-2", mustChangePassword: false });
+    const second = await signIn(test.app, "second", "Placeholder-User-Pass-2");
+    expect((await second.get("/api/devices")).status).toBe(200);
+
+    const builtinId = test.ctx.users.byUsername("admin")!.id;
+    expect((await second.post(`/api/users/${builtinId}/mfa/reset`).send()).status).toBe(200);
+    const back = await signIn(test.app, "admin", NEW_ADMIN_PASSWORD);
+    expect((await back.get("/api/devices")).body.code).toBe("mfa_setup_required");
+    expect((await back.get("/api/auth/me")).body.user.mfaSetupRequired).toBe(true);
+  });
+
+  it("deletes the first-start password file once the password is changed", async () => {
+    test = await makeTestApp();
+    test.ctx.config.initialAdminPassword = undefined;
+    await resetAdminIfRequested(test.ctx, "first-file-1");
+    const file = join(test.dataDir, "initial-admin-password.txt");
+    expect(readFileSync(file, "utf8")).toMatch(/NerdPoll deletes this file/);
+    const password = /Password: (\S+)/.exec(readFileSync(file, "utf8"))?.[1] ?? "";
+    const agent = await signIn(test.app, "admin", password);
+    expect((await agent.post("/api/profile/password").send({ currentPassword: password, newPassword: NEW_ADMIN_PASSWORD })).status).toBe(200);
+    expect(existsSync(file)).toBe(false);
+  });
+});
+
+describe("password hashing upgrade", () => {
+  it("replaces a hash made with weaker scrypt parameters at the next sign-in", async () => {
+    test = await makeTestApp();
+    const admin = await adminAgent(test);
+    const { password } = await userAgent(test, admin, "oldhash");
+    const salt = randomBytes(16);
+    const weak = ["scrypt", 32768, 8, 1, salt.toString("base64url"), scryptSync(password.normalize("NFKC"), salt, 64, { N: 32768, r: 8, p: 1, maxmem: 2 ** 26 }).toString("base64url")].join("$");
+    test.ctx.db.run("UPDATE users SET password_hash = ? WHERE username = 'oldhash'", [weak]);
+    const agent = await signIn(test.app, "oldhash", password);
+    expect((await agent.get("/api/auth/me")).status).toBe(200);
+    const stored = test.ctx.users.byUsername("oldhash")!.password_hash;
+    expect(stored).toMatch(/^scrypt\$32768\$8\$3\$/);
+    expect((await signIn(test.app, "oldhash", password).then((a) => a.get("/api/auth/me"))).status).toBe(200);
+  });
+});
+
+describe("transport security headers", () => {
+  it("sends HSTS only when the request came over HTTPS", async () => {
+    test = await makeTestApp();
+    expect((await request(test.app).get("/api/health")).headers["strict-transport-security"]).toBeUndefined();
+    test.app.set("trust proxy", true);
+    const secure = await request(test.app).get("/api/health").set("X-Forwarded-Proto", "https");
+    expect(secure.headers["strict-transport-security"]).toBe("max-age=31536000");
   });
 });
 
@@ -148,6 +242,22 @@ describe("two-factor sign-in", () => {
     const again = request.agent(test.app);
     await again.post("/api/auth/login").send({ username: "mfauser", password });
     expect((await again.post("/api/auth/mfa").send({ code: recoveryCodes[0]! })).status).toBe(401);
+
+    // Recovery codes are stored as keyed hashes, never as a plain hash of the code.
+    const hashes = test.ctx.db.all<{ code_hash: string }>("SELECT code_hash FROM recovery_codes WHERE user_id = (SELECT id FROM users WHERE username = 'mfauser')");
+    const plain = createHash("sha256").update(recoveryCodes[1]!.replace(/-/g, "")).digest("hex");
+    expect(hashes.every((row) => /^h1:[0-9a-f]{64}$/.test(row.code_hash))).toBe(true);
+    expect(JSON.stringify(hashes)).not.toContain(plain);
+
+    // A recovery code saved by an earlier build (unkeyed SHA-256) still works, once.
+    const userId = test.ctx.users.byUsername("mfauser")!.id;
+    test.ctx.db.run("INSERT INTO recovery_codes (user_id, code_hash) VALUES (?, ?)", [userId, createHash("sha256").update("abcdefghij").digest("hex")]);
+    const legacy = request.agent(test.app);
+    await legacy.post("/api/auth/login").send({ username: "mfauser", password });
+    expect((await legacy.post("/api/auth/mfa").send({ code: "abcde-fghij" })).status).toBe(200);
+    const legacyAgain = request.agent(test.app);
+    await legacyAgain.post("/api/auth/login").send({ username: "mfauser", password });
+    expect((await legacyAgain.post("/api/auth/mfa").send({ code: "abcde-fghij" })).status).toBe(401);
 
     // Turn it off with the password and a recovery code.
     const off = await recovery.post("/api/profile/mfa/disable").send({ password, code: recoveryCodes[1]! });

@@ -8,6 +8,7 @@ import { useLoad } from "../lib/useLoad";
 
 const AUTH = ["sha", "sha256", "sha384", "sha512", "sha224", "md5"];
 const PRIV = ["aes", "aes256b", "aes256r", "des"];
+const AUTH_LABEL: Record<string, string> = { sha: "SHA (SHA-1)", sha256: "SHA256", sha384: "SHA384", sha512: "SHA512", sha224: "SHA224", md5: "MD5 (legacy)" };
 const PRIV_LABEL: Record<string, string> = { aes: "AES-128", aes256b: "AES-256 (Blumenthal)", aes256r: "AES-256 (Reeder / Cisco)", des: "DES (legacy)" };
 
 export function CredentialsPage() {
@@ -89,7 +90,7 @@ export function CredentialsPage() {
                         {credential.kind === "snmp_v3" ? (
                           <>
                             User <span className="mono">{credential.username}</span> · {credential.snmpLevel}
-                            {credential.authProtocol ? ` · ${credential.authProtocol.toUpperCase()}` : ""}
+                            {credential.authProtocol ? ` · ${AUTH_LABEL[credential.authProtocol] ?? credential.authProtocol}` : ""}
                             {credential.privProtocol ? ` · ${PRIV_LABEL[credential.privProtocol] ?? credential.privProtocol}` : ""}
                           </>
                         ) : null}
@@ -264,11 +265,11 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
               </Field>
               {level !== "noAuthNoPriv" ? (
                 <>
-                  <Field label="Authentication protocol">
+                  <Field label="Authentication protocol" hint={authProtocol === "md5" || authProtocol === "sha" ? "MD5 and SHA-1 are legacy. Prefer SHA256 or stronger if the device supports it." : undefined}>
                     <select value={authProtocol} onChange={(event) => setAuthProtocol(event.target.value)}>
                       {AUTH.map((value) => (
                         <option key={value} value={value}>
-                          {value.toUpperCase()}
+                          {AUTH_LABEL[value]}
                         </option>
                       ))}
                     </select>
@@ -278,7 +279,7 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
               ) : null}
               {level === "authPriv" ? (
                 <>
-                  <Field label="Privacy protocol" hint={privProtocol === "des" ? "DES needs Node's legacy OpenSSL provider. Prefer AES." : undefined}>
+                  <Field label="Privacy protocol" hint={privProtocol === "des" ? "DES is weak (56-bit key) and needs Node's legacy OpenSSL provider. Prefer AES." : undefined}>
                     <select value={privProtocol} onChange={(event) => setPrivProtocol(event.target.value)}>
                       {PRIV.map((value) => (
                         <option key={value} value={value}>

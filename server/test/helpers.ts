@@ -11,6 +11,7 @@ import type { SnmpClient, SnmpClientFactory, SnmpValue, SnmpVarbind } from "../s
 import { SnmpTimeoutError } from "../src/discovery/snmp.js";
 import type { SshRunner } from "../src/discovery/ssh.js";
 import { SecretBox } from "../src/security/secretBox.js";
+import { totp } from "../src/security/totp.js";
 
 /** A placeholder admin password. Tests only. */
 export const ADMIN_PASSWORD = "Placeholder-Root-Pass-1";
@@ -141,6 +142,8 @@ export type TestApp = {
   ctx: AppContext;
   app: ReturnType<typeof createApp>;
   dataDir: string;
+  /** The built-in admin's unused recovery codes, once adminAgent has set up its two-factor sign-in. */
+  adminRecoveryCodes: string[];
   close: () => Promise<void>;
 };
 
@@ -157,6 +160,7 @@ export async function makeTestApp(seams: { snmpFactory?: SnmpClientFactory; sshR
     ctx,
     app,
     dataDir,
+    adminRecoveryCodes: [],
     async close() {
       await ctx.discovery.stop();
       db.close();
@@ -173,11 +177,32 @@ export async function signIn(app: TestApp["app"], username: string, password: st
   return agent;
 }
 
-/** Sign in as the built-in admin and complete the forced password change. */
+/**
+ * Sign in as the built-in admin and complete the first sign-in: the forced
+ * password change, then the required two-factor setup. The recovery codes are
+ * kept on `test` for signInAdmin.
+ */
 export async function adminAgent(test: TestApp) {
   const agent = await signIn(test.app, "admin", ADMIN_PASSWORD);
   const res = await agent.post("/api/profile/password").send({ currentPassword: ADMIN_PASSWORD, newPassword: NEW_ADMIN_PASSWORD });
   if (res.status !== 200) throw new Error(`password change failed: ${res.status} ${JSON.stringify(res.body)}`);
+  const setup = await agent.post("/api/profile/mfa/setup").send({ password: NEW_ADMIN_PASSWORD });
+  if (setup.status !== 200) throw new Error(`MFA setup failed: ${setup.status} ${JSON.stringify(setup.body)}`);
+  // The previous step's code, so later sign-ins in this test cannot collide with it.
+  const enable = await agent.post("/api/profile/mfa/enable").send({ code: totp(setup.body.secret as string, Date.now() - 30_000) });
+  if (enable.status !== 200) throw new Error(`MFA enable failed: ${enable.status} ${JSON.stringify(enable.body)}`);
+  test.adminRecoveryCodes = [...(enable.body.recoveryCodes as string[])];
+  return agent;
+}
+
+/** Sign in again as the built-in admin set up by adminAgent, spending one recovery code. */
+export async function signInAdmin(test: TestApp, password = NEW_ADMIN_PASSWORD) {
+  const agent = request.agent(test.app);
+  const login = await agent.post("/api/auth/login").send({ username: "admin", password });
+  if (login.status !== 200 || !login.body.mfaRequired) throw new Error(`admin sign-in failed: ${login.status} ${JSON.stringify(login.body)}`);
+  const code = test.adminRecoveryCodes.shift() ?? "";
+  const mfa = await agent.post("/api/auth/mfa").send({ code });
+  if (mfa.status !== 200) throw new Error(`admin second factor failed: ${mfa.status} ${JSON.stringify(mfa.body)}`);
   return agent;
 }
 

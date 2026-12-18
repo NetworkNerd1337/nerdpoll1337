@@ -94,6 +94,8 @@ The proxy must:
 
 Request bodies are at most 3 MB (a large MIB import is the biggest). Make sure the proxy allows that.
 
+Turn on the hybrid post-quantum key exchange `X25519MLKEM768` at the proxy. Caddy 2.10 or later does it by default; nginx does with OpenSSL 3.5 or later. See [Post-quantum readiness](security.md#post-quantum-readiness).
+
 ### Caddy
 
 Caddy gets a certificate on its own and passes `Host` and the `X-Forwarded-*` headers by default:

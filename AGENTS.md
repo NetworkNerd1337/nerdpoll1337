@@ -16,7 +16,7 @@ Design rules:
 
 ## Current state
 
-SNMP v2c/v3 and SSH (CDP/LLDP) discovery, the device inventory, users and roles with optional TOTP MFA, MIB import, scheduled scans, and the NerdGram consumer are built. Hyperscaler collectors are not built yet.
+SNMP v2c/v3 and SSH (CDP/LLDP) discovery, the device inventory, users and roles with TOTP MFA (required for the built-in admin), MIB import, scheduled scans, and the NerdGram consumer are built. Hyperscaler collectors are not built yet.
 
 ## Stack
 
@@ -24,7 +24,7 @@ The stack is fixed. Do not change it without written approval in the issue (see 
 
 | Part | What it uses |
 | --- | --- |
-| Runtime | Node.js 22.13 or later (`node:sqlite` unflagged). The image uses Node 24. |
+| Runtime | Node.js 24 LTS, 24.11.0 or later (issue #4). The image uses Node 24. Do not lower it: OpenSSL 3.5 gives outbound HTTPS its post-quantum key exchange. |
 | Language | TypeScript, strict. ESM in the server: relative imports end in `.js`, built-ins use the `node:` prefix. |
 | Server | Express 5, zod 4 for every request body and query, net-snmp, ssh2. |
 | Storage | `node:sqlite` (built into Node). One file, `<data>/nerdpoll.db`. No ORM, no other database. |
@@ -34,7 +34,7 @@ The stack is fixed. Do not change it without written approval in the issue (see 
 
 ## Setup and checks
 
-Use Node 22.13 or later and npm 10 or later. Install from the lockfiles only:
+Use Node 24.11.0 or later and npm 11 or later. Install from the lockfiles only:
 
 ```bash
 npm ci --prefix server

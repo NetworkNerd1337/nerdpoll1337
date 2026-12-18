@@ -1,7 +1,7 @@
 // First run on an empty lab. Saves the admin session for every later file.
 import { mkdirSync } from "node:fs";
 import type { Page } from "@playwright/test";
-import { ADMIN, ADMIN_FIRST_PASSWORD, ADMIN_PASSWORD, expect, test, watch } from "./lab.js";
+import { ADMIN, ADMIN_FIRST_PASSWORD, ADMIN_PASSWORD, expect, test, totp, watch } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -37,6 +37,34 @@ test("S2 the first sign-in forces a password change before any other page", asyn
   await passwords.nth(1).fill(ADMIN_PASSWORD);
   await passwords.nth(2).fill(ADMIN_PASSWORD);
   await page.getByRole("button", { name: "Save and continue" }).click();
+  await page.waitForURL("**/setup-two-factor");
+});
+
+test("S7 the built-in admin must set up two-factor sign-in next, before any other page", async () => {
+  await page.goto("/devices");
+  await page.waitForURL("**/setup-two-factor");
+  await expect(page.locator("h1")).toHaveText("Set up two-factor sign-in");
+  await page.getByLabel("Confirm your password").fill(ADMIN_PASSWORD);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByAltText("QR code for your authenticator app")).toBeVisible();
+  const code = page.getByLabel("Code from the app");
+  await expect(code).toBeFocused();
+  await page.getByText("Can't scan? Enter the key by hand").click();
+  const secret = (await page.locator("details .mono").innerText()).replace(/\s/g, "");
+  expect(secret).toMatch(/^[A-Z2-7]{32}$/);
+  // A code from an hour ago is refused.
+  await code.fill(totp(secret, Date.now() - 3_600_000));
+  await page.getByRole("button", { name: "Turn on" }).click();
+  await expect(page.locator(".banner-error")).toContainText("That code did not match");
+  await expect(code).toHaveValue("");
+  await expect(code).toBeFocused();
+  await code.fill(totp(secret));
+  await page.getByRole("button", { name: "Turn on" }).click();
+  await expect(page.locator(".banner-ok")).toHaveText("Two-factor sign-in is on.");
+  const codes = page.locator(".codes span");
+  await expect(codes).toHaveCount(10);
+  for (const item of await codes.allInnerTexts()) expect(item).toMatch(/^[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}$/);
+  await page.getByRole("button", { name: "I saved them, continue" }).click();
   await page.waitForURL("**/dashboard");
 });
 

@@ -26,7 +26,7 @@ Everything NerdPoll knows lives in one folder: `data/` in the repository for a N
 | `nerdpoll.db` | The database: users, sessions, settings, credentials (encrypted), networks, scan history, devices, interfaces, neighbors, imported MIBs, NerdGram connections, and the audit log. |
 | `nerdpoll.db-wal`, `nerdpoll.db-shm` | SQLite's write-ahead log and its index. They exist while NerdPoll runs and hold changes not yet merged into `nerdpoll.db`. |
 | `secret.key` | The key that encrypts every stored secret. Not present when you set `NERDPOLL_SECRET_KEY`. See [The encryption key](#the-encryption-key). |
-| `initial-admin-password.txt` | The one-time password of the built-in `admin` account. Written only when NerdPoll creates or resets that account. You can delete it once you have signed in and changed the password. |
+| `initial-admin-password.txt` | The one-time password of the built-in `admin` account. Written only when NerdPoll creates or resets that account. NerdPoll deletes it when the built-in admin's password is changed. |
 
 NerdPoll creates the folder with mode 0700 and every file in it with mode 0600, so only the account that runs NerdPoll (uid 1001 in Docker) can read them. Imported MIBs are stored in the database, not as files.
 
@@ -94,7 +94,7 @@ docker compose cp nerdpoll:/data/nerdpoll-backup.db ./nerdpoll-backup-$(date +%F
 docker compose exec nerdpoll rm /data/nerdpoll-backup.db
 ```
 
-The key does not change, so back up `secret.key` once (or keep `NERDPOLL_SECRET_KEY` in your secret store) and store it apart from the database copies. Node.js 22 may print an `ExperimentalWarning` for `node:sqlite`; the backup is still complete.
+The key does not change, so back up `secret.key` once (or keep `NERDPOLL_SECRET_KEY` in your secret store) and store it apart from the database copies. Node.js may print an `ExperimentalWarning` for `node:sqlite`; the backup is still complete.
 
 A copied file is readable by whoever can read the folder you put it in. Keep backups in a folder only you can read, or set `chmod 600` on them.
 

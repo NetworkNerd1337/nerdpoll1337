@@ -7,6 +7,7 @@ import { openDataDatabase } from "./db/database.js";
 import { errorSummary } from "./http.js";
 import { logger } from "./logger.js";
 import { startScheduler } from "./scheduler.js";
+import { assertSupportedNode } from "./runtime.js";
 import { resetAdminIfRequested } from "./users/recovery.js";
 import { loadMasterKey, SecretBox } from "./security/secretBox.js";
 
@@ -20,6 +21,7 @@ function packageVersion(): string {
 }
 
 async function main(): Promise<void> {
+  assertSupportedNode();
   const config = loadConfig(process.env, packageVersion());
   try {
     mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
