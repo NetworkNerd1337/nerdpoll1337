@@ -1,0 +1,95 @@
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { chmodSync, existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { MIGRATIONS } from "./migrations.js";
+
+export type Params = Record<string, SQLInputValue> | SQLInputValue[];
+
+/**
+ * A thin, typed wrapper over node:sqlite (built into Node 22.13 and later).
+ * No native add-on and no ORM. Every query is parameterized.
+ */
+export class Database {
+  readonly raw: DatabaseSync;
+
+  constructor(file: string) {
+    this.raw = new DatabaseSync(file);
+    this.raw.exec("PRAGMA foreign_keys = ON");
+    if (file !== ":memory:") {
+      this.raw.exec("PRAGMA journal_mode = WAL");
+      this.raw.exec("PRAGMA synchronous = NORMAL");
+    }
+    this.raw.exec("PRAGMA busy_timeout = 5000");
+    this.raw.exec("PRAGMA secure_delete = ON");
+    this.migrate();
+  }
+
+  private migrate(): void {
+    this.raw.exec("CREATE TABLE IF NOT EXISTS schema_migrations (id INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)");
+    const applied = new Set(
+      (this.raw.prepare("SELECT id FROM schema_migrations").all() as { id: number }[]).map((row) => row.id),
+    );
+    for (const migration of MIGRATIONS) {
+      if (applied.has(migration.id)) continue;
+      this.transaction(() => {
+        this.raw.exec(migration.sql);
+        this.raw
+          .prepare("INSERT INTO schema_migrations (id, name, applied_at) VALUES (?, ?, ?)")
+          .run(migration.id, migration.name, new Date().toISOString());
+      });
+    }
+  }
+
+  get<T>(sql: string, params: Params = []): T | undefined {
+    const statement = this.raw.prepare(sql);
+    return (Array.isArray(params) ? statement.get(...params) : statement.get(params)) as T | undefined;
+  }
+
+  all<T>(sql: string, params: Params = []): T[] {
+    const statement = this.raw.prepare(sql);
+    return (Array.isArray(params) ? statement.all(...params) : statement.all(params)) as T[];
+  }
+
+  run(sql: string, params: Params = []): { changes: number; lastInsertRowid: number } {
+    const statement = this.raw.prepare(sql);
+    const result = Array.isArray(params) ? statement.run(...params) : statement.run(params);
+    return { changes: Number(result.changes), lastInsertRowid: Number(result.lastInsertRowid) };
+  }
+
+  /** Run fn in a transaction. Nested calls join the outer one. */
+  transaction<T>(fn: () => T): T {
+    if (this.raw.isTransaction) return fn();
+    this.raw.exec("BEGIN IMMEDIATE");
+    try {
+      const result = fn();
+      this.raw.exec("COMMIT");
+      return result;
+    } catch (error) {
+      this.raw.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  close(): void {
+    if (this.raw.isOpen) this.raw.close();
+  }
+}
+
+/** Create the data folder (mode 0700) and open `<data>/nerdpoll.db` (mode 0600). */
+export function openDataDatabase(dataDir: string): Database {
+  if (!existsSync(dataDir)) mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const file = join(dataDir, "nerdpoll.db");
+  const db = new Database(file);
+  for (const name of [file, `${file}-wal`, `${file}-shm`]) {
+    try {
+      if (existsSync(name)) chmodSync(name, 0o600);
+    } catch {
+      // A filesystem that does not support modes keeps its own.
+    }
+  }
+  return db;
+}
+
+export function nowIso(): string {
+  return new Date().toISOString();
+}

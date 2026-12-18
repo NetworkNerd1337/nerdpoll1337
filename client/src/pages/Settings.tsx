@@ -1,0 +1,337 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill, useBusy } from "../components/ui";
+import { del, errorText, get, post, put } from "../lib/api";
+import { relativeTime } from "../lib/format";
+import type { Consumer, Network, Settings, SyncResult } from "../lib/types";
+import { useLoad } from "../lib/useLoad";
+
+const VIEW_LABEL: Record<Consumer["view"], string> = { l2: "Layer 2 (links)", l3: "Layer 3 (subnets)", layered: "Layered (both)" };
+
+export function SettingsPage() {
+  return (
+    <>
+      <PageHead title="Settings & NerdGram" lead="Where NerdPoll sends what it discovers, and how scans behave." />
+      <ConsumersCard />
+      <AppSettingsCard />
+    </>
+  );
+}
+
+function ConsumersCard() {
+  const { data, error, reload } = useLoad(() => get<{ items: Consumer[] }>("/nerdgram"), []);
+  const networks = useLoad(() => get<{ items: Network[] }>("/networks"), []);
+  const [editing, setEditing] = useState<Consumer | "new" | null>(null);
+  const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [results, setResults] = useState<SyncResult[]>([]);
+  const [busy, setBusy] = useState<number | null>(null);
+  const [syncNetwork, setSyncNetwork] = useState("");
+
+  const test = async (consumer: Consumer) => {
+    setBusy(consumer.id);
+    setMessage(null);
+    try {
+      const res = await post<{ ok: boolean; message: string }>(`/nerdgram/${consumer.id}/test`);
+      setMessage({ kind: res.ok ? "ok" : "error", text: res.message });
+    } catch (failure) {
+      setMessage({ kind: "error", text: errorText(failure) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const sync = async (consumer: Consumer) => {
+    setBusy(consumer.id);
+    setMessage(null);
+    setResults([]);
+    try {
+      const res = await post<{ results: SyncResult[] }>(`/nerdgram/${consumer.id}/sync`, syncNetwork ? { networkId: Number(syncNetwork) } : {});
+      setResults(res.results);
+      const failed = res.results.filter((item) => !item.ok).length;
+      setMessage(
+        res.results.length === 0
+          ? { kind: "error", text: "There are no networks to send yet." }
+          : { kind: failed ? "error" : "ok", text: failed ? `${failed} of ${res.results.length} networks failed.` : `Sent ${res.results.length} network${res.results.length === 1 ? "" : "s"} to ${consumer.name}.` },
+      );
+      await reload();
+    } catch (failure) {
+      setMessage({ kind: "error", text: errorText(failure) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const remove = async (consumer: Consumer) => {
+    setMessage(null);
+    setResults([]);
+    try {
+      await del(`/nerdgram/${consumer.id}`);
+      setMessage({ kind: "ok", text: `Deleted ${consumer.name}.` });
+      await reload();
+    } catch (failure) {
+      setMessage({ kind: "error", text: errorText(failure) });
+    }
+  };
+
+  return (
+    <section className="card">
+      <div className="card-head">
+        <div>
+          <h2>NerdGram connections</h2>
+          <p className="muted small">
+            Each discovered network becomes a generated network diagram in NerdGram1337. Use a NerdGram automation token with the read-write scope.
+          </p>
+        </div>
+        <button type="button" className="btn btn-primary" onClick={() => setEditing("new")}>
+          Add NerdGram
+        </button>
+      </div>
+      <Banner>{error}</Banner>
+      {message ? <Banner kind={message.kind}>{message.text}</Banner> : null}
+      {results.length ? (
+        <ul className="small mb">
+          {results.map((result) => (
+            <li key={result.networkId}>
+              <StatusPill status={result.ok ? "ok" : "failed"} /> {result.networkName} → <span className="mono">{result.path}</span>: {result.message}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {!data ? (
+        error ? null : <Empty>Loading connections…</Empty>
+      ) : data.items.length === 0 ? (
+        <Empty>No NerdGram connection yet. Add one so NerdPoll knows where to send diagrams.</Empty>
+      ) : (
+        <>
+          <div className="row mb">
+            <label className="row small">
+              <span className="muted">Sync sends</span>
+              <select className="input" value={syncNetwork} onChange={(event) => setSyncNetwork(event.target.value)}>
+                <option value="">every network</option>
+                {(networks.data?.items ?? []).map((network) => (
+                  <option key={network.id} value={network.id}>
+                    only {network.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Address</th>
+                  <th>Diagrams</th>
+                  <th>Last sync</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {(data?.items ?? []).map((consumer) => (
+                  <tr key={consumer.id}>
+                    <td>
+                      <strong>{consumer.name}</strong>
+                      <div className="chips">
+                        {consumer.enabled ? null : <span className="pill pill-warn">Off</span>}
+                        {consumer.autoSync ? <span className="pill pill-accent">Auto sync after scans</span> : null}
+                        {consumer.hasToken ? null : <span className="pill pill-bad">No token</span>}
+                      </div>
+                    </td>
+                    <td className="mono small">{consumer.baseUrl}</td>
+                    <td className="small">
+                      <span className="mono">{consumer.folder || "(top level)"}/</span>
+                      <div className="muted">{VIEW_LABEL[consumer.view]}</div>
+                    </td>
+                    <td className="small">
+                      {consumer.lastSyncAt ? (
+                        <>
+                          <StatusPill status={consumer.lastSyncStatus} /> {relativeTime(consumer.lastSyncAt)}
+                          {consumer.lastSyncStatus !== "ok" && consumer.lastSyncMessage ? <div className="muted">{consumer.lastSyncMessage}</div> : null}
+                        </>
+                      ) : (
+                        <span className="muted">Never</span>
+                      )}
+                    </td>
+                    <td className="actions">
+                      <button type="button" className="btn btn-small" disabled={busy === consumer.id} onClick={() => void test(consumer)}>
+                        Test
+                      </button>
+                      <button type="button" className="btn btn-small btn-primary" disabled={busy === consumer.id || !consumer.enabled} onClick={() => void sync(consumer)}>
+                        {busy === consumer.id ? "Working…" : "Sync now"}
+                      </button>
+                      <button type="button" className="btn btn-small" onClick={() => setEditing(consumer)}>
+                        Edit
+                      </button>
+                      <ConfirmButton label="Delete" question={`Delete the connection ${consumer.name}? Diagrams already in NerdGram stay.`} onConfirm={() => remove(consumer)} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+      <details className="gap-top small">
+        <summary>Connecting to a NerdGram on another machine</summary>
+        <p className="gap-top">
+          NerdGram checks the Host header of API requests. If NerdPoll reaches NerdGram by a name or address NerdGram does not already allow,
+          add that host name, without the port (for example <span className="mono">nerdgram.example.com</span>), to{" "}
+          <span className="mono">NERDGRAM_ALLOWED_HOSTS</span> on the NerdGram server. Use HTTPS when the traffic crosses a network you do not control.
+        </p>
+      </details>
+      {editing ? (
+        <ConsumerForm
+          consumer={editing === "new" ? null : editing}
+          onClose={() => setEditing(null)}
+          onSaved={(name) => {
+            setEditing(null);
+            setMessage({ kind: "ok", text: `Saved ${name}. Use Test to check the token.` });
+            void reload();
+          }}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+function ConsumerForm({ consumer, onClose, onSaved }: { consumer: Consumer | null; onClose: () => void; onSaved: (name: string) => void }) {
+  const [name, setName] = useState(consumer?.name ?? "NerdGram");
+  const [baseUrl, setBaseUrl] = useState(consumer?.baseUrl ?? "http://127.0.0.1:8787");
+  const [token, setToken] = useState("");
+  const [enabled, setEnabled] = useState(consumer?.enabled ?? true);
+  const [autoSync, setAutoSync] = useState(consumer?.autoSync ?? true);
+  const [folder, setFolder] = useState(consumer?.folder ?? "NerdPoll");
+  const [view, setView] = useState<Consumer["view"]>(consumer?.view ?? "l2");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    const body = { name, baseUrl, enabled, autoSync, folder, view, ...(token ? { token } : {}) };
+    try {
+      if (consumer) await put(`/nerdgram/${consumer.id}`, body);
+      else await post("/nerdgram", body);
+      onSaved(name);
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title={consumer ? `Edit ${consumer.name}` : "Add NerdGram"} onClose={onClose}>
+      <Banner>{error}</Banner>
+      <form onSubmit={submit}>
+        <div className="form-grid">
+          <Field label="Name">
+            <input value={name} onChange={(event) => setName(event.target.value)} required maxLength={80} />
+          </Field>
+          <Field label="NerdGram address" hint="The address you open NerdGram at, without /api.">
+            <input type="url" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} required maxLength={500} />
+          </Field>
+          <div className="wide">
+            <Field
+              label="API token"
+              hint={
+                consumer?.hasToken
+                  ? "A token is stored. Leave empty to keep it."
+                  : "Create one in NerdGram under Settings → Automation tokens with the read-write scope (in Docker: nerdgram token create --name nerdpoll --scope read-write). It is encrypted here and never shown again."
+              }
+            >
+              <input type="password" value={token} onChange={(event) => setToken(event.target.value)} required={!consumer?.hasToken} maxLength={500} autoComplete="off" />
+            </Field>
+          </div>
+          <Field label="Folder in NerdGram" hint="Each network becomes Folder/Network name.mmd.">
+            <input value={folder} onChange={(event) => setFolder(event.target.value)} maxLength={200} pattern="[A-Za-z0-9 _.\/\-]*" />
+          </Field>
+          <Field label="Diagram view">
+            <select value={view} onChange={(event) => setView(event.target.value as Consumer["view"])}>
+              {(Object.keys(VIEW_LABEL) as Consumer["view"][]).map((value) => (
+                <option key={value} value={value}>
+                  {VIEW_LABEL[value]}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <label className="check">
+            <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
+            <span>Enabled</span>
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={autoSync} onChange={(event) => setAutoSync(event.target.checked)} />
+            <span>Send a network's diagram after each completed scan</span>
+          </label>
+        </div>
+        <div className="form-actions">
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {busy ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function AppSettingsCard() {
+  const { data, error } = useLoad(() => get<{ settings: Settings }>("/settings"), []);
+  const [form, setForm] = useState<Settings | null>(null);
+  const [message, setMessage] = useState("");
+  const [saveError, setSaveError] = useState("");
+  useEffect(() => {
+    if (data) setForm(data.settings);
+  }, [data]);
+  const { busy, run } = useBusy();
+  if (!form)
+    return (
+      <section className="card">
+        <h2>Scanning</h2>
+        {error ? <Banner>{error}</Banner> : <Empty>Loading settings…</Empty>}
+      </section>
+    );
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void run(async () => {
+      setMessage("");
+      setSaveError("");
+      try {
+        const res = await put<{ settings: Settings }>("/settings", form);
+        setForm(res.settings);
+        setMessage("Saved settings.");
+      } catch (failure) {
+        setSaveError(errorText(failure));
+      }
+    });
+  };
+  return (
+    <section className="card">
+      <h2>Scanning</h2>
+      <Banner>{saveError}</Banner>
+      <Banner kind="ok">{message}</Banner>
+      <form onSubmit={submit}>
+        <div className="form-grid">
+          <Field label="Scans at the same time" hint="Other scans wait in a queue.">
+            <input type="number" min={1} max={8} value={form.maxConcurrentScans} onChange={(event) => setForm({ ...form, maxConcurrentScans: Number(event.target.value) })} />
+          </Field>
+          <Field label="Scan history kept per network">
+            <input type="number" min={5} max={1000} value={form.scanHistoryPerNetwork} onChange={(event) => setForm({ ...form, scanHistoryPerNetwork: Number(event.target.value) })} />
+          </Field>
+          <label className="check wide">
+            <input type="checkbox" checked={form.allowUserScans} onChange={(event) => setForm({ ...form, allowUserScans: event.target.checked })} />
+            <span>Let viewers (non-admin users) start and cancel scans. Only administrators can change networks and credentials either way.</span>
+          </label>
+        </div>
+        <div className="form-actions">
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            Save settings
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}

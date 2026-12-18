@@ -1,0 +1,73 @@
+# Roadmap
+
+What is built, what comes next, and what NerdPoll will not do. This is a plan, not a commitment: scope and order can change.
+
+[Back to the documentation index](README.md)
+
+## Contents
+
+- [Where we are](#where-we-are)
+- [Next: hyperscaler collectors](#next-hyperscaler-collectors)
+- [More consumers](#more-consumers)
+- [Future ideas (not committed)](#future-ideas-not-committed)
+- [What NerdPoll will not do](#what-nerdpoll-will-not-do)
+- [Suggest something](#suggest-something)
+- [See also](#see-also)
+
+## Where we are
+
+NerdPoll is pre-release, at `0.1.0`, with no published release yet. See [Releases](releases.md).
+
+Built and documented:
+
+- Terrestrial discovery: SNMP v2c and v3, CDP and LLDP over SNMP or SSH, neighbor crawling, and scans on demand or on a schedule. See [Discovering networks](discovery.md).
+- The inventory of devices, interfaces, addresses, and neighbors, with search, filters, and CSV export.
+- Vendor and platform identification, built-in standard MIBs, and custom MIB import.
+- Users with administrator and viewer roles, a built-in admin, optional two-factor sign-in, and an audit log. See [Users](users.md).
+- Encrypted credential storage. See [Security](security.md).
+- The first consumer, NerdGram1337. See [Sending diagrams to NerdGram](nerdgram.md).
+
+## Next: hyperscaler collectors
+
+Before they start, what is built must be shown to work automatically, including in the browser. That gate now runs in CI: every row of the [acceptance checklist](acceptance.md) is a browser test. The collectors start when the maintainer decides; see [Functional gates](developing.md#functional-gates).
+
+Read network resources from cloud provider APIs, the same way devices are read today: into the inventory, and from there to every consumer.
+
+- **Sources**: AWS, Azure, and GCP first; others after.
+- **What they read**: virtual networks (VPCs and VNets) and their subnets, route tables, gateways (internet, NAT, VPN, transit), peerings, load balancers, firewalls and security groups, and the interfaces of instances. Read only, like device discovery.
+- **Credentials**: cloud keys and service-account files are stored like device credentials, encrypted, never returned, and only ever sent to the provider they belong to. NerdPoll will ask for the narrowest read-only role each provider offers, and the docs will list it.
+- **Diagrams**: cloud networks become NerdGram diagrams, alongside or joined to the terrestrial ones where a VPN or direct connection links them.
+
+Open question: whether to use each provider's SDK or call their REST APIs with `fetch` and NerdPoll's own request signing. The SDKs are large dependencies, and adding them needs an explicit decision under the project's [dependency rules](developing.md#technology-stack). That decision comes before the code.
+
+## More consumers
+
+NerdGram is the first app that reads NerdPoll's inventory, not the only one. Discovery and output are separate in NerdPoll, so a new consumer needs no change to how devices are found. Other NetworkNerd1337 apps can follow, each configured by an administrator like a NerdGram connection.
+
+## Future ideas (not committed)
+
+Ideas that may or may not be built, in no order:
+
+- API tokens for scripts, so they need not sign in with a password. See [HTTP API](api.md).
+- An in-app documentation viewer, as in NerdGram.
+- Sign-in through LDAP or single sign-on.
+- Change history for a device: what changed between two scans.
+- Scan results by email or webhook when a device goes unreachable.
+- Import of targets from a file, or from another inventory.
+- Per-network choice of which NerdGram connections receive it.
+
+## What NerdPoll will not do
+
+- **Change devices or cloud resources.** NerdPoll reads. It never sets an SNMP value, runs a configuration command, or writes to a cloud API.
+- **Send data you did not ask it to.** No telemetry, no update check, no third-party services. Data goes only to consumers an administrator configured.
+- **Replace a monitoring system.** NerdPoll polls to discover and inventory, not to collect performance counters or raise alerts on thresholds.
+
+## Suggest something
+
+Open an issue or a discussion in the repository. Say what you want to do and why; leave out real addresses, host names, and credentials.
+
+## See also
+
+- [Releases](releases.md)
+- [FAQ](faq.md)
+- [Developing](developing.md)

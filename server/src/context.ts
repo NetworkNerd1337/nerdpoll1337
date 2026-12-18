@@ -1,0 +1,65 @@
+import { AuditLog } from "./audit.js";
+import type { AppConfig } from "./config.js";
+import { ConsumerStore } from "./consumers/store.js";
+import { CredentialStore } from "./credentials/store.js";
+import type { Database } from "./db/database.js";
+import { DeviceStore } from "./devices/store.js";
+import { DiscoveryService } from "./discovery/service.js";
+import { netSnmpFactory, type SnmpClientFactory } from "./discovery/snmp.js";
+import { ssh2Runner, type SshRunner } from "./discovery/ssh.js";
+import { MibService } from "./mibs/store.js";
+import { NetworkStore } from "./networks/store.js";
+import { ScanRunStore } from "./scans/store.js";
+import type { SecretBox } from "./security/secretBox.js";
+import { SessionStore } from "./security/sessions.js";
+import { SettingsStore } from "./settings/store.js";
+import { UserStore } from "./users/store.js";
+
+/** Everything a route needs, built once at start. */
+export type AppContext = {
+  config: AppConfig;
+  db: Database;
+  box: SecretBox;
+  users: UserStore;
+  sessions: SessionStore;
+  audit: AuditLog;
+  credentials: CredentialStore;
+  mibs: MibService;
+  networks: NetworkStore;
+  scans: ScanRunStore;
+  devices: DeviceStore;
+  settings: SettingsStore;
+  consumers: ConsumerStore;
+  discovery: DiscoveryService;
+};
+
+export function createContext(
+  config: AppConfig,
+  db: Database,
+  box: SecretBox,
+  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner } = {},
+): AppContext {
+  const users = new UserStore(db, box);
+  const sessions = new SessionStore(db, config);
+  const audit = new AuditLog(db);
+  const credentials = new CredentialStore(db, box);
+  const mibs = new MibService(db);
+  mibs.reload();
+  const networks = new NetworkStore(db);
+  const scans = new ScanRunStore(db);
+  const devices = new DeviceStore(db);
+  const settings = new SettingsStore(db);
+  const consumers = new ConsumerStore(db, box, networks, devices);
+  const discovery = new DiscoveryService({
+    networks,
+    scans,
+    devices,
+    credentials,
+    mibs,
+    settings,
+    snmpFactory: seams.snmpFactory ?? netSnmpFactory,
+    sshRunner: seams.sshRunner ?? ssh2Runner,
+    onScanFinished: (run) => (run.status === "completed" ? consumers.afterScan(run.network_id) : undefined),
+  });
+  return { config, db, box, users, sessions, audit, credentials, mibs, networks, scans, devices, settings, consumers, discovery };
+}

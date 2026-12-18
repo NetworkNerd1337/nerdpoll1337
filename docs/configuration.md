@@ -1,0 +1,149 @@
+# Configuration
+
+Every environment variable, the settings an administrator changes in the app, logging, and remote access.
+
+[Back to the documentation index](README.md)
+
+## Contents
+
+- [Where settings live](#where-settings-live)
+- [Environment variables](#environment-variables)
+  - [Setting a variable](#setting-a-variable)
+- [Settings in the app](#settings-in-the-app)
+- [Port and listen address](#port-and-listen-address)
+- [Remote access](#remote-access)
+  - [Caddy](#caddy)
+  - [nginx](#nginx)
+- [Logging](#logging)
+
+## Where settings live
+
+| Kind | Where | When it applies |
+| --- | --- | --- |
+| How NerdPoll runs: port, data folder, keys, cookies, sessions | Environment variables | At start. Restart after a change. |
+| How scans behave, NerdGram connections | **Settings & NerdGram** in the app, stored in the database | At once |
+| Networks, credentials, users, MIBs | Their pages in the app, stored in the database | At once |
+
+## Environment variables
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `PORT` | `8790` | The HTTP port, 1 to 65535. |
+| `HOST` | `127.0.0.1` (`0.0.0.0` in the image) | The address to listen on. See [Port and listen address](#port-and-listen-address). |
+| `NERDPOLL_DATA_DIR` | `data/` in the project folder (`/data` in the image) | The database, the secret key, and the first-start password file. A relative path is relative to the folder NerdPoll starts in. See [Data and backups](data-and-backups.md). |
+| `NERDPOLL_SECRET_KEY` | unset | The key that encrypts stored credentials: 64 hex characters, or base64 of 32 bytes. Unset: NerdPoll creates `secret.key` in the data folder. See [The encryption key](data-and-backups.md#the-encryption-key). |
+| `NERDPOLL_ADMIN_PASSWORD` | unset | The built-in admin's password at first start, and after a reset. Must meet the [password rules](users.md#passwords). Unset: a random one is written to `initial-admin-password.txt`. |
+| `NERDPOLL_RESET_ADMIN` | unset | Any new value resets the built-in admin at the next start. Each value works once. See [Locked out](install.md#locked-out-of-the-admin-account). |
+| `NERDPOLL_COOKIE_SECURE` | `auto` | `auto`: mark the session cookie `Secure` when the request came over HTTPS. `true` or `always`: always. `false` or `never`: never. |
+| `NERDPOLL_TRUST_PROXY` | `false` | Trust `X-Forwarded-*` headers. A number is how many proxy hops to trust (`1` for one reverse proxy). `true` trusts every hop. Other values are passed to Express as its `trust proxy` setting, such as `loopback` or a comma-separated list of proxy addresses. |
+| `NERDPOLL_SESSION_IDLE_MINUTES` | `30` | Sign out after this long without activity, 5 to 1440. |
+| `NERDPOLL_SESSION_MAX_HOURS` | `12` | Sign out after this long in any case, 1 to 720. |
+| `NERDPOLL_SCHEDULER` | on | `off` stops scheduled scans. On-demand scans still run. |
+| `NERDPOLL_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error`. See [Logging](#logging). |
+| `NODE_OPTIONS` | unset | Set `--openssl-legacy-provider` only if a device needs SNMPv3 DES privacy. Prefer AES. |
+
+An empty value counts as unset. A number outside its range stops NerdPoll at start with a message that names the value and the range.
+
+The image also sets `NERDPOLL_INSTALL=docker` and `NERDPOLL_COMMIT` (the git commit it was built from, when given at build time). They only change what `/api/health` and `/api/about` report. Do not set them yourself.
+
+### Setting a variable
+
+- **Node.js in a terminal**: put it before the command, `PORT=8800 npm start`, or `export` it first.
+- **systemd**: an `Environment=` line in the unit, or an `EnvironmentFile=`. See [Run it as a service](install.md#run-it-as-a-service).
+- **Docker Compose**: `compose.yaml` passes `NERDPOLL_ADMIN_PASSWORD`, `NERDPOLL_SECRET_KEY`, `NERDPOLL_COOKIE_SECURE`, `NERDPOLL_TRUST_PROXY`, and `NERDPOLL_RESET_ADMIN` from your shell or a `.env` file next to it. Add others in a `compose.override.yaml`. See [Set options for the container](install.md#set-options-for-the-container).
+
+Keep `NERDPOLL_SECRET_KEY` and `NERDPOLL_ADMIN_PASSWORD` out of shell history and world-readable files. A `.env` file should be readable by its owner only (`chmod 600 .env`).
+
+## Settings in the app
+
+Administrators change these on **Settings & NerdGram**. They are stored in the database and apply at once.
+
+| Setting | Default | Range | What it does |
+| --- | --- | --- | --- |
+| **Scans at the same time** | 2 | 1 to 8 | More scans wait in a queue. |
+| **Scan history kept per network** | 50 | 5 to 1000 | Older runs and their logs are deleted. |
+| **Let viewers (non-admin users) start and cancel scans** | Off | | Viewers still cannot change networks or credentials. |
+
+NerdGram connections are on the same page. See [Sending diagrams to NerdGram](nerdgram.md).
+
+Each network has its own SNMP timeout, retries, hosts at once, SSH, crawl, and schedule. See [Define a network](discovery.md#2-define-a-network).
+
+## Port and listen address
+
+NerdPoll serves the web UI and the API on one port.
+
+- **From source**, it listens on `127.0.0.1:8790`, so only this machine can reach it. That is the safe default.
+- **In Docker**, it listens on `0.0.0.0:8790` inside the container, and `compose.yaml` publishes it on `127.0.0.1:8790` on the host. To change the host port, change the left side of `ports:` (for example `"127.0.0.1:8800:8790"`). Leave `HOST` and `PORT` inside the container as they are.
+
+To let other machines reach NerdPoll, use a reverse proxy with TLS (below). Setting `HOST=0.0.0.0`, or publishing the container port on every interface, also works on a network you trust, but then sign-in and session cookies cross the network without encryption.
+
+## Remote access
+
+NerdPoll has its own sign-in, but it should still not face the internet directly. Put it behind a reverse proxy that terminates TLS, keep NerdPoll on `127.0.0.1`, and set:
+
+```text
+NERDPOLL_COOKIE_SECURE=true
+NERDPOLL_TRUST_PROXY=1
+```
+
+The proxy must:
+
+- pass the host name the browser used, including any port, as `Host` or as `X-Forwarded-Host`. NerdPoll compares the browser's `Origin` with it and refuses a change request from a different host with `Cross-site requests are not allowed.` `X-Forwarded-Host` is read only when `NERDPOLL_TRUST_PROXY` is set;
+- set `X-Forwarded-Proto`, so NerdPoll knows the request came over HTTPS;
+- set `X-Forwarded-For`, so the audit log and the sign-in rate limit see the real client address.
+
+Request bodies are at most 3 MB (a large MIB import is the biggest). Make sure the proxy allows that.
+
+### Caddy
+
+Caddy gets a certificate on its own and passes `Host` and the `X-Forwarded-*` headers by default:
+
+```text
+nerdpoll.example.com {
+    reverse_proxy 127.0.0.1:8790
+}
+```
+
+### nginx
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name nerdpoll.example.com;
+
+    ssl_certificate     /etc/ssl/certs/nerdpoll.example.com.pem;
+    ssl_certificate_key /etc/ssl/private/nerdpoll.example.com.key;
+
+    client_max_body_size 4m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8790;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+}
+```
+
+Use `$http_host`, not `$host`: `$host` drops the port, and a site on a port other than 443 would then fail the origin check.
+
+## Logging
+
+NerdPoll writes one JSON object per line: `time`, `level`, `msg`, and fields. `info` and `debug` go to standard output, `warn` and `error` to standard error.
+
+```json
+{"time":"2026-12-18T09:59:50.120Z","level":"info","msg":"NerdPoll1337 is listening","host":"127.0.0.1","port":8790,"version":"0.1.0","install":"node"}
+```
+
+- With Docker: `docker compose logs nerdpoll`.
+- With systemd: `journalctl -u nerdpoll`.
+
+Any field whose name looks like a secret (password, token, community, key, cookie, code) is replaced with `[redacted]` before it is written, and error messages never include a secret, a stack trace, or a file path. Scan details are in each scan's log in the app, not in the process log. Sign-ins and changes are in the [audit log](users.md#audit-log).
+
+## See also
+
+- [Install](install.md)
+- [Data and backups](data-and-backups.md)
+- [Security](security.md#running-it-safely)
+- [Troubleshooting](troubleshooting.md)

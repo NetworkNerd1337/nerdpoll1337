@@ -1,0 +1,49 @@
+# Dependencies and build output
+e2e/test-results/
+e2e/playwright-report/
+e2e/.auth/
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+dist/
+build/
+coverage/
+.cache/
+*.tgz
+
+# Local NerdPoll data: the database, its secret key, and the one-time admin
+# password file. The default data directory is ./data.
+/data/
+*.db
+*.db-wal
+*.db-shm
+secret.key
+initial-admin-password.txt
+
+# Local secrets and credentials. NerdPoll handles device and cloud credentials;
+# none of them belong in git.
+.env
+.env.*
+!.env.example
+.npmrc
+# The committed .npmrc files hold install settings only (ignore-scripts and
+# friends). A personal one with a registry token must never be committed.
+!/.npmrc
+!/server/.npmrc
+!/client/.npmrc
+!/e2e/.npmrc
+*.pem
+*.key
+*.pfx
+*.p12
+credentials*.json
+*service-account*.json
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+*.log
+.idea/
+.vscode/

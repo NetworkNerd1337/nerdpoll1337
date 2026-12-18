@@ -1,0 +1,73 @@
+import { isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+/** server/src or server/dist -> repository root. */
+export const REPO_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+
+export type AppConfig = {
+  host: string;
+  port: number;
+  dataDir: string;
+  /** Hex or base64 32-byte key. When unset, `<data>/secret.key` is used, created on first start. */
+  secretKey: string | undefined;
+  /** First-start password for the built-in admin. When unset, a random one is written to a file. */
+  initialAdminPassword: string | undefined;
+  /** Mark the session cookie Secure. "auto" sets it when the request arrived over HTTPS. */
+  cookieSecure: "auto" | "always" | "never";
+  /** Express trust proxy setting, so req.ip and req.secure follow X-Forwarded-*. */
+  trustProxy: boolean | number | string;
+  sessionIdleMinutes: number;
+  sessionMaxHours: number;
+  /** Start the scan scheduler. Tests turn it off. */
+  scheduler: boolean;
+  clientDist: string;
+  version: string;
+  commit: string;
+  install: "docker" | "node";
+};
+
+function intFrom(value: string | undefined, fallback: number, min: number, max: number): number {
+  if (value === undefined || value.trim() === "") return fallback;
+  const parsed = Number.parseInt(value, 10);
+  if (!Number.isFinite(parsed) || parsed < min || parsed > max) {
+    throw new Error(`Configuration value ${value} must be a whole number from ${min} to ${max}.`);
+  }
+  return parsed;
+}
+
+function trustProxyFrom(value: string | undefined): boolean | number | string {
+  if (value === undefined || value.trim() === "" || value === "false") return false;
+  if (value === "true") return true;
+  if (/^\d+$/.test(value)) return Number.parseInt(value, 10);
+  return value;
+}
+
+function cookieSecureFrom(value: string | undefined): AppConfig["cookieSecure"] {
+  if (value === "true" || value === "always") return "always";
+  if (value === "false" || value === "never") return "never";
+  return "auto";
+}
+
+function blankToUndefined(value: string | undefined): string | undefined {
+  return value === undefined || value.trim() === "" ? undefined : value;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = "0.0.0"): AppConfig {
+  const rawData = blankToUndefined(env.NERDPOLL_DATA_DIR) ?? join(REPO_ROOT, "data");
+  return {
+    host: blankToUndefined(env.HOST) ?? "127.0.0.1",
+    port: intFrom(env.PORT, 8790, 1, 65535),
+    dataDir: isAbsolute(rawData) ? rawData : resolve(process.cwd(), rawData),
+    secretKey: blankToUndefined(env.NERDPOLL_SECRET_KEY),
+    initialAdminPassword: blankToUndefined(env.NERDPOLL_ADMIN_PASSWORD),
+    cookieSecure: cookieSecureFrom(env.NERDPOLL_COOKIE_SECURE),
+    trustProxy: trustProxyFrom(env.NERDPOLL_TRUST_PROXY),
+    sessionIdleMinutes: intFrom(env.NERDPOLL_SESSION_IDLE_MINUTES, 30, 5, 1440),
+    sessionMaxHours: intFrom(env.NERDPOLL_SESSION_MAX_HOURS, 12, 1, 720),
+    scheduler: env.NERDPOLL_SCHEDULER !== "off",
+    clientDist: join(REPO_ROOT, "client", "dist"),
+    version: blankToUndefined(env.NERDPOLL_VERSION) ?? version,
+    commit: blankToUndefined(env.NERDPOLL_COMMIT) ?? "",
+    install: env.NERDPOLL_INSTALL === "docker" ? "docker" : "node",
+  };
+}

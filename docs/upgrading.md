@@ -1,0 +1,126 @@
+# Upgrading
+
+How to move an install to a newer NerdPoll, and back again if you need to.
+
+[Back to the documentation index](README.md)
+
+## Contents
+
+- [Before you upgrade](#before-you-upgrade)
+- [Upgrade a Docker install](#upgrade-a-docker-install)
+- [Upgrade a Node.js install](#upgrade-a-nodejs-install)
+- [After the upgrade](#after-the-upgrade)
+- [What happens to your data](#what-happens-to-your-data)
+- [Roll back](#roll-back)
+- [Upgrade Node.js](#upgrade-nodejs)
+- [Notes for each version](#notes-for-each-version)
+- [See also](#see-also)
+
+## Before you upgrade
+
+1. Read the `## Unreleased` section, or the release you are moving to, in the [changelog](../CHANGELOG.md). Bullets that start with **Upgrade:** need action from you.
+2. Make a backup of the data folder, including the key. The [offline backup](data-and-backups.md#offline-backup) is the simplest, since you stop NerdPoll for the upgrade anyway.
+3. Pick a quiet time. Stopping NerdPoll fails any scan that is running, and cancels queued ones; scheduled scans that fall due while it is stopped run at the next scheduler check after it starts.
+
+No release has been published yet, so an upgrade today means moving your checkout to a newer commit of `main`. When releases exist, you can check out a release tag instead; see [Releases](releases.md).
+
+## Upgrade a Docker install
+
+From the folder with `compose.yaml`:
+
+```bash
+git pull --ff-only
+```
+
+```bash
+docker compose up -d --build
+```
+
+Compose builds the new image, replaces the container, and keeps the `nerdpoll-data` volume. If you changed `compose.yaml` yourself, `git pull` may stop with a conflict; keep your own settings in `compose.override.yaml` and a `.env` file instead, so the shipped file can change freely. See [Set options for the container](install.md#set-options-for-the-container).
+
+Old images stay on disk. Remove unused ones when you are sure you do not need to go back:
+
+```bash
+docker image prune
+```
+
+## Upgrade a Node.js install
+
+With the systemd service from [Install](install.md#run-it-as-a-service):
+
+```bash
+sudo systemctl stop nerdpoll
+```
+
+```bash
+cd /opt/nerdpoll1337
+```
+
+```bash
+sudo git pull --ff-only
+```
+
+```bash
+sudo npm ci --prefix server
+```
+
+```bash
+sudo npm ci --prefix client
+```
+
+```bash
+sudo npm run build
+```
+
+```bash
+sudo systemctl start nerdpoll
+```
+
+If you run NerdPoll from a checkout in a terminal, do the same without `sudo` and without systemd: stop it, pull, run both `npm ci` commands and `npm run build`, then `npm start`.
+
+Always use `npm ci`, not `npm install`. `npm ci` installs exactly what the lockfiles name, which is what was tested.
+
+## After the upgrade
+
+- Check the version and that the server answers:
+
+  ```bash
+  curl -s http://127.0.0.1:8790/api/health
+  ```
+
+- Watch the log for warnings: `journalctl -u nerdpoll -f`, or `docker compose logs -f nerdpoll`.
+- Sign in and reload the page once, so the browser loads the new web app.
+- Run a scan of a small network and a NerdGram **Test**.
+
+## What happens to your data
+
+The data folder is never replaced. At start, NerdPoll checks which database changes (migrations) it has applied, and applies any new ones in order, each in one transaction. If one fails, NerdPoll stops with an error and the database stays as it was before that migration.
+
+Migrations only go forward. An older NerdPoll does not know how to undo a newer one, which is why rolling back means restoring a backup.
+
+The encryption key, users, sessions, settings, credentials, networks, and inventory carry over. Sessions stay valid, so people stay signed in.
+
+## Roll back
+
+1. Stop NerdPoll.
+2. Move the checkout back: `git checkout <commit-or-tag>` (`git log` shows the commits; the one you came from is in `git reflog`).
+3. Rebuild: for Docker `docker compose up -d --build` after step 4; for Node.js both `npm ci` commands and `npm run build`.
+4. [Restore](data-and-backups.md#restore) the backup you made before the upgrade. Do not start the old version on a database that a newer one has changed.
+5. Start NerdPoll.
+
+Anything that changed after the backup, such as scans and new devices, is lost. Run the scans again.
+
+## Upgrade Node.js
+
+For a Node.js install you can move to a newer Node.js LTS at any time, as long as it is 22.13 or later. NerdPoll has no native add-ons, so nothing needs rebuilding: stop NerdPoll, upgrade Node.js with your package manager (for NodeSource, run the setup script for the new major line, then `sudo apt-get install -y nodejs`), and start NerdPoll again. The Docker image carries its own Node.js and changes it only through a NerdPoll update.
+
+## Notes for each version
+
+No release has been published yet, so there are no version-specific steps. When a release needs action from you, its notes appear here and as **Upgrade:** bullets in the [changelog](../CHANGELOG.md).
+
+## See also
+
+- [Releases](releases.md)
+- [Data and backups](data-and-backups.md)
+- [Install](install.md)
+- [Troubleshooting](troubleshooting.md)

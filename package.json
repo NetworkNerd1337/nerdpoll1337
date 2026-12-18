@@ -1,0 +1,21 @@
+{
+  "name": "nerdpoll1337",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Network discovery and polling engine by NetworkNerd1337",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13.0",
+    "npm": ">=10"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "npm run build --prefix client && npm run build --prefix server",
+    "start": "npm run start --prefix server",
+    "lint": "npm run lint --prefix client && npm run lint --prefix server",
+    "typecheck": "npm run typecheck --prefix server && npm run typecheck --prefix client",
+    "test": "npm test --prefix server && npm test --prefix client",
+    "check": "node scripts/check-supply-chain.mjs && node scripts/check-repo.mjs && node scripts/check-routes.mjs && node scripts/check-acceptance.mjs",
+    "e2e": "npm test --prefix e2e"
+  }
+}

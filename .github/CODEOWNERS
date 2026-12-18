@@ -1,0 +1,27 @@
+# Workflow, supply-chain, container, and package-manifest changes need the maintainer.
+# A ruleset has to require a review from code owners before this file is enforced.
+
+/.github/ @NetworkNerd1337
+/scripts/allowed-dependencies.json @NetworkNerd1337
+/scripts/check-supply-chain.mjs @NetworkNerd1337
+/AGENTS.md @NetworkNerd1337
+/CLAUDE.md @NetworkNerd1337
+
+# The approved stack: manifests, lockfiles, and install settings.
+/package.json @NetworkNerd1337
+/.npmrc @NetworkNerd1337
+/server/package.json @NetworkNerd1337
+/server/package-lock.json @NetworkNerd1337
+/server/.npmrc @NetworkNerd1337
+/client/package.json @NetworkNerd1337
+/client/package-lock.json @NetworkNerd1337
+/client/.npmrc @NetworkNerd1337
+
+# The container image and how it runs.
+/Dockerfile @NetworkNerd1337
+/.dockerignore @NetworkNerd1337
+/compose.yaml @NetworkNerd1337
+
+# Secret storage, sign-in, and sessions.
+/server/src/security/ @NetworkNerd1337
+/server/src/auth/ @NetworkNerd1337

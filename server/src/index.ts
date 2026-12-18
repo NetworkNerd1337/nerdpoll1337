@@ -1,0 +1,87 @@
+import { accessSync, chmodSync, constants, mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { createApp } from "./app.js";
+import { loadConfig, REPO_ROOT } from "./config.js";
+import { createContext } from "./context.js";
+import { openDataDatabase } from "./db/database.js";
+import { errorSummary } from "./http.js";
+import { logger } from "./logger.js";
+import { startScheduler } from "./scheduler.js";
+import { resetAdminIfRequested } from "./users/recovery.js";
+import { loadMasterKey, SecretBox } from "./security/secretBox.js";
+
+function packageVersion(): string {
+  try {
+    const pkg = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")) as { version?: string };
+    return pkg.version ?? "0.0.0";
+  } catch {
+    return "0.0.0";
+  }
+}
+
+async function main(): Promise<void> {
+  const config = loadConfig(process.env, packageVersion());
+  try {
+    mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
+    accessSync(config.dataDir, constants.W_OK);
+  } catch {
+    throw new Error(
+      config.install === "docker"
+        ? "The data directory is not writable. A bind mount must be owned by uid 1001 (sudo chown -R 1001:1001 <dir>), or use a named volume."
+        : "The data directory is not writable by the user running NerdPoll. Set NERDPOLL_DATA_DIR to a directory this user owns.",
+    );
+  }
+  try {
+    chmodSync(config.dataDir, 0o700);
+  } catch {
+    // A mounted volume may not allow chmod. The files inside are still 0600.
+  }
+
+  const box = new SecretBox(loadMasterKey(config.dataDir, config.secretKey));
+  const db = openDataDatabase(config.dataDir);
+  const ctx = createContext(config, db, box);
+
+  const interrupted = ctx.scans.failInterrupted();
+  if (interrupted > 0) logger.warn("Marked scans interrupted by the last shutdown as failed", { count: interrupted });
+  await ctx.users.ensureBuiltinAdmin(config.dataDir, config.initialAdminPassword);
+  await resetAdminIfRequested(ctx, process.env.NERDPOLL_RESET_ADMIN);
+
+  const stopScheduler = config.scheduler ? startScheduler(ctx) : () => undefined;
+  const app = createApp(ctx);
+  // Express 5 also calls this on a listen error; the "error" handler below reports that.
+  const server = app.listen(config.port, config.host, (error) => {
+    if (error) return;
+    logger.info("NerdPoll1337 is listening", { host: config.host, port: config.port, version: config.version, install: config.install });
+  });
+  server.on("error", (error) => {
+    logger.error("The HTTP server failed", { error: errorSummary(error) });
+    process.exit(1);
+  });
+
+  let stopping = false;
+  const shutdown = (signal: string) => {
+    if (stopping) return;
+    stopping = true;
+    logger.info("Shutting down", { signal });
+    stopScheduler();
+    const force = setTimeout(() => process.exit(1), 15000);
+    force.unref();
+    server.close(() => {
+      void ctx.discovery
+        .stop()
+        .catch(() => undefined)
+        .finally(() => {
+          db.close();
+          process.exit(0);
+        });
+    });
+    server.closeAllConnections?.();
+  };
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
+}
+
+main().catch((error: unknown) => {
+  logger.error("NerdPoll1337 could not start", { error: errorSummary(error) });
+  process.exit(1);
+});

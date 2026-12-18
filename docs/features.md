@@ -1,0 +1,275 @@
+# Features
+
+A tour of every screen in NerdPoll, what it shows, and who can use it.
+
+[Back to the documentation index](README.md)
+
+## Contents
+
+- [Landing page and sign-in](#landing-page-and-sign-in)
+- [The menu](#the-menu)
+  - [Appearance](#appearance)
+  - [Small screens](#small-screens)
+- [Dashboard](#dashboard)
+- [Devices](#devices)
+  - [Search, filters, and sorting](#search-filters-and-sorting)
+  - [Export CSV](#export-csv)
+- [Device details](#device-details)
+- [Networks](#networks)
+- [Scans](#scans)
+  - [Scan details](#scan-details)
+- [Credentials](#credentials)
+- [MIBs and vendors](#mibs-and-vendors)
+- [Settings and NerdGram](#settings-and-nerdgram)
+- [Users](#users)
+- [Audit log](#audit-log)
+- [Your profile](#your-profile)
+- [Who can use what](#who-can-use-what)
+
+## Landing page and sign-in
+
+Everyone who is not signed in sees the landing page: what NerdPoll does, and the sign-in form. There is no self-registration. An administrator creates every account.
+
+![The landing page: the NetworkNerd1337 mascot, the headline, four feature cards, and the sign-in form.](images/landing.png)
+
+1. Enter your **Username** and **Password**, then **Sign in**.
+2. If your account has two-factor sign-in, NerdPoll asks for the six-digit **Authentication code** from your app, or one of your recovery codes. Choose **Verify**.
+3. If an administrator set a temporary password for you, or this is the built-in admin's first sign-in, NerdPoll asks you to **Choose a new password** before anything else.
+
+A failed sign-in always says `Sign-in failed. Check the username and password, or ask an administrator.` It never says which part was wrong. See [Users, roles, and sign-in](users.md).
+
+## The menu
+
+The menu on the left has two groups.
+
+| Item | What it opens | Who sees it |
+| --- | --- | --- |
+| **Dashboard** | Totals, the first page of devices, recent scans, vendors, and NerdGram status | Everyone |
+| **Devices** | The full device inventory | Everyone |
+| **Networks** | The networks NerdPoll scans | Everyone |
+| **Scans** | Every scan, with progress and logs | Everyone |
+| **Credentials** | SNMP and SSH credential sets | Everyone. Viewers see names and kinds only. |
+| **MIBs & vendors** | OID lookup, loaded MIBs, MIB import, vendor identification | Everyone |
+| **Settings & NerdGram** | NerdGram connections and scan settings | Administrators |
+| **Users** | User accounts | Administrators |
+| **Audit log** | Who did what | Administrators |
+
+At the bottom are your name and role, which open [your profile](#your-profile), the appearance switch, and **Sign out**.
+
+### Appearance
+
+**Light**, **Dark**, or **Auto** (follow the operating system). The choice is kept in this browser and also applies to the landing page.
+
+![Your profile in the dark theme.](images/profile-dark.png)
+
+### Small screens
+
+On a phone or a narrow window the menu folds into a **Menu** button at the top. It closes when you choose a page, tap outside it, or press Escape.
+
+## Dashboard
+
+The dashboard greets you by first name and answers "what has NerdPoll found, and what is it doing now". It refreshes every 10 seconds.
+
+![The dashboard: device counts, then the discovered-devices table with search and filters.](images/dashboard.png)
+
+- **Counts**: **Devices discovered**, **Answering**, **Unreachable** (red when not zero), **New in 24 hours**, **Networks** with how many are scheduled, and **Scans running**.
+- **Discovered devices**: the same table as [Devices](#devices), 10 rows to a page. **Open device inventory** goes to the full page.
+- **Recent scans**: the last eight runs, with their status, how many devices answered, and when. Select one to open it.
+- **Vendors** and **Platforms**: how many devices of each.
+- **NerdGram**: each connection, whether it is on, and when it last synced and how that went.
+
+Before any network exists, a banner says what to do first: add a credential, define a network, then scan.
+
+## Devices
+
+**Devices** is the whole inventory: every device NerdPoll has discovered on any network, 25 to a page by default.
+
+![The Devices page: search, status, vendor, and network filters, Export CSV, and the sortable table.](images/devices.png)
+
+Each row shows the device name (and its role under it), **Management IP**, **Status** (`up` or `unreachable`), **Vendor**, **Platform** with the OS version under it, **Model**, **Network**, and **Last seen**. The model falls back to the product name from an imported MIB when the device does not report one.
+
+The table refreshes every 15 seconds, so a running scan fills it as you watch.
+
+### Search, filters, and sorting
+
+- **Search** matches name, IP address, vendor, platform, model, and serial number.
+- **Any status**, **Any vendor**, and **Any network** narrow the list.
+- Select a column heading to sort by it. Select it again to reverse. **Last seen** sorts newest first. IP addresses sort numerically.
+- The pager at the bottom moves between pages and sets the page size.
+
+### Export CSV
+
+**Export CSV** downloads `nerdpoll-devices.csv` with every device that matches the current search and filters, not just the page on screen. The columns are `name`, `managementIp`, `status`, `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site`, `networkName`, `sysLocation`, and `lastSeenAt`.
+
+A cell that starts with `=`, `+`, `-`, or `@` gets a leading `'`, so a spreadsheet does not run it as a formula. Each export is recorded in the audit log.
+
+## Device details
+
+Select a device for everything NerdPoll knows about it.
+
+![A device's page: identity, polling details, neighbors with links to known devices, and interfaces.](images/device-detail.png)
+
+- **Identity**: sysName, vendor, platform, version, model, serial, sysObjectID (with its MIB name when known), role, site, location, and contact.
+- **Polling**: the network, the SNMP version and credential that answered, uptime, when the device was first seen, last answered, and last polled, and the pinned SSH host key. **sysDescr** opens the device's full description.
+- **Neighbors**: CDP and LLDP neighbors, with the local and remote interfaces, the neighbor's address and platform, and how it was learned (`LLDP · SNMP`, `CDP · SSH`, and so on). A neighbor that NerdPoll also polled links to its page.
+- **Interfaces**: index, name, description, status, speed, IPv4 addresses, and MAC. **Only up or addressed** hides the rest.
+
+Administrators can also:
+
+- **Edit role & site**. The role sets the device's shape in NerdGram. Suggestions are router, switch, firewall, wireless, server, phone, and host, or type your own. A later scan keeps what you set.
+- **Forget host key**, when a device's SSH host key changed for a known reason. See [SSH](discovery.md#ssh-neighbor-collection).
+- **Delete** the device. It comes back if a later scan finds it again.
+
+## Networks
+
+**Networks** lists the address ranges NerdPoll scans, with each network's targets, schedule, device count, and last scan.
+
+![The Networks page with two networks, their schedules, device counts, and last scans.](images/networks.png)
+
+- **Scan now** starts a scan and opens it. If that network is already scanning, you go to the running scan instead.
+- **Add network**, **Edit**, and **Delete** are for administrators. Deleting a network stops its scan if one is running. Its devices stay in the inventory, without a network.
+
+The network form has the targets, the credentials to try, SNMP timing, SSH neighbor collection, neighbor crawling, and the schedule. As you type targets, it shows how many addresses they add up to.
+
+![The network form: name, site, description, targets, exclusions, and the SNMP credentials to try.](images/network-form.png)
+
+![The rest of the network form: SNMP timing, SSH neighbor collection, neighbor crawl, and the schedule.](images/network-form-options.png)
+
+Every field is explained in [Discovering networks](discovery.md#2-define-a-network).
+
+## Scans
+
+**Scans** lists every scan, newest first: the network, the status, progress, how many devices answered and how many were new, when it started, and who or what started it (a user name, or **Schedule**). Filter by network at the top. It refreshes every 4 seconds.
+
+![The Scans page: each run's status, progress, devices found, start time, and trigger.](images/scans.png)
+
+A scan's status is one of:
+
+| Status | Meaning |
+| --- | --- |
+| `queued` | Waiting for a free slot. See **Scans at the same time** in [Settings](#settings-and-nerdgram). |
+| `running` | Probing addresses now. |
+| `completed` | Finished. Devices that did not answer are marked unreachable. |
+| `failed` | Stopped by an error, such as a network with no usable credential, or NerdPoll restarting mid-scan. The scan's page says why. |
+| `cancelled` | Stopped by a user, or by NerdPoll shutting down before it started. |
+
+### Scan details
+
+Open a scan for its counters (**Addresses probed**, **Devices answered**, **New devices**) and its log. While it runs, the log updates every 2 seconds, and **Cancel scan** stops it after you confirm. Devices it already found are kept. When it is done, **Scan again** starts a new scan of the same network and opens its page.
+
+![A finished scan's page: counters and the log.](images/scan-detail.png)
+
+The log names each device that answered, with its platform and how many interfaces and neighbors it has. It also lists names that did not resolve, credentials that failed for a reason other than silence, SSH results, neighbors followed by the crawl, neighbors the crawl did not follow because they are outside its scope or excluded, and devices marked unreachable. It never contains a secret.
+
+Administrators can always start and cancel scans. Viewers can when **Settings & NerdGram** allows it.
+
+## Credentials
+
+**Credentials** holds the SNMP communities, SNMPv3 users, and SSH logins that networks use.
+
+![The Credentials page: an SNMPv2c, an SNMPv3, and an SSH credential, with what is stored and which networks use each.](images/credentials.png)
+
+- **Add SNMP v2c**, **Add SNMP v3**, and **Add SSH** open the form for that kind. A credential's kind cannot change later.
+- Each row shows the kind, what is stored (for example `Community stored`), and which networks use it.
+- **Test** tries the credential against one device you name, now. **Edit** changes it. **Delete** removes it, once no network uses it.
+
+![Editing an SNMPv3 credential. The passphrase fields say Stored. Leave empty to keep it.](images/credential-snmpv3.png)
+
+Secrets are encrypted the moment you save them and never shown again. An edit form shows `Stored. Leave empty to keep it.` in a secret field. Type a new value to replace it.
+
+Viewers see each credential's name, kind, and description, never the details. See [Add credentials](discovery.md#1-add-credentials) and [Stored credentials](security.md#stored-credentials).
+
+## MIBs and vendors
+
+**MIBs & vendors** has four parts.
+
+![The MIBs & vendors page: OID lookup, loaded modules, an imported product MIB, and the vendor table.](images/mibs.png)
+
+- **OID lookup**: type an OID (`1.3.6.1.2.1.31.1.1.1.1`) or a name (`ifName`, `sysName.0`, or `IF-MIB::ifName`) and choose **Translate**. A name without its module is looked up in every loaded module.
+- **Loaded modules**: the built-in standard MIBs and every MIB you imported.
+- **Imported MIBs**: each imported module with its file, object count, the modules it imports, its status, and who imported it when. Anyone signed in can open **Source** to see the file. Administrators can **Import MIB files** (several at once) and **Delete**.
+- **Vendor identification**: the IANA enterprise numbers NerdPoll knows, with a **Filter**.
+
+See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-platform).
+
+## Settings and NerdGram
+
+**Settings & NerdGram** is for administrators. It has two cards.
+
+![The Settings page: a NerdGram connection with Test, Sync now, Edit, and Delete, and the Scanning settings.](images/settings.png)
+
+**NerdGram connections**: where NerdPoll sends diagrams.
+
+- **Add NerdGram**, then **Test**, **Sync now**, **Edit**, and **Delete** on each connection. **Delete** asks first; diagrams already in NerdGram stay.
+- **Sync sends** chooses whether **Sync now** sends every network or one.
+- Pills show when a connection is **Off**, sends **Auto sync after scans**, or has **No token**.
+- After a sync, each network's result is listed with the path it was written to in NerdGram.
+- **Connecting to a NerdGram on another machine** explains NerdGram's host check.
+
+![The NerdGram connection form: name, address, API token, folder, diagram view, and the two switches.](images/nerdgram-form.png)
+
+The fields are in [Sending diagrams to NerdGram](nerdgram.md#2-add-the-connection-in-nerdpoll).
+
+**Scanning**:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **Scans at the same time** | 2 | 1 to 8. More scans wait in a queue. |
+| **Scan history kept per network** | 50 | 5 to 1000. Older runs and their logs are deleted. |
+| **Let viewers (non-admin users) start and cancel scans** | Off | Viewers still cannot change networks or credentials. |
+
+Choose **Save settings**. The settings take effect at once and are kept in the database.
+
+## Users
+
+**Users** is for administrators: every account, its role, contact details, security state, and last sign-in.
+
+![The Users page: the built-in admin, an administrator, and a viewer, with their 2FA and password states.](images/users.png)
+
+- **Add user** creates an account. **Edit** changes details, role, and **Disabled**.
+- **Unlock** appears for a locked account.
+- **Reset password** makes a one-time password, shown once in a banner, and signs the user out everywhere.
+- **Reset 2FA** turns off two-factor sign-in for a user who lost their phone.
+- **Delete** removes the account. It is not offered for the built-in admin or for yourself.
+
+Pills show **Built-in**, **Disabled**, **Locked**, **2FA on** or **2FA off**, and **Must change password**. See [Users, roles, and sign-in](users.md#managing-users).
+
+## Audit log
+
+**Audit log** is for administrators: who signed in, and who changed what, newest first.
+
+![The audit log: time, user, action, target, detail, and client address.](images/audit.png)
+
+Each entry has **When**, **User**, **Action** (such as `auth.login`, `network.update`, `scan.start`), **Target**, **Detail**, and the client **Address**. Search by action, user, or target. Secret values are never recorded. The list of what is recorded is in [Audit log](users.md#audit-log).
+
+## Your profile
+
+Open **Profile** from your name at the bottom of the menu.
+
+- **Details**: first name, last name, username, email address, phone number, and notes. **Save details**. The built-in admin's username cannot change.
+- **Password**: the current password and the new one twice. Your other sessions are signed out.
+- **Two-factor sign-in**: set it up or turn it off. See [Two-factor sign-in](users.md#two-factor-sign-in).
+- **Sessions**: every browser where you are signed in, with its address and times. **Sign out other sessions** ends all but this one.
+
+## Who can use what
+
+| | Administrator | Viewer |
+| --- | --- | --- |
+| Dashboard, devices, device details, CSV export | Yes | Yes |
+| Networks and scans, with their logs | Yes | View |
+| Start and cancel scans | Yes | Only if **Settings & NerdGram** allows it |
+| Credentials | Yes | Names and kinds only |
+| MIBs: lookup and browse | Yes | Yes |
+| MIBs: import and delete | Yes | No |
+| Add, change, or delete networks, credentials, devices | Yes | No |
+| Settings, NerdGram connections, users, audit log | Yes | No |
+| Own profile, password, and two-factor sign-in | Yes | Yes |
+
+The server enforces every rule in this table. The menu only hides what a role cannot use.
+
+## See also
+
+- [Getting started](getting-started.md)
+- [Discovering networks](discovery.md)
+- [Sending diagrams to NerdGram](nerdgram.md)
+- [Users, roles, and sign-in](users.md)

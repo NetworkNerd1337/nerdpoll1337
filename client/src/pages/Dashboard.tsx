@@ -1,0 +1,165 @@
+import { Link } from "react-router-dom";
+import { DeviceTable } from "../components/DeviceTable";
+import { Banner, Empty, PageHead, StatusPill } from "../components/ui";
+import { get } from "../lib/api";
+import { relativeTime } from "../lib/format";
+import { useSession } from "../lib/session";
+import type { Dashboard } from "../lib/types";
+import { useLoad } from "../lib/useLoad";
+
+function Bars({ rows }: { rows: { label: string; count: number }[] }) {
+  const max = Math.max(1, ...rows.map((row) => row.count));
+  if (rows.length === 0) return <Empty>Nothing discovered yet.</Empty>;
+  return (
+    <div className="bars">
+      {rows.map((row) => (
+        <div className="bar-row" key={row.label}>
+          <span>{row.label}</span>
+          <div className="bar-track" role="img" aria-label={`${row.label}: ${row.count}`}>
+            <div className="bar-fill" style={{ width: `${(row.count / max) * 100}%` }} />
+          </div>
+          <span className="mono">{row.count}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function DashboardPage() {
+  const { user, isAdmin } = useSession();
+  const { data, error } = useLoad(() => get<Dashboard>("/dashboard"), [], 10000);
+  const firstRun = data && data.networks === 0;
+  // The built-in admin starts as "Built-in Administrator": greet it by user name instead.
+  const greetName = user?.builtin && user.firstName === "Built-in" ? user.username : user?.firstName;
+
+  return (
+    <>
+      <PageHead title={`Hello${greetName ? `, ${greetName}` : ""}`} lead="What NerdPoll has discovered, and what it is doing now.">
+        <Link className="btn" to="/networks">
+          Networks
+        </Link>
+        <Link className="btn btn-primary" to="/scans">
+          Scans
+        </Link>
+      </PageHead>
+      <Banner>{error}</Banner>
+      {firstRun ? (
+        <Banner kind="info">
+          {isAdmin ? (
+            <>
+              Get started: add an SNMP credential on <Link to="/credentials">Credentials</Link>, define a network on{" "}
+              <Link to="/networks">Networks</Link>, then run a scan. Connect NerdGram under <Link to="/settings">Settings &amp; NerdGram</Link>.
+            </>
+          ) : (
+            "No networks are defined yet. An administrator sets them up."
+          )}
+        </Banner>
+      ) : null}
+      <div className="stats">
+        <div className="stat accent">
+          <strong>{data?.devices.total ?? "—"}</strong>
+          <span>Devices discovered</span>
+        </div>
+        <div className="stat">
+          <strong>{data?.devices.up ?? "—"}</strong>
+          <span>Answering</span>
+        </div>
+        <div className={`stat${data?.devices.unreachable ? " bad" : ""}`}>
+          <strong>{data?.devices.unreachable ?? "—"}</strong>
+          <span>Unreachable</span>
+        </div>
+        <div className="stat">
+          <strong>{data?.devices.newLast24h ?? "—"}</strong>
+          <span>New in 24 hours</span>
+        </div>
+        <div className="stat">
+          <strong>{data ? `${data.networks}` : "—"}</strong>
+          <span>Networks ({data?.scheduled ?? 0} scheduled)</span>
+        </div>
+        <div className="stat">
+          <strong>{data?.activeScans ?? "—"}</strong>
+          <span>Scans running</span>
+        </div>
+      </div>
+
+      <section className="card" aria-labelledby="devices-title">
+        <div className="card-head">
+          <h2 id="devices-title">Discovered devices</h2>
+          <Link to="/devices" className="btn btn-small">
+            Open device inventory
+          </Link>
+        </div>
+        <DeviceTable initialPageSize={10} />
+      </section>
+
+      <div className="grid-2 gap-top">
+        <section className="card">
+          <div className="card-head">
+            <h2>Recent scans</h2>
+            <Link to="/scans" className="btn btn-small">
+              All scans
+            </Link>
+          </div>
+          {!data && !error ? <Empty>Loading scans…</Empty> : null}
+          {data && data.recentScans.length === 0 ? <Empty>No scans yet.</Empty> : null}
+          <div className="table-wrap" hidden={!data || data.recentScans.length === 0}>
+            <table>
+              <tbody>
+                {(data?.recentScans ?? []).map((run) => (
+                  <tr key={run.id}>
+                    <td>
+                      <Link to={`/scans/${run.id}`}>{run.networkName}</Link>
+                      <div className="muted small">{run.trigger === "schedule" ? "Scheduled" : `By ${run.requestedBy}`}</div>
+                    </td>
+                    <td>
+                      <StatusPill status={run.status} />
+                    </td>
+                    <td className="small">
+                      {run.devicesFound} device{run.devicesFound === 1 ? "" : "s"}
+                    </td>
+                    <td className="small muted">{relativeTime(run.finishedAt ?? run.startedAt ?? run.createdAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section className="card">
+          <div className="card-head">
+            <h2>Vendors</h2>
+          </div>
+          <Bars rows={(data?.devices.vendors ?? []).map((row) => ({ label: row.vendor, count: row.count }))} />
+          <h3 className="gap-top">Platforms</h3>
+          <Bars rows={(data?.devices.platforms ?? []).map((row) => ({ label: row.platform, count: row.count }))} />
+        </section>
+      </div>
+
+      <section className="card">
+        <div className="card-head">
+          <h2>NerdGram</h2>
+          {isAdmin ? (
+            <Link to="/settings" className="btn btn-small">
+              Manage connections
+            </Link>
+          ) : null}
+        </div>
+        {data && data.consumers.length === 0 ? (
+          <p className="muted">No NerdGram connection yet. {isAdmin ? "Add one under Settings & NerdGram to send discovered networks as diagrams." : ""}</p>
+        ) : (
+          <div className="row">
+            {(data?.consumers ?? []).map((consumer) => (
+              <span key={consumer.id} className="row small">
+                <strong>{consumer.name}</strong>
+                <span className="muted">
+                  {consumer.enabled ? "" : "off · "}
+                  {consumer.lastSyncAt ? `synced ${relativeTime(consumer.lastSyncAt)}` : "never synced"}
+                </span>
+                {consumer.lastSyncStatus ? <StatusPill status={consumer.lastSyncStatus} /> : null}
+              </span>
+            ))}
+          </div>
+        )}
+      </section>
+    </>
+  );
+}

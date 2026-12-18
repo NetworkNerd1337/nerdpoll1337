@@ -1,0 +1,197 @@
+import { useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { Banner, ConfirmButton, Empty, PageHead, Pager, StatusPill, useBusy } from "../components/ui";
+import { errorText, get, post, query } from "../lib/api";
+import { dateTime, relativeTime } from "../lib/format";
+import { useSession } from "../lib/session";
+import type { Network, ScanRun, Settings } from "../lib/types";
+import { useLoad } from "../lib/useLoad";
+
+function Progress({ run }: { run: ScanRun }) {
+  const percent = run.hostsTotal ? Math.round((run.hostsDone / run.hostsTotal) * 100) : 0;
+  return (
+    <div className="row small">
+      <div className="progress" role="progressbar" aria-label="Scan progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+        <div style={{ width: `${percent}%` }} />
+      </div>
+      <span className="muted">
+        {run.hostsDone}/{run.hostsTotal}
+      </span>
+    </div>
+  );
+}
+
+export function ScansPage() {
+  const [page, setPage] = useState(1);
+  const [networkId, setNetworkId] = useState("");
+  const [pageSize, setPageSize] = useState(25);
+  const { isAdmin } = useSession();
+  const { data, error } = useLoad(
+    () => get<{ items: ScanRun[]; total: number; page: number; pageSize: number }>(`/scans${query({ page, pageSize, networkId })}`),
+    [page, pageSize, networkId],
+    4000,
+  );
+  const networks = useLoad(() => get<{ items: Network[] }>("/networks"), []);
+  const settings = useLoad(() => get<{ settings: Settings }>("/settings"), []);
+  const canScan = isAdmin || settings.data?.settings.allowUserScans === true;
+  return (
+    <>
+      <PageHead title="Scans" lead="Every scan, on demand or scheduled. Open one for its progress and log.">
+        <select className="input" aria-label="Network" value={networkId} onChange={(event) => { setNetworkId(event.target.value); setPage(1); }}>
+          <option value="">All networks</option>
+          {(networks.data?.items ?? []).map((network) => (
+            <option key={network.id} value={network.id}>
+              {network.name}
+            </option>
+          ))}
+        </select>
+      </PageHead>
+      <Banner>{error || networks.error}</Banner>
+      <section className="card">
+        {!data && !error ? <Empty>Loading scans…</Empty> : null}
+        {data && data.items.length === 0 ? (
+          <Empty>{canScan ? "No scans yet. Start one from the Networks page." : "No scans yet. An administrator starts scans from the Networks page."}</Empty>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Network</th>
+                  <th>Status</th>
+                  <th>Progress</th>
+                  <th>Devices</th>
+                  <th>Started</th>
+                  <th>Trigger</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(data?.items ?? []).map((run) => (
+                  <tr key={run.id}>
+                    <td>
+                      <Link to={`/scans/${run.id}`}>{run.networkName}</Link>
+                      <div className="muted small">Run {run.id}</div>
+                    </td>
+                    <td>
+                      <StatusPill status={run.status} />
+                    </td>
+                    <td>{run.status === "queued" ? <span className="muted small">Waiting</span> : <Progress run={run} />}</td>
+                    <td>
+                      {run.devicesFound}
+                      {run.devicesNew ? <span className="muted small"> ({run.devicesNew} new)</span> : null}
+                    </td>
+                    <td title={dateTime(run.startedAt ?? run.createdAt)}>{relativeTime(run.startedAt ?? run.createdAt)}</td>
+                    <td className="small">{run.trigger === "schedule" ? "Schedule" : run.requestedBy}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {data ? (
+          <Pager
+            page={data.page}
+            pages={Math.ceil(data.total / pageSize)}
+            total={data.total}
+            pageSize={pageSize}
+            onPage={setPage}
+            onPageSize={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+          />
+        ) : null}
+      </section>
+    </>
+  );
+}
+
+export function ScanDetailPage() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { isAdmin } = useSession();
+  const settings = useLoad(() => get<{ settings: Settings }>("/settings"), []);
+  const { data, error, reload } = useLoad(() => get<{ run: ScanRun; log: string }>(`/scans/${id}`), [id], 2000);
+  const [actionError, setActionError] = useState("");
+  const { busy, run: once } = useBusy();
+  const canControl = isAdmin || settings.data?.settings.allowUserScans === true;
+  if (error && !data) return <Banner>{error}</Banner>;
+  if (!data) return <Empty>Loading scan…</Empty>;
+  const { run, log } = data;
+  const active = run.status === "running" || run.status === "queued";
+
+  const cancel = async () => {
+    setActionError("");
+    try {
+      await post(`/scans/${run.id}/cancel`);
+      await reload();
+    } catch (failure) {
+      setActionError(errorText(failure));
+    }
+  };
+
+  // Starts a new run of the same network and opens it. The answer is the new
+  // run, or the one already in progress for that network.
+  const again = () =>
+    once(async () => {
+      setActionError("");
+      try {
+        const result = await post<{ run: ScanRun; alreadyRunning: boolean }>(`/networks/${run.networkId}/scan`);
+        navigate(`/scans/${result.run.id}`);
+      } catch (failure) {
+        setActionError(errorText(failure));
+      }
+    });
+
+  return (
+    <>
+      <PageHead title={`Scan of ${run.networkName}`} lead={`Run ${run.id} · ${run.trigger === "schedule" ? "scheduled" : `started by ${run.requestedBy}`}`}>
+        <StatusPill status={run.status} />
+        {canControl && active ? (
+          <ConfirmButton label="Cancel scan" className="btn btn-danger" question={`Cancel this scan of ${run.networkName}? Devices it already found are kept.`} onConfirm={cancel} />
+        ) : null}
+        {canControl && !active ? (
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void again()}>
+            Scan again
+          </button>
+        ) : null}
+      </PageHead>
+      <Banner>{actionError || error}</Banner>
+      {run.error && run.status === "failed" ? <Banner>{run.error}</Banner> : null}
+      <div className="stats">
+        <div className="stat">
+          <strong>
+            {run.hostsDone}/{run.hostsTotal}
+          </strong>
+          <span>Addresses probed</span>
+        </div>
+        <div className="stat accent">
+          <strong>{run.devicesFound}</strong>
+          <span>Devices answered</span>
+        </div>
+        <div className="stat">
+          <strong>{run.devicesNew}</strong>
+          <span>New devices</span>
+        </div>
+        <div className="stat">
+          <strong className="small">{relativeTime(run.finishedAt ?? run.startedAt ?? run.createdAt)}</strong>
+          <span>{run.finishedAt ? "Finished" : run.startedAt ? "Started" : "Queued"}</span>
+        </div>
+      </div>
+      {active ? (
+        <section className="card">
+          <Progress run={run} />
+        </section>
+      ) : null}
+      <section className="card">
+        <div className="card-head">
+          <h2>Log</h2>
+          {active ? <span className="muted small">Updates every 2 seconds</span> : null}
+        </div>
+        <pre aria-live="polite">{log || "No output yet."}</pre>
+      </section>
+      <p className="gap-top">
+        <Link to="/devices">See the device inventory</Link>
+      </p>
+    </>
+  );
+}

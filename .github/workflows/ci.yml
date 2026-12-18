@@ -1,0 +1,162 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # Repository checks: SHA pins, the dependency allowlist, lockfile sources and
+  # licenses, docs, the changelog, and the route gate. Node built-ins only,
+  # before any install.
+  repo-checks:
+    name: repo checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Check supply-chain pins
+        run: node scripts/check-supply-chain.mjs
+
+      - name: Check repository docs and changelog
+        run: node scripts/check-repo.mjs
+
+      - name: Check routes against the API docs, the tests, and the web app
+        run: node scripts/check-routes.mjs
+
+      - name: Check that every acceptance row is a browser test
+        run: node scripts/check-acceptance.mjs
+
+  # Server and client: clean install from the lockfile (install scripts off by
+  # .npmrc), registry signature check, typecheck, lint, test, build. Node 22 is
+  # the oldest supported line (node:sqlite unflagged from 22.13); 24 is the image.
+  app:
+    name: ${{ matrix.package }} (node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [server, client]
+        node: [22, 24]
+    defaults:
+      run:
+        working-directory: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Install from the lockfile
+        run: npm ci
+
+      - name: Verify registry signatures
+        run: npm audit signatures
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  # The container: build the image, then run it read-only as uid 1001 and
+  # exercise sign-in, an encrypted credential, a loopback SNMP scan, restart,
+  # and an unwritable data directory. See scripts/docker-smoke.sh.
+  docker:
+    name: docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Build the image
+        env:
+          COMMIT: ${{ github.sha }}
+        run: docker build --build-arg NERDPOLL_COMMIT="$COMMIT" -t nerdpoll1337:ci .
+
+      - name: Smoke test
+        run: scripts/docker-smoke.sh nerdpoll1337:ci
+
+  # The browser gate: every row of docs/acceptance.md is a Playwright test in
+  # e2e/tests/, run in Chromium against the lab (server/test/lab.ts): synthetic
+  # devices on documentation ranges, a fake SSH device, and a fake NerdGram on
+  # loopback. Nothing leaves the runner. @playwright/test is approved in #2.
+  e2e:
+    name: browser acceptance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Install from the lockfiles
+        run: |
+          npm ci --prefix server
+          npm ci --prefix client
+          npm ci --prefix e2e
+
+      - name: Verify registry signatures
+        working-directory: e2e
+        run: npm audit signatures
+
+      - name: Build the web app the lab serves
+        run: npm run build --prefix client
+
+      - name: Install Chromium
+        working-directory: e2e
+        run: npx playwright install --with-deps chromium
+
+      - name: Typecheck and lint the suite
+        working-directory: e2e
+        run: npm run typecheck && npm run lint
+
+      - name: Run every acceptance row in the browser
+        working-directory: e2e
+        run: npm test
+
+  # The ruleset requires a check named exactly verify. It passes only when
+  # every job in `needs` succeeded, so new jobs never change the required name.
+  verify:
+    name: verify
+    needs: [repo-checks, app, docker, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every job
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for result in $RESULTS; do
+            test "$result" = "success" || exit 1
+          done

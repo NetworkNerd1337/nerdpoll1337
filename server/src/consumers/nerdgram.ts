@@ -1,0 +1,95 @@
+/**
+ * A client for NerdGram1337's automation API (`/api/v1`, contract 1).
+ * Bearer token auth. Redirects are refused so the token is never sent to
+ * another host. Error messages never include the token.
+ */
+
+export type NerdGramWhoami = { name: string; scope: "read" | "read-write" };
+
+export class NerdGramError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "NerdGramError";
+  }
+}
+
+const TIMEOUT_MS = 20000;
+
+export function normalizeBaseUrl(raw: string): string {
+  const url = new URL(raw.trim());
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("Use an http:// or https:// address.");
+  if (url.username || url.password) throw new Error("Put the token in the token field, not in the address.");
+  url.hash = "";
+  url.search = "";
+  return url.toString().replace(/\/+$/, "");
+}
+
+async function call(baseUrl: string, token: string, method: "GET" | "POST", path: string, body?: unknown): Promise<unknown> {
+  let response: Response;
+  try {
+    response = await fetch(`${baseUrl}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json",
+        "Accept-Version": "1",
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      redirect: "error",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch (error) {
+    const reason = error instanceof Error ? (error.name === "TimeoutError" ? "the request timed out" : error.message) : String(error);
+    throw new NerdGramError(`Could not reach NerdGram at ${baseUrl}: ${reason}.`, 0);
+  }
+  const json = (await response.json().catch(() => undefined)) as { error?: unknown } | undefined;
+  if (!response.ok) {
+    const detail = typeof json?.error === "string" ? json.error : `HTTP ${response.status}`;
+    const hint =
+      response.status === 401
+        ? " Check the API token."
+        : response.status === 403 && /host|origin/i.test(detail)
+          ? " Add this address to NERDGRAM_ALLOWED_HOSTS on the NerdGram server."
+          : response.status === 403
+            ? " The token needs the read-write scope."
+            : "";
+    throw new NerdGramError(`NerdGram answered ${response.status}: ${detail}.${hint}`, response.status);
+  }
+  return json;
+}
+
+export async function whoami(baseUrl: string, token: string): Promise<NerdGramWhoami> {
+  const json = (await call(baseUrl, token, "GET", "/api/v1/whoami")) as { name?: unknown; scope?: unknown } | undefined;
+  if (json?.scope !== "read" && json?.scope !== "read-write") throw new NerdGramError("NerdGram did not return a token scope.", 502);
+  return { name: typeof json.name === "string" ? json.name : "", scope: json.scope };
+}
+
+/** Create or refresh one generated diagram. A later call to the same path replaces the generated block. */
+export async function upsertNetworkDiagram(
+  baseUrl: string,
+  token: string,
+  path: string,
+  view: "l2" | "l3" | "layered",
+  document: unknown,
+): Promise<unknown> {
+  return call(baseUrl, token, "POST", "/api/v1/generate/upsert", { path, format: "network", view, text: JSON.stringify(document) });
+}
+
+/** A workspace path NerdGram accepts: folder/Network name.mmd, with unsafe characters replaced. */
+export function diagramPath(folder: string, networkName: string): string {
+  const clean = (part: string) =>
+    part
+      .replace(/[^A-Za-z0-9 _.-]/g, "-")
+      .replace(/\.{2,}/g, ".")
+      .replace(/^[.\s-]+|[.\s]+$/g, "")
+      .slice(0, 100);
+  const folders = folder
+    .split("/")
+    .map(clean)
+    .filter(Boolean);
+  return [...folders, `${clean(networkName) || "network"}.mmd`].join("/");
+}

@@ -1,0 +1,136 @@
+# Sending diagrams to NerdGram
+
+How NerdPoll turns each discovered network into a network diagram in NerdGram1337, and keeps it current.
+
+[Back to the documentation index](README.md)
+
+NerdPoll sends to [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337) through NerdGram's automation API. This needs NerdGram 3.2 or later. NerdGram is the first consumer of NerdPoll's inventory; other NetworkNerd1337 apps can be added the same way.
+
+## Contents
+
+- [1. Create a token in NerdGram](#1-create-a-token-in-nerdgram)
+- [2. Add the connection in NerdPoll](#2-add-the-connection-in-nerdpoll)
+- [3. Test and send](#3-test-and-send)
+- [Diagram views](#diagram-views)
+- [What is sent](#what-is-sent)
+- [Where diagrams go](#where-diagrams-go)
+- [NerdGram on another machine or in Docker](#nerdgram-on-another-machine-or-in-docker)
+- [When a sync fails](#when-a-sync-fails)
+
+## 1. Create a token in NerdGram
+
+The token needs the **read-write** scope.
+
+- NerdGram on Node.js: **Settings**, **Automation tokens**. The token is shown once.
+- NerdGram in Docker: on the Docker host, run
+
+```bash
+docker exec nerdgram1337 nerdgram token create --name nerdpoll --scope read-write
+```
+
+Name it after NerdPoll, so NerdGram's own logs show which tool wrote each diagram.
+
+## 2. Add the connection in NerdPoll
+
+As an administrator, open **Settings & NerdGram**, then **Add NerdGram**.
+
+![The NerdGram connection form: name, address, API token, folder, diagram view, and the two switches.](images/nerdgram-form.png)
+
+| Field | What to enter |
+| --- | --- |
+| **Name** | A unique label, such as `NerdGram`. |
+| **NerdGram address** | The address you open NerdGram at, without `/api`, such as `http://127.0.0.1:8787` or `https://nerdgram.example.com`. Only `http://` and `https://` are accepted, and the address must not contain a user name or password. |
+| **API token** | The token from step 1. It is encrypted at once and never shown again. To replace it, edit the connection and enter a new one. On edit, the field says `A token is stored. Leave empty to keep it.` |
+| **Folder in NerdGram** | Where diagrams go. Default `NerdPoll`. Letters, digits, spaces, and `_ . - /` only. See [Where diagrams go](#where-diagrams-go). |
+| **Diagram view** | **Layer 2 (links)**, **Layer 3 (subnets)**, or **Layered (both)**. See [Diagram views](#diagram-views). |
+| **Enabled** | Off keeps the connection without sending anything, by hand or after scans. |
+| **Send a network's diagram after each completed scan** | On: every completed scan sends that network. Off: send with **Sync now** only. |
+
+You can add more than one connection, for example a production NerdGram and a test one. Each is sent to on its own.
+
+## 3. Test and send
+
+![The Settings page: a NerdGram connection with Test, Sync now, Edit, and Delete.](images/settings.png)
+
+- **Test** calls NerdGram's `whoami` with the token and reports the token's name and scope, for example `Connected as token "nerdpoll" with read-write scope.` A read-only token is reported as such and cannot send.
+- **Sync now** sends every network, or the one network chosen in **Sync sends**. Each network's result is listed with its path in NerdGram: `Sent 9 devices.`, `Skipped: no devices discovered yet.`, or the error.
+- The connection shows when it last sent and whether that was `ok`, `partial` (some networks failed), or `failed`. The dashboard shows the same.
+- **Delete** deletes the connection after you confirm. Diagrams already in NerdGram stay.
+
+With **Send a network's diagram after each completed scan** on, a scan that finishes as `completed` sends its network to every enabled connection. A failed or cancelled scan sends nothing. A failed send is logged and shown on the connection. It never fails the scan.
+
+## Diagram views
+
+| View | What NerdGram draws |
+| --- | --- |
+| **Layer 2 (links)** | Devices and the CDP and LLDP links between them, with interface names on each end. |
+| **Layer 3 (subnets)** | Devices joined by their IPv4 subnets. Two interfaces in one `/30` or `/31` are a link. A larger subnet shared by several devices is drawn as a segment. |
+| **Layered (both)** | One diagram with the Layer 2 links and the Layer 3 edges, tagged so you can switch layers in NerdGram. |
+
+NerdGram does the drawing. NerdPoll only chooses the view. See NerdGram's own documentation for how each view looks and how layers work.
+
+## What is sent
+
+For one network, NerdPoll sends NerdGram's network JSON (`format: "network"`), built from the inventory:
+
+- **Devices**: each polled device's short host name, platform, model, role, site, and management address. A CDP or LLDP neighbor that was not polled is added too, with what the neighbor reported, so the diagram shows the edge of what was scanned.
+- **Interfaces**: the ones with an IPv4 address or a link, with name, description, speed, admin and operational status, and addresses. Other ports are left out to keep the diagram readable.
+- **Links**: one per neighbor pair. The two sides of a link that both devices report are sent once. Interface names are sent as the device spells them; NerdGram shortens them for display (`Ethernet49/1` shows as `Eth49/1`).
+
+NerdGram stores the JSON beside the diagram and regenerates the diagram's generated block. Each later sync replaces that block, so edits you make outside the generated block in NerdGram are kept.
+
+Nothing else is sent: no credentials, no SNMP or SSH output, no scan logs, no users. NerdPoll contacts only the NerdGram addresses an administrator configured, does not follow redirects, and gives up after 20 seconds.
+
+## Where diagrams go
+
+Each network becomes `Folder/Network name.mmd`. With the default folder, the network `HQ campus` becomes `NerdPoll/HQ campus.mmd`.
+
+- Characters other than letters, digits, spaces, `_`, `.`, and `-` in the folder or the network name become `-`. A folder can have subfolders: `Sites/East`.
+- Renaming a network in NerdPoll writes a new diagram under the new name. The old one stays in NerdGram until you delete it there.
+- Two NerdPoll installs that send to one NerdGram should use different folders.
+
+## NerdGram on another machine or in Docker
+
+NerdGram checks the `Host` header of every API request.
+
+- **Same machine, both on Node.js**: use `http://127.0.0.1:8787`. Nothing else to set.
+- **Another machine**: set NerdGram's **Host** setting (or `HOST`) so it listens on an address NerdPoll can reach. If NerdPoll uses a DNS name, add that name, without the port, to `NERDGRAM_ALLOWED_HOSTS` on the NerdGram server. Use HTTPS, through a reverse proxy, when the traffic crosses a network you do not control.
+- **Both in Docker on one host**: a container cannot reach the other's `127.0.0.1`. Put both on one Docker network and use the container name:
+
+```bash
+docker network create nerdnet
+```
+
+```bash
+docker network connect nerdnet nerdgram1337
+```
+
+```bash
+docker network connect nerdnet nerdpoll1337
+```
+
+Then use `http://nerdgram1337:8787` as the NerdGram address, and set `NERDGRAM_ALLOWED_HOSTS=nerdgram1337` on NerdGram.
+
+## When a sync fails
+
+The connection's status and the **Test** result say what went wrong:
+
+| Message | Fix |
+| --- | --- |
+| `Could not reach NerdGram at ...` | Check the address, that NerdGram is running, and that this machine or container can reach it. `the request timed out` means nothing answered within 20 seconds. |
+| `NerdGram answered 401 ... Check the API token.` | The token is wrong or was revoked. Create a new one and edit the connection. |
+| `NerdGram answered 403 ... The token needs the read-write scope.` | Create a read-write token. |
+| `NerdGram answered 403 ... Add this address to NERDGRAM_ALLOWED_HOSTS on the NerdGram server.` | NerdGram does not accept the host name NerdPoll used. See above. |
+| `NerdGram answered 409 ...` | A diagram that was not generated from data already exists at that path in NerdGram. Rename or move it in NerdGram, or choose another **Folder in NerdGram**. |
+| `This NerdGram connection is turned off.` | Turn on **Enabled** on the connection. |
+| `This connection has no API token.` | Edit the connection and enter a token. |
+| `A stored secret cannot be decrypted with the current secret key.` | The encryption key changed. Enter the token again. See [Data and backups](data-and-backups.md#the-encryption-key). |
+
+A failed sync never fails the scan. The scan's devices are kept, and the next sync sends them.
+
+## See also
+
+- [Getting started](getting-started.md#7-send-it-to-nerdgram)
+- [Features](features.md#settings-and-nerdgram)
+- [Troubleshooting](troubleshooting.md#nerdgram)
+- [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337)

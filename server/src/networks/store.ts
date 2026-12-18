@@ -1,0 +1,183 @@
+import type { Database } from "../db/database.js";
+import { nowIso } from "../db/database.js";
+import { httpFail } from "../http.js";
+
+export type SshMode = "off" | "fallback" | "always";
+
+export type NetworkRow = {
+  id: number;
+  name: string;
+  description: string;
+  site: string;
+  targets: string;
+  exclusions: string;
+  snmp_credential_ids: string;
+  ssh_credential_ids: string;
+  ssh_mode: SshMode;
+  snmp_port: number;
+  snmp_timeout_ms: number;
+  snmp_retries: number;
+  concurrency: number;
+  crawl_neighbors: number;
+  crawl_scope: string;
+  crawl_depth: number;
+  schedule_enabled: number;
+  schedule_minutes: number;
+  next_run_at: string | null;
+  last_run_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type NetworkInput = {
+  name: string;
+  description: string;
+  site: string;
+  targets: string;
+  exclusions: string;
+  snmpCredentialIds: number[];
+  sshCredentialIds: number[];
+  sshMode: SshMode;
+  snmpPort: number;
+  snmpTimeoutMs: number;
+  snmpRetries: number;
+  concurrency: number;
+  crawlNeighbors: boolean;
+  crawlScope: string;
+  crawlDepth: number;
+  scheduleEnabled: boolean;
+  scheduleMinutes: number;
+};
+
+export type PublicNetwork = NetworkInput & {
+  id: number;
+  nextRunAt: string | null;
+  lastRunAt: string | null;
+  deviceCount: number;
+  lastRun: { id: number; status: string; finishedAt: string | null; devicesFound: number } | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export class NetworkStore {
+  constructor(private readonly db: Database) {}
+
+  byId(id: number): NetworkRow | undefined {
+    return this.db.get<NetworkRow>("SELECT * FROM networks WHERE id = ?", [id]);
+  }
+
+  list(): NetworkRow[] {
+    return this.db.all<NetworkRow>("SELECT * FROM networks ORDER BY name COLLATE NOCASE");
+  }
+
+  toPublic(row: NetworkRow): PublicNetwork {
+    const deviceCount = this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM devices WHERE network_id = ?", [row.id])?.n ?? 0;
+    const last = this.db.get<{ id: number; status: string; finished_at: string | null; devices_found: number }>(
+      "SELECT id, status, finished_at, devices_found FROM scan_runs WHERE network_id = ? ORDER BY id DESC LIMIT 1",
+      [row.id],
+    );
+    return {
+      id: row.id,
+      name: row.name,
+      description: row.description,
+      site: row.site,
+      targets: row.targets,
+      exclusions: row.exclusions,
+      snmpCredentialIds: JSON.parse(row.snmp_credential_ids) as number[],
+      sshCredentialIds: JSON.parse(row.ssh_credential_ids) as number[],
+      sshMode: row.ssh_mode,
+      snmpPort: row.snmp_port,
+      snmpTimeoutMs: row.snmp_timeout_ms,
+      snmpRetries: row.snmp_retries,
+      concurrency: row.concurrency,
+      crawlNeighbors: row.crawl_neighbors === 1,
+      crawlScope: row.crawl_scope,
+      crawlDepth: row.crawl_depth,
+      scheduleEnabled: row.schedule_enabled === 1,
+      scheduleMinutes: row.schedule_minutes,
+      nextRunAt: row.next_run_at,
+      lastRunAt: row.last_run_at,
+      deviceCount,
+      lastRun: last ? { id: last.id, status: last.status, finishedAt: last.finished_at, devicesFound: last.devices_found } : null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  private values(input: NetworkInput): unknown[] {
+    return [
+      input.name,
+      input.description,
+      input.site,
+      input.targets,
+      input.exclusions,
+      JSON.stringify(input.snmpCredentialIds),
+      JSON.stringify(input.sshCredentialIds),
+      input.sshMode,
+      input.snmpPort,
+      input.snmpTimeoutMs,
+      input.snmpRetries,
+      input.concurrency,
+      input.crawlNeighbors ? 1 : 0,
+      input.crawlScope,
+      input.crawlDepth,
+      input.scheduleEnabled ? 1 : 0,
+      input.scheduleMinutes,
+    ];
+  }
+
+  private nextRun(input: NetworkInput, from = Date.now()): string | null {
+    return input.scheduleEnabled ? new Date(from + input.scheduleMinutes * 60 * 1000).toISOString() : null;
+  }
+
+  create(input: NetworkInput): NetworkRow {
+    if (this.db.get("SELECT id FROM networks WHERE name = ? COLLATE NOCASE", [input.name])) {
+      httpFail("conflict", "A network with that name already exists.");
+    }
+    const now = nowIso();
+    const { lastInsertRowid } = this.db.run(
+      `INSERT INTO networks (name, description, site, targets, exclusions, snmp_credential_ids, ssh_credential_ids, ssh_mode,
+         snmp_port, snmp_timeout_ms, snmp_retries, concurrency, crawl_neighbors, crawl_scope, crawl_depth, schedule_enabled,
+         schedule_minutes, next_run_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [...this.values(input), this.nextRun(input), now, now] as never[],
+    );
+    return this.byId(lastInsertRowid)!;
+  }
+
+  update(id: number, input: NetworkInput): NetworkRow {
+    const existing = this.byId(id) ?? httpFail("not_found", "Network not found.");
+    if (this.db.get("SELECT id FROM networks WHERE name = ? COLLATE NOCASE AND id <> ?", [input.name, id])) {
+      httpFail("conflict", "A network with that name already exists.");
+    }
+    const scheduleChanged =
+      existing.schedule_enabled !== (input.scheduleEnabled ? 1 : 0) || existing.schedule_minutes !== input.scheduleMinutes;
+    const nextRunAt = scheduleChanged ? this.nextRun(input) : input.scheduleEnabled ? existing.next_run_at ?? this.nextRun(input) : null;
+    this.db.run(
+      `UPDATE networks SET name = ?, description = ?, site = ?, targets = ?, exclusions = ?, snmp_credential_ids = ?,
+         ssh_credential_ids = ?, ssh_mode = ?, snmp_port = ?, snmp_timeout_ms = ?, snmp_retries = ?, concurrency = ?,
+         crawl_neighbors = ?, crawl_scope = ?, crawl_depth = ?, schedule_enabled = ?, schedule_minutes = ?, next_run_at = ?,
+         updated_at = ? WHERE id = ?`,
+      [...this.values(input), nextRunAt, nowIso(), id] as never[],
+    );
+    return this.byId(id)!;
+  }
+
+  delete(id: number): NetworkRow {
+    const row = this.byId(id) ?? httpFail("not_found", "Network not found.");
+    this.db.run("DELETE FROM networks WHERE id = ?", [id]);
+    return row;
+  }
+
+  /** Networks whose schedule is due. */
+  due(now = nowIso()): NetworkRow[] {
+    return this.db.all<NetworkRow>("SELECT * FROM networks WHERE schedule_enabled = 1 AND next_run_at IS NOT NULL AND next_run_at <= ?", [now]);
+  }
+
+  markRun(id: number, startedAt: string): void {
+    const row = this.byId(id);
+    if (!row) return;
+    const next = row.schedule_enabled ? new Date(Date.parse(startedAt) + row.schedule_minutes * 60 * 1000).toISOString() : null;
+    this.db.run("UPDATE networks SET last_run_at = ?, next_run_at = ? WHERE id = ?", [startedAt, next, id]);
+  }
+}

@@ -1,0 +1,367 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill, useBusy } from "../components/ui";
+import { del, errorText, get, post, put } from "../lib/api";
+import { every, KIND_LABEL, relativeTime } from "../lib/format";
+import { useSession } from "../lib/session";
+import type { Credential, Network, NetworkInput, ScanRun, Settings } from "../lib/types";
+import { useLoad } from "../lib/useLoad";
+
+const BLANK: NetworkInput = {
+  name: "",
+  description: "",
+  site: "",
+  targets: "",
+  exclusions: "",
+  snmpCredentialIds: [],
+  sshCredentialIds: [],
+  sshMode: "off",
+  snmpPort: 161,
+  snmpTimeoutMs: 2000,
+  snmpRetries: 1,
+  concurrency: 32,
+  crawlNeighbors: false,
+  crawlScope: "",
+  crawlDepth: 2,
+  scheduleEnabled: false,
+  scheduleMinutes: 1440,
+};
+
+const SCHEDULES = [
+  { value: 15, label: "Every 15 minutes" },
+  { value: 30, label: "Every 30 minutes" },
+  { value: 60, label: "Every hour" },
+  { value: 240, label: "Every 4 hours" },
+  { value: 720, label: "Every 12 hours" },
+  { value: 1440, label: "Every day" },
+  { value: 10080, label: "Every week" },
+];
+
+export function NetworksPage() {
+  const { isAdmin } = useSession();
+  const navigate = useNavigate();
+  const { data, error, reload } = useLoad(() => get<{ items: Network[] }>("/networks"), [], 10000);
+  const settings = useLoad(() => get<{ settings: Settings }>("/settings"), []);
+  const [editing, setEditing] = useState<Network | "new" | null>(null);
+  const [message, setMessage] = useState("");
+  const [actionError, setActionError] = useState("");
+  const canScan = isAdmin || settings.data?.settings.allowUserScans === true;
+  const scanning = useBusy();
+
+  const scan = async (network: Network) => {
+    setActionError("");
+    setMessage("");
+    try {
+      const res = await post<{ run: ScanRun; alreadyRunning: boolean }>(`/networks/${network.id}/scan`);
+      navigate(`/scans/${res.run.id}`);
+    } catch (failure) {
+      setActionError(errorText(failure));
+    }
+  };
+
+  const remove = async (network: Network) => {
+    setActionError("");
+    setMessage("");
+    try {
+      await del(`/networks/${network.id}`);
+      setMessage(`Deleted ${network.name}. Its devices stay in the inventory.`);
+      await reload();
+    } catch (failure) {
+      setActionError(errorText(failure));
+    }
+  };
+
+  return (
+    <>
+      <PageHead title="Networks" lead="Address ranges NerdPoll scans, with the credentials and schedule for each.">
+        {isAdmin ? (
+          <button type="button" className="btn btn-primary" onClick={() => setEditing("new")}>
+            Add network
+          </button>
+        ) : null}
+      </PageHead>
+      <Banner>{error || actionError}</Banner>
+      <Banner kind="ok">{message}</Banner>
+      <section className="card">
+        {!data ? (
+          error ? null : <Empty>Loading networks…</Empty>
+        ) : data.items.length === 0 ? (
+          <Empty>{isAdmin ? "No networks yet. Add one to start discovering devices." : "No networks are defined yet."}</Empty>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Network</th>
+                  <th>Targets</th>
+                  <th>Schedule</th>
+                  <th>Devices</th>
+                  <th>Last scan</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {(data?.items ?? []).map((network) => (
+                  <tr key={network.id}>
+                    <td>
+                      <strong>{network.name}</strong>
+                      {network.site ? <div className="muted small">Site: {network.site}</div> : null}
+                      {network.description ? <div className="muted small">{network.description}</div> : null}
+                    </td>
+                    <td className="mono small">
+                      {network.targets.split(/\n/).slice(0, 3).join(", ")}
+                      {network.targets.split(/\n/).length > 3 ? " …" : ""}
+                    </td>
+                    <td className="small">
+                      {network.scheduleEnabled ? (
+                        <>
+                          {every(network.scheduleMinutes)}
+                          <div className="muted">next {relativeTime(network.nextRunAt)}</div>
+                        </>
+                      ) : (
+                        <span className="muted">On demand</span>
+                      )}
+                    </td>
+                    <td>{network.deviceCount}</td>
+                    <td>
+                      {network.lastRun ? (
+                        <Link to={`/scans/${network.lastRun.id}`}>
+                          <StatusPill status={network.lastRun.status} />
+                        </Link>
+                      ) : (
+                        <span className="muted">Never</span>
+                      )}
+                      {network.lastRun?.finishedAt ? <div className="muted small">{relativeTime(network.lastRun.finishedAt)}</div> : null}
+                    </td>
+                    <td className="actions">
+                      {canScan ? (
+                        <button type="button" className="btn btn-small btn-primary" disabled={scanning.busy} onClick={() => void scanning.run(() => scan(network))}>
+                          Scan now
+                        </button>
+                      ) : null}
+                      {isAdmin ? (
+                        <>
+                          <button type="button" className="btn btn-small" onClick={() => setEditing(network)}>
+                            Edit
+                          </button>
+                          <ConfirmButton
+                            label="Delete"
+                            question={`Delete the network ${network.name}? Discovered devices stay in the inventory.`}
+                            onConfirm={() => remove(network)}
+                          />
+                        </>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+      {editing ? (
+        <NetworkForm
+          network={editing === "new" ? null : editing}
+          onClose={() => setEditing(null)}
+          onSaved={(name) => {
+            setEditing(null);
+            setMessage(`Saved ${name}.`);
+            void reload();
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function CredentialPicker({ items, selected, onChange }: { items: Credential[]; selected: number[]; onChange: (ids: number[]) => void }) {
+  if (items.length === 0) return <p className="muted small">None yet. Add one on the Credentials page.</p>;
+  const ordered = [...selected.map((id) => items.find((item) => item.id === id)).filter((item): item is Credential => !!item), ...items.filter((item) => !selected.includes(item.id))];
+  return (
+    <div className="chips">
+      {ordered.map((item) => (
+        <label key={item.id} className="chip-option">
+          <input
+            type="checkbox"
+            checked={selected.includes(item.id)}
+            onChange={(event) => onChange(event.target.checked ? [...selected, item.id] : selected.filter((id) => id !== item.id))}
+          />
+          {selected.includes(item.id) ? `${selected.indexOf(item.id) + 1}. ` : ""}
+          {item.name} <span className="muted">({KIND_LABEL[item.kind]})</span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+function NetworkForm({ network, onClose, onSaved }: { network: Network | null; onClose: () => void; onSaved: (name: string) => void }) {
+  const [form, setForm] = useState<NetworkInput>(() => {
+    if (!network) return BLANK;
+    const input = { ...BLANK };
+    for (const key of Object.keys(BLANK) as (keyof NetworkInput)[]) (input as Record<string, unknown>)[key] = network[key];
+    return input;
+  });
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<{ hostCount: number; errors: string[] } | null>(null);
+  const credentials = useLoad(() => get<{ items: Credential[] }>("/credentials"), []);
+  const snmp = (credentials.data?.items ?? []).filter((item) => item.kind !== "ssh");
+  const ssh = (credentials.data?.items ?? []).filter((item) => item.kind === "ssh");
+  const set = <K extends keyof NetworkInput>(key: K, value: NetworkInput[K]) => setForm((current) => ({ ...current, [key]: value }));
+
+  useEffect(() => {
+    if (!form.targets.trim()) {
+      setPreview(null);
+      return undefined;
+    }
+    const timer = window.setTimeout(() => {
+      post<{ hostCount: number; errors: string[] }>("/networks/validate-targets", { targets: form.targets })
+        .then(setPreview)
+        .catch(() => setPreview(null));
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [form.targets]);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      if (network) await put(`/networks/${network.id}`, form);
+      else await post("/networks", form);
+      onSaved(form.name);
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title={network ? `Edit ${network.name}` : "Add network"} onClose={onClose} wide>
+      <Banner>{error}</Banner>
+      <form onSubmit={submit} className="stack">
+        <div className="form-grid">
+          <Field label="Name">
+            <input value={form.name} onChange={(event) => set("name", event.target.value)} required maxLength={80} />
+          </Field>
+          <Field label="Site" hint="Given to devices found here. Shown in NerdGram.">
+            <input value={form.site} onChange={(event) => set("site", event.target.value)} maxLength={80} />
+          </Field>
+          <div className="wide">
+            <Field label="Description">
+              <input value={form.description} onChange={(event) => set("description", event.target.value)} maxLength={1000} />
+            </Field>
+          </div>
+          <div className="wide">
+            <Field
+              label="Targets"
+              hint={
+                preview
+                  ? preview.errors.length
+                    ? preview.errors.join(" ")
+                    : `${preview.hostCount} address${preview.hostCount === 1 ? "" : "es"} to probe.`
+                  : "One per line: a CIDR block (/16 or smaller), a range (10.1.1.10-50), an address, or a host name."
+              }
+            >
+              <textarea value={form.targets} onChange={(event) => set("targets", event.target.value)} required placeholder={"10.20.0.0/24\n10.20.1.1-10.20.1.20\ncore1.example.com"} />
+            </Field>
+          </div>
+          <div className="wide">
+            <Field label="Exclusions" hint="Addresses or blocks never to probe, one per line.">
+              <textarea value={form.exclusions} onChange={(event) => set("exclusions", event.target.value)} rows={2} />
+            </Field>
+          </div>
+        </div>
+
+        <fieldset>
+          <legend>SNMP</legend>
+          <p className="muted small">Tried in the order you tick them. The first that answers is used for the full poll.</p>
+          <CredentialPicker items={snmp} selected={form.snmpCredentialIds} onChange={(ids) => set("snmpCredentialIds", ids)} />
+          <div className="form-grid gap-top">
+            <Field label="Port">
+              <input type="number" min={1} max={65535} value={form.snmpPort} onChange={(event) => set("snmpPort", Number(event.target.value))} />
+            </Field>
+            <Field label="Timeout (ms)">
+              <input type="number" min={250} max={30000} step={250} value={form.snmpTimeoutMs} onChange={(event) => set("snmpTimeoutMs", Number(event.target.value))} />
+            </Field>
+            <Field label="Retries">
+              <input type="number" min={0} max={5} value={form.snmpRetries} onChange={(event) => set("snmpRetries", Number(event.target.value))} />
+            </Field>
+            <Field label="Hosts at once">
+              <input type="number" min={1} max={256} value={form.concurrency} onChange={(event) => set("concurrency", Number(event.target.value))} />
+            </Field>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>SSH neighbor collection</legend>
+          <div className="form-grid">
+            <Field label="When to use SSH" hint="Runs show cdp/lldp neighbors detail on Cisco IOS, NX-OS, and Arista EOS.">
+              <select value={form.sshMode} onChange={(event) => set("sshMode", event.target.value as NetworkInput["sshMode"])}>
+                <option value="off">Never</option>
+                <option value="fallback">When SNMP finds no neighbors</option>
+                <option value="always">Always, in addition to SNMP</option>
+              </select>
+            </Field>
+          </div>
+          {form.sshMode !== "off" ? (
+            <div className="gap-top">
+              <CredentialPicker items={ssh} selected={form.sshCredentialIds} onChange={(ids) => set("sshCredentialIds", ids)} />
+            </div>
+          ) : null}
+        </fieldset>
+
+        <fieldset>
+          <legend>Neighbor crawl</legend>
+          <label className="check">
+            <input type="checkbox" checked={form.crawlNeighbors} onChange={(event) => set("crawlNeighbors", event.target.checked)} />
+            <span>Also poll CDP and LLDP neighbors whose management address is inside the crawl scope</span>
+          </label>
+          {form.crawlNeighbors ? (
+            <div className="form-grid gap-top">
+              <div className="wide">
+                <Field label="Crawl scope" hint="Blocks a neighbor must be in. Empty means private address space only (10/8, 172.16/12, 192.168/16, 100.64/10).">
+                  <textarea value={form.crawlScope} onChange={(event) => set("crawlScope", event.target.value)} rows={2} />
+                </Field>
+              </div>
+              <Field label="Hops from the targets">
+                <input type="number" min={1} max={5} value={form.crawlDepth} onChange={(event) => set("crawlDepth", Number(event.target.value))} />
+              </Field>
+            </div>
+          ) : null}
+        </fieldset>
+
+        <fieldset>
+          <legend>Schedule</legend>
+          <label className="check">
+            <input type="checkbox" checked={form.scheduleEnabled} onChange={(event) => set("scheduleEnabled", event.target.checked)} />
+            <span>Scan on a schedule</span>
+          </label>
+          {form.scheduleEnabled ? (
+            <div className="form-grid gap-top">
+              <Field label="How often">
+                <select value={form.scheduleMinutes} onChange={(event) => set("scheduleMinutes", Number(event.target.value))}>
+                  {(SCHEDULES.some((option) => option.value === form.scheduleMinutes) ? SCHEDULES : [...SCHEDULES, { value: form.scheduleMinutes, label: every(form.scheduleMinutes) }]).map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+          ) : null}
+        </fieldset>
+
+        <div className="form-actions">
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {busy ? "Saving…" : "Save network"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

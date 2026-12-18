@@ -1,0 +1,44 @@
+{
+  "_readme": "The approved dependency set. scripts/check-supply-chain.mjs enforces it in CI. Adding, removing, or swapping a package needs written approval in the issue first; see AGENTS.md and docs/developing.md#technology-stack.",
+  "packages": {
+    "package.json": {
+      "dependencies": [],
+      "devDependencies": []
+    },
+    "server/package.json": {
+      "dependencies": ["express", "net-snmp", "ssh2", "zod"],
+      "devDependencies": [
+        "@types/express",
+        "@types/node",
+        "@types/ssh2",
+        "@types/supertest",
+        "oxlint",
+        "supertest",
+        "tsx",
+        "typescript",
+        "vitest"
+      ]
+    },
+    "e2e/package.json": {
+      "dependencies": [],
+      "devDependencies": ["@playwright/test"]
+    },
+    "client/package.json": {
+      "dependencies": ["qrcode-generator", "react", "react-dom", "react-router-dom"],
+      "devDependencies": ["@types/react", "@types/react-dom", "@vitejs/plugin-react", "oxlint", "typescript", "vite", "vitest"]
+    }
+  },
+  "licenses": ["MIT", "ISC", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "0BSD", "Unlicense"],
+  "devOnlyLicenses": ["MPL-2.0"],
+  "licenseOverrides": {
+    "ssh2": "MIT",
+    "cpu-features": "MIT",
+    "buildcheck": "MIT"
+  },
+  "installScripts": {
+    "ssh2": "Builds an optional native crypto binding. Skipped (ignore-scripts); ssh2 uses its JavaScript crypto.",
+    "cpu-features": "Optional native add-on of ssh2. Skipped (ignore-scripts); not needed.",
+    "esbuild": "Dev only (Vite, tsx). Its install script only validates the platform binary, which npm already installed as an optional dependency.",
+    "fsevents": "Dev only, macOS file watching. Optional native add-on; never needed in CI or the image."
+  }
+}

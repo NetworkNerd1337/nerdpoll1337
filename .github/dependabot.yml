@@ -1,0 +1,43 @@
+# Weekly dependency updates. GitHub Actions stay pinned to a full commit SHA.
+# Dependabot updates that SHA and the version comment on the same line.
+# Each npm directory opens one grouped pull request, not one per package.
+# A Dependabot pull request only moves a version within the approved list.
+# It cannot add a package: scripts/check-supply-chain.mjs fails on any direct
+# dependency that is not in scripts/allowed-dependencies.json.
+
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+
+  - package-ecosystem: npm
+    directory: /server
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      server:
+        patterns:
+          - "*"
+
+  - package-ecosystem: npm
+    directory: /client
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      client:
+        patterns:
+          - "*"
+
+  # The Node base image digest in the Dockerfile.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly

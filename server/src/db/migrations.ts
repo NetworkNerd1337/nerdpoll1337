@@ -1,0 +1,228 @@
+/**
+ * Schema migrations, applied in order inside one transaction each.
+ * Never edit a released migration. Add a new one at the end.
+ */
+export const MIGRATIONS: { id: number; name: string; sql: string }[] = [
+  {
+    id: 1,
+    name: "initial schema",
+    sql: `
+CREATE TABLE users (
+  id INTEGER PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  first_name TEXT NOT NULL DEFAULT '',
+  last_name TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL CHECK (role IN ('admin', 'user')),
+  is_builtin INTEGER NOT NULL DEFAULT 0,
+  disabled INTEGER NOT NULL DEFAULT 0,
+  password_hash TEXT NOT NULL,
+  must_change_password INTEGER NOT NULL DEFAULT 0,
+  password_changed_at TEXT,
+  mfa_enabled INTEGER NOT NULL DEFAULT 0,
+  mfa_secret_enc TEXT,
+  mfa_pending_secret_enc TEXT,
+  mfa_last_counter INTEGER,
+  failed_logins INTEGER NOT NULL DEFAULT 0,
+  locked_until TEXT,
+  last_login_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX users_one_builtin ON users (is_builtin) WHERE is_builtin = 1;
+
+CREATE TABLE recovery_codes (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  code_hash TEXT NOT NULL,
+  used_at TEXT
+);
+CREATE INDEX recovery_codes_user ON recovery_codes (user_id);
+
+CREATE TABLE sessions (
+  id_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('session', 'mfa_pending')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  ip TEXT NOT NULL DEFAULT '',
+  user_agent TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX sessions_user ON sessions (user_id);
+
+CREATE TABLE audit_log (
+  id INTEGER PRIMARY KEY,
+  at TEXT NOT NULL,
+  user_id INTEGER,
+  username TEXT NOT NULL DEFAULT '',
+  action TEXT NOT NULL,
+  target TEXT NOT NULL DEFAULT '',
+  detail TEXT NOT NULL DEFAULT '',
+  ip TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX audit_at ON audit_log (at);
+
+CREATE TABLE credentials (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  kind TEXT NOT NULL CHECK (kind IN ('snmp_v2c', 'snmp_v3', 'ssh')),
+  description TEXT NOT NULL DEFAULT '',
+  username TEXT NOT NULL DEFAULT '',
+  snmp_level TEXT,
+  auth_protocol TEXT,
+  priv_protocol TEXT,
+  snmp_context TEXT NOT NULL DEFAULT '',
+  secret_enc TEXT,
+  auth_key_enc TEXT,
+  priv_key_enc TEXT,
+  private_key_enc TEXT,
+  passphrase_enc TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE mibs (
+  id INTEGER PRIMARY KEY,
+  module_name TEXT NOT NULL UNIQUE,
+  file_name TEXT NOT NULL,
+  source TEXT NOT NULL,
+  object_count INTEGER NOT NULL DEFAULT 0,
+  imported_by TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE networks (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  description TEXT NOT NULL DEFAULT '',
+  site TEXT NOT NULL DEFAULT '',
+  targets TEXT NOT NULL,
+  exclusions TEXT NOT NULL DEFAULT '',
+  snmp_credential_ids TEXT NOT NULL DEFAULT '[]',
+  ssh_credential_ids TEXT NOT NULL DEFAULT '[]',
+  ssh_mode TEXT NOT NULL DEFAULT 'off' CHECK (ssh_mode IN ('off', 'fallback', 'always')),
+  snmp_port INTEGER NOT NULL DEFAULT 161,
+  snmp_timeout_ms INTEGER NOT NULL DEFAULT 2000,
+  snmp_retries INTEGER NOT NULL DEFAULT 1,
+  concurrency INTEGER NOT NULL DEFAULT 32,
+  crawl_neighbors INTEGER NOT NULL DEFAULT 0,
+  crawl_scope TEXT NOT NULL DEFAULT '',
+  crawl_depth INTEGER NOT NULL DEFAULT 2,
+  schedule_enabled INTEGER NOT NULL DEFAULT 0,
+  schedule_minutes INTEGER NOT NULL DEFAULT 1440,
+  next_run_at TEXT,
+  last_run_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE scan_runs (
+  id INTEGER PRIMARY KEY,
+  network_id INTEGER NOT NULL REFERENCES networks (id) ON DELETE CASCADE,
+  trigger TEXT NOT NULL CHECK (trigger IN ('manual', 'schedule')),
+  requested_by TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'completed', 'failed', 'cancelled')),
+  started_at TEXT,
+  finished_at TEXT,
+  hosts_total INTEGER NOT NULL DEFAULT 0,
+  hosts_done INTEGER NOT NULL DEFAULT 0,
+  devices_found INTEGER NOT NULL DEFAULT 0,
+  devices_new INTEGER NOT NULL DEFAULT 0,
+  error TEXT NOT NULL DEFAULT '',
+  log TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX scan_runs_network ON scan_runs (network_id, id);
+
+CREATE TABLE devices (
+  id INTEGER PRIMARY KEY,
+  network_id INTEGER REFERENCES networks (id) ON DELETE SET NULL,
+  management_ip TEXT NOT NULL UNIQUE,
+  hostname TEXT NOT NULL DEFAULT '',
+  sys_name TEXT NOT NULL DEFAULT '',
+  sys_descr TEXT NOT NULL DEFAULT '',
+  sys_object_id TEXT NOT NULL DEFAULT '',
+  sys_object_name TEXT NOT NULL DEFAULT '',
+  sys_location TEXT NOT NULL DEFAULT '',
+  sys_contact TEXT NOT NULL DEFAULT '',
+  uptime_seconds INTEGER,
+  vendor TEXT NOT NULL DEFAULT '',
+  platform TEXT NOT NULL DEFAULT '',
+  os_version TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  serial TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL DEFAULT '',
+  site TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'up' CHECK (status IN ('up', 'unreachable')),
+  snmp_credential_id INTEGER REFERENCES credentials (id) ON DELETE SET NULL,
+  ssh_credential_id INTEGER REFERENCES credentials (id) ON DELETE SET NULL,
+  snmp_version TEXT NOT NULL DEFAULT '',
+  ssh_host_key TEXT NOT NULL DEFAULT '',
+  first_seen_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL,
+  last_polled_at TEXT NOT NULL,
+  last_scan_run_id INTEGER
+);
+CREATE INDEX devices_network ON devices (network_id);
+CREATE INDEX devices_sys_name ON devices (sys_name COLLATE NOCASE);
+
+CREATE TABLE interfaces (
+  id INTEGER PRIMARY KEY,
+  device_id INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+  if_index INTEGER NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  descr TEXT NOT NULL DEFAULT '',
+  alias TEXT NOT NULL DEFAULT '',
+  if_type INTEGER,
+  mtu INTEGER,
+  speed_mbps INTEGER,
+  mac TEXT NOT NULL DEFAULT '',
+  admin_status TEXT NOT NULL DEFAULT '',
+  oper_status TEXT NOT NULL DEFAULT '',
+  ipv4 TEXT NOT NULL DEFAULT '[]',
+  UNIQUE (device_id, if_index)
+);
+
+CREATE TABLE neighbors (
+  id INTEGER PRIMARY KEY,
+  device_id INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+  protocol TEXT NOT NULL CHECK (protocol IN ('cdp', 'lldp')),
+  source TEXT NOT NULL CHECK (source IN ('snmp', 'ssh')),
+  local_interface TEXT NOT NULL DEFAULT '',
+  remote_name TEXT NOT NULL DEFAULT '',
+  remote_interface TEXT NOT NULL DEFAULT '',
+  remote_platform TEXT NOT NULL DEFAULT '',
+  remote_ip TEXT NOT NULL DEFAULT '',
+  remote_chassis_id TEXT NOT NULL DEFAULT '',
+  remote_capabilities TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX neighbors_device ON neighbors (device_id);
+
+CREATE TABLE consumers (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('nerdgram')),
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  base_url TEXT NOT NULL,
+  token_enc TEXT,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  auto_sync INTEGER NOT NULL DEFAULT 0,
+  folder TEXT NOT NULL DEFAULT 'NerdPoll',
+  view TEXT NOT NULL DEFAULT 'l2' CHECK (view IN ('l2', 'l3', 'layered')),
+  last_sync_at TEXT,
+  last_sync_status TEXT NOT NULL DEFAULT '',
+  last_sync_message TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+`,
+  },
+];

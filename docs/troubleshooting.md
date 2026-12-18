@@ -1,0 +1,162 @@
+# Troubleshooting
+
+Problems you may meet when starting NerdPoll, signing in, scanning, or sending diagrams to NerdGram, and what to do about each. Messages are quoted as NerdPoll shows them.
+
+[Back to the documentation index](README.md)
+
+## Contents
+
+- [Where to look first](#where-to-look-first)
+- [Starting NerdPoll](#starting-nerdpoll)
+- [Signing in](#signing-in)
+- [Behind a reverse proxy](#behind-a-reverse-proxy)
+- [Scans](#scans)
+  - [A scan finds no devices](#a-scan-finds-no-devices)
+  - [Some devices are missing](#some-devices-are-missing)
+  - [Scan messages](#scan-messages)
+  - [SSH neighbor collection](#ssh-neighbor-collection)
+  - [A scan waits or does not start](#a-scan-waits-or-does-not-start)
+- [Credentials](#credentials)
+- [NerdGram](#nerdgram)
+- [Report a problem](#report-a-problem)
+- [See also](#see-also)
+
+## Where to look first
+
+- **The scan log.** Open **Scans** and choose the run. Every address that answered, every credential that failed, and every SSH attempt is there. See [Scan details](features.md#scan-details).
+- **The server log.** NerdPoll writes one JSON line per event to standard output (info) and standard error (warnings and errors). With systemd, `journalctl -u nerdpoll`; with Docker, `docker compose logs nerdpoll`. Set `NERDPOLL_LOG_LEVEL=debug` for more detail. See [Logging](configuration.md#logging).
+- **The audit log.** Administrators see who signed in, failed to sign in, changed what, and started which scan. See [Audit log](users.md#audit-log).
+- **The health check.** `curl http://127.0.0.1:8790/api/health` answers `{"ok":true,...}` when the server is up.
+
+## Starting NerdPoll
+
+When NerdPoll cannot start it logs `NerdPoll1337 could not start` with the reason, and exits with status 1.
+
+| Message | What to do |
+| --- | --- |
+| `listen EADDRINUSE: address already in use 127.0.0.1:8790` (after `The HTTP server failed`) | Another program, or another copy of NerdPoll, uses the port. Find it with `sudo ss -ltnp 'sport = :8790'`, stop it, or set `PORT` to a free port. In Docker, change the left side of the `ports` mapping instead. |
+| `The data directory is not writable. A bind mount must be owned by uid 1001 ...` | Docker with a host folder: run `sudo chown -R 1001:1001` on that folder, or use the named volume. See [A folder on the host](install.md#a-folder-on-the-host-instead-of-the-volume). |
+| `The data directory is not writable by the user running NerdPoll. ...` | Node.js: give the service account ownership of the folder, or set `NERDPOLL_DATA_DIR` to a folder it owns. |
+| `NERDPOLL_ADMIN_PASSWORD is not allowed: ...` | The password you set for the built-in admin does not meet the [password rules](users.md#passwords). The message says which rule. Choose another, or unset the variable to get a random one. |
+| `Configuration value ... must be a whole number from ... to ...` | A numeric variable such as `PORT` or `NERDPOLL_SESSION_IDLE_MINUTES` is out of range. See [Environment variables](configuration.md#environment-variables). |
+| `The secret key must be 32 bytes.` | `NERDPOLL_SECRET_KEY` or `secret.key` is not 64 hex characters or base64 of 32 bytes. Check for a missing character or stray quotes. Do not generate a new key unless you accept losing stored secrets; see [The encryption key](data-and-backups.md#the-encryption-key). |
+
+Other things you may see at start:
+
+- `ExperimentalWarning: SQLite is an experimental feature`. It is Node's notice about the built-in `node:sqlite` module, not an error.
+- `Marked scans interrupted by the last shutdown as failed`. NerdPoll stopped while scans ran. Those runs show as failed with `NerdPoll stopped while this scan was running.` Start them again.
+- `Created a new secret key.` on a machine that already had data. NerdPoll did not find `secret.key` and `NERDPOLL_SECRET_KEY` is not set, so stored secrets will not decrypt. Stop NerdPoll and restore the key before going further. See [Restore](data-and-backups.md#restore).
+
+### I cannot find the admin password
+
+The first start writes it to `initial-admin-password.txt` in the data folder, unless you set `NERDPOLL_ADMIN_PASSWORD`. Docker: `docker compose exec nerdpoll cat /data/initial-admin-password.txt`. Node.js: `cat data/initial-admin-password.txt`, or the folder in `NERDPOLL_DATA_DIR`. The file is written once. If it is gone and you never signed in, reset the account; see [Locked out of the admin account](install.md#locked-out-of-the-admin-account).
+
+## Signing in
+
+| Message or symptom | What to do |
+| --- | --- |
+| `Sign-in failed. Check the username and password, or ask an administrator.` | The user name or password is wrong, the account is disabled, or it is locked after 5 failed attempts. NerdPoll does not say which, on purpose. A lock ends after 15 minutes, or an administrator chooses **Unlock** on the Users page. |
+| `Too many sign-in attempts. Wait a minute and try again.` | More than 20 attempts a minute from your address, or 10 for one user name. Wait a minute. |
+| `That code did not work. Try the current code from your authenticator app.` | Check that the clock on your phone is right; codes depend on the time. A code that was already used does not work twice. |
+| `Too many wrong codes. Enter your username and password again.` or `The sign-in expired. ...` | After 5 wrong codes, or 5 minutes between the password and the code, start again. |
+| Lost the authenticator | Use one of your recovery codes in place of the code. Without one, an administrator chooses **Reset 2FA** for you. For the built-in admin, see [Locked out](install.md#locked-out-of-the-admin-account). |
+| `Change your password to continue.` | The account must change its password first: the first sign-in of the built-in admin, or after an administrator set a password with **Must change password**. |
+| Signed out often | Sessions end after 30 minutes without activity and 12 hours in any case. Change them with `NERDPOLL_SESSION_IDLE_MINUTES` and `NERDPOLL_SESSION_MAX_HOURS`. A password change or reset also signs out other sessions. |
+| The sign-in page comes back after signing in | The browser did not keep the session cookie. This happens when `NERDPOLL_COOKIE_SECURE=true` and you open NerdPoll over plain HTTP from another machine. Use HTTPS, or leave the setting at `auto`. |
+
+## Behind a reverse proxy
+
+| Message or symptom | What to do |
+| --- | --- |
+| `Cross-site requests are not allowed.` on every change | The browser's `Origin` does not match the host NerdPoll sees. Pass the original host to NerdPoll (`proxy_set_header Host $http_host;` in nginx), and set `NERDPOLL_TRUST_PROXY=1` when the proxy sets `X-Forwarded-Host`. See [Remote access](configuration.md#remote-access). |
+| Audit log and rate limits show the proxy's address for everyone | Set `NERDPOLL_TRUST_PROXY` to the number of proxies in front of NerdPoll, usually `1`. |
+| `The request body is too large.` when importing a MIB | NerdPoll accepts up to 3 MB. Your proxy may allow less: raise `client_max_body_size` in nginx. |
+| `502 Bad Gateway` from the proxy | NerdPoll is not running, or listens on another address or port than the proxy expects. Check the health check from the proxy's machine. |
+
+## Scans
+
+### A scan finds no devices
+
+The scan completes and its log ends with `Done: 0 devices answered, 0 new.` Addresses that do not answer SNMP at all are not logged one by one, so a quiet log usually means nothing answered in time. Check, in order:
+
+1. **The device answers SNMP from this machine.** SNMP uses UDP port 161. Check firewalls on the way, the device's SNMP access list, and that its SNMP agent is on. From the machine (or container host) that runs NerdPoll, a tool such as `snmpget` with the same credential tells you quickly whether the device answers.
+2. **The credential.** Use **Test** on the Credentials page against one device you know. A wrong SNMPv2c community gets no answer at all, so it looks the same as a firewall. A wrong SNMPv3 user or passphrase usually gets an error in the log.
+3. **The network has the credential.** A network only tries the credentials selected on it.
+4. **The targets.** Open the network: under **Targets** the form counts the addresses and names any line it cannot read. An exclusion may cover the device, or a host name may resolve to an address you did not expect.
+5. **Timing.** Slow devices, or devices across a WAN, may need a longer **SNMP timeout** or more **Retries** on the network. See [SNMP](discovery.md#snmp).
+6. **Docker.** The container must be able to reach the devices. It uses Docker's bridge network, so routes and firewalls of the host apply, and any rule on the devices must allow the host's address, not the container's.
+
+### Some devices are missing
+
+- **Same device at two addresses.** NerdPoll records each device once, by its management address, then by serial number and sysObjectID, then by sysName and sysObjectID. The log says `same device as ..., already polled at ...`.
+- **Neighbors not followed.** Crawling is off by default, stays inside the **Crawl scope** (private ranges when empty), stops after **Hops from the targets**, and never enters an exclusion. A neighbor that reports no management address cannot be followed. The scan log names each neighbor it skipped and why: `not following 2 neighbors outside the crawl scope: ...` or `not following 1 excluded neighbor: ...`. Add the block to **Crawl scope** to follow them.
+- **Too many addresses.** `The targets add up to ... addresses. One network can scan at most 65536.` Split the targets into more networks.
+- **Unreachable.** A known device that did not answer is marked **unreachable**, not removed, and only when its address was part of this scan.
+
+### Scan messages
+
+| Message in the scan log | What it means |
+| --- | --- |
+| `<address>: SNMP with <credential> failed: ...` | The device answered with an error for that credential. With SNMPv3, check the user name, the authentication and privacy protocols, and both passphrases against the device. NerdPoll tries the next credential. |
+| `DES privacy is turned off in this Node.js build. ...` | The credential uses SNMPv3 DES privacy, which Node.js 17 and later do not load by default. Change the device and the credential to AES. If you cannot, start NerdPoll with `NODE_OPTIONS=--openssl-legacy-provider`. |
+| `<name>: the name did not resolve.` | A host-name target did not resolve to an IPv4 address on the NerdPoll machine. Check DNS there (in Docker, inside the container). |
+| `Scan failed: ... The network has no SNMP credential. Add one to the network first.` | Edit the network and select at least one SNMP credential. |
+| `Scan failed: ... A stored secret cannot be decrypted with the current secret key. ...` | The encryption key changed. See [The encryption key](data-and-backups.md#the-encryption-key). |
+| `<address>: not following <n> neighbors outside the crawl scope: ...` | The device reported neighbors whose addresses are outside **Crawl scope**. Add their block to the scope to follow them. |
+| `<address>: not following <n> excluded neighbors: ...` | The neighbors' addresses are in the network's exclusions. Exclusions always win. |
+| `NerdPoll stopped while this scan was running.` | NerdPoll was stopped or restarted during the scan. Run it again. |
+| `NerdPoll is shutting down.` | A queued scan was cancelled because NerdPoll stopped. |
+| `The network was deleted.` | The network was deleted before its queued scan started. |
+
+### SSH neighbor collection
+
+| Message in the scan log | What to do |
+| --- | --- |
+| `The device presented a different SSH host key than the one stored. ...` | NerdPoll stops using SSH with this device until you act. If the key changed for a known reason (new device, new image, regenerated key), open the device and choose **Forget host key**; the next scan stores the new key. If not, find out why before you do. |
+| `SSH with <credential> failed: ... All configured authentication methods failed` | Wrong user name, password, or key, or the account is not allowed SSH. Test the credential on the Credentials page. |
+| `SSH with <credential> failed: ... ECONNREFUSED` or a timeout | SSH (TCP port 22) is closed or filtered on the way. |
+| `The command did not finish in 20 seconds.` | The device was slow to answer `show cdp neighbors detail` or `show lldp neighbors detail`, or the account landed in a menu or a pager instead of a command prompt. |
+| `SSH with <credential> found 0 neighbors.` | The sign-in worked, but the output had no neighbors NerdPoll recognises. Check that CDP or LLDP runs on the device, and that the commands are valid on its platform. |
+
+SSH runs only when the network's **SSH neighbor collection** asks for it: **When SNMP finds no neighbors** or **Always, in addition to SNMP**. See [SSH neighbor collection](discovery.md#ssh-neighbor-collection).
+
+### A scan waits or does not start
+
+- **Queued.** At most **Scans at the same time** (2 by default) run at once; others wait. Raise it in **Settings & NerdGram**, up to 8.
+- **Already running.** Starting a network that is already scanning shows that run instead of starting a second.
+- **Scheduled scans do not run.** Check that the network's schedule is on and has a next run time, and that `NERDPOLL_SCHEDULER` is not `off`. The scheduler checks every 30 seconds.
+- **`Starting a scan needs an administrator.`** Viewers can start and cancel scans only when an administrator turns on **Let viewers (non-admin users) start and cancel scans** in **Settings & NerdGram**.
+
+## Credentials
+
+| Message or symptom | What to do |
+| --- | --- |
+| **Test** says `No SNMP answer. Check the address, the credential, the device's SNMP access list, and any firewall on UDP 161.` | As in [A scan finds no devices](#a-scan-finds-no-devices). The test uses port 161, a 3 second timeout, and one retry. |
+| **Test** of an SSH credential fails with a host key message | The test checks against the key stored for that device, if any, and never stores one. Use **Forget host key** on the device if the change is expected. |
+| A field shows **Set** and no value | That is by design. NerdPoll never shows a stored secret. Enter a new value to change it. |
+| Viewers see no details | Viewers see only the name, kind, and description of each credential. |
+
+## NerdGram
+
+The connection's status on **Settings & NerdGram** and the result of **Test** name the problem. The full list of messages and fixes is in [When a sync fails](nerdgram.md#when-a-sync-fails). The most common:
+
+- **`Could not reach NerdGram at ...`.** Wrong address, NerdGram not running, or NerdPoll in Docker trying `127.0.0.1`, which is the container itself. See [NerdGram on another machine or in Docker](nerdgram.md#nerdgram-on-another-machine-or-in-docker).
+- **`NerdGram answered 401`.** The token is wrong or revoked.
+- **`NerdGram answered 403`.** The token is read-only, or NerdGram does not accept the host name NerdPoll used (`NERDGRAM_ALLOWED_HOSTS`).
+- **`NerdGram answered 409`.** A diagram that you drew by hand already uses that path.
+- **`Skipped: no devices discovered yet.`** The network has no devices yet. Run a scan first.
+- **No diagram after a scan.** Automatic sync needs **Send a network's diagram after each completed scan** on the connection and a scan that completed. Failed and cancelled scans are not sent.
+
+## Report a problem
+
+Open an issue in the repository with the NerdPoll version (from `/api/health`), how you run it (Docker or Node.js, and the Node.js version), what you did, and the message you got.
+
+Leave out anything sensitive: credentials, communities, tokens, real addresses, host names, and customer names. Replace them with placeholders such as `192.0.2.10` and `core1.example.com`. Report security problems privately, as [SECURITY.md](../SECURITY.md) explains.
+
+## See also
+
+- [FAQ](faq.md)
+- [Discovering networks](discovery.md)
+- [Sending diagrams to NerdGram](nerdgram.md)
+- [Configuration](configuration.md)
+- [Data and backups](data-and-backups.md)

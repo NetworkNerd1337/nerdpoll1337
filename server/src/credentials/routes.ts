@@ -1,0 +1,178 @@
+import { Router } from "express";
+import ssh2 from "ssh2";
+import { z } from "zod";
+import { requireAdmin } from "../auth/middleware.js";
+import type { AppContext } from "../context.js";
+import { httpFail, parseWith, route } from "../http.js";
+import { AUTH_PROTOCOLS, PRIV_PROTOCOLS, type CredentialInput } from "./store.js";
+
+const printable = (max: number, label: string) =>
+  z
+    .string()
+    .max(max)
+    .regex(/^[\x20-\x7e]*$/, `${label} must use printable ASCII characters.`);
+
+/** A secret field: omit to keep, null to clear, a string to replace. */
+const secret = (max: number, label: string, min = 1) =>
+  z.union([z.null(), printable(max, label).min(min, `${label} needs at least ${min} characters.`)]).optional();
+
+const privateKey = z
+  .union([
+    z.null(),
+    z
+      .string()
+      .max(16384)
+      .refine((value) => /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/.test(value), "Paste a PEM or OpenSSH private key."),
+  ])
+  .optional();
+
+const Base = z.object({
+  name: z.string().trim().min(1).max(80),
+  description: z.string().max(500).optional(),
+});
+
+const SnmpV2c = Base.extend({
+  kind: z.literal("snmp_v2c"),
+  secrets: z.object({ secret: secret(128, "The community string") }).strict().default({}),
+}).strict();
+
+const SnmpV3 = Base.extend({
+  kind: z.literal("snmp_v3"),
+  username: printable(64, "The user name").min(1),
+  snmpLevel: z.enum(["noAuthNoPriv", "authNoPriv", "authPriv"]),
+  authProtocol: z.enum(AUTH_PROTOCOLS).nullable().optional(),
+  privProtocol: z.enum(PRIV_PROTOCOLS).nullable().optional(),
+  context: printable(64, "The context").optional(),
+  secrets: z
+    .object({
+      authKey: secret(256, "The authentication passphrase", 8),
+      privKey: secret(256, "The privacy passphrase", 8),
+    })
+    .strict()
+    .default({}),
+}).strict();
+
+const Ssh = Base.extend({
+  kind: z.literal("ssh"),
+  username: printable(64, "The user name").min(1),
+  secrets: z
+    .object({
+      secret: secret(256, "The password"),
+      privateKey,
+      passphrase: secret(256, "The passphrase"),
+    })
+    .strict()
+    .default({}),
+}).strict();
+
+const CredentialBody = z.discriminatedUnion("kind", [SnmpV2c, SnmpV3, Ssh]);
+const IdParam = z.coerce.number().int().positive();
+const TestBody = z.object({ host: z.string().trim().min(1).max(253), port: z.number().int().min(1).max(65535).optional() }).strict();
+
+function toInput(body: z.infer<typeof CredentialBody>): CredentialInput {
+  const base = { name: body.name, kind: body.kind, description: body.description };
+  if (body.kind === "snmp_v2c") return { ...base, secrets: body.secrets };
+  if (body.kind === "ssh") {
+    if (typeof body.secrets.privateKey === "string") {
+      const parsed = ssh2.utils.parseKey(body.secrets.privateKey, body.secrets.passphrase ?? undefined);
+      if (parsed instanceof Error) httpFail("invalid", "secrets.privateKey: The private key could not be read. Check the key and its passphrase.");
+    }
+    return { ...base, username: body.username, secrets: body.secrets };
+  }
+  const level = body.snmpLevel;
+  return {
+    ...base,
+    username: body.username,
+    snmpLevel: level,
+    authProtocol: level === "noAuthNoPriv" ? null : (body.authProtocol ?? null),
+    privProtocol: level === "authPriv" ? (body.privProtocol ?? null) : null,
+    context: body.context ?? "",
+    secrets: {
+      authKey: level === "noAuthNoPriv" ? null : body.secrets.authKey,
+      privKey: level === "authPriv" ? body.secrets.privKey : null,
+    },
+  };
+}
+
+export function credentialRoutes(ctx: AppContext): Router {
+  const router = Router();
+
+  // Everyone signed in may see which credentials exist (names and kinds), never their secrets.
+  router.get(
+    "/",
+    route((req, res) => {
+      const admin = req.auth!.user.role === "admin";
+      res.json({
+        items: ctx.credentials.list().map((row) => {
+          const item = ctx.credentials.toPublic(row);
+          return admin ? item : { id: item.id, name: item.name, kind: item.kind, description: item.description };
+        }),
+      });
+    }),
+  );
+
+  router.get(
+    "/:id",
+    requireAdmin,
+    route((req, res) => {
+      const row = ctx.credentials.byId(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "Credential not found.");
+      res.json({ credential: ctx.credentials.toPublic(row) });
+    }),
+  );
+
+  router.post(
+    "/",
+    requireAdmin,
+    route((req, res) => {
+      const body = parseWith(CredentialBody, req.body);
+      const row = ctx.credentials.create(toInput(body));
+      ctx.audit.record(req, "credential.create", row.name, `kind ${row.kind}`);
+      res.status(201).json({ credential: ctx.credentials.toPublic(row) });
+    }),
+  );
+
+  router.put(
+    "/:id",
+    requireAdmin,
+    route((req, res) => {
+      const id = parseWith(IdParam, req.params.id);
+      const existing = ctx.credentials.byId(id) ?? httpFail("not_found", "Credential not found.");
+      const body = parseWith(CredentialBody, req.body);
+      if (body.kind !== existing.kind) httpFail("invalid", "kind: A credential's kind cannot change. Create a new one instead.");
+      const input = toInput(body);
+      const row = ctx.credentials.update(id, input);
+      const changedSecrets = Object.entries(input.secrets)
+        .filter(([, value]) => value !== undefined)
+        .map(([field]) => field);
+      ctx.audit.record(req, "credential.update", row.name, changedSecrets.length ? `secrets changed: ${changedSecrets.join(", ")}` : "");
+      res.json({ credential: ctx.credentials.toPublic(row) });
+    }),
+  );
+
+  router.delete(
+    "/:id",
+    requireAdmin,
+    route((req, res) => {
+      const id = parseWith(IdParam, req.params.id);
+      const row = ctx.credentials.byId(id) ?? httpFail("not_found", "Credential not found.");
+      ctx.credentials.delete(id);
+      ctx.audit.record(req, "credential.delete", row.name);
+      res.json({ ok: true });
+    }),
+  );
+
+  router.post(
+    "/:id/test",
+    requireAdmin,
+    route(async (req, res) => {
+      const id = parseWith(IdParam, req.params.id);
+      const body = parseWith(TestBody, req.body);
+      const credential = ctx.credentials.resolve(id) ?? httpFail("not_found", "Credential not found.");
+      ctx.audit.record(req, "credential.test", credential.name, `host ${body.host}`);
+      const result = await ctx.discovery.testCredential(credential, body.host, body.port);
+      res.json(result);
+    }),
+  );
+
+  return router;
+}

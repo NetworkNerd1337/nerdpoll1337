@@ -1,0 +1,299 @@
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, describe, expect, it } from "vitest";
+import { diagramPath, normalizeBaseUrl } from "../src/consumers/nerdgram.js";
+import { SecretBox } from "../src/security/secretBox.js";
+import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, userAgent, type TestApp } from "./helpers.js";
+
+let test: TestApp | undefined;
+let server: Server | undefined;
+afterEach(async () => {
+  await test?.close();
+  test = undefined;
+  await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
+  server = undefined;
+});
+
+const TOKEN = "ngp_placeholder_token_for_tests";
+
+describe("credentials", () => {
+  it("stores secrets encrypted and never returns them", async () => {
+    test = await makeTestApp();
+    const admin = await adminAgent(test);
+    const v3 = await admin.post("/api/credentials").send({
+      kind: "snmp_v3",
+      name: "Core v3",
+      username: "nerdpoll",
+      snmpLevel: "authPriv",
+      authProtocol: "sha256",
+      privProtocol: "aes",
+      secrets: { authKey: "placeholder-auth-key", privKey: "placeholder-priv-key" },
+    });
+    expect(v3.status).toBe(201);
+    expect(v3.body.credential.has).toMatchObject({ authKey: true, privKey: true, secret: false });
+    const text = JSON.stringify(v3.body);
+    expect(text).not.toContain("placeholder-auth-key");
+    expect(text).not.toContain("placeholder-priv-key");
+    const row = test.ctx.db.get<Record<string, string>>("SELECT * FROM credentials WHERE id = ?", [v3.body.credential.id])!;
+    expect(JSON.stringify(row)).not.toContain("placeholder-auth-key");
+    expect(row.auth_key_enc).toMatch(/^v1:/);
+
+    // Updating without secrets keeps them; null clears one.
+    const id = v3.body.credential.id as number;
+    const kept = await admin.put(`/api/credentials/${id}`).send({ kind: "snmp_v3", name: "Core v3", username: "nerdpoll", snmpLevel: "authPriv", authProtocol: "sha256", privProtocol: "aes" });
+    expect(kept.status).toBe(200);
+    expect(kept.body.credential.has).toMatchObject({ authKey: true, privKey: true });
+    const resolved = test.ctx.credentials.resolve(id);
+    expect(resolved).toMatchObject({ kind: "snmp_v3", authKey: "placeholder-auth-key", privKey: "placeholder-priv-key" });
+
+    // An incomplete v3 credential is refused.
+    const incomplete = await admin.post("/api/credentials").send({ kind: "snmp_v3", name: "Bad", username: "u", snmpLevel: "authPriv", authProtocol: "sha" });
+    expect(incomplete.status).toBe(400);
+    const short = await admin.post("/api/credentials").send({ kind: "snmp_v3", name: "Short", username: "u", snmpLevel: "authNoPriv", authProtocol: "sha", secrets: { authKey: "short" } });
+    expect(short.status).toBe(400);
+    const badKey = await admin.post("/api/credentials").send({ kind: "ssh", name: "Key", username: "u", secrets: { privateKey: "not a key" } });
+    expect(badKey.status).toBe(400);
+
+    // The audit log names the action, never the secret.
+    expect(JSON.stringify(test.ctx.audit.page(0, 100, "").items)).not.toContain("placeholder-auth-key");
+  });
+
+  it("shows non-admins names only and refuses changes", async () => {
+    test = await makeTestApp();
+    const admin = await adminAgent(test);
+    const created = await admin.post("/api/credentials").send({ kind: "snmp_v2c", name: "Lab", description: "Lab switches", secrets: { secret: "placeholder-community" } });
+    const { agent } = await userAgent(test, admin);
+    const list = await agent.get("/api/credentials");
+    expect(list.body.items).toEqual([{ id: created.body.credential.id, name: "Lab", kind: "snmp_v2c", description: "Lab switches" }]);
+    expect((await agent.get(`/api/credentials/${created.body.credential.id}`)).status).toBe(403);
+    expect((await agent.post("/api/credentials").send({ kind: "snmp_v2c", name: "X", secrets: { secret: "y" } })).status).toBe(403);
+    expect((await agent.delete(`/api/credentials/${created.body.credential.id}`)).status).toBe(403);
+  });
+
+  it("refuses to delete a credential a network uses, and tests one against a host", async () => {
+    const agentData = syntheticDevice({ sysName: "sw1", sysObjectId: "1.3.6.1.4.1.9.1.1", sysDescr: "Cisco IOS Software, Version 15.2", interfaces: [] });
+    test = await makeTestApp({ snmpFactory: fakeSnmpFactory({ "192.0.2.10": agentData }) });
+    const admin = await adminAgent(test);
+    const cred = await admin.post("/api/credentials").send({ kind: "snmp_v2c", name: "Lab", secrets: { secret: agentData.community } });
+    const id = cred.body.credential.id as number;
+    await admin.post("/api/networks").send({ name: "N", targets: "192.0.2.10", snmpCredentialIds: [id] });
+    const del = await admin.delete(`/api/credentials/${id}`);
+    expect(del.status).toBe(409);
+    expect(del.body.error).toMatch(/Remove this credential from N/);
+    const ok = await admin.post(`/api/credentials/${id}/test`).send({ host: "192.0.2.10" });
+    expect(ok.body).toMatchObject({ ok: true });
+    expect(JSON.stringify(ok.body)).toContain("sw1");
+    const timeout = await admin.post(`/api/credentials/${id}/test`).send({ host: "192.0.2.11" });
+    expect(timeout.body.ok).toBe(false);
+  });
+
+  it("explains a secret saved under a different key instead of failing blindly", async () => {
+    const agentData = syntheticDevice({ sysName: "sw1", sysObjectId: "1.3.6.1.4.1.9.1.1", sysDescr: "Cisco IOS Software, Version 15.2", interfaces: [] });
+    test = await makeTestApp({ snmpFactory: fakeSnmpFactory({ "192.0.2.10": agentData }) });
+    const admin = await adminAgent(test);
+    const cred = await admin.post("/api/credentials").send({ kind: "snmp_v2c", name: "Lab", secrets: { secret: agentData.community } });
+    const id = cred.body.credential.id as number;
+    const net = await admin.post("/api/networks").send({ name: "N", targets: "192.0.2.10", snmpCredentialIds: [id] });
+    // The same value, saved by an install with another key (a lost or replaced secret.key).
+    const otherKey = new SecretBox(Buffer.alloc(32, 9));
+    test.ctx.db.run("UPDATE credentials SET secret_enc = ? WHERE id = ?", [otherKey.encrypt(agentData.community, `credentials:${id}:secret`), id]);
+
+    const list = await admin.get("/api/credentials");
+    expect(list.status).toBe(200);
+    expect(list.body.items[0]).toMatchObject({ name: "Lab", has: { secret: true } });
+    const check = await admin.post(`/api/credentials/${id}/test`).send({ host: "192.0.2.10" });
+    expect(check.status).toBe(409);
+    expect(check.body.error).toMatch(/cannot be decrypted with the current secret key/);
+    expect(JSON.stringify(check.body)).not.toContain(agentData.community);
+
+    const scan = await admin.post(`/api/networks/${net.body.network.id}/scan`).send();
+    const runId = scan.body.run.id as number;
+    await test.ctx.discovery.idle();
+    const run = await admin.get(`/api/scans/${runId}`);
+    expect(run.body.run.status).toBe("failed");
+    expect(run.body.log).toMatch(/cannot be decrypted with the current secret key/);
+  });
+});
+
+const TINY_MIB = `TINY-TEST-MIB DEFINITIONS ::= BEGIN
+IMPORTS
+    MODULE-IDENTITY, OBJECT-IDENTITY, enterprises FROM SNMPv2-SMI;
+
+tinyTestMib MODULE-IDENTITY
+    LAST-UPDATED "202601010000Z"
+    ORGANIZATION "Example"
+    CONTACT-INFO "noc@example.com"
+    DESCRIPTION "A test MIB."
+    ::= { enterprises 99999 }
+
+tinyProducts OBJECT IDENTIFIER ::= { tinyTestMib 1 }
+
+tinySwitch48 OBJECT-IDENTITY
+    STATUS current
+    DESCRIPTION "The 48-port model."
+    ::= { tinyProducts 48 }
+
+END
+`;
+
+describe("MIBs", () => {
+  it("translates standard OIDs out of the box", async () => {
+    test = await makeTestApp();
+    const admin = await adminAgent(test);
+    const res = await admin.get("/api/mibs/translate?oid=1.3.6.1.2.1.31.1.1.1.1.3");
+    expect(res.body.name).toBe("IF-MIB::ifName.3");
+    const list = await admin.get("/api/mibs");
+    expect(list.body.modules).toEqual(expect.arrayContaining(["SNMPv2-MIB", "IF-MIB"]));
+    const vendors = await admin.get("/api/mibs/vendors");
+    expect(vendors.body.items).toEqual(expect.arrayContaining([expect.objectContaining({ enterprise: 9, vendor: "Cisco" })]));
+  });
+
+  it("imports a custom MIB, names products, and refuses bad or dependent files", async () => {
+    test = await makeTestApp();
+    const admin = await adminAgent(test);
+    const imported = await admin.post("/api/mibs").send({ fileName: "TINY-TEST-MIB.mib", source: TINY_MIB });
+    expect(imported.status).toBe(201);
+    expect(imported.body.mib).toMatchObject({ moduleName: "TINY-TEST-MIB" });
+    expect((await admin.get("/api/mibs/translate?oid=1.3.6.1.4.1.99999.1.48")).body.name).toBe("TINY-TEST-MIB::tinySwitch48");
+    expect(test.ctx.mibs.productName("1.3.6.1.4.1.99999.1.48")).toBe("TINY-TEST-MIB::tinySwitch48");
+
+    expect((await admin.post("/api/mibs").send({ fileName: "TINY-TEST-MIB.mib", source: TINY_MIB })).status).toBe(409);
+    const junk = await admin.post("/api/mibs").send({ fileName: "junk.txt", source: "hello world" });
+    expect(junk.status).toBe(400);
+    const noEnd = await admin.post("/api/mibs").send({ fileName: "x.mib", source: TINY_MIB.replace(/END\s*$/, "").replace("TINY-TEST-MIB", "OTHER-MIB") });
+    expect(noEnd.body.error).toMatch(/END/);
+    const child = TINY_MIB.replaceAll("TINY-TEST-MIB", "CHILD-TEST-MIB")
+      .replace("enterprises FROM SNMPv2-SMI;", "enterprises FROM SNMPv2-SMI\n    tinyProducts FROM TINY-TEST-MIB;")
+      .replace("::= { enterprises 99999 }", "::= { tinyProducts 2 }")
+      .replaceAll("tinyTestMib", "childTestMib")
+      .replace("tinyProducts OBJECT IDENTIFIER ::= { childTestMib 1 }", "childProducts OBJECT IDENTIFIER ::= { childTestMib 1 }")
+      .replace("::= { tinyProducts 48 }", "::= { childProducts 48 }")
+      .replace("tinySwitch48", "childSwitch48");
+    const missing = await admin.post("/api/mibs").send({ fileName: "c.mib", source: child.replace("TINY-TEST-MIB;", "MISSING-MIB;") });
+    expect(missing.body.error).toMatch(/imports MISSING-MIB/);
+    const childRes = await admin.post("/api/mibs").send({ fileName: "c.mib", source: child });
+    expect(childRes.status).toBe(201);
+    expect((await admin.delete(`/api/mibs/${imported.body.mib.id}`)).status).toBe(409);
+    expect((await admin.delete(`/api/mibs/${childRes.body.mib.id}`)).status).toBe(200);
+    expect((await admin.delete(`/api/mibs/${imported.body.mib.id}`)).status).toBe(200);
+    expect((await admin.get("/api/mibs/translate?oid=1.3.6.1.4.1.99999.1.48")).body.name).not.toBe("TINY-TEST-MIB::tinySwitch48");
+  });
+
+  it("keeps MIB import for admins", async () => {
+    test = await makeTestApp();
+    const admin = await adminAgent(test);
+    const { agent } = await userAgent(test, admin);
+    expect((await agent.post("/api/mibs").send({ fileName: "t.mib", source: TINY_MIB })).status).toBe(403);
+    expect((await agent.get("/api/mibs")).status).toBe(200);
+  });
+});
+
+type Received = { method: string; url: string; auth: string; body: unknown };
+
+async function fakeNerdGram(scope: "read" | "read-write"): Promise<{ url: string; received: Received[] }> {
+  const received: Received[] = [];
+  server = createServer((req: IncomingMessage, res) => {
+    let raw = "";
+    req.on("data", (chunk) => (raw += chunk));
+    req.on("end", () => {
+      received.push({ method: req.method ?? "", url: req.url ?? "", auth: String(req.headers.authorization ?? ""), body: raw ? JSON.parse(raw) : undefined });
+      res.setHeader("Content-Type", "application/json");
+      if (req.headers.authorization !== `Bearer ${TOKEN}`) {
+        res.statusCode = 401;
+        res.end(JSON.stringify({ error: "Invalid token" }));
+        return;
+      }
+      if (req.url === "/api/v1/whoami") res.end(JSON.stringify({ name: "nerdpoll", scope }));
+      else if (req.url === "/api/v1/generate/upsert") res.end(JSON.stringify({ path: "x", created: true }));
+      else {
+        res.statusCode = 404;
+        res.end(JSON.stringify({ error: "Not found" }));
+      }
+    });
+  });
+  await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
+  return { url: `http://127.0.0.1:${(server!.address() as AddressInfo).port}`, received };
+}
+
+describe("NerdGram connections", () => {
+  it("normalizes addresses and builds safe diagram paths", () => {
+    expect(normalizeBaseUrl("https://nerdgram.example.com/ ")).toBe("https://nerdgram.example.com");
+    expect(() => normalizeBaseUrl("ftp://nerdgram.example.com")).toThrow();
+    expect(() => normalizeBaseUrl("https://user:pw@nerdgram.example.com")).toThrow();
+    expect(diagramPath("NerdPoll/Sites", "HQ: core/dist")).toBe("NerdPoll/Sites/HQ- core-dist.mmd");
+    expect(diagramPath("../..", "x")).toBe("x.mmd");
+  });
+
+  it("tests the token, syncs discovered networks, and never returns the token", async () => {
+    const nerdgram = await fakeNerdGram("read-write");
+    const device = syntheticDevice({
+      sysName: "core1.example.com",
+      sysObjectId: "1.3.6.1.4.1.9.1.1",
+      sysDescr: "Cisco IOS Software, Version 15.2",
+      interfaces: [{ ifIndex: 1, name: "GigabitEthernet0/1", ip: "192.0.2.1" }],
+      cdp: [{ ifIndex: 1, remoteName: "edge.example.com", remotePort: "Gi0/0" }],
+    });
+    test = await makeTestApp({ snmpFactory: fakeSnmpFactory({ "192.0.2.1": device }) });
+    const admin = await adminAgent(test);
+
+    const created = await admin.post("/api/nerdgram").send({ name: "Main", baseUrl: `${nerdgram.url}/`, token: TOKEN, folder: "NerdPoll", view: "l2", autoSync: true });
+    expect(created.status).toBe(201);
+    expect(created.body.consumer).toMatchObject({ baseUrl: nerdgram.url, hasToken: true });
+    expect(JSON.stringify(created.body)).not.toContain(TOKEN);
+    expect((await admin.post("/api/nerdgram").send({ name: "Bad", baseUrl: "javascript:alert(1)", token: TOKEN })).status).toBe(400);
+    expect((await admin.post("/api/nerdgram").send({ name: "Bad2", baseUrl: nerdgram.url, token: TOKEN, folder: "../escape" })).status).toBe(400);
+    const id = created.body.consumer.id as number;
+
+    const check = await admin.post(`/api/nerdgram/${id}/test`).send();
+    expect(check.body).toMatchObject({ ok: true, scope: "read-write" });
+
+    const cred = await admin.post("/api/credentials").send({ kind: "snmp_v2c", name: "Lab", secrets: { secret: device.community } });
+    const network = await admin.post("/api/networks").send({ name: "HQ", targets: "192.0.2.1", snmpCredentialIds: [cred.body.credential.id] });
+    await admin.post(`/api/networks/${network.body.network.id}/scan`).send();
+    await test.ctx.discovery.idle();
+    // Auto sync runs after the scan finishes.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const upserts = nerdgram.received.filter((item) => item.url === "/api/v1/generate/upsert");
+    expect(upserts.length).toBe(1);
+    const body = upserts[0]!.body as { path: string; format: string; view: string; text: string };
+    expect(body).toMatchObject({ path: "NerdPoll/HQ.mmd", format: "network", view: "l2" });
+    const document = JSON.parse(body.text) as { schemaVersion: number; devices: { name: string }[]; links: unknown[] };
+    expect(document.schemaVersion).toBe(1);
+    expect(document.devices.map((item) => item.name).sort()).toEqual(["core1", "edge"]);
+    expect(document.links).toHaveLength(1);
+    expect(upserts[0]!.auth).toBe(`Bearer ${TOKEN}`);
+
+    const sync = await admin.post(`/api/nerdgram/${id}/sync`).send({});
+    expect(sync.body.results).toEqual([expect.objectContaining({ ok: true, networkName: "HQ" })]);
+    expect(sync.body.consumer).toMatchObject({ lastSyncStatus: "ok" });
+
+    // A wrong token reports a hint, not the token.
+    await admin.put(`/api/nerdgram/${id}`).send({ name: "Main", baseUrl: nerdgram.url, token: "ngp_wrong_placeholder" });
+    const failed = await admin.post(`/api/nerdgram/${id}/test`).send();
+    expect(failed.body.ok).toBe(false);
+    expect(failed.body.message).toMatch(/401.*Check the API token/);
+    expect(failed.body.message).not.toContain("ngp_wrong_placeholder");
+  });
+
+  it("reports a read-only token as not usable", async () => {
+    const nerdgram = await fakeNerdGram("read");
+    test = await makeTestApp();
+    const admin = await adminAgent(test);
+    const created = await admin.post("/api/nerdgram").send({ name: "RO", baseUrl: nerdgram.url, token: TOKEN });
+    const check = await admin.post(`/api/nerdgram/${created.body.consumer.id}/test`).send();
+    expect(check.body).toMatchObject({ ok: false, scope: "read" });
+  });
+});
+
+describe("settings and audit", () => {
+  it("validates settings and records changes", async () => {
+    test = await makeTestApp();
+    const admin = await adminAgent(test);
+    expect((await admin.get("/api/settings")).body.settings).toMatchObject({ allowUserScans: false, maxConcurrentScans: 2 });
+    expect((await admin.put("/api/settings").send({ maxConcurrentScans: 0 })).status).toBe(400);
+    expect((await admin.put("/api/settings").send({ unknown: true })).status).toBe(400);
+    expect((await admin.put("/api/settings").send({ maxConcurrentScans: 4 })).body.settings.maxConcurrentScans).toBe(4);
+    const audit = await admin.get("/api/audit?search=settings");
+    expect(audit.body.items[0]).toMatchObject({ action: "settings.update", username: "admin" });
+  });
+});

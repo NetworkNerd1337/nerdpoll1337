@@ -1,0 +1,326 @@
+# Install
+
+Run NerdPoll with Docker, or with Node.js on the machine, then sign in for the first time.
+
+[Back to the documentation index](README.md)
+
+## Contents
+
+- [Requirements](#requirements)
+- [Choose Docker or Node.js](#choose-docker-or-nodejs)
+- [Docker](#docker)
+  - [A folder on the host instead of the volume](#a-folder-on-the-host-instead-of-the-volume)
+  - [Set options for the container](#set-options-for-the-container)
+- [Node.js](#nodejs)
+  - [Run it as a service](#run-it-as-a-service)
+- [First sign-in](#first-sign-in)
+- [Next steps](#next-steps)
+- [Locked out of the admin account](#locked-out-of-the-admin-account)
+- [Health check](#health-check)
+
+## Requirements
+
+| | Docker | Node.js |
+| --- | --- | --- |
+| Software | Docker Engine with the Compose plugin | Node.js 22.13 or later and npm 10 or later. The image uses Node 24. |
+| Operating system | Any that runs Linux containers | Linux, macOS, or Windows. The examples use Ubuntu or Debian. |
+| Resources | One Node.js process. The database grows with the inventory and the scan history. | Same |
+| Network | Outbound UDP 161 to your devices for SNMP, outbound TCP 22 for SSH, and outbound HTTP or HTTPS to NerdGram. Inbound only to the web port (8790 by default). | Same |
+
+NerdPoll needs no internet access to run. Building it downloads npm packages, and the Docker build downloads the base image.
+
+## Choose Docker or Node.js
+
+- **Docker** is the simplest to run and to keep isolated: a non-root user, a read-only file system, and no Linux capabilities. Choose it unless you have a reason not to.
+- **Node.js** suits a machine where you already run Node apps, or a development checkout. You look after the service, the user, and the file permissions yourself.
+
+Both serve the web UI and the API on one port and keep everything in one data folder. You can move from one to the other by copying the data folder. See [Data and backups](data-and-backups.md#move-to-another-machine-or-install-type).
+
+## Docker
+
+Install Docker Engine and the Compose plugin from [docs.docker.com](https://docs.docker.com/engine/install/). On Ubuntu and Debian those are the `docker-ce` and `docker-compose-plugin` packages from Docker's apt repository.
+
+Get the code and start the container:
+
+```bash
+git clone https://github.com/NetworkNerd1337/nerdpoll1337.git
+```
+
+```bash
+cd nerdpoll1337
+```
+
+```bash
+docker compose up -d --build
+```
+
+No image is published yet, so Compose builds `nerdpoll1337:local` from this checkout. The container is named `nerdpoll1337`, and it:
+
+- listens on `127.0.0.1:8790` on the host only;
+- runs as uid 1001 with a read-only root file system, no Linux capabilities, and `no-new-privileges`;
+- keeps its data in the named volume `nerdpoll-data`, mounted at `/data`;
+- restarts unless you stop it, and reports its health to Docker.
+
+SNMP and SSH discovery work from the default bridge network. The container reaches your devices through the host's routing. Nothing else needs to be published, because NerdPoll only sends requests out.
+
+Check that it started:
+
+```bash
+docker compose ps
+```
+
+```bash
+docker compose logs --tail 20 nerdpoll
+```
+
+Then go to [First sign-in](#first-sign-in).
+
+### A folder on the host instead of the volume
+
+To keep the data in a folder you choose, replace the volume in `compose.yaml` with a bind mount, for example `- /srv/nerdpoll-data:/data`. The folder must be owned by uid 1001:
+
+```bash
+sudo mkdir -p /srv/nerdpoll-data
+```
+
+```bash
+sudo chown -R 1001:1001 /srv/nerdpoll-data
+```
+
+If it is not, the container stops at start with `The data directory is not writable. A bind mount must be owned by uid 1001`.
+
+### Set options for the container
+
+`compose.yaml` passes these variables from your shell, or from a `.env` file next to it: `NERDPOLL_ADMIN_PASSWORD`, `NERDPOLL_SECRET_KEY`, `NERDPOLL_COOKIE_SECURE`, `NERDPOLL_TRUST_PROXY`, and `NERDPOLL_RESET_ADMIN`. For example:
+
+```bash
+NERDPOLL_TRUST_PROXY=1 NERDPOLL_COOKIE_SECURE=true docker compose up -d
+```
+
+For any other variable, add it under `environment:` in a `compose.override.yaml` next to `compose.yaml`. Compose reads that file automatically:
+
+```yaml
+services:
+  nerdpoll:
+    environment:
+      NERDPOLL_SESSION_IDLE_MINUTES: "60"
+      NERDPOLL_LOG_LEVEL: warn
+```
+
+Every variable is listed in [Configuration](configuration.md#environment-variables).
+
+## Node.js
+
+Install Node.js 22.13 or later. On Ubuntu and Debian, the distribution's `nodejs` package is often older than that. Use the NodeSource repository, or another source of a current LTS release:
+
+```bash
+curl -fsSL https://deb.nodesource.com/setup_22.x -o nodesource_setup.sh
+```
+
+```bash
+sudo bash nodesource_setup.sh
+```
+
+```bash
+sudo apt-get install -y nodejs git
+```
+
+Check the versions:
+
+```bash
+node -v
+```
+
+```bash
+npm -v
+```
+
+Get the code, install the exact dependency versions from the lockfiles, and build:
+
+```bash
+git clone https://github.com/NetworkNerd1337/nerdpoll1337.git
+```
+
+```bash
+cd nerdpoll1337
+```
+
+```bash
+npm ci --prefix server
+```
+
+```bash
+npm ci --prefix client
+```
+
+```bash
+npm run build
+```
+
+Start it:
+
+```bash
+npm start
+```
+
+NerdPoll listens on `127.0.0.1:8790` and keeps its data in `data/` in the project folder. Set `NERDPOLL_DATA_DIR` to put it elsewhere. The user that runs NerdPoll must own that folder. Stop it with Ctrl+C.
+
+Dependency install scripts never run: each `.npmrc` sets `ignore-scripts=true`. See [Supply chain](security.md#supply-chain).
+
+### Run it as a service
+
+On a server, run NerdPoll under systemd as its own user. This example keeps the application in `/opt/nerdpoll1337` and the data in `/var/lib/nerdpoll`.
+
+Get the code into `/opt` and build it there, as above:
+
+```bash
+sudo git clone https://github.com/NetworkNerd1337/nerdpoll1337.git /opt/nerdpoll1337
+```
+
+```bash
+cd /opt/nerdpoll1337
+```
+
+```bash
+sudo npm ci --prefix server
+```
+
+```bash
+sudo npm ci --prefix client
+```
+
+```bash
+sudo npm run build
+```
+
+The checkout stays owned by root, so the service can read the application but not change it, as in the Docker image.
+
+Create the user the service runs as:
+
+```bash
+sudo useradd --system --home-dir /var/lib/nerdpoll --shell /usr/sbin/nologin nerdpoll
+```
+
+Create `/etc/systemd/system/nerdpoll.service`:
+
+```ini
+[Unit]
+Description=NerdPoll1337 network discovery
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nerdpoll
+Group=nerdpoll
+WorkingDirectory=/opt/nerdpoll1337
+Environment=NERDPOLL_DATA_DIR=/var/lib/nerdpoll
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning server/dist/index.js
+Restart=on-failure
+StateDirectory=nerdpoll
+StateDirectoryMode=0700
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`StateDirectory` creates `/var/lib/nerdpoll`, owned by the service user, and keeps it writable while `ProtectSystem=strict` makes the rest of the system read-only for the service. If `node` is not at `/usr/bin/node`, use the path that `command -v node` prints.
+
+Start it and follow the log:
+
+```bash
+sudo systemctl daemon-reload
+```
+
+```bash
+sudo systemctl enable --now nerdpoll
+```
+
+```bash
+journalctl -u nerdpoll -f
+```
+
+Put other variables in the unit as more `Environment=` lines, or in an `EnvironmentFile=` readable only by root. Keep `NERDPOLL_SECRET_KEY` and `NERDPOLL_ADMIN_PASSWORD` out of world-readable files.
+
+## First sign-in
+
+NerdPoll creates one built-in administrator, `admin`, at first start. It cannot be deleted, disabled, or made a viewer.
+
+- If `NERDPOLL_ADMIN_PASSWORD` is set at first start, that is the admin's password. It must meet the [password rules](users.md#passwords), or NerdPoll does not start.
+- Otherwise NerdPoll writes a random password to `initial-admin-password.txt` in the data folder (mode 0600) and logs only the file name.
+
+Read the file. With Docker:
+
+```bash
+docker compose exec nerdpoll cat /data/initial-admin-password.txt
+```
+
+From source, it is `data/initial-admin-password.txt` in the project folder (or in `NERDPOLL_DATA_DIR`).
+
+Open http://127.0.0.1:8790 and sign in as `admin`. NerdPoll asks for a new password before anything else.
+
+![Choose a new password: the built-in administrator's first sign-in.](images/change-password.png)
+
+Then delete the password file. With Docker:
+
+```bash
+docker compose exec nerdpoll rm /data/initial-admin-password.txt
+```
+
+## Next steps
+
+1. Turn on two-factor sign-in under **Profile**. See [Two-factor sign-in](users.md#two-factor-sign-in).
+2. Create a second administrator under **Users**, so you are never down to one account.
+3. Back up the data folder, including the encryption key. See [Data and backups](data-and-backups.md).
+4. Before anyone else uses it, put NerdPoll behind a TLS reverse proxy. See [Remote access](configuration.md#remote-access).
+5. Add credentials and your first network. See [Getting started](getting-started.md#3-add-a-credential).
+
+## Locked out of the admin account
+
+If the built-in admin's password, authenticator, and recovery codes are all lost, someone with access to the host can reset it.
+
+1. Set `NERDPOLL_RESET_ADMIN` to any new value, for example today's date, and restart NerdPoll.
+2. The built-in admin gets a new one-time password: `NERDPOLL_ADMIN_PASSWORD` if it is set, otherwise a new `initial-admin-password.txt`. Two-factor sign-in is turned off, the account is enabled and unlocked, and its sessions are signed out. The audit log records the reset as `admin.reset_at_startup`.
+3. Sign in, choose a new password, and remove `NERDPOLL_RESET_ADMIN`.
+
+With Docker:
+
+```bash
+NERDPOLL_RESET_ADMIN=2026-12-18 docker compose up -d
+```
+
+```bash
+docker compose exec nerdpoll cat /data/initial-admin-password.txt
+```
+
+After you have signed in, start it again without the variable:
+
+```bash
+docker compose up -d
+```
+
+Each value works once. A variable left in place does not reset the account again; NerdPoll logs a warning that the value was already used. Use a different value for the next reset.
+
+Another administrator can do the same for any other account from **Users**: **Reset password**, **Reset 2FA**, and **Unlock**.
+
+## Health check
+
+`GET /api/health` answers without signing in:
+
+```json
+{ "ok": true, "name": "NerdPoll1337", "version": "0.1.0", "install": "docker" }
+```
+
+The image's Docker health check calls it every 15 seconds. Use it for a load balancer or a monitoring probe too. `install` is `docker` in the image and `node` otherwise.
+
+## See also
+
+- [Getting started](getting-started.md)
+- [Configuration](configuration.md)
+- [Data and backups](data-and-backups.md)
+- [Upgrading](upgrading.md)
+- [Troubleshooting](troubleshooting.md)
