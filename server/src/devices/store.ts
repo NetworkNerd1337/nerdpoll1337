@@ -1,3 +1,4 @@
+import type { CloudDetails, CloudProvider, CloudResource } from "../cloud/model.js";
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
 import type { DeviceSnapshot } from "../discovery/collect.js";
@@ -33,7 +34,32 @@ export type DeviceRow = {
   last_seen_at: string;
   last_polled_at: string;
   last_scan_run_id: number | null;
-  polled_via: "snmp" | "ssh";
+  polled_via: PolledVia;
+  cloud_resource_id: string;
+  cloud_account: string;
+  cloud_region: string;
+  /** JSON: CloudDetails. */
+  cloud_details: string;
+};
+
+/** How NerdPoll read a device: SNMP, SSH alone, or a cloud provider's API. */
+export type PolledVia = "snmp" | "ssh" | CloudProvider;
+
+/** SQL for devices NerdPoll polls at an address, as opposed to cloud resources. */
+export const POLLED = "polled_via IN ('snmp', 'ssh')";
+
+export type DeclaredLinkRow = {
+  id: number;
+  device_id: number;
+  local_interface: string;
+  remote_resource_id: string;
+  remote_interface: string;
+  remote_name: string;
+  remote_platform: string;
+  remote_role: string;
+  remote_ip: string;
+  label: string;
+  state: string;
 };
 
 export type InterfaceRow = {
@@ -51,6 +77,7 @@ export type InterfaceRow = {
   oper_status: string;
   ipv4: string;
   ipv6: string;
+  vrf: string;
 };
 
 export type NeighborRow = {
@@ -106,8 +133,12 @@ export type PublicDevice = {
   status: "up" | "unreachable";
   snmpVersion: string;
   snmpCredentialName: string;
-  /** How NerdPoll read the device: SNMP, or SSH alone. */
-  polledVia: "snmp" | "ssh";
+  /** How NerdPoll read the device: SNMP, SSH alone, or a cloud provider's API. */
+  polledVia: PolledVia;
+  /** For a cloud resource: its ID (an ARN for some), account or subscription, and region. Empty otherwise. */
+  cloudResourceId: string;
+  cloudAccount: string;
+  cloudRegion: string;
   sshHostKey: string;
   interfaceCount: number;
   neighborCount: number;
@@ -155,7 +186,15 @@ export type UpsertContext = {
 };
 
 /** Everything NerdPoll knows about one network, for consumers and link derivation. */
-export type NetworkData = { devices: DeviceRow[]; interfaces: InterfaceRow[]; neighbors: NeighborRow[]; routingPeers: RoutingPeerRow[] };
+export type NetworkData = {
+  devices: DeviceRow[];
+  interfaces: InterfaceRow[];
+  neighbors: NeighborRow[];
+  routingPeers: RoutingPeerRow[];
+  declaredLinks: DeclaredLinkRow[];
+};
+
+export type CloudSyncContext = { networkId: number; runId: number; site: string; provider: CloudProvider };
 
 function ipSortKey(ip: string): string {
   const parts = ip.split(".");
@@ -178,7 +217,7 @@ export class DeviceStore {
   }
 
   byIp(ip: string): DeviceRow | undefined {
-    return this.db.get<DeviceRow>("SELECT * FROM devices WHERE management_ip = ?", [ip]);
+    return this.db.get<DeviceRow>(`SELECT * FROM devices WHERE management_ip = ? AND ${POLLED}`, [ip]);
   }
 
   /**
@@ -191,12 +230,12 @@ export class DeviceStore {
     if (byIp) return byIp;
     if (!snapshot.sysObjectId) {
       if (snapshot.serial) {
-        const bySerial = this.db.get<DeviceRow>("SELECT * FROM devices WHERE serial = ? ORDER BY id LIMIT 1", [snapshot.serial]);
+        const bySerial = this.db.get<DeviceRow>(`SELECT * FROM devices WHERE serial = ? AND ${POLLED} ORDER BY id LIMIT 1`, [snapshot.serial]);
         if (bySerial) return bySerial;
       }
       if (GENERIC_NAMES.has(snapshot.sysName.toLowerCase())) return undefined;
       return this.db.get<DeviceRow>(
-        "SELECT * FROM devices WHERE sys_name = ? COLLATE NOCASE AND sys_object_id = '' AND (serial = '' OR serial = ?) ORDER BY id LIMIT 1",
+        `SELECT * FROM devices WHERE sys_name = ? COLLATE NOCASE AND sys_object_id = '' AND (serial = '' OR serial = ?) AND ${POLLED} ORDER BY id LIMIT 1`,
         [snapshot.sysName, snapshot.serial],
       );
     }
@@ -321,6 +360,87 @@ export class DeviceStore {
     });
   }
 
+  /**
+   * Store what a cloud scan read. Resources are matched by their ID. A
+   * resource that is gone from a region that was read whole is removed; one
+   * in a region that could not be read is kept as it was.
+   */
+  syncCloud(resources: CloudResource[], readRegions: string[], context: CloudSyncContext): { found: number; added: number; removed: number } {
+    const now = nowIso();
+    let added = 0;
+    return this.db.transaction(() => {
+      for (const resource of resources) {
+        const existing = this.db.get<{ id: number }>("SELECT id FROM devices WHERE cloud_resource_id = ?", [resource.resourceId]);
+        const values = [
+          context.networkId,
+          resource.managementIp,
+          resource.name.slice(0, 255),
+          resource.description.slice(0, 2000),
+          resource.vendor,
+          resource.platform,
+          resource.model,
+          now,
+          now,
+          context.runId,
+          context.provider,
+          resource.account,
+          resource.region,
+          JSON.stringify(resource.details satisfies CloudDetails),
+        ];
+        let id: number;
+        if (existing) {
+          id = existing.id;
+          this.db.run(
+            `UPDATE devices SET network_id = ?, management_ip = ?, sys_name = ?, sys_descr = ?, vendor = ?, platform = ?, model = ?,
+               last_seen_at = ?, last_polled_at = ?, last_scan_run_id = ?, polled_via = ?, cloud_account = ?, cloud_region = ?, cloud_details = ?,
+               status = 'up', role = CASE WHEN role = '' THEN ? ELSE role END, site = CASE WHEN site = '' THEN ? ELSE site END
+             WHERE id = ?`,
+            [...values, resource.role, context.site || resource.region, id] as never[],
+          );
+        } else {
+          id = this.db.run(
+            `INSERT INTO devices (network_id, management_ip, sys_name, sys_descr, vendor, platform, model, last_seen_at, last_polled_at,
+               last_scan_run_id, polled_via, cloud_account, cloud_region, cloud_details, role, site, cloud_resource_id, first_seen_at, status)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'up')`,
+            [...values, resource.role, context.site || resource.region, resource.resourceId, now] as never[],
+          ).lastInsertRowid;
+          added += 1;
+        }
+        this.db.run("DELETE FROM interfaces WHERE device_id = ?", [id]);
+        resource.interfaces.forEach((item, index) => {
+          this.db.run(
+            `INSERT INTO interfaces (device_id, if_index, name, descr, alias, admin_status, oper_status, ipv4, ipv6, vrf)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [id, index + 1, item.name, item.name, item.description.slice(0, 255), item.operStatus ? "up" : "", item.operStatus, JSON.stringify(item.ipv4), JSON.stringify(item.ipv6), item.vrf],
+          );
+        });
+        this.db.run("DELETE FROM neighbors WHERE device_id = ?", [id]);
+        this.db.run("DELETE FROM routing_peers WHERE device_id = ?", [id]);
+        this.db.run("DELETE FROM declared_links WHERE device_id = ?", [id]);
+        for (const entry of resource.links) {
+          this.db.run(
+            `INSERT INTO declared_links (device_id, local_interface, remote_resource_id, remote_interface, remote_name, remote_platform, remote_role,
+               remote_ip, label, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [id, entry.localInterface, entry.remoteResourceId, entry.remoteInterface, entry.remoteName, entry.remotePlatform.slice(0, 200), entry.remoteRole, entry.remoteIp, entry.label, entry.state],
+          );
+        }
+      }
+      let removed = 0;
+      if (readRegions.length > 0) {
+        const seen = new Set(resources.map((resource) => resource.resourceId));
+        const stale = this.db
+          .all<{ id: number; cloud_resource_id: string }>(
+            `SELECT id, cloud_resource_id FROM devices WHERE network_id = ? AND polled_via = ? AND cloud_region IN (${readRegions.map(() => "?").join(",")})`,
+            [context.networkId, context.provider, ...readRegions],
+          )
+          .filter((row) => !seen.has(row.cloud_resource_id));
+        for (const row of stale) this.db.run("DELETE FROM devices WHERE id = ?", [row.id]);
+        removed = stale.length;
+      }
+      return { found: resources.length, added, removed };
+    });
+  }
+
   /** Devices of this network that were probed in this run and did not answer. */
   markUnreachable(networkId: number, probed: Set<string>, answered: Set<number>): number {
     const rows = this.db.all<{ id: number; management_ip: string }>(
@@ -370,7 +490,7 @@ export class DeviceStore {
       id: row.id,
       networkId: row.network_id,
       networkName: row.network_name ?? "",
-      name: row.sys_name || row.management_ip,
+      name: row.sys_name || row.management_ip || row.cloud_resource_id,
       managementIp: row.management_ip,
       hostname: row.hostname,
       sysName: row.sys_name,
@@ -391,6 +511,9 @@ export class DeviceStore {
       snmpVersion: row.snmp_version,
       snmpCredentialName: row.snmp_credential_name ?? "",
       polledVia: row.polled_via ?? "snmp",
+      cloudResourceId: row.cloud_resource_id ?? "",
+      cloudAccount: row.cloud_account ?? "",
+      cloudRegion: row.cloud_region ?? "",
       sshHostKey: row.ssh_host_key,
       interfaceCount: row.interface_count ?? 0,
       neighborCount: row.neighbor_count ?? 0,
@@ -449,13 +572,14 @@ export class DeviceStore {
     if (!address) return null;
     const needle = `"address":${JSON.stringify(address)}`;
     const row =
-      this.db.get<{ id: number }>("SELECT id FROM devices WHERE management_ip = ?", [address]) ??
+      this.db.get<{ id: number }>(`SELECT id FROM devices WHERE management_ip = ? AND ${POLLED}`, [address]) ??
       this.db.get<{ id: number }>("SELECT device_id AS id FROM interfaces WHERE instr(ipv4, ?) > 0 OR instr(ipv6, ?) > 0 ORDER BY device_id LIMIT 1", [needle, needle]);
     return row?.id ?? null;
   }
 
   detail(id: number): {
     device: PublicDevice;
+    cloud: CloudDetails | null;
     interfaces: InterfaceRow[];
     neighbors: (NeighborRow & { known_device_id: number | null })[];
     routingPeers: (RoutingPeerRow & { known_device_id: number | null })[];
@@ -471,14 +595,22 @@ export class DeviceStore {
     const routingPeers = this.db
       .all<RoutingPeerRow>("SELECT * FROM routing_peers WHERE device_id = ? ORDER BY protocol, remote_address", [id])
       .map((peer) => ({ ...peer, known_device_id: this.idByAddress(peer.remote_address) }));
-    return { device: this.toPublic(row), interfaces, neighbors, routingPeers };
+    let cloud: CloudDetails | null = null;
+    if (row.cloud_resource_id) {
+      try {
+        cloud = JSON.parse(row.cloud_details) as CloudDetails;
+      } catch {
+        cloud = { facts: {}, routes: [] };
+      }
+    }
+    return { device: this.toPublic(row), cloud, interfaces, neighbors, routingPeers };
   }
 
   /** The links a device takes part in, as the consumers draw them, seen from this device. */
   linksOf(id: number): { kind: string; label: string; inferred: boolean; localInterface: string; remoteDeviceId: number | null; remoteName: string; remoteInterface: string }[] {
     const row = this.byId(id) ?? httpFail("not_found", "Device not found.");
     const data = this.forNetwork(row.network_id, id);
-    const names = new Map(data.devices.map((device) => [device.id, device.sys_name || device.management_ip]));
+    const names = new Map(data.devices.map((device) => [device.id, device.sys_name || device.management_ip || device.cloud_resource_id]));
     const out = [];
     for (const link of deriveLinks(data)) {
       const sides =
@@ -505,13 +637,14 @@ export class DeviceStore {
         ? this.db.all<DeviceRow>("SELECT * FROM devices WHERE id = ?", [onlyDeviceId ?? 0])
         : this.db.all<DeviceRow>("SELECT * FROM devices WHERE network_id = ? ORDER BY sys_name COLLATE NOCASE, management_ip", [networkId]);
     const ids = devices.map((device) => device.id);
-    if (ids.length === 0) return { devices, interfaces: [], neighbors: [], routingPeers: [] };
+    if (ids.length === 0) return { devices, interfaces: [], neighbors: [], routingPeers: [], declaredLinks: [] };
     const marks = ids.map(() => "?").join(",");
     return {
       devices,
       interfaces: this.db.all<InterfaceRow>(`SELECT * FROM interfaces WHERE device_id IN (${marks}) ORDER BY device_id, if_index`, ids),
       neighbors: this.db.all<NeighborRow>(`SELECT * FROM neighbors WHERE device_id IN (${marks}) ORDER BY device_id, id`, ids),
       routingPeers: this.db.all<RoutingPeerRow>(`SELECT * FROM routing_peers WHERE device_id IN (${marks}) ORDER BY device_id, id`, ids),
+      declaredLinks: this.db.all<DeclaredLinkRow>(`SELECT * FROM declared_links WHERE device_id IN (${marks}) ORDER BY device_id, id`, ids),
     };
   }
 

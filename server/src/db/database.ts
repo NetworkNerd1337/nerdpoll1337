@@ -31,12 +31,24 @@ export class Database {
     );
     for (const migration of MIGRATIONS) {
       if (applied.has(migration.id)) continue;
-      this.transaction(() => {
-        this.raw.exec(migration.sql);
-        this.raw
-          .prepare("INSERT INTO schema_migrations (id, name, applied_at) VALUES (?, ?, ?)")
-          .run(migration.id, migration.name, new Date().toISOString());
-      });
+      // A migration that rebuilds a table (to change a CHECK or UNIQUE constraint)
+      // runs with foreign keys off, as SQLite's ALTER TABLE guide says, so dropping
+      // the old table does not cascade. The keys are checked before it commits.
+      if (migration.rebuild) this.raw.exec("PRAGMA foreign_keys = OFF");
+      try {
+        this.transaction(() => {
+          this.raw.exec(migration.sql);
+          if (migration.rebuild) {
+            const broken = this.raw.prepare("PRAGMA foreign_key_check").all();
+            if (broken.length > 0) throw new Error(`Migration ${migration.id} would break ${broken.length} foreign key reference(s).`);
+          }
+          this.raw
+            .prepare("INSERT INTO schema_migrations (id, name, applied_at) VALUES (?, ?, ?)")
+            .run(migration.id, migration.name, new Date().toISOString());
+        });
+      } finally {
+        if (migration.rebuild) this.raw.exec("PRAGMA foreign_keys = ON");
+      }
     }
   }
 

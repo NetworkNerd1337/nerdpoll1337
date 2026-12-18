@@ -4,17 +4,18 @@ NerdPoll1337 is a polling engine for network discovery. It finds devices on your
 
 The first consumer is [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337). NerdPoll feeds NerdGram's automation API, so network diagrams are created and kept up to date after every scan.
 
-> **Status:** pre-release. Terrestrial discovery (SNMP v2c and v3, SSH-only devices, CDP, LLDP, OSPF, and BGP neighbors, IPv6), the inventory, users with two-factor sign-in, and the NerdGram integration work. Hyperscaler sources (AWS, Azure, GCP) are planned.
+> **Status:** pre-release. Terrestrial discovery (SNMP v2c and v3, SSH-only devices, CDP, LLDP, OSPF, and BGP neighbors, IPv6), AWS accounts, the inventory, users with two-factor sign-in, and the NerdGram integration work. Azure and GCP are next.
 
 ![The NerdPoll dashboard: device counts, recent scans, and the device inventory.](docs/images/dashboard.png)
 
 ## What it does
 
 - **Discovers devices** in the networks you define: CIDR blocks, ranges, single addresses, or host names, scanned on demand or on a schedule, optionally following CDP and LLDP neighbors.
+- **Reads AWS accounts**: VPCs, subnets, route tables, internet, NAT, and transit gateways, VPN tunnels, peering, Direct Connect, load balancers, firewalls, and optionally EC2 instances, with read-only API calls. See [Reading cloud accounts](docs/cloud.md).
 - **Identifies vendors and platforms** from sysObjectID and sysDescr, with built-in standard MIBs and import for vendor MIBs.
 - **Collects** interfaces, addresses, neighbors, model, and serial number into a searchable, paginated inventory with CSV export.
 - **Draws diagrams in NerdGram**: each network becomes a NerdGram network diagram, refreshed after each scan.
-- **Keeps credentials safe**: SNMP communities, SNMPv3 passphrases, SSH passwords and keys, and API tokens are encrypted at rest and never shown again.
+- **Keeps credentials safe**: SNMP communities, SNMPv3 passphrases, SSH passwords and keys, AWS secret access keys, and API tokens are encrypted at rest and never shown again.
 - **Controls access**: administrators and read-only viewers, a built-in admin that cannot be deleted, authenticator-app two-factor sign-in (required for the built-in admin, optional for others), and an audit log.
 - Light and dark themes, in the same style as NerdGram.
 

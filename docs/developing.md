@@ -91,11 +91,11 @@ What is built is shown to work before anything is added.
 - **Pages.** Every row of the [acceptance checklist](acceptance.md) is a browser test, run in CI. A change to a page runs the suite and lists that page's row IDs in the pull request. A new feature adds its rows, each with a browser test named by its ID. No test is skipped or loosened to get green.
 - **Browser.** `check-acceptance.mjs` fails if a row has no browser test or a test has no row.
 - **Docs are claims.** When the docs and the app disagree, the change fixes whichever is wrong.
-- **Next phase.** The hyperscaler collectors are no longer blocked (issue #6). Before the first one, decide between the cloud SDKs and `fetch`; an SDK needs approval in an issue.
+- **Cloud collectors.** The cloud collectors use the providers' SDKs (approved in issue #9). Each reads through its own seam (`AwsApiFactory` in `server/src/cloud/aws/api.ts`), so tests use a fake account and never a real one.
 
 ## The acceptance lab
 
-`npm run lab --prefix server` runs the real app with synthetic devices behind the SNMP and SSH seams, and a fake NerdGram, on `127.0.0.1:8795` and `8796`. It sends nothing on the network. Silent addresses wait out the SNMP timeout, as on a real network, so a scan of a `/24` takes about 15 seconds: long enough to watch it and cancel it. Build the client first (`npm run build --prefix client`). The sign-in, community, targets, and NerdGram tokens are in [The lab](acceptance.md#the-lab). The browser suite starts its own lab.
+`npm run lab --prefix server` runs the real app with synthetic devices behind the SNMP and SSH seams, a fake AWS account behind the AWS seam, and a fake NerdGram, on `127.0.0.1:8795` and `8796`. It sends nothing on the network. Silent addresses wait out the SNMP timeout, as on a real network, so a scan of a `/24` takes about 15 seconds: long enough to watch it and cancel it. Build the client first (`npm run build --prefix client`). The sign-in, community, targets, and NerdGram tokens are in [The lab](acceptance.md#the-lab). The browser suite starts its own lab.
 
 ## Continuous integration
 
@@ -120,6 +120,7 @@ The stack below is approved. Adding, removing, or swapping a dependency, languag
 | zod | server | Validates every request body and query. |
 | net-snmp | server | SNMP v2c and v3 client, MIB parsing. Pure JavaScript. |
 | ssh2 | server | SSH to read neighbors from the CLI, and to poll devices that answer only SSH. Uses its JavaScript crypto (install scripts are off). |
+| @aws-sdk/client-ec2, @aws-sdk/client-elastic-load-balancing-v2, @aws-sdk/client-network-firewall, @aws-sdk/client-direct-connect, @aws-sdk/client-sts | server | Read-only calls to AWS for the AWS collector, signed with SigV4. Approved in issue #9, with `@azure/identity`, `@azure/arm-resourcegraph`, and `@google-cloud/compute` for the Azure and GCP collectors when they land. |
 | node:sqlite | server | The database. Built into Node, so it is not a package. |
 | react, react-dom, react-router-dom | client | The UI. |
 | qrcode-generator | client | The QR code for authenticator-app setup. No dependencies. |
@@ -127,7 +128,7 @@ The stack below is approved. Adding, removing, or swapping a dependency, languag
 | vitest, supertest, oxlint, @types/* | dev | Tests, API tests, lint, type declarations. |
 | @playwright/test | e2e (dev) | The browser gate: every acceptance row in Chromium. Pinned exactly; approved in issue #2 for `e2e/` only. Its browser is downloaded by `npx playwright install`, not by an install script. |
 
-Not approved without an issue: cloud SDKs (the hyperscaler collectors will need a decision), ORMs and query builders, other databases or caches, CSS frameworks and component libraries, state-management libraries, date libraries, HTTP client libraries (Node has `fetch`), native add-ons, and process managers.
+Not approved without an issue: other cloud SDKs than those above, ORMs and query builders, other databases or caches, CSS frameworks and component libraries, state-management libraries, date libraries, HTTP client libraries (Node has `fetch`), native add-ons, and process managers.
 
 `scripts/allowed-dependencies.json` is the allowlist:
 

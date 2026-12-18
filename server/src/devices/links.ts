@@ -6,6 +6,8 @@ import type { InterfaceRow, NetworkData } from "./store.js";
  * Links between devices, worked out from the neutral model. Consumers draw
  * them; the device page lists them. In order of trust:
  *
+ *   cloud      a link a cloud provider states: an attachment, a peering, a
+ *              VPN tunnel, a Direct Connect virtual interface. Drawn solid.
  *   cdp, lldp  a neighbor the device reported. Drawn solid.
  *   ospf, bgp  a routing adjacency that is up, between interfaces that share a
  *              subnet. Drawn dashed (inferred): the adjacency is real, but a
@@ -16,7 +18,7 @@ import type { InterfaceRow, NetworkData } from "./store.js";
  * A pair of devices already joined by a more trusted link gets no weaker one.
  */
 
-export type LinkKind = "cdp" | "lldp" | "ospf" | "bgp" | "subnet";
+export type LinkKind = "cloud" | "cdp" | "lldp" | "ospf" | "bgp" | "subnet";
 
 export type ExternalEnd = { key: string; label: string; platform: string; role: string; ip: string };
 
@@ -76,12 +78,17 @@ export function addressesOf(item: InterfaceRow): Address[] {
   return [...parse(item.ipv4), ...parse(item.ipv6)];
 }
 
-export function deriveLinks(data: NetworkData): DerivedLink[] {
+/** The model of one network. declaredLinks may be left out where there are none. */
+export type LinkData = Omit<NetworkData, "declaredLinks"> & { declaredLinks?: NetworkData["declaredLinks"] };
+
+export function deriveLinks(data: LinkData): DerivedLink[] {
   const deviceIds = new Set(data.devices.map((device) => device.id));
   const byIp = new Map<string, number>();
   const byName = new Map<string, number>();
+  const byResource = new Map<string, number>();
   for (const row of data.devices) {
-    byIp.set(row.management_ip, row.id);
+    if (row.management_ip && !byIp.has(row.management_ip)) byIp.set(row.management_ip, row.id);
+    if (row.cloud_resource_id) byResource.set(row.cloud_resource_id, row.id);
     for (const key of [row.sys_name, row.hostname, shortName(row.sys_name)]) if (key) byName.set(key.toLowerCase(), row.id);
   }
   const interfacesByDevice = new Map<number, InterfaceRow[]>();
@@ -121,6 +128,29 @@ export function deriveLinks(data: NetworkData): DerivedLink[] {
     pairs.add(pairKey(link.a.deviceId, remoteKey));
     links.push(link);
   };
+
+  // 0. Links a cloud provider states.
+  for (const declared of data.declaredLinks ?? []) {
+    if (!deviceIds.has(declared.device_id) || !declared.local_interface) continue;
+    const local = { deviceId: declared.device_id, interface: declared.local_interface };
+    const label = declared.label;
+    const remoteId = declared.remote_resource_id ? byResource.get(declared.remote_resource_id) : undefined;
+    if (remoteId !== undefined) {
+      if (remoteId === declared.device_id) continue;
+      add({ kind: "cloud", a: local, b: { deviceId: remoteId, interface: declared.remote_interface }, label, inferred: false }, remoteId);
+      continue;
+    }
+    const key = (declared.remote_resource_id || declared.remote_ip || declared.remote_name).toLowerCase();
+    if (!key) continue;
+    const external: ExternalEnd = {
+      key,
+      label: declared.remote_name || declared.remote_resource_id || declared.remote_ip,
+      platform: declared.remote_platform.slice(0, 120),
+      role: declared.remote_role,
+      ip: declared.remote_ip,
+    };
+    add({ kind: "cloud", a: local, b: { deviceId: null, interface: declared.remote_interface, external }, label, inferred: false }, `x:${key}`);
+  }
 
   // 1. CDP and LLDP neighbors.
   for (const neighbor of data.neighbors) {

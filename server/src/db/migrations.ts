@@ -1,8 +1,10 @@
 /**
  * Schema migrations, applied in order inside one transaction each.
  * Never edit a released migration. Add a new one at the end.
+ * `rebuild` runs the migration with foreign keys off, for one that rebuilds a
+ * table: create new_X, copy, drop X, rename new_X to X, recreate its indexes.
  */
-export const MIGRATIONS: { id: number; name: string; sql: string }[] = [
+export const MIGRATIONS: { id: number; name: string; sql: string; rebuild?: boolean }[] = [
   {
     id: 1,
     name: "initial schema",
@@ -248,6 +250,110 @@ CREATE TABLE routing_peers (
   up INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX routing_peers_device ON routing_peers (device_id);
+`,
+  },
+  {
+    id: 3,
+    name: "cloud networks, cloud credentials, cloud devices, declared links, interface VRFs",
+    rebuild: true,
+    sql: `
+CREATE TABLE new_credentials (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  kind TEXT NOT NULL CHECK (kind IN ('snmp_v2c', 'snmp_v3', 'ssh', 'aws', 'azure', 'gcp')),
+  description TEXT NOT NULL DEFAULT '',
+  username TEXT NOT NULL DEFAULT '',
+  snmp_level TEXT,
+  auth_protocol TEXT,
+  priv_protocol TEXT,
+  snmp_context TEXT NOT NULL DEFAULT '',
+  secret_enc TEXT,
+  auth_key_enc TEXT,
+  priv_key_enc TEXT,
+  private_key_enc TEXT,
+  passphrase_enc TEXT,
+  cloud_role_arn TEXT NOT NULL DEFAULT '',
+  external_id_enc TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+INSERT INTO new_credentials (id, name, kind, description, username, snmp_level, auth_protocol, priv_protocol, snmp_context, secret_enc,
+  auth_key_enc, priv_key_enc, private_key_enc, passphrase_enc, created_at, updated_at)
+SELECT id, name, kind, description, username, snmp_level, auth_protocol, priv_protocol, snmp_context, secret_enc,
+  auth_key_enc, priv_key_enc, private_key_enc, passphrase_enc, created_at, updated_at FROM credentials;
+DROP TABLE credentials;
+ALTER TABLE new_credentials RENAME TO credentials;
+
+ALTER TABLE networks ADD COLUMN kind TEXT NOT NULL DEFAULT 'devices' CHECK (kind IN ('devices', 'aws', 'azure', 'gcp'));
+ALTER TABLE networks ADD COLUMN cloud_credential_id INTEGER;
+ALTER TABLE networks ADD COLUMN cloud_scope TEXT NOT NULL DEFAULT '';
+ALTER TABLE networks ADD COLUMN include_instances INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE new_devices (
+  id INTEGER PRIMARY KEY,
+  network_id INTEGER REFERENCES networks (id) ON DELETE SET NULL,
+  management_ip TEXT NOT NULL DEFAULT '',
+  hostname TEXT NOT NULL DEFAULT '',
+  sys_name TEXT NOT NULL DEFAULT '',
+  sys_descr TEXT NOT NULL DEFAULT '',
+  sys_object_id TEXT NOT NULL DEFAULT '',
+  sys_object_name TEXT NOT NULL DEFAULT '',
+  sys_location TEXT NOT NULL DEFAULT '',
+  sys_contact TEXT NOT NULL DEFAULT '',
+  uptime_seconds INTEGER,
+  vendor TEXT NOT NULL DEFAULT '',
+  platform TEXT NOT NULL DEFAULT '',
+  os_version TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  serial TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL DEFAULT '',
+  site TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'up' CHECK (status IN ('up', 'unreachable')),
+  snmp_credential_id INTEGER REFERENCES credentials (id) ON DELETE SET NULL,
+  ssh_credential_id INTEGER REFERENCES credentials (id) ON DELETE SET NULL,
+  snmp_version TEXT NOT NULL DEFAULT '',
+  ssh_host_key TEXT NOT NULL DEFAULT '',
+  first_seen_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL,
+  last_polled_at TEXT NOT NULL,
+  last_scan_run_id INTEGER,
+  polled_via TEXT NOT NULL DEFAULT 'snmp' CHECK (polled_via IN ('snmp', 'ssh', 'aws', 'azure', 'gcp')),
+  cloud_resource_id TEXT NOT NULL DEFAULT '',
+  cloud_account TEXT NOT NULL DEFAULT '',
+  cloud_region TEXT NOT NULL DEFAULT '',
+  cloud_details TEXT NOT NULL DEFAULT '{}'
+);
+INSERT INTO new_devices (id, network_id, management_ip, hostname, sys_name, sys_descr, sys_object_id, sys_object_name, sys_location, sys_contact,
+  uptime_seconds, vendor, platform, os_version, model, serial, role, site, status, snmp_credential_id, ssh_credential_id, snmp_version,
+  ssh_host_key, first_seen_at, last_seen_at, last_polled_at, last_scan_run_id, polled_via)
+SELECT id, network_id, management_ip, hostname, sys_name, sys_descr, sys_object_id, sys_object_name, sys_location, sys_contact,
+  uptime_seconds, vendor, platform, os_version, model, serial, role, site, status, snmp_credential_id, ssh_credential_id, snmp_version,
+  ssh_host_key, first_seen_at, last_seen_at, last_polled_at, last_scan_run_id, polled_via FROM devices;
+DROP TABLE devices;
+ALTER TABLE new_devices RENAME TO devices;
+CREATE INDEX devices_network ON devices (network_id);
+CREATE INDEX devices_sys_name ON devices (sys_name COLLATE NOCASE);
+-- A polled device owns its management address. Cloud resources may share one, or have none.
+CREATE UNIQUE INDEX devices_management_ip ON devices (management_ip) WHERE polled_via IN ('snmp', 'ssh');
+CREATE UNIQUE INDEX devices_cloud_resource ON devices (cloud_resource_id) WHERE cloud_resource_id <> '';
+
+ALTER TABLE interfaces ADD COLUMN vrf TEXT NOT NULL DEFAULT '';
+
+-- Links a cloud provider states outright (an attachment, a peering, a tunnel), stored on one end.
+CREATE TABLE declared_links (
+  id INTEGER PRIMARY KEY,
+  device_id INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+  local_interface TEXT NOT NULL DEFAULT '',
+  remote_resource_id TEXT NOT NULL DEFAULT '',
+  remote_interface TEXT NOT NULL DEFAULT '',
+  remote_name TEXT NOT NULL DEFAULT '',
+  remote_platform TEXT NOT NULL DEFAULT '',
+  remote_role TEXT NOT NULL DEFAULT '',
+  remote_ip TEXT NOT NULL DEFAULT '',
+  label TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX declared_links_device ON declared_links (device_id);
 `,
   },
 ];

@@ -1,4 +1,8 @@
 import { isIP } from "node:net";
+import type { AwsApiFactory } from "../cloud/aws/api.js";
+import { collectAwsRegion } from "../cloud/aws/collect.js";
+import { stsRegion } from "../cloud/aws/regions.js";
+import type { CloudResource } from "../cloud/model.js";
 import type { CredentialStore, ResolvedCredential } from "../credentials/store.js";
 import type { DeviceStore } from "../devices/store.js";
 import { errorSummary } from "../http.js";
@@ -35,6 +39,8 @@ export type DiscoveryDeps = {
   snmpFactory: SnmpClientFactory;
   sshRunner: SshRunner;
   resolver: Resolver;
+  /** Opens the AWS API for a credential. */
+  awsApi: AwsApiFactory;
   /** Called after a scan finishes, completed or not. */
   onScanFinished?: (run: ScanRunRow) => void | Promise<void>;
 };
@@ -144,10 +150,10 @@ export class DiscoveryService {
     }
     const pendingLog: string[] = [];
     const log = (line: string) => pendingLog.push(line);
+    const flush = () => this.deps.scans.appendLog(run.id, pendingLog.splice(0));
     try {
-      await this.scanNetwork(scan, run, network, log, () => {
-        this.deps.scans.appendLog(run.id, pendingLog.splice(0));
-      });
+      if (network.kind === "devices") await this.scanNetwork(scan, run, network, log, flush);
+      else await this.scanCloud(scan, run, network, log, flush);
       this.deps.scans.appendLog(run.id, pendingLog.splice(0));
       this.deps.scans.finish(run.id, scan.cancelled ? "cancelled" : "completed", scan.cancelled ? "Cancelled." : "");
     } catch (error) {
@@ -342,6 +348,86 @@ export class DiscoveryService {
   }
 
   /**
+   * Read a cloud network: sign in, then read each region in turn. A region that
+   * fails (no permission, the region is not enabled) is logged and skipped, and
+   * the devices NerdPoll already has there are kept. The scan fails only when
+   * NerdPoll cannot sign in, or no region can be read.
+   */
+  private async scanCloud(scan: ActiveScan, run: ScanRunRow, network: NetworkRow, log: (line: string) => void, flush: () => void): Promise<void> {
+    const credential = network.cloud_credential_id === null ? undefined : this.deps.credentials.resolve(network.cloud_credential_id);
+    if (credential?.kind !== "aws") throw new Error("The network has no AWS credential. Choose one on the network's form.");
+    const regions = network.cloud_scope
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (regions.length === 0) throw new Error("The network lists no region. Add one on the network's form.");
+    this.deps.scans.start(run.id, regions.length);
+    log(`Reading ${count(regions.length, "AWS region")} with ${credential.name}${credential.roleArn ? `, as the role ${credential.roleArn}` : ""}.`);
+    flush();
+    const api = this.deps.awsApi(credential, stsRegion(regions));
+    try {
+      let identity: { account: string; arn: string };
+      try {
+        identity = await api.callerIdentity();
+      } catch (error) {
+        throw new Error(`AWS sign-in failed: ${awsErrorText(error)}`, { cause: error });
+      }
+      log(`Signed in to AWS account ${identity.account}.`);
+      const resources: CloudResource[] = [];
+      const seen = new Set<string>();
+      const read: string[] = [];
+      let done = 0;
+      for (const region of regions) {
+        if (scan.cancelled || this.#stopped) break;
+        try {
+          const result = await collectAwsRegion(api.region(region), region, identity.account, { includeInstances: network.include_instances === 1 });
+          read.push(region);
+          // A resource seen in two regions (a Direct Connect gateway is global) is stored once.
+          for (const resource of result.resources) {
+            if (seen.has(resource.resourceId)) continue;
+            seen.add(resource.resourceId);
+            resources.push(resource);
+          }
+          const parts = Object.entries(result.summary)
+            .filter(([, n]) => n > 0)
+            .map(([noun, n]) => count(n, noun));
+          log(`${region}: ${count(result.resources.length, "resource")}${parts.length ? ` (${parts.join(", ")})` : ""}.`);
+        } catch (error) {
+          log(`${region}: could not be read: ${awsErrorText(error)} NerdPoll keeps what it found there before.`);
+        }
+        done += 1;
+        this.deps.scans.progress(run.id, { hostsTotal: regions.length, hostsDone: done, devicesFound: resources.length, devicesNew: 0 });
+        flush();
+      }
+      if (scan.cancelled) return;
+      if (read.length === 0) throw new Error("No region could be read. See the log for each region's error.");
+      const stored = this.deps.devices.syncCloud(resources, read, { networkId: network.id, runId: run.id, site: network.site, provider: "aws" });
+      this.deps.scans.progress(run.id, { hostsTotal: regions.length, hostsDone: done, devicesFound: stored.found, devicesNew: stored.added });
+      if (stored.removed > 0) log(`${count(stored.removed, "resource")} no longer in AWS ${stored.removed === 1 ? "was" : "were"} removed.`);
+      log(`Done: ${count(read.length, "region")} of ${regions.length} read, ${count(stored.found, "resource")}, ${stored.added} new.`);
+    } finally {
+      api.close();
+    }
+  }
+
+  /** Sign in to a cloud account with a credential, for the Credentials page. */
+  async testCloudCredential(credential: Extract<ResolvedCredential, { kind: "aws" }>): Promise<CredentialTestResult> {
+    const api = this.deps.awsApi(credential, stsRegion([]));
+    try {
+      const identity = await api.callerIdentity();
+      return {
+        ok: true,
+        message: `Signed in to AWS account ${identity.account}${credential.roleArn ? " with the role" : ""}.`,
+        details: { account: identity.account, arn: identity.arn },
+      };
+    } catch (error) {
+      return { ok: false, message: `AWS sign-in failed: ${awsErrorText(error)}` };
+    } finally {
+      api.close();
+    }
+  }
+
+  /**
    * Try each SNMP credential and poll with the first that answers, adding SSH
    * neighbors if the network asks for them. When SNMP is silent and the
    * network has SSH discovery on, poll the device over SSH instead.
@@ -453,7 +539,7 @@ export class DiscoveryService {
   }
 
   /** Check one credential against one host, for the Credentials page. */
-  async testCredential(credential: ResolvedCredential, host: string, port?: number): Promise<CredentialTestResult> {
+  async testCredential(credential: Exclude<ResolvedCredential, { kind: "aws" }>, host: string, port?: number): Promise<CredentialTestResult> {
     if (credential.kind === "ssh") {
       try {
         const known = this.deps.devices.byIp(host)?.ssh_host_key ?? "";
@@ -487,11 +573,23 @@ export class DiscoveryService {
   }
 }
 
-/** SSH output can repeat what SNMP found. Keep one entry per protocol, local port, and remote name. */
+/**
+ * An AWS error as one line: its code and message, such as
+ * "UnauthorizedOperation: You are not authorized to perform this operation."
+ * AWS messages name actions and ARNs, never a key.
+ */
+export function awsErrorText(error: unknown): string {
+  const code = error instanceof Error && error.name && error.name !== "Error" ? error.name : "";
+  const message = errorSummary(error).replace(/\s*Encoded authorization failure message:.*$/s, "");
+  const text = code && !message.startsWith(code) ? `${code}: ${message}` : message;
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
 function count(n: number, noun: string, plural = `${noun}s`): string {
   return `${n} ${n === 1 ? noun : plural}`;
 }
 
+/** SSH output can repeat what SNMP found. Keep one entry per protocol, local port, and remote name. */
 export function mergeNeighbors(snmp: NeighborSnapshot[], ssh: NeighborSnapshot[]): NeighborSnapshot[] {
   const key = (item: NeighborSnapshot) => `${item.protocol}|${item.localInterface.toLowerCase()}|${item.remoteName.toLowerCase()}`;
   const seen = new Set(snmp.map(key));

@@ -1,15 +1,24 @@
-import { useState, type FormEvent } from "react";
+import { Fragment, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill, useBusy } from "../components/ui";
 import { del, errorText, get, patch, post } from "../lib/api";
 import { dateTime, duration, relativeTime, speed } from "../lib/format";
 import { useSession } from "../lib/session";
-import type { Device, DeviceInterface, DeviceLink, DeviceNeighbor, RoutingPeer } from "../lib/types";
+import type { CloudDetails, Device, DeviceInterface, DeviceLink, DeviceNeighbor, RoutingPeer } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
-type Detail = { device: Device; interfaces: DeviceInterface[]; neighbors: DeviceNeighbor[]; routingPeers: RoutingPeer[]; links: DeviceLink[] };
+type Detail = {
+  device: Device;
+  cloud: CloudDetails | null;
+  interfaces: DeviceInterface[];
+  neighbors: DeviceNeighbor[];
+  routingPeers: RoutingPeer[];
+  links: DeviceLink[];
+};
 
-const LINK_KIND: Record<DeviceLink["kind"], string> = { cdp: "CDP", lldp: "LLDP", ospf: "OSPF", bgp: "BGP", subnet: "Shared subnet" };
+const LINK_KIND: Record<DeviceLink["kind"], string> = { cloud: "Cloud", cdp: "CDP", lldp: "LLDP", ospf: "OSPF", bgp: "BGP", subnet: "Shared subnet" };
+
+const READ_BY: Record<Device["polledVia"], string> = { snmp: "SNMP", ssh: "SSH only (no SNMP answer)", aws: "AWS" };
 
 export function DeviceDetailPage() {
   const { id } = useParams();
@@ -23,7 +32,9 @@ export function DeviceDetailPage() {
 
   if (error && !data) return <Banner>{error}</Banner>;
   if (!data) return <Empty>Loading device…</Empty>;
-  const { device, interfaces, neighbors, routingPeers, links } = data;
+  const { device, cloud, interfaces, neighbors, routingPeers, links } = data;
+  const isCloud = cloud !== null;
+  const hasVrf = interfaces.some((item) => item.vrf);
   const shown = onlyActive ? interfaces.filter((item) => item.operStatus === "up" || item.ipv4.length > 0 || item.ipv6.length > 0) : interfaces;
 
   const run = async (action: () => Promise<unknown>, done: string) => {
@@ -44,7 +55,12 @@ export function DeviceDetailPage() {
         title={device.name}
         lead={
           <>
-            <span className="mono">{device.managementIp}</span> · {device.vendor || "Unknown vendor"}
+            {device.managementIp ? (
+              <>
+                <span className="mono">{device.managementIp}</span> ·{" "}
+              </>
+            ) : null}
+            {device.vendor || "Unknown vendor"}
             {device.platform ? ` · ${device.platform}` : ""}
           </>
         }
@@ -76,35 +92,49 @@ export function DeviceDetailPage() {
       <Banner>{actionError || error}</Banner>
       <Banner kind="ok">{message}</Banner>
 
+      {isCloud ? <CloudCard device={device} cloud={cloud} /> : null}
+
       <div className="grid-2">
         <section className="card">
           <h2>Identity</h2>
           <dl className="facts">
-            <dt>sysName</dt>
+            <dt>{isCloud ? "Name" : "sysName"}</dt>
             <dd>{device.sysName || "—"}</dd>
             <dt>Vendor</dt>
             <dd>{device.vendor || "—"}</dd>
             <dt>Platform</dt>
             <dd>{device.platform || "—"}</dd>
-            <dt>Version</dt>
-            <dd>{device.osVersion || "—"}</dd>
+            {isCloud ? null : (
+              <>
+                <dt>Version</dt>
+                <dd>{device.osVersion || "—"}</dd>
+              </>
+            )}
             <dt>Model</dt>
             <dd>{device.model || "—"}</dd>
-            <dt>Serial</dt>
-            <dd className="mono">{device.serial || "—"}</dd>
-            <dt>sysObjectID</dt>
-            <dd className="mono">
-              {device.sysObjectId || "—"}
-              {device.sysObjectName ? <div className="muted">{device.sysObjectName}</div> : null}
-            </dd>
+            {isCloud ? null : (
+              <>
+                <dt>Serial</dt>
+                <dd className="mono">{device.serial || "—"}</dd>
+                <dt>sysObjectID</dt>
+                <dd className="mono">
+                  {device.sysObjectId || "—"}
+                  {device.sysObjectName ? <div className="muted">{device.sysObjectName}</div> : null}
+                </dd>
+              </>
+            )}
             <dt>Role</dt>
             <dd>{device.role || "—"}</dd>
             <dt>Site</dt>
             <dd>{device.site || "—"}</dd>
-            <dt>Location</dt>
-            <dd>{device.sysLocation || "—"}</dd>
-            <dt>Contact</dt>
-            <dd>{device.sysContact || "—"}</dd>
+            {isCloud ? null : (
+              <>
+                <dt>Location</dt>
+                <dd>{device.sysLocation || "—"}</dd>
+                <dt>Contact</dt>
+                <dd>{device.sysContact || "—"}</dd>
+              </>
+            )}
           </dl>
         </section>
         <section className="card">
@@ -113,14 +143,18 @@ export function DeviceDetailPage() {
             <dt>Network</dt>
             <dd>{device.networkName || "—"}</dd>
             <dt>Read by</dt>
-            <dd>{device.polledVia === "ssh" ? "SSH only (no SNMP answer)" : "SNMP"}</dd>
-            <dt>SNMP</dt>
-            <dd>
-              {device.snmpVersion || "—"}
-              {device.snmpCredentialName ? ` with ${device.snmpCredentialName}` : ""}
-            </dd>
-            <dt>Uptime</dt>
-            <dd>{duration(device.uptimeSeconds)}</dd>
+            <dd>{READ_BY[device.polledVia] ?? device.polledVia}</dd>
+            {isCloud ? null : (
+              <>
+                <dt>SNMP</dt>
+                <dd>
+                  {device.snmpVersion || "—"}
+                  {device.snmpCredentialName ? ` with ${device.snmpCredentialName}` : ""}
+                </dd>
+                <dt>Uptime</dt>
+                <dd>{duration(device.uptimeSeconds)}</dd>
+              </>
+            )}
             <dt>First seen</dt>
             <dd>{dateTime(device.firstSeenAt)}</dd>
             <dt>Last answered</dt>
@@ -129,25 +163,35 @@ export function DeviceDetailPage() {
             </dd>
             <dt>Last polled</dt>
             <dd>{dateTime(device.lastPolledAt)}</dd>
-            <dt>SSH host key</dt>
-            <dd className="mono">
-              {device.sshHostKey || "—"}
-              {device.sshHostKey && isAdmin ? (
-                <div>
-                  <ConfirmButton
-                    label="Forget host key"
-                    className="btn btn-small gap-top"
-                    question="Forget the stored SSH host key? The next SSH connection will trust whatever key the device presents."
-                    onConfirm={() => run(() => post(`/devices/${device.id}/clear-host-key`), "The host key was cleared.")}
-                  />
-                </div>
-              ) : null}
-            </dd>
+            {isCloud ? null : (
+              <>
+                <dt>SSH host key</dt>
+                <dd className="mono">
+                  {device.sshHostKey || "—"}
+                  {device.sshHostKey && isAdmin ? (
+                    <div>
+                      <ConfirmButton
+                        label="Forget host key"
+                        className="btn btn-small gap-top"
+                        question="Forget the stored SSH host key? The next SSH connection will trust whatever key the device presents."
+                        onConfirm={() => run(() => post(`/devices/${device.id}/clear-host-key`), "The host key was cleared.")}
+                      />
+                    </div>
+                  ) : null}
+                </dd>
+              </>
+            )}
           </dl>
-          <details className="gap-top">
-            <summary>sysDescr</summary>
-            <pre>{device.sysDescr || "—"}</pre>
-          </details>
+          {isCloud ? (
+            device.sysDescr ? (
+              <p className="muted small gap-top">{device.sysDescr}</p>
+            ) : null
+          ) : (
+            <details className="gap-top">
+              <summary>sysDescr</summary>
+              <pre>{device.sysDescr || "—"}</pre>
+            </details>
+          )}
         </section>
       </div>
 
@@ -175,7 +219,11 @@ export function DeviceDetailPage() {
                   <tr key={index}>
                     <td>{item.localInterface}</td>
                     <td>
-                      {item.knownDeviceId ? <Link to={`/devices/${item.knownDeviceId}`}>{item.remoteName || item.remoteIp}</Link> : item.remoteName || item.remoteChassisId || "—"}
+                      {item.knownDeviceId ? (
+                        <Link to={`/devices/${item.knownDeviceId}`}>{item.remoteName || item.remoteIp}</Link>
+                      ) : (
+                        item.remoteName || item.remoteChassisId || "—"
+                      )}
                     </td>
                     <td>{item.remoteInterface || "—"}</td>
                     <td className="mono">
@@ -221,7 +269,9 @@ export function DeviceDetailPage() {
                   <tr key={index}>
                     <td>{item.protocol.toUpperCase()}</td>
                     <td>{item.localInterface || "—"}</td>
-                    <td className="mono">{item.knownDeviceId ? <Link to={`/devices/${item.knownDeviceId}`}>{item.remoteAddress}</Link> : item.remoteAddress}</td>
+                    <td className="mono">
+                      {item.knownDeviceId ? <Link to={`/devices/${item.knownDeviceId}`}>{item.remoteAddress}</Link> : item.remoteAddress}
+                    </td>
                     <td className="mono">{item.remoteId || "—"}</td>
                     <td>{item.remoteAs ?? "—"}</td>
                     <td>
@@ -243,8 +293,8 @@ export function DeviceDetailPage() {
           <h2>Links ({links.length})</h2>
         </div>
         <p className="muted small">
-          The links NerdGram draws for this device. CDP and LLDP links are solid. OSPF, BGP, and shared-subnet links are inferred and drawn dashed: a device
-          NerdPoll does not see may sit between the two ends.
+          The links NerdGram draws for this device. Cloud, CDP, and LLDP links are solid. OSPF, BGP, and shared-subnet links are inferred and drawn dashed: a
+          device NerdPoll does not see may sit between the two ends.
         </p>
         {links.length === 0 ? (
           <Empty>No links.</Empty>
@@ -299,6 +349,7 @@ export function DeviceDetailPage() {
                 <th>Status</th>
                 <th>Speed</th>
                 <th>Addresses</th>
+                {hasVrf ? <th>VRF</th> : null}
                 <th>MAC</th>
               </tr>
             </thead>
@@ -313,6 +364,7 @@ export function DeviceDetailPage() {
                   </td>
                   <td>{speed(item.speedMbps)}</td>
                   <td className="mono small">{[...item.ipv4, ...item.ipv6].map((address) => `${address.address}/${address.prefix}`).join(", ") || "—"}</td>
+                  {hasVrf ? <td className="small">{item.vrf || "—"}</td> : null}
                   <td className="mono small">{item.mac || "—"}</td>
                 </tr>
               ))}
@@ -323,6 +375,57 @@ export function DeviceDetailPage() {
       </section>
       {editing ? <EditDevice device={device} onClose={() => setEditing(false)} onSaved={() => void run(async () => setEditing(false), "Saved.")} /> : null}
     </>
+  );
+}
+
+/** What the cloud provider says about the resource: its ID, account, region, facts, and routes. */
+function CloudCard({ device, cloud }: { device: Device; cloud: CloudDetails }) {
+  const facts = Object.entries(cloud.facts).filter(([, value]) => value !== "");
+  return (
+    <section className="card">
+      <h2>Cloud</h2>
+      <dl className="facts">
+        <dt>Resource ID</dt>
+        <dd className="mono">{device.cloudResourceId}</dd>
+        <dt>Account</dt>
+        <dd className="mono">{device.cloudAccount || "—"}</dd>
+        <dt>Region</dt>
+        <dd>{device.cloudRegion || "—"}</dd>
+        {facts.map(([key, value]) => (
+          <Fragment key={key}>
+            <dt>{key}</dt>
+            <dd>{value}</dd>
+          </Fragment>
+        ))}
+      </dl>
+      {cloud.routes.length > 0 ? (
+        <>
+          <h3 className="gap-top">Routes ({cloud.routes.length})</h3>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Route table</th>
+                  <th>Destination</th>
+                  <th>Target</th>
+                  <th>State</th>
+                </tr>
+              </thead>
+              <tbody>
+                {cloud.routes.map((route, index) => (
+                  <tr key={index}>
+                    <td className="small">{route.table}</td>
+                    <td className="mono small">{route.destination || "—"}</td>
+                    <td className="mono small">{route.target || "—"}</td>
+                    <td className="small">{route.state || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      ) : null}
+    </section>
   );
 }
 

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireAdmin } from "./auth/middleware.js";
 import { normalizeBaseUrl } from "./consumers/nerdgram.js";
 import type { AppContext } from "./context.js";
+import { regionErrors } from "./cloud/aws/regions.js";
 import { addressListErrors, parseTargets } from "./discovery/targets.js";
 import { httpFail, parseWith, route } from "./http.js";
 import type { NetworkInput } from "./networks/store.js";
@@ -19,9 +20,13 @@ const PageQuery = z.object({
 const NetworkBody = z
   .object({
     name: z.string().trim().min(1).max(80),
+    kind: z.enum(["devices", "aws"]).default("devices"),
+    cloudCredentialId: z.number().int().positive().nullable().default(null),
+    cloudScope: z.string().max(2000).default(""),
+    includeInstances: z.boolean().default(false),
     description: z.string().max(1000).default(""),
     site: z.string().trim().max(80).default(""),
-    targets: z.string().min(1, "Enter at least one target.").max(20000),
+    targets: z.string().max(20000).default(""),
     exclusions: z.string().max(20000).default(""),
     snmpCredentialIds: z.array(z.number().int().positive()).max(20).default([]),
     sshCredentialIds: z.array(z.number().int().positive()).max(20).default([]),
@@ -40,6 +45,9 @@ const NetworkBody = z
   .strict();
 
 function validateNetwork(ctx: AppContext, body: z.infer<typeof NetworkBody>): NetworkInput {
+  if (body.kind !== "devices") return validateCloudNetwork(ctx, body);
+  if (!body.targets.trim()) httpFail("invalid", "targets: Enter at least one target.");
+  if (body.cloudCredentialId !== null) httpFail("invalid", "cloudCredentialId: A network of devices uses SNMP and SSH credentials, not a cloud credential.");
   const targets = parseTargets(body.targets);
   if (targets.errors.length > 0) httpFail("invalid", `targets: ${targets.errors.join(" ")}`, { lines: targets.errors });
   for (const [field, text] of [
@@ -61,7 +69,32 @@ function validateNetwork(ctx: AppContext, body: z.infer<typeof NetworkBody>): Ne
   }
   if (body.sshMode !== "off" && body.sshCredentialIds.length === 0) httpFail("invalid", "sshCredentialIds: Choose an SSH credential, or turn SSH neighbor collection off.");
   if (body.sshDiscovery && body.sshCredentialIds.length === 0) httpFail("invalid", "sshCredentialIds: Choose an SSH credential, or turn SSH discovery off.");
-  return body;
+  return { ...body, cloudScope: "", includeInstances: false };
+}
+
+/** A cloud network: a credential of its provider and the regions to read. The device fields do not apply and are stored empty. */
+function validateCloudNetwork(ctx: AppContext, body: z.infer<typeof NetworkBody>): NetworkInput {
+  const credential = body.cloudCredentialId === null ? undefined : ctx.credentials.byId(body.cloudCredentialId);
+  if (credential?.kind !== body.kind) httpFail("invalid", "cloudCredentialId: Choose an AWS credential.");
+  const scope = body.cloudScope
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (scope.length === 0) httpFail("invalid", "cloudScope: Enter at least one region, such as us-east-1.");
+  const errors = regionErrors(scope);
+  if (errors.length > 0) httpFail("invalid", `cloudScope: ${errors.join(" ")}`, { lines: errors });
+  return {
+    ...body,
+    cloudScope: [...new Set(scope)].join("\n"),
+    targets: "",
+    exclusions: "",
+    snmpCredentialIds: [],
+    sshCredentialIds: [],
+    sshMode: "off",
+    sshDiscovery: false,
+    crawlNeighbors: false,
+    crawlScope: "",
+  };
 }
 
 /** Admins may always scan. Other users may when Settings allows it. */
@@ -235,6 +268,7 @@ export function deviceRoutes(ctx: AppContext): Router {
       const detail = ctx.devices.detail(id);
       res.json({
         device: detail.device,
+        cloud: detail.cloud,
         interfaces: detail.interfaces.map((item) => ({
           ifIndex: item.if_index,
           name: item.name,
@@ -248,6 +282,7 @@ export function deviceRoutes(ctx: AppContext): Router {
           operStatus: item.oper_status,
           ipv4: JSON.parse(item.ipv4) as { address: string; prefix: number }[],
           ipv6: JSON.parse(item.ipv6 || "[]") as { address: string; prefix: number }[],
+          vrf: item.vrf ?? "",
         })),
         neighbors: detail.neighbors.map((item) => ({
           protocol: item.protocol,

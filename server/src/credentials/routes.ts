@@ -65,13 +65,46 @@ const Ssh = Base.extend({
     .default({}),
 }).strict();
 
-const CredentialBody = z.discriminatedUnion("kind", [SnmpV2c, SnmpV3, Ssh]);
+/** AWS: an access key, and optionally a role to assume with it. */
+const Aws = Base.extend({
+  kind: z.literal("aws"),
+  username: z
+    .string()
+    .trim()
+    .regex(/^[A-Z0-9]{16,128}$/, "The access key ID is 16 to 128 capital letters and digits, such as AKIA followed by 16 more."),
+  roleArn: z
+    .string()
+    .trim()
+    .max(2048)
+    .regex(/^(arn:aws(-[a-z]+)*:iam::\d{12}:role\/[\w+=,.@/-]+)?$/, "Enter a role ARN such as arn:aws:iam::111122223333:role/NerdPollReadOnly, or leave it empty.")
+    .default(""),
+  secrets: z
+    .object({
+      secret: secret(128, "The secret access key", 16),
+      externalId: z
+        .union([
+          z.null(),
+          z
+            .string()
+            .min(2, "The external ID needs at least 2 characters.")
+            .max(1224)
+            .regex(/^[\w+=,.@:/-]+$/, "The external ID uses letters, digits, and + = , . @ : / - _ only."),
+        ])
+        .optional(),
+    })
+    .strict()
+    .default({}),
+}).strict();
+
+const CredentialBody = z.discriminatedUnion("kind", [SnmpV2c, SnmpV3, Ssh, Aws]);
 const IdParam = z.coerce.number().int().positive();
-const TestBody = z.object({ host: z.string().trim().min(1).max(253), port: z.number().int().min(1).max(65535).optional() }).strict();
+/** host is the device to try; a cloud credential needs none. */
+const TestBody = z.object({ host: z.string().trim().min(1).max(253).optional(), port: z.number().int().min(1).max(65535).optional() }).strict();
 
 function toInput(body: z.infer<typeof CredentialBody>): CredentialInput {
   const base = { name: body.name, kind: body.kind, description: body.description };
   if (body.kind === "snmp_v2c") return { ...base, secrets: body.secrets };
+  if (body.kind === "aws") return { ...base, username: body.username, roleArn: body.roleArn, secrets: body.secrets };
   if (body.kind === "ssh") {
     if (typeof body.secrets.privateKey === "string") {
       const parsed = ssh2.utils.parseKey(body.secrets.privateKey, body.secrets.passphrase ?? undefined);
@@ -168,6 +201,12 @@ export function credentialRoutes(ctx: AppContext): Router {
       const id = parseWith(IdParam, req.params.id);
       const body = parseWith(TestBody, req.body);
       const credential = ctx.credentials.resolve(id) ?? httpFail("not_found", "Credential not found.");
+      if (credential.kind === "aws") {
+        ctx.audit.record(req, "credential.test", credential.name, "AWS");
+        res.json(await ctx.discovery.testCloudCredential(credential));
+        return;
+      }
+      if (!body.host) httpFail("invalid", "host: Enter the device address or host name to test against.");
       ctx.audit.record(req, "credential.test", credential.name, `host ${body.host}`);
       const result = await ctx.discovery.testCredential(credential, body.host, body.port);
       res.json(result);

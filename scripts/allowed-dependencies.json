@@ -6,7 +6,17 @@
       "devDependencies": []
     },
     "server/package.json": {
-      "dependencies": ["express", "net-snmp", "ssh2", "zod"],
+      "dependencies": [
+        "@aws-sdk/client-direct-connect",
+        "@aws-sdk/client-ec2",
+        "@aws-sdk/client-elastic-load-balancing-v2",
+        "@aws-sdk/client-network-firewall",
+        "@aws-sdk/client-sts",
+        "express",
+        "net-snmp",
+        "ssh2",
+        "zod"
+      ],
       "devDependencies": [
         "@types/express",
         "@types/node",

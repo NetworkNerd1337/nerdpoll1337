@@ -3,6 +3,8 @@ import { nowIso } from "../db/database.js";
 import { httpFail } from "../http.js";
 
 export type SshMode = "off" | "fallback" | "always";
+/** devices: addresses NerdPoll polls. aws: an AWS account NerdPoll reads through its API. */
+export type NetworkKind = "devices" | "aws";
 
 export type NetworkRow = {
   id: number;
@@ -15,6 +17,10 @@ export type NetworkRow = {
   ssh_credential_ids: string;
   ssh_mode: SshMode;
   ssh_discovery: number;
+  kind: NetworkKind;
+  cloud_credential_id: number | null;
+  cloud_scope: string;
+  include_instances: number;
   snmp_port: number;
   snmp_timeout_ms: number;
   snmp_retries: number;
@@ -32,6 +38,13 @@ export type NetworkRow = {
 
 export type NetworkInput = {
   name: string;
+  kind: NetworkKind;
+  /** The cloud credential a cloud network reads with. */
+  cloudCredentialId: number | null;
+  /** Regions to read, one per line. */
+  cloudScope: string;
+  /** Add virtual machines to a cloud network, not only network resources. */
+  includeInstances: boolean;
   description: string;
   site: string;
   targets: string;
@@ -82,6 +95,10 @@ export class NetworkStore {
     return {
       id: row.id,
       name: row.name,
+      kind: row.kind,
+      cloudCredentialId: row.cloud_credential_id,
+      cloudScope: row.cloud_scope,
+      includeInstances: row.include_instances === 1,
       description: row.description,
       site: row.site,
       targets: row.targets,
@@ -128,6 +145,9 @@ export class NetworkStore {
       input.crawlDepth,
       input.scheduleEnabled ? 1 : 0,
       input.scheduleMinutes,
+      input.cloudCredentialId,
+      input.cloudScope,
+      input.includeInstances ? 1 : 0,
     ];
   }
 
@@ -143,15 +163,16 @@ export class NetworkStore {
     const { lastInsertRowid } = this.db.run(
       `INSERT INTO networks (name, description, site, targets, exclusions, snmp_credential_ids, ssh_credential_ids, ssh_mode, ssh_discovery,
          snmp_port, snmp_timeout_ms, snmp_retries, concurrency, crawl_neighbors, crawl_scope, crawl_depth, schedule_enabled,
-         schedule_minutes, next_run_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [...this.values(input), this.nextRun(input), now, now] as never[],
+         schedule_minutes, cloud_credential_id, cloud_scope, include_instances, kind, next_run_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [...this.values(input), input.kind, this.nextRun(input), now, now] as never[],
     );
     return this.byId(lastInsertRowid)!;
   }
 
   update(id: number, input: NetworkInput): NetworkRow {
     const existing = this.byId(id) ?? httpFail("not_found", "Network not found.");
+    if (existing.kind !== input.kind) httpFail("invalid", "kind: A network's kind cannot change. Create a new network instead.");
     if (this.db.get("SELECT id FROM networks WHERE name = ? COLLATE NOCASE AND id <> ?", [input.name, id])) {
       httpFail("conflict", "A network with that name already exists.");
     }
@@ -161,8 +182,8 @@ export class NetworkStore {
     this.db.run(
       `UPDATE networks SET name = ?, description = ?, site = ?, targets = ?, exclusions = ?, snmp_credential_ids = ?,
          ssh_credential_ids = ?, ssh_mode = ?, ssh_discovery = ?, snmp_port = ?, snmp_timeout_ms = ?, snmp_retries = ?, concurrency = ?,
-         crawl_neighbors = ?, crawl_scope = ?, crawl_depth = ?, schedule_enabled = ?, schedule_minutes = ?, next_run_at = ?,
-         updated_at = ? WHERE id = ?`,
+         crawl_neighbors = ?, crawl_scope = ?, crawl_depth = ?, schedule_enabled = ?, schedule_minutes = ?, cloud_credential_id = ?,
+         cloud_scope = ?, include_instances = ?, next_run_at = ?, updated_at = ? WHERE id = ?`,
       [...this.values(input), nextRunAt, nowIso(), id] as never[],
     );
     return this.byId(id)!;

@@ -12,6 +12,7 @@ NerdPoll holds the keys to your network: SNMP communities, SNMPv3 passphrases, S
 - [Accounts](#accounts)
 - [The web app](#the-web-app)
 - [Discovery](#discovery)
+- [Cloud accounts](#cloud-accounts)
 - [Running it safely](#running-it-safely)
 - [Post-quantum readiness](#post-quantum-readiness)
 - [Supply chain](#supply-chain)
@@ -19,7 +20,7 @@ NerdPoll holds the keys to your network: SNMP communities, SNMPv3 passphrases, S
 
 ## Stored credentials
 
-- Every secret (community strings, SNMPv3 authentication and privacy passphrases, SSH passwords, private keys and their passphrases, NerdGram tokens, authenticator secrets) is encrypted with AES-256-GCM before it reaches the database. Each value has its own random nonce and is bound to its row and column, so a value copied to another row or field does not decrypt.
+- Every secret (community strings, SNMPv3 authentication and privacy passphrases, SSH passwords, private keys and their passphrases, AWS secret access keys and external IDs, NerdGram tokens, authenticator secrets) is encrypted with AES-256-GCM before it reaches the database. Each value has its own random nonce and is bound to its row and column, so a value copied to another row or field does not decrypt.
 - The key is `NERDPOLL_SECRET_KEY` if set, otherwise `secret.key` in the data folder, created with mode 0600 on first start. It is never logged and never sent anywhere.
 - The API never returns a secret. Forms show only whether one is set. To change a secret, enter a new one; to remove it, use the clear option.
 - Secrets are decrypted only in memory, at the moment a scan, a credential test, or a sync needs them.
@@ -60,6 +61,13 @@ If the key is lost or replaced, NerdPoll still starts and everything that is not
 - Neighbor crawling, including OSPF and BGP neighbors and addresses found by ARP or DNS, stays inside the crawl scope (private ranges, IPv4 and IPv6, by default) and never enters an exclusion.
 - Scan logs name the credential that was tried, never its secret.
 - Discovered data goes only to the NerdGram connections an administrator configured. NerdPoll sends no telemetry.
+
+## Cloud accounts
+
+- NerdPoll reads AWS with the read-only actions listed in [the IAM policy](cloud.md#the-iam-policy), and calls no other action. Give it a user or role with that policy and nothing more; prefer a role with an external ID.
+- The AWS secret access key is sent only to AWS, as a SigV4 signature, never in clear. When a role is set, NerdPoll assumes it with AWS STS and signs with the short-lived session, which it keeps in memory only.
+- NerdPoll never reads a VPN connection's customer gateway configuration, which holds the tunnels' pre-shared keys: the AWS adapter keeps only the fields it maps, so a pre-shared key is never stored, logged, or returned.
+- AWS calls use HTTPS with Node's TLS, through the provider's own endpoints only; a credential has no custom endpoint.
 
 ## Running it safely
 

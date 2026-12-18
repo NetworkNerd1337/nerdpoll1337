@@ -24,9 +24,9 @@ export type User = {
   updatedAt: string;
 };
 
-export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh";
+export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh" | "aws";
 export type SnmpLevel = "noAuthNoPriv" | "authNoPriv" | "authPriv";
-export type SecretField = "secret" | "authKey" | "privKey" | "privateKey" | "passphrase";
+export type SecretField = "secret" | "authKey" | "privKey" | "privateKey" | "passphrase" | "externalId";
 
 export type Credential = {
   id: number;
@@ -38,6 +38,8 @@ export type Credential = {
   authProtocol?: string | null;
   privProtocol?: string | null;
   context?: string;
+  /** AWS: the role NerdPoll assumes, or "" for none. */
+  roleArn?: string;
   has?: Record<SecretField, boolean>;
   usedBy?: { id: number; name: string }[];
   createdAt?: string;
@@ -45,9 +47,15 @@ export type Credential = {
 };
 
 export type SshMode = "off" | "fallback" | "always";
+export type NetworkKind = "devices" | "aws";
 
 export type NetworkInput = {
   name: string;
+  kind: NetworkKind;
+  cloudCredentialId: number | null;
+  /** Regions, one per line. */
+  cloudScope: string;
+  includeInstances: boolean;
   description: string;
   site: string;
   targets: string;
@@ -83,6 +91,8 @@ export type ScanRun = {
   id: number;
   networkId: number;
   networkName: string;
+  /** For a cloud network, hostsTotal and hostsDone count regions. */
+  networkKind: NetworkKind;
   trigger: "manual" | "schedule";
   requestedBy: string;
   status: ScanStatus;
@@ -120,7 +130,10 @@ export type Device = {
   status: "up" | "unreachable";
   snmpVersion: string;
   snmpCredentialName: string;
-  polledVia: "snmp" | "ssh";
+  polledVia: "snmp" | "ssh" | "aws";
+  cloudResourceId: string;
+  cloudAccount: string;
+  cloudRegion: string;
   sshHostKey: string;
   interfaceCount: number;
   neighborCount: number;
@@ -144,7 +157,11 @@ export type DeviceInterface = {
   operStatus: string;
   ipv4: { address: string; prefix: number }[];
   ipv6: { address: string; prefix: number }[];
+  vrf: string;
 };
+
+/** What a cloud provider says about a resource. */
+export type CloudDetails = { facts: Record<string, string>; routes: { table: string; destination: string; target: string; state: string }[] };
 
 export type DeviceNeighbor = {
   protocol: "cdp" | "lldp";
@@ -175,7 +192,7 @@ export type RoutingPeer = {
 };
 
 export type DeviceLink = {
-  kind: "cdp" | "lldp" | "ospf" | "bgp" | "subnet";
+  kind: "cloud" | "cdp" | "lldp" | "ospf" | "bgp" | "subnet";
   label: string;
   inferred: boolean;
   localInterface: string;
