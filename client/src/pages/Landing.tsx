@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AppearanceToggle } from "../components/AppearanceToggle";
 import { Brand } from "../components/Brand";
 import { Banner, Field } from "../components/ui";
@@ -45,6 +45,12 @@ export function LandingPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const codeRef = useRef<HTMLInputElement>(null);
+
+  // The second step asks for one thing: put the cursor there.
+  useEffect(() => {
+    if (step === "mfa") codeRef.current?.focus();
+  }, [step]);
 
   const submitPassword = async (event: FormEvent) => {
     event.preventDefault();
@@ -77,6 +83,8 @@ export function LandingPage() {
       setError(errorText(failure));
       setCode("");
       if (failure instanceof Error && /expired|again/i.test(failure.message)) setStep("password");
+      // Clicking Verify moved focus to the button; a wrong code goes back to the box.
+      else codeRef.current?.focus();
     } finally {
       setBusy(false);
     }
@@ -136,6 +144,7 @@ export function LandingPage() {
             <form onSubmit={submitCode}>
               <Field label="Authentication code">
                 <input
+                  ref={codeRef}
                   autoComplete="one-time-code"
                   inputMode="text"
                   value={code}

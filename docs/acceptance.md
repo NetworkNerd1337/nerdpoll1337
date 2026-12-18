@@ -75,7 +75,7 @@ Open `http://127.0.0.1:8795`. Set `LAB_PORT` for another port, `LAB_NERDGRAM_POR
 | S1 | The landing page shows the sign-in form. A wrong password, or an unknown user, says `Sign-in failed. Check the username and password, or ask an administrator.` and nothing more. | auth › gives one message for unknown users and wrong passwords |
 | S2 | The first sign-in as admin goes to **Change password**. No other page opens until the password is changed. | auth › forces the first password change; smoke |
 | S3 | After the change, the dashboard says **Hello, admin** (or your first name once set). | — |
-| S4 | With two-factor sign-in on, the second step asks for a code; a recovery code works once. | auth › sets up TOTP, requires it at sign-in |
+| S4 | With two-factor sign-in on, the second step asks for a code, with the cursor in the code box (and back in it, empty, after a wrong code); a recovery code works once. | auth › sets up TOTP, requires it at sign-in |
 | S5 | **Sign out** returns to the landing page, and the back button does not show a signed-in page. | routes › refuses every route that needs a sign-in |
 | S6 | Light, Dark, and Auto change the theme, on the landing page and in the app, and the choice is kept after a reload. | — |
 

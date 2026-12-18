@@ -115,7 +115,8 @@ async function signInWithCode(browser: Browser, code: string): Promise<{ page: P
   await page.getByLabel("Username").fill("pat");
   await page.getByLabel("Password", { exact: true }).fill(NEW_PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByLabel("Authentication code")).toBeVisible();
+  // The second step puts the cursor in the code box.
+  await expect(page.getByLabel("Authentication code")).toBeFocused();
   await page.getByLabel("Authentication code").fill(code);
   await page.getByRole("button", { name: "Verify" }).click();
   return { page, watched, close: () => context.close() };
@@ -138,6 +139,9 @@ test("S4 with two-factor on, sign-in asks for a code; a recovery code works once
 
   const again = await signInWithCode(browser, recovery);
   await expect(again.page.locator(".banner-error")).toHaveText("That code did not work. Try the current code from your authenticator app.");
+  // A wrong code clears the box and puts the cursor back in it.
+  await expect(again.page.getByLabel("Authentication code")).toHaveValue("");
+  await expect(again.page.getByLabel("Authentication code")).toBeFocused();
   await expect(again.page).toHaveURL(`${BASE_URL}/`);
   await again.close();
 
