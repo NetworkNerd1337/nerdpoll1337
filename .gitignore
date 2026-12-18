@@ -1,4 +1,7 @@
 # Dependencies and build output
+e2e/test-results/
+e2e/playwright-report/
+e2e/.auth/
 node_modules/
 .venv/
 venv/
@@ -30,6 +33,7 @@ initial-admin-password.txt
 !/.npmrc
 !/server/.npmrc
 !/client/.npmrc
+!/e2e/.npmrc
 *.pem
 *.key
 *.pfx

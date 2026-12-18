@@ -1,0 +1,191 @@
+// Shared helpers for the browser acceptance suite. Every value here is a
+// placeholder from the lab (server/test/lab.ts): synthetic devices on
+// documentation ranges, and a fake NerdGram on loopback.
+import { createHmac } from "node:crypto";
+import { test as base, expect, type APIRequestContext, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { BASE_URL, LAB_NERDGRAM_PORT } from "./ports.js";
+
+export { expect };
+
+export const ADMIN = "admin";
+export const ADMIN_FIRST_PASSWORD = "Placeholder-Lab-Pass-1";
+export const ADMIN_PASSWORD = "Placeholder-Lab-Pass-2";
+export const COMMUNITY = "placeholder-lab";
+export const NERDGRAM_URL = `http://127.0.0.1:${LAB_NERDGRAM_PORT}`;
+export const NERDGRAM_TOKEN = "placeholder-lab-token";
+export const NERDGRAM_READONLY_TOKEN = "placeholder-lab-readonly";
+export const USER_PASSWORD = "Placeholder-User-Pass-1";
+
+/** HQ's devices by address, without the /24's silent addresses, for a scan that takes seconds. */
+export const HQ_DEVICES = "192.0.2.1\n192.0.2.11\n192.0.2.12\n192.0.2.21\n192.0.2.22\n192.0.2.250\n192.0.2.254";
+
+/** What a page did wrong while a test ran: script errors, console errors, calls to routes that do not exist. */
+export type Watch = { problems: string[] };
+
+/**
+ * Watch a page. A request the server refused on purpose (a 4xx with a JSON
+ * error) is logged by the browser as "Failed to load resource"; that is not a
+ * problem. A script error, any other console error or warning, or a request to
+ * a route the server does not have, is.
+ */
+export function watch(page: Page): Watch {
+  const result: Watch = { problems: [] };
+  const where = () => new URL(page.url()).pathname;
+  page.on("pageerror", (error) => result.problems.push(`script error on ${where()}: ${error.message}`));
+  page.on("console", (message) => {
+    if (message.type() !== "error" && message.type() !== "warning") return;
+    if (/^Failed to load resource: the server responded with a status of 4\d\d/.test(message.text())) return;
+    result.problems.push(`console.${message.type()} on ${where()}: ${message.text()}`);
+  });
+  page.on("response", async (response) => {
+    if (!response.url().includes("/api/")) return;
+    if (response.status() >= 500) result.problems.push(`${response.status()} from ${response.request().method()} ${new URL(response.url()).pathname}`);
+    if (response.status() === 404) {
+      const body = (await response.json().catch(() => ({}))) as { error?: string };
+      if (body.error === "No such API route.") result.problems.push(`no such route: ${response.request().method()} ${new URL(response.url()).pathname}`);
+    }
+  });
+  return result;
+}
+
+/** `test` with every page watched; a test fails if its page had a problem. */
+export const test = base.extend<{ watched: Watch }>({
+  watched: [
+    async ({ page }, use) => {
+      const watched = watch(page);
+      await use(watched);
+      expect(watched.problems, "problems seen in the browser").toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+
+/** JSON API calls with the context's session, as the web app makes them. */
+export function api(request: APIRequestContext) {
+  const call = async (method: string, path: string, data?: unknown) => {
+    const response = await request.fetch(`${BASE_URL}/api${path}`, {
+      method,
+      headers: { Origin: BASE_URL, "Content-Type": "application/json" },
+      ...(data === undefined ? {} : { data }),
+    });
+    const body = (await response.json().catch(() => ({}))) as Record<string, any>;
+    return { status: response.status(), body };
+  };
+  return {
+    get: (path: string) => call("GET", path),
+    post: (path: string, data: unknown = {}) => call("POST", path, data),
+    put: (path: string, data: unknown) => call("PUT", path, data),
+    patch: (path: string, data: unknown) => call("PATCH", path, data),
+    del: (path: string) => call("DELETE", path),
+  };
+}
+export type Api = ReturnType<typeof api>;
+
+/** The id of the credential with this name, creating an SNMPv2c one with the lab community if missing. */
+export async function ensureV2c(client: Api, name = "Lab v2c"): Promise<number> {
+  const found = (await client.get("/credentials")).body.items.find((item: { name: string }) => item.name === name);
+  if (found) return found.id;
+  const created = await client.post("/credentials", { kind: "snmp_v2c", name, secrets: { secret: COMMUNITY } });
+  expect(created.status, JSON.stringify(created.body)).toBe(201);
+  return created.body.credential.id;
+}
+
+/** The id of the network with this name, creating it if missing. */
+export async function ensureNetwork(client: Api, name: string, fields: Record<string, unknown>): Promise<number> {
+  const found = (await client.get("/networks")).body.items.find((item: { name: string }) => item.name === name);
+  if (found) return found.id;
+  const created = await client.post("/networks", { name, ...fields });
+  expect(created.status, JSON.stringify(created.body)).toBe(201);
+  return created.body.network.id;
+}
+
+/** Wait until a scan run is no longer queued or running, and return it. */
+export async function waitForRun(client: Api, runId: number, timeoutMs = 60_000): Promise<{ status: string; devicesFound: number }> {
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    const { body } = await client.get(`/scans/${runId}`);
+    if (!["queued", "running"].includes(body.run.status)) return body.run;
+    if (Date.now() > end) throw new Error(`scan ${runId} still ${body.run.status}`);
+    await new Promise((done) => setTimeout(done, 300));
+  }
+}
+
+/** Scan a network and wait for it to finish. */
+export async function scan(client: Api, networkId: number) {
+  const started = await client.post(`/networks/${networkId}/scan`);
+  expect(started.status, JSON.stringify(started.body)).toBe(202);
+  return waitForRun(client, started.body.run.id);
+}
+
+/** The HQ devices, discovered: a network over HQ_DEVICES, scanned once. */
+export async function ensureHqDevices(client: Api): Promise<number> {
+  const credentialId = await ensureV2c(client);
+  const networkId = await ensureNetwork(client, "HQ devices", { site: "HQ", targets: HQ_DEVICES, snmpCredentialIds: [credentialId] });
+  const runs = (await client.get(`/scans?networkId=${networkId}`)).body.items as { status: string }[];
+  if (!runs.some((run) => run.status === "completed")) expect((await scan(client, networkId)).status).toBe("completed");
+  return networkId;
+}
+
+/** Create a user who does not have to change their password, if missing. */
+export async function ensureUser(client: Api, username: string, role: "user" | "admin" = "user"): Promise<number> {
+  const found = (await client.get("/users")).body.items.find((item: { username: string }) => item.username === username);
+  if (found) return found.id;
+  const created = await client.post("/users", { username, firstName: username[0]!.toUpperCase() + username.slice(1), email: `${username}@example.com`, role, password: USER_PASSWORD, mustChangePassword: false });
+  expect(created.status, JSON.stringify(created.body)).toBe(201);
+  return created.body.user.id;
+}
+
+/**
+ * POST /auth/login, waiting out the sign-in rate limit (20 a minute from one
+ * address) instead of failing: every test signs in from 127.0.0.1.
+ */
+export async function signIn(client: Api, username: string, password: string) {
+  for (;;) {
+    const answer = await client.post("/auth/login", { username, password });
+    if (answer.status !== 429) return answer;
+    await new Promise((done) => setTimeout(done, 5_000));
+  }
+}
+
+/** Turn on two-factor sign-in for the signed-in user of this client. Returns the secret and the recovery codes. */
+export async function enableMfa(client: Api, password = USER_PASSWORD): Promise<{ secret: string; recoveryCodes: string[] }> {
+  const setup = await client.post("/profile/mfa/setup", { password });
+  expect(setup.status, JSON.stringify(setup.body)).toBe(200);
+  const secret = setup.body.secret as string;
+  const enabled = await client.post("/profile/mfa/enable", { code: totp(secret) });
+  expect(enabled.status, JSON.stringify(enabled.body)).toBe(200);
+  return { secret, recoveryCodes: enabled.body.recoveryCodes };
+}
+
+/** A new browser context signed in as this user, with its page watched. */
+export async function signedIn(browser: Browser, username: string, password = USER_PASSWORD): Promise<{ context: BrowserContext; page: Page; watched: Watch; client: Api }> {
+  const context = await browser.newContext({ baseURL: BASE_URL, viewport: { width: 1280, height: 800 }, storageState: { cookies: [], origins: [] } });
+  const client = api(context.request);
+  const login = await signIn(client, username, password);
+  expect(login.status, JSON.stringify(login.body)).toBe(200);
+  const page = await context.newPage();
+  return { context, page, watched: watch(page), client };
+}
+
+/** RFC 6238 TOTP (SHA-1, 30 seconds, 6 digits), as authenticator apps compute it. */
+export function totp(base32Secret: string, at = Date.now()): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const char of base32Secret.replace(/[\s=]/g, "").toUpperCase()) bits += alphabet.indexOf(char).toString(2).padStart(5, "0");
+  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => Number.parseInt(byte, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(at / 30_000)));
+  const hmac = createHmac("sha1", key).update(counter).digest();
+  const offset = hmac[hmac.length - 1]! & 0x0f;
+  return String((hmac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
+
+/** Accept every confirm() and remember what it asked. */
+export function confirmAll(page: Page): string[] {
+  const asked: string[] = [];
+  page.on("dialog", (dialog) => {
+    asked.push(dialog.message());
+    void dialog.accept();
+  });
+  return asked;
+}

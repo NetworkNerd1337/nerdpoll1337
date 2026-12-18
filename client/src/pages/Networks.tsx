@@ -83,7 +83,9 @@ export function NetworksPage() {
       <Banner>{error || actionError}</Banner>
       <Banner kind="ok">{message}</Banner>
       <section className="card">
-        {data && data.items.length === 0 ? (
+        {!data ? (
+          error ? null : <Empty>Loading networks…</Empty>
+        ) : data.items.length === 0 ? (
           <Empty>{isAdmin ? "No networks yet. Add one to start discovering devices." : "No networks are defined yet."}</Empty>
         ) : (
           <div className="table-wrap">

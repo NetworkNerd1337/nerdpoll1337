@@ -92,7 +92,7 @@ export function MibsPage() {
           </>
         ) : null}
       </PageHead>
-      <Banner>{error || actionError}</Banner>
+      <Banner>{error || actionError || vendors.error}</Banner>
       <Banner kind="ok">{message}</Banner>
 
       <div className="grid-2">
@@ -130,7 +130,9 @@ export function MibsPage() {
             example CISCO-PRODUCTS-MIB) let NerdPoll name devices by their sysObjectID.
           </p>
         ) : null}
-        {data && data.items.length === 0 ? (
+        {!data ? (
+          error ? null : <Empty>Loading MIBs…</Empty>
+        ) : data.items.length === 0 ? (
           <Empty>No custom MIBs imported.</Empty>
         ) : (
           <div className="table-wrap">
@@ -205,6 +207,8 @@ export function MibsPage() {
               ))}
             </tbody>
           </table>
+          {!vendors.data && !vendors.error ? <Empty>Loading vendors…</Empty> : null}
+          {vendors.data && shownVendors.length === 0 ? <Empty>No vendor matches this filter.</Empty> : null}
         </div>
       </section>
     </>

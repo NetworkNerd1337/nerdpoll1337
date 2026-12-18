@@ -23,6 +23,7 @@ How to run NerdPoll from source, run the checks, and change it safely.
 ```
 server/                   API, discovery, storage (Express, node:sqlite). See server/src/
 client/                   web UI (React, Vite). Built to client/dist and served by the server
+e2e/                      the browser gate: Playwright tests, one per acceptance row (not in the image)
 scripts/                  repository checks, the dev runner, the Docker smoke test
 docs/                     guides. docs/README.md is the index
 Dockerfile, compose.yaml  the container image and how to run it
@@ -72,9 +73,11 @@ npm start
 | `npm run lint --prefix server` (and `client`) | oxlint. |
 | `npm test --prefix server` (and `client`) | Vitest. Discovery tests use synthetic devices; one suite runs net-snmp's own agent on `127.0.0.1`. `server/test/routes.test.ts` calls every route in the API table as an anonymous caller and as a viewer, and checks that the server enforces its **Who**. |
 | `npm run build --prefix server` (and `client`) | The production build. |
+| `node scripts/check-acceptance.mjs` | The acceptance gate. Every row of the [acceptance checklist](acceptance.md) has a browser test in `e2e/tests/` whose title starts with its ID, and every browser test has a row. No test is skipped, focused, or marked fixme. |
+| `npm test --prefix e2e` | The browser gate. Runs every acceptance row in Chromium against a lab it starts on ports 8797 and 8798. Build the client first; install Chromium once with `npx playwright install chromium` in `e2e/`. `npm run typecheck --prefix e2e` and `npm run lint --prefix e2e` check the suite itself. |
 | `scripts/docker-smoke.sh <image>` | Runs a built image read-only as uid 1001: sign-in, the forced password change, an encrypted credential, a loopback SNMP scan, restart, and an unwritable data directory. |
 
-The three repository scripts use Node built-ins only and need no install.
+The four repository scripts use Node built-ins only and need no install.
 
 Tests never touch a real network or cloud account. They use the documentation ranges (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`), `example.com` names, and placeholder credentials.
 
@@ -84,22 +87,24 @@ What is built is shown to work before anything is added.
 
 - **Checks green first.** No feature work starts while a check fails, or while a row of the [acceptance checklist](acceptance.md) is known to fail.
 - **Routes.** A new route goes into the route table in [HTTP API](api.md#routes) with who may call it, and gets a server test of what it does. `check-routes.mjs` and `routes.test.ts` fail the build otherwise.
-- **Bug fixes.** Each fix comes with a test that fails without it, or, when only a browser can show the bug, a row in the acceptance checklist.
-- **Pages.** A change to a page walks that page's rows of the [acceptance checklist](acceptance.md) in the lab and lists the row IDs in the pull request. A new feature adds its rows.
+- **Bug fixes.** Each fix comes with a test that fails without it: a server or client test, or a browser test when only a browser can show the bug.
+- **Pages.** Every row of the [acceptance checklist](acceptance.md) is a browser test, run in CI. A change to a page runs the suite and lists that page's row IDs in the pull request. A new feature adds its rows, each with a browser test named by its ID. No test is skipped or loosened to get green.
+- **Browser.** `check-acceptance.mjs` fails if a row has no browser test or a test has no row.
 - **Docs are claims.** When the docs and the app disagree, the change fixes whichever is wrong.
-- **Next phase.** The hyperscaler collectors wait until the browser gate runs in CI: the checklist's **browser** rows as an automated browser test against the lab. That test needs a browser-test dependency, which needs approval first; see [Technology stack](#technology-stack).
+- **Next phase.** The browser gate the hyperscaler collectors waited for now runs in CI. They still start only when the maintainer says so in writing.
 
 ## The acceptance lab
 
-`npm run lab --prefix server` runs the real app with synthetic devices behind the SNMP seam, on `127.0.0.1:8795`. It sends nothing on the network. Silent addresses wait out the SNMP timeout, as on a real network, so a scan of a `/24` takes about 15 seconds: long enough to watch it and cancel it. Build the client first (`npm run build --prefix client`). The sign-in, community, and targets are in [The lab](acceptance.md#the-lab).
+`npm run lab --prefix server` runs the real app with synthetic devices behind the SNMP and SSH seams, and a fake NerdGram, on `127.0.0.1:8795` and `8796`. It sends nothing on the network. Silent addresses wait out the SNMP timeout, as on a real network, so a scan of a `/24` takes about 15 seconds: long enough to watch it and cancel it. Build the client first (`npm run build --prefix client`). The sign-in, community, targets, and NerdGram tokens are in [The lab](acceptance.md#the-lab). The browser suite starts its own lab.
 
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every pull request and every push to `main`.
 
-- **repo checks** runs the three repository scripts.
+- **repo checks** runs the four repository scripts.
 - **server / client (node 22, node 24)** run `npm ci`, `npm audit signatures`, `npm audit --omit=dev --audit-level=high`, typecheck, lint, test, and build.
 - **docker image** builds the image and runs `scripts/docker-smoke.sh`.
+- **browser acceptance** installs the server, client, and `e2e/` from their lockfiles, builds the client, installs Chromium, and runs every acceptance row in the browser against the lab.
 - **verify** passes only when every job it `needs` succeeded. The branch ruleset requires this one check by name, so a new job goes into its `needs` list and the required check never changes.
 
 Release and image publishing workflows are added when the first release is planned.
@@ -119,6 +124,7 @@ The stack below is approved. Adding, removing, or swapping a dependency, languag
 | qrcode-generator | client | The QR code for authenticator-app setup. No dependencies. |
 | typescript, vite, @vitejs/plugin-react, tsx | dev | Build and dev server. |
 | vitest, supertest, oxlint, @types/* | dev | Tests, API tests, lint, type declarations. |
+| @playwright/test | e2e (dev) | The browser gate: every acceptance row in Chromium. Pinned exactly; approved in issue #2 for `e2e/` only. Its browser is downloaded by `npx playwright install`, not by an install script. |
 
 Not approved without an issue: cloud SDKs (the hyperscaler collectors will need a decision), ORMs and query builders, other databases or caches, CSS frameworks and component libraries, state-management libraries, date libraries, HTTP client libraries (Node has `fetch`), native add-ons, and process managers.
 

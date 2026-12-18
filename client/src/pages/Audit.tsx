@@ -55,6 +55,7 @@ export function AuditPage() {
               ))}
             </tbody>
           </table>
+          {!data && !error ? <Empty>Loading entries…</Empty> : null}
           {data && data.items.length === 0 ? <Empty>No entries.</Empty> : null}
         </div>
         {data ? (

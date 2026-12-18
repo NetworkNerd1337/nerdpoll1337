@@ -96,7 +96,9 @@ function ConsumersCard() {
           ))}
         </ul>
       ) : null}
-      {data && data.items.length === 0 ? (
+      {!data ? (
+        error ? null : <Empty>Loading connections…</Empty>
+      ) : data.items.length === 0 ? (
         <Empty>No NerdGram connection yet. Add one so NerdPoll knows where to send diagrams.</Empty>
       ) : (
         <>

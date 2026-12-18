@@ -19,6 +19,10 @@
         "vitest"
       ]
     },
+    "e2e/package.json": {
+      "dependencies": [],
+      "devDependencies": ["@playwright/test"]
+    },
     "client/package.json": {
       "dependencies": ["qrcode-generator", "react", "react-dom", "react-router-dom"],
       "devDependencies": ["@types/react", "@types/react-dom", "@vitejs/plugin-react", "oxlint", "typescript", "vite", "vitest"]

@@ -47,9 +47,13 @@ Run every check before you call a task done:
 node scripts/check-supply-chain.mjs
 node scripts/check-repo.mjs
 node scripts/check-routes.mjs
+node scripts/check-acceptance.mjs
 npm run typecheck --prefix server && npm run lint --prefix server && npm test --prefix server && npm run build --prefix server
 npm run typecheck --prefix client && npm run lint --prefix client && npm test --prefix client && npm run build --prefix client
+npm ci --prefix e2e && npm run typecheck --prefix e2e && npm run lint --prefix e2e && npm test --prefix e2e
 ```
+
+The last line is the browser gate. It needs the client built (the line above does it) and Chromium (`npx playwright install chromium` in `e2e/` once).
 
 If you changed the `Dockerfile`, `.dockerignore`, `compose.yaml`, or anything the image runs, also build the image and run `scripts/docker-smoke.sh <image>`.
 
@@ -72,6 +76,7 @@ server/src/
   consumers/                     outputs: NerdGram first
   routes.ts, scheduler.ts        REST routes for the model, the scan scheduler
 server/test/                     Vitest suites with synthetic devices; lab.ts is the acceptance lab
+e2e/tests/                       the browser gate: one Playwright test per row of docs/acceptance.md
 client/src/                      React UI: pages/, components/, lib/
 scripts/                         repository checks, dev runner, docker smoke test
 ```
@@ -81,14 +86,14 @@ scripts/                         repository checks, dev runner, docker smoke tes
 What is built must be shown to work before anything is added. These rules hold for every change.
 
 - MUST NOT start a feature (a new route, page, collector, consumer, or setting) while any check above fails on the branch or on `main`, or while a row in [docs/acceptance.md](docs/acceptance.md) is known to fail. Fix it first, or stop and ask.
-- **Hyperscaler collectors are blocked** until the browser gate below is approved and running in CI. Do not start them, even as a draft, without the maintainer lifting this rule in writing.
+- **Hyperscaler collectors are blocked** until the maintainer lifts this rule in writing. The browser gate they waited for now runs in CI; that alone does not lift it. Do not start them, even as a draft, before then.
 - Every route MUST be in the route table in `docs/api.md`, with its **Who** (`anyone`, `user`, `admin`, or `scan`), and MUST be called by a server test that checks what it does, not only who it refuses. `node scripts/check-routes.mjs` fails otherwise, and `server/test/routes.test.ts` calls every row as an anonymous caller and as a viewer to check that the server enforces **Who**. Do not weaken either to make a change pass.
 - Every API call in `client/src` MUST name a registered route. `check-routes.mjs` fails otherwise.
-- A bug fix MUST come with a test that fails without the fix. If only a browser can show the bug, add or correct its row in `docs/acceptance.md`.
-- A change to a page MUST walk that page's rows of `docs/acceptance.md` in the lab (`npm run lab --prefix server`) and list the row IDs under **Testing notes**. A change that adds a feature MUST add its rows, each naming the test that covers it.
+- A bug fix MUST come with a test that fails without the fix: a server or client test, or, if only a browser can show the bug, a browser test in `e2e/tests/` under its row in `docs/acceptance.md`.
+- A change to a page MUST run the browser suite (`npm test --prefix e2e`) and list that page's row IDs of `docs/acceptance.md` under **Testing notes**. A change that adds a feature MUST add its rows, each with a browser test named by its ID and the server test that covers it.
 - A doc sentence that says what the app does is a claim. When the code and the docs disagree, find out which is right; fix the wrong one in the same change.
 
-The browser gate (not built yet): the rows of `docs/acceptance.md` marked **browser** become an automated browser test that runs in CI against the lab. It needs a browser-test dependency, which needs written approval (see [Dependencies](#dependencies)).
+The browser gate: every row of `docs/acceptance.md` is a Playwright test in `e2e/tests/` whose title starts with the row's ID, run in Chromium against the lab by the CI job `e2e`. `node scripts/check-acceptance.mjs` fails if a row has no test, a test has no row, or a test is skipped, focused, or marked fixme. MUST NOT skip, loosen, or delete a browser test to get green; fix the app, or the row if the row is wrong. `@playwright/test` is approved for `e2e/` only (issue #2).
 
 ## Hard rules
 

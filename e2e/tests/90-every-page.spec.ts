@@ -1,0 +1,292 @@
+// Rules that hold on every page: loading and empty states, banners, busy
+// buttons, dialogs, destructive actions, and a clean console.
+import type { Page, Request } from "@playwright/test";
+import { api, ensureHqDevices, ensureUser, expect, signedIn, test, type Api } from "./lab.js";
+
+test.describe.configure({ mode: "serial" });
+
+const JUNK_MIB = { name: "junk.txt", mimeType: "text/plain", buffer: Buffer.from("hello world") };
+const TINY_MIB = `E2E-TINY-MIB DEFINITIONS ::= BEGIN
+IMPORTS
+    MODULE-IDENTITY, enterprises FROM SNMPv2-SMI;
+
+e2eTinyMib MODULE-IDENTITY
+    LAST-UPDATED "202601010000Z"
+    ORGANIZATION "Example"
+    CONTACT-INFO "noc@example.com"
+    DESCRIPTION "A test MIB."
+    ::= { enterprises 99998 }
+
+END
+`;
+
+let deviceId = 0;
+let scanId = 0;
+
+/** Every page of the app, with the ids of a device and a scan that exist. */
+const pages = () => ["/dashboard", "/devices", `/devices/${deviceId}`, "/networks", "/scans", `/scans/${scanId}`, "/credentials", "/mibs", "/settings", "/users", "/audit", "/profile"];
+
+test.beforeAll(async ({ browser }) => {
+  const admin = await browser.newContext({ storageState: ".auth/admin.json" });
+  const client = api(admin.request);
+  await ensureHqDevices(client);
+  await ensureUser(client, "vera");
+  deviceId = (await client.get("/devices?search=core1")).body.items[0].id;
+  scanId = (await client.get("/scans")).body.items[0].id;
+  await admin.close();
+});
+
+test("E1 every page shows Loading while it loads, and an empty state when there is nothing", async ({ page }) => {
+  // Hold every API answer but the session check for a moment.
+  await page.route(
+    (url) => url.pathname.startsWith("/api/") && url.pathname !== "/api/auth/me",
+    async (route) => {
+      if (route.request().method() === "GET") await new Promise((done) => setTimeout(done, 1_200));
+      await route.continue();
+    },
+  );
+  for (const path of pages()) {
+    await page.goto(path);
+    await expect(page.locator("main .empty").filter({ hasText: /^Loading .+…$/ }).first(), path).toBeVisible();
+    await expect(page.locator("main .empty").filter({ hasText: /^Loading / }), path).toHaveCount(0, { timeout: 15_000 });
+  }
+  await page.unrouteAll({ behavior: "wait" });
+
+  // Empty lists, as a new installation has them.
+  const empty: Record<string, unknown> = {
+    "/api/networks": { items: [] },
+    "/api/credentials": { items: [] },
+    "/api/mibs": { items: [], modules: [] },
+    "/api/nerdgram": { items: [] },
+    "/api/audit": { items: [], total: 0, page: 1, pageSize: 50 },
+    "/api/scans": { items: [], total: 0, page: 1, pageSize: 25 },
+    "/api/devices": { items: [], total: 0, page: 1, pageSize: 25, pages: 0, vendors: [] },
+  };
+  await page.route(
+    (url) => url.pathname in empty,
+    (route) => (route.request().method() === "GET" ? route.fulfill({ json: empty[new URL(route.request().url()).pathname] }) : route.continue()),
+  );
+  for (const [path, text] of [
+    ["/networks", "No networks yet. Add one to start discovering devices."],
+    ["/credentials", "No credentials yet."],
+    ["/mibs", "No custom MIBs imported."],
+    ["/settings", "No NerdGram connection yet. Add one so NerdPoll knows where to send diagrams."],
+    ["/audit", "No entries."],
+    ["/scans", "No scans yet. Start one from the Networks page."],
+    ["/devices", "No devices discovered yet. Define a network and run a scan to fill this list."],
+  ] as const) {
+    await page.goto(path);
+    await expect(page.locator("main .empty", { hasText: text }), path).toBeVisible();
+  }
+  await page.unrouteAll({ behavior: "wait" });
+});
+
+const rgb = (color: string) => (color.match(/\d+/g) ?? []).slice(0, 3).map(Number) as [number, number, number];
+
+test("E2 an error shows in a red banner near the top, scrolled into view; a success in a green banner", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await page.goto("/mibs");
+  await expect(page.locator("main table").last().locator("tbody tr").first()).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
+  await page.locator("input[type=file]").setInputFiles(JUNK_MIB);
+  const error = page.locator(".banner-error");
+  await expect(error).toBeVisible();
+  await expect(error).toHaveAttribute("role", "alert");
+  await expect(error).toBeInViewport();
+  const [r, g] = rgb(await error.evaluate((element) => getComputedStyle(element).backgroundColor));
+  expect(r, "red banner").toBeGreaterThan(g);
+  const firstCard = await page.locator("main .card").first().boundingBox();
+  expect((await error.boundingBox())!.y, "the banner is above the page's cards").toBeLessThan(firstCard!.y);
+
+  await page.locator("input[type=file]").setInputFiles({ name: "E2E-TINY-MIB.mib", mimeType: "text/plain", buffer: Buffer.from(TINY_MIB) });
+  const ok = page.locator(".banner-ok");
+  await expect(ok).toHaveText(/^Imported E2E-TINY-MIB/);
+  await expect(ok).toHaveAttribute("role", "status");
+  await expect(error).toHaveCount(0);
+  const [r2, g2] = rgb(await ok.evaluate((element) => getComputedStyle(element).backgroundColor));
+  expect(g2, "green banner").toBeGreaterThan(r2);
+  const mib = ((await api(page.request).get("/mibs")).body.items as { id: number; moduleName: string }[]).find((item) => item.moduleName === "E2E-TINY-MIB")!;
+  expect((await api(page.request).del(`/mibs/${mib.id}`)).status).toBe(200);
+});
+
+/** Hold requests that match for a second, and count them. */
+async function slowAndCount(page: Page, method: string, path: RegExp): Promise<Request[]> {
+  const seen: Request[] = [];
+  await page.route(
+    (url) => path.test(url.pathname),
+    async (route) => {
+      if (route.request().method() !== method) return route.continue();
+      seen.push(route.request());
+      await new Promise((done) => setTimeout(done, 1_000));
+      await route.continue();
+    },
+  );
+  return seen;
+}
+
+test("E3 a button that sends a request is disabled until it returns, so a double click does one thing", async ({ page }) => {
+  const client = api(page.request);
+  // A form submit button.
+  const profile = await slowAndCount(page, "PUT", /^\/api\/profile$/);
+  await page.goto("/profile");
+  const save = page.getByRole("button", { name: "Save details" });
+  await save.dblclick();
+  await expect(save).toBeDisabled();
+  await expect(page.locator(".banner-ok", { hasText: "Saved details." })).toBeVisible();
+  await expect(save).toBeEnabled();
+  expect(profile).toHaveLength(1);
+
+  // A dialog's save button.
+  const created = await slowAndCount(page, "POST", /^\/api\/credentials$/);
+  await page.goto("/credentials");
+  await page.getByRole("button", { name: "Add SNMP v2c" }).click();
+  const modal = page.locator(".modal");
+  await modal.getByLabel("Name").fill("Double click");
+  await modal.getByLabel("Community string").fill("placeholder-double");
+  await modal.getByRole("button", { name: /^Save/ }).dblclick();
+  await expect(modal).toHaveCount(0);
+  await expect(page.locator(".banner-ok")).toHaveText("Saved Double click.");
+  expect(created).toHaveLength(1);
+  const mine = ((await client.get("/credentials")).body.items as { id: number; name: string }[]).filter((item) => item.name === "Double click");
+  expect(mine).toHaveLength(1);
+
+  // A button that asks first. Reload first: clearing the banner above the
+  // table would move the rows under the second click.
+  const deleted = await slowAndCount(page, "DELETE", /^\/api\/credentials\/\d+$/);
+  const asked: string[] = [];
+  page.on("dialog", (dialog) => {
+    asked.push(dialog.message());
+    void dialog.accept();
+  });
+  await page.reload();
+  const remove = page.locator("tr", { hasText: "Double click" }).getByRole("button", { name: "Delete" });
+  await remove.dblclick();
+  await expect(page.locator(".banner-ok")).toHaveText("Deleted Double click.");
+  expect(deleted).toHaveLength(1);
+  expect(asked).toEqual(["Delete the credential Double click?"]);
+
+  // Scan now.
+  const scans = await slowAndCount(page, "POST", /^\/api\/networks\/\d+\/scan$/);
+  await page.goto("/networks");
+  await page.locator("tr", { hasText: "HQ devices" }).getByRole("button", { name: "Scan now" }).dblclick();
+  await page.waitForURL(/\/scans\/\d+$/);
+  expect(scans).toHaveLength(1);
+  await page.unrouteAll({ behavior: "wait" });
+});
+
+/** The checks for one dialog: focus in its first field, Tab kept inside, and three ways to close it. */
+async function checkDialog(page: Page, open: () => Promise<void>, name: string) {
+  const modal = page.locator(".modal");
+  const inside = () => page.evaluate(() => !!document.activeElement?.closest(".modal"));
+  await open();
+  await expect(modal, name).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => ({ tag: document.activeElement?.tagName, head: !!document.activeElement?.closest(".modal-head") })), { message: `${name}: focus in the first field` })
+    .toMatchObject({ tag: expect.stringMatching(/^(INPUT|SELECT|TEXTAREA)$/), head: false });
+  for (let i = 0; i < 25; i += 1) {
+    await page.keyboard.press("Tab");
+    expect(await inside(), `${name}: Tab ${i + 1}`).toBe(true);
+  }
+  for (let i = 0; i < 5; i += 1) {
+    await page.keyboard.press("Shift+Tab");
+    expect(await inside(), `${name}: Shift+Tab ${i + 1}`).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await expect(modal, `${name}: Escape`).toHaveCount(0);
+  await open();
+  await page.locator(".modal-backdrop").click({ position: { x: 5, y: 5 } });
+  await expect(modal, `${name}: backdrop`).toHaveCount(0);
+  await open();
+  await modal.locator(".modal-head").getByRole("button", { name: "Close" }).click();
+  await expect(modal, `${name}: ✕`).toHaveCount(0);
+}
+
+test("E4 every dialog focuses its first field, keeps Tab inside, and closes on Escape, the backdrop, or ✕", async ({ page }) => {
+  const click = (path: string, button: string, row?: string) => async () => {
+    if (new URL(page.url()).pathname !== path) await page.goto(path);
+    const scope = row ? page.locator("tbody tr", { hasText: row }) : page.locator("main");
+    await scope.getByRole("button", { name: button, exact: true }).click();
+  };
+  await checkDialog(page, click("/networks", "Add network"), "Add network");
+  await checkDialog(page, click("/networks", "Edit", "HQ devices"), "Edit network");
+  await checkDialog(page, click("/credentials", "Add SNMP v2c"), "Add SNMP v2c");
+  await checkDialog(page, click("/credentials", "Add SNMP v3"), "Add SNMP v3");
+  await checkDialog(page, click("/credentials", "Add SSH"), "Add SSH");
+  await checkDialog(page, click("/credentials", "Test", "Lab v2c"), "Test credential");
+  await checkDialog(page, click("/users", "Add user"), "Add user");
+  await checkDialog(page, click("/settings", "Add NerdGram"), "Add NerdGram");
+  await checkDialog(page, click(`/devices/${deviceId}`, "Edit role & site"), "Edit device");
+});
+
+test("E5 every destructive action asks first, says Delete, and dismissing it deletes nothing", async ({ page }) => {
+  const client = api(page.request);
+  // Something to delete on each page that has deletes.
+  const mib = await client.post("/mibs", { fileName: "E2E-TINY-MIB.mib", source: TINY_MIB });
+  expect(mib.status).toBe(201);
+  if (!((await client.get("/nerdgram")).body.items as unknown[]).length) {
+    expect((await client.post("/nerdgram", { name: "Spare NerdGram", baseUrl: "http://127.0.0.1:9", token: "placeholder-spare-token" })).status).toBe(201);
+  }
+  const asked: string[] = [];
+  page.on("dialog", (dialog) => {
+    asked.push(dialog.message());
+    void dialog.dismiss();
+  });
+  const deletes: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "DELETE") deletes.push(new URL(request.url()).pathname);
+  });
+  const destructive = /delete|remove|erase|destroy|drop/i;
+  for (const path of ["/networks", "/credentials", "/mibs", "/settings", "/users", `/devices/${deviceId}`]) {
+    await page.goto(path);
+    await expect(page.locator("main h1")).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    const labels = (await page.locator("main").getByRole("button").allInnerTexts()).map((text) => text.trim()).filter((text) => destructive.test(text));
+    expect(labels.length, `${path} has a Delete button`).toBeGreaterThan(0);
+    expect(new Set(labels), `${path} destructive buttons`).toEqual(new Set(["Delete"]));
+    const before = await page.locator("main tbody tr").count();
+    const count = asked.length;
+    await page.locator("main").getByRole("button", { name: "Delete" }).first().click();
+    await expect.poll(() => asked.length, `${path} asks first`).toBe(count + 1);
+    expect(asked.at(-1), path).toMatch(/^Delete /);
+    await page.waitForTimeout(300);
+    expect(await page.locator("main tbody tr").count(), `${path} rows`).toBe(before);
+    await expect(page.locator(".banner-ok")).toHaveCount(0);
+  }
+  expect(deletes, "no DELETE was sent").toEqual([]);
+  expect((await client.del(`/mibs/${mib.body.mib.id}`)).status).toBe(200);
+});
+
+/** Open every page and wait for its requests; return the API paths it called. */
+async function sweep(page: Page, list: string[]): Promise<Set<string>> {
+  const called = new Set<string>();
+  const onRequest = (request: Request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith("/api/")) called.add(`${request.method()} ${url.pathname.replace(/\/\d+(?=\/|$)/g, "/:id")}`);
+  };
+  page.on("request", onRequest);
+  for (const path of list) {
+    await page.goto(path);
+    await expect(page.locator("main h1"), path).toBeVisible();
+    await page.waitForLoadState("networkidle");
+  }
+  page.off("request", onRequest);
+  return called;
+}
+
+test("E6 no page logs a script error, as an administrator or as a viewer", async ({ page, browser }) => {
+  // The watched fixture fails this test on any script error or unexpected console message.
+  await sweep(page, pages());
+  const viewer = await signedIn(browser, "vera");
+  await sweep(viewer.page, pages());
+  expect(viewer.watched.problems).toEqual([]);
+  await viewer.context.close();
+});
+
+test("E7 every API call the web app makes is to a route the server has", async ({ page }) => {
+  // The watched fixture fails the test on any "No such API route." answer.
+  const called = await sweep(page, pages());
+  expect(called.size, [...called].join("\n")).toBeGreaterThanOrEqual(12);
+  const client: Api = api(page.request);
+  expect((await client.get("/no-such-route")).body.error, "the server's answer for an unknown route").toBe("No such API route.");
+});

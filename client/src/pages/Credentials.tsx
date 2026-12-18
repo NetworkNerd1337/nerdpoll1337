@@ -57,7 +57,9 @@ export function CredentialsPage() {
       <Banner>{error || actionError}</Banner>
       <Banner kind="ok">{message}</Banner>
       <section className="card">
-        {data && data.items.length === 0 ? (
+        {!data ? (
+          error ? null : <Empty>Loading credentials…</Empty>
+        ) : data.items.length === 0 ? (
           <Empty>No credentials yet.</Empty>
         ) : (
           <div className="table-wrap">

@@ -100,6 +100,7 @@ export function DashboardPage() {
               All scans
             </Link>
           </div>
+          {!data && !error ? <Empty>Loading scans…</Empty> : null}
           {data && data.recentScans.length === 0 ? <Empty>No scans yet.</Empty> : null}
           <div className="table-wrap" hidden={!data || data.recentScans.length === 0}>
             <table>
