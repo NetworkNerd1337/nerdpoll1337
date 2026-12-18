@@ -93,7 +93,7 @@ Only with `NODE_OPTIONS=--openssl-legacy-provider`, because current Node.js turn
 
 ### Is two-factor sign-in required?
 
-No, each user turns it on in their profile. Turn it on for every administrator. See [Two-factor sign-in](users.md#two-factor-sign-in).
+For the built-in `admin`, yes: its first sign-in sets it up, and it cannot be turned off. For every other account it is optional, and each user turns it on in their profile. Turn it on for every administrator. See [Two-factor sign-in](users.md#two-factor-sign-in).
 
 ### Can I sign in with LDAP, Active Directory, or SSO?
 

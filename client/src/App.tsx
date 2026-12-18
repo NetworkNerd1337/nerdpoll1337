@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Layout } from "./components/Layout";
 import { SessionProvider, useSession } from "./lib/session";
+import type { User } from "./lib/types";
 import { AuditPage } from "./pages/Audit";
 import { ChangePasswordPage } from "./pages/ChangePassword";
 import { CredentialsPage } from "./pages/Credentials";
@@ -14,6 +15,7 @@ import { NetworksPage } from "./pages/Networks";
 import { ProfilePage } from "./pages/Profile";
 import { ScanDetailPage, ScansPage } from "./pages/Scans";
 import { SettingsPage } from "./pages/Settings";
+import { SetupTwoFactorPage } from "./pages/SetupTwoFactor";
 import { UsersPage } from "./pages/Users";
 
 function Gate({ children, admin }: { children: ReactNode; admin?: boolean }) {
@@ -21,6 +23,7 @@ function Gate({ children, admin }: { children: ReactNode; admin?: boolean }) {
   if (user === undefined) return <div className="center-page muted">Loading…</div>;
   if (user === null) return <Navigate to="/" replace />;
   if (user.mustChangePassword) return <Navigate to="/change-password" replace />;
+  if (user.mfaSetupRequired) return <Navigate to="/setup-two-factor" replace />;
   if (admin && !isAdmin) return <Navigate to="/dashboard" replace />;
   return <>{children}</>;
 }
@@ -28,7 +31,7 @@ function Gate({ children, admin }: { children: ReactNode; admin?: boolean }) {
 function Home() {
   const { user } = useSession();
   if (user === undefined) return <div className="center-page muted">Loading…</div>;
-  if (user) return <Navigate to={user.mustChangePassword ? "/change-password" : "/dashboard"} replace />;
+  if (user) return <Navigate to={firstStep(user) ?? "/dashboard"} replace />;
   return <LandingPage />;
 }
 
@@ -36,8 +39,23 @@ function ForcedChange() {
   const { user } = useSession();
   if (user === undefined) return <div className="center-page muted">Loading…</div>;
   if (user === null) return <Navigate to="/" replace />;
-  if (!user.mustChangePassword) return <Navigate to="/dashboard" replace />;
+  if (!user.mustChangePassword) return <Navigate to={firstStep(user) ?? "/dashboard"} replace />;
   return <ChangePasswordPage />;
+}
+
+/** The first-sign-in step a user still has to finish: a new password, then (built-in admin) two-factor setup. */
+function firstStep(user: User): string | null {
+  if (user.mustChangePassword) return "/change-password";
+  if (user.mfaSetupRequired) return "/setup-two-factor";
+  return null;
+}
+
+function RequiredTwoFactor() {
+  const { user } = useSession();
+  if (user === undefined) return <div className="center-page muted">Loading…</div>;
+  if (user === null) return <Navigate to="/" replace />;
+  if (user.mustChangePassword || !user.mfaSetupRequired) return <Navigate to={firstStep(user) ?? "/dashboard"} replace />;
+  return <SetupTwoFactorPage />;
 }
 
 export function App() {
@@ -47,6 +65,7 @@ export function App() {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/change-password" element={<ForcedChange />} />
+          <Route path="/setup-two-factor" element={<RequiredTwoFactor />} />
           <Route
             element={
               <Gate>

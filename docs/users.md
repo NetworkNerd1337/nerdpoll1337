@@ -41,6 +41,7 @@ The server enforces every rule in this table. The UI only hides what a role cann
 `admin` is created on first start. See [First sign-in](install.md#first-sign-in).
 
 - It cannot be deleted or disabled, cannot become a viewer, and keeps the username `admin`.
+- It must use [two-factor sign-in](#two-factor-sign-in). Its first sign-in asks for a new password, then two-factor setup, and no other page opens until both are done. It cannot turn two-factor sign-in off. If another administrator chooses **Reset 2FA** for it, it sets two-factor sign-in up again at the next sign-in.
 - If you lose its password and its authenticator, see [Locked out of the admin account](install.md#locked-out-of-the-admin-account).
 
 NerdPoll also refuses any change that would leave no enabled administrator, and you cannot remove your own administrator role, disable your own account, or delete yourself.
@@ -54,7 +55,7 @@ Administrators open **Users**.
 - **Add user**: username, role, first and last name, email, phone, notes, and an **Initial password**. Leave the password empty and NerdPoll makes one, shows it once, and asks the user to change it at first sign-in. Either way, the user chooses their own password at first sign-in.
 - **Edit**: change a user's details and role, or tick **Disabled (cannot sign in)**. A disabled user is signed out at once.
 - **Reset password**: a new one-time password, shown once in a banner. The user must change it at next sign-in, and their sessions are signed out. Give it to them over a safe channel.
-- **Reset 2FA**: turns off a user's two-factor sign-in, for a user who lost their phone. They can set it up again from their profile.
+- **Reset 2FA**: turns off a user's two-factor sign-in, for a user who lost their phone. They can set it up again from their profile. The built-in admin must set it up again at its next sign-in.
 - **Unlock**: for an account locked after failed sign-ins.
 - **Delete**: removes the account for good.
 
@@ -83,20 +84,20 @@ After 5 wrong passwords in a row an account is locked for 15 minutes. An adminis
 
 ## Two-factor sign-in
 
-Two-factor sign-in uses any authenticator app that supports TOTP (RFC 6238) six-digit codes, such as 1Password, Bitwarden, Google Authenticator, Microsoft Authenticator, or Aegis. The app lists the account as NerdPoll1337.
+Two-factor sign-in is required for the built-in `admin` and optional for every other account. It uses any authenticator app that supports TOTP (RFC 6238) six-digit codes, such as 1Password, Bitwarden, Google Authenticator, Microsoft Authenticator, or Aegis. The app lists the account as NerdPoll1337.
 
 To turn it on:
 
 1. On **Profile**, choose **Set up two-factor sign-in** and confirm your password.
 2. Scan the QR code with the app, or open **Can't scan? Enter the key by hand** and type the key.
 3. Enter the six-digit code from the app and choose **Turn on**. Your other sessions are signed out.
-4. Save the 10 recovery codes that NerdPoll shows once. Each works one time in place of a code.
+4. Save the 10 recovery codes that NerdPoll shows once. Each works one time in place of a code. A recovery code has 16 characters, such as `abcd-efgh-ijkl-mnop`; the dashes and letter case do not matter.
 
 At sign-in NerdPoll then asks for a code after the password. A code cannot be used twice. You have 5 minutes and 5 tries to enter it; after that, start again with your username and password. If the code is refused, check that the phone's clock is set automatically.
 
-When three or fewer recovery codes are left, your profile warns you. Turn two-factor sign-in off and on again to get a new set.
+When three or fewer recovery codes are left, your profile warns you. Turn two-factor sign-in off and on again to get a new set. The built-in admin cannot turn it off: another administrator chooses **Reset 2FA** for it, and it sets it up again with a new set.
 
-To turn it off, choose **Turn off** on **Profile**, then enter your password and a code from the app (or a recovery code). If you lose both the app and the recovery codes, an administrator can **Reset 2FA** for you. For the built-in admin, see [Locked out of the admin account](install.md#locked-out-of-the-admin-account).
+To turn it off (any account but the built-in admin), choose **Turn off** on **Profile**, then enter your password and a code from the app (or a recovery code). If you lose both the app and the recovery codes, an administrator can **Reset 2FA** for you. For the built-in admin, see [Locked out of the admin account](install.md#locked-out-of-the-admin-account).
 
 ## Sessions
 

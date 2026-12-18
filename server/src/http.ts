@@ -15,6 +15,7 @@ export type ErrorCode =
   | "unsupported_media"
   | "too_large"
   | "password_change_required"
+  | "mfa_setup_required"
   | "upstream"
   | "internal";
 
@@ -24,6 +25,7 @@ const STATUS: Record<ErrorCode, number> = {
   mfa_required: 401,
   forbidden: 403,
   password_change_required: 403,
+  mfa_setup_required: 403,
   not_found: 404,
   conflict: 409,
   locked: 423,

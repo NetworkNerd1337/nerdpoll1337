@@ -16,7 +16,7 @@ Design rules:
 
 ## Current state
 
-SNMP v2c/v3 and SSH (CDP/LLDP) discovery, the device inventory, users and roles with optional TOTP MFA, MIB import, scheduled scans, and the NerdGram consumer are built. Hyperscaler collectors are not built yet.
+SNMP v2c/v3 and SSH (CDP/LLDP) discovery, the device inventory, users and roles with TOTP MFA (required for the built-in admin), MIB import, scheduled scans, and the NerdGram consumer are built. Hyperscaler collectors are not built yet.
 
 ## Stack
 
@@ -24,7 +24,7 @@ The stack is fixed. Do not change it without written approval in the issue (see 
 
 | Part | What it uses |
 | --- | --- |
-| Runtime | Node.js 22.13 or later (`node:sqlite` unflagged). The image uses Node 24. |
+| Runtime | Node.js 24 LTS, 24.11.0 or later (issue #4). The image uses Node 24. Do not lower it: OpenSSL 3.5 gives outbound HTTPS its post-quantum key exchange. |
 | Language | TypeScript, strict. ESM in the server: relative imports end in `.js`, built-ins use the `node:` prefix. |
 | Server | Express 5, zod 4 for every request body and query, net-snmp, ssh2. |
 | Storage | `node:sqlite` (built into Node). One file, `<data>/nerdpoll.db`. No ORM, no other database. |
@@ -34,7 +34,7 @@ The stack is fixed. Do not change it without written approval in the issue (see 
 
 ## Setup and checks
 
-Use Node 22.13 or later and npm 10 or later. Install from the lockfiles only:
+Use Node 24.11.0 or later and npm 11 or later. Install from the lockfiles only:
 
 ```bash
 npm ci --prefix server
@@ -86,7 +86,7 @@ scripts/                         repository checks, dev runner, docker smoke tes
 What is built must be shown to work before anything is added. These rules hold for every change.
 
 - MUST NOT start a feature (a new route, page, collector, consumer, or setting) while any check above fails on the branch or on `main`, or while a row in [docs/acceptance.md](docs/acceptance.md) is known to fail. Fix it first, or stop and ask.
-- **Hyperscaler collectors are blocked** until the maintainer lifts this rule in writing. The browser gate they waited for now runs in CI; that alone does not lift it. Do not start them, even as a draft, before then.
+- Hyperscaler collectors (AWS, Azure, GCP) are no longer blocked (issue #6). Before the first one, decide between the providers' SDKs and `fetch` with NerdPoll's own request signing; an SDK needs approval in an issue (see [Dependencies](#dependencies)). Their tests use mocked provider responses only.
 - Every route MUST be in the route table in `docs/api.md`, with its **Who** (`anyone`, `user`, `admin`, or `scan`), and MUST be called by a server test that checks what it does, not only who it refuses. `node scripts/check-routes.mjs` fails otherwise, and `server/test/routes.test.ts` calls every row as an anonymous caller and as a viewer to check that the server enforces **Who**. Do not weaken either to make a change pass.
 - Every API call in `client/src` MUST name a registered route. `check-routes.mjs` fails otherwise.
 - A bug fix MUST come with a test that fails without the fix: a server or client test, or, if only a browser can show the bug, a browser test in `e2e/tests/` under its row in `docs/acceptance.md`.

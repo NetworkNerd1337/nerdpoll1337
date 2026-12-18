@@ -103,12 +103,12 @@ export function otpauthUri(secretBase32: string, account: string, issuer: string
   return `otpauth://totp/${label}?${params.toString()}`;
 }
 
-/** Ten single-use recovery codes, shown once. Format: xxxxx-xxxxx. */
+/** Ten single-use recovery codes, shown once: 80 random bits each, written xxxx-xxxx-xxxx-xxxx. */
 export function generateRecoveryCodes(count = 10): string[] {
   const codes: string[] = [];
   for (let i = 0; i < count; i += 1) {
-    const raw = base32Encode(randomBytes(7)).toLowerCase().slice(0, 10);
-    codes.push(`${raw.slice(0, 5)}-${raw.slice(5)}`);
+    const raw = base32Encode(randomBytes(10)).toLowerCase();
+    codes.push(raw.match(/.{4}/g)!.join("-"));
   }
   return codes;
 }

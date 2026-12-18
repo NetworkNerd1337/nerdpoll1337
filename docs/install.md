@@ -22,7 +22,7 @@ Run NerdPoll with Docker, or with Node.js on the machine, then sign in for the f
 
 | | Docker | Node.js |
 | --- | --- | --- |
-| Software | Docker Engine with the Compose plugin | Node.js 22.13 or later and npm 10 or later. The image uses Node 24. |
+| Software | Docker Engine with the Compose plugin | Node.js 24 LTS (24.11.0 or later) and npm 11 or later. The image uses Node 24 too. |
 | Operating system | Any that runs Linux containers | Linux, macOS, or Windows. The examples use Ubuntu or Debian. |
 | Resources | One Node.js process. The database grows with the inventory and the scan history. | Same |
 | Network | Outbound UDP 161 to your devices for SNMP, outbound TCP 22 for SSH, and outbound HTTP or HTTPS to NerdGram. Inbound only to the web port (8790 by default). | Same |
@@ -111,10 +111,10 @@ Every variable is listed in [Configuration](configuration.md#environment-variabl
 
 ## Node.js
 
-Install Node.js 22.13 or later. On Ubuntu and Debian, the distribution's `nodejs` package is often older than that. Use the NodeSource repository, or another source of a current LTS release:
+Install Node.js 24 LTS, version 24.11.0 or later. On Ubuntu and Debian, the distribution's `nodejs` package is older than that. Use the NodeSource repository, or another source of the Node.js 24 LTS release:
 
 ```bash
-curl -fsSL https://deb.nodesource.com/setup_22.x -o nodesource_setup.sh
+curl -fsSL https://deb.nodesource.com/setup_24.x -o nodesource_setup.sh
 ```
 
 ```bash
@@ -125,7 +125,7 @@ sudo bash nodesource_setup.sh
 sudo apt-get install -y nodejs git
 ```
 
-Check the versions:
+Check the versions. `node -v` must print `v24.11.0` or later, and `npm -v` `11` or later. With an older Node.js, `npm ci` stops with an `EBADENGINE` error and NerdPoll refuses to start, saying which version it needs.
 
 ```bash
 node -v
@@ -261,20 +261,19 @@ docker compose exec nerdpoll cat /data/initial-admin-password.txt
 
 From source, it is `data/initial-admin-password.txt` in the project folder (or in `NERDPOLL_DATA_DIR`).
 
-Open http://127.0.0.1:8790 and sign in as `admin`. NerdPoll asks for a new password before anything else.
+Open http://127.0.0.1:8790 and sign in as `admin`. The first sign-in has two required steps, and no other page opens until both are done. The server enforces them for the API as well as the web app.
 
-![Choose a new password: the built-in administrator's first sign-in.](images/change-password.png)
+1. **Choose a new password.** At least 12 characters, not containing `admin`. When you save it, NerdPoll deletes `initial-admin-password.txt`, because the password in it no longer works.
 
-Then delete the password file. With Docker:
+   ![Choose a new password: the built-in administrator's first sign-in.](images/change-password.png)
 
-```bash
-docker compose exec nerdpoll rm /data/initial-admin-password.txt
-```
+2. **Set up two-factor sign-in.** The built-in admin must use it. Have an authenticator app ready on your phone (such as 1Password, Bitwarden, Google Authenticator, Microsoft Authenticator, or Aegis). Confirm your password, scan the QR code (or open **Can't scan? Enter the key by hand**), enter the six-digit code, and choose **Turn on**. Save the 10 recovery codes that NerdPoll shows once, then choose **I saved them, continue**.
+
+From then on, every sign-in as `admin` asks for a code from the app after the password. The built-in admin cannot turn two-factor sign-in off. To move it to a new phone, another administrator chooses **Reset 2FA** for `admin` on **Users**, and `admin` sets it up again at the next sign-in. With no other administrator, use [`NERDPOLL_RESET_ADMIN`](#locked-out-of-the-admin-account). Other accounts can choose whether to use two-factor sign-in.
 
 ## Next steps
 
-1. Turn on two-factor sign-in under **Profile**. See [Two-factor sign-in](users.md#two-factor-sign-in).
-2. Create a second administrator under **Users**, so you are never down to one account.
+1. Create a second administrator under **Users**, so you are never down to one account.
 3. Back up the data folder, including the encryption key. See [Data and backups](data-and-backups.md).
 4. Before anyone else uses it, put NerdPoll behind a TLS reverse proxy. See [Remote access](configuration.md#remote-access).
 5. Add credentials and your first network. See [Getting started](getting-started.md#3-add-a-credential).
@@ -285,7 +284,7 @@ If the built-in admin's password, authenticator, and recovery codes are all lost
 
 1. Set `NERDPOLL_RESET_ADMIN` to any new value, for example today's date, and restart NerdPoll.
 2. The built-in admin gets a new one-time password: `NERDPOLL_ADMIN_PASSWORD` if it is set, otherwise a new `initial-admin-password.txt`. Two-factor sign-in is turned off, the account is enabled and unlocked, and its sessions are signed out. The audit log records the reset as `admin.reset_at_startup`.
-3. Sign in, choose a new password, and remove `NERDPOLL_RESET_ADMIN`.
+3. Sign in, choose a new password, set up two-factor sign-in again, and remove `NERDPOLL_RESET_ADMIN`.
 
 With Docker:
 

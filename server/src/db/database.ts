@@ -6,7 +6,7 @@ import { MIGRATIONS } from "./migrations.js";
 export type Params = Record<string, SQLInputValue> | SQLInputValue[];
 
 /**
- * A thin, typed wrapper over node:sqlite (built into Node 22.13 and later).
+ * A thin, typed wrapper over node:sqlite (built into Node).
  * No native add-on and no ORM. Every query is parameterized.
  */
 export class Database {

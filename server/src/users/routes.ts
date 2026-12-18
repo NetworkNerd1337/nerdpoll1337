@@ -7,7 +7,7 @@ import { httpFail, parseWith, route } from "../http.js";
 import { generatePassword, PASSWORD_MAX, verifyPassword } from "../security/passwords.js";
 import { readCookie, SESSION_COOKIE } from "../security/sessions.js";
 import { generateTotpSecret, otpauthUri, verifyTotp } from "../security/totp.js";
-import { toPublicUser } from "./store.js";
+import { removeInitialAdminPasswordFile, toPublicUser } from "./store.js";
 
 const username = z
   .string()
@@ -93,6 +93,7 @@ export function profileRoutes(ctx: AppContext): Router {
       }
       if (body.currentPassword === body.newPassword) httpFail("invalid", "newPassword: Choose a different password.");
       await ctx.users.setPassword(user.id, body.newPassword, false);
+      if (user.is_builtin) removeInitialAdminPasswordFile(ctx.config.dataDir);
       ctx.sessions.revokeAllForUser(user.id, req.auth!.token);
       ctx.audit.record(req, "profile.password_changed", user.username, "other sessions signed out");
       res.json({ user: toPublicUser(ctx.users.byId(user.id)!) });
@@ -134,6 +135,12 @@ export function profileRoutes(ctx: AppContext): Router {
       const body = parseWith(DisableMfaBody, req.body);
       const user = ctx.users.byId(req.auth!.user.id)!;
       if (!user.mfa_enabled) httpFail("conflict", "Two-factor sign-in is not on.");
+      if (user.is_builtin) {
+        httpFail(
+          "forbidden",
+          "The built-in admin must keep two-factor sign-in. To move it to a new authenticator, another administrator can choose Reset 2FA; you then set it up again.",
+        );
+      }
       if (!(await verifyPassword(body.password, user.password_hash))) httpFail("invalid", "password: The password is not correct.");
       if (!checkSecondFactor(ctx, user, body.code)) httpFail("invalid", "code: That code did not work.");
       ctx.users.disableMfa(user.id);
@@ -236,6 +243,7 @@ export function userAdminRoutes(ctx: AppContext): Router {
       await ctx.users.setPassword(id, body.password ?? temporaryPassword!, true);
       ctx.sessions.revokeAllForUser(id);
       const user = ctx.users.byId(id)!;
+      if (user.is_builtin) removeInitialAdminPasswordFile(ctx.config.dataDir);
       ctx.audit.record(req, "user.password_reset", user.username);
       res.json({ user: toPublicUser(user), ...(temporaryPassword ? { temporaryPassword } : {}) });
     }),

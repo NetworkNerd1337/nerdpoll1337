@@ -15,7 +15,7 @@ The first consumer is [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram
 - **Collects** interfaces, addresses, neighbors, model, and serial number into a searchable, paginated inventory with CSV export.
 - **Draws diagrams in NerdGram**: each network becomes a NerdGram network diagram, refreshed after each scan.
 - **Keeps credentials safe**: SNMP communities, SNMPv3 passphrases, SSH passwords and keys, and API tokens are encrypted at rest and never shown again.
-- **Controls access**: administrators and read-only viewers, a built-in admin that cannot be deleted, optional authenticator-app two-factor sign-in, and an audit log.
+- **Controls access**: administrators and read-only viewers, a built-in admin that cannot be deleted, authenticator-app two-factor sign-in (required for the built-in admin, optional for others), and an audit log.
 - Light and dark themes, in the same style as NerdGram.
 
 ## Quick start
@@ -30,7 +30,7 @@ docker compose up -d --build
 docker compose exec nerdpoll cat /data/initial-admin-password.txt
 ```
 
-Open http://127.0.0.1:8790 and sign in as `admin`, then follow [Getting started](docs/getting-started.md). See [Install](docs/install.md) for Node.js and running it as a service.
+Open http://127.0.0.1:8790 and sign in as `admin`. The first sign-in asks for a new password, then two-factor setup with an authenticator app on your phone. Then follow [Getting started](docs/getting-started.md). See [Install](docs/install.md) for Node.js and running it as a service.
 
 ## Documentation
 

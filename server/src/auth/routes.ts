@@ -3,7 +3,7 @@ import { z } from "zod";
 import { clientIp } from "../audit.js";
 import type { AppContext } from "../context.js";
 import { httpFail, parseWith, route } from "../http.js";
-import { dummyPasswordHash, verifyPassword } from "../security/passwords.js";
+import { dummyPasswordHash, passwordNeedsRehash, verifyPassword } from "../security/passwords.js";
 import {
   clearCookie,
   PENDING_COOKIE,
@@ -83,6 +83,7 @@ export function authRoutes(ctx: AppContext): Router {
         ctx.audit.record(req, "auth.login_failed", user.username, reason, { id: user.id, username: user.username });
         httpFail("unauthorized", SIGN_IN_FAILED);
       }
+      if (passwordNeedsRehash(user.password_hash)) await ctx.users.rehashPassword(user.id, body.password);
       clearCookie(res, req, ctx.config, PENDING_COOKIE);
       if (user.mfa_enabled) {
         const { token, maxAgeMs } = ctx.sessions.create(user.id, "mfa_pending", ip, String(req.headers["user-agent"] ?? ""));

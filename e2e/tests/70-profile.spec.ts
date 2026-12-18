@@ -148,3 +148,17 @@ test("S4 with two-factor on, sign-in asks for a code; a recovery code works once
   await pat.page.goto("/profile");
   await expect(card(pat.page, "Two-factor sign-in")).toContainText(`${recoveryCodes.length - 1} unused recovery codes remain.`);
 });
+
+test("P5 the built-in admin's two-factor sign-in is on and cannot be turned off", async ({ browser }) => {
+  const context = await browser.newContext({ storageState: ".auth/admin.json" });
+  const page = await context.newPage();
+  const watched = watch(page);
+  await page.goto("/profile");
+  const mfa = card(page, "Two-factor sign-in");
+  await expect(mfa.locator(".pill")).toHaveText("On");
+  await expect(mfa).toContainText("The built-in admin must use two-factor sign-in, so it cannot be turned off.");
+  await expect(mfa).toContainText("Reset 2FA");
+  await expect(mfa.getByRole("button", { name: "Turn off" })).toHaveCount(0);
+  expect(watched.problems).toEqual([]);
+  await context.close();
+});

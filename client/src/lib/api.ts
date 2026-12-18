@@ -14,7 +14,7 @@ export class ApiError extends Error {
 type Listener = (error: ApiError) => void;
 const listeners = new Set<Listener>();
 
-/** Called when any request comes back 401 or 403 password_change_required, so the app can react. */
+/** Called when any request comes back 401, or 403 password_change_required or mfa_setup_required, so the app can react. */
 export function onAuthProblem(listener: Listener): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
@@ -35,7 +35,7 @@ export async function api<T>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
   const json = (await response.json().catch(() => ({}))) as { error?: string; code?: string; details?: unknown };
   if (!response.ok) {
     const error = new ApiError(json.error ?? `The request failed (HTTP ${response.status}).`, response.status, json.code ?? "error", json.details);
-    if (error.code === "unauthorized" || error.code === "password_change_required") {
+    if (error.code === "unauthorized" || error.code === "password_change_required" || error.code === "mfa_setup_required") {
       if (!path.startsWith("/auth/")) for (const listener of listeners) listener(error);
     }
     throw error;

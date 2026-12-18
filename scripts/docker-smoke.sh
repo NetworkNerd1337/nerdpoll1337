@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Start an already-built image and check it the way an operator would run it:
 # read-only root, no capabilities, uid 1001, data on a volume. Signs in,
-# changes the first-start password, stores an SNMP credential, scans an SNMP
+# changes the first-start password, sets up the built-in admin's required
+# two-factor sign-in, stores an SNMP credential, scans an SNMP
 # agent that runs on the container's own loopback (nothing leaves the
 # container), restarts, and checks that data persisted and secrets stayed
 # encrypted. Removes only the containers, volume, and temp directory it creates.
@@ -101,6 +102,21 @@ code_of() {
   curl -s -o /dev/null -w '%{http_code}' "$@"
 }
 
+# totp BASE32 [OFFSET_SECONDS]: the RFC 6238 code an authenticator app shows.
+totp() {
+  node -e '
+const [secret, offset = "0"] = process.argv.slice(1);
+const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+let bits = "";
+for (const c of secret) bits += alphabet.indexOf(c).toString(2).padStart(5, "0");
+const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+const counter = Buffer.alloc(8);
+counter.writeBigUInt64BE(BigInt(Math.floor((Date.now() / 1000 + Number(offset)) / 30)));
+const h = require("node:crypto").createHmac("sha1", key).update(counter).digest();
+const o = h[h.length - 1] & 15;
+console.log(String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, "0"));' "$@"
+}
+
 json() {
   node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const v=JSON.parse(s);const r=new Function("b","return ("+process.argv[1]+")")(v);if(r===false)process.exit(1);if(r!==true&&r!==undefined)console.log(r)})' "$1"
 }
@@ -122,6 +138,14 @@ test "$(code_of "${BASE}/api/devices")" = "401" || fail "unauthenticated API not
 test "$(code_of -X POST -H 'Content-Type: application/json' -H 'Origin: http://evil.example' --data '{}' "${BASE}/api/auth/login")" = "403" \
   || fail "cross-origin write not refused"
 
+echo "runtime: Node.js 24.11 or later with OpenSSL 3.5 (post-quantum TLS key exchange)"
+docker exec "$NAME" node -e '
+const [major, minor] = process.versions.node.split(".").map(Number);
+const [sslMajor, sslMinor] = process.versions.openssl.split(".").map(Number);
+if (major < 24 || (major === 24 && minor < 11)) { console.error("node " + process.versions.node); process.exit(1); }
+if (sslMajor < 3 || (sslMajor === 3 && sslMinor < 5)) { console.error("openssl " + process.versions.openssl); process.exit(1); }' \
+  || fail "the image's Node.js or OpenSSL is too old"
+
 echo "process and file permissions"
 test "$(docker exec "$NAME" id -u)" = "1001" || fail "not uid 1001"
 test "$(docker exec "$NAME" awk '/^Uid:/ {print $2; exit}' /proc/1/status)" = "1001" || fail "PID 1 not uid 1001"
@@ -140,7 +164,13 @@ echo "sign in, forced password change"
 api POST /auth/login "{\"username\":\"admin\",\"password\":\"${FIRST_PASSWORD}\"}" | json 'b.user && b.user.mustChangePassword === true'
 test "$(code_of -b "$JAR" "${BASE}/api/devices")" = "403" || fail "API open before the password change"
 api POST /profile/password "{\"currentPassword\":\"${FIRST_PASSWORD}\",\"newPassword\":\"${NEW_PASSWORD}\"}" >/dev/null
-api GET /auth/me | json 'b.user.username === "admin" && b.user.mustChangePassword === false'
+api GET /auth/me | json 'b.user.username === "admin" && b.user.mustChangePassword === false && b.user.mfaSetupRequired === true'
+
+echo "the built-in admin must set up two-factor sign-in"
+test "$(code_of -b "$JAR" "${BASE}/api/devices")" = "403" || fail "API open before two-factor setup"
+MFA_SECRET="$(api POST /profile/mfa/setup "{\"password\":\"${NEW_PASSWORD}\"}" | json 'b.secret')"
+RECOVERY_CODE="$(api POST /profile/mfa/enable "{\"code\":\"$(totp "$MFA_SECRET" -30)\"}" | json 'b.user.mfaEnabled === true && b.user.mfaSetupRequired === false ? b.recoveryCodes[0] : false')"
+test "$(code_of -b "$JAR" "${BASE}/api/devices")" = "200" || fail "API still closed after two-factor setup"
 
 echo "credential is stored encrypted and never returned"
 CRED_ID="$(api POST /credentials "{\"name\":\"Smoke v2c\",\"kind\":\"snmp_v2c\",\"secrets\":{\"secret\":\"${COMMUNITY}\"}}" | json '(b.credential || b).id')"
@@ -179,7 +209,7 @@ for i in $(seq 1 30); do
 done
 test "$STATUS" = "completed" || fail "scan ended ${STATUS}"
 api GET "/devices?search=leaf1" | json 'b.total === 1 && b.items[0].vendor === "Arista Networks" && /EOS/.test(b.items[0].platform)'
-if docker logs "$NAME" 2>&1 | grep -q -e "$COMMUNITY" -e "$NEW_PASSWORD" -e "$FIRST_PASSWORD"; then
+if docker logs "$NAME" 2>&1 | grep -q -e "$COMMUNITY" -e "$NEW_PASSWORD" -e "$FIRST_PASSWORD" -e "$MFA_SECRET"; then
   fail "a secret appeared in the container log"
 fi
 
@@ -190,7 +220,8 @@ docker start "$NAME" >/dev/null
 wait_http || fail "health after restart"
 rm -f "$JAR"
 JAR="$(mktemp)"
-api POST /auth/login "{\"username\":\"admin\",\"password\":\"${NEW_PASSWORD}\"}" | json 'b.user.mustChangePassword === false'
+api POST /auth/login "{\"username\":\"admin\",\"password\":\"${NEW_PASSWORD}\"}" | json 'b.mfaRequired === true'
+api POST /auth/mfa "{\"code\":\"${RECOVERY_CODE}\"}" | json 'b.user.mustChangePassword === false && b.user.mfaEnabled === true'
 api GET "/devices?search=leaf1" | json 'b.total === 1'
 
 echo "a root-owned bind mount stops with a clear message"

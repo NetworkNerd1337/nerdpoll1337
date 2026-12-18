@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { logger } from "../logger.js";
@@ -26,10 +26,22 @@ export class SecretUnreadableError extends Error {
 
 export class SecretBox {
   readonly #key: Buffer;
+  readonly #macKey: Buffer;
 
   constructor(key: Buffer) {
     if (key.length !== 32) throw new Error("The secret key must be 32 bytes.");
     this.#key = Buffer.from(key);
+    // A separate key for MACs, derived with HKDF-SHA-256, so the encryption key is used for one purpose only.
+    this.#macKey = Buffer.from(hkdfSync("sha256", this.#key, Buffer.alloc(0), "nerdpoll1337 mac v1", 32));
+  }
+
+  /**
+   * A keyed hash (HMAC-SHA-256) of a value that is stored only to be compared,
+   * such as a recovery code. Without the secret key, a copy of the database
+   * gives no way to test guesses offline. The context binds it to its use.
+   */
+  mac(value: string, context: string): string {
+    return createHmac("sha256", this.#macKey).update(context, "utf8").update("\0").update(value, "utf8").digest("hex");
   }
 
   encrypt(plaintext: string, context: string): string {

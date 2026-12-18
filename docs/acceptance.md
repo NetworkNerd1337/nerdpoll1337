@@ -74,7 +74,8 @@ Open `http://127.0.0.1:8795`. Set `LAB_PORT` for another port, `LAB_NERDGRAM_POR
 | --- | --- | --- |
 | S1 | The landing page shows the sign-in form. A wrong password, or an unknown user, says `Sign-in failed. Check the username and password, or ask an administrator.` and nothing more. | auth › gives one message for unknown users and wrong passwords |
 | S2 | The first sign-in as admin goes to **Change password**. No other page opens until the password is changed. | auth › forces the first password change; smoke |
-| S3 | After the change, the dashboard says **Hello, admin** (or your first name once set). | — |
+| S7 | After the password change, the built-in admin goes to **Set up two-factor sign-in**. No other page opens until it is on: confirm the password, scan the QR code (or enter the key by hand, with the cursor in the code box), enter a code (a wrong one says so), then save the 10 recovery codes shown once. | auth › must set up two-factor sign-in after the password change; auth › sets it up again after another administrator resets it |
+| S3 | After two-factor setup, the dashboard says **Hello, admin** (or your first name once set). | — |
 | S4 | With two-factor sign-in on, the second step asks for a code, with the cursor in the code box (and back in it, empty, after a wrong code); a recovery code works once. | auth › sets up TOTP, requires it at sign-in |
 | S5 | **Sign out** returns to the landing page, and the back button does not show a signed-in page. | routes › refuses every route that needs a sign-in |
 | S6 | Light, Dark, and Auto change the theme, on the landing page and in the app, and the choice is kept after a reload. | — |
@@ -149,6 +150,7 @@ Open `http://127.0.0.1:8795`. Set `LAB_PORT` for another port, `LAB_NERDGRAM_POR
 | P2 | Changing your password signs out your other sessions, and the sessions list updates. | auth › forces the first password change; routes › POST /api/profile/sessions/revoke-others |
 | P3 | Turning on two-factor shows a QR code and the secret, then recovery codes once; the count of codes left shows after a reload. | auth › sets up TOTP |
 | P4 | **Sign out other sessions** asks first and leaves this session signed in. | routes › POST /api/profile/sessions/revoke-others |
+| P5 | The built-in admin's **Profile** shows two-factor sign-in as on, with no **Turn off**, and says how to move it to a new phone. | auth › must set up two-factor sign-in after the password change |
 
 ## Viewers
 

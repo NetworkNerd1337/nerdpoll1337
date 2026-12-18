@@ -61,6 +61,7 @@ The first start writes it to `initial-admin-password.txt` in the data folder, un
 | `Too many wrong codes. Enter your username and password again.` or `The sign-in expired. ...` | After 5 wrong codes, or 5 minutes between the password and the code, start again. |
 | Lost the authenticator | Use one of your recovery codes in place of the code. Without one, an administrator chooses **Reset 2FA** for you. For the built-in admin, see [Locked out](install.md#locked-out-of-the-admin-account). |
 | `Change your password to continue.` | The account must change its password first: the first sign-in of the built-in admin, or after an administrator set a password with **Must change password**. |
+| `Set up two-factor sign-in to continue. The built-in admin must use it.` | The built-in admin has not set up two-factor sign-in yet: its first sign-in, or after **Reset 2FA** or `NERDPOLL_RESET_ADMIN`. Sign in to the web app and follow **Set up two-factor sign-in**. |
 | Signed out often | Sessions end after 30 minutes without activity and 12 hours in any case. Change them with `NERDPOLL_SESSION_IDLE_MINUTES` and `NERDPOLL_SESSION_MAX_HOURS`. A password change or reset also signs out other sessions. |
 | The sign-in page comes back after signing in | The browser did not keep the session cookie. This happens when `NERDPOLL_COOKIE_SECURE=true` and you open NerdPoll over plain HTTP from another machine. Use HTTPS, or leave the setting at `auto`. |
 

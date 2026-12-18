@@ -23,8 +23,10 @@ const CSP = [
   "form-action 'self'",
 ].join("; ");
 
-function securityHeaders(_req: Request, res: Response, next: NextFunction): void {
+function securityHeaders(req: Request, res: Response, next: NextFunction): void {
   res.setHeader("Content-Security-Policy", CSP);
+  // Only over HTTPS (directly, or through a trusted proxy): tell the browser to keep using it.
+  if (req.secure) res.setHeader("Strict-Transport-Security", "max-age=31536000");
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("X-Frame-Options", "DENY");

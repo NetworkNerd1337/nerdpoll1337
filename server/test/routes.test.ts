@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import type { SnmpClientFactory } from "../src/discovery/snmp.js";
 import { totp } from "../src/security/totp.js";
-import { adminAgent, fakeSnmpFactory, makeTestApp, NEW_ADMIN_PASSWORD, signIn, syntheticDevice, userAgent, type TestApp } from "./helpers.js";
+import { adminAgent, fakeSnmpFactory, makeTestApp, signIn, signInAdmin, syntheticDevice, userAgent, type TestApp } from "./helpers.js";
 
 type Who = "anyone" | "user" | "admin" | "scan";
 type DocumentedRoute = { method: "get" | "post" | "put" | "patch" | "delete"; path: string; who: Who };
@@ -316,7 +316,7 @@ describe("routes", () => {
   it("POST /api/profile/sessions/revoke-others signs out only the other sessions", async () => {
     test = await makeTestApp();
     const here = await adminAgent(test);
-    const there = await signIn(test.app, "admin", NEW_ADMIN_PASSWORD);
+    const there = await signInAdmin(test);
     expect((await here.get("/api/profile/sessions")).body.items).toHaveLength(2);
     expect((await here.post("/api/profile/sessions/revoke-others").send()).status).toBe(200);
     expect((await there.get("/api/auth/me")).status).toBe(401);

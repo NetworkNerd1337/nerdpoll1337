@@ -5,8 +5,8 @@
   "description": "Network discovery and polling engine by NetworkNerd1337",
   "license": "MIT",
   "engines": {
-    "node": ">=22.13.0",
-    "npm": ">=10"
+    "node": ">=24.11.0",
+    "npm": ">=11"
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",

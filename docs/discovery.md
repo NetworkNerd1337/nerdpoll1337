@@ -41,7 +41,7 @@ Open **Credentials** and add the sets your devices accept: **Add SNMP v2c**, **A
 | Kind | Fields |
 | --- | --- |
 | SNMPv2c | **Name**, **Description**, **Community string**. |
-| SNMPv3 | **Name**, **Description**, **SNMPv3 user name**, **Security level** (authPriv, authNoPriv, noAuthNoPriv), **Authentication protocol** (SHA, SHA256, SHA384, SHA512, SHA224, MD5) and **Authentication passphrase**, **Privacy protocol** (AES-128, AES-256 (Blumenthal), AES-256 (Reeder / Cisco), DES (legacy)) and **Privacy passphrase**, and **Context** (usually empty). Passphrases need at least 8 characters. |
+| SNMPv3 | **Name**, **Description**, **SNMPv3 user name**, **Security level** (authPriv, authNoPriv, noAuthNoPriv), **Authentication protocol** (SHA (SHA-1), SHA256, SHA384, SHA512, SHA224, MD5 (legacy)) and **Authentication passphrase**, **Privacy protocol** (AES-128, AES-256 (Blumenthal), AES-256 (Reeder / Cisco), DES (legacy)) and **Privacy passphrase**, and **Context** (usually empty). Passphrases need at least 8 characters. |
 | SSH | **Name**, **Description**, **SSH user name**, then a **Password**, a **Private key** (PEM or OpenSSH format), or both, and the **Key passphrase** if the key has one. Used only for CDP and LLDP. |
 
 Secrets must use printable ASCII characters. A private key is checked when you save it: one that cannot be read with the passphrase given is refused.

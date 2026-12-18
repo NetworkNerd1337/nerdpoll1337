@@ -2,7 +2,7 @@ import type { NextFunction, Request, RequestHandler, Response } from "express";
 import type { AppContext } from "../context.js";
 import { HttpError, sendError } from "../http.js";
 import { hashToken, readCookie, SESSION_COOKIE } from "../security/sessions.js";
-import type { UserRow } from "../users/store.js";
+import { mfaSetupRequired, type UserRow } from "../users/store.js";
 
 export type AuthInfo = {
   user: UserRow;
@@ -42,6 +42,15 @@ const PASSWORD_CHANGE_ALLOWED = new Set([
   "GET /api/profile",
 ]);
 
+/** Routes the built-in admin can reach before it has set up two-factor sign-in. */
+const MFA_SETUP_ALLOWED = new Set([
+  "GET /api/auth/me",
+  "POST /api/auth/logout",
+  "GET /api/profile",
+  "POST /api/profile/mfa/setup",
+  "POST /api/profile/mfa/enable",
+]);
+
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {
   if (!req.auth) {
     sendError(res, new HttpError("unauthorized", "Sign in to continue."));
@@ -50,6 +59,11 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   const path = (req.originalUrl.split("?")[0] ?? "").replace(/\/+$/, "");
   if (req.auth.user.must_change_password && !PASSWORD_CHANGE_ALLOWED.has(`${req.method} ${path}`)) {
     sendError(res, new HttpError("password_change_required", "Change your password to continue."));
+    return;
+  }
+  // Checked after the password change, so the first sign-in goes: new password, then two-factor setup.
+  if (!req.auth.user.must_change_password && mfaSetupRequired(req.auth.user) && !MFA_SETUP_ALLOWED.has(`${req.method} ${path}`)) {
+    sendError(res, new HttpError("mfa_setup_required", "Set up two-factor sign-in to continue. The built-in admin must use it."));
     return;
   }
   next();
