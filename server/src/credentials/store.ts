@@ -3,7 +3,7 @@ import { nowIso } from "../db/database.js";
 import { httpFail } from "../http.js";
 import type { SecretBox } from "../security/secretBox.js";
 
-export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh";
+export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh" | "aws";
 export type SnmpLevel = "noAuthNoPriv" | "authNoPriv" | "authPriv";
 export type AuthProtocol = "md5" | "sha" | "sha224" | "sha256" | "sha384" | "sha512";
 export type PrivProtocol = "des" | "aes" | "aes256b" | "aes256r";
@@ -11,7 +11,7 @@ export type PrivProtocol = "des" | "aes" | "aes256b" | "aes256r";
 export const AUTH_PROTOCOLS: AuthProtocol[] = ["md5", "sha", "sha224", "sha256", "sha384", "sha512"];
 export const PRIV_PROTOCOLS: PrivProtocol[] = ["des", "aes", "aes256b", "aes256r"];
 
-type SecretField = "secret" | "authKey" | "privKey" | "privateKey" | "passphrase";
+export type SecretField = "secret" | "authKey" | "privKey" | "privateKey" | "passphrase" | "externalId";
 
 const COLUMN: Record<SecretField, string> = {
   secret: "secret_enc",
@@ -19,6 +19,7 @@ const COLUMN: Record<SecretField, string> = {
   privKey: "priv_key_enc",
   privateKey: "private_key_enc",
   passphrase: "passphrase_enc",
+  externalId: "external_id_enc",
 };
 
 export type CredentialRow = {
@@ -36,6 +37,8 @@ export type CredentialRow = {
   priv_key_enc: string | null;
   private_key_enc: string | null;
   passphrase_enc: string | null;
+  cloud_role_arn: string;
+  external_id_enc: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -51,6 +54,8 @@ export type PublicCredential = {
   authProtocol: AuthProtocol | null;
   privProtocol: PrivProtocol | null;
   context: string;
+  /** AWS: the role NerdPoll assumes, or "" to use the access key's own permissions. */
+  roleArn: string;
   has: Record<SecretField, boolean>;
   usedBy: { id: number; name: string }[];
   createdAt: string;
@@ -72,7 +77,8 @@ export type ResolvedCredential =
       privKey: string | null;
       context: string;
     }
-  | { id: number; name: string; kind: "ssh"; username: string; password: string | null; privateKey: string | null; passphrase: string | null };
+  | { id: number; name: string; kind: "ssh"; username: string; password: string | null; privateKey: string | null; passphrase: string | null }
+  | { id: number; name: string; kind: "aws"; accessKeyId: string; secretAccessKey: string; roleArn: string; externalId: string | null };
 
 /** undefined keeps the stored value, null clears it, a string replaces it. */
 export type SecretPatch = Partial<Record<SecretField, string | null>>;
@@ -86,6 +92,7 @@ export type CredentialInput = {
   authProtocol?: AuthProtocol | null;
   privProtocol?: PrivProtocol | null;
   context?: string;
+  roleArn?: string;
   secrets: SecretPatch;
 };
 
@@ -110,12 +117,12 @@ export class CredentialStore {
   /** Networks that list this credential. */
   usedBy(id: number): { id: number; name: string }[] {
     return this.db
-      .all<{ id: number; name: string; snmp_credential_ids: string; ssh_credential_ids: string }>(
-        "SELECT id, name, snmp_credential_ids, ssh_credential_ids FROM networks ORDER BY name COLLATE NOCASE",
+      .all<{ id: number; name: string; snmp_credential_ids: string; ssh_credential_ids: string; cloud_credential_id: number | null }>(
+        "SELECT id, name, snmp_credential_ids, ssh_credential_ids, cloud_credential_id FROM networks ORDER BY name COLLATE NOCASE",
       )
       .filter((row) => {
         const ids = [...(JSON.parse(row.snmp_credential_ids) as number[]), ...(JSON.parse(row.ssh_credential_ids) as number[])];
-        return ids.includes(id);
+        return ids.includes(id) || row.cloud_credential_id === id;
       })
       .map(({ id: networkId, name }) => ({ id: networkId, name }));
   }
@@ -131,12 +138,14 @@ export class CredentialStore {
       authProtocol: row.auth_protocol,
       privProtocol: row.priv_protocol,
       context: row.snmp_context,
+      roleArn: row.cloud_role_arn,
       has: {
         secret: row.secret_enc !== null,
         authKey: row.auth_key_enc !== null,
         privKey: row.priv_key_enc !== null,
         privateKey: row.private_key_enc !== null,
         passphrase: row.passphrase_enc !== null,
+        externalId: row.external_id_enc !== null,
       },
       usedBy: this.usedBy(row.id),
       createdAt: row.created_at,
@@ -151,8 +160,9 @@ export class CredentialStore {
     return this.db.transaction(() => {
       const now = nowIso();
       const { lastInsertRowid: id } = this.db.run(
-        `INSERT INTO credentials (name, kind, description, username, snmp_level, auth_protocol, priv_protocol, snmp_context, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO credentials (name, kind, description, username, snmp_level, auth_protocol, priv_protocol, snmp_context, cloud_role_arn,
+           created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           input.name,
           input.kind,
@@ -162,6 +172,7 @@ export class CredentialStore {
           input.authProtocol ?? null,
           input.privProtocol ?? null,
           input.context ?? "",
+          input.roleArn ?? "",
           now,
           now,
         ],
@@ -181,7 +192,7 @@ export class CredentialStore {
     return this.db.transaction(() => {
       this.db.run(
         `UPDATE credentials SET name = ?, description = ?, username = ?, snmp_level = ?, auth_protocol = ?, priv_protocol = ?,
-           snmp_context = ?, updated_at = ? WHERE id = ?`,
+           snmp_context = ?, cloud_role_arn = ?, updated_at = ? WHERE id = ?`,
         [
           input.name,
           input.description ?? existing.description,
@@ -190,6 +201,7 @@ export class CredentialStore {
           input.authProtocol === undefined ? existing.auth_protocol : input.authProtocol,
           input.privProtocol === undefined ? existing.priv_protocol : input.privProtocol,
           input.context ?? existing.snmp_context,
+          input.roleArn ?? existing.cloud_role_arn,
           nowIso(),
           id,
         ],
@@ -250,6 +262,16 @@ export class CredentialStore {
           privateKey: read("privateKey"),
           passphrase: read("passphrase"),
         };
+      case "aws":
+        return {
+          id,
+          name: row.name,
+          kind: "aws",
+          accessKeyId: row.username,
+          secretAccessKey: read("secret") ?? "",
+          roleArn: row.cloud_role_arn,
+          externalId: read("externalId"),
+        };
     }
   }
 }
@@ -272,6 +294,12 @@ function validateComplete(row: CredentialRow): void {
       if (!row.priv_protocol) httpFail("invalid", "privProtocol: Choose a privacy protocol.");
       if (!row.priv_key_enc) httpFail("invalid", "secrets.privKey: Enter the privacy passphrase.");
     }
+    return;
+  }
+  if (row.kind === "aws") {
+    if (!row.username) httpFail("invalid", "username: Enter the access key ID.");
+    if (!row.secret_enc) httpFail("invalid", "secrets.secret: Enter the secret access key.");
+    if (row.external_id_enc && !row.cloud_role_arn) httpFail("invalid", "roleArn: An external ID is used only with a role. Enter the role ARN, or remove the external ID.");
     return;
   }
   if (!row.username) httpFail("invalid", "username: Enter the SSH user name.");

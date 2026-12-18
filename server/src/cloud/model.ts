@@ -1,0 +1,64 @@
+/**
+ * What a cloud collector hands to the store: resources as devices, their
+ * subnets or attachments as interfaces, and the links the provider states
+ * outright. Each provider maps its own API to these shapes; the store and the
+ * consumers know nothing about the provider.
+ */
+
+export type CloudProvider = "aws";
+
+export type CloudAddress = { address: string; prefix: number };
+
+export type CloudInterface = {
+  name: string;
+  description: string;
+  ipv4: CloudAddress[];
+  ipv6: CloudAddress[];
+  /** The routing domain the interface is in: a VPC's name. */
+  vrf: string;
+  operStatus: "up" | "down" | "";
+};
+
+/**
+ * A link the provider states: an attachment, a peering, a tunnel. The far end
+ * is another resource when remoteResourceId names one in the same scan;
+ * otherwise it is drawn as an external device keyed by remoteResourceId, or
+ * by remoteIp when there is no resource ID.
+ */
+export type CloudLink = {
+  localInterface: string;
+  remoteResourceId: string;
+  remoteInterface: string;
+  remoteName: string;
+  remotePlatform: string;
+  remoteRole: string;
+  remoteIp: string;
+  label: string;
+  state: string;
+};
+
+export type CloudRoute = { table: string; destination: string; target: string; state: string };
+
+/** What the device page shows in its Cloud card. Never a secret. */
+export type CloudDetails = { facts: Record<string, string>; routes: CloudRoute[] };
+
+export type CloudResource = {
+  resourceId: string;
+  name: string;
+  vendor: string;
+  platform: string;
+  model: string;
+  role: string;
+  description: string;
+  account: string;
+  region: string;
+  /** An address to show for the resource: a private address, or "" when it has none of its own. */
+  managementIp: string;
+  interfaces: CloudInterface[];
+  links: CloudLink[];
+  details: CloudDetails;
+};
+
+export function emptyDetails(): CloudDetails {
+  return { facts: {}, routes: [] };
+}

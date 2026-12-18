@@ -1,5 +1,6 @@
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
+import type { NetworkKind } from "../networks/store.js";
 
 export type ScanStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
 
@@ -24,6 +25,8 @@ export type PublicScanRun = {
   id: number;
   networkId: number;
   networkName: string;
+  /** devices: hostsTotal and hostsDone count addresses. A cloud kind: they count regions. */
+  networkKind: NetworkKind;
   trigger: "manual" | "schedule";
   requestedBy: string;
   status: ScanStatus;
@@ -61,11 +64,12 @@ export class ScanRunStore {
   }
 
   toPublic(row: ScanRunRow): PublicScanRun {
-    const name = this.db.get<{ name: string }>("SELECT name FROM networks WHERE id = ?", [row.network_id])?.name ?? "";
+    const network = this.db.get<{ name: string; kind: NetworkKind }>("SELECT name, kind FROM networks WHERE id = ?", [row.network_id]);
     return {
       id: row.id,
       networkId: row.network_id,
-      networkName: name,
+      networkName: network?.name ?? "",
+      networkKind: network?.kind ?? "devices",
       trigger: row.trigger,
       requestedBy: row.requested_by,
       status: row.status,

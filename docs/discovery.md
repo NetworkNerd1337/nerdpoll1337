@@ -4,7 +4,7 @@ How NerdPoll finds devices with SNMP and SSH, what you set up for it, and what e
 
 [Back to the documentation index](README.md)
 
-Administrators set up credentials and networks. Everyone can browse the results. Hyperscaler sources (AWS, Azure, GCP) are planned and not built yet. See [Roadmap](roadmap.md).
+Administrators set up credentials and networks. Everyone can browse the results. Cloud accounts are read through the provider's API instead: see [Reading cloud accounts](cloud.md) for AWS. Azure and GCP are next on the [roadmap](roadmap.md).
 
 ## Contents
 
@@ -217,10 +217,11 @@ Every read is a GET or a walk. NerdPoll never sets an SNMP value, and over SSH i
 
 ### Links
 
-A device's page lists its **Links**: the lines NerdGram draws for it. They come from three sources, most trusted first, and a pair of devices already joined by a stronger source gets no weaker link.
+A device's page lists its **Links**: the lines NerdGram draws for it. They come from these sources, most trusted first, and a pair of devices already joined by a stronger source gets no weaker link.
 
 | Kind | Where it comes from | Drawn |
 | --- | --- | --- |
+| Cloud | What a cloud provider's API says is attached: a subnet to its gateway or endpoint, a VPC to its transit gateway, a VPN tunnel to the customer gateway, a peering, a Direct Connect interface. See [Links](cloud.md#links). | Solid. |
 | CDP and LLDP | A neighbor the device reported. | Solid. |
 | OSPF and BGP | An OSPF neighbor in the Full or 2-Way state, or an established BGP peer, labeled `OSPF` or `BGP AS <number>`. A neighbor NerdPoll did not poll is added as a device named by its address. | Dashed (inferred). |
 | Shared subnet | Two polled devices with addresses in the same point-to-point subnet (IPv4 `/29` to `/31`, IPv6 `/112` to `/127`) and no one else in it, labeled `subnet <block>`. | Dashed (inferred). |

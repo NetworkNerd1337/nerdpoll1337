@@ -10,13 +10,13 @@ NerdPoll1337 is a polling engine. It discovers devices on terrestrial networks a
 
 Design rules:
 
-- Discovery and output are separate. Collectors (`server/src/discovery/`) write to a neutral model of devices, interfaces, and neighbors (`server/src/devices/`). Each consumer is an output on top of that model (`server/src/consumers/`). A new consumer must not require changes to the collectors. Cloud collectors, when they land, follow the same rule.
+- Discovery and output are separate. Collectors (`server/src/discovery/`) write to a neutral model of devices, interfaces, and neighbors (`server/src/devices/`). Each consumer is an output on top of that model (`server/src/consumers/`). A new consumer must not require changes to the collectors. Cloud collectors (`server/src/cloud/`) follow the same rule: they map provider resources to the neutral model (`server/src/cloud/model.ts`), and `DeviceStore.syncCloud` stores them.
 - NerdPoll holds device and cloud credentials. Their storage and handling are core design, not an afterthought. See [docs/security.md](docs/security.md).
-- Discovery talks to devices through seams (`SnmpClientFactory`, `SshRunner`) so tests use synthetic devices. Keep new protocols behind a seam the same way.
+- Discovery talks to devices through seams (`SnmpClientFactory`, `SshRunner`) so tests use synthetic devices. Cloud collectors talk to providers through read-only seams (`AwsApiFactory` in `server/src/cloud/aws/api.ts`; `AzureApi` and `GcpApi` to follow) so tests use a fake account. Keep new protocols and providers behind a seam the same way. A seam exposes only read calls, and an adapter copies only the fields the collector maps (a VPN pre-shared key never leaves the AWS adapter).
 
 ## Current state
 
-SNMP v2c/v3 and SSH (CDP/LLDP) discovery, the device inventory, users and roles with TOTP MFA (required for the built-in admin), MIB import, scheduled scans, and the NerdGram consumer are built. Hyperscaler collectors are not built yet.
+SNMP v2c/v3 and SSH (CDP/LLDP) discovery, the device inventory, users and roles with TOTP MFA (required for the built-in admin), MIB import, scheduled scans, the NerdGram consumer, and the AWS collector (issues #10, #11) are built. The Azure (#12) and GCP (#13) collectors and hybrid cloud-to-terrestrial links (#14) are next, tracked in epic #8.
 
 ## Stack
 
@@ -27,6 +27,7 @@ The stack is fixed. Do not change it without written approval in the issue (see 
 | Runtime | Node.js 24 LTS, 24.11.0 or later (issue #4). The image uses Node 24. Do not lower it: OpenSSL 3.5 gives outbound HTTPS its post-quantum key exchange. |
 | Language | TypeScript, strict. ESM in the server: relative imports end in `.js`, built-ins use the `node:` prefix. |
 | Server | Express 5, zod 4 for every request body and query, net-snmp, ssh2. |
+| Cloud | The providers' SDKs, approved in issue #9: `@aws-sdk/client-ec2`, `-elastic-load-balancing-v2`, `-network-firewall`, `-direct-connect`, `-sts` (in use); `@azure/identity`, `@azure/arm-resourcegraph`, and `@google-cloud/compute` (approved for #12 and #13, added with them). No other cloud package. |
 | Storage | `node:sqlite` (built into Node). One file, `<data>/nerdpoll.db`. No ORM, no other database. |
 | Client | React 19, react-router-dom 7, Vite 8, plain CSS in `client/src/index.css`. No CSS framework, no UI kit. |
 | Tests and lint | Vitest and supertest; oxlint. |
@@ -69,13 +70,14 @@ server/src/
   config.ts                      environment variables
   security/                      SecretBox (AES-256-GCM), scrypt passwords, TOTP, throttles
   auth/, users/                  sign-in, sessions, MFA, profile, user administration
-  credentials/                   encrypted SNMP and SSH credential sets
+  credentials/                   encrypted SNMP, SSH, and cloud credential sets
   mibs/                          MIB import and OID translation, vendor identification
   discovery/                     targets, SNMP and SSH seams, collectors, the scan service
+  cloud/                         the cloud model; aws/: the AWS seam, SDK adapter, collector, regions
   networks/, scans/, devices/    the neutral model and its stores
   consumers/                     outputs: NerdGram first
   routes.ts, scheduler.ts        REST routes for the model, the scan scheduler
-server/test/                     Vitest suites with synthetic devices; lab.ts is the acceptance lab
+server/test/                     Vitest suites with synthetic devices and fake cloud accounts (fakeAws.ts); lab.ts is the acceptance lab
 e2e/tests/                       the browser gate: one Playwright test per row of docs/acceptance.md
 client/src/                      React UI: pages/, components/, lib/
 scripts/                         repository checks, dev runner, docker smoke test
@@ -86,7 +88,7 @@ scripts/                         repository checks, dev runner, docker smoke tes
 What is built must be shown to work before anything is added. These rules hold for every change.
 
 - MUST NOT start a feature (a new route, page, collector, consumer, or setting) while any check above fails on the branch or on `main`, or while a row in [docs/acceptance.md](docs/acceptance.md) is known to fail. Fix it first, or stop and ask.
-- Hyperscaler collectors (AWS, Azure, GCP) are no longer blocked (issue #6). Before the first one, decide between the providers' SDKs and `fetch` with NerdPoll's own request signing; an SDK needs approval in an issue (see [Dependencies](#dependencies)). Their tests use mocked provider responses only.
+- Cloud collectors use the providers' SDKs (decided in issue #9). Their tests use mocked provider responses only: a fake account behind the seam, or canned responses through the SDK's `requestHandler`. A collector calls only the read actions it documents: the AWS action list in `server/src/cloud/aws/api.ts` must match the SDK adapter and the IAM policy in `docs/cloud.md`, and `cloud.test.ts` fails otherwise.
 - Every route MUST be in the route table in `docs/api.md`, with its **Who** (`anyone`, `user`, `admin`, or `scan`), and MUST be called by a server test that checks what it does, not only who it refuses. `node scripts/check-routes.mjs` fails otherwise, and `server/test/routes.test.ts` calls every row as an anonymous caller and as a viewer to check that the server enforces **Who**. Do not weaken either to make a change pass.
 - Every API call in `client/src` MUST name a registered route. `check-routes.mjs` fails otherwise.
 - A bug fix MUST come with a test that fails without the fix: a server or client test, or, if only a browser can show the bug, a browser test in `e2e/tests/` under its row in `docs/acceptance.md`.
@@ -107,7 +109,7 @@ By default you MUST NOT bump a version, add a numbered changelog heading, create
 
 - MUST NOT add, remove, or swap a dependency, language, runtime, framework, database, or external service without written approval in the issue. That includes dev dependencies, `@types` packages, and a package that only replaces one already approved. Update `scripts/allowed-dependencies.json` and `docs/developing.md#technology-stack` in the same change.
 - Prefer what is already here. Node built-ins first (`node:crypto`, `node:sqlite`, `fetch`), then an approved package, then your own small module. A new package for a few lines of code is not approved.
-- Things that are not approved and need an issue first: cloud SDKs (AWS, Azure, GCP; the cloud collectors will need a decision), ORMs and query builders, other databases or caches, CSS frameworks and component libraries, state-management libraries, date libraries, HTTP client libraries (use `fetch`), native add-ons, and process managers.
+- Things that are not approved and need an issue first: cloud SDKs other than those issue #9 approved, ORMs and query builders, other databases or caches, CSS frameworks and component libraries, state-management libraries, date libraries, HTTP client libraries (use `fetch`), native add-ons, and process managers.
 - MUST NOT add a `preinstall`, `install`, or `postinstall` script. Every `.npmrc` sets `ignore-scripts=true`; MUST NOT change that. A new package whose lockfile entry has `hasInstallScript` must work without its script and be listed under `installScripts` with the reason.
 - Install with `npm ci`. Commit `package-lock.json` with any manifest change. Every lockfile entry must resolve from `https://registry.npmjs.org/` with a sha512 integrity hash and an allowed license. No git, file, or tarball URLs.
 - A new `uses:` line in a workflow MUST be a 40-character commit SHA with a version comment. A new base image MUST be pinned by digest.

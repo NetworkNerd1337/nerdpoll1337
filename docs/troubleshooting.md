@@ -16,6 +16,7 @@ Problems you may meet when starting NerdPoll, signing in, scanning, or sending d
   - [Scan messages](#scan-messages)
   - [SSH neighbor collection](#ssh-neighbor-collection)
   - [A scan waits or does not start](#a-scan-waits-or-does-not-start)
+  - [AWS scans](#aws-scans)
 - [Credentials](#credentials)
 - [NerdGram](#nerdgram)
 - [Report a problem](#report-a-problem)
@@ -131,6 +132,13 @@ SSH runs only when the network asks for it: **SSH neighbors for SNMP devices** s
 - **Already running.** Starting a network that is already scanning shows that run instead of starting a second.
 - **Scheduled scans do not run.** Check that the network's schedule is on and has a next run time, and that `NERDPOLL_SCHEDULER` is not `off`. The scheduler checks every 30 seconds.
 - **`Starting a scan needs an administrator.`** Viewers can start and cancel scans only when an administrator turns on **Let viewers (non-admin users) start and cancel scans** in **Settings & NerdGram**.
+
+### AWS scans
+
+- **`AWS sign-in failed: InvalidClientTokenId: ...`** The access key ID is wrong or deleted. **`SignatureDoesNotMatch`** means the secret access key is wrong: edit the credential and enter it again.
+- **`AWS sign-in failed: AccessDenied: ... sts:AssumeRole ...`** The key may not assume the role, or the role's trust policy wants another external ID. See [Give NerdPoll read-only access](cloud.md#1-give-nerdpoll-read-only-access).
+- **`<region>: could not be read: UnauthorizedOperation: ...`** The policy lacks an action NerdPoll calls, or a service control policy denies the region. Attach the whole [IAM policy](cloud.md#the-iam-policy). **`AuthFailure`** or **`OptInRequired`** usually means the region is not enabled for the account.
+- A region that cannot be read keeps the resources found there before; the scan fails only when no region can be read. **Test** on the credential checks sign-in alone.
 
 ## Credentials
 

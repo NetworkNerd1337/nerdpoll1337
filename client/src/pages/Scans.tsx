@@ -118,6 +118,7 @@ export function ScanDetailPage() {
   if (!data) return <Empty>Loading scan…</Empty>;
   const { run, log } = data;
   const active = run.status === "running" || run.status === "queued";
+  const cloud = run.networkKind !== undefined && run.networkKind !== "devices";
 
   const cancel = async () => {
     setActionError("");
@@ -162,15 +163,15 @@ export function ScanDetailPage() {
           <strong>
             {run.hostsDone}/{run.hostsTotal}
           </strong>
-          <span>Addresses probed</span>
+          <span>{cloud ? "Regions read" : "Addresses probed"}</span>
         </div>
         <div className="stat accent">
           <strong>{run.devicesFound}</strong>
-          <span>Devices answered</span>
+          <span>{cloud ? "Resources found" : "Devices answered"}</span>
         </div>
         <div className="stat">
           <strong>{run.devicesNew}</strong>
-          <span>New devices</span>
+          <span>{cloud ? "New resources" : "New devices"}</span>
         </div>
         <div className="stat">
           <strong className="small">{relativeTime(run.finishedAt ?? run.startedAt ?? run.createdAt)}</strong>

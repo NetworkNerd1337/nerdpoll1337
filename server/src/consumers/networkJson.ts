@@ -29,6 +29,8 @@ type NetworkInterface = {
   operStatus?: "up" | "down";
   ipv4?: Address[];
   ipv6?: Address[];
+  /** The routing domain: for a cloud network, the VPC's name. */
+  vrf?: string;
 };
 /** label is written on the edge; inferred draws it dashed. */
 type NetworkLink = { a: { device: string; interface: string }; b: { device: string; interface: string }; label?: string; inferred?: boolean };
@@ -46,8 +48,10 @@ function upDown(value: string): "up" | "down" | undefined {
   return undefined;
 }
 
-export function buildNetworkJson(data: Omit<NetworkData, "routingPeers"> & { routingPeers?: NetworkData["routingPeers"] }): NetworkJson {
-  const full: NetworkData = { ...data, routingPeers: data.routingPeers ?? [] };
+export function buildNetworkJson(
+  data: Omit<NetworkData, "routingPeers" | "declaredLinks"> & { routingPeers?: NetworkData["routingPeers"]; declaredLinks?: NetworkData["declaredLinks"] },
+): NetworkJson {
+  const full: NetworkData = { ...data, routingPeers: data.routingPeers ?? [], declaredLinks: data.declaredLinks ?? [] };
   const usedNames = new Set<string>();
   const unique = (base: string) => {
     let name = base || "device";
@@ -60,9 +64,11 @@ export function buildNetworkJson(data: Omit<NetworkData, "routingPeers"> & { rou
   const nameById = new Map<number, string>();
   const devices: NetworkDevice[] = [];
   for (const row of full.devices) {
-    const name = unique(shortName(row.sys_name) || row.management_ip);
+    // A cloud resource keeps its whole name: its dots are not a domain.
+    const name = unique((row.cloud_resource_id ? row.sys_name : shortName(row.sys_name)) || row.management_ip || row.cloud_resource_id);
     nameById.set(row.id, name);
-    const device: NetworkDevice = { name, managementIp: row.management_ip };
+    const device: NetworkDevice = { name };
+    if (row.management_ip) device.managementIp = row.management_ip;
     if (row.platform) device.platform = row.platform;
     if (row.model) device.model = row.model;
     if (row.role) device.role = row.role;
@@ -121,6 +127,7 @@ export function buildNetworkJson(data: Omit<NetworkData, "routingPeers"> & { rou
     if (oper) entry.operStatus = oper;
     if (ipv4.length > 0) entry.ipv4 = ipv4;
     if (ipv6.length > 0) entry.ipv6 = ipv6;
+    if (item.vrf) entry.vrf = item.vrf;
     interfaces.push(entry);
   }
 

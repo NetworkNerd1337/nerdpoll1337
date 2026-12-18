@@ -12,6 +12,7 @@ Every feature NerdPoll has today, how to check it in the web app, and which auto
 - [Dashboard and devices](#dashboard-and-devices)
 - [Networks and scans](#networks-and-scans)
 - [Credentials](#credentials)
+- [Cloud accounts](#cloud-accounts)
 - [MIBs and vendors](#mibs-and-vendors)
 - [Settings and NerdGram](#settings-and-nerdgram)
 - [Users, audit log, and profile](#users-audit-log-and-profile)
@@ -47,7 +48,7 @@ The suite starts its own lab on ports 8797 and 8798, and stops it at the end. It
 
 ## The lab
 
-The lab is the real NerdPoll with synthetic devices behind the SNMP and SSH seams, and a fake NerdGram on `127.0.0.1`. It sends nothing on the network, and its data is removed when it stops.
+The lab is the real NerdPoll with synthetic devices behind the SNMP and SSH seams, a fake AWS account behind the AWS seam, and a fake NerdGram on `127.0.0.1`. It sends nothing on the network, and its data is removed when it stops.
 
 ```bash
 npm run build --prefix client
@@ -68,6 +69,7 @@ Open `http://127.0.0.1:8795`. Set `LAB_PORT` for another port, `LAB_NERDGRAM_POR
 | Edge target | `203.0.113.10`: edge1. It reports no neighbors over SNMP. Over SSH, with any credential, it reports upstream.example.net at `203.0.113.9` and presents a fixed host key, for SSH fallback and **Forget host key**. Every other address but wan-sw3 refuses SSH. |
 | WAN targets | `198.51.100.65`, `198.51.100.74`, `198.51.100.83`, and `wan-dual.example.com`, crawl scope `198.51.100.64/26` and `2001:db8:66::/64`. wan-rtr1 (`.65`, also answering on `.69`) has an OSPF neighbor wan-rtr2 (`.70`), a BGP peer `203.0.113.45` in AS 64500, wan-fw1 (`.74`) on a /30, and LLDP neighbors wan-sw1 and wan-sw2 that report no address: wan-sw1's MAC is `198.51.100.81` in wan-rtr1's ARP table, and wan-sw2.example.com resolves to `198.51.100.82`. wan-rtr2 has an LLDP neighbor v6-sw1 at `2001:db8:66::10`. wan-sw3 (`.83`) answers only SSH, as Junos. |
 | DNS | The lab resolves names from a table, never from DNS: `wan-sw2.example.com` is `198.51.100.82`, and `wan-dual.example.com` is `198.51.100.90` (silent) and `2001:db8:66::20` (an IPv6-only switch). Other names do not resolve. |
+| AWS | Access key ID `AKIAPLACEHOLDER00001`, secret access key `placeholder-aws-secret-access-key-0001`: account `111122223333`. The key may assume the role `arn:aws:iam::111122223333:role/NerdPollReadOnly` with the external ID `placeholder-external-id`. `us-east-1` reads: VPCs prod-vpc and shared-vpc, a transit gateway core-tgw with two VPN tunnels to the customer gateway hq-wan-rtr1 (`203.0.113.46`), an internet gateway, a NAT gateway, an endpoint, a load balancer, a peering to account `444455556666`, a Direct Connect gateway, and the instances web-1 and web-2. `eu-west-1` refuses with `UnauthorizedOperation`. Other regions refuse as unknown. |
 | NerdGram | `http://127.0.0.1:8796`. The token `placeholder-lab-token` has the read-write scope. `placeholder-lab-readonly` has the read scope, and NerdGram refuses its uploads. |
 
 ## Sign-in and first run
@@ -124,6 +126,16 @@ Open `http://127.0.0.1:8795`. Set `LAB_PORT` for another port, `LAB_NERDGRAM_POR
 | K2 | Editing shows `Stored. Leave empty to keep it.` in each stored secret field; leaving it empty keeps the secret. On an SSH credential, **Remove the stored value** clears the password or the key passphrase. | config › stores secrets encrypted and never returns them; routes › GET /api/credentials/:id |
 | K3 | **Test**, then **Run test** against `192.0.2.1` with the lab community answers with the device's name; with a wrong community it says no answer. | config › refuses to delete a credential a network uses, and tests one against a host |
 | K4 | **Delete** on a credential a network uses says which network; once unused, it deletes. | config › refuses to delete a credential a network uses |
+
+## Cloud accounts
+
+| ID | Check | Server test |
+| --- | --- | --- |
+| A1 | **Add AWS** opens a form with a label on every field; a malformed access key ID is refused; saving lists the credential as `Key AKIA…` without its secret, and **Test**, then **Run test**, asks for no host and says `Signed in to AWS account 111122223333.` | cloud › AWS credentials stores the key encrypted, returns only whether secrets are set, and tests by signing in; cloud › AWS credentials rejects a malformed key ID, role ARN, or external ID, and an external ID without a role; cloud › AWS credentials asks for a host when testing a device credential, and needs none for AWS |
+| A2 | **Add network** with **Kind** set to **AWS account** asks for an **AWS credential** and **Regions** instead of targets and SNMP; a bad region name is refused; the saved network shows an AWS pill and its regions, and its kind cannot be changed. | cloud › AWS networks need an AWS credential and valid regions, store no device fields, and keep their kind; cloud › AWS networks checks region names |
+| A3 | **Scan now** on the AWS network logs the account it signed in to, the resources found in `us-east-1`, and that `eu-west-1` could not be read; the scan completes with **Regions read**, **Resources found**, and **New resources**, and shows no secret access key or VPN pre-shared key. | cloud › AWS scans map VPCs, subnets, gateways, the transit gateway, VPN tunnels, peering, and Direct Connect; cloud › AWS scans keep a region's devices when the region cannot be read, and fail when no region can; cloud › AWS scans never store, return, or log a VPN pre-shared key or the secret access key |
+| A4 | prod-vpc's page shows a **Cloud** card with its VPC ID, account, region, CIDR blocks, and routes; its subnets as interfaces with a **VRF**; and a solid **Cloud** link to core-tgw, whose page lists two `IPsec tunnel` links to hq-wan-rtr1. | cloud › AWS scans map VPCs, subnets, gateways, the transit gateway, VPN tunnels, peering, and Direct Connect |
+| A5 | **Include EC2 instances** adds web-1 and web-2 at the next scan; turning it off removes them at the scan after. | cloud › AWS scans add instances only when the network includes them, and remove what is gone |
 
 ## MIBs and vendors
 

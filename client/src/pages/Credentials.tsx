@@ -37,7 +37,7 @@ export function CredentialsPage() {
         title="Credentials"
         lead={
           isAdmin
-            ? "SNMP communities, SNMPv3 users, and SSH logins. Secrets are encrypted at rest and never shown again after you save them."
+            ? "SNMP communities, SNMPv3 users, SSH logins, and AWS access keys. Secrets are encrypted at rest and never shown again after you save them."
             : "Credentials NerdPoll can use. Only administrators can see their details or change them."
         }
       >
@@ -51,6 +51,9 @@ export function CredentialsPage() {
             </button>
             <button type="button" className="btn" onClick={() => setEditing("ssh")}>
               Add SSH
+            </button>
+            <button type="button" className="btn" onClick={() => setEditing("aws")}>
+              Add AWS
             </button>
           </>
         ) : null}
@@ -92,6 +95,18 @@ export function CredentialsPage() {
                             User <span className="mono">{credential.username}</span> · {credential.snmpLevel}
                             {credential.authProtocol ? ` · ${AUTH_LABEL[credential.authProtocol] ?? credential.authProtocol}` : ""}
                             {credential.privProtocol ? ` · ${PRIV_LABEL[credential.privProtocol] ?? credential.privProtocol}` : ""}
+                          </>
+                        ) : null}
+                        {credential.kind === "aws" ? (
+                          <>
+                            Key <span className="mono">{credential.username}</span>
+                            {credential.roleArn ? (
+                              <>
+                                {" "}
+                                · role <span className="mono">{credential.roleArn}</span>
+                                {credential.has?.externalId ? " · external ID stored" : ""}
+                              </>
+                            ) : null}
                           </>
                         ) : null}
                         {credential.kind === "ssh" ? (
@@ -188,8 +203,16 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
   const [authProtocol, setAuthProtocol] = useState(credential?.authProtocol ?? "sha256");
   const [privProtocol, setPrivProtocol] = useState(credential?.privProtocol ?? "aes");
   const [context, setContext] = useState(credential?.context ?? "");
-  const [secrets, setSecrets] = useState<Record<SecretField, string>>({ secret: "", authKey: "", privKey: "", privateKey: "", passphrase: "" });
-  const [cleared, setCleared] = useState<Record<SecretField, boolean>>({ secret: false, authKey: false, privKey: false, privateKey: false, passphrase: false });
+  const [roleArn, setRoleArn] = useState(credential?.roleArn ?? "");
+  const [secrets, setSecrets] = useState<Record<SecretField, string>>({ secret: "", authKey: "", privKey: "", privateKey: "", passphrase: "", externalId: "" });
+  const [cleared, setCleared] = useState<Record<SecretField, boolean>>({
+    secret: false,
+    authKey: false,
+    privKey: false,
+    privateKey: false,
+    passphrase: false,
+    externalId: false,
+  });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const has = credential?.has;
@@ -223,7 +246,9 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
               context,
               secrets: secretPayload(["authKey", "privKey"]),
             }
-          : { kind, name, description, username, secrets: secretPayload(["secret", "privateKey", "passphrase"]) };
+          : kind === "aws"
+            ? { kind, name, description, username: username.trim(), roleArn: roleArn.trim(), secrets: secretPayload(["secret", "externalId"]) }
+            : { kind, name, description, username, secrets: secretPayload(["secret", "privateKey", "passphrase"]) };
     try {
       if (credential) await put(`/credentials/${credential.id}`, body);
       else await post("/credentials", body);
@@ -249,7 +274,29 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
           {kind === "snmp_v2c" ? (
             <SecretInput label="Community string" stored={!!has?.secret} value={secrets.secret} onChange={setSecret("secret")} cleared={false} />
           ) : null}
-          {kind !== "snmp_v2c" ? (
+          {kind === "aws" ? (
+            <>
+              <Field label="Access key ID" hint="The access key of an IAM user with NerdPoll's read-only policy, or with sts:AssumeRole on a role that has it.">
+                <input value={username} onChange={(event) => setUsername(event.target.value)} required maxLength={128} autoComplete="off" spellCheck={false} placeholder="AKIA…" />
+              </Field>
+              <SecretInput label="Secret access key" stored={!!has?.secret} value={secrets.secret} onChange={setSecret("secret")} cleared={false} />
+              <div className="wide">
+                <Field label="Role ARN" hint="Optional. NerdPoll assumes this role and reads with its permissions. Leave it empty to use the key's own.">
+                  <input value={roleArn} onChange={(event) => setRoleArn(event.target.value)} maxLength={2048} spellCheck={false} placeholder="arn:aws:iam::111122223333:role/NerdPollReadOnly" />
+                </Field>
+              </div>
+              <SecretInput
+                label="External ID"
+                hint="Optional. The external ID the role's trust policy asks for."
+                stored={!!has?.externalId}
+                value={secrets.externalId}
+                onChange={setSecret("externalId")}
+                cleared={cleared.externalId}
+                onClear={setClear("externalId")}
+              />
+            </>
+          ) : null}
+          {kind !== "snmp_v2c" && kind !== "aws" ? (
             <Field label={kind === "ssh" ? "SSH user name" : "SNMPv3 user name"}>
               <input value={username} onChange={(event) => setUsername(event.target.value)} required maxLength={64} autoComplete="off" />
             </Field>
@@ -329,6 +376,7 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
 }
 
 function TestCredential({ credential, onClose }: { credential: Credential; onClose: () => void }) {
+  const cloud = credential.kind === "aws";
   const [host, setHost] = useState("");
   const [result, setResult] = useState<{ ok: boolean; message: string; details?: Record<string, string> } | null>(null);
   const [error, setError] = useState("");
@@ -339,7 +387,7 @@ function TestCredential({ credential, onClose }: { credential: Credential; onClo
     setError("");
     setResult(null);
     try {
-      setResult(await post(`/credentials/${credential.id}/test`, { host }));
+      setResult(await post(`/credentials/${credential.id}/test`, cloud ? {} : { host }));
     } catch (failure) {
       setError(errorText(failure));
     } finally {
@@ -348,7 +396,9 @@ function TestCredential({ credential, onClose }: { credential: Credential; onClo
   };
   return (
     <Modal title={`Test ${credential.name}`} onClose={onClose}>
-      <p className="muted">NerdPoll contacts the device you name now, with this credential.</p>
+      <p className="muted">
+        {cloud ? "NerdPoll signs in to AWS now with this credential, and shows the account and identity it signs in as." : "NerdPoll contacts the device you name now, with this credential."}
+      </p>
       <Banner>{error}</Banner>
       {result ? <Banner kind={result.ok ? "ok" : "error"}>{result.message}</Banner> : null}
       {result?.details ? (
@@ -362,9 +412,11 @@ function TestCredential({ credential, onClose }: { credential: Credential; onClo
         </dl>
       ) : null}
       <form onSubmit={submit}>
-        <Field label="Device address or host name">
-          <input value={host} onChange={(event) => setHost(event.target.value)} required maxLength={253} placeholder="10.20.0.1" />
-        </Field>
+        {cloud ? null : (
+          <Field label="Device address or host name">
+            <input value={host} onChange={(event) => setHost(event.target.value)} required maxLength={253} placeholder="10.20.0.1" />
+          </Field>
+        )}
         <div className="form-actions">
           <button type="button" className="btn" onClick={onClose}>
             Close

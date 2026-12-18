@@ -9,6 +9,10 @@ import { useLoad } from "../lib/useLoad";
 
 const BLANK: NetworkInput = {
   name: "",
+  kind: "devices",
+  cloudCredentialId: null,
+  cloudScope: "",
+  includeInstances: false,
   description: "",
   site: "",
   targets: "",
@@ -74,7 +78,7 @@ export function NetworksPage() {
 
   return (
     <>
-      <PageHead title="Networks" lead="Address ranges NerdPoll scans, with the credentials and schedule for each.">
+      <PageHead title="Networks" lead="Address ranges and cloud accounts NerdPoll scans, with the credentials and schedule for each.">
         {isAdmin ? (
           <button type="button" className="btn btn-primary" onClick={() => setEditing("new")}>
             Add network
@@ -85,7 +89,9 @@ export function NetworksPage() {
       <Banner kind="ok">{message}</Banner>
       <section className="card">
         {!data ? (
-          error ? null : <Empty>Loading networks…</Empty>
+          error ? null : (
+            <Empty>Loading networks…</Empty>
+          )
         ) : data.items.length === 0 ? (
           <Empty>{isAdmin ? "No networks yet. Add one to start discovering devices." : "No networks are defined yet."}</Empty>
         ) : (
@@ -110,8 +116,8 @@ export function NetworksPage() {
                       {network.description ? <div className="muted small">{network.description}</div> : null}
                     </td>
                     <td className="mono small">
-                      {network.targets.split(/\n/).slice(0, 3).join(", ")}
-                      {network.targets.split(/\n/).length > 3 ? " …" : ""}
+                      {network.kind === "aws" ? <span className="pill">AWS</span> : null} {scopeOf(network).slice(0, 3).join(", ")}
+                      {scopeOf(network).length > 3 ? " …" : ""}
                     </td>
                     <td className="small">
                       {network.scheduleEnabled ? (
@@ -136,7 +142,12 @@ export function NetworksPage() {
                     </td>
                     <td className="actions">
                       {canScan ? (
-                        <button type="button" className="btn btn-small btn-primary" disabled={scanning.busy} onClick={() => void scanning.run(() => scan(network))}>
+                        <button
+                          type="button"
+                          className="btn btn-small btn-primary"
+                          disabled={scanning.busy}
+                          onClick={() => void scanning.run(() => scan(network))}
+                        >
                           Scan now
                         </button>
                       ) : null}
@@ -175,9 +186,17 @@ export function NetworksPage() {
   );
 }
 
+/** What a network scans: its targets, or a cloud network's regions. */
+function scopeOf(network: Network): string[] {
+  return (network.kind === "devices" ? network.targets : network.cloudScope).split(/\n/).filter(Boolean);
+}
+
 function CredentialPicker({ items, selected, onChange }: { items: Credential[]; selected: number[]; onChange: (ids: number[]) => void }) {
   if (items.length === 0) return <p className="muted small">None yet. Add one on the Credentials page.</p>;
-  const ordered = [...selected.map((id) => items.find((item) => item.id === id)).filter((item): item is Credential => !!item), ...items.filter((item) => !selected.includes(item.id))];
+  const ordered = [
+    ...selected.map((id) => items.find((item) => item.id === id)).filter((item): item is Credential => !!item),
+    ...items.filter((item) => !selected.includes(item.id)),
+  ];
   return (
     <div className="chips">
       {ordered.map((item) => (
@@ -206,12 +225,14 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<{ hostCount: number; errors: string[] } | null>(null);
   const credentials = useLoad(() => get<{ items: Credential[] }>("/credentials"), []);
-  const snmp = (credentials.data?.items ?? []).filter((item) => item.kind !== "ssh");
+  const snmp = (credentials.data?.items ?? []).filter((item) => item.kind === "snmp_v2c" || item.kind === "snmp_v3");
   const ssh = (credentials.data?.items ?? []).filter((item) => item.kind === "ssh");
+  const aws = (credentials.data?.items ?? []).filter((item) => item.kind === "aws");
+  const isCloud = form.kind !== "devices";
   const set = <K extends keyof NetworkInput>(key: K, value: NetworkInput[K]) => setForm((current) => ({ ...current, [key]: value }));
 
   useEffect(() => {
-    if (!form.targets.trim()) {
+    if (!form.targets.trim() || isCloud) {
       setPreview(null);
       return undefined;
     }
@@ -221,7 +242,7 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
         .catch(() => setPreview(null));
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [form.targets]);
+  }, [form.targets, isCloud]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -246,7 +267,19 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
           <Field label="Name">
             <input value={form.name} onChange={(event) => set("name", event.target.value)} required maxLength={80} />
           </Field>
-          <Field label="Site" hint="Given to devices found here. Shown in NerdGram.">
+          <Field
+            label="Kind"
+            hint={network ? "Fixed once the network is saved." : "Devices are polled with SNMP and SSH. A cloud account is read through its API."}
+          >
+            <select value={form.kind} disabled={!!network} onChange={(event) => set("kind", event.target.value as NetworkInput["kind"])}>
+              <option value="devices">Devices (SNMP and SSH)</option>
+              <option value="aws">AWS account</option>
+            </select>
+          </Field>
+          <Field
+            label="Site"
+            hint={isCloud ? "Given to resources found here. Empty gives each its region." : "Given to devices found here. Shown in NerdGram."}
+          >
             <input value={form.site} onChange={(event) => set("site", event.target.value)} maxLength={80} />
           </Field>
           <div className="wide">
@@ -254,96 +287,166 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
               <input value={form.description} onChange={(event) => set("description", event.target.value)} maxLength={1000} />
             </Field>
           </div>
-          <div className="wide">
-            <Field
-              label="Targets"
-              hint={
-                preview
-                  ? preview.errors.length
-                    ? preview.errors.join(" ")
-                    : `${preview.hostCount} address${preview.hostCount === 1 ? "" : "es"} to probe.`
-                  : "One per line: an IPv4 block (/16 or smaller), an IPv6 block (/112 or smaller), a range (10.1.1.10-50), an address, or a host name (every address it resolves to is tried)."
-              }
-            >
-              <textarea value={form.targets} onChange={(event) => set("targets", event.target.value)} required placeholder={"10.20.0.0/24\n10.20.1.1-10.20.1.20\nfd00:20::/120\ncore1.example.com"} />
-            </Field>
-          </div>
-          <div className="wide">
-            <Field label="Exclusions" hint="Addresses or blocks never to probe, one per line.">
-              <textarea value={form.exclusions} onChange={(event) => set("exclusions", event.target.value)} rows={2} />
-            </Field>
-          </div>
-        </div>
-
-        <fieldset>
-          <legend>SNMP</legend>
-          <p className="muted small">Tried in the order you tick them. The first that answers is used for the full poll. Leave them all off only for a network polled over SSH alone.</p>
-          <CredentialPicker items={snmp} selected={form.snmpCredentialIds} onChange={(ids) => set("snmpCredentialIds", ids)} />
-          <div className="form-grid gap-top">
-            <Field label="Port">
-              <input type="number" min={1} max={65535} value={form.snmpPort} onChange={(event) => set("snmpPort", Number(event.target.value))} />
-            </Field>
-            <Field label="Timeout (ms)">
-              <input type="number" min={250} max={30000} step={250} value={form.snmpTimeoutMs} onChange={(event) => set("snmpTimeoutMs", Number(event.target.value))} />
-            </Field>
-            <Field label="Retries">
-              <input type="number" min={0} max={5} value={form.snmpRetries} onChange={(event) => set("snmpRetries", Number(event.target.value))} />
-            </Field>
-            <Field label="Hosts at once">
-              <input type="number" min={1} max={256} value={form.concurrency} onChange={(event) => set("concurrency", Number(event.target.value))} />
-            </Field>
-          </div>
-        </fieldset>
-
-        <fieldset>
-          <legend>SSH</legend>
-          <p className="muted small">
-            Read-only show and display commands, chosen for the device&apos;s platform: Cisco IOS, IOS-XE, and NX-OS; Arista EOS; Juniper Junos; Huawei VRP; and
-            H3C or HPE Comware. Other platforms get the Cisco-style commands.
-          </p>
-          <div className="form-grid">
-            <Field label="SSH neighbors for SNMP devices">
-              <select value={form.sshMode} onChange={(event) => set("sshMode", event.target.value as NetworkInput["sshMode"])}>
-                <option value="off">Never</option>
-                <option value="fallback">When SNMP finds no neighbors</option>
-                <option value="always">Always, in addition to SNMP</option>
-              </select>
-            </Field>
-          </div>
-          <label className="check gap-top">
-            <input type="checkbox" checked={form.sshDiscovery} onChange={(event) => set("sshDiscovery", event.target.checked)} />
-            <span>Poll devices that do not answer SNMP over SSH</span>
-          </label>
-          {form.sshDiscovery ? (
-            <p className="muted small">Each address that does not answer SNMP gets the SSH credentials below, in order. Use targets you trust: a password is sent to any address that answers on port 22.</p>
-          ) : null}
-          {form.sshMode !== "off" || form.sshDiscovery ? (
-            <div className="gap-top">
-              <CredentialPicker items={ssh} selected={form.sshCredentialIds} onChange={(ids) => set("sshCredentialIds", ids)} />
-            </div>
-          ) : null}
-        </fieldset>
-
-        <fieldset>
-          <legend>Neighbor crawl</legend>
-          <label className="check">
-            <input type="checkbox" checked={form.crawlNeighbors} onChange={(event) => set("crawlNeighbors", event.target.checked)} />
-            <span>Also poll CDP, LLDP, OSPF, and BGP neighbors whose address is inside the crawl scope</span>
-          </label>
-          {form.crawlNeighbors ? (
-            <div className="form-grid gap-top">
-              <p className="muted small wide">A neighbor that reports no management address is looked up in the device&apos;s ARP table by its MAC address, then by name in DNS.</p>
+          {isCloud ? null : (
+            <>
               <div className="wide">
-                <Field label="Crawl scope" hint="Blocks a neighbor must be in. Empty means private address space only (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7).">
-                  <textarea value={form.crawlScope} onChange={(event) => set("crawlScope", event.target.value)} rows={2} />
+                <Field
+                  label="Targets"
+                  hint={
+                    preview
+                      ? preview.errors.length
+                        ? preview.errors.join(" ")
+                        : `${preview.hostCount} address${preview.hostCount === 1 ? "" : "es"} to probe.`
+                      : "One per line: an IPv4 block (/16 or smaller), an IPv6 block (/112 or smaller), a range (10.1.1.10-50), an address, or a host name (every address it resolves to is tried)."
+                  }
+                >
+                  <textarea
+                    value={form.targets}
+                    onChange={(event) => set("targets", event.target.value)}
+                    required
+                    placeholder={"10.20.0.0/24\n10.20.1.1-10.20.1.20\nfd00:20::/120\ncore1.example.com"}
+                  />
                 </Field>
               </div>
-              <Field label="Hops from the targets">
-                <input type="number" min={1} max={5} value={form.crawlDepth} onChange={(event) => set("crawlDepth", Number(event.target.value))} />
+              <div className="wide">
+                <Field label="Exclusions" hint="Addresses or blocks never to probe, one per line.">
+                  <textarea value={form.exclusions} onChange={(event) => set("exclusions", event.target.value)} rows={2} />
+                </Field>
+              </div>
+            </>
+          )}
+        </div>
+
+        {isCloud ? (
+          <fieldset>
+            <legend>AWS</legend>
+            <p className="muted small">
+              NerdPoll reads VPCs, subnets, gateways, transit gateways, VPNs, peering, load balancers, firewalls, and Direct Connect, with read-only calls. See
+              the documentation for the IAM policy.
+            </p>
+            <div className="form-grid">
+              <Field label="AWS credential">
+                <select
+                  value={form.cloudCredentialId ?? ""}
+                  onChange={(event) => set("cloudCredentialId", event.target.value ? Number(event.target.value) : null)}
+                  required
+                >
+                  <option value="">Choose…</option>
+                  {aws.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
               </Field>
+              <div className="wide">
+                <Field label="Regions" hint="One AWS region per line, such as us-east-1. Read in this order.">
+                  <textarea
+                    value={form.cloudScope}
+                    onChange={(event) => set("cloudScope", event.target.value)}
+                    required
+                    rows={3}
+                    placeholder={"us-east-1\neu-west-1"}
+                  />
+                </Field>
+              </div>
             </div>
-          ) : null}
-        </fieldset>
+            {aws.length === 0 ? <p className="muted small">No AWS credential yet. Add one on the Credentials page.</p> : null}
+            <label className="check gap-top">
+              <input type="checkbox" checked={form.includeInstances} onChange={(event) => set("includeInstances", event.target.checked)} />
+              <span>Include EC2 instances</span>
+            </label>
+          </fieldset>
+        ) : (
+          <>
+            <fieldset>
+              <legend>SNMP</legend>
+              <p className="muted small">
+                Tried in the order you tick them. The first that answers is used for the full poll. Leave them all off only for a network polled over SSH alone.
+              </p>
+              <CredentialPicker items={snmp} selected={form.snmpCredentialIds} onChange={(ids) => set("snmpCredentialIds", ids)} />
+              <div className="form-grid gap-top">
+                <Field label="Port">
+                  <input type="number" min={1} max={65535} value={form.snmpPort} onChange={(event) => set("snmpPort", Number(event.target.value))} />
+                </Field>
+                <Field label="Timeout (ms)">
+                  <input
+                    type="number"
+                    min={250}
+                    max={30000}
+                    step={250}
+                    value={form.snmpTimeoutMs}
+                    onChange={(event) => set("snmpTimeoutMs", Number(event.target.value))}
+                  />
+                </Field>
+                <Field label="Retries">
+                  <input type="number" min={0} max={5} value={form.snmpRetries} onChange={(event) => set("snmpRetries", Number(event.target.value))} />
+                </Field>
+                <Field label="Hosts at once">
+                  <input type="number" min={1} max={256} value={form.concurrency} onChange={(event) => set("concurrency", Number(event.target.value))} />
+                </Field>
+              </div>
+            </fieldset>
+
+            <fieldset>
+              <legend>SSH</legend>
+              <p className="muted small">
+                Read-only show and display commands, chosen for the device&apos;s platform: Cisco IOS, IOS-XE, and NX-OS; Arista EOS; Juniper Junos; Huawei VRP;
+                and H3C or HPE Comware. Other platforms get the Cisco-style commands.
+              </p>
+              <div className="form-grid">
+                <Field label="SSH neighbors for SNMP devices">
+                  <select value={form.sshMode} onChange={(event) => set("sshMode", event.target.value as NetworkInput["sshMode"])}>
+                    <option value="off">Never</option>
+                    <option value="fallback">When SNMP finds no neighbors</option>
+                    <option value="always">Always, in addition to SNMP</option>
+                  </select>
+                </Field>
+              </div>
+              <label className="check gap-top">
+                <input type="checkbox" checked={form.sshDiscovery} onChange={(event) => set("sshDiscovery", event.target.checked)} />
+                <span>Poll devices that do not answer SNMP over SSH</span>
+              </label>
+              {form.sshDiscovery ? (
+                <p className="muted small">
+                  Each address that does not answer SNMP gets the SSH credentials below, in order. Use targets you trust: a password is sent to any address that
+                  answers on port 22.
+                </p>
+              ) : null}
+              {form.sshMode !== "off" || form.sshDiscovery ? (
+                <div className="gap-top">
+                  <CredentialPicker items={ssh} selected={form.sshCredentialIds} onChange={(ids) => set("sshCredentialIds", ids)} />
+                </div>
+              ) : null}
+            </fieldset>
+
+            <fieldset>
+              <legend>Neighbor crawl</legend>
+              <label className="check">
+                <input type="checkbox" checked={form.crawlNeighbors} onChange={(event) => set("crawlNeighbors", event.target.checked)} />
+                <span>Also poll CDP, LLDP, OSPF, and BGP neighbors whose address is inside the crawl scope</span>
+              </label>
+              {form.crawlNeighbors ? (
+                <div className="form-grid gap-top">
+                  <p className="muted small wide">
+                    A neighbor that reports no management address is looked up in the device&apos;s ARP table by its MAC address, then by name in DNS.
+                  </p>
+                  <div className="wide">
+                    <Field
+                      label="Crawl scope"
+                      hint="Blocks a neighbor must be in. Empty means private address space only (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7)."
+                    >
+                      <textarea value={form.crawlScope} onChange={(event) => set("crawlScope", event.target.value)} rows={2} />
+                    </Field>
+                  </div>
+                  <Field label="Hops from the targets">
+                    <input type="number" min={1} max={5} value={form.crawlDepth} onChange={(event) => set("crawlDepth", Number(event.target.value))} />
+                  </Field>
+                </div>
+              ) : null}
+            </fieldset>
+          </>
+        )}
 
         <fieldset>
           <legend>Schedule</legend>
@@ -355,7 +458,10 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
             <div className="form-grid gap-top">
               <Field label="How often">
                 <select value={form.scheduleMinutes} onChange={(event) => set("scheduleMinutes", Number(event.target.value))}>
-                  {(SCHEDULES.some((option) => option.value === form.scheduleMinutes) ? SCHEDULES : [...SCHEDULES, { value: form.scheduleMinutes, label: every(form.scheduleMinutes) }]).map((option) => (
+                  {(SCHEDULES.some((option) => option.value === form.scheduleMinutes)
+                    ? SCHEDULES
+                    : [...SCHEDULES, { value: form.scheduleMinutes, label: every(form.scheduleMinutes) }]
+                  ).map((option) => (
                     <option key={option.value} value={option.value}>
                       {option.label}
                     </option>

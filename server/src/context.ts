@@ -1,4 +1,6 @@
 import { AuditLog } from "./audit.js";
+import type { AwsApiFactory } from "./cloud/aws/api.js";
+import { awsSdkFactory } from "./cloud/aws/sdk.js";
 import type { AppConfig } from "./config.js";
 import { ConsumerStore } from "./consumers/store.js";
 import { CredentialStore } from "./credentials/store.js";
@@ -38,7 +40,7 @@ export function createContext(
   config: AppConfig,
   db: Database,
   box: SecretBox,
-  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver } = {},
+  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; awsApi?: AwsApiFactory } = {},
 ): AppContext {
   const users = new UserStore(db, box);
   const sessions = new SessionStore(db, config);
@@ -61,6 +63,7 @@ export function createContext(
     snmpFactory: seams.snmpFactory ?? netSnmpFactory,
     sshRunner: seams.sshRunner ?? ssh2Runner,
     resolver: seams.resolver ?? systemResolver,
+    awsApi: seams.awsApi ?? awsSdkFactory(),
     onScanFinished: (run) => (run.status === "completed" ? consumers.afterScan(run.network_id) : undefined),
   });
   return { config, db, box, users, sessions, audit, credentials, mibs, networks, scans, devices, settings, consumers, discovery };

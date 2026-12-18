@@ -116,7 +116,7 @@ export function DeviceTable({ initialPageSize = 25, showExport = false }: { init
                   <Link to={`/devices/${device.id}`}>{device.name}</Link>
                   {device.role ? <div className="muted small">{device.role}</div> : null}
                 </td>
-                <td className="mono">{device.managementIp}</td>
+                <td className="mono">{device.managementIp || "—"}</td>
                 <td>
                   <StatusPill status={device.status} />
                 </td>
