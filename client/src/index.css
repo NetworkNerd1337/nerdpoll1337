@@ -262,7 +262,8 @@ textarea {
   min-width: 0;
 }
 
-.field > span {
+.field > span,
+.field > label:first-child {
   font-size: 0.85rem;
   font-weight: 500;
 }
@@ -358,6 +359,12 @@ legend {
   background: var(--warn-soft);
   border-color: color-mix(in srgb, var(--warn) 35%, transparent);
   color: var(--warn);
+}
+
+.banner-info {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  color: var(--ink);
 }
 
 .pill {
@@ -649,7 +656,7 @@ legend {
 
 .stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 0.85rem;
   margin-bottom: 1rem;
 }

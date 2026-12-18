@@ -10,7 +10,8 @@ permissions:
 
 jobs:
   # Repository checks: SHA pins, the dependency allowlist, lockfile sources and
-  # licenses, docs, and the changelog. Node built-ins only, before any install.
+  # licenses, docs, the changelog, and the route gate. Node built-ins only,
+  # before any install.
   repo-checks:
     name: repo checks
     runs-on: ubuntu-latest
@@ -28,6 +29,9 @@ jobs:
 
       - name: Check repository docs and changelog
         run: node scripts/check-repo.mjs
+
+      - name: Check routes against the API docs, the tests, and the web app
+        run: node scripts/check-routes.mjs
 
   # Server and client: clean install from the lockfile (install scripts off by
   # .npmrc), registry signature check, typecheck, lint, test, build. Node 22 is

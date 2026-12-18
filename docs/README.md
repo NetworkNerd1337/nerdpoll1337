@@ -33,6 +33,7 @@ Reference:
 - [Versions and releases](releases.md). How versions are numbered and where the changes are listed.
 - [Roadmap](roadmap.md). What is built, and what is planned.
 - [Developing](developing.md). The project folders, the npm scripts, the checks, CI, and the technology stack policy.
+- [Acceptance checklist](acceptance.md). Every feature, how to check it in the web app, and the test that covers it. The gate before new features.
 
 ## Adding documentation
 

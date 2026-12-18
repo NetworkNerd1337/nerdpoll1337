@@ -29,10 +29,12 @@ export function DashboardPage() {
   const { user, isAdmin } = useSession();
   const { data, error } = useLoad(() => get<Dashboard>("/dashboard"), [], 10000);
   const firstRun = data && data.networks === 0;
+  // The built-in admin starts as "Built-in Administrator": greet it by user name instead.
+  const greetName = user?.builtin && user.firstName === "Built-in" ? user.username : user?.firstName;
 
   return (
     <>
-      <PageHead title={`Hello${user?.firstName ? `, ${user.firstName}` : ""}`} lead="What NerdPoll has discovered, and what it is doing now.">
+      <PageHead title={`Hello${greetName ? `, ${greetName}` : ""}`} lead="What NerdPoll has discovered, and what it is doing now.">
         <Link className="btn" to="/networks">
           Networks
         </Link>
@@ -46,7 +48,7 @@ export function DashboardPage() {
           {isAdmin ? (
             <>
               Get started: add an SNMP credential on <Link to="/credentials">Credentials</Link>, define a network on{" "}
-              <Link to="/networks">Networks</Link>, then run a scan. Connect NerdGram under <Link to="/settings">Settings</Link>.
+              <Link to="/networks">Networks</Link>, then run a scan. Connect NerdGram under <Link to="/settings">Settings &amp; NerdGram</Link>.
             </>
           ) : (
             "No networks are defined yet. An administrator sets them up."
@@ -141,13 +143,16 @@ export function DashboardPage() {
           ) : null}
         </div>
         {data && data.consumers.length === 0 ? (
-          <p className="muted">No NerdGram connection yet. {isAdmin ? "Add one under Settings to send discovered networks as diagrams." : ""}</p>
+          <p className="muted">No NerdGram connection yet. {isAdmin ? "Add one under Settings & NerdGram to send discovered networks as diagrams." : ""}</p>
         ) : (
           <div className="row">
             {(data?.consumers ?? []).map((consumer) => (
-              <span key={consumer.id} className="pill">
-                {consumer.name}
-                {consumer.enabled ? null : " (off)"} · {consumer.lastSyncAt ? `synced ${relativeTime(consumer.lastSyncAt)}` : "never synced"}
+              <span key={consumer.id} className="row small">
+                <strong>{consumer.name}</strong>
+                <span className="muted">
+                  {consumer.enabled ? "" : "off · "}
+                  {consumer.lastSyncAt ? `synced ${relativeTime(consumer.lastSyncAt)}` : "never synced"}
+                </span>
                 {consumer.lastSyncStatus ? <StatusPill status={consumer.lastSyncStatus} /> : null}
               </span>
             ))}

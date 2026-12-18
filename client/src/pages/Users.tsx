@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { ProfileFields, type ProfileForm } from "../components/ProfileFields";
-import { Banner, ConfirmButton, Field, Modal, PageHead } from "../components/ui";
+import { Banner, ConfirmButton, Empty, Field, Modal, PageHead } from "../components/ui";
 import { del, errorText, get, post, put } from "../lib/api";
 import { relativeTime } from "../lib/format";
 import { useSession } from "../lib/session";
@@ -8,7 +8,7 @@ import type { Role, User } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 export function UsersPage() {
-  const { user: me } = useSession();
+  const { user: me, setUser } = useSession();
   const { data, error, reload } = useLoad(() => get<{ items: User[] }>("/users"), []);
   const [editing, setEditing] = useState<User | "new" | null>(null);
   const [message, setMessage] = useState("");
@@ -43,15 +43,16 @@ export function UsersPage() {
       <Banner>{error || actionError}</Banner>
       <Banner kind="ok">{message}</Banner>
       {temporary ? (
-        <div className="banner banner-warn" role="status">
+        <Banner kind="warn">
           <strong>One-time password for {temporary.username}:</strong> <code>{temporary.password}</code>
           <p className="small gap-top">Give it to them over a safe channel. It is not shown again, and they must change it at first sign-in.</p>
           <button type="button" className="btn btn-small" onClick={() => setTemporary(null)}>
             Done
           </button>
-        </div>
+        </Banner>
       ) : null}
       <section className="card">
+        {!data && !error ? <Empty>Loading users…</Empty> : null}
         <div className="table-wrap">
           <table>
             <thead>
@@ -102,7 +103,7 @@ export function UsersPage() {
                         className="btn btn-small"
                         label="Reset password"
                         question={`Reset the password for ${user.username}? They are signed out everywhere.`}
-                        onConfirm={() => void resetPassword(user)}
+                        onConfirm={() => resetPassword(user)}
                       />
                     ) : null}
                     {user.mfaEnabled && user.id !== me?.id ? (
@@ -110,11 +111,11 @@ export function UsersPage() {
                         className="btn btn-small"
                         label="Reset 2FA"
                         question={`Turn off two-factor sign-in for ${user.username}? They can set it up again from their profile.`}
-                        onConfirm={() => void act(() => post(`/users/${user.id}/mfa/reset`), `Two-factor sign-in is off for ${user.username}.`)}
+                        onConfirm={() => act(() => post(`/users/${user.id}/mfa/reset`), `Two-factor sign-in is off for ${user.username}.`)}
                       />
                     ) : null}
                     {!user.builtin && user.id !== me?.id ? (
-                      <ConfirmButton label="Delete" question={`Delete ${user.username}? This cannot be undone.`} onConfirm={() => void act(() => del(`/users/${user.id}`), `Deleted ${user.username}.`)} />
+                      <ConfirmButton label="Delete" question={`Delete ${user.username}? This cannot be undone.`} onConfirm={() => act(() => del(`/users/${user.id}`), `Deleted ${user.username}.`)} />
                     ) : null}
                   </td>
                 </tr>
@@ -130,6 +131,9 @@ export function UsersPage() {
           onClose={() => setEditing(null)}
           onSaved={(saved, password) => {
             setEditing(null);
+            setActionError("");
+            // Editing yourself here changes the name in the sidebar too.
+            if (saved.id === me?.id) setUser(saved);
             setMessage(`Saved ${saved.username}.`);
             if (password) setTemporary({ username: saved.username, password });
             void reload();

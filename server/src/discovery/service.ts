@@ -216,13 +216,27 @@ export class DiscoveryService {
             `${count(snapshot.interfaces.length, "interface")}, ${count(snapshot.neighbors.length, "neighbor")}${result.isNew ? " (new)" : ""}.`,
         );
         if (network.crawl_neighbors && item.depth < network.crawl_depth) {
+          // Say why a neighbor is not followed, so an empty crawl is never a mystery.
+          const outside: string[] = [];
+          const excluded: string[] = [];
           for (const neighbor of snapshot.neighbors) {
             const ip = neighbor.remoteIp;
-            if (!ip || queued.has(ip) || exclusions.has(ip) || !crawlScope.has(ip)) continue;
+            if (!ip || queued.has(ip)) continue;
+            const label = `${neighbor.remoteName || ip} (${ip})`;
+            if (exclusions.has(ip)) {
+              excluded.push(label);
+              continue;
+            }
+            if (!crawlScope.has(ip)) {
+              outside.push(label);
+              continue;
+            }
             queued.add(ip);
             queue.push({ host: ip, depth: item.depth + 1 });
             log(`${address}: following ${neighbor.protocol.toUpperCase()} neighbor ${neighbor.remoteName || ip} at ${ip}.`);
           }
+          if (outside.length > 0) log(`${address}: not following ${count(outside.length, "neighbor")} outside the crawl scope: ${outside.join(", ")}.`);
+          if (excluded.length > 0) log(`${address}: not following ${count(excluded.length, "excluded neighbor")}: ${excluded.join(", ")}.`);
         }
       }
     };

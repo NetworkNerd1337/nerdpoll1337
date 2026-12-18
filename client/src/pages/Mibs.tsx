@@ -17,6 +17,7 @@ export function MibsPage() {
   const [busy, setBusy] = useState(false);
   const [lookup, setLookup] = useState("");
   const [answer, setAnswer] = useState("");
+  const [lookupError, setLookupError] = useState("");
   const [vendorFilter, setVendorFilter] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -47,6 +48,7 @@ export function MibsPage() {
   const translate = async (event: FormEvent) => {
     event.preventDefault();
     setAnswer("");
+    setLookupError("");
     const text = lookup.trim();
     try {
       if (/^\.?\d+(\.\d+)*$/.test(text)) {
@@ -57,12 +59,13 @@ export function MibsPage() {
         setAnswer(res.oid ? `${res.name} = ${res.oid}` : `No loaded MIB defines ${res.name}.`);
       }
     } catch (failure) {
-      setAnswer(errorText(failure));
+      setLookupError(errorText(failure));
     }
   };
 
   const remove = async (mib: Mib) => {
     setActionError("");
+    setMessage("");
     try {
       await del(`/mibs/${mib.id}`);
       setMessage(`Deleted ${mib.moduleName}.`);
@@ -101,6 +104,7 @@ export function MibsPage() {
               Translate
             </button>
           </form>
+          <Banner>{lookupError}</Banner>
           {answer ? <p className="mono gap-top">{answer}</p> : null}
         </section>
         <section className="card">
@@ -139,7 +143,7 @@ export function MibsPage() {
                   <th>Imports</th>
                   <th>Status</th>
                   <th>Imported</th>
-                  {isAdmin ? <th /> : null}
+                  <th />
                 </tr>
               </thead>
               <tbody>
@@ -158,14 +162,12 @@ export function MibsPage() {
                     <td className="small">
                       {relativeTime(mib.createdAt)} by {mib.importedBy}
                     </td>
-                    {isAdmin ? (
-                      <td className="actions">
-                        <a className="btn btn-small" href={`/api/mibs/${mib.id}/source`} target="_blank" rel="noreferrer">
-                          Source
-                        </a>
-                        <ConfirmButton label="Delete" question={`Delete ${mib.moduleName}?`} onConfirm={() => void remove(mib)} />
-                      </td>
-                    ) : null}
+                    <td className="actions">
+                      <a className="btn btn-small" href={`/api/mibs/${mib.id}/source`} target="_blank" rel="noreferrer">
+                        Source
+                      </a>
+                      {isAdmin ? <ConfirmButton label="Delete" question={`Delete ${mib.moduleName}?`} onConfirm={() => remove(mib)} /> : null}
+                    </td>
                   </tr>
                 ))}
               </tbody>

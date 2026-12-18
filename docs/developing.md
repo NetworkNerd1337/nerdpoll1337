@@ -9,6 +9,8 @@ How to run NerdPoll from source, run the checks, and change it safely.
 - [Repository layout](#repository-layout)
 - [Run it from source](#run-it-from-source)
 - [Checks](#checks)
+- [Functional gates](#functional-gates)
+- [The acceptance lab](#the-acceptance-lab)
 - [Continuous integration](#continuous-integration)
 - [Technology stack](#technology-stack)
 - [Install hygiene](#install-hygiene)
@@ -65,21 +67,37 @@ npm start
 | --- | --- |
 | `node scripts/check-supply-chain.mjs` | Workflow `uses:` lines are SHA-pinned. No `package.json` has an install hook. Every `package.json` and every direct dependency is on the allowlist. Each lockfile matches its manifest, and every package in it resolves from the npm registry with a sha512 hash and an allowed license. |
 | `node scripts/check-repo.mjs` | Relative Markdown links and anchors resolve, and `CHANGELOG.md` has `## Unreleased`. |
+| `node scripts/check-routes.mjs` | The route gate. Every route the server registers is in the route table in [HTTP API](api.md#routes), and every row there is a route. Every route is called by a server test that does more than expect a refusal. Every API call in `client/src` names a registered route. |
 | `npm run typecheck --prefix server` (and `client`) | TypeScript, strict. |
 | `npm run lint --prefix server` (and `client`) | oxlint. |
-| `npm test --prefix server` (and `client`) | Vitest. Discovery tests use synthetic devices; one suite runs net-snmp's own agent on `127.0.0.1`. |
+| `npm test --prefix server` (and `client`) | Vitest. Discovery tests use synthetic devices; one suite runs net-snmp's own agent on `127.0.0.1`. `server/test/routes.test.ts` calls every route in the API table as an anonymous caller and as a viewer, and checks that the server enforces its **Who**. |
 | `npm run build --prefix server` (and `client`) | The production build. |
 | `scripts/docker-smoke.sh <image>` | Runs a built image read-only as uid 1001: sign-in, the forced password change, an encrypted credential, a loopback SNMP scan, restart, and an unwritable data directory. |
 
-The two repository scripts use Node built-ins only and need no install.
+The three repository scripts use Node built-ins only and need no install.
 
 Tests never touch a real network or cloud account. They use the documentation ranges (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`), `example.com` names, and placeholder credentials.
+
+## Functional gates
+
+What is built is shown to work before anything is added.
+
+- **Checks green first.** No feature work starts while a check fails, or while a row of the [acceptance checklist](acceptance.md) is known to fail.
+- **Routes.** A new route goes into the route table in [HTTP API](api.md#routes) with who may call it, and gets a server test of what it does. `check-routes.mjs` and `routes.test.ts` fail the build otherwise.
+- **Bug fixes.** Each fix comes with a test that fails without it, or, when only a browser can show the bug, a row in the acceptance checklist.
+- **Pages.** A change to a page walks that page's rows of the [acceptance checklist](acceptance.md) in the lab and lists the row IDs in the pull request. A new feature adds its rows.
+- **Docs are claims.** When the docs and the app disagree, the change fixes whichever is wrong.
+- **Next phase.** The hyperscaler collectors wait until the browser gate runs in CI: the checklist's **browser** rows as an automated browser test against the lab. That test needs a browser-test dependency, which needs approval first; see [Technology stack](#technology-stack).
+
+## The acceptance lab
+
+`npm run lab --prefix server` runs the real app with synthetic devices behind the SNMP seam, on `127.0.0.1:8795`. It sends nothing on the network. Silent addresses wait out the SNMP timeout, as on a real network, so a scan of a `/24` takes about 15 seconds: long enough to watch it and cancel it. Build the client first (`npm run build --prefix client`). The sign-in, community, and targets are in [The lab](acceptance.md#the-lab).
 
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every pull request and every push to `main`.
 
-- **repo checks** runs both repository scripts.
+- **repo checks** runs the three repository scripts.
 - **server / client (node 22, node 24)** run `npm ci`, `npm audit signatures`, `npm audit --omit=dev --audit-level=high`, typecheck, lint, test, and build.
 - **docker image** builds the image and runs `scripts/docker-smoke.sh`.
 - **verify** passes only when every job it `needs` succeeded. The branch ruleset requires this one check by name, so a new job goes into its `needs` list and the required check never changes.

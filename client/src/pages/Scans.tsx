@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { Banner, Empty, PageHead, Pager, StatusPill } from "../components/ui";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { Banner, ConfirmButton, Empty, PageHead, Pager, StatusPill, useBusy } from "../components/ui";
 import { errorText, get, post, query } from "../lib/api";
 import { dateTime, relativeTime } from "../lib/format";
 import { useSession } from "../lib/session";
@@ -11,7 +11,7 @@ function Progress({ run }: { run: ScanRun }) {
   const percent = run.hostsTotal ? Math.round((run.hostsDone / run.hostsTotal) * 100) : 0;
   return (
     <div className="row small">
-      <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+      <div className="progress" role="progressbar" aria-label="Scan progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
         <div style={{ width: `${percent}%` }} />
       </div>
       <span className="muted">
@@ -24,13 +24,16 @@ function Progress({ run }: { run: ScanRun }) {
 export function ScansPage() {
   const [page, setPage] = useState(1);
   const [networkId, setNetworkId] = useState("");
-  const pageSize = 25;
+  const [pageSize, setPageSize] = useState(25);
+  const { isAdmin } = useSession();
   const { data, error } = useLoad(
     () => get<{ items: ScanRun[]; total: number; page: number; pageSize: number }>(`/scans${query({ page, pageSize, networkId })}`),
-    [page, networkId],
+    [page, pageSize, networkId],
     4000,
   );
   const networks = useLoad(() => get<{ items: Network[] }>("/networks"), []);
+  const settings = useLoad(() => get<{ settings: Settings }>("/settings"), []);
+  const canScan = isAdmin || settings.data?.settings.allowUserScans === true;
   return (
     <>
       <PageHead title="Scans" lead="Every scan, on demand or scheduled. Open one for its progress and log.">
@@ -43,10 +46,11 @@ export function ScansPage() {
           ))}
         </select>
       </PageHead>
-      <Banner>{error}</Banner>
+      <Banner>{error || networks.error}</Banner>
       <section className="card">
+        {!data && !error ? <Empty>Loading scans…</Empty> : null}
         {data && data.items.length === 0 ? (
-          <Empty>No scans yet. Start one from the Networks page.</Empty>
+          <Empty>{canScan ? "No scans yet. Start one from the Networks page." : "No scans yet. An administrator starts scans from the Networks page."}</Empty>
         ) : (
           <div className="table-wrap">
             <table>
@@ -83,7 +87,19 @@ export function ScansPage() {
             </table>
           </div>
         )}
-        {data ? <Pager page={data.page} pages={Math.ceil(data.total / pageSize)} total={data.total} pageSize={pageSize} onPage={setPage} /> : null}
+        {data ? (
+          <Pager
+            page={data.page}
+            pages={Math.ceil(data.total / pageSize)}
+            total={data.total}
+            pageSize={pageSize}
+            onPage={setPage}
+            onPageSize={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+          />
+        ) : null}
       </section>
     </>
   );
@@ -91,42 +107,55 @@ export function ScansPage() {
 
 export function ScanDetailPage() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const { isAdmin } = useSession();
   const settings = useLoad(() => get<{ settings: Settings }>("/settings"), []);
   const { data, error, reload } = useLoad(() => get<{ run: ScanRun; log: string }>(`/scans/${id}`), [id], 2000);
   const [actionError, setActionError] = useState("");
+  const { busy, run: once } = useBusy();
   const canControl = isAdmin || settings.data?.settings.allowUserScans === true;
   if (error && !data) return <Banner>{error}</Banner>;
-  if (!data) return <p className="muted">Loading…</p>;
+  if (!data) return <Empty>Loading scan…</Empty>;
   const { run, log } = data;
   const active = run.status === "running" || run.status === "queued";
 
-  const act = async (path: string) => {
+  const cancel = async () => {
     setActionError("");
     try {
-      await post(path);
+      await post(`/scans/${run.id}/cancel`);
       await reload();
     } catch (failure) {
       setActionError(errorText(failure));
     }
   };
 
+  // Starts a new run of the same network and opens it. The answer is the new
+  // run, or the one already in progress for that network.
+  const again = () =>
+    once(async () => {
+      setActionError("");
+      try {
+        const result = await post<{ run: ScanRun; alreadyRunning: boolean }>(`/networks/${run.networkId}/scan`);
+        navigate(`/scans/${result.run.id}`);
+      } catch (failure) {
+        setActionError(errorText(failure));
+      }
+    });
+
   return (
     <>
       <PageHead title={`Scan of ${run.networkName}`} lead={`Run ${run.id} · ${run.trigger === "schedule" ? "scheduled" : `started by ${run.requestedBy}`}`}>
         <StatusPill status={run.status} />
         {canControl && active ? (
-          <button type="button" className="btn btn-danger" onClick={() => void act(`/scans/${run.id}/cancel`)}>
-            Cancel scan
-          </button>
+          <ConfirmButton label="Cancel scan" className="btn btn-danger" question={`Cancel this scan of ${run.networkName}? Devices it already found are kept.`} onConfirm={cancel} />
         ) : null}
         {canControl && !active ? (
-          <button type="button" className="btn btn-primary" onClick={() => void act(`/networks/${run.networkId}/scan`)}>
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void again()}>
             Scan again
           </button>
         ) : null}
       </PageHead>
-      <Banner>{actionError}</Banner>
+      <Banner>{actionError || error}</Banner>
       {run.error && run.status === "failed" ? <Banner>{run.error}</Banner> : null}
       <div className="stats">
         <div className="stat">

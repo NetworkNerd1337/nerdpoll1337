@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill } from "../components/ui";
+import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill, useBusy } from "../components/ui";
 import { del, errorText, get, post, put } from "../lib/api";
 import { every, KIND_LABEL, relativeTime } from "../lib/format";
 import { useSession } from "../lib/session";
@@ -46,9 +46,11 @@ export function NetworksPage() {
   const [message, setMessage] = useState("");
   const [actionError, setActionError] = useState("");
   const canScan = isAdmin || settings.data?.settings.allowUserScans === true;
+  const scanning = useBusy();
 
   const scan = async (network: Network) => {
     setActionError("");
+    setMessage("");
     try {
       const res = await post<{ run: ScanRun; alreadyRunning: boolean }>(`/networks/${network.id}/scan`);
       navigate(`/scans/${res.run.id}`);
@@ -59,6 +61,7 @@ export function NetworksPage() {
 
   const remove = async (network: Network) => {
     setActionError("");
+    setMessage("");
     try {
       await del(`/networks/${network.id}`);
       setMessage(`Deleted ${network.name}. Its devices stay in the inventory.`);
@@ -130,7 +133,7 @@ export function NetworksPage() {
                     </td>
                     <td className="actions">
                       {canScan ? (
-                        <button type="button" className="btn btn-small btn-primary" onClick={() => void scan(network)}>
+                        <button type="button" className="btn btn-small btn-primary" disabled={scanning.busy} onClick={() => void scanning.run(() => scan(network))}>
                           Scan now
                         </button>
                       ) : null}
@@ -142,7 +145,7 @@ export function NetworksPage() {
                           <ConfirmButton
                             label="Delete"
                             question={`Delete the network ${network.name}? Discovered devices stay in the inventory.`}
-                            onConfirm={() => void remove(network)}
+                            onConfirm={() => remove(network)}
                           />
                         </>
                       ) : null}

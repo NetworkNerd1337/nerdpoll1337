@@ -125,6 +125,7 @@ The first SSH connection to a device records its host key (`SHA256:...`), shown 
 - **Hops from the targets** (1 to 5, default 2): how far from the original targets the crawl may go.
 - **Crawl scope**: the blocks a neighbor's address must be in. Left empty, the scope is the private ranges only (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`), so a neighbor's public or IPv6 address is not followed unless you add it (IPv6 as single addresses).
 - Exclusions always win, and an address is never probed twice in one scan.
+- The scan log says which neighbors were followed, and names those that were not because they are outside the crawl scope or excluded.
 
 The log says which neighbor led to each new address, for example `following LLDP neighbor dist1.example.com at 192.0.2.11.`
 
@@ -149,7 +150,7 @@ NerdPoll checks for due networks every 30 seconds. A due network that is already
 3. With the first credential that answers, NerdPoll reads the system group, the interface, address, and ENTITY tables, and the LLDP and CDP neighbor tables. A table that times out is skipped, and the rest is kept.
 4. If the network asks for it, SSH adds CDP and LLDP neighbors.
 5. NerdPoll matches the answer to a device it already knows: by address, else by serial number and sysObjectID, else by sysName and sysObjectID (unless the name is a factory default such as `switch` or `router`). A device that answers on two addresses in one scan is stored once, and the log says `same device as`.
-6. With the crawl on, neighbors inside the crawl scope join the queue.
+6. With the crawl on, neighbors inside the crawl scope join the queue. Neighbors outside it, or excluded, are named in the log and skipped.
 7. When every address is done, each known device of this network whose address was probed and that did not answer is marked **unreachable**. It keeps its last data. A device whose address is no longer in the targets is left as it was.
 8. If a NerdGram connection sends after each scan, the network's diagram is sent. See [Sending diagrams to NerdGram](nerdgram.md).
 

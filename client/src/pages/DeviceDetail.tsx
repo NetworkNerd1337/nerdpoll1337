@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill } from "../components/ui";
+import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill, useBusy } from "../components/ui";
 import { del, errorText, get, patch, post } from "../lib/api";
 import { dateTime, duration, relativeTime, speed } from "../lib/format";
 import { useSession } from "../lib/session";
@@ -20,12 +20,13 @@ export function DeviceDetailPage() {
   const [onlyActive, setOnlyActive] = useState(false);
 
   if (error && !data) return <Banner>{error}</Banner>;
-  if (!data) return <p className="muted">Loading…</p>;
+  if (!data) return <Empty>Loading device…</Empty>;
   const { device, interfaces, neighbors } = data;
   const shown = onlyActive ? interfaces.filter((item) => item.operStatus === "up" || item.ipv4.length > 0) : interfaces;
 
   const run = async (action: () => Promise<unknown>, done: string) => {
     setActionError("");
+    setMessage("");
     try {
       await action();
       setMessage(done);
@@ -56,16 +57,22 @@ export function DeviceDetailPage() {
               label="Delete"
               className="btn btn-danger"
               question={`Delete ${device.name}? It comes back if a later scan finds it again.`}
-              onConfirm={() => void run(async () => {
-                await del(`/devices/${device.id}`);
-                navigate("/devices");
-              }, "Deleted.")}
+              onConfirm={async () => {
+                // Not through run(): it would reload this page, which no longer exists.
+                setActionError("");
+                try {
+                  await del(`/devices/${device.id}`);
+                  navigate("/devices");
+                } catch (failure) {
+                  setActionError(errorText(failure));
+                }
+              }}
             />
           </>
         ) : null}
       </PageHead>
+      <Banner>{actionError || error}</Banner>
       <Banner kind="ok">{message}</Banner>
-      <Banner>{actionError}</Banner>
 
       <div className="grid-2">
         <section className="card">
@@ -127,7 +134,7 @@ export function DeviceDetailPage() {
                     label="Forget host key"
                     className="btn btn-small gap-top"
                     question="Forget the stored SSH host key? The next SSH connection will trust whatever key the device presents."
-                    onConfirm={() => void run(() => post(`/devices/${device.id}/clear-host-key`), "The host key was cleared.")}
+                    onConfirm={() => run(() => post(`/devices/${device.id}/clear-host-key`), "The host key was cleared.")}
                   />
                 </div>
               ) : null}
@@ -208,7 +215,7 @@ export function DeviceDetailPage() {
                 <tr key={item.ifIndex}>
                   <td className="muted">{item.ifIndex}</td>
                   <td>{item.name}</td>
-                  <td className="small">{item.alias || (item.descr !== item.name ? item.descr : "")}</td>
+                  <td className="small">{item.alias || (item.descr !== item.name ? item.descr : "") || "—"}</td>
                   <td>
                     <StatusPill status={item.adminStatus === "down" ? "disabled" : item.operStatus} />
                   </td>
@@ -231,14 +238,18 @@ function EditDevice({ device, onClose, onSaved }: { device: Device; onClose: () 
   const [role, setRole] = useState(device.role);
   const [site, setSite] = useState(device.site);
   const [error, setError] = useState("");
-  const submit = async (event: FormEvent) => {
+  const { busy, run } = useBusy();
+  const submit = (event: FormEvent) => {
     event.preventDefault();
-    try {
-      await patch(`/devices/${device.id}`, { role, site });
-      onSaved();
-    } catch (failure) {
-      setError(errorText(failure));
-    }
+    void run(async () => {
+      setError("");
+      try {
+        await patch(`/devices/${device.id}`, { role, site });
+        onSaved();
+      } catch (failure) {
+        setError(errorText(failure));
+      }
+    });
   };
   return (
     <Modal title={`Edit ${device.name}`} onClose={onClose}>
@@ -261,7 +272,7 @@ function EditDevice({ device, onClose, onSaved }: { device: Device; onClose: () 
           <button type="button" className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="btn btn-primary">
+          <button type="submit" className="btn btn-primary" disabled={busy}>
             Save
           </button>
         </div>

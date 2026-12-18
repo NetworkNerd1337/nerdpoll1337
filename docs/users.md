@@ -25,7 +25,7 @@ There are two roles. The app calls them **Administrator** and **Viewer**.
 | --- | --- | --- |
 | Dashboard, devices, device details, CSV export | Yes | Yes |
 | Networks, scans and their logs | Yes | View |
-| Start and cancel scans | Yes | Only if **Settings** allows it |
+| Start and cancel scans | Yes | Only if **Settings & NerdGram** allows it |
 | Credentials | Yes | Names and kinds only, never a secret |
 | MIBs: browse, OID lookup | Yes | Yes |
 | MIBs: import and delete | Yes | No |

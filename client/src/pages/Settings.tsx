@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill } from "../components/ui";
+import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill, useBusy } from "../components/ui";
 import { del, errorText, get, post, put } from "../lib/api";
 import { relativeTime } from "../lib/format";
 import type { Consumer, Network, Settings, SyncResult } from "../lib/types";
@@ -10,7 +10,7 @@ const VIEW_LABEL: Record<Consumer["view"], string> = { l2: "Layer 2 (links)", l3
 export function SettingsPage() {
   return (
     <>
-      <PageHead title="Settings" lead="Where NerdPoll sends what it discovers, and how scans behave." />
+      <PageHead title="Settings & NerdGram" lead="Where NerdPoll sends what it discovers, and how scans behave." />
       <ConsumersCard />
       <AppSettingsCard />
     </>
@@ -61,9 +61,11 @@ function ConsumersCard() {
   };
 
   const remove = async (consumer: Consumer) => {
+    setMessage(null);
+    setResults([]);
     try {
       await del(`/nerdgram/${consumer.id}`);
-      setMessage({ kind: "ok", text: `Removed ${consumer.name}.` });
+      setMessage({ kind: "ok", text: `Deleted ${consumer.name}.` });
       await reload();
     } catch (failure) {
       setMessage({ kind: "error", text: errorText(failure) });
@@ -158,7 +160,7 @@ function ConsumersCard() {
                       <button type="button" className="btn btn-small" onClick={() => setEditing(consumer)}>
                         Edit
                       </button>
-                      <ConfirmButton label="Remove" question={`Remove the connection ${consumer.name}? Diagrams already in NerdGram stay.`} onConfirm={() => void remove(consumer)} />
+                      <ConfirmButton label="Delete" question={`Delete the connection ${consumer.name}? Diagrams already in NerdGram stay.`} onConfirm={() => remove(consumer)} />
                     </td>
                   </tr>
                 ))}
@@ -241,7 +243,7 @@ function ConsumerForm({ consumer, onClose, onSaved }: { consumer: Consumer | nul
             </Field>
           </div>
           <Field label="Folder in NerdGram" hint="Each network becomes Folder/Network name.mmd.">
-            <input value={folder} onChange={(event) => setFolder(event.target.value)} maxLength={200} pattern="[A-Za-z0-9 _./\-]*" />
+            <input value={folder} onChange={(event) => setFolder(event.target.value)} maxLength={200} pattern="[A-Za-z0-9 _.\/\-]*" />
           </Field>
           <Field label="Diagram view">
             <select value={view} onChange={(event) => setView(event.target.value as Consumer["view"])}>
@@ -282,18 +284,27 @@ function AppSettingsCard() {
   useEffect(() => {
     if (data) setForm(data.settings);
   }, [data]);
-  if (!form) return <Banner>{error}</Banner>;
-  const submit = async (event: FormEvent) => {
+  const { busy, run } = useBusy();
+  if (!form)
+    return (
+      <section className="card">
+        <h2>Scanning</h2>
+        {error ? <Banner>{error}</Banner> : <Empty>Loading settings…</Empty>}
+      </section>
+    );
+  const submit = (event: FormEvent) => {
     event.preventDefault();
-    setMessage("");
-    setSaveError("");
-    try {
-      const res = await put<{ settings: Settings }>("/settings", form);
-      setForm(res.settings);
-      setMessage("Saved.");
-    } catch (failure) {
-      setSaveError(errorText(failure));
-    }
+    void run(async () => {
+      setMessage("");
+      setSaveError("");
+      try {
+        const res = await put<{ settings: Settings }>("/settings", form);
+        setForm(res.settings);
+        setMessage("Saved settings.");
+      } catch (failure) {
+        setSaveError(errorText(failure));
+      }
+    });
   };
   return (
     <section className="card">
@@ -314,7 +325,7 @@ function AppSettingsCard() {
           </label>
         </div>
         <div className="form-actions">
-          <button type="submit" className="btn btn-primary">
+          <button type="submit" className="btn btn-primary" disabled={busy}>
             Save settings
           </button>
         </div>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { get, query } from "../lib/api";
-import { relativeTime } from "../lib/format";
+import { dateTime, relativeTime } from "../lib/format";
 import type { DevicePage, Network } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 import { Banner, Empty, Pager, StatusPill } from "./ui";
@@ -127,7 +127,7 @@ export function DeviceTable({ initialPageSize = 25, showExport = false }: { init
                 </td>
                 <td>{device.model || device.sysObjectName || "—"}</td>
                 <td>{device.networkName || "—"}</td>
-                <td title={device.lastSeenAt}>{relativeTime(device.lastSeenAt)}</td>
+                <td title={dateTime(device.lastSeenAt)}>{relativeTime(device.lastSeenAt)}</td>
               </tr>
             ))}
           </tbody>

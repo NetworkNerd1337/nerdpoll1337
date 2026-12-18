@@ -240,11 +240,29 @@ export class MibService {
     }
   }
 
-  /** The numeric OID for a name, such as `IF-MIB::ifName` or `sysName`. */
+  /**
+   * The numeric OID for a name: `IF-MIB::ifName`, a bare `ifName` (looked up in
+   * every loaded module), or either with an instance suffix such as `sysName.0`.
+   */
   resolveName(name: string): string | null {
+    const match = /^(.*?)((?:\.\d+)*)$/.exec(name.trim());
+    const base = match?.[1] ?? "";
+    const suffix = match?.[2] ?? "";
+    if (!base) return null;
+    const exact = this.lookupName(base);
+    if (exact) return exact + suffix;
+    if (base.includes("::")) return null;
+    for (const module of this.moduleNames()) {
+      const found = this.lookupName(`${module}::${base}`);
+      if (found) return found + suffix;
+    }
+    return null;
+  }
+
+  private lookupName(name: string): string | null {
     try {
-      const value = this.#store.translate(name.trim(), snmp.OidFormat.oid) as string | undefined;
-      return value ?? null;
+      const value = this.#store.translate(name, snmp.OidFormat.oid) as string | undefined;
+      return value || null;
     } catch {
       return null;
     }

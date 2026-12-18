@@ -1,4 +1,4 @@
-import { Fragment, useState, type FormEvent } from "react";
+import { Fragment, useId, useState, type FormEvent } from "react";
 import { Banner, ConfirmButton, Empty, Field, Modal, PageHead } from "../components/ui";
 import { del, errorText, get, post, put } from "../lib/api";
 import { KIND_LABEL, relativeTime } from "../lib/format";
@@ -20,6 +20,7 @@ export function CredentialsPage() {
 
   const remove = async (credential: Credential) => {
     setActionError("");
+    setMessage("");
     try {
       await del(`/credentials/${credential.id}`);
       setMessage(`Deleted ${credential.name}.`);
@@ -107,7 +108,7 @@ export function CredentialsPage() {
                         <button type="button" className="btn btn-small" onClick={() => setEditing(credential)}>
                           Edit
                         </button>
-                        <ConfirmButton label="Delete" question={`Delete the credential ${credential.name}?`} onConfirm={() => void remove(credential)} />
+                        <ConfirmButton label="Delete" question={`Delete the credential ${credential.name}?`} onConfirm={() => remove(credential)} />
                       </td>
                     ) : null}
                   </tr>
@@ -155,19 +156,24 @@ function SecretInput({
   multiline?: boolean;
 }) {
   const placeholder = stored && !cleared ? "Stored. Leave empty to keep it." : "";
+  const id = useId();
+  // Not <Field>: the "remove" checkbox has its own label, and a label must not
+  // sit inside another label.
   return (
-    <Field label={label} hint={hint}>
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
       {multiline ? (
-        <textarea value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} autoComplete="off" spellCheck={false} />
+        <textarea id={id} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} autoComplete="off" spellCheck={false} />
       ) : (
-        <input type="password" value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} autoComplete="new-password" />
+        <input id={id} type="password" value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} autoComplete="new-password" />
       )}
+      {hint ? <small>{hint}</small> : null}
       {stored && onClear ? (
         <label className="check small">
           <input type="checkbox" checked={cleared} onChange={(event) => onClear(event.target.checked)} /> Remove the stored value
         </label>
       ) : null}
-    </Field>
+    </div>
   );
 }
 

@@ -14,7 +14,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "oxlint src test",
     "start": "node --disable-warning=ExperimentalWarning dist/index.js",
-    "test": "vitest run"
+    "test": "vitest run",
+    "lab": "tsx --disable-warning=ExperimentalWarning test/lab.ts"
   },
   "dependencies": {
     "express": "^5.3.0",

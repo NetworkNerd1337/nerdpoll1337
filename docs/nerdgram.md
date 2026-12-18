@@ -50,12 +50,12 @@ You can add more than one connection, for example a production NerdGram and a te
 
 ## 3. Test and send
 
-![The Settings page: a NerdGram connection with Test, Sync now, Edit, and Remove.](images/settings.png)
+![The Settings page: a NerdGram connection with Test, Sync now, Edit, and Delete.](images/settings.png)
 
 - **Test** calls NerdGram's `whoami` with the token and reports the token's name and scope, for example `Connected as token "nerdpoll" with read-write scope.` A read-only token is reported as such and cannot send.
 - **Sync now** sends every network, or the one network chosen in **Sync sends**. Each network's result is listed with its path in NerdGram: `Sent 9 devices.`, `Skipped: no devices discovered yet.`, or the error.
 - The connection shows when it last sent and whether that was `ok`, `partial` (some networks failed), or `failed`. The dashboard shows the same.
-- **Remove** deletes the connection. Diagrams already in NerdGram stay.
+- **Delete** deletes the connection after you confirm. Diagrams already in NerdGram stay.
 
 With **Send a network's diagram after each completed scan** on, a scan that finishes as `completed` sends its network to every enabled connection. A failed or cancelled scan sends nothing. A failed send is logged and shown on the connection. It never fails the scan.
 

@@ -89,7 +89,7 @@ The scan completes and its log ends with `Done: 0 devices answered, 0 new.` Addr
 ### Some devices are missing
 
 - **Same device at two addresses.** NerdPoll records each device once, by its management address, then by serial number and sysObjectID, then by sysName and sysObjectID. The log says `same device as ..., already polled at ...`.
-- **Neighbors not followed.** Crawling is off by default, stays inside the **Crawl scope** (private ranges when empty), stops at the **Crawl depth**, and never enters an exclusion. A neighbor that reports no management address cannot be followed.
+- **Neighbors not followed.** Crawling is off by default, stays inside the **Crawl scope** (private ranges when empty), stops after **Hops from the targets**, and never enters an exclusion. A neighbor that reports no management address cannot be followed. The scan log names each neighbor it skipped and why: `not following 2 neighbors outside the crawl scope: ...` or `not following 1 excluded neighbor: ...`. Add the block to **Crawl scope** to follow them.
 - **Too many addresses.** `The targets add up to ... addresses. One network can scan at most 65536.` Split the targets into more networks.
 - **Unreachable.** A known device that did not answer is marked **unreachable**, not removed, and only when its address was part of this scan.
 
@@ -102,6 +102,8 @@ The scan completes and its log ends with `Done: 0 devices answered, 0 new.` Addr
 | `<name>: the name did not resolve.` | A host-name target did not resolve to an IPv4 address on the NerdPoll machine. Check DNS there (in Docker, inside the container). |
 | `Scan failed: ... The network has no SNMP credential. Add one to the network first.` | Edit the network and select at least one SNMP credential. |
 | `Scan failed: ... A stored secret cannot be decrypted with the current secret key. ...` | The encryption key changed. See [The encryption key](data-and-backups.md#the-encryption-key). |
+| `<address>: not following <n> neighbors outside the crawl scope: ...` | The device reported neighbors whose addresses are outside **Crawl scope**. Add their block to the scope to follow them. |
+| `<address>: not following <n> excluded neighbors: ...` | The neighbors' addresses are in the network's exclusions. Exclusions always win. |
 | `NerdPoll stopped while this scan was running.` | NerdPoll was stopped or restarted during the scan. Run it again. |
 | `NerdPoll is shutting down.` | A queued scan was cancelled because NerdPoll stopped. |
 | `The network was deleted.` | The network was deleted before its queued scan started. |
@@ -120,10 +122,10 @@ SSH runs only when the network's **SSH neighbor collection** asks for it: **When
 
 ### A scan waits or does not start
 
-- **Queued.** At most **Scans at the same time** (2 by default) run at once; others wait. Raise it in **Settings**, up to 8.
+- **Queued.** At most **Scans at the same time** (2 by default) run at once; others wait. Raise it in **Settings & NerdGram**, up to 8.
 - **Already running.** Starting a network that is already scanning shows that run instead of starting a second.
 - **Scheduled scans do not run.** Check that the network's schedule is on and has a next run time, and that `NERDPOLL_SCHEDULER` is not `off`. The scheduler checks every 30 seconds.
-- **`Starting a scan needs an administrator.`** Viewers can start and cancel scans only when an administrator turns on **Let viewers (non-admin users) start and cancel scans** in **Settings**.
+- **`Starting a scan needs an administrator.`** Viewers can start and cancel scans only when an administrator turns on **Let viewers (non-admin users) start and cancel scans** in **Settings & NerdGram**.
 
 ## Credentials
 

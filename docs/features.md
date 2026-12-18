@@ -155,13 +155,13 @@ A scan's status is one of:
 
 ### Scan details
 
-Open a scan for its counters (**Addresses probed**, **Devices answered**, **New devices**) and its log. While it runs, the log updates every 2 seconds, and **Cancel scan** stops it. When it is done, **Scan again** starts a new one.
+Open a scan for its counters (**Addresses probed**, **Devices answered**, **New devices**) and its log. While it runs, the log updates every 2 seconds, and **Cancel scan** stops it after you confirm. Devices it already found are kept. When it is done, **Scan again** starts a new scan of the same network and opens its page.
 
 ![A finished scan's page: counters and the log.](images/scan-detail.png)
 
-The log names each device that answered, with its platform and how many interfaces and neighbors it has. It also lists names that did not resolve, credentials that failed for a reason other than silence, SSH results, neighbors followed by the crawl, and devices marked unreachable. It never contains a secret.
+The log names each device that answered, with its platform and how many interfaces and neighbors it has. It also lists names that did not resolve, credentials that failed for a reason other than silence, SSH results, neighbors followed by the crawl, neighbors the crawl did not follow because they are outside its scope or excluded, and devices marked unreachable. It never contains a secret.
 
-Administrators can always start and cancel scans. Viewers can when **Settings** allows it.
+Administrators can always start and cancel scans. Viewers can when **Settings & NerdGram** allows it.
 
 ## Credentials
 
@@ -185,9 +185,9 @@ Viewers see each credential's name, kind, and description, never the details. Se
 
 ![The MIBs & vendors page: OID lookup, loaded modules, an imported product MIB, and the vendor table.](images/mibs.png)
 
-- **OID lookup**: type an OID (`1.3.6.1.2.1.31.1.1.1.1`) or a name (`IF-MIB::ifName`) and choose **Translate**.
+- **OID lookup**: type an OID (`1.3.6.1.2.1.31.1.1.1.1`) or a name (`ifName`, `sysName.0`, or `IF-MIB::ifName`) and choose **Translate**. A name without its module is looked up in every loaded module.
 - **Loaded modules**: the built-in standard MIBs and every MIB you imported.
-- **Imported MIBs**: each imported module with its file, object count, the modules it imports, its status, and who imported it when. **Source** shows the file. Administrators can **Import MIB files** (several at once) and **Delete**.
+- **Imported MIBs**: each imported module with its file, object count, the modules it imports, its status, and who imported it when. Anyone signed in can open **Source** to see the file. Administrators can **Import MIB files** (several at once) and **Delete**.
 - **Vendor identification**: the IANA enterprise numbers NerdPoll knows, with a **Filter**.
 
 See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-platform).
@@ -196,11 +196,11 @@ See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-
 
 **Settings & NerdGram** is for administrators. It has two cards.
 
-![The Settings page: a NerdGram connection with Test, Sync now, Edit, and Remove, and the Scanning settings.](images/settings.png)
+![The Settings page: a NerdGram connection with Test, Sync now, Edit, and Delete, and the Scanning settings.](images/settings.png)
 
 **NerdGram connections**: where NerdPoll sends diagrams.
 
-- **Add NerdGram**, then **Edit**, **Test**, **Sync now**, and **Remove** on each connection.
+- **Add NerdGram**, then **Test**, **Sync now**, **Edit**, and **Delete** on each connection. **Delete** asks first; diagrams already in NerdGram stay.
 - **Sync sends** chooses whether **Sync now** sends every network or one.
 - Pills show when a connection is **Off**, sends **Auto sync after scans**, or has **No token**.
 - After a sync, each network's result is listed with the path it was written to in NerdGram.
@@ -257,7 +257,7 @@ Open **Profile** from your name at the bottom of the menu.
 | --- | --- | --- |
 | Dashboard, devices, device details, CSV export | Yes | Yes |
 | Networks and scans, with their logs | Yes | View |
-| Start and cancel scans | Yes | Only if **Settings** allows it |
+| Start and cancel scans | Yes | Only if **Settings & NerdGram** allows it |
 | Credentials | Yes | Names and kinds only |
 | MIBs: lookup and browse | Yes | Yes |
 | MIBs: import and delete | Yes | No |

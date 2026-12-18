@@ -66,7 +66,7 @@ A script cannot read codes from a phone, so this is mainly for tools that ask a 
 
 ### A script account
 
-For a script, create its own user with the viewer role (`"role":"user"` in the API) when it only reads, and give it a long random password that it reads from a file or a secret store, not from the command line. Viewers can also start and cancel scans when **Settings** allows it. Use an administrator account only when the script must change configuration.
+For a script, create its own user with the viewer role (`"role":"user"` in the API) when it only reads, and give it a long random password that it reads from a file or a secret store, not from the command line. Viewers can also start and cancel scans when **Settings & NerdGram** allows it. Use an administrator account only when the script must change configuration.
 
 ## Examples
 
@@ -116,7 +116,7 @@ curl -s -b nerdpoll.cookies 'http://127.0.0.1:8790/api/mibs/translate?oid=1.3.6.
 curl -s -b nerdpoll.cookies 'http://127.0.0.1:8790/api/mibs/translate?name=SNMPv2-MIB::sysName'
 ```
 
-The answers are `{"oid":"1.3.6.1.2.1.1.5.0","name":"SNMPv2-MIB::sysName.0"}` and `{"name":"SNMPv2-MIB::sysName","oid":"1.3.6.1.2.1.1.5"}`. A name needs its module, as in the web app; when nothing matches, `name` or `oid` is `null`.
+The answers are `{"oid":"1.3.6.1.2.1.1.5.0","name":"SNMPv2-MIB::sysName.0"}` and `{"name":"SNMPv2-MIB::sysName","oid":"1.3.6.1.2.1.1.5"}`. A name can leave out its module (`?name=sysName`) and can end in an instance (`?name=sysName.0` gives `1.3.6.1.2.1.1.5.0`). When nothing matches, `name` or `oid` is `null`.
 
 Send one network to a NerdGram connection now (administrators):
 
@@ -163,7 +163,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 
 ## Routes
 
-**Who** is who may call the route: *anyone* (no sign-in), *user* (any signed-in user), *admin*, or *scan* (administrators, and viewers when **Settings** allows them to scan).
+**Who** is who may call the route: *anyone* (no sign-in), *user* (any signed-in user), *admin*, or *scan* (administrators, and viewers when **Settings & NerdGram** allows them to scan).
 
 | Method and path | Who | What it does |
 | --- | --- | --- |
@@ -171,7 +171,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/about` | user | Version, git commit, and install type. |
 | `POST /api/auth/login` | anyone | `{username, password}`. Starts a session, or asks for a code. |
 | `POST /api/auth/mfa` | anyone | `{code}`: a six-digit code or a recovery code, after `login`. |
-| `POST /api/auth/logout` | user | Ends this session. |
+| `POST /api/auth/logout` | anyone | Ends this session, if there is one, and any half-finished two-factor sign-in. |
 | `GET /api/auth/me` | user | The signed-in user. |
 | `GET /api/profile` | user | Your profile. |
 | `PUT /api/profile` | user | Change your name, user name, email, phone, or notes. |

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ProfileFields, type ProfileForm } from "../components/ProfileFields";
-import { Banner, Empty, Field, PageHead } from "../components/ui";
+import { Banner, ConfirmButton, Empty, Field, PageHead, useBusy } from "../components/ui";
 import { errorText, get, post, put } from "../lib/api";
 import { dateTime, relativeTime } from "../lib/format";
 import { qrDataUrl } from "../lib/qr";
@@ -11,16 +11,33 @@ import { useLoad } from "../lib/useLoad";
 export function ProfilePage() {
   const { user, setUser } = useSession();
   const profile = useLoad(() => get<{ user: User; recoveryCodesLeft: number }>("/profile"), []);
+  // A password change and turning on two-factor sign-in both sign out the
+  // other sessions on the server. Bumping this key reloads the sessions list.
+  const [sessionsKey, setSessionsKey] = useState(0);
+  const sessionsChanged = () => setSessionsKey((key) => key + 1);
   if (!user) return null;
   return (
     <>
       <PageHead title="Your profile" lead={`Signed in as ${user.username} · ${user.role === "admin" ? "Administrator" : "Viewer"}`} />
       <DetailsCard user={user} onSaved={setUser} />
       <div className="grid-2 gap-top">
-        <PasswordCard onSaved={setUser} />
-        <MfaCard user={user} recoveryCodesLeft={profile.data?.recoveryCodesLeft ?? 0} onChanged={(next) => { setUser(next); void profile.reload(); }} />
+        <PasswordCard
+          onSaved={(next) => {
+            setUser(next);
+            sessionsChanged();
+          }}
+        />
+        <MfaCard
+          user={user}
+          recoveryCodesLeft={profile.data?.recoveryCodesLeft}
+          onChanged={(next) => {
+            setUser(next);
+            void profile.reload();
+            sessionsChanged();
+          }}
+        />
       </div>
-      <SessionsCard />
+      <SessionsCard key={sessionsKey} />
     </>
   );
 }
@@ -29,6 +46,7 @@ function DetailsCard({ user, onSaved }: { user: User; onSaved: (user: User) => v
   const [form, setForm] = useState<ProfileForm>({ username: user.username, firstName: user.firstName, lastName: user.lastName, email: user.email, phone: user.phone, notes: user.notes });
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const { busy, submit: guard } = useBusy();
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError("");
@@ -38,7 +56,7 @@ function DetailsCard({ user, onSaved }: { user: User; onSaved: (user: User) => v
       if (user.builtin) delete body.username;
       const res = await put<{ user: User }>("/profile", body);
       onSaved(res.user);
-      setMessage("Saved.");
+      setMessage("Saved details.");
     } catch (failure) {
       setError(errorText(failure));
     }
@@ -48,10 +66,10 @@ function DetailsCard({ user, onSaved }: { user: User; onSaved: (user: User) => v
       <h2>Details</h2>
       <Banner>{error}</Banner>
       <Banner kind="ok">{message}</Banner>
-      <form onSubmit={submit}>
+      <form onSubmit={guard(submit)}>
         <ProfileFields form={form} onChange={setForm} usernameLocked={user.builtin} />
         <div className="form-actions">
-          <button type="submit" className="btn btn-primary">
+          <button type="submit" className="btn btn-primary" disabled={busy}>
             Save details
           </button>
         </div>
@@ -66,6 +84,7 @@ function PasswordCard({ onSaved }: { onSaved: (user: User) => void }) {
   const [confirm, setConfirm] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const { busy, submit: guard } = useBusy();
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError("");
@@ -90,7 +109,7 @@ function PasswordCard({ onSaved }: { onSaved: (user: User) => void }) {
       <h2>Password</h2>
       <Banner>{error}</Banner>
       <Banner kind="ok">{message}</Banner>
-      <form className="stack" onSubmit={submit}>
+      <form className="stack" onSubmit={guard(submit)}>
         <Field label="Current password">
           <input type="password" autoComplete="current-password" value={current} onChange={(event) => setCurrent(event.target.value)} required />
         </Field>
@@ -101,7 +120,7 @@ function PasswordCard({ onSaved }: { onSaved: (user: User) => void }) {
           <input type="password" autoComplete="new-password" value={confirm} onChange={(event) => setConfirm(event.target.value)} required />
         </Field>
         <div className="form-actions">
-          <button type="submit" className="btn btn-primary">
+          <button type="submit" className="btn btn-primary" disabled={busy}>
             Change password
           </button>
         </div>
@@ -110,7 +129,8 @@ function PasswordCard({ onSaved }: { onSaved: (user: User) => void }) {
   );
 }
 
-function MfaCard({ user, recoveryCodesLeft, onChanged }: { user: User; recoveryCodesLeft: number; onChanged: (user: User) => void }) {
+function MfaCard({ user, recoveryCodesLeft, onChanged }: { user: User; recoveryCodesLeft: number | undefined; onChanged: (user: User) => void }) {
+  const { busy, submit: guard } = useBusy();
   const [stage, setStage] = useState<"idle" | "password" | "scan" | "codes" | "disable">("idle");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -184,15 +204,18 @@ function MfaCard({ user, recoveryCodesLeft, onChanged }: { user: User; recoveryC
       ) : null}
       {stage === "idle" && user.mfaEnabled ? (
         <>
-          <p className="muted">Your account asks for an authenticator code at sign-in. {recoveryCodesLeft} unused recovery codes remain.</p>
-          {recoveryCodesLeft <= 3 ? <Banner kind="warn">You are running low on recovery codes. Turn two-factor off and on again to get a new set.</Banner> : null}
+          <p className="muted">
+            Your account asks for an authenticator code at sign-in.
+            {recoveryCodesLeft === undefined ? "" : ` ${recoveryCodesLeft} unused recovery code${recoveryCodesLeft === 1 ? "" : "s"} remain${recoveryCodesLeft === 1 ? "s" : ""}.`}
+          </p>
+          {recoveryCodesLeft !== undefined && recoveryCodesLeft <= 3 ? <Banner kind="warn">You are running low on recovery codes. Turn two-factor off and on again to get a new set.</Banner> : null}
           <button type="button" className="btn btn-danger" onClick={() => { reset(); setStage("disable"); }}>
             Turn off
           </button>
         </>
       ) : null}
       {stage === "password" ? (
-        <form className="stack" onSubmit={begin}>
+        <form className="stack" onSubmit={guard(begin)}>
           <Field label="Confirm your password">
             <input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
           </Field>
@@ -200,14 +223,14 @@ function MfaCard({ user, recoveryCodesLeft, onChanged }: { user: User; recoveryC
             <button type="button" className="btn" onClick={() => setStage("idle")}>
               Cancel
             </button>
-            <button type="submit" className="btn btn-primary">
+            <button type="submit" className="btn btn-primary" disabled={busy}>
               Continue
             </button>
           </div>
         </form>
       ) : null}
       {stage === "scan" && setup ? (
-        <form className="stack" onSubmit={enable}>
+        <form className="stack" onSubmit={guard(enable)}>
           <p>Scan this code with your authenticator app, then enter the six-digit code it shows.</p>
           {qr ? <img className="qr" src={qr} alt="QR code for your authenticator app" width={200} height={200} /> : null}
           <details>
@@ -221,7 +244,7 @@ function MfaCard({ user, recoveryCodesLeft, onChanged }: { user: User; recoveryC
             <button type="button" className="btn" onClick={() => { setSetup(null); setStage("idle"); }}>
               Cancel
             </button>
-            <button type="submit" className="btn btn-primary">
+            <button type="submit" className="btn btn-primary" disabled={busy}>
               Turn on
             </button>
           </div>
@@ -249,7 +272,7 @@ function MfaCard({ user, recoveryCodesLeft, onChanged }: { user: User; recoveryC
         </div>
       ) : null}
       {stage === "disable" ? (
-        <form className="stack" onSubmit={disable}>
+        <form className="stack" onSubmit={guard(disable)}>
           <Field label="Password">
             <input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
           </Field>
@@ -260,7 +283,7 @@ function MfaCard({ user, recoveryCodesLeft, onChanged }: { user: User; recoveryC
             <button type="button" className="btn" onClick={() => setStage("idle")}>
               Cancel
             </button>
-            <button type="submit" className="btn btn-danger">
+            <button type="submit" className="btn btn-danger" disabled={busy}>
               Turn off two-factor
             </button>
           </div>
@@ -273,28 +296,34 @@ function MfaCard({ user, recoveryCodesLeft, onChanged }: { user: User; recoveryC
 function SessionsCard() {
   const { data, error, reload } = useLoad(() => get<{ items: Session[] }>("/profile/sessions"), []);
   const [message, setMessage] = useState("");
+  const [actionError, setActionError] = useState("");
   const others = (data?.items ?? []).filter((item) => !item.current).length;
+  const signOutOthers = async () => {
+    setMessage("");
+    setActionError("");
+    try {
+      await post("/profile/sessions/revoke-others");
+      setMessage("Signed out everywhere else.");
+      await reload();
+    } catch (failure) {
+      setActionError(errorText(failure));
+    }
+  };
   return (
     <section className="card">
       <div className="card-head">
         <h2>Sessions</h2>
-        <button
-          type="button"
+        <ConfirmButton
+          label="Sign out other sessions"
           className="btn btn-small"
           disabled={others === 0}
-          onClick={() =>
-            void post("/profile/sessions/revoke-others").then(() => {
-              setMessage("Signed out everywhere else.");
-              void reload();
-            })
-          }
-        >
-          Sign out other sessions
-        </button>
+          question={`Sign out your ${others} other session${others === 1 ? "" : "s"}?`}
+          onConfirm={signOutOthers}
+        />
       </div>
-      <Banner>{error}</Banner>
+      <Banner>{error || actionError}</Banner>
       <Banner kind="ok">{message}</Banner>
-      {data && data.items.length === 0 ? <Empty>No sessions.</Empty> : null}
+      {!data && !error ? <Empty>Loading sessions…</Empty> : null}
       <div className="table-wrap">
         <table>
           <thead>
