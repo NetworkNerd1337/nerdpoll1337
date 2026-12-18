@@ -12,6 +12,8 @@ import type { InterfaceRow, NetworkData } from "./store.js";
  *   ospf, bgp  a routing adjacency that is up, between interfaces that share a
  *              subnet. Drawn dashed (inferred): the adjacency is real, but a
  *              switch NerdPoll does not see may sit between the two ends.
+ *              A cloud router's BGP peer links only to a device NerdPoll
+ *              knows: its tunnel or attachment already links to the far end.
  *   subnet     the only two polled devices with an address in a point-to-point
  *              subnet (IPv4 /29 to /31, IPv6 /112 to /127). Drawn dashed.
  *
@@ -83,6 +85,8 @@ export type LinkData = Omit<NetworkData, "declaredLinks"> & { declaredLinks?: Ne
 
 export function deriveLinks(data: LinkData): DerivedLink[] {
   const deviceIds = new Set(data.devices.map((device) => device.id));
+  /** Devices read from a cloud provider's API rather than polled. */
+  const cloudIds = new Set(data.devices.filter((device) => device.polled_via !== "snmp" && device.polled_via !== "ssh").map((device) => device.id));
   const byIp = new Map<string, number>();
   const byName = new Map<string, number>();
   const byResource = new Map<string, number>();
@@ -194,6 +198,9 @@ export function deriveLinks(data: LinkData): DerivedLink[] {
       add({ kind: peer.protocol, a: { deviceId: peer.device_id, interface: localInterface }, b: { deviceId: remoteId, interface: remote.name }, label, inferred: true }, remoteId);
       continue;
     }
+    // A cloud router's BGP peer sits across a VPN tunnel or an Interconnect attachment, which already
+    // links to the far end. Only a peer NerdPoll knows as a device gets a link of its own.
+    if (cloudIds.has(peer.device_id)) continue;
     const key = peer.remote_address.toLowerCase();
     if (pairs.has(pairKey(peer.device_id, `x:${key}`))) continue;
     const external: ExternalEnd = {

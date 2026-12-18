@@ -24,7 +24,7 @@ export type User = {
   updatedAt: string;
 };
 
-export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh" | "aws" | "azure";
+export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh" | "aws" | "azure" | "gcp";
 export type SnmpLevel = "noAuthNoPriv" | "authNoPriv" | "authPriv";
 export type SecretField = "secret" | "authKey" | "privKey" | "privateKey" | "passphrase" | "externalId";
 
@@ -42,6 +42,8 @@ export type Credential = {
   roleArn?: string;
   /** Azure: the directory (tenant) ID. The application (client) ID is username. */
   tenantId?: string;
+  /** GCP: the project of the service account's key file. The service account's email is username. */
+  projectId?: string;
   has?: Record<SecretField, boolean>;
   usedBy?: { id: number; name: string }[];
   createdAt?: string;
@@ -49,13 +51,13 @@ export type Credential = {
 };
 
 export type SshMode = "off" | "fallback" | "always";
-export type NetworkKind = "devices" | "aws" | "azure";
+export type NetworkKind = "devices" | "aws" | "azure" | "gcp";
 
 export type NetworkInput = {
   name: string;
   kind: NetworkKind;
   cloudCredentialId: number | null;
-  /** AWS: regions, one per line. Azure: subscription IDs, one per line, or "" for every subscription the credential can read. */
+  /** AWS: regions, one per line. Azure: subscription IDs, one per line, or "" for every subscription the credential can read. GCP: project IDs, one per line. */
   cloudScope: string;
   includeInstances: boolean;
   description: string;
@@ -132,7 +134,7 @@ export type Device = {
   status: "up" | "unreachable";
   snmpVersion: string;
   snmpCredentialName: string;
-  polledVia: "snmp" | "ssh" | "aws" | "azure";
+  polledVia: "snmp" | "ssh" | "aws" | "azure" | "gcp";
   cloudResourceId: string;
   cloudAccount: string;
   cloudRegion: string;

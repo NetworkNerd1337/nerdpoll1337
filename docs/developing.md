@@ -91,11 +91,11 @@ What is built is shown to work before anything is added.
 - **Pages.** Every row of the [acceptance checklist](acceptance.md) is a browser test, run in CI. A change to a page runs the suite and lists that page's row IDs in the pull request. A new feature adds its rows, each with a browser test named by its ID. No test is skipped or loosened to get green.
 - **Browser.** `check-acceptance.mjs` fails if a row has no browser test or a test has no row.
 - **Docs are claims.** When the docs and the app disagree, the change fixes whichever is wrong.
-- **Cloud collectors.** The cloud collectors use the providers' SDKs (approved in issue #9). Each reads through its own seam (`AwsApiFactory` in `server/src/cloud/aws/api.ts`, `AzureApiFactory` in `server/src/cloud/azure/api.ts`), so tests use a fake account and never a real one. A seam exposes only read calls, and its adapter keeps no key material: the AWS adapter copies only the fields it maps, and the Azure adapter removes every key, secret, and password property as rows arrive.
+- **Cloud collectors.** The cloud collectors use the providers' SDKs (approved in issue #9). Each reads through its own seam (`AwsApiFactory` in `server/src/cloud/aws/api.ts`, `AzureApiFactory` in `server/src/cloud/azure/api.ts`, `GcpApiFactory` in `server/src/cloud/gcp/api.ts`), so tests use a fake account and never a real one. A seam exposes only read calls, and its adapter keeps no key material: the AWS adapter copies only the fields it maps, and the Azure and GCP adapters remove every key, secret, and password property (`scrubKeys` in `server/src/cloud/build.ts`) as items arrive. The GCP adapter takes a `fetchImplementation`, so its tests answer the token endpoint and the Compute Engine API from canned responses; test keys are made at run time, never committed.
 
 ## The acceptance lab
 
-`npm run lab --prefix server` runs the real app with synthetic devices behind the SNMP and SSH seams, a fake AWS account behind the AWS seam, a fake Azure tenant behind the Azure seam, and a fake NerdGram, on `127.0.0.1:8795` and `8796`. It sends nothing on the network. Silent addresses wait out the SNMP timeout, as on a real network, so a scan of a `/24` takes about 15 seconds: long enough to watch it and cancel it. Build the client first (`npm run build --prefix client`). The sign-in, community, targets, and NerdGram tokens are in [The lab](acceptance.md#the-lab). The browser suite starts its own lab.
+`npm run lab --prefix server` runs the real app with synthetic devices behind the SNMP and SSH seams, a fake AWS account behind the AWS seam, a fake Azure tenant behind the Azure seam, a fake GCP service account behind the GCP seam, and a fake NerdGram, on `127.0.0.1:8795` and `8796`. It sends nothing on the network. Silent addresses wait out the SNMP timeout, as on a real network, so a scan of a `/24` takes about 15 seconds: long enough to watch it and cancel it. Build the client first (`npm run build --prefix client`). The sign-in, community, targets, and NerdGram tokens are in [The lab](acceptance.md#the-lab). The browser suite starts its own lab.
 
 ## Continuous integration
 
@@ -120,8 +120,9 @@ The stack below is approved. Adding, removing, or swapping a dependency, languag
 | zod | server | Validates every request body and query. |
 | net-snmp | server | SNMP v2c and v3 client, MIB parsing. Pure JavaScript. |
 | ssh2 | server | SSH to read neighbors from the CLI, and to poll devices that answer only SSH. Uses its JavaScript crypto (install scripts are off). |
-| @aws-sdk/client-ec2, @aws-sdk/client-elastic-load-balancing-v2, @aws-sdk/client-network-firewall, @aws-sdk/client-direct-connect, @aws-sdk/client-sts | server | Read-only calls to AWS for the AWS collector, signed with SigV4. Approved in issue #9, with `@google-cloud/compute` for the GCP collector when it lands. |
+| @aws-sdk/client-ec2, @aws-sdk/client-elastic-load-balancing-v2, @aws-sdk/client-network-firewall, @aws-sdk/client-direct-connect, @aws-sdk/client-sts | server | Read-only calls to AWS for the AWS collector, signed with SigV4. Approved in issue #9. |
 | @azure/identity, @azure/arm-resourcegraph | server | Sign-in with a service principal's client secret, and read-only Azure Resource Graph queries, for the Azure collector. Approved in issue #9. |
+| @google-cloud/compute | server | Read-only Compute Engine list calls and Cloud Router status for the GCP collector, signed in with a service account key (it brings google-auth-library and google-gax). Approved in issue #9. Its dependency protobufjs has a postinstall script that only checks its command-line tool; it is skipped (`ignore-scripts`). |
 | node:sqlite | server | The database. Built into Node, so it is not a package. |
 | react, react-dom, react-router-dom | client | The UI. |
 | qrcode-generator | client | The QR code for authenticator-app setup. No dependencies. |

@@ -4,7 +4,7 @@ import { httpFail } from "../http.js";
 
 export type SshMode = "off" | "fallback" | "always";
 /** devices: addresses NerdPoll polls. aws: an AWS account NerdPoll reads through its API. */
-export type NetworkKind = "devices" | "aws" | "azure";
+export type NetworkKind = "devices" | "aws" | "azure" | "gcp";
 
 export type NetworkRow = {
   id: number;

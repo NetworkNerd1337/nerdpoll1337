@@ -163,7 +163,7 @@ export function ScanDetailPage() {
           <strong>
             {run.hostsDone}/{run.hostsTotal}
           </strong>
-          <span>{run.networkKind === "azure" ? "Subscriptions read" : cloud ? "Regions read" : "Addresses probed"}</span>
+          <span>{run.networkKind === "azure" ? "Subscriptions read" : run.networkKind === "gcp" ? "Projects read" : cloud ? "Regions read" : "Addresses probed"}</span>
         </div>
         <div className="stat accent">
           <strong>{run.devicesFound}</strong>

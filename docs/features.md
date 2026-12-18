@@ -112,9 +112,9 @@ Select a device for everything NerdPoll knows about it.
 
 - **Identity**: sysName, vendor, platform, version, model, serial, sysObjectID (with its MIB name when known), role, site, location, and contact.
 - **Cloud**, for a resource read from a cloud account: its resource ID, account, region, what the provider reports about it (a VPC's CIDR blocks, a gateway's state), and a VPC's routes. See [Reading cloud accounts](cloud.md).
-- **Polling**: the network, **Read by** (`SNMP`, `SSH only (no SNMP answer)` for a device found by SSH discovery, `AWS`, or `Azure`), the SNMP version and credential that answered, uptime, when the device was first seen, last answered, and last polled, and the pinned SSH host key. **sysDescr** opens the device's full description.
+- **Polling**: the network, **Read by** (`SNMP`, `SSH only (no SNMP answer)` for a device found by SSH discovery, `AWS`, `Azure`, or `GCP`), the SNMP version and credential that answered, uptime, when the device was first seen, last answered, and last polled, and the pinned SSH host key. **sysDescr** opens the device's full description.
 - **Neighbors**: CDP and LLDP neighbors, with the local and remote interfaces, the neighbor's address and platform, and how it was learned (`LLDP · SNMP`, `CDP · SSH`, and so on). A neighbor that NerdPoll also polled links to its page. An address NerdPoll found itself, because the neighbor reported none, says `found by ARP` or `found by DNS`.
-- **Routing peers**: OSPF neighbors and BGP peers, with the local interface, the neighbor's address (linked when NerdPoll polled it), router ID, AS, state (up or down), and whether SNMP or SSH reported it.
+- **Routing peers**: OSPF neighbors and BGP peers, with the local interface, the neighbor's address (linked when NerdPoll polled it), router ID, AS, state (up or down), and whether SNMP or SSH reported it. A GCP Cloud Router lists its BGP sessions here, reported by GCP.
 - **Links**: the lines NerdGram draws for this device: cloud, CDP, and LLDP links, and inferred OSPF, BGP, and shared-subnet links, with the interface at each end and the label. See [Links](discovery.md#links).
 - **Interfaces**: index, name, description, status, speed, IPv4 and IPv6 addresses, MAC, and the VRF when any interface has one (for a VPC, each subnet is an interface whose VRF is the VPC). **Only up or addressed** hides the rest.
 
@@ -135,7 +135,7 @@ Administrators can also:
 - **Scan now** starts a scan and opens it. If that network is already scanning, you go to the running scan instead.
 - **Add network**, **Edit**, and **Delete** are for administrators. Deleting a network stops its scan if one is running. Its devices stay in the inventory, without a network.
 
-A network's **Kind** is **Devices (SNMP and SSH)**, **AWS account**, or **Azure subscriptions**, and cannot change once saved. An AWS network asks for an **AWS credential**, the **Regions** to read, and whether to **Include EC2 instances**, instead of targets; see [Add an AWS network](cloud.md#3-add-an-aws-network). An Azure network asks for an **Azure credential**, optional **Subscriptions** (empty reads every subscription the credential can read), and whether to **Include virtual machines**; see [Add an Azure network](cloud.md#azure-3-add-an-azure-network). The rest of this section is about networks of devices.
+A network's **Kind** is **Devices (SNMP and SSH)**, **AWS account**, **Azure subscriptions**, or **GCP projects**, and cannot change once saved. An AWS network asks for an **AWS credential**, the **Regions** to read, and whether to **Include EC2 instances**, instead of targets; see [Add an AWS network](cloud.md#3-add-an-aws-network). An Azure network asks for an **Azure credential**, optional **Subscriptions** (empty reads every subscription the credential can read), and whether to **Include virtual machines**; see [Add an Azure network](cloud.md#azure-3-add-an-azure-network). A GCP network asks for a **GCP credential**, the **Projects** to read, and whether to **Include VM instances**; see [Add a GCP network](cloud.md#gcp-3-add-a-gcp-network). The rest of this section is about networks of devices.
 
 The network form has the targets, the credentials to try, SNMP timing, SSH neighbor collection and SSH discovery, neighbor crawling, and the schedule. As you type targets, it shows how many addresses they add up to.
 
@@ -163,7 +163,7 @@ A scan's status is one of:
 
 ### Scan details
 
-Open a scan for its counters (**Addresses probed**, **Devices answered**, **New devices**; for an AWS network, **Regions read**, **Resources found**, **New resources**; for an Azure network, **Subscriptions read** instead of **Regions read**) and its log. While it runs, the log updates every 2 seconds, and **Cancel scan** stops it after you confirm. Devices it already found are kept. When it is done, **Scan again** starts a new scan of the same network and opens its page.
+Open a scan for its counters (**Addresses probed**, **Devices answered**, **New devices**; for an AWS network, **Regions read**, **Resources found**, **New resources**; for an Azure network, **Subscriptions read** instead of **Regions read**; for a GCP network, **Projects read**) and its log. While it runs, the log updates every 2 seconds, and **Cancel scan** stops it after you confirm. Devices it already found are kept. When it is done, **Scan again** starts a new scan of the same network and opens its page.
 
 ![A finished scan's page: counters and the log.](images/scan-detail.png)
 
@@ -173,13 +173,13 @@ Administrators can always start and cancel scans. Viewers can when **Settings & 
 
 ## Credentials
 
-**Credentials** holds the SNMP communities, SNMPv3 users, SSH logins, AWS access keys, and Azure service principals that networks use.
+**Credentials** holds the SNMP communities, SNMPv3 users, SSH logins, AWS access keys, Azure service principals, and GCP service accounts that networks use.
 
 ![The Credentials page: an SNMPv2c, an SNMPv3, and an SSH credential, with what is stored and which networks use each.](images/credentials.png)
 
-- **Add SNMP v2c**, **Add SNMP v3**, **Add SSH**, **Add AWS**, and **Add Azure** open the form for that kind. A credential's kind cannot change later.
+- **Add SNMP v2c**, **Add SNMP v3**, **Add SSH**, **Add AWS**, **Add Azure**, and **Add GCP** open the form for that kind. A credential's kind cannot change later.
 - Each row shows the kind, what is stored (for example `Community stored`), and which networks use it.
-- **Test** tries the credential against one device you name, now. For an AWS credential it signs in to AWS and shows the account and identity; for an Azure credential it signs in to Azure and lists the subscriptions it can read. **Edit** changes it. **Delete** removes it, once no network uses it.
+- **Test** tries the credential against one device you name, now. For an AWS credential it signs in to AWS and shows the account and identity; for an Azure credential it signs in to Azure and lists the subscriptions it can read; for a GCP credential it signs in as the service account and counts the VPC networks in its key's project. **Edit** changes it. **Delete** removes it, once no network uses it.
 
 ![Editing an SNMPv3 credential. The passphrase fields say Stored. Leave empty to keep it.](images/credential-snmpv3.png)
 

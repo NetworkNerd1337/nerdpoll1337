@@ -14,6 +14,7 @@
         "@aws-sdk/client-sts",
         "@azure/arm-resourcegraph",
         "@azure/identity",
+        "@google-cloud/compute",
         "express",
         "net-snmp",
         "ssh2",
@@ -51,6 +52,7 @@
     "ssh2": "Builds an optional native crypto binding. Skipped (ignore-scripts); ssh2 uses its JavaScript crypto.",
     "cpu-features": "Optional native add-on of ssh2. Skipped (ignore-scripts); not needed.",
     "esbuild": "Dev only (Vite, tsx). Its install script only validates the platform binary, which npm already installed as an optional dependency.",
-    "fsevents": "Dev only, macOS file watching. Optional native add-on; never needed in CI or the image."
+    "fsevents": "Dev only, macOS file watching. Optional native add-on; never needed in CI or the image.",
+    "protobufjs": "Dependency of @google-cloud/compute (via google-gax). Its postinstall only checks the dependencies of its optional command-line tool. Skipped (ignore-scripts); the library works without it."
   }
 }

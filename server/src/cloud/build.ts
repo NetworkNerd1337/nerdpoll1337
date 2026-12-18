@@ -3,6 +3,28 @@ import type { CloudAddress, CloudInterface, CloudLink, CloudResource } from "./m
 
 /** Small builders every cloud collector uses to fill the neutral model. */
 
+/**
+ * Property names that hold key material in a provider's answer: an Azure
+ * connection's sharedKey, ExpressRoute authorization and service keys, a VM's
+ * adminPassword, a GCP VPN tunnel's sharedSecret and sharedSecretHash, a
+ * Partner Interconnect pairingKey.
+ */
+const KEY_NAMES = /sharedkey|secret|password|privatekey|authkey|authenticationkey|authorizationkey|servicekey|pairingkey|^psk$/i;
+
+/** A copy of a value without any property whose name holds key material, at any depth. */
+export function scrubKeys<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((item) => scrubKeys(item)) as T;
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      if (KEY_NAMES.test(key)) continue;
+      out[key] = scrubKeys(item);
+    }
+    return out as T;
+  }
+  return value;
+}
+
 export function parseCidr(cidr: string | undefined): { network: string; prefix: number } | null {
   if (!cidr) return null;
   const [network = "", prefixText = ""] = cidr.split("/");

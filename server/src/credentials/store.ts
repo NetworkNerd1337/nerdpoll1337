@@ -3,7 +3,7 @@ import { nowIso } from "../db/database.js";
 import { httpFail } from "../http.js";
 import type { SecretBox } from "../security/secretBox.js";
 
-export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh" | "aws" | "azure";
+export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh" | "aws" | "azure" | "gcp";
 export type SnmpLevel = "noAuthNoPriv" | "authNoPriv" | "authPriv";
 export type AuthProtocol = "md5" | "sha" | "sha224" | "sha256" | "sha384" | "sha512";
 export type PrivProtocol = "des" | "aes" | "aes256b" | "aes256r";
@@ -59,6 +59,8 @@ export type PublicCredential = {
   roleArn: string;
   /** Azure: the directory (tenant) ID the service principal signs in to. */
   tenantId: string;
+  /** GCP: the project the service account key belongs to. The service account's email is username. */
+  projectId: string;
   has: Record<SecretField, boolean>;
   usedBy: { id: number; name: string }[];
   createdAt: string;
@@ -82,7 +84,8 @@ export type ResolvedCredential =
     }
   | { id: number; name: string; kind: "ssh"; username: string; password: string | null; privateKey: string | null; passphrase: string | null }
   | { id: number; name: string; kind: "aws"; accessKeyId: string; secretAccessKey: string; roleArn: string; externalId: string | null }
-  | { id: number; name: string; kind: "azure"; tenantId: string; clientId: string; clientSecret: string };
+  | { id: number; name: string; kind: "azure"; tenantId: string; clientId: string; clientSecret: string }
+  | { id: number; name: string; kind: "gcp"; clientEmail: string; projectId: string; privateKey: string };
 
 /** undefined keeps the stored value, null clears it, a string replaces it. */
 export type SecretPatch = Partial<Record<SecretField, string | null>>;
@@ -97,6 +100,7 @@ export type CredentialInput = {
   privProtocol?: PrivProtocol | null;
   context?: string;
   roleArn?: string;
+  /** Azure: the tenant ID. GCP: the key file's project. Stored in cloud_tenant. */
   tenantId?: string;
   secrets: SecretPatch;
 };
@@ -144,7 +148,8 @@ export class CredentialStore {
       privProtocol: row.priv_protocol,
       context: row.snmp_context,
       roleArn: row.cloud_role_arn,
-      tenantId: row.cloud_tenant,
+      tenantId: row.kind === "azure" ? row.cloud_tenant : "",
+      projectId: row.kind === "gcp" ? row.cloud_tenant : "",
       has: {
         secret: row.secret_enc !== null,
         authKey: row.auth_key_enc !== null,
@@ -282,6 +287,8 @@ export class CredentialStore {
         };
       case "azure":
         return { id, name: row.name, kind: "azure", tenantId: row.cloud_tenant, clientId: row.username, clientSecret: read("secret") ?? "" };
+      case "gcp":
+        return { id, name: row.name, kind: "gcp", clientEmail: row.username, projectId: row.cloud_tenant, privateKey: read("secret") ?? "" };
     }
   }
 }
@@ -316,6 +323,10 @@ function validateComplete(row: CredentialRow): void {
     if (!row.cloud_tenant) httpFail("invalid", "tenantId: Enter the directory (tenant) ID.");
     if (!row.username) httpFail("invalid", "username: Enter the application (client) ID.");
     if (!row.secret_enc) httpFail("invalid", "secrets.secret: Enter the client secret.");
+    return;
+  }
+  if (row.kind === "gcp") {
+    if (!row.secret_enc || !row.username || !row.cloud_tenant) httpFail("invalid", "secrets.secret: Paste the service account's JSON key file.");
     return;
   }
   if (!row.username) httpFail("invalid", "username: Enter the SSH user name.");

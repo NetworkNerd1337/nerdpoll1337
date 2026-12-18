@@ -3,6 +3,8 @@ import type { AwsApiFactory } from "./cloud/aws/api.js";
 import { awsSdkFactory } from "./cloud/aws/sdk.js";
 import type { AzureApiFactory } from "./cloud/azure/api.js";
 import { azureSdkFactory } from "./cloud/azure/sdk.js";
+import type { GcpApiFactory } from "./cloud/gcp/api.js";
+import { gcpSdkFactory } from "./cloud/gcp/sdk.js";
 import type { AppConfig } from "./config.js";
 import { ConsumerStore } from "./consumers/store.js";
 import { CredentialStore } from "./credentials/store.js";
@@ -42,7 +44,7 @@ export function createContext(
   config: AppConfig,
   db: Database,
   box: SecretBox,
-  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory } = {},
+  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory; gcpApi?: GcpApiFactory } = {},
 ): AppContext {
   const users = new UserStore(db, box);
   const sessions = new SessionStore(db, config);
@@ -67,6 +69,7 @@ export function createContext(
     resolver: seams.resolver ?? systemResolver,
     awsApi: seams.awsApi ?? awsSdkFactory(),
     azureApi: seams.azureApi ?? azureSdkFactory(),
+    gcpApi: seams.gcpApi ?? gcpSdkFactory(),
     onScanFinished: (run) => (run.status === "completed" ? consumers.afterScan(run.network_id) : undefined),
   });
   return { config, db, box, users, sessions, audit, credentials, mibs, networks, scans, devices, settings, consumers, discovery };

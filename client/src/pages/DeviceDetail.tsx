@@ -18,7 +18,7 @@ type Detail = {
 
 const LINK_KIND: Record<DeviceLink["kind"], string> = { cloud: "Cloud", cdp: "CDP", lldp: "LLDP", ospf: "OSPF", bgp: "BGP", subnet: "Shared subnet" };
 
-const READ_BY: Record<Device["polledVia"], string> = { snmp: "SNMP", ssh: "SSH only (no SNMP answer)", aws: "AWS", azure: "Azure" };
+const READ_BY: Record<Device["polledVia"], string> = { snmp: "SNMP", ssh: "SSH only (no SNMP answer)", aws: "AWS", azure: "Azure", gcp: "GCP" };
 
 export function DeviceDetailPage() {
   const { id } = useParams();
@@ -387,9 +387,9 @@ function CloudCard({ device, cloud }: { device: Device; cloud: CloudDetails }) {
       <dl className="facts">
         <dt>Resource ID</dt>
         <dd className="mono">{device.cloudResourceId}</dd>
-        <dt>{device.polledVia === "azure" ? "Subscription" : "Account"}</dt>
+        <dt>{device.polledVia === "azure" ? "Subscription" : device.polledVia === "gcp" ? "Project" : "Account"}</dt>
         <dd className="mono">{device.cloudAccount || "—"}</dd>
-        <dt>{device.polledVia === "azure" ? "Location" : "Region"}</dt>
+        <dt>{device.polledVia === "azure" ? "Location" : device.polledVia === "gcp" ? "Region or zone" : "Region"}</dt>
         <dd>{device.cloudRegion || "—"}</dd>
         {facts.map(([key, value]) => (
           <Fragment key={key}>

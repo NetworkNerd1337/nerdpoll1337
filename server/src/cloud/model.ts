@@ -5,7 +5,7 @@
  * consumers know nothing about the provider.
  */
 
-export type CloudProvider = "aws" | "azure";
+export type CloudProvider = "aws" | "azure" | "gcp";
 
 export type CloudAddress = { address: string; prefix: number };
 
@@ -37,6 +37,20 @@ export type CloudLink = {
   state: string;
 };
 
+/**
+ * A BGP session the provider reports for a cloud router: a GCP Cloud Router's
+ * peer. Stored as a routing peer of the resource, shown on its device page.
+ */
+export type CloudRoutingPeer = {
+  localInterface: string;
+  localAddress: string;
+  remoteAddress: string;
+  remoteAs: number | null;
+  /** The session state as the provider words it, such as "Established". */
+  state: string;
+  up: boolean;
+};
+
 export type CloudRoute = { table: string; destination: string; target: string; state: string };
 
 /** What the device page shows in its Cloud card. Never a secret. */
@@ -56,6 +70,8 @@ export type CloudResource = {
   managementIp: string;
   interfaces: CloudInterface[];
   links: CloudLink[];
+  /** BGP sessions of a cloud router. Absent for every other resource. */
+  routingPeers?: CloudRoutingPeer[];
   details: CloudDetails;
 };
 

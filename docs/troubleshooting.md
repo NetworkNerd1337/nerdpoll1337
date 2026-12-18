@@ -18,6 +18,7 @@ Problems you may meet when starting NerdPoll, signing in, scanning, or sending d
   - [A scan waits or does not start](#a-scan-waits-or-does-not-start)
   - [AWS scans](#aws-scans)
   - [Azure scans](#azure-scans)
+  - [GCP scans](#gcp-scans)
 - [Credentials](#credentials)
 - [NerdGram](#nerdgram)
 - [Report a problem](#report-a-problem)
@@ -149,6 +150,16 @@ SSH runs only when the network asks for it: **SSH neighbors for SNMP devices** s
 - **`<subscription>: could not be read: the credential cannot see this subscription.`** A subscription you listed is not one the principal can read: check the ID, or give the principal Reader there. **`AuthorizationFailed`** means the same for a subscription it can list but not query.
 - **`RateLimiting`** Resource Graph throttles each principal. NerdPoll waits and retries; if it still fails, scan less often or split the subscriptions across networks.
 - A hub connection to a Virtual WAN hub is missing: see [Virtual WAN hubs](cloud.md#virtual-wan-hubs).
+
+### GCP scans
+
+- **`secrets.secret: This is not a service account key ...`** You pasted another kind of file: a user's credentials (`authorized_user`) or a workload identity federation file (`external_account`). Create a key for a service account: see [Give NerdPoll a read-only service account](cloud.md#gcp-1-give-nerdpoll-a-read-only-service-account).
+- **`GCP sign-in failed: invalid_grant: Invalid JWT Signature.`** The key was deleted or disabled in GCP, or the service account was. Create a new key and paste it into the credential. **`invalid_grant: Invalid grant: account not found`** means the service account itself is gone.
+- **`<project>: could not be read: PERMISSION_DENIED: Required 'compute....' permission ...`** The service account has no role in that project, or its role lacks the permission named. Bind the custom role in that project. A new binding can take a few minutes to apply.
+- **`PERMISSION_DENIED: Compute Engine API has not been used in project ... or it is disabled.`** Enable the Compute Engine API in that project, or remove the project from the network: a project without it has no VPC networks.
+- **`NOT_FOUND`** or **`INVALID_ARGUMENT`** for a project usually means the project ID is wrong. It is the ID, such as `example-project`, not the project's name or number.
+- **`RESOURCE_EXHAUSTED`** Compute Engine throttles each project. NerdPoll waits and retries three times; if it still fails, scan less often.
+- A Cloud Router's BGP session shows no state, or **Disabled**: Google reported no session for that peer, because it is turned off or not set up yet. The session shows **Established** once both sides are up and the next scan reads it.
 
 ## Credentials
 

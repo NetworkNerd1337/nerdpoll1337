@@ -25,7 +25,7 @@ No. The inventory, search, device details, and CSV export work on their own. Ner
 
 ### Does it scan cloud accounts (AWS, Azure, GCP)?
 
-AWS, yes: NerdPoll reads VPCs, subnets, gateways, transit gateways, VPN tunnels, peering, Direct Connect, load balancers, firewalls, and optionally EC2 instances, with read-only calls. Azure, yes: VNets, subnets, VPN and ExpressRoute gateways, ExpressRoute circuits, peering, Virtual WAN hubs, firewalls, load balancers, private endpoints, and optionally virtual machines, with the Reader role. See [Reading cloud accounts](cloud.md). GCP is next. See the [roadmap](roadmap.md).
+AWS, yes: NerdPoll reads VPCs, subnets, gateways, transit gateways, VPN tunnels, peering, Direct Connect, load balancers, firewalls, and optionally EC2 instances, with read-only calls. Azure, yes: VNets, subnets, VPN and ExpressRoute gateways, ExpressRoute circuits, peering, Virtual WAN hubs, firewalls, load balancers, private endpoints, and optionally virtual machines, with the Reader role. GCP, yes: VPC networks, subnets, peering, Cloud Routers and their BGP sessions, HA and Classic VPN, VLAN attachments, forwarding rules, and optionally VM instances, with a service account and a read-only custom role. See [Reading cloud accounts](cloud.md).
 
 ### Does it change anything on my devices?
 

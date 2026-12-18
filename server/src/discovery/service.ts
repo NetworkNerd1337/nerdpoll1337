@@ -4,6 +4,8 @@ import { collectAwsRegion } from "../cloud/aws/collect.js";
 import { stsRegion } from "../cloud/aws/regions.js";
 import { collectAzure } from "../cloud/azure/collect.js";
 import { AZURE_NETWORK_TYPES, AZURE_TYPES, type AzureApiFactory } from "../cloud/azure/api.js";
+import { GCP_LISTS, GCP_NETWORK_LISTS, type GcpApi, type GcpApiFactory, type GcpList } from "../cloud/gcp/api.js";
+import { collectGcp, gcpId, type GcpProjectData } from "../cloud/gcp/collect.js";
 import type { CloudResource } from "../cloud/model.js";
 import type { CredentialStore, ResolvedCredential } from "../credentials/store.js";
 import type { DeviceStore } from "../devices/store.js";
@@ -45,6 +47,8 @@ export type DiscoveryDeps = {
   awsApi: AwsApiFactory;
   /** Opens Azure Resource Graph for a credential. */
   azureApi: AzureApiFactory;
+  /** Opens the Compute Engine API for a GCP service account. */
+  gcpApi: GcpApiFactory;
   /** Called after a scan finishes, completed or not. */
   onScanFinished?: (run: ScanRunRow) => void | Promise<void>;
 };
@@ -158,6 +162,7 @@ export class DiscoveryService {
     try {
       if (network.kind === "devices") await this.scanNetwork(scan, run, network, log, flush);
       else if (network.kind === "azure") await this.scanAzure(scan, run, network, log, flush);
+      else if (network.kind === "gcp") await this.scanGcp(scan, run, network, log, flush);
       else await this.scanAws(scan, run, network, log, flush);
       this.deps.scans.appendLog(run.id, pendingLog.splice(0));
       this.deps.scans.finish(run.id, scan.cancelled ? "cancelled" : "completed", scan.cancelled ? "Cancelled." : "");
@@ -485,8 +490,85 @@ export class DiscoveryService {
     }
   }
 
+  /**
+   * Read a GCP network: sign in with the service account's key, then read
+   * each of the network's projects in turn: every list GCP_LISTS names (VM
+   * instances only when the network includes them) and each Cloud Router's
+   * status. A project that fails is logged and skipped, and the devices
+   * NerdPoll already has there are kept. The scan fails only when NerdPoll
+   * cannot sign in, or no project can be read.
+   */
+  private async scanGcp(scan: ActiveScan, run: ScanRunRow, network: NetworkRow, log: (line: string) => void, flush: () => void): Promise<void> {
+    const credential = network.cloud_credential_id === null ? undefined : this.deps.credentials.resolve(network.cloud_credential_id);
+    if (credential?.kind !== "gcp") throw new Error("The network has no GCP credential. Choose one on the network's form.");
+    const projects = network.cloud_scope
+      .split("\n")
+      .map((line) => line.trim().toLowerCase())
+      .filter(Boolean);
+    if (projects.length === 0) throw new Error("The network lists no project. Add one on the network's form.");
+    this.deps.scans.start(run.id, projects.length);
+    log(`Signing in to GCP as ${credential.clientEmail} with ${credential.name}.`);
+    flush();
+    const api = this.deps.gcpApi({ clientEmail: credential.clientEmail, privateKey: credential.privateKey, projectId: credential.projectId });
+    try {
+      try {
+        await api.signIn();
+      } catch (error) {
+        throw new Error(`GCP sign-in failed: ${gcpErrorText(error)}`, { cause: error });
+      }
+      log("Signed in.");
+      const lists: GcpList[] = network.include_instances === 1 ? (Object.keys(GCP_LISTS) as GcpList[]) : GCP_NETWORK_LISTS;
+      const data: GcpProjectData[] = [];
+      let done = 0;
+      for (const project of projects) {
+        if (scan.cancelled || this.#stopped) break;
+        try {
+          data.push(await readGcpProject(api, project, lists));
+        } catch (error) {
+          log(`${project}: could not be read: ${gcpErrorText(error)} NerdPoll keeps what it found there before.`);
+        }
+        done += 1;
+        this.deps.scans.progress(run.id, { hostsTotal: projects.length, hostsDone: done, devicesFound: 0, devicesNew: 0 });
+        flush();
+      }
+      if (scan.cancelled) return;
+      if (data.length === 0) throw new Error("No project could be read. See the log for each project's error.");
+      const read = data.map((item) => item.project);
+      const result = collectGcp(data, { includeInstances: network.include_instances === 1 });
+      for (const project of read) {
+        const found = result.resources.filter((resource) => resource.account === project).length;
+        const parts = Object.entries(result.summaries.get(project) ?? {})
+          .filter(([, n]) => n > 0)
+          .map(([noun, n]) => count(n, noun));
+        log(`${project}: ${count(found, "resource")}${parts.length ? ` (${parts.join(", ")})` : ""}.`);
+      }
+      const stored = this.deps.devices.syncCloud(result.resources, { column: "cloud_account", values: read }, { networkId: network.id, runId: run.id, site: network.site, provider: "gcp" });
+      this.deps.scans.progress(run.id, { hostsTotal: projects.length, hostsDone: done, devicesFound: stored.found, devicesNew: stored.added });
+      if (stored.removed > 0) log(`${count(stored.removed, "resource")} no longer in GCP ${stored.removed === 1 ? "was" : "were"} removed.`);
+      log(`Done: ${count(read.length, "project")} of ${projects.length} read, ${count(stored.found, "resource")}, ${stored.added} new.`);
+    } finally {
+      api.close();
+    }
+  }
+
   /** Sign in to a cloud account with a credential, for the Credentials page. */
-  async testCloudCredential(credential: Extract<ResolvedCredential, { kind: "aws" | "azure" }>): Promise<CredentialTestResult> {
+  async testCloudCredential(credential: Extract<ResolvedCredential, { kind: "aws" | "azure" | "gcp" }>): Promise<CredentialTestResult> {
+    if (credential.kind === "gcp") {
+      const api = this.deps.gcpApi({ clientEmail: credential.clientEmail, privateKey: credential.privateKey, projectId: credential.projectId });
+      try {
+        await api.signIn();
+        const networks = await api.list(credential.projectId, "networks");
+        return {
+          ok: true,
+          message: `Signed in to GCP as ${credential.clientEmail}. Project ${credential.projectId} has ${count(networks.length, "VPC network")}.`,
+          details: { project: credential.projectId, "service account": credential.clientEmail },
+        };
+      } catch (error) {
+        return { ok: false, message: `GCP sign-in failed: ${gcpErrorText(error)}` };
+      } finally {
+        api.close();
+      }
+    }
     if (credential.kind === "azure") {
       const api = this.deps.azureApi({ tenantId: credential.tenantId, clientId: credential.clientId, clientSecret: credential.clientSecret });
       try {
@@ -629,7 +711,7 @@ export class DiscoveryService {
   }
 
   /** Check one credential against one host, for the Credentials page. */
-  async testCredential(credential: Exclude<ResolvedCredential, { kind: "aws" | "azure" }>, host: string, port?: number): Promise<CredentialTestResult> {
+  async testCredential(credential: Exclude<ResolvedCredential, { kind: "aws" | "azure" | "gcp" }>, host: string, port?: number): Promise<CredentialTestResult> {
     if (credential.kind === "ssh") {
       try {
         const known = this.deps.devices.byIp(host)?.ssh_host_key ?? "";
@@ -691,6 +773,48 @@ export function azureErrorText(error: unknown): string {
     .trim();
   const text = code && !message.startsWith(code) ? `${code}: ${message}` : message;
   return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
+/** gRPC status codes the Compute Engine client reports, by name. */
+const GRPC_CODES: Record<number, string> = {
+  3: "INVALID_ARGUMENT",
+  4: "DEADLINE_EXCEEDED",
+  5: "NOT_FOUND",
+  7: "PERMISSION_DENIED",
+  8: "RESOURCE_EXHAUSTED",
+  13: "INTERNAL",
+  14: "UNAVAILABLE",
+  16: "UNAUTHENTICATED",
+};
+
+/**
+ * A GCP error as one line: its status and message, such as
+ * "PERMISSION_DENIED: Required 'compute.networks.list' permission for
+ * 'projects/example-project'." Google's messages name permissions and
+ * resources, never a key.
+ */
+export function gcpErrorText(error: unknown): string {
+  const code = error && typeof error === "object" && "code" in error && typeof error.code === "number" ? (GRPC_CODES[error.code] ?? "") : "";
+  const message = errorSummary(error)
+    // errorSummary leads with the error's class, such as "GoogleError: " or "GaxiosError (ERR_...): ".
+    .replace(/^\w*Error(?: \([^)]*\))?: /, "")
+    .trim();
+  const text = code && !message.startsWith(code) ? `${code}: ${message}` : message;
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
+/** Read one project: each list, then the status of each Cloud Router. Any failure fails the project. */
+async function readGcpProject(api: GcpApi, project: string, lists: GcpList[]): Promise<GcpProjectData> {
+  const items: GcpProjectData["items"] = {};
+  for (const list of lists) items[list] = await api.list(project, list);
+  const routerStatus = new Map<string, Record<string, unknown>>();
+  for (const router of items.routers ?? []) {
+    const id = gcpId(router.selfLink);
+    const region = typeof router.region === "string" ? (router.region.split("/").pop() ?? "") : "";
+    if (!id || !region || typeof router.name !== "string") continue;
+    routerStatus.set(id, await api.routerStatus(project, region, router.name));
+  }
+  return { project, items, routerStatus };
 }
 
 function count(n: number, noun: string, plural = `${noun}s`): string {
