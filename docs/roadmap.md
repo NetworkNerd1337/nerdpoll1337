@@ -29,7 +29,7 @@ Built and documented:
 
 ## Next: hyperscaler collectors
 
-Before they start, what is built must be shown to work automatically, including in the browser. That gate now runs in CI: every row of the [acceptance checklist](acceptance.md) is a browser test. The collectors start when the maintainer decides; see [Functional gates](developing.md#functional-gates).
+What is built is now shown to work automatically, including in the browser: every row of the [acceptance checklist](acceptance.md) is a browser test in CI. The maintainer has lifted the hold on the collectors (issue #6), so they can be built, each with its own acceptance rows and tests; see [Functional gates](developing.md#functional-gates).
 
 Read network resources from cloud provider APIs, the same way devices are read today: into the inventory, and from there to every consumer.
 

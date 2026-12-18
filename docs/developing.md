@@ -91,7 +91,7 @@ What is built is shown to work before anything is added.
 - **Pages.** Every row of the [acceptance checklist](acceptance.md) is a browser test, run in CI. A change to a page runs the suite and lists that page's row IDs in the pull request. A new feature adds its rows, each with a browser test named by its ID. No test is skipped or loosened to get green.
 - **Browser.** `check-acceptance.mjs` fails if a row has no browser test or a test has no row.
 - **Docs are claims.** When the docs and the app disagree, the change fixes whichever is wrong.
-- **Next phase.** The browser gate the hyperscaler collectors waited for now runs in CI. They still start only when the maintainer says so in writing.
+- **Next phase.** The hyperscaler collectors are no longer blocked (issue #6). Before the first one, decide between the cloud SDKs and `fetch`; an SDK needs approval in an issue.
 
 ## The acceptance lab
 

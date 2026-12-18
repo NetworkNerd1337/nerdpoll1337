@@ -86,7 +86,7 @@ scripts/                         repository checks, dev runner, docker smoke tes
 What is built must be shown to work before anything is added. These rules hold for every change.
 
 - MUST NOT start a feature (a new route, page, collector, consumer, or setting) while any check above fails on the branch or on `main`, or while a row in [docs/acceptance.md](docs/acceptance.md) is known to fail. Fix it first, or stop and ask.
-- **Hyperscaler collectors are blocked** until the maintainer lifts this rule in writing. The browser gate they waited for now runs in CI; that alone does not lift it. Do not start them, even as a draft, before then.
+- Hyperscaler collectors (AWS, Azure, GCP) are no longer blocked (issue #6). Before the first one, decide between the providers' SDKs and `fetch` with NerdPoll's own request signing; an SDK needs approval in an issue (see [Dependencies](#dependencies)). Their tests use mocked provider responses only.
 - Every route MUST be in the route table in `docs/api.md`, with its **Who** (`anyone`, `user`, `admin`, or `scan`), and MUST be called by a server test that checks what it does, not only who it refuses. `node scripts/check-routes.mjs` fails otherwise, and `server/test/routes.test.ts` calls every row as an anonymous caller and as a viewer to check that the server enforces **Who**. Do not weaken either to make a change pass.
 - Every API call in `client/src` MUST name a registered route. `check-routes.mjs` fails otherwise.
 - A bug fix MUST come with a test that fails without the fix: a server or client test, or, if only a browser can show the bug, a browser test in `e2e/tests/` under its row in `docs/acceptance.md`.

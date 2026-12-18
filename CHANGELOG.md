@@ -42,6 +42,7 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 - **Changed:** Over HTTPS, NerdPoll sends `Strict-Transport-Security`. The SNMPv3 form labels MD5 and SHA-1 as legacy and says that DES is weak.
 - **Upgrade:** On a Node.js install, move to Node.js 24.11.0 or later before updating. See [Upgrading](docs/upgrading.md#upgrade-nodejs).
 - **Upgrade:** If the built-in admin does not use two-factor sign-in yet, its next sign-in asks to set it up, with an authenticator app, before anything else works. Scripts that sign in as `admin` must use another administrator account.
+- **Docs:** The roadmap and developer guide no longer hold back the hyperscaler collectors (issue #6). The choice between cloud SDKs and plain API calls still comes first.
 - **Docs:** [Post-quantum readiness](docs/security.md#post-quantum-readiness): what NerdPoll's cryptography is exposed to, what is already hybrid post-quantum, how to turn on `X25519MLKEM768` at a Caddy or nginx reverse proxy, and the SSH gap.
 - **Docs:** API docs: `POST /api/auth/logout` works without a session; bare names in OID lookup. Settings is named **Settings & NerdGram** throughout, the crawl's **Hops from the targets** is named as the form names it, and screenshots match the current UI.
 - **Fixed:** `compose.yaml` now passes `NERDPOLL_RESET_ADMIN` to the container, so recovering the built-in admin works in Docker.
