@@ -50,7 +50,11 @@ export function syntheticDevice(spec: {
   sysDescr: string;
   community?: string;
   /** ipv6 is "address/prefix". */
-  interfaces: { ifIndex: number; name: string; ip?: string; mask?: string; mac?: string; ipv6?: string }[];
+  interfaces: { ifIndex: number; name: string; ip?: string; mask?: string; mac?: string; ipv6?: string; type?: number }[];
+  /** Port-channels: members by ifIndex, reported in IEEE8023-LAG-MIB ("lag"), IF-MIB ifStackTable ("stack"), or both (the default). */
+  bundles?: { ifIndex: number; members: number[]; via?: "lag" | "stack" | "both" }[];
+  /** Extra ifStackTable rows, higher layer over lower layer, such as a sub-interface over its port. */
+  stack?: [number, number][];
   /** remoteIp may be IPv4 or IPv6; chassisMac replaces the generated chassis ID. */
   lldp?: { localPort: number; remoteName: string; remotePort: string; remoteIp?: string; chassisMac?: string }[];
   cdp?: { ifIndex: number; remoteName: string; remotePort: string; remoteIp?: string; platform?: string }[];
@@ -74,7 +78,7 @@ export function syntheticDevice(spec: {
   values.set(OID.sysServices, 6);
   for (const item of spec.interfaces) {
     values.set(`${OID.ifDescr}.${item.ifIndex}`, Buffer.from(item.name));
-    values.set(`${OID.ifType}.${item.ifIndex}`, 6);
+    values.set(`${OID.ifType}.${item.ifIndex}`, item.type ?? 6);
     values.set(`${OID.ifMtu}.${item.ifIndex}`, 1500);
     values.set(`${OID.ifSpeed}.${item.ifIndex}`, 1_000_000_000);
     values.set(`${OID.ifHighSpeed}.${item.ifIndex}`, 1000);
@@ -94,6 +98,13 @@ export function syntheticDevice(spec: {
       values.set(`${OID.ipAddressPrefix}.2.16.${arcs}`, `1.3.6.1.2.1.4.32.1.5.${item.ifIndex}.2.16.${arcs}.${prefix}`);
     }
   }
+  for (const bundle of spec.bundles ?? []) {
+    for (const member of bundle.members) {
+      if (bundle.via !== "stack") values.set(`${OID.dot3adAggPortAttachedAggID}.${member}`, bundle.ifIndex);
+      if (bundle.via !== "lag") values.set(`${OID.ifStackStatus}.${bundle.ifIndex}.${member}`, 1);
+    }
+  }
+  for (const [higher, lower] of spec.stack ?? []) values.set(`${OID.ifStackStatus}.${higher}.${lower}`, 1);
   for (const entry of spec.arp ?? []) values.set(`${OID.ipNetToMediaPhysAddress}.${entry.ifIndex}.${entry.ip}`, macBytes(entry.mac));
   for (const peer of spec.bgp ?? []) {
     values.set(`${OID.bgpPeerState}.${peer.remote}`, peer.state ?? 6);

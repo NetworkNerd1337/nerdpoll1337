@@ -16,7 +16,7 @@ Design rules:
 
 ## Current state
 
-SNMP v2c/v3 and SSH (CDP/LLDP) discovery, the device inventory, users and roles with TOTP MFA (required for the built-in admin), MIB import, scheduled scans, the NerdGram consumer, the AWS (issues #10, #11), Azure (#12), and GCP (#13) collectors, and hybrid cloud-to-terrestrial links (#14) are built. Epic #8 tracks what remains of cloud work: a combined diagram of several networks is an open decision.
+SNMP v2c/v3 and SSH (CDP/LLDP) discovery, the device inventory, users and roles with TOTP MFA (required for the built-in admin), MIB import, scheduled scans, the NerdGram consumer, the AWS (issues #10, #11), Azure (#12), and GCP (#13) collectors, and hybrid cloud-to-terrestrial links (#14) are built. Epic #8 tracks what remains of cloud work: a combined diagram of several networks is an open decision. The next plans, in order, are #19 (discovery depth: port-channels (#22) are built), #20 (change over time), and #21 (operational readiness for the MVP); each step is its own issue and pull request.
 
 ## Stack
 

@@ -88,11 +88,11 @@ One device, with its interfaces, neighbors, routing peers, and links:
 curl -s -b nerdpoll.cookies http://127.0.0.1:8790/api/devices/12
 ```
 
-- Each interface has `ipv4` and `ipv6`, lists of `{address, prefix}`, and `vrf`: the VRF, or for a cloud subnet its VPC, empty when there is none.
+- Each interface has `ipv4` and `ipv6`, lists of `{address, prefix}`, `vrf`: the VRF, or for a cloud subnet its VPC, empty when there is none, and `memberOf`: the port-channel the interface is a member of, empty when none.
 - Each neighbor has `protocol` (`cdp` or `lldp`), `source` (`snmp` or `ssh`), the remote name, interface, platform, and `remoteIp`, with `remoteIpSource`: empty when the neighbor reported the address, `arp` or `dns` when NerdPoll found it. `knownDeviceId` is set when NerdPoll polled the neighbor.
 - Each entry in `routingPeers` has `protocol` (`ospf` or `bgp`), `source` (`snmp` or `ssh`, or `aws`, `azure`, or `gcp` for a cloud gateway's or router's BGP session), `localInterface`, `localAddress`, `remoteAddress`, `remoteId` (the router ID), `remoteAs`, `state`, `up`, and `knownDeviceId`: the device at the peer's address, or, for a [hybrid link](cloud.md#hybrid-links), the device at the other end of the session. A link-local address names a device only through a hybrid link.
 - A resource read from a cloud account has `polledVia` `aws`, `azure`, or `gcp`, `cloudResourceId`, `cloudAccount` (the AWS account, Azure subscription, or GCP project), and `cloudRegion` (the AWS region, Azure location, or GCP region or zone) on `device`, an empty `managementIp` unless it has one (an instance), and `cloud`: `{facts, routes}`, where `facts` is a map of what the provider reports and each route has `table`, `destination`, `target`, and `state`. `cloud` is `null` for a polled device.
-- Each entry in `links` is a line NerdGram draws: `kind` (`cloud`, `cdp`, `lldp`, `ospf`, `bgp`, or `subnet`), `inferred`, `label`, `localInterface`, `remoteDeviceId` (or `null` for a device NerdPoll did not poll; set for a device in another network that a [hybrid link](cloud.md#hybrid-links) reaches), `remoteName`, and `remoteInterface`.
+- Each entry in `links` is a line NerdGram draws: `kind` (`cloud`, `cdp`, `lldp`, `ospf`, `bgp`, or `subnet`), `inferred`, `label`, `localInterface`, `remoteDeviceId` (or `null` for a device NerdPoll did not poll; set for a device in another network that a [hybrid link](cloud.md#hybrid-links) reaches), `remoteName`, `remoteInterface`, and `members`: for a port-channel link, the member ports as `localInterface` and `remoteInterface` pairs, and otherwise empty.
 
 The inventory as CSV, with the same filters as the list:
 

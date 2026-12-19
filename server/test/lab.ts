@@ -59,17 +59,26 @@ add("192.0.2.1", {
   // Outside the HQ targets and outside a default crawl scope.
   cdp: [{ ifIndex: 3, remoteName: "isp-edge.example.net", remotePort: "GigabitEthernet0/0/0", remoteIp: "203.0.113.1", platform: "cisco ASR1001-X" }],
 });
+// dist1 and dist2 are joined by Port-Channel2000 (Ethernet47 and Ethernet48), with LLDP on each member.
+// dist1 reports the bundle in IEEE8023-LAG-MIB, as a LAG type; dist2 only in ifStackTable, as propVirtual (53).
 for (const n of [1, 2]) {
+  const peer = n === 1 ? 2 : 1;
   add(`192.0.2.1${n}`, {
     sysName: `dist${n}.example.com`, sysObjectId: "1.3.6.1.4.1.30065.1.3011.7050.3741.48", sysDescr: EOS, model: "DCS-7050SX3-48YC8", serial: `LAB0000B00${n}`,
     interfaces: [
       { ifIndex: 49001, name: "Ethernet49/1" },
       { ifIndex: 1, name: "Ethernet1" },
+      { ifIndex: 47, name: "Ethernet47" },
+      { ifIndex: 48, name: "Ethernet48" },
+      { ifIndex: 1002000, name: "Port-Channel2000", type: n === 1 ? 161 : 53 },
       { ifIndex: 999001, name: "Management1", ip: `192.0.2.1${n}` },
     ],
+    bundles: [{ ifIndex: 1002000, members: [47, 48], via: n === 1 ? "lag" : "stack" }],
     lldp: [
       { localPort: 49001, remoteName: "core1.example.com", remotePort: `TenGigabitEthernet1/0/${n}`, remoteIp: "192.0.2.1" },
       { localPort: 1, remoteName: `access${n}.example.com`, remotePort: "GigabitEthernet1/1/1", remoteIp: `192.0.2.2${n}` },
+      { localPort: 47, remoteName: `dist${peer}.example.com`, remotePort: "Ethernet47", remoteIp: `192.0.2.1${peer}` },
+      { localPort: 48, remoteName: `dist${peer}.example.com`, remotePort: "Ethernet48", remoteIp: `192.0.2.1${peer}` },
     ],
   });
   add(`192.0.2.2${n}`, {

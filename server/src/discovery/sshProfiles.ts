@@ -1,4 +1,19 @@
-import { parseArp, parseBgpSummary, parseDisplayIpBrief, parseJunosTerse, parseOspfNeighbors, parseShowInterfaces, parseVersion, type VersionFacts } from "./cli.js";
+import { canonicalInterface } from "../devices/links.js";
+import {
+  parseArp,
+  parseBgpSummary,
+  parseDisplayIpBrief,
+  parseEosPortChannel,
+  parseEtherchannelSummary,
+  parseEthTrunk,
+  parseJunosLacp,
+  parseJunosTerse,
+  parseOspfNeighbors,
+  parseShowInterfaces,
+  parseVersion,
+  type BundleMember,
+  type VersionFacts,
+} from "./cli.js";
 import { interfaceFacing, type DeviceSnapshot, type InterfaceSnapshot, type NeighborSnapshot } from "./collect.js";
 import { parseCdpDetail, parseDisplayLldp, parseJunosLldp, parseLldpDetail } from "./neighborText.js";
 
@@ -18,6 +33,8 @@ export type SshProfile = {
   arp: string | null;
   ospf: string | null;
   bgp: string | null;
+  /** The command that lists port-channel (LAG) members. */
+  bundles: { command: string; parse: (text: string) => BundleMember[] } | null;
 };
 
 export const VERSION_COMMANDS = { show: "show version", display: "display version" } as const;
@@ -35,6 +52,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     arp: "show ip arp",
     ospf: "show ip ospf neighbor",
     bgp: "show ip bgp summary",
+    bundles: { command: "show etherchannel summary", parse: parseEtherchannelSummary },
   },
   nxos: {
     id: "nxos",
@@ -45,6 +63,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     arp: "show ip arp",
     ospf: "show ip ospf neighbors",
     bgp: "show ip bgp summary",
+    bundles: { command: "show port-channel summary", parse: parseEtherchannelSummary },
   },
   eos: {
     id: "eos",
@@ -55,6 +74,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     arp: "show ip arp",
     ospf: "show ip ospf neighbor",
     bgp: "show ip bgp summary",
+    bundles: { command: "show port-channel", parse: parseEosPortChannel },
   },
   junos: {
     id: "junos",
@@ -65,6 +85,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     arp: "show arp no-resolve",
     ospf: "show ospf neighbor",
     bgp: "show bgp summary",
+    bundles: { command: "show lacp interfaces", parse: parseJunosLacp },
   },
   vrp: {
     id: "vrp",
@@ -75,6 +96,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     arp: "display arp",
     ospf: null,
     bgp: null,
+    bundles: { command: "display eth-trunk", parse: parseEthTrunk },
   },
   comware: {
     id: "comware",
@@ -85,6 +107,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     arp: "display arp",
     ospf: null,
     bgp: null,
+    bundles: null,
   },
   // Anything else: the Cisco-style neighbor commands many platforms accept.
   generic: {
@@ -96,6 +119,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     arp: null,
     ospf: null,
     bgp: null,
+    bundles: null,
   },
 };
 
@@ -128,14 +152,33 @@ export function pollCommands(profile: SshProfile, options: { arp: boolean }): st
     ...(options.arp && profile.arp ? [profile.arp] : []),
     ...(profile.ospf ? [profile.ospf] : []),
     ...(profile.bgp ? [profile.bgp] : []),
+    ...(profile.bundles ? [profile.bundles.command] : []),
   ];
   return [...new Set(commands)];
+}
+
+/**
+ * Mark each bundle's members. A member or bundle the interface command did not
+ * list (VRP's lists only interfaces with an address) is added, so the
+ * membership is kept.
+ */
+export function applyBundleMembers(interfaces: InterfaceSnapshot[], members: BundleMember[]): void {
+  const find = (name: string) => interfaces.find((item) => canonicalInterface(item.name) === canonicalInterface(name));
+  const ensure = (name: string) => {
+    const found = find(name);
+    if (found) return found;
+    const item: InterfaceSnapshot = { ifIndex: interfaces.length + 1, name, descr: name, alias: "", type: null, mtu: null, speedMbps: null, mac: "", adminStatus: "", operStatus: "", ipv4: [], ipv6: [] };
+    interfaces.push(item);
+    return item;
+  };
+  for (const { bundle, member } of members) ensure(member).memberOf = ensure(bundle).name;
 }
 
 /** Build a device snapshot from SSH output alone. sysObjectId stays empty: there is none without SNMP. */
 export function snapshotFromSsh(ip: string, profile: SshProfile, versionText: string, outputs: Record<string, string>): { snapshot: DeviceSnapshot; facts: VersionFacts } {
   const facts = parseVersion([versionText, ...profile.identity.slice(1).map((command) => outputs[command] ?? "")].join("\n"));
   const interfaces = profile.interfaces ? profile.interfaces.parse(outputs[profile.interfaces.command] ?? "") : [];
+  if (profile.bundles) applyBundleMembers(interfaces, profile.bundles.parse(outputs[profile.bundles.command] ?? ""));
   const routingPeers = [
     ...(profile.ospf ? parseOspfNeighbors(outputs[profile.ospf] ?? "") : []),
     ...(profile.bgp ? parseBgpSummary(outputs[profile.bgp] ?? "") : []),

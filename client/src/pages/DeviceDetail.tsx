@@ -35,6 +35,10 @@ export function DeviceDetailPage() {
   const { device, cloud, interfaces, neighbors, routingPeers, links } = data;
   const isCloud = cloud !== null;
   const hasVrf = interfaces.some((item) => item.vrf);
+  // Port-channels: each bundle's member count, by the bundle's name.
+  const bundleSizes = new Map<string, number>();
+  for (const item of interfaces) if (item.memberOf) bundleSizes.set(item.memberOf, (bundleSizes.get(item.memberOf) ?? 0) + 1);
+  const hasBundles = bundleSizes.size > 0;
   const shown = onlyActive ? interfaces.filter((item) => item.operStatus === "up" || item.ipv4.length > 0 || item.ipv6.length > 0) : interfaces;
 
   const run = async (action: () => Promise<unknown>, done: string) => {
@@ -294,7 +298,7 @@ export function DeviceDetailPage() {
         </div>
         <p className="muted small">
           The links NerdGram draws for this device. Cloud, CDP, and LLDP links are solid. OSPF, BGP, and shared-subnet links are inferred and drawn dashed: a
-          device NerdPoll does not see may sit between the two ends.
+          device NerdPoll does not see may sit between the two ends. A port-channel is one link, with its member ports listed under each end.
         </p>
         {links.length === 0 ? (
           <Empty>No links.</Empty>
@@ -319,9 +323,17 @@ export function DeviceDetailPage() {
                         {item.inferred ? " · inferred" : ""}
                       </span>
                     </td>
-                    <td>{item.localInterface}</td>
+                    <td>
+                      {item.localInterface}
+                      {item.members.length > 0 ? <div className="muted small">{item.members.map((pair) => pair.localInterface).join(", ")}</div> : null}
+                    </td>
                     <td>{item.remoteDeviceId ? <Link to={`/devices/${item.remoteDeviceId}`}>{item.remoteName}</Link> : item.remoteName}</td>
-                    <td>{item.remoteInterface}</td>
+                    <td>
+                      {item.remoteInterface}
+                      {item.members.length > 0 && item.members.map((pair) => pair.remoteInterface).join(", ") !== item.remoteInterface ? (
+                        <div className="muted small">{item.members.map((pair) => pair.remoteInterface).join(", ")}</div>
+                      ) : null}
+                    </td>
                     <td className="small">{item.label || "—"}</td>
                   </tr>
                 ))}
@@ -350,6 +362,7 @@ export function DeviceDetailPage() {
                 <th>Speed</th>
                 <th>Addresses</th>
                 {hasVrf ? <th>VRF</th> : null}
+                {hasBundles ? <th>Port-channel</th> : null}
                 <th>MAC</th>
               </tr>
             </thead>
@@ -365,6 +378,15 @@ export function DeviceDetailPage() {
                   <td>{speed(item.speedMbps)}</td>
                   <td className="mono small">{[...item.ipv4, ...item.ipv6].map((address) => `${address.address}/${address.prefix}`).join(", ") || "—"}</td>
                   {hasVrf ? <td className="small">{item.vrf || "—"}</td> : null}
+                  {hasBundles ? (
+                    <td className="small">
+                      {item.memberOf
+                        ? `Member of ${item.memberOf}`
+                        : bundleSizes.has(item.name)
+                          ? `${bundleSizes.get(item.name)} member${bundleSizes.get(item.name) === 1 ? "" : "s"}`
+                          : "—"}
+                    </td>
+                  ) : null}
                   <td className="mono small">{item.mac || "—"}</td>
                 </tr>
               ))}

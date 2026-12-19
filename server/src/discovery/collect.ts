@@ -5,8 +5,9 @@ import { asIp, asMac, asNumber, asText, indexOf, SnmpTimeoutError, type SnmpClie
  * What one SNMP poll learns about a device. Standard MIBs only, so it works
  * on any vendor: SNMPv2-MIB system group, IF-MIB, IP-MIB (ipAddrTable for
  * IPv4, ipAddressTable for IPv6, ipNetToMediaTable for ARP), LLDP-MIB,
- * CISCO-CDP-MIB, ENTITY-MIB for the model and serial number, and BGP4-MIB
- * and OSPF-MIB for routing neighbors.
+ * CISCO-CDP-MIB, ENTITY-MIB for the model and serial number, BGP4-MIB
+ * and OSPF-MIB for routing neighbors, and IF-MIB ifStackTable and
+ * IEEE8023-LAG-MIB for the members of port-channels.
  */
 
 export const OID = {
@@ -27,6 +28,8 @@ export const OID = {
   ifName: "1.3.6.1.2.1.31.1.1.1.1",
   ifHighSpeed: "1.3.6.1.2.1.31.1.1.1.15",
   ifAlias: "1.3.6.1.2.1.31.1.1.1.18",
+  ifStackStatus: "1.3.6.1.2.1.31.1.2.1.3",
+  dot3adAggPortAttachedAggID: "1.2.840.10006.300.43.1.2.1.1.13",
   ipAdEntIfIndex: "1.3.6.1.2.1.4.20.1.2",
   ipAdEntNetMask: "1.3.6.1.2.1.4.20.1.3",
   ipAddressIfIndex: "1.3.6.1.2.1.4.34.1.3",
@@ -79,6 +82,8 @@ export type InterfaceSnapshot = {
   operStatus: string;
   ipv4: Ipv4Address[];
   ipv6: IpAddressEntry[];
+  /** The name of the port-channel (LAG) this port is a member of, or empty. */
+  memberOf?: string;
 };
 
 export type NeighborSnapshot = {
@@ -210,8 +215,43 @@ export async function collectSystem(client: SnmpClient): Promise<SystemSnapshot>
   };
 }
 
+/** IANAifType ieee8023adLag. */
+const LAG_TYPE = 161;
+const AGGREGATE_NAME = /^(port-?channel|po(?=\d)|ae(?=\d)|bond(?=\d)|eth-trunk|bridge-aggregation|bagg(?=\d)|lag(?=\d)|trk(?=\d))/i;
+
+/** A port-channel by its type or, for agents that give it another type (Cisco uses propVirtual), its name. */
+export function isAggregate(item: { type: number | null; name: string }): boolean {
+  return item.type === LAG_TYPE || AGGREGATE_NAME.test(item.name.trim());
+}
+
+/**
+ * Bundle membership: IEEE8023-LAG-MIB's attached aggregator for each port, then
+ * IF-MIB ifStackTable rows whose higher layer is a port-channel. ifStackTable
+ * also stacks sub-interfaces and VLAN interfaces on ports; those are not members.
+ */
+function applyBundles(interfaces: InterfaceSnapshot[], attached: Map<string, SnmpVarbind["value"]>, stack: Map<string, SnmpVarbind["value"]>): void {
+  const byIndex = new Map(interfaces.map((item) => [item.ifIndex, item]));
+  const memberOf = new Map<number, number>();
+  for (const [index, value] of attached) {
+    const port = Number(index);
+    const aggregate = asNumber(value);
+    if (!aggregate || aggregate === port || !byIndex.has(aggregate) || !byIndex.has(port)) continue;
+    memberOf.set(port, aggregate);
+  }
+  for (const [index, value] of stack) {
+    const [higher, lower] = index.split(".").map(Number) as [number, number];
+    // Row 0 is the top or bottom of the stack; only active(1) rows count.
+    if (!higher || !lower || memberOf.has(lower) || asNumber(value) !== 1) continue;
+    const parent = byIndex.get(higher);
+    const port = byIndex.get(lower);
+    if (!parent || !port || !isAggregate(parent) || isAggregate(port)) continue;
+    memberOf.set(lower, higher);
+  }
+  for (const [port, aggregate] of memberOf) byIndex.get(port)!.memberOf = byIndex.get(aggregate)!.name;
+}
+
 export async function collectInterfaces(client: SnmpClient): Promise<InterfaceSnapshot[]> {
-  const [descr, type, mtu, speed, phys, admin, oper, name, highSpeed, alias, ipIndex, ipMask, inetIndex, inetPrefix] = await Promise.all([
+  const [descr, type, mtu, speed, phys, admin, oper, name, highSpeed, alias, ipIndex, ipMask, inetIndex, inetPrefix, stack, attached] = await Promise.all([
     walkColumn(client, OID.ifDescr),
     walkColumn(client, OID.ifType),
     walkColumn(client, OID.ifMtu),
@@ -226,6 +266,8 @@ export async function collectInterfaces(client: SnmpClient): Promise<InterfaceSn
     walkColumn(client, OID.ipAdEntNetMask),
     walkColumn(client, OID.ipAddressIfIndex),
     walkColumn(client, OID.ipAddressPrefix),
+    walkColumn(client, OID.ifStackStatus),
+    walkColumn(client, OID.dot3adAggPortAttachedAggID),
   ]);
   const addresses = new Map<number, Ipv4Address[]>();
   for (const [address, ifIndexValue] of ipIndex) {
@@ -252,7 +294,7 @@ export async function collectInterfaces(client: SnmpClient): Promise<InterfaceSn
     v6.set(ifIndex, list);
   }
   const indexes = new Set<string>([...descr.keys(), ...name.keys()]);
-  return [...indexes]
+  const interfaces: InterfaceSnapshot[] = [...indexes]
     .map((index) => {
       const ifIndex = Number(index);
       const high = asNumber(highSpeed.get(index));
@@ -274,6 +316,8 @@ export async function collectInterfaces(client: SnmpClient): Promise<InterfaceSn
     })
     .filter((item) => Number.isInteger(item.ifIndex))
     .sort((a, b) => a.ifIndex - b.ifIndex);
+  applyBundles(interfaces, attached, stack);
+  return interfaces;
 }
 
 export async function collectLldp(client: SnmpClient, interfaces: InterfaceSnapshot[]): Promise<NeighborSnapshot[]> {

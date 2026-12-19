@@ -103,6 +103,7 @@ function port(owner: DeviceRow, name: string, addresses: string[]): InterfaceRow
     ipv4: JSON.stringify(parsed.filter((entry) => !entry.address.includes(":"))),
     ipv6: JSON.stringify(parsed.filter((entry) => entry.address.includes(":"))),
     vrf: "",
+    member_of: "",
   };
 }
 function cloudLink(owner: DeviceRow, local: string, fields: Partial<DeclaredLinkRow>): DeclaredLinkRow {

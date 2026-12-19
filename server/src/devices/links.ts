@@ -9,7 +9,9 @@ import type { DeviceRow, InterfaceRow, NetworkData } from "./store.js";
  *
  *   cloud      a link a cloud provider states: an attachment, a peering, a
  *              VPN tunnel, a Direct Connect virtual interface. Drawn solid.
- *   cdp, lldp  a neighbor the device reported. Drawn solid.
+ *   cdp, lldp  a neighbor the device reported. Drawn solid. Neighbors on the
+ *              member ports of a port-channel (LAG) make one link between the
+ *              two bundles, labeled with its member count, not one per port.
  *   ospf, bgp  a routing adjacency that is up, between interfaces that share a
  *              subnet. Drawn dashed (inferred): the adjacency is real, but a
  *              switch NerdPoll does not see may sit between the two ends.
@@ -39,6 +41,8 @@ export type DerivedLink = {
   b: { deviceId: number | null; interface: string; external?: ExternalEnd };
   label: string;
   inferred: boolean;
+  /** For a port-channel link: the member ports at each end, in a's and b's order. */
+  members?: { a: string; b: string }[];
 };
 
 export const SUBNET_PREFIX = { 4: { min: 29, max: 31 }, 6: { min: 112, max: 127 } } as const;
@@ -137,13 +141,21 @@ export function deriveLinks(data: LinkData): DerivedLink[] {
   const endKeys = new Set<string>();
   const pairs = new Set<string>();
   const pairKey = (a: number, b: number | string) => [String(a), String(b)].sort().join("~");
-  const add = (link: DerivedLink, remoteKey: number | string) => {
+  const add = (link: DerivedLink, remoteKey: number | string): boolean => {
     const ends = [`${link.a.deviceId}|${canonicalInterface(link.a.interface)}`, `${remoteKey}|${canonicalInterface(link.b.interface)}`].sort().join("~");
-    if (endKeys.has(ends)) return;
+    if (endKeys.has(ends)) return false;
     endKeys.add(ends);
     pairs.add(pairKey(link.a.deviceId, remoteKey));
     links.push(link);
+    return true;
   };
+  /** The port-channel a port is a member of, by the device's own spelling, or "". */
+  const bundleOf = (deviceId: number, name: string): string => {
+    const key = canonicalInterface(name);
+    return (interfacesByDevice.get(deviceId) ?? []).find((item) => item.member_of && (canonicalInterface(item.name) === key || canonicalInterface(item.descr) === key))?.member_of ?? "";
+  };
+  /** Port-channel links by their two ends, with the member pairs seen so far. */
+  const bundles = new Map<string, { link: DerivedLink; external: boolean; seen: Set<string> }>();
 
   // Hybrid joins: a far end that is a device NerdPoll holds, in this network or another.
   const joins = data.hybrid?.joins ?? [];
@@ -219,8 +231,31 @@ export function deriveLinks(data: LinkData): DerivedLink[] {
       byName.get(neighbor.remote_name.toLowerCase()) ??
       byName.get(shortName(neighbor.remote_name).toLowerCase());
     const localInterface = ownName(neighbor.device_id, neighbor.local_interface);
+    const localBundle = bundleOf(neighbor.device_id, localInterface);
     if (remoteId !== undefined) {
       if (remoteId === neighbor.device_id) continue;
+      const remoteInterface = ownName(remoteId, neighbor.remote_interface);
+      const remoteBundle = bundleOf(remoteId, remoteInterface);
+      if (localBundle || remoteBundle) {
+        const a = { deviceId: neighbor.device_id, interface: localBundle || localInterface };
+        const b = { deviceId: remoteId, interface: remoteBundle || remoteInterface };
+        const key = [`${a.deviceId}|${canonicalInterface(a.interface)}`, `${b.deviceId}|${canonicalInterface(b.interface)}`].sort().join("~");
+        let entry = bundles.get(key);
+        if (!entry) {
+          const link: DerivedLink = { kind: neighbor.protocol, a, b, label: "", inferred: false, members: [] };
+          if (!add(link, remoteId)) continue;
+          entry = { link, external: false, seen: new Set() };
+          bundles.set(key, entry);
+        }
+        // Each end reports the same pair; keep it once, in the link's a/b order.
+        const pair = entry.link.a.deviceId === neighbor.device_id ? { a: localInterface, b: remoteInterface } : { a: remoteInterface, b: localInterface };
+        const pairKeyText = `${canonicalInterface(pair.a)}~${canonicalInterface(pair.b)}`;
+        if (!entry.seen.has(pairKeyText)) {
+          entry.seen.add(pairKeyText);
+          entry.link.members!.push(pair);
+        }
+        continue;
+      }
       add(
         { kind: neighbor.protocol, a: { deviceId: neighbor.device_id, interface: localInterface }, b: { deviceId: remoteId, interface: ownName(remoteId, neighbor.remote_interface) }, label: "", inferred: false },
         remoteId,
@@ -236,7 +271,29 @@ export function deriveLinks(data: LinkData): DerivedLink[] {
       role: roleFromCapabilities(neighbor.remote_capabilities),
       ip: neighbor.remote_ip,
     };
+    if (localBundle) {
+      // A bundle to a device NerdPoll did not poll: one link, naming the far ports.
+      const key = `${neighbor.device_id}|${canonicalInterface(localBundle)}~x:${external.key}`;
+      let entry = bundles.get(key);
+      if (!entry) {
+        const link: DerivedLink = { kind: neighbor.protocol, a: { deviceId: neighbor.device_id, interface: localBundle }, b: { deviceId: null, interface: "", external }, label: "", inferred: false, members: [] };
+        if (!add(link, `x:${external.key}|${localBundle}`)) continue;
+        entry = { link, external: true, seen: new Set() };
+        bundles.set(key, entry);
+      }
+      const pairKeyText = `${canonicalInterface(localInterface)}~${canonicalInterface(neighbor.remote_interface)}`;
+      if (!entry.seen.has(pairKeyText)) {
+        entry.seen.add(pairKeyText);
+        entry.link.members!.push({ a: localInterface, b: neighbor.remote_interface });
+      }
+      continue;
+    }
     add({ kind: neighbor.protocol, a: { deviceId: neighbor.device_id, interface: localInterface }, b: { deviceId: null, interface: neighbor.remote_interface, external }, label: "", inferred: false }, `x:${external.key}`);
+  }
+  for (const { link, external } of bundles.values()) {
+    const count = link.members!.length;
+    link.label = `LAG, ${count} member${count === 1 ? "" : "s"}`;
+    if (external) link.b.interface = [...new Set(link.members!.map((pair) => pair.b))].join(", ");
   }
 
   // 2. OSPF and BGP adjacencies that are up.
