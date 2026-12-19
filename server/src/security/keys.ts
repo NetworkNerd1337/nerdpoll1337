@@ -75,10 +75,10 @@ export function unreadableSecrets(db: Database, box: SecretBox): SecretPlace[] {
   return out;
 }
 
-/** How many values SECRET_COLUMNS holds. */
+/** How many stored secrets the database holds, not counting the key check and the MAC key. */
 export function countSecrets(db: Database): number {
   let n = 0;
-  for (const _ of storedValues(db)) n += 1;
+  for (const value of storedValues(db)) if (value.table !== "key_material") n += 1;
   return n;
 }
 

@@ -29,6 +29,7 @@ Every feature NerdPoll has today, how to check it in the web app, and which auto
 - [Users, audit log, and profile](#users-audit-log-and-profile)
 - [API tokens](#api-tokens)
 - [Encryption key rotation](#encryption-key-rotation)
+- [Backups](#backups)
 - [Viewers](#viewers)
 - [Every page](#every-page)
 - [See also](#see-also)
@@ -333,12 +334,21 @@ Bearer tokens for scripts: see [API tokens](api.md#api-tokens). The rows sign in
 
 ## Encryption key rotation
 
-[Rotate the key](data-and-backups.md#rotate-the-key). The lab cannot be stopped mid-suite, so these rows start a NerdPoll of their own from `server/dist` (build it with `npm run build --prefix server`) on port 8799, with a temporary data folder and a key file. They set the built-in admin's password and two-factor sign-in, add a NerdGram connection to the lab's fake NerdGram and a webhook endpoint with a signing secret at its `/hook/ok/rotation`, then stop it, run `node server/dist/index.js rotate-key`, and start it again.
+[Rotate the key](data-and-backups.md#rotate-the-key). The lab cannot be stopped mid-suite, so these rows, and the [Backups](#backups) rows, start a NerdPoll of their own (`e2e/tests/ownServer.ts`) from `server/dist` (build it with `npm run build --prefix server`) on port 8799, with a temporary data folder and a key file. They set the built-in admin's password and two-factor sign-in, and add a NerdGram connection to the lab's fake NerdGram and a webhook endpoint with a signing secret on its `/hook/ok/` path. These rows then stop it, run `node server/dist/index.js rotate-key`, and start it again.
 
 | ID | Check | Server test |
 | --- | --- | --- |
 | K9 | `rotate-key` beside the running server exits 1 with `NerdPoll is running on this data folder (it was last seen <n> seconds ago), so nothing was changed.` Once it is stopped, the command exits 0 with `Re-encrypted 4 stored secrets under the new key and checked that each decrypts. Recovery codes keep working.`; `secret.key` holds a new key, mode 600, that the output never shows, and no `secret.key.new` is left. After a restart, the admin signs in with an authenticator code, NerdGram **Test** says `Connected as token "lab" with read-write scope.`, **Send test** says `Rotation alerts: Delivered: HTTP 204.` and the delivery is signed, and the audit log has `key.rotate` with no user and `4 stored secrets re-encrypted under a new key`. | `keys.test.ts` re-encrypts every secret, each still readable through its own store, and recovery codes and TOTP keep working; with a key file: makes the new key, puts it in secret.key, and never prints a key; refuses while a server runs on the data folder |
 | K10 | A recovery code saved before the rotation signs in after it, and the profile then says `9 unused recovery codes remain.` | `keys.test.ts` re-encrypts every secret, each still readable through its own store, and recovery codes and TOTP keep working; can be carried over to a box with another key |
+
+## Backups
+
+[Back up](data-and-backups.md#back-up) and [Verify a backup](data-and-backups.md#verify-a-backup). These rows start a NerdPoll of their own, as the [Encryption key rotation](#encryption-key-rotation) rows do, with the webhook endpoint `Backup alerts`.
+
+| ID | Check | Server test |
+| --- | --- | --- |
+| K11 | `backup` beside the running server exits 0 with `Wrote backups/nerdpoll-<UTC time>.db in the data folder, and checked it:`, `Integrity check: ok.`, `Schema: migration 18, the current one.`, and `Secrets: 4 stored secrets decrypt with the current key.`; the file is mode 600 and the output never shows the key. `verify-backup` of it says `The backup is good.`, and says the same when the backup comes on standard input (`verify-backup -`). A copy with its pages overwritten fails with `It is damaged; use another backup.` The audit log has `backup.create` with no user, the file name, and `4 stored secrets; checked with the current key`. | `backup.test.ts` copies a running NerdPoll into a standalone 0600 file in backups/, checks it, and records it; passes a good backup, read from a file or from input, and never changes it; fails a damaged file, a file that is not a NerdPoll backup, and one from a newer NerdPoll |
+| K12 | With NerdPoll stopped, an empty data folder gets the key; `verify-backup` of the backup passes there, and the backup becomes its `nerdpoll.db`. NerdPoll starts on it; the admin signs in with an authenticator code; NerdGram **Test** and **Send test** on `Backup alerts` work. A webhook endpoint added after the backup is not there, and neither is the backup's own `backup.create` entry. | `backup.test.ts` copies a running NerdPoll into a standalone 0600 file in backups/, checks it, and records it; fails under another key, says how to check a backup from before a rotation, and lists values it cannot read |
 
 ## Viewers
 

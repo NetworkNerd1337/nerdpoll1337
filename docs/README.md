@@ -24,7 +24,7 @@ Using NerdPoll:
 Running NerdPoll:
 
 - [Configuration](configuration.md). Every environment variable, the settings an administrator changes in the app, logging, and remote access behind a reverse proxy.
-- [Data and backups](data-and-backups.md). What lives in the data folder, how to back it up and restore it, and how to look after and rotate the encryption key.
+- [Data and backups](data-and-backups.md). What lives in the data folder, how to back it up, check a backup, and restore it, and how to look after and rotate the encryption key.
 - [Upgrading](upgrading.md). Take a backup, replace the app, and roll back if you need to.
 - [Troubleshooting](troubleshooting.md). Start-up errors, scans that find nothing, sign-in problems, and NerdGram sync failures.
 - [Security](security.md). How credentials and accounts are protected, and how to run NerdPoll safely. How to report a vulnerability is in the [security policy](../SECURITY.md).

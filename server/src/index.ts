@@ -9,6 +9,7 @@ import { logger } from "./logger.js";
 import { startScheduler } from "./scheduler.js";
 import { assertSupportedNode } from "./runtime.js";
 import { resetAdminIfRequested } from "./users/recovery.js";
+import { makeBackup, verifyBackup } from "./cli/backup.js";
 import { rotateKey } from "./cli/rotateKey.js";
 import { prepareKeys, startPresence } from "./security/keys.js";
 import { loadMasterKey, SecretBox } from "./security/secretBox.js";
@@ -23,7 +24,7 @@ function packageVersion(): string {
 }
 
 /** Commands the same entry point runs instead of the server: `node dist/index.js <command>`. */
-const COMMANDS = ["rotate-key"] as const;
+const COMMANDS = ["rotate-key", "backup", "verify-backup"] as const;
 
 async function main(): Promise<void> {
   assertSupportedNode();
@@ -32,6 +33,16 @@ async function main(): Promise<void> {
   if (command === "rotate-key") {
     const newSecretKey = process.env.NERDPOLL_NEW_SECRET_KEY?.trim() || undefined;
     process.exit(rotateKey({ dataDir: config.dataDir, secretKey: config.secretKey, newSecretKey, say: (line) => process.stdout.write(`${line}\n`) }));
+  }
+  if (command === "backup" || command === "verify-backup") {
+    const say = (line: string) => process.stdout.write(`${line}\n`);
+    const extra = process.argv.slice(3);
+    if (extra.length > 1 || (command === "verify-backup" && extra.length !== 1)) {
+      process.stderr.write(command === "backup" ? "Usage: backup [destination file or folder]\n" : "Usage: verify-backup <file>, or verify-backup - to read the backup from standard input.\n");
+      process.exit(2);
+    }
+    const options = { dataDir: config.dataDir, secretKey: config.secretKey, say };
+    process.exit(command === "backup" ? await makeBackup({ ...options, destination: extra[0] }) : await verifyBackup({ ...options, file: extra[0]!, input: process.stdin }));
   }
   if (command !== undefined) {
     process.stderr.write(`Unknown command. Run with no command to start the server, or with one of: ${COMMANDS.join(", ")}.\n`);

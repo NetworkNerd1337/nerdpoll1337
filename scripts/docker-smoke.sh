@@ -6,7 +6,8 @@
 # agent that runs on the container's own loopback (nothing leaves the
 # container), restarts, and checks that data persisted and secrets stayed
 # encrypted, rotates the encryption key and checks that every secret still
-# works. Removes only the containers, volume, and temp directory it creates.
+# works, and backs up beside the running server and checks the backup from
+# the host. Removes only the containers, volume, and temp files it creates.
 #
 #   scripts/docker-smoke.sh nerdpoll1337:local
 set -euo pipefail
@@ -264,6 +265,30 @@ start_agent
 scan_ok "$NET_ID"
 api GET /audit | json 'b.items.some((e) => e.action === "key.rotate")'
 if docker logs "$NAME" 2>&1 | grep -qi "not the one this database was saved with"; then fail "the server warned about its key after the rotation"; fi
+
+# nerdpoll_cmd <command> [args]: an operator command in a one-off container on the volume, reading standard input.
+nerdpoll_cmd() {
+  docker run --rm -i --read-only --tmpfs /tmp --security-opt no-new-privileges --cap-drop ALL -v "${VOLUME}:/data" "$IMAGE" "$@" 2>&1
+}
+
+echo "backup beside the running server writes a checked 0600 copy, and verify-backup checks it from the host"
+OUT="$(nerdpoll_cmd backup </dev/null)" || fail "backup failed: $OUT"
+grep -q "^Wrote backups/nerdpoll-.*Z.db in the data folder, and checked it:$" <<<"$OUT" || fail "backup output: $OUT"
+grep -q "^Secrets: 2 stored secrets decrypt with the current key.$" <<<"$OUT" || fail "backup did not check the secrets: $OUT"
+BACKUP_NAME="$(docker exec "$NAME" ls /data/backups)"
+test "$(wc -l <<<"$BACKUP_NAME")" = "1" || fail "backups/ holds more than the backup: $BACKUP_NAME"
+test "$(docker exec "$NAME" stat -c %a "/data/backups/${BACKUP_NAME}")" = "600" || fail "backup file mode"
+test "$(docker exec "$NAME" stat -c %a /data/backups)" = "700" || fail "backups folder mode"
+BACKUP_COPY="$(mktemp)"
+docker cp "${NAME}:/data/backups/${BACKUP_NAME}" "$BACKUP_COPY" >/dev/null
+OUT="$(nerdpoll_cmd verify-backup - <"$BACKUP_COPY")" || fail "verify-backup failed: $OUT"
+grep -q "^The backup is good.$" <<<"$OUT" || fail "verify-backup output: $OUT"
+printf 'not a backup\n' >"$BACKUP_COPY"
+if OUT="$(nerdpoll_cmd verify-backup - <"$BACKUP_COPY")"; then fail "verify-backup passed a file that is not a backup"; fi
+grep -q "It is not a SQLite database" <<<"$OUT" || fail "verify-backup output for a bad file: $OUT"
+rm -f "$BACKUP_COPY"
+api GET /audit | json 'b.items.some((e) => e.action === "backup.create")'
+api GET /health >/dev/null
 
 echo "a root-owned bind mount stops with a clear message"
 docker stop "$NAME" >/dev/null

@@ -1,0 +1,273 @@
+// Backups (#21 step 3, #48): `backup` takes a consistent, checked, 0600 copy
+// while NerdPoll runs, and `verify-backup` checks a backup (integrity,
+// schema, migrations, the key, every secret) without changing it. No key is
+// ever printed.
+import { createHash } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import { backupFileName, makeBackup, verifyBackup } from "../src/cli/backup.js";
+import { MIGRATIONS } from "../src/db/migrations.js";
+import { countSecrets, prepareKeys, startPresence } from "../src/security/keys.js";
+import { SecretBox } from "../src/security/secretBox.js";
+import { adminAgent, makeTestApp, type TestApp } from "./helpers.js";
+
+let test: TestApp | undefined;
+let stopPresence: (() => void) | undefined;
+afterEach(async () => {
+  stopPresence?.();
+  stopPresence = undefined;
+  await test?.close();
+  test = undefined;
+});
+
+/** The key makeTestApp's SecretBox uses. */
+const KEY_HEX = Buffer.alloc(32, 7).toString("hex");
+const OTHER_HEX = Buffer.alloc(32, 9).toString("hex");
+const COMMUNITY = "placeholder-backup-community";
+const NERDGRAM_TOKEN = "placeholder-backup-nerdgram-token";
+const WEBHOOK_SECRET = "placeholder-backup-signing-secret";
+const NOW = new Date("2026-12-19T15:12:00.000Z");
+const LATEST = Math.max(...MIGRATIONS.map((migration) => migration.id));
+
+/** A running test app with secrets of several kinds, its key check written, and its presence recorded. */
+async function running() {
+  test = await makeTestApp();
+  const admin = await adminAgent(test);
+  test.ctx.credentials.create({ name: "v2c", kind: "snmp_v2c", secrets: { secret: COMMUNITY } });
+  expect((await admin.post("/api/nerdgram").send({ name: "Main", baseUrl: "https://nerdgram.example.com", token: NERDGRAM_TOKEN })).status).toBe(201);
+  expect(
+    (await admin.post("/api/webhooks").send({ name: "Alerts", url: "https://hooks.example.com/placeholderbackuppath", events: ["scan.failed"], secret: WEBHOOK_SECRET })).status,
+  ).toBe(201);
+  expect(prepareKeys(test.ctx.db, test.ctx.box)).toBe("created");
+  stopPresence = startPresence(test.ctx.db);
+  return test;
+}
+
+function sayer() {
+  const lines: string[] = [];
+  return { lines, say: (line: string) => lines.push(line), text: () => lines.join("\n") };
+}
+
+async function backup(t: TestApp, extra: { destination?: string; secretKey?: string; now?: Date } = {}) {
+  const out = sayer();
+  const code = await makeBackup({ dataDir: t.dataDir, secretKey: KEY_HEX, say: out.say, now: NOW, ...extra });
+  return { code, ...out };
+}
+
+async function verify(t: TestApp, file: string, extra: { secretKey?: string; input?: NodeJS.ReadableStream; dataDir?: string } = {}) {
+  const out = sayer();
+  const code = await verifyBackup({ dataDir: t.dataDir, secretKey: KEY_HEX, say: out.say, file, ...extra });
+  return { code, ...out };
+}
+
+const sha256 = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
+
+/** A changed copy of a backup, for the failure cases. */
+function variant(t: TestApp, source: string, name: string, change: (db: DatabaseSync) => void): string {
+  const file = join(t.dataDir, name);
+  copyFileSync(source, file);
+  const db = new DatabaseSync(file);
+  try {
+    change(db);
+  } finally {
+    db.close();
+  }
+  return file;
+}
+
+describe("backup", () => {
+  it("copies a running NerdPoll into a standalone 0600 file in backups/, checks it, and records it", async () => {
+    const t = await running();
+    const secrets = countSecrets(t.ctx.db);
+    expect(secrets).toBeGreaterThanOrEqual(4);
+    const result = await backup(t);
+    expect(result.code, result.text()).toBe(0);
+
+    const name = backupFileName(NOW);
+    expect(name).toBe("nerdpoll-2026-12-19T151200Z.db");
+    const file = join(t.dataDir, "backups", name);
+    expect(result.lines).toEqual([
+      `Wrote backups/${name} in the data folder, and checked it:`,
+      "Integrity check: ok.",
+      `Schema: migration ${LATEST}, the current one.`,
+      `Secrets: ${secrets} stored secrets decrypt with the current key.`,
+      expect.stringMatching(/^It holds 1 user, 0 networks, 0 devices, and 1 credential set\. Its newest audit entry is from \d{4}-\d\d-\d\d \d\d:\d\d UTC\.$/),
+      "It holds every stored secret, encrypted: keep it where only you can read it. Restoring it needs the current key, which is not in it: store the key apart from it.",
+    ]);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(statSync(join(t.dataDir, "backups")).mode & 0o777).toBe(0o700);
+    // One file: no -wal, -shm, journal, or partial copy beside it.
+    expect(readdirSync(join(t.dataDir, "backups"))).toEqual([name]);
+
+    const copy = new DatabaseSync(file, { readOnly: true });
+    try {
+      expect((copy.prepare("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode).toBe("delete");
+      expect(copy.prepare("SELECT COUNT(*) AS n FROM server_presence").get()).toEqual({ n: 0 });
+      expect(copy.prepare("SELECT COUNT(*) AS n FROM credentials").get()).toEqual({ n: 1 });
+      // A consistent copy as of the backup: its own audit entry comes after it.
+      expect(copy.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'backup.create'").get()).toEqual({ n: 0 });
+    } finally {
+      copy.close();
+    }
+    // The running server keeps its presence; the backup is in its audit log.
+    expect(t.ctx.db.get("SELECT pid FROM server_presence WHERE id = 1")).toEqual({ pid: process.pid });
+    expect(t.ctx.db.all("SELECT username, target, detail FROM audit_log WHERE action = 'backup.create'")).toEqual([
+      { username: "", target: name, detail: `${secrets} stored secrets; checked with the current key` },
+    ]);
+
+    // The copy restores: its secrets decrypt with the key it was made with.
+    const restored = new DatabaseSync(file, { readOnly: true });
+    try {
+      const row = restored.prepare("SELECT id, secret_enc FROM credentials").get() as { id: number; secret_enc: string };
+      expect(new SecretBox(Buffer.from(KEY_HEX, "hex")).decrypt(row.secret_enc, `credentials:${row.id}:secret`)).toBe(COMMUNITY);
+    } finally {
+      restored.close();
+    }
+    for (const secret of [KEY_HEX, COMMUNITY, NERDGRAM_TOKEN, WEBHOOK_SECRET]) expect(result.text()).not.toContain(secret);
+  });
+
+  it("writes to a folder or a file it is given, and never over an existing file", async () => {
+    const t = await running();
+    const folder = join(t.dataDir, "elsewhere");
+    mkdirSync(folder);
+    const inFolder = await backup(t, { destination: folder });
+    expect(inFolder.code, inFolder.text()).toBe(0);
+    expect(inFolder.lines[0]).toBe(`Wrote ${join(folder, backupFileName(NOW))}, and checked it:`);
+
+    const named = join(folder, "before-upgrade.db");
+    expect((await backup(t, { destination: named })).code).toBe(0);
+    const before = sha256(named);
+    const again = await backup(t, { destination: named });
+    expect(again.code).toBe(1);
+    expect(again.text()).toBe(`No backup was made: ${named} already exists, so nothing was written. Choose another name.`);
+    expect(sha256(named)).toBe(before);
+
+    // Two backups in the same second: the second is refused, not merged.
+    expect((await backup(t)).code).toBe(0);
+    const twice = await backup(t);
+    expect(twice.code).toBe(1);
+    expect(twice.text()).toBe(`No backup was made: backups/${backupFileName(NOW)} in the data folder already exists, so nothing was written. Choose another name.`);
+
+    const missing = await backup(t, { destination: join(t.dataDir, "no-such-folder", "x.db") });
+    expect(missing.text()).toBe("No backup was made: The folder for the backup does not exist.");
+    expect(readdirSync(folder).sort()).toEqual(["before-upgrade.db", backupFileName(NOW)]);
+  });
+
+  it("removes its copy when the check fails, and needs a key and a database", async () => {
+    const t = await running();
+    const wrong = await backup(t, { secretKey: OTHER_HEX });
+    expect(wrong.code).toBe(1);
+    expect(wrong.text()).toMatch(/^No backup was made: The current key is not the one this backup was saved with/);
+    expect(readdirSync(join(t.dataDir, "backups"))).toEqual([]);
+    expect(t.ctx.db.all("SELECT 1 FROM audit_log WHERE action = 'backup.create'")).toEqual([]);
+
+    const noKey = await backup(t, { secretKey: undefined });
+    expect(noKey.text()).toBe(
+      "No backup was made: NERDPOLL_SECRET_KEY is not set and the data folder has no secret.key, so the backup could not be checked. Set NERDPOLL_SECRET_KEY to the key NerdPoll runs with.",
+    );
+    // A key file is read as the server reads it, and an interrupted rotation stops the backup.
+    writeFileSync(join(t.dataDir, "secret.key"), `${KEY_HEX}\n`, { mode: 0o600 });
+    expect((await backup(t, { secretKey: undefined })).code).toBe(0);
+    writeFileSync(join(t.dataDir, "secret.key.new"), `${OTHER_HEX}\n`, { mode: 0o600 });
+    const interrupted = await backup(t, { secretKey: undefined, now: new Date(NOW.getTime() + 1000) });
+    expect(interrupted.text()).toBe("No backup was made: A key rotation was interrupted: secret.key.new is in the data folder. Run rotate-key to finish it first.");
+
+    const out = sayer();
+    expect(await makeBackup({ dataDir: join(t.dataDir, "backups"), secretKey: KEY_HEX, say: out.say })).toBe(1);
+    expect(out.text()).toBe("No backup was made: There is no NerdPoll database in the data folder. Check NERDPOLL_DATA_DIR.");
+  });
+});
+
+describe("verify-backup", () => {
+  async function made() {
+    const t = await running();
+    expect((await backup(t)).code).toBe(0);
+    return { t, file: join(t.dataDir, "backups", backupFileName(NOW)) };
+  }
+
+  it("passes a good backup, read from a file or from input, and never changes it", async () => {
+    const { t, file } = await made();
+    const before = { hash: sha256(file), mtime: statSync(file).mtimeMs };
+    const fromFile = await verify(t, file);
+    expect(fromFile.code, fromFile.text()).toBe(0);
+    expect(fromFile.lines[0]).toBe("The backup is good.");
+    expect(fromFile.lines[1]).toBe("Integrity check: ok.");
+    expect(fromFile.lines[2]).toBe(`Schema: migration ${LATEST}, the current one.`);
+    const fromInput = await verify(t, "-", { input: Readable.from(readFileSync(file)) });
+    expect(fromInput.code, fromInput.text()).toBe(0);
+    expect(fromInput.lines).toEqual(fromFile.lines);
+    expect(sha256(file)).toBe(before.hash);
+    expect(statSync(file).mtimeMs).toBe(before.mtime);
+    expect(existsSync(`${file}-wal`) || existsSync(`${file}-journal`)).toBe(false);
+    for (const secret of [KEY_HEX, COMMUNITY, NERDGRAM_TOKEN, WEBHOOK_SECRET]) expect(fromFile.text()).not.toContain(secret);
+  });
+
+  it("applies the migrations an older backup still needs, on its own copy", async () => {
+    const { t, file } = await made();
+    const older = variant(t, file, "older.db", (db) => {
+      db.exec(`DROP TABLE key_material; DROP TABLE server_presence; DELETE FROM schema_migrations WHERE id = ${LATEST}`);
+    });
+    const before = sha256(older);
+    const result = await verify(t, older);
+    expect(result.code, result.text()).toBe(0);
+    expect(result.lines[2]).toBe(`Schema: migration ${LATEST - 1}, from an older NerdPoll. The 1 newer migration NerdPoll applies when it starts on it applies cleanly.`);
+    // With no key check, every secret is tried.
+    expect(result.lines[3]).toMatch(/^Secrets: \d+ stored secrets decrypt with the current key\.$/);
+    expect(sha256(older)).toBe(before);
+  });
+
+  it("fails a damaged file, a file that is not a NerdPoll backup, and one from a newer NerdPoll", async () => {
+    const { t, file } = await made();
+    const damaged = join(t.dataDir, "damaged.db");
+    const bytes = readFileSync(file);
+    // Overwrite every page after the first with noise: the schema page survives, the tables do not.
+    for (let i = 4096; i < bytes.length; i++) bytes[i] = (i * 31) & 0xff;
+    writeFileSync(damaged, bytes);
+    const broken = await verify(t, damaged);
+    expect(broken.code).toBe(1);
+    expect(broken.text()).toMatch(/^The backup did not pass: .*It is damaged; use another backup\.$/);
+
+    const text = join(t.dataDir, "notes.txt");
+    writeFileSync(text, "not a database\n");
+    expect((await verify(t, text)).text()).toBe("The backup did not pass: It is not a SQLite database, so it is not a NerdPoll backup.");
+    const other = join(t.dataDir, "other.db");
+    const db = new DatabaseSync(other);
+    db.exec("CREATE TABLE things (id INTEGER PRIMARY KEY)");
+    db.close();
+    expect((await verify(t, other)).text()).toBe("The backup did not pass: It is a SQLite database, but not a NerdPoll one.");
+    const newer = variant(t, file, "newer.db", (copy) => copy.exec("INSERT INTO schema_migrations (id, name, applied_at) VALUES (999, 'from the future', '2027-01-01T00:00:00.000Z')"));
+    expect((await verify(t, newer)).text()).toBe(
+      `The backup did not pass: It was made by a newer NerdPoll (migration 999; this one knows up to ${LATEST}). Restore it with that version or a later one, and check it with that version.`,
+    );
+    expect((await verify(t, join(t.dataDir, "missing.db"))).text()).toBe("The backup did not pass: There is no file at that path.");
+  });
+
+  it("fails under another key, says how to check a backup from before a rotation, and lists values it cannot read", async () => {
+    const { t, file } = await made();
+    const wrong = await verify(t, file, { secretKey: OTHER_HEX });
+    expect(wrong.code).toBe(1);
+    expect(wrong.text()).toBe(
+      "The backup did not pass: The current key is not the one this backup was saved with, so its secrets cannot be read. If it was made before a key rotation, check it with the old key: set NERDPOLL_SECRET_KEY to that key for this command.",
+    );
+    // No key check (a backup from before migration 18), and one value saved under another key.
+    const mixed = variant(t, file, "mixed.db", (db) => {
+      db.exec("DELETE FROM key_material");
+      const row = db.prepare("SELECT id FROM credentials").get() as { id: number };
+      db.prepare("UPDATE credentials SET secret_enc = ? WHERE id = ?").run(new SecretBox(Buffer.from(OTHER_HEX, "hex")).encrypt(COMMUNITY, `credentials:${row.id}:secret`), row.id);
+    });
+    const id = (t.ctx.db.get<{ id: number }>("SELECT id FROM credentials")!).id;
+    expect((await verify(t, mixed)).text()).toBe(
+      `The backup did not pass: The current key cannot read 1 stored value: credentials ${id} (secret_enc). If the backup was made with another key, check it with that key: set NERDPOLL_SECRET_KEY to it for this command.`,
+    );
+    const noKey = await verify(t, file, { secretKey: undefined });
+    expect(noKey.text()).toBe(
+      "The backup did not pass: There is no key to check its secrets with: NERDPOLL_SECRET_KEY is not set and the data folder has no secret.key. Set NERDPOLL_SECRET_KEY to the key the backup was made with.",
+    );
+    // With the data folder's key file, as the server reads it.
+    writeFileSync(join(t.dataDir, "secret.key"), `${KEY_HEX}\n`, { mode: 0o600 });
+    expect((await verify(t, file, { secretKey: undefined })).code).toBe(0);
+  });
+});

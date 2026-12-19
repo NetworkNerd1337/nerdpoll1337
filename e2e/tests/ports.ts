@@ -3,6 +3,6 @@
 export const LAB_PORT = 8797;
 export const LAB_NERDGRAM_PORT = 8798;
 export const BASE_URL = `http://127.0.0.1:${LAB_PORT}`;
-// The NerdPoll the key rotation rows (95-rotate-key) start, stop, and rotate:
-// its own server and data folder, so the lab's key never changes.
-export const ROTATE_PORT = 8799;
+// A NerdPoll of a test file's own (ownServer.ts), for the rows that stop,
+// rotate, back up, or restore it, so the lab never changes underneath them.
+export const OWN_PORT = 8799;

@@ -27,6 +27,7 @@ NerdPoll holds the keys to your network: SNMP communities, SNMPv3 passphrases, S
 - The API never returns a secret. Forms show only whether one is set. To change a secret, enter a new one; to remove it, use the clear option.
 - Secrets are decrypted only in memory, at the moment a scan, a credential test, or a sync needs them.
 - The database runs with `secure_delete`, so deleted rows are overwritten. The data folder is mode 0700 and its files 0600.
+- [`backup`](data-and-backups.md#online-backup) writes mode 0600 files to a 0700 folder and never puts the key in them; each backup is in the audit log as `backup.create`. [`verify-backup`](data-and-backups.md#verify-a-backup) decrypts a backup's secrets only in memory, from a private temporary copy it removes, to show that the key opens them, and prints none of them.
 
 Someone who copies the database without the key gets nothing usable. Someone who copies both gets everything, so treat a backup of the data folder like a password vault. For a stronger split, set `NERDPOLL_SECRET_KEY` from a secret store and keep it out of the data folder and its backups.
 
