@@ -281,11 +281,12 @@ function ipSortKey(ip: string): string {
  * leaves them out: their interfaces, neighbors, routing peers, VLANs, cloud
  * links, and the hybrid joins that end on one go with them. A device that
  * is not stale and still reports a stale one as its neighbor keeps that
- * neighbor, drawn as a device NerdPoll does not poll.
+ * neighbor, drawn as a device NerdPoll does not poll. leaveOut picks the
+ * devices to leave out: every stale one unless it is given.
  */
-export function withoutStale(data: NetworkData): { data: NetworkData; left: number } {
-  const stale = new Set(data.devices.filter((row) => row.stale_since !== null).map((row) => row.id));
-  for (const row of data.hybrid?.devices ?? []) if (row.stale_since !== null) stale.add(row.id);
+export function withoutStale(data: NetworkData, leaveOut: (row: DeviceRow) => boolean = (row) => row.stale_since !== null): { data: NetworkData; left: number } {
+  const stale = new Set(data.devices.filter(leaveOut).map((row) => row.id));
+  for (const row of data.hybrid?.devices ?? []) if (leaveOut(row)) stale.add(row.id);
   if (stale.size === 0) return { data, left: 0 };
   const keep = <T extends { device_id: number }>(rows: T[]) => rows.filter((row) => !stale.has(row.device_id));
   const out: NetworkData = {
@@ -1027,6 +1028,24 @@ export class DeviceStore {
       networkId === null
         ? this.db.all<DeviceRow>("SELECT * FROM devices WHERE id = ?", [onlyDeviceId ?? 0])
         : this.db.all<DeviceRow>("SELECT * FROM devices WHERE network_id = ? ORDER BY sys_name COLLATE NOCASE, management_ip", [networkId]);
+    return this.#dataFor(devices);
+  }
+
+  /**
+   * Several networks as one (#54), for a combined diagram: their devices
+   * together, so links between them, hybrid joins included, end on real
+   * devices. Joins to a network outside the list keep their far end at the edge.
+   */
+  forNetworks(networkIds: number[]): NetworkData {
+    if (networkIds.length === 0) return { devices: [], interfaces: [], neighbors: [], routingPeers: [], declaredLinks: [] };
+    const devices = this.db.all<DeviceRow>(
+      `SELECT * FROM devices WHERE network_id IN (${networkIds.map(() => "?").join(",")}) ORDER BY sys_name COLLATE NOCASE, management_ip`,
+      networkIds,
+    );
+    return this.#dataFor(devices);
+  }
+
+  #dataFor(devices: DeviceRow[]): NetworkData {
     const ids = devices.map((device) => device.id);
     if (ids.length === 0) return { devices, interfaces: [], neighbors: [], routingPeers: [], declaredLinks: [] };
     const marks = ids.map(() => "?").join(",");

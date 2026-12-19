@@ -484,6 +484,15 @@ const ConsumerBody = z
       .refine((value) => !value.split("/").includes(".."), "The folder cannot contain ..")
       .default("NerdPoll"),
     view: z.enum(["l2", "l3", "layered"]).default("l2"),
+    /** One diagram of several networks (#54), sent beside each network's own; null for none. */
+    combined: z
+      .object({
+        name: z.string().trim().min(1).max(80),
+        networkIds: z.array(z.number().int().positive()).min(2).max(200),
+      })
+      .strict()
+      .nullable()
+      .default(null),
   })
   .strict();
 
@@ -553,7 +562,7 @@ export function consumerRoutes(ctx: AppContext): Router {
       const id = parseWith(IdParam, req.params.id);
       const body = parseWith(SyncBody, req.body ?? {});
       const results = await ctx.consumers.sync(id, body.networkId);
-      ctx.audit.record(req, "nerdgram.sync", ctx.consumers.byId(id)?.name ?? String(id), `${results.filter((r) => r.ok).length}/${results.length} networks`);
+      ctx.audit.record(req, "nerdgram.sync", ctx.consumers.byId(id)?.name ?? String(id), `${results.filter((r) => r.ok).length}/${results.length} diagrams`);
       res.json({ results, consumer: ctx.consumers.toPublic(ctx.consumers.byId(id)!) });
     }),
   );

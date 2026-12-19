@@ -105,7 +105,7 @@ A test builds a database as the first version left it, with data in every table,
 Migrations only go forward. An older NerdPoll does not know how to undo a newer one, or what its changes mean, so it refuses to start on a database a newer version has changed:
 
 ```text
-This database was changed by a newer NerdPoll (migration 19; this version knows up to 18), so this version does not start on it. Start the newer version, or restore the backup made before the upgrade.
+This database was changed by a newer NerdPoll (migration 20; this version knows up to 19), so this version does not start on it. Start the newer version, or restore the backup made before the upgrade.
 ```
 
 It changes nothing when it refuses. Rolling back therefore means restoring a backup.

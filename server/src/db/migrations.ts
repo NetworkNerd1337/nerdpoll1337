@@ -661,4 +661,13 @@ CREATE TABLE server_presence (
 );
 `,
   },
+  {
+    id: 19,
+    name: "Combined diagram on NerdGram connections",
+    sql: `
+-- A combined diagram of several networks (#54): its name, '' for none, and the networks' ids as a JSON array.
+ALTER TABLE consumers ADD COLUMN combined_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE consumers ADD COLUMN combined_network_ids TEXT NOT NULL DEFAULT '[]';
+`,
+  },
 ];

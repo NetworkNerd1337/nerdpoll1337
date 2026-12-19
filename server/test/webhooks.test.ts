@@ -487,10 +487,21 @@ describe("webhook events", () => {
     const network = await admin.post("/api/networks").send({ name: "Core", targets: SW1, snmpTimeoutMs: 250, snmpCredentialIds: [credential.body.credential.id] });
     const networkId = network.body.network.id as number;
     await scan(admin, networkId);
-    // NerdGram answers 500 at this address.
-    const consumer = await admin.post("/api/nerdgram").send({ name: "Main", baseUrl: `${hook.url}/hook/fail`, token: "ngp_placeholder_webhook_token", folder: "NerdPoll", view: "l2" });
+    const edge = await admin.post("/api/networks").send({ name: "Edge", targets: "192.0.2.99", snmpCredentialIds: [credential.body.credential.id] });
+    // NerdGram answers 500 at this address. The connection also has a combined diagram (#54) of Core and Edge.
+    const consumer = await admin.post("/api/nerdgram").send({
+      name: "Main",
+      baseUrl: `${hook.url}/hook/fail`,
+      token: "ngp_placeholder_webhook_token",
+      folder: "NerdPoll",
+      view: "l2",
+      combined: { name: "Core and Edge", networkIds: [networkId, edge.body.network.id] },
+    });
     const sync = await admin.post(`/api/nerdgram/${consumer.body.consumer.id}/sync`).send({ networkId });
-    expect(sync.body.results[0].ok).toBe(false);
+    expect(sync.body.results.map((result: { ok: boolean; networkId: number | null }) => [result.networkId, result.ok])).toEqual([
+      [networkId, false],
+      [null, false],
+    ]);
     await test!.ctx.webhooks.idle();
     const delivered = bodies(hook.received.filter((item) => item.path === "/hook/ok"));
     expect(delivered).toEqual([
@@ -499,6 +510,13 @@ describe("webhook events", () => {
         run: null,
         summary: "1 NerdGram sync failed",
         events: [expect.objectContaining({ event: "sync.failed", subject: "Main", text: expect.stringMatching(/^Main: Core: /) })],
+      }),
+      // The combined diagram belongs to no one network.
+      expect.objectContaining({
+        network: null,
+        run: null,
+        summary: "1 NerdGram sync failed",
+        events: [expect.objectContaining({ event: "sync.failed", subject: "Main", text: expect.stringMatching(/^Main: Core and Edge: /) })],
       }),
     ]);
     expect(JSON.stringify(delivered)).not.toContain("ngp_placeholder_webhook_token");

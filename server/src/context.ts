@@ -74,7 +74,7 @@ export function createContext(
   consumers.onSyncFailed = (consumer, failed) => {
     for (const result of failed) {
       webhooks.notify({
-        network: { id: result.networkId, name: result.networkName },
+        network: result.networkId === null ? null : { id: result.networkId, name: result.networkName },
         run: null,
         events: [{ event: "sync.failed", text: `${consumer}: ${result.networkName}: ${result.message}`, subject: consumer }],
       });

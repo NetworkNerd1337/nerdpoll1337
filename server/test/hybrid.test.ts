@@ -2,6 +2,8 @@
 // Each join rule and the ambiguity rule, on hand-made rows; then the whole path with
 // synthetic routers and the fake AWS, Azure, and GCP accounts.
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -17,9 +19,12 @@ import { fakeGcpFactory, gcpKeyFile, labGcpAccount, LAB_GCP_PROJECT, placeholder
 import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, type TestApp } from "./helpers.js";
 
 let test: TestApp | undefined;
+let nerdgramServer: Server | undefined;
 afterEach(async () => {
   await test?.close();
   test = undefined;
+  await new Promise((resolve) => (nerdgramServer ? nerdgramServer.close(resolve) : resolve(undefined)));
+  nerdgramServer = undefined;
 });
 
 describe("migration 6", () => {
@@ -481,5 +486,176 @@ describe("hybrid links end to end", () => {
       expect(new Set(names.map((name) => name.toLowerCase())).size).toBe(names.length);
       for (const link of json.links) for (const end of [link.a, link.b]) expect(names).toContain(end.device);
     }
+  });
+});
+
+// --- combined diagrams (#54): several networks as one NerdGram diagram ---
+
+const NERDGRAM_TOKEN = "placeholder-nerdgram-token";
+type Diagram = { path: string; view: string; doc: { devices: { name: string; platform?: string }[]; interfaces: { device: string; name: string }[]; links: { a: { device: string; interface: string }; b: { device: string; interface: string }; label?: string }[] } };
+
+/** A NerdGram that takes every diagram and keeps what it got. */
+async function recordingNerdGram(): Promise<{ url: string; diagrams: Diagram[] }> {
+  const diagrams: Diagram[] = [];
+  nerdgramServer = createServer((req, res) => {
+    let raw = "";
+    req.on("data", (chunk) => (raw += chunk));
+    req.on("end", () => {
+      res.setHeader("Content-Type", "application/json");
+      if (req.headers.authorization !== `Bearer ${NERDGRAM_TOKEN}`) {
+        res.statusCode = 401;
+        res.end(JSON.stringify({ error: "Invalid token" }));
+        return;
+      }
+      const body = JSON.parse(raw) as { path: string; view: string; text: string };
+      diagrams.push({ path: body.path, view: body.view, doc: JSON.parse(body.text) as Diagram["doc"] });
+      res.end(JSON.stringify({ path: body.path, created: true }));
+    });
+  });
+  await new Promise<void>((resolve) => nerdgramServer!.listen(0, "127.0.0.1", resolve));
+  return { url: `http://127.0.0.1:${(nerdgramServer!.address() as AddressInfo).port}`, diagrams };
+}
+
+const between = (doc: Diagram["doc"], one: string, other: string) =>
+  doc.links.filter((link) => (link.a.device === one && link.b.device === other) || (link.a.device === other && link.b.device === one));
+
+describe("combined diagrams", () => {
+  it("draw each device of several networks once, with hybrid links between real devices, sent on sync and after a scan", async () => {
+    const { admin, networks, scan } = await setup();
+    await scan(networks.wan);
+    await scan(networks.aws);
+    await scan(networks.gcp);
+    const nerdgram = await recordingNerdGram();
+    const body = { name: "Main", baseUrl: nerdgram.url, token: NERDGRAM_TOKEN, folder: "NerdPoll", view: "layered", autoSync: false, combined: { name: "WAN and AWS", networkIds: [networks.wan, networks.aws] } };
+    const created = await admin.post("/api/nerdgram").send(body);
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    expect(created.body.consumer.combined).toEqual({ name: "WAN and AWS", networkIds: [networks.wan, networks.aws] });
+    const id = created.body.consumer.id as number;
+
+    // Sync now: each network's own diagram, then the combined one.
+    const sync = await admin.post(`/api/nerdgram/${id}/sync`).send({});
+    expect(sync.status, JSON.stringify(sync.body)).toBe(200);
+    const results = sync.body.results as { networkId: number | null; networkName: string; path: string; ok: boolean; message: string; combined?: boolean }[];
+    expect(results.map((result) => result.networkName)).toEqual(["AWS", "Azure", "GCP", "WAN", "WAN and AWS"]);
+    const wanDevices = (await admin.get(`/api/devices?networkId=${networks.wan}&pageSize=200`)).body.items as { name: string }[];
+    const awsDevices = (await admin.get(`/api/devices?networkId=${networks.aws}&pageSize=200`)).body.items as { name: string }[];
+    expect(results.at(-1)).toEqual({
+      networkId: null,
+      networkName: "WAN and AWS",
+      path: "NerdPoll/WAN and AWS.mmd",
+      ok: true,
+      message: `Sent ${wanDevices.length + awsDevices.length} devices from 2 networks.`,
+      combined: true,
+    });
+    expect(sync.body.consumer).toMatchObject({ lastSyncStatus: "ok", lastSyncMessage: "Sent 4 networks and the combined diagram WAN and AWS." });
+
+    const combined = nerdgram.diagrams.find((diagram) => diagram.path === "NerdPoll/WAN and AWS.mmd")!;
+    const own = nerdgram.diagrams.find((diagram) => diagram.path === "NerdPoll/WAN.mmd")!;
+    expect(combined.view).toBe("layered");
+    // Each device once: every device of both networks, no name drawn twice.
+    const names = combined.doc.devices.map((device) => device.name);
+    expect(new Set(names.map((name) => name.toLowerCase())).size).toBe(names.length);
+    expect(names).toEqual(expect.arrayContaining(["wan-rtr1", "br-rtr1", "core-tgw"]));
+    expect(names.filter((name) => /^(wan-rtr1|core-tgw)-\d+$/.test(name))).toEqual([]);
+    // The devices of the two networks' own diagrams together, edge devices included, each once; less one:
+    // wan-rtr1's BGP peer in tunnel 2, an address at the edge of WAN's own diagram, is core-tgw's here.
+    const ownAws = nerdgram.diagrams.find((diagram) => diagram.path === "NerdPoll/AWS.mmd")!;
+    const union = new Set([...own.doc.devices, ...ownAws.doc.devices].map((device) => device.name.toLowerCase()));
+    expect([...union].filter((name) => !names.map((one) => one.toLowerCase()).includes(name))).toEqual(["169.254.10.1"]);
+    expect(names.filter((name) => !union.has(name.toLowerCase()))).toEqual([]);
+    // wan-rtr1's IPsec tunnels and BGP session to core-tgw are links between the two real devices,
+    // core-tgw with its own interfaces, each link once.
+    const tunnels = between(combined.doc, "wan-rtr1", "core-tgw");
+    expect(tunnels.map((link) => link.label).sort()).toEqual(["BGP AS 64512", "IPsec tunnel", "IPsec tunnel"]);
+    expect(combined.doc.interfaces.filter((item) => item.device === "core-tgw").map((item) => item.name)).toEqual(expect.arrayContaining([`${ID.vpn} tunnel 1`, `${ID.vpn} tunnel 2`]));
+    // In WAN's own diagram, core-tgw is only an edge device with no interfaces of its own.
+    expect(own.doc.devices.map((device) => device.name)).toContain("core-tgw");
+    expect(own.doc.interfaces.filter((item) => item.device === "core-tgw")).toEqual([]);
+    // GCP is not in the combined diagram: its gateway stays at the edge, as in WAN's own.
+    expect(between(combined.doc, "wan-rtr1", "ha-vpn-central")).toHaveLength(1);
+    expect(combined.doc.interfaces.filter((item) => item.device === "ha-vpn-central")).toEqual([]);
+    expect(names).not.toContain("cr-central");
+
+    // One network: the combined diagram goes too when the network is in it, and not otherwise.
+    const onlyGcp = await admin.post(`/api/nerdgram/${id}/sync`).send({ networkId: networks.gcp });
+    expect(onlyGcp.body.results.map((result: { networkName: string }) => result.networkName)).toEqual(["GCP"]);
+    const onlyWan = await admin.post(`/api/nerdgram/${id}/sync`).send({ networkId: networks.wan });
+    expect(onlyWan.body.results.map((result: { networkName: string }) => result.networkName)).toEqual(["WAN", "WAN and AWS"]);
+
+    // Auto sync: a scan of AWS sends AWS and the combined diagram.
+    expect((await admin.put(`/api/nerdgram/${id}`).send({ ...body, token: undefined, autoSync: true })).status).toBe(200);
+    nerdgram.diagrams.length = 0;
+    await scan(networks.aws);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(nerdgram.diagrams.map((diagram) => diagram.path)).toEqual(["NerdPoll/AWS.mmd", "NerdPoll/WAN and AWS.mmd"]);
+
+    // A stale device is left out only when its own network leaves stale devices out.
+    const wanRtr = test!.ctx.db.get<{ id: number }>("SELECT id FROM devices WHERE sys_name = 'wan-rtr1.example.com'")!.id;
+    test!.ctx.db.run("UPDATE devices SET stale_since = ? WHERE id = ?", [new Date().toISOString(), wanRtr]);
+    const keptStale = (await admin.post(`/api/nerdgram/${id}/sync`).send({ networkId: networks.wan })).body.results.at(-1);
+    expect(keptStale.message).toBe(`Sent ${wanDevices.length + awsDevices.length} devices from 2 networks.`);
+    test!.ctx.db.run("UPDATE networks SET omit_stale = 1 WHERE id = ?", [networks.wan]);
+    nerdgram.diagrams.length = 0;
+    const leftStale = (await admin.post(`/api/nerdgram/${id}/sync`).send({ networkId: networks.wan })).body.results.at(-1);
+    expect(leftStale.message).toBe(`Sent ${wanDevices.length + awsDevices.length - 1} devices from 2 networks. Left out 1 stale.`);
+    const withoutRtr = nerdgram.diagrams.find((diagram) => diagram.path === "NerdPoll/WAN and AWS.mmd")!;
+    expect(withoutRtr.doc.devices.map((device) => device.name)).not.toContain("wan-rtr1");
+    expect(between(withoutRtr.doc, "wan-rtr1", "core-tgw")).toEqual([]);
+  });
+
+  it("needs two networks that exist and a name no network's diagram has, drops deleted networks, and reports a clash found later", async () => {
+    test = await makeTestApp();
+    const admin = await adminAgent(test);
+    const nerdgram = await recordingNerdGram();
+    const snmp = await admin.post("/api/credentials").send({ kind: "snmp_v2c", name: "Lab", secrets: { secret: "placeholder-community" } });
+    const network = async (name: string) =>
+      (await admin.post("/api/networks").send({ name, targets: "192.0.2.1", snmpCredentialIds: [snmp.body.credential.id] })).body.network.id as number;
+    const hq = await network("HQ");
+    const branch = await network("Branch");
+    const base = { name: "Main", baseUrl: nerdgram.url, token: NERDGRAM_TOKEN, folder: "Sites" };
+    const save = (combined: unknown) => admin.post("/api/nerdgram").send({ ...base, combined });
+
+    expect((await save({ name: "Both", networkIds: [hq] })).status).toBe(400);
+    const twice = await save({ name: "Both", networkIds: [hq, hq] });
+    expect(twice.status).toBe(400);
+    expect(twice.body.error).toBe("combined: Choose at least two networks for a combined diagram.");
+    const missing = await save({ name: "Both", networkIds: [hq, 999] });
+    expect(missing.status).toBe(400);
+    expect(missing.body.error).toBe("combined: Network 999 does not exist.");
+    const clash = await save({ name: "hq", networkIds: [hq, branch] });
+    expect(clash.status).toBe(409);
+    expect(clash.body.error).toBe("combined: The network HQ has the same diagram, Sites/hq.mmd. Give the combined diagram another name.");
+    expect((await save({ name: "Both", networkIds: [hq, branch], extra: true })).status).toBe(400);
+    const created = await save({ name: "Both", networkIds: [hq, branch] });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const id = created.body.consumer.id as number;
+
+    // No devices yet: skipped, like an empty network.
+    const empty = await admin.post(`/api/nerdgram/${id}/sync`).send({});
+    expect(empty.body.results.at(-1)).toMatchObject({ networkName: "Both", ok: true, message: "Skipped: no devices discovered yet.", combined: true });
+    expect(nerdgram.diagrams).toEqual([]);
+
+    // A network named like it, added later: the sync says so and sends nothing over it.
+    await network("Both");
+    const later = await admin.post(`/api/nerdgram/${id}/sync`).send({});
+    expect(later.body.results.at(-1)).toMatchObject({
+      networkId: null,
+      networkName: "Both",
+      ok: false,
+      message: "The network Both has the same diagram, so the combined diagram was not sent. Give it another name.",
+    });
+    expect(later.body.consumer).toMatchObject({ lastSyncStatus: "partial", lastSyncMessage: "Both: The network Both has the same diagram, so the combined diagram was not sent. Give it another name." });
+
+    // A deleted network drops out; none left: skipped.
+    expect((await admin.delete(`/api/networks/${branch}`)).status).toBe(200);
+    expect((await admin.get("/api/nerdgram")).body.items[0].combined).toEqual({ name: "Both", networkIds: [hq] });
+    expect((await admin.delete(`/api/networks/${hq}`)).status).toBe(200);
+    expect((await admin.get("/api/nerdgram")).body.items[0].combined).toEqual({ name: "Both", networkIds: [] });
+
+    // Saving without it removes it.
+    const cleared = await admin.put(`/api/nerdgram/${id}`).send({ name: "Main", baseUrl: nerdgram.url, folder: "Sites", combined: null });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.consumer.combined).toBeNull();
+    expect(test.ctx.db.get("SELECT combined_name, combined_network_ids FROM consumers WHERE id = ?", [id])).toEqual({ combined_name: "", combined_network_ids: "[]" });
   });
 });

@@ -45,7 +45,7 @@ Three plans follow the cloud collectors, in this order. Each step is its own iss
 
 What is built is now shown to work automatically, including in the browser: every row of the [acceptance checklist](acceptance.md) is a browser test in CI. The maintainer has lifted the hold on the collectors (issue #6), so they can be built, each with its own acceptance rows and tests; see [Functional gates](developing.md#functional-gates).
 
-Read network resources from cloud provider APIs, the same way devices are read today: into the inventory, and from there to every consumer. AWS (issues #10 and #11), Azure (#12), GCP (#13), and links between cloud and terrestrial networks (#14) are built; see [Hybrid links](cloud.md#hybrid-links). Next under issue #8, before the first release: one combined NerdGram diagram of several networks, with each device drawn once and links between the networks drawn as links.
+Read network resources from cloud provider APIs, the same way devices are read today: into the inventory, and from there to every consumer. AWS (issues #10 and #11), Azure (#12), GCP (#13), links between cloud and terrestrial networks (#14), and combined NerdGram diagrams of several networks (#54) are built; see [Hybrid links](cloud.md#hybrid-links) and [Combined diagrams](nerdgram.md#combined-diagrams).
 
 - **Sources**: AWS, Azure, and GCP first; others after.
 - **What they read**: virtual networks (VPCs and VNets) and their subnets, route tables, gateways (internet, NAT, VPN, transit), peerings, load balancers, firewalls and security groups, and the interfaces of instances. Read only, like device discovery.

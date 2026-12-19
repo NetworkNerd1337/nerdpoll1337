@@ -95,7 +95,7 @@ The **JSON (NerdPoll)** format, for your own systems:
 }
 ```
 
-- `network` and `run` are `null` for a test. A `sync.failed` delivery has the network and no run.
+- `network` and `run` are `null` for a test. A `sync.failed` delivery has the network and no run; for a connection's [combined diagram](nerdgram.md#combined-diagrams), `network` is `null` too and the text names the combined diagram.
 - `run.status` is `completed`, `cancelled`, or `failed`.
 - `events` lists at most 50 events; `more` counts the rest. `device`, `subject`, `before`, and `after` are there when they apply.
 - An event never holds a credential, an SNMP community, or an SSH host key.

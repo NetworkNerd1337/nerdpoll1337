@@ -14,6 +14,7 @@ NerdPoll sends to [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337
 - [Diagram views](#diagram-views)
 - [What is sent](#what-is-sent)
 - [Hybrid links](#hybrid-links)
+- [Combined diagrams](#combined-diagrams)
 - [Where diagrams go](#where-diagrams-go)
 - [NerdGram on another machine or in Docker](#nerdgram-on-another-machine-or-in-docker)
 - [When a sync fails](#when-a-sync-fails)
@@ -35,7 +36,7 @@ Name it after NerdPoll, so NerdGram's own logs show which tool wrote each diagra
 
 As an administrator, open **Settings & NerdGram**, then **Add NerdGram**.
 
-![The NerdGram connection form: name, address, API token, folder, diagram view, and the two switches.](images/nerdgram-form.png)
+![The NerdGram connection form: name, address, API token, folder, diagram view, and the switches.](images/nerdgram-form.png)
 
 | Field | What to enter |
 | --- | --- |
@@ -46,6 +47,7 @@ As an administrator, open **Settings & NerdGram**, then **Add NerdGram**.
 | **Diagram view** | **Layer 2 (links)**, **Layer 3 (subnets)**, or **Layered (both)**. See [Diagram views](#diagram-views). |
 | **Enabled** | Off keeps the connection without sending anything, by hand or after scans. |
 | **Send a network's diagram after each completed scan** | On: every completed scan sends that network. Off: send with **Sync now** only. |
+| **Also send a combined diagram of several networks** | Off by default. On: give the diagram a name and choose two or more networks. See [Combined diagrams](#combined-diagrams). |
 
 You can add more than one connection, for example a production NerdGram and a test one. Each is sent to on its own.
 
@@ -54,7 +56,7 @@ You can add more than one connection, for example a production NerdGram and a te
 ![The Settings page: a NerdGram connection with Test, Sync now, Edit, and Delete.](images/settings.png)
 
 - **Test** calls NerdGram's `whoami` with the token and reports the token's name and scope, for example `Connected as token "nerdpoll" with read-write scope.` A read-only token is reported as such and cannot send.
-- **Sync now** sends every network, or the one network chosen in **Sync sends**. Each network's result is listed with its path in NerdGram: `Sent 9 devices.`, `Skipped: no devices discovered yet.`, or the error. A network set to leave [stale devices](discovery.md#stale-devices) out sends the rest and says `Sent 8 devices. Left out 1 stale.`, or `Skipped: every device is stale.`
+- **Sync now** sends every network, or the one network chosen in **Sync sends**. Each network's result is listed with its path in NerdGram: `Sent 9 devices.`, `Skipped: no devices discovered yet.`, or the error. A network set to leave [stale devices](discovery.md#stale-devices) out sends the rest and says `Sent 8 devices. Left out 1 stale.`, or `Skipped: every device is stale.` A connection's [combined diagram](#combined-diagrams) is sent after the networks, as the last line.
 - The connection shows when it last sent and whether that was `ok`, `partial` (some networks failed), or `failed`. The dashboard shows the same.
 - **Delete** deletes the connection after you confirm. Diagrams already in NerdGram stay.
 
@@ -92,7 +94,19 @@ A cloud network and the network of the routers it connects to stay two diagrams.
 - The cloud network's diagram shows the router at its edge, as an extra device named as in its own diagram (`wan-rtr1`), with its platform, role, and management address. The VPN tunnels end on the interface that has the customer gateway's address, and a BGP session inside a tunnel ends on the tunnel interface, as `BGP AS 65010`, dashed.
 - The router's network's diagram shows the cloud gateway at its edge (`core-tgw`, platform `AWS Transit Gateway`), with the tunnels and the BGP session from the router's side.
 
-A scan sends only its own network's diagram, so the other side's diagram shows a new join at its own next sync. A combined diagram of several networks is not built yet.
+A scan sends only its own network's diagram, so the other side's diagram shows a new join at its own next sync. To see both sides as one picture, use a [combined diagram](#combined-diagrams).
+
+## Combined diagrams
+
+A connection can also send one diagram of several networks you choose, such as your WAN and an AWS account. Turn on **Also send a combined diagram of several networks**, name it, and choose two or more networks. Each network's own diagram is still sent; the combined one is one more diagram, `Folder/Name.mmd`.
+
+- Each device of the chosen networks is drawn once, with what its own diagram shows of it.
+- Where two chosen networks meet, the link is drawn between the two real devices: wan-rtr1's VPN tunnels end on core-tgw's tunnel interfaces, and the BGP session inside a tunnel joins the two, instead of each side's diagram showing the other at its edge. A routing neighbor that one network's diagram shows at its edge by address, such as a BGP peer inside a tunnel, is drawn as the device of another chosen network that has that address. A join to a network you did not choose stays an edge device, as in the network's own diagram. See [Hybrid links](cloud.md#hybrid-links).
+- **Sync now** sends it after the networks. A sync of one network sends it too when that network is in it. With **Send a network's diagram after each completed scan** on, a completed scan of any of its networks sends it.
+- A stale device is left out only when its own network leaves stale devices out. Its result says `Sent 31 devices from 2 networks. Left out 1 stale.`
+- Its name must give a different diagram from every network's: with the folder `NerdPoll`, a combined diagram named `WAN` would overwrite the `WAN` network's diagram, so saving it is refused with `combined: The network WAN has the same diagram, NerdPoll/WAN.mmd. Give the combined diagram another name.` A network added later with that name makes the sync fail for the combined diagram only, with `The network WAN has the same diagram, so the combined diagram was not sent. Give it another name.`
+- A network you delete drops out of it. With none left, a sync says `Skipped: none of its networks exist any more.`
+- One combined diagram per connection. For two, add a second connection to the same NerdGram with another folder.
 
 ## Where diagrams go
 
@@ -100,6 +114,7 @@ Each network becomes `Folder/Network name.mmd`. With the default folder, the net
 
 - Characters other than letters, digits, spaces, `_`, `.`, and `-` in the folder or the network name become `-`. A folder can have subfolders: `Sites/East`.
 - Renaming a network in NerdPoll writes a new diagram under the new name. The old one stays in NerdGram until you delete it there.
+- A [combined diagram](#combined-diagrams) goes to `Folder/Name.mmd` the same way, under the name you gave it.
 - Two NerdPoll installs that send to one NerdGram should use different folders.
 
 ## NerdGram on another machine or in Docker
@@ -137,6 +152,7 @@ The connection's status and the **Test** result say what went wrong. To hear abo
 | `NerdGram answered 409 ...` | A diagram that was not generated from data already exists at that path in NerdGram. Rename or move it in NerdGram, or choose another **Folder in NerdGram**. |
 | `This NerdGram connection is turned off.` | Turn on **Enabled** on the connection. |
 | `This connection has no API token.` | Edit the connection and enter a token. |
+| `The network ... has the same diagram, so the combined diagram was not sent.` | A network has the combined diagram's name. Rename one of them. See [Combined diagrams](#combined-diagrams). |
 | `A stored secret cannot be decrypted with the current secret key.` | The encryption key changed. Enter the token again. See [Data and backups](data-and-backups.md#the-encryption-key). |
 
 A failed sync never fails the scan. The scan's devices are kept, and the next sync sends them.
