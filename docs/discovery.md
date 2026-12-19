@@ -22,6 +22,7 @@ Administrators set up credentials and networks. Everyone can browse the results.
 - [3. Scan](#3-scan)
 - [How a scan works](#how-a-scan-works)
 - [Reachability](#reachability)
+- [Endpoints](#endpoints)
 - [What NerdPoll reads](#what-nerdpoll-reads)
   - [Links](#links)
   - [Port-channels](#port-channels)
@@ -226,6 +227,29 @@ A device that answers neither SNMP nor SSH may be down, or it may be up with SNM
 - **Cost.** An address that gets no SNMP or SSH answer takes up to 1.5 seconds longer, within the same **Hosts at once**.
 - **Cloud networks** are read from the providers' APIs and are never probed.
 
+## Endpoints
+
+**Collect endpoints** on a network's form (off by default) records the hosts on each switch's access ports: which MAC address is on which port, in which VLAN, and the IP addresses the network's ARP tables give it. It answers "where is this laptop plugged in?" from the device search.
+
+- **The forwarding table**, read over SNMP from every device that answers SNMP in the scan:
+  - Q-BRIDGE-MIB `dot1qTpFdbTable`, whose filtering database ID is taken as the VLAN.
+  - Without it, BRIDGE-MIB `dot1dTpFdbTable`, with no VLAN (shown as `—`).
+  - A Cisco switch with no Q-BRIDGE-MIB table keeps one BRIDGE-MIB table per VLAN. NerdPoll reads the table of each VLAN that has an access port, with the same credential: over SNMPv2c the community `<community>@<vlan>`, over SNMPv3 the context `vlan-<vlan>`. The SNMP view on the switch must allow it. A VLAN that does not answer is skipped.
+  - Only learned entries count (status `learned`); static, self, and other entries are left out.
+  - Devices read over SSH alone have no endpoints: NerdPoll does not run MAC-table commands.
+- **What is an endpoint.** A MAC address on a port where a host can be. These ports are left out, because they see every MAC behind them: a port with a CDP or LLDP neighbor, a trunk, a port-channel, and a member of a port-channel. The switch's own interface MACs are left out too.
+- **IP addresses.** The scan reads the ARP table of every device that answers SNMP, and gives each endpoint the addresses those tables have for its MAC: at most 4, in numeric order. A MAC with many addresses is usually a router or a proxy. An endpoint with no ARP entry in this scan keeps the addresses it had.
+- **Where to see them.**
+  - The switch's page has **Endpoints**, with port, VLAN, MAC, IP address, and last seen, and a filter.
+  - **Search devices** also matches an endpoint's MAC, in any common form (`02:00:00:a1:00:01`, `02-00-00-a1-00-01`, `0200.00a1.0001`), or its IP address, and lists the switch it is on.
+- **How many, and for how long** (**Settings › Scanning**):
+  - **Endpoints kept per device** (100 to 50,000, default 2,000). A switch with more keeps the first, in port order, and the scan log says how many it had.
+  - **Endpoint retention (days)** (1 to 365, default 30). An endpoint seen again keeps its first-seen time. One not seen for that long is deleted after the next completed scan of any network of devices.
+- **Turning it off** on a network, and saving, deletes the endpoints of that network's devices. The audit log records how many.
+- **The scan log** says how many endpoints each switch has, then `Endpoints: <n> endpoints on <n> devices, <n> with an IP address from the ARP tables.`
+- **Personal data.** A MAC address and an IP address can identify a person's computer or phone. Where data protection law applies, collect endpoints only where you have a reason to, keep the retention short, and see [Security](security.md#discovery).
+- **NerdGram** does not draw endpoints: they stay in NerdPoll.
+
 ## What NerdPoll reads
 
 For each device that answers SNMP:
@@ -240,7 +264,8 @@ For each device that answers SNMP:
 | IPv4 addresses and prefixes | IP-MIB `ipAddrTable` |
 | IPv6 addresses and prefixes | IP-MIB `ipAddressTable` (loopback and link-local addresses are left out) |
 | Neighbors | LLDP-MIB and CISCO-CDP-MIB, with IPv4 or IPv6 management addresses, plus SSH when the network asks for it |
-| ARP table, when the crawl is on | IP-MIB `ipNetToMediaTable` |
+| ARP table, when the crawl or endpoint collection is on | IP-MIB `ipNetToMediaTable` |
+| Forwarding table, when endpoint collection is on | Q-BRIDGE-MIB `dot1qTpFdbTable`, else BRIDGE-MIB `dot1dTpFdbTable`, through `dot1dBasePortIfIndex`; on a Cisco switch with no Q-BRIDGE-MIB table, `dot1dTpFdbTable` in each access VLAN's view. See [Endpoints](#endpoints). |
 | OSPF neighbors | OSPF-MIB `ospfNbrTable`, and OSPFV3-MIB (RFC 5643) `ospfv3NbrTable` for OSPFv3 (the default routing table only) |
 | BGP peers and the local AS | BGP4-MIB `bgpPeerTable` and `bgpLocalAs`, and for IPv6 sessions CISCO-BGP4-MIB `cbgpPeer2Table`, BGP4-V2-MIB-JUNIPER `jnxBgpM2PeerTable`, or ARISTA-BGP4V2-MIB `aristaBgp4V2PeerTable` (the default routing table only) |
 | The device's own router IDs | OSPF-MIB `ospfRouterId`, OSPFV3-MIB `ospfv3RouterId`, BGP4-MIB `bgpIdentifier`, and the local identifier in the Cisco and Arista BGP tables |

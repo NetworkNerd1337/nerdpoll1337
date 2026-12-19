@@ -1,12 +1,13 @@
 import type { CloudDetails, CloudProvider, CloudResource } from "../cloud/model.js";
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
-import type { DeviceSnapshot } from "../discovery/collect.js";
+import type { DeviceSnapshot, FdbEntry } from "../discovery/collect.js";
 import { ipFamily, isLocalOnly } from "../discovery/ip.js";
 import { compressVlans, mergeVlans } from "../discovery/vlans.js";
 import { httpFail } from "../http.js";
 import type { Identity } from "../mibs/vendors.js";
 import { joinHybrid, hybridName, isPolled, type HybridNote, type HybridResult } from "./hybrid.js";
+import { byPort } from "../discovery/endpoints.js";
 import { deriveLinks, type DerivedLink, type HybridLinkData } from "./links.js";
 
 export type DeviceRow = {
@@ -134,6 +135,29 @@ export type RoutingPeerRow = {
   vrf: string;
 };
 
+export type EndpointRow = {
+  id: number;
+  device_id: number;
+  interface: string;
+  vlan: number;
+  mac: string;
+  /** Comma-separated, at most four. */
+  ips: string;
+  first_seen_at: string;
+  last_seen_at: string;
+};
+
+/** A MAC address a switch learned on an access port (#34), with the addresses ARP gives it. */
+export type PublicEndpoint = {
+  interface: string;
+  /** 0 when the switch does not say which VLAN. */
+  vlan: number;
+  mac: string;
+  ips: string[];
+  firstSeenAt: string;
+  lastSeenAt: string;
+};
+
 export type PublicDevice = {
   id: number;
   networkId: number | null;
@@ -169,6 +193,8 @@ export type PublicDevice = {
   sshHostKey: string;
   interfaceCount: number;
   neighborCount: number;
+  /** Endpoints learned on its access ports, when the network collects them. */
+  endpointCount: number;
   firstSeenAt: string;
   lastSeenAt: string;
   lastPolledAt: string;
@@ -239,6 +265,16 @@ function ipSortKey(ip: string): string {
   const parts = ip.split(".");
   if (parts.length === 4 && parts.every((part) => /^\d+$/.test(part))) return parts.map((part) => part.padStart(3, "0")).join(".");
   return `z${ip}`;
+}
+
+/** A search that reads as a MAC address or part of one (aa:bb, aa-bb-cc, aabb.ccdd), in the stored form aa:bb:cc. Else ''. */
+export function macSearch(text: string): string {
+  const hex = text.trim().toLowerCase();
+  if (!/^[0-9a-f]{2}([:.-]?[0-9a-f]{2})+$/.test(hex)) return "";
+  const digits = hex.replace(/[:.-]/g, "");
+  // Bare hex reads as a MAC only when it is a whole one: "cafe" is a word, not a MAC.
+  if (!/[:.-]/.test(hex) && digits.length !== 12) return "";
+  return digits.match(/../g)!.join(":");
 }
 
 function likeEscape(text: string): string {
@@ -529,6 +565,85 @@ export class DeviceStore {
     return { reachable, unreachable };
   }
 
+  /**
+   * Store the endpoints a switch's access ports learned in this scan: at most
+   * `cap`, in port order. One seen again keeps its first-seen time and takes
+   * its new port; one not seen stays until the retention removes it. When the
+   * device then holds more than `cap`, the ones seen longest ago go. Returns
+   * how many of this scan's endpoints were kept.
+   */
+  storeEndpoints(deviceId: number, entries: FdbEntry[], cap: number): number {
+    const kept = entries.slice(0, cap);
+    const now = nowIso();
+    this.db.transaction(() => {
+      for (const entry of kept) {
+        this.db.run(
+          `INSERT INTO endpoints (device_id, interface, vlan, mac, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT (device_id, mac, vlan) DO UPDATE SET interface = excluded.interface, last_seen_at = excluded.last_seen_at`,
+          [deviceId, entry.interface, entry.vlan, entry.mac, now, now],
+        );
+      }
+      this.db.run(
+        `DELETE FROM endpoints WHERE device_id = ? AND id NOT IN
+           (SELECT id FROM endpoints WHERE device_id = ? ORDER BY last_seen_at DESC, id ASC LIMIT ?)`,
+        [deviceId, deviceId, cap],
+      );
+    });
+    return kept.length;
+  }
+
+  /** Give these devices' endpoints the addresses ARP had for their MACs. Returns how many of them have an address. */
+  fillEndpointAddresses(deviceIds: number[], addresses: Map<string, string[]>): number {
+    if (deviceIds.length === 0) return 0;
+    const marks = deviceIds.map(() => "?").join(", ");
+    const rows = this.db.all<{ id: number; mac: string; ips: string }>(`SELECT id, mac, ips FROM endpoints WHERE device_id IN (${marks})`, deviceIds);
+    let named = 0;
+    this.db.transaction(() => {
+      for (const row of rows) {
+        const ips = addresses.get(row.mac)?.join(",");
+        if (ips && ips !== row.ips) this.db.run("UPDATE endpoints SET ips = ? WHERE id = ?", [ips, row.id]);
+        if (ips || row.ips) named += 1;
+      }
+    });
+    return named;
+  }
+
+  /** How many endpoints these devices hold, and how many of the devices hold one. */
+  endpointTotals(deviceIds: number[]): { endpoints: number; devices: number } {
+    if (deviceIds.length === 0) return { endpoints: 0, devices: 0 };
+    const row = this.db.get<{ endpoints: number; devices: number }>(
+      `SELECT COUNT(*) AS endpoints, COUNT(DISTINCT device_id) AS devices FROM endpoints WHERE device_id IN (${deviceIds.map(() => "?").join(", ")})`,
+      deviceIds,
+    );
+    return { endpoints: row?.endpoints ?? 0, devices: row?.devices ?? 0 };
+  }
+
+  /** Delete endpoints not seen for `days` days. Returns how many. */
+  pruneEndpoints(days: number): number {
+    const cutoff = new Date(Date.now() - days * 86400000).toISOString();
+    return Number(this.db.run("DELETE FROM endpoints WHERE last_seen_at < ?", [cutoff]).changes);
+  }
+
+  /** Delete the endpoints of a network's devices, when the network stops collecting them. Returns how many. */
+  purgeEndpoints(networkId: number): number {
+    return Number(this.db.run("DELETE FROM endpoints WHERE device_id IN (SELECT id FROM devices WHERE network_id = ?)", [networkId]).changes);
+  }
+
+  endpoints(deviceId: number): PublicEndpoint[] {
+    if (!this.byId(deviceId)) httpFail("not_found", "Device not found.");
+    return this.db
+      .all<EndpointRow>("SELECT * FROM endpoints WHERE device_id = ?", [deviceId])
+      .map((row) => ({
+        interface: row.interface,
+        vlan: row.vlan,
+        mac: row.mac,
+        ips: row.ips ? row.ips.split(",") : [],
+        firstSeenAt: row.first_seen_at,
+        lastSeenAt: row.last_seen_at,
+      }))
+      .sort((a, b) => byPort(a, b));
+  }
+
   setHostKey(id: number, hostKey: string): void {
     this.db.run("UPDATE devices SET ssh_host_key = ? WHERE id = ?", [hostKey, id]);
   }
@@ -557,7 +672,9 @@ export class DeviceStore {
     });
   }
 
-  toPublic(row: DeviceRow & { network_name?: string | null; interface_count?: number; neighbor_count?: number; snmp_credential_name?: string | null }): PublicDevice {
+  toPublic(
+    row: DeviceRow & { network_name?: string | null; interface_count?: number; neighbor_count?: number; endpoint_count?: number; snmp_credential_name?: string | null },
+  ): PublicDevice {
     return {
       id: row.id,
       networkId: row.network_id,
@@ -590,6 +707,7 @@ export class DeviceStore {
       sshHostKey: row.ssh_host_key,
       interfaceCount: row.interface_count ?? 0,
       neighborCount: row.neighbor_count ?? 0,
+      endpointCount: row.endpoint_count ?? 0,
       firstSeenAt: row.first_seen_at,
       lastSeenAt: row.last_seen_at,
       lastPolledAt: row.last_polled_at,
@@ -599,7 +717,8 @@ export class DeviceStore {
   private static SELECT = `
     SELECT d.*, n.name AS network_name, c.name AS snmp_credential_name,
       (SELECT COUNT(*) FROM interfaces i WHERE i.device_id = d.id) AS interface_count,
-      (SELECT COUNT(*) FROM neighbors nb WHERE nb.device_id = d.id) AS neighbor_count
+      (SELECT COUNT(*) FROM neighbors nb WHERE nb.device_id = d.id) AS neighbor_count,
+      (SELECT COUNT(*) FROM endpoints e WHERE e.device_id = d.id) AS endpoint_count
     FROM (SELECT *, ip_sort_key(management_ip) AS ip_sort FROM devices) d
     LEFT JOIN networks n ON n.id = d.network_id
     LEFT JOIN credentials c ON c.id = d.snmp_credential_id`;
@@ -611,9 +730,12 @@ export class DeviceStore {
       const like = `%${likeEscape(query.search)}%`;
       where.push(
         `(d.sys_name LIKE ? ESCAPE '\\' OR d.management_ip LIKE ? ESCAPE '\\' OR d.vendor LIKE ? ESCAPE '\\' OR d.platform LIKE ? ESCAPE '\\'
-          OR d.model LIKE ? ESCAPE '\\' OR d.serial LIKE ? ESCAPE '\\' OR d.sys_location LIKE ? ESCAPE '\\' OR d.site LIKE ? ESCAPE '\\')`,
+          OR d.model LIKE ? ESCAPE '\\' OR d.serial LIKE ? ESCAPE '\\' OR d.sys_location LIKE ? ESCAPE '\\' OR d.site LIKE ? ESCAPE '\\'
+          OR d.id IN (SELECT e.device_id FROM endpoints e WHERE e.mac LIKE ? ESCAPE '\\' OR e.ips LIKE ? ESCAPE '\\'))`,
       );
-      params.push(like, like, like, like, like, like, like, like);
+      // An endpoint's MAC matches in any common form: aa:bb:cc, aa-bb-cc, aabb.cc.
+      const mac = macSearch(query.search);
+      params.push(like, like, like, like, like, like, like, like, mac ? `%${likeEscape(mac)}%` : like, like);
     }
     if (query.status) {
       where.push("d.status = ?");

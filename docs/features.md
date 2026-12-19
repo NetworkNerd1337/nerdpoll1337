@@ -93,7 +93,7 @@ The table refreshes every 15 seconds, so a running scan fills it as you watch.
 
 ### Search, filters, and sorting
 
-- **Search** matches name, IP address, vendor, platform, model, and serial number.
+- **Search** matches name, IP address, vendor, platform, model, serial number, location, and site, and an [endpoint's](discovery.md#endpoints) MAC address (in any common form) or IP address: it lists the switch the host is plugged into.
 - **Any status** (**Up**, **No management access**, or **Unreachable**), **Any vendor**, and **Any network** narrow the list.
 - Select a column heading to sort by it. Select it again to reverse. **Last seen** sorts newest first. IP addresses sort numerically.
 - The pager at the bottom moves between pages and sets the page size.
@@ -118,6 +118,7 @@ Select a device for everything NerdPoll knows about it.
 - **Links**: the lines NerdGram draws for this device: cloud, CDP, and LLDP links, and inferred OSPF, OSPFv3, BGP, and shared-subnet links, with the interface at each end and the label. A port-channel is one link labeled `LAG, <n> members`, with its member ports listed under each end. Two interfaces in different VRFs are never linked; see [VRFs](discovery.md#vrfs). A VPN tunnel or circuit to a router NerdPoll polls in another network links to that router's page, and the router's page links back. See [Links](discovery.md#links) and [Hybrid links](cloud.md#hybrid-links).
 - **Interfaces**: index, name, description, status, speed, IPv4 and IPv6 addresses, MAC, the VRF when any interface has one (for a VPC, each subnet is an interface whose VRF is the VPC), when the device has port-channels, each member's port-channel and each port-channel's member count, and, on a switch, each port's VLANs: `Access 10 (USERS)` or `Trunk 10,20 · native 1 (default)`. **Only up or addressed** hides the rest.
 - **VLANs**: on a switch, each VLAN with its name, its access ports, and the trunks that carry it. See [VLANs](discovery.md#vlans).
+- **Endpoints**, on a switch in a network that collects them: each host learned on an access port, with port, VLAN, MAC, IP address, and when it was last seen (first seen on hover). **Filter endpoints** matches a port, a VLAN, part of a MAC in any form, or an IP address. See [Endpoints](discovery.md#endpoints).
 
 ![A router's routing peers (a BGP peer and an OSPF neighbor) and its links: two LLDP links, and inferred BGP, OSPF, and shared-subnet links.](images/device-links.png)
 
@@ -225,6 +226,8 @@ The fields are in [Sending diagrams to NerdGram](nerdgram.md#2-add-the-connectio
 | --- | --- | --- |
 | **Scans at the same time** | 2 | 1 to 8. More scans wait in a queue. |
 | **Scan history kept per network** | 50 | 5 to 1000. Older runs and their logs are deleted. |
+| **Endpoints kept per device** | 2000 | 100 to 50000. For networks that [collect endpoints](discovery.md#endpoints): a switch with more keeps the first, in port order. |
+| **Endpoint retention (days)** | 30 | 1 to 365. An endpoint not seen for this long is deleted after the next completed scan. |
 | **Let viewers (non-admin users) start and cancel scans** | Off | Viewers still cannot change networks or credentials. |
 
 Choose **Save settings**. The settings take effect at once and are kept in the database.

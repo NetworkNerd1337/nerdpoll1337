@@ -80,7 +80,7 @@ Find devices, 50 to a page, sorted by address:
 curl -s -b nerdpoll.cookies 'http://127.0.0.1:8790/api/devices?search=core&status=up&sort=ip&pageSize=50'
 ```
 
-The answer has `items`, `total`, `page`, `pageSize`, `pages`, and `vendors` (every vendor in the inventory, for a filter list). Each item has the device's `id`, `name`, `managementIp`, `hostname`, `sysName`, `sysDescr`, `sysObjectId`, `sysObjectName`, `sysLocation`, `sysContact`, `uptimeSeconds`, `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site`, `status` (`up`, `reachable` for a device that answers TCP but neither SNMP nor SSH, shown as **no management access**, or `unreachable`), `tcpAnswer` (with `reachable`, the ports that answered, such as `22 open, 443 refused`; else empty), `polledVia` (`snmp`, or `ssh` for a device that answers only SSH), `snmpVersion`, `snmpCredentialName`, `sshHostKey`, `networkId`, `networkName`, `interfaceCount`, `neighborCount`, `firstSeenAt`, `lastSeenAt`, and `lastPolledAt`.
+The answer has `items`, `total`, `page`, `pageSize`, `pages`, and `vendors` (every vendor in the inventory, for a filter list). Each item has the device's `id`, `name`, `managementIp`, `hostname`, `sysName`, `sysDescr`, `sysObjectId`, `sysObjectName`, `sysLocation`, `sysContact`, `uptimeSeconds`, `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site`, `status` (`up`, `reachable` for a device that answers TCP but neither SNMP nor SSH, shown as **no management access**, or `unreachable`), `tcpAnswer` (with `reachable`, the ports that answered, such as `22 open, 443 refused`; else empty), `polledVia` (`snmp`, or `ssh` for a device that answers only SSH), `snmpVersion`, `snmpCredentialName`, `sshHostKey`, `networkId`, `networkName`, `interfaceCount`, `neighborCount`, `endpointCount` (endpoints learned on its access ports, when its network collects them), `firstSeenAt`, `lastSeenAt`, and `lastPolledAt`.
 
 One device, with its interfaces, neighbors, routing peers, and links:
 
@@ -214,16 +214,17 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/networks` | user | All networks. |
 | `GET /api/networks/:id` | user | One network. |
 | `POST /api/networks/validate-targets` | user | `{targets}`. Counts the addresses and lists lines it cannot read. |
-| `POST /api/networks` | admin | Create a network. `kind` is `devices` (the default), `aws`, `azure`, or `gcp`. A `devices` network needs `targets` and at least one id in `snmpCredentialIds`, or `sshDiscovery: true` with at least one id in `sshCredentialIds`. An `aws` network needs `cloudCredentialId` (an `aws` set) and `cloudScope` (regions, one per line), and takes `includeInstances`. An `azure` network needs `cloudCredentialId` (an `azure` set); its `cloudScope` is subscription IDs, one per line, or empty for every subscription the credential can read; `includeInstances` adds virtual machines. A `gcp` network needs `cloudCredentialId` (a `gcp` set) and `cloudScope` (project IDs, one per line, returned lowercase); `includeInstances` adds VM instances. |
+| `POST /api/networks` | admin | Create a network. `kind` is `devices` (the default), `aws`, `azure`, or `gcp`. A `devices` network needs `targets` and at least one id in `snmpCredentialIds`, or `sshDiscovery: true` with at least one id in `sshCredentialIds`. `collectEndpoints: true` reads the switches' forwarding tables for the hosts on their access ports and needs an SNMP credential; a `PUT` that turns it off deletes the network's endpoints. An `aws` network needs `cloudCredentialId` (an `aws` set) and `cloudScope` (regions, one per line), and takes `includeInstances`. An `azure` network needs `cloudCredentialId` (an `azure` set); its `cloudScope` is subscription IDs, one per line, or empty for every subscription the credential can read; `includeInstances` adds virtual machines. A `gcp` network needs `cloudCredentialId` (a `gcp` set) and `cloudScope` (project IDs, one per line, returned lowercase); `includeInstances` adds VM instances. |
 | `PUT /api/networks/:id` | admin | Change a network. Its `kind` cannot change. |
 | `DELETE /api/networks/:id` | admin | Delete a network. Its devices stay. |
 | `POST /api/networks/:id/scan` | scan | Start a scan. Answers `202`. |
 | `GET /api/scans` | user | Scan runs, newest first. `?networkId=` filters. |
 | `GET /api/scans/:id` | user | One run and its log. |
 | `POST /api/scans/:id/cancel` | scan | Cancel a queued or running scan. |
-| `GET /api/devices` | user | The inventory. `?search=`, `status=up\|reachable\|unreachable`, `networkId=`, `vendor=`, `sort=name\|ip\|vendor\|platform\|model\|status\|lastSeen\|network`, `dir=asc\|desc`. |
+| `GET /api/devices` | user | The inventory. `?search=` (also matches an endpoint's MAC, in any common form, or IP address), `status=up\|reachable\|unreachable`, `networkId=`, `vendor=`, `sort=name\|ip\|vendor\|platform\|model\|status\|lastSeen\|network`, `dir=asc\|desc`. |
 | `GET /api/devices/export.csv` | user | The same filters, as CSV. |
 | `GET /api/devices/:id` | user | `{device, interfaces, neighbors}`. |
+| `GET /api/devices/:id/endpoints` | user | `{items}`: the hosts learned on the device's access ports, each `{interface, vlan, mac, ips, firstSeenAt, lastSeenAt}`, in port order. `vlan` is 0 when the switch does not say. |
 | `PATCH /api/devices/:id` | admin | `{role?, site?}`. |
 | `POST /api/devices/:id/clear-host-key` | admin | Forget the pinned SSH host key. |
 | `DELETE /api/devices/:id` | admin | Delete a device. |
@@ -234,7 +235,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `POST /api/nerdgram/:id/test` | admin | Check the address and token. |
 | `POST /api/nerdgram/:id/sync` | admin | `{networkId?}`. Send now. |
 | `GET /api/settings` | user | Scan settings. |
-| `PUT /api/settings` | admin | Change scan settings. |
+| `PUT /api/settings` | admin | Change scan settings: `allowUserScans`, `scanHistoryPerNetwork` (5–1000), `maxConcurrentScans` (1–8), `endpointsPerDevice` (100–50000), `endpointRetentionDays` (1–365). |
 | `GET /api/dashboard` | user | Counts, recent scans, and NerdGram status for the dashboard. |
 | `GET /api/audit` | admin | The audit log, newest first. `?search=` filters. |
 

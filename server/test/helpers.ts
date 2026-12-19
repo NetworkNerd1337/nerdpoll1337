@@ -42,7 +42,8 @@ export function compareOids(a: string, b: string): number {
   return 0;
 }
 
-export type FakeAgent = { community: string; values: Map<string, SnmpValue> };
+/** vlanViews: what a Cisco switch answers for community@vlan, or the SNMPv3 context vlan-N. */
+export type FakeAgent = { community: string; values: Map<string, SnmpValue>; vlanViews?: Map<number, Map<string, SnmpValue>> };
 
 /** A synthetic device: system group, interfaces with IPv4, optional LLDP and CDP neighbors. */
 export function syntheticDevice(spec: {
@@ -78,6 +79,11 @@ export function syntheticDevice(spec: {
     list: { id: number; name: string }[];
     ports: { ifIndex: number; access?: number; trunk?: number[]; native?: number }[];
   };
+  /**
+   * The bridge forwarding table, in Q-BRIDGE-MIB (FdbId = VLAN), BRIDGE-MIB (no VLAN), or per VLAN
+   * ("cisco": BRIDGE-MIB in each VLAN's view, with its own bridge port numbers). status 3 is learned.
+   */
+  fdb?: { mib: "qbridge" | "bridge" | "cisco"; entries: { ifIndex: number; mac: string; vlan?: number; status?: number }[] };
 }): FakeAgent {
   const macBytes = (mac: string) => Buffer.from(mac.split(":").map((part) => Number.parseInt(part, 16)));
   const ipBytes = (ip: string) => (ip.includes(":") ? v6Bytes(ip) : Buffer.from(ip.split(".").map(Number)));
@@ -203,7 +209,39 @@ export function syntheticDevice(spec: {
     values.set(`${OID.entPhysicalModelName}.1`, Buffer.from(spec.model));
     values.set(`${OID.entPhysicalSerialNum}.1`, Buffer.from(spec.serial ?? ""));
   }
-  return { community: spec.community ?? "placeholder-community", values };
+  const vlanViews = spec.fdb ? setFdb(values, spec.fdb) : undefined;
+  return { community: spec.community ?? "placeholder-community", values, ...(vlanViews ? { vlanViews } : {}) };
+}
+
+/** The forwarding table. Returns the per-VLAN views for "cisco". */
+function setFdb(values: Map<string, SnmpValue>, spec: NonNullable<Parameters<typeof syntheticDevice>[0]["fdb"]>): Map<number, Map<string, SnmpValue>> | undefined {
+  const macArcs = (mac: string) => mac.split(":").map((part) => Number.parseInt(part, 16)).join(".");
+  if (spec.mib === "cisco") {
+    const views = new Map<number, Map<string, SnmpValue>>();
+    for (const entry of spec.entries) {
+      const view = views.get(entry.vlan ?? 1) ?? new Map<string, SnmpValue>();
+      views.set(entry.vlan ?? 1, view);
+      // Each VLAN's view numbers its bridge ports itself: here ifIndex + 100.
+      view.set(`${OID.dot1dBasePortIfIndex}.${entry.ifIndex + 100}`, entry.ifIndex);
+      view.set(`${OID.dot1dTpFdbPort}.${macArcs(entry.mac)}`, entry.ifIndex + 100);
+      view.set(`${OID.dot1dTpFdbStatus}.${macArcs(entry.mac)}`, entry.status ?? 3);
+    }
+    return views;
+  }
+  // A port's bridge port number: the one the VLAN tables gave it, else ifIndex + 200.
+  const bridgePort = (ifIndex: number) => {
+    for (const [oid, value] of values) if (oid.startsWith(`${OID.dot1dBasePortIfIndex}.`) && value === ifIndex) return Number(oid.split(".").at(-1));
+    values.set(`${OID.dot1dBasePortIfIndex}.${ifIndex + 200}`, ifIndex);
+    return ifIndex + 200;
+  };
+  for (const entry of spec.entries) {
+    const key = spec.mib === "qbridge" ? `${entry.vlan ?? 1}.${macArcs(entry.mac)}` : macArcs(entry.mac);
+    const port = spec.mib === "qbridge" ? OID.dot1qTpFdbPort : OID.dot1dTpFdbPort;
+    const status = spec.mib === "qbridge" ? OID.dot1qTpFdbStatus : OID.dot1dTpFdbStatus;
+    values.set(`${port}.${key}`, bridgePort(entry.ifIndex));
+    values.set(`${status}.${key}`, entry.status ?? 3);
+  }
+  return undefined;
 }
 
 /** Set bits, most significant first: bit n of the result is position n - first. */
@@ -273,9 +311,13 @@ export function v6Bytes(address: string): Buffer {
 export function fakeSnmpFactory(agents: Record<string, FakeAgent>, calls: string[] = []): SnmpClientFactory {
   return (host, credential) => {
     calls.push(host);
-    const agent = agents[host];
-    const allowed = agent && (credential.kind === "snmp_v3" || credential.community === agent.community);
-    const sorted = agent ? [...agent.values.keys()].sort(compareOids) : [];
+    const found = agents[host];
+    // community@vlan (v2c) or the context vlan-N (v3) reads one VLAN's view, where the agent has one.
+    const vlanName = credential.kind === "snmp_v3" ? /^vlan-(\d+)$/.exec(credential.context ?? "")?.[1] : found && credential.community.startsWith(`${found.community}@`) ? credential.community.slice(found.community.length + 1) : undefined;
+    const values = vlanName === undefined ? found?.values : found?.vlanViews?.get(Number(vlanName));
+    const allowed = found !== undefined && values !== undefined && (credential.kind === "snmp_v3" || vlanName !== undefined || credential.community === found.community);
+    const agent = { values: values ?? new Map<string, SnmpValue>() };
+    const sorted = [...agent.values.keys()].sort(compareOids);
     const client: SnmpClient = {
       async get(oids) {
         if (!allowed) throw new SnmpTimeoutError();

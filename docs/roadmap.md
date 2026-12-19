@@ -21,7 +21,7 @@ NerdPoll is pre-release, at `0.1.0`, with no published release yet. See [Release
 
 Built and documented:
 
-- Terrestrial discovery: SNMP v2c and v3, devices that answer only SSH (Cisco, Arista, Juniper, Huawei, H3C), CDP and LLDP over SNMP or SSH, OSPF and BGP neighbors (OSPFv3 and IPv6 BGP included), IPv6, neighbor crawling with ARP and DNS lookups for neighbors without an address, inferred routed and subnet links, port-channels drawn as one link, VRFs on interfaces and routing peers, VLANs on switches and switch ports, and scans on demand or on a schedule. See [Discovering networks](discovery.md).
+- Terrestrial discovery: SNMP v2c and v3, devices that answer only SSH (Cisco, Arista, Juniper, Huawei, H3C), CDP and LLDP over SNMP or SSH, OSPF and BGP neighbors (OSPFv3 and IPv6 BGP included), IPv6, neighbor crawling with ARP and DNS lookups for neighbors without an address, inferred routed and subnet links, port-channels drawn as one link, VRFs on interfaces and routing peers, VLANs on switches and switch ports, optional endpoints (the hosts on access ports, with their MAC and IP addresses), and scans on demand or on a schedule. See [Discovering networks](discovery.md).
 - The inventory of devices, interfaces, addresses, and neighbors, with search, filters, and CSV export.
 - Vendor and platform identification, built-in standard MIBs, and custom MIB import.
 - Users with administrator and viewer roles, a built-in admin, optional two-factor sign-in, and an audit log. See [Users](users.md).
@@ -35,7 +35,7 @@ Built and documented:
 
 Three plans follow the cloud collectors, in this order. Each step is its own issue and pull request, with its own acceptance rows and tests.
 
-1. **Discovery depth** (issue #19): port-channels drawn as one link (built, #22), VRFs (built, #24), VLANs (built, #26), IPv6 BGP and OSPF peers (built, #28), more platforms over SSH (FortiOS, PAN-OS, MikroTik RouterOS, and OSPF and BGP on Huawei and H3C; built, #30), telling a device that is down from one that refuses SNMP and SSH (built, #32), then, optionally, the devices plugged into switch ports.
+1. **Discovery depth** (issue #19): port-channels drawn as one link (built, #22), VRFs (built, #24), VLANs (built, #26), IPv6 BGP and OSPF peers (built, #28), more platforms over SSH (FortiOS, PAN-OS, MikroTik RouterOS, and OSPF and BGP on Huawei and H3C; built, #30), telling a device that is down from one that refuses SNMP and SSH (built, #32), and, optional per network, the hosts on switches' access ports (built, #34).
 2. **Change over time** (issue #20): a record of what changed at each scan, a Changes page and device history, ageing out devices that are gone, and webhook notifications.
 3. **Ready for a first release** (issue #21): API tokens for scripts, encryption key rotation, a built-in backup check, metrics, an upgrade test, and a release workflow that publishes a signed image.
 
