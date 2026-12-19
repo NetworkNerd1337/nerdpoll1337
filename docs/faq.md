@@ -29,7 +29,7 @@ AWS, yes: NerdPoll reads VPCs, subnets, gateways, transit gateways, VPN tunnels,
 
 ### Does it change anything on my devices?
 
-No. SNMP is read only: GET and walk, never SET. Over SSH it runs only read-only `show` and `display` commands. See [What NerdPoll reads](discovery.md#what-nerdpoll-reads).
+No. SNMP is read only: GET and walk, never SET. Over SSH it runs only read-only `show`, `display`, and `get` commands, and RouterOS `print` commands. See [What NerdPoll reads](discovery.md#what-nerdpoll-reads).
 
 ### Does it send data anywhere?
 

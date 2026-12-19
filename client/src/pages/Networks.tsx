@@ -425,8 +425,8 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
             <fieldset>
               <legend>SSH</legend>
               <p className="muted small">
-                Read-only show and display commands, chosen for the device&apos;s platform: Cisco IOS, IOS-XE, and NX-OS; Arista EOS; Juniper Junos; Huawei VRP;
-                and H3C or HPE Comware. Other platforms get the Cisco-style commands.
+                Read-only show, display, get, and print commands, chosen for the device&apos;s platform: Cisco IOS, IOS-XE, and NX-OS; Arista EOS; Juniper Junos;
+                Huawei VRP; H3C or HPE Comware; Fortinet FortiOS; Palo Alto Networks PAN-OS; and MikroTik RouterOS. Other platforms get the Cisco-style commands.
               </p>
               <div className="form-grid">
                 <Field label="SSH neighbors for SNMP devices">

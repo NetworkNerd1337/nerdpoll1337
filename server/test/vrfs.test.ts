@@ -15,7 +15,7 @@ import type { DeviceRow, InterfaceRow, RoutingPeerRow } from "../src/devices/sto
 import { parseBgpSummary, parseIosVrfInterfaces, parseJunosInstances, parseNxosVrfInterface, parseVpnInstance, parseVrfTable } from "../src/discovery/cli.js";
 import { collectInterfaces, collectRoutingPeers, vrfName } from "../src/discovery/collect.js";
 import type { SshRunner } from "../src/discovery/ssh.js";
-import { PROFILES, pollCommands, snapshotFromSsh, VERSION_COMMANDS } from "../src/discovery/sshProfiles.js";
+import { pollCommands, PROFILES, READ_ONLY, snapshotFromSsh, VERSION_COMMANDS } from "../src/discovery/sshProfiles.js";
 import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, type FakeAgent, type TestApp } from "./helpers.js";
 
 let test: TestApp | undefined;
@@ -252,7 +252,7 @@ describe("VRFs over SSH", () => {
     expect(pollCommands(PROFILES.vrp, { arp: false })).toContain("display ip vpn-instance verbose");
     expect(PROFILES.comware.vrfs).toBeNull();
     expect(PROFILES.generic.vrfs).toBeNull();
-    for (const profile of Object.values(PROFILES)) for (const command of pollCommands(profile, { arp: true })) expect(command).toMatch(/^(show|display) /);
+    for (const profile of Object.values(PROFILES)) for (const command of pollCommands(profile, { arp: true })) expect(command).toMatch(READ_ONLY);
 
     const { snapshot } = snapshotFromSsh("192.0.2.35", PROFILES.ios, "Cisco IOS Software, ISR4000 Software, Version 17.6.5\npe35 uptime is 1 week", {
       "show interfaces": [

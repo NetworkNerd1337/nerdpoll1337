@@ -3,6 +3,7 @@ import {
   parseArp,
   parseBgpSummary,
   parseDisplayIpBrief,
+  parseDisplayOspfPeer,
   parseEosPortChannel,
   parseEtherchannelSummary,
   parseEthTrunk,
@@ -21,6 +22,18 @@ import {
   type VersionFacts,
   type VrfMember,
 } from "./cli.js";
+import {
+  parseFortiInterfaces,
+  parsePanosAggregates,
+  parsePanosBgpSummary,
+  parsePanosInterfaces,
+  parsePanosLldp,
+  parsePanosVirtualRouters,
+  parseRouterOsAddresses,
+  parseRouterOsBgpSessions,
+  parseRouterOsNeighbors,
+  parseRouterOsOspf,
+} from "./cliPlatforms.js";
 import { interfaceFacing, type DeviceSnapshot, type InterfaceSnapshot, type NeighborSnapshot, type RoutingPeerSnapshot } from "./collect.js";
 import { parseCdpDetail, parseDisplayLldp, parseJunosLldp, parseLldpDetail } from "./neighborText.js";
 import { parseCiscoStyleVlans, parseDisplayVlan, parseJunosVlans } from "./vlanText.js";
@@ -29,22 +42,29 @@ import type { PortVlans, VlanReading } from "./vlans.js";
 /**
  * Command sets per network operating system. NerdPoll picks one from the
  * platform SNMP identified, or, for a device that answers only SSH, from its
- * version output. Every command is read-only (show or display).
+ * version output. Every command is read-only: show, display, get, or a
+ * RouterOS print (READ_ONLY).
  */
 
+/** The only command forms NerdPoll sends: show, display, get, or a RouterOS menu's print. */
+export const READ_ONLY = /^(?:(?:show|display|get) [\w ./|:-]+|\/[a-z][a-z0-9 /-]* print(?: terse| detail)?)$/;
+
+/** A command that lists routing peers, and the parser for its output. */
+export type RoutingCommand = { command: string; parse: (text: string) => RoutingPeerSnapshot[] };
+
 export type SshProfile = {
-  id: "ios" | "nxos" | "eos" | "junos" | "vrp" | "comware" | "generic";
+  id: "ios" | "nxos" | "eos" | "junos" | "vrp" | "comware" | "fortios" | "panos" | "routeros" | "generic";
   label: string;
   /** Commands that print the version, host name, model, and serial number. */
   identity: string[];
   interfaces: { command: string; parse: (text: string) => InterfaceSnapshot[] } | null;
   neighbors: { command: string; parse: (text: string) => NeighborSnapshot[] }[];
   arp: string | null;
-  ospf: string | null;
-  bgp: string | null;
+  ospf: RoutingCommand | null;
+  bgp: RoutingCommand | null;
   /** OSPFv3 neighbors, and the IPv6 BGP summary where the IPv4 one does not list IPv6 sessions. */
-  ospfv3: string | null;
-  bgpv6: string | null;
+  ospfv3: RoutingCommand | null;
+  bgpv6: RoutingCommand | null;
   /** The command that lists port-channel (LAG) members. */
   bundles: { command: string; parse: (text: string) => BundleMember[] } | null;
   /** The command that lists the interfaces in each VRF. */
@@ -53,7 +73,20 @@ export type SshProfile = {
   vlans: { commands: string[]; parse: (outputs: string[]) => VlanReading } | null;
 };
 
-export const VERSION_COMMANDS = { show: "show version", display: "display version" } as const;
+export const VERSION_COMMANDS = {
+  show: "show version",
+  display: "display version",
+  panos: "show system info",
+  fortios: "get system status",
+  routeros: "/system resource print",
+} as const;
+
+/** The order an SSH-only device is asked for its version: the first output that names a platform picks the command set. */
+export const VERSION_PROBES = [VERSION_COMMANDS.show, VERSION_COMMANDS.display, VERSION_COMMANDS.panos, VERSION_COMMANDS.fortios, VERSION_COMMANDS.routeros];
+
+const ospf = (command: string): RoutingCommand => ({ command, parse: parseOspfNeighbors });
+const bgp = (command: string): RoutingCommand => ({ command, parse: parseBgpSummary });
+const ospfv3 = (command: string): RoutingCommand => ({ command, parse: parseOspfv3Neighbors });
 
 const CDP_DETAIL = { command: "show cdp neighbors detail", parse: parseCdpDetail };
 const LLDP_DETAIL = { command: "show lldp neighbors detail", parse: parseLldpDetail };
@@ -67,10 +100,10 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     interfaces: { command: "show interfaces", parse: parseShowInterfaces },
     neighbors: [CDP_DETAIL, LLDP_DETAIL],
     arp: "show ip arp",
-    ospf: "show ip ospf neighbor",
-    bgp: "show ip bgp summary",
-    ospfv3: "show ipv6 ospf neighbor",
-    bgpv6: "show bgp ipv6 unicast summary",
+    ospf: ospf("show ip ospf neighbor"),
+    bgp: bgp("show ip bgp summary"),
+    ospfv3: ospfv3("show ipv6 ospf neighbor"),
+    bgpv6: bgp("show bgp ipv6 unicast summary"),
     bundles: { command: "show etherchannel summary", parse: parseEtherchannelSummary },
     vrfs: { command: "show ip vrf interfaces", parse: parseIosVrfInterfaces },
     vlans: ciscoVlans("show interfaces trunk"),
@@ -82,10 +115,10 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     interfaces: { command: "show interface", parse: parseShowInterfaces },
     neighbors: [CDP_DETAIL, LLDP_DETAIL],
     arp: "show ip arp",
-    ospf: "show ip ospf neighbors",
-    bgp: "show ip bgp summary vrf all",
-    ospfv3: "show ospfv3 neighbors vrf all",
-    bgpv6: "show bgp ipv6 unicast summary vrf all",
+    ospf: ospf("show ip ospf neighbors"),
+    bgp: bgp("show ip bgp summary vrf all"),
+    ospfv3: ospfv3("show ospfv3 neighbors vrf all"),
+    bgpv6: bgp("show bgp ipv6 unicast summary vrf all"),
     bundles: { command: "show port-channel summary", parse: parseEtherchannelSummary },
     vrfs: { command: "show vrf interface", parse: parseNxosVrfInterface },
     vlans: ciscoVlans("show interface trunk"),
@@ -97,10 +130,10 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     interfaces: { command: "show interfaces", parse: parseShowInterfaces },
     neighbors: [LLDP_DETAIL],
     arp: "show ip arp",
-    ospf: "show ip ospf neighbor",
-    bgp: "show ip bgp summary vrf all",
-    ospfv3: "show ipv6 ospf neighbor",
-    bgpv6: "show ipv6 bgp summary vrf all",
+    ospf: ospf("show ip ospf neighbor"),
+    bgp: bgp("show ip bgp summary vrf all"),
+    ospfv3: ospfv3("show ipv6 ospf neighbor"),
+    bgpv6: bgp("show ipv6 bgp summary vrf all"),
     bundles: { command: "show port-channel", parse: parseEosPortChannel },
     vrfs: { command: "show vrf", parse: parseVrfTable },
     vlans: ciscoVlans("show interfaces trunk"),
@@ -112,9 +145,9 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     interfaces: { command: "show interfaces terse", parse: parseJunosTerse },
     neighbors: [{ command: "show lldp neighbors", parse: parseJunosLldp }],
     arp: "show arp no-resolve",
-    ospf: "show ospf neighbor",
-    bgp: "show bgp summary",
-    ospfv3: "show ospf3 neighbor",
+    ospf: ospf("show ospf neighbor"),
+    bgp: bgp("show bgp summary"),
+    ospfv3: ospfv3("show ospf3 neighbor"),
     bgpv6: null,
     bundles: { command: "show lacp interfaces", parse: parseJunosLacp },
     vrfs: { command: "show route instance detail", parse: parseJunosInstances },
@@ -127,8 +160,8 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     interfaces: { command: "display ip interface brief", parse: parseDisplayIpBrief },
     neighbors: [{ command: "display lldp neighbor", parse: parseDisplayLldp }],
     arp: "display arp",
-    ospf: null,
-    bgp: null,
+    ospf: { command: "display ospf peer", parse: parseDisplayOspfPeer },
+    bgp: bgp("display bgp peer"),
     ospfv3: null,
     bgpv6: null,
     bundles: { command: "display eth-trunk", parse: parseEthTrunk },
@@ -142,8 +175,53 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     interfaces: { command: "display ip interface brief", parse: parseDisplayIpBrief },
     neighbors: [{ command: "display lldp neighbor-information verbose", parse: parseDisplayLldp }],
     arp: "display arp",
+    ospf: { command: "display ospf peer", parse: parseDisplayOspfPeer },
+    bgp: bgp("display bgp peer ipv4"),
+    ospfv3: null,
+    bgpv6: null,
+    bundles: null,
+    vrfs: null,
+    vlans: null,
+  },
+  fortios: {
+    id: "fortios",
+    label: "Fortinet FortiOS",
+    identity: [VERSION_COMMANDS.fortios],
+    interfaces: { command: "get system interface physical", parse: parseFortiInterfaces },
+    neighbors: [],
+    arp: "get system arp",
+    ospf: ospf("get router info ospf neighbor"),
+    bgp: bgp("get router info bgp summary"),
+    ospfv3: null,
+    bgpv6: null,
+    bundles: null,
+    vrfs: null,
+    vlans: null,
+  },
+  panos: {
+    id: "panos",
+    label: "Palo Alto Networks PAN-OS",
+    identity: [VERSION_COMMANDS.panos],
+    interfaces: { command: "show interface all", parse: parsePanosInterfaces },
+    neighbors: [{ command: "show lldp neighbors all", parse: parsePanosLldp }],
+    arp: "show arp all",
     ospf: null,
-    bgp: null,
+    bgp: { command: "show routing protocol bgp summary", parse: parsePanosBgpSummary },
+    ospfv3: null,
+    bgpv6: null,
+    bundles: { command: "show interface all", parse: parsePanosAggregates },
+    vrfs: { command: "show interface all", parse: parsePanosVirtualRouters },
+    vlans: null,
+  },
+  routeros: {
+    id: "routeros",
+    label: "MikroTik RouterOS",
+    identity: [VERSION_COMMANDS.routeros, "/system identity print", "/system routerboard print"],
+    interfaces: { command: "/ip address print terse", parse: parseRouterOsAddresses },
+    neighbors: [{ command: "/ip neighbor print detail", parse: parseRouterOsNeighbors }],
+    arp: "/ip arp print terse",
+    ospf: { command: "/routing ospf neighbor print", parse: parseRouterOsOspf },
+    bgp: { command: "/routing bgp session print", parse: parseRouterOsBgpSessions },
     ospfv3: null,
     bgpv6: null,
     bundles: null,
@@ -176,6 +254,9 @@ export function profileFor(platform: string): SshProfile {
   if (/Junos/i.test(platform)) return PROFILES.junos;
   if (/Huawei VRP/i.test(platform)) return PROFILES.vrp;
   if (/Comware/i.test(platform)) return PROFILES.comware;
+  if (/FortiOS/i.test(platform)) return PROFILES.fortios;
+  if (/PAN-OS/i.test(platform)) return PROFILES.panos;
+  if (/RouterOS/i.test(platform)) return PROFILES.routeros;
   return PROFILES.generic;
 }
 
@@ -195,10 +276,7 @@ export function pollCommands(profile: SshProfile, options: { arp: boolean }): st
     ...(profile.interfaces ? [profile.interfaces.command] : []),
     ...neighborCommands(profile),
     ...(options.arp && profile.arp ? [profile.arp] : []),
-    ...(profile.ospf ? [profile.ospf] : []),
-    ...(profile.bgp ? [profile.bgp] : []),
-    ...(profile.ospfv3 ? [profile.ospfv3] : []),
-    ...(profile.bgpv6 ? [profile.bgpv6] : []),
+    ...[profile.ospf, profile.bgp, profile.ospfv3, profile.bgpv6].flatMap((item) => (item ? [item.command] : [])),
     ...(profile.bundles ? [profile.bundles.command] : []),
     ...(profile.vrfs ? [profile.vrfs.command] : []),
     ...(profile.vlans ? profile.vlans.commands : []),
@@ -273,12 +351,10 @@ export function snapshotFromSsh(ip: string, profile: SshProfile, versionText: st
   if (profile.vrfs) applyVrfMembers(interfaces, profile.vrfs.parse(outputs[profile.vrfs.command] ?? ""));
   const vlanReading = profile.vlans ? profile.vlans.parse(profile.vlans.commands.map((command) => outputs[command] ?? "")) : { vlans: [], ports: [] };
   applyPortVlans(interfaces, vlanReading.ports);
-  const routingPeers = placePeers(interfaces, [
-    ...(profile.ospf ? parseOspfNeighbors(outputs[profile.ospf] ?? "") : []),
-    ...(profile.bgp ? parseBgpSummary(outputs[profile.bgp] ?? "") : []),
-    ...(profile.ospfv3 ? parseOspfv3Neighbors(outputs[profile.ospfv3] ?? "") : []),
-    ...(profile.bgpv6 ? parseBgpSummary(outputs[profile.bgpv6] ?? "") : []),
-  ]);
+  const routingPeers = placePeers(
+    interfaces,
+    [profile.ospf, profile.bgp, profile.ospfv3, profile.bgpv6].flatMap((item) => (item ? item.parse(outputs[item.command] ?? "") : [])),
+  );
   const descr = versionText
     .replace(/\r/g, "")
     .split("\n")
