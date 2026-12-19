@@ -22,6 +22,8 @@ import {
 } from "./cli.js";
 import { interfaceFacing, type DeviceSnapshot, type InterfaceSnapshot, type NeighborSnapshot, type RoutingPeerSnapshot } from "./collect.js";
 import { parseCdpDetail, parseDisplayLldp, parseJunosLldp, parseLldpDetail } from "./neighborText.js";
+import { parseCiscoStyleVlans, parseDisplayVlan, parseJunosVlans } from "./vlanText.js";
+import type { PortVlans, VlanReading } from "./vlans.js";
 
 /**
  * Command sets per network operating system. NerdPoll picks one from the
@@ -43,12 +45,15 @@ export type SshProfile = {
   bundles: { command: string; parse: (text: string) => BundleMember[] } | null;
   /** The command that lists the interfaces in each VRF. */
   vrfs: { command: string; parse: (text: string) => VrfMember[] } | null;
+  /** The commands that list VLANs and each switch port's VLANs, and how to read their outputs together. */
+  vlans: { commands: string[]; parse: (outputs: string[]) => VlanReading } | null;
 };
 
 export const VERSION_COMMANDS = { show: "show version", display: "display version" } as const;
 
 const CDP_DETAIL = { command: "show cdp neighbors detail", parse: parseCdpDetail };
 const LLDP_DETAIL = { command: "show lldp neighbors detail", parse: parseLldpDetail };
+const ciscoVlans = (trunk: string) => ({ commands: ["show vlan brief", trunk], parse: ([brief, trunks]: string[]) => parseCiscoStyleVlans(brief ?? "", trunks ?? "") });
 
 export const PROFILES: Record<SshProfile["id"], SshProfile> = {
   ios: {
@@ -62,6 +67,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     bgp: "show ip bgp summary",
     bundles: { command: "show etherchannel summary", parse: parseEtherchannelSummary },
     vrfs: { command: "show ip vrf interfaces", parse: parseIosVrfInterfaces },
+    vlans: ciscoVlans("show interfaces trunk"),
   },
   nxos: {
     id: "nxos",
@@ -74,6 +80,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     bgp: "show ip bgp summary vrf all",
     bundles: { command: "show port-channel summary", parse: parseEtherchannelSummary },
     vrfs: { command: "show vrf interface", parse: parseNxosVrfInterface },
+    vlans: ciscoVlans("show interface trunk"),
   },
   eos: {
     id: "eos",
@@ -86,6 +93,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     bgp: "show ip bgp summary vrf all",
     bundles: { command: "show port-channel", parse: parseEosPortChannel },
     vrfs: { command: "show vrf", parse: parseVrfTable },
+    vlans: ciscoVlans("show interfaces trunk"),
   },
   junos: {
     id: "junos",
@@ -98,6 +106,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     bgp: "show bgp summary",
     bundles: { command: "show lacp interfaces", parse: parseJunosLacp },
     vrfs: { command: "show route instance detail", parse: parseJunosInstances },
+    vlans: { commands: ["show vlans extensive"], parse: ([text]: string[]) => parseJunosVlans(text ?? "") },
   },
   vrp: {
     id: "vrp",
@@ -110,6 +119,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     bgp: null,
     bundles: { command: "display eth-trunk", parse: parseEthTrunk },
     vrfs: { command: "display ip vpn-instance verbose", parse: parseVpnInstance },
+    vlans: { commands: ["display vlan"], parse: ([text]: string[]) => parseDisplayVlan(text ?? "") },
   },
   comware: {
     id: "comware",
@@ -122,6 +132,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     bgp: null,
     bundles: null,
     vrfs: null,
+    vlans: null,
   },
   // Anything else: the Cisco-style neighbor commands many platforms accept.
   generic: {
@@ -135,6 +146,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     bgp: null,
     bundles: null,
     vrfs: null,
+    vlans: null,
   },
 };
 
@@ -169,6 +181,7 @@ export function pollCommands(profile: SshProfile, options: { arp: boolean }): st
     ...(profile.bgp ? [profile.bgp] : []),
     ...(profile.bundles ? [profile.bundles.command] : []),
     ...(profile.vrfs ? [profile.vrfs.command] : []),
+    ...(profile.vlans ? profile.vlans.commands : []),
   ];
   return [...new Set(commands)];
 }
@@ -205,6 +218,21 @@ export function applyVrfMembers(interfaces: InterfaceSnapshot[], members: VrfMem
 }
 
 /**
+ * Give each switch port its VLANs. A port the interface command did not list
+ * (VRP's lists only interfaces with an address) is added, so its VLANs are kept.
+ */
+export function applyPortVlans(interfaces: InterfaceSnapshot[], ports: PortVlans[]): void {
+  for (const { interface: name, ...switchport } of ports) {
+    let item = findInterface(interfaces, name);
+    if (!item) {
+      item = { ifIndex: interfaces.length + 1, name, descr: name, alias: "", type: null, mtu: null, speedMbps: null, mac: "", adminStatus: "", operStatus: "", ipv4: [], ipv6: [] };
+      interfaces.push(item);
+    }
+    item.switchport = switchport;
+  }
+}
+
+/**
  * A routing peer's VRF: the one its output names (a BGP instance), else the
  * VRF of the local interface the device names for it (OSPF neighbor output
  * lists every instance's neighbors with their interface), else the default table.
@@ -223,6 +251,8 @@ export function snapshotFromSsh(ip: string, profile: SshProfile, versionText: st
   const interfaces = profile.interfaces ? profile.interfaces.parse(outputs[profile.interfaces.command] ?? "") : [];
   if (profile.bundles) applyBundleMembers(interfaces, profile.bundles.parse(outputs[profile.bundles.command] ?? ""));
   if (profile.vrfs) applyVrfMembers(interfaces, profile.vrfs.parse(outputs[profile.vrfs.command] ?? ""));
+  const vlanReading = profile.vlans ? profile.vlans.parse(profile.vlans.commands.map((command) => outputs[command] ?? "")) : { vlans: [], ports: [] };
+  applyPortVlans(interfaces, vlanReading.ports);
   const routingPeers = placePeers(interfaces, [
     ...(profile.ospf ? parseOspfNeighbors(outputs[profile.ospf] ?? "") : []),
     ...(profile.bgp ? parseBgpSummary(outputs[profile.bgp] ?? "") : []),
@@ -251,6 +281,7 @@ export function snapshotFromSsh(ip: string, profile: SshProfile, versionText: st
       neighbors: parseNeighbors(profile, outputs),
       routingPeers,
       arp: profile.arp ? parseArp(outputs[profile.arp] ?? "") : [],
+      vlans: vlanReading.vlans,
     },
   };
 }

@@ -61,8 +61,9 @@ const PREFIXES: [RegExp, string][] = [
   [/^(hundredgig(abit)?e(thernet)?|hu)(?=\d)/, "hundredgige"],
   [/^(fortygig(abit)?e(thernet)?|fo)(?=\d)/, "fortygige"],
   [/^(twentyfivegig(abit)?e(thernet)?|twe)(?=\d)/, "twentyfivegige"],
-  [/^(tengig(abit)?e(thernet)?|te)(?=\d)/, "tengige"],
-  [/^(gigabitethernet|gige|gi)(?=\d)/, "gige"],
+  // VRP abbreviates GigabitEthernet as GE and XGigabitEthernet (10G) as XGE.
+  [/^(tengig(abit)?e(thernet)?|xgigabitethernet|xge|te)(?=\d)/, "tengige"],
+  [/^(gigabitethernet|gige|gi|ge)(?=\d)/, "gige"],
   [/^(fastethernet|fa)(?=\d)/, "fastethernet"],
   [/^(ethernet|eth|et)(?=\d)/, "ethernet"],
   [/^(port-channel|portchannel|po)(?=\d)/, "port-channel"],

@@ -2,15 +2,16 @@ import { Fragment, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill, useBusy } from "../components/ui";
 import { del, errorText, get, patch, post } from "../lib/api";
-import { dateTime, duration, relativeTime, speed } from "../lib/format";
+import { carriesVlan, dateTime, duration, relativeTime, speed, switchportText } from "../lib/format";
 import { useSession } from "../lib/session";
-import type { CloudDetails, Device, DeviceInterface, DeviceLink, DeviceNeighbor, RoutingPeer } from "../lib/types";
+import type { CloudDetails, Device, DeviceInterface, DeviceLink, DeviceNeighbor, RoutingPeer, Vlan } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 type Detail = {
   device: Device;
   cloud: CloudDetails | null;
   interfaces: DeviceInterface[];
+  vlans: Vlan[];
   neighbors: DeviceNeighbor[];
   routingPeers: RoutingPeer[];
   links: DeviceLink[];
@@ -32,7 +33,7 @@ export function DeviceDetailPage() {
 
   if (error && !data) return <Banner>{error}</Banner>;
   if (!data) return <Empty>Loading device…</Empty>;
-  const { device, cloud, interfaces, neighbors, routingPeers, links } = data;
+  const { device, cloud, interfaces, vlans, neighbors, routingPeers, links } = data;
   const isCloud = cloud !== null;
   const hasVrf = interfaces.some((item) => item.vrf);
   const hasPeerVrf = routingPeers.some((item) => item.vrf);
@@ -40,6 +41,8 @@ export function DeviceDetailPage() {
   const bundleSizes = new Map<string, number>();
   for (const item of interfaces) if (item.memberOf) bundleSizes.set(item.memberOf, (bundleSizes.get(item.memberOf) ?? 0) + 1);
   const hasBundles = bundleSizes.size > 0;
+  const hasSwitchports = interfaces.some((item) => item.switchport);
+  const vlanNames = new Map(vlans.map((item) => [item.id, item.name]));
   const shown = onlyActive ? interfaces.filter((item) => item.operStatus === "up" || item.ipv4.length > 0 || item.ipv6.length > 0) : interfaces;
 
   const run = async (action: () => Promise<unknown>, done: string) => {
@@ -346,6 +349,41 @@ export function DeviceDetailPage() {
         )}
       </section>
 
+      {vlans.length > 0 ? (
+        <section className="card">
+          <div className="card-head">
+            <h2>VLANs ({vlans.length})</h2>
+          </div>
+          <p className="muted small">The VLANs this switch has, the access ports in each, and the trunks that carry it. NerdGram writes the VLANs a link carries on its label.</p>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>VLAN</th>
+                  <th>Name</th>
+                  <th>Access ports</th>
+                  <th>Trunks</th>
+                </tr>
+              </thead>
+              <tbody>
+                {vlans.map((vlan) => {
+                  const access = interfaces.filter((item) => item.switchport?.mode === "access" && item.switchport.accessVlan === vlan.id);
+                  const trunks = interfaces.filter((item) => item.switchport?.mode === "trunk" && !item.memberOf && carriesVlan(item.switchport, vlan.id));
+                  return (
+                    <tr key={vlan.id}>
+                      <td className="mono">{vlan.id}</td>
+                      <td>{vlan.name || "—"}</td>
+                      <td className="small">{access.map((item) => item.name).join(", ") || "—"}</td>
+                      <td className="small">{trunks.map((item) => item.name).join(", ") || "—"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
+
       <section className="card">
         <div className="card-head">
           <h2>Interfaces ({interfaces.length})</h2>
@@ -366,6 +404,7 @@ export function DeviceDetailPage() {
                 <th>Addresses</th>
                 {hasVrf ? <th>VRF</th> : null}
                 {hasBundles ? <th>Port-channel</th> : null}
+                {hasSwitchports ? <th>VLANs</th> : null}
                 <th>MAC</th>
               </tr>
             </thead>
@@ -390,6 +429,7 @@ export function DeviceDetailPage() {
                           : "—"}
                     </td>
                   ) : null}
+                  {hasSwitchports ? <td className="small">{switchportText(item.switchport, vlanNames)}</td> : null}
                   <td className="mono small">{item.mac || "—"}</td>
                 </tr>
               ))}

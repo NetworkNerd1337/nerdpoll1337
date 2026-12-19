@@ -164,7 +164,13 @@ export type DeviceInterface = {
   vrf: string;
   /** The port-channel (LAG) this interface is a member of, or "". */
   memberOf: string;
+  /** An access port's VLAN or a trunk's VLANs (trunkVlans null: every VLAN); null on a routed port. */
+  switchport: Switchport | null;
 };
+
+export type Switchport = { mode: "access" | "trunk"; accessVlan: number | null; nativeVlan: number | null; trunkVlans: number[] | null };
+
+export type Vlan = { id: number; name: string };
 
 /** What a cloud provider says about a resource. */
 export type CloudDetails = { facts: Record<string, string>; routes: { table: string; destination: string; target: string; state: string }[] };

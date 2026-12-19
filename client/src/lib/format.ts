@@ -49,3 +49,34 @@ export function initials(first: string, last: string, username: string): string 
 }
 
 export const KIND_LABEL: Record<string, string> = { snmp_v2c: "SNMP v2c", snmp_v3: "SNMP v3", ssh: "SSH", aws: "AWS", azure: "Azure", gcp: "GCP" };
+
+/** VLAN ids as a switch prints them: 10,20,30-32. */
+export function vlanList(ids: readonly number[]): string {
+  const sorted = [...new Set(ids)].sort((a, b) => a - b);
+  const parts: string[] = [];
+  for (let index = 0; index < sorted.length; ) {
+    let end = index;
+    while (end + 1 < sorted.length && sorted[end + 1] === sorted[end]! + 1) end += 1;
+    parts.push(end === index ? String(sorted[index]) : `${sorted[index]}-${sorted[end]}`);
+    index = end + 1;
+  }
+  return parts.join(",");
+}
+
+type SwitchportText = { mode: "access" | "trunk"; accessVlan: number | null; nativeVlan: number | null; trunkVlans: number[] | null };
+
+/** A switch port's VLANs: "Access 10 (USERS)", "Trunk 10,20 · native 1", "Trunk all VLANs". */
+export function switchportText(port: SwitchportText | null, names: ReadonlyMap<number, string> = new Map()): string {
+  if (!port) return "—";
+  const named = (id: number) => (names.get(id) ? `${id} (${names.get(id)})` : String(id));
+  if (port.mode === "access") return port.accessVlan === null ? "Access" : `Access ${named(port.accessVlan)}`;
+  const carried = port.trunkVlans === null ? "all VLANs" : port.trunkVlans.length === 0 ? "no VLANs" : vlanList(port.trunkVlans);
+  return `Trunk ${carried}${port.nativeVlan === null ? "" : ` · native ${named(port.nativeVlan)}`}`;
+}
+
+/** Whether a switch port carries a VLAN: its access VLAN, or on a trunk its native VLAN or one it allows. */
+export function carriesVlan(port: SwitchportText | null, id: number): boolean {
+  if (!port) return false;
+  if (port.mode === "access") return port.accessVlan === id;
+  return port.nativeVlan === id || port.trunkVlans === null || port.trunkVlans.includes(id);
+}

@@ -364,6 +364,10 @@ function port(owner: DeviceRow, name: string, address: string, vrf = ""): Interf
     ipv6: "[]",
     vrf,
     member_of: "",
+    switchport_mode: "",
+    access_vlan: null,
+    native_vlan: null,
+    trunk_vlans: null,
   };
 }
 function bgp(owner: DeviceRow, remote: string, as: number, vrf = ""): RoutingPeerRow {
