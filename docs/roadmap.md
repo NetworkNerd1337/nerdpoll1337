@@ -7,6 +7,7 @@ What is built, what comes next, and what NerdPoll will not do. This is a plan, n
 ## Contents
 
 - [Where we are](#where-we-are)
+- [Next: the plans after the cloud collectors](#next-the-plans-after-the-cloud-collectors)
 - [Next: hyperscaler collectors](#next-hyperscaler-collectors)
 - [More consumers](#more-consumers)
 - [Future ideas (not committed)](#future-ideas-not-committed)
@@ -20,7 +21,7 @@ NerdPoll is pre-release, at `0.1.0`, with no published release yet. See [Release
 
 Built and documented:
 
-- Terrestrial discovery: SNMP v2c and v3, devices that answer only SSH (Cisco, Arista, Juniper, Huawei, H3C), CDP and LLDP over SNMP or SSH, OSPF and BGP neighbors, IPv6, neighbor crawling with ARP and DNS lookups for neighbors without an address, inferred routed and subnet links, and scans on demand or on a schedule. See [Discovering networks](discovery.md).
+- Terrestrial discovery: SNMP v2c and v3, devices that answer only SSH (Cisco, Arista, Juniper, Huawei, H3C), CDP and LLDP over SNMP or SSH, OSPF and BGP neighbors, IPv6, neighbor crawling with ARP and DNS lookups for neighbors without an address, inferred routed and subnet links, port-channels drawn as one link, and scans on demand or on a schedule. See [Discovering networks](discovery.md).
 - The inventory of devices, interfaces, addresses, and neighbors, with search, filters, and CSV export.
 - Vendor and platform identification, built-in standard MIBs, and custom MIB import.
 - Users with administrator and viewer roles, a built-in admin, optional two-factor sign-in, and an audit log. See [Users](users.md).
@@ -29,6 +30,14 @@ Built and documented:
 - AWS accounts: VPCs, subnets, route tables, gateways, transit gateways, VPN tunnels, peering, Direct Connect, load balancers, firewalls, and EC2 instances, read with the AWS SDK and a read-only IAM policy. See [Reading cloud accounts](cloud.md).
 - Azure subscriptions: VNets, subnets, route tables, VPN and ExpressRoute gateways and connections, ExpressRoute circuits, peering, Virtual WAN hubs, firewalls, load balancers, application gateways, Bastion, NAT gateways, private endpoints, and virtual machines, read with Azure Resource Graph and the Reader role.
 - GCP projects: VPC networks, subnets, peering, Cloud Routers and their BGP sessions, HA and Classic VPN, VLAN attachments, forwarding rules, and VM instances, read with the Compute Engine API and a read-only custom role.
+
+## Next: the plans after the cloud collectors
+
+Three plans follow the cloud collectors, in this order. Each step is its own issue and pull request, with its own acceptance rows and tests.
+
+1. **Discovery depth** (issue #19): port-channels drawn as one link (built, #22), then VRFs, VLANs, IPv6 BGP and OSPF peers, more platforms over SSH (FortiOS, PAN-OS, MikroTik RouterOS, and OSPF and BGP on Huawei and H3C), telling a device that is down from one that refuses SNMP and SSH, and, optionally, the devices plugged into switch ports.
+2. **Change over time** (issue #20): a record of what changed at each scan, a Changes page and device history, ageing out devices that are gone, and webhook notifications.
+3. **Ready for a first release** (issue #21): API tokens for scripts, encryption key rotation, a built-in backup check, metrics, an upgrade test, and a release workflow that publishes a signed image.
 
 ## Next: hyperscaler collectors
 
@@ -51,11 +60,9 @@ NerdGram is the first app that reads NerdPoll's inventory, not the only one. Dis
 
 Ideas that may or may not be built, in no order:
 
-- API tokens for scripts, so they need not sign in with a password. See [HTTP API](api.md).
 - An in-app documentation viewer, as in NerdGram.
 - Sign-in through LDAP or single sign-on.
-- Change history for a device: what changed between two scans.
-- Scan results by email or webhook when a device goes unreachable.
+- Scan results by email when a device goes unreachable (webhooks are planned in issue #20).
 - Import of targets from a file, or from another inventory.
 - Per-network choice of which NerdGram connections receive it.
 

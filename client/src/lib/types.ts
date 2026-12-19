@@ -162,6 +162,8 @@ export type DeviceInterface = {
   ipv4: { address: string; prefix: number }[];
   ipv6: { address: string; prefix: number }[];
   vrf: string;
+  /** The port-channel (LAG) this interface is a member of, or "". */
+  memberOf: string;
 };
 
 /** What a cloud provider says about a resource. */
@@ -203,6 +205,8 @@ export type DeviceLink = {
   remoteDeviceId: number | null;
   remoteName: string;
   remoteInterface: string;
+  /** For a port-channel link: the member ports at each end. */
+  members: { localInterface: string; remoteInterface: string }[];
 };
 
 export type Mib = {

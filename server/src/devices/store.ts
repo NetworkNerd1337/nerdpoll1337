@@ -80,6 +80,8 @@ export type InterfaceRow = {
   ipv4: string;
   ipv6: string;
   vrf: string;
+  /** The port-channel this interface is a member of, or "". */
+  member_of: string;
 };
 
 export type NeighborRow = {
@@ -324,8 +326,8 @@ export class DeviceStore {
       this.db.run("DELETE FROM interfaces WHERE device_id = ?", [id]);
       for (const item of snapshot.interfaces) {
         this.db.run(
-          `INSERT OR REPLACE INTO interfaces (device_id, if_index, name, descr, alias, if_type, mtu, speed_mbps, mac, admin_status, oper_status, ipv4, ipv6)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT OR REPLACE INTO interfaces (device_id, if_index, name, descr, alias, if_type, mtu, speed_mbps, mac, admin_status, oper_status, ipv4, ipv6, member_of)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             id,
             item.ifIndex,
@@ -340,6 +342,7 @@ export class DeviceStore {
             item.operStatus,
             JSON.stringify(item.ipv4),
             JSON.stringify(item.ipv6 ?? []),
+            item.memberOf ?? "",
           ],
         );
       }
@@ -640,7 +643,16 @@ export class DeviceStore {
   }
 
   /** The links a device takes part in, as the consumers draw them, seen from this device. */
-  linksOf(id: number): { kind: string; label: string; inferred: boolean; localInterface: string; remoteDeviceId: number | null; remoteName: string; remoteInterface: string }[] {
+  linksOf(id: number): {
+    kind: string;
+    label: string;
+    inferred: boolean;
+    localInterface: string;
+    remoteDeviceId: number | null;
+    remoteName: string;
+    remoteInterface: string;
+    members: { localInterface: string; remoteInterface: string }[];
+  }[] {
     const row = this.byId(id) ?? httpFail("not_found", "Device not found.");
     const data = this.forNetwork(row.network_id, id);
     const names = new Map(data.devices.map((device) => [device.id, device.sys_name || device.management_ip || device.cloud_resource_id]));
@@ -658,6 +670,9 @@ export class DeviceStore {
         remoteDeviceId: remote.deviceId ?? remote.external?.deviceId ?? null,
         remoteName: remote.deviceId !== null ? (names.get(remote.deviceId) ?? "") : (remote.external?.label ?? ""),
         remoteInterface: remote.interface,
+        members: (link.members ?? []).map((pair) =>
+          link.a.deviceId === id ? { localInterface: pair.a, remoteInterface: pair.b } : { localInterface: pair.b, remoteInterface: pair.a },
+        ),
       });
     }
     return out;

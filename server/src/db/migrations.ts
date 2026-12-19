@@ -398,4 +398,12 @@ CREATE INDEX routing_peers_device ON routing_peers (device_id);
 ALTER TABLE routing_peers ADD COLUMN local_as INTEGER;
 `,
   },
+  {
+    id: 7,
+    name: "Port-channel membership on interfaces",
+    sql: `
+-- The name of the port-channel (LAG) an interface is a member of, or '' for none.
+ALTER TABLE interfaces ADD COLUMN member_of TEXT NOT NULL DEFAULT '';
+`,
+  },
 ];

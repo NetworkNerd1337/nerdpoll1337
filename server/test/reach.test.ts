@@ -347,7 +347,7 @@ describe("SSH discovery", () => {
     expect(ios.interfaces.map((item: { name: string }) => item.name)).toEqual(["GigabitEthernet1/0/1", "Vlan100"]);
     expect(ios.neighbors[0]).toMatchObject({ source: "ssh", protocol: "cdp", remoteName: "core1.example.com", remoteIp: "192.0.2.1" });
     const iosCommands = seen.filter((call) => call.host === "192.0.2.90").flatMap((call) => call.commands);
-    expect(iosCommands).toEqual(["show version", "show interfaces", "show cdp neighbors detail", "show lldp neighbors detail", "show ip ospf neighbor", "show ip bgp summary"]);
+    expect(iosCommands).toEqual(["show version", "show interfaces", "show cdp neighbors detail", "show lldp neighbors detail", "show ip ospf neighbor", "show ip bgp summary", "show etherchannel summary"]);
     // Read-only: every command shows or displays.
     for (const call of seen) for (const command of call.commands) expect(command).toMatch(/^(show|display) /);
 
@@ -552,9 +552,9 @@ describe("routed links", () => {
     ]);
     expect(a.links).toEqual(
       expect.arrayContaining([
-        { kind: "ospf", label: "OSPF", inferred: true, localInterface: "GigabitEthernet0/0/0", remoteDeviceId: expect.any(Number), remoteName: "wan-b.example.com", remoteInterface: "GigabitEthernet0/0/0" },
-        { kind: "bgp", label: "BGP AS 64500", inferred: true, localInterface: "GigabitEthernet0/0/1", remoteDeviceId: null, remoteName: "203.0.113.45", remoteInterface: "203.0.113.45" },
-        { kind: "subnet", label: "subnet 198.51.100.48/30", inferred: true, localInterface: "GigabitEthernet0/0/2", remoteDeviceId: expect.any(Number), remoteName: "fw9.example.com", remoteInterface: "wan1" },
+        { kind: "ospf", label: "OSPF", inferred: true, localInterface: "GigabitEthernet0/0/0", remoteDeviceId: expect.any(Number), remoteName: "wan-b.example.com", remoteInterface: "GigabitEthernet0/0/0", members: [] },
+        { kind: "bgp", label: "BGP AS 64500", inferred: true, localInterface: "GigabitEthernet0/0/1", remoteDeviceId: null, remoteName: "203.0.113.45", remoteInterface: "203.0.113.45", members: [] },
+        { kind: "subnet", label: "subnet 198.51.100.48/30", inferred: true, localInterface: "GigabitEthernet0/0/2", remoteDeviceId: expect.any(Number), remoteName: "fw9.example.com", remoteInterface: "wan1", members: [] },
       ]),
     );
     // The OSPF pair is not drawn twice (once from each end, once again as a subnet).

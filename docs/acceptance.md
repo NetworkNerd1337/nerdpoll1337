@@ -10,6 +10,7 @@ Every feature NerdPoll has today, how to check it in the web app, and which auto
 - [The lab](#the-lab)
 - [Sign-in and first run](#sign-in-and-first-run)
 - [Dashboard and devices](#dashboard-and-devices)
+- [Port-channels](#port-channels)
 - [Networks and scans](#networks-and-scans)
 - [Credentials](#credentials)
 - [Cloud accounts](#cloud-accounts)
@@ -65,7 +66,7 @@ Open `http://127.0.0.1:8795`. Set `LAB_PORT` for another port, `LAB_NERDGRAM_POR
 | --- | --- |
 | Built-in admin | `admin`, first password `Placeholder-Lab-Pass-1` |
 | SNMPv2c community | `placeholder-lab` (any SNMPv3 user and passphrases also answer) |
-| HQ targets | `192.0.2.0/24`: core1, dist1, dist2, access1, access2, ups1 (`.250`), fw1. core1 also reports a neighbor at `203.0.113.1`, outside the scope. |
+| HQ targets | `192.0.2.0/24`: core1, dist1, dist2, access1, access2, ups1 (`.250`), fw1. core1 also reports a neighbor at `203.0.113.1`, outside the scope. dist1 and dist2 are joined by Port-Channel2000 (Ethernet47 and Ethernet48), with LLDP on each member: dist1 reports the bundle in IEEE8023-LAG-MIB, and dist2 only in IF-MIB `ifStackTable`. |
 | Branch targets | `198.51.100.0/28` and `198.51.100.20`: br-rtr1, br-sw1, br-ap1. br-ap1 stops answering 5 seconds after its first poll. br-rtr1 has the fake Azure local network gateway's address (`198.51.100.1`) and a BGP peer `203.0.113.142` in AS 65515, the Azure VPN gateway. |
 | Edge target | `203.0.113.10`: edge1. It reports no neighbors over SNMP. Over SSH, with any credential, it reports upstream.example.net at `203.0.113.9` and presents a fixed host key, for SSH fallback and **Forget host key**. Every other address but wan-sw3 refuses SSH. |
 | WAN targets | `198.51.100.65`, `198.51.100.74`, `198.51.100.83`, and `wan-dual.example.com`, crawl scope `198.51.100.64/26` and `2001:db8:66::/64`. wan-rtr1 (`.65`, also answering on `.69`) has an OSPF neighbor wan-rtr2 (`.70`), a BGP peer `203.0.113.45` in AS 64500, the fake AWS customer gateway's address `203.0.113.46` on GigabitEthernet0/0/1, IPsec tunnels Tunnel1 (`169.254.11.2/30`) and Tunnel2 (`169.254.10.2/30`) with BGP peers `169.254.11.1` and `169.254.10.1` in AS 64512, wan-fw1 (`.74`) on a /30, and LLDP neighbors wan-sw1 and wan-sw2 that report no address: wan-sw1's MAC is `198.51.100.81` in wan-rtr1's ARP table, and wan-sw2.example.com resolves to `198.51.100.82`. wan-rtr2 has an LLDP neighbor v6-sw1 at `2001:db8:66::10`. wan-sw3 (`.83`) answers only SSH, as Junos. |
@@ -100,6 +101,15 @@ Open `http://127.0.0.1:8795`. Set `LAB_PORT` for another port, `LAB_NERDGRAM_POR
 | D7 | **Delete** on a device asks first, then returns to **Devices** without an error. A device that still answers comes back on the next scan. | routes › PATCH and DELETE /api/devices/:id |
 | D8 | **Forget host key** clears a pinned SSH key. | discovery › adds SSH neighbors in fallback mode and refuses a changed host key |
 | D9 | After the WAN scan, wan-rtr1's page lists its OSPF neighbor and three BGP peers under **Routing peers** (the OSPF one links to wan-rtr2), and under **Links** an OSPF link to wan-rtr2, a `BGP AS 64500` link to `203.0.113.45`, and a `subnet 198.51.100.72/30` link to wan-fw1, each marked inferred, beside a solid LLDP link to wan-sw1. | reach › collects OSPF and BGP neighbors, crawls OSPF neighbors, and draws OSPF, BGP, and subnet links; reach › draws no subnet link for a LAN, a loopback, or a pair CDP or LLDP already joins |
+
+## Port-channels
+
+A port-channel (LAG) is drawn as one link: see [Links](discovery.md#links). These rows run after the HQ scan.
+
+| ID | Check | Server test |
+| --- | --- | --- |
+| B1 | dist1's page lists one `LLDP` link to dist2, from Port-Channel2000 to Port-Channel2000, labeled `LAG, 2 members`, with Ethernet47 and Ethernet48 under each end; dist2's page lists the same link back to dist1. | bundles › bundles through a scan stores each member's bundle, and lists one link with its members on both devices' pages; bundles › one link per bundle joins members reported from both ends into one link between the bundles, labeled with its member count |
+| B2 | On dist1's and dist2's pages, **Interfaces** has a **Port-channel** column: Ethernet47 and Ethernet48 say `Member of Port-Channel2000`, and Port-Channel2000 says `2 members`. A device with no port-channel shows no such column. | bundles › bundle membership over SNMP reads members from IEEE8023-LAG-MIB's attached aggregator; bundles › bundle membership over SNMP reads members from ifStackTable under a port-channel, by its type or its name, and not sub-interfaces or VLAN interfaces |
 
 ## Networks and scans
 

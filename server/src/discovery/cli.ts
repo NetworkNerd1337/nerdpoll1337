@@ -89,6 +89,12 @@ export function parseJunosTerse(text: string): InterfaceSnapshot[] {
       byName.set(name, item);
     }
     last = item;
+    // A LAG member's unit: "xe-0/0/0.0  up  up  aenet  --> ae0.0".
+    const arrow = tokens.indexOf("-->");
+    if (tokens[3] === "aenet" && arrow > 0 && tokens[arrow + 1]) {
+      item.memberOf = tokens[arrow + 1]!.replace(/\.\d+$/, "");
+      continue;
+    }
     // The Local column; a loopback prints no prefix length.
     const address = tokens.slice(3).find((token) => isIP(token.split("/")[0]!) !== 0);
     if (address) addAddress(item, address);
@@ -115,6 +121,118 @@ export function parseDisplayIpBrief(text: string): InterfaceSnapshot[] {
     out.push(item);
   }
   return out;
+}
+
+/** One port in a bundle, as a bundle command prints them. */
+export type BundleMember = { bundle: string; member: string };
+
+const PORT_TOKEN = /^[A-Za-z][A-Za-z-]*\d[\w/.:-]*$/;
+
+function uniqueMembers(list: BundleMember[]): BundleMember[] {
+  const seen = new Set<string>();
+  return list.filter((item) => {
+    const key = `${item.bundle.toLowerCase()}|${item.member.toLowerCase()}`;
+    if (seen.has(key) || item.bundle.toLowerCase() === item.member.toLowerCase()) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/**
+ * Cisco IOS `show etherchannel summary` and NX-OS `show port-channel summary`:
+ * below the dashed rule, a group line names the bundle and its ports, each
+ * with a flag in parentheses ("1  Po1(SU)  LACP  Gi1/0/1(P)  Gi1/0/2(P)");
+ * an indented line continues the ports of the group above.
+ */
+export function parseEtherchannelSummary(text: string): BundleMember[] {
+  const out: BundleMember[] = [];
+  let table = false;
+  let bundle = "";
+  for (const line of lines(text)) {
+    if (/^\s*-{10,}/.test(line.replace(/\+/g, "-"))) {
+      table = true;
+      continue;
+    }
+    if (!table || !line.trim()) continue;
+    const ports = [...line.matchAll(/([A-Za-z][\w/.:-]*\d)\(([A-Za-z]+)\)/g)].map((match) => match[1]!);
+    if (/^\s*\d+\s/.test(line)) {
+      bundle = ports.shift() ?? "";
+    } else if (!/^\s/.test(line)) {
+      bundle = "";
+    }
+    if (!bundle) continue;
+    for (const member of ports) out.push({ bundle, member });
+  }
+  return uniqueMembers(out);
+}
+
+/**
+ * Arista EOS `show port-channel`: "Port Channel Port-Channel10:" starts a
+ * bundle; "Active Ports:" lists ports on the same line, and the inactive-ports
+ * table lists one per line.
+ */
+export function parseEosPortChannel(text: string): BundleMember[] {
+  const out: BundleMember[] = [];
+  let bundle = "";
+  for (const line of lines(text)) {
+    const head = /^Port Channel (\S+?):?\s*$/i.exec(line.trim());
+    if (head) {
+      bundle = head[1]!;
+      continue;
+    }
+    if (!bundle) continue;
+    const active = /^\s*Active Ports:\s*(.*)$/i.exec(line);
+    const tokens = (active ? active[1]! : line).trim().split(/\s+/);
+    const ports = active ? tokens.filter((token) => PORT_TOKEN.test(token)) : PORT_TOKEN.test(tokens[0] ?? "") && /^(Ethernet|Et)\d/i.test(tokens[0]!) ? [tokens[0]!] : [];
+    for (const member of ports) out.push({ bundle, member });
+  }
+  return uniqueMembers(out);
+}
+
+/** Junos `show lacp interfaces`: "Aggregated interface: ae0", then rows that start with a member port. */
+export function parseJunosLacp(text: string): BundleMember[] {
+  const out: BundleMember[] = [];
+  let bundle = "";
+  for (const line of lines(text)) {
+    const head = /^\s*Aggregated interface:\s*(\S+)/i.exec(line);
+    if (head) {
+      bundle = head[1]!;
+      continue;
+    }
+    const port = /^\s+([a-z]{2,3}-\d+\/\d+\/\d+(?::\d+)?)\s/.exec(line);
+    if (bundle && port) out.push({ bundle, member: port[1]! });
+  }
+  return uniqueMembers(out);
+}
+
+/**
+ * Huawei VRP `display eth-trunk`: "Eth-Trunk1's state information is:", then
+ * port rows under a "PortName" or "ActorPortName" header. A LACP trunk prints
+ * its ports twice, for the actor and the partner.
+ */
+export function parseEthTrunk(text: string): BundleMember[] {
+  const out: BundleMember[] = [];
+  let bundle = "";
+  let rows = false;
+  for (const line of lines(text)) {
+    const head = /^\s*(Eth-Trunk\d+)'s state information/i.exec(line);
+    if (head) {
+      bundle = head[1]!;
+      rows = false;
+      continue;
+    }
+    if (/^\s*(Actor)?PortName\b/i.test(line)) {
+      rows = true;
+      continue;
+    }
+    const token = line.trim().split(/\s+/)[0] ?? "";
+    if (!token || /^Partner/i.test(token)) {
+      rows = /^Partner/i.test(token) ? false : rows;
+      continue;
+    }
+    if (bundle && rows && PORT_TOKEN.test(token) && /\d\/\d/.test(token)) out.push({ bundle, member: token });
+  }
+  return uniqueMembers(out);
 }
 
 /** Any ARP table: each line with an IPv4 address and a MAC address is one entry, in whatever column order. */

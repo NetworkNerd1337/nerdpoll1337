@@ -23,6 +23,7 @@ Administrators set up credentials and networks. Everyone can browse the results.
 - [How a scan works](#how-a-scan-works)
 - [What NerdPoll reads](#what-nerdpoll-reads)
   - [Links](#links)
+  - [Port-channels](#port-channels)
 - [Vendor and platform](#vendor-and-platform)
 - [MIBs](#mibs)
 - [The inventory](#the-inventory)
@@ -31,7 +32,7 @@ Administrators set up credentials and networks. Everyone can browse the results.
 
 NerdPoll only reads. Give it accounts that can only read.
 
-- **SNMPv3 (preferred)**: a user with the authPriv security level, SHA-256 or stronger authentication, AES privacy, and a read-only view that includes at least the system group, IF-MIB, IP-MIB, LLDP-MIB, CISCO-CDP-MIB (on Cisco), and ENTITY-MIB. Allow it only from NerdPoll's address with the device's SNMP access list.
+- **SNMPv3 (preferred)**: a user with the authPriv security level, SHA-256 or stronger authentication, AES privacy, and a read-only view that includes at least the system group, IF-MIB, IP-MIB, LLDP-MIB, CISCO-CDP-MIB (on Cisco), and ENTITY-MIB, plus IEEE8023-LAG-MIB for port-channel members where the device has it. Allow it only from NerdPoll's address with the device's SNMP access list.
 - **SNMPv2c**: a read-only community, also limited by an access list. SNMPv2c sends the community in clear text, so use it only where SNMPv3 is not available.
 - **LLDP or CDP** turned on, if you want links between devices. Many devices expose neighbors over SNMP (LLDP-MIB, CISCO-CDP-MIB). If yours do not, NerdPoll can read them over SSH.
 - **SSH (optional)**: an account that can run read-only `show` (or, on Huawei and H3C, `display`) commands, and nothing else if the platform allows it. See [Command sets](#command-sets) for the commands each platform gets.
@@ -125,7 +126,7 @@ The first SSH connection to a device, for neighbors or for SSH discovery, record
 
 ### SSH discovery
 
-**Poll devices that do not answer SNMP over SSH**: an address that no SNMP credential answers gets the SSH credentials instead, in order, each with 8 seconds to sign in. NerdPoll signs in and runs `show version`; if that is not a command on the device, `display version`. The output names the operating system, and NerdPoll runs that platform's [command set](#command-sets) to read the host name, model, serial number, interfaces and their addresses, neighbors, the ARP table (when the crawl is on), and OSPF and BGP neighbors.
+**Poll devices that do not answer SNMP over SSH**: an address that no SNMP credential answers gets the SSH credentials instead, in order, each with 8 seconds to sign in. NerdPoll signs in and runs `show version`; if that is not a command on the device, `display version`. The output names the operating system, and NerdPoll runs that platform's [command set](#command-sets) to read the host name, model, serial number, interfaces and their addresses, port-channel members, neighbors, the ARP table (when the crawl is on), and OSPF and BGP neighbors.
 
 - A device found this way shows **Read by** `SSH only (no SNMP answer)` on its page. It has no sysObjectID, so its vendor and platform come from the version output.
 - An address that refuses or does not answer on port 22 is skipped quietly, the same as an address that does not answer SNMP.
@@ -138,17 +139,17 @@ The first SSH connection to a device, for neighbors or for SSH discovery, record
 
 Every command is read-only. NerdPoll picks the set from the platform name.
 
-| Platform | Identity | Interfaces | Neighbors | ARP | OSPF | BGP |
-| --- | --- | --- | --- | --- | --- | --- |
-| Cisco IOS and IOS-XE | `show version` | `show interfaces` | `show cdp neighbors detail`, `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbor` | `show ip bgp summary` |
-| Cisco NX-OS | `show version` | `show interface` | `show cdp neighbors detail`, `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbors` | `show ip bgp summary` |
-| Arista EOS | `show version`, `show hostname` | `show interfaces` | `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbor` | `show ip bgp summary` |
-| Juniper Junos | `show version`, `show chassis hardware` | `show interfaces terse` | `show lldp neighbors` | `show arp no-resolve` | `show ospf neighbor` | `show bgp summary` |
-| Huawei VRP | `display version`, `display current-configuration \| include sysname` | `display ip interface brief` | `display lldp neighbor` | `display arp` | — | — |
-| H3C and HPE Comware | `display version`, `display current-configuration \| include sysname` | `display ip interface brief` | `display lldp neighbor-information verbose` | `display arp` | — | — |
-| Any other platform | `show version` | — | `show cdp neighbors detail`, `show lldp neighbors detail` | — | — | — |
+| Platform | Identity | Interfaces | Port-channels | Neighbors | ARP | OSPF | BGP |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Cisco IOS and IOS-XE | `show version` | `show interfaces` | `show etherchannel summary` | `show cdp neighbors detail`, `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbor` | `show ip bgp summary` |
+| Cisco NX-OS | `show version` | `show interface` | `show port-channel summary` | `show cdp neighbors detail`, `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbors` | `show ip bgp summary` |
+| Arista EOS | `show version`, `show hostname` | `show interfaces` | `show port-channel` | `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbor` | `show ip bgp summary` |
+| Juniper Junos | `show version`, `show chassis hardware` | `show interfaces terse` | `show lacp interfaces` (and `aenet` units in `show interfaces terse`) | `show lldp neighbors` | `show arp no-resolve` | `show ospf neighbor` | `show bgp summary` |
+| Huawei VRP | `display version`, `display current-configuration \| include sysname` | `display ip interface brief` | `display eth-trunk` | `display lldp neighbor` | `display arp` | — | — |
+| H3C and HPE Comware | `display version`, `display current-configuration \| include sysname` | `display ip interface brief` | — | `display lldp neighbor-information verbose` | `display arp` | — | — |
+| Any other platform | `show version` | — | — | `show cdp neighbors detail`, `show lldp neighbors detail` | — | — | — |
 
-A device that answered SNMP gets only the neighbor commands: its interfaces, ARP table, and OSPF and BGP neighbors come from SNMP. The other commands run only on devices polled over SSH alone, and the ARP command only when the crawl is on. Cisco IOS-XR uses the IOS and IOS-XE set.
+A device that answered SNMP gets only the neighbor commands: its interfaces, port-channel members, ARP table, and OSPF and BGP neighbors come from SNMP. The other commands run only on devices polled over SSH alone, and the ARP command only when the crawl is on. Cisco IOS-XR uses the IOS and IOS-XE set.
 
 ![The rest of the network form: SNMP timing, SSH neighbor collection and SSH discovery, and the neighbor crawl with its scope.](images/network-form-options.png)
 
@@ -205,6 +206,7 @@ For each device that answers SNMP:
 | --- | --- |
 | Name, description, uptime, contact, location, sysObjectID, services | SNMPv2-MIB system group |
 | Interfaces: name, alias, type, MTU, speed, admin and operational status, MAC | IF-MIB `ifTable` and `ifXTable` |
+| Port-channel (LAG) members | IEEE8023-LAG-MIB `dot3adAggPortAttachedAggID`, then IF-MIB `ifStackTable` for ports stacked under a port-channel |
 | IPv4 addresses and prefixes | IP-MIB `ipAddrTable` |
 | IPv6 addresses and prefixes | IP-MIB `ipAddressTable` (loopback and link-local addresses are left out) |
 | Neighbors | LLDP-MIB and CISCO-CDP-MIB, with IPv4 or IPv6 management addresses, plus SSH when the network asks for it |
@@ -222,13 +224,24 @@ A device's page lists its **Links**: the lines NerdGram draws for it. They come 
 | Kind | Where it comes from | Drawn |
 | --- | --- | --- |
 | Cloud | What a cloud provider's API says is attached: a subnet to its gateway or endpoint, a VPC to its transit gateway, a VPN tunnel to the customer gateway, a peering, a Direct Connect interface. See [Links](cloud.md#links). | Solid. |
-| CDP and LLDP | A neighbor the device reported. | Solid. |
+| CDP and LLDP | A neighbor the device reported. Neighbors on the member ports of a port-channel make one link between the two port-channels, labeled `LAG, <n> members`; see [Port-channels](#port-channels). | Solid. |
 | OSPF and BGP | An OSPF neighbor in the Full or 2-Way state, or an established BGP peer, labeled `OSPF` or `BGP AS <number>`. A neighbor NerdPoll did not poll is added as a device named by its address, except a cloud gateway's or router's BGP peer, which is drawn through its VPN tunnel or circuit instead. A BGP session between a polled router and a cloud gateway is drawn between them: see [Hybrid links](cloud.md#hybrid-links). | Dashed (inferred). |
 | Shared subnet | Two polled devices with addresses in the same point-to-point subnet (IPv4 `/29` to `/31`, IPv6 `/112` to `/127`) and no one else in it, labeled `subnet <block>`. | Dashed (inferred). |
 
 ![A router's links on its page: two LLDP links, and inferred BGP, OSPF, and shared-subnet links with their labels.](images/device-links.png)
 
 Inferred links are a best guess: a device NerdPoll cannot see, such as a provider's switch, may sit between the two ends. LANs and loopbacks never make a subnet link.
+
+### Port-channels
+
+A port-channel (LAG, EtherChannel, aggregated Ethernet, Eth-Trunk) joins several ports into one link. NerdPoll draws it as one link, not one line per port:
+
+- **Membership**: over SNMP, from IEEE8023-LAG-MIB's attached aggregator for each port, then from IF-MIB `ifStackTable`. In `ifStackTable` a port counts as a member only when it is stacked under an interface that is a port-channel. An interface is a port-channel when its type is `ieee8023adLag` (161) or its name starts like one: `Port-channel`, `Po`, `ae`, `bond`, `Eth-Trunk`, `Bridge-Aggregation`, `lag`, or `Trk`. Sub-interfaces and VLAN interfaces are stacked too and are not members. Over SSH, from each platform's port-channel command in [Command sets](#command-sets).
+- **On the device page**: **Interfaces** gets a **Port-channel** column. A member says `Member of <port-channel>`, and a port-channel says how many members it has.
+- **Links**: CDP or LLDP neighbors on member ports become one link between the two port-channels, labeled `LAG, <n> members`. The device page lists the member ports under each end. When only one end reports its port-channel, that end uses it. When the far end is a device NerdPoll did not poll, the link goes to that device and names its ports, for example `port5, port6`.
+- **In NerdGram**: one edge per port-channel, between the port-channel interfaces, with the same label.
+
+H3C and HPE Comware port-channels are not yet read over SSH; over SNMP they are.
 
 ## Vendor and platform
 

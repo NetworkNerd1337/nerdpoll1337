@@ -291,6 +291,7 @@ export function deviceRoutes(ctx: AppContext): Router {
           ipv4: JSON.parse(item.ipv4) as { address: string; prefix: number }[],
           ipv6: JSON.parse(item.ipv6 || "[]") as { address: string; prefix: number }[],
           vrf: item.vrf ?? "",
+          memberOf: item.member_of ?? "",
         })),
         neighbors: detail.neighbors.map((item) => ({
           protocol: item.protocol,
