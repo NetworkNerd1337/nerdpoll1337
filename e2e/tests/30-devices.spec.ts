@@ -42,13 +42,13 @@ test.beforeAll(async ({ browser }) => {
   await context.close();
 });
 
-test("D2 the six dashboard tiles sit on one row at 1280 pixels", async ({ page }) => {
+test("D2 the seven dashboard tiles sit on one row at 1280 pixels", async ({ page }) => {
   await page.goto("/dashboard");
   const tiles = page.locator(".stats .stat");
-  await expect(tiles).toHaveCount(6);
+  await expect(tiles).toHaveCount(7);
   await expect(tiles.first().locator("strong")).not.toHaveText("—");
   const labels = (await tiles.locator("span").allInnerTexts()).map((text) => text.trim());
-  expect(labels).toEqual(["Devices discovered", "Answering", "Unreachable", "New in 24 hours", expect.stringMatching(/^Networks \(\d+ scheduled\)$/), "Scans running"]);
+  expect(labels).toEqual(["Devices discovered", "Answering", "No management access", "Unreachable", "New in 24 hours", expect.stringMatching(/^Networks \(\d+ scheduled\)$/), "Scans running"]);
   const tops = await tiles.evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().top)));
   expect(new Set(tops).size, `tile tops ${tops.join(", ")}`).toBe(1);
   const total = (await api(page.request).get("/devices")).body.total;

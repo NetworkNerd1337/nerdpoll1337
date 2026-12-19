@@ -21,6 +21,7 @@ Administrators set up credentials and networks. Everyone can browse the results.
   - [Schedule](#schedule)
 - [3. Scan](#3-scan)
 - [How a scan works](#how-a-scan-works)
+- [Reachability](#reachability)
 - [What NerdPoll reads](#what-nerdpoll-reads)
   - [Links](#links)
   - [Port-channels](#port-channels)
@@ -196,15 +197,34 @@ NerdPoll checks for due networks every 30 seconds. A due network that is already
 ## How a scan works
 
 1. NerdPoll expands the targets into addresses, removes the exclusions, and logs how many addresses it will probe.
-2. Up to **Hosts at once** addresses are probed in parallel. For each, the SNMP credentials are tried in order. An address where none answers is quiet in the log. A credential that fails for another reason, such as an authentication error, is logged by name.
+2. Up to **Hosts at once** addresses are probed in parallel. For each, the SNMP credentials are tried in order. An address where none answers is quiet in the log. A credential that fails for another reason, such as an authentication error, is logged by name. An address that answers neither SNMP nor SSH gets a [TCP probe](#reachability).
 3. With the first credential that answers, NerdPoll reads the system group, the interface, address, and ENTITY tables, the LLDP and CDP neighbor tables, and the OSPF and BGP neighbor tables (and the ARP table when the crawl is on). A table that times out is skipped, and the rest is kept. When no SNMP credential answers and [SSH discovery](#ssh-discovery) is on, NerdPoll tries SSH instead.
 4. If the network asks for it, SSH adds CDP and LLDP neighbors.
 5. NerdPoll matches the answer to a device it already knows: by address, else by serial number and sysObjectID, else by sysName and sysObjectID (unless the name is a factory default such as `switch` or `router`). A device read over SSH alone has no sysObjectID, so it matches by address, then serial number, then name. A device that answers on two addresses in one scan is stored once, and the log says `same device as`.
 6. With the crawl on, neighbors that report no management address are looked up in the ARP table and in DNS, and neighbors and routing peers inside the crawl scope join the queue (never a link-local IPv6 address). Neighbors outside it, or excluded, are named in the log and skipped.
-7. When every address is done, each known device of this network whose address was probed and that did not answer is marked **unreachable**. It keeps its last data. A device whose address is no longer in the targets is left as it was.
+7. When every address is done, each known device of this network whose address was probed and that did not answer is marked **no management access** if it answered the TCP probe, else **unreachable**. It keeps its last data. A device whose address is no longer in the targets is left as it was. The log names each address that answered only TCP.
 8. If a NerdGram connection sends after each scan, the network's diagram is sent. See [Sending diagrams to NerdGram](nerdgram.md).
 
 If NerdPoll stops during a scan, that scan is marked failed at the next start. Start it again.
+
+## Reachability
+
+A device that answers neither SNMP nor SSH may be down, or it may be up with SNMP and SSH blocked: its community changed, an access list was tightened, or SNMP was turned off. To tell these apart, NerdPoll probes each such address over TCP.
+
+- **The probe.**
+  - NerdPoll opens a TCP connection to ports 22 (SSH), 443 (HTTPS), and 830 (NETCONF), all three at once, each with a 1.5-second limit.
+  - It closes each connection as soon as it opens and sends nothing over it. The device's own log may show a connection that closed before it said anything.
+  - ICMP ping is not used: it needs raw sockets, which NerdPoll's container does not have.
+- **What counts as an answer.** A port that accepts the connection (`open`) or resets it (`refused`) shows that something at the address is up. A timeout, or an ICMP error such as host unreachable, is no answer.
+  - A firewall in the path that rejects connections for the hosts behind it also sends resets. Then a device that is down can show as **no management access**. **TCP** on the device page says which ports answered.
+- **A known device** that answers TCP is marked **no management access** (`reachable` in the API).
+  - Its page says which ports answered, such as `22 open, 830 open`.
+  - The dashboard counts it in its own tile, and the device table's status filter has it.
+  - It keeps its last data. The next scan that gets an SNMP or SSH answer marks it **up** again.
+  - A known device that does not answer TCP either is **unreachable**, as before.
+- **A new address that answers only TCP** is not added to the inventory: it could be any server. The scan log names up to 20 such addresses with what answered, then counts the rest: `3 addresses answer TCP but neither SNMP nor SSH, so NerdPoll cannot read them: ...`. If one of them is a network device, check its SNMP credentials and access list.
+- **Cost.** An address that gets no SNMP or SSH answer takes up to 1.5 seconds longer, within the same **Hosts at once**.
+- **Cloud networks** are read from the providers' APIs and are never probed.
 
 ## What NerdPoll reads
 

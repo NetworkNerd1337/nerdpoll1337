@@ -64,6 +64,10 @@ export function DashboardPage() {
           <strong>{data?.devices.up ?? "—"}</strong>
           <span>Answering</span>
         </div>
+        <div className={`stat${data?.devices.reachable ? " warn" : ""}`}>
+          <strong>{data?.devices.reachable ?? "—"}</strong>
+          <span>No management access</span>
+        </div>
         <div className={`stat${data?.devices.unreachable ? " bad" : ""}`}>
           <strong>{data?.devices.unreachable ?? "—"}</strong>
           <span>Unreachable</span>

@@ -73,7 +73,7 @@ The dashboard greets you by first name and answers "what has NerdPoll found, and
 
 ![The dashboard: device counts, then the discovered-devices table with search and filters.](images/dashboard.png)
 
-- **Counts**: **Devices discovered**, **Answering**, **Unreachable** (red when not zero), **New in 24 hours**, **Networks** with how many are scheduled, and **Scans running**.
+- **Counts**: **Devices discovered**, **Answering**, **No management access** (devices that answer TCP but neither SNMP nor SSH; amber when not zero), **Unreachable** (red when not zero), **New in 24 hours**, **Networks** with how many are scheduled, and **Scans running**.
 - **Discovered devices**: the same table as [Devices](#devices), 10 rows to a page. **Open device inventory** goes to the full page.
 - **Recent scans**: the last eight runs, with their status, how many devices answered, and when. Select one to open it.
 - **Vendors** and **Platforms**: how many devices of each.
@@ -87,14 +87,14 @@ Before any network exists, a banner says what to do first: add a credential, def
 
 ![The Devices page: search, status, vendor, and network filters, Export CSV, and the sortable table.](images/devices.png)
 
-Each row shows the device name (and its role under it), **Management IP**, **Status** (`up` or `unreachable`), **Vendor**, **Platform** with the OS version under it, **Model**, **Network**, and **Last seen**. The model falls back to the product name from an imported MIB when the device does not report one.
+Each row shows the device name (and its role under it), **Management IP**, **Status** (`up`, `no management access` for a device that answers TCP but neither SNMP nor SSH, or `unreachable`), **Vendor**, **Platform** with the OS version under it, **Model**, **Network**, and **Last seen**. The model falls back to the product name from an imported MIB when the device does not report one.
 
 The table refreshes every 15 seconds, so a running scan fills it as you watch.
 
 ### Search, filters, and sorting
 
 - **Search** matches name, IP address, vendor, platform, model, and serial number.
-- **Any status**, **Any vendor**, and **Any network** narrow the list.
+- **Any status** (**Up**, **No management access**, or **Unreachable**), **Any vendor**, and **Any network** narrow the list.
 - Select a column heading to sort by it. Select it again to reverse. **Last seen** sorts newest first. IP addresses sort numerically.
 - The pager at the bottom moves between pages and sets the page size.
 
@@ -112,7 +112,7 @@ Select a device for everything NerdPoll knows about it.
 
 - **Identity**: sysName, vendor, platform, version, model, serial, sysObjectID (with its MIB name when known), role, site, location, and contact.
 - **Cloud**, for a resource read from a cloud account: its resource ID, account, region, what the provider reports about it (a VPC's CIDR blocks, a gateway's state), and a VPC's routes. See [Reading cloud accounts](cloud.md).
-- **Polling**: the network, **Read by** (`SNMP`, `SSH only (no SNMP answer)` for a device found by SSH discovery, `AWS`, `Azure`, or `GCP`), the SNMP version and credential that answered, uptime, when the device was first seen, last answered, and last polled, and the pinned SSH host key. **sysDescr** opens the device's full description.
+- **Polling**: the network, **Read by** (`SNMP`, `SSH only (no SNMP answer)` for a device found by SSH discovery, `AWS`, `Azure`, or `GCP`), the SNMP version and credential that answered, uptime, when the device was first seen, last answered, and last polled, and the pinned SSH host key. A device with **no management access** also shows **TCP**: the ports that answered the [TCP probe](discovery.md#reachability), such as `22 open, 830 open`. **sysDescr** opens the device's full description.
 - **Neighbors**: CDP and LLDP neighbors, with the local and remote interfaces, the neighbor's address and platform, and how it was learned (`LLDP · SNMP`, `CDP · SSH`, and so on). A neighbor that NerdPoll also polled links to its page. An address NerdPoll found itself, because the neighbor reported none, says `found by ARP` or `found by DNS`.
 - **Routing peers**: OSPF (OSPFv2 and OSPFv3) neighbors and BGP peers over IPv4 and IPv6, with the local interface, the neighbor's address (linked when NerdPoll polled it, or when a [hybrid link](cloud.md#hybrid-links) joins it to a cloud gateway; a link-local address is marked `link-local`), router ID (linked, for a neighbor with no address of its own, to the router that has that ID), the device's **Own router ID** when any session reports one, AS, state (up or down), the VRF when any peer is in one, and whether SNMP or SSH reported it. Cloud gateways and routers list their BGP sessions here, reported by AWS, Azure, or GCP: AWS VPN tunnels and Direct Connect interfaces, Azure IPsec connections and ExpressRoute peerings, GCP Cloud Router peers.
 - **Links**: the lines NerdGram draws for this device: cloud, CDP, and LLDP links, and inferred OSPF, OSPFv3, BGP, and shared-subnet links, with the interface at each end and the label. A port-channel is one link labeled `LAG, <n> members`, with its member ports listed under each end. Two interfaces in different VRFs are never linked; see [VRFs](discovery.md#vrfs). A VPN tunnel or circuit to a router NerdPoll polls in another network links to that router's page, and the router's page links back. See [Links](discovery.md#links) and [Hybrid links](cloud.md#hybrid-links).
@@ -158,7 +158,7 @@ A scan's status is one of:
 | --- | --- |
 | `queued` | Waiting for a free slot. See **Scans at the same time** in [Settings](#settings-and-nerdgram). |
 | `running` | Probing addresses now. |
-| `completed` | Finished. Devices that did not answer are marked unreachable. |
+| `completed` | Finished. Devices that did not answer are marked unreachable, or no management access when they answer TCP. |
 | `failed` | Stopped by an error, such as a network with no usable credential, or NerdPoll restarting mid-scan. The scan's page says why. |
 | `cancelled` | Stopped by a user, or by NerdPoll shutting down before it started. |
 

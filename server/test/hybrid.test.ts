@@ -82,6 +82,7 @@ function device(fields: Partial<DeviceRow> & Pick<DeviceRow, "sys_name" | "polle
     cloud_account: "",
     cloud_region: "",
     cloud_details: "{}",
+    tcp_answer: "",
     ...fields,
   };
 }

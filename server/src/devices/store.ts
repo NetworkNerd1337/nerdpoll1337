@@ -28,7 +28,7 @@ export type DeviceRow = {
   serial: string;
   role: string;
   site: string;
-  status: "up" | "unreachable";
+  status: DeviceStatus;
   snmp_credential_id: number | null;
   ssh_credential_id: number | null;
   snmp_version: string;
@@ -43,9 +43,14 @@ export type DeviceRow = {
   cloud_region: string;
   /** JSON: CloudDetails. */
   cloud_details: string;
+  /** What answered TCP when the device last answered neither SNMP nor SSH ("22 open, 443 refused"); '' otherwise. */
+  tcp_answer: string;
 };
 
 /** How NerdPoll read a device: SNMP, SSH alone, or a cloud provider's API. */
+/** `reachable`: answers TCP on a management port but neither SNMP nor SSH (shown as "no management access"). */
+export type DeviceStatus = "up" | "reachable" | "unreachable";
+
 export type PolledVia = "snmp" | "ssh" | CloudProvider;
 
 /** SQL for devices NerdPoll polls at an address, as opposed to cloud resources. */
@@ -150,7 +155,9 @@ export type PublicDevice = {
   serial: string;
   role: string;
   site: string;
-  status: "up" | "unreachable";
+  status: DeviceStatus;
+  /** With status reachable: the management ports that answered TCP, such as "22 open, 443 refused". */
+  tcpAnswer: string;
   snmpVersion: string;
   snmpCredentialName: string;
   /** How NerdPoll read the device: SNMP, SSH alone, or a cloud provider's API. */
@@ -171,7 +178,7 @@ export type DeviceQuery = {
   page: number;
   pageSize: number;
   search?: string;
-  status?: "up" | "unreachable";
+  status?: DeviceStatus;
   networkId?: number;
   vendor?: string;
   sort?: "name" | "ip" | "vendor" | "platform" | "model" | "status" | "lastSeen" | "network";
@@ -323,7 +330,7 @@ export class DeviceStore {
           `UPDATE devices SET network_id = ?, management_ip = ?, hostname = ?, sys_name = ?, sys_descr = ?, sys_object_id = ?,
              sys_object_name = ?, sys_location = ?, sys_contact = ?, uptime_seconds = ?, vendor = ?, platform = ?, os_version = ?,
              model = ?, serial = ?, snmp_credential_id = ?, snmp_version = ?, ssh_credential_id = COALESCE(?, ssh_credential_id),
-             last_seen_at = ?, last_polled_at = ?, last_scan_run_id = ?, polled_via = ?, status = 'up',
+             last_seen_at = ?, last_polled_at = ?, last_scan_run_id = ?, polled_via = ?, status = 'up', tcp_answer = '',
              role = CASE WHEN role = '' THEN ? ELSE role END, site = CASE WHEN site = '' THEN ? ELSE site END,
              ssh_host_key = CASE WHEN ? <> '' THEN ? ELSE ssh_host_key END
            WHERE id = ?`,
@@ -491,20 +498,35 @@ export class DeviceStore {
     });
   }
 
-  /** Devices of this network that were probed in this run and did not answer. */
-  markUnreachable(networkId: number, probed: Set<string>, answered: Set<number>): number {
-    const rows = this.db.all<{ id: number; management_ip: string }>(
-      "SELECT id, management_ip FROM devices WHERE network_id = ? AND status = 'up'",
+  /**
+   * Set the status of this network's polled devices that were probed in this
+   * run and answered neither SNMP nor SSH: `reachable` (no management access)
+   * when they answer TCP (tcpAnswers, by address), else `unreachable`.
+   * Returns the reachable ones and how many are unreachable.
+   */
+  markSilent(
+    networkId: number,
+    probed: Set<string>,
+    answered: Set<number>,
+    tcpAnswers: Map<string, string>,
+  ): { reachable: { ip: string; name: string; answer: string }[]; unreachable: number } {
+    const rows = this.db.all<{ id: number; management_ip: string; sys_name: string }>(
+      `SELECT id, management_ip, sys_name FROM devices WHERE network_id = ? AND ${POLLED} ORDER BY id`,
       [networkId],
     );
-    let count = 0;
-    for (const row of rows) {
-      if (probed.has(row.management_ip) && !answered.has(row.id)) {
-        this.db.run("UPDATE devices SET status = 'unreachable', last_polled_at = ? WHERE id = ?", [nowIso(), row.id]);
-        count += 1;
+    const reachable: { ip: string; name: string; answer: string }[] = [];
+    let unreachable = 0;
+    const now = nowIso();
+    this.db.transaction(() => {
+      for (const row of rows) {
+        if (!probed.has(row.management_ip) || answered.has(row.id)) continue;
+        const answer = tcpAnswers.get(row.management_ip) ?? "";
+        this.db.run("UPDATE devices SET status = ?, tcp_answer = ?, last_polled_at = ? WHERE id = ?", [answer ? "reachable" : "unreachable", answer, now, row.id]);
+        if (answer) reachable.push({ ip: row.management_ip, name: row.sys_name || row.management_ip, answer });
+        else unreachable += 1;
       }
-    }
-    return count;
+    });
+    return { reachable, unreachable };
   }
 
   setHostKey(id: number, hostKey: string): void {
@@ -558,6 +580,7 @@ export class DeviceStore {
       role: row.role,
       site: row.site,
       status: row.status,
+      tcpAnswer: row.tcp_answer ?? "",
       snmpVersion: row.snmp_version,
       snmpCredentialName: row.snmp_credential_name ?? "",
       polledVia: row.polled_via ?? "snmp",
@@ -814,19 +837,22 @@ export class DeviceStore {
   summary(): {
     total: number;
     up: number;
+    /** Devices that answer TCP but neither SNMP nor SSH. */
+    reachable: number;
     unreachable: number;
     newLast24h: number;
     vendors: { vendor: string; count: number }[];
     platforms: { platform: string; count: number }[];
   } {
-    const counts = this.db.get<{ total: number; up: number; unreachable: number; fresh: number }>(
-      `SELECT COUNT(*) AS total, SUM(status = 'up') AS up, SUM(status = 'unreachable') AS unreachable,
+    const counts = this.db.get<{ total: number; up: number; reachable: number; unreachable: number; fresh: number }>(
+      `SELECT COUNT(*) AS total, SUM(status = 'up') AS up, SUM(status = 'reachable') AS reachable, SUM(status = 'unreachable') AS unreachable,
          SUM(first_seen_at >= ?) AS fresh FROM devices`,
       [new Date(Date.now() - 24 * 3600 * 1000).toISOString()],
     );
     return {
       total: counts?.total ?? 0,
       up: counts?.up ?? 0,
+      reachable: counts?.reachable ?? 0,
       unreachable: counts?.unreachable ?? 0,
       newLast24h: counts?.fresh ?? 0,
       vendors: this.db.all<{ vendor: string; count: number }>(

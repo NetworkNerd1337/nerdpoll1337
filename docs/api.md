@@ -80,7 +80,7 @@ Find devices, 50 to a page, sorted by address:
 curl -s -b nerdpoll.cookies 'http://127.0.0.1:8790/api/devices?search=core&status=up&sort=ip&pageSize=50'
 ```
 
-The answer has `items`, `total`, `page`, `pageSize`, `pages`, and `vendors` (every vendor in the inventory, for a filter list). Each item has the device's `id`, `name`, `managementIp`, `hostname`, `sysName`, `sysDescr`, `sysObjectId`, `sysObjectName`, `sysLocation`, `sysContact`, `uptimeSeconds`, `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site`, `status`, `polledVia` (`snmp`, or `ssh` for a device that answers only SSH), `snmpVersion`, `snmpCredentialName`, `sshHostKey`, `networkId`, `networkName`, `interfaceCount`, `neighborCount`, `firstSeenAt`, `lastSeenAt`, and `lastPolledAt`.
+The answer has `items`, `total`, `page`, `pageSize`, `pages`, and `vendors` (every vendor in the inventory, for a filter list). Each item has the device's `id`, `name`, `managementIp`, `hostname`, `sysName`, `sysDescr`, `sysObjectId`, `sysObjectName`, `sysLocation`, `sysContact`, `uptimeSeconds`, `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site`, `status` (`up`, `reachable` for a device that answers TCP but neither SNMP nor SSH, shown as **no management access**, or `unreachable`), `tcpAnswer` (with `reachable`, the ports that answered, such as `22 open, 443 refused`; else empty), `polledVia` (`snmp`, or `ssh` for a device that answers only SSH), `snmpVersion`, `snmpCredentialName`, `sshHostKey`, `networkId`, `networkName`, `interfaceCount`, `neighborCount`, `firstSeenAt`, `lastSeenAt`, and `lastPolledAt`.
 
 One device, with its interfaces, neighbors, routing peers, and links:
 
@@ -221,7 +221,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/scans` | user | Scan runs, newest first. `?networkId=` filters. |
 | `GET /api/scans/:id` | user | One run and its log. |
 | `POST /api/scans/:id/cancel` | scan | Cancel a queued or running scan. |
-| `GET /api/devices` | user | The inventory. `?search=`, `status=up\|unreachable`, `networkId=`, `vendor=`, `sort=name\|ip\|vendor\|platform\|model\|status\|lastSeen\|network`, `dir=asc\|desc`. |
+| `GET /api/devices` | user | The inventory. `?search=`, `status=up\|reachable\|unreachable`, `networkId=`, `vendor=`, `sort=name\|ip\|vendor\|platform\|model\|status\|lastSeen\|network`, `dir=asc\|desc`. |
 | `GET /api/devices/export.csv` | user | The same filters, as CSV. |
 | `GET /api/devices/:id` | user | `{device, interfaces, neighbors}`. |
 | `PATCH /api/devices/:id` | admin | `{role?, site?}`. |
