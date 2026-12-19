@@ -13,6 +13,8 @@ export const SettingsSchema = z
     endpointRetentionDays: z.number().int().min(1).max(365),
     /** Days change history (#36) is kept. */
     changeRetentionDays: z.number().int().min(1).max(3650),
+    /** Days the webhook delivery log (#42) is kept. */
+    webhookLogDays: z.number().int().min(1).max(365),
   })
   .strict();
 
@@ -25,6 +27,7 @@ export const DEFAULT_SETTINGS: Settings = {
   endpointsPerDevice: 2000,
   endpointRetentionDays: 30,
   changeRetentionDays: 90,
+  webhookLogDays: 30,
 };
 
 export class SettingsStore {

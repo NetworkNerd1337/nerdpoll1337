@@ -333,6 +333,17 @@ legend {
   font-weight: 600;
 }
 
+/* A list of checkboxes, two columns where there is room (the webhook events). */
+.check-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 0.45rem 1rem;
+}
+
+td.nowrap {
+  white-space: nowrap;
+}
+
 /* --- banners and pills ----------------------------------------------------- */
 
 .banner {

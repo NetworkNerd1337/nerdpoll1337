@@ -25,6 +25,7 @@ Every feature NerdPoll has today, how to check it in the web app, and which auto
 - [Hybrid links](#hybrid-links)
 - [MIBs and vendors](#mibs-and-vendors)
 - [Settings and NerdGram](#settings-and-nerdgram)
+- [Webhooks](#webhooks)
 - [Users, audit log, and profile](#users-audit-log-and-profile)
 - [Viewers](#viewers)
 - [Every page](#every-page)
@@ -58,7 +59,7 @@ The suite starts its own lab on ports 8797 and 8798, and stops it at the end. It
 
 ## The lab
 
-The lab is the real NerdPoll with synthetic devices behind the SNMP, SSH, and TCP probe seams, a fake AWS account behind the AWS seam, a fake Azure tenant behind the Azure seam, a fake GCP service account behind the GCP seam, and a fake NerdGram on `127.0.0.1`. It sends nothing on the network, and its data is removed when it stops.
+The lab is the real NerdPoll with synthetic devices behind the SNMP, SSH, and TCP probe seams, a fake AWS account behind the AWS seam, a fake Azure tenant behind the Azure seam, a fake GCP service account behind the GCP seam, and a fake NerdGram, which is also a webhook endpoint, on `127.0.0.1`. It sends nothing on the network, and its data is removed when it stops.
 
 ```bash
 npm run build --prefix client
@@ -87,6 +88,7 @@ Open `http://127.0.0.1:8795`. Set `LAB_PORT` for another port, `LAB_NERDGRAM_POR
 | Azure | Directory (tenant) ID `aaaaaaaa-0000-4000-8000-000000000001`, application (client) ID `bbbbbbbb-0000-4000-8000-000000000001`, client secret `placeholder-azure-client-secret-0001`. Subscription lab-connectivity (`00000000-0000-0000-0000-000000000000`) reads: a hub VNet hub-vnet peered with the spoke spoke-app and with partner-vnet in another subscription, the VPN gateway hub-vpngw with an IPsec connection to the local network gateway branch-lng (`198.51.100.1`), the ExpressRoute gateway hub-ergw and circuit corp-er (VLAN 200, customer addresses `198.51.100.245` and `.249`), an Azure Firewall, a NAT gateway, Bastion, a load balancer, an application gateway, a private endpoint, the Virtual WAN hub core-hub, and the VMs app-vm-1 and app-vm-2. Subscription lab-locked (`…0002`) refuses with `AuthorizationFailed`. |
 | GCP | Service account `nerdpoll-reader@lab-network-01.iam.gserviceaccount.com`, project `lab-network-01`. The lab accepts a key file with that `client_email` and any RSA `private_key`: make a placeholder key at run time (the browser test does), never paste a real one. Project lab-network-01 reads: VPC networks prod-network and shared-network, peered with each other and with partner-network in partner-shared-01; the Cloud Router cr-central (AS 64512) with BGP sessions over two HA VPN tunnels from ha-vpn-central to the external VPN gateway branch-peer (`203.0.113.46` and `.45`; tunnel-1 is down) and over the Partner Interconnect VLAN attachment ic-vlan-100 (VLAN 100, customer router `169.254.20.2`); the Classic VPN gateway classic-vpn-east with a tunnel to `203.0.113.50`; the forwarding rules app-int-lb and web-lb; and the VM instances app-gce-1 and app-gce-2. Project lab-locked-01 refuses with `PERMISSION_DENIED`. |
 | NerdGram | `http://127.0.0.1:8796`. The token `placeholder-lab-token` has the read-write scope. `placeholder-lab-readonly` has the read scope, and NerdGram refuses its uploads. |
+| Webhook endpoint | The fake NerdGram is also a webhook endpoint: `POST /hook/ok` (and any path under it) answers `204`, `/hook/fail` answers `500`, and `/hook/redirect` answers `302`. `GET /hook/received` lists what it got: each request's path, `X-NerdPoll-Event`, whether it was signed, and its body. |
 
 ## Sign-in and first run
 
@@ -289,6 +291,18 @@ Where a cloud network meets a polled router: see [Hybrid links](cloud.md#hybrid-
 | G3 | **Sync now** lists each network's result and path. | config › tests the token, syncs discovered networks |
 | G4 | **Delete** on a connection asks first and says diagrams in NerdGram stay. | routes › DELETE /api/nerdgram/:id |
 | G5 | **Scanning** saves scans at the same time, history per network, and the viewer-scan switch, and says `Saved settings.` | config › validates settings and records changes |
+
+## Webhooks
+
+An endpoint NerdPoll tells about changes: see [Webhooks](webhooks.md). The rows use the lab's [webhook endpoint](#the-lab) and the network `AWS prod` from [Cloud accounts](#cloud-accounts), and run after [Settings and NerdGram](#settings-and-nerdgram). They delete their endpoints at the end.
+
+| ID | Check | Server test |
+| --- | --- | --- |
+| O1 | **Settings & NerdGram** has **Webhooks**, empty: `No webhook yet. Add one to hear about changes without opening NerdPoll.` **Add webhook** starts with **A device stops answering**, **A device answers again**, **A device presents a different SSH host key**, **A scan fails**, **A NerdGram sync fails**, and **A cloud region, subscription, or project cannot be read** ticked. Saving an `http://` address says `url: Use an https:// address, or turn on Allow plain HTTP for this endpoint.`; ticking **Allow plain HTTP for this endpoint** shows a warning, and it saves. The row shows only the address's origin, `Slack`, and a `Plain HTTP` pill; neither the page nor the API shows the rest of the address. | `webhooks.test.ts` stores the address and secret encrypted and never returns them; checks the address, the name, and the events |
+| O2 | **Send test** says `Lab alerts: Delivered: HTTP 204.`, and the endpoint gets a Slack message `*NerdPoll1337 · 1 test event*`. **Edit** shows the address field empty with `Leave empty to keep the address`; adding a signing secret keeps the address, shows a `Signed` pill, and the next delivery is signed. **Deliveries** lists both, newest first: `1 test event`, `delivered`, `1 attempt`, `HTTP 204`. | `webhooks.test.ts` sends a signed test delivery and logs it; sends Slack and Microsoft Teams messages; keeps the address and secret on a change that leaves them empty, and replaces or removes them |
+| O3 | An endpoint at `/hook/fail`: **Send test** says `Lab failing: Not delivered: HTTP 500.` in a red banner, and the row shows `failed` and `HTTP 500.` At `/hook/redirect` it says `Not delivered: HTTP 302: the endpoint redirects, and NerdPoll does not follow redirects. Use the final address.` | `webhooks.test.ts` retries a server error after 1, 5, 30, and 120 minutes, then gives up; does not follow a redirect, does not retry a refusal, and times out; names neither the address nor the secret when it cannot connect |
+| O4 | Scanning `AWS prod` sends `Lab alerts` one signed message, `*NerdPoll1337 · AWS prod: 1 cloud read failing*` with `• AWS prod: could not read eu-west-1. See the scan's log.`; the endpoint that is turned off gets nothing. **Deliveries** shows it `delivered`. | `webhooks.test.ts` tells an endpoint about new, unreachable, and returning devices and lost links, with only the events it chose; that a device presented a different SSH host key; that a cloud scan failed, and which scopes could not be read; that a NerdGram sync failed |
+| O5 | **Scanning** saves **Webhook delivery log (days)**. **Delete** on each endpoint asks `Delete the webhook <name> and its delivery log?` and says `Deleted <name>.`; the list is empty again, and the audit log has `webhook.delete` and not the address. | `webhooks.test.ts` deletes finished deliveries past the delivery log's days; keeps the delivery log 30 days by default, 1 to 365; adds migration 16 |
 
 ## Users, audit log, and profile
 

@@ -58,6 +58,7 @@ test("E1 every page shows Loading while it loads, and an empty state when there 
     "/api/credentials": { items: [] },
     "/api/mibs": { items: [], modules: [] },
     "/api/nerdgram": { items: [] },
+    "/api/webhooks": { items: [] },
     "/api/audit": { items: [], total: 0, page: 1, pageSize: 50 },
     "/api/scans": { items: [], total: 0, page: 1, pageSize: 25 },
     "/api/devices": { items: [], total: 0, page: 1, pageSize: 25, pages: 0, vendors: [] },
@@ -72,6 +73,7 @@ test("E1 every page shows Loading while it loads, and an empty state when there 
     ["/credentials", "No credentials yet."],
     ["/mibs", "No custom MIBs imported."],
     ["/settings", "No NerdGram connection yet. Add one so NerdPoll knows where to send diagrams."],
+    ["/settings", "No webhook yet. Add one to hear about changes without opening NerdPoll."],
     ["/audit", "No entries."],
     ["/scans", "No scans yet. Start one from the Networks page."],
     ["/devices", "No devices discovered yet. Define a network and run a scan to fill this list."],
@@ -218,6 +220,7 @@ test("E4 every dialog focuses its first field, keeps Tab inside, and closes on E
   await checkDialog(page, click("/credentials", "Test", "Lab v2c"), "Test credential");
   await checkDialog(page, click("/users", "Add user"), "Add user");
   await checkDialog(page, click("/settings", "Add NerdGram"), "Add NerdGram");
+  await checkDialog(page, click("/settings", "Add webhook"), "Add webhook");
   await checkDialog(page, click(`/devices/${deviceId}`, "Edit role & site"), "Edit device");
 });
 

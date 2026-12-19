@@ -571,4 +571,48 @@ ALTER TABLE networks ADD COLUMN omit_stale INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE devices ADD COLUMN stale_since TEXT;
 `,
   },
+  {
+    id: 16,
+    name: "Webhooks",
+    sql: `
+-- Webhook endpoints (#42). The URL and the signing secret are SecretBox values: a chat
+-- service's webhook URL is itself a credential. url_origin (scheme, host, port) is for display.
+CREATE TABLE webhooks (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  url_enc TEXT,
+  url_origin TEXT NOT NULL DEFAULT '',
+  format TEXT NOT NULL DEFAULT 'json',
+  events TEXT NOT NULL DEFAULT '[]',
+  secret_enc TEXT,
+  allow_http INTEGER NOT NULL DEFAULT 0,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  last_delivery_at TEXT,
+  last_delivery_status TEXT NOT NULL DEFAULT '',
+  last_delivery_message TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX webhooks_name ON webhooks (name COLLATE NOCASE);
+-- One row per delivery: what was sent (event texts, device names and addresses; never a
+-- credential) and how it went. status: pending, retrying, delivered, failed.
+CREATE TABLE webhook_deliveries (
+  id INTEGER PRIMARY KEY,
+  webhook_id INTEGER NOT NULL REFERENCES webhooks (id) ON DELETE CASCADE,
+  events TEXT NOT NULL DEFAULT '',
+  summary TEXT NOT NULL DEFAULT '',
+  payload TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  response_code INTEGER,
+  error TEXT NOT NULL DEFAULT '',
+  next_attempt_at TEXT,
+  created_at TEXT NOT NULL,
+  delivered_at TEXT
+);
+CREATE INDEX webhook_deliveries_webhook ON webhook_deliveries (webhook_id, id);
+CREATE INDEX webhook_deliveries_due ON webhook_deliveries (status, next_attempt_at);
+CREATE INDEX webhook_deliveries_created ON webhook_deliveries (created_at);
+`,
+  },
 ];

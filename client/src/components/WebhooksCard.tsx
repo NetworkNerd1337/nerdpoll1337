@@ -1,0 +1,322 @@
+import { useState, type FormEvent } from "react";
+import { del, errorText, get, post, put } from "../lib/api";
+import { dateTime, relativeTime } from "../lib/format";
+import type { Webhook, WebhookDelivery, WebhookEventName, WebhookFormat } from "../lib/types";
+import { useLoad } from "../lib/useLoad";
+import { Banner, ConfirmButton, Empty, Field, Modal, StatusPill } from "./ui";
+
+/** Every event, in the order the server lists them, with what it means. */
+export const WEBHOOK_EVENT_LABEL: Record<WebhookEventName, string> = {
+  "device.new": "A new device is found",
+  "device.unreachable": "A device stops answering",
+  "device.back": "A device answers again",
+  "device.stale": "A device turns stale",
+  "device.removed": "A device is removed",
+  "link.lost": "A link is lost",
+  "host_key.changed": "A device presents a different SSH host key",
+  "scan.failed": "A scan fails",
+  "sync.failed": "A NerdGram sync fails",
+  "cloud.failing": "A cloud region, subscription, or project cannot be read",
+};
+
+const EVENTS = Object.keys(WEBHOOK_EVENT_LABEL) as WebhookEventName[];
+/** A new endpoint starts with the events that need someone's attention. */
+const DEFAULT_EVENTS: WebhookEventName[] = ["device.unreachable", "device.back", "host_key.changed", "scan.failed", "sync.failed", "cloud.failing"];
+
+const FORMAT_LABEL: Record<WebhookFormat, string> = { json: "JSON (NerdPoll)", slack: "Slack", teams: "Microsoft Teams" };
+
+export function WebhooksCard() {
+  const { data, error, reload } = useLoad(() => get<{ items: Webhook[] }>("/webhooks"), []);
+  const [editing, setEditing] = useState<Webhook | "new" | null>(null);
+  const [viewing, setViewing] = useState<Webhook | null>(null);
+  const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [busy, setBusy] = useState<number | null>(null);
+
+  const test = async (webhook: Webhook) => {
+    setBusy(webhook.id);
+    setMessage(null);
+    try {
+      const res = await post<{ ok: boolean; message: string }>(`/webhooks/${webhook.id}/test`);
+      setMessage({ kind: res.ok ? "ok" : "error", text: `${webhook.name}: ${res.message}` });
+      await reload();
+    } catch (failure) {
+      setMessage({ kind: "error", text: errorText(failure) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const remove = async (webhook: Webhook) => {
+    setMessage(null);
+    try {
+      await del(`/webhooks/${webhook.id}`);
+      setMessage({ kind: "ok", text: `Deleted ${webhook.name}.` });
+      await reload();
+    } catch (failure) {
+      setMessage({ kind: "error", text: errorText(failure) });
+    }
+  };
+
+  return (
+    <section className="card" aria-labelledby="webhooks-title">
+      <div className="card-head">
+        <div>
+          <h2 id="webhooks-title">Webhooks</h2>
+          <p className="muted small">
+            Tell a chat channel or another system when something changes: a device stops answering, a link is lost, a scan or a NerdGram sync fails. NerdPoll
+            sends one message per scan with every event the endpoint chose.
+          </p>
+        </div>
+        <button type="button" className="btn btn-primary" onClick={() => setEditing("new")}>
+          Add webhook
+        </button>
+      </div>
+      <Banner>{error}</Banner>
+      {message ? <Banner kind={message.kind}>{message.text}</Banner> : null}
+      {!data ? (
+        error ? null : <Empty>Loading webhooks…</Empty>
+      ) : data.items.length === 0 ? (
+        <Empty>No webhook yet. Add one to hear about changes without opening NerdPoll.</Empty>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Sends to</th>
+                <th>Events</th>
+                <th>Last delivery</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {data.items.map((webhook) => (
+                <tr key={webhook.id}>
+                  <td>
+                    <strong>{webhook.name}</strong>
+                    <div className="chips">
+                      {webhook.enabled ? null : <span className="pill pill-warn">Off</span>}
+                      {webhook.hasSecret ? <span className="pill">Signed</span> : null}
+                      {webhook.allowHttp && webhook.urlOrigin.startsWith("http:") ? <span className="pill pill-warn">Plain HTTP</span> : null}
+                    </div>
+                  </td>
+                  <td className="small">
+                    <span className="mono">{webhook.urlOrigin}/…</span>
+                    <div className="muted">{FORMAT_LABEL[webhook.format]}</div>
+                  </td>
+                  <td className="small">{webhook.events.length === EVENTS.length ? "All events" : webhook.events.map((name) => <div key={name} className="mono">{name}</div>)}</td>
+                  <td className="small">
+                    {webhook.lastDeliveryAt ? (
+                      <>
+                        <StatusPill status={webhook.lastDeliveryStatus} /> {relativeTime(webhook.lastDeliveryAt)}
+                        {webhook.lastDeliveryStatus !== "delivered" && webhook.lastDeliveryMessage ? <div className="muted">{webhook.lastDeliveryMessage}</div> : null}
+                      </>
+                    ) : (
+                      <span className="muted">Never</span>
+                    )}
+                  </td>
+                  <td className="actions">
+                    <button type="button" className="btn btn-small" disabled={busy === webhook.id} onClick={() => void test(webhook)}>
+                      {busy === webhook.id ? "Sending…" : "Send test"}
+                    </button>
+                    <button type="button" className="btn btn-small" onClick={() => setViewing(webhook)}>
+                      Deliveries
+                    </button>
+                    <button type="button" className="btn btn-small" onClick={() => setEditing(webhook)}>
+                      Edit
+                    </button>
+                    <ConfirmButton label="Delete" question={`Delete the webhook ${webhook.name} and its delivery log?`} onConfirm={() => remove(webhook)} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {editing ? (
+        <WebhookForm
+          webhook={editing === "new" ? null : editing}
+          onClose={() => setEditing(null)}
+          onSaved={(name) => {
+            setEditing(null);
+            setMessage({ kind: "ok", text: `Saved ${name}. Use Send test to check it.` });
+            void reload();
+          }}
+        />
+      ) : null}
+      {viewing ? <DeliveriesDialog webhook={viewing} onClose={() => setViewing(null)} /> : null}
+    </section>
+  );
+}
+
+function WebhookForm({ webhook, onClose, onSaved }: { webhook: Webhook | null; onClose: () => void; onSaved: (name: string) => void }) {
+  const [name, setName] = useState(webhook?.name ?? "");
+  const [url, setUrl] = useState("");
+  const [format, setFormat] = useState<WebhookFormat>(webhook?.format ?? "json");
+  const [events, setEvents] = useState<Set<WebhookEventName>>(new Set(webhook?.events ?? DEFAULT_EVENTS));
+  const [secret, setSecret] = useState("");
+  const [clearSecret, setClearSecret] = useState(false);
+  const [allowHttp, setAllowHttp] = useState(webhook?.allowHttp ?? false);
+  const [enabled, setEnabled] = useState(webhook?.enabled ?? true);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const toggle = (event: WebhookEventName, on: boolean) => {
+    const next = new Set(events);
+    if (on) next.add(event);
+    else next.delete(event);
+    setEvents(next);
+  };
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    const body = { name, url, format, events: EVENTS.filter((item) => events.has(item)), secret: clearSecret ? "" : secret, clearSecret, allowHttp, enabled };
+    try {
+      if (webhook) await put(`/webhooks/${webhook.id}`, body);
+      else await post("/webhooks", body);
+      onSaved(name);
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title={webhook ? `Edit ${webhook.name}` : "Add webhook"} onClose={onClose} wide>
+      <Banner>{error}</Banner>
+      <form onSubmit={submit}>
+        <div className="form-grid">
+          <Field label="Name">
+            <input value={name} onChange={(event) => setName(event.target.value)} required maxLength={80} placeholder="Network team channel" />
+          </Field>
+          <Field label="Format" hint="Slack and Microsoft Teams get a message for the channel; JSON is for your own systems.">
+            <select value={format} onChange={(event) => setFormat(event.target.value as WebhookFormat)}>
+              {(Object.keys(FORMAT_LABEL) as WebhookFormat[]).map((value) => (
+                <option key={value} value={value}>
+                  {FORMAT_LABEL[value]}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <div className="wide">
+            <Field
+              label="Endpoint address"
+              hint={
+                webhook
+                  ? `It sends to ${webhook.urlOrigin}/… now. Leave empty to keep the address; it is never shown again.`
+                  : "The full https:// address the service gave you. A chat webhook address is itself a secret: NerdPoll encrypts it and shows only its host again."
+              }
+            >
+              <input type="url" value={url} onChange={(event) => setUrl(event.target.value)} required={!webhook} maxLength={2000} autoComplete="off" placeholder="https://hooks.example.com/services/…" />
+            </Field>
+          </div>
+          <div className="wide">
+            <Field
+              label="Signing secret (optional)"
+              hint={
+                webhook?.hasSecret
+                  ? "A secret is stored. Leave empty to keep it."
+                  : "NerdPoll signs each delivery with it (the X-NerdPoll-Signature header), so your endpoint can check where it came from. Slack and Teams do not use one."
+              }
+            >
+              <input type="password" value={secret} onChange={(event) => setSecret(event.target.value)} maxLength={200} autoComplete="off" disabled={clearSecret} />
+            </Field>
+            {webhook?.hasSecret ? (
+              <label className="check">
+                <input type="checkbox" checked={clearSecret} onChange={(event) => setClearSecret(event.target.checked)} />
+                <span>Remove the stored secret</span>
+              </label>
+            ) : null}
+          </div>
+          <fieldset className="wide">
+            <legend>Send when</legend>
+            <div className="check-grid">
+              {EVENTS.map((item) => (
+                <label key={item} className="check">
+                  <input type="checkbox" checked={events.has(item)} onChange={(event) => toggle(item, event.target.checked)} />
+                  <span>
+                    {WEBHOOK_EVENT_LABEL[item]} <span className="muted mono small">{item}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            {events.size === 0 ? <p className="small muted">Choose at least one event.</p> : null}
+          </fieldset>
+          <label className="check wide">
+            <input type="checkbox" checked={allowHttp} onChange={(event) => setAllowHttp(event.target.checked)} />
+            <span>Allow plain HTTP for this endpoint</span>
+          </label>
+          {allowHttp ? (
+            <div className="wide">
+              <Banner kind="warn">Over plain HTTP, device names and addresses cross the network unencrypted, and anyone on the path can read or change them. Use it only on a network you control.</Banner>
+            </div>
+          ) : null}
+          <label className="check wide">
+            <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
+            <span>Enabled</span>
+          </label>
+        </div>
+        <div className="form-actions">
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy || events.size === 0}>
+            {busy ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function DeliveriesDialog({ webhook, onClose }: { webhook: Webhook; onClose: () => void }) {
+  const { data, error } = useLoad(() => get<{ items: WebhookDelivery[] }>(`/webhooks/${webhook.id}/deliveries`), [webhook.id]);
+  return (
+    <Modal title={`Deliveries to ${webhook.name}`} onClose={onClose} wide>
+      <p className="muted small">The newest 50. A delivery that fails with a server error or no answer is tried again after 1, 5, 30, and 120 minutes.</p>
+      <Banner>{error}</Banner>
+      {!data ? (
+        error ? null : <Empty>Loading deliveries…</Empty>
+      ) : data.items.length === 0 ? (
+        <Empty>Nothing sent yet.</Empty>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Queued</th>
+                <th>Events</th>
+                <th>Status</th>
+                <th>Result</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.items.map((delivery) => (
+                <tr key={delivery.id}>
+                  <td className="small nowrap">{dateTime(delivery.createdAt)}</td>
+                  <td className="small">{delivery.summary}</td>
+                  <td className="small nowrap">
+                    <StatusPill status={delivery.status} />
+                    <div className="muted">{delivery.attempts === 1 ? "1 attempt" : `${delivery.attempts} attempts`}</div>
+                  </td>
+                  <td className="small">
+                    {delivery.status === "delivered" ? `HTTP ${delivery.responseCode ?? ""}` : delivery.error || "Waiting to send."}
+                    {delivery.status === "retrying" && delivery.nextAttemptAt ? <div className="muted">Next try {dateTime(delivery.nextAttemptAt)}</div> : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="form-actions">
+        <button type="button" className="btn" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </Modal>
+  );
+}

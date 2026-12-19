@@ -377,6 +377,8 @@ export async function makeTestApp(
     adminRecoveryCodes: [],
     async close() {
       await ctx.discovery.stop();
+      ctx.webhooks.stop();
+      await ctx.webhooks.idle();
       db.close();
       rmSync(dataDir, { recursive: true, force: true });
     },

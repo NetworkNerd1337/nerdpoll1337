@@ -72,6 +72,11 @@ async function main(): Promise<void> {
       void ctx.discovery
         .stop()
         .catch(() => undefined)
+        // A delivery under way finishes; the rest wait in the database for the next start.
+        .then(() => {
+          ctx.webhooks.stop();
+          return ctx.webhooks.idle();
+        })
         .finally(() => {
           db.close();
           process.exit(0);

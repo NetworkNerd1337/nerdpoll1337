@@ -1,0 +1,108 @@
+/**
+ * Webhook events (#42): what NerdPoll tells an endpoint, and how a scan's
+ * change events (#36) become them. An event holds text, a device's name and
+ * address, and short before and after values: never a credential, a
+ * community, or a host key.
+ */
+import { describeChange, type ChangeEvent } from "../devices/changes.js";
+
+export const WEBHOOK_EVENTS = [
+  "device.new",
+  "device.unreachable",
+  "device.back",
+  "device.stale",
+  "device.removed",
+  "link.lost",
+  "host_key.changed",
+  "scan.failed",
+  "sync.failed",
+  "cloud.failing",
+] as const;
+
+export type WebhookEventName = (typeof WEBHOOK_EVENTS)[number];
+
+/** One thing that happened. `text` reads on its own: `core1.example.com: status up → unreachable`. */
+export type WebhookEvent = {
+  event: WebhookEventName | "test";
+  text: string;
+  device?: { id: number | null; name: string; address: string };
+  subject?: string;
+  before?: string;
+  after?: string;
+};
+
+/** Events from one source at one time: a scan, a NerdGram sync, or a test. */
+export type WebhookBatch = {
+  network: { id: number; name: string } | null;
+  run: { id: number; status: string } | null;
+  events: WebhookEvent[];
+};
+
+/** The most events one delivery lists; the rest are counted. */
+export const EVENTS_PER_DELIVERY = 50;
+
+const NOUNS: Record<WebhookEventName | "test", [string, string]> = {
+  "device.new": ["new device", "new devices"],
+  "device.unreachable": ["device unreachable", "devices unreachable"],
+  "device.back": ["device back", "devices back"],
+  "device.stale": ["device stale", "devices stale"],
+  "device.removed": ["device removed", "devices removed"],
+  "link.lost": ["link lost", "links lost"],
+  "host_key.changed": ["SSH host key changed", "SSH host keys changed"],
+  "scan.failed": ["scan failed", "scans failed"],
+  "sync.failed": ["NerdGram sync failed", "NerdGram syncs failed"],
+  "cloud.failing": ["cloud read failing", "cloud reads failing"],
+  test: ["test event", "test events"],
+};
+
+/** `2 devices unreachable, 1 link lost`, in the order of WEBHOOK_EVENTS. */
+export function summarizeEvents(events: { event: WebhookEventName | "test" }[]): string {
+  const counts = new Map<string, number>();
+  for (const item of events) counts.set(item.event, (counts.get(item.event) ?? 0) + 1);
+  return (["test", ...WEBHOOK_EVENTS] as const)
+    .filter((name) => (counts.get(name) ?? 0) > 0)
+    .map((name) => {
+      const n = counts.get(name)!;
+      return `${n} ${NOUNS[name][n === 1 ? 0 : 1]}`;
+    })
+    .join(", ");
+}
+
+/** The webhook event a change is, if any. */
+function eventFor(change: ChangeEvent): WebhookEventName | null {
+  switch (change.kind) {
+    case "device_found":
+      return "device.new";
+    case "device_status":
+      if (change.after === "unreachable") return "device.unreachable";
+      if (change.before === "unreachable") return "device.back";
+      return null;
+    case "device_stale":
+      return "device.stale";
+    case "device_removed":
+      return "device.removed";
+    case "link_lost":
+    case "hybrid_link_lost":
+      return "link.lost";
+    default:
+      return null;
+  }
+}
+
+/** The webhook events among a scan's changes. `address` gives a device's management address. */
+export function eventsFromChanges(changes: ChangeEvent[], address: (deviceId: number) => string): WebhookEvent[] {
+  const out: WebhookEvent[] = [];
+  for (const change of changes) {
+    const event = eventFor(change);
+    if (!event) continue;
+    out.push({
+      event,
+      text: `${change.deviceName ? `${change.deviceName}: ` : ""}${describeChange(change)}`,
+      device: { id: change.deviceId, name: change.deviceName, address: change.deviceId === null ? "" : address(change.deviceId) },
+      ...(change.subject ? { subject: change.subject } : {}),
+      before: change.before,
+      after: change.after,
+    });
+  }
+  return out;
+}

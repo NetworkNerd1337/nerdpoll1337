@@ -7,6 +7,7 @@ import type { AppContext } from "./context.js";
 import { credentialRoutes } from "./credentials/routes.js";
 import { errorHandler, HttpError, sendError } from "./http.js";
 import { mibRoutes } from "./mibs/routes.js";
+import { webhookRoutes } from "./webhooks/routes.js";
 import { auditRoutes, changeRoutes, consumerRoutes, dashboardRoutes, deviceRoutes, networkRoutes, scanRoutes, settingsRoutes } from "./routes.js";
 import { profileRoutes, userAdminRoutes } from "./users/routes.js";
 
@@ -69,6 +70,7 @@ export function createApp(ctx: AppContext): Express {
   api.use("/devices", requireAuth, deviceRoutes(ctx));
   api.use("/changes", requireAuth, changeRoutes(ctx));
   api.use("/nerdgram", requireAuth, consumerRoutes(ctx));
+  api.use("/webhooks", requireAuth, webhookRoutes(ctx));
   api.use("/settings", requireAuth, settingsRoutes(ctx));
   api.use("/dashboard", requireAuth, dashboardRoutes(ctx));
   api.use("/audit", requireAuth, auditRoutes(ctx));
