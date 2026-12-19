@@ -23,9 +23,16 @@ export type ConsumerRow = {
   last_sync_at: string | null;
   last_sync_status: string;
   last_sync_message: string;
+  /** The combined diagram's name (#54), '' for none. */
+  combined_name: string;
+  /** Its networks' ids, a JSON array. */
+  combined_network_ids: string;
   created_at: string;
   updated_at: string;
 };
+
+/** One diagram of several networks (#54), sent beside each network's own. */
+export type Combined = { name: string; networkIds: number[] };
 
 export type PublicConsumer = {
   id: number;
@@ -40,6 +47,8 @@ export type PublicConsumer = {
   lastSyncAt: string | null;
   lastSyncStatus: string;
   lastSyncMessage: string;
+  /** The combined diagram, with only networks that still exist; null for none. */
+  combined: Combined | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -52,9 +61,13 @@ export type ConsumerInput = {
   autoSync: boolean;
   folder: string;
   view: View;
+  combined?: Combined | null;
 };
 
-export type SyncResult = { networkId: number; networkName: string; path: string; ok: boolean; message: string };
+/** One diagram sent. For the combined diagram networkId is null, networkName is its name, and combined is true. */
+export type SyncResult = { networkId: number | null; networkName: string; path: string; ok: boolean; message: string; combined?: boolean };
+
+const sameDiagram = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /**
  * Apps NerdPoll feeds. NerdGram1337 is the first kind. Each consumer has its
@@ -99,20 +112,41 @@ export class ConsumerStore {
       lastSyncAt: row.last_sync_at,
       lastSyncStatus: row.last_sync_status,
       lastSyncMessage: row.last_sync_message,
+      combined: this.combinedOf(row),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
   }
 
+  /** The combined diagram as stored, without networks deleted since; null for none. */
+  combinedOf(row: ConsumerRow): Combined | null {
+    if (!row.combined_name) return null;
+    const ids = (JSON.parse(row.combined_network_ids) as number[]).filter((id) => this.networks.byId(id) !== undefined);
+    return { name: row.combined_name, networkIds: ids };
+  }
+
+  /** Check a combined diagram before it is saved. Returns the columns to store. */
+  private combinedColumns(input: ConsumerInput): [string, string] {
+    if (!input.combined) return ["", "[]"];
+    const ids = [...new Set(input.combined.networkIds)];
+    if (ids.length < 2) httpFail("invalid", "combined: Choose at least two networks for a combined diagram.");
+    for (const id of ids) if (!this.networks.byId(id)) httpFail("invalid", `combined: Network ${id} does not exist.`);
+    const path = diagramPath(input.folder, input.combined.name);
+    const clash = this.networks.list().find((network) => sameDiagram(diagramPath(input.folder, network.name), path));
+    if (clash) httpFail("conflict", `combined: The network ${clash.name} has the same diagram, ${path}. Give the combined diagram another name.`);
+    return [input.combined.name, JSON.stringify(ids)];
+  }
+
   create(input: ConsumerInput): ConsumerRow {
     if (this.db.get("SELECT id FROM consumers WHERE name = ? COLLATE NOCASE", [input.name])) httpFail("conflict", "A NerdGram connection with that name already exists.");
     if (!input.token) httpFail("invalid", "token: Enter the NerdGram API token.");
+    const [combinedName, combinedIds] = this.combinedColumns(input);
     return this.db.transaction(() => {
       const now = nowIso();
       const { lastInsertRowid: id } = this.db.run(
-        `INSERT INTO consumers (kind, name, base_url, enabled, auto_sync, folder, view, created_at, updated_at)
-         VALUES ('nerdgram', ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [input.name, input.baseUrl, input.enabled ? 1 : 0, input.autoSync ? 1 : 0, input.folder, input.view, now, now],
+        `INSERT INTO consumers (kind, name, base_url, enabled, auto_sync, folder, view, combined_name, combined_network_ids, created_at, updated_at)
+         VALUES ('nerdgram', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [input.name, input.baseUrl, input.enabled ? 1 : 0, input.autoSync ? 1 : 0, input.folder, input.view, combinedName, combinedIds, now, now],
       );
       this.db.run("UPDATE consumers SET token_enc = ? WHERE id = ?", [this.box.encrypt(input.token!, this.tokenContext(id)), id]);
       return this.byId(id)!;
@@ -124,16 +158,11 @@ export class ConsumerStore {
     if (this.db.get("SELECT id FROM consumers WHERE name = ? COLLATE NOCASE AND id <> ?", [input.name, id])) {
       httpFail("conflict", "A NerdGram connection with that name already exists.");
     }
-    this.db.run("UPDATE consumers SET name = ?, base_url = ?, enabled = ?, auto_sync = ?, folder = ?, view = ?, updated_at = ? WHERE id = ?", [
-      input.name,
-      input.baseUrl,
-      input.enabled ? 1 : 0,
-      input.autoSync ? 1 : 0,
-      input.folder,
-      input.view,
-      nowIso(),
-      id,
-    ]);
+    const [combinedName, combinedIds] = this.combinedColumns(input);
+    this.db.run(
+      "UPDATE consumers SET name = ?, base_url = ?, enabled = ?, auto_sync = ?, folder = ?, view = ?, combined_name = ?, combined_network_ids = ?, updated_at = ? WHERE id = ?",
+      [input.name, input.baseUrl, input.enabled ? 1 : 0, input.autoSync ? 1 : 0, input.folder, input.view, combinedName, combinedIds, nowIso(), id],
+    );
     if (input.token) this.db.run("UPDATE consumers SET token_enc = ? WHERE id = ?", [this.box.encrypt(input.token, this.tokenContext(id)), id]);
     return this.byId(id)!;
   }
@@ -167,7 +196,10 @@ export class ConsumerStore {
     }
   }
 
-  /** Send one network, or every network, to one consumer. */
+  /**
+   * Send one network, or every network, to one consumer, then its combined
+   * diagram when it has one that includes the network (or every network was sent).
+   */
   async sync(id: number, networkId?: number): Promise<SyncResult[]> {
     const row = this.byId(id) ?? httpFail("not_found", "NerdGram connection not found.");
     if (!row.enabled) httpFail("conflict", "This NerdGram connection is turned off.");
@@ -195,9 +227,15 @@ export class ConsumerStore {
         results.push({ networkId: network.id, networkName: network.name, path, ok: false, message: errorSummary(error).replace(/^NerdGramError: /, "") });
       }
     }
+    const combined = this.combinedOf(row);
+    if (combined && (networkId === undefined || combined.networkIds.includes(networkId))) results.push(await this.sendCombined(row, token, combined));
     const failed = results.filter((result) => !result.ok);
     const status = failed.length === 0 ? "ok" : failed.length === results.length ? "failed" : "partial";
-    const message = failed.length === 0 ? `Sent ${results.length} network${results.length === 1 ? "" : "s"}.` : failed.map((result) => `${result.networkName}: ${result.message}`).join(" ");
+    const sent = results.filter((result) => !result.combined).length;
+    const message =
+      failed.length === 0
+        ? `Sent ${sent} network${sent === 1 ? "" : "s"}${results.some((result) => result.combined) ? ` and the combined diagram ${combined!.name}` : ""}.`
+        : failed.map((result) => `${result.networkName}: ${result.message}`).join(" ");
     this.db.run("UPDATE consumers SET last_sync_at = ?, last_sync_status = ?, last_sync_message = ? WHERE id = ?", [
       nowIso(),
       status,
@@ -219,7 +257,33 @@ export class ConsumerStore {
     return results;
   }
 
-  /** After a scan: send that network to every enabled consumer with auto sync on. */
+  /**
+   * The combined diagram: the chosen networks' devices as one network, so a
+   * device is drawn once and links between the networks end on real devices.
+   * A stale device is left out when its own network leaves stale devices out.
+   */
+  private async sendCombined(row: ConsumerRow, token: string, combined: Combined): Promise<SyncResult> {
+    const path = diagramPath(row.folder, combined.name);
+    const result = (ok: boolean, message: string): SyncResult => ({ networkId: null, networkName: combined.name, path, ok, message, combined: true });
+    const networks = this.networks.list();
+    const clash = networks.find((network) => sameDiagram(diagramPath(row.folder, network.name), path));
+    if (clash) return result(false, `The network ${clash.name} has the same diagram, so the combined diagram was not sent. Give it another name.`);
+    if (combined.networkIds.length === 0) return result(true, "Skipped: none of its networks exist any more.");
+    const all = this.devices.forNetworks(combined.networkIds);
+    if (all.devices.length === 0) return result(true, "Skipped: no devices discovered yet.");
+    const omitting = new Set(networks.filter((network) => network.omit_stale === 1).map((network) => network.id));
+    const { data, left } = withoutStale(all, (device) => device.stale_since !== null && device.network_id !== null && omitting.has(device.network_id));
+    if (data.devices.length === 0) return result(true, "Skipped: every device is stale.");
+    try {
+      await upsertNetworkDiagram(row.base_url, token, path, row.view, buildNetworkJson(data));
+      const from = new Set(data.devices.map((device) => device.network_id)).size;
+      return result(true, `Sent ${data.devices.length} devices from ${from} network${from === 1 ? "" : "s"}.${left > 0 ? ` Left out ${left} stale.` : ""}`);
+    } catch (error) {
+      return result(false, errorSummary(error).replace(/^NerdGramError: /, ""));
+    }
+  }
+
+  /** After a scan: send that network, and each combined diagram that includes it, to every enabled consumer with auto sync on. */
   async afterScan(networkId: number): Promise<void> {
     for (const row of this.list().filter((consumer) => consumer.enabled && consumer.auto_sync)) {
       const results = await this.sync(row.id, networkId);

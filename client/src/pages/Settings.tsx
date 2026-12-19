@@ -49,10 +49,15 @@ function ConsumersCard() {
       const res = await post<{ results: SyncResult[] }>(`/nerdgram/${consumer.id}/sync`, syncNetwork ? { networkId: Number(syncNetwork) } : {});
       setResults(res.results);
       const failed = res.results.filter((item) => !item.ok).length;
+      const sent = res.results.filter((item) => !item.combined).length;
+      const combined = res.results.some((item) => item.combined) ? " and the combined diagram" : "";
       setMessage(
         res.results.length === 0
           ? { kind: "error", text: "There are no networks to send yet." }
-          : { kind: failed ? "error" : "ok", text: failed ? `${failed} of ${res.results.length} networks failed.` : `Sent ${res.results.length} network${res.results.length === 1 ? "" : "s"} to ${consumer.name}.` },
+          : {
+              kind: failed ? "error" : "ok",
+              text: failed ? `${failed} of ${res.results.length} ${combined ? "diagrams" : "networks"} failed.` : `Sent ${sent} network${sent === 1 ? "" : "s"}${combined} to ${consumer.name}.`,
+            },
       );
       await reload();
     } catch (failure) {
@@ -92,7 +97,7 @@ function ConsumersCard() {
       {results.length ? (
         <ul className="small mb">
           {results.map((result) => (
-            <li key={result.networkId}>
+            <li key={result.path}>
               <StatusPill status={result.ok ? "ok" : "failed"} /> {result.networkName} → <span className="mono">{result.path}</span>: {result.message}
             </li>
           ))}
@@ -143,6 +148,14 @@ function ConsumersCard() {
                     <td className="small">
                       <span className="mono">{consumer.folder || "(top level)"}/</span>
                       <div className="muted">{VIEW_LABEL[consumer.view]}</div>
+                      {consumer.combined ? (
+                        <div>
+                          Combined: <strong>{consumer.combined.name}</strong>{" "}
+                          <span className="muted">
+                            ({combinedNames(consumer.combined.networkIds, networks.data?.items ?? [])})
+                          </span>
+                        </div>
+                      ) : null}
                     </td>
                     <td className="small">
                       {consumer.lastSyncAt ? (
@@ -184,6 +197,7 @@ function ConsumersCard() {
       {editing ? (
         <ConsumerForm
           consumer={editing === "new" ? null : editing}
+          networks={networks.data?.items ?? []}
           onClose={() => setEditing(null)}
           onSaved={(name) => {
             setEditing(null);
@@ -196,7 +210,24 @@ function ConsumersCard() {
   );
 }
 
-function ConsumerForm({ consumer, onClose, onSaved }: { consumer: Consumer | null; onClose: () => void; onSaved: (name: string) => void }) {
+/** The names of a combined diagram's networks, for the table. */
+function combinedNames(ids: number[], networks: Network[]): string {
+  if (ids.length === 0) return "none of its networks exist any more";
+  const names = ids.map((id) => networks.find((network) => network.id === id)?.name).filter((name): name is string => Boolean(name));
+  return names.length ? names.join(", ") : `${ids.length} networks`;
+}
+
+function ConsumerForm({
+  consumer,
+  networks,
+  onClose,
+  onSaved,
+}: {
+  consumer: Consumer | null;
+  networks: Network[];
+  onClose: () => void;
+  onSaved: (name: string) => void;
+}) {
   const [name, setName] = useState(consumer?.name ?? "NerdGram");
   const [baseUrl, setBaseUrl] = useState(consumer?.baseUrl ?? "http://127.0.0.1:8787");
   const [token, setToken] = useState("");
@@ -204,6 +235,9 @@ function ConsumerForm({ consumer, onClose, onSaved }: { consumer: Consumer | nul
   const [autoSync, setAutoSync] = useState(consumer?.autoSync ?? true);
   const [folder, setFolder] = useState(consumer?.folder ?? "NerdPoll");
   const [view, setView] = useState<Consumer["view"]>(consumer?.view ?? "l2");
+  const [combine, setCombine] = useState(Boolean(consumer?.combined));
+  const [combinedName, setCombinedName] = useState(consumer?.combined?.name ?? "All networks");
+  const [combinedIds, setCombinedIds] = useState<number[]>(consumer?.combined?.networkIds ?? []);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -211,7 +245,8 @@ function ConsumerForm({ consumer, onClose, onSaved }: { consumer: Consumer | nul
     event.preventDefault();
     setBusy(true);
     setError("");
-    const body = { name, baseUrl, enabled, autoSync, folder, view, ...(token ? { token } : {}) };
+    const combined = combine ? { name: combinedName, networkIds: combinedIds } : null;
+    const body = { name, baseUrl, enabled, autoSync, folder, view, combined, ...(token ? { token } : {}) };
     try {
       if (consumer) await put(`/nerdgram/${consumer.id}`, body);
       else await post("/nerdgram", body);
@@ -266,12 +301,45 @@ function ConsumerForm({ consumer, onClose, onSaved }: { consumer: Consumer | nul
             <input type="checkbox" checked={autoSync} onChange={(event) => setAutoSync(event.target.checked)} />
             <span>Send a network's diagram after each completed scan</span>
           </label>
+          <div className="wide">
+            <label className="check">
+              <input type="checkbox" checked={combine} onChange={(event) => setCombine(event.target.checked)} />
+              <span>Also send a combined diagram of several networks</span>
+            </label>
+            <p className="muted small">
+              One diagram of the networks you choose, with each device drawn once and the links between them, such as a WAN router's VPN
+              tunnels to a cloud gateway. Each network's own diagram is still sent.
+            </p>
+          </div>
+          {combine ? (
+            <>
+              <Field label="Combined diagram name" hint={`Sent as ${folder ? `${folder}/` : ""}${combinedName || "name"}.mmd. It must differ from every network's name.`}>
+                <input value={combinedName} onChange={(event) => setCombinedName(event.target.value)} required maxLength={80} />
+              </Field>
+              <fieldset className="wide">
+                <legend>Networks in the combined diagram</legend>
+                <div className="check-grid">
+                  {networks.map((network) => (
+                    <label key={network.id} className="check">
+                      <input
+                        type="checkbox"
+                        checked={combinedIds.includes(network.id)}
+                        onChange={(event) => setCombinedIds((ids) => (event.target.checked ? [...ids, network.id] : ids.filter((id) => id !== network.id)))}
+                      />
+                      <span>{network.name}</span>
+                    </label>
+                  ))}
+                </div>
+                {combinedIds.length < 2 ? <p className="small muted">Choose two or more networks.</p> : null}
+              </fieldset>
+            </>
+          ) : null}
         </div>
         <div className="form-actions">
           <button type="button" className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
+          <button type="submit" className="btn btn-primary" disabled={busy || (combine && combinedIds.length < 2)}>
             {busy ? "Saving…" : "Save"}
           </button>
         </div>

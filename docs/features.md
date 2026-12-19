@@ -234,9 +234,10 @@ See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-
 - **Sync sends** chooses whether **Sync now** sends every network or one.
 - Pills show when a connection is **Off**, sends **Auto sync after scans**, or has **No token**.
 - After a sync, each network's result is listed with the path it was written to in NerdGram.
+- A connection can also send a **combined diagram** of networks you choose, drawn once with the links between them; the table shows its name and networks. See [Combined diagrams](nerdgram.md#combined-diagrams).
 - **Connecting to a NerdGram on another machine** explains NerdGram's host check.
 
-![The NerdGram connection form: name, address, API token, folder, diagram view, and the two switches.](images/nerdgram-form.png)
+![The NerdGram connection form: name, address, API token, folder, diagram view, and the switches.](images/nerdgram-form.png)
 
 The fields are in [Sending diagrams to NerdGram](nerdgram.md#2-add-the-connection-in-nerdpoll).
 

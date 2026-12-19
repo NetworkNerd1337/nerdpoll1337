@@ -440,14 +440,20 @@ const stopScheduler = startScheduler(ctx);
 // A fake NerdGram: whoami and generate/upsert, as NerdGram's automation API answers them.
 // Under /hook/ it is also a webhook endpoint (#42): POST /hook/ok… answers 204,
 // /hook/fail 500, /hook/redirect 302; GET /hook/received lists what it got.
+// GET /lab/diagrams lists the diagrams it was sent, newest last, so a browser test can read what NerdGram got (#54).
 const nerdgramPort = Number(process.env.LAB_NERDGRAM_PORT ?? 8796);
 const received: { path: string; event: string; signed: boolean; body: unknown }[] = [];
+const diagrams: { path: string; view: string; text: string }[] = [];
 const nerdgram = createServer((req, res) => {
   const chunks: Buffer[] = [];
   req.on("data", (chunk: Buffer) => chunks.push(chunk));
   req.on("end", () => {
     res.setHeader("Content-Type", "application/json");
     const url = req.url ?? "";
+    if (req.method === "GET" && url === "/lab/diagrams") {
+      res.end(JSON.stringify({ items: diagrams }));
+      return;
+    }
     if (url.startsWith("/hook/")) {
       if (req.method === "GET" && url === "/hook/received") {
         res.end(JSON.stringify({ items: received }));
@@ -473,7 +479,10 @@ const nerdgram = createServer((req, res) => {
     } else if (req.method === "GET" && req.url === "/api/v1/whoami") {
       res.end(JSON.stringify({ name: scope === "read" ? "lab-readonly" : "lab", scope }));
     } else if (req.method === "POST" && req.url === "/api/v1/generate/upsert" && scope === "read-write") {
-      res.end(JSON.stringify({ path: "lab", created: true }));
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { path: string; view: string; text: string };
+      diagrams.push({ path: body.path, view: body.view, text: body.text });
+      if (diagrams.length > 500) diagrams.shift();
+      res.end(JSON.stringify({ path: body.path, created: true }));
     } else {
       res.statusCode = scope === "read" ? 403 : 404;
       res.end(JSON.stringify({ error: scope === "read" ? "This token cannot write." : "Not found" }));

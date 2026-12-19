@@ -196,7 +196,7 @@ Send one network to a NerdGram connection now (an `admin` token):
 curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" -H 'Content-Type: application/json' -d '{"networkId":3}' http://127.0.0.1:8790/api/nerdgram/1/sync
 ```
 
-Without `networkId`, every network is sent. Each entry in `results` has `networkId`, `networkName`, `path`, `ok`, and `message`. A NerdGram failure does not fail the call: it shows as `"ok":false` with the reason in `message`, as **Test** does.
+Without `networkId`, every network is sent. Each entry in `results` has `networkId`, `networkName`, `path`, `ok`, and `message`. The connection's [combined diagram](nerdgram.md#combined-diagrams), when it has one and the sync covers one of its networks, comes last, with `networkId` `null`, its name as `networkName`, and `combined: true`. A NerdGram failure does not fail the call: it shows as `"ok":false` with the reason in `message`, as **Test** does.
 
 ## Requests and responses
 
@@ -298,8 +298,8 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `POST /api/devices/:id/clear-host-key` | admin | Forget the pinned SSH host key. |
 | `DELETE /api/devices/:id` | admin | Delete a device. |
 | `GET /api/nerdgram` | admin | NerdGram connections. |
-| `POST /api/nerdgram` | admin | Create a connection. |
-| `PUT /api/nerdgram/:id` | admin | Change a connection. |
+| `POST /api/nerdgram` | admin | Create a connection. `{name, baseUrl, token?, enabled?, autoSync?, folder?, view?, combined?}`; `combined` is `{name, networkIds}` with two or more networks, or `null`. A combined name whose diagram path is a network's answers `409`. |
+| `PUT /api/nerdgram/:id` | admin | Change a connection, with the same fields. Leaving out `token` keeps it; leaving out `combined` removes the combined diagram. |
 | `DELETE /api/nerdgram/:id` | admin | Delete a connection. |
 | `POST /api/nerdgram/:id/test` | admin | Check the address and token. |
 | `POST /api/nerdgram/:id/sync` | admin | `{networkId?}`. Send now. A network with `omitStale` is sent without its stale devices, and its result says `Left out <n> stale.` |

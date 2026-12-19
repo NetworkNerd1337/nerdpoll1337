@@ -461,7 +461,7 @@ Each network is still one NerdGram diagram:
 - A cloud network's diagram shows the router at its edge, named as in its own network's diagram (such as `wan-rtr1`), with its platform, role, and management address, in place of the external customer gateway.
 - A terrestrial network's diagram shows the cloud gateway at its edge (such as `core-tgw`, platform **AWS Transit Gateway**).
 
-A scan pushes only its own network's diagram, so the other network's diagram shows a new join at its next push. One diagram built from several networks is a separate decision, not built yet. See [Sending diagrams to NerdGram](nerdgram.md#hybrid-links).
+A scan pushes only its own network's diagram, so the other network's diagram shows a new join at its next push. To see both as one picture, a NerdGram connection can also send a [combined diagram](nerdgram.md#combined-diagrams) of the networks you choose, in which the tunnels and BGP sessions join the real devices on both sides.
 
 ## Security
 

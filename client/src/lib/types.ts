@@ -259,6 +259,8 @@ export type Consumer = {
   autoSync: boolean;
   folder: string;
   view: "l2" | "l3" | "layered";
+  /** One diagram of several networks, sent besides each network's own. */
+  combined: { name: string; networkIds: number[] } | null;
   lastSyncAt: string | null;
   lastSyncStatus: string;
   lastSyncMessage: string;
@@ -266,7 +268,8 @@ export type Consumer = {
   updatedAt: string;
 };
 
-export type SyncResult = { networkId: number; networkName: string; path: string; ok: boolean; message: string };
+/** One diagram a sync sent. The combined diagram has no network of its own: networkId is null and combined is true. */
+export type SyncResult = { networkId: number | null; networkName: string; path: string; ok: boolean; message: string; combined?: boolean };
 
 export type Settings = {
   allowUserScans: boolean;
