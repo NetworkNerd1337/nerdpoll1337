@@ -55,7 +55,7 @@ describe("migration 7", () => {
 
 describe("bundle membership over SNMP", () => {
   const read = async (agent: FakeAgent) => {
-    const client = fakeSnmpFactory({ "192.0.2.31": agent })("192.0.2.31", { kind: "snmp_v2c", community: COMMUNITY }, { timeoutMs: 250, retries: 0 });
+    const client = fakeSnmpFactory({ "192.0.2.31": agent })("192.0.2.31", { id: 1, name: "lab", kind: "snmp_v2c", community: COMMUNITY }, { port: 161, timeoutMs: 250, retries: 0 });
     return Object.fromEntries((await collectInterfaces(client)).map((item) => [item.name, item.memberOf ?? ""]));
   };
   const base = {
