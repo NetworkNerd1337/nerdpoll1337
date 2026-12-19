@@ -9,6 +9,8 @@ import { logger } from "./logger.js";
 import { startScheduler } from "./scheduler.js";
 import { assertSupportedNode } from "./runtime.js";
 import { resetAdminIfRequested } from "./users/recovery.js";
+import { rotateKey } from "./cli/rotateKey.js";
+import { prepareKeys, startPresence } from "./security/keys.js";
 import { loadMasterKey, SecretBox } from "./security/secretBox.js";
 
 function packageVersion(): string {
@@ -20,9 +22,21 @@ function packageVersion(): string {
   }
 }
 
+/** Commands the same entry point runs instead of the server: `node dist/index.js <command>`. */
+const COMMANDS = ["rotate-key"] as const;
+
 async function main(): Promise<void> {
   assertSupportedNode();
   const config = loadConfig(process.env, packageVersion());
+  const command = process.argv[2];
+  if (command === "rotate-key") {
+    const newSecretKey = process.env.NERDPOLL_NEW_SECRET_KEY?.trim() || undefined;
+    process.exit(rotateKey({ dataDir: config.dataDir, secretKey: config.secretKey, newSecretKey, say: (line) => process.stdout.write(`${line}\n`) }));
+  }
+  if (command !== undefined) {
+    process.stderr.write(`Unknown command. Run with no command to start the server, or with one of: ${COMMANDS.join(", ")}.\n`);
+    process.exit(2);
+  }
   try {
     mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
     accessSync(config.dataDir, constants.W_OK);
@@ -41,6 +55,11 @@ async function main(): Promise<void> {
 
   const box = new SecretBox(loadMasterKey(config.dataDir, config.secretKey));
   const db = openDataDatabase(config.dataDir);
+  const keyStatus = prepareKeys(db, box);
+  if (keyStatus === "mismatch" || keyStatus === "unknown") {
+    logger.warn("The secret key is not the one this database was saved with: stored secrets cannot be read until the right key is restored or each secret is entered again.");
+  }
+  const stopPresence = startPresence(db);
   const ctx = createContext(config, db, box);
 
   const interrupted = ctx.scans.failInterrupted();
@@ -78,6 +97,7 @@ async function main(): Promise<void> {
           return ctx.webhooks.idle();
         })
         .finally(() => {
+          stopPresence();
           db.close();
           process.exit(0);
         });

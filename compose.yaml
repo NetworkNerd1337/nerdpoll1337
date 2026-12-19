@@ -51,6 +51,9 @@ services:
       # 64 hex characters (or base64 of 32 bytes) that encrypt stored
       # credentials. Unset: a key is generated in /data/secret.key. Keep it with
       # the database backup; without it stored credentials cannot be read.
+      # To change it: docker compose stop, then
+      #   docker compose run --rm nerdpoll rotate-key
+      # (see docs/data-and-backups.md#rotate-the-key).
       NERDPOLL_SECRET_KEY: ${NERDPOLL_SECRET_KEY:-}
       # Behind an HTTPS reverse proxy: set both.
       #   NERDPOLL_COOKIE_SECURE=true

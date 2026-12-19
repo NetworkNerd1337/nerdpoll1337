@@ -14,7 +14,9 @@ import { logger } from "../logger.js";
  */
 
 const VERSION = "v1";
-const KEY_FILE = "secret.key";
+export const KEY_FILE = "secret.key";
+/** A new key the rotate-key command has written but not yet put in place. */
+export const NEW_KEY_FILE = "secret.key.new";
 
 /** A stored secret that the current key cannot decrypt. The message says what to do, and names no secret. */
 export class SecretUnreadableError extends Error {
@@ -26,13 +28,33 @@ export class SecretUnreadableError extends Error {
 
 export class SecretBox {
   readonly #key: Buffer;
-  readonly #macKey: Buffer;
+  #macKey: Buffer;
 
   constructor(key: Buffer) {
     if (key.length !== 32) throw new Error("The secret key must be 32 bytes.");
     this.#key = Buffer.from(key);
     // A separate key for MACs, derived with HKDF-SHA-256, so the encryption key is used for one purpose only.
     this.#macKey = Buffer.from(hkdfSync("sha256", this.#key, Buffer.alloc(0), "nerdpoll1337 mac v1", 32));
+  }
+
+  /**
+   * The key mac() uses. Exported only for key rotation, which stores it
+   * encrypted under the new key so that recovery codes hashed under it keep
+   * working. Never logged or sent anywhere.
+   */
+  macKey(): Buffer {
+    return Buffer.from(this.#macKey);
+  }
+
+  /** Use a MAC key carried over from an earlier encryption key (see keys.ts). */
+  useMacKey(key: Buffer): void {
+    if (key.length !== 32) throw new Error("The MAC key must be 32 bytes.");
+    this.#macKey = Buffer.from(key);
+  }
+
+  /** True when both boxes hold the same encryption key. */
+  sameKey(other: SecretBox): boolean {
+    return this.#key.equals(other.#key);
   }
 
   /**
@@ -93,6 +115,9 @@ export function parseKey(value: string): Buffer {
  */
 export function loadMasterKey(dataDir: string, fromEnv: string | undefined): Buffer {
   if (fromEnv) return parseKey(fromEnv);
+  if (existsSync(join(dataDir, NEW_KEY_FILE))) {
+    throw new Error("A key rotation was interrupted: secret.key.new is in the data folder. Run the rotate-key command again to finish it, then start NerdPoll.");
+  }
   const file = join(dataDir, KEY_FILE);
   if (existsSync(file)) {
     try {

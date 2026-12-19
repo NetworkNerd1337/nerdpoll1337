@@ -12,6 +12,7 @@ Where NerdPoll keeps its data, how to back it up and restore it, and how to look
   - [Online backup](#online-backup)
 - [Restore](#restore)
 - [The encryption key](#the-encryption-key)
+  - [Rotate the key](#rotate-the-key)
 - [Move to another machine or install type](#move-to-another-machine-or-install-type)
 - [What NerdPoll keeps and for how long](#what-nerdpoll-keeps-and-for-how-long)
 - [Remove all data](#remove-all-data)
@@ -94,7 +95,7 @@ docker compose cp nerdpoll:/data/nerdpoll-backup.db ./nerdpoll-backup-$(date +%F
 docker compose exec nerdpoll rm /data/nerdpoll-backup.db
 ```
 
-The key does not change, so back up `secret.key` once (or keep `NERDPOLL_SECRET_KEY` in your secret store) and store it apart from the database copies. Node.js may print an `ExperimentalWarning` for `node:sqlite`; the backup is still complete.
+The key changes only when you [rotate it](#rotate-the-key), so back up `secret.key` once after each rotation (or keep `NERDPOLL_SECRET_KEY` in your secret store) and store it apart from the database copies. A database backup opens only with the key that was in use when it was made. Node.js may print an `ExperimentalWarning` for `node:sqlite`; the backup is still complete.
 
 A copied file is readable by whoever can read the folder you put it in. Keep backups in a folder only you can read, or set `chmod 600` on them.
 
@@ -143,6 +144,8 @@ Keeping the key apart from the database means a stolen database or backup is use
 
 When `NERDPOLL_SECRET_KEY` is set, `secret.key` is ignored.
 
+At each start NerdPoll checks the key against a check value in the database. If the key is not the one the database was saved with, it still starts and logs `The secret key is not the one this database was saved with: stored secrets cannot be read until the right key is restored or each secret is entered again.`
+
 ### Start with your own key
 
 To choose the key before the first start, generate one:
@@ -164,7 +167,104 @@ To recover without the old key:
 - Open each webhook endpoint, enter its address (and its signing secret, if it had one) again, and save. Until then its deliveries fail with `The stored address or secret cannot be read with this encryption key. Enter them again in Edit.`
 - Users with two-factor sign-in cannot finish signing in. An administrator chooses **Reset 2FA** for each of them on the Users page. If the built-in admin is one of them, use [`NERDPOLL_RESET_ADMIN`](install.md#locked-out-of-the-admin-account).
 
-NerdPoll has no command that re-encrypts stored secrets with a new key. To change the key, follow the steps above with the new key in place.
+To change the key on purpose, [rotate it](#rotate-the-key) instead: nothing has to be entered again.
+
+### Rotate the key
+
+The `rotate-key` command re-encrypts every stored secret under a new key in one transaction, checks that each one decrypts with the new key, and only then puts the new key in place. Rotate when someone who knew the key leaves, when a backup with the key may have been exposed, or on a schedule your policy sets.
+
+- NerdPoll must be stopped. The command refuses while a NerdPoll server runs on the same data folder. After a crash, wait 90 seconds before you run it.
+- Run it as the account that runs NerdPoll, with the same `NERDPOLL_DATA_DIR` and, if you use it, the same `NERDPOLL_SECRET_KEY`.
+- It refuses, and changes nothing, if the current key is not the one the database was saved with, or if the current key cannot read some stored value. It lists those values (`credentials 3 (secret)`, for example); enter them again in the web app, or delete what holds them, then rotate again.
+- Sign-ins keep working: authenticator apps and unused recovery codes do not change. Sessions and API tokens do not change either.
+- The audit log gets a `key.rotate` entry with the number of secrets re-encrypted.
+- The command never prints a key.
+
+Backups made before a rotation still need the old key. Keep the old key with them for as long as you keep them, or make a new backup right after rotating and destroy the old ones.
+
+#### With `secret.key` in the data folder
+
+NerdPoll makes the new key, re-encrypts, and replaces `secret.key` itself.
+
+Docker:
+
+```bash
+docker compose stop
+```
+
+```bash
+docker compose run --rm nerdpoll rotate-key
+```
+
+```bash
+docker compose start
+```
+
+A Node.js install, from the project folder:
+
+```bash
+npm run rotate-key --prefix server
+```
+
+Under systemd, as in [Run it as a service](install.md#run-it-as-a-service):
+
+```bash
+sudo systemctl stop nerdpoll
+```
+
+```bash
+sudo -u nerdpoll env NERDPOLL_DATA_DIR=/var/lib/nerdpoll /usr/bin/node --disable-warning=ExperimentalWarning /opt/nerdpoll1337/server/dist/index.js rotate-key
+```
+
+```bash
+sudo systemctl start nerdpoll
+```
+
+It prints, for example:
+
+```text
+Re-encrypted 12 stored secrets under the new key and checked that each decrypts. Recovery codes keep working.
+secret.key now holds the new key. Start NerdPoll. The old key no longer opens this database.
+Backups made before now still need the old key. Make a new backup now.
+```
+
+Then back up the new `secret.key`.
+
+#### With `NERDPOLL_SECRET_KEY`
+
+NerdPoll cannot store a key it does not own, so you make the new key and give it to the command as `NERDPOLL_NEW_SECRET_KEY`, beside the current `NERDPOLL_SECRET_KEY`:
+
+1. Make the new key and save it in your secret store. Keep the old key until the rotation has succeeded.
+
+   ```bash
+   openssl rand -hex 32
+   ```
+
+2. Stop NerdPoll.
+3. Run `rotate-key` with both keys set. With Docker Compose, where `.env` holds `NERDPOLL_SECRET_KEY`, paste the new key at the prompt so it stays out of shell history:
+
+   ```bash
+   read -rsp 'New key: ' NERDPOLL_NEW_SECRET_KEY && export NERDPOLL_NEW_SECRET_KEY
+   ```
+
+   ```bash
+   docker compose run --rm -e NERDPOLL_NEW_SECRET_KEY nerdpoll rotate-key
+   ```
+
+   ```bash
+   unset NERDPOLL_NEW_SECRET_KEY
+   ```
+
+4. Put the new key in `NERDPOLL_SECRET_KEY` (in `.env`, or the unit's `EnvironmentFile`), and start NerdPoll.
+5. Check that a credential test passes, then remove the old key from your secret store, unless older backups still need it.
+
+`NERDPOLL_NEW_SECRET_KEY` is read only by `rotate-key`; the server ignores it. If you run the command again before step 4, it sees that the database is already under the new key, changes nothing, and says `The database is already under the key in NERDPOLL_NEW_SECRET_KEY, so nothing was changed. Put that key in NERDPOLL_SECRET_KEY, remove NERDPOLL_NEW_SECRET_KEY, and start NerdPoll.`
+
+#### If a rotation stops part-way
+
+The database changes in one transaction, so a rotation that fails or is stopped before it commits leaves the database and the key as they were, and says `The key rotation failed, and nothing was changed`.
+
+With `secret.key`, the new key is written to `secret.key.new` before the database changes and renamed over `secret.key` after. If the machine stops between the two, NerdPoll refuses to start with `A key rotation was interrupted: secret.key.new is in the data folder. Run the rotate-key command again to finish it, then start NerdPoll.` Run `rotate-key` again: it works out which key the database is under, finishes the rotation or discards the unused new key, and says which it did. Do not delete `secret.key.new` by hand: it may be the only copy of the key the database is now under.
 
 ## Move to another machine or install type
 

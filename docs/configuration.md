@@ -32,6 +32,7 @@ Every environment variable, the settings an administrator changes in the app, lo
 | `HOST` | `127.0.0.1` (`0.0.0.0` in the image) | The address to listen on. See [Port and listen address](#port-and-listen-address). |
 | `NERDPOLL_DATA_DIR` | `data/` in the project folder (`/data` in the image) | The database, the secret key, and the first-start password file. A relative path is relative to the folder NerdPoll starts in. See [Data and backups](data-and-backups.md). |
 | `NERDPOLL_SECRET_KEY` | unset | The key that encrypts stored credentials: 64 hex characters, or base64 of 32 bytes. Unset: NerdPoll creates `secret.key` in the data folder. See [The encryption key](data-and-backups.md#the-encryption-key). |
+| `NERDPOLL_NEW_SECRET_KEY` | unset | Read only by the `rotate-key` command, never by the server: the new key, in the same form, when you rotate a key kept in `NERDPOLL_SECRET_KEY`. See [Rotate the key](data-and-backups.md#rotate-the-key). |
 | `NERDPOLL_ADMIN_PASSWORD` | unset | The built-in admin's password at first start, and after a reset. Must meet the [password rules](users.md#passwords). Unset: a random one is written to `initial-admin-password.txt`. |
 | `NERDPOLL_RESET_ADMIN` | unset | Any new value resets the built-in admin at the next start. Each value works once. See [Locked out](install.md#locked-out-of-the-admin-account). |
 | `NERDPOLL_COOKIE_SECURE` | `auto` | `auto`: mark the session cookie `Secure` when the request came over HTTPS. `true` or `always`: always. `false` or `never`: never. |

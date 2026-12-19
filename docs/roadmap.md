@@ -39,7 +39,7 @@ Three plans follow the cloud collectors, in this order. Each step is its own iss
 
 1. **Discovery depth** (issue #19): port-channels drawn as one link (built, #22), VRFs (built, #24), VLANs (built, #26), IPv6 BGP and OSPF peers (built, #28), more platforms over SSH (FortiOS, PAN-OS, MikroTik RouterOS, and OSPF and BGP on Huawei and H3C; built, #30), telling a device that is down from one that refuses SNMP and SSH (built, #32), and, optional per network, the hosts on switches' access ports (built, #34).
 2. **Change over time** (issue #20): a record of what changed at each scan (built, #36), a Changes page and device history (built, #38), ageing out devices that are gone (built, #40), and webhook notifications (built, #42).
-3. **Ready for a first release** (issue #21): API tokens for scripts (built, #44), encryption key rotation, a built-in backup check, metrics, an upgrade test, and a release workflow that publishes a signed image.
+3. **Ready for a first release** (issue #21): API tokens for scripts (built, #44), encryption key rotation (built, #46), a built-in backup check, metrics, an upgrade test, and a release workflow that publishes a signed image.
 
 ## Next: hyperscaler collectors
 

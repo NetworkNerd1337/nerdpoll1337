@@ -16,7 +16,7 @@ Design rules:
 
 ## Current state
 
-SNMP v2c/v3 and SSH (CDP/LLDP) discovery, the device inventory, users and roles with TOTP MFA (required for the built-in admin), MIB import, scheduled scans, the NerdGram consumer, the AWS (issues #10, #11), Azure (#12), and GCP (#13) collectors, and hybrid cloud-to-terrestrial links (#14) are built. Epic #8 tracks what remains of cloud work: a combined diagram of several networks is an open decision. The next plans, in order, are #19 (discovery depth: port-channels (#22), VRFs (#24), VLANs (#26), IPv6 routing peers (#28), more platforms over SSH (#30), reachability without SNMP (#32), and endpoints at the edge (#34) are built), #20 (change over time: change events (#36), viewing them (#38), stale devices (#40), and webhook notifications (#42) are built), and #21 (operational readiness for the MVP: API tokens (#44) are built); each step is its own issue and pull request.
+SNMP v2c/v3 and SSH (CDP/LLDP) discovery, the device inventory, users and roles with TOTP MFA (required for the built-in admin), MIB import, scheduled scans, the NerdGram consumer, the AWS (issues #10, #11), Azure (#12), and GCP (#13) collectors, and hybrid cloud-to-terrestrial links (#14) are built. Epic #8 tracks what remains of cloud work: a combined diagram of several networks is an open decision. The next plans, in order, are #19 (discovery depth: port-channels (#22), VRFs (#24), VLANs (#26), IPv6 routing peers (#28), more platforms over SSH (#30), reachability without SNMP (#32), and endpoints at the edge (#34) are built), #20 (change over time: change events (#36), viewing them (#38), stale devices (#40), and webhook notifications (#42) are built), and #21 (operational readiness for the MVP: API tokens (#44) and encryption key rotation (#46) are built); each step is its own issue and pull request.
 
 ## Stack
 
@@ -54,7 +54,7 @@ npm run typecheck --prefix client && npm run lint --prefix client && npm test --
 npm ci --prefix e2e && npm run typecheck --prefix e2e && npm run lint --prefix e2e && npm test --prefix e2e
 ```
 
-The last line is the browser gate. It needs the client built (the line above does it) and Chromium (`npx playwright install chromium` in `e2e/` once).
+The last line is the browser gate. It needs the client and server built (the line above does it) and Chromium (`npx playwright install chromium` in `e2e/` once).
 
 If you changed the `Dockerfile`, `.dockerignore`, `compose.yaml`, or anything the image runs, also build the image and run `scripts/docker-smoke.sh <image>`.
 
@@ -68,7 +68,8 @@ A task is done only when you have run the commands yourself and they exit 0, `gi
 server/src/
   index.ts, app.ts, context.ts   boot, HTTP app and security headers, wiring of every store
   config.ts                      environment variables
-  security/                      SecretBox (AES-256-GCM), scrypt passwords, TOTP, throttles
+  security/                      SecretBox (AES-256-GCM), the secret column registry and key rotation, scrypt passwords, TOTP, throttles
+  cli/                           operator commands run as `index.js <command>`: rotate-key
   auth/, users/                  sign-in, sessions, MFA, profile, user administration
   credentials/                   encrypted SNMP, SSH, and cloud credential sets
   mibs/                          MIB import and OID translation, vendor identification
@@ -119,7 +120,7 @@ By default you MUST NOT bump a version, add a numbered changelog heading, create
 ### Credentials and network safety
 
 - MUST NOT print, log, commit, or return a credential, token, SNMP community, cloud key, or secret. Error messages never include one, a stack trace, or an absolute path (`errorSummary` redacts quoted paths).
-- Secrets are stored only through `SecretBox` with per-column associated data, and the API returns only whether a secret is set. Keep it that way for every new secret field.
+- Secrets are stored only through `SecretBox` with per-column associated data, and the API returns only whether a secret is set. Keep it that way for every new secret field, and add its column to `SECRET_COLUMNS` in `server/src/security/keys.ts` so `rotate-key` re-encrypts it; `keys.test.ts` fails on an `_enc` column that is not listed.
 - MUST NOT send discovered data or credentials anywhere except a consumer the user configured.
 - MUST NOT run discovery against a real network or cloud account from tests or CI. Tests use synthetic data and mocked device and cloud responses only: documentation IP ranges (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`), `example.com` names, and placeholder credentials. An SNMP agent on `127.0.0.1` run by the test itself is allowed. Never put a real customer name, hostname, account ID, or domain in code, tests, or a pull request.
 - Every route that changes configuration requires the admin role. Every request body and query goes through a zod schema with `.strict()` objects.

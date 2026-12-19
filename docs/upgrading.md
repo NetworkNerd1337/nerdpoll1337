@@ -105,7 +105,7 @@ The encryption key, users, sessions, settings, credentials, networks, and invent
 1. Stop NerdPoll.
 2. Move the checkout back: `git checkout <commit-or-tag>` (`git log` shows the commits; the one you came from is in `git reflog`).
 3. Rebuild: for Docker `docker compose up -d --build` after step 4; for Node.js both `npm ci` commands and `npm run build`.
-4. [Restore](data-and-backups.md#restore) the backup you made before the upgrade. Do not start the old version on a database that a newer one has changed.
+4. [Restore](data-and-backups.md#restore) the backup you made before the upgrade. Do not start the old version on a database that a newer one has changed. If you [rotated the key](data-and-backups.md#rotate-the-key) after that backup, restore the key it was made with too.
 5. Start NerdPoll.
 
 Anything that changed after the backup, such as scans and new devices, is lost. Run the scans again.

@@ -28,6 +28,7 @@ Every feature NerdPoll has today, how to check it in the web app, and which auto
 - [Webhooks](#webhooks)
 - [Users, audit log, and profile](#users-audit-log-and-profile)
 - [API tokens](#api-tokens)
+- [Encryption key rotation](#encryption-key-rotation)
 - [Viewers](#viewers)
 - [Every page](#every-page)
 - [See also](#see-also)
@@ -329,6 +330,15 @@ Bearer tokens for scripts: see [API tokens](api.md#api-tokens). The rows sign in
 | K6 | A viewer token reads (`GET /api/auth/me` names `tara` and the token), is refused a change with `403`, and gets `An API token cannot be used here. Sign in to the web interface for this.` from `/api/users`. The list shows `just now` and `from 127.0.0.1 · 4 calls`; the audit log has `token.use` by `tara via token <prefix>` with `POST /api/networks → 403`. | `tokens.test.ts` a viewer token reads, and records when and from where it was used; can never reach sign-in, profiles, users, or tokens; `routes.test.ts` gives each token role exactly what its Who allows |
 | K7 | A scan token starts a scan of `HQ devices` (`202`); the scan says `started by tara via token <prefix>`, and so does `scan.start` in the audit log. It cannot create a network. | `tokens.test.ts` a scan token starts and cancels scans but changes no configuration, and its writes are audited |
 | K8 | **Delete** asks `Delete the API token Inventory export? Scripts that use it stop working at once.` and says `Deleted Inventory export. It no longer works.`; the token then answers `401` with `The API token is not valid: it is unknown, expired, or was deleted.`, and the audit log has `token.delete`. | `tokens.test.ts` refuses an unknown, expired, or deleted token, even beside a good session; stops working when its creator is disabled, deleted, or no longer an administrator |
+
+## Encryption key rotation
+
+[Rotate the key](data-and-backups.md#rotate-the-key). The lab cannot be stopped mid-suite, so these rows start a NerdPoll of their own from `server/dist` (build it with `npm run build --prefix server`) on port 8799, with a temporary data folder and a key file. They set the built-in admin's password and two-factor sign-in, add a NerdGram connection to the lab's fake NerdGram and a webhook endpoint with a signing secret at its `/hook/ok/rotation`, then stop it, run `node server/dist/index.js rotate-key`, and start it again.
+
+| ID | Check | Server test |
+| --- | --- | --- |
+| K9 | `rotate-key` beside the running server exits 1 with `NerdPoll is running on this data folder (it was last seen <n> seconds ago), so nothing was changed.` Once it is stopped, the command exits 0 with `Re-encrypted 4 stored secrets under the new key and checked that each decrypts. Recovery codes keep working.`; `secret.key` holds a new key, mode 600, that the output never shows, and no `secret.key.new` is left. After a restart, the admin signs in with an authenticator code, NerdGram **Test** says `Connected as token "lab" with read-write scope.`, **Send test** says `Rotation alerts: Delivered: HTTP 204.` and the delivery is signed, and the audit log has `key.rotate` with no user and `4 stored secrets re-encrypted under a new key`. | `keys.test.ts` re-encrypts every secret, each still readable through its own store, and recovery codes and TOTP keep working; with a key file: makes the new key, puts it in secret.key, and never prints a key; refuses while a server runs on the data folder |
+| K10 | A recovery code saved before the rotation signs in after it, and the profile then says `9 unused recovery codes remain.` | `keys.test.ts` re-encrypts every secret, each still readable through its own store, and recovery codes and TOTP keep working; can be carried over to a box with another key |
 
 ## Viewers
 
