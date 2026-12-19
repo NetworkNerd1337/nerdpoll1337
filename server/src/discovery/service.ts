@@ -7,9 +7,12 @@ import { AZURE_NETWORK_TYPES, AZURE_TYPES, type AzureApiFactory } from "../cloud
 import { GCP_LISTS, GCP_NETWORK_LISTS, type GcpApi, type GcpApiFactory, type GcpList } from "../cloud/gcp/api.js";
 import { collectGcp, gcpId, type GcpProjectData } from "../cloud/gcp/collect.js";
 import type { CloudResource } from "../cloud/model.js";
+import type { ChangeStore } from "../changes/store.js";
 import type { CredentialStore, ResolvedCredential } from "../credentials/store.js";
+import { CHANGES_PER_SCAN, describeChange, diffStates, summarizeChanges, type NetworkState } from "../devices/changes.js";
 import type { DeviceStore } from "../devices/store.js";
 import { errorSummary } from "../http.js";
+import { nowIso } from "../db/database.js";
 import { logger } from "../logger.js";
 import type { MibService } from "../mibs/store.js";
 import { identify } from "../mibs/vendors.js";
@@ -39,6 +42,7 @@ export type DiscoveryDeps = {
   networks: NetworkStore;
   scans: ScanRunStore;
   devices: DeviceStore;
+  changes: ChangeStore;
   credentials: CredentialStore;
   mibs: MibService;
   settings: SettingsStore;
@@ -162,6 +166,9 @@ export class DiscoveryService {
     const pendingLog: string[] = [];
     const log = (line: string) => pendingLog.push(line);
     const flush = () => this.deps.scans.appendLog(run.id, pendingLog.splice(0));
+    // Change history: the network as it was before this scan, compared with it afterwards.
+    const since = nowIso();
+    const before = this.deps.devices.networkState(network.id);
     try {
       if (network.kind === "devices") await this.scanNetwork(scan, run, network, log, flush);
       else if (network.kind === "azure") await this.scanAzure(scan, run, network, log, flush);
@@ -169,13 +176,42 @@ export class DiscoveryService {
       else await this.scanAws(scan, run, network, log, flush);
       // Where this network meets another: cloud links and BGP sessions that end on a polled device.
       if (!scan.cancelled) for (const line of this.deps.devices.hybridLog(network.id)) log(line);
+      this.recordChanges(network.id, run.id, before, since, log);
       this.deps.scans.appendLog(run.id, pendingLog.splice(0));
       this.deps.scans.finish(run.id, scan.cancelled ? "cancelled" : "completed", scan.cancelled ? "Cancelled." : "");
     } catch (error) {
       pendingLog.push(`Scan failed: ${errorSummary(error)}`);
+      // What the scan stored before it failed is history too.
+      try {
+        this.recordChanges(network.id, run.id, before, since, (line) => pendingLog.push(line));
+      } catch (failure) {
+        logger.warn("change history not recorded", { runId: run.id, error: errorSummary(failure) });
+      }
       this.deps.scans.appendLog(run.id, pendingLog.splice(0));
       this.deps.scans.finish(run.id, "failed", errorSummary(error));
     }
+  }
+
+  /**
+   * Compare the network now with `before`, store the differences, log them, and
+   * prune change history past its retention.
+   */
+  private recordChanges(networkId: number, runId: number, before: NetworkState, since: string, log: (line: string) => void): void {
+    const after = this.deps.devices.networkState(networkId);
+    const found = diffStates(before, after, since, (id) => this.deps.devices.byId(id) !== undefined);
+    const events = found.slice(0, CHANGES_PER_SCAN);
+    this.deps.changes.record(events, { networkId, runId });
+    if (events.length === 0) {
+      log("No changes since the last scan.");
+    } else {
+      log(`Changes since the last scan: ${summarizeChanges(found)}.`);
+      for (const event of events.slice(0, CHANGES_LISTED)) log(`  ${event.deviceName ? `${event.deviceName}: ` : ""}${describeChange(event)}.`);
+      if (events.length > CHANGES_LISTED) log(`  and ${events.length - CHANGES_LISTED} more.`);
+      if (found.length > events.length) log(`${found.length - events.length} changes past the first ${CHANGES_PER_SCAN} were not recorded.`);
+    }
+    const days = this.deps.settings.get().changeRetentionDays;
+    const pruned = this.deps.changes.prune(days);
+    if (pruned > 0) log(`${count(pruned, "change")} older than ${count(days, "day")} ${pruned === 1 ? "was" : "were"} deleted from the change history.`);
   }
 
   private async scanNetwork(scan: ActiveScan, run: ScanRunRow, network: NetworkRow, log: (line: string) => void, flush: () => void): Promise<void> {
@@ -891,6 +927,9 @@ async function readGcpProject(api: GcpApi, project: string, lists: GcpList[]): P
 export function perVlanCredential(credential: SnmpCredential, vlan: number): SnmpCredential {
   return credential.kind === "snmp_v2c" ? { ...credential, community: `${credential.community}@${vlan}` } : { ...credential, context: `vlan-${vlan}` };
 }
+
+/** How many changes the scan log names one by one; it counts the rest. */
+const CHANGES_LISTED = 20;
 
 /** How many addresses that answer only TCP the scan log names; it counts the rest. */
 const TCP_ONLY_LISTED = 20;

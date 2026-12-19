@@ -523,4 +523,30 @@ CREATE INDEX endpoints_mac ON endpoints (mac);
 CREATE INDEX endpoints_last_seen ON endpoints (last_seen_at);
 `,
   },
+  {
+    id: 13,
+    name: "Change history",
+    sql: `
+-- One row per difference a scan found (#36). device_name keeps the name when the device is deleted.
+-- run_id has no foreign key: scan runs are pruned sooner than changes.
+CREATE TABLE change_events (
+  id INTEGER PRIMARY KEY,
+  at TEXT NOT NULL,
+  network_id INTEGER REFERENCES networks (id) ON DELETE SET NULL,
+  run_id INTEGER,
+  device_id INTEGER REFERENCES devices (id) ON DELETE SET NULL,
+  other_device_id INTEGER REFERENCES devices (id) ON DELETE SET NULL,
+  device_name TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL,
+  subject TEXT NOT NULL DEFAULT '',
+  before TEXT NOT NULL DEFAULT '',
+  after TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX change_events_at ON change_events (at);
+CREATE INDEX change_events_device ON change_events (device_id, at);
+CREATE INDEX change_events_other_device ON change_events (other_device_id, at);
+CREATE INDEX change_events_network ON change_events (network_id, at);
+CREATE INDEX change_events_run ON change_events (run_id);
+`,
+  },
 ];

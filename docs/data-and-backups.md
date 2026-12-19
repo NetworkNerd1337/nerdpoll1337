@@ -23,7 +23,7 @@ Everything NerdPoll knows lives in one folder: `data/` in the repository for a N
 
 | File | What it holds |
 | --- | --- |
-| `nerdpoll.db` | The database: users, sessions, settings, credentials (encrypted), networks, scan history, devices, interfaces, neighbors, endpoints (when a network collects them), imported MIBs, NerdGram connections, and the audit log. |
+| `nerdpoll.db` | The database: users, sessions, settings, credentials (encrypted), networks, scan history, devices, interfaces, neighbors, endpoints (when a network collects them), change history, imported MIBs, NerdGram connections, and the audit log. |
 | `nerdpoll.db-wal`, `nerdpoll.db-shm` | SQLite's write-ahead log and its index. They exist while NerdPoll runs and hold changes not yet merged into `nerdpoll.db`. |
 | `secret.key` | The key that encrypts every stored secret. Not present when you set `NERDPOLL_SECRET_KEY`. See [The encryption key](#the-encryption-key). |
 | `initial-admin-password.txt` | The one-time password of the built-in `admin` account. Written only when NerdPoll creates or resets that account. NerdPoll deletes it when the built-in admin's password is changed. |
@@ -183,6 +183,7 @@ The data folder is the same for a Node.js install and Docker, so moving between 
 | Scan history | The newest runs per network, 50 by default. Older runs are removed after each scan. Change it in **Settings & NerdGram**, from 5 to 1,000. |
 | Devices, interfaces, neighbors | Until you delete the device. A device that stops answering is marked **unreachable** (or **no management access** when it still answers TCP), not removed. Deleting a network keeps its devices, without a network. |
 | Endpoints (MAC and IP addresses of hosts on access ports) | Only for networks with **Collect endpoints** on. One not seen for **Endpoint retention** days (30 by default, 1 to 365) is deleted after the next completed scan of a network of devices. A switch keeps at most **Endpoints kept per device** (2,000 by default). Turning collection off on a network, or deleting the device, deletes them. See [Endpoints](discovery.md#endpoints). |
+| Change history (what each scan found had changed) | **Change history** days (90 by default, 1 to 3,650). Older changes are deleted after each scan. Deleting a device or a network keeps its changes, with the device's name. See [Change history](discovery.md#change-history). |
 | Audit log | Forever. NerdPoll never prunes it. |
 | Sessions | Until they expire (idle and maximum age), the user signs out, or they are revoked. |
 | Users, credentials, networks, MIBs, NerdGram connections | Until an administrator deletes them. Deleted rows are overwritten in the database (`secure_delete`). |

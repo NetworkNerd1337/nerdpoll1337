@@ -1,4 +1,5 @@
 import { AuditLog } from "./audit.js";
+import { ChangeStore } from "./changes/store.js";
 import type { AwsApiFactory } from "./cloud/aws/api.js";
 import { awsSdkFactory } from "./cloud/aws/sdk.js";
 import type { AzureApiFactory } from "./cloud/azure/api.js";
@@ -36,6 +37,7 @@ export type AppContext = {
   networks: NetworkStore;
   scans: ScanRunStore;
   devices: DeviceStore;
+  changes: ChangeStore;
   settings: SettingsStore;
   consumers: ConsumerStore;
   discovery: DiscoveryService;
@@ -56,12 +58,14 @@ export function createContext(
   const networks = new NetworkStore(db);
   const scans = new ScanRunStore(db);
   const devices = new DeviceStore(db);
+  const changes = new ChangeStore(db);
   const settings = new SettingsStore(db);
   const consumers = new ConsumerStore(db, box, networks, devices);
   const discovery = new DiscoveryService({
     networks,
     scans,
     devices,
+    changes,
     credentials,
     mibs,
     settings,
@@ -74,5 +78,5 @@ export function createContext(
     gcpApi: seams.gcpApi ?? gcpSdkFactory(),
     onScanFinished: (run) => (run.status === "completed" ? consumers.afterScan(run.network_id) : undefined),
   });
-  return { config, db, box, users, sessions, audit, credentials, mibs, networks, scans, devices, settings, consumers, discovery };
+  return { config, db, box, users, sessions, audit, credentials, mibs, networks, scans, devices, changes, settings, consumers, discovery };
 }

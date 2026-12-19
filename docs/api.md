@@ -235,7 +235,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `POST /api/nerdgram/:id/test` | admin | Check the address and token. |
 | `POST /api/nerdgram/:id/sync` | admin | `{networkId?}`. Send now. |
 | `GET /api/settings` | user | Scan settings. |
-| `PUT /api/settings` | admin | Change scan settings: `allowUserScans`, `scanHistoryPerNetwork` (5–1000), `maxConcurrentScans` (1–8), `endpointsPerDevice` (100–50000), `endpointRetentionDays` (1–365). |
+| `PUT /api/settings` | admin | Change scan settings: `allowUserScans`, `scanHistoryPerNetwork` (5–1000), `maxConcurrentScans` (1–8), `endpointsPerDevice` (100–50000), `endpointRetentionDays` (1–365), `changeRetentionDays` (1–3650). |
 | `GET /api/dashboard` | user | Counts, recent scans, and NerdGram status for the dashboard. |
 | `GET /api/audit` | admin | The audit log, newest first. `?search=` filters. |
 

@@ -228,6 +228,7 @@ The fields are in [Sending diagrams to NerdGram](nerdgram.md#2-add-the-connectio
 | **Scan history kept per network** | 50 | 5 to 1000. Older runs and their logs are deleted. |
 | **Endpoints kept per device** | 2000 | 100 to 50000. For networks that [collect endpoints](discovery.md#endpoints): a switch with more keeps the first, in port order. |
 | **Endpoint retention (days)** | 30 | 1 to 365. An endpoint not seen for this long is deleted after the next completed scan. |
+| **Change history (days)** | 90 | 1 to 3650. Changes the scans found are kept this long, then deleted after the next scan. See [Change history](discovery.md#change-history). |
 | **Let viewers (non-admin users) start and cancel scans** | Off | Viewers still cannot change networks or credentials. |
 
 Choose **Save settings**. The settings take effect at once and are kept in the database.
