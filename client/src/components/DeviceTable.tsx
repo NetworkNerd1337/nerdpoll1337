@@ -70,6 +70,7 @@ export function DeviceTable({ initialPageSize = 25, showExport = false }: { init
         <select className="input" aria-label="Status" value={status} onChange={(event) => setStatus(event.target.value)}>
           <option value="">Any status</option>
           <option value="up">Up</option>
+          <option value="reachable">No management access</option>
           <option value="unreachable">Unreachable</option>
         </select>
         <select className="input" aria-label="Vendor" value={vendor} onChange={(event) => setVendor(event.target.value)}>

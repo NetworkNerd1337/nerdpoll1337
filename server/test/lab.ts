@@ -21,6 +21,7 @@ import { openDataDatabase } from "../src/db/database.js";
 import { startScheduler } from "../src/scheduler.js";
 import { SSH_COMMANDS } from "../src/discovery/service.js";
 import { tableResolver } from "../src/discovery/resolve.js";
+import { tableTcpProbe } from "../src/discovery/tcp.js";
 import { SnmpTimeoutError, type SnmpClientFactory } from "../src/discovery/snmp.js";
 import type { SshRunner } from "../src/discovery/ssh.js";
 import { SecretBox } from "../src/security/secretBox.js";
@@ -157,6 +158,20 @@ add(EDGE, {
   sysName: "edge1.example.com", sysObjectId: "1.3.6.1.4.1.9.1.1", sysDescr: "Cisco IOS Software, ISR4000 Software, Version 17.6.5", model: "ISR4331", serial: "LAB0000F001",
   interfaces: [{ ifIndex: 1, name: "GigabitEthernet0/0/0", ip: EDGE }],
 });
+// Locked: lock-sw1 answers SNMP and answers TCP on 22 and 830. A scan with a
+// community it does not know gets no SNMP answer, so the TCP probe marks it
+// "no management access". 198.51.100.202 answers TCP only (22 refused), and
+// 198.51.100.203 answers nothing.
+const LOCKED = "198.51.100.201";
+add(LOCKED, {
+  sysName: "lock-sw1.example.com", sysObjectId: "1.3.6.1.4.1.9.1.2588", sysDescr: "Cisco IOS Software, Catalyst L3 Switch Software (CAT9K_IOSXE), Version 17.9.4a", model: "C9300-24T", serial: "LAB0000L001",
+  interfaces: [{ ifIndex: 1, name: "Vlan1", ip: LOCKED }],
+});
+const tcpProbe = tableTcpProbe({
+  [LOCKED]: { 22: "open", 830: "open" },
+  "198.51.100.202": { 22: "refused" },
+});
+
 // WAN: two routers with OSPF between them and BGP to an ISP, a third reached
 // by IPv6 BGP and OSPFv3 over link-local addresses, a firewall on a
 // shared /30, switches that report no management address over LLDP (one is in
@@ -355,7 +370,7 @@ const awsApi = fakeAwsFactory([labAwsAccount()]);
 const azureApi = fakeAzureFactory([labAzureTenant()]);
 // GCP: one service account (see fakeGcp.ts), which signs in with any RSA key. lab-network-01 reads; lab-locked-01 refuses.
 const gcpApi = fakeGcpFactory([labGcpAccount()]);
-const ctx = createContext(config, db, new SecretBox(Buffer.alloc(32, 11)), { snmpFactory, sshRunner, resolver, awsApi, azureApi, gcpApi });
+const ctx = createContext(config, db, new SecretBox(Buffer.alloc(32, 11)), { snmpFactory, sshRunner, resolver, tcpProbe, awsApi, azureApi, gcpApi });
 await ctx.users.ensureBuiltinAdmin(dataDir, LAB_ADMIN_PASSWORD);
 const stopScheduler = startScheduler(ctx);
 
@@ -388,7 +403,7 @@ nerdgram.on("error", (error) => {
 const server = createApp(ctx).listen(port, "127.0.0.1", () => {
   console.log(`NerdPoll lab on http://127.0.0.1:${port} (synthetic devices only; nothing is sent on the network).`);
   console.log(`Sign in as admin. The first password is in server/test/lab.ts and docs/acceptance.md.`);
-  console.log(`SNMP targets: 192.0.2.0/24 (HQ), 198.51.100.0/28 and 198.51.100.20 (branch), 203.0.113.10 (edge, SSH), 198.51.100.64/26 and wan-dual.example.com (WAN). Credentials: see docs/acceptance.md.`);
+  console.log(`SNMP targets: 192.0.2.0/24 (HQ), 198.51.100.0/28 and 198.51.100.20 (branch), 203.0.113.10 (edge, SSH), 198.51.100.64/26 and wan-dual.example.com (WAN), 198.51.100.201-203 (locked). Credentials: see docs/acceptance.md.`);
   console.log(`AWS: a fake account; regions us-east-1 (reads) and eu-west-1 (refuses). Access key: see docs/acceptance.md.`);
   console.log(`Azure: a fake tenant; subscriptions lab-connectivity (reads) and lab-locked (refuses). Service principal: see docs/acceptance.md.`);
   console.log(`GCP: a fake service account; projects lab-network-01 (reads) and lab-locked-01 (refuses). Key file: see docs/acceptance.md.`);

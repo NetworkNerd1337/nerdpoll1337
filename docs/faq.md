@@ -73,7 +73,7 @@ NerdPoll recognises the same device at another address by its serial number, or 
 
 ### What happens to a device that is gone?
 
-It is marked **unreachable** the next time a scan of its network does not get an answer from it. It stays in the inventory until an administrator deletes it.
+It is marked **unreachable** the next time a scan of its network does not get an answer from it. If it answers TCP on port 22, 443, or 830 but neither SNMP nor SSH, it is marked **no management access** instead: it is up, but NerdPoll cannot read it. It stays in the inventory until an administrator deletes it. See [Reachability](discovery.md#reachability).
 
 ### Can I import my vendor's MIBs?
 

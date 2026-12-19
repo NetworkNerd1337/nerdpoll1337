@@ -96,6 +96,7 @@ The scan completes and its log ends with `Done: 0 devices answered, 0 new.` Addr
 - **Neighbors not followed.** Crawling is off by default, stays inside the **Crawl scope** (private ranges when empty), stops after **Hops from the targets**, and never enters an exclusion. A neighbor that reports no management address is looked up in the polling device's ARP table by its MAC, then in DNS by its name; the log says `reports no management address, is not in the ARP table, and does not resolve.` when both fail. Add a DNS record for it, or make sure the polling device has it in its ARP table (LLDP must advertise the chassis MAC). The scan log names each neighbor it skipped and why: `not following 2 neighbors outside the crawl scope: ...` or `not following 1 excluded neighbor: ...`. Add the block to **Crawl scope** to follow them.
 - **Too many addresses.** `The targets add up to ... addresses. One network can scan at most 65536.` Split the targets into more networks.
 - **Unreachable.** A known device that did not answer is marked **unreachable**, not removed, and only when its address was part of this scan.
+- **No management access.** The device answered the [TCP probe](discovery.md#reachability) but neither SNMP nor SSH. It is up, so look at what changed on it: the SNMP community or SNMPv3 user, the SNMP and SSH access lists, or a firewall between NerdPoll and the device. **TCP** on its page lists the ports that answered. If only `refused` answers appear and the device may be down, a firewall in the path may be rejecting for it.
 
 ### Scan messages
 

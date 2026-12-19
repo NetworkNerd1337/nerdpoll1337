@@ -93,6 +93,7 @@ const STATUS_CLASS: Record<string, string> = {
   running: "pill-accent",
   queued: "pill-accent",
   unreachable: "pill-bad",
+  reachable: "pill-warn",
   failed: "pill-bad",
   cancelled: "pill-warn",
   partial: "pill-warn",
@@ -103,12 +104,18 @@ const STATUS_CLASS: Record<string, string> = {
   dormant: "pill-warn",
 };
 
-export function StatusPill({ status }: { status: ScanStatus | "up" | "unreachable" | string }) {
+/** Words for a status whose API value would not say enough on its own. */
+const STATUS_LABEL: Record<string, string> = {
+  // A device that answers TCP on a management port but neither SNMP nor SSH.
+  reachable: "no management access",
+};
+
+export function StatusPill({ status }: { status: ScanStatus | "up" | "reachable" | "unreachable" | string }) {
   if (!status) return <span className="muted">—</span>;
   return (
     <span className={`pill ${STATUS_CLASS[status] ?? ""}`}>
       <span className="dot" aria-hidden="true" />
-      {status}
+      {STATUS_LABEL[status] ?? status}
     </span>
   );
 }

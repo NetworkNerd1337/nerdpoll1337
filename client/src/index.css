@@ -656,7 +656,7 @@ legend {
 
 .stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 0.85rem;
   margin-bottom: 1rem;
 }
@@ -688,6 +688,10 @@ legend {
 
 .stat.bad strong {
   color: var(--danger);
+}
+
+.stat.warn strong {
+  color: var(--warn);
 }
 
 .table-wrap {

@@ -131,7 +131,10 @@ export type Device = {
   serial: string;
   role: string;
   site: string;
-  status: "up" | "unreachable";
+  /** reachable: answers TCP on a management port but neither SNMP nor SSH, shown as "no management access". */
+  status: "up" | "reachable" | "unreachable";
+  /** With status reachable: what answered, such as "22 open, 443 refused". */
+  tcpAnswer: string;
   snmpVersion: string;
   snmpCredentialName: string;
   polledVia: "snmp" | "ssh" | "aws" | "azure" | "gcp";
@@ -258,6 +261,7 @@ export type Dashboard = {
   devices: {
     total: number;
     up: number;
+    reachable: number;
     unreachable: number;
     newLast24h: number;
     vendors: { vendor: string; count: number }[];

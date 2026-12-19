@@ -443,4 +443,62 @@ ALTER TABLE interfaces ADD COLUMN trunk_vlans TEXT;
 ALTER TABLE routing_peers ADD COLUMN local_id TEXT NOT NULL DEFAULT '';
 `,
   },
+  {
+    id: 11,
+    name: "Reachable devices with no management access",
+    rebuild: true,
+    sql: `
+-- status 'reachable': the device answers TCP on a management port (22, 443, 830) but neither SNMP nor SSH.
+-- tcp_answer keeps what answered, such as '22 open, 443 refused'.
+CREATE TABLE new_devices (
+  id INTEGER PRIMARY KEY,
+  network_id INTEGER REFERENCES networks (id) ON DELETE SET NULL,
+  management_ip TEXT NOT NULL DEFAULT '',
+  hostname TEXT NOT NULL DEFAULT '',
+  sys_name TEXT NOT NULL DEFAULT '',
+  sys_descr TEXT NOT NULL DEFAULT '',
+  sys_object_id TEXT NOT NULL DEFAULT '',
+  sys_object_name TEXT NOT NULL DEFAULT '',
+  sys_location TEXT NOT NULL DEFAULT '',
+  sys_contact TEXT NOT NULL DEFAULT '',
+  uptime_seconds INTEGER,
+  vendor TEXT NOT NULL DEFAULT '',
+  platform TEXT NOT NULL DEFAULT '',
+  os_version TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  serial TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL DEFAULT '',
+  site TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'up' CHECK (status IN ('up', 'reachable', 'unreachable')),
+  snmp_credential_id INTEGER REFERENCES credentials (id) ON DELETE SET NULL,
+  ssh_credential_id INTEGER REFERENCES credentials (id) ON DELETE SET NULL,
+  snmp_version TEXT NOT NULL DEFAULT '',
+  ssh_host_key TEXT NOT NULL DEFAULT '',
+  first_seen_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL,
+  last_polled_at TEXT NOT NULL,
+  last_scan_run_id INTEGER,
+  polled_via TEXT NOT NULL DEFAULT 'snmp' CHECK (polled_via IN ('snmp', 'ssh', 'aws', 'azure', 'gcp')),
+  cloud_resource_id TEXT NOT NULL DEFAULT '',
+  cloud_account TEXT NOT NULL DEFAULT '',
+  cloud_region TEXT NOT NULL DEFAULT '',
+  cloud_details TEXT NOT NULL DEFAULT '{}',
+  tcp_answer TEXT NOT NULL DEFAULT ''
+);
+INSERT INTO new_devices (id, network_id, management_ip, hostname, sys_name, sys_descr, sys_object_id, sys_object_name, sys_location, sys_contact,
+  uptime_seconds, vendor, platform, os_version, model, serial, role, site, status, snmp_credential_id, ssh_credential_id, snmp_version,
+  ssh_host_key, first_seen_at, last_seen_at, last_polled_at, last_scan_run_id, polled_via, cloud_resource_id, cloud_account, cloud_region,
+  cloud_details)
+SELECT id, network_id, management_ip, hostname, sys_name, sys_descr, sys_object_id, sys_object_name, sys_location, sys_contact,
+  uptime_seconds, vendor, platform, os_version, model, serial, role, site, status, snmp_credential_id, ssh_credential_id, snmp_version,
+  ssh_host_key, first_seen_at, last_seen_at, last_polled_at, last_scan_run_id, polled_via, cloud_resource_id, cloud_account, cloud_region,
+  cloud_details FROM devices;
+DROP TABLE devices;
+ALTER TABLE new_devices RENAME TO devices;
+CREATE INDEX devices_network ON devices (network_id);
+CREATE INDEX devices_sys_name ON devices (sys_name COLLATE NOCASE);
+CREATE UNIQUE INDEX devices_management_ip ON devices (management_ip) WHERE polled_via IN ('snmp', 'ssh');
+CREATE UNIQUE INDEX devices_cloud_resource ON devices (cloud_resource_id) WHERE cloud_resource_id <> '';
+`,
+  },
 ];

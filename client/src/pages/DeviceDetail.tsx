@@ -172,6 +172,15 @@ export function DeviceDetailPage() {
             </dd>
             <dt>Last polled</dt>
             <dd>{dateTime(device.lastPolledAt)}</dd>
+            {device.status === "reachable" ? (
+              <>
+                <dt>TCP</dt>
+                <dd>
+                  Answers on {device.tcpAnswer || "a management port"}, but neither SNMP nor SSH answered. Check the credentials and the device&apos;s access
+                  lists.
+                </dd>
+              </>
+            ) : null}
             {isCloud ? null : (
               <>
                 <dt>SSH host key</dt>

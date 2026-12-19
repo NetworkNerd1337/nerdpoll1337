@@ -95,7 +95,7 @@ What is built is shown to work before anything is added.
 
 ## The acceptance lab
 
-`npm run lab --prefix server` runs the real app with synthetic devices behind the SNMP and SSH seams, a fake AWS account behind the AWS seam, a fake Azure tenant behind the Azure seam, a fake GCP service account behind the GCP seam, and a fake NerdGram, on `127.0.0.1:8795` and `8796`. It sends nothing on the network. Silent addresses wait out the SNMP timeout, as on a real network, so a scan of a `/24` takes about 15 seconds: long enough to watch it and cancel it. Build the client first (`npm run build --prefix client`). The sign-in, community, targets, and NerdGram tokens are in [The lab](acceptance.md#the-lab). The browser suite starts its own lab.
+`npm run lab --prefix server` runs the real app with synthetic devices behind the SNMP, SSH, and TCP probe seams, a fake AWS account behind the AWS seam, a fake Azure tenant behind the Azure seam, a fake GCP service account behind the GCP seam, and a fake NerdGram, on `127.0.0.1:8795` and `8796`. It sends nothing on the network. Silent addresses wait out the SNMP timeout, as on a real network, so a scan of a `/24` takes about 15 seconds: long enough to watch it and cancel it. Build the client first (`npm run build --prefix client`). The sign-in, community, targets, and NerdGram tokens are in [The lab](acceptance.md#the-lab). The browser suite starts its own lab.
 
 ## Continuous integration
 

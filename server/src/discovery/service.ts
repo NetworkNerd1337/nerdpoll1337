@@ -22,6 +22,7 @@ import { collectDevice, collectSystem, type DeviceSnapshot, type NeighborSnapsho
 import { canonicalIp, ipFamily, isLocalOnly, normalizeMac } from "./ip.js";
 import { parseCdpDetail } from "./neighborText.js";
 import type { Resolver } from "./resolve.js";
+import { probeManagementPorts, type TcpProbe } from "./tcp.js";
 import { SnmpTimeoutError, type SnmpClientFactory, type SnmpCredential } from "./snmp.js";
 import { HostKeyMismatchError, isUnreachable, type SshCredential, type SshRunner } from "./ssh.js";
 import { neighborCommands, parseNeighbors, pollCommands, profileFor, snapshotFromSsh, VERSION_PROBES, type SshProfile } from "./sshProfiles.js";
@@ -43,6 +44,7 @@ export type DiscoveryDeps = {
   snmpFactory: SnmpClientFactory;
   sshRunner: SshRunner;
   resolver: Resolver;
+  tcpProbe: TcpProbe;
   /** Opens the AWS API for a credential. */
   awsApi: AwsApiFactory;
   /** Opens Azure Resource Graph for a credential. */
@@ -192,6 +194,8 @@ export class DiscoveryService {
     const queued = new Set(queue.map((item) => item.host));
     const probed = new Set<string>();
     const answered = new Set<number>();
+    // Addresses that answered neither SNMP nor SSH but answer TCP, with what answered ("22 open, 443 refused").
+    const tcpAnswers = new Map<string, string>();
     const names = new Map<string, Promise<string[]>>();
     const resolve = (name: string) => {
       const key = name.toLowerCase();
@@ -292,7 +296,14 @@ export class DiscoveryService {
       for (const address of addresses) {
         probed.add(address);
         const found = await this.pollHost(address, network, snmpCredentials, sshDiscovery ? sshCredentials : [], sshCredentials, options, crawl, log);
-        if (!found) continue;
+        if (!found) {
+          // Down, or up with SNMP and SSH blocked? A TCP answer on a management port says up.
+          if (!scan.cancelled && !this.#stopped) {
+            const answer = await probeManagementPorts(this.deps.tcpProbe, address);
+            if (answer) tcpAnswers.set(address, answer);
+          }
+          continue;
+        }
         const { snapshot, identity } = found;
         if (crawl) await recoverAddresses(address, snapshot);
         const existing = this.deps.devices.match(snapshot);
@@ -353,8 +364,22 @@ export class DiscoveryService {
     }
 
     if (!scan.cancelled) {
-      const lost = this.deps.devices.markUnreachable(network.id, probed, answered);
+      const silent = this.deps.devices.markSilent(network.id, probed, answered, tcpAnswers);
+      for (const device of silent.reachable) {
+        log(`${device.ip}: ${device.name} answered neither SNMP nor SSH, but answers TCP (${device.answer}); marked no management access.`);
+      }
+      const lost = silent.unreachable;
       if (lost > 0) log(`${lost} known device${lost === 1 ? "" : "s"} did not answer and ${lost === 1 ? "is" : "are"} marked unreachable.`);
+      const known = new Set(silent.reachable.map((device) => device.ip));
+      const others = [...tcpAnswers].filter(([ip]) => !known.has(ip)).map(([ip, answer]) => `${ip} (${answer})`);
+      if (others.length > 0) {
+        const shown = others.slice(0, TCP_ONLY_LISTED);
+        const more = others.length > shown.length ? `, and ${others.length - shown.length} more` : "";
+        log(
+          `${count(others.length, "address", "addresses")} answer${others.length === 1 ? "s" : ""} TCP but neither SNMP nor SSH, so NerdPoll cannot read ${others.length === 1 ? "it" : "them"}: ` +
+            `${shown.join(", ")}${more}. If one is a network device, check its credentials and access lists.`,
+        );
+      }
     }
     progress(true);
     log(`Done: ${devicesFound} device${devicesFound === 1 ? "" : "s"} answered, ${devicesNew} new.`);
@@ -826,6 +851,9 @@ async function readGcpProject(api: GcpApi, project: string, lists: GcpList[]): P
   }
   return { project, items, routerStatus };
 }
+
+/** How many addresses that answer only TCP the scan log names; it counts the rest. */
+const TCP_ONLY_LISTED = 20;
 
 function count(n: number, noun: string, plural = `${noun}s`): string {
   return `${n} ${n === 1 ? noun : plural}`;

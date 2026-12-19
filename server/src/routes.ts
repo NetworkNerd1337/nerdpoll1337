@@ -230,7 +230,7 @@ export function scanRoutes(ctx: AppContext): Router {
 
 const DeviceQuery = PageQuery.extend({
   search: z.string().trim().max(200).optional(),
-  status: z.enum(["up", "unreachable"]).optional(),
+  status: z.enum(["up", "reachable", "unreachable"]).optional(),
   networkId: z.coerce.number().int().positive().optional(),
   vendor: z.string().trim().max(100).optional(),
   sort: z.enum(["name", "ip", "vendor", "platform", "model", "status", "lastSeen", "network"]).optional(),

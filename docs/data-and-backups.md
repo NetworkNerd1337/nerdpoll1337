@@ -181,7 +181,7 @@ The data folder is the same for a Node.js install and Docker, so moving between 
 | Data | Kept |
 | --- | --- |
 | Scan history | The newest runs per network, 50 by default. Older runs are removed after each scan. Change it in **Settings & NerdGram**, from 5 to 1,000. |
-| Devices, interfaces, neighbors | Until you delete the device. A device that stops answering is marked **unreachable**, not removed. Deleting a network keeps its devices, without a network. |
+| Devices, interfaces, neighbors | Until you delete the device. A device that stops answering is marked **unreachable** (or **no management access** when it still answers TCP), not removed. Deleting a network keeps its devices, without a network. |
 | Audit log | Forever. NerdPoll never prunes it. |
 | Sessions | Until they expire (idle and maximum age), the user signs out, or they are revoked. |
 | Users, credentials, networks, MIBs, NerdGram connections | Until an administrator deletes them. Deleted rows are overwritten in the database (`secure_delete`). |
