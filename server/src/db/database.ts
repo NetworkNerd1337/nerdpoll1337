@@ -5,6 +5,20 @@ import { MIGRATIONS } from "./migrations.js";
 
 export type Params = Record<string, SQLInputValue> | SQLInputValue[];
 
+/** The newest migration this build knows. */
+export const LATEST_MIGRATION = Math.max(...MIGRATIONS.map((migration) => migration.id));
+
+/** The database was changed by a newer NerdPoll, so this one must not run on it. */
+export class NewerDatabaseError extends Error {
+  constructor(readonly applied: number) {
+    super(
+      `This database was changed by a newer NerdPoll (migration ${applied}; this version knows up to ${LATEST_MIGRATION}), so this version does not start on it. ` +
+        "Start the newer version, or restore the backup made before the upgrade.",
+    );
+    this.name = "NewerDatabaseError";
+  }
+}
+
 /**
  * A thin, typed wrapper over node:sqlite (built into Node).
  * No native add-on and no ORM. Every query is parameterized.
@@ -29,6 +43,13 @@ export class Database {
     const applied = new Set(
       (this.raw.prepare("SELECT id FROM schema_migrations").all() as { id: number }[]).map((row) => row.id),
     );
+    // An older build does not know what a newer one's migrations changed, so its
+    // queries and writes could damage the data. Rolling back means restoring a backup.
+    const newest = Math.max(0, ...applied);
+    if (newest > LATEST_MIGRATION) {
+      this.raw.close();
+      throw new NewerDatabaseError(newest);
+    }
     for (const migration of MIGRATIONS) {
       if (applied.has(migration.id)) continue;
       // A migration that rebuilds a table (to change a CHECK or UNIQUE constraint)

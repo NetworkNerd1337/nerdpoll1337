@@ -31,6 +31,7 @@ Every feature NerdPoll has today, how to check it in the web app, and which auto
 - [Metrics](#metrics)
 - [Encryption key rotation](#encryption-key-rotation)
 - [Backups](#backups)
+- [Upgrades](#upgrades)
 - [Viewers](#viewers)
 - [Every page](#every-page)
 - [See also](#see-also)
@@ -359,6 +360,15 @@ Bearer tokens for scripts: see [API tokens](api.md#api-tokens). The rows sign in
 | --- | --- | --- |
 | K11 | `backup` beside the running server exits 0 with `Wrote backups/nerdpoll-<UTC time>.db in the data folder, and checked it:`, `Integrity check: ok.`, `Schema: migration 18, the current one.`, and `Secrets: 4 stored secrets decrypt with the current key.`; the file is mode 600 and the output never shows the key. `verify-backup` of it says `The backup is good.`, and says the same when the backup comes on standard input (`verify-backup -`). A copy with its pages overwritten fails with `It is damaged; use another backup.` The audit log has `backup.create` with no user, the file name, and `4 stored secrets; checked with the current key`. | `backup.test.ts` copies a running NerdPoll into a standalone 0600 file in backups/, checks it, and records it; passes a good backup, read from a file or from input, and never changes it; fails a damaged file, a file that is not a NerdPoll backup, and one from a newer NerdPoll |
 | K12 | With NerdPoll stopped, an empty data folder gets the key; `verify-backup` of the backup passes there, and the backup becomes its `nerdpoll.db`. NerdPoll starts on it; the admin signs in with an authenticator code; NerdGram **Test** and **Send test** on `Backup alerts` work. A webhook endpoint added after the backup is not there, and neither is the backup's own `backup.create` entry. | `backup.test.ts` copies a running NerdPoll into a standalone 0600 file in backups/, checks it, and records it; fails under another key, says how to check a backup from before a rotation, and lists values it cannot read |
+
+## Upgrades
+
+[Upgrading](upgrading.md). These rows start a NerdPoll of their own, as the [Backups](#backups) rows do, on a data folder the first build left: its key file and a database at migration 1, with the first build's stored formats.
+
+| ID | Check | Server test |
+| --- | --- | --- |
+| K15 | `verify-backup` of a copy of the old database says `Schema: migration 1, from an older NerdPoll. The 17 newer migrations NerdPoll applies when it starts on it apply cleanly.` and `Secrets: 3 stored secrets decrypt with the current key.` NerdPoll starts on it; the admin signs in with the old password and authenticator code. **Devices** lists the 2 devices of `Old HQ`; `old-core` shows its model, 2 interfaces with `192.0.2.1/24`, and a neighbor that links to `old-dist`. **Credentials** lists `Old community` as `SNMP v2c`; NerdGram **Test** on `Old NerdGram` says `Connected as token "lab" with read-write scope.`; the audit log has the old `network.create` entry. | `upgrade.test.ts` upgrades a first-build database to the current schema with every row, value, and secret, and the app works on it; leaves the database as it was before a migration that fails |
+| K16 | Once a newer NerdPoll has changed the database, NerdPoll exits 1 at start with `This database was changed by a newer NerdPoll (migration <n>; this version knows up to <n-1>), so this version does not start on it. Start the newer version, or restore the backup made before the upgrade.` The database is unchanged and holds no server presence. With the database as it was before, it starts and the admin signs in. | `upgrade.test.ts` refuses to start on a database a newer NerdPoll has changed, and changes nothing |
 
 ## Viewers
 

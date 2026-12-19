@@ -17,8 +17,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { backup as sqliteBackup, DatabaseSync } from "node:sqlite";
-import { Database } from "../db/database.js";
-import { MIGRATIONS } from "../db/migrations.js";
+import { Database, LATEST_MIGRATION } from "../db/database.js";
 import { errorSummary } from "../http.js";
 import { countSecrets, describePlaces, keyMatches, unreadableSecrets } from "../security/keys.js";
 import { KEY_FILE, NEW_KEY_FILE, parseKey, SecretBox } from "../security/secretBox.js";
@@ -40,7 +39,6 @@ export class BackupError extends Error {
 }
 
 const SQLITE_HEADER = Buffer.from("SQLite format 3\0", "latin1");
-const LATEST_MIGRATION = Math.max(...MIGRATIONS.map((migration) => migration.id));
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** The key the server would use, without creating one: NERDPOLL_SECRET_KEY, or secret.key in the data folder. */
