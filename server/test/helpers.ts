@@ -7,7 +7,7 @@ import { loadConfig } from "../src/config.js";
 import { createContext, type AppContext } from "../src/context.js";
 import { openDataDatabase } from "../src/db/database.js";
 import { OID } from "../src/discovery/collect.js";
-import { ipv6ToBigInt } from "../src/discovery/ip.js";
+import { ipv4ToInt, ipv6ToBigInt } from "../src/discovery/ip.js";
 import type { SnmpClient, SnmpClientFactory, SnmpValue, SnmpVarbind } from "../src/discovery/snmp.js";
 import { SnmpTimeoutError } from "../src/discovery/snmp.js";
 import { tableResolver, type Resolver } from "../src/discovery/resolve.js";
@@ -63,6 +63,12 @@ export function syntheticDevice(spec: {
   bgp?: { remote: string; as: number; state?: number; local?: string; id?: string }[];
   /** state 8 is full. */
   ospf?: { address: string; routerId: string; state?: number }[];
+  /** OSPFV3-MIB neighbors on an interface, by router ID, at a link-local address. state 8 is full. */
+  ospfv3?: { ifIndex: number; routerId: string; address?: string; state?: number }[];
+  /** Sessions in a vendor's BGP peer table (CISCO-BGP4-MIB, BGP4-V2-MIB-JUNIPER, ARISTA-BGP4V2-MIB). instance is the routing instance (Juniper, Arista). */
+  vendorBgp?: { mib: "cisco" | "juniper" | "arista"; remote: string; as: number; state?: number; local?: string; id?: string; localId?: string; instance?: number }[];
+  /** The device's own router IDs: ospfRouterId, ospfv3RouterId, bgpIdentifier. */
+  routerIds?: { ospf?: string; ospfv3?: string; bgp?: string };
   model?: string;
   serial?: string;
   /** VLANs and switch ports, reported in Q-BRIDGE-MIB (the default) or in CISCO-VTP-MIB and CISCO-VLAN-MEMBERSHIP-MIB ("cisco"). trunk undefined is every VLAN. */
@@ -129,6 +135,43 @@ export function syntheticDevice(spec: {
     values.set(`${OID.ospfNbrRtrId}.${neighbor.address}.0`, ipBytes(neighbor.routerId));
     values.set(`${OID.ospfNbrState}.${neighbor.address}.0`, neighbor.state ?? 8);
   }
+  for (const neighbor of spec.ospfv3 ?? []) {
+    const key = `${neighbor.ifIndex}.0.${ipv4ToInt(neighbor.routerId)}`;
+    values.set(`${OID.ospfv3NbrState}.${key}`, neighbor.state ?? 8);
+    if (neighbor.address) values.set(`${OID.ospfv3NbrAddress}.${key}`, ipBytes(neighbor.address));
+  }
+  const inet = (ip: string) => {
+    const bytes = [...ipBytes(ip)];
+    return `${ip.includes(":") ? 2 : 1}.${bytes.length}.${bytes.join(".")}`;
+  };
+  for (const peer of spec.vendorBgp ?? []) {
+    const local = peer.local ?? (peer.remote.includes(":") ? "::" : "0.0.0.0");
+    const id = ipBytes(peer.id ?? (peer.remote.includes(":") ? "0.0.0.0" : peer.remote));
+    if (peer.mib === "cisco") {
+      const key = inet(peer.remote);
+      values.set(`${OID.cbgpPeer2State}.${key}`, peer.state ?? 6);
+      values.set(`${OID.cbgpPeer2LocalAddr}.${key}`, ipBytes(local));
+      values.set(`${OID.cbgpPeer2RemoteAs}.${key}`, peer.as);
+      values.set(`${OID.cbgpPeer2RemoteIdentifier}.${key}`, id);
+      if (peer.localId) values.set(`${OID.cbgpPeer2LocalIdentifier}.${key}`, ipBytes(peer.localId));
+    } else if (peer.mib === "juniper") {
+      const key = `${peer.instance ?? 0}.${inet(local)}.${inet(peer.remote)}`;
+      values.set(`${OID.jnxBgpM2PeerState}.${key}`, peer.state ?? 6);
+      values.set(`${OID.jnxBgpM2PeerLocalAddr}.${key}`, ipBytes(local));
+      values.set(`${OID.jnxBgpM2PeerRemoteAs}.${key}`, peer.as);
+      values.set(`${OID.jnxBgpM2PeerIdentifier}.${key}`, id);
+    } else {
+      const key = `${peer.instance ?? 1}.${inet(peer.remote)}`;
+      values.set(`${OID.aristaBgp4V2PeerState}.${key}`, peer.state ?? 6);
+      values.set(`${OID.aristaBgp4V2PeerLocalAddr}.${key}`, ipBytes(local));
+      values.set(`${OID.aristaBgp4V2PeerRemoteAs}.${key}`, peer.as);
+      values.set(`${OID.aristaBgp4V2PeerRemoteIdentifier}.${key}`, id);
+      if (peer.localId) values.set(`${OID.aristaBgp4V2PeerLocalIdentifier}.${key}`, ipBytes(peer.localId));
+    }
+  }
+  if (spec.routerIds?.ospf) values.set(OID.ospfRouterId, ipBytes(spec.routerIds.ospf));
+  if (spec.routerIds?.ospfv3) values.set(OID.ospfv3RouterId, ipv4ToInt(spec.routerIds.ospfv3)!);
+  if (spec.routerIds?.bgp) values.set(OID.bgpIdentifier, ipBytes(spec.routerIds.bgp));
   (spec.lldp ?? []).forEach((neighbor, i) => {
     const key = `0.${neighbor.localPort}.${i + 1}`;
     values.set(`${OID.lldpRemChassisIdSubtype}.${key}`, 4);

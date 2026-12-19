@@ -26,6 +26,7 @@ Administrators set up credentials and networks. Everyone can browse the results.
   - [Port-channels](#port-channels)
   - [VRFs](#vrfs)
   - [VLANs](#vlans)
+  - [IPv6 routing peers](#ipv6-routing-peers)
 - [Vendor and platform](#vendor-and-platform)
 - [MIBs](#mibs)
 - [The inventory](#the-inventory)
@@ -39,7 +40,7 @@ NerdPoll only reads. Give it accounts that can only read.
 - **LLDP or CDP** turned on, if you want links between devices. Many devices expose neighbors over SNMP (LLDP-MIB, CISCO-CDP-MIB). If yours do not, NerdPoll can read them over SSH.
 - **SSH (optional)**: an account that can run read-only `show` (or, on Huawei and H3C, `display`) commands, and nothing else if the platform allows it. See [Command sets](#command-sets) for the commands each platform gets.
 - **ARP** (optional): for a neighbor that reports no management address, NerdPoll looks up its MAC in the polling device's ARP table (IP-MIB `ipNetToMediaTable` over SNMP). Include IP-MIB in the read view.
-- **OSPF and BGP** (optional): to see routing neighbors and draw routed links, include OSPF-MIB and BGP4-MIB in the read view.
+- **OSPF and BGP** (optional): to see routing neighbors and draw routed links, include OSPF-MIB and BGP4-MIB in the read view. For OSPFv3 and IPv6 BGP sessions, include OSPFV3-MIB and your vendor's BGP MIB too: CISCO-BGP4-MIB, BGP4-V2-MIB-JUNIPER, or ARISTA-BGP4V2-MIB. See [IPv6 routing peers](#ipv6-routing-peers).
 - **Firewalls**: allow UDP 161 from NerdPoll to the devices, and TCP 22 if you use SSH.
 
 ## 1. Add credentials
@@ -143,10 +144,10 @@ Every command is read-only. NerdPoll picks the set from the platform name.
 
 | Platform | Identity | Interfaces | Port-channels | VRFs | VLANs | Neighbors | ARP | OSPF | BGP |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Cisco IOS and IOS-XE | `show version` | `show interfaces` | `show etherchannel summary` | `show ip vrf interfaces` | `show vlan brief`, `show interfaces trunk` | `show cdp neighbors detail`, `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbor` | `show ip bgp summary` |
-| Cisco NX-OS | `show version` | `show interface` | `show port-channel summary` | `show vrf interface` | `show vlan brief`, `show interface trunk` | `show cdp neighbors detail`, `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbors` | `show ip bgp summary vrf all` |
-| Arista EOS | `show version`, `show hostname` | `show interfaces` | `show port-channel` | `show vrf` | `show vlan brief`, `show interfaces trunk` | `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbor` | `show ip bgp summary vrf all` |
-| Juniper Junos | `show version`, `show chassis hardware` | `show interfaces terse` | `show lacp interfaces` (and `aenet` units in `show interfaces terse`) | `show route instance detail` | `show vlans extensive` | `show lldp neighbors` | `show arp no-resolve` | `show ospf neighbor` | `show bgp summary` |
+| Cisco IOS and IOS-XE | `show version` | `show interfaces` | `show etherchannel summary` | `show ip vrf interfaces` | `show vlan brief`, `show interfaces trunk` | `show cdp neighbors detail`, `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbor`, `show ipv6 ospf neighbor` | `show ip bgp summary`, `show bgp ipv6 unicast summary` |
+| Cisco NX-OS | `show version` | `show interface` | `show port-channel summary` | `show vrf interface` | `show vlan brief`, `show interface trunk` | `show cdp neighbors detail`, `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbors`, `show ospfv3 neighbors vrf all` | `show ip bgp summary vrf all`, `show bgp ipv6 unicast summary vrf all` |
+| Arista EOS | `show version`, `show hostname` | `show interfaces` | `show port-channel` | `show vrf` | `show vlan brief`, `show interfaces trunk` | `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbor`, `show ipv6 ospf neighbor` | `show ip bgp summary vrf all`, `show ipv6 bgp summary vrf all` |
+| Juniper Junos | `show version`, `show chassis hardware` | `show interfaces terse` | `show lacp interfaces` (and `aenet` units in `show interfaces terse`) | `show route instance detail` | `show vlans extensive` | `show lldp neighbors` | `show arp no-resolve` | `show ospf neighbor`, `show ospf3 neighbor` | `show bgp summary` (IPv4 and IPv6) |
 | Huawei VRP | `display version`, `display current-configuration \| include sysname` | `display ip interface brief` | `display eth-trunk` | `display ip vpn-instance verbose` | `display vlan` | `display lldp neighbor` | `display arp` | — | — |
 | H3C and HPE Comware | `display version`, `display current-configuration \| include sysname` | `display ip interface brief` | — | — | — | `display lldp neighbor-information verbose` | `display arp` | — | — |
 | Any other platform | `show version` | — | — | — | — | `show cdp neighbors detail`, `show lldp neighbors detail` | — | — | — |
@@ -194,7 +195,7 @@ NerdPoll checks for due networks every 30 seconds. A due network that is already
 3. With the first credential that answers, NerdPoll reads the system group, the interface, address, and ENTITY tables, the LLDP and CDP neighbor tables, and the OSPF and BGP neighbor tables (and the ARP table when the crawl is on). A table that times out is skipped, and the rest is kept. When no SNMP credential answers and [SSH discovery](#ssh-discovery) is on, NerdPoll tries SSH instead.
 4. If the network asks for it, SSH adds CDP and LLDP neighbors.
 5. NerdPoll matches the answer to a device it already knows: by address, else by serial number and sysObjectID, else by sysName and sysObjectID (unless the name is a factory default such as `switch` or `router`). A device read over SSH alone has no sysObjectID, so it matches by address, then serial number, then name. A device that answers on two addresses in one scan is stored once, and the log says `same device as`.
-6. With the crawl on, neighbors that report no management address are looked up in the ARP table and in DNS, and neighbors and routing peers inside the crawl scope join the queue. Neighbors outside it, or excluded, are named in the log and skipped.
+6. With the crawl on, neighbors that report no management address are looked up in the ARP table and in DNS, and neighbors and routing peers inside the crawl scope join the queue (never a link-local IPv6 address). Neighbors outside it, or excluded, are named in the log and skipped.
 7. When every address is done, each known device of this network whose address was probed and that did not answer is marked **unreachable**. It keeps its last data. A device whose address is no longer in the targets is left as it was.
 8. If a NerdGram connection sends after each scan, the network's diagram is sent. See [Sending diagrams to NerdGram](nerdgram.md).
 
@@ -215,8 +216,9 @@ For each device that answers SNMP:
 | IPv6 addresses and prefixes | IP-MIB `ipAddressTable` (loopback and link-local addresses are left out) |
 | Neighbors | LLDP-MIB and CISCO-CDP-MIB, with IPv4 or IPv6 management addresses, plus SSH when the network asks for it |
 | ARP table, when the crawl is on | IP-MIB `ipNetToMediaTable` |
-| OSPF neighbors | OSPF-MIB `ospfNbrTable` (the default routing table only) |
-| BGP peers and the local AS | BGP4-MIB `bgpPeerTable` and `bgpLocalAs` (the default routing table only) |
+| OSPF neighbors | OSPF-MIB `ospfNbrTable`, and OSPFV3-MIB (RFC 5643) `ospfv3NbrTable` for OSPFv3 (the default routing table only) |
+| BGP peers and the local AS | BGP4-MIB `bgpPeerTable` and `bgpLocalAs`, and for IPv6 sessions CISCO-BGP4-MIB `cbgpPeer2Table`, BGP4-V2-MIB-JUNIPER `jnxBgpM2PeerTable`, or ARISTA-BGP4V2-MIB `aristaBgp4V2PeerTable` (the default routing table only) |
+| The device's own router IDs | OSPF-MIB `ospfRouterId`, OSPFV3-MIB `ospfv3RouterId`, BGP4-MIB `bgpIdentifier`, and the local identifier in the Cisco and Arista BGP tables |
 | Model and serial number | ENTITY-MIB |
 
 Every read is a GET or a walk. NerdPoll never sets an SNMP value, and over SSH it runs only the read-only commands in [Command sets](#command-sets).
@@ -229,7 +231,7 @@ A device's page lists its **Links**: the lines NerdGram draws for it. They come 
 | --- | --- | --- |
 | Cloud | What a cloud provider's API says is attached: a subnet to its gateway or endpoint, a VPC to its transit gateway, a VPN tunnel to the customer gateway, a peering, a Direct Connect interface. See [Links](cloud.md#links). | Solid. |
 | CDP and LLDP | A neighbor the device reported. Neighbors on the member ports of a port-channel make one link between the two port-channels, labeled `LAG, <n> members`; see [Port-channels](#port-channels). | Solid. |
-| OSPF and BGP | An OSPF neighbor in the Full or 2-Way state, or an established BGP peer, labeled `OSPF` or `BGP AS <number>`. A neighbor NerdPoll did not poll is added as a device named by its address, except a cloud gateway's or router's BGP peer, which is drawn through its VPN tunnel or circuit instead. A BGP session between a polled router and a cloud gateway is drawn between them: see [Hybrid links](cloud.md#hybrid-links). | Dashed (inferred). |
+| OSPF and BGP | An OSPF neighbor in the Full or 2-Way state, or an established BGP peer, labeled `OSPF`, `OSPFv3` (OSPF over IPv6), or `BGP AS <number>`. A neighbor with no address to go by, such as an OSPFv3 neighbor at a link-local address, ends on the router with its router ID: see [IPv6 routing peers](#ipv6-routing-peers). A neighbor NerdPoll did not poll is added as a device named by its address (or its router ID, for one with no usable address), except a cloud gateway's or router's BGP peer, which is drawn through its VPN tunnel or circuit instead. A BGP session between a polled router and a cloud gateway is drawn between them: see [Hybrid links](cloud.md#hybrid-links). | Dashed (inferred). |
 | Shared subnet | Two polled devices with addresses in the same point-to-point subnet (IPv4 `/29` to `/31`, IPv6 `/112` to `/127`) and no one else in it, labeled `subnet <block>`, or `subnet <block>, VRF <name>` when both ends are in that VRF. Two different VRFs never make a link: see [VRFs](#vrfs). | Dashed (inferred). |
 
 ![A router's links on its page: two LLDP links, and inferred BGP, OSPF, and shared-subnet links with their labels.](images/device-links.png)
@@ -273,6 +275,18 @@ NerdPoll reads each switch's VLANs, with their names, and each switch port's VLA
 - **In NerdGram**: each interface NerdPoll sends carries `switchportMode`, `accessVlan`, `trunkVlans` (left out for all VLANs), and `nativeVlan`, and the document carries one `vlans` list of IDs and names. NerdGram writes the VLAN line of a link's label from these, so NerdPoll does not put VLANs in its own labels. Where two switches give one VLAN ID different names, the name from the device that sorts first by name is sent.
 
 A port-channel's VLANs are the port-channel's own; on a switch that reports them only on the members, each member has them. NerdPoll does not group devices by VLAN: that is a later step.
+
+### IPv6 routing peers
+
+BGP4-MIB describes only IPv4 sessions, and OSPF-MIB only OSPFv2. NerdPoll also reads IPv6 BGP sessions and OSPFv3 neighbors, and the device's own router ID for each session, so routers that peer over IPv6 are linked too.
+
+- **BGP over SNMP**: from the vendor's own BGP peer table, which lists IPv4 and IPv6 sessions: Cisco CISCO-BGP4-MIB `cbgpPeer2Table`, Juniper BGP4-V2-MIB-JUNIPER `jnxBgpM2PeerTable`, and Arista ARISTA-BGP4V2-MIB `aristaBgp4V2PeerTable`. A session that BGP4-MIB lists too is taken once, from the vendor table. The Juniper and Arista tables number each routing instance without naming it: NerdPoll reads the lowest-numbered one, the default (master) instance, and sessions in other instances only over SSH. CISCO-BGP4-MIB is read for the default table only.
+- **OSPFv3 over SNMP**: OSPFV3-MIB (RFC 5643) `ospfv3NbrTable`, the standard MIB. Its index names the interface and the neighbor's router ID; its address is the neighbor's link-local one. Older Cisco IOS releases that implement only the pre-standard CISCO-OSPFv3-MIB draft are not read.
+- **Over SSH**, on devices polled over SSH alone: IOS reads `show ipv6 ospf neighbor` and `show bgp ipv6 unicast summary`, NX-OS `show ospfv3 neighbors vrf all` and `show bgp ipv6 unicast summary vrf all`, EOS `show ipv6 ospf neighbor` and `show ipv6 bgp summary vrf all`, and Junos `show ospf3 neighbor` (its `show bgp summary` already lists IPv6 sessions). IOS prints a long IPv6 address on a line of its own; NerdPoll joins it to the line under it. IOS and EOS print no OSPFv3 neighbor address, so those neighbors are known by router ID alone. The device's own router ID comes from the `router identifier` line of a BGP summary and the process line of IOS and EOS OSPFv3 output.
+- **The router ID**: each session stores the device's own BGP identifier or OSPF router ID for it (**Own router ID** on the device page; `localId` in the API). Where the device does not say, it is left empty.
+- **Links**: an IPv6 BGP session at a global address ends on the device that holds it, as an IPv4 one does. A session with no address to go by (an OSPFv3 neighbor, or BGP over link-local addresses) is matched by router ID: the far router is the one device whose own sessions report that router ID, or that holds it as an address, such as a loopback; the far interface is that of its one session of the same kind, also with no address, back to one of this device's router IDs. Two devices that claim one router ID, two parallel adjacencies between the same routers, or a far router whose side was not read draw no link. A router NerdPoll did not poll is added as a device named by its router ID, with `OSPFv3 neighbor, router ID <id>` or `BGP peer, AS <n>` as its platform. The link is labeled `OSPFv3` for OSPF over IPv6 and `BGP AS <number>` for BGP.
+- **On the device page**: **Routing peers** names OSPF over IPv6 `OSPFv3`, marks a link-local address `link-local`, and links a neighbor known only by router ID to its router from the **Router ID** column.
+- **The crawl**: an IPv6 BGP peer at a global address inside the crawl scope joins the queue like any other. A link-local address (`fe80::/10`) is never followed: it names an interface on one link, not a place to poll a device.
 
 ## Vendor and platform
 

@@ -80,3 +80,14 @@ export function carriesVlan(port: SwitchportText | null, id: number): boolean {
   if (port.mode === "access") return port.accessVlan === id;
   return port.nativeVlan === id || port.trunkVlans === null || port.trunkVlans.includes(id);
 }
+
+/** A routing peer's protocol as it is spoken of: OSPF over IPv4 (OSPFv2), OSPFv3 (over IPv6, or known by router ID alone), or BGP. */
+export function peerProtocol(peer: { protocol: string; remoteAddress: string }): string {
+  if (peer.protocol !== "ospf") return peer.protocol.toUpperCase();
+  return /^\d{1,3}(\.\d{1,3}){3}$/.test(peer.remoteAddress) ? "OSPF" : "OSPFv3";
+}
+
+/** An IPv6 link-local address (fe80::/10): it names an interface on one link, not a device. */
+export function isLinkLocal(address: string): boolean {
+  return /^fe[89ab][0-9a-f]:/i.test(address);
+}

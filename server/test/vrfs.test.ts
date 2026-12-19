@@ -371,7 +371,7 @@ function port(owner: DeviceRow, name: string, address: string, vrf = ""): Interf
   };
 }
 function bgp(owner: DeviceRow, remote: string, as: number, vrf = ""): RoutingPeerRow {
-  return { id: nextId++, device_id: owner.id, protocol: "bgp", source: "ssh", local_interface: "", local_address: "", remote_address: remote, remote_id: "", remote_as: as, local_as: null, state: "Established", up: 1, vrf };
+  return { id: nextId++, device_id: owner.id, protocol: "bgp", source: "ssh", local_interface: "", local_address: "", remote_address: remote, remote_id: "", local_id: "", remote_as: as, local_as: null, state: "Established", up: 1, vrf };
 }
 const lines = (links: ReturnType<typeof deriveLinks>, devices: DeviceRow[]) => {
   const name = (id: number | null) => devices.find((device) => device.id === id)?.sys_name.split(".")[0] ?? "?";

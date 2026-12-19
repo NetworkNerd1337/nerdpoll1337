@@ -2,7 +2,7 @@ import type { CloudDetails, CloudProvider, CloudResource } from "../cloud/model.
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
 import type { DeviceSnapshot } from "../discovery/collect.js";
-import { isLocalOnly } from "../discovery/ip.js";
+import { ipFamily, isLocalOnly } from "../discovery/ip.js";
 import { compressVlans, mergeVlans } from "../discovery/vlans.js";
 import { httpFail } from "../http.js";
 import type { Identity } from "../mibs/vendors.js";
@@ -118,6 +118,8 @@ export type RoutingPeerRow = {
   local_address: string;
   remote_address: string;
   remote_id: string;
+  /** The device's own BGP identifier or OSPF router ID for the session, or '' when the source does not say. */
+  local_id: string;
   remote_as: number | null;
   /** The cloud side's own AS, for a cloud router's session. NULL for a polled device's peers. */
   local_as: number | null;
@@ -392,9 +394,9 @@ export class DeviceStore {
       this.db.run("DELETE FROM routing_peers WHERE device_id = ?", [id]);
       for (const peer of snapshot.routingPeers ?? []) {
         this.db.run(
-          `INSERT INTO routing_peers (device_id, protocol, source, local_interface, local_address, remote_address, remote_id, remote_as, state, up, vrf)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [id, peer.protocol, peer.source, peer.localInterface, peer.localAddress, peer.remoteAddress, peer.remoteId, peer.remoteAs, peer.state.slice(0, 40), peer.up ? 1 : 0, peer.vrf ?? ""],
+          `INSERT INTO routing_peers (device_id, protocol, source, local_interface, local_address, remote_address, remote_id, local_id, remote_as, state, up, vrf)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [id, peer.protocol, peer.source, peer.localInterface, peer.localAddress, peer.remoteAddress, peer.remoteId, peer.localId ?? "", peer.remoteAs, peer.state.slice(0, 40), peer.up ? 1 : 0, peer.vrf ?? ""],
         );
       }
       return { id, isNew: !existing };
@@ -643,6 +645,20 @@ export class DeviceStore {
     return same.length === 1 ? same[0]! : null;
   }
 
+  /**
+   * The router with a router ID, for a peer with no address of its own to go
+   * by (an OSPFv3 neighbor, or a session over link-local addresses): the one
+   * device whose sessions report that ID as their own, else the device that
+   * holds it as an address (a loopback).
+   */
+  idByRouterId(routerId: string, exceptId: number): number | null {
+    if (!routerId) return null;
+    const own = this.db.all<{ id: number }>("SELECT DISTINCT device_id AS id FROM routing_peers WHERE local_id = ? AND device_id <> ?", [routerId, exceptId]);
+    if (own.length > 0) return own.length === 1 ? own[0]!.id : null;
+    const holder = this.idByAddress(routerId);
+    return holder === exceptId ? null : holder;
+  }
+
   detail(id: number): {
     device: PublicDevice;
     cloud: CloudDetails | null;
@@ -673,7 +689,13 @@ export class DeviceStore {
       ...peer,
       known_device_id:
         joined.get(peer.id) ??
-        (isLocalOnly(peer.remote_address) ? null : peer.vrf ? this.idByAddressInVrf(peer.remote_address, peer.vrf, id) : this.idByAddress(peer.remote_address)),
+        (!peer.remote_address || (isLocalOnly(peer.remote_address) && ipFamily(peer.remote_address) === 6)
+          ? this.idByRouterId(peer.remote_id, id)
+          : isLocalOnly(peer.remote_address)
+            ? null
+            : peer.vrf
+              ? this.idByAddressInVrf(peer.remote_address, peer.vrf, id)
+              : this.idByAddress(peer.remote_address)),
     }));
     let cloud: CloudDetails | null = null;
     if (row.cloud_resource_id) {

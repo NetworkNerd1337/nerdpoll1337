@@ -197,6 +197,8 @@ export type RoutingPeer = {
   localAddress: string;
   remoteAddress: string;
   remoteId: string;
+  /** The device's own BGP identifier or OSPF router ID for the session, or "" when the source does not say. */
+  localId: string;
   remoteAs: number | null;
   state: string;
   up: boolean;

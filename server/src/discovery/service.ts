@@ -19,7 +19,7 @@ import type { SettingsStore } from "../settings/store.js";
 import type { Identity } from "../mibs/vendors.js";
 import { parseVersion } from "./cli.js";
 import { collectDevice, collectSystem, type DeviceSnapshot, type NeighborSnapshot } from "./collect.js";
-import { canonicalIp, normalizeMac } from "./ip.js";
+import { canonicalIp, ipFamily, isLocalOnly, normalizeMac } from "./ip.js";
 import { parseCdpDetail } from "./neighborText.js";
 import type { Resolver } from "./resolve.js";
 import { SnmpTimeoutError, type SnmpClientFactory, type SnmpCredential } from "./snmp.js";
@@ -254,8 +254,9 @@ export class DiscoveryService {
       const excluded: string[] = [];
       const candidates = [
         ...snapshot.neighbors.map((neighbor) => ({ ip: neighbor.remoteIp, name: neighbor.remoteName, kind: `${neighbor.protocol.toUpperCase()} neighbor` })),
+        // An OSPFv3 neighbor's link-local address (fe80::/10) is no place to poll it at.
         ...snapshot.routingPeers
-          .filter((peer) => peer.up)
+          .filter((peer) => peer.up && !(ipFamily(peer.remoteAddress) === 6 && isLocalOnly(peer.remoteAddress)))
           .map((peer) => ({ ip: peer.remoteAddress, name: "", kind: `${peer.protocol.toUpperCase()} ${peer.protocol === "bgp" ? "peer" : "neighbor"}` })),
       ];
       for (const candidate of candidates) {

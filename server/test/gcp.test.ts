@@ -269,9 +269,9 @@ describe("GCP scans", () => {
     ]);
     expect(router.interfaces.find((item: { name: string }) => item.name === "if-tunnel-1")).toMatchObject({ alias: "tunnel tunnel-1", ipv4: [{ address: "169.254.11.1", prefix: 30 }], operStatus: "down" });
     expect(router.routingPeers).toEqual([
-      { protocol: "bgp", source: "gcp", localInterface: "if-tunnel-0", localAddress: "169.254.10.1", remoteAddress: "169.254.10.2", remoteId: "", remoteAs: 65010, state: "Established", up: true, vrf: "", knownDeviceId: null },
-      { protocol: "bgp", source: "gcp", localInterface: "if-tunnel-1", localAddress: "169.254.11.1", remoteAddress: "169.254.11.2", remoteId: "", remoteAs: 65010, state: "Active", up: false, vrf: "", knownDeviceId: null },
-      { protocol: "bgp", source: "gcp", localInterface: "if-ic-100", localAddress: "169.254.20.1", remoteAddress: "169.254.20.2", remoteId: "", remoteAs: 65020, state: "Established", up: true, vrf: "", knownDeviceId: null },
+      { protocol: "bgp", source: "gcp", localInterface: "if-tunnel-0", localAddress: "169.254.10.1", remoteAddress: "169.254.10.2", remoteId: "", localId: "", remoteAs: 65010, state: "Established", up: true, vrf: "", knownDeviceId: null },
+      { protocol: "bgp", source: "gcp", localInterface: "if-tunnel-1", localAddress: "169.254.11.1", remoteAddress: "169.254.11.2", remoteId: "", localId: "", remoteAs: 65010, state: "Active", up: false, vrf: "", knownDeviceId: null },
+      { protocol: "bgp", source: "gcp", localInterface: "if-ic-100", localAddress: "169.254.20.1", remoteAddress: "169.254.20.2", remoteId: "", localId: "", remoteAs: 65020, state: "Established", up: true, vrf: "", knownDeviceId: null },
     ]);
     expect(linkLines(router.links)).toEqual(
       expect.arrayContaining(["cloud if-tunnel-0 -> ha-vpn-central tunnel-0 (BGP over IPsec)", "cloud if-ic-100 -> ic-vlan-100 Cloud Router cr-central (VLAN 100)"]),

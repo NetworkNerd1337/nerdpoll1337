@@ -1,7 +1,7 @@
 import { roleFromCapabilities } from "../mibs/vendors.js";
 import { inSubnet, ipFamily, isLocalOnly, subnetOf } from "../discovery/ip.js";
 import type { HybridJoin } from "./hybrid.js";
-import type { DeviceRow, InterfaceRow, NetworkData } from "./store.js";
+import type { DeviceRow, InterfaceRow, NetworkData, RoutingPeerRow } from "./store.js";
 
 /**
  * Links between devices, worked out from the neutral model. Consumers draw
@@ -115,6 +115,27 @@ export type HybridLinkData = { joins: HybridJoin[]; devices: DeviceRow[] };
 
 /** The model of one network. declaredLinks and hybrid may be left out where there are none. */
 export type LinkData = Omit<NetworkData, "declaredLinks" | "hybrid"> & { declaredLinks?: NetworkData["declaredLinks"]; hybrid?: HybridLinkData };
+
+/** A session with no address to go by: an OSPFv3 neighbor known by router ID alone, or a peer at a link-local IPv6 address. */
+function addressless(peer: RoutingPeerRow): boolean {
+  return !peer.remote_address || (ipFamily(peer.remote_address) === 6 && isLocalOnly(peer.remote_address));
+}
+
+/** A routing link's label: OSPF over IPv4 (OSPFv2) or IPv6 (OSPFv3), or BGP with the peer's AS. */
+export function routingLabel(peer: Pick<RoutingPeerRow, "protocol" | "remote_address" | "remote_as">): string {
+  if (peer.protocol === "ospf") return ipFamily(peer.remote_address) === 4 ? "OSPF" : "OSPFv3";
+  return `BGP${peer.remote_as ? ` AS ${peer.remote_as}` : ""}`;
+}
+
+/** What an external routing peer is, for its node: BGP peer and AS, or OSPF neighbor and router ID, and the VRF. */
+function peerPlatform(peer: RoutingPeerRow, vrf: string): string {
+  return [
+    peer.protocol === "bgp" ? `BGP peer${peer.remote_as ? `, AS ${peer.remote_as}` : ""}` : `${routingLabel(peer)} neighbor${peer.remote_id ? `, router ID ${peer.remote_id}` : ""}`,
+    vrf ? `VRF ${vrf}` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
 
 export function deriveLinks(data: LinkData): DerivedLink[] {
   const deviceIds = new Set(data.devices.map((device) => device.id));
@@ -315,8 +336,15 @@ export function deriveLinks(data: LinkData): DerivedLink[] {
   }
 
   // 2. OSPF and BGP adjacencies that are up.
+  /** Each device's own router IDs: those its sessions report, and the IPv4 addresses it holds (a loopback is the usual router ID). */
+  const ownIds = new Map<number, Set<string>>();
+  const claim = (deviceId: number, id: string) => {
+    if (id) ownIds.set(deviceId, (ownIds.get(deviceId) ?? new Set()).add(id));
+  };
+  for (const peer of data.routingPeers) claim(peer.device_id, peer.local_id);
+  for (const [address, list] of holders) if (ipFamily(address) === 4) for (const entry of list) claim(entry.deviceId, address);
   for (const peer of data.routingPeers) {
-    if (!peer.up || !deviceIds.has(peer.device_id) || !peer.remote_address) continue;
+    if (!peer.up || !deviceIds.has(peer.device_id) || (!peer.remote_address && !peer.remote_id)) continue;
     const join = joinByPeer.get(peer.id);
     if (join) {
       const [own, other] = join.cloudPeerId === peer.id ? [join.cloud, join.terrestrial] : [join.terrestrial, join.cloud];
@@ -327,9 +355,44 @@ export function deriveLinks(data: LinkData): DerivedLink[] {
       }
     }
     const vrf = peer.vrf ?? "";
+    const label = routingLabel(peer);
+    // No address to go by (OSPFv3 neighbors, BGP over link-local addresses): pair the two routers by
+    // router ID. The far router is the one device that has the peer's router ID as its own, and the far
+    // interface is that of its one session of the same kind back to one of this device's router IDs.
+    if (addressless(peer)) {
+      if (!peer.remote_id || !peer.local_interface) continue;
+      const owners = [...ownIds].filter(([deviceId, ids]) => deviceId !== peer.device_id && deviceIds.has(deviceId) && ids.has(peer.remote_id)).map(([deviceId]) => deviceId);
+      if (owners.length > 1) continue;
+      const owner = owners[0];
+      if (owner !== undefined) {
+        const mine = ownIds.get(peer.device_id) ?? new Set<string>();
+        const back = data.routingPeers.filter(
+          (other) =>
+            other.device_id === owner &&
+            other.protocol === peer.protocol &&
+            other.up &&
+            other.local_interface &&
+            addressless(other) &&
+            mine.has(other.remote_id) &&
+            vrfCompatible(vrf, other.vrf ?? ""),
+        );
+        // None: the far router's side was not read. Several: parallel links NerdPoll cannot tell apart.
+        if (back.length !== 1 || pairs.has(pairKey(peer.device_id, owner))) continue;
+        add({ kind: peer.protocol, a: { deviceId: peer.device_id, interface: peer.local_interface }, b: { deviceId: owner, interface: back[0]!.local_interface }, label, inferred: true }, owner);
+        continue;
+      }
+      if (cloudIds.has(peer.device_id)) continue;
+      const key = `rid:${peer.remote_id}${vrf ? `%${vrf}` : ""}`;
+      if (pairs.has(pairKey(peer.device_id, `x:${key}`))) continue;
+      const external: ExternalEnd = { key, label: peer.remote_id, platform: peerPlatform(peer, vrf), role: "router", ip: "" };
+      add(
+        { kind: peer.protocol, a: { deviceId: peer.device_id, interface: peer.local_interface }, b: { deviceId: null, interface: peer.remote_address || peer.remote_id, external }, label, inferred: true },
+        `x:${key}`,
+      );
+      continue;
+    }
     const localInterface = facing(peer.device_id, peer.remote_address, vrf) ?? (peer.local_interface || undefined);
     if (!localInterface) continue;
-    const label = peer.protocol === "ospf" ? "OSPF" : `BGP${peer.remote_as ? ` AS ${peer.remote_as}` : ""}`;
     const others = (holders.get(peer.remote_address) ?? []).filter((entry) => entry.deviceId !== peer.device_id && deviceIds.has(entry.deviceId));
     const fits = others.filter((entry) => vrfCompatible(vrf, entry.vrf));
     const devicesOf = (list: typeof others) => new Set(list.map((entry) => entry.deviceId));
@@ -354,12 +417,7 @@ export function deriveLinks(data: LinkData): DerivedLink[] {
     const external: ExternalEnd = {
       key,
       label: peer.remote_address,
-      platform: [
-        peer.protocol === "bgp" ? `BGP peer${peer.remote_as ? `, AS ${peer.remote_as}` : ""}` : `OSPF neighbor${peer.remote_id ? `, router ID ${peer.remote_id}` : ""}`,
-        vrf ? `VRF ${vrf}` : "",
-      ]
-        .filter(Boolean)
-        .join(", "),
+      platform: peerPlatform(peer, vrf),
       role: "router",
       ip: peer.remote_address,
     };

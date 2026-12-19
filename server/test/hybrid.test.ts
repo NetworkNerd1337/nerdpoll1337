@@ -122,6 +122,7 @@ function peer(owner: DeviceRow, fields: Partial<RoutingPeerRow> & Pick<RoutingPe
     local_interface: "",
     local_address: "",
     remote_id: "",
+    local_id: "",
     remote_as: null,
     local_as: null,
     state: "established",

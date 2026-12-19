@@ -434,4 +434,13 @@ ALTER TABLE interfaces ADD COLUMN native_vlan INTEGER;
 ALTER TABLE interfaces ADD COLUMN trunk_vlans TEXT;
 `,
   },
+  {
+    id: 10,
+    name: "Routing peers' local router ID",
+    sql: `
+-- The device's own BGP identifier or OSPF router ID for the session, '' when the source does not say.
+-- It pairs two routers whose OSPFv3 or BGP session runs over link-local addresses.
+ALTER TABLE routing_peers ADD COLUMN local_id TEXT NOT NULL DEFAULT '';
+`,
+  },
 ];
