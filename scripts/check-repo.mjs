@@ -3,12 +3,15 @@
 // 1. Relative links in project Markdown point at a file or folder that exists,
 //    and a #anchor into a Markdown file names a real heading.
 // 2. CHANGELOG.md has a "## Unreleased" section.
+// 3. The root, server, and client versions agree (scripts/release-notes.mjs,
+//    whose self-check runs here too).
 //
 // Node built-ins only, so it runs before any install step.
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { selfCheck as releaseSelfCheck, versionProblems } from "./release-notes.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const skipDirs = new Set(["node_modules", ".git", ".venv", "venv", "dist", "build"]);
@@ -117,11 +120,12 @@ function selfCheck() {
 const invoked = Boolean(process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url));
 if (invoked) {
   selfCheck();
-  const problems = [...linkProblems(root), ...changelogProblems(root)];
+  releaseSelfCheck();
+  const problems = [...linkProblems(root), ...changelogProblems(root), ...versionProblems(root)];
   if (problems.length > 0) {
     console.error("Repository check failed:");
     for (const problem of problems) console.error(`  ${problem}`);
     process.exit(1);
   }
-  console.log("Markdown links resolve and CHANGELOG.md has an Unreleased section.");
+  console.log("Markdown links resolve, CHANGELOG.md has an Unreleased section, and the versions agree.");
 }

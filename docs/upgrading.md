@@ -22,7 +22,7 @@ How to move an install to a newer NerdPoll, and back again if you need to.
 2. Make a backup, and keep the key with it. The [`backup` command](data-and-backups.md#online-backup) makes one and checks it before you stop NerdPoll; an [offline backup](data-and-backups.md#offline-backup) of the whole data folder also works, since you stop NerdPoll for the upgrade anyway. Run `backup` with the version you have now, before you move the checkout; a version from before the command was added needs the offline backup.
 3. Pick a quiet time. Stopping NerdPoll fails any scan that is running, and cancels queued ones; scheduled scans that fall due while it is stopped run at the next scheduler check after it starts.
 
-No release has been published yet, so an upgrade today means moving your checkout to a newer commit of `main`. When releases exist, you can check out a release tag instead; see [Releases](releases.md).
+No release has been published yet, so an upgrade today means moving your checkout to a newer commit of `main`. When releases exist, you can check out a release tag instead, or move to a newer [published image](install.md#the-published-image); see [Releases](releases.md).
 
 ## Upgrade a Docker install
 

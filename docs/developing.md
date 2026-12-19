@@ -67,7 +67,7 @@ npm start
 | Command | What it checks |
 | --- | --- |
 | `node scripts/check-supply-chain.mjs` | Workflow `uses:` lines are SHA-pinned. No `package.json` has an install hook. Every `package.json` and every direct dependency is on the allowlist. Each lockfile matches its manifest, and every package in it resolves from the npm registry with a sha512 hash and an allowed license. |
-| `node scripts/check-repo.mjs` | Relative Markdown links and anchors resolve, and `CHANGELOG.md` has `## Unreleased`. |
+| `node scripts/check-repo.mjs` | Relative Markdown links and anchors resolve, `CHANGELOG.md` has `## Unreleased`, and the root, `server`, and `client` versions agree. |
 | `node scripts/check-routes.mjs` | The route gate. Every route the server registers is in the route table in [HTTP API](api.md#routes), and every row there is a route. Every route is called by a server test that does more than expect a refusal. Every API call in `client/src` names a registered route. |
 | `npm run typecheck --prefix server` (and `client`) | TypeScript, strict. |
 | `npm run lint --prefix server` (and `client`) | oxlint. |
@@ -107,7 +107,7 @@ What is built is shown to work before anything is added.
 - **browser acceptance** installs the server, client, and `e2e/` from their lockfiles, builds the client, installs Chromium, and runs every acceptance row in the browser against the lab.
 - **verify** passes only when every job it `needs` succeeded. The branch ruleset requires this one check by name, so a new job goes into its `needs` list and the required check never changes.
 
-Release and image publishing workflows are added when the first release is planned.
+`ci.yml` can also be called by another workflow. `.github/workflows/release.yml` calls it on a release tag, then builds, smoke-tests, signs, and publishes the image and the GitHub Release; see [What the release workflow does](releases.md#what-the-release-workflow-does). It runs on a pull request too, without publishing, when the pull request changes the workflow, the `Dockerfile`, `.dockerignore`, `scripts/release-notes.mjs`, or `scripts/docker-smoke.sh`.
 
 ## Technology stack
 

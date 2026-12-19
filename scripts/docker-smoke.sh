@@ -10,6 +10,9 @@
 # the host. Removes only the containers, volume, and temp files it creates.
 #
 #   scripts/docker-smoke.sh nerdpoll1337:local
+#
+# SMOKE_WAIT_SCALE (a whole number, default 1) multiplies every wait, for an
+# image run under emulation, such as linux/arm64 on an amd64 runner.
 set -euo pipefail
 
 IMAGE="${1:-}"
@@ -28,6 +31,8 @@ NAME="nerdpoll-smoke-$$"
 ROOT_NAME="${NAME}-root"
 VOLUME="nerdpoll-smoke-$$"
 PORT="${SMOKE_PORT:-18790}"
+SCALE="${SMOKE_WAIT_SCALE:-1}"
+case "$SCALE" in ''|*[!0-9]*|0) echo "SMOKE_WAIT_SCALE must be a whole number of 1 or more" >&2; exit 2 ;; esac
 BASE="http://127.0.0.1:${PORT}"
 JAR="$(mktemp)"
 ROOT_DIR=""
@@ -66,7 +71,7 @@ run_app() {
 
 wait_http() {
   local i
-  for i in $(seq 1 40); do
+  for i in $(seq 1 $((40 * SCALE))); do
     if curl -fsS "${BASE}/api/health" >/dev/null 2>&1; then return 0; fi
     sleep 1
   done
@@ -75,7 +80,7 @@ wait_http() {
 
 wait_docker_health() {
   local i status=""
-  for i in $(seq 1 60); do
+  for i in $(seq 1 $((60 * SCALE))); do
     status="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$NAME")"
     if [ "$status" = "healthy" ]; then return 0; fi
     sleep 1
@@ -203,14 +208,14 @@ for (const [name, oid, type, value] of [
   mib.setScalarValue(name, value);
 }
 setTimeout(() => process.exit(0), 120000);' "$COMMUNITY"
-sleep 1
+sleep "$SCALE"
 }
 
 # scan_ok NETWORK_ID: scan it and wait for the run to complete.
 scan_ok() {
   local run status=""
   run="$(api POST "/networks/$1/scan" '{}' | json '(b.run || b).id')"
-  for i in $(seq 1 30); do
+  for i in $(seq 1 $((30 * SCALE))); do
     status="$(api GET "/scans/${run}" | json 'b.run.status')"
     case "$status" in queued|running) sleep 1 ;; *) break ;; esac
   done

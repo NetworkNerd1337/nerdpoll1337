@@ -11,6 +11,8 @@ Run NerdPoll with Docker, or with Node.js on the machine, then sign in for the f
 - [Docker](#docker)
   - [A folder on the host instead of the volume](#a-folder-on-the-host-instead-of-the-volume)
   - [Set options for the container](#set-options-for-the-container)
+  - [The published image](#the-published-image)
+  - [Verify the image](#verify-the-image)
 - [Node.js](#nodejs)
   - [Run it as a service](#run-it-as-a-service)
 - [First sign-in](#first-sign-in)
@@ -54,7 +56,7 @@ cd nerdpoll1337
 docker compose up -d --build
 ```
 
-No image is published yet, so Compose builds `nerdpoll1337:local` from this checkout. The container is named `nerdpoll1337`, and it:
+Compose builds `nerdpoll1337:local` from this checkout. To run a published release instead, see [The published image](#the-published-image). The container is named `nerdpoll1337`, and it:
 
 - listens on `127.0.0.1:8790` on the host only;
 - runs as uid 1001 with a read-only root file system, no Linux capabilities, and `no-new-privileges`;
@@ -108,6 +110,51 @@ services:
 ```
 
 Every variable is listed in [Configuration](configuration.md#environment-variables).
+
+### The published image
+
+Each release is published as `ghcr.io/networknerd1337/nerdpoll1337`, for linux/amd64 and linux/arm64, tagged with its version (`0.2.0`), its minor version (`0.2`, which moves to each patch), and `latest`. No release has been published yet; until the first one, build from the checkout as above. See [Releases](releases.md).
+
+To run a release instead of building, put the version in a `compose.override.yaml` next to `compose.yaml`, then pull and start it:
+
+```yaml
+services:
+  nerdpoll:
+    image: ghcr.io/networknerd1337/nerdpoll1337:0.2.0
+    pull_policy: always
+```
+
+```bash
+docker compose pull nerdpoll
+```
+
+```bash
+docker compose up -d
+```
+
+Name an exact version rather than `latest`, so an upgrade happens when you choose it; read [Upgrading](upgrading.md) first. The image is the same one `compose.yaml` builds, with the same user, read-only root, and health check.
+
+### Verify the image
+
+Each release's image is signed with [Sigstore cosign](https://docs.sigstore.dev/), keyless: the signature's certificate names this repository's release workflow and the release tag, so a signature made anywhere else does not match. It also has a GitHub build-provenance attestation, and BuildKit's SBOM and provenance. The release notes give its digest. With [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) 2 or later:
+
+```bash
+cosign verify ghcr.io/networknerd1337/nerdpoll1337:0.2.0 \
+  --certificate-identity "https://github.com/NetworkNerd1337/nerdpoll1337/.github/workflows/release.yml@refs/tags/v0.2.0" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+With the [GitHub CLI](https://cli.github.com/):
+
+```bash
+gh attestation verify oci://ghcr.io/networknerd1337/nerdpoll1337:0.2.0 --repo NetworkNerd1337/nerdpoll1337
+```
+
+Both print what they checked and exit with an error if the image does not match. To list the packages in the image from its SBOM:
+
+```bash
+docker buildx imagetools inspect ghcr.io/networknerd1337/nerdpoll1337:0.2.0 --format '{{ json .SBOM }}'
+```
 
 ## Node.js
 
