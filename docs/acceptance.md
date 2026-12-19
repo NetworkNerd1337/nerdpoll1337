@@ -187,12 +187,16 @@ The hosts on the switches' access ports: see [Endpoints](discovery.md#endpoints)
 
 ## Change history
 
-What changed in a network between two scans: see [Change history](discovery.md#change-history). The network `Changes` (`198.51.100.211`) is scanned three times.
+What changed in a network between two scans: see [Change history](discovery.md#change-history). The network `Changes` (`198.51.100.211`) is scanned three times; X3 to X6 read what those scans found.
 
 | ID | Check | Server test |
 | --- | --- | --- |
 | X1 | The first scan's log says `Changes since the last scan: 1 device found.` and `chg-sw1.example.com: found, new to NerdPoll (up).` The second says `Changes since the last scan: 1 OS version changed, 1 interface added, 1 link gained.`, `chg-sw1.example.com: OS version 4.30.1F → 4.31.2F.`, `chg-sw1.example.com: interface Ethernet2 added.`, and `chg-sw1.example.com: link gained: Ethernet2 to chg-ap1 eth0 (LLDP).` The third says `No changes since the last scan.` | `changes.test.ts` records what changed between scans, logs it, and finds nothing when nothing changed; records interface and routing peer changes, and a device that stops answering; records a cloud resource that is gone as removed |
 | X2 | **Settings › Scanning** shows **Change history (days)** at `90`, saves `365`, and shows it after a reload; the server refuses 0 and 3651. | `changes.test.ts` keeps 90 days by default and takes 1 to 3650; deletes history past its retention, and logs how much |
+| X3 | **Scans**, for the network `Changes`, shows each run's changes: `1 device found`, then `1 OS version changed, 1 interface added, 1 link gained`, then `None`. The second run's page has **Changes (3)** with that summary and the three changes; **Open on Changes** shows them on **Changes** with the pill `Scan run <id>` and **All** chosen. The third run's page has **Changes (0)** and `No changes since the last scan.` | `changes.test.ts` each finished run has how many changes it found and their summary; filters by network, device (either end of a link), scan run, kind, and time, and pages |
+| X4 | **Changes**, in the sidebar, opens on **Since the last scan**; for `Changes` it says `No changes since the last scan.` **24 hours** shows `4 changes: 1 device found, 1 OS version changed, 1 interface added, 1 link gained.` and the four changes, newest scan first. **Kind** `Links` leaves `link gained: Ethernet2 to chg-ap1 eth0 (LLDP)`, and a reload keeps the choices. **7 days** shows the four again, and the device opens chg-sw1's page. | `changes.test.ts` lists every change, newest scan first …; latest=true lists only each network's most recent finished scan; refuses unknown kinds, bad times, and unknown parameters; is open to viewers |
+| X5 | **Export CSV** downloads `nerdpoll-changes.csv` with the header `at,networkName,deviceName,kind,description,subject,before,after,runId` and the four changes the page shows. | `changes.test.ts` exports the filtered changes, neutralizes formulas, and is audited |
+| X6 | chg-sw1's page has **History (4)** with its four changes; **All changes** opens **Changes** with the pill `Device: chg-sw1.example.com` and **All** chosen, and **Show every device** (✕) clears the pill. | `changes.test.ts` filters by network, device (either end of a link) …; keeps a change after its scan run is pruned |
 
 ## Networks and scans
 

@@ -7,7 +7,7 @@ import type { AppContext } from "./context.js";
 import { credentialRoutes } from "./credentials/routes.js";
 import { errorHandler, HttpError, sendError } from "./http.js";
 import { mibRoutes } from "./mibs/routes.js";
-import { auditRoutes, consumerRoutes, dashboardRoutes, deviceRoutes, networkRoutes, scanRoutes, settingsRoutes } from "./routes.js";
+import { auditRoutes, changeRoutes, consumerRoutes, dashboardRoutes, deviceRoutes, networkRoutes, scanRoutes, settingsRoutes } from "./routes.js";
 import { profileRoutes, userAdminRoutes } from "./users/routes.js";
 
 const CSP = [
@@ -67,6 +67,7 @@ export function createApp(ctx: AppContext): Express {
   api.use("/networks", requireAuth, networkRoutes(ctx));
   api.use("/scans", requireAuth, scanRoutes(ctx));
   api.use("/devices", requireAuth, deviceRoutes(ctx));
+  api.use("/changes", requireAuth, changeRoutes(ctx));
   api.use("/nerdgram", requireAuth, consumerRoutes(ctx));
   api.use("/settings", requireAuth, settingsRoutes(ctx));
   api.use("/dashboard", requireAuth, dashboardRoutes(ctx));

@@ -12,6 +12,7 @@ const MAIN: Item[] = [
   { to: "/devices", label: "Devices", icon: "▦" },
   { to: "/networks", label: "Networks", icon: "⌗" },
   { to: "/scans", label: "Scans", icon: "↻" },
+  { to: "/changes", label: "Changes", icon: "Δ" },
 ];
 
 const CONFIG: Item[] = [

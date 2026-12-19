@@ -549,4 +549,13 @@ CREATE INDEX change_events_network ON change_events (network_id, at);
 CREATE INDEX change_events_run ON change_events (run_id);
 `,
   },
+  {
+    id: 14,
+    name: "Change summary on scan runs",
+    sql: `
+-- How many changes a scan found, and the summary line (#38). NULL: the run is older than change history.
+ALTER TABLE scan_runs ADD COLUMN change_count INTEGER;
+ALTER TABLE scan_runs ADD COLUMN change_summary TEXT NOT NULL DEFAULT '';
+`,
+  },
 ];

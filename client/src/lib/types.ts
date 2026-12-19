@@ -108,6 +108,10 @@ export type ScanRun = {
   hostsDone: number;
   devicesFound: number;
   devicesNew: number;
+  /** Changes found since the scan before; null while running, or for a run from before change history. */
+  changeCount: number | null;
+  /** Such as `1 device found, 1 link lost`; empty when there were none. */
+  changeSummary: string;
   error: string;
   createdAt: string;
 };
@@ -289,3 +293,48 @@ export type Dashboard = {
 };
 
 export type Session = { current: boolean; createdAt: string; lastSeenAt: string; expiresAt: string; ip: string; userAgent: string };
+
+export type ChangeKind =
+  | "device_found"
+  | "device_moved"
+  | "device_removed"
+  | "device_status"
+  | "os_changed"
+  | "serial_changed"
+  | "interface_added"
+  | "interface_removed"
+  | "interface_status"
+  | "interface_addresses"
+  | "link_gained"
+  | "link_lost"
+  | "hybrid_link_gained"
+  | "hybrid_link_lost"
+  | "peer_up"
+  | "peer_down";
+
+/** One difference a scan found (GET /api/changes). */
+export type Change = {
+  id: number;
+  at: string;
+  networkId: number | null;
+  networkName: string;
+  /** null once the run is pruned from scan history. */
+  runId: number | null;
+  deviceId: number | null;
+  deviceName: string;
+  otherDeviceId: number | null;
+  kind: ChangeKind;
+  subject: string;
+  before: string;
+  after: string;
+  description: string;
+};
+
+export type ChangeList = {
+  items: Change[];
+  total: number;
+  page: number;
+  pageSize: number;
+  counts: Partial<Record<ChangeKind, number>>;
+  summary: string;
+};

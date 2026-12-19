@@ -1,6 +1,6 @@
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
-import type { ChangeEvent, ChangeKind } from "../devices/changes.js";
+import { describeChange, summarizeCounts, type ChangeEvent, type ChangeKind } from "../devices/changes.js";
 
 export type ChangeRow = {
   id: number;
@@ -15,6 +15,40 @@ export type ChangeRow = {
   before: string;
   after: string;
 };
+
+/** Which changes to list. Every filter given must match. */
+export type ChangeFilter = {
+  networkId?: number;
+  /** The device, or the device at a link's far end. */
+  deviceId?: number;
+  runId?: number;
+  kinds?: ChangeKind[];
+  /** ISO 8601 times; since is inclusive, until exclusive. */
+  since?: string;
+  until?: string;
+  /** Only each network's most recent finished scan. */
+  latest?: boolean;
+};
+
+export type PublicChange = {
+  id: number;
+  at: string;
+  networkId: number | null;
+  networkName: string;
+  /** null once the scan run has been pruned from scan history. */
+  runId: number | null;
+  deviceId: number | null;
+  deviceName: string;
+  otherDeviceId: number | null;
+  kind: ChangeKind;
+  subject: string;
+  before: string;
+  after: string;
+  /** The change in words, as the scan log has it. */
+  description: string;
+};
+
+type ListedRow = ChangeRow & { network_name: string | null; run_kept: number | null };
 
 /** Change history (#36): one row per difference a scan found. Rows never hold a secret. */
 export class ChangeStore {
@@ -44,4 +78,74 @@ export class ChangeStore {
   forRun(runId: number): ChangeRow[] {
     return this.db.all<ChangeRow>("SELECT * FROM change_events WHERE run_id = ? ORDER BY id", [runId]);
   }
+
+  private where(filter: ChangeFilter): { sql: string; params: (string | number)[] } {
+    const clauses: string[] = [];
+    const params: (string | number)[] = [];
+    if (filter.networkId !== undefined) {
+      clauses.push("c.network_id = ?");
+      params.push(filter.networkId);
+    }
+    if (filter.deviceId !== undefined) {
+      clauses.push("(c.device_id = ? OR c.other_device_id = ?)");
+      params.push(filter.deviceId, filter.deviceId);
+    }
+    if (filter.runId !== undefined) {
+      clauses.push("c.run_id = ?");
+      params.push(filter.runId);
+    }
+    if (filter.kinds && filter.kinds.length > 0) {
+      clauses.push(`c.kind IN (${filter.kinds.map(() => "?").join(", ")})`);
+      params.push(...filter.kinds);
+    }
+    if (filter.since !== undefined) {
+      clauses.push("c.at >= ?");
+      params.push(filter.since);
+    }
+    if (filter.until !== undefined) {
+      clauses.push("c.at < ?");
+      params.push(filter.until);
+    }
+    if (filter.latest) {
+      clauses.push("c.run_id IN (SELECT MAX(id) FROM scan_runs WHERE status IN ('completed', 'failed', 'cancelled') GROUP BY network_id)");
+    }
+    return { sql: clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "", params };
+  }
+
+  /** The matching changes, newest scan first and in the order each scan found them, with counts by kind. */
+  list(filter: ChangeFilter, offset: number, limit: number): { items: PublicChange[]; total: number; counts: Partial<Record<ChangeKind, number>>; summary: string } {
+    const { sql, params } = this.where(filter);
+    const counts = new Map<ChangeKind, number>();
+    let total = 0;
+    for (const row of this.db.all<{ kind: ChangeKind; n: number }>(`SELECT c.kind, COUNT(*) AS n FROM change_events c ${sql} GROUP BY c.kind`, params)) {
+      counts.set(row.kind, row.n);
+      total += row.n;
+    }
+    const rows = this.db.all<ListedRow>(
+      `SELECT c.*, n.name AS network_name, r.id AS run_kept FROM change_events c
+       LEFT JOIN networks n ON n.id = c.network_id
+       LEFT JOIN scan_runs r ON r.id = c.run_id
+       ${sql} ORDER BY c.at DESC, c.id ASC LIMIT ? OFFSET ?`,
+      [...params, limit, offset],
+    );
+    return { items: rows.map(toPublicChange), total, counts: Object.fromEntries(counts), summary: summarizeCounts(counts) };
+  }
+}
+
+function toPublicChange(row: ListedRow): PublicChange {
+  return {
+    id: row.id,
+    at: row.at,
+    networkId: row.network_id,
+    networkName: row.network_name ?? "",
+    runId: row.run_kept,
+    deviceId: row.device_id,
+    deviceName: row.device_name,
+    otherDeviceId: row.other_device_id,
+    kind: row.kind,
+    subject: row.subject,
+    before: row.before,
+    after: row.after,
+    description: describeChange(row),
+  };
 }

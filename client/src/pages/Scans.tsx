@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { ChangeTable } from "../components/ChangeTable";
 import { Banner, ConfirmButton, Empty, PageHead, Pager, StatusPill, useBusy } from "../components/ui";
 import { errorText, get, post, query } from "../lib/api";
 import { dateTime, relativeTime } from "../lib/format";
 import { useSession } from "../lib/session";
-import type { Network, ScanRun, Settings } from "../lib/types";
+import type { ChangeList, Network, ScanRun, Settings } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 function Progress({ run }: { run: ScanRun }) {
@@ -18,6 +19,40 @@ function Progress({ run }: { run: ScanRun }) {
         {run.hostsDone}/{run.hostsTotal}
       </span>
     </div>
+  );
+}
+
+/** A run's changes in a few words: its summary, "None", or a dash before it has any. */
+function changeText(run: ScanRun) {
+  if (run.changeCount === null) return <span className="muted">—</span>;
+  return run.changeCount === 0 ? <span className="muted">None</span> : run.changeSummary;
+}
+
+/** The most changes the scan page lists; the rest are on the Changes page. */
+const RUN_CHANGES_SHOWN = 50;
+
+/** What a finished scan found had changed. */
+function RunChanges({ run }: { run: ScanRun }) {
+  const { data, error } = useLoad(
+    () => (run.changeCount ? get<ChangeList>(`/changes${query({ runId: run.id, pageSize: RUN_CHANGES_SHOWN })}`) : Promise.resolve(undefined)),
+    [run.id, run.changeCount],
+  );
+  if (run.changeCount === null) return null;
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>Changes ({run.changeCount})</h2>
+        {run.changeCount > 0 ? <Link to={`/changes${query({ runId: run.id, range: "all" })}`}>Open on Changes</Link> : null}
+      </div>
+      {run.changeCount === 0 ? <Empty>No changes since the last scan.</Empty> : <p className="change-summary">{run.changeSummary}.</p>}
+      <Banner>{error}</Banner>
+      {data && data.items.length > 0 ? <ChangeTable items={data.items} showNetwork={false} /> : null}
+      {data && data.total > data.items.length ? (
+        <p className="muted small">
+          The first {data.items.length} of {data.total}. <Link to={`/changes${query({ runId: run.id, range: "all" })}`}>See them all</Link>.
+        </p>
+      ) : null}
+    </section>
   );
 }
 
@@ -60,6 +95,7 @@ export function ScansPage() {
                   <th>Status</th>
                   <th>Progress</th>
                   <th>Devices</th>
+                  <th>Changes</th>
                   <th>Started</th>
                   <th>Trigger</th>
                 </tr>
@@ -79,6 +115,7 @@ export function ScansPage() {
                       {run.devicesFound}
                       {run.devicesNew ? <span className="muted small"> ({run.devicesNew} new)</span> : null}
                     </td>
+                    <td className="small">{changeText(run)}</td>
                     <td title={dateTime(run.startedAt ?? run.createdAt)}>{relativeTime(run.startedAt ?? run.createdAt)}</td>
                     <td className="small">{run.trigger === "schedule" ? "Schedule" : run.requestedBy}</td>
                   </tr>
@@ -183,6 +220,7 @@ export function ScanDetailPage() {
           <Progress run={run} />
         </section>
       ) : null}
+      <RunChanges run={run} />
       <section className="card">
         <div className="card-head">
           <h2>Log</h2>

@@ -8,6 +8,8 @@ import { subscriptionErrors } from "./cloud/azure/subscriptions.js";
 import { projectErrors } from "./cloud/gcp/projects.js";
 import { addressListErrors, parseTargets } from "./discovery/targets.js";
 import { storedSwitchport } from "./discovery/vlans.js";
+import { CHANGE_KINDS, type ChangeKind } from "./devices/changes.js";
+import type { ChangeFilter } from "./changes/store.js";
 import { httpFail, parseWith, route } from "./http.js";
 import type { NetworkInput } from "./networks/store.js";
 import { SettingsSchema } from "./settings/store.js";
@@ -252,6 +254,66 @@ function csvCell(value: unknown): string {
   if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
+
+// --- changes ------------------------------------------------------------------
+
+const ChangeKindList = z
+  .string()
+  .max(1000)
+  .transform((text) => text.split(",").map((item) => item.trim()).filter(Boolean))
+  .pipe(z.array(z.enum(CHANGE_KINDS as [ChangeKind, ...ChangeKind[]])).max(CHANGE_KINDS.length));
+
+/** A time in ISO 8601, stored the way change rows store theirs. */
+const IsoTime = z.iso.datetime({ offset: true }).transform((text) => new Date(text).toISOString());
+
+const ChangeFilterQuery = z.object({
+  networkId: z.coerce.number().int().positive().optional(),
+  deviceId: z.coerce.number().int().positive().optional(),
+  runId: z.coerce.number().int().positive().optional(),
+  kind: ChangeKindList.optional(),
+  since: IsoTime.optional(),
+  until: IsoTime.optional(),
+  latest: z.enum(["true", "false"]).optional(),
+});
+
+const ChangeQuery = ChangeFilterQuery.extend(PageQuery.shape).strict();
+
+function changeFilter(query: z.infer<typeof ChangeFilterQuery>): ChangeFilter {
+  const { kind, latest, ...rest } = query;
+  return { ...rest, kinds: kind, latest: latest === "true" };
+}
+
+/** Change history (#38): what the scans found had changed. Any signed-in user may read it. */
+export function changeRoutes(ctx: AppContext): Router {
+  const router = Router();
+
+  router.get(
+    "/",
+    route((req, res) => {
+      const query = parseWith(ChangeQuery, req.query);
+      const result = ctx.changes.list(changeFilter(query), (query.page - 1) * query.pageSize, query.pageSize);
+      res.json({ ...result, page: query.page, pageSize: query.pageSize });
+    }),
+  );
+
+  router.get(
+    "/export.csv",
+    route((req, res) => {
+      const query = parseWith(ChangeFilterQuery.strict(), req.query);
+      const { items } = ctx.changes.list(changeFilter(query), 0, CHANGE_EXPORT_MAX);
+      const columns = ["at", "networkName", "deviceName", "kind", "description", "subject", "before", "after", "runId"] as const;
+      const lines = [columns.join(","), ...items.map((item) => columns.map((column) => csvCell(item[column])).join(","))];
+      ctx.audit.record(req, "change.export", "", `${items.length} rows`);
+      res.setHeader("Content-Disposition", 'attachment; filename="nerdpoll-changes.csv"');
+      res.type("text/csv").send(`${lines.join("\r\n")}\r\n`);
+    }),
+  );
+
+  return router;
+}
+
+/** The most rows one CSV export holds. */
+const CHANGE_EXPORT_MAX = 100000;
 
 export function deviceRoutes(ctx: AppContext): Router {
   const router = Router();

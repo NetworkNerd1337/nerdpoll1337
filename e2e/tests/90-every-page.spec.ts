@@ -24,7 +24,7 @@ let deviceId = 0;
 let scanId = 0;
 
 /** Every page of the app, with the ids of a device and a scan that exist. */
-const pages = () => ["/dashboard", "/devices", `/devices/${deviceId}`, "/networks", "/scans", `/scans/${scanId}`, "/credentials", "/mibs", "/settings", "/users", "/audit", "/profile"];
+const pages = () => ["/dashboard", "/devices", `/devices/${deviceId}`, "/networks", "/scans", `/scans/${scanId}`, "/changes", "/credentials", "/mibs", "/settings", "/users", "/audit", "/profile"];
 
 test.beforeAll(async ({ browser }) => {
   const admin = await browser.newContext({ storageState: ".auth/admin.json" });
@@ -61,6 +61,7 @@ test("E1 every page shows Loading while it loads, and an empty state when there 
     "/api/audit": { items: [], total: 0, page: 1, pageSize: 50 },
     "/api/scans": { items: [], total: 0, page: 1, pageSize: 25 },
     "/api/devices": { items: [], total: 0, page: 1, pageSize: 25, pages: 0, vendors: [] },
+    "/api/changes": { items: [], total: 0, page: 1, pageSize: 25, counts: {}, summary: "" },
   };
   await page.route(
     (url) => url.pathname in empty,
@@ -74,6 +75,7 @@ test("E1 every page shows Loading while it loads, and an empty state when there 
     ["/audit", "No entries."],
     ["/scans", "No scans yet. Start one from the Networks page."],
     ["/devices", "No devices discovered yet. Define a network and run a scan to fill this list."],
+    ["/changes", "No changes since the last scan."],
   ] as const) {
     await page.goto(path);
     await expect(page.locator("main .empty", { hasText: text }), path).toBeVisible();

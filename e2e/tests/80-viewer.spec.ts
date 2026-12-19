@@ -36,7 +36,7 @@ test("R2 a viewer sees no add, edit, or delete buttons; credentials show name, k
   const { page, client } = viewer;
   const device = (await client.get("/devices?search=edge1")).body.items[0] ?? (await client.get("/devices")).body.items[0];
   const runs = (await client.get("/scans")).body.items as { id: number }[];
-  const pages = ["/dashboard", "/devices", `/devices/${device.id}`, "/networks", "/scans", `/scans/${runs[0]!.id}`, "/credentials", "/mibs"];
+  const pages = ["/dashboard", "/devices", `/devices/${device.id}`, "/networks", "/scans", `/scans/${runs[0]!.id}`, "/changes", "/credentials", "/mibs"];
   const changes = /^(Add|Edit|Delete|Import|Forget|Scan now|Scan again|Cancel scan|Test|Sync)/;
   for (const path of pages) {
     await page.goto(path);

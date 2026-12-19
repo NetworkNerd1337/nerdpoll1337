@@ -201,6 +201,7 @@ export class DiscoveryService {
     const found = diffStates(before, after, since, (id) => this.deps.devices.byId(id) !== undefined);
     const events = found.slice(0, CHANGES_PER_SCAN);
     this.deps.changes.record(events, { networkId, runId });
+    this.deps.scans.setChanges(runId, found.length, summarizeChanges(found));
     if (events.length === 0) {
       log("No changes since the last scan.");
     } else {

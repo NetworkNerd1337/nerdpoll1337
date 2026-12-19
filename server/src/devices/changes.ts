@@ -193,7 +193,12 @@ const NOUNS: Record<ChangeKind, [string, string]> = {
 export function summarizeChanges(events: { kind: ChangeKind }[]): string {
   const counts = new Map<ChangeKind, number>();
   for (const event of events) counts.set(event.kind, (counts.get(event.kind) ?? 0) + 1);
-  return CHANGE_KINDS.filter((kind) => counts.has(kind))
+  return summarizeCounts(counts);
+}
+
+/** The same line from counts by kind. */
+export function summarizeCounts(counts: Map<ChangeKind, number>): string {
+  return CHANGE_KINDS.filter((kind) => (counts.get(kind) ?? 0) > 0)
     .map((kind) => {
       const n = counts.get(kind)!;
       return `${n} ${NOUNS[kind][n === 1 ? 0 : 1]}`;
