@@ -194,6 +194,8 @@ export type RoutingPeer = {
   remoteAs: number | null;
   state: string;
   up: boolean;
+  /** The VRF the session is in, or "" for the default table. */
+  vrf: string;
   knownDeviceId: number | null;
 };
 

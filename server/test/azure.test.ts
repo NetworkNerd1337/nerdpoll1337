@@ -252,7 +252,7 @@ describe("Azure scans", () => {
     expect(linkLines(vpn.links)).toContain("cloud branch-lng -> branch-lng hub-vpngw (IPsec tunnel)");
     // BGP over the tunnel: the gateway's address to the local network gateway's, as the connection's status.
     expect(vpn.routingPeers).toEqual([
-      { protocol: "bgp", source: "azure", localInterface: "branch-lng", localAddress: "203.0.113.142", remoteAddress: "198.51.100.1", remoteId: "", remoteAs: 65020, state: "Connected", up: true, knownDeviceId: null },
+      { protocol: "bgp", source: "azure", localInterface: "branch-lng", localAddress: "203.0.113.142", remoteAddress: "198.51.100.1", remoteId: "", remoteAs: 65020, state: "Connected", up: true, vrf: "", knownDeviceId: null },
     ]);
 
     const er = await deviceByName(admin, "hub-ergw");

@@ -347,7 +347,7 @@ describe("SSH discovery", () => {
     expect(ios.interfaces.map((item: { name: string }) => item.name)).toEqual(["GigabitEthernet1/0/1", "Vlan100"]);
     expect(ios.neighbors[0]).toMatchObject({ source: "ssh", protocol: "cdp", remoteName: "core1.example.com", remoteIp: "192.0.2.1" });
     const iosCommands = seen.filter((call) => call.host === "192.0.2.90").flatMap((call) => call.commands);
-    expect(iosCommands).toEqual(["show version", "show interfaces", "show cdp neighbors detail", "show lldp neighbors detail", "show ip ospf neighbor", "show ip bgp summary", "show etherchannel summary"]);
+    expect(iosCommands).toEqual(["show version", "show interfaces", "show cdp neighbors detail", "show lldp neighbors detail", "show ip ospf neighbor", "show ip bgp summary", "show etherchannel summary", "show ip vrf interfaces"]);
     // Read-only: every command shows or displays.
     for (const call of seen) for (const command of call.commands) expect(command).toMatch(/^(show|display) /);
 

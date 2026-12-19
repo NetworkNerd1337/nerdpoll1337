@@ -316,6 +316,7 @@ export function deviceRoutes(ctx: AppContext): Router {
           remoteAs: item.remote_as,
           state: item.state,
           up: item.up === 1,
+          vrf: item.vrf,
           knownDeviceId: item.known_device_id,
         })),
         links: ctx.devices.linksOf(id),

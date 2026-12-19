@@ -1,5 +1,5 @@
 import { isIP } from "node:net";
-import type { ArpEntry, InterfaceSnapshot, RoutingPeerSnapshot } from "./collect.js";
+import { vrfName, type ArpEntry, type InterfaceSnapshot, type RoutingPeerSnapshot } from "./collect.js";
 import { canonicalIp, isLocalOnly, normalizeMac } from "./ip.js";
 
 /**
@@ -235,6 +235,140 @@ export function parseEthTrunk(text: string): BundleMember[] {
   return uniqueMembers(out);
 }
 
+/** An interface in a VRF. vrf is "" for the default table. */
+export type VrfMember = { vrf: string; interface: string };
+
+function vrfMembers(list: VrfMember[]): VrfMember[] {
+  const seen = new Set<string>();
+  return list.filter((entry) => {
+    if (!entry.interface || seen.has(entry.interface)) return false;
+    seen.add(entry.interface);
+    return true;
+  });
+}
+
+/** Interface names from a comma or space separated list. */
+function portList(text: string): string[] {
+  return text
+    .split(/[,\s]+/)
+    .map((token) => token.trim())
+    .filter((token) => PORT_TOKEN.test(token));
+}
+
+/**
+ * Cisco IOS and IOS-XE `show ip vrf interfaces`: Interface, IP-Address, VRF,
+ * Protocol. Only interfaces in a VRF are listed.
+ */
+export function parseIosVrfInterfaces(text: string): VrfMember[] {
+  const out: VrfMember[] = [];
+  for (const line of lines(text)) {
+    const tokens = line.trim().split(/\s+/);
+    if (tokens.length < 3 || !PORT_TOKEN.test(tokens[0]!) || /^Interface$/i.test(tokens[0]!)) continue;
+    // The address column reads "unassigned" when the interface has none.
+    if (isIP(tokens[1]!) === 0 && !/^unassigned$/i.test(tokens[1]!)) continue;
+    out.push({ vrf: vrfName(tokens[2]!), interface: tokens[0]! });
+  }
+  return vrfMembers(out);
+}
+
+/** Cisco NX-OS `show vrf interface`: Interface, VRF-Name, VRF-ID, Site-of-Origin. */
+export function parseNxosVrfInterface(text: string): VrfMember[] {
+  const out: VrfMember[] = [];
+  for (const line of lines(text)) {
+    const tokens = line.trim().split(/\s+/);
+    if (tokens.length < 3 || !PORT_TOKEN.test(tokens[0]!) || !/^\d+$/.test(tokens[2]!)) continue;
+    out.push({ vrf: vrfName(tokens[1]!), interface: tokens[0]! });
+  }
+  return vrfMembers(out);
+}
+
+/**
+ * Arista EOS `show vrf`, and any table with the VRF name first and an
+ * Interfaces column last. A row names the VRF; a line with nothing before the
+ * Interfaces column continues the row above.
+ */
+export function parseVrfTable(text: string): VrfMember[] {
+  const out: VrfMember[] = [];
+  let column = -1;
+  /** Where the header's second column starts: a VRF name sits before it. */
+  let nameEnd = -1;
+  let current: string | null = null;
+  for (const line of lines(text)) {
+    const header = /\bInterfaces\b/.exec(line);
+    if (header && /\bVRF\b|\bName\b/i.test(line)) {
+      column = header.index;
+      nameEnd = /^\s*\S+\s+/.exec(line)?.[0].length ?? column;
+      current = null;
+      continue;
+    }
+    if (column < 0 || /^[\s-]*$/.test(line)) continue;
+    // A name longer than its column runs on into the next one: take the whole first word.
+    if (line.slice(0, nameEnd).trim()) current = vrfName(line.trim().split(/\s+/)[0]!);
+    if (current === null) continue;
+    for (const name of portList(line.slice(Math.max(0, column - 1)))) out.push({ vrf: current, interface: name });
+  }
+  return vrfMembers(out);
+}
+
+/**
+ * Juniper Junos `show route instance detail`: a block per instance, its
+ * interfaces listed under "Interfaces:". Junos's own private instances are skipped.
+ */
+export function parseJunosInstances(text: string): VrfMember[] {
+  const out: VrfMember[] = [];
+  let instance: string | null = null;
+  let listing = false;
+  for (const line of lines(text)) {
+    const head = /^(\S+):\s*$/.exec(line);
+    if (head) {
+      instance = head[1]!.startsWith("__") ? null : vrfName(head[1]!);
+      listing = false;
+      continue;
+    }
+    if (/^\s{1,3}Interfaces:\s*$/.test(line)) {
+      listing = true;
+      continue;
+    }
+    if (/^\s{1,3}\S.*:/.test(line)) {
+      listing = false;
+      continue;
+    }
+    const name = line.trim();
+    if (listing && instance !== null && PORT_TOKEN.test(name)) out.push({ vrf: instance, interface: name });
+  }
+  return vrfMembers(out);
+}
+
+/** Huawei VRP `display ip vpn-instance verbose`: "VPN-Instance Name and ID : NAME, 1", then "Interfaces : a, b" (continued on the next lines). */
+export function parseVpnInstance(text: string): VrfMember[] {
+  const out: VrfMember[] = [];
+  let instance: string | null = null;
+  let listing = false;
+  for (const line of lines(text)) {
+    const head = /VPN-Instance Name(?: and ID)?\s*:\s*([^,\s]+)/i.exec(line);
+    if (head) {
+      instance = vrfName(head[1]!);
+      listing = false;
+      continue;
+    }
+    const list = /^\s*Interfaces?\s*:\s*(.*)$/i.exec(line);
+    if (list && instance !== null) {
+      listing = true;
+      for (const name of portList(list[1]!)) out.push({ vrf: instance, interface: name });
+      continue;
+    }
+    // A continued list holds interface names only; "Address family ipv4" ends it.
+    const tokens = line.split(/[,\s]+/).filter(Boolean);
+    if (listing && instance !== null && tokens.length > 0 && tokens.every((token) => PORT_TOKEN.test(token))) {
+      for (const name of tokens) out.push({ vrf: instance, interface: name });
+      continue;
+    }
+    listing = false;
+  }
+  return vrfMembers(out);
+}
+
+
 /** Any ARP table: each line with an IPv4 address and a MAC address is one entry, in whatever column order. */
 export function parseArp(text: string): ArpEntry[] {
   const out: ArpEntry[] = [];
@@ -293,7 +427,22 @@ const BGP_STATE = /^(Established|Establ|Estab|Idle|Active|Connect|OpenSent|OpenC
  */
 export function parseBgpSummary(text: string): RoutingPeerSnapshot[] {
   const out: RoutingPeerSnapshot[] = [];
+  /** The VRF a "vrf all" header names (NX-OS, EOS), or null where the output has none. */
+  let vrf: string | null = null;
+  let last: RoutingPeerSnapshot | null = null;
   for (const line of lines(text)) {
+    const header = /BGP summary information for VRF ([^\s,]+)/i.exec(line);
+    if (header) {
+      vrf = vrfName(header[1]!);
+      last = null;
+      continue;
+    }
+    // Junos lists each peer's tables under it: "  CUST-A.inet.0: 2/2/2/0" is the instance CUST-A.
+    const table = /^\s+(\S+?)\.inet6?\.\d+:/.exec(line);
+    if (table && last && !last.vrf) {
+      last.vrf = vrfName(table[1]!);
+      continue;
+    }
     const tokens = line.trim().split(/\s+/);
     if (tokens.length < 3 || isIP(tokens[0]!) === 0) continue;
     const ciscoStyle = tokens[1] === "4" && tokens.length >= 9;
@@ -304,7 +453,8 @@ export function parseBgpSummary(text: string): RoutingPeerSnapshot[] {
     let state = stateToken ?? (ciscoStyle && lastNumeric ? "Established" : (tokens.at(-1) ?? ""));
     if (/^Estab/i.test(state)) state = "Established";
     const address = isIP(tokens[0]!) === 6 ? canonicalIp(tokens[0]!) : tokens[0]!;
-    out.push({ protocol: "bgp", source: "ssh", localInterface: "", localAddress: "", remoteAddress: address, remoteId: "", remoteAs: as, state, up: state === "Established" });
+    last = { protocol: "bgp", source: "ssh", localInterface: "", localAddress: "", remoteAddress: address, remoteId: "", remoteAs: as, state, up: state === "Established", vrf: vrf ?? "" };
+    out.push(last);
   }
   return out;
 }

@@ -312,8 +312,8 @@ describe("AWS scans", () => {
     });
     // BGP inside each tunnel: AWS has the first address of the inside /30, the customer gateway the second.
     expect(tgw.routingPeers).toEqual([
-      { protocol: "bgp", source: "aws", localInterface: `${ID.vpn} tunnel 2`, localAddress: "169.254.10.1", remoteAddress: "169.254.10.2", remoteId: "", remoteAs: 65010, state: "tunnel down", up: false, knownDeviceId: null },
-      { protocol: "bgp", source: "aws", localInterface: `${ID.vpn} tunnel 1`, localAddress: "169.254.11.1", remoteAddress: "169.254.11.2", remoteId: "", remoteAs: 65010, state: "tunnel up", up: true, knownDeviceId: null },
+      { protocol: "bgp", source: "aws", localInterface: `${ID.vpn} tunnel 2`, localAddress: "169.254.10.1", remoteAddress: "169.254.10.2", remoteId: "", remoteAs: 65010, state: "tunnel down", up: false, vrf: "", knownDeviceId: null },
+      { protocol: "bgp", source: "aws", localInterface: `${ID.vpn} tunnel 1`, localAddress: "169.254.11.1", remoteAddress: "169.254.11.2", remoteId: "", remoteAs: 65010, state: "tunnel up", up: true, vrf: "", knownDeviceId: null },
     ]);
     // With no polled device at the far end, a tunnel's BGP session is drawn by the tunnel alone.
     expect(tgw.links.filter((entry: { kind: string }) => entry.kind === "bgp")).toEqual([]);
@@ -327,7 +327,7 @@ describe("AWS scans", () => {
     });
     expect(dx.links).toContainEqual(expect.objectContaining({ kind: "cloud", localInterface: ID.dxVif, remoteName: "198.51.100.242", remoteInterface: "VLAN 101", label: "Direct Connect VLAN 101" }));
     expect(dx.routingPeers).toEqual([
-      { protocol: "bgp", source: "aws", localInterface: ID.dxVif, localAddress: "198.51.100.241", remoteAddress: "198.51.100.242", remoteId: "", remoteAs: 65010, state: "up", up: true, knownDeviceId: null },
+      { protocol: "bgp", source: "aws", localInterface: ID.dxVif, localAddress: "198.51.100.241", remoteAddress: "198.51.100.242", remoteId: "", remoteAs: 65010, state: "up", up: true, vrf: "", knownDeviceId: null },
     ]);
 
     // NerdGram gets VRFs, solid links, and the far ends as devices.

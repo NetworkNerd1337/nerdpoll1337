@@ -35,6 +35,7 @@ export function DeviceDetailPage() {
   const { device, cloud, interfaces, neighbors, routingPeers, links } = data;
   const isCloud = cloud !== null;
   const hasVrf = interfaces.some((item) => item.vrf);
+  const hasPeerVrf = routingPeers.some((item) => item.vrf);
   // Port-channels: each bundle's member count, by the bundle's name.
   const bundleSizes = new Map<string, number>();
   for (const item of interfaces) if (item.memberOf) bundleSizes.set(item.memberOf, (bundleSizes.get(item.memberOf) ?? 0) + 1);
@@ -262,6 +263,7 @@ export function DeviceDetailPage() {
                   <th>Protocol</th>
                   <th>Local interface</th>
                   <th>Neighbor address</th>
+                  {hasPeerVrf ? <th>VRF</th> : null}
                   <th>Router ID</th>
                   <th>AS</th>
                   <th>State</th>
@@ -276,6 +278,7 @@ export function DeviceDetailPage() {
                     <td className="mono">
                       {item.knownDeviceId ? <Link to={`/devices/${item.knownDeviceId}`}>{item.remoteAddress}</Link> : item.remoteAddress}
                     </td>
+                    {hasPeerVrf ? <td className="small">{item.vrf || "—"}</td> : null}
                     <td className="mono">{item.remoteId || "—"}</td>
                     <td>{item.remoteAs ?? "—"}</td>
                     <td>

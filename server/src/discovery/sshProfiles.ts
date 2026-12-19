@@ -6,15 +6,21 @@ import {
   parseEosPortChannel,
   parseEtherchannelSummary,
   parseEthTrunk,
+  parseIosVrfInterfaces,
+  parseJunosInstances,
   parseJunosLacp,
   parseJunosTerse,
+  parseNxosVrfInterface,
   parseOspfNeighbors,
   parseShowInterfaces,
   parseVersion,
+  parseVpnInstance,
+  parseVrfTable,
   type BundleMember,
   type VersionFacts,
+  type VrfMember,
 } from "./cli.js";
-import { interfaceFacing, type DeviceSnapshot, type InterfaceSnapshot, type NeighborSnapshot } from "./collect.js";
+import { interfaceFacing, type DeviceSnapshot, type InterfaceSnapshot, type NeighborSnapshot, type RoutingPeerSnapshot } from "./collect.js";
 import { parseCdpDetail, parseDisplayLldp, parseJunosLldp, parseLldpDetail } from "./neighborText.js";
 
 /**
@@ -35,6 +41,8 @@ export type SshProfile = {
   bgp: string | null;
   /** The command that lists port-channel (LAG) members. */
   bundles: { command: string; parse: (text: string) => BundleMember[] } | null;
+  /** The command that lists the interfaces in each VRF. */
+  vrfs: { command: string; parse: (text: string) => VrfMember[] } | null;
 };
 
 export const VERSION_COMMANDS = { show: "show version", display: "display version" } as const;
@@ -53,6 +61,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     ospf: "show ip ospf neighbor",
     bgp: "show ip bgp summary",
     bundles: { command: "show etherchannel summary", parse: parseEtherchannelSummary },
+    vrfs: { command: "show ip vrf interfaces", parse: parseIosVrfInterfaces },
   },
   nxos: {
     id: "nxos",
@@ -62,8 +71,9 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     neighbors: [CDP_DETAIL, LLDP_DETAIL],
     arp: "show ip arp",
     ospf: "show ip ospf neighbors",
-    bgp: "show ip bgp summary",
+    bgp: "show ip bgp summary vrf all",
     bundles: { command: "show port-channel summary", parse: parseEtherchannelSummary },
+    vrfs: { command: "show vrf interface", parse: parseNxosVrfInterface },
   },
   eos: {
     id: "eos",
@@ -73,8 +83,9 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     neighbors: [LLDP_DETAIL],
     arp: "show ip arp",
     ospf: "show ip ospf neighbor",
-    bgp: "show ip bgp summary",
+    bgp: "show ip bgp summary vrf all",
     bundles: { command: "show port-channel", parse: parseEosPortChannel },
+    vrfs: { command: "show vrf", parse: parseVrfTable },
   },
   junos: {
     id: "junos",
@@ -86,6 +97,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     ospf: "show ospf neighbor",
     bgp: "show bgp summary",
     bundles: { command: "show lacp interfaces", parse: parseJunosLacp },
+    vrfs: { command: "show route instance detail", parse: parseJunosInstances },
   },
   vrp: {
     id: "vrp",
@@ -97,6 +109,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     ospf: null,
     bgp: null,
     bundles: { command: "display eth-trunk", parse: parseEthTrunk },
+    vrfs: { command: "display ip vpn-instance verbose", parse: parseVpnInstance },
   },
   comware: {
     id: "comware",
@@ -108,6 +121,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     ospf: null,
     bgp: null,
     bundles: null,
+    vrfs: null,
   },
   // Anything else: the Cisco-style neighbor commands many platforms accept.
   generic: {
@@ -120,6 +134,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     ospf: null,
     bgp: null,
     bundles: null,
+    vrfs: null,
   },
 };
 
@@ -153,6 +168,7 @@ export function pollCommands(profile: SshProfile, options: { arp: boolean }): st
     ...(profile.ospf ? [profile.ospf] : []),
     ...(profile.bgp ? [profile.bgp] : []),
     ...(profile.bundles ? [profile.bundles.command] : []),
+    ...(profile.vrfs ? [profile.vrfs.command] : []),
   ];
   return [...new Set(commands)];
 }
@@ -174,15 +190,43 @@ export function applyBundleMembers(interfaces: InterfaceSnapshot[], members: Bun
   for (const { bundle, member } of members) ensure(member).memberOf = ensure(bundle).name;
 }
 
+/** An interface by name. Junos keeps unit 0's address on the physical port, so ge-0/0/1.0 is also ge-0/0/1. */
+function findInterface(interfaces: InterfaceSnapshot[], name: string): InterfaceSnapshot | undefined {
+  const find = (wanted: string) => interfaces.find((own) => canonicalInterface(own.name) === canonicalInterface(wanted));
+  return find(name) ?? (name.endsWith(".0") ? find(name.slice(0, -2)) : undefined);
+}
+
+/** Put each interface in its VRF. An interface the VRF command names but the interface command did not list is skipped: it has no address. */
+export function applyVrfMembers(interfaces: InterfaceSnapshot[], members: VrfMember[]): void {
+  for (const { vrf, interface: name } of members) {
+    const item = findInterface(interfaces, name);
+    if (item) item.vrf = vrf;
+  }
+}
+
+/**
+ * A routing peer's VRF: the one its output names (a BGP instance), else the
+ * VRF of the local interface the device names for it (OSPF neighbor output
+ * lists every instance's neighbors with their interface), else the default table.
+ */
+export function placePeers(interfaces: InterfaceSnapshot[], peers: RoutingPeerSnapshot[]): RoutingPeerSnapshot[] {
+  return peers.map((peer) => {
+    const named = peer.localInterface ? findInterface(interfaces, peer.localInterface) : undefined;
+    const vrf = peer.vrf || named?.vrf || "";
+    return { ...peer, vrf, localInterface: peer.localInterface || (interfaceFacing(interfaces, peer.remoteAddress, vrf)?.name ?? "") };
+  });
+}
+
 /** Build a device snapshot from SSH output alone. sysObjectId stays empty: there is none without SNMP. */
 export function snapshotFromSsh(ip: string, profile: SshProfile, versionText: string, outputs: Record<string, string>): { snapshot: DeviceSnapshot; facts: VersionFacts } {
   const facts = parseVersion([versionText, ...profile.identity.slice(1).map((command) => outputs[command] ?? "")].join("\n"));
   const interfaces = profile.interfaces ? profile.interfaces.parse(outputs[profile.interfaces.command] ?? "") : [];
   if (profile.bundles) applyBundleMembers(interfaces, profile.bundles.parse(outputs[profile.bundles.command] ?? ""));
-  const routingPeers = [
+  if (profile.vrfs) applyVrfMembers(interfaces, profile.vrfs.parse(outputs[profile.vrfs.command] ?? ""));
+  const routingPeers = placePeers(interfaces, [
     ...(profile.ospf ? parseOspfNeighbors(outputs[profile.ospf] ?? "") : []),
     ...(profile.bgp ? parseBgpSummary(outputs[profile.bgp] ?? "") : []),
-  ].map((peer) => ({ ...peer, localInterface: peer.localInterface || (interfaceFacing(interfaces, peer.remoteAddress)?.name ?? "") }));
+  ]);
   const descr = versionText
     .replace(/\r/g, "")
     .split("\n")

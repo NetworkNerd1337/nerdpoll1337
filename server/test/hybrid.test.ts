@@ -122,6 +122,7 @@ function peer(owner: DeviceRow, fields: Partial<RoutingPeerRow> & Pick<RoutingPe
     local_as: null,
     state: "established",
     up: 1,
+    vrf: "",
     ...fields,
   };
 }

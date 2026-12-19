@@ -114,6 +114,8 @@ export type RoutingPeerRow = {
   local_as: number | null;
   state: string;
   up: number;
+  /** The VRF the session is in, or '' for the default table (and for a cloud router's sessions). */
+  vrf: string;
 };
 
 export type PublicDevice = {
@@ -326,8 +328,8 @@ export class DeviceStore {
       this.db.run("DELETE FROM interfaces WHERE device_id = ?", [id]);
       for (const item of snapshot.interfaces) {
         this.db.run(
-          `INSERT OR REPLACE INTO interfaces (device_id, if_index, name, descr, alias, if_type, mtu, speed_mbps, mac, admin_status, oper_status, ipv4, ipv6, member_of)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT OR REPLACE INTO interfaces (device_id, if_index, name, descr, alias, if_type, mtu, speed_mbps, mac, admin_status, oper_status, ipv4, ipv6, member_of, vrf)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             id,
             item.ifIndex,
@@ -343,6 +345,7 @@ export class DeviceStore {
             JSON.stringify(item.ipv4),
             JSON.stringify(item.ipv6 ?? []),
             item.memberOf ?? "",
+            item.vrf ?? "",
           ],
         );
       }
@@ -369,9 +372,9 @@ export class DeviceStore {
       this.db.run("DELETE FROM routing_peers WHERE device_id = ?", [id]);
       for (const peer of snapshot.routingPeers ?? []) {
         this.db.run(
-          `INSERT INTO routing_peers (device_id, protocol, source, local_interface, local_address, remote_address, remote_id, remote_as, state, up)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [id, peer.protocol, peer.source, peer.localInterface, peer.localAddress, peer.remoteAddress, peer.remoteId, peer.remoteAs, peer.state.slice(0, 40), peer.up ? 1 : 0],
+          `INSERT INTO routing_peers (device_id, protocol, source, local_interface, local_address, remote_address, remote_id, remote_as, state, up, vrf)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [id, peer.protocol, peer.source, peer.localInterface, peer.localAddress, peer.remoteAddress, peer.remoteId, peer.remoteAs, peer.state.slice(0, 40), peer.up ? 1 : 0, peer.vrf ?? ""],
         );
       }
       return { id, isNew: !existing };
@@ -602,6 +605,24 @@ export class DeviceStore {
     return row?.id ?? null;
   }
 
+  /**
+   * The device that holds an address on an interface in a VRF, or in no VRF:
+   * a peer in a VRF may share its address with a device in another one. When
+   * several do, only one in the same VRF counts.
+   */
+  idByAddressInVrf(address: string, vrf: string, exceptId: number): number | null {
+    if (!address) return null;
+    const needle = `"address":${JSON.stringify(address)}`;
+    const rows = this.db
+      .all<{ id: number; vrf: string }>("SELECT device_id AS id, vrf FROM interfaces WHERE (instr(ipv4, ?) > 0 OR instr(ipv6, ?) > 0) AND device_id <> ?", [needle, needle, exceptId])
+      .filter((row) => row.vrf === vrf || row.vrf === "");
+    const pick = (list: { id: number }[]) => [...new Set(list.map((row) => row.id))];
+    const all = pick(rows);
+    if (all.length === 1) return all[0]!;
+    const same = pick(rows.filter((row) => row.vrf === vrf));
+    return same.length === 1 ? same[0]! : null;
+  }
+
   detail(id: number): {
     device: PublicDevice;
     cloud: CloudDetails | null;
@@ -629,7 +650,9 @@ export class DeviceStore {
     }
     const routingPeers = peers.map((peer) => ({
       ...peer,
-      known_device_id: joined.get(peer.id) ?? (isLocalOnly(peer.remote_address) ? null : this.idByAddress(peer.remote_address)),
+      known_device_id:
+        joined.get(peer.id) ??
+        (isLocalOnly(peer.remote_address) ? null : peer.vrf ? this.idByAddressInVrf(peer.remote_address, peer.vrf, id) : this.idByAddress(peer.remote_address)),
     }));
     let cloud: CloudDetails | null = null;
     if (row.cloud_resource_id) {

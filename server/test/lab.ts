@@ -171,6 +171,10 @@ add("198.51.100.70", {
   interfaces: [
     { ifIndex: 1, name: "GigabitEthernet0/0/0", ip: "198.51.100.70", mask: "255.255.255.252" },
     { ifIndex: 2, name: "GigabitEthernet0/0/1" },
+    // VRFs: GUEST meets wan-sw1's GUEST in 203.0.113.200/30, which wan-sw2 reuses in LAB; LAB here and
+    // GUEST on wan-sw2 reuse 203.0.113.204/30. Only the GUEST pair is a link.
+    { ifIndex: 3, name: "GigabitEthernet0/0/2", ip: "203.0.113.201", mask: "255.255.255.252", vrf: "GUEST" },
+    { ifIndex: 4, name: "GigabitEthernet0/0/3", ip: "203.0.113.205", mask: "255.255.255.252", vrf: "LAB" },
     { ifIndex: 9, name: "Loopback0", ip: "198.51.100.66", mask: "255.255.255.255" },
   ],
   lldp: [{ localPort: 2, remoteName: "v6-sw1.example.com", remotePort: "Ethernet1", remoteIp: "2001:db8:66::10" }],
@@ -186,6 +190,12 @@ for (const [n, ip] of [[1, "198.51.100.81"], [2, "198.51.100.82"]] as const) {
     sysName: `wan-sw${n}.example.com`, sysObjectId: "1.3.6.1.4.1.30065.1.3011.7050.3741.48", sysDescr: EOS, model: "DCS-7050SX3-48YC8", serial: `LAB0000G00${n + 3}`,
     interfaces: [
       { ifIndex: 1, name: "Ethernet1" },
+      ...(n === 1
+        ? [{ ifIndex: 2, name: "Ethernet2", ip: "203.0.113.202", mask: "255.255.255.252", vrf: "GUEST" }]
+        : [
+            { ifIndex: 4, name: "Ethernet4", ip: "203.0.113.201", mask: "255.255.255.252", vrf: "LAB" },
+            { ifIndex: 5, name: "Ethernet5", ip: "203.0.113.206", mask: "255.255.255.252", vrf: "GUEST" },
+          ]),
       { ifIndex: 999001, name: "Management1", ip, mask: "255.255.255.240" },
     ],
   });
@@ -217,10 +227,13 @@ const SSH_DEVICES: Record<string, { hostKey: string; outputs: Record<string, str
       "show version": "Hostname: wan-sw3\nModel: ex4300-48p\nJunos: 21.4R3-S5\nJUNOS OS Kernel 64-bit  [20230315.0b3fd7e_builder_stable_12_214]",
       "show chassis hardware": "Hardware inventory:\nItem             Version  Part number  Serial number     Description\nChassis                                LAB0000G008      EX4300-48P",
       "show interfaces terse":
-        "Interface               Admin Link Proto    Local                 Remote\nge-0/0/47               up    up\nge-0/0/47.0             up    up   eth-switch\nirb                     up    up\nirb.0                   up    up   inet     198.51.100.83/28",
+        "Interface               Admin Link Proto    Local                 Remote\nge-0/0/46               up    up\nge-0/0/46.0             up    up   inet     203.0.113.209/30\nge-0/0/47               up    up\nge-0/0/47.0             up    up   eth-switch\nirb                     up    up\nirb.0                   up    up   inet     198.51.100.83/28",
       "show lldp neighbors": "Local Interface    Parent Interface    Chassis Id          Port info          System Name\nge-0/0/47          -                   02:00:00:00:51:02   Ethernet2          wan-sw2.example.com\n",
       "show ospf neighbor": "",
-      "show bgp summary": "",
+      // A BGP session in the routing instance GUEST, to a router NerdPoll does not poll.
+      "show route instance detail": "master:\n  Type: forwarding        State: Active\nGUEST:\n  Type: virtual-router    State: Active\n  Interfaces:\n    ge-0/0/46.0\n  Tables:\n    GUEST.inet.0           : 3 routes (3 active, 0 holddown, 0 hidden)",
+      "show bgp summary":
+        "Groups: 1 Peers: 1 Down peers: 0\nPeer                     AS      InPkt     OutPkt    OutQ   Flaps Last Up/Dwn State|#Active/Received/Accepted/Damped...\n203.0.113.210         64999         10         12       0       0        4:01 Establ\n  GUEST.inet.0: 2/2/2/0",
     },
   },
 };
