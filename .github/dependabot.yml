@@ -25,6 +25,11 @@ updates:
       server:
         patterns:
           - "*"
+    # NerdPoll runs on Node 24 (issue #4): its types stay on 24.x. A new
+    # runtime LTS line moves them in the same change, by hand.
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: npm
     directory: /client
@@ -35,6 +40,11 @@ updates:
       client:
         patterns:
           - "*"
+    # NerdPoll runs on Node 24 (issue #4): its types stay on 24.x. A new
+    # runtime LTS line moves them in the same change, by hand.
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   # The Node base image digest in the Dockerfile.
   - package-ecosystem: docker

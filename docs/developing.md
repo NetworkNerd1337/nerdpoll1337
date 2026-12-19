@@ -145,7 +145,7 @@ To add an approved package: `npm install <name> --prefix server` (or `client`), 
 
 - Every `.npmrc` (root, `server/`, `client/`) sets `ignore-scripts=true`, `engine-strict=true`, and `audit-level=high`. Dependency install scripts never run on a developer machine, in CI, or in the image. Those files are committed on purpose and hold no secrets.
 - Install with `npm ci`, never `npm install`, unless you are changing a dependency.
-- Dependabot opens one weekly pull request each for Actions, `server/`, `client/`, and the Docker base image. Those pull requests move versions; they cannot add a package, because the allowlist check would fail.
+- Dependabot opens one weekly pull request each for Actions, `server/`, `client/`, and the Docker base image. Those pull requests move versions; they cannot add a package, because the allowlist check would fail. They skip major versions of `@types/node`, which stays on the runtime's line (Node 24); a move to a new Node.js LTS line updates it by hand, in the same change.
 
 ## Repository supply chain
 
