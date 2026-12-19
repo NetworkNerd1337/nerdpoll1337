@@ -76,8 +76,16 @@ test("R3 the server refuses administrator routes to a viewer, and scan routes un
   await page.waitForURL(/\/scans\/\d+$/);
   const runId = Number(page.url().split("/").pop());
   await expect(page.getByRole("button", { name: "Cancel scan" }).or(page.getByRole("button", { name: "Scan again" }))).toBeVisible();
-  expect((await client.post(`/scans/${runId}/cancel`)).status).toBeLessThan(400);
-  await waitForRun(client, runId);
+  const cancel = await client.post(`/scans/${runId}/cancel`);
+  const run = await waitForRun(client, runId);
+  if (cancel.status === 409) {
+    // The lab's scan can finish before the cancel arrives. The server checks the role first, so the viewer was let
+    // through and told the scan is over; a refused viewer gets 403.
+    expect(cancel.body.error).toBe("That scan is not running.");
+    expect(run.status).toBe("completed");
+  } else {
+    expect(cancel.status, JSON.stringify(cancel.body)).toBeLessThan(300);
+  }
   expect((await api(admin.request).put("/settings", { allowUserScans: false })).status).toBe(200);
   await admin.close();
   expect((await client.post(`/networks/${hqNetwork}/scan`)).status).toBe(403);

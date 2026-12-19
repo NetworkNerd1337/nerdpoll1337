@@ -16,7 +16,9 @@
     "start": "node --disable-warning=ExperimentalWarning dist/index.js",
     "test": "vitest run",
     "lab": "tsx --disable-warning=ExperimentalWarning test/lab.ts",
-    "rotate-key": "node --disable-warning=ExperimentalWarning dist/index.js rotate-key"
+    "rotate-key": "node --disable-warning=ExperimentalWarning dist/index.js rotate-key",
+    "backup": "node --disable-warning=ExperimentalWarning dist/index.js backup",
+    "verify-backup": "node --disable-warning=ExperimentalWarning dist/index.js verify-backup"
   },
   "dependencies": {
     "@aws-sdk/client-direct-connect": "^3.1194.0",

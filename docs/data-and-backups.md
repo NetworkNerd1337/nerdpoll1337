@@ -10,6 +10,7 @@ Where NerdPoll keeps its data, how to back it up and restore it, and how to look
 - [Back up](#back-up)
   - [Offline backup](#offline-backup)
   - [Online backup](#online-backup)
+- [Verify a backup](#verify-a-backup)
 - [Restore](#restore)
 - [The encryption key](#the-encryption-key)
   - [Rotate the key](#rotate-the-key)
@@ -27,6 +28,7 @@ Everything NerdPoll knows lives in one folder: `data/` in the repository for a N
 | `nerdpoll.db` | The database: users, sessions, settings, credentials (encrypted), networks, scan history, devices, interfaces, neighbors, endpoints (when a network collects them), change history, imported MIBs, NerdGram connections, and the audit log. |
 | `nerdpoll.db-wal`, `nerdpoll.db-shm` | SQLite's write-ahead log and its index. They exist while NerdPoll runs and hold changes not yet merged into `nerdpoll.db`. |
 | `secret.key` | The key that encrypts every stored secret. Not present when you set `NERDPOLL_SECRET_KEY`. See [The encryption key](#the-encryption-key). |
+| `backups/` | Backups made by the [`backup` command](#online-backup), unless you sent them elsewhere. Mode 0700, each file 0600. |
 | `initial-admin-password.txt` | The one-time password of the built-in `admin` account. Written only when NerdPoll creates or resets that account. NerdPoll deletes it when the built-in admin's password is changed. |
 
 NerdPoll creates the folder with mode 0700 and every file in it with mode 0600, so only the account that runs NerdPoll (uid 1001 in Docker) can read them. Imported MIBs are stored in the database, not as files.
@@ -73,27 +75,60 @@ With a bind mount, stop the container and archive the host folder with `tar` as 
 
 ### Online backup
 
-To back up without stopping NerdPoll, ask SQLite for a consistent copy of the database with Node's built-in `node:sqlite` module. It is safe while scans run; changes made during the copy are not in it.
+The `backup` command copies the database while NerdPoll runs, through SQLite's backup API: the copy is consistent as of one moment, and is safe while scans run; changes made during the copy are not in it. It then:
 
-Node.js install, from the repository folder (adjust the path if `NERDPOLL_DATA_DIR` points elsewhere):
+- checks the copy as [`verify-backup`](#verify-a-backup) does: SQLite's integrity check, the schema, and that the current key decrypts every stored secret. A copy that fails is removed, and nothing is left behind;
+- writes it to `backups/nerdpoll-<UTC time>.db` in the data folder, mode 0600, as one file with no `-wal` or `-shm` beside it. Give a file or a folder after the command to write it elsewhere. It never writes over an existing file;
+- records `backup.create` in the audit log, with the file name.
 
-```bash
-node -e "const { DatabaseSync, backup } = require('node:sqlite'); backup(new DatabaseSync('data/nerdpoll.db', { readOnly: true }), 'nerdpoll-backup.db').then(() => console.log('Backup written.'))"
-```
+The backup holds no key. It does hold every stored secret, encrypted, so keep it where only you can read it.
 
-Docker. The copy is written into the volume, then copied out and removed:
-
-```bash
-docker compose exec nerdpoll node -e "const { DatabaseSync, backup } = require('node:sqlite'); backup(new DatabaseSync('/data/nerdpoll.db', { readOnly: true }), '/data/nerdpoll-backup.db').then(() => console.log('Backup written.'))"
-```
+Docker:
 
 ```bash
-docker compose cp nerdpoll:/data/nerdpoll-backup.db ./nerdpoll-backup-$(date +%F).db
+docker compose run --rm nerdpoll backup
+```
+
+It prints, for example:
+
+```text
+Wrote backups/nerdpoll-2026-12-19T151200Z.db in the data folder, and checked it:
+Integrity check: ok.
+Schema: migration 18, the current one.
+Secrets: 12 stored secrets decrypt with the current key.
+It holds 3 users, 4 networks, 41 devices, and 5 credential sets. Its newest audit entry is from 2026-12-19 15:11 UTC.
+It holds every stored secret, encrypted: keep it where only you can read it. Restoring it needs the current key, which is not in it: store the key apart from it.
+```
+
+Copy it off the machine, then remove it from the volume if you do not keep backups there:
+
+```bash
+docker compose cp nerdpoll:/data/backups/nerdpoll-2026-12-19T151200Z.db .
 ```
 
 ```bash
-docker compose exec nerdpoll rm /data/nerdpoll-backup.db
+docker compose exec nerdpoll rm /data/backups/nerdpoll-2026-12-19T151200Z.db
 ```
+
+A Node.js install, from the project folder:
+
+```bash
+npm run backup --prefix server
+```
+
+To write it elsewhere, add a file or a folder: `npm run backup --prefix server -- /srv/backups/`. Under systemd, as in [Run it as a service](install.md#run-it-as-a-service), run it as the service account:
+
+```bash
+sudo -u nerdpoll env NERDPOLL_DATA_DIR=/var/lib/nerdpoll /usr/bin/node --disable-warning=ExperimentalWarning /opt/nerdpoll1337/server/dist/index.js backup
+```
+
+To back up every night, run the same command from cron or a systemd timer, and delete old backups on the same schedule. For example, in root's crontab for a Docker install in `/opt/nerdpoll`:
+
+```text
+17 2 * * * cd /opt/nerdpoll && docker compose run --rm -T nerdpoll backup >/dev/null && docker compose exec -T nerdpoll find /data/backups -name 'nerdpoll-*.db' -mtime +14 -delete
+```
+
+The command exits 1 and prints why when it makes no backup, so cron can tell you.
 
 The key changes only when you [rotate it](#rotate-the-key), so back up `secret.key` once after each rotation (or keep `NERDPOLL_SECRET_KEY` in your secret store) and store it apart from the database copies. A database backup opens only with the key that was in use when it was made. Node.js may print an `ExperimentalWarning` for `node:sqlite`; the backup is still complete.
 
@@ -101,12 +136,82 @@ A copied file is readable by whoever can read the folder you put it in. Keep bac
 
 Do not copy `nerdpoll.db` with `cp` or a file-level snapshot while NerdPoll runs: recent changes are in `nerdpoll.db-wal`, and a copy taken mid-write can be unusable.
 
+## Verify a backup
+
+`verify-backup` checks a backup before you need it. It never changes the file: it works on a private copy in the system's temporary folder, and removes it.
+
+- **Integrity:** SQLite's `integrity_check` finds no damage.
+- **Schema:** it is a NerdPoll database, and not one from a newer NerdPoll. If it is from an older one, the migrations NerdPoll would apply when it starts on it apply cleanly.
+- **The key:** the current key, from `NERDPOLL_SECRET_KEY` or `secret.key` as the server reads it, is the backup's key, and decrypts every stored secret.
+
+It then says what the backup holds and exits 0, or says what is wrong and exits 1.
+
+Docker, for a backup on the host: `-` reads it from standard input, so nothing needs to be mounted:
+
+```bash
+docker compose run --rm -T nerdpoll verify-backup - < nerdpoll-2026-12-19T151200Z.db
+```
+
+A Node.js install:
+
+```bash
+npm run verify-backup --prefix server -- /srv/backups/nerdpoll-2026-12-19T151200Z.db
+```
+
+A good backup prints, for example:
+
+```text
+The backup is good.
+Integrity check: ok.
+Schema: migration 18, the current one.
+Secrets: 12 stored secrets decrypt with the current key.
+It holds 3 users, 4 networks, 41 devices, and 5 credential sets. Its newest audit entry is from 2026-12-19 15:11 UTC.
+```
+
+When it fails:
+
+| It says | What to do |
+| --- | --- |
+| `It is damaged; use another backup.` | The file was damaged after it was written, or copied while NerdPoll was writing it. Use another backup, and make a new one with `backup`. |
+| `It was made by a newer NerdPoll` | Restore it with that version or a later one. |
+| `The current key is not the one this backup was saved with` | It was made before a [key rotation](#rotate-the-key), or on another install. Check it with the key it was made with, below. |
+| `The current key cannot read <n> stored values` | It lists where. Check it with the key it was made with; if none works, those secrets must be entered again after a restore. |
+
+To check a backup with another key, such as the key from before a rotation, set `NERDPOLL_SECRET_KEY` for the command only. With Docker Compose, paste the key at the prompt so it stays out of shell history:
+
+```bash
+read -rsp 'Key: ' NERDPOLL_SECRET_KEY && export NERDPOLL_SECRET_KEY
+```
+
+```bash
+docker compose run --rm -T nerdpoll verify-backup - < nerdpoll-2026-12-01T020000Z.db
+```
+
+```bash
+unset NERDPOLL_SECRET_KEY
+```
+
 ## Restore
 
-1. Stop NerdPoll.
-2. Delete `nerdpoll.db-wal` and `nerdpoll.db-shm` from the data folder if they exist. A leftover write-ahead log from the old database must not be applied to the restored one.
-3. Put the backed-up `nerdpoll.db` in the data folder, and `secret.key` too unless you use `NERDPOLL_SECRET_KEY`. Keep the owner and mode: the files must belong to the account that runs NerdPoll (uid 1001 in Docker) and be mode 0600.
-4. Start NerdPoll. It applies any newer database migrations at start.
+1. Check the backup with [`verify-backup`](#verify-a-backup), with the key you will restore with.
+2. Stop NerdPoll.
+3. Delete `nerdpoll.db-wal` and `nerdpoll.db-shm` from the data folder if they exist. A leftover write-ahead log from the old database must not be applied to the restored one.
+4. Put the backed-up database in the data folder as `nerdpoll.db` (a file from `backup` is the whole database), and `secret.key` too unless you use `NERDPOLL_SECRET_KEY`. Keep the owner and mode: the files must belong to the account that runs NerdPoll (uid 1001 in Docker) and be mode 0600.
+5. Start NerdPoll. It applies any newer database migrations at start.
+
+Docker, from a file made by `backup`. The image writes it into the volume as uid 1001, mode 0600:
+
+```bash
+docker compose stop
+```
+
+```bash
+docker compose run --rm -T --entrypoint sh nerdpoll -c 'umask 077 && rm -f /data/nerdpoll.db-wal /data/nerdpoll.db-shm && cat > /data/nerdpoll.db' < nerdpoll-2026-12-19T151200Z.db
+```
+
+```bash
+docker compose start
+```
 
 Docker, from an offline backup archive:
 

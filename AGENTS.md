@@ -16,7 +16,7 @@ Design rules:
 
 ## Current state
 
-SNMP v2c/v3 and SSH (CDP/LLDP) discovery, the device inventory, users and roles with TOTP MFA (required for the built-in admin), MIB import, scheduled scans, the NerdGram consumer, the AWS (issues #10, #11), Azure (#12), and GCP (#13) collectors, and hybrid cloud-to-terrestrial links (#14) are built. Epic #8 tracks what remains of cloud work: a combined diagram of several networks is an open decision. The next plans, in order, are #19 (discovery depth: port-channels (#22), VRFs (#24), VLANs (#26), IPv6 routing peers (#28), more platforms over SSH (#30), reachability without SNMP (#32), and endpoints at the edge (#34) are built), #20 (change over time: change events (#36), viewing them (#38), stale devices (#40), and webhook notifications (#42) are built), and #21 (operational readiness for the MVP: API tokens (#44) and encryption key rotation (#46) are built); each step is its own issue and pull request.
+SNMP v2c/v3 and SSH (CDP/LLDP) discovery, the device inventory, users and roles with TOTP MFA (required for the built-in admin), MIB import, scheduled scans, the NerdGram consumer, the AWS (issues #10, #11), Azure (#12), and GCP (#13) collectors, and hybrid cloud-to-terrestrial links (#14) are built. Epic #8 tracks what remains of cloud work: a combined diagram of several networks is an open decision. The next plans, in order, are #19 (discovery depth: port-channels (#22), VRFs (#24), VLANs (#26), IPv6 routing peers (#28), more platforms over SSH (#30), reachability without SNMP (#32), and endpoints at the edge (#34) are built), #20 (change over time: change events (#36), viewing them (#38), stale devices (#40), and webhook notifications (#42) are built), and #21 (operational readiness for the MVP: API tokens (#44), encryption key rotation (#46), and backups with a restore check (#48) are built); each step is its own issue and pull request.
 
 ## Stack
 
@@ -69,7 +69,7 @@ server/src/
   index.ts, app.ts, context.ts   boot, HTTP app and security headers, wiring of every store
   config.ts                      environment variables
   security/                      SecretBox (AES-256-GCM), the secret column registry and key rotation, scrypt passwords, TOTP, throttles
-  cli/                           operator commands run as `index.js <command>`: rotate-key
+  cli/                           operator commands run as `index.js <command>`: rotate-key, backup, verify-backup
   auth/, users/                  sign-in, sessions, MFA, profile, user administration
   credentials/                   encrypted SNMP, SSH, and cloud credential sets
   mibs/                          MIB import and OID translation, vendor identification
@@ -81,7 +81,7 @@ server/src/
   tokens/                        API tokens: hashed bearer tokens with a role, for scripts
   routes.ts, scheduler.ts        REST routes for the model, the scan scheduler
 server/test/                     Vitest suites with synthetic devices and fake cloud accounts (fakeAws.ts, fakeAzure.ts, fakeGcp.ts); lab.ts is the acceptance lab
-e2e/tests/                       the browser gate: one Playwright test per row of docs/acceptance.md
+e2e/tests/                       the browser gate: one Playwright test per row of docs/acceptance.md; ownServer.ts runs a NerdPoll of a test file's own
 client/src/                      React UI: pages/, components/, lib/
 scripts/                         repository checks, dev runner, docker smoke test
 ```
