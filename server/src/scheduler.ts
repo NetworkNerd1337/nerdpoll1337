@@ -5,7 +5,8 @@ import { logger } from "./logger.js";
 const TICK_MS = 30 * 1000;
 
 /**
- * Starts scans whose schedule is due, and purges expired sessions.
+ * Starts scans whose schedule is due, purges expired sessions, sends
+ * webhook deliveries whose retry is due, and deletes old delivery records.
  * A due network that is already scanning is skipped; its next run moves forward.
  */
 export function startScheduler(ctx: AppContext): () => void {
@@ -17,6 +18,8 @@ export function startScheduler(ctx: AppContext): () => void {
         else logger.info("Started a scheduled scan", { network: network.name, runId: run.id });
       }
       ctx.sessions.purgeExpired();
+      ctx.webhooks.kick();
+      ctx.webhooks.prune(ctx.settings.get().webhookLogDays);
     } catch (error) {
       logger.error("Scheduler tick failed", { error: errorSummary(error) });
     }

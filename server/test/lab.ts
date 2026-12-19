@@ -1,6 +1,7 @@
 // The acceptance lab: the real NerdPoll app with synthetic devices behind the
 // SNMP and SSH seams, a fake AWS account, a fake Azure tenant, and a fake GCP
-// service account behind the cloud seams, and a fake NerdGram on loopback.
+// service account behind the cloud seams, and a fake NerdGram (also a webhook
+// endpoint) on loopback.
 // Nothing is sent on the network: SNMP, SSH, AWS, Azure, and GCP are answered in memory, and the NerdGram listens on 127.0.0.1 only. The browser suite in e2e/ runs docs/acceptance.md against it.
 //
 //   npm run build --prefix client
@@ -437,11 +438,33 @@ await ctx.users.ensureBuiltinAdmin(dataDir, LAB_ADMIN_PASSWORD);
 const stopScheduler = startScheduler(ctx);
 
 // A fake NerdGram: whoami and generate/upsert, as NerdGram's automation API answers them.
+// Under /hook/ it is also a webhook endpoint (#42): POST /hook/ok… answers 204,
+// /hook/fail 500, /hook/redirect 302; GET /hook/received lists what it got.
 const nerdgramPort = Number(process.env.LAB_NERDGRAM_PORT ?? 8796);
+const received: { path: string; event: string; signed: boolean; body: unknown }[] = [];
 const nerdgram = createServer((req, res) => {
-  req.resume();
+  const chunks: Buffer[] = [];
+  req.on("data", (chunk: Buffer) => chunks.push(chunk));
   req.on("end", () => {
     res.setHeader("Content-Type", "application/json");
+    const url = req.url ?? "";
+    if (url.startsWith("/hook/")) {
+      if (req.method === "GET" && url === "/hook/received") {
+        res.end(JSON.stringify({ items: received }));
+        return;
+      }
+      let body: unknown = null;
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      } catch {
+        body = null;
+      }
+      received.push({ path: url, event: String(req.headers["x-nerdpoll-event"] ?? ""), signed: typeof req.headers["x-nerdpoll-signature"] === "string", body });
+      if (url.startsWith("/hook/ok")) res.writeHead(204).end();
+      else if (url === "/hook/redirect") res.writeHead(302, { Location: "https://hooks.example.com/elsewhere" }).end();
+      else res.writeHead(500).end(JSON.stringify({ error: "The lab's endpoint fails on purpose." }));
+      return;
+    }
     const auth = String(req.headers.authorization ?? "");
     const scope = auth === `Bearer ${LAB_NERDGRAM_TOKEN}` ? "read-write" : auth === `Bearer ${LAB_NERDGRAM_READONLY_TOKEN}` ? "read" : null;
     if (!scope) {
@@ -469,7 +492,7 @@ const server = createApp(ctx).listen(port, "127.0.0.1", () => {
   console.log(`AWS: a fake account; regions us-east-1 (reads) and eu-west-1 (refuses). Access key: see docs/acceptance.md.`);
   console.log(`Azure: a fake tenant; subscriptions lab-connectivity (reads) and lab-locked (refuses). Service principal: see docs/acceptance.md.`);
   console.log(`GCP: a fake service account; projects lab-network-01 (reads) and lab-locked-01 (refuses). Key file: see docs/acceptance.md.`);
-  console.log(`Fake NerdGram on http://127.0.0.1:${nerdgramPort}.`);
+  console.log(`Fake NerdGram on http://127.0.0.1:${nerdgramPort}, and a webhook endpoint at /hook/ok (204), /hook/fail (500), /hook/redirect (302).`);
 });
 server.on("error", (error) => {
   console.error(`The lab cannot listen on 127.0.0.1:${port}: ${(error as NodeJS.ErrnoException).code ?? "error"}. Set LAB_PORT.`);
@@ -480,6 +503,7 @@ function stop() {
   stopScheduler();
   server.close();
   nerdgram.close();
+  ctx.webhooks.stop();
   void ctx.discovery.stop().finally(() => {
     db.close();
     if (!keep) rmSync(dataDir, { recursive: true, force: true });

@@ -125,7 +125,7 @@ Sessions in the restored database are those of the backup, so people may need to
 
 ## The encryption key
 
-Every stored secret (SNMP communities, SNMPv3 passphrases, SSH passwords and keys, NerdGram tokens, and authenticator secrets for two-factor sign-in) is encrypted with one 256-bit key. NerdPoll takes it from `NERDPOLL_SECRET_KEY` when that is set, and otherwise from `secret.key` in the data folder, which it creates at first start. See [Security](security.md#stored-credentials) for how the encryption works.
+Every stored secret (SNMP communities, SNMPv3 passphrases, SSH passwords and keys, cloud keys, NerdGram tokens, webhook addresses and signing secrets, and authenticator secrets for two-factor sign-in) is encrypted with one 256-bit key. NerdPoll takes it from `NERDPOLL_SECRET_KEY` when that is set, and otherwise from `secret.key` in the data folder, which it creates at first start. See [Security](security.md#stored-credentials) for how the encryption works.
 
 ### Keep the key outside the data folder
 
@@ -161,6 +161,7 @@ To recover without the old key:
 
 - Open each credential set, enter its secrets again, and save.
 - Open each NerdGram connection, enter the token again, and save.
+- Open each webhook endpoint, enter its address (and its signing secret, if it had one) again, and save. Until then its deliveries fail with `The stored address or secret cannot be read with this encryption key. Enter them again in Edit.`
 - Users with two-factor sign-in cannot finish signing in. An administrator chooses **Reset 2FA** for each of them on the Users page. If the built-in admin is one of them, use [`NERDPOLL_RESET_ADMIN`](install.md#locked-out-of-the-admin-account).
 
 NerdPoll has no command that re-encrypts stored secrets with a new key. To change the key, follow the steps above with the new key in place.
@@ -184,9 +185,10 @@ The data folder is the same for a Node.js install and Docker, so moving between 
 | Devices, interfaces, neighbors | Until you delete the device, or its network's **Remove after** days pass without an answer (off by default; checked after each completed scan; see [Stale devices](discovery.md#stale-devices)). Otherwise a device that stops answering is marked **unreachable** (or **no management access** when it still answers TCP), and **stale** after the network's **Stale after** days, not removed. A cloud scan removes a resource that is gone from what it read. Deleting a network keeps its devices, without a network. |
 | Endpoints (MAC and IP addresses of hosts on access ports) | Only for networks with **Collect endpoints** on. One not seen for **Endpoint retention** days (30 by default, 1 to 365) is deleted after the next completed scan of a network of devices. A switch keeps at most **Endpoints kept per device** (2,000 by default). Turning collection off on a network, or deleting the device, deletes them. See [Endpoints](discovery.md#endpoints). |
 | Change history (what each scan found had changed) | **Change history** days (90 by default, 1 to 3,650). Older changes are deleted after each scan. Deleting a device or a network keeps its changes, with the device's name. See [Change history](discovery.md#change-history). |
+| Webhook deliveries (what was sent to each endpoint, with device names and addresses) | **Webhook delivery log (days)** (30 by default, 1 to 365) once delivered or failed; checked every 30 seconds. Deleting an endpoint deletes its deliveries. See [The delivery log](webhooks.md#the-delivery-log). |
 | Audit log | Forever. NerdPoll never prunes it. |
 | Sessions | Until they expire (idle and maximum age), the user signs out, or they are revoked. |
-| Users, credentials, networks, MIBs, NerdGram connections | Until an administrator deletes them. Deleted rows are overwritten in the database (`secure_delete`). |
+| Users, credentials, networks, MIBs, NerdGram connections, webhook endpoints | Until an administrator deletes them. Deleted rows are overwritten in the database (`secure_delete`). |
 
 NerdPoll writes nothing to disk outside the data folder, apart from short-lived temporary files while a MIB is imported. Logs go to standard output and standard error; how long they are kept is up to systemd's journal or Docker's log driver.
 

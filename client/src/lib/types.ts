@@ -275,6 +275,51 @@ export type Settings = {
   endpointsPerDevice: number;
   endpointRetentionDays: number;
   changeRetentionDays: number;
+  webhookLogDays: number;
+};
+
+export type WebhookEventName =
+  | "device.new"
+  | "device.unreachable"
+  | "device.back"
+  | "device.stale"
+  | "device.removed"
+  | "link.lost"
+  | "host_key.changed"
+  | "scan.failed"
+  | "sync.failed"
+  | "cloud.failing";
+
+export type WebhookFormat = "json" | "slack" | "teams";
+
+/** A webhook endpoint. The API shows only the origin of its address, and whether it has a signing secret. */
+export type Webhook = {
+  id: number;
+  name: string;
+  urlOrigin: string;
+  format: WebhookFormat;
+  events: WebhookEventName[];
+  hasSecret: boolean;
+  allowHttp: boolean;
+  enabled: boolean;
+  lastDeliveryAt: string | null;
+  lastDeliveryStatus: "" | "pending" | "retrying" | "delivered" | "failed";
+  lastDeliveryMessage: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type WebhookDelivery = {
+  id: number;
+  events: string[];
+  summary: string;
+  status: "pending" | "retrying" | "delivered" | "failed";
+  attempts: number;
+  responseCode: number | null;
+  error: string;
+  nextAttemptAt: string | null;
+  createdAt: string;
+  deliveredAt: string | null;
 };
 
 /** A host a switch learned on an access port, with the addresses ARP gives it. vlan 0: the switch did not say. */

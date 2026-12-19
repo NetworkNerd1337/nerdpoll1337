@@ -20,7 +20,7 @@ NerdPoll holds the keys to your network: SNMP communities, SNMPv3 passphrases, S
 
 ## Stored credentials
 
-- Every secret (community strings, SNMPv3 authentication and privacy passphrases, SSH passwords, private keys and their passphrases, AWS secret access keys and external IDs, Azure client secrets, GCP service account private keys, NerdGram tokens, authenticator secrets) is encrypted with AES-256-GCM before it reaches the database. Each value has its own random nonce and is bound to its row and column, so a value copied to another row or field does not decrypt.
+- Every secret (community strings, SNMPv3 authentication and privacy passphrases, SSH passwords, private keys and their passphrases, AWS secret access keys and external IDs, Azure client secrets, GCP service account private keys, NerdGram tokens, webhook addresses and signing secrets, authenticator secrets) is encrypted with AES-256-GCM before it reaches the database. Each value has its own random nonce and is bound to its row and column, so a value copied to another row or field does not decrypt.
 - The key is `NERDPOLL_SECRET_KEY` if set, otherwise `secret.key` in the data folder, created with mode 0600 on first start. It is never logged and never sent anywhere.
 - The API never returns a secret. Forms show only whether one is set. To change a secret, enter a new one; to remove it, use the clear option.
 - Secrets are decrypted only in memory, at the moment a scan, a credential test, or a sync needs them.
@@ -63,7 +63,8 @@ If the key is lost or replaced, NerdPoll still starts and everything that is not
 - Scan logs name the credential that was tried, never its secret.
 - [Endpoint collection](discovery.md#endpoints) (off by default, per network) stores the MAC and IP addresses of the hosts on your switches' access ports: people's computers and phones. That can be personal data. Turn it on only where you have a reason to, keep **Endpoint retention** short, and remember that a backup of the data folder holds them too. Turning it off on a network deletes that network's endpoints. Any signed-in user can see them, like the rest of the inventory. Over SNMPv2c, NerdPoll sends `<community>@<vlan>` to a Cisco switch for each access VLAN, so the community goes out once per VLAN, in the clear as all SNMPv2c is; SNMPv3 uses the context `vlan-<vlan>` with the same protection as any other request.
 - [Change history](discovery.md#change-history) records names, interfaces, addresses, versions, serial numbers, links, and routing peers, as the inventory shows them. It never holds a credential, an SNMP community, or an SSH host key. Any signed-in user can read it, like the inventory, and the audit log records each CSV export.
-- Discovered data goes only to the NerdGram connections an administrator configured. NerdPoll sends no telemetry.
+- Discovered data goes only to the NerdGram connections and [webhook endpoints](webhooks.md) an administrator configured. NerdPoll sends no telemetry.
+- A webhook delivery holds device names, addresses, and event texts, never a credential, a community, or a host key. Its address is encrypted, since a chat service's webhook address is itself a secret, and neither the API nor an error message or log shows more than its origin. NerdPoll does not follow a redirect, and wants `https://` unless an administrator allows plain HTTP for that endpoint. With a signing secret, each delivery is signed with HMAC-SHA256 over a timestamp and the body, so the endpoint can refuse forged or replayed ones; see [Check the signature](webhooks.md#check-the-signature).
 
 ## Cloud accounts
 

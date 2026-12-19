@@ -97,6 +97,10 @@ const STATUS_CLASS: Record<string, string> = {
   failed: "pill-bad",
   cancelled: "pill-warn",
   partial: "pill-warn",
+  // Webhook deliveries.
+  delivered: "pill-ok",
+  pending: "pill-accent",
+  retrying: "pill-warn",
   // Interface states.
   down: "pill-bad",
   lowerLayerDown: "pill-bad",

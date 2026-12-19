@@ -27,6 +27,7 @@ Built and documented:
 - Users with administrator and viewer roles, a built-in admin, optional two-factor sign-in, and an audit log. See [Users](users.md).
 - Encrypted credential storage. See [Security](security.md).
 - The first consumer, NerdGram1337. See [Sending diagrams to NerdGram](nerdgram.md).
+- Webhook notifications to Slack, Microsoft Teams, or your own systems when devices, links, scans, syncs, or cloud reads change or fail, signed and retried. See [Webhooks](webhooks.md).
 - AWS accounts: VPCs, subnets, route tables, gateways, transit gateways, VPN tunnels, peering, Direct Connect, load balancers, firewalls, and EC2 instances, read with the AWS SDK and a read-only IAM policy. See [Reading cloud accounts](cloud.md).
 - Azure subscriptions: VNets, subnets, route tables, VPN and ExpressRoute gateways and connections, ExpressRoute circuits, peering, Virtual WAN hubs, firewalls, load balancers, application gateways, Bastion, NAT gateways, private endpoints, and virtual machines, read with Azure Resource Graph and the Reader role.
 - GCP projects: VPC networks, subnets, peering, Cloud Routers and their BGP sessions, HA and Classic VPN, VLAN attachments, forwarding rules, and VM instances, read with the Compute Engine API and a read-only custom role.
@@ -36,7 +37,7 @@ Built and documented:
 Three plans follow the cloud collectors, in this order. Each step is its own issue and pull request, with its own acceptance rows and tests.
 
 1. **Discovery depth** (issue #19): port-channels drawn as one link (built, #22), VRFs (built, #24), VLANs (built, #26), IPv6 BGP and OSPF peers (built, #28), more platforms over SSH (FortiOS, PAN-OS, MikroTik RouterOS, and OSPF and BGP on Huawei and H3C; built, #30), telling a device that is down from one that refuses SNMP and SSH (built, #32), and, optional per network, the hosts on switches' access ports (built, #34).
-2. **Change over time** (issue #20): a record of what changed at each scan (built, #36), a Changes page and device history (built, #38), ageing out devices that are gone (built, #40), and webhook notifications.
+2. **Change over time** (issue #20): a record of what changed at each scan (built, #36), a Changes page and device history (built, #38), ageing out devices that are gone (built, #40), and webhook notifications (built, #42).
 3. **Ready for a first release** (issue #21): API tokens for scripts, encryption key rotation, a built-in backup check, metrics, an upgrade test, and a release workflow that publishes a signed image.
 
 ## Next: hyperscaler collectors

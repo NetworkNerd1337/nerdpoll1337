@@ -177,7 +177,7 @@ Lists that can grow take `page` (from 1) and `pageSize` (5 to 200, 25 by default
 
 ### Secrets
 
-No answer ever contains a stored secret. A credential set answers with `has`, such as `{"secret":true}` or `{"authKey":true,"privKey":true}`, and a NerdGram connection with `hasToken`. When you change a credential, a secret field you leave out keeps its value, `null` clears it, and a string replaces it.
+No answer ever contains a stored secret. A credential set answers with `has`, such as `{"secret":true}` or `{"authKey":true,"privKey":true}`, a NerdGram connection with `hasToken`, and a webhook with `hasSecret` and only the origin of its address. When you change a credential, a secret field you leave out keeps its value, `null` clears it, and a string replaces it.
 
 ## Routes
 
@@ -244,12 +244,18 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `DELETE /api/nerdgram/:id` | admin | Delete a connection. |
 | `POST /api/nerdgram/:id/test` | admin | Check the address and token. |
 | `POST /api/nerdgram/:id/sync` | admin | `{networkId?}`. Send now. A network with `omitStale` is sent without its stale devices, and its result says `Left out <n> stale.` |
+| `GET /api/webhooks` | admin | Webhook endpoints. Each answers with `urlOrigin` (scheme, host, and port) and `hasSecret`, never the address or the secret. |
+| `POST /api/webhooks` | admin | Create an endpoint: `{name, url, format, events, secret?, allowHttp?, enabled?}`. `format` is `json` (the default), `slack`, or `teams`; `events` names one or more of the events in [Webhooks](webhooks.md#events). `url` must be `https://` unless `allowHttp` is true, and holds no user name or password. |
+| `PUT /api/webhooks/:id` | admin | Change an endpoint. An empty `url` or `secret` keeps the stored one; `clearSecret: true` removes the secret. |
+| `DELETE /api/webhooks/:id` | admin | Delete an endpoint and its delivery log. |
+| `POST /api/webhooks/:id/test` | admin | Send a test delivery now, once, even to an endpoint that is turned off. Answers `{ok, message, delivery, webhook}`. |
+| `GET /api/webhooks/:id/deliveries` | admin | `{items}`: the endpoint's 50 newest deliveries, each `{id, events, summary, status, attempts, responseCode, error, nextAttemptAt, createdAt, deliveredAt}`. `status` is `pending`, `retrying`, `delivered`, or `failed`. |
 | `GET /api/settings` | user | Scan settings. |
-| `PUT /api/settings` | admin | Change scan settings: `allowUserScans`, `scanHistoryPerNetwork` (5–1000), `maxConcurrentScans` (1–8), `endpointsPerDevice` (100–50000), `endpointRetentionDays` (1–365), `changeRetentionDays` (1–3650). |
+| `PUT /api/settings` | admin | Change scan settings: `allowUserScans`, `scanHistoryPerNetwork` (5–1000), `maxConcurrentScans` (1–8), `endpointsPerDevice` (100–50000), `endpointRetentionDays` (1–365), `changeRetentionDays` (1–3650), `webhookLogDays` (1–365). |
 | `GET /api/dashboard` | user | Counts, recent scans, and NerdGram status for the dashboard. |
 | `GET /api/audit` | admin | The audit log, newest first. `?search=` filters. |
 
-The bodies of the create and change routes are the same as the forms in the web app send. The schemas are in `server/src/routes.ts`, `server/src/credentials/routes.ts`, and `server/src/users/routes.ts`.
+The bodies of the create and change routes are the same as the forms in the web app send. The schemas are in `server/src/routes.ts`, `server/src/credentials/routes.ts`, `server/src/users/routes.ts`, and `server/src/webhooks/routes.ts`.
 
 ## See also
 
@@ -257,3 +263,4 @@ The bodies of the create and change routes are the same as the forms in the web 
 - [Security](security.md)
 - [Configuration](configuration.md)
 - [Sending diagrams to NerdGram](nerdgram.md)
+- [Webhooks](webhooks.md)

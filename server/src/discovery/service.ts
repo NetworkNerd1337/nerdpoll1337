@@ -9,7 +9,7 @@ import { collectGcp, gcpId, type GcpProjectData } from "../cloud/gcp/collect.js"
 import type { CloudResource } from "../cloud/model.js";
 import type { ChangeStore } from "../changes/store.js";
 import type { CredentialStore, ResolvedCredential } from "../credentials/store.js";
-import { CHANGES_PER_SCAN, describeChange, diffStates, summarizeChanges, type Ageing, type NetworkState } from "../devices/changes.js";
+import { CHANGES_PER_SCAN, describeChange, diffStates, summarizeChanges, type Ageing, type ChangeEvent, type NetworkState } from "../devices/changes.js";
 import type { DeviceStore } from "../devices/store.js";
 import { errorSummary } from "../http.js";
 import { nowIso } from "../db/database.js";
@@ -19,6 +19,7 @@ import { identify } from "../mibs/vendors.js";
 import type { NetworkRow, NetworkStore } from "../networks/store.js";
 import type { ScanRunRow, ScanRunStore } from "../scans/store.js";
 import type { SettingsStore } from "../settings/store.js";
+import { eventsFromChanges, type WebhookBatch } from "../webhooks/events.js";
 import type { Identity } from "../mibs/vendors.js";
 import { parseVersion } from "./cli.js";
 import { collectDevice, collectSystem, type ArpEntry, type DeviceSnapshot, type NeighborSnapshot } from "./collect.js";
@@ -56,11 +57,18 @@ export type DiscoveryDeps = {
   azureApi: AzureApiFactory;
   /** Opens the Compute Engine API for a GCP service account. */
   gcpApi: GcpApiFactory;
+  /** Hands a scan's webhook events (#42) to the webhook store. */
+  notify?: (batch: WebhookBatch) => void;
   /** Called after a scan finishes, completed or not. */
   onScanFinished?: (run: ScanRunRow) => void | Promise<void>;
 };
 
-type ActiveScan = { runId: number; cancelled: boolean; promise: Promise<void> };
+/**
+ * A scan in progress. `hostKeys` and `unread` collect what webhooks report
+ * (#42): addresses whose SSH host key changed, and cloud scopes (regions,
+ * subscriptions, projects) that could not be read.
+ */
+type ActiveScan = { runId: number; cancelled: boolean; promise: Promise<void>; hostKeys: string[]; unread: string[] };
 
 type PollResult = {
   snapshot: DeviceSnapshot;
@@ -131,7 +139,7 @@ export class DiscoveryService {
     const limit = this.deps.settings.get().maxConcurrentScans;
     while (this.#active.size < limit && this.#queue.length > 0) {
       const runId = this.#queue.shift()!;
-      const scan: ActiveScan = { runId, cancelled: false, promise: Promise.resolve() };
+      const scan: ActiveScan = { runId, cancelled: false, promise: Promise.resolve(), hostKeys: [], unread: [] };
       this.#active.set(runId, scan);
       scan.promise = this.execute(scan)
         .catch((error) => logger.error("Scan crashed", { runId, error: errorSummary(error) }))
@@ -169,6 +177,8 @@ export class DiscoveryService {
     // Change history: the network as it was before this scan, compared with it afterwards.
     const since = nowIso();
     const before = this.deps.devices.networkState(network.id);
+    let changes: ChangeEvent[] = [];
+    let failure = "";
     try {
       if (network.kind === "devices") await this.scanNetwork(scan, run, network, log, flush);
       else if (network.kind === "azure") await this.scanAzure(scan, run, network, log, flush);
@@ -176,20 +186,49 @@ export class DiscoveryService {
       else await this.scanAws(scan, run, network, log, flush);
       // Where this network meets another: cloud links and BGP sessions that end on a polled device.
       if (!scan.cancelled) for (const line of this.deps.devices.hybridLog(network.id)) log(line);
-      this.recordChanges(network.id, run.id, before, since, log, !scan.cancelled);
+      changes = this.recordChanges(network.id, run.id, before, since, log, !scan.cancelled);
       this.deps.scans.appendLog(run.id, pendingLog.splice(0));
       this.deps.scans.finish(run.id, scan.cancelled ? "cancelled" : "completed", scan.cancelled ? "Cancelled." : "");
     } catch (error) {
-      pendingLog.push(`Scan failed: ${errorSummary(error)}`);
+      failure = errorSummary(error);
+      pendingLog.push(`Scan failed: ${failure}`);
       // What the scan stored before it failed is history too.
       try {
-        this.recordChanges(network.id, run.id, before, since, (line) => pendingLog.push(line));
-      } catch (failure) {
-        logger.warn("change history not recorded", { runId: run.id, error: errorSummary(failure) });
+        changes = this.recordChanges(network.id, run.id, before, since, (line) => pendingLog.push(line));
+      } catch (problem) {
+        logger.warn("change history not recorded", { runId: run.id, error: errorSummary(problem) });
       }
       this.deps.scans.appendLog(run.id, pendingLog.splice(0));
-      this.deps.scans.finish(run.id, "failed", errorSummary(error));
+      this.deps.scans.finish(run.id, "failed", failure);
     }
+    try {
+      this.notify(scan, network, changes, failure);
+    } catch (problem) {
+      logger.warn("webhook events not queued", { runId: run.id, error: errorSummary(problem) });
+    }
+  }
+
+  /** Tell the webhooks (#42) what this scan found: changes, changed host keys, a failure, cloud scopes not read. */
+  private notify(scan: ActiveScan, network: NetworkRow, changes: ChangeEvent[], failure: string): void {
+    if (!this.deps.notify) return;
+    const status = failure ? "failed" : scan.cancelled ? "cancelled" : "completed";
+    const events = eventsFromChanges(changes, (id) => this.deps.devices.byId(id)?.management_ip ?? "");
+    for (const address of new Set(scan.hostKeys)) {
+      const device = this.deps.devices.byIp(address);
+      const name = device?.sys_name || address;
+      events.push({
+        event: "host_key.changed",
+        text: `${name}: presented a different SSH host key than the one stored. NerdPoll did not sign in.`,
+        device: { id: device?.id ?? null, name, address },
+      });
+    }
+    // A plain Error's name says nothing.
+    if (failure) events.push({ event: "scan.failed", text: `Scan failed: ${failure.replace(/^Error: /, "")}` });
+    if (network.kind !== "devices" && (failure || scan.unread.length > 0)) {
+      const where = scan.unread.length > 0 ? `could not read ${scan.unread.join(", ")}` : "could not read the cloud account";
+      events.push({ event: "cloud.failing", text: `${network.name}: ${where}. See the scan's log.`, ...(scan.unread.length > 0 ? { subject: scan.unread.join(", ") } : {}) });
+    }
+    this.deps.notify({ network: { id: network.id, name: network.name }, run: { id: scan.runId, status }, events });
   }
 
   /**
@@ -199,7 +238,7 @@ export class DiscoveryService {
    * remove those its Remove after timer passed, and mark stale those its
    * Stale after timer passed.
    */
-  private recordChanges(networkId: number, runId: number, before: NetworkState, since: string, log: (line: string) => void, age = false): void {
+  private recordChanges(networkId: number, runId: number, before: NetworkState, since: string, log: (line: string) => void, age = false): ChangeEvent[] {
     const network = age ? this.deps.networks.byId(networkId) : undefined;
     const ageing: Ageing = { staleDays: network?.stale_after_days ?? 0, removeDays: network?.remove_after_days ?? 0, removed: new Set() };
     if (ageing.staleDays > 0 || ageing.removeDays > 0) {
@@ -222,6 +261,7 @@ export class DiscoveryService {
     const days = this.deps.settings.get().changeRetentionDays;
     const pruned = this.deps.changes.prune(days);
     if (pruned > 0) log(`${count(pruned, "change")} older than ${count(days, "day")} ${pruned === 1 ? "was" : "were"} deleted from the change history.`);
+    return found;
   }
 
   private async scanNetwork(scan: ActiveScan, run: ScanRunRow, network: NetworkRow, log: (line: string) => void, flush: () => void): Promise<void> {
@@ -348,7 +388,7 @@ export class DiscoveryService {
       }
       for (const address of addresses) {
         probed.add(address);
-        const found = await this.pollHost(address, network, snmpCredentials, sshDiscovery ? sshCredentials : [], sshCredentials, options, reads, log);
+        const found = await this.pollHost(address, network, snmpCredentials, sshDiscovery ? sshCredentials : [], sshCredentials, options, reads, log, scan);
         if (!found) {
           // Down, or up with SNMP and SSH blocked? A TCP answer on a management port says up.
           if (!scan.cancelled && !this.#stopped) {
@@ -511,6 +551,7 @@ export class DiscoveryService {
           log(`${region}: ${count(result.resources.length, "resource")}${parts.length ? ` (${parts.join(", ")})` : ""}.`);
         } catch (error) {
           log(`${region}: could not be read: ${awsErrorText(error)} NerdPoll keeps what it found there before.`);
+          scan.unread.push(region);
         }
         done += 1;
         this.deps.scans.progress(run.id, { hostsTotal: regions.length, hostsDone: done, devicesFound: resources.length, devicesNew: 0 });
@@ -566,12 +607,14 @@ export class DiscoveryService {
         if (scan.cancelled || this.#stopped) break;
         if (!names.has(subscription)) {
           log(`${subscription}: could not be read: the credential cannot see this subscription. NerdPoll keeps what it found there before.`);
+          scan.unread.push(subscription);
         } else {
           try {
             rows.push(...(await api.resources(subscription, types)));
             read.push(subscription);
           } catch (error) {
             log(`${label(subscription)}: could not be read: ${azureErrorText(error)} NerdPoll keeps what it found there before.`);
+            scan.unread.push(label(subscription));
           }
         }
         done += 1;
@@ -633,6 +676,7 @@ export class DiscoveryService {
           data.push(await readGcpProject(api, project, lists));
         } catch (error) {
           log(`${project}: could not be read: ${gcpErrorText(error)} NerdPoll keeps what it found there before.`);
+          scan.unread.push(project);
         }
         done += 1;
         this.deps.scans.progress(run.id, { hostsTotal: projects.length, hostsDone: done, devicesFound: 0, devicesNew: 0 });
@@ -720,6 +764,7 @@ export class DiscoveryService {
     options: { port: number; timeoutMs: number; retries: number },
     reads: { arp: boolean; fdb: boolean },
     log: (line: string) => void,
+    scan: ActiveScan,
   ): Promise<PollResult | null> {
     for (const credential of snmpCredentials) {
       const client = this.deps.snmpFactory(address, credential, options);
@@ -735,7 +780,7 @@ export class DiscoveryService {
         const profile = profileFor(identity.platform);
         // FortiOS has no neighbor command NerdPoll runs, so SSH would add nothing.
         if (wantSsh && sshCredentials.length > 0 && neighborCommands(profile).length > 0) {
-          const ssh = await this.sshNeighbors(address, sshCredentials, this.deps.devices.byIp(address)?.ssh_host_key ?? "", profile, log);
+          const ssh = await this.sshNeighbors(address, sshCredentials, this.deps.devices.byIp(address)?.ssh_host_key ?? "", profile, log, scan);
           if (ssh) {
             sshCredentialId = ssh.credentialId;
             sshHostKey = ssh.hostKey;
@@ -749,7 +794,7 @@ export class DiscoveryService {
         client.close();
       }
     }
-    if (sshDiscoveryCredentials.length > 0) return this.sshPoll(address, sshDiscoveryCredentials, reads.arp, log);
+    if (sshDiscoveryCredentials.length > 0) return this.sshPoll(address, sshDiscoveryCredentials, reads.arp, log, scan);
     return null;
   }
 
@@ -758,7 +803,7 @@ export class DiscoveryService {
    * tried in turn (VERSION_PROBES) until one names a platform, which picks the
    * command set; then one pass reads the rest.
    */
-  private async sshPoll(address: string, credentials: SshCredential[], arp: boolean, log: (line: string) => void): Promise<PollResult | null> {
+  private async sshPoll(address: string, credentials: SshCredential[], arp: boolean, log: (line: string) => void, scan: ActiveScan): Promise<PollResult | null> {
     const known = this.deps.devices.byIp(address)?.ssh_host_key ?? "";
     const runner = this.deps.sshRunner;
     for (const credential of credentials) {
@@ -792,6 +837,7 @@ export class DiscoveryService {
       } catch (error) {
         if (error instanceof HostKeyMismatchError) {
           log(`${address}: ${error.message}`);
+          scan.hostKeys.push(address);
           return null;
         }
         // Nothing listens on port 22: every credential would fail the same way, and a silent address is not worth a log line.
@@ -808,6 +854,7 @@ export class DiscoveryService {
     knownHostKey: string,
     profile: SshProfile,
     log: (line: string) => void,
+    scan: ActiveScan,
   ): Promise<{ credentialId: number; hostKey: string; neighbors: NeighborSnapshot[] } | null> {
     for (const credential of credentials) {
       try {
@@ -818,6 +865,7 @@ export class DiscoveryService {
       } catch (error) {
         if (error instanceof HostKeyMismatchError) {
           log(`${address}: ${error.message}`);
+          scan.hostKeys.push(address);
           return null;
         }
         log(`${address}: SSH with ${credential.name} failed: ${errorSummary(error)}`);

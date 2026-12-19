@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill, useBusy } from "../components/ui";
+import { WebhooksCard } from "../components/WebhooksCard";
 import { del, errorText, get, post, put } from "../lib/api";
 import { relativeTime } from "../lib/format";
 import type { Consumer, Network, Settings, SyncResult } from "../lib/types";
@@ -10,8 +11,9 @@ const VIEW_LABEL: Record<Consumer["view"], string> = { l2: "Layer 2 (links)", l3
 export function SettingsPage() {
   return (
     <>
-      <PageHead title="Settings & NerdGram" lead="Where NerdPoll sends what it discovers, and how scans behave." />
+      <PageHead title="Settings & NerdGram" lead="Where NerdPoll sends what it discovers, who it tells about changes, and how scans behave." />
       <ConsumersCard />
+      <WebhooksCard />
       <AppSettingsCard />
     </>
   );
@@ -329,6 +331,9 @@ function AppSettingsCard() {
           </Field>
           <Field label="Change history (days)" hint="Changes the scans found are kept this long, then deleted after the next scan.">
             <input type="number" min={1} max={3650} value={form.changeRetentionDays} onChange={(event) => setForm({ ...form, changeRetentionDays: Number(event.target.value) })} />
+          </Field>
+          <Field label="Webhook delivery log (days)" hint="Delivered and failed webhook deliveries are kept this long.">
+            <input type="number" min={1} max={365} value={form.webhookLogDays} onChange={(event) => setForm({ ...form, webhookLogDays: Number(event.target.value) })} />
           </Field>
           <label className="check wide">
             <input type="checkbox" checked={form.allowUserScans} onChange={(event) => setForm({ ...form, allowUserScans: event.target.checked })} />

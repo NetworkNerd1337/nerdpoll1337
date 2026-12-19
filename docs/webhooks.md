@@ -1,0 +1,202 @@
+# Webhooks
+
+How NerdPoll tells a chat channel or another system when something changes: a device stops answering, a link is lost, a scan or a NerdGram sync fails.
+
+[Back to the documentation index](README.md)
+
+A webhook endpoint is an address NerdPoll sends an HTTP `POST` to. After each scan, NerdPoll sends each endpoint one message with every event that endpoint chose. It can send Slack and Microsoft Teams messages, or its own JSON for your scripts and monitoring.
+
+## Contents
+
+- [Add an endpoint](#add-an-endpoint)
+- [Events](#events)
+- [Formats](#formats)
+- [Check the signature](#check-the-signature)
+- [Delivery and retries](#delivery-and-retries)
+- [The delivery log](#the-delivery-log)
+- [Security](#security)
+- [When a delivery fails](#when-a-delivery-fails)
+
+## Add an endpoint
+
+As an administrator, open **Settings & NerdGram**, then **Webhooks**, **Add webhook**.
+
+| Field | What to enter |
+| --- | --- |
+| **Name** | A unique label, such as `Network team channel`. |
+| **Format** | **Slack**, **Microsoft Teams**, or **JSON (NerdPoll)**. See [Formats](#formats). |
+| **Endpoint address** | The full address the service gave you, such as `https://hooks.slack.com/services/...`. It must start with `https://`, unless you tick **Allow plain HTTP for this endpoint**, and holds no user name or password. A chat service's webhook address is itself a secret: NerdPoll encrypts it and shows only its origin (scheme, host, and port) again. On edit, leave it empty to keep the stored address. |
+| **Signing secret (optional)** | A secret NerdPoll signs each delivery with, for your own endpoint to check. See [Check the signature](#check-the-signature). Slack and Teams do not use one. On edit, leave it empty to keep it, or tick **Remove the stored secret**. |
+| **Send when** | The [events](#events) this endpoint gets. A new endpoint starts with the ones that need someone's attention: a device stops answering or answers again, a changed SSH host key, a failed scan or sync, and a cloud scope that cannot be read. |
+| **Allow plain HTTP for this endpoint** | Off by default. Over plain HTTP, device names and addresses cross the network unencrypted. Use it only on a network you control. |
+| **Enabled** | Off keeps the endpoint without sending it anything. **Send test** still works. |
+
+Then choose **Send test**. NerdPoll sends one test event at once and says `Delivered: HTTP 204.`, or why it was not delivered. A test is sent once and never retried.
+
+The row shows the endpoint's origin, its format, its events, and its last delivery. Pills show when it is **Off**, **Signed**, or uses **Plain HTTP**.
+
+### Slack
+
+In Slack, create an app with **Incoming Webhooks**, add a webhook to a channel, and copy its address. Choose the **Slack** format.
+
+### Microsoft Teams
+
+In the Teams channel, add a workflow that posts to the channel when a webhook request is received (in Teams: **Workflows**, the template **Post to a channel when a webhook request is received**), and copy the address it gives you. Choose the **Microsoft Teams** format. NerdPoll sends an Adaptive Card, the message such a workflow posts.
+
+## Events
+
+| Event | When | Example text |
+| --- | --- | --- |
+| `device.new` | A scan found a device NerdPoll did not have. | `core1.example.com: found, new to NerdPoll (up)` |
+| `device.unreachable` | A device stopped answering. | `core1.example.com: status up → unreachable` |
+| `device.back` | A device that was unreachable answered again. | `core1.example.com: status unreachable → up` |
+| `device.stale` | A device passed its network's **Stale after** days. See [Stale devices](discovery.md#stale-devices). | `core1.example.com: stale: not seen in the last 30 days` |
+| `device.removed` | A device was removed: its network's **Remove after** days passed, or a cloud resource is gone. | `core1.example.com: removed: not seen in the last 60 days` |
+| `link.lost` | A link between two devices, or a [hybrid link](cloud.md#hybrid-links), is gone. | `dist1.example.com: link lost: Ethernet3 to access2 Gi1/0/1 (LLDP)` |
+| `host_key.changed` | A device presented a different SSH host key than the one NerdPoll pinned, so NerdPoll did not sign in. | `edge1.example.com: presented a different SSH host key than the one stored. NerdPoll did not sign in.` |
+| `scan.failed` | A scan failed. | `Scan failed: No region could be read. See the log for each region's error.` |
+| `sync.failed` | A NerdGram sync, after a scan or by hand, could not send a network. | `<connection>: <network>: <the sync's error>` |
+| `cloud.failing` | A cloud scan could not read a region, subscription, or project, or could not read the account at all. | `AWS prod: could not read eu-west-1. See the scan's log.` |
+
+The device events come from the scan's [change history](discovery.md#change-history), so the texts match the **Changes** page. A scan that changed nothing an endpoint chose sends it nothing. A cancelled scan sends what it found before it stopped.
+
+## Formats
+
+### JSON
+
+The **JSON (NerdPoll)** format, for your own systems:
+
+```json
+{
+  "type": "nerdpoll.events",
+  "deliveryId": 42,
+  "createdAt": "2026-01-01T12:00:00.000Z",
+  "network": { "id": 3, "name": "HQ" },
+  "run": { "id": 118, "status": "completed" },
+  "summary": "1 device unreachable, 1 link lost",
+  "events": [
+    {
+      "event": "device.unreachable",
+      "text": "access2.example.com: status up → unreachable",
+      "device": { "id": 9, "name": "access2.example.com", "address": "192.0.2.22" },
+      "before": "up",
+      "after": "unreachable"
+    },
+    {
+      "event": "link.lost",
+      "text": "dist1.example.com: link lost: Ethernet3 to access2 Gi1/0/1 (LLDP)",
+      "device": { "id": 4, "name": "dist1.example.com", "address": "192.0.2.11" },
+      "subject": "Ethernet3 to access2 Gi1/0/1 (LLDP)",
+      "before": "up",
+      "after": ""
+    }
+  ],
+  "more": 0
+}
+```
+
+- `network` and `run` are `null` for a test. A `sync.failed` delivery has the network and no run.
+- `run.status` is `completed`, `cancelled`, or `failed`.
+- `events` lists at most 50 events; `more` counts the rest. `device`, `subject`, `before`, and `after` are there when they apply.
+- An event never holds a credential, an SNMP community, or an SSH host key.
+
+### Slack and Microsoft Teams
+
+Both get a title line and one line per event, at most 50, then `and <n> more.`:
+
+```text
+NerdPoll1337 · HQ: 1 device unreachable, 1 link lost
+• access2.example.com: status up → unreachable
+• dist1.example.com: link lost: Ethernet3 to access2 Gi1/0/1 (LLDP)
+```
+
+## Check the signature
+
+With a signing secret, every delivery has these headers:
+
+| Header | Value |
+| --- | --- |
+| `X-NerdPoll-Event` | The event name when the delivery has one kind of event, else `nerdpoll.events`. `test` for a test. |
+| `X-NerdPoll-Delivery` | The delivery's ID, the same on every retry. Use it to drop a delivery you already handled. |
+| `X-NerdPoll-Signature` | `t=<unix seconds>,v1=<hex>`, where `<hex>` is the HMAC-SHA256 of `<t>.<body>` with the secret. |
+
+Every delivery also has `Content-Type: application/json` and `User-Agent: NerdPoll1337-Webhook`.
+
+To check a delivery, compute the HMAC of the timestamp, a dot, and the raw body as received, compare it with `v1` in constant time, and refuse a `t` more than five minutes from your clock. In Node.js:
+
+```js
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+/** True when the delivery is from NerdPoll and recent. rawBody is the request body as received, not re-serialized. */
+export function verify(secret, rawBody, header, now = Date.now()) {
+  const match = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(header ?? "");
+  if (!match) return false;
+  const [, t, v1] = match;
+  if (Math.abs(now / 1000 - Number(t)) > 300) return false;
+  const expected = createHmac("sha256", secret).update(`${t}.${rawBody}`).digest();
+  return timingSafeEqual(expected, Buffer.from(v1, "hex"));
+}
+```
+
+In Python 3:
+
+```python
+import hashlib
+import hmac
+import re
+import time
+
+
+def verify(secret: str, raw_body: bytes, header: str) -> bool:
+    """True when the delivery is from NerdPoll and recent."""
+    match = re.fullmatch(r"t=(\d+),v1=([0-9a-f]{64})", header or "")
+    if not match:
+        return False
+    t, v1 = match.groups()
+    if abs(time.time() - int(t)) > 300:
+        return False
+    expected = hmac.new(secret.encode(), t.encode() + b"." + raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, v1)
+```
+
+## Delivery and retries
+
+- NerdPoll sends each delivery as soon as the scan or sync finishes, and waits at most 10 seconds for an answer.
+- Any `2xx` answer is delivered.
+- A network error, no answer, `408`, `429`, or `5xx` is tried again after 1, 5, 30, and 120 minutes: five attempts in all. Then the delivery is `failed`.
+- Any other answer fails at once: `401` and `403` say `Check the address and the secret.`, `404` says `Check the address.`
+- NerdPoll does not follow redirects. A `3xx` answer fails with `the endpoint redirects, and NerdPoll does not follow redirects. Use the final address.`
+- Retries run with the scheduler, every 30 seconds. A delivery waiting when NerdPoll stops is sent after it starts again.
+- Turning an endpoint off stops its retries; deleting it deletes its waiting deliveries.
+
+## The delivery log
+
+**Deliveries** on an endpoint lists its 50 newest deliveries: when each was queued, its events, its status (`pending`, `retrying`, `delivered`, or `failed`), its attempts, and the answer or the error. A retrying delivery shows its next try.
+
+Delivered and failed deliveries are deleted after **Webhook delivery log (days)** (30 by default, 1 to 365), in **Scanning** on the same page. Each delivery keeps the body it sent, with device names and addresses.
+
+## Security
+
+- The address and the signing secret are encrypted like every other secret (see [Stored credentials](security.md#stored-credentials)), and the API and the web app show only the address's origin and whether a secret is set. Error messages and logs never contain the address.
+- An endpoint receives device names, addresses, and the event texts. It never receives a credential, a community, a token, or a host key.
+- Only administrators can add, change, test, or delete an endpoint, or read its deliveries. Each change is in the audit log, with the address's origin only.
+- NerdPoll sends to the address an administrator entered, from the NerdPoll machine. Like a NerdGram address, it can be an internal address: give the administrator role only to people you trust with that.
+
+## When a delivery fails
+
+| Message | What to do |
+| --- | --- |
+| `Could not connect (ECONNREFUSED).` or `(ENOTFOUND)` | The NerdPoll machine cannot reach the address. Check the address, DNS, and any proxy or firewall between them. |
+| `No answer within 10 seconds.` | The endpoint is slow or a firewall drops the traffic. |
+| `HTTP 401. Check the address and the secret.` | The endpoint refused the delivery. A Slack or Teams address may have been revoked: create a new one and paste it in **Edit**. |
+| `HTTP 404. Check the address.` | The address is wrong or the webhook was deleted at the service. |
+| `HTTP 302: the endpoint redirects ...` | Use the address the redirect points to. |
+| `The stored address or secret cannot be read with this encryption key. Enter them again in Edit.` | The [encryption key](data-and-backups.md#the-encryption-key) changed. Enter the address, and the secret if it had one, in **Edit**. |
+| `Gave up after 5 attempts.` | The endpoint failed for over two and a half hours. Fix it, then **Send test**. |
+
+## See also
+
+- [Sending diagrams to NerdGram](nerdgram.md)
+- [Change history](discovery.md#change-history)
+- [HTTP API](api.md)
+- [Security](security.md)

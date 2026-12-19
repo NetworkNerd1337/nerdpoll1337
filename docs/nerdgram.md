@@ -126,7 +126,7 @@ Then use `http://nerdgram1337:8787` as the NerdGram address, and set `NERDGRAM_A
 
 ## When a sync fails
 
-The connection's status and the **Test** result say what went wrong:
+The connection's status and the **Test** result say what went wrong. To hear about a failed sync without opening NerdPoll, add a [webhook](webhooks.md) with the event `sync.failed`.
 
 | Message | Fix |
 | --- | --- |

@@ -53,7 +53,7 @@ The menu on the left has two groups.
 | **Changes** | What each scan found had changed | Everyone |
 | **Credentials** | SNMP and SSH credential sets | Everyone. Viewers see names and kinds only. |
 | **MIBs & vendors** | OID lookup, loaded MIBs, MIB import, vendor identification | Everyone |
-| **Settings & NerdGram** | NerdGram connections and scan settings | Administrators |
+| **Settings & NerdGram** | NerdGram connections, webhooks, and scan settings | Administrators |
 | **Users** | User accounts | Administrators |
 | **Audit log** | Who did what | Administrators |
 
@@ -222,7 +222,7 @@ See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-
 
 ## Settings and NerdGram
 
-**Settings & NerdGram** is for administrators. It has two cards.
+**Settings & NerdGram** is for administrators. It has three cards.
 
 ![The Settings page: a NerdGram connection with Test, Sync now, Edit, and Delete, and the Scanning settings.](images/settings.png)
 
@@ -238,6 +238,13 @@ See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-
 
 The fields are in [Sending diagrams to NerdGram](nerdgram.md#2-add-the-connection-in-nerdpoll).
 
+**Webhooks**: who NerdPoll tells about changes.
+
+- **Add webhook**, then **Send test**, **Deliveries**, **Edit**, and **Delete** on each endpoint. **Delete** asks first, and deletes the endpoint's delivery log.
+- Each row shows only the origin of the endpoint's address, its format (Slack, Microsoft Teams, or JSON), its events, and its last delivery. Pills show when it is **Off**, **Signed**, or uses **Plain HTTP**.
+- **Deliveries** lists the newest 50 deliveries, with status, attempts, and the answer or error.
+- See [Webhooks](webhooks.md) for the events, the formats, signatures, and retries.
+
 **Scanning**:
 
 | Setting | Default | What it does |
@@ -247,6 +254,7 @@ The fields are in [Sending diagrams to NerdGram](nerdgram.md#2-add-the-connectio
 | **Endpoints kept per device** | 2000 | 100 to 50000. For networks that [collect endpoints](discovery.md#endpoints): a switch with more keeps the first, in port order. |
 | **Endpoint retention (days)** | 30 | 1 to 365. An endpoint not seen for this long is deleted after the next completed scan. |
 | **Change history (days)** | 90 | 1 to 3650. Changes the scans found are kept this long, then deleted after the next scan. See [Change history](discovery.md#change-history). |
+| **Webhook delivery log (days)** | 30 | 1 to 365. Delivered and failed webhook deliveries are kept this long. See [The delivery log](webhooks.md#the-delivery-log). |
 | **Let viewers (non-admin users) start and cancel scans** | Off | Viewers still cannot change networks or credentials. |
 
 Choose **Save settings**. The settings take effect at once and are kept in the database.

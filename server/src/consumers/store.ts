@@ -61,6 +61,9 @@ export type SyncResult = { networkId: number; networkName: string; path: string;
  * own address and token, so one NerdPoll can feed more than one NerdGram.
  */
 export class ConsumerStore {
+  /** Told of each network a sync could not send, for webhooks (#42). */
+  onSyncFailed?: (consumer: string, failed: SyncResult[]) => void;
+
   constructor(
     private readonly db: Database,
     private readonly box: SecretBox,
@@ -199,6 +202,13 @@ export class ConsumerStore {
       message.slice(0, 1000),
       id,
     ]);
+    if (failed.length > 0) {
+      try {
+        this.onSyncFailed?.(row.name, failed);
+      } catch (error) {
+        logger.warn("webhook events not queued", { error: errorSummary(error) });
+      }
+    }
     return results;
   }
 
