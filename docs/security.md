@@ -62,7 +62,7 @@ If the key is lost or replaced, NerdPoll still starts and everything that is not
 - Neighbor crawling, including OSPF and BGP neighbors and addresses found by ARP or DNS, stays inside the crawl scope (private ranges, IPv4 and IPv6, by default) and never enters an exclusion.
 - Scan logs name the credential that was tried, never its secret.
 - [Endpoint collection](discovery.md#endpoints) (off by default, per network) stores the MAC and IP addresses of the hosts on your switches' access ports: people's computers and phones. That can be personal data. Turn it on only where you have a reason to, keep **Endpoint retention** short, and remember that a backup of the data folder holds them too. Turning it off on a network deletes that network's endpoints. Any signed-in user can see them, like the rest of the inventory. Over SNMPv2c, NerdPoll sends `<community>@<vlan>` to a Cisco switch for each access VLAN, so the community goes out once per VLAN, in the clear as all SNMPv2c is; SNMPv3 uses the context `vlan-<vlan>` with the same protection as any other request.
-- [Change history](discovery.md#change-history) records names, interfaces, addresses, versions, serial numbers, links, and routing peers, as the inventory shows them. It never holds a credential, an SNMP community, or an SSH host key.
+- [Change history](discovery.md#change-history) records names, interfaces, addresses, versions, serial numbers, links, and routing peers, as the inventory shows them. It never holds a credential, an SNMP community, or an SSH host key. Any signed-in user can read it, like the inventory, and the audit log records each CSV export.
 - Discovered data goes only to the NerdGram connections an administrator configured. NerdPoll sends no telemetry.
 
 ## Cloud accounts

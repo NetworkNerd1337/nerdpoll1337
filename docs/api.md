@@ -113,7 +113,15 @@ The answer is `202` with `{"run":{...},"alreadyRunning":false}`. If that network
 curl -s -b nerdpoll.cookies http://127.0.0.1:8790/api/scans/41
 ```
 
-`run.status` is `queued`, `running`, `completed`, `failed`, or `cancelled`. Poll every few seconds until it is one of the last three. `run.networkKind` is `devices`, `aws`, `azure`, or `gcp`; for an AWS network, `hostsTotal` and `hostsDone` count regions, for an Azure network subscriptions, for a GCP network projects, and `devicesFound` counts resources.
+`run.status` is `queued`, `running`, `completed`, `failed`, or `cancelled`. Poll every few seconds until it is one of the last three. Once it is, `run.changeCount` is how many changes the scan found since the scan before and `run.changeSummary` sums them up, such as `1 device found, 1 link lost` (empty when there were none). `changeCount` is `null` while the scan runs, and for a run from before change history. `run.networkKind` is `devices`, `aws`, `azure`, or `gcp`; for an AWS network, `hostsTotal` and `hostsDone` count regions, for an Azure network subscriptions, for a GCP network projects, and `devicesFound` counts resources.
+
+What changed in network 3 in the last 24 hours, links only:
+
+```bash
+curl -s -b nerdpoll.cookies "http://127.0.0.1:8790/api/changes?networkId=3&kind=link_gained,link_lost&since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
+```
+
+The answer has `items`, `total`, `page`, `pageSize`, `counts` (how many of each kind match, such as `{"link_lost":1}`), and `summary` (the same in words, as the scan log has it). Items are newest first, and the changes of one scan in the order it found them. Each has `id`, `at`, `networkId`, `networkName`, `runId` (`null` once the run is pruned from scan history), `deviceId` (`null` once the device is deleted), `deviceName`, `otherDeviceId` (the device at a link's far end, when NerdPoll holds it), `kind`, `subject` (the interface, link, or routing peer), `before`, `after`, and `description` (the change in words). The kinds are `device_found`, `device_moved`, `device_removed`, `device_status`, `os_changed`, `serial_changed`, `interface_added`, `interface_removed`, `interface_status`, `interface_addresses`, `link_gained`, `link_lost`, `hybrid_link_gained`, `hybrid_link_lost`, `peer_up`, and `peer_down`. See [Change history](discovery.md#change-history).
 
 Look up an OID name, or the OID of a name:
 
@@ -219,11 +227,13 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `DELETE /api/networks/:id` | admin | Delete a network. Its devices stay. |
 | `POST /api/networks/:id/scan` | scan | Start a scan. Answers `202`. |
 | `GET /api/scans` | user | Scan runs, newest first. `?networkId=` filters. |
-| `GET /api/scans/:id` | user | One run and its log. |
+| `GET /api/scans/:id` | user | One run, with `changeCount` and `changeSummary`, and its log. |
 | `POST /api/scans/:id/cancel` | scan | Cancel a queued or running scan. |
 | `GET /api/devices` | user | The inventory. `?search=` (also matches an endpoint's MAC, in any common form, or IP address), `status=up\|reachable\|unreachable`, `networkId=`, `vendor=`, `sort=name\|ip\|vendor\|platform\|model\|status\|lastSeen\|network`, `dir=asc\|desc`. |
 | `GET /api/devices/export.csv` | user | The same filters, as CSV. |
 | `GET /api/devices/:id` | user | `{device, interfaces, neighbors}`. |
+| `GET /api/changes` | user | Change history, newest first. `?networkId=`, `deviceId=` (the device, or the device at a link's far end), `runId=`, `kind=` (one or more kinds, comma-separated), `since=` and `until=` (ISO 8601; since inclusive, until exclusive), `latest=true` (only each network's most recent finished scan). |
+| `GET /api/changes/export.csv` | user | The same filters, as CSV, at most 100,000 rows. |
 | `GET /api/devices/:id/endpoints` | user | `{items}`: the hosts learned on the device's access ports, each `{interface, vlan, mac, ips, firstSeenAt, lastSeenAt}`, in port order. `vlan` is 0 when the switch does not say. |
 | `PATCH /api/devices/:id` | admin | `{role?, site?}`. |
 | `POST /api/devices/:id/clear-host-key` | admin | Forget the pinned SSH host key. |

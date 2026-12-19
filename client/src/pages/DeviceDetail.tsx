@@ -1,10 +1,11 @@
 import { Fragment, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { ChangeTable } from "../components/ChangeTable";
 import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill, useBusy } from "../components/ui";
-import { del, errorText, get, patch, post } from "../lib/api";
+import { del, errorText, get, patch, post, query } from "../lib/api";
 import { carriesVlan, dateTime, duration, isLinkLocal, peerProtocol, relativeTime, speed, switchportText } from "../lib/format";
 import { useSession } from "../lib/session";
-import type { CloudDetails, Device, DeviceInterface, DeviceLink, DeviceNeighbor, Endpoint, RoutingPeer, Vlan } from "../lib/types";
+import type { ChangeList, CloudDetails, Device, DeviceInterface, DeviceLink, DeviceNeighbor, Endpoint, RoutingPeer, Vlan } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 type Detail = {
@@ -399,6 +400,8 @@ export function DeviceDetailPage() {
 
       {device.endpointCount > 0 ? <EndpointsCard deviceId={device.id} count={device.endpointCount} /> : null}
 
+      <HistoryCard deviceId={device.id} lastSeenAt={device.lastSeenAt} />
+
       <section className="card">
         <div className="card-head">
           <h2>Interfaces ({interfaces.length})</h2>
@@ -462,6 +465,31 @@ export function DeviceDetailPage() {
 const macDigits = (text: string) => text.toLowerCase().replace(/[^0-9a-f]/g, "");
 
 /** The hosts the switch learned on its access ports (endpoint collection, off by default per network). */
+/** The most changes the device page lists; the rest are on the Changes page. */
+const HISTORY_SHOWN = 10;
+
+/** The device's most recent changes, its own and those of links that reach it. */
+function HistoryCard({ deviceId, lastSeenAt }: { deviceId: number; lastSeenAt: string | null }) {
+  const { data, error } = useLoad(() => get<ChangeList>(`/changes${query({ deviceId, pageSize: HISTORY_SHOWN })}`), [deviceId, lastSeenAt]);
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>History{data ? ` (${data.total})` : ""}</h2>
+        {data && data.total > 0 ? <Link to={`/changes${query({ deviceId, range: "all" })}`}>All changes</Link> : null}
+      </div>
+      <Banner>{error}</Banner>
+      {!data && !error ? <Empty>Loading history…</Empty> : null}
+      {data && data.items.length === 0 ? <Empty>No changes recorded. Each scan of the device&apos;s network adds what changed since the scan before.</Empty> : null}
+      {data && data.items.length > 0 ? <ChangeTable items={data.items} showDevice={false} /> : null}
+      {data && data.total > data.items.length ? (
+        <p className="muted small">
+          The latest {data.items.length} of {data.total}. <Link to={`/changes${query({ deviceId, range: "all" })}`}>See them all</Link>.
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 function EndpointsCard({ deviceId, count }: { deviceId: number; count: number }) {
   const { data, error } = useLoad(() => get<{ items: Endpoint[] }>(`/devices/${deviceId}/endpoints`), [deviceId, count]);
   const [filter, setFilter] = useState("");

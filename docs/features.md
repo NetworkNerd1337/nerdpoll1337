@@ -18,6 +18,7 @@ A tour of every screen in NerdPoll, what it shows, and who can use it.
 - [Networks](#networks)
 - [Scans](#scans)
   - [Scan details](#scan-details)
+- [Changes](#changes)
 - [Credentials](#credentials)
 - [MIBs and vendors](#mibs-and-vendors)
 - [Settings and NerdGram](#settings-and-nerdgram)
@@ -49,6 +50,7 @@ The menu on the left has two groups.
 | **Devices** | The full device inventory | Everyone |
 | **Networks** | The networks NerdPoll scans | Everyone |
 | **Scans** | Every scan, with progress and logs | Everyone |
+| **Changes** | What each scan found had changed | Everyone |
 | **Credentials** | SNMP and SSH credential sets | Everyone. Viewers see names and kinds only. |
 | **MIBs & vendors** | OID lookup, loaded MIBs, MIB import, vendor identification | Everyone |
 | **Settings & NerdGram** | NerdGram connections and scan settings | Administrators |
@@ -118,6 +120,7 @@ Select a device for everything NerdPoll knows about it.
 - **Links**: the lines NerdGram draws for this device: cloud, CDP, and LLDP links, and inferred OSPF, OSPFv3, BGP, and shared-subnet links, with the interface at each end and the label. A port-channel is one link labeled `LAG, <n> members`, with its member ports listed under each end. Two interfaces in different VRFs are never linked; see [VRFs](discovery.md#vrfs). A VPN tunnel or circuit to a router NerdPoll polls in another network links to that router's page, and the router's page links back. See [Links](discovery.md#links) and [Hybrid links](cloud.md#hybrid-links).
 - **Interfaces**: index, name, description, status, speed, IPv4 and IPv6 addresses, MAC, the VRF when any interface has one (for a VPC, each subnet is an interface whose VRF is the VPC), when the device has port-channels, each member's port-channel and each port-channel's member count, and, on a switch, each port's VLANs: `Access 10 (USERS)` or `Trunk 10,20 · native 1 (default)`. **Only up or addressed** hides the rest.
 - **VLANs**: on a switch, each VLAN with its name, its access ports, and the trunks that carry it. See [VLANs](discovery.md#vlans).
+- **History**: the device's 10 most recent changes, its own and those of links that reach it. **All changes** opens them all on [Changes](#changes).
 - **Endpoints**, on a switch in a network that collects them: each host learned on an access port, with port, VLAN, MAC, IP address, and when it was last seen (first seen on hover). **Filter endpoints** matches a port, a VLAN, part of a MAC in any form, or an IP address. See [Endpoints](discovery.md#endpoints).
 
 ![A router's routing peers (a BGP peer and an OSPF neighbor) and its links: two LLDP links, and inferred BGP, OSPF, and shared-subnet links.](images/device-links.png)
@@ -149,7 +152,7 @@ Every field is explained in [Discovering networks](discovery.md#2-define-a-netwo
 
 ## Scans
 
-**Scans** lists every scan, newest first: the network, the status, progress, how many devices answered and how many were new, when it started, and who or what started it (a user name, or **Schedule**). Filter by network at the top. It refreshes every 4 seconds.
+**Scans** lists every scan, newest first: the network, the status, progress, how many devices answered and how many were new, what changed since the scan before (such as `1 device found, 1 link lost`, or **None**; a dash while it runs, and for scans from before change history), when it started, and who or what started it (a user name, or **Schedule**). Filter by network at the top. It refreshes every 4 seconds.
 
 ![The Scans page: each run's status, progress, devices found, start time, and trigger.](images/scans.png)
 
@@ -171,7 +174,20 @@ Open a scan for its counters (**Addresses probed**, **Devices answered**, **New 
 
 The log names each device that answered, with its platform and how many interfaces and neighbors it has. It also lists names that did not resolve (and the addresses tried for names with several), devices read over SSH alone and the command set used, neighbor addresses found by ARP or DNS, credentials that failed for a reason other than silence, SSH results, neighbors followed by the crawl, neighbors the crawl did not follow because they are outside its scope or excluded, and devices marked unreachable. It never contains a secret.
 
+A finished scan's page also has **Changes (<n>)**: the summary and the first 50 changes the scan found, or `No changes since the last scan.` **Open on Changes** shows them all on the [Changes](#changes) page.
+
 Administrators can always start and cancel scans. Viewers can when **Settings & NerdGram** allows it.
+
+## Changes
+
+**Changes** lists what the scans found had changed since the scan before: devices found, moved, or removed, status, OS version, and serial number changes, interfaces added, removed, up or down, or readdressed, links gained or lost, and routing peers up or down. See [Change history](discovery.md#change-history) for what counts as a change.
+
+- **When**: **Since the last scan** (the default: each network's most recent finished scan), **24 hours**, **7 days**, or **All** that is kept (90 days by default; see **Change history** in [Settings](#settings-and-nerdgram)).
+- **Network** and **Kind** (devices, interfaces, links, or routing peers) narrow the list. The choices are in the page's address, so a reload or a bookmark keeps them.
+- A line above the table counts what matches, such as `4 changes: 1 device found, 1 OS version changed, 1 interface added, 1 link gained.`
+- Each row has when (which opens the scan that found it, while scan history keeps it), the network, the device (which opens its page, while NerdPoll holds it), and the change. Losses are shown in red.
+- Opened from a device's **History** or a scan's **Changes**, the page shows a pill, `Device: <name>` or `Scan run <id>`; its **✕** shows every device or scan again.
+- **Export CSV** downloads what the page shows, every page of it, as `nerdpoll-changes.csv`: time, network, device, kind, the change in words, its subject, before and after, and the scan run. The audit log records each export.
 
 ## Credentials
 
@@ -268,7 +284,7 @@ Open **Profile** from your name at the bottom of the menu.
 
 | | Administrator | Viewer |
 | --- | --- | --- |
-| Dashboard, devices, device details, CSV export | Yes | Yes |
+| Dashboard, devices, device details, changes, CSV export | Yes | Yes |
 | Networks and scans, with their logs | Yes | View |
 | Start and cancel scans | Yes | Only if **Settings & NerdGram** allows it |
 | Credentials | Yes | Names and kinds only |

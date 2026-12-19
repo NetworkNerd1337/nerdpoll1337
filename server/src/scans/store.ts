@@ -19,6 +19,9 @@ export type ScanRunRow = {
   error: string;
   log: string;
   created_at: string;
+  /** NULL for a run from before change history, or one still running. */
+  change_count: number | null;
+  change_summary: string;
 };
 
 export type PublicScanRun = {
@@ -36,6 +39,10 @@ export type PublicScanRun = {
   hostsDone: number;
   devicesFound: number;
   devicesNew: number;
+  /** Changes the scan found since the scan before; null when it recorded none (still running, or older than change history). */
+  changeCount: number | null;
+  /** Such as `1 device found, 1 link lost`; empty when there were none. */
+  changeSummary: string;
   error: string;
   createdAt: string;
 };
@@ -79,6 +86,8 @@ export class ScanRunStore {
       hostsDone: row.hosts_done,
       devicesFound: row.devices_found,
       devicesNew: row.devices_new,
+      changeCount: row.change_count,
+      changeSummary: row.change_summary,
       error: row.error,
       createdAt: row.created_at,
     };
@@ -114,6 +123,11 @@ export class ScanRunStore {
     let log = row.log + lines.map((line) => `${new Date().toISOString().slice(11, 19)} ${line}\n`).join("");
     if (log.length > MAX_LOG) log = `[earlier lines trimmed]\n${log.slice(log.length - MAX_LOG)}`;
     this.db.run("UPDATE scan_runs SET log = ? WHERE id = ?", [log, id]);
+  }
+
+  /** What the scan found had changed: how many, and the summary line. */
+  setChanges(id: number, count: number, summary: string): void {
+    this.db.run("UPDATE scan_runs SET change_count = ?, change_summary = ? WHERE id = ?", [count, summary, id]);
   }
 
   finish(id: number, status: Exclude<ScanStatus, "queued" | "running">, error = ""): void {

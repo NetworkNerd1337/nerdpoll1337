@@ -191,8 +191,9 @@ describe("summarizeChanges", () => {
 
 const COMMUNITY = "placeholder-community";
 const SWITCH = "192.0.2.41";
+const SWITCH2 = "192.0.2.42";
 
-type SwitchSpec = { version?: string; serial?: string; extraPort?: boolean; ap?: boolean; e1Down?: boolean; e1Address?: string; bgp?: number | null };
+type SwitchSpec = { version?: string; serial?: string; extraPort?: boolean; ap?: boolean; peer?: boolean; e1Down?: boolean; e1Address?: string; bgp?: number | null };
 
 /** A switch whose parts the tests change between scans. */
 function sw(spec: SwitchSpec = {}): FakeAgent {
@@ -208,7 +209,10 @@ function sw(spec: SwitchSpec = {}): FakeAgent {
       ...(spec.extraPort ? [{ ifIndex: 2, name: "Ethernet2" }] : []),
       { ifIndex: 100, name: "Management1", ip: SWITCH },
     ],
-    lldp: spec.ap ? [{ localPort: 2, remoteName: "ap41.example.com", remotePort: "eth0" }] : [],
+    lldp: [
+      ...(spec.ap ? [{ localPort: 2, remoteName: "ap41.example.com", remotePort: "eth0" }] : []),
+      ...(spec.peer ? [{ localPort: 1, remoteName: "sw42.example.com", remotePort: "Ethernet1", remoteIp: SWITCH2 }] : []),
+    ],
     bgp: spec.bgp === null ? [] : [{ remote: "203.0.113.45", as: 64500, state: spec.bgp ?? 6 }],
   });
   if (spec.e1Down) agent.values.set(`${OID.ifOperStatus}.1`, 2);
@@ -412,6 +416,180 @@ describe("migration 13", () => {
     expect(db.all("SELECT at, network_id, run_id, device_id, other_device_id, device_name, kind, subject, before, after FROM change_events")).toEqual([
       { at, network_id: null, run_id: 3, device_id: null, other_device_id: null, device_name: "core1", kind: "os_changed", subject: "", before: "17.9", after: "17.12" },
     ]);
+    db.close();
+  });
+});
+
+// --- viewing changes (#38) -------------------------------------------------------
+
+/** A second switch that reports nothing of its own. */
+const sw42 = (): FakeAgent =>
+  syntheticDevice({
+    sysName: "sw42.example.com",
+    sysObjectId: "1.3.6.1.4.1.30065.1.3011.7050.3741.48",
+    sysDescr: "Arista Networks EOS version 4.30.1F running on an Arista Networks DCS-7050SX3-48YC8",
+    community: COMMUNITY,
+    interfaces: [{ ifIndex: 1, name: "Ethernet1", ip: SWITCH2 }],
+  });
+
+type Listed = { items: { id: number; at: string; networkId: number; networkName: string; runId: number | null; deviceId: number | null; deviceName: string; otherDeviceId: number | null; kind: string; subject: string; before: string; after: string; description: string }[]; total: number; page: number; pageSize: number; counts: Record<string, number>; summary: string };
+
+/** Two scans of two switches: the first finds both, the second finds sw41 upgraded with a link to sw42. */
+async function history() {
+  const agents: Record<string, FakeAgent> = { [SWITCH]: sw(), [SWITCH2]: sw42() };
+  const { admin, credentialId } = await setup(agents);
+  const networkId = await createNetwork(admin, credentialId, "Changes", `${SWITCH}\n${SWITCH2}`);
+  const first = await scan(admin, networkId);
+  agents[SWITCH] = sw({ version: "4.31.2F", extraPort: true, ap: true, peer: true });
+  const second = await scan(admin, networkId);
+  return { admin, credentialId, networkId, agents, first: first.runId, second: second.runId, sw41: test!.ctx.devices.byIp(SWITCH)!.id, sw42: test!.ctx.devices.byIp(SWITCH2)!.id };
+}
+
+const list = async (admin: Admin, search = "") => {
+  const answer = await admin.get(`/api/changes${search}`);
+  expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+  return answer.body as Listed;
+};
+const describeItems = (body: Listed) => body.items.map((item) => `${item.deviceName}: ${item.description}`);
+
+describe("GET /api/changes", () => {
+  it("lists every change, newest scan first and in the order each scan found them, with counts by kind", async () => {
+    const { admin, networkId, first, second, sw41, sw42 } = await history();
+    const body = await list(admin);
+    expect(describeItems(body)).toEqual([
+      "sw41.example.com: OS version 4.30.1F → 4.31.2F",
+      "sw41.example.com: interface Ethernet2 added",
+      "sw41.example.com: link gained: Ethernet1 to sw42.example.com Ethernet1 (LLDP)",
+      "sw41.example.com: link gained: Ethernet2 to ap41 eth0 (LLDP)",
+      "sw41.example.com: found, new to NerdPoll (up)",
+      "sw42.example.com: found, new to NerdPoll (up)",
+    ]);
+    expect(body.total).toBe(6);
+    expect(body.counts).toEqual({ device_found: 2, os_changed: 1, interface_added: 1, link_gained: 2 });
+    expect(body.summary).toBe("2 devices found, 1 OS version changed, 1 interface added, 2 links gained");
+    expect(body.items[2]).toMatchObject({ networkId, networkName: "Changes", runId: second, deviceId: sw41, otherDeviceId: sw42, kind: "link_gained", before: "", after: "up" });
+    expect(body.items[4]).toMatchObject({ runId: first, deviceId: sw41, otherDeviceId: null, kind: "device_found", subject: "", after: "up" });
+    expect(body.items[0]!.at >= body.items[4]!.at).toBe(true);
+  });
+
+  it("filters by network, device (either end of a link), scan run, kind, and time, and pages", async () => {
+    const { admin, credentialId, networkId, first, second, sw42 } = await history();
+    const other = await createNetwork(admin, credentialId, "Elsewhere", "192.0.2.99");
+    expect((await list(admin, `?networkId=${networkId}`)).total).toBe(6);
+    expect((await list(admin, `?networkId=${other}`)).total).toBe(0);
+
+    expect(describeItems(await list(admin, `?deviceId=${sw42}`))).toEqual([
+      "sw41.example.com: link gained: Ethernet1 to sw42.example.com Ethernet1 (LLDP)",
+      "sw42.example.com: found, new to NerdPoll (up)",
+    ]);
+    expect((await list(admin, `?runId=${first}`)).summary).toBe("2 devices found");
+    expect((await list(admin, `?runId=${second}`)).total).toBe(4);
+    expect((await list(admin, "?kind=link_gained,os_changed")).counts).toEqual({ os_changed: 1, link_gained: 2 });
+
+    // Times: since is inclusive, until exclusive, and any offset is understood.
+    const all = await list(admin);
+    const newest = all.items[0]!.at;
+    expect((await list(admin, `?since=${encodeURIComponent(newest)}`)).total).toBe(4);
+    expect((await list(admin, `?until=${encodeURIComponent(newest)}`)).total).toBe(2);
+    // The same instant written at +01:00.
+    const plusOne = new Date(Date.parse(newest) + 3600_000).toISOString().replace(/Z$/, "+01:00");
+    expect((await list(admin, `?since=${encodeURIComponent(plusOne)}`)).total).toBe(4);
+    expect((await list(admin, "?since=2999-01-01T00:00:00Z")).total).toBe(0);
+
+    const page2 = await list(admin, "?pageSize=5&page=2");
+    expect(page2).toMatchObject({ page: 2, pageSize: 5, total: 6 });
+    expect(describeItems(page2)).toEqual(["sw42.example.com: found, new to NerdPoll (up)"]);
+  });
+
+  it("latest=true lists only each network's most recent finished scan", async () => {
+    const { admin, agents, credentialId, networkId, second } = await history();
+    // Another network, scanned once: its one scan is its latest.
+    agents["192.0.2.43"] = syntheticDevice({ sysName: "sw43.example.com", sysObjectId: "1.3.6.1.4.1.30065.1", sysDescr: "Arista Networks EOS version 4.30.1F", community: COMMUNITY, interfaces: [{ ifIndex: 1, name: "Ethernet1", ip: "192.0.2.43" }] });
+    const other = await createNetwork(admin, credentialId, "Other", "192.0.2.43");
+    const otherRun = (await scan(admin, other)).runId;
+    const latest = await list(admin, "?latest=true");
+    expect(new Set(latest.items.map((item) => item.runId))).toEqual(new Set([second, otherRun]));
+    expect(latest.total).toBe(5);
+    // A scan that finds nothing makes "since the last scan" empty for its network.
+    await scan(admin, networkId);
+    expect((await list(admin, `?latest=true&networkId=${networkId}`)).total).toBe(0);
+    expect((await list(admin, "?latest=false")).total).toBe(7);
+  });
+
+  it("keeps a change after its scan run is pruned from scan history, without the run", async () => {
+    const { admin, first } = await history();
+    test!.ctx.db.run("DELETE FROM scan_runs WHERE id = ?", [first]);
+    const body = await list(admin);
+    expect(body.total).toBe(6);
+    expect(body.items.filter((item) => item.runId === null).map((item) => item.deviceName)).toEqual(["sw41.example.com", "sw42.example.com"]);
+  });
+
+  it("refuses unknown kinds, bad times, and unknown parameters", async () => {
+    test = await makeTestApp({});
+    const admin = await adminAgent(test);
+    for (const search of ["?kind=device_found,nonsense", "?since=yesterday", "?until=2026-13-01T00:00:00Z", "?latest=yes", "?pageSize=500", "?color=red"]) {
+      expect((await admin.get(`/api/changes${search}`)).status, search).toBe(400);
+    }
+    expect(await list(admin)).toMatchObject({ items: [], total: 0, counts: {}, summary: "" });
+  });
+
+  it("is open to viewers, who see the same changes", async () => {
+    const { admin } = await history();
+    const viewer = await userAgent(test!, admin);
+    const answer = await viewer.agent.get("/api/changes");
+    expect(answer.status).toBe(200);
+    expect(answer.body.total).toBe(6);
+  });
+});
+
+describe("GET /api/changes/export.csv", () => {
+  it("exports the filtered changes, neutralizes formulas, and is audited", async () => {
+    const { admin, networkId, sw42 } = await history();
+    test!.ctx.db.run("INSERT INTO change_events (at, network_id, device_name, kind, subject) VALUES (?, ?, '=cmd|calc', 'device_removed', '')", [new Date().toISOString(), networkId]);
+    const answer = await admin.get(`/api/changes/export.csv?deviceId=${sw42}`);
+    expect(answer.status).toBe(200);
+    expect(answer.headers["content-type"]).toMatch(/^text\/csv/);
+    expect(answer.headers["content-disposition"]).toBe('attachment; filename="nerdpoll-changes.csv"');
+    const lines = answer.text.trimEnd().split("\r\n");
+    expect(lines[0]).toBe("at,networkName,deviceName,kind,description,subject,before,after,runId");
+    expect(lines).toHaveLength(3);
+    expect(lines[1]).toMatch(/,Changes,sw41.example.com,link_gained,link gained: Ethernet1 to sw42.example.com Ethernet1 \(LLDP\),Ethernet1 to sw42.example.com Ethernet1 \(LLDP\),,up,\d+$/);
+
+    const everything = (await admin.get("/api/changes/export.csv?kind=device_removed")).text.trimEnd().split("\r\n");
+    expect(everything[1]).toContain(",'=cmd|calc,device_removed,removed: the scan no longer reports it,");
+    expect((await admin.get("/api/changes/export.csv?page=2")).status).toBe(400);
+
+    const audit = await admin.get("/api/audit?search=change.export");
+    expect(audit.body.items.map((item: { action: string; detail: string }) => [item.action, item.detail])).toEqual([
+      ["change.export", "1 rows"],
+      ["change.export", "2 rows"],
+    ]);
+  });
+});
+
+describe("scan run change summary", () => {
+  it("each finished run has how many changes it found and their summary; a run with none has 0", async () => {
+    const { admin, first, second, networkId } = await history();
+    const run = async (id: number) => (await admin.get(`/api/scans/${id}`)).body.run;
+    expect(await run(first)).toMatchObject({ changeCount: 2, changeSummary: "2 devices found" });
+    expect(await run(second)).toMatchObject({ changeCount: 4, changeSummary: "1 OS version changed, 1 interface added, 2 links gained" });
+    const third = await scan(admin, networkId);
+    expect(await run(third.runId)).toMatchObject({ changeCount: 0, changeSummary: "" });
+    const listed = await admin.get(`/api/scans?networkId=${networkId}`);
+    expect(listed.body.items.map((item: { changeCount: number; changeSummary: string }) => [item.changeCount, item.changeSummary])).toEqual([
+      [0, ""],
+      [4, "1 OS version changed, 1 interface added, 2 links gained"],
+      [2, "2 devices found"],
+    ]);
+  });
+
+  it("migration 14 leaves runs from before change history with no count", () => {
+    const db = new Database(":memory:");
+    expect(MIGRATIONS.find((migration) => migration.id === 14)?.name).toBe("Change summary on scan runs");
+    const at = "2026-01-01T00:00:00.000Z";
+    db.run("INSERT INTO networks (id, name, targets, created_at, updated_at) VALUES (1, 'HQ', '192.0.2.0/24', ?, ?)", [at, at]);
+    db.run("INSERT INTO scan_runs (id, network_id, trigger, status, created_at) VALUES (1, 1, 'manual', 'completed', ?)", [at]);
+    expect(db.get("SELECT change_count, change_summary FROM scan_runs WHERE id = 1")).toEqual({ change_count: null, change_summary: "" });
     db.close();
   });
 });

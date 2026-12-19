@@ -266,6 +266,7 @@ Every scan, of a network of devices or of a cloud account, compares the network 
 - **Limits.** One scan records at most 10,000 changes, and the log lists the first 20, then `and <n> more.` A value longer than 200 characters is cut short.
 - **How long** (**Settings › Scanning**): **Change history (days)** (1 to 3,650, default 90). Older changes are deleted after each scan, and the log says how many.
 - **A failed scan** records what it stored before it failed, so the history matches the inventory.
+- **Where to see them.** The scan's log and its page (**Changes**), **Scans** (a summary per run), the [Changes](features.md#changes) page, a device's **History**, and [`GET /api/changes`](api.md#routes).
 - **What changes hold.** Names, interface names, addresses, versions, and serial numbers, as the inventory shows them. Never a credential, a community, or a host key.
 
 ## What NerdPoll reads

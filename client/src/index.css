@@ -538,6 +538,25 @@ legend {
   font-weight: 600;
 }
 
+/* A change that lost something: a device, interface, link, or routing peer. */
+.change-loss {
+  color: var(--danger);
+}
+
+.change-summary {
+  margin: 0 0 0.8rem;
+}
+
+/* A filter shown as a pill, with a button that clears it. */
+.link-button {
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 0 0 0.35rem;
+  font: inherit;
+}
+
 .main {
   min-width: 0;
   padding: 1.6rem 2rem 3rem;
