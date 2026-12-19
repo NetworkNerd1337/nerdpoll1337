@@ -9,7 +9,7 @@ import { collectGcp, gcpId, type GcpProjectData } from "../cloud/gcp/collect.js"
 import type { CloudResource } from "../cloud/model.js";
 import type { ChangeStore } from "../changes/store.js";
 import type { CredentialStore, ResolvedCredential } from "../credentials/store.js";
-import { CHANGES_PER_SCAN, describeChange, diffStates, summarizeChanges, type NetworkState } from "../devices/changes.js";
+import { CHANGES_PER_SCAN, describeChange, diffStates, summarizeChanges, type Ageing, type NetworkState } from "../devices/changes.js";
 import type { DeviceStore } from "../devices/store.js";
 import { errorSummary } from "../http.js";
 import { nowIso } from "../db/database.js";
@@ -176,7 +176,7 @@ export class DiscoveryService {
       else await this.scanAws(scan, run, network, log, flush);
       // Where this network meets another: cloud links and BGP sessions that end on a polled device.
       if (!scan.cancelled) for (const line of this.deps.devices.hybridLog(network.id)) log(line);
-      this.recordChanges(network.id, run.id, before, since, log);
+      this.recordChanges(network.id, run.id, before, since, log, !scan.cancelled);
       this.deps.scans.appendLog(run.id, pendingLog.splice(0));
       this.deps.scans.finish(run.id, scan.cancelled ? "cancelled" : "completed", scan.cancelled ? "Cancelled." : "");
     } catch (error) {
@@ -194,11 +194,20 @@ export class DiscoveryService {
 
   /**
    * Compare the network now with `before`, store the differences, log them, and
-   * prune change history past its retention.
+   * prune change history past its retention. With `age` (a completed scan,
+   * not a failed or cancelled one), first age the network's devices (#40):
+   * remove those its Remove after timer passed, and mark stale those its
+   * Stale after timer passed.
    */
-  private recordChanges(networkId: number, runId: number, before: NetworkState, since: string, log: (line: string) => void): void {
+  private recordChanges(networkId: number, runId: number, before: NetworkState, since: string, log: (line: string) => void, age = false): void {
+    const network = age ? this.deps.networks.byId(networkId) : undefined;
+    const ageing: Ageing = { staleDays: network?.stale_after_days ?? 0, removeDays: network?.remove_after_days ?? 0, removed: new Set() };
+    if (ageing.staleDays > 0 || ageing.removeDays > 0) {
+      const aged = this.deps.devices.age(networkId, ageing.staleDays, ageing.removeDays);
+      ageing.removed = new Set(aged.removed);
+    }
     const after = this.deps.devices.networkState(networkId);
-    const found = diffStates(before, after, since, (id) => this.deps.devices.byId(id) !== undefined);
+    const found = diffStates(before, after, since, (id) => this.deps.devices.byId(id) !== undefined, ageing);
     const events = found.slice(0, CHANGES_PER_SCAN);
     this.deps.changes.record(events, { networkId, runId });
     this.deps.scans.setChanges(runId, found.length, summarizeChanges(found));

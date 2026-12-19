@@ -558,4 +558,17 @@ ALTER TABLE scan_runs ADD COLUMN change_count INTEGER;
 ALTER TABLE scan_runs ADD COLUMN change_summary TEXT NOT NULL DEFAULT '';
 `,
   },
+  {
+    id: 15,
+    name: "Stale devices",
+    sql: `
+-- Per network (#40): days without an answer before a device is stale, and before it is removed. 0: off.
+ALTER TABLE networks ADD COLUMN stale_after_days INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE networks ADD COLUMN remove_after_days INTEGER NOT NULL DEFAULT 0;
+-- omit_stale: leave stale devices out of what consumers receive.
+ALTER TABLE networks ADD COLUMN omit_stale INTEGER NOT NULL DEFAULT 0;
+-- When a device went stale. NULL: it is not stale. A poll that reaches it clears it.
+ALTER TABLE devices ADD COLUMN stale_since TEXT;
+`,
+  },
 ];

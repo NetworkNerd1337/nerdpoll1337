@@ -70,6 +70,12 @@ export type NetworkInput = {
   sshDiscovery: boolean;
   /** Read the switches' forwarding tables for the hosts on their access ports. */
   collectEndpoints: boolean;
+  /** Days without an answer before a device is marked stale. 0: off. */
+  staleAfterDays: number;
+  /** Days without an answer before a device is removed. 0: off. */
+  removeAfterDays: number;
+  /** Leave stale devices out of NerdGram diagrams. */
+  omitStale: boolean;
   snmpPort: number;
   snmpTimeoutMs: number;
   snmpRetries: number;
@@ -154,6 +160,8 @@ export type Device = {
   firstSeenAt: string;
   lastSeenAt: string;
   lastPolledAt: string;
+  /** When the device went stale; null when it is not stale. */
+  staleSince: string | null;
 };
 
 export type DevicePage = { items: Device[]; total: number; page: number; pageSize: number; pages: number; vendors: string[] };
@@ -299,6 +307,8 @@ export type ChangeKind =
   | "device_moved"
   | "device_removed"
   | "device_status"
+  | "device_stale"
+  | "device_seen_again"
   | "os_changed"
   | "serial_changed"
   | "interface_added"

@@ -4,14 +4,14 @@ import type { Change, ChangeKind } from "../lib/types";
 
 /** The kinds of change in groups, for the Changes page's Kind filter. */
 export const CHANGE_GROUPS: { id: string; label: string; kinds: ChangeKind[] }[] = [
-  { id: "devices", label: "Devices", kinds: ["device_found", "device_moved", "device_removed", "device_status", "os_changed", "serial_changed"] },
+  { id: "devices", label: "Devices", kinds: ["device_found", "device_moved", "device_removed", "device_status", "device_stale", "device_seen_again", "os_changed", "serial_changed"] },
   { id: "interfaces", label: "Interfaces", kinds: ["interface_added", "interface_removed", "interface_status", "interface_addresses"] },
   { id: "links", label: "Links", kinds: ["link_gained", "link_lost", "hybrid_link_gained", "hybrid_link_lost"] },
   { id: "peers", label: "Routing peers", kinds: ["peer_up", "peer_down"] },
 ];
 
 /** Changes that are losses: shown in the bad color. */
-const LOSSES = new Set<ChangeKind>(["device_removed", "interface_removed", "link_lost", "hybrid_link_lost", "peer_down"]);
+const LOSSES = new Set<ChangeKind>(["device_removed", "device_stale", "interface_removed", "link_lost", "hybrid_link_lost", "peer_down"]);
 
 /** Changes, newest first. The device links to its page while NerdPoll still holds it. */
 export function ChangeTable({ items, showNetwork = true, showDevice = true }: { items: Change[]; showNetwork?: boolean; showDevice?: boolean }) {

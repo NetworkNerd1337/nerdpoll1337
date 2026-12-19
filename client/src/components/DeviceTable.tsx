@@ -40,7 +40,8 @@ export function DeviceTable({ initialPageSize = 25, showExport = false }: { init
   }, [search]);
   useEffect(() => setPage(1), [debounced, status, vendor, networkId, pageSize]);
 
-  const filters = { search: debounced, status, vendor, networkId, sort, dir };
+  // "stale" is a filter of its own on the server, not a status.
+  const filters = { search: debounced, status: status === "stale" ? "" : status, stale: status === "stale" ? "true" : "", vendor, networkId, sort, dir };
   const { data, error, loading } = useLoad(
     () => get<DevicePage>(`/devices${query({ ...filters, page, pageSize })}`),
     [debounced, status, vendor, networkId, sort, dir, page, pageSize],
@@ -72,6 +73,7 @@ export function DeviceTable({ initialPageSize = 25, showExport = false }: { init
           <option value="up">Up</option>
           <option value="reachable">No management access</option>
           <option value="unreachable">Unreachable</option>
+          <option value="stale">Stale</option>
         </select>
         <select className="input" aria-label="Vendor" value={vendor} onChange={(event) => setVendor(event.target.value)}>
           <option value="">Any vendor</option>
@@ -112,7 +114,7 @@ export function DeviceTable({ initialPageSize = 25, showExport = false }: { init
           </thead>
           <tbody>
             {(data?.items ?? []).map((device) => (
-              <tr key={device.id}>
+              <tr key={device.id} className={device.staleSince ? "stale" : undefined}>
                 <td>
                   <Link to={`/devices/${device.id}`}>{device.name}</Link>
                   {device.role ? <div className="muted small">{device.role}</div> : null}
@@ -120,6 +122,11 @@ export function DeviceTable({ initialPageSize = 25, showExport = false }: { init
                 <td className="mono">{device.managementIp || "—"}</td>
                 <td>
                   <StatusPill status={device.status} />
+                  {device.staleSince ? (
+                    <span className="pill pill-warn stale-pill" title={`Stale since ${dateTime(device.staleSince)}`}>
+                      stale
+                    </span>
+                  ) : null}
                 </td>
                 <td>{device.vendor || "—"}</td>
                 <td>

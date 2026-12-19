@@ -101,6 +101,11 @@ export function DeviceDetailPage() {
       </PageHead>
       <Banner>{actionError || error}</Banner>
       <Banner kind="ok">{message}</Banner>
+      {device.staleSince ? (
+        <Banner kind="warn">
+          Stale since {dateTime(device.staleSince)}: it last answered {dateTime(device.lastSeenAt)}. A scan that reaches it again clears this.
+        </Banner>
+      ) : null}
 
       {isCloud ? <CloudCard device={device} cloud={cloud} /> : null}
 

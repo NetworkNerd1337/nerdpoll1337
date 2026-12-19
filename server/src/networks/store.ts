@@ -18,6 +18,9 @@ export type NetworkRow = {
   ssh_mode: SshMode;
   ssh_discovery: number;
   collect_endpoints: number;
+  stale_after_days: number;
+  remove_after_days: number;
+  omit_stale: number;
   kind: NetworkKind;
   cloud_credential_id: number | null;
   cloud_scope: string;
@@ -57,6 +60,12 @@ export type NetworkInput = {
   sshDiscovery: boolean;
   /** Read the switches' forwarding tables for the hosts on their access ports (#34). */
   collectEndpoints: boolean;
+  /** Days without an answer before a device is marked stale (#40). 0: off. */
+  staleAfterDays: number;
+  /** Days without an answer before a device is removed. 0: off. */
+  removeAfterDays: number;
+  /** Leave stale devices out of what consumers receive. */
+  omitStale: boolean;
   snmpPort: number;
   snmpTimeoutMs: number;
   snmpRetries: number;
@@ -111,6 +120,9 @@ export class NetworkStore {
       sshMode: row.ssh_mode,
       sshDiscovery: row.ssh_discovery === 1,
       collectEndpoints: row.collect_endpoints === 1,
+      staleAfterDays: row.stale_after_days,
+      removeAfterDays: row.remove_after_days,
+      omitStale: row.omit_stale === 1,
       snmpPort: row.snmp_port,
       snmpTimeoutMs: row.snmp_timeout_ms,
       snmpRetries: row.snmp_retries,
@@ -153,6 +165,9 @@ export class NetworkStore {
       input.cloudScope,
       input.includeInstances ? 1 : 0,
       input.collectEndpoints ? 1 : 0,
+      input.staleAfterDays,
+      input.removeAfterDays,
+      input.omitStale ? 1 : 0,
     ];
   }
 
@@ -168,8 +183,9 @@ export class NetworkStore {
     const { lastInsertRowid } = this.db.run(
       `INSERT INTO networks (name, description, site, targets, exclusions, snmp_credential_ids, ssh_credential_ids, ssh_mode, ssh_discovery,
          snmp_port, snmp_timeout_ms, snmp_retries, concurrency, crawl_neighbors, crawl_scope, crawl_depth, schedule_enabled,
-         schedule_minutes, cloud_credential_id, cloud_scope, include_instances, collect_endpoints, kind, next_run_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         schedule_minutes, cloud_credential_id, cloud_scope, include_instances, collect_endpoints, stale_after_days, remove_after_days, omit_stale, kind, next_run_at,
+         created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [...this.values(input), input.kind, this.nextRun(input), now, now] as never[],
     );
     return this.byId(lastInsertRowid)!;
@@ -188,7 +204,8 @@ export class NetworkStore {
       `UPDATE networks SET name = ?, description = ?, site = ?, targets = ?, exclusions = ?, snmp_credential_ids = ?,
          ssh_credential_ids = ?, ssh_mode = ?, ssh_discovery = ?, snmp_port = ?, snmp_timeout_ms = ?, snmp_retries = ?, concurrency = ?,
          crawl_neighbors = ?, crawl_scope = ?, crawl_depth = ?, schedule_enabled = ?, schedule_minutes = ?, cloud_credential_id = ?,
-         cloud_scope = ?, include_instances = ?, collect_endpoints = ?, next_run_at = ?, updated_at = ? WHERE id = ?`,
+         cloud_scope = ?, include_instances = ?, collect_endpoints = ?, stale_after_days = ?, remove_after_days = ?, omit_stale = ?,
+         next_run_at = ?, updated_at = ? WHERE id = ?`,
       [...this.values(input), nextRunAt, nowIso(), id] as never[],
     );
     return this.byId(id)!;

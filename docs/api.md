@@ -80,7 +80,7 @@ Find devices, 50 to a page, sorted by address:
 curl -s -b nerdpoll.cookies 'http://127.0.0.1:8790/api/devices?search=core&status=up&sort=ip&pageSize=50'
 ```
 
-The answer has `items`, `total`, `page`, `pageSize`, `pages`, and `vendors` (every vendor in the inventory, for a filter list). Each item has the device's `id`, `name`, `managementIp`, `hostname`, `sysName`, `sysDescr`, `sysObjectId`, `sysObjectName`, `sysLocation`, `sysContact`, `uptimeSeconds`, `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site`, `status` (`up`, `reachable` for a device that answers TCP but neither SNMP nor SSH, shown as **no management access**, or `unreachable`), `tcpAnswer` (with `reachable`, the ports that answered, such as `22 open, 443 refused`; else empty), `polledVia` (`snmp`, or `ssh` for a device that answers only SSH), `snmpVersion`, `snmpCredentialName`, `sshHostKey`, `networkId`, `networkName`, `interfaceCount`, `neighborCount`, `endpointCount` (endpoints learned on its access ports, when its network collects them), `firstSeenAt`, `lastSeenAt`, and `lastPolledAt`.
+The answer has `items`, `total`, `page`, `pageSize`, `pages`, and `vendors` (every vendor in the inventory, for a filter list). Each item has the device's `id`, `name`, `managementIp`, `hostname`, `sysName`, `sysDescr`, `sysObjectId`, `sysObjectName`, `sysLocation`, `sysContact`, `uptimeSeconds`, `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site`, `status` (`up`, `reachable` for a device that answers TCP but neither SNMP nor SSH, shown as **no management access**, or `unreachable`), `tcpAnswer` (with `reachable`, the ports that answered, such as `22 open, 443 refused`; else empty), `polledVia` (`snmp`, or `ssh` for a device that answers only SSH), `snmpVersion`, `snmpCredentialName`, `sshHostKey`, `networkId`, `networkName`, `interfaceCount`, `neighborCount`, `endpointCount` (endpoints learned on its access ports, when its network collects them), `firstSeenAt`, `lastSeenAt`, `lastPolledAt`, and `staleSince` (when the device went [stale](discovery.md#stale-devices), or `null`).
 
 One device, with its interfaces, neighbors, routing peers, and links:
 
@@ -222,15 +222,15 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/networks` | user | All networks. |
 | `GET /api/networks/:id` | user | One network. |
 | `POST /api/networks/validate-targets` | user | `{targets}`. Counts the addresses and lists lines it cannot read. |
-| `POST /api/networks` | admin | Create a network. `kind` is `devices` (the default), `aws`, `azure`, or `gcp`. A `devices` network needs `targets` and at least one id in `snmpCredentialIds`, or `sshDiscovery: true` with at least one id in `sshCredentialIds`. `collectEndpoints: true` reads the switches' forwarding tables for the hosts on their access ports and needs an SNMP credential; a `PUT` that turns it off deletes the network's endpoints. An `aws` network needs `cloudCredentialId` (an `aws` set) and `cloudScope` (regions, one per line), and takes `includeInstances`. An `azure` network needs `cloudCredentialId` (an `azure` set); its `cloudScope` is subscription IDs, one per line, or empty for every subscription the credential can read; `includeInstances` adds virtual machines. A `gcp` network needs `cloudCredentialId` (a `gcp` set) and `cloudScope` (project IDs, one per line, returned lowercase); `includeInstances` adds VM instances. |
-| `PUT /api/networks/:id` | admin | Change a network. Its `kind` cannot change. |
+| `POST /api/networks` | admin | Create a network. `kind` is `devices` (the default), `aws`, `azure`, or `gcp`. A `devices` network needs `targets` and at least one id in `snmpCredentialIds`, or `sshDiscovery: true` with at least one id in `sshCredentialIds`. `collectEndpoints: true` reads the switches' forwarding tables for the hosts on their access ports and needs an SNMP credential; a `PUT` that turns it off deletes the network's endpoints. Any network takes `staleAfterDays` and `removeAfterDays` (0, the default, is off, else 1 to 3650; with both on, `removeAfterDays` must be larger) and `omitStale` (leave stale devices out of NerdGram diagrams; needs `staleAfterDays`); see [Stale devices](discovery.md#stale-devices). An `aws` network needs `cloudCredentialId` (an `aws` set) and `cloudScope` (regions, one per line), and takes `includeInstances`. An `azure` network needs `cloudCredentialId` (an `azure` set); its `cloudScope` is subscription IDs, one per line, or empty for every subscription the credential can read; `includeInstances` adds virtual machines. A `gcp` network needs `cloudCredentialId` (a `gcp` set) and `cloudScope` (project IDs, one per line, returned lowercase); `includeInstances` adds VM instances. |
+| `PUT /api/networks/:id` | admin | Change a network. Its `kind` cannot change. A longer `staleAfterDays`, or 0, takes the stale mark off the devices it no longer covers; it never removes a device. |
 | `DELETE /api/networks/:id` | admin | Delete a network. Its devices stay. |
 | `POST /api/networks/:id/scan` | scan | Start a scan. Answers `202`. |
 | `GET /api/scans` | user | Scan runs, newest first. `?networkId=` filters. |
 | `GET /api/scans/:id` | user | One run, with `changeCount` and `changeSummary`, and its log. |
 | `POST /api/scans/:id/cancel` | scan | Cancel a queued or running scan. |
-| `GET /api/devices` | user | The inventory. `?search=` (also matches an endpoint's MAC, in any common form, or IP address), `status=up\|reachable\|unreachable`, `networkId=`, `vendor=`, `sort=name\|ip\|vendor\|platform\|model\|status\|lastSeen\|network`, `dir=asc\|desc`. |
-| `GET /api/devices/export.csv` | user | The same filters, as CSV. |
+| `GET /api/devices` | user | The inventory. `?search=` (also matches an endpoint's MAC, in any common form, or IP address), `status=up\|reachable\|unreachable`, `stale=true\|false`, `networkId=`, `vendor=`, `sort=name\|ip\|vendor\|platform\|model\|status\|lastSeen\|network`, `dir=asc\|desc`. |
+| `GET /api/devices/export.csv` | user | The same filters, as CSV. The last column is `staleSince`. |
 | `GET /api/devices/:id` | user | `{device, interfaces, neighbors}`. |
 | `GET /api/changes` | user | Change history, newest first. `?networkId=`, `deviceId=` (the device, or the device at a link's far end), `runId=`, `kind=` (one or more kinds, comma-separated), `since=` and `until=` (ISO 8601; since inclusive, until exclusive), `latest=true` (only each network's most recent finished scan). |
 | `GET /api/changes/export.csv` | user | The same filters, as CSV, at most 100,000 rows. |
@@ -243,7 +243,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `PUT /api/nerdgram/:id` | admin | Change a connection. |
 | `DELETE /api/nerdgram/:id` | admin | Delete a connection. |
 | `POST /api/nerdgram/:id/test` | admin | Check the address and token. |
-| `POST /api/nerdgram/:id/sync` | admin | `{networkId?}`. Send now. |
+| `POST /api/nerdgram/:id/sync` | admin | `{networkId?}`. Send now. A network with `omitStale` is sent without its stale devices, and its result says `Left out <n> stale.` |
 | `GET /api/settings` | user | Scan settings. |
 | `PUT /api/settings` | admin | Change scan settings: `allowUserScans`, `scanHistoryPerNetwork` (5–1000), `maxConcurrentScans` (1–8), `endpointsPerDevice` (100–50000), `endpointRetentionDays` (1–365), `changeRetentionDays` (1–3650). |
 | `GET /api/dashboard` | user | Counts, recent scans, and NerdGram status for the dashboard. |

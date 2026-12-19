@@ -22,6 +22,9 @@ const BLANK: NetworkInput = {
   sshMode: "off",
   sshDiscovery: false,
   collectEndpoints: false,
+  staleAfterDays: 0,
+  removeAfterDays: 0,
+  omitStale: false,
   snmpPort: 161,
   snmpTimeoutMs: 2000,
   snmpRetries: 1,
@@ -521,6 +524,57 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
               </Field>
             </div>
           ) : null}
+        </fieldset>
+
+        <fieldset>
+          <legend>Stale devices</legend>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={form.staleAfterDays > 0}
+              onChange={(event) =>
+                setForm((current) => ({
+                  ...current,
+                  staleAfterDays: event.target.checked ? 30 : 0,
+                  omitStale: event.target.checked ? current.omitStale : false,
+                }))
+              }
+            />
+            <span>Mark a device stale when it stops answering</span>
+          </label>
+          {form.staleAfterDays > 0 ? (
+            <div className="form-grid gap-top">
+              <Field label="Stale after (days)" hint="Days since the device last answered SNMP or SSH. A device that still answers TCP is not stale.">
+                <input type="number" min={1} max={3650} value={form.staleAfterDays} onChange={(event) => set("staleAfterDays", Number(event.target.value))} />
+              </Field>
+              <label className="check wide">
+                <input type="checkbox" checked={form.omitStale} onChange={(event) => set("omitStale", event.target.checked)} />
+                <span>Leave stale devices out of NerdGram diagrams</span>
+              </label>
+            </div>
+          ) : null}
+          <label className="check gap-top">
+            <input
+              type="checkbox"
+              checked={form.removeAfterDays > 0}
+              onChange={(event) => set("removeAfterDays", event.target.checked ? Math.max(90, form.staleAfterDays + 1) : 0)}
+            />
+            <span>Remove a device when it has not answered for longer</span>
+          </label>
+          {form.removeAfterDays > 0 ? (
+            <div className="form-grid gap-top">
+              <Field label="Remove after (days)" hint="More days than Stale after, so a device is stale first.">
+                <input type="number" min={1} max={3650} value={form.removeAfterDays} onChange={(event) => set("removeAfterDays", Number(event.target.value))} />
+              </Field>
+              <div className="wide">
+                <Banner kind="warn">
+                  A completed scan deletes a device that has not answered for this many days, with its interfaces, neighbors, and endpoints. Its change
+                  history keeps its name.
+                </Banner>
+              </div>
+            </div>
+          ) : null}
+          <p className="muted small">Devices age only after a completed scan: a failed or cancelled scan changes nothing.</p>
         </fieldset>
 
         <div className="form-actions">

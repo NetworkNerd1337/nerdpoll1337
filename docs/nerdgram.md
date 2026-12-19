@@ -54,7 +54,7 @@ You can add more than one connection, for example a production NerdGram and a te
 ![The Settings page: a NerdGram connection with Test, Sync now, Edit, and Delete.](images/settings.png)
 
 - **Test** calls NerdGram's `whoami` with the token and reports the token's name and scope, for example `Connected as token "nerdpoll" with read-write scope.` A read-only token is reported as such and cannot send.
-- **Sync now** sends every network, or the one network chosen in **Sync sends**. Each network's result is listed with its path in NerdGram: `Sent 9 devices.`, `Skipped: no devices discovered yet.`, or the error.
+- **Sync now** sends every network, or the one network chosen in **Sync sends**. Each network's result is listed with its path in NerdGram: `Sent 9 devices.`, `Skipped: no devices discovered yet.`, or the error. A network set to leave [stale devices](discovery.md#stale-devices) out sends the rest and says `Sent 8 devices. Left out 1 stale.`, or `Skipped: every device is stale.`
 - The connection shows when it last sent and whether that was `ok`, `partial` (some networks failed), or `failed`. The dashboard shows the same.
 - **Delete** deletes the connection after you confirm. Diagrams already in NerdGram stay.
 

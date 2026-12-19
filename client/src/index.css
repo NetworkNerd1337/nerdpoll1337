@@ -543,6 +543,16 @@ legend {
   color: var(--danger);
 }
 
+/* A stale device (#40): not seen for its network's Stale after days. */
+tr.stale td {
+  color: var(--ink-soft);
+  background: var(--bg-muted);
+}
+
+.stale-pill {
+  margin-left: 0.35rem;
+}
+
 .change-summary {
   margin: 0 0 0.8rem;
 }
