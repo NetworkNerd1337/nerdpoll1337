@@ -6,6 +6,10 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
+_No unreleased items._
+
+## 1.0.5 - 2026-12-19
+
 - **Added:** The NerdPoll1337 application: a Node.js and TypeScript server (Express, `node:sqlite`) and a React web UI in NerdGram's style with light and dark themes. Runs with Node.js 24 LTS (24.11.0 or later), or in Docker.
 - **Added:** Sign-in with administrator and viewer roles, a built-in `admin` account that cannot be deleted, user management, profiles (name, user name, email, phone, password, notes), optional authenticator-app two-factor sign-in with recovery codes, account lockout, and an audit log.
 - **Added:** Encrypted credential sets for SNMPv2c, SNMPv3, and SSH. Secrets are encrypted with AES-256-GCM and never returned by the API.

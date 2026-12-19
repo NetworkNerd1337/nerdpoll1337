@@ -31,7 +31,7 @@ body:
     id: version
     attributes:
       label: NerdPoll version
-      placeholder: 0.1.0
+      placeholder: 1.0.5
     validations:
       required: true
   - type: dropdown
