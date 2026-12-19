@@ -7,6 +7,10 @@ export const SettingsSchema = z
     allowUserScans: z.boolean(),
     scanHistoryPerNetwork: z.number().int().min(5).max(1000),
     maxConcurrentScans: z.number().int().min(1).max(8),
+    /** Endpoints (#34) a device keeps; a switch with more keeps the first in port order. */
+    endpointsPerDevice: z.number().int().min(100).max(50000),
+    /** Days an endpoint stays after it was last seen. */
+    endpointRetentionDays: z.number().int().min(1).max(365),
   })
   .strict();
 
@@ -16,6 +20,8 @@ export const DEFAULT_SETTINGS: Settings = {
   allowUserScans: false,
   scanHistoryPerNetwork: 50,
   maxConcurrentScans: 2,
+  endpointsPerDevice: 2000,
+  endpointRetentionDays: 30,
 };
 
 export class SettingsStore {

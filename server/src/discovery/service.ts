@@ -18,11 +18,12 @@ import type { ScanRunRow, ScanRunStore } from "../scans/store.js";
 import type { SettingsStore } from "../settings/store.js";
 import type { Identity } from "../mibs/vendors.js";
 import { parseVersion } from "./cli.js";
-import { collectDevice, collectSystem, type DeviceSnapshot, type NeighborSnapshot } from "./collect.js";
+import { collectDevice, collectSystem, type ArpEntry, type DeviceSnapshot, type NeighborSnapshot } from "./collect.js";
 import { canonicalIp, ipFamily, isLocalOnly, normalizeMac } from "./ip.js";
 import { parseCdpDetail } from "./neighborText.js";
 import type { Resolver } from "./resolve.js";
 import { probeManagementPorts, type TcpProbe } from "./tcp.js";
+import { addressesByMac, edgeEndpoints } from "./endpoints.js";
 import { SnmpTimeoutError, type SnmpClientFactory, type SnmpCredential } from "./snmp.js";
 import { HostKeyMismatchError, isUnreachable, type SshCredential, type SshRunner } from "./ssh.js";
 import { neighborCommands, parseNeighbors, pollCommands, profileFor, snapshotFromSsh, VERSION_PROBES, type SshProfile } from "./sshProfiles.js";
@@ -189,6 +190,12 @@ export class DiscoveryService {
       throw new Error("The network has no SNMP credential. Add one, or turn on SSH discovery with an SSH credential.");
     }
     const crawl = network.crawl_neighbors === 1;
+    // Endpoints (#34): read the forwarding table, and the ARP table for the hosts' addresses.
+    const collectEndpoints = network.collect_endpoints === 1;
+    const reads = { arp: crawl || collectEndpoints, fdb: collectEndpoints };
+    const settings = this.deps.settings.get();
+    const arpTables: ArpEntry[][] = [];
+    const endpointDevices = new Set<number>();
 
     const queue: { host: string; depth: number }[] = [...expandTargets(parsed.specs, exclusions)].map((host) => ({ host, depth: 0 }));
     const queued = new Set(queue.map((item) => item.host));
@@ -295,7 +302,7 @@ export class DiscoveryService {
       }
       for (const address of addresses) {
         probed.add(address);
-        const found = await this.pollHost(address, network, snmpCredentials, sshDiscovery ? sshCredentials : [], sshCredentials, options, crawl, log);
+        const found = await this.pollHost(address, network, snmpCredentials, sshDiscovery ? sshCredentials : [], sshCredentials, options, reads, log);
         if (!found) {
           // Down, or up with SNMP and SSH blocked? A TCP answer on a management port says up.
           if (!scan.cancelled && !this.#stopped) {
@@ -335,6 +342,19 @@ export class DiscoveryService {
           `${address}: ${snapshot.sysName || "(no name)"}${identity.platform ? `, ${identity.platform}` : ""}${found.snmpCredential ? "" : ", over SSH"}, ` +
             `${count(snapshot.interfaces.length, "interface")}, ${count(snapshot.neighbors.length, "neighbor")}${peers}${result.isNew ? " (new)" : ""}.`,
         );
+        if (collectEndpoints) {
+          arpTables.push(snapshot.arp);
+          if (snapshot.fdb) {
+            const edge = edgeEndpoints(snapshot);
+            const kept = this.deps.devices.storeEndpoints(result.id, edge, settings.endpointsPerDevice);
+            endpointDevices.add(result.id);
+            if (edge.length > kept) {
+              log(`${address}: ${edge.length} endpoints on its access ports; kept ${kept}, the limit in Settings (Endpoints kept per device).`);
+            } else if (kept > 0) {
+              log(`${address}: ${count(kept, "endpoint")} on its access ports.`);
+            }
+          }
+        }
         if (crawl && item.depth < network.crawl_depth) follow(address, item, snapshot);
         return;
       }
@@ -363,6 +383,19 @@ export class DiscoveryService {
       await Promise.all(Array.from({ length: Math.min(workers, queue.length - cursor) }, worker));
     }
 
+    // Endpoint collection turned off while the scan ran: delete what it stored.
+    if (collectEndpoints && this.deps.networks.byId(network.id)?.collect_endpoints !== 1) {
+      this.deps.devices.purgeEndpoints(network.id);
+    } else if (!scan.cancelled && collectEndpoints) {
+      const addresses = addressesByMac(arpTables);
+      const named = this.deps.devices.fillEndpointAddresses([...endpointDevices], addresses);
+      const totals = this.deps.devices.endpointTotals([...endpointDevices]);
+      log(`Endpoints: ${count(totals.endpoints, "endpoint")} on ${count(totals.devices, "device")}, ${named} with an IP address from the ARP tables.`);
+    }
+    if (!scan.cancelled) {
+      const pruned = this.deps.devices.pruneEndpoints(settings.endpointRetentionDays);
+      if (pruned > 0) log(`${count(pruned, "endpoint")} not seen for ${count(settings.endpointRetentionDays, "day")} ${pruned === 1 ? "was" : "were"} deleted.`);
+    }
     if (!scan.cancelled) {
       const silent = this.deps.devices.markSilent(network.id, probed, answered, tcpAnswers);
       for (const device of silent.reachable) {
@@ -639,14 +672,16 @@ export class DiscoveryService {
     sshDiscoveryCredentials: SshCredential[],
     sshCredentials: SshCredential[],
     options: { port: number; timeoutMs: number; retries: number },
-    crawl: boolean,
+    reads: { arp: boolean; fdb: boolean },
     log: (line: string) => void,
   ): Promise<PollResult | null> {
     for (const credential of snmpCredentials) {
       const client = this.deps.snmpFactory(address, credential, options);
       try {
         const system = await collectSystem(client);
-        const snapshot = await collectDevice(client, address, system, { arp: crawl });
+        // A switch that indexes BRIDGE-MIB per VLAN (Cisco) answers community@vlan, or SNMPv3 context vlan-N.
+        const vlanClient = (vlan: number) => this.deps.snmpFactory(address, perVlanCredential(credential, vlan), options);
+        const snapshot = await collectDevice(client, address, system, { arp: reads.arp, fdb: reads.fdb, vlanClient });
         const identity = identify(snapshot.sysObjectId, snapshot.sysDescr, snapshot.sysServices);
         let sshCredentialId: number | null = null;
         let sshHostKey = "";
@@ -668,7 +703,7 @@ export class DiscoveryService {
         client.close();
       }
     }
-    if (sshDiscoveryCredentials.length > 0) return this.sshPoll(address, sshDiscoveryCredentials, crawl, log);
+    if (sshDiscoveryCredentials.length > 0) return this.sshPoll(address, sshDiscoveryCredentials, reads.arp, log);
     return null;
   }
 
@@ -677,7 +712,7 @@ export class DiscoveryService {
    * tried in turn (VERSION_PROBES) until one names a platform, which picks the
    * command set; then one pass reads the rest.
    */
-  private async sshPoll(address: string, credentials: SshCredential[], crawl: boolean, log: (line: string) => void): Promise<PollResult | null> {
+  private async sshPoll(address: string, credentials: SshCredential[], arp: boolean, log: (line: string) => void): Promise<PollResult | null> {
     const known = this.deps.devices.byIp(address)?.ssh_host_key ?? "";
     const runner = this.deps.sshRunner;
     for (const credential of credentials) {
@@ -697,7 +732,7 @@ export class DiscoveryService {
           return null;
         }
         const profile = profileFor(platform);
-        const rest = await runner.run(address, 22, credential, pollCommands(profile, { arp: crawl }), hostKey, SSH_TIMEOUT_MS, SSH_CONNECT_TIMEOUT_MS);
+        const rest = await runner.run(address, 22, credential, pollCommands(profile, { arp }), hostKey, SSH_TIMEOUT_MS, SSH_CONNECT_TIMEOUT_MS);
         const { snapshot, facts } = snapshotFromSsh(address, profile, versionText, rest.outputs);
         log(`${address}: no SNMP answer; signed in over SSH with ${credential.name} and read it with the ${profile.label} commands.`);
         const role = facts.role || (snapshot.routingPeers.length > 0 ? "router" : "");
@@ -850,6 +885,11 @@ async function readGcpProject(api: GcpApi, project: string, lists: GcpList[]): P
     routerStatus.set(id, await api.routerStatus(project, region, router.name));
   }
   return { project, items, routerStatus };
+}
+
+/** The same SNMP credential, looking at one VLAN's view of BRIDGE-MIB: community@vlan (v2c) or the context vlan-N (v3). */
+export function perVlanCredential(credential: SnmpCredential, vlan: number): SnmpCredential {
+  return credential.kind === "snmp_v2c" ? { ...credential, community: `${credential.community}@${vlan}` } : { ...credential, context: `vlan-${vlan}` };
 }
 
 /** How many addresses that answer only TCP the scan log names; it counts the rest. */

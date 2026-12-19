@@ -35,6 +35,7 @@ const NetworkBody = z
     sshCredentialIds: z.array(z.number().int().positive()).max(20).default([]),
     sshMode: z.enum(["off", "fallback", "always"]).default("off"),
     sshDiscovery: z.boolean().default(false),
+    collectEndpoints: z.boolean().default(false),
     snmpPort: z.number().int().min(1).max(65535).default(161),
     snmpTimeoutMs: z.number().int().min(250).max(30000).default(2000),
     snmpRetries: z.number().int().min(0).max(5).default(1),
@@ -72,6 +73,9 @@ function validateNetwork(ctx: AppContext, body: z.infer<typeof NetworkBody>): Ne
   }
   if (body.sshMode !== "off" && body.sshCredentialIds.length === 0) httpFail("invalid", "sshCredentialIds: Choose an SSH credential, or turn SSH neighbor collection off.");
   if (body.sshDiscovery && body.sshCredentialIds.length === 0) httpFail("invalid", "sshCredentialIds: Choose an SSH credential, or turn SSH discovery off.");
+  if (body.collectEndpoints && body.snmpCredentialIds.length === 0) {
+    httpFail("invalid", "collectEndpoints: Endpoints are read over SNMP. Choose an SNMP credential, or turn endpoint collection off.");
+  }
   return { ...body, cloudScope: "", includeInstances: false };
 }
 
@@ -101,6 +105,7 @@ function validateCloudNetwork(ctx: AppContext, body: z.infer<typeof NetworkBody>
     sshCredentialIds: [],
     sshMode: "off",
     sshDiscovery: false,
+    collectEndpoints: false,
     crawlNeighbors: false,
     crawlScope: "",
   };
@@ -156,7 +161,9 @@ export function networkRoutes(ctx: AppContext): Router {
       const id = parseWith(IdParam, req.params.id);
       const input = validateNetwork(ctx, parseWith(NetworkBody, req.body));
       const row = ctx.networks.update(id, input);
-      ctx.audit.record(req, "network.update", row.name);
+      // Turning endpoint collection off deletes what it collected: the MAC and IP addresses of hosts.
+      const purged = input.collectEndpoints ? 0 : ctx.devices.purgeEndpoints(id);
+      ctx.audit.record(req, "network.update", row.name, purged > 0 ? `${purged} endpoint(s) deleted` : "");
       res.json({ network: ctx.networks.toPublic(row) });
     }),
   );
@@ -325,6 +332,13 @@ export function deviceRoutes(ctx: AppContext): Router {
         })),
         links: ctx.devices.linksOf(id),
       });
+    }),
+  );
+
+  router.get(
+    "/:id/endpoints",
+    route((req, res) => {
+      res.json({ items: ctx.devices.endpoints(parseWith(IdParam, req.params.id)) });
     }),
   );
 

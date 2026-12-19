@@ -67,6 +67,11 @@ add("192.0.2.1", {
   ],
   // Outside the HQ targets and outside a default crawl scope.
   cdp: [{ ifIndex: 3, remoteName: "isp-edge.example.net", remotePort: "GigabitEthernet0/0/0", remoteIp: "203.0.113.1", platform: "cisco ASR1001-X" }],
+  // The gateway of VLAN 10: its ARP table names the hosts on access1 (endpoints, #34).
+  arp: [
+    { ifIndex: 10, ip: "192.0.2.161", mac: "02:00:00:a1:00:01" },
+    { ifIndex: 10, ip: "192.0.2.162", mac: "02:00:00:a1:00:02" },
+  ],
 });
 // dist1 and dist2 are joined by Port-Channel2000 (Ethernet47 and Ethernet48), with LLDP on each member.
 // dist1 reports the bundle in IEEE8023-LAG-MIB, as a LAG type; dist2 only in ifStackTable, as propVirtual (53).
@@ -115,6 +120,20 @@ for (const n of [1, 2]) {
       ],
     },
     lldp: [{ localPort: 1, remoteName: `dist${n}.example.com`, remotePort: "Ethernet1", remoteIp: `192.0.2.1${n}` }],
+    // access1's forwarding table, per VLAN as on a Catalyst: two hosts on Gi1/0/5, one with no ARP entry,
+    // and a MAC behind the uplink that endpoint collection leaves out.
+    ...(n === 1
+      ? {
+          fdb: {
+            mib: "cisco" as const,
+            entries: [
+              { ifIndex: 5, mac: "02:00:00:a1:00:01", vlan: 10 },
+              { ifIndex: 5, mac: "02:00:00:a1:00:03", vlan: 10 },
+              { ifIndex: 1, mac: "02:00:00:a1:00:99", vlan: 10 },
+            ],
+          },
+        }
+      : {}),
   });
 }
 add("192.0.2.254", {
@@ -342,7 +361,9 @@ const snmpFactory: SnmpClientFactory = (host, credential, options) => {
     }, 5000);
   }
   const agent = agents[host];
-  const answers = agent !== undefined && (credential.kind === "snmp_v3" || credential.community === agent.community);
+  // A Catalyst answers community@vlan for a VLAN it has (endpoints read BRIDGE-MIB per VLAN), and is silent for another.
+  const vlan = credential.kind === "snmp_v2c" && agent && credential.community.startsWith(`${agent.community}@`) ? Number(credential.community.slice(agent.community.length + 1)) : null;
+  const answers = agent !== undefined && (credential.kind === "snmp_v3" || credential.community === agent.community || (vlan !== null && agent.vlanViews?.has(vlan) === true));
   const client = inner(host, credential, options);
   const wait = async () => {
     if (!answers) {

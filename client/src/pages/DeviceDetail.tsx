@@ -4,7 +4,7 @@ import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill, useBu
 import { del, errorText, get, patch, post } from "../lib/api";
 import { carriesVlan, dateTime, duration, isLinkLocal, peerProtocol, relativeTime, speed, switchportText } from "../lib/format";
 import { useSession } from "../lib/session";
-import type { CloudDetails, Device, DeviceInterface, DeviceLink, DeviceNeighbor, RoutingPeer, Vlan } from "../lib/types";
+import type { CloudDetails, Device, DeviceInterface, DeviceLink, DeviceNeighbor, Endpoint, RoutingPeer, Vlan } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 type Detail = {
@@ -397,6 +397,8 @@ export function DeviceDetailPage() {
         </section>
       ) : null}
 
+      {device.endpointCount > 0 ? <EndpointsCard deviceId={device.id} count={device.endpointCount} /> : null}
+
       <section className="card">
         <div className="card-head">
           <h2>Interfaces ({interfaces.length})</h2>
@@ -453,6 +455,75 @@ export function DeviceDetailPage() {
       </section>
       {editing ? <EditDevice device={device} onClose={() => setEditing(false)} onSaved={() => void run(async () => setEditing(false), "Saved.")} /> : null}
     </>
+  );
+}
+
+/** Hex digits of a MAC address or part of one, so aa:bb, aa-bb, and aabb.cc all match. */
+const macDigits = (text: string) => text.toLowerCase().replace(/[^0-9a-f]/g, "");
+
+/** The hosts the switch learned on its access ports (endpoint collection, off by default per network). */
+function EndpointsCard({ deviceId, count }: { deviceId: number; count: number }) {
+  const { data, error } = useLoad(() => get<{ items: Endpoint[] }>(`/devices/${deviceId}/endpoints`), [deviceId, count]);
+  const [filter, setFilter] = useState("");
+  const items = data?.items ?? [];
+  const needle = filter.trim().toLowerCase();
+  const digits = macDigits(needle);
+  const shown = needle
+    ? items.filter(
+        (item) =>
+          item.interface.toLowerCase().includes(needle) ||
+          String(item.vlan) === needle ||
+          item.ips.some((ip) => ip.includes(needle)) ||
+          // A MAC search has a separator or four hex digits: "10" alone is a VLAN or a port, not part of every MAC with a 10 in it.
+          (/^[0-9a-f:.-]+$/.test(needle) && (digits.length >= 4 || (digits.length >= 2 && /[:.-]/.test(needle))) && macDigits(item.mac).includes(digits)),
+      )
+    : items;
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>Endpoints ({count})</h2>
+        <input
+          className="input"
+          type="search"
+          value={filter}
+          onChange={(event) => setFilter(event.target.value)}
+          placeholder="Port, VLAN, MAC, or IP"
+          aria-label="Filter endpoints"
+        />
+      </div>
+      <p className="muted small">
+        Hosts this switch learned on its access ports, with the IP addresses the ARP tables of the network&apos;s routers gave them. Uplinks, trunks, and
+        port-channels are left out.
+      </p>
+      <Banner>{error}</Banner>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Port</th>
+              <th>VLAN</th>
+              <th>MAC</th>
+              <th>IP address</th>
+              <th>Last seen</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((item) => (
+              <tr key={`${item.mac}/${item.vlan}`}>
+                <td>{item.interface}</td>
+                <td className="mono">{item.vlan || "—"}</td>
+                <td className="mono small">{item.mac}</td>
+                <td className="mono small">{item.ips.join(", ") || "—"}</td>
+                <td className="small" title={`First seen ${dateTime(item.firstSeenAt)}`}>
+                  {relativeTime(item.lastSeenAt)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {data && shown.length === 0 ? <Empty>{needle ? "No endpoint matches the filter." : "No endpoints."}</Empty> : null}
+      </div>
+    </section>
   );
 }
 

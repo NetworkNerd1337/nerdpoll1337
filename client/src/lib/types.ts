@@ -68,6 +68,8 @@ export type NetworkInput = {
   sshCredentialIds: number[];
   sshMode: SshMode;
   sshDiscovery: boolean;
+  /** Read the switches' forwarding tables for the hosts on their access ports. */
+  collectEndpoints: boolean;
   snmpPort: number;
   snmpTimeoutMs: number;
   snmpRetries: number;
@@ -144,6 +146,7 @@ export type Device = {
   sshHostKey: string;
   interfaceCount: number;
   neighborCount: number;
+  endpointCount: number;
   firstSeenAt: string;
   lastSeenAt: string;
   lastPolledAt: string;
@@ -253,7 +256,16 @@ export type Consumer = {
 
 export type SyncResult = { networkId: number; networkName: string; path: string; ok: boolean; message: string };
 
-export type Settings = { allowUserScans: boolean; scanHistoryPerNetwork: number; maxConcurrentScans: number };
+export type Settings = {
+  allowUserScans: boolean;
+  scanHistoryPerNetwork: number;
+  maxConcurrentScans: number;
+  endpointsPerDevice: number;
+  endpointRetentionDays: number;
+};
+
+/** A host a switch learned on an access port, with the addresses ARP gives it. vlan 0: the switch did not say. */
+export type Endpoint = { interface: string; vlan: number; mac: string; ips: string[]; firstSeenAt: string; lastSeenAt: string };
 
 export type AuditEntry = { id: number; at: string; userId: number | null; username: string; action: string; target: string; detail: string; ip: string };
 

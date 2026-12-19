@@ -39,6 +39,12 @@ export const OID = {
   mplsL3VpnIfConfRowStatus: "1.3.6.1.2.1.10.166.11.1.2.1.1.5",
   /** BRIDGE-MIB: the ifIndex of each bridge port. Q-BRIDGE-MIB counts ports by bridge port. */
   dot1dBasePortIfIndex: "1.3.6.1.2.1.17.1.4.1.2",
+  /** BRIDGE-MIB dot1dTpFdbTable, index the MAC's six bytes: the bridge port it was learned on, and how. */
+  dot1dTpFdbPort: "1.3.6.1.2.1.17.4.3.1.2",
+  dot1dTpFdbStatus: "1.3.6.1.2.1.17.4.3.1.3",
+  /** Q-BRIDGE-MIB dot1qTpFdbTable, index FdbId then the MAC's six bytes. */
+  dot1qTpFdbPort: "1.3.6.1.2.1.17.7.1.2.2.1.2",
+  dot1qTpFdbStatus: "1.3.6.1.2.1.17.7.1.2.2.1.3",
   /** Q-BRIDGE-MIB dot1qVlanCurrentTable, index TimeMark.VlanIndex: PortList bitmaps. */
   dot1qVlanCurrentEgressPorts: "1.3.6.1.2.1.17.7.1.4.2.1.4",
   dot1qVlanCurrentUntaggedPorts: "1.3.6.1.2.1.17.7.1.4.2.1.5",
@@ -190,11 +196,19 @@ export type DeviceSnapshot = {
   interfaces: InterfaceSnapshot[];
   neighbors: NeighborSnapshot[];
   routingPeers: RoutingPeerSnapshot[];
-  /** The device's ARP table, read only when the scan crawls neighbors. Not stored. */
+  /** The device's ARP table, read only when the scan crawls neighbors or collects endpoints. Not stored itself. */
   arp: ArpEntry[];
   /** The VLANs the device has, with their names. */
   vlans?: VlanSnapshot[];
+  /** The bridge forwarding table, read only when the network collects endpoints. */
+  fdb?: FdbEntry[];
 };
+
+/** A MAC address a switch learned on a port. vlan is 0 when the table does not say. */
+export type FdbEntry = { mac: string; interface: string; vlan: number };
+
+/** Opens a client for one VLAN's view of BRIDGE-MIB (Cisco: community@vlan, or SNMPv3 context vlan-N). */
+export type VlanClientFactory = (vlan: number) => SnmpClient;
 
 const STATUS: Record<number, string> = { 1: "up", 2: "down", 3: "testing", 4: "unknown", 5: "dormant", 6: "notPresent", 7: "lowerLayerDown" };
 
@@ -846,8 +860,80 @@ export async function collectArp(client: SnmpClient, interfaces: InterfaceSnapsh
   return out;
 }
 
-/** Poll one device fully. Throws SnmpTimeoutError when the system group does not answer. The ARP table is read only when asked. */
-export async function collectDevice(client: SnmpClient, ip: string, known?: SystemSnapshot, options: { arp?: boolean } = {}): Promise<DeviceSnapshot> {
+/** The most rows read from one forwarding table, so one large switch cannot stall a scan. */
+const FDB_MAX_ROWS = 50000;
+/** dot1dTpFdbStatus and dot1qTpFdbStatus: learned(3). other(1), invalid(2), self(4), and mgmt(5) are not end hosts. */
+const FDB_LEARNED = 3;
+
+/** One forwarding table: rows keyed by index, the MAC in the last six arcs. vlanOf reads the VLAN from the index's head. */
+async function readFdb(
+  client: SnmpClient,
+  oids: { port: string; status: string },
+  interfaces: InterfaceSnapshot[],
+  vlanOf: (head: string[]) => number,
+): Promise<FdbEntry[]> {
+  const [ports, status, basePorts] = await Promise.all([
+    walkColumn(client, oids.port, FDB_MAX_ROWS),
+    walkColumn(client, oids.status, FDB_MAX_ROWS),
+    walkColumn(client, OID.dot1dBasePortIfIndex),
+  ]);
+  const byIndex = new Map(interfaces.map((item) => [item.ifIndex, item.name]));
+  const out: FdbEntry[] = [];
+  for (const [index, value] of ports) {
+    const arcs = index.split(".");
+    if (arcs.length < 6) continue;
+    const learned = asNumber(status.get(index));
+    if (learned !== null && learned !== FDB_LEARNED) continue;
+    const mac = asMac(Buffer.from(arcs.slice(-6).map(Number)));
+    const name = byIndex.get(asNumber(basePorts.get(String(asNumber(value)))) ?? -1);
+    if (!mac || !name) continue;
+    out.push({ mac, interface: name, vlan: vlanOf(arcs.slice(0, -6)) });
+  }
+  return out;
+}
+
+/** sysObjectID of a Cisco device: enterprise 9. */
+const CISCO_PREFIX = "1.3.6.1.4.1.9.";
+
+/**
+ * The bridge forwarding table: Q-BRIDGE-MIB dot1qTpFdbTable (its FdbId taken
+ * as the VLAN). Without it: for a switch that indexes BRIDGE-MIB per VLAN
+ * (Cisco; the caller passes vlanClient), dot1dTpFdbTable in each VLAN that
+ * has an access port; else the one BRIDGE-MIB dot1dTpFdbTable, with no VLAN.
+ */
+export async function collectFdb(client: SnmpClient, interfaces: InterfaceSnapshot[], vlanClient?: VlanClientFactory): Promise<FdbEntry[]> {
+  const qbridge = await readFdb(client, { port: OID.dot1qTpFdbPort, status: OID.dot1qTpFdbStatus }, interfaces, (head) => {
+    const vlan = Number(head.at(-1));
+    return isVlanId(vlan) ? vlan : 0;
+  });
+  if (qbridge.length > 0) return qbridge;
+  // On Cisco the plain community sees VLAN 1 alone, so it is not read: each access VLAN is, VLAN 1 included.
+  if (!vlanClient) return readFdb(client, { port: OID.dot1dTpFdbPort, status: OID.dot1dTpFdbStatus }, interfaces, () => 0);
+  const vlans = [...new Set(interfaces.flatMap((item) => (item.switchport?.mode === "access" && item.switchport.accessVlan ? [item.switchport.accessVlan] : [])))].sort(
+    (a, b) => a - b,
+  );
+  const out: FdbEntry[] = [];
+  for (const vlan of vlans) {
+    const perVlan = vlanClient(vlan);
+    try {
+      out.push(...(await readFdb(perVlan, { port: OID.dot1dTpFdbPort, status: OID.dot1dTpFdbStatus }, interfaces, () => vlan)));
+    } catch (error) {
+      // A VLAN with no view (an unknown community@vlan is silent) is skipped; the rest are kept.
+      if (!(error instanceof SnmpTimeoutError)) throw error;
+    } finally {
+      perVlan.close();
+    }
+  }
+  return out;
+}
+
+/** Poll one device fully. Throws SnmpTimeoutError when the system group does not answer. The ARP and forwarding tables are read only when asked. */
+export async function collectDevice(
+  client: SnmpClient,
+  ip: string,
+  known?: SystemSnapshot,
+  options: { arp?: boolean; fdb?: boolean; vlanClient?: VlanClientFactory } = {},
+): Promise<DeviceSnapshot> {
   const system = known ?? (await collectSystem(client));
   const interfaces = await collectInterfaces(client);
   const [lldp, cdp, entity, routingPeers, arp, vlans] = await Promise.all([
@@ -858,5 +944,9 @@ export async function collectDevice(client: SnmpClient, ip: string, known?: Syst
     options.arp ? collectArp(client, interfaces) : Promise.resolve([]),
     collectVlans(client, interfaces),
   ]);
-  return { ip, ...system, ...entity, interfaces, neighbors: [...lldp, ...cdp], routingPeers, arp, vlans };
+  // After the VLANs: the per-VLAN read needs each port's access VLAN.
+  // Cisco (enterprise 9) indexes BRIDGE-MIB per VLAN: community@vlan, or the SNMPv3 context vlan-N.
+  const perVlan = system.sysObjectId.startsWith(CISCO_PREFIX) ? options.vlanClient : undefined;
+  const fdb = options.fdb ? await collectFdb(client, interfaces, perVlan) : undefined;
+  return { ip, ...system, ...entity, interfaces, neighbors: [...lldp, ...cdp], routingPeers, arp, vlans, ...(fdb ? { fdb } : {}) };
 }

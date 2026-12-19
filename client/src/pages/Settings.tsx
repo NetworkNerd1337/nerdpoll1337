@@ -321,6 +321,12 @@ function AppSettingsCard() {
           <Field label="Scan history kept per network">
             <input type="number" min={5} max={1000} value={form.scanHistoryPerNetwork} onChange={(event) => setForm({ ...form, scanHistoryPerNetwork: Number(event.target.value) })} />
           </Field>
+          <Field label="Endpoints kept per device" hint="For networks that collect endpoints. A switch with more keeps the first, in port order.">
+            <input type="number" min={100} max={50000} value={form.endpointsPerDevice} onChange={(event) => setForm({ ...form, endpointsPerDevice: Number(event.target.value) })} />
+          </Field>
+          <Field label="Endpoint retention (days)" hint="An endpoint not seen for this long is deleted after the next scan.">
+            <input type="number" min={1} max={365} value={form.endpointRetentionDays} onChange={(event) => setForm({ ...form, endpointRetentionDays: Number(event.target.value) })} />
+          </Field>
           <label className="check wide">
             <input type="checkbox" checked={form.allowUserScans} onChange={(event) => setForm({ ...form, allowUserScans: event.target.checked })} />
             <span>Let viewers (non-admin users) start and cancel scans. Only administrators can change networks and credentials either way.</span>

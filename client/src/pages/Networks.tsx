@@ -21,6 +21,7 @@ const BLANK: NetworkInput = {
   sshCredentialIds: [],
   sshMode: "off",
   sshDiscovery: false,
+  collectEndpoints: false,
   snmpPort: 161,
   snmpTimeoutMs: 2000,
   snmpRetries: 1,
@@ -477,6 +478,22 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
                     <input type="number" min={1} max={5} value={form.crawlDepth} onChange={(event) => set("crawlDepth", Number(event.target.value))} />
                   </Field>
                 </div>
+              ) : null}
+            </fieldset>
+
+            <fieldset>
+              <legend>Endpoints</legend>
+              <label className="check">
+                <input type="checkbox" checked={form.collectEndpoints} onChange={(event) => set("collectEndpoints", event.target.checked)} />
+                <span>Collect endpoints: the hosts on each switch&apos;s access ports</span>
+              </label>
+              <p className="muted small">
+                Reads each switch&apos;s forwarding table over SNMP, and the ARP tables for the hosts&apos; IP addresses. Ports with a neighbor, trunks, and
+                port-channels are left out. MAC and IP addresses of people&apos;s computers and phones are personal data in some places: collect them only
+                where you may. Settings says how many are kept and for how long.
+              </p>
+              {network?.collectEndpoints && !form.collectEndpoints ? (
+                <Banner kind="warn">Saving deletes the endpoints already collected in this network.</Banner>
               ) : null}
             </fieldset>
           </>

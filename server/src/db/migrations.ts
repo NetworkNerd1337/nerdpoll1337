@@ -501,4 +501,26 @@ CREATE UNIQUE INDEX devices_management_ip ON devices (management_ip) WHERE polle
 CREATE UNIQUE INDEX devices_cloud_resource ON devices (cloud_resource_id) WHERE cloud_resource_id <> '';
 `,
   },
+  {
+    id: 12,
+    name: "Endpoints at the edge",
+    sql: `
+-- collect_endpoints: read the forwarding table of the network's switches (#34). Off by default.
+ALTER TABLE networks ADD COLUMN collect_endpoints INTEGER NOT NULL DEFAULT 0;
+-- A MAC address learned on a switch's access port, with the addresses ARP gives it (comma-separated, at most four).
+CREATE TABLE endpoints (
+  id INTEGER PRIMARY KEY,
+  device_id INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+  interface TEXT NOT NULL,
+  vlan INTEGER NOT NULL DEFAULT 0,
+  mac TEXT NOT NULL,
+  ips TEXT NOT NULL DEFAULT '',
+  first_seen_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL,
+  UNIQUE (device_id, mac, vlan)
+);
+CREATE INDEX endpoints_mac ON endpoints (mac);
+CREATE INDEX endpoints_last_seen ON endpoints (last_seen_at);
+`,
+  },
 ];
