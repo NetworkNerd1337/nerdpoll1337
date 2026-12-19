@@ -203,6 +203,26 @@ const chgSw = (version: string, upgraded: boolean): FakeAgent =>
   });
 agents[CHANGING] = chgSw("4.30.1F", false);
 let changingPolls = 0;
+// Stale devices (#40): age-sw1 answers until NerdPoll holds it, then never
+// again, and each later scan of its network finds it last seen 45 days
+// further back: 45 days after one completed scan (stale at 30), 90 after two
+// (removed at 60). age-sw2 always answers.
+const AGEING = "198.51.100.221";
+add(AGEING, {
+  sysName: "age-sw1.example.com", sysObjectId: "1.3.6.1.4.1.30065.1.3011.7050.3741.48", sysDescr: "Arista Networks EOS version 4.30.1F running on an Arista Networks DCS-7050SX3-48YC8",
+  interfaces: [{ ifIndex: 1, name: "Management1", ip: AGEING }],
+});
+add("198.51.100.222", {
+  sysName: "age-sw2.example.com", sysObjectId: "1.3.6.1.4.1.30065.1.3011.7050.3741.48", sysDescr: "Arista Networks EOS version 4.30.1F running on an Arista Networks DCS-7050SX3-48YC8",
+  interfaces: [{ ifIndex: 1, name: "Management1", ip: "198.51.100.222" }],
+});
+function ageAgeing(): void {
+  const held = db.get<{ network_id: number | null }>("SELECT network_id FROM devices WHERE management_ip = ?", [AGEING]);
+  if (!held) return;
+  delete agents[AGEING];
+  const scans = db.get<{ n: number }>("SELECT COUNT(*) AS n FROM scan_runs WHERE network_id = ? AND status = 'completed'", [held.network_id])?.n ?? 0;
+  db.run("UPDATE devices SET last_seen_at = ? WHERE management_ip = ?", [new Date(Date.now() - scans * 45 * 86_400_000).toISOString(), AGEING]);
+}
 
 const tcpProbe = tableTcpProbe({
   [LOCKED]: { 22: "open", 830: "open" },
@@ -374,6 +394,7 @@ let flakyTimer: NodeJS.Timeout | undefined;
 const snmpFactory: SnmpClientFactory = (host, credential, options) => {
   // Each poll of chg-sw1 opens one client; from the second on it answers as upgraded.
   if (host === CHANGING && (changingPolls += 1) === 2) agents[CHANGING] = chgSw("4.31.2F", true);
+  if (host === AGEING) ageAgeing();
   if (host === FLAKY && !flakyTimer && agents[FLAKY]) {
     flakyTimer = setTimeout(() => {
       delete agents[FLAKY];
@@ -444,7 +465,7 @@ nerdgram.on("error", (error) => {
 const server = createApp(ctx).listen(port, "127.0.0.1", () => {
   console.log(`NerdPoll lab on http://127.0.0.1:${port} (synthetic devices only; nothing is sent on the network).`);
   console.log(`Sign in as admin. The first password is in server/test/lab.ts and docs/acceptance.md.`);
-  console.log(`SNMP targets: 192.0.2.0/24 (HQ), 198.51.100.0/28 and 198.51.100.20 (branch), 203.0.113.10 (edge, SSH), 198.51.100.64/26 and wan-dual.example.com (WAN), 198.51.100.201-203 (locked), 198.51.100.211 (changes). Credentials: see docs/acceptance.md.`);
+  console.log(`SNMP targets: 192.0.2.0/24 (HQ), 198.51.100.0/28 and 198.51.100.20 (branch), 203.0.113.10 (edge, SSH), 198.51.100.64/26 and wan-dual.example.com (WAN), 198.51.100.201-203 (locked), 198.51.100.211 (changes), 198.51.100.221-222 (ageing). Credentials: see docs/acceptance.md.`);
   console.log(`AWS: a fake account; regions us-east-1 (reads) and eu-west-1 (refuses). Access key: see docs/acceptance.md.`);
   console.log(`Azure: a fake tenant; subscriptions lab-connectivity (reads) and lab-locked (refuses). Service principal: see docs/acceptance.md.`);
   console.log(`GCP: a fake service account; projects lab-network-01 (reads) and lab-locked-01 (refuses). Key file: see docs/acceptance.md.`);

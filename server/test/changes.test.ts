@@ -29,7 +29,7 @@ function emptyState(): NetworkState {
 /** A state with one device (id 1, sw1) that has Ethernet1 up with 192.0.2.1/24. */
 function baseState(): NetworkState {
   const state = emptyState();
-  state.devices.set(1, { name: "sw1.example.com", status: "up", osVersion: "4.30.1F", serial: "LAB0001", firstSeenAt: EARLIER });
+  state.devices.set(1, { name: "sw1.example.com", status: "up", osVersion: "4.30.1F", serial: "LAB0001", firstSeenAt: EARLIER, stale: false });
   state.interfaces.set("1|Ethernet1", { deviceId: 1, name: "Ethernet1", oper: "up", addresses: "192.0.2.1/24" });
   return state;
 }
@@ -114,7 +114,7 @@ describe("diffStates", () => {
 
   it("reports links gained and lost, hybrid ones apart, with the far device", () => {
     const before = baseState();
-    before.devices.set(2, { name: "sw2.example.com", status: "up", osVersion: "", serial: "", firstSeenAt: EARLIER });
+    before.devices.set(2, { name: "sw2.example.com", status: "up", osVersion: "", serial: "", firstSeenAt: EARLIER, stale: false });
     before.links.set("lost", { a: 1, b: 2, other: 2, text: "Ethernet1 to sw2.example.com Ethernet1 (LLDP)", hybrid: false });
     before.links.set("cloud", { a: 1, b: null, other: 9, text: "Ethernet1 to prod-vpn tunnel 1 (BGP)", hybrid: true });
     const after = baseState();
@@ -133,7 +133,7 @@ describe("diffStates", () => {
   it("leaves out links whose polled far end is new or gone: that device's own event says it", () => {
     const before = baseState();
     const after = baseState();
-    after.devices.set(2, { name: "sw2.example.com", status: "up", osVersion: "", serial: "", firstSeenAt: LATER });
+    after.devices.set(2, { name: "sw2.example.com", status: "up", osVersion: "", serial: "", firstSeenAt: LATER, stale: false });
     after.links.set("new", { a: 1, b: 2, other: 2, text: "Ethernet1 to sw2.example.com Ethernet1 (LLDP)", hybrid: false });
     expect(kinds(diffStates(before, after, SINCE, never))).toEqual(["device_found"]);
     expect(kinds(diffStates(after, before, SINCE, never))).toEqual(["device_removed"]);

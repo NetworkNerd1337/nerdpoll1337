@@ -83,6 +83,7 @@ function device(fields: Partial<DeviceRow> & Pick<DeviceRow, "sys_name" | "polle
     cloud_region: "",
     cloud_details: "{}",
     tcp_answer: "",
+    stale_since: null,
     ...fields,
   };
 }

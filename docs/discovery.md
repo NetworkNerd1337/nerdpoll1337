@@ -24,6 +24,7 @@ Administrators set up credentials and networks. Everyone can browse the results.
 - [Reachability](#reachability)
 - [Endpoints](#endpoints)
 - [Change history](#change-history)
+- [Stale devices](#stale-devices)
 - [What NerdPoll reads](#what-nerdpoll-reads)
   - [Links](#links)
   - [Port-channels](#port-channels)
@@ -256,18 +257,32 @@ A device that answers neither SNMP nor SSH may be down, or it may be up with SNM
 Every scan, of a network of devices or of a cloud account, compares the network as it was when the scan started with the network when it ends, and records each difference as a change. The scan log lists them under `Changes since the last scan:`, or says `No changes since the last scan.`
 
 - **What is compared.**
-  - Devices: found, moved here from another network, removed, and their status (`up`, `no management access`, `unreachable`), OS version, and serial number.
+  - Devices: found, moved here from another network, removed, gone stale, seen again after being stale, and their status (`up`, `no management access`, `unreachable`), OS version, and serial number.
   - Interfaces: added, removed, up or down (operational status), and their IPv4 and IPv6 addresses.
   - Links, as NerdGram would draw them (CDP, LLDP, routing, subnet, port-channel, and cloud links): gained and lost. Hybrid links to a device in another network are counted apart.
   - Routing peers (OSPF and BGP, in any VRF): up, down, and no longer reported.
 - **A new device is its own baseline.** A device the network did not have before gets one change, **found** (new to NerdPoll) or **moved** (it was in another network), and nothing for its interfaces, links, or peers. A link counts only when the devices at both its polled ends were in the network before the scan.
 - **What does not count as a change.** A value the scan could not read this time (an empty OS version, serial number, or interface status) is not a change, and a serial number read for the first time is not a replacement. A device that stops answering keeps what was found before, so its interfaces and links do not change: its status does.
-- **Removed and moved.** A device is **removed** when the scan no longer reports it and NerdPoll no longer holds it: in practice, a cloud resource that is gone. A device that moved to another network is recorded there, as moved, not here as removed. Each change keeps the device's name, so history stays readable after the device is deleted.
+- **Removed and moved.** A device is **removed** when the scan no longer reports it and NerdPoll no longer holds it: a cloud resource that is gone, or a device its network's **Remove after** timer removed (see [Stale devices](#stale-devices)). A device that moved to another network is recorded there, as moved, not here as removed. Each change keeps the device's name, so history stays readable after the device is deleted.
 - **Limits.** One scan records at most 10,000 changes, and the log lists the first 20, then `and <n> more.` A value longer than 200 characters is cut short.
 - **How long** (**Settings › Scanning**): **Change history (days)** (1 to 3,650, default 90). Older changes are deleted after each scan, and the log says how many.
 - **A failed scan** records what it stored before it failed, so the history matches the inventory.
 - **Where to see them.** The scan's log and its page (**Changes**), **Scans** (a summary per run), the [Changes](features.md#changes) page, a device's **History**, and [`GET /api/changes`](api.md#routes).
 - **What changes hold.** Names, interface names, addresses, versions, and serial numbers, as the inventory shows them. Never a credential, a community, or a host key.
+
+## Stale devices
+
+A device that stops answering stays in the inventory with what was found before, marked `unreachable`. Each network can also age such devices: mark them **stale** after some days, and remove them after more. Both are off for a new network and for networks made before this setting existed. Set them in the network's **Stale devices** section (any kind of network, devices or cloud).
+
+- **Stale after (days)**, 1 to 3,650: a device that has not answered SNMP or SSH (or, for a cloud resource, has not been read) for this many days is marked stale. The scan log says `<name>: stale: not seen in the last <n> days.`, and the change history records it.
+- **Remove after (days)**, 1 to 3,650, and more days than Stale after when both are on: a device that has not answered for this many days is deleted, with its interfaces, neighbors, routing peers, VLANs, and endpoints. The log says `<name>: removed: not seen in the last <n> days.` Its change history keeps its name. A later scan that finds it again adds it as a new device.
+- **Leave stale devices out of NerdGram diagrams** (needs Stale after): a sync sends the network without its stale devices, their links, and the hybrid links that end on one, and says `Sent <n> devices. Left out <k> stale.` A network whose every device is stale is skipped: `Skipped: every device is stale.` A device that is not stale and still reports a stale one as its CDP or LLDP neighbor keeps that neighbor, drawn as a device NerdPoll does not poll.
+- **When devices age.** Only after a **completed** scan of their network: a failed or cancelled scan marks and removes nothing, so a broken credential or a network outage during a scan does not empty the inventory. Days count from the last time the device answered (the device page's **Last answered**), not from the scan.
+- **Still there.** A device that answers TCP on a management port but neither SNMP nor SSH (`no management access`, see [Reachability](#reachability)) is there: it is never marked stale or removed, and answering TCP again takes the stale mark off.
+- **Seen again.** A scan that reaches a stale device again takes the mark off, and the change history records `seen again after being stale`.
+- **Changing the timers.** A longer Stale after, or none, takes the mark off the devices it no longer covers when you save; saving never removes a device. The next completed scan applies the new timers.
+- **Cloud networks.** A cloud scan removes a resource that is gone from a region, subscription, or project it read whole, at once. The timers age what the scan no longer reads: resources in a region taken out of the network's scope, for example.
+- **Where to see it.** **Devices** dims a stale device and shows a `stale` pill next to its status; **Status** › **Stale** lists only stale devices, and `GET /api/devices?stale=true` does the same. The device's page says since when it is stale.
 
 ## What NerdPoll reads
 
@@ -389,7 +404,7 @@ A MIB can be deleted only after the MIBs that import it.
 
 ## The inventory
 
-The dashboard shows the first page of discovered devices. **Devices** is the full inventory: search by name, address, vendor, platform, model, or serial; filter by status, vendor, and network; sort any column; choose the page size; and **Export CSV** for the current filter. See [Devices](features.md#devices).
+The dashboard shows the first page of discovered devices. **Devices** is the full inventory: search by name, address, vendor, platform, model, or serial; filter by status (or stale), vendor, and network; sort any column; choose the page size; and **Export CSV** for the current filter. See [Devices](features.md#devices).
 
 A device's page shows its identity, how it was polled (SNMP, or SSH alone), its neighbors, routing peers, links, and its interfaces. Administrators can set its **Role** and **Site** (a later scan keeps them), forget its SSH host key, or delete it. A deleted device returns if a later scan finds it again. Deleting a network keeps its devices, without a network.
 

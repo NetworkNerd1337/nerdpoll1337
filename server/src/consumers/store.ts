@@ -1,6 +1,6 @@
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
-import type { DeviceStore } from "../devices/store.js";
+import { withoutStale, type DeviceStore } from "../devices/store.js";
 import { errorSummary, httpFail } from "../http.js";
 import { logger } from "../logger.js";
 import type { NetworkStore } from "../networks/store.js";
@@ -170,15 +170,22 @@ export class ConsumerStore {
     const networks = networkId ? [this.networks.byId(networkId) ?? httpFail("not_found", "Network not found.")] : this.networks.list();
     const results: SyncResult[] = [];
     for (const network of networks) {
-      const data = this.devices.forNetwork(network.id);
+      const all = this.devices.forNetwork(network.id);
       const path = diagramPath(row.folder, network.name);
-      if (data.devices.length === 0) {
+      if (all.devices.length === 0) {
         results.push({ networkId: network.id, networkName: network.name, path, ok: true, message: "Skipped: no devices discovered yet." });
+        continue;
+      }
+      // The network may leave its stale devices out of diagrams (#40).
+      const { data, left } = network.omit_stale === 1 ? withoutStale(all) : { data: all, left: 0 };
+      if (data.devices.length === 0) {
+        results.push({ networkId: network.id, networkName: network.name, path, ok: true, message: "Skipped: every device is stale." });
         continue;
       }
       try {
         await upsertNetworkDiagram(row.base_url, token, path, row.view, buildNetworkJson(data));
-        results.push({ networkId: network.id, networkName: network.name, path, ok: true, message: `Sent ${data.devices.length} devices.` });
+        const message = `Sent ${data.devices.length} devices.${left > 0 ? ` Left out ${left} stale.` : ""}`;
+        results.push({ networkId: network.id, networkName: network.name, path, ok: true, message });
       } catch (error) {
         results.push({ networkId: network.id, networkName: network.name, path, ok: false, message: errorSummary(error).replace(/^NerdGramError: /, "") });
       }

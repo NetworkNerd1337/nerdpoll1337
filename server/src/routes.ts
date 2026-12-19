@@ -38,6 +38,9 @@ const NetworkBody = z
     sshMode: z.enum(["off", "fallback", "always"]).default("off"),
     sshDiscovery: z.boolean().default(false),
     collectEndpoints: z.boolean().default(false),
+    staleAfterDays: z.number().int().min(0).max(3650).default(0),
+    removeAfterDays: z.number().int().min(0).max(3650).default(0),
+    omitStale: z.boolean().default(false),
     snmpPort: z.number().int().min(1).max(65535).default(161),
     snmpTimeoutMs: z.number().int().min(250).max(30000).default(2000),
     snmpRetries: z.number().int().min(0).max(5).default(1),
@@ -51,6 +54,7 @@ const NetworkBody = z
   .strict();
 
 function validateNetwork(ctx: AppContext, body: z.infer<typeof NetworkBody>): NetworkInput {
+  validateAgeing(body);
   if (body.kind !== "devices") return validateCloudNetwork(ctx, body);
   if (!body.targets.trim()) httpFail("invalid", "targets: Enter at least one target.");
   if (body.cloudCredentialId !== null) httpFail("invalid", "cloudCredentialId: A network of devices uses SNMP and SSH credentials, not a cloud credential.");
@@ -79,6 +83,17 @@ function validateNetwork(ctx: AppContext, body: z.infer<typeof NetworkBody>): Ne
     httpFail("invalid", "collectEndpoints: Endpoints are read over SNMP. Choose an SNMP credential, or turn endpoint collection off.");
   }
   return { ...body, cloudScope: "", includeInstances: false };
+}
+
+/**
+ * Stale and removal timers (#40), for every kind of network. A device goes
+ * stale before it is removed, so a removal timer must be longer.
+ */
+function validateAgeing(body: z.infer<typeof NetworkBody>): void {
+  if (body.staleAfterDays > 0 && body.removeAfterDays > 0 && body.removeAfterDays <= body.staleAfterDays) {
+    httpFail("invalid", "removeAfterDays: Remove after more days than Stale after, so a device is stale before it is removed.");
+  }
+  if (body.omitStale && body.staleAfterDays === 0) httpFail("invalid", "omitStale: Turn on Stale after first.");
 }
 
 /**
@@ -165,7 +180,10 @@ export function networkRoutes(ctx: AppContext): Router {
       const row = ctx.networks.update(id, input);
       // Turning endpoint collection off deletes what it collected: the MAC and IP addresses of hosts.
       const purged = input.collectEndpoints ? 0 : ctx.devices.purgeEndpoints(id);
-      ctx.audit.record(req, "network.update", row.name, purged > 0 ? `${purged} endpoint(s) deleted` : "");
+      // A longer Stale after, or none, takes the mark off devices it no longer covers. Nothing is removed here: only a scan removes.
+      const unstaled = ctx.devices.unstale(id, input.staleAfterDays);
+      const notes = [purged > 0 ? `${purged} endpoint(s) deleted` : "", unstaled > 0 ? `${unstaled} device(s) no longer stale` : ""].filter(Boolean);
+      ctx.audit.record(req, "network.update", row.name, notes.join(", "));
       res.json({ network: ctx.networks.toPublic(row) });
     }),
   );
@@ -242,6 +260,10 @@ const DeviceQuery = PageQuery.extend({
   status: z.enum(["up", "reachable", "unreachable"]).optional(),
   networkId: z.coerce.number().int().positive().optional(),
   vendor: z.string().trim().max(100).optional(),
+  stale: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
   sort: z.enum(["name", "ip", "vendor", "platform", "model", "status", "lastSeen", "network"]).optional(),
   dir: z.enum(["asc", "desc"]).optional(),
 });
@@ -331,7 +353,7 @@ export function deviceRoutes(ctx: AppContext): Router {
     route((req, res) => {
       const query = parseWith(DeviceQuery.omit({ page: true, pageSize: true }), req.query);
       const all = ctx.devices.page({ ...query, page: 1, pageSize: 100000 });
-      const columns = ["name", "managementIp", "status", "vendor", "platform", "osVersion", "model", "serial", "role", "site", "networkName", "sysLocation", "lastSeenAt"] as const;
+      const columns = ["name", "managementIp", "status", "vendor", "platform", "osVersion", "model", "serial", "role", "site", "networkName", "sysLocation", "lastSeenAt", "staleSince"] as const;
       const lines = [columns.join(","), ...all.items.map((item) => columns.map((column) => csvCell(item[column])).join(","))];
       ctx.audit.record(req, "device.export", "", `${all.items.length} rows`);
       res.setHeader("Content-Disposition", 'attachment; filename="nerdpoll-devices.csv"');

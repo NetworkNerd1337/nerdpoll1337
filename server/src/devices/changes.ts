@@ -11,6 +11,8 @@ export type ChangeKind =
   | "device_moved"
   | "device_removed"
   | "device_status"
+  | "device_stale"
+  | "device_seen_again"
   | "os_changed"
   | "serial_changed"
   | "interface_added"
@@ -29,6 +31,8 @@ export const CHANGE_KINDS: readonly ChangeKind[] = [
   "device_moved",
   "device_removed",
   "device_status",
+  "device_stale",
+  "device_seen_again",
   "os_changed",
   "serial_changed",
   "interface_added",
@@ -56,7 +60,10 @@ export type ChangeEvent = {
   after: string;
 };
 
-export type DeviceFacts = { name: string; status: string; osVersion: string; serial: string; firstSeenAt: string };
+export type DeviceFacts = { name: string; status: string; osVersion: string; serial: string; firstSeenAt: string; stale: boolean };
+
+/** What ageing did after a completed scan (#40): the network's timers and the devices it removed. */
+export type Ageing = { staleDays: number; removeDays: number; removed: Set<number> };
 export type LinkFacts = { a: number; b: number | null; other: number | null; text: string; hybrid: boolean };
 
 /** A network's state at one moment: its devices, their interfaces and routing peers, and its links. */
@@ -93,6 +100,8 @@ export function linkText(link: DerivedLink, names: Map<number, string>): string 
   return `${link.a.interface || "(no interface)"} to ${remote}${tag ? ` (${tag})` : ""}`;
 }
 
+const days = (n: number) => (n === 1 ? "day" : `${n} days`);
+
 const clip = (text: string) => (text.length > CHANGE_VALUE_MAX ? `${text.slice(0, CHANGE_VALUE_MAX - 1)}…` : text);
 
 /**
@@ -102,8 +111,16 @@ const clip = (text: string) => (text.length > CHANGE_VALUE_MAX ? `${text.slice(0
  * baseline. A link is compared only when the devices at both its polled ends
  * were in the network before. `since` is when the scan started; `exists` says
  * whether a device that left the network is still held (it moved elsewhere).
+ * `ageing` names the devices that ageing removed and the timers, for the
+ * events' wording.
  */
-export function diffStates(before: NetworkState, after: NetworkState, since: string, exists: (id: number) => boolean): ChangeEvent[] {
+export function diffStates(
+  before: NetworkState,
+  after: NetworkState,
+  since: string,
+  exists: (id: number) => boolean,
+  ageing: Ageing = { staleDays: 0, removeDays: 0, removed: new Set() },
+): ChangeEvent[] {
   const events: ChangeEvent[] = [];
   const nameOf = (id: number) => after.devices.get(id)?.name ?? before.devices.get(id)?.name ?? `device ${id}`;
   const push = (kind: ChangeKind, deviceId: number | null, subject: string, beforeValue: string, afterValue: string, otherDeviceId: number | null = null) =>
@@ -125,12 +142,15 @@ export function diffStates(before: NetworkState, after: NetworkState, since: str
       continue;
     }
     if (was.status !== now.status) push("device_status", id, "", statusText(was.status), statusText(now.status));
+    if (!was.stale && now.stale) push("device_stale", id, "", "", ageing.staleDays > 0 ? `not seen in the last ${days(ageing.staleDays)}` : "");
+    if (was.stale && !now.stale) push("device_seen_again", id, "", "stale", statusText(now.status));
     if (now.osVersion && was.osVersion !== now.osVersion) push("os_changed", id, "", was.osVersion, now.osVersion);
     if (was.serial && now.serial && was.serial !== now.serial) push("serial_changed", id, "", was.serial, now.serial);
   }
   for (const [id, was] of before.devices) {
     if (!after.devices.has(id) && !exists(id)) {
-      events.push({ kind: "device_removed", deviceId: null, otherDeviceId: null, deviceName: clip(was.name), subject: "", before: statusText(was.status), after: "" });
+      const aged = ageing.removed.has(id) ? `not seen in the last ${days(ageing.removeDays)}` : "";
+      events.push({ kind: "device_removed", deviceId: null, otherDeviceId: null, deviceName: clip(was.name), subject: "", before: statusText(was.status), after: aged });
     }
   }
 
@@ -175,6 +195,8 @@ const NOUNS: Record<ChangeKind, [string, string]> = {
   device_moved: ["device moved here from another network", "devices moved here from another network"],
   device_removed: ["device removed", "devices removed"],
   device_status: ["status change", "status changes"],
+  device_stale: ["device went stale", "devices went stale"],
+  device_seen_again: ["stale device seen again", "stale devices seen again"],
   os_changed: ["OS version changed", "OS versions changed"],
   serial_changed: ["serial number changed", "serial numbers changed"],
   interface_added: ["interface added", "interfaces added"],
@@ -215,9 +237,13 @@ export function describeChange(event: Pick<ChangeEvent, "kind" | "subject" | "be
     case "device_moved":
       return `found here, moved from another network (${after})`;
     case "device_removed":
-      return "removed: the scan no longer reports it";
+      return after ? `removed: ${after}` : "removed: the scan no longer reports it";
     case "device_status":
       return `status ${before} → ${after}`;
+    case "device_stale":
+      return after ? `stale: ${after}` : "stale";
+    case "device_seen_again":
+      return `seen again after being stale (${after})`;
     case "os_changed":
       return `OS version ${before || "unknown"} → ${after}`;
     case "serial_changed":

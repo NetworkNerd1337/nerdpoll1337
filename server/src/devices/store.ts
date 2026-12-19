@@ -48,6 +48,8 @@ export type DeviceRow = {
   cloud_details: string;
   /** What answered TCP when the device last answered neither SNMP nor SSH ("22 open, 443 refused"); '' otherwise. */
   tcp_answer: string;
+  /** When the device went stale (#40): not seen for its network's Stale after days. NULL: not stale. */
+  stale_since: string | null;
 };
 
 /** How NerdPoll read a device: SNMP, SSH alone, or a cloud provider's API. */
@@ -200,6 +202,8 @@ export type PublicDevice = {
   firstSeenAt: string;
   lastSeenAt: string;
   lastPolledAt: string;
+  /** When the device went stale: its network's Stale after days passed without an answer. null: not stale. */
+  staleSince: string | null;
 };
 
 export type DeviceQuery = {
@@ -209,6 +213,8 @@ export type DeviceQuery = {
   status?: DeviceStatus;
   networkId?: number;
   vendor?: string;
+  /** true: only stale devices; false: only devices that are not stale. */
+  stale?: boolean;
   sort?: "name" | "ip" | "vendor" | "platform" | "model" | "status" | "lastSeen" | "network";
   dir?: "asc" | "desc";
 };
@@ -270,6 +276,33 @@ function ipSortKey(ip: string): string {
 }
 
 /** A search that reads as a MAC address or part of one (aa:bb, aa-bb-cc, aabb.ccdd), in the stored form aa:bb:cc. Else ''. */
+/**
+ * A network's data without its stale devices (#40), for a consumer that
+ * leaves them out: their interfaces, neighbors, routing peers, VLANs, cloud
+ * links, and the hybrid joins that end on one go with them. A device that
+ * is not stale and still reports a stale one as its neighbor keeps that
+ * neighbor, drawn as a device NerdPoll does not poll.
+ */
+export function withoutStale(data: NetworkData): { data: NetworkData; left: number } {
+  const stale = new Set(data.devices.filter((row) => row.stale_since !== null).map((row) => row.id));
+  for (const row of data.hybrid?.devices ?? []) if (row.stale_since !== null) stale.add(row.id);
+  if (stale.size === 0) return { data, left: 0 };
+  const keep = <T extends { device_id: number }>(rows: T[]) => rows.filter((row) => !stale.has(row.device_id));
+  const out: NetworkData = {
+    devices: data.devices.filter((row) => !stale.has(row.id)),
+    interfaces: keep(data.interfaces),
+    neighbors: keep(data.neighbors),
+    routingPeers: keep(data.routingPeers),
+    declaredLinks: keep(data.declaredLinks),
+  };
+  if (data.vlans) out.vlans = keep(data.vlans);
+  if (data.hybrid) {
+    const joins = data.hybrid.joins.filter((join) => !stale.has(join.cloud.deviceId) && !stale.has(join.terrestrial.deviceId));
+    if (joins.length > 0) out.hybrid = { joins, devices: data.hybrid.devices.filter((row) => !stale.has(row.id)) };
+  }
+  return { data: out, left: data.devices.length - out.devices.length };
+}
+
 export function macSearch(text: string): string {
   const hex = text.trim().toLowerCase();
   if (!/^[0-9a-f]{2}([:.-]?[0-9a-f]{2})+$/.test(hex)) return "";
@@ -368,7 +401,7 @@ export class DeviceStore {
           `UPDATE devices SET network_id = ?, management_ip = ?, hostname = ?, sys_name = ?, sys_descr = ?, sys_object_id = ?,
              sys_object_name = ?, sys_location = ?, sys_contact = ?, uptime_seconds = ?, vendor = ?, platform = ?, os_version = ?,
              model = ?, serial = ?, snmp_credential_id = ?, snmp_version = ?, ssh_credential_id = COALESCE(?, ssh_credential_id),
-             last_seen_at = ?, last_polled_at = ?, last_scan_run_id = ?, polled_via = ?, status = 'up', tcp_answer = '',
+             last_seen_at = ?, last_polled_at = ?, last_scan_run_id = ?, polled_via = ?, status = 'up', tcp_answer = '', stale_since = NULL,
              role = CASE WHEN role = '' THEN ? ELSE role END, site = CASE WHEN site = '' THEN ? ELSE site END,
              ssh_host_key = CASE WHEN ? <> '' THEN ? ELSE ssh_host_key END
            WHERE id = ?`,
@@ -481,7 +514,7 @@ export class DeviceStore {
           this.db.run(
             `UPDATE devices SET network_id = ?, management_ip = ?, sys_name = ?, sys_descr = ?, vendor = ?, platform = ?, model = ?,
                last_seen_at = ?, last_polled_at = ?, last_scan_run_id = ?, polled_via = ?, cloud_account = ?, cloud_region = ?, cloud_details = ?,
-               status = 'up', role = CASE WHEN role = '' THEN ? ELSE role END, site = CASE WHEN site = '' THEN ? ELSE site END
+               status = 'up', stale_since = NULL, role = CASE WHEN role = '' THEN ? ELSE role END, site = CASE WHEN site = '' THEN ? ELSE site END
              WHERE id = ?`,
             [...values, resource.role, context.site || resource.region, id] as never[],
           );
@@ -559,7 +592,11 @@ export class DeviceStore {
       for (const row of rows) {
         if (!probed.has(row.management_ip) || answered.has(row.id)) continue;
         const answer = tcpAnswers.get(row.management_ip) ?? "";
-        this.db.run("UPDATE devices SET status = ?, tcp_answer = ?, last_polled_at = ? WHERE id = ?", [answer ? "reachable" : "unreachable", answer, now, row.id]);
+        // A device that answers TCP is still there: it is not stale (#40).
+        this.db.run(
+          `UPDATE devices SET status = ?, tcp_answer = ?, last_polled_at = ?, stale_since = CASE WHEN ? <> '' THEN NULL ELSE stale_since END WHERE id = ?`,
+          [answer ? "reachable" : "unreachable", answer, now, answer, row.id],
+        );
         if (answer) reachable.push({ ip: row.management_ip, name: row.sys_name || row.management_ip, answer });
         else unreachable += 1;
       }
@@ -656,6 +693,53 @@ export class DeviceStore {
     return this.byId(id)!;
   }
 
+  /**
+   * Age a network's devices after a completed scan (#40). Removal first: a
+   * device not seen for removeDays is deleted. Then one not seen for
+   * staleDays is marked stale. A device that answers TCP (status reachable)
+   * is still there and is neither. 0 turns a timer off. Returns the ids
+   * removed and marked.
+   */
+  age(networkId: number, staleDays: number, removeDays: number, now = Date.now()): { removed: number[]; stale: number[] } {
+    const cutoff = (days: number) => new Date(now - days * 86_400_000).toISOString();
+    return this.db.transaction(() => {
+      const removed =
+        removeDays > 0
+          ? this.db
+              .all<{ id: number }>("SELECT id FROM devices WHERE network_id = ? AND status <> 'reachable' AND last_seen_at < ? ORDER BY id", [
+                networkId,
+                cutoff(removeDays),
+              ])
+              .map((row) => row.id)
+          : [];
+      for (const id of removed) this.db.run("DELETE FROM devices WHERE id = ?", [id]);
+      const stale =
+        staleDays > 0
+          ? this.db
+              .all<{ id: number }>(
+                "SELECT id FROM devices WHERE network_id = ? AND stale_since IS NULL AND status <> 'reachable' AND last_seen_at < ? ORDER BY id",
+                [networkId, cutoff(staleDays)],
+              )
+              .map((row) => row.id)
+          : [];
+      const at = new Date(now).toISOString();
+      for (const id of stale) this.db.run("UPDATE devices SET stale_since = ? WHERE id = ?", [at, id]);
+      return { removed, stale };
+    });
+  }
+
+  /**
+   * After a network's Stale after changes: a device that would not be stale
+   * under the new timer (off, or seen within it) is not stale any more.
+   */
+  unstale(networkId: number, staleDays: number, now = Date.now()): number {
+    if (staleDays === 0) return Number(this.db.run("UPDATE devices SET stale_since = NULL WHERE network_id = ? AND stale_since IS NOT NULL", [networkId]).changes);
+    const cutoff = new Date(now - staleDays * 86_400_000).toISOString();
+    return Number(
+      this.db.run("UPDATE devices SET stale_since = NULL WHERE network_id = ? AND stale_since IS NOT NULL AND last_seen_at >= ?", [networkId, cutoff]).changes,
+    );
+  }
+
   delete(id: number): DeviceRow {
     const row = this.byId(id) ?? httpFail("not_found", "Device not found.");
     this.db.run("DELETE FROM devices WHERE id = ?", [id]);
@@ -713,6 +797,7 @@ export class DeviceStore {
       firstSeenAt: row.first_seen_at,
       lastSeenAt: row.last_seen_at,
       lastPolledAt: row.last_polled_at,
+      staleSince: row.stale_since ?? null,
     };
   }
 
@@ -751,6 +836,7 @@ export class DeviceStore {
       where.push("d.vendor = ?");
       params.push(query.vendor);
     }
+    if (query.stale !== undefined) where.push(query.stale ? "d.stale_since IS NOT NULL" : "d.stale_since IS NULL");
     const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
     const total =
       this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM (SELECT *, ip_sort_key(management_ip) AS ip_sort FROM devices) d ${clause}`, params)?.n ?? 0;
@@ -901,7 +987,14 @@ export class DeviceStore {
     const names = new Map(data.devices.map((row) => [row.id, row.sys_name || row.management_ip || row.cloud_resource_id || `device ${row.id}`]));
     const state: NetworkState = { devices: new Map(), interfaces: new Map(), links: new Map(), peers: new Map() };
     for (const row of data.devices) {
-      state.devices.set(row.id, { name: names.get(row.id)!, status: row.status, osVersion: row.os_version, serial: row.serial, firstSeenAt: row.first_seen_at });
+      state.devices.set(row.id, {
+        name: names.get(row.id)!,
+        status: row.status,
+        osVersion: row.os_version,
+        serial: row.serial,
+        firstSeenAt: row.first_seen_at,
+        stale: row.stale_since !== null,
+      });
     }
     for (const item of data.interfaces) {
       const addresses = addressesOf(item)

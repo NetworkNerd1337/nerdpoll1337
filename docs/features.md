@@ -89,20 +89,20 @@ Before any network exists, a banner says what to do first: add a credential, def
 
 ![The Devices page: search, status, vendor, and network filters, Export CSV, and the sortable table.](images/devices.png)
 
-Each row shows the device name (and its role under it), **Management IP**, **Status** (`up`, `no management access` for a device that answers TCP but neither SNMP nor SSH, or `unreachable`), **Vendor**, **Platform** with the OS version under it, **Model**, **Network**, and **Last seen**. The model falls back to the product name from an imported MIB when the device does not report one.
+Each row shows the device name (and its role under it), **Management IP**, **Status** (`up`, `no management access` for a device that answers TCP but neither SNMP nor SSH, or `unreachable`), **Vendor**, **Platform** with the OS version under it, **Model**, **Network**, and **Last seen**. The model falls back to the product name from an imported MIB when the device does not report one. A [stale](discovery.md#stale-devices) device's row is dimmed, with a `stale` pill next to its status.
 
 The table refreshes every 15 seconds, so a running scan fills it as you watch.
 
 ### Search, filters, and sorting
 
 - **Search** matches name, IP address, vendor, platform, model, serial number, location, and site, and an [endpoint's](discovery.md#endpoints) MAC address (in any common form) or IP address: it lists the switch the host is plugged into.
-- **Any status** (**Up**, **No management access**, or **Unreachable**), **Any vendor**, and **Any network** narrow the list.
+- **Any status** (**Up**, **No management access**, **Unreachable**, or **Stale**), **Any vendor**, and **Any network** narrow the list.
 - Select a column heading to sort by it. Select it again to reverse. **Last seen** sorts newest first. IP addresses sort numerically.
 - The pager at the bottom moves between pages and sets the page size.
 
 ### Export CSV
 
-**Export CSV** downloads `nerdpoll-devices.csv` with every device that matches the current search and filters, not just the page on screen. The columns are `name`, `managementIp`, `status`, `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site`, `networkName`, `sysLocation`, and `lastSeenAt`.
+**Export CSV** downloads `nerdpoll-devices.csv` with every device that matches the current search and filters, not just the page on screen. The columns are `name`, `managementIp`, `status`, `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site`, `networkName`, `sysLocation`, `lastSeenAt`, and `staleSince` (empty when the device is not stale).
 
 A cell that starts with `=`, `+`, `-`, or `@` gets a leading `'`, so a spreadsheet does not run it as a formula. Each export is recorded in the audit log.
 
@@ -111,6 +111,8 @@ A cell that starts with `=`, `+`, `-`, or `@` gets a leading `'`, so a spreadshe
 Select a device for everything NerdPoll knows about it.
 
 ![A device's page: identity, polling details, neighbors with links to known devices, and interfaces.](images/device-detail.png)
+
+A [stale](discovery.md#stale-devices) device's page opens with `Stale since <time>: it last answered <time>. A scan that reaches it again clears this.`
 
 - **Identity**: sysName, vendor, platform, version, model, serial, sysObjectID (with its MIB name when known), role, site, location, and contact.
 - **Cloud**, for a resource read from a cloud account: its resource ID, account, region, what the provider reports about it (a VPC's CIDR blocks, a gateway's state), and a VPC's routes. See [Reading cloud accounts](cloud.md).
@@ -142,7 +144,7 @@ Administrators can also:
 
 A network's **Kind** is **Devices (SNMP and SSH)**, **AWS account**, **Azure subscriptions**, or **GCP projects**, and cannot change once saved. An AWS network asks for an **AWS credential**, the **Regions** to read, and whether to **Include EC2 instances**, instead of targets; see [Add an AWS network](cloud.md#3-add-an-aws-network). An Azure network asks for an **Azure credential**, optional **Subscriptions** (empty reads every subscription the credential can read), and whether to **Include virtual machines**; see [Add an Azure network](cloud.md#azure-3-add-an-azure-network). A GCP network asks for a **GCP credential**, the **Projects** to read, and whether to **Include VM instances**; see [Add a GCP network](cloud.md#gcp-3-add-a-gcp-network). The rest of this section is about networks of devices.
 
-The network form has the targets, the credentials to try, SNMP timing, SSH neighbor collection and SSH discovery, neighbor crawling, and the schedule. As you type targets, it shows how many addresses they add up to.
+The network form has the targets, the credentials to try, SNMP timing, SSH neighbor collection and SSH discovery, neighbor crawling, the schedule, and **Stale devices**: **Stale after (days)**, **Remove after (days)** (with a warning, since a scan then deletes devices), and **Leave stale devices out of NerdGram diagrams**. Stale devices is on every kind of network; see [Stale devices](discovery.md#stale-devices). As you type targets, it shows how many addresses they add up to.
 
 ![The network form: name, site, description, targets, exclusions, and the SNMP credentials to try.](images/network-form.png)
 
