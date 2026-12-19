@@ -42,6 +42,7 @@ When NerdPoll cannot start it logs `NerdPoll1337 could not start` with the reaso
 | `The data directory is not writable by the user running NerdPoll. ...` | Node.js: give the service account ownership of the folder, or set `NERDPOLL_DATA_DIR` to a folder it owns. |
 | `NERDPOLL_ADMIN_PASSWORD is not allowed: ...` | The password you set for the built-in admin does not meet the [password rules](users.md#passwords). The message says which rule. Choose another, or unset the variable to get a random one. |
 | `Configuration value ... must be a whole number from ... to ...` | A numeric variable such as `PORT` or `NERDPOLL_SESSION_IDLE_MINUTES` is out of range. See [Environment variables](configuration.md#environment-variables). |
+| `This database was changed by a newer NerdPoll (migration <n>; this version knows up to <m>) ...` | A newer NerdPoll has run on this data folder, and this one is older: a rollback, or an old image or checkout. Start the newer version again, or [roll back](upgrading.md#roll-back) by restoring the backup made before the upgrade. NerdPoll changed nothing. |
 | `The secret key must be 32 bytes.` | `NERDPOLL_SECRET_KEY` or `secret.key` is not 64 hex characters or base64 of 32 bytes. Check for a missing character or stray quotes. Do not generate a new key unless you accept losing stored secrets; see [The encryption key](data-and-backups.md#the-encryption-key). |
 
 Other things you may see at start:

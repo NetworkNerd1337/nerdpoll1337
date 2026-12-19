@@ -1,6 +1,6 @@
 // A NerdPoll of a test file's own, for rows that must stop, restart, or
 // restore a server, which the shared lab cannot do mid-suite: key rotation
-// (95-rotate-key) and backups (96-backup). It runs server/dist (built by
+// (95-rotate-key), backups (96-backup), and upgrades (97-upgrade). It runs server/dist (built by
 // `npm run build --prefix server`) on OWN_PORT with a temporary data folder
 // and a key file, and runs its operator commands as `node index.js <command>`.
 // Its NerdGram and webhook endpoint are the lab's fake NerdGram on loopback.
@@ -54,6 +54,12 @@ export class OwnServer {
       await new Promise((done) => setTimeout(done, 200));
     }
     throw new Error("NerdPoll did not start");
+  }
+
+  /** Start a NerdPoll that is expected to refuse to start: its exit code and what it printed. Stopped after 30 seconds if it does start. */
+  startFails(): { code: number | null; out: string } {
+    const run = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", SERVER], { env: this.env(), encoding: "utf8", timeout: 30_000 });
+    return { code: run.status, out: `${run.stdout}${run.stderr}` };
   }
 
   async stop(): Promise<void> {

@@ -94,18 +94,28 @@ Always use `npm ci`, not `npm install`. `npm ci` installs exactly what the lockf
 
 ## What happens to your data
 
-The data folder is never replaced. At start, NerdPoll checks which database changes (migrations) it has applied, and applies any new ones in order, each in one transaction. If one fails, NerdPoll stops with an error and the database stays as it was before that migration.
+The data folder is never replaced. At start, NerdPoll checks which database changes (migrations) it has applied, and applies any new ones in order, each in one transaction. If one fails, NerdPoll stops with an error and the database stays as it was before that migration: the migrations before it stay applied, and the next start tries that one again.
 
-Migrations only go forward. An older NerdPoll does not know how to undo a newer one, which is why rolling back means restoring a backup.
+Everything carries over: the encryption key, users with their passwords, authenticators, and unused recovery codes, sessions, settings, credentials and every stored secret, MIBs, networks and their schedules, scan history, the inventory with its interfaces and neighbors, NerdGram connections, and the audit log. Each row keeps its id, so links and bookmarks to a device or a scan still work. What later versions added, such as change history, starts empty and fills from the next scan. Sessions stay valid, so people stay signed in, unless NerdPoll is stopped longer than the [session idle timeout](configuration.md#environment-variables) (30 minutes by default). A password hashed by an earlier version is hashed again with the current settings the next time its user signs in.
 
-The encryption key, users, sessions, settings, credentials, networks, and inventory carry over. Sessions stay valid, so people stay signed in.
+You can check, before the upgrade, that the new version upgrades your database cleanly: once the new version is built or pulled, and before you start it, run its [`verify-backup`](data-and-backups.md#verify-a-backup) on the backup you made. For a database from an earlier version it says `Schema: migration <n>, from an older NerdPoll.` and that the newer migrations apply cleanly. It works on a copy and never changes the backup.
+
+A test builds a database as the first version left it, with data in every table, and checks that the current version upgrades it this way: the same schema as a new install, every row and value kept, every stored secret readable, the old sign-ins working, and a scan running on it. The browser acceptance suite starts a NerdPoll on such a database, signs in, and uses its inventory and NerdGram connection.
+
+Migrations only go forward. An older NerdPoll does not know how to undo a newer one, or what its changes mean, so it refuses to start on a database a newer version has changed:
+
+```text
+This database was changed by a newer NerdPoll (migration 19; this version knows up to 18), so this version does not start on it. Start the newer version, or restore the backup made before the upgrade.
+```
+
+It changes nothing when it refuses. Rolling back therefore means restoring a backup.
 
 ## Roll back
 
 1. Stop NerdPoll.
 2. Move the checkout back: `git checkout <commit-or-tag>` (`git log` shows the commits; the one you came from is in `git reflog`).
 3. Rebuild: for Docker `docker compose up -d --build` after step 4; for Node.js both `npm ci` commands and `npm run build`.
-4. [Restore](data-and-backups.md#restore) the backup you made before the upgrade. Do not start the old version on a database that a newer one has changed. If you [rotated the key](data-and-backups.md#rotate-the-key) after that backup, restore the key it was made with too.
+4. [Restore](data-and-backups.md#restore) the backup you made before the upgrade. The old version refuses to start on the database the newer one changed (`This database was changed by a newer NerdPoll`), so this step is needed. If you [rotated the key](data-and-backups.md#rotate-the-key) after that backup, restore the key it was made with too.
 5. Start NerdPoll.
 
 Anything that changed after the backup, such as scans and new devices, is lost. Run the scans again.
