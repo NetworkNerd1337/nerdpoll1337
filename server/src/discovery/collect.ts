@@ -1,5 +1,6 @@
 import { bytesToIpv6, inSubnet, ipFamily, isLocalOnly } from "./ip.js";
 import { asIp, asMac, asNumber, asText, indexOf, SnmpTimeoutError, type SnmpClient, type SnmpVarbind } from "./snmp.js";
+import { isVlanId, mergeVlans, normalizeVlanList, setBits, type Switchport, type VlanSnapshot } from "./vlans.js";
 
 /**
  * What one SNMP poll learns about a device. Standard MIBs only, so it works
@@ -7,8 +8,10 @@ import { asIp, asMac, asNumber, asText, indexOf, SnmpTimeoutError, type SnmpClie
  * IPv4, ipAddressTable for IPv6, ipNetToMediaTable for ARP), LLDP-MIB,
  * CISCO-CDP-MIB, ENTITY-MIB for the model and serial number, BGP4-MIB
  * and OSPF-MIB for routing neighbors, IF-MIB ifStackTable and
- * IEEE8023-LAG-MIB for the members of port-channels, and MPLS-L3VPN-STD-MIB
- * for the VRF of each interface.
+ * IEEE8023-LAG-MIB for the members of port-channels, MPLS-L3VPN-STD-MIB
+ * for the VRF of each interface, and Q-BRIDGE-MIB for VLANs, with
+ * CISCO-VTP-MIB and CISCO-VLAN-MEMBERSHIP-MIB on Cisco switches that do not
+ * implement Q-BRIDGE-MIB.
  */
 
 export const OID = {
@@ -33,6 +36,26 @@ export const OID = {
   dot3adAggPortAttachedAggID: "1.2.840.10006.300.43.1.2.1.1.13",
   /** MPLS-L3VPN-STD-MIB mplsL3VpnIfConfRowStatus: index is the VRF name (length, then its bytes) and the ifIndex. */
   mplsL3VpnIfConfRowStatus: "1.3.6.1.2.1.10.166.11.1.2.1.1.5",
+  /** BRIDGE-MIB: the ifIndex of each bridge port. Q-BRIDGE-MIB counts ports by bridge port. */
+  dot1dBasePortIfIndex: "1.3.6.1.2.1.17.1.4.1.2",
+  /** Q-BRIDGE-MIB dot1qVlanCurrentTable, index TimeMark.VlanIndex: PortList bitmaps. */
+  dot1qVlanCurrentEgressPorts: "1.3.6.1.2.1.17.7.1.4.2.1.4",
+  dot1qVlanCurrentUntaggedPorts: "1.3.6.1.2.1.17.7.1.4.2.1.5",
+  /** Q-BRIDGE-MIB dot1qVlanStaticTable, index VlanIndex. */
+  dot1qVlanStaticName: "1.3.6.1.2.1.17.7.1.4.3.1.1",
+  /** Q-BRIDGE-MIB dot1qPortVlanTable, index bridge port: the port's untagged VLAN. */
+  dot1qPvid: "1.3.6.1.2.1.17.7.1.4.5.1.1",
+  /** CISCO-VTP-MIB vtpVlanTable, index managementDomainIndex.vtpVlanIndex. */
+  vtpVlanName: "1.3.6.1.4.1.9.9.46.1.3.1.1.4",
+  /** CISCO-VTP-MIB vlanTrunkPortTable, index ifIndex. VlansEnabled covers VLANs 0-1023, 2k 1024-2047, 3k 2048-3071, 4k 3072-4095. */
+  vlanTrunkPortVlansEnabled: "1.3.6.1.4.1.9.9.46.1.6.1.1.4",
+  vlanTrunkPortNativeVlan: "1.3.6.1.4.1.9.9.46.1.6.1.1.5",
+  vlanTrunkPortDynamicStatus: "1.3.6.1.4.1.9.9.46.1.6.1.1.14",
+  vlanTrunkPortVlansEnabled2k: "1.3.6.1.4.1.9.9.46.1.6.1.1.17",
+  vlanTrunkPortVlansEnabled3k: "1.3.6.1.4.1.9.9.46.1.6.1.1.18",
+  vlanTrunkPortVlansEnabled4k: "1.3.6.1.4.1.9.9.46.1.6.1.1.19",
+  /** CISCO-VLAN-MEMBERSHIP-MIB vmMembershipTable, index ifIndex: an access port's VLAN. */
+  vmVlan: "1.3.6.1.4.1.9.9.68.1.2.2.1.2",
   ipAdEntIfIndex: "1.3.6.1.2.1.4.20.1.2",
   ipAdEntNetMask: "1.3.6.1.2.1.4.20.1.3",
   ipAddressIfIndex: "1.3.6.1.2.1.4.34.1.3",
@@ -89,6 +112,8 @@ export type InterfaceSnapshot = {
   memberOf?: string;
   /** The VRF the interface is in, or empty for the default table. */
   vrf?: string;
+  /** An access port's VLAN, or a trunk's VLANs. Absent on a routed port or when the device does not say. */
+  switchport?: Switchport;
 };
 
 export type NeighborSnapshot = {
@@ -140,6 +165,8 @@ export type DeviceSnapshot = {
   routingPeers: RoutingPeerSnapshot[];
   /** The device's ARP table, read only when the scan crawls neighbors. Not stored. */
   arp: ArpEntry[];
+  /** The VLANs the device has, with their names. */
+  vlans?: VlanSnapshot[];
 };
 
 const STATUS: Record<number, string> = { 1: "up", 2: "down", 3: "testing", 4: "unknown", 5: "dormant", 6: "notPresent", 7: "lowerLayerDown" };
@@ -349,6 +376,100 @@ export async function collectInterfaces(client: SnmpClient): Promise<InterfaceSn
   return interfaces;
 }
 
+const lastArc = (index: string): number => Number(index.split(".").at(-1));
+const bytesOf = (value: SnmpVarbind["value"] | undefined): Buffer => (Buffer.isBuffer(value) ? value : Buffer.alloc(0));
+
+/**
+ * Q-BRIDGE-MIB: each VLAN's egress and untagged ports. A port that sends a
+ * VLAN tagged is a trunk carrying every VLAN it sends, with its untagged
+ * VLAN (its PVID) as the native VLAN; a port that sends only untagged is an
+ * access port in its PVID. A port in no VLAN is left as it is.
+ */
+async function collectQBridge(client: SnmpClient, interfaces: InterfaceSnapshot[]): Promise<VlanSnapshot[]> {
+  const [names, egress, untagged, pvid, basePorts] = await Promise.all([
+    walkColumn(client, OID.dot1qVlanStaticName),
+    walkColumn(client, OID.dot1qVlanCurrentEgressPorts),
+    walkColumn(client, OID.dot1qVlanCurrentUntaggedPorts),
+    walkColumn(client, OID.dot1qPvid),
+    walkColumn(client, OID.dot1dBasePortIfIndex),
+  ]);
+  const vlans: VlanSnapshot[] = [];
+  for (const [index, value] of names) vlans.push({ id: Number(index), name: asText(value) });
+  const carried = new Map<number, Set<number>>();
+  const plain = new Map<number, Set<number>>();
+  const add = (map: Map<number, Set<number>>, port: number, vlan: number) => map.set(port, (map.get(port) ?? new Set()).add(vlan));
+  for (const [index, value] of egress) {
+    const vlan = lastArc(index);
+    if (!isVlanId(vlan)) continue;
+    vlans.push({ id: vlan, name: "" });
+    for (const port of setBits(bytesOf(value), 1)) add(carried, port, vlan);
+  }
+  for (const [index, value] of untagged) {
+    const vlan = lastArc(index);
+    if (!isVlanId(vlan)) continue;
+    for (const port of setBits(bytesOf(value), 1)) add(plain, port, vlan);
+  }
+  const byIndex = new Map(interfaces.map((item) => [item.ifIndex, item]));
+  for (const [port, members] of carried) {
+    const item = byIndex.get(asNumber(basePorts.get(String(port))) ?? -1);
+    if (!item) continue;
+    const untaggedHere = plain.get(port) ?? new Set<number>();
+    const own = asNumber(pvid.get(String(port)));
+    const native = own !== null && untaggedHere.has(own) ? own : untaggedHere.size === 1 ? [...untaggedHere][0]! : null;
+    const tagged = [...members].filter((vlan) => !untaggedHere.has(vlan));
+    item.switchport =
+      tagged.length > 0
+        ? { mode: "trunk", accessVlan: null, nativeVlan: native, trunkVlans: normalizeVlanList(members) }
+        : { mode: "access", accessVlan: native ?? [...members][0]!, nativeVlan: null, trunkVlans: null };
+  }
+  return mergeVlans(vlans);
+}
+
+/**
+ * Cisco switches that do not implement Q-BRIDGE-MIB: CISCO-VTP-MIB for the
+ * VLAN names and each trunk's allowed VLANs and native VLAN, and
+ * CISCO-VLAN-MEMBERSHIP-MIB for each access port's VLAN.
+ */
+async function collectCiscoVlans(client: SnmpClient, interfaces: InterfaceSnapshot[]): Promise<VlanSnapshot[]> {
+  const [names, status, native, enabled1k, enabled2k, enabled3k, enabled4k, member] = await Promise.all([
+    walkColumn(client, OID.vtpVlanName),
+    walkColumn(client, OID.vlanTrunkPortDynamicStatus),
+    walkColumn(client, OID.vlanTrunkPortNativeVlan),
+    walkColumn(client, OID.vlanTrunkPortVlansEnabled),
+    walkColumn(client, OID.vlanTrunkPortVlansEnabled2k),
+    walkColumn(client, OID.vlanTrunkPortVlansEnabled3k),
+    walkColumn(client, OID.vlanTrunkPortVlansEnabled4k),
+    walkColumn(client, OID.vmVlan),
+  ]);
+  const vlans = [...names].map(([index, value]) => ({ id: lastArc(index), name: asText(value) }));
+  const byIndex = new Map(interfaces.map((item) => [item.ifIndex, item]));
+  for (const [index, value] of status) {
+    const item = byIndex.get(Number(index));
+    // vlanTrunkPortDynamicStatus: trunking(1), notTrunking(2).
+    if (!item || asNumber(value) !== 1) continue;
+    const maps = [enabled1k, enabled2k, enabled3k, enabled4k].map((map) => map.get(index));
+    const allowed = maps.some((map) => map !== undefined)
+      ? normalizeVlanList(maps.flatMap((map, block) => setBits(bytesOf(map), block * 1024)))
+      : null;
+    const nativeVlan = asNumber(native.get(index));
+    item.switchport = { mode: "trunk", accessVlan: null, nativeVlan: isVlanId(nativeVlan) ? nativeVlan : null, trunkVlans: allowed };
+  }
+  for (const [index, value] of member) {
+    const item = byIndex.get(Number(index));
+    const vlan = asNumber(value);
+    if (!item || item.switchport || !isVlanId(vlan)) continue;
+    item.switchport = { mode: "access", accessVlan: vlan, nativeVlan: null, trunkVlans: null };
+  }
+  return mergeVlans(vlans);
+}
+
+/** The device's VLANs, and each switch port's. Q-BRIDGE-MIB first; the Cisco MIBs only when it has no VLANs. */
+export async function collectVlans(client: SnmpClient, interfaces: InterfaceSnapshot[]): Promise<VlanSnapshot[]> {
+  const standard = await collectQBridge(client, interfaces);
+  if (standard.length > 0 || interfaces.some((item) => item.switchport)) return standard;
+  return collectCiscoVlans(client, interfaces);
+}
+
 export async function collectLldp(client: SnmpClient, interfaces: InterfaceSnapshot[]): Promise<NeighborSnapshot[]> {
   const sysNames = await walkColumn(client, OID.lldpRemSysName);
   const chassis = await walkColumn(client, OID.lldpRemChassisId);
@@ -536,12 +657,13 @@ export async function collectArp(client: SnmpClient, interfaces: InterfaceSnapsh
 export async function collectDevice(client: SnmpClient, ip: string, known?: SystemSnapshot, options: { arp?: boolean } = {}): Promise<DeviceSnapshot> {
   const system = known ?? (await collectSystem(client));
   const interfaces = await collectInterfaces(client);
-  const [lldp, cdp, entity, routingPeers, arp] = await Promise.all([
+  const [lldp, cdp, entity, routingPeers, arp, vlans] = await Promise.all([
     collectLldp(client, interfaces),
     collectCdp(client, interfaces),
     collectEntity(client),
     collectRoutingPeers(client, interfaces),
     options.arp ? collectArp(client, interfaces) : Promise.resolve([]),
+    collectVlans(client, interfaces),
   ]);
-  return { ip, ...system, ...entity, interfaces, neighbors: [...lldp, ...cdp], routingPeers, arp };
+  return { ip, ...system, ...entity, interfaces, neighbors: [...lldp, ...cdp], routingPeers, arp, vlans };
 }

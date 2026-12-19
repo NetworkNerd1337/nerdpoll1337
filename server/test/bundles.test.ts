@@ -315,6 +315,10 @@ function port(owner: DeviceRow, name: string, memberOf = ""): InterfaceRow {
     ipv6: "[]",
     vrf: "",
     member_of: memberOf,
+    switchport_mode: "",
+    access_vlan: null,
+    native_vlan: null,
+    trunk_vlans: null,
   };
 }
 function lldp(owner: DeviceRow, local: string, remoteName: string, remotePort: string, remoteIp = ""): NeighborRow {

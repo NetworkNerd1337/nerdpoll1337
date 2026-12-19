@@ -3,6 +3,7 @@ import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
 import type { DeviceSnapshot } from "../discovery/collect.js";
 import { isLocalOnly } from "../discovery/ip.js";
+import { compressVlans, mergeVlans } from "../discovery/vlans.js";
 import { httpFail } from "../http.js";
 import type { Identity } from "../mibs/vendors.js";
 import { joinHybrid, hybridName, isPolled, type HybridNote, type HybridResult } from "./hybrid.js";
@@ -82,7 +83,15 @@ export type InterfaceRow = {
   vrf: string;
   /** The port-channel this interface is a member of, or "". */
   member_of: string;
+  /** "access", "trunk", or "" for a routed port or one the device did not place. */
+  switchport_mode: string;
+  access_vlan: number | null;
+  native_vlan: number | null;
+  /** A trunk's VLANs as text (10,20,30-32); NULL is every VLAN. */
+  trunk_vlans: string | null;
 };
+
+export type VlanRow = { id: number; device_id: number; vlan_id: number; name: string };
 
 export type NeighborRow = {
   id: number;
@@ -201,6 +210,8 @@ export type NetworkData = {
   neighbors: NeighborRow[];
   routingPeers: RoutingPeerRow[];
   declaredLinks: DeclaredLinkRow[];
+  /** The polled switches' VLANs. */
+  vlans?: VlanRow[];
   /** Hybrid joins that touch the network: a cloud link or BGP session that ends on a polled device. */
   hybrid?: HybridLinkData;
 };
@@ -328,8 +339,9 @@ export class DeviceStore {
       this.db.run("DELETE FROM interfaces WHERE device_id = ?", [id]);
       for (const item of snapshot.interfaces) {
         this.db.run(
-          `INSERT OR REPLACE INTO interfaces (device_id, if_index, name, descr, alias, if_type, mtu, speed_mbps, mac, admin_status, oper_status, ipv4, ipv6, member_of, vrf)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT OR REPLACE INTO interfaces (device_id, if_index, name, descr, alias, if_type, mtu, speed_mbps, mac, admin_status, oper_status, ipv4, ipv6, member_of, vrf,
+             switchport_mode, access_vlan, native_vlan, trunk_vlans)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             id,
             item.ifIndex,
@@ -346,8 +358,16 @@ export class DeviceStore {
             JSON.stringify(item.ipv6 ?? []),
             item.memberOf ?? "",
             item.vrf ?? "",
+            item.switchport?.mode ?? "",
+            item.switchport?.mode === "access" ? item.switchport.accessVlan : null,
+            item.switchport?.mode === "trunk" ? item.switchport.nativeVlan : null,
+            item.switchport?.mode === "trunk" && item.switchport.trunkVlans ? compressVlans(item.switchport.trunkVlans) : null,
           ],
         );
+      }
+      this.db.run("DELETE FROM vlans WHERE device_id = ?", [id]);
+      for (const vlan of mergeVlans(snapshot.vlans ?? [])) {
+        this.db.run("INSERT INTO vlans (device_id, vlan_id, name) VALUES (?, ?, ?)", [id, vlan.id, vlan.name]);
       }
       this.db.run("DELETE FROM neighbors WHERE device_id = ?", [id]);
       for (const neighbor of snapshot.neighbors) {
@@ -627,6 +647,7 @@ export class DeviceStore {
     device: PublicDevice;
     cloud: CloudDetails | null;
     interfaces: InterfaceRow[];
+    vlans: VlanRow[];
     neighbors: (NeighborRow & { known_device_id: number | null })[];
     routingPeers: (RoutingPeerRow & { known_device_id: number | null })[];
   } {
@@ -662,7 +683,8 @@ export class DeviceStore {
         cloud = { facts: {}, routes: [] };
       }
     }
-    return { device: this.toPublic(row), cloud, interfaces, neighbors, routingPeers };
+    const vlans = this.db.all<VlanRow>("SELECT * FROM vlans WHERE device_id = ? ORDER BY vlan_id", [id]);
+    return { device: this.toPublic(row), cloud, interfaces, vlans, neighbors, routingPeers };
   }
 
   /** The links a device takes part in, as the consumers draw them, seen from this device. */
@@ -716,6 +738,7 @@ export class DeviceStore {
       neighbors: this.db.all<NeighborRow>(`SELECT * FROM neighbors WHERE device_id IN (${marks}) ORDER BY device_id, id`, ids),
       routingPeers: this.db.all<RoutingPeerRow>(`SELECT * FROM routing_peers WHERE device_id IN (${marks}) ORDER BY device_id, id`, ids),
       declaredLinks: this.db.all<DeclaredLinkRow>(`SELECT * FROM declared_links WHERE device_id IN (${marks}) ORDER BY device_id, id`, ids),
+      vlans: this.db.all<VlanRow>(`SELECT * FROM vlans WHERE device_id IN (${marks}) ORDER BY device_id, vlan_id`, ids),
     };
     const { joins, devices: rows } = this.hybrid();
     const own = new Set(ids);

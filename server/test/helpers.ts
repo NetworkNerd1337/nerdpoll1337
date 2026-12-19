@@ -65,6 +65,12 @@ export function syntheticDevice(spec: {
   ospf?: { address: string; routerId: string; state?: number }[];
   model?: string;
   serial?: string;
+  /** VLANs and switch ports, reported in Q-BRIDGE-MIB (the default) or in CISCO-VTP-MIB and CISCO-VLAN-MEMBERSHIP-MIB ("cisco"). trunk undefined is every VLAN. */
+  vlans?: {
+    mib?: "qbridge" | "cisco";
+    list: { id: number; name: string }[];
+    ports: { ifIndex: number; access?: number; trunk?: number[]; native?: number }[];
+  };
 }): FakeAgent {
   const macBytes = (mac: string) => Buffer.from(mac.split(":").map((part) => Number.parseInt(part, 16)));
   const ipBytes = (ip: string) => (ip.includes(":") ? v6Bytes(ip) : Buffer.from(ip.split(".").map(Number)));
@@ -108,6 +114,7 @@ export function syntheticDevice(spec: {
       if (bundle.via !== "lag") values.set(`${OID.ifStackStatus}.${bundle.ifIndex}.${member}`, 1);
     }
   }
+  if (spec.vlans) setVlans(values, spec.vlans);
   for (const [higher, lower] of spec.stack ?? []) values.set(`${OID.ifStackStatus}.${higher}.${lower}`, 1);
   for (const entry of spec.arp ?? []) values.set(`${OID.ipNetToMediaPhysAddress}.${entry.ifIndex}.${entry.ip}`, macBytes(entry.mac));
   for (const peer of spec.bgp ?? []) {
@@ -153,6 +160,60 @@ export function syntheticDevice(spec: {
     values.set(`${OID.entPhysicalSerialNum}.1`, Buffer.from(spec.serial ?? ""));
   }
   return { community: spec.community ?? "placeholder-community", values };
+}
+
+/** Set bits, most significant first: bit n of the result is position n - first. */
+function bitmap(positions: number[], first: number, bytes: number): Buffer {
+  const out = Buffer.alloc(bytes);
+  for (const position of positions) {
+    const offset = position - first;
+    if (offset >= 0 && offset < bytes * 8) out[offset >> 3]! |= 0x80 >> (offset & 7);
+  }
+  return out;
+}
+
+function setVlans(values: Map<string, SnmpValue>, spec: NonNullable<Parameters<typeof syntheticDevice>[0]["vlans"]>): void {
+  if (spec.mib === "cisco") {
+    for (const vlan of spec.list) values.set(`${OID.vtpVlanName}.1.${vlan.id}`, Buffer.from(vlan.name));
+    for (const port of spec.ports) {
+      if (port.access !== undefined) {
+        values.set(`${OID.vmVlan}.${port.ifIndex}`, port.access);
+        values.set(`${OID.vlanTrunkPortDynamicStatus}.${port.ifIndex}`, 2);
+        continue;
+      }
+      const allowed = port.trunk ?? Array.from({ length: 4094 }, (_, index) => index + 1);
+      values.set(`${OID.vlanTrunkPortDynamicStatus}.${port.ifIndex}`, 1);
+      values.set(`${OID.vlanTrunkPortNativeVlan}.${port.ifIndex}`, port.native ?? 1);
+      values.set(`${OID.vlanTrunkPortVlansEnabled}.${port.ifIndex}`, bitmap(allowed, 0, 128));
+      values.set(`${OID.vlanTrunkPortVlansEnabled2k}.${port.ifIndex}`, bitmap(allowed, 1024, 128));
+      values.set(`${OID.vlanTrunkPortVlansEnabled3k}.${port.ifIndex}`, bitmap(allowed, 2048, 128));
+      values.set(`${OID.vlanTrunkPortVlansEnabled4k}.${port.ifIndex}`, bitmap(allowed, 3072, 128));
+    }
+    return;
+  }
+  // Q-BRIDGE-MIB counts bridge ports 1, 2, 3, … in the order given; BRIDGE-MIB maps each to its ifIndex.
+  const egress = new Map<number, number[]>();
+  const untagged = new Map<number, number[]>();
+  const add = (map: Map<number, number[]>, vlan: number, port: number) => map.set(vlan, [...(map.get(vlan) ?? []), port]);
+  spec.ports.forEach((port, index) => {
+    const bridgePort = index + 1;
+    values.set(`${OID.dot1dBasePortIfIndex}.${bridgePort}`, port.ifIndex);
+    const pvid = port.access ?? port.native ?? 1;
+    values.set(`${OID.dot1qPvid}.${bridgePort}`, pvid);
+    if (port.access !== undefined) {
+      add(egress, port.access, bridgePort);
+      add(untagged, port.access, bridgePort);
+      return;
+    }
+    for (const vlan of port.trunk ?? spec.list.map((item) => item.id)) add(egress, vlan, bridgePort);
+    if (port.native !== undefined) {
+      add(egress, port.native, bridgePort);
+      add(untagged, port.native, bridgePort);
+    }
+  });
+  for (const vlan of spec.list) values.set(`${OID.dot1qVlanStaticName}.${vlan.id}`, Buffer.from(vlan.name));
+  for (const [vlan, ports] of egress) values.set(`${OID.dot1qVlanCurrentEgressPorts}.0.${vlan}`, bitmap(ports, 1, 8));
+  for (const [vlan, ports] of untagged) values.set(`${OID.dot1qVlanCurrentUntaggedPorts}.0.${vlan}`, bitmap(ports, 1, 8));
 }
 
 /** An IPv6 address as 16 bytes. */

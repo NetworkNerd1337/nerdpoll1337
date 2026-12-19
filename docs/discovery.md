@@ -25,6 +25,7 @@ Administrators set up credentials and networks. Everyone can browse the results.
   - [Links](#links)
   - [Port-channels](#port-channels)
   - [VRFs](#vrfs)
+  - [VLANs](#vlans)
 - [Vendor and platform](#vendor-and-platform)
 - [MIBs](#mibs)
 - [The inventory](#the-inventory)
@@ -33,7 +34,7 @@ Administrators set up credentials and networks. Everyone can browse the results.
 
 NerdPoll only reads. Give it accounts that can only read.
 
-- **SNMPv3 (preferred)**: a user with the authPriv security level, SHA-256 or stronger authentication, AES privacy, and a read-only view that includes at least the system group, IF-MIB, IP-MIB, LLDP-MIB, CISCO-CDP-MIB (on Cisco), and ENTITY-MIB, plus IEEE8023-LAG-MIB for port-channel members and MPLS-L3VPN-STD-MIB for VRFs where the device has them. Allow it only from NerdPoll's address with the device's SNMP access list.
+- **SNMPv3 (preferred)**: a user with the authPriv security level, SHA-256 or stronger authentication, AES privacy, and a read-only view that includes at least the system group, IF-MIB, IP-MIB, LLDP-MIB, CISCO-CDP-MIB (on Cisco), and ENTITY-MIB, plus IEEE8023-LAG-MIB for port-channel members, MPLS-L3VPN-STD-MIB for VRFs, and BRIDGE-MIB and Q-BRIDGE-MIB (on Cisco Catalyst, CISCO-VTP-MIB and CISCO-VLAN-MEMBERSHIP-MIB) for VLANs where the device has them. Allow it only from NerdPoll's address with the device's SNMP access list.
 - **SNMPv2c**: a read-only community, also limited by an access list. SNMPv2c sends the community in clear text, so use it only where SNMPv3 is not available.
 - **LLDP or CDP** turned on, if you want links between devices. Many devices expose neighbors over SNMP (LLDP-MIB, CISCO-CDP-MIB). If yours do not, NerdPoll can read them over SSH.
 - **SSH (optional)**: an account that can run read-only `show` (or, on Huawei and H3C, `display`) commands, and nothing else if the platform allows it. See [Command sets](#command-sets) for the commands each platform gets.
@@ -140,17 +141,17 @@ The first SSH connection to a device, for neighbors or for SSH discovery, record
 
 Every command is read-only. NerdPoll picks the set from the platform name.
 
-| Platform | Identity | Interfaces | Port-channels | VRFs | Neighbors | ARP | OSPF | BGP |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Cisco IOS and IOS-XE | `show version` | `show interfaces` | `show etherchannel summary` | `show ip vrf interfaces` | `show cdp neighbors detail`, `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbor` | `show ip bgp summary` |
-| Cisco NX-OS | `show version` | `show interface` | `show port-channel summary` | `show vrf interface` | `show cdp neighbors detail`, `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbors` | `show ip bgp summary vrf all` |
-| Arista EOS | `show version`, `show hostname` | `show interfaces` | `show port-channel` | `show vrf` | `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbor` | `show ip bgp summary vrf all` |
-| Juniper Junos | `show version`, `show chassis hardware` | `show interfaces terse` | `show lacp interfaces` (and `aenet` units in `show interfaces terse`) | `show route instance detail` | `show lldp neighbors` | `show arp no-resolve` | `show ospf neighbor` | `show bgp summary` |
-| Huawei VRP | `display version`, `display current-configuration \| include sysname` | `display ip interface brief` | `display eth-trunk` | `display ip vpn-instance verbose` | `display lldp neighbor` | `display arp` | — | — |
-| H3C and HPE Comware | `display version`, `display current-configuration \| include sysname` | `display ip interface brief` | — | — | `display lldp neighbor-information verbose` | `display arp` | — | — |
-| Any other platform | `show version` | — | — | — | `show cdp neighbors detail`, `show lldp neighbors detail` | — | — | — |
+| Platform | Identity | Interfaces | Port-channels | VRFs | VLANs | Neighbors | ARP | OSPF | BGP |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cisco IOS and IOS-XE | `show version` | `show interfaces` | `show etherchannel summary` | `show ip vrf interfaces` | `show vlan brief`, `show interfaces trunk` | `show cdp neighbors detail`, `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbor` | `show ip bgp summary` |
+| Cisco NX-OS | `show version` | `show interface` | `show port-channel summary` | `show vrf interface` | `show vlan brief`, `show interface trunk` | `show cdp neighbors detail`, `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbors` | `show ip bgp summary vrf all` |
+| Arista EOS | `show version`, `show hostname` | `show interfaces` | `show port-channel` | `show vrf` | `show vlan brief`, `show interfaces trunk` | `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbor` | `show ip bgp summary vrf all` |
+| Juniper Junos | `show version`, `show chassis hardware` | `show interfaces terse` | `show lacp interfaces` (and `aenet` units in `show interfaces terse`) | `show route instance detail` | `show vlans extensive` | `show lldp neighbors` | `show arp no-resolve` | `show ospf neighbor` | `show bgp summary` |
+| Huawei VRP | `display version`, `display current-configuration \| include sysname` | `display ip interface brief` | `display eth-trunk` | `display ip vpn-instance verbose` | `display vlan` | `display lldp neighbor` | `display arp` | — | — |
+| H3C and HPE Comware | `display version`, `display current-configuration \| include sysname` | `display ip interface brief` | — | — | — | `display lldp neighbor-information verbose` | `display arp` | — | — |
+| Any other platform | `show version` | — | — | — | — | `show cdp neighbors detail`, `show lldp neighbors detail` | — | — | — |
 
-A device that answered SNMP gets only the neighbor commands: its interfaces, port-channel members, VRFs, ARP table, and OSPF and BGP neighbors come from SNMP. The other commands run only on devices polled over SSH alone, and the ARP command only when the crawl is on. Cisco IOS-XR uses the IOS and IOS-XE set.
+A device that answered SNMP gets only the neighbor commands: its interfaces, port-channel members, VRFs, VLANs, ARP table, and OSPF and BGP neighbors come from SNMP. The other commands run only on devices polled over SSH alone, and the ARP command only when the crawl is on. Cisco IOS-XR uses the IOS and IOS-XE set.
 
 ![The rest of the network form: SNMP timing, SSH neighbor collection and SSH discovery, and the neighbor crawl with its scope.](images/network-form-options.png)
 
@@ -209,6 +210,7 @@ For each device that answers SNMP:
 | Interfaces: name, alias, type, MTU, speed, admin and operational status, MAC | IF-MIB `ifTable` and `ifXTable` |
 | Port-channel (LAG) members | IEEE8023-LAG-MIB `dot3adAggPortAttachedAggID`, then IF-MIB `ifStackTable` for ports stacked under a port-channel |
 | The VRF of each interface | MPLS-L3VPN-STD-MIB `mplsL3VpnIfConfTable` |
+| VLANs and each switch port's VLANs | Q-BRIDGE-MIB `dot1qVlanStaticName`, `dot1qVlanCurrentEgressPorts`, `dot1qVlanCurrentUntaggedPorts`, and `dot1qPvid`, through BRIDGE-MIB `dot1dBasePortIfIndex`; on a Cisco switch with no Q-BRIDGE-MIB VLANs, CISCO-VTP-MIB `vtpVlanName` and `vlanTrunkPortTable` and CISCO-VLAN-MEMBERSHIP-MIB `vmVlan` |
 | IPv4 addresses and prefixes | IP-MIB `ipAddrTable` |
 | IPv6 addresses and prefixes | IP-MIB `ipAddressTable` (loopback and link-local addresses are left out) |
 | Neighbors | LLDP-MIB and CISCO-CDP-MIB, with IPv4 or IPv6 management addresses, plus SSH when the network asks for it |
@@ -259,6 +261,18 @@ A VRF (a routing instance, VPN instance, or virtual router) keeps its own routin
 - **In NerdGram**: each interface carries its VRF, and a subnet link within one VRF names it in its label.
 
 Two VRF-lite routers that call the same VRF by different names get no subnet link between those interfaces; their CDP, LLDP, OSPF, and BGP links are unaffected. Not yet read: IOS BGP sessions inside a VRF, per-VRF OSPF and BGP over SNMP (which needs SNMPv3 contexts), Comware VRFs, and Cisco's pre-standard MPLS-VPN-MIB.
+
+### VLANs
+
+NerdPoll reads each switch's VLANs, with their names, and each switch port's VLANs: an **access** port is in one VLAN, and a **trunk** carries a list of VLANs and sends one of them untagged, its **native** VLAN.
+
+- **Over SNMP**: Q-BRIDGE-MIB first. A port that sends any VLAN tagged is a trunk that carries every VLAN it sends, and its native VLAN is its untagged one (its PVID); a port that sends only untagged frames is an access port in its PVID. Q-BRIDGE-MIB counts bridge ports, which BRIDGE-MIB maps to interfaces. A Cisco Catalyst that reports no VLANs there is read from CISCO-VTP-MIB (the VLAN names, and each trunk's allowed VLANs and native VLAN, for ports that are trunking) and CISCO-VLAN-MEMBERSHIP-MIB (each access port's VLAN).
+- **Over SSH**, on devices polled over SSH alone: IOS, NX-OS, and EOS read the names and access ports from `show vlan brief`, and each trunk's native and allowed VLANs from `show interfaces trunk` (`show interface trunk` on NX-OS); the other sections of that output, such as the VLANs active or forwarding, are not read. A port that `show vlan brief` lists in more than one VLAN and the trunk command does not list is a trunk carrying those VLANs. Junos reads `show vlans extensive`, whose member lines say tagged or untagged and access or trunk. VRP reads `display vlan`: a port tagged (TG) in any VLAN is a trunk whose untagged (UT) VLAN is native, and a port untagged in one VLAN only is an access port. Comware is not read yet.
+- **What is kept**: VLAN IDs 1 to 4094. Cisco's FDDI and Token Ring VLANs (1002 to 1005, named `fddi-default`, `token-ring-default`, `fddinet-default`, and `trnet-default`) are left out. A trunk that allows every VLAN, 1 to 4094, is stored as *all VLANs*. A port the device does not place in a VLAN, such as a routed port, has none.
+- **On the device page**: a **VLANs** card lists each VLAN with its name, its access ports, and the trunks that carry it (a port-channel, not its members). **Interfaces** gets a **VLANs** column: `Access 10 (USERS)`, `Trunk 10,20,30-32 · native 1 (default)`, or `Trunk all VLANs`.
+- **In NerdGram**: each interface NerdPoll sends carries `switchportMode`, `accessVlan`, `trunkVlans` (left out for all VLANs), and `nativeVlan`, and the document carries one `vlans` list of IDs and names. NerdGram writes the VLAN line of a link's label from these, so NerdPoll does not put VLANs in its own labels. Where two switches give one VLAN ID different names, the name from the device that sorts first by name is sent.
+
+A port-channel's VLANs are the port-channel's own; on a switch that reports them only on the members, each member has them. NerdPoll does not group devices by VLAN: that is a later step.
 
 ## Vendor and platform
 

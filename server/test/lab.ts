@@ -43,6 +43,13 @@ const add = (ip: string, spec: Omit<Spec, "community">) => (agents[ip] = synthet
 const IOSXE = (version: string) => `Cisco IOS Software, Catalyst L3 Switch Software (CAT9K_IOSXE), IOS-XE Software, Version ${version}`;
 const EOS = "Arista Networks EOS version 4.30.1F running on an Arista Networks DCS-7050SX3-48YC8";
 
+const HQ_VLANS = [
+  { id: 1, name: "default" },
+  { id: 10, name: "USERS" },
+  { id: 20, name: "VOICE" },
+  { id: 100, name: "MGMT" },
+];
+
 // HQ: a core, two distribution switches, two access switches, a firewall, and a UPS.
 add("192.0.2.1", {
   sysName: "core1.example.com", sysObjectId: "1.3.6.1.4.1.9.1.2494", sysDescr: IOSXE("17.9.4a"), model: "C9500-48Y4C", serial: "LAB0000A001",
@@ -74,6 +81,14 @@ for (const n of [1, 2]) {
       { ifIndex: 999001, name: "Management1", ip: `192.0.2.1${n}` },
     ],
     bundles: [{ ifIndex: 1002000, members: [47, 48], via: n === 1 ? "lag" : "stack" }],
+    // VLANs in Q-BRIDGE-MIB: the port-channel tags every VLAN; Ethernet1 tags the three the access switch uses and sends default untagged.
+    vlans: {
+      list: HQ_VLANS,
+      ports: [
+        { ifIndex: 1002000 },
+        { ifIndex: 1, trunk: [10, 20, 100], native: 1 },
+      ],
+    },
     lldp: [
       { localPort: 49001, remoteName: "core1.example.com", remotePort: `TenGigabitEthernet1/0/${n}`, remoteIp: "192.0.2.1" },
       { localPort: 1, remoteName: `access${n}.example.com`, remotePort: "GigabitEthernet1/1/1", remoteIp: `192.0.2.2${n}` },
@@ -85,8 +100,18 @@ for (const n of [1, 2]) {
     sysName: `access${n}.example.com`, sysObjectId: "1.3.6.1.4.1.9.1.2588", sysDescr: IOSXE("17.6.5"), model: "C9300-48P", serial: `LAB0000C00${n}`,
     interfaces: [
       { ifIndex: 1, name: "GigabitEthernet1/1/1" },
+      { ifIndex: 5, name: "GigabitEthernet1/0/5" },
       { ifIndex: 100, name: "Vlan100", ip: `192.0.2.2${n}` },
     ],
+    // VLANs in CISCO-VTP-MIB and CISCO-VLAN-MEMBERSHIP-MIB, as a Catalyst reports them.
+    vlans: {
+      mib: "cisco",
+      list: [...HQ_VLANS, { id: 1002, name: "fddi-default" }],
+      ports: [
+        { ifIndex: 1, trunk: [10, 20, 100], native: 1 },
+        { ifIndex: 5, access: 10 },
+      ],
+    },
     lldp: [{ localPort: 1, remoteName: `dist${n}.example.com`, remotePort: "Ethernet1", remoteIp: `192.0.2.1${n}` }],
   });
 }
@@ -227,11 +252,14 @@ const SSH_DEVICES: Record<string, { hostKey: string; outputs: Record<string, str
       "show version": "Hostname: wan-sw3\nModel: ex4300-48p\nJunos: 21.4R3-S5\nJUNOS OS Kernel 64-bit  [20230315.0b3fd7e_builder_stable_12_214]",
       "show chassis hardware": "Hardware inventory:\nItem             Version  Part number  Serial number     Description\nChassis                                LAB0000G008      EX4300-48P",
       "show interfaces terse":
-        "Interface               Admin Link Proto    Local                 Remote\nge-0/0/46               up    up\nge-0/0/46.0             up    up   inet     203.0.113.209/30\nge-0/0/47               up    up\nge-0/0/47.0             up    up   eth-switch\nirb                     up    up\nirb.0                   up    up   inet     198.51.100.83/28",
+        "Interface               Admin Link Proto    Local                 Remote\nge-0/0/1                up    up\nge-0/0/1.0              up    up   eth-switch\nge-0/0/46               up    up\nge-0/0/46.0             up    up   inet     203.0.113.209/30\nge-0/0/47               up    up\nge-0/0/47.0             up    up   eth-switch\nirb                     up    up\nirb.0                   up    up   inet     198.51.100.83/28",
       "show lldp neighbors": "Local Interface    Parent Interface    Chassis Id          Port info          System Name\nge-0/0/47          -                   02:00:00:00:51:02   Ethernet2          wan-sw2.example.com\n",
       "show ospf neighbor": "",
       // A BGP session in the routing instance GUEST, to a router NerdPoll does not poll.
       "show route instance detail": "master:\n  Type: forwarding        State: Active\nGUEST:\n  Type: virtual-router    State: Active\n  Interfaces:\n    ge-0/0/46.0\n  Tables:\n    GUEST.inet.0           : 3 routes (3 active, 0 holddown, 0 hidden)",
+      // VLANs: ge-0/0/1 is an access port in SERVERS; the uplink to wan-sw2 tags SERVERS and sends default untagged.
+      "show vlans extensive":
+        "Routing instance: default-switch\n  VLAN Name: SERVERS                        State: Active\n  Tag: 80\n  Interfaces:\n    ge-0/0/1.0*,untagged,access\n    ge-0/0/47.0*,tagged,trunk\n\nRouting instance: default-switch\n  VLAN Name: default                        State: Active\n  Tag: 1\n  Interfaces:\n    ge-0/0/47.0*,untagged,trunk",
       "show bgp summary":
         "Groups: 1 Peers: 1 Down peers: 0\nPeer                     AS      InPkt     OutPkt    OutQ   Flaps Last Up/Dwn State|#Active/Received/Accepted/Damped...\n203.0.113.210         64999         10         12       0       0        4:01 Establ\n  GUEST.inet.0: 2/2/2/0",
     },

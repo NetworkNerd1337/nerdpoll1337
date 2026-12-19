@@ -414,4 +414,24 @@ ALTER TABLE interfaces ADD COLUMN member_of TEXT NOT NULL DEFAULT '';
 ALTER TABLE routing_peers ADD COLUMN vrf TEXT NOT NULL DEFAULT '';
 `,
   },
+  {
+    id: 9,
+    name: "VLANs",
+    sql: `
+-- The VLANs a polled switch has, with their names.
+CREATE TABLE vlans (
+  id INTEGER PRIMARY KEY,
+  device_id INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+  vlan_id INTEGER NOT NULL CHECK (vlan_id BETWEEN 1 AND 4094),
+  name TEXT NOT NULL DEFAULT '',
+  UNIQUE (device_id, vlan_id)
+);
+-- Each switch port's VLANs: 'access' with access_vlan, or 'trunk' with native_vlan and
+-- trunk_vlans (a list such as 10,20,30-32; NULL is every VLAN). '' is a routed port or unknown.
+ALTER TABLE interfaces ADD COLUMN switchport_mode TEXT NOT NULL DEFAULT '' CHECK (switchport_mode IN ('', 'access', 'trunk'));
+ALTER TABLE interfaces ADD COLUMN access_vlan INTEGER;
+ALTER TABLE interfaces ADD COLUMN native_vlan INTEGER;
+ALTER TABLE interfaces ADD COLUMN trunk_vlans TEXT;
+`,
+  },
 ];

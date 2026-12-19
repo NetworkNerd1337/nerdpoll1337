@@ -104,6 +104,10 @@ function port(owner: DeviceRow, name: string, addresses: string[]): InterfaceRow
     ipv6: JSON.stringify(parsed.filter((entry) => entry.address.includes(":"))),
     vrf: "",
     member_of: "",
+    switchport_mode: "",
+    access_vlan: null,
+    native_vlan: null,
+    trunk_vlans: null,
   };
 }
 function cloudLink(owner: DeviceRow, local: string, fields: Partial<DeclaredLinkRow>): DeclaredLinkRow {

@@ -7,6 +7,7 @@ import { regionErrors } from "./cloud/aws/regions.js";
 import { subscriptionErrors } from "./cloud/azure/subscriptions.js";
 import { projectErrors } from "./cloud/gcp/projects.js";
 import { addressListErrors, parseTargets } from "./discovery/targets.js";
+import { storedSwitchport } from "./discovery/vlans.js";
 import { httpFail, parseWith, route } from "./http.js";
 import type { NetworkInput } from "./networks/store.js";
 import { SettingsSchema } from "./settings/store.js";
@@ -292,7 +293,9 @@ export function deviceRoutes(ctx: AppContext): Router {
           ipv6: JSON.parse(item.ipv6 || "[]") as { address: string; prefix: number }[],
           vrf: item.vrf ?? "",
           memberOf: item.member_of ?? "",
+          switchport: storedSwitchport(item),
         })),
+        vlans: detail.vlans.map((item) => ({ id: item.vlan_id, name: item.name })),
         neighbors: detail.neighbors.map((item) => ({
           protocol: item.protocol,
           source: item.source,

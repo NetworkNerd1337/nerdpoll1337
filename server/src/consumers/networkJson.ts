@@ -1,6 +1,7 @@
 import { addressesOf, canonicalInterface, deriveLinks, shortName } from "../devices/links.js";
 import type { NetworkData } from "../devices/store.js";
 import { ipFamily, isLocalOnly } from "../discovery/ip.js";
+import { mergeVlans, storedSwitchport } from "../discovery/vlans.js";
 
 export { canonicalInterface, shortName } from "../devices/links.js";
 
@@ -16,6 +17,8 @@ export type NetworkJson = {
   devices: NetworkDevice[];
   interfaces: NetworkInterface[];
   links: NetworkLink[];
+  /** Each VLAN id once, named by the first device in name order that names it. Omitted when no switch reported VLANs. */
+  vlans?: { id: number; name?: string }[];
 };
 
 type Address = { address: string; prefix: number };
@@ -31,6 +34,11 @@ type NetworkInterface = {
   ipv6?: Address[];
   /** The routing domain: for a cloud network, the VPC's name. */
   vrf?: string;
+  /** NerdGram writes a link's VLAN line from these. trunkVlans is omitted on a trunk that carries every VLAN. */
+  switchportMode?: "access" | "trunk";
+  accessVlan?: number;
+  trunkVlans?: number[];
+  nativeVlan?: number;
 };
 /** label is written on the edge; inferred draws it dashed. */
 type NetworkLink = { a: { device: string; interface: string }; b: { device: string; interface: string }; label?: string; inferred?: boolean };
@@ -128,8 +136,21 @@ export function buildNetworkJson(
     if (ipv4.length > 0) entry.ipv4 = ipv4;
     if (ipv6.length > 0) entry.ipv6 = ipv6;
     if (item.vrf) entry.vrf = item.vrf;
+    const switchport = storedSwitchport(item);
+    if (switchport) {
+      entry.switchportMode = switchport.mode;
+      if (switchport.accessVlan !== null) entry.accessVlan = switchport.accessVlan;
+      if (switchport.trunkVlans !== null) entry.trunkVlans = switchport.trunkVlans;
+      if (switchport.nativeVlan !== null) entry.nativeVlan = switchport.nativeVlan;
+    }
     interfaces.push(entry);
   }
 
-  return { schemaVersion: 1, format: "network", devices, interfaces, links };
+  const json: NetworkJson = { schemaVersion: 1, format: "network", devices, interfaces, links };
+  // Devices in the order they are listed (by name): where two switches name one VLAN id differently, the first one's name is sent.
+  const order = new Map(full.devices.map((row, index) => [row.id, index]));
+  const rows = (full.vlans ?? []).filter((row) => order.has(row.device_id)).sort((a, b) => order.get(a.device_id)! - order.get(b.device_id)! || a.vlan_id - b.vlan_id);
+  const vlans = mergeVlans(rows.map((row) => ({ id: row.vlan_id, name: row.name })));
+  if (vlans.length > 0) json.vlans = vlans.map(({ id, name }) => (name ? { id, name } : { id }));
+  return json;
 }

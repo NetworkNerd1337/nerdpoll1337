@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { query } from "../src/lib/api";
 import { resolveTheme } from "../src/lib/appearance";
-import { every, initials, relativeTime, speed } from "../src/lib/format";
+import { carriesVlan, every, initials, relativeTime, speed, switchportText, vlanList } from "../src/lib/format";
 import { qrDataUrl } from "../src/lib/qr";
 
 describe("format helpers", () => {
@@ -23,6 +23,31 @@ describe("format helpers", () => {
     expect(speed(null)).toBe("—");
     expect(initials("Jane", "Doe", "jdoe")).toBe("JD");
     expect(initials("", "", "admin")).toBe("AD");
+  });
+});
+
+describe("VLAN text", () => {
+  const names = new Map([
+    [10, "USERS"],
+    [99, "NATIVE"],
+  ]);
+  it("writes VLAN lists and switch ports the way a switch prints them", () => {
+    expect(vlanList([40, 10, 20, 31, 30, 32, 10])).toBe("10,20,30-32,40");
+    expect(switchportText(null)).toBe("—");
+    expect(switchportText({ mode: "access", accessVlan: 10, nativeVlan: null, trunkVlans: null }, names)).toBe("Access 10 (USERS)");
+    expect(switchportText({ mode: "access", accessVlan: 20, nativeVlan: null, trunkVlans: null }, names)).toBe("Access 20");
+    expect(switchportText({ mode: "trunk", accessVlan: null, nativeVlan: 99, trunkVlans: [10, 20, 21, 22] }, names)).toBe("Trunk 10,20-22 · native 99 (NATIVE)");
+    expect(switchportText({ mode: "trunk", accessVlan: null, nativeVlan: null, trunkVlans: null })).toBe("Trunk all VLANs");
+    expect(switchportText({ mode: "trunk", accessVlan: null, nativeVlan: 1, trunkVlans: [] })).toBe("Trunk no VLANs · native 1");
+  });
+
+  it("knows which VLANs a port carries", () => {
+    expect(carriesVlan({ mode: "access", accessVlan: 10, nativeVlan: null, trunkVlans: null }, 10)).toBe(true);
+    expect(carriesVlan({ mode: "access", accessVlan: 10, nativeVlan: null, trunkVlans: null }, 20)).toBe(false);
+    expect(carriesVlan({ mode: "trunk", accessVlan: null, nativeVlan: 1, trunkVlans: [10] }, 1)).toBe(true);
+    expect(carriesVlan({ mode: "trunk", accessVlan: null, nativeVlan: 1, trunkVlans: [10] }, 20)).toBe(false);
+    expect(carriesVlan({ mode: "trunk", accessVlan: null, nativeVlan: null, trunkVlans: null }, 4094)).toBe(true);
+    expect(carriesVlan(null, 1)).toBe(false);
   });
 });
 
