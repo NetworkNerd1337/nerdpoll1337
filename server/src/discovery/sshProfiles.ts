@@ -12,6 +12,7 @@ import {
   parseJunosTerse,
   parseNxosVrfInterface,
   parseOspfNeighbors,
+  parseOspfv3Neighbors,
   parseShowInterfaces,
   parseVersion,
   parseVpnInstance,
@@ -41,6 +42,9 @@ export type SshProfile = {
   arp: string | null;
   ospf: string | null;
   bgp: string | null;
+  /** OSPFv3 neighbors, and the IPv6 BGP summary where the IPv4 one does not list IPv6 sessions. */
+  ospfv3: string | null;
+  bgpv6: string | null;
   /** The command that lists port-channel (LAG) members. */
   bundles: { command: string; parse: (text: string) => BundleMember[] } | null;
   /** The command that lists the interfaces in each VRF. */
@@ -65,6 +69,8 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     arp: "show ip arp",
     ospf: "show ip ospf neighbor",
     bgp: "show ip bgp summary",
+    ospfv3: "show ipv6 ospf neighbor",
+    bgpv6: "show bgp ipv6 unicast summary",
     bundles: { command: "show etherchannel summary", parse: parseEtherchannelSummary },
     vrfs: { command: "show ip vrf interfaces", parse: parseIosVrfInterfaces },
     vlans: ciscoVlans("show interfaces trunk"),
@@ -78,6 +84,8 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     arp: "show ip arp",
     ospf: "show ip ospf neighbors",
     bgp: "show ip bgp summary vrf all",
+    ospfv3: "show ospfv3 neighbors vrf all",
+    bgpv6: "show bgp ipv6 unicast summary vrf all",
     bundles: { command: "show port-channel summary", parse: parseEtherchannelSummary },
     vrfs: { command: "show vrf interface", parse: parseNxosVrfInterface },
     vlans: ciscoVlans("show interface trunk"),
@@ -91,6 +99,8 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     arp: "show ip arp",
     ospf: "show ip ospf neighbor",
     bgp: "show ip bgp summary vrf all",
+    ospfv3: "show ipv6 ospf neighbor",
+    bgpv6: "show ipv6 bgp summary vrf all",
     bundles: { command: "show port-channel", parse: parseEosPortChannel },
     vrfs: { command: "show vrf", parse: parseVrfTable },
     vlans: ciscoVlans("show interfaces trunk"),
@@ -104,6 +114,8 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     arp: "show arp no-resolve",
     ospf: "show ospf neighbor",
     bgp: "show bgp summary",
+    ospfv3: "show ospf3 neighbor",
+    bgpv6: null,
     bundles: { command: "show lacp interfaces", parse: parseJunosLacp },
     vrfs: { command: "show route instance detail", parse: parseJunosInstances },
     vlans: { commands: ["show vlans extensive"], parse: ([text]: string[]) => parseJunosVlans(text ?? "") },
@@ -117,6 +129,8 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     arp: "display arp",
     ospf: null,
     bgp: null,
+    ospfv3: null,
+    bgpv6: null,
     bundles: { command: "display eth-trunk", parse: parseEthTrunk },
     vrfs: { command: "display ip vpn-instance verbose", parse: parseVpnInstance },
     vlans: { commands: ["display vlan"], parse: ([text]: string[]) => parseDisplayVlan(text ?? "") },
@@ -130,6 +144,8 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     arp: "display arp",
     ospf: null,
     bgp: null,
+    ospfv3: null,
+    bgpv6: null,
     bundles: null,
     vrfs: null,
     vlans: null,
@@ -144,6 +160,8 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     arp: null,
     ospf: null,
     bgp: null,
+    ospfv3: null,
+    bgpv6: null,
     bundles: null,
     vrfs: null,
     vlans: null,
@@ -179,6 +197,8 @@ export function pollCommands(profile: SshProfile, options: { arp: boolean }): st
     ...(options.arp && profile.arp ? [profile.arp] : []),
     ...(profile.ospf ? [profile.ospf] : []),
     ...(profile.bgp ? [profile.bgp] : []),
+    ...(profile.ospfv3 ? [profile.ospfv3] : []),
+    ...(profile.bgpv6 ? [profile.bgpv6] : []),
     ...(profile.bundles ? [profile.bundles.command] : []),
     ...(profile.vrfs ? [profile.vrfs.command] : []),
     ...(profile.vlans ? profile.vlans.commands : []),
@@ -256,6 +276,8 @@ export function snapshotFromSsh(ip: string, profile: SshProfile, versionText: st
   const routingPeers = placePeers(interfaces, [
     ...(profile.ospf ? parseOspfNeighbors(outputs[profile.ospf] ?? "") : []),
     ...(profile.bgp ? parseBgpSummary(outputs[profile.bgp] ?? "") : []),
+    ...(profile.ospfv3 ? parseOspfv3Neighbors(outputs[profile.ospfv3] ?? "") : []),
+    ...(profile.bgpv6 ? parseBgpSummary(outputs[profile.bgpv6] ?? "") : []),
   ]);
   const descr = versionText
     .replace(/\r/g, "")

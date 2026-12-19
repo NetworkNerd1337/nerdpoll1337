@@ -6,8 +6,9 @@ import { isVlanId, mergeVlans, normalizeVlanList, setBits, type Switchport, type
  * What one SNMP poll learns about a device. Standard MIBs only, so it works
  * on any vendor: SNMPv2-MIB system group, IF-MIB, IP-MIB (ipAddrTable for
  * IPv4, ipAddressTable for IPv6, ipNetToMediaTable for ARP), LLDP-MIB,
- * CISCO-CDP-MIB, ENTITY-MIB for the model and serial number, BGP4-MIB
- * and OSPF-MIB for routing neighbors, IF-MIB ifStackTable and
+ * CISCO-CDP-MIB, ENTITY-MIB for the model and serial number, BGP4-MIB,
+ * OSPF-MIB, and OSPFV3-MIB for routing neighbors, with CISCO-BGP4-MIB,
+ * BGP4-V2-MIB-JUNIPER, and ARISTA-BGP4V2-MIB for IPv6 BGP sessions, IF-MIB ifStackTable and
  * IEEE8023-LAG-MIB for the members of port-channels, MPLS-L3VPN-STD-MIB
  * for the VRF of each interface, and Q-BRIDGE-MIB for VLANs, with
  * CISCO-VTP-MIB and CISCO-VLAN-MEMBERSHIP-MIB on Cisco switches that do not
@@ -70,6 +71,30 @@ export const OID = {
   ospfNbrIpAddr: "1.3.6.1.2.1.14.10.1.1",
   ospfNbrRtrId: "1.3.6.1.2.1.14.10.1.3",
   ospfNbrState: "1.3.6.1.2.1.14.10.1.6",
+  /** The device's own router IDs: OSPF-MIB, OSPFV3-MIB (an Unsigned32), and BGP4-MIB. */
+  ospfRouterId: "1.3.6.1.2.1.14.1.1.0",
+  ospfv3RouterId: "1.3.6.1.2.1.191.1.1.1.0",
+  bgpIdentifier: "1.3.6.1.2.1.15.4.0",
+  /** OSPFV3-MIB (RFC 5643) ospfv3NbrTable, index ifIndex.ifInstId.rtrId: the neighbor's (usually link-local) address and state. */
+  ospfv3NbrAddress: "1.3.6.1.2.1.191.1.9.1.5",
+  ospfv3NbrState: "1.3.6.1.2.1.191.1.9.1.8",
+  /** CISCO-BGP4-MIB cbgpPeer2Table, index type.length.remote-address: IPv4 and IPv6 sessions. */
+  cbgpPeer2State: "1.3.6.1.4.1.9.9.187.1.2.5.1.3",
+  cbgpPeer2LocalAddr: "1.3.6.1.4.1.9.9.187.1.2.5.1.6",
+  cbgpPeer2LocalIdentifier: "1.3.6.1.4.1.9.9.187.1.2.5.1.9",
+  cbgpPeer2RemoteAs: "1.3.6.1.4.1.9.9.187.1.2.5.1.11",
+  cbgpPeer2RemoteIdentifier: "1.3.6.1.4.1.9.9.187.1.2.5.1.12",
+  /** BGP4-V2-MIB-JUNIPER jnxBgpM2PeerTable, index instance.type.length.local-address.type.length.remote-address. */
+  jnxBgpM2PeerIdentifier: "1.3.6.1.4.1.2636.5.1.1.2.1.1.1.1",
+  jnxBgpM2PeerState: "1.3.6.1.4.1.2636.5.1.1.2.1.1.1.2",
+  jnxBgpM2PeerLocalAddr: "1.3.6.1.4.1.2636.5.1.1.2.1.1.1.7",
+  jnxBgpM2PeerRemoteAs: "1.3.6.1.4.1.2636.5.1.1.2.1.1.1.13",
+  /** ARISTA-BGP4V2-MIB aristaBgp4V2PeerTable, index instance.type.length.remote-address. */
+  aristaBgp4V2PeerLocalAddr: "1.3.6.1.4.1.30065.4.1.1.2.1.3",
+  aristaBgp4V2PeerLocalIdentifier: "1.3.6.1.4.1.30065.4.1.1.2.1.8",
+  aristaBgp4V2PeerRemoteAs: "1.3.6.1.4.1.30065.4.1.1.2.1.10",
+  aristaBgp4V2PeerRemoteIdentifier: "1.3.6.1.4.1.30065.4.1.1.2.1.11",
+  aristaBgp4V2PeerState: "1.3.6.1.4.1.30065.4.1.1.2.1.13",
   lldpLocPortId: "1.0.8802.1.1.2.1.3.7.1.3",
   lldpLocPortDesc: "1.0.8802.1.1.2.1.3.7.1.4",
   lldpRemChassisIdSubtype: "1.0.8802.1.1.2.1.4.1.1.4",
@@ -138,6 +163,8 @@ export type RoutingPeerSnapshot = {
   remoteAddress: string;
   /** BGP identifier or OSPF router ID. */
   remoteId: string;
+  /** The device's own BGP identifier or OSPF router ID for this session, or empty when the source does not say. */
+  localId?: string;
   remoteAs: number | null;
   /** The protocol's own word for the state: Established, Active, Full, 2-Way, … */
   state: string;
@@ -585,13 +612,150 @@ export function interfaceFacing(interfaces: InterfaceSnapshot[], address: string
   return (vrf === undefined ? undefined : facing.find((item) => (item.vrf ?? "") === vrf)) ?? facing[0];
 }
 
+/** An Unsigned32 router ID (OSPFv3 writes it as a number) as a dotted quad, or "" for none. */
+export function dottedId(value: number | null): string {
+  if (value === null || !Number.isInteger(value) || value <= 0 || value > 0xffffffff) return "";
+  return [value >>> 24, (value >>> 16) & 255, (value >>> 8) & 255, value & 255].join(".");
+}
+
 /**
- * BGP4-MIB bgpPeerTable and OSPF-MIB ospfNbrTable. Agents without them answer
- * with nothing. Both describe the default routing table only, so these peers
- * have no VRF, and the interface facing them is looked for there first.
+ * An InetAddressType and InetAddress in a table index (type, length, then the
+ * bytes), starting at arc `at`. The address is "" for a type NerdPoll does not
+ * read (a zoned address); next is where the index goes on.
+ */
+export function inetFromIndex(parts: number[], at: number): { address: string; next: number } | null {
+  const length = parts[at + 1];
+  if (length === undefined || !Number.isInteger(length) || length < 0 || parts.length < at + 2 + length) return null;
+  const bytes = parts.slice(at + 2, at + 2 + length);
+  if (bytes.some((byte) => !Number.isInteger(byte) || byte < 0 || byte > 255)) return null;
+  const address = length === 4 ? bytes.join(".") : length === 16 ? bytesToIpv6(bytes) : "";
+  return { address, next: at + 2 + length };
+}
+
+/** An address column, with the unspecified address as "". */
+function addressValue(value: SnmpVarbind["value"] | undefined): string {
+  const address = asIp(value ?? null);
+  return address === "0.0.0.0" || address === "::" ? "" : address;
+}
+
+/** A router ID column, with 0.0.0.0 as "". */
+function idValue(value: SnmpVarbind["value"] | undefined): string {
+  const id = asIp(value ?? null);
+  return id === "0.0.0.0" ? "" : id;
+}
+
+type VendorBgpTable = {
+  mib: string;
+  state: string;
+  localAddr: string;
+  localId: string | null;
+  remoteAs: string;
+  remoteId: string;
+  /** The routing instance and the peer's address from a row's index. */
+  key: (parts: number[]) => { instance: number; remote: string } | null;
+};
+
+/**
+ * The vendors' BGP peer tables, which carry IPv6 sessions BGP4-MIB cannot.
+ * The Juniper and Arista tables index every routing instance by number with no
+ * name: NerdPoll reads the lowest one, the default (master) instance.
+ */
+const VENDOR_BGP: VendorBgpTable[] = [
+  {
+    mib: "CISCO-BGP4-MIB",
+    state: OID.cbgpPeer2State,
+    localAddr: OID.cbgpPeer2LocalAddr,
+    localId: OID.cbgpPeer2LocalIdentifier,
+    remoteAs: OID.cbgpPeer2RemoteAs,
+    remoteId: OID.cbgpPeer2RemoteIdentifier,
+    key: (parts) => {
+      const remote = inetFromIndex(parts, 0);
+      return remote && remote.next === parts.length ? { instance: 0, remote: remote.address } : null;
+    },
+  },
+  {
+    mib: "BGP4-V2-MIB-JUNIPER",
+    state: OID.jnxBgpM2PeerState,
+    localAddr: OID.jnxBgpM2PeerLocalAddr,
+    localId: null,
+    remoteAs: OID.jnxBgpM2PeerRemoteAs,
+    remoteId: OID.jnxBgpM2PeerIdentifier,
+    key: (parts) => {
+      const local = inetFromIndex(parts, 1);
+      const remote = local ? inetFromIndex(parts, local.next) : null;
+      return remote && remote.next === parts.length ? { instance: parts[0]!, remote: remote.address } : null;
+    },
+  },
+  {
+    mib: "ARISTA-BGP4V2-MIB",
+    state: OID.aristaBgp4V2PeerState,
+    localAddr: OID.aristaBgp4V2PeerLocalAddr,
+    localId: OID.aristaBgp4V2PeerLocalIdentifier,
+    remoteAs: OID.aristaBgp4V2PeerRemoteAs,
+    remoteId: OID.aristaBgp4V2PeerRemoteIdentifier,
+    key: (parts) => {
+      const remote = inetFromIndex(parts, 1);
+      return remote && remote.next === parts.length ? { instance: parts[0]!, remote: remote.address } : null;
+    },
+  },
+];
+
+/** The device's own router IDs. An agent without the object answers with nothing. */
+async function collectRouterIds(client: SnmpClient): Promise<{ ospf: string; ospfv3: string; bgp: string }> {
+  try {
+    const [ospf, ospfv3, bgp] = await client.get([OID.ospfRouterId, OID.ospfv3RouterId, OID.bgpIdentifier]);
+    return { ospf: idValue(ospf), ospfv3: dottedId(asNumber(ospfv3 ?? null)), bgp: idValue(bgp) };
+  } catch (error) {
+    if (error instanceof SnmpTimeoutError) return { ospf: "", ospfv3: "", bgp: "" };
+    throw error;
+  }
+}
+
+/** The sessions in one vendor's BGP peer table, or none when the agent does not have it. */
+async function collectVendorBgp(client: SnmpClient, table: VendorBgpTable, interfaces: InterfaceSnapshot[], bgpId: string): Promise<RoutingPeerSnapshot[]> {
+  const states = await walkColumn(client, table.state, 2000);
+  if (states.size === 0) return [];
+  const [localAddr, localId, remoteAs, remoteId] = await Promise.all([
+    walkColumn(client, table.localAddr, 2000),
+    table.localId ? walkColumn(client, table.localId, 2000) : Promise.resolve(new Map<string, SnmpVarbind["value"]>()),
+    walkColumn(client, table.remoteAs, 2000),
+    walkColumn(client, table.remoteId, 2000),
+  ]);
+  const rows = [...states].flatMap(([index, value]) => {
+    const key = table.key(index.split(".").map(Number));
+    return key?.remote ? [{ index, value, ...key }] : [];
+  });
+  const lowest = Math.min(...rows.map((row) => row.instance));
+  return rows
+    .filter((row) => row.instance === lowest)
+    .map((row) => {
+      const state = asNumber(row.value) ?? 0;
+      return {
+        protocol: "bgp" as const,
+        source: "snmp" as const,
+        localInterface: interfaceFacing(interfaces, row.remote, "")?.name ?? "",
+        localAddress: addressValue(localAddr.get(row.index)),
+        remoteAddress: row.remote,
+        remoteId: idValue(remoteId.get(row.index)),
+        localId: idValue(localId.get(row.index)) || bgpId,
+        remoteAs: asNumber(remoteAs.get(row.index) ?? null),
+        state: BGP_STATES[state] ?? String(state),
+        up: state === 6,
+        vrf: "",
+      };
+    });
+}
+
+/**
+ * BGP4-MIB bgpPeerTable, OSPF-MIB ospfNbrTable, OSPFV3-MIB ospfv3NbrTable,
+ * and the vendors' BGP peer tables for IPv6 sessions. Agents without them
+ * answer with nothing. A session a vendor table and BGP4-MIB both list is
+ * taken from the vendor table. All describe the default routing table only,
+ * so these peers have no VRF, and the interface facing them is looked for
+ * there first.
  */
 export async function collectRoutingPeers(client: SnmpClient, interfaces: InterfaceSnapshot[]): Promise<RoutingPeerSnapshot[]> {
-  const [bgpState, bgpRemote, bgpLocal, bgpAs, bgpId, ospfAddr, ospfId, ospfState] = await Promise.all([
+  const [bgpState, bgpRemote, bgpLocal, bgpAs, bgpId, ospfAddr, ospfId, ospfState, v3Address, v3State, ids] = await Promise.all([
     walkColumn(client, OID.bgpPeerState, 2000),
     walkColumn(client, OID.bgpPeerRemoteAddr, 2000),
     walkColumn(client, OID.bgpPeerLocalAddr, 2000),
@@ -600,25 +764,32 @@ export async function collectRoutingPeers(client: SnmpClient, interfaces: Interf
     walkColumn(client, OID.ospfNbrIpAddr, 2000),
     walkColumn(client, OID.ospfNbrRtrId, 2000),
     walkColumn(client, OID.ospfNbrState, 2000),
+    walkColumn(client, OID.ospfv3NbrAddress, 2000),
+    walkColumn(client, OID.ospfv3NbrState, 2000),
+    collectRouterIds(client),
   ]);
+  const vendor = (await Promise.all(VENDOR_BGP.map((table) => collectVendorBgp(client, table, interfaces, ids.bgp)))).flat();
+  const vendorAddresses = new Set(vendor.map((peer) => peer.remoteAddress.toLowerCase()));
   const peers: RoutingPeerSnapshot[] = [];
   for (const [index, stateValue] of bgpState) {
     const state = asNumber(stateValue) ?? 0;
     const remoteAddress = asIp(bgpRemote.get(index) ?? null) || index;
-    const localAddress = asIp(bgpLocal.get(index) ?? null);
+    if (vendorAddresses.has(remoteAddress.toLowerCase())) continue;
     peers.push({
       protocol: "bgp",
       source: "snmp",
       localInterface: interfaceFacing(interfaces, remoteAddress, "")?.name ?? "",
-      localAddress: localAddress === "0.0.0.0" ? "" : localAddress,
+      localAddress: addressValue(bgpLocal.get(index)),
       remoteAddress,
-      remoteId: asIp(bgpId.get(index) ?? null).replace(/^0\.0\.0\.0$/, ""),
+      remoteId: idValue(bgpId.get(index)),
+      localId: ids.bgp,
       remoteAs: asNumber(bgpAs.get(index) ?? null),
       state: BGP_STATES[state] ?? String(state),
       up: state === 6,
       vrf: "",
     });
   }
+  peers.push(...vendor);
   for (const [index, stateValue] of ospfState) {
     const state = asNumber(stateValue) ?? 0;
     const remoteAddress = asIp(ospfAddr.get(index) ?? null) || index.split(".").slice(0, 4).join(".");
@@ -629,6 +800,28 @@ export async function collectRoutingPeers(client: SnmpClient, interfaces: Interf
       localAddress: "",
       remoteAddress,
       remoteId: asIp(ospfId.get(index) ?? null),
+      localId: ids.ospf,
+      remoteAs: null,
+      state: OSPF_STATES[state] ?? String(state),
+      up: state === 8 || state === 4,
+      vrf: "",
+    });
+  }
+  // OSPFv3 neighbors are on the link by a link-local address: the interface comes from the index.
+  const byIfIndex = new Map(interfaces.map((item) => [item.ifIndex, item.name]));
+  for (const [index, stateValue] of v3State) {
+    const parts = index.split(".").map(Number);
+    if (parts.length !== 3) continue;
+    const state = asNumber(stateValue) ?? 0;
+    const remoteAddress = addressValue(v3Address.get(index));
+    peers.push({
+      protocol: "ospf",
+      source: "snmp",
+      localInterface: byIfIndex.get(parts[0]!) ?? (remoteAddress ? (interfaceFacing(interfaces, remoteAddress, "")?.name ?? "") : ""),
+      localAddress: "",
+      remoteAddress,
+      remoteId: dottedId(parts[2]!),
+      localId: ids.ospfv3,
       remoteAs: null,
       state: OSPF_STATES[state] ?? String(state),
       up: state === 8 || state === 4,

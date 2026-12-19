@@ -1,6 +1,6 @@
 // How far discovery reaches, in the lab's WAN: a switch that answers only SSH,
 // neighbors that report no address, IPv6, a name with two addresses, and
-// OSPF, BGP, and shared-subnet links.
+// OSPF, BGP, and shared-subnet links. 35-v6peers reads the IPv6 sessions this scan finds.
 import { api, ensureV2c, expect, test, waitForRun, type Api } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
@@ -70,7 +70,7 @@ test("C8 a switch that answers only SSH is polled with its vendor's commands and
   await page.waitForURL(/\/scans\/\d+$/);
   runId = Number(page.url().split("/").pop());
   const run = await waitForRun(api(page.request), runId, 80_000);
-  expect(run).toMatchObject({ status: "completed", devicesFound: 8 });
+  expect(run).toMatchObject({ status: "completed", devicesFound: 9 });
   await page.reload();
   await expect(page.locator("main")).toContainText("198.51.100.83: no SNMP answer; signed in over SSH with Lab SSH and read it with the Juniper Junos commands.");
 
@@ -115,11 +115,12 @@ test("C10 a name with two addresses is polled at the one that answers, and the c
 test("D9 a router's page lists its OSPF and BGP peers, and its OSPF, BGP, and shared-subnet links as inferred", async ({ page }) => {
   await devicePage(page, "wan-rtr1.example.com");
   const peers = section(page, "Routing peers (");
-  // OSPF to wan-rtr2, BGP to the ISP, and BGP inside its two IPsec tunnels.
-  await expect(peers.locator("tbody tr")).toHaveCount(4);
+  // OSPF to wan-rtr2, BGP to the ISP, BGP inside its two IPsec tunnels, and OSPFv3 to wan-rtr3 (row I2).
+  await expect(peers.locator("tbody tr")).toHaveCount(5);
   await expect(peers.locator("tr", { hasText: "203.0.113.45" })).toContainText("64500");
   await expect(peers.locator("tr", { hasText: "203.0.113.45" })).toContainText("Established");
-  await expect(peers.locator("tr", { hasText: "OSPF" })).toContainText("Full");
+  await expect(peers.locator("tr", { hasText: "198.51.100.70" })).toContainText("OSPF");
+  await expect(peers.locator("tr", { hasText: "198.51.100.70" })).toContainText("Full");
 
   const links = section(page, "Links (");
   await expect(links.locator("tr", { hasText: "wan-rtr2.example.com" })).toContainText("OSPF · inferred");

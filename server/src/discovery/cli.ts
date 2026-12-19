@@ -401,7 +401,7 @@ export function parseOspfNeighbors(text: string): RoutingPeerSnapshot[] {
     const stateToken = tokens.find((token) => OSPF_STATE.test(token));
     if (ips.length < 2 || !stateToken) continue;
     const [firstIp, secondIp] = ips as [string, string];
-    const iface = tokens.toReversed().find((token) => isIP(token) === 0 && /[A-Za-z]/.test(token) && /\d/.test(token) && !OSPF_STATE.test(token)) ?? "";
+    const iface = ospfInterface(tokens);
     const state = stateToken.split("/")[0]!;
     out.push({
       protocol: "ospf",
@@ -411,9 +411,67 @@ export function parseOspfNeighbors(text: string): RoutingPeerSnapshot[] {
       remoteAddress: addressFirst ? firstIp : secondIp,
       remoteId: addressFirst ? secondIp : firstIp,
       remoteAs: null,
-      state: state.toUpperCase() === "2WAY" ? "2-Way" : state[0]!.toUpperCase() + state.slice(1).toLowerCase(),
+      state: ospfStateWord(state),
       up: /^(FULL|2WAY|2-WAY)/i.test(state),
     });
+  }
+  return out;
+}
+
+/** The interface on an OSPF neighbor line: the last token with letters and digits that is not an address or a state. */
+function ospfInterface(tokens: string[]): string {
+  return tokens.toReversed().find((token) => isIP(token) === 0 && /[A-Za-z]/.test(token) && /\d/.test(token) && !OSPF_STATE.test(token)) ?? "";
+}
+
+/** FULL, 2WAY, or Init as OSPF-MIB words: Full, 2-Way, Init. */
+function ospfStateWord(state: string): string {
+  return /^2-?WAY$/i.test(state) ? "2-Way" : state[0]!.toUpperCase() + state.slice(1).toLowerCase();
+}
+
+/**
+ * OSPFv3 neighbors: Cisco IOS and Arista EOS `show ipv6 ospf neighbor`, NX-OS
+ * `show ospfv3 neighbors`, and Junos `show ospf3 neighbor`. A neighbor line
+ * starts with the neighbor's router ID. Its address is a link-local one that
+ * NX-OS and Junos print on the next line and IOS and EOS do not print at all,
+ * so the router ID is what the neighbor is known by. The process header gives
+ * the device's own router ID (IOS, EOS) and the VRF (NX-OS, EOS).
+ */
+export function parseOspfv3Neighbors(text: string): RoutingPeerSnapshot[] {
+  const out: RoutingPeerSnapshot[] = [];
+  let localId = "";
+  let vrf = "";
+  let last: RoutingPeerSnapshot | null = null;
+  for (const line of lines(text)) {
+    if (/Process|Routing|Router with/i.test(line) && !/^\s*\d+\.\d+\.\d+\.\d+\s/.test(line)) {
+      localId = /with ID \(?(\d+\.\d+\.\d+\.\d+)\)?/i.exec(line)?.[1] ?? localId;
+      const named = /\bVRF:?\s+(\S+)/i.exec(line)?.[1];
+      if (named) vrf = vrfName(named.replace(/["(),]/g, ""));
+      last = null;
+      continue;
+    }
+    const address = /Neighbor[- ]address:?\s+(\S+)/i.exec(line)?.[1];
+    if (address && last && isIP(address) !== 0) {
+      last.remoteAddress = canonicalIp(address);
+      continue;
+    }
+    const tokens = line.trim().split(/\s+/);
+    const stateToken = tokens.find((token) => OSPF_STATE.test(token));
+    if (isIP(tokens[0] ?? "") !== 4 || !stateToken) continue;
+    const state = stateToken.split("/")[0]!;
+    last = {
+      protocol: "ospf",
+      source: "ssh",
+      localInterface: ospfInterface(tokens.slice(1)),
+      localAddress: "",
+      remoteAddress: "",
+      remoteId: tokens[0]!,
+      localId,
+      remoteAs: null,
+      state: ospfStateWord(state),
+      up: /^(FULL|2WAY|2-WAY)/i.test(state),
+      vrf,
+    };
+    out.push(last);
   }
   return out;
 }
@@ -421,7 +479,8 @@ export function parseOspfNeighbors(text: string): RoutingPeerSnapshot[] {
 const BGP_STATE = /^(Established|Establ|Estab|Idle|Active|Connect|OpenSent|OpenConfirm)/i;
 
 /**
- * Cisco IOS, IOS-XE, NX-OS, and Arista EOS `show ip bgp summary`; Junos `show bgp summary`.
+ * Cisco IOS, IOS-XE, NX-OS, and Arista EOS `show ip bgp summary` and their IPv6
+ * summaries (`show bgp ipv6 unicast summary`, `show ipv6 bgp summary`); Junos `show bgp summary`.
  * A peer line starts with the peer's address. Cisco prints a prefix count
  * where Junos and EOS print the state, so a number in the last column means Established.
  */
@@ -430,13 +489,30 @@ export function parseBgpSummary(text: string): RoutingPeerSnapshot[] {
   /** The VRF a "vrf all" header names (NX-OS, EOS), or null where the output has none. */
   let vrf: string | null = null;
   let last: RoutingPeerSnapshot | null = null;
-  for (const line of lines(text)) {
-    const header = /BGP summary information for VRF ([^\s,]+)/i.exec(line);
+  /** The device's own BGP identifier: "BGP router identifier X, local AS number N" (IOS, NX-OS), "Router identifier X" (EOS). */
+  let localId = "";
+  /** IOS prints a long IPv6 address on a line of its own and the rest of the peer's line under it. */
+  let wrapped = "";
+  for (const raw of lines(text)) {
+    const header = /BGP summary information for VRF ([^\s,]+)/i.exec(raw);
     if (header) {
       vrf = vrfName(header[1]!);
       last = null;
+      wrapped = "";
       continue;
     }
+    const own = /router identifier (\d+\.\d+\.\d+\.\d+)/i.exec(raw);
+    if (own) {
+      localId = own[1]!;
+      continue;
+    }
+    const alone = raw.trim();
+    if (alone && !/\s/.test(alone) && isIP(alone) === 6) {
+      wrapped = alone;
+      continue;
+    }
+    const line = wrapped && /^\s/.test(raw) ? `${wrapped} ${alone}` : raw;
+    wrapped = "";
     // Junos lists each peer's tables under it: "  CUST-A.inet.0: 2/2/2/0" is the instance CUST-A.
     const table = /^\s+(\S+?)\.inet6?\.\d+:/.exec(line);
     if (table && last && !last.vrf) {
@@ -453,7 +529,7 @@ export function parseBgpSummary(text: string): RoutingPeerSnapshot[] {
     let state = stateToken ?? (ciscoStyle && lastNumeric ? "Established" : (tokens.at(-1) ?? ""));
     if (/^Estab/i.test(state)) state = "Established";
     const address = isIP(tokens[0]!) === 6 ? canonicalIp(tokens[0]!) : tokens[0]!;
-    last = { protocol: "bgp", source: "ssh", localInterface: "", localAddress: "", remoteAddress: address, remoteId: "", remoteAs: as, state, up: state === "Established", vrf: vrf ?? "" };
+    last = { protocol: "bgp", source: "ssh", localInterface: "", localAddress: "", remoteAddress: address, remoteId: "", localId, remoteAs: as, state, up: state === "Established", vrf: vrf ?? "" };
     out.push(last);
   }
   return out;

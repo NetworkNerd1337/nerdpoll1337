@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { query } from "../src/lib/api";
 import { resolveTheme } from "../src/lib/appearance";
-import { carriesVlan, every, initials, relativeTime, speed, switchportText, vlanList } from "../src/lib/format";
+import { carriesVlan, every, initials, isLinkLocal, peerProtocol, relativeTime, speed, switchportText, vlanList } from "../src/lib/format";
 import { qrDataUrl } from "../src/lib/qr";
 
 describe("format helpers", () => {
@@ -48,6 +48,19 @@ describe("VLAN text", () => {
     expect(carriesVlan({ mode: "trunk", accessVlan: null, nativeVlan: 1, trunkVlans: [10] }, 20)).toBe(false);
     expect(carriesVlan({ mode: "trunk", accessVlan: null, nativeVlan: null, trunkVlans: null }, 4094)).toBe(true);
     expect(carriesVlan(null, 1)).toBe(false);
+  });
+});
+
+describe("routing peer text", () => {
+  it("names OSPF over IPv4 OSPF, and OSPF over IPv6 or by router ID alone OSPFv3", () => {
+    expect(peerProtocol({ protocol: "ospf", remoteAddress: "198.51.100.70" })).toBe("OSPF");
+    expect(peerProtocol({ protocol: "ospf", remoteAddress: "fe80::67" })).toBe("OSPFv3");
+    expect(peerProtocol({ protocol: "ospf", remoteAddress: "" })).toBe("OSPFv3");
+    expect(peerProtocol({ protocol: "bgp", remoteAddress: "2001:db8::1" })).toBe("BGP");
+  });
+
+  it("tells a link-local address from a global one", () => {
+    expect([isLinkLocal("fe80::67"), isLinkLocal("FEBF::1"), isLinkLocal("fec0::1"), isLinkLocal("2001:db8::1"), isLinkLocal("")]).toEqual([true, true, false, false, false]);
   });
 });
 

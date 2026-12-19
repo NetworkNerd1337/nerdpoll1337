@@ -156,7 +156,8 @@ add(EDGE, {
   sysName: "edge1.example.com", sysObjectId: "1.3.6.1.4.1.9.1.1", sysDescr: "Cisco IOS Software, ISR4000 Software, Version 17.6.5", model: "ISR4331", serial: "LAB0000F001",
   interfaces: [{ ifIndex: 1, name: "GigabitEthernet0/0/0", ip: EDGE }],
 });
-// WAN: two routers with OSPF between them and BGP to an ISP, a firewall on a
+// WAN: two routers with OSPF between them and BGP to an ISP, a third reached
+// by IPv6 BGP and OSPFv3 over link-local addresses, a firewall on a
 // shared /30, switches that report no management address over LLDP (one is in
 // the router's ARP table, one is in DNS), an IPv6-only switch, a name with an
 // IPv4 address that does not answer and an IPv6 one that does, and a Junos
@@ -171,6 +172,8 @@ add("198.51.100.65", {
     { ifIndex: 4, name: "GigabitEthernet0/0/3" },
     { ifIndex: 5, name: "GigabitEthernet0/0/4" },
     { ifIndex: 6, name: "Vlan80", ip: "198.51.100.78", mask: "255.255.255.240" },
+    // OSPFv3 to wan-rtr3 over link-local addresses only: the routers know each other by router ID.
+    { ifIndex: 7, name: "GigabitEthernet0/0/5" },
     { ifIndex: 9, name: "Loopback0", ip: "198.51.100.65", mask: "255.255.255.255" },
     // IPsec tunnels from 203.0.113.46, the fake AWS account's customer gateway, with BGP inside each.
     { ifIndex: 11, name: "Tunnel1", ip: "169.254.11.2", mask: "255.255.255.252" },
@@ -182,6 +185,8 @@ add("198.51.100.65", {
   ],
   arp: [{ ifIndex: 6, ip: "198.51.100.81", mac: "02:00:00:00:51:01" }],
   ospf: [{ address: "198.51.100.70", routerId: "198.51.100.66" }],
+  ospfv3: [{ ifIndex: 7, routerId: "198.51.100.67", address: "fe80::67" }],
+  routerIds: { ospf: "198.51.100.65", ospfv3: "198.51.100.65", bgp: "198.51.100.65" },
   // 169.254.11.1 is AWS tunnel 1. 169.254.10.1 in AS 64512 is both AWS tunnel 2 and the GCP Cloud
   // Router's session over a tunnel from the same address: a match NerdPoll logs and does not draw.
   bgp: [
@@ -200,12 +205,30 @@ add("198.51.100.70", {
     // GUEST on wan-sw2 reuse 203.0.113.204/30. Only the GUEST pair is a link.
     { ifIndex: 3, name: "GigabitEthernet0/0/2", ip: "203.0.113.201", mask: "255.255.255.252", vrf: "GUEST" },
     { ifIndex: 4, name: "GigabitEthernet0/0/3", ip: "203.0.113.205", mask: "255.255.255.252", vrf: "LAB" },
+    // IPv6 BGP to wan-rtr3, read from CISCO-BGP4-MIB: BGP4-MIB has no IPv6 sessions.
+    { ifIndex: 5, name: "GigabitEthernet0/0/4", ipv6: "2001:db8:66::a0/127" },
     { ifIndex: 9, name: "Loopback0", ip: "198.51.100.66", mask: "255.255.255.255" },
   ],
   lldp: [{ localPort: 2, remoteName: "v6-sw1.example.com", remotePort: "Ethernet1", remoteIp: "2001:db8:66::10" }],
   ospf: [{ address: "198.51.100.69", routerId: "198.51.100.65" }],
+  vendorBgp: [{ mib: "cisco", remote: "2001:db8:66::a1", as: 65003, local: "2001:db8:66::a0", id: "198.51.100.67", localId: "198.51.100.66" }],
+  routerIds: { ospf: "198.51.100.66", bgp: "198.51.100.66" },
 });
 agents["198.51.100.69"] = agents["198.51.100.65"]!;
+agents["2001:db8:66::a0"] = agents["198.51.100.70"]!;
+// wan-rtr3 is found through wan-rtr2's IPv6 BGP peer address. Its sessions are in ARISTA-BGP4V2-MIB and
+// OSPFV3-MIB; its OSPFv3 neighbor wan-rtr1 is on Ethernet2 at a link-local address.
+add("2001:db8:66::a1", {
+  sysName: "wan-rtr3.example.com", sysObjectId: "1.3.6.1.4.1.30065.1.3011.7280.3740.32", sysDescr: EOS.replace("DCS-7050SX3-48YC8", "DCS-7280SR3-48YC8"), model: "DCS-7280SR3-48YC8", serial: "LAB0000G009",
+  interfaces: [
+    { ifIndex: 1, name: "Ethernet1", ipv6: "2001:db8:66::a1/127" },
+    { ifIndex: 2, name: "Ethernet2" },
+    { ifIndex: 5000, name: "Loopback0", ip: "198.51.100.67", mask: "255.255.255.255" },
+  ],
+  vendorBgp: [{ mib: "arista", remote: "2001:db8:66::a0", as: 65002, local: "2001:db8:66::a1", id: "198.51.100.66", localId: "198.51.100.67" }],
+  ospfv3: [{ ifIndex: 2, routerId: "198.51.100.65", address: "fe80::65" }],
+  routerIds: { ospfv3: "198.51.100.67", bgp: "198.51.100.67" },
+});
 add("198.51.100.74", {
   sysName: "wan-fw1.example.com", sysObjectId: "1.3.6.1.4.1.12356.101.1.1004", sysDescr: "FortiGate-100F v7.2.8,build1639,240313 (GA.M)", model: "FG-100F", serial: "LAB0000G003",
   interfaces: [{ ifIndex: 1, name: "wan1", ip: "198.51.100.74", mask: "255.255.255.252" }],

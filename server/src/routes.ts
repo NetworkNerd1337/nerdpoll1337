@@ -316,6 +316,7 @@ export function deviceRoutes(ctx: AppContext): Router {
           localAddress: item.local_address,
           remoteAddress: item.remote_address,
           remoteId: item.remote_id,
+          localId: item.local_id,
           remoteAs: item.remote_as,
           state: item.state,
           up: item.up === 1,

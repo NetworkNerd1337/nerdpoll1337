@@ -2,7 +2,7 @@ import { Fragment, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill, useBusy } from "../components/ui";
 import { del, errorText, get, patch, post } from "../lib/api";
-import { carriesVlan, dateTime, duration, relativeTime, speed, switchportText } from "../lib/format";
+import { carriesVlan, dateTime, duration, isLinkLocal, peerProtocol, relativeTime, speed, switchportText } from "../lib/format";
 import { useSession } from "../lib/session";
 import type { CloudDetails, Device, DeviceInterface, DeviceLink, DeviceNeighbor, RoutingPeer, Vlan } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
@@ -37,6 +37,7 @@ export function DeviceDetailPage() {
   const isCloud = cloud !== null;
   const hasVrf = interfaces.some((item) => item.vrf);
   const hasPeerVrf = routingPeers.some((item) => item.vrf);
+  const hasLocalId = routingPeers.some((item) => item.localId);
   // Port-channels: each bundle's member count, by the bundle's name.
   const bundleSizes = new Map<string, number>();
   for (const item of interfaces) if (item.memberOf) bundleSizes.set(item.memberOf, (bundleSizes.get(item.memberOf) ?? 0) + 1);
@@ -268,6 +269,7 @@ export function DeviceDetailPage() {
                   <th>Neighbor address</th>
                   {hasPeerVrf ? <th>VRF</th> : null}
                   <th>Router ID</th>
+                  {hasLocalId ? <th>Own router ID</th> : null}
                   <th>AS</th>
                   <th>State</th>
                   <th>Learned by</th>
@@ -276,13 +278,15 @@ export function DeviceDetailPage() {
               <tbody>
                 {routingPeers.map((item, index) => (
                   <tr key={index}>
-                    <td>{item.protocol.toUpperCase()}</td>
+                    <td>{peerProtocol(item)}</td>
                     <td>{item.localInterface || "—"}</td>
                     <td className="mono">
-                      {item.knownDeviceId ? <Link to={`/devices/${item.knownDeviceId}`}>{item.remoteAddress}</Link> : item.remoteAddress}
+                      {item.knownDeviceId && item.remoteAddress ? <Link to={`/devices/${item.knownDeviceId}`}>{item.remoteAddress}</Link> : item.remoteAddress || "—"}
+                      {isLinkLocal(item.remoteAddress) ? <span className="small"> link-local</span> : null}
                     </td>
                     {hasPeerVrf ? <td className="small">{item.vrf || "—"}</td> : null}
-                    <td className="mono">{item.remoteId || "—"}</td>
+                    <td className="mono">{item.knownDeviceId && !item.remoteAddress ? <Link to={`/devices/${item.knownDeviceId}`}>{item.remoteId}</Link> : item.remoteId || "—"}</td>
+                    {hasLocalId ? <td className="mono">{item.localId || "—"}</td> : null}
                     <td>{item.remoteAs ?? "—"}</td>
                     <td>
                       <StatusPill status={item.up ? "up" : "down"} /> <span className="small">{item.state}</span>
