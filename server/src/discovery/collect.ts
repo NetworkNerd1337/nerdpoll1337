@@ -6,8 +6,9 @@ import { asIp, asMac, asNumber, asText, indexOf, SnmpTimeoutError, type SnmpClie
  * on any vendor: SNMPv2-MIB system group, IF-MIB, IP-MIB (ipAddrTable for
  * IPv4, ipAddressTable for IPv6, ipNetToMediaTable for ARP), LLDP-MIB,
  * CISCO-CDP-MIB, ENTITY-MIB for the model and serial number, BGP4-MIB
- * and OSPF-MIB for routing neighbors, and IF-MIB ifStackTable and
- * IEEE8023-LAG-MIB for the members of port-channels.
+ * and OSPF-MIB for routing neighbors, IF-MIB ifStackTable and
+ * IEEE8023-LAG-MIB for the members of port-channels, and MPLS-L3VPN-STD-MIB
+ * for the VRF of each interface.
  */
 
 export const OID = {
@@ -30,6 +31,8 @@ export const OID = {
   ifAlias: "1.3.6.1.2.1.31.1.1.1.18",
   ifStackStatus: "1.3.6.1.2.1.31.1.2.1.3",
   dot3adAggPortAttachedAggID: "1.2.840.10006.300.43.1.2.1.1.13",
+  /** MPLS-L3VPN-STD-MIB mplsL3VpnIfConfRowStatus: index is the VRF name (length, then its bytes) and the ifIndex. */
+  mplsL3VpnIfConfRowStatus: "1.3.6.1.2.1.10.166.11.1.2.1.1.5",
   ipAdEntIfIndex: "1.3.6.1.2.1.4.20.1.2",
   ipAdEntNetMask: "1.3.6.1.2.1.4.20.1.3",
   ipAddressIfIndex: "1.3.6.1.2.1.4.34.1.3",
@@ -84,6 +87,8 @@ export type InterfaceSnapshot = {
   ipv6: IpAddressEntry[];
   /** The name of the port-channel (LAG) this port is a member of, or empty. */
   memberOf?: string;
+  /** The VRF the interface is in, or empty for the default table. */
+  vrf?: string;
 };
 
 export type NeighborSnapshot = {
@@ -113,6 +118,8 @@ export type RoutingPeerSnapshot = {
   state: string;
   /** Established (BGP) or Full / 2-Way (OSPF). */
   up: boolean;
+  /** The VRF (routing instance) the session is in, or empty for the default table or when the source does not say. */
+  vrf?: string;
 };
 
 export type ArpEntry = { ip: string; mac: string; interface: string };
@@ -250,8 +257,28 @@ function applyBundles(interfaces: InterfaceSnapshot[], attached: Map<string, Snm
   for (const [port, aggregate] of memberOf) byIndex.get(port)!.memberOf = byIndex.get(aggregate)!.name;
 }
 
+/** A VRF name as stored: the default table, under any vendor's name for it, is "". */
+export function vrfName(name: string): string {
+  const trimmed = name.trim();
+  return /^(default|global|master|inet\.0|-|--|<not set>)$/i.test(trimmed) ? "" : trimmed.slice(0, 100);
+}
+
+/** MPLS-L3VPN-STD-MIB mplsL3VpnIfConfTable rows: index vrfNameLength.vrfNameBytes.ifIndex. */
+function applyVrfs(interfaces: InterfaceSnapshot[], rows: Map<string, SnmpVarbind["value"]>): void {
+  const byIndex = new Map(interfaces.map((item) => [item.ifIndex, item]));
+  for (const index of rows.keys()) {
+    const parts = index.split(".").map(Number);
+    const length = parts[0] ?? -1;
+    if (length < 0 || parts.length !== length + 2) continue;
+    const bytes = parts.slice(1, length + 1);
+    if (bytes.some((byte) => !Number.isInteger(byte) || byte < 0 || byte > 255)) continue;
+    const item = byIndex.get(parts[length + 1]!);
+    if (item) item.vrf = vrfName(Buffer.from(bytes).toString("utf8"));
+  }
+}
+
 export async function collectInterfaces(client: SnmpClient): Promise<InterfaceSnapshot[]> {
-  const [descr, type, mtu, speed, phys, admin, oper, name, highSpeed, alias, ipIndex, ipMask, inetIndex, inetPrefix, stack, attached] = await Promise.all([
+  const [descr, type, mtu, speed, phys, admin, oper, name, highSpeed, alias, ipIndex, ipMask, inetIndex, inetPrefix, stack, attached, vrfRows] = await Promise.all([
     walkColumn(client, OID.ifDescr),
     walkColumn(client, OID.ifType),
     walkColumn(client, OID.ifMtu),
@@ -268,6 +295,7 @@ export async function collectInterfaces(client: SnmpClient): Promise<InterfaceSn
     walkColumn(client, OID.ipAddressPrefix),
     walkColumn(client, OID.ifStackStatus),
     walkColumn(client, OID.dot3adAggPortAttachedAggID),
+    walkColumn(client, OID.mplsL3VpnIfConfRowStatus),
   ]);
   const addresses = new Map<number, Ipv4Address[]>();
   for (const [address, ifIndexValue] of ipIndex) {
@@ -317,6 +345,7 @@ export async function collectInterfaces(client: SnmpClient): Promise<InterfaceSn
     .filter((item) => Number.isInteger(item.ifIndex))
     .sort((a, b) => a.ifIndex - b.ifIndex);
   applyBundles(interfaces, attached, stack);
+  applyVrfs(interfaces, vrfRows);
   return interfaces;
 }
 
@@ -425,12 +454,21 @@ export async function collectEntity(client: SnmpClient): Promise<{ model: string
 const BGP_STATES = ["", "Idle", "Connect", "Active", "OpenSent", "OpenConfirm", "Established"];
 const OSPF_STATES = ["", "Down", "Attempt", "Init", "2-Way", "ExStart", "Exchange", "Loading", "Full"];
 
-/** The local interface whose subnet holds the peer's address. */
-export function interfaceFacing(interfaces: InterfaceSnapshot[], address: string): InterfaceSnapshot | undefined {
-  return interfaces.find((item) => [...item.ipv4, ...item.ipv6].some((own) => own.prefix < (ipFamily(address) === 4 ? 32 : 128) && inSubnet(address, own.address, own.prefix)));
+/**
+ * The local interface whose subnet holds the peer's address. Given the peer's
+ * VRF ("" for the default table), an interface in that VRF comes first: the
+ * same subnet can be reused in another VRF on the same device.
+ */
+export function interfaceFacing(interfaces: InterfaceSnapshot[], address: string, vrf?: string): InterfaceSnapshot | undefined {
+  const facing = interfaces.filter((item) => [...item.ipv4, ...item.ipv6].some((own) => own.prefix < (ipFamily(address) === 4 ? 32 : 128) && inSubnet(address, own.address, own.prefix)));
+  return (vrf === undefined ? undefined : facing.find((item) => (item.vrf ?? "") === vrf)) ?? facing[0];
 }
 
-/** BGP4-MIB bgpPeerTable and OSPF-MIB ospfNbrTable. Agents without them answer with nothing. */
+/**
+ * BGP4-MIB bgpPeerTable and OSPF-MIB ospfNbrTable. Agents without them answer
+ * with nothing. Both describe the default routing table only, so these peers
+ * have no VRF, and the interface facing them is looked for there first.
+ */
 export async function collectRoutingPeers(client: SnmpClient, interfaces: InterfaceSnapshot[]): Promise<RoutingPeerSnapshot[]> {
   const [bgpState, bgpRemote, bgpLocal, bgpAs, bgpId, ospfAddr, ospfId, ospfState] = await Promise.all([
     walkColumn(client, OID.bgpPeerState, 2000),
@@ -450,13 +488,14 @@ export async function collectRoutingPeers(client: SnmpClient, interfaces: Interf
     peers.push({
       protocol: "bgp",
       source: "snmp",
-      localInterface: interfaceFacing(interfaces, remoteAddress)?.name ?? "",
+      localInterface: interfaceFacing(interfaces, remoteAddress, "")?.name ?? "",
       localAddress: localAddress === "0.0.0.0" ? "" : localAddress,
       remoteAddress,
       remoteId: asIp(bgpId.get(index) ?? null).replace(/^0\.0\.0\.0$/, ""),
       remoteAs: asNumber(bgpAs.get(index) ?? null),
       state: BGP_STATES[state] ?? String(state),
       up: state === 6,
+      vrf: "",
     });
   }
   for (const [index, stateValue] of ospfState) {
@@ -465,13 +504,14 @@ export async function collectRoutingPeers(client: SnmpClient, interfaces: Interf
     peers.push({
       protocol: "ospf",
       source: "snmp",
-      localInterface: interfaceFacing(interfaces, remoteAddress)?.name ?? "",
+      localInterface: interfaceFacing(interfaces, remoteAddress, "")?.name ?? "",
       localAddress: "",
       remoteAddress,
       remoteId: asIp(ospfId.get(index) ?? null),
       remoteAs: null,
       state: OSPF_STATES[state] ?? String(state),
       up: state === 8 || state === 4,
+      vrf: "",
     });
   }
   return peers;

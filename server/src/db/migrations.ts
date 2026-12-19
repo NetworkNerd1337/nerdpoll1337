@@ -406,4 +406,12 @@ ALTER TABLE routing_peers ADD COLUMN local_as INTEGER;
 ALTER TABLE interfaces ADD COLUMN member_of TEXT NOT NULL DEFAULT '';
 `,
   },
+  {
+    id: 8,
+    name: "VRFs on routing peers",
+    sql: `
+-- The VRF (routing instance) a polled device's OSPF or BGP peer is in, or '' for the default table.
+ALTER TABLE routing_peers ADD COLUMN vrf TEXT NOT NULL DEFAULT '';
+`,
+  },
 ];

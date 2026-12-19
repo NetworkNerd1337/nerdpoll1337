@@ -49,8 +49,8 @@ export function syntheticDevice(spec: {
   sysObjectId: string;
   sysDescr: string;
   community?: string;
-  /** ipv6 is "address/prefix". */
-  interfaces: { ifIndex: number; name: string; ip?: string; mask?: string; mac?: string; ipv6?: string; type?: number }[];
+  /** ipv6 is "address/prefix". vrf puts the interface in a VRF in MPLS-L3VPN-STD-MIB. */
+  interfaces: { ifIndex: number; name: string; ip?: string; mask?: string; mac?: string; ipv6?: string; type?: number; vrf?: string }[];
   /** Port-channels: members by ifIndex, reported in IEEE8023-LAG-MIB ("lag"), IF-MIB ifStackTable ("stack"), or both (the default). */
   bundles?: { ifIndex: number; members: number[]; via?: "lag" | "stack" | "both" }[];
   /** Extra ifStackTable rows, higher layer over lower layer, such as a sub-interface over its port. */
@@ -90,6 +90,10 @@ export function syntheticDevice(spec: {
     if (item.ip) {
       values.set(`${OID.ipAdEntIfIndex}.${item.ip}`, item.ifIndex);
       values.set(`${OID.ipAdEntNetMask}.${item.ip}`, Buffer.from((item.mask ?? "255.255.255.0").split(".").map(Number)));
+    }
+    if (item.vrf) {
+      const name = [...Buffer.from(item.vrf)].join(".");
+      values.set(`${OID.mplsL3VpnIfConfRowStatus}.${Buffer.byteLength(item.vrf)}.${name}.${item.ifIndex}`, 1);
     }
     if (item.ipv6) {
       const [address = "", prefix = "64"] = item.ipv6.split("/");

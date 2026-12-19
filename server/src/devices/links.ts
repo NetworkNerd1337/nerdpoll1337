@@ -20,6 +20,16 @@ import type { DeviceRow, InterfaceRow, NetworkData } from "./store.js";
  *   subnet     the only two polled devices with an address in a point-to-point
  *              subnet (IPv4 /29 to /31, IPv6 /112 to /127). Drawn dashed.
  *
+ * VRFs: two interfaces are compatible unless both are in VRFs and the names
+ * differ. A VRF name means something only on its own device, and a provider
+ * edge's VRF interface facing a customer router's default table is the most
+ * common VRF link there is, so an interface in no VRF is compatible with any.
+ * A subnet joins two interfaces only when each is compatible with the other
+ * and with no other interface in it, and never two with the same address. A
+ * routing peer ends on the device that holds its address in a compatible VRF;
+ * when several do, only one in the peer's own VRF counts. A cloud interface's
+ * VRF is its VPC or VNet.
+ *
  * A pair of devices already joined by a more trusted link gets no weaker one.
  *
  * Hybrid joins (hybrid.ts) end a cloud link, or a BGP session, on a polled
@@ -58,6 +68,7 @@ const PREFIXES: [RegExp, string][] = [
   [/^(port-channel|portchannel|po)(?=\d)/, "port-channel"],
   [/^(vlan|vl)(?=\d)/, "vlan"],
   [/^(loopback|lo)(?=\d)/, "loopback"],
+  [/^(tunnel|tu)(?=\d)/, "tunnel"],
   [/^(management|mgmt|ma)(?=\d)/, "mgmt"],
 ];
 
@@ -81,6 +92,11 @@ export function shortName(name: string): string {
 }
 
 type Address = { address: string; prefix: number };
+
+/** Whether two interfaces' VRFs can be the two ends of a link: unless both are named and differ. "" is the default table. */
+export function vrfCompatible(a: string, b: string): boolean {
+  return !a || !b || a === b;
+}
 
 export function addressesOf(item: InterfaceRow): Address[] {
   const parse = (text: string | undefined) => {
@@ -123,19 +139,20 @@ export function deriveLinks(data: LinkData): DerivedLink[] {
     const match = (interfacesByDevice.get(deviceId) ?? []).find((item) => canonicalInterface(item.name) === key || canonicalInterface(item.descr) === key);
     return match?.name || name;
   };
-  /** The interface that holds an address, with the address's prefix. */
-  const holder = (deviceId: number, address: string) => {
-    for (const item of interfacesByDevice.get(deviceId) ?? []) {
-      const entry = addressesOf(item).find((own) => own.address === address);
-      if (entry) return { name: item.name, prefix: entry.prefix };
-    }
-    return undefined;
-  };
-  /** The interface whose subnet holds an address (not a host route such as a loopback). */
-  const facing = (deviceId: number, address: string) =>
-    (interfacesByDevice.get(deviceId) ?? []).find((item) =>
+  /** The interface whose subnet holds an address (not a host route such as a loopback), one in the given VRF first. */
+  const facing = (deviceId: number, address: string, vrf: string) => {
+    const found = (interfacesByDevice.get(deviceId) ?? []).filter((item) =>
       addressesOf(item).some((own) => own.prefix < (ipFamily(address) === 6 ? 128 : 32) && inSubnet(address, own.address, own.prefix)),
-    )?.name;
+    );
+    return (found.find((item) => item.vrf === vrf) ?? found[0])?.name;
+  };
+  /** Every interface, on any device, that holds an address. */
+  const holders = new Map<string, { deviceId: number; name: string; prefix: number; vrf: string }[]>();
+  for (const item of data.interfaces) {
+    for (const entry of addressesOf(item)) {
+      holders.set(entry.address, [...(holders.get(entry.address) ?? []), { deviceId: item.device_id, name: item.name, prefix: entry.prefix, vrf: item.vrf ?? "" }]);
+    }
+  }
 
   const links: DerivedLink[] = [];
   const endKeys = new Set<string>();
@@ -308,36 +325,52 @@ export function deriveLinks(data: LinkData): DerivedLink[] {
         continue;
       }
     }
-    const localInterface = facing(peer.device_id, peer.remote_address) ?? (peer.local_interface || undefined);
+    const vrf = peer.vrf ?? "";
+    const localInterface = facing(peer.device_id, peer.remote_address, vrf) ?? (peer.local_interface || undefined);
     if (!localInterface) continue;
     const label = peer.protocol === "ospf" ? "OSPF" : `BGP${peer.remote_as ? ` AS ${peer.remote_as}` : ""}`;
-    const remoteId = byIp.get(peer.remote_address);
-    if (remoteId !== undefined) {
-      if (remoteId === peer.device_id || pairs.has(pairKey(peer.device_id, remoteId))) continue;
-      const remote = holder(remoteId, peer.remote_address);
-      if (!remote || remote.prefix >= (ipFamily(peer.remote_address) === 6 ? 128 : 32)) continue;
-      add({ kind: peer.protocol, a: { deviceId: peer.device_id, interface: localInterface }, b: { deviceId: remoteId, interface: remote.name }, label, inferred: true }, remoteId);
+    const others = (holders.get(peer.remote_address) ?? []).filter((entry) => entry.deviceId !== peer.device_id && deviceIds.has(entry.deviceId));
+    const fits = others.filter((entry) => vrfCompatible(vrf, entry.vrf));
+    const devicesOf = (list: typeof others) => new Set(list.map((entry) => entry.deviceId));
+    // Several devices hold the address: only one in the peer's own VRF settles it.
+    const chosen = devicesOf(fits).size === 1 ? fits : fits.filter((entry) => entry.vrf === vrf);
+    if (devicesOf(chosen).size > 1 || (chosen.length === 0 && fits.length > 0)) continue;
+    const remote = chosen[0];
+    if (remote) {
+      if (pairs.has(pairKey(peer.device_id, remote.deviceId))) continue;
+      if (remote.prefix >= (ipFamily(peer.remote_address) === 6 ? 128 : 32)) continue;
+      add({ kind: peer.protocol, a: { deviceId: peer.device_id, interface: localInterface }, b: { deviceId: remote.deviceId, interface: remote.name }, label, inferred: true }, remote.deviceId);
       continue;
     }
+    // The peer's own address, or a device's management address that no interface holds: not a link.
+    if (others.length === 0 && byIp.has(peer.remote_address)) continue;
     // A cloud router's BGP peer sits across a VPN tunnel or an Interconnect attachment, which already
     // links to the far end. Only a peer NerdPoll knows as a device gets a link of its own.
     if (cloudIds.has(peer.device_id)) continue;
-    const key = peer.remote_address.toLowerCase();
+    // A peer in a VRF is its own far end: two customers' 10.0.0.2 are two devices.
+    const key = vrf ? `${peer.remote_address.toLowerCase()}%${vrf}` : peer.remote_address.toLowerCase();
     if (pairs.has(pairKey(peer.device_id, `x:${key}`))) continue;
     const external: ExternalEnd = {
       key,
       label: peer.remote_address,
-      platform: peer.protocol === "bgp" ? `BGP peer${peer.remote_as ? `, AS ${peer.remote_as}` : ""}` : `OSPF neighbor${peer.remote_id ? `, router ID ${peer.remote_id}` : ""}`,
+      platform: [
+        peer.protocol === "bgp" ? `BGP peer${peer.remote_as ? `, AS ${peer.remote_as}` : ""}` : `OSPF neighbor${peer.remote_id ? `, router ID ${peer.remote_id}` : ""}`,
+        vrf ? `VRF ${vrf}` : "",
+      ]
+        .filter(Boolean)
+        .join(", "),
       role: "router",
       ip: peer.remote_address,
     };
     add({ kind: peer.protocol, a: { deviceId: peer.device_id, interface: localInterface }, b: { deviceId: null, interface: peer.remote_address, external }, label, inferred: true }, `x:${key}`);
   }
 
-  // 3. Point-to-point subnets shared by exactly two polled devices.
-  const subnets = new Map<string, { deviceId: number; interface: string }[]>();
+  // 3. Point-to-point subnets: two interfaces compatible with each other and with no other in the subnet.
+  type Member = { deviceId: number; interface: string; vrf: string; address: string };
+  const subnets = new Map<string, Member[]>();
   for (const item of data.interfaces) {
     if (!deviceIds.has(item.device_id)) continue;
+    const vrf = item.vrf ?? "";
     for (const entry of addressesOf(item)) {
       const family = ipFamily(entry.address);
       if (family === 0 || isLocalOnly(entry.address)) continue;
@@ -345,15 +378,25 @@ export function deriveLinks(data: LinkData): DerivedLink[] {
       if (entry.prefix < range.min || entry.prefix > range.max) continue;
       const key = subnetOf(entry.address, entry.prefix);
       const list = subnets.get(key) ?? [];
-      if (!list.some((own) => own.deviceId === item.device_id)) list.push({ deviceId: item.device_id, interface: item.name });
+      if (!list.some((own) => own.deviceId === item.device_id && own.vrf === vrf)) list.push({ deviceId: item.device_id, interface: item.name, vrf, address: entry.address });
       subnets.set(key, list);
     }
   }
   for (const [key, members] of subnets) {
-    if (members.length !== 2) continue;
-    const [a, b] = members as [{ deviceId: number; interface: string }, { deviceId: number; interface: string }];
-    if (pairs.has(pairKey(a.deviceId, b.deviceId))) continue;
-    add({ kind: "subnet", a, b, label: `subnet ${key}`, inferred: true }, b.deviceId);
+    const partners = (member: Member) => members.filter((other) => other.deviceId !== member.deviceId && vrfCompatible(member.vrf, other.vrf));
+    for (const [index, a] of members.entries()) {
+      const mine = partners(a);
+      if (mine.length !== 1) continue;
+      const b = mine[0]!;
+      // Each pair once, and only when b has no other partner either.
+      if (members.indexOf(b) < index || partners(b).length !== 1 || a.address === b.address) continue;
+      if (pairs.has(pairKey(a.deviceId, b.deviceId))) continue;
+      const shared = a.vrf && a.vrf === b.vrf ? `, VRF ${a.vrf}` : "";
+      add(
+        { kind: "subnet", a: { deviceId: a.deviceId, interface: a.interface }, b: { deviceId: b.deviceId, interface: b.interface }, label: `subnet ${key}${shared}`, inferred: true },
+        b.deviceId,
+      );
+    }
   }
   return links;
 }
