@@ -16,7 +16,7 @@ Design rules:
 
 ## Current state
 
-SNMP v2c/v3 and SSH (CDP/LLDP) discovery, the device inventory, users and roles with TOTP MFA (required for the built-in admin), MIB import, scheduled scans, the NerdGram consumer, the AWS (issues #10, #11), Azure (#12), and GCP (#13) collectors, hybrid cloud-to-terrestrial links (#14), and combined NerdGram diagrams of several networks (#54, the last of epic #8) are built. The next plans, in order, are #19 (discovery depth: port-channels (#22), VRFs (#24), VLANs (#26), IPv6 routing peers (#28), more platforms over SSH (#30), reachability without SNMP (#32), and endpoints at the edge (#34) are built), #20 (change over time: change events (#36), viewing them (#38), stale devices (#40), and webhook notifications (#42) are built), and #21 (operational readiness for the MVP: API tokens (#44), encryption key rotation (#46), backups with a restore check (#48), Prometheus metrics (#50), and the upgrade path test (#52) are built); each step is its own issue and pull request.
+SNMP v2c/v3 and SSH (CDP/LLDP) discovery, the device inventory, users and roles with TOTP MFA (required for the built-in admin), MIB import, scheduled scans, the NerdGram consumer, the AWS (issues #10, #11), Azure (#12), and GCP (#13) collectors, hybrid cloud-to-terrestrial links (#14), and combined NerdGram diagrams of several networks (#54, the last of epic #8) are built. The next plans, in order, are #19 (discovery depth: port-channels (#22), VRFs (#24), VLANs (#26), IPv6 routing peers (#28), more platforms over SSH (#30), reachability without SNMP (#32), and endpoints at the edge (#34) are built), #20 (change over time: change events (#36), viewing them (#38), stale devices (#40), and webhook notifications (#42) are built), and #21 (operational readiness for the MVP: API tokens (#44), encryption key rotation (#46), backups with a restore check (#48), Prometheus metrics (#50), the upgrade path test (#52), and the release workflow (#56) are built; housekeeping is left); each step is its own issue and pull request. Only the maintainer cuts a release (see Releases below); the release workflow publishes nothing until they push a `vX.Y.Z` tag.
 
 ## Stack
 
@@ -58,7 +58,7 @@ The last line is the browser gate. It needs the client and server built (the lin
 
 If you changed the `Dockerfile`, `.dockerignore`, `compose.yaml`, or anything the image runs, also build the image and run `scripts/docker-smoke.sh <image>`.
 
-CI (`.github/workflows/ci.yml`) runs all of these on pull requests and pushes to `main`. The `verify` job is the one required check. Add each new CI job to its `needs` list; do not rename it.
+CI (`.github/workflows/ci.yml`) runs all of these on pull requests and pushes to `main`. The `verify` job is the one required check. Add each new CI job to its `needs` list; do not rename it. `.github/workflows/release.yml` calls `ci.yml` on a release tag before it publishes anything; MUST NOT give it another trigger that publishes, or let it push an image or a release without that tag.
 
 A task is done only when you have run the commands yourself and they exit 0, `git status --porcelain` shows only files you meant to change, and `CHANGELOG.md` has a bullet under `## Unreleased` for a user-visible change. If you could not run a command, say so. Do not claim it passed.
 
@@ -84,7 +84,7 @@ server/src/
 server/test/                     Vitest suites with synthetic devices and fake cloud accounts (fakeAws.ts, fakeAzure.ts, fakeGcp.ts); lab.ts is the acceptance lab
 e2e/tests/                       the browser gate: one Playwright test per row of docs/acceptance.md; ownServer.ts runs a NerdPoll of a test file's own
 client/src/                      React UI: pages/, components/, lib/
-scripts/                         repository checks, dev runner, docker smoke test
+scripts/                         repository checks, release checks and notes (release-notes.mjs), dev runner, docker smoke test
 ```
 
 ## Functional gates
