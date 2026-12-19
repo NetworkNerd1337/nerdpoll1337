@@ -15,7 +15,8 @@
     "lint": "oxlint src test",
     "start": "node --disable-warning=ExperimentalWarning dist/index.js",
     "test": "vitest run",
-    "lab": "tsx --disable-warning=ExperimentalWarning test/lab.ts"
+    "lab": "tsx --disable-warning=ExperimentalWarning test/lab.ts",
+    "rotate-key": "node --disable-warning=ExperimentalWarning dist/index.js rotate-key"
   },
   "dependencies": {
     "@aws-sdk/client-direct-connect": "^3.1194.0",

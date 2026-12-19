@@ -4,7 +4,7 @@ NerdPoll1337 is a polling engine for network discovery. It finds devices on your
 
 The first consumer is [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337). NerdPoll feeds NerdGram's automation API, so network diagrams are created and kept up to date after every scan.
 
-> **Status:** pre-release. Terrestrial discovery (SNMP v2c and v3, SSH-only devices, CDP, LLDP, OSPF, and BGP neighbors, IPv6), AWS accounts, Azure subscriptions, GCP projects, the inventory, users with two-factor sign-in, and the NerdGram integration work. Links between cloud and terrestrial networks are next.
+> **Status:** pre-release. Terrestrial discovery (SNMP v2c and v3, SSH-only devices, CDP, LLDP, OSPF, and BGP neighbors, IPv6), AWS accounts, Azure subscriptions, GCP projects, links between cloud and terrestrial networks, change history and webhooks, the inventory, users with two-factor sign-in, API tokens, and the NerdGram integration work. Readiness for a first release (backups, metrics, a signed image) is next.
 
 ![The NerdPoll dashboard: device counts, recent scans, and the device inventory.](docs/images/dashboard.png)
 
@@ -17,7 +17,7 @@ The first consumer is [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram
 - **Identifies vendors and platforms** from sysObjectID and sysDescr, with built-in standard MIBs and import for vendor MIBs.
 - **Collects** interfaces, addresses, neighbors, model, and serial number into a searchable, paginated inventory with CSV export.
 - **Draws diagrams in NerdGram**: each network becomes a NerdGram network diagram, refreshed after each scan.
-- **Keeps credentials safe**: SNMP communities, SNMPv3 passphrases, SSH passwords and keys, AWS secret access keys, Azure client secrets, GCP service account keys, and API tokens are encrypted at rest and never shown again.
+- **Keeps credentials safe**: SNMP communities, SNMPv3 passphrases, SSH passwords and keys, AWS secret access keys, Azure client secrets, GCP service account keys, and API tokens are encrypted at rest and never shown again. The encryption key can be [rotated](docs/data-and-backups.md#rotate-the-key) without entering any of them again.
 - **Controls access**: administrators and read-only viewers, a built-in admin that cannot be deleted, authenticator-app two-factor sign-in (required for the built-in admin, optional for others), and an audit log.
 - Light and dark themes, in the same style as NerdGram.
 

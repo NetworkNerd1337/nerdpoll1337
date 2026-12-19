@@ -125,7 +125,7 @@ The session cookie is `HttpOnly` and `SameSite=Strict`, and `Secure` over HTTPS.
 - networks, devices, MIBs, settings, and NerdGram connections changed, and NerdGram syncs;
 - scans started and cancelled, and CSV exports;
 - API tokens created (and wrong codes when creating one) and deleted, and every call a token makes that changes something (`token.use`, with the method, path, and status). What a token does is recorded under `<administrator> via token <prefix>`;
-- built-in admin resets at startup.
+- built-in admin resets at startup, and encryption key rotations (`key.rotate`, with the number of secrets re-encrypted; the user is blank, as the command runs while NerdPoll is stopped).
 
 It never records a password, code, token, or community string.
 

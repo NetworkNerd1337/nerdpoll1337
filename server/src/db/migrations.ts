@@ -637,4 +637,28 @@ CREATE TABLE api_tokens (
 );
 `,
   },
+  {
+    id: 18,
+    name: "Key check and server presence",
+    sql: `
+-- Key rotation (#46). key_material holds SecretBox values that belong to the key
+-- itself: 'check', a known value that shows whether the current key is the one
+-- the database was saved with, and 'mac', the key recovery codes are hashed
+-- under, kept once the encryption key has been rotated.
+CREATE TABLE key_material (
+  name TEXT PRIMARY KEY,
+  value_enc TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+-- One row while a server runs, refreshed every 30 seconds and removed at a
+-- clean shutdown, so the rotate-key command can refuse to run beside it.
+CREATE TABLE server_presence (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  pid INTEGER NOT NULL,
+  host TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  seen_at TEXT NOT NULL
+);
+`,
+  },
 ];

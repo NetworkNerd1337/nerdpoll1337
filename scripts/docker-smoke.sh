@@ -5,7 +5,8 @@
 # two-factor sign-in, stores an SNMP credential, scans an SNMP
 # agent that runs on the container's own loopback (nothing leaves the
 # container), restarts, and checks that data persisted and secrets stayed
-# encrypted. Removes only the containers, volume, and temp directory it creates.
+# encrypted, rotates the encryption key and checks that every secret still
+# works. Removes only the containers, volume, and temp directory it creates.
 #
 #   scripts/docker-smoke.sh nerdpoll1337:local
 set -euo pipefail
@@ -169,7 +170,8 @@ api GET /auth/me | json 'b.user.username === "admin" && b.user.mustChangePasswor
 echo "the built-in admin must set up two-factor sign-in"
 test "$(code_of -b "$JAR" "${BASE}/api/devices")" = "403" || fail "API open before two-factor setup"
 MFA_SECRET="$(api POST /profile/mfa/setup "{\"password\":\"${NEW_PASSWORD}\"}" | json 'b.secret')"
-RECOVERY_CODE="$(api POST /profile/mfa/enable "{\"code\":\"$(totp "$MFA_SECRET" -30)\"}" | json 'b.user.mfaEnabled === true && b.user.mfaSetupRequired === false ? b.recoveryCodes[0] : false')"
+RECOVERY_CODES="$(api POST /profile/mfa/enable "{\"code\":\"$(totp "$MFA_SECRET" -30)\"}" | json 'b.user.mfaEnabled === true && b.user.mfaSetupRequired === false ? b.recoveryCodes.slice(0, 2).join(" ") : false')"
+read -r RECOVERY_CODE RECOVERY_CODE_2 <<<"$RECOVERY_CODES"
 test "$(code_of -b "$JAR" "${BASE}/api/devices")" = "200" || fail "API still closed after two-factor setup"
 
 echo "credential is stored encrypted and never returned"
@@ -182,7 +184,8 @@ for (const name of fs.readdirSync("/data")) {
   if (fs.readFileSync("/data/" + name).includes(needle)) { console.error("plaintext secret in /data/" + name); process.exit(1); }
 }' "$COMMUNITY" || fail "a secret is stored in plain text"
 
-echo "real SNMP scan against an agent on the container's loopback"
+# An SNMP agent on the container's own loopback, for two minutes.
+start_agent() {
 docker exec -d "$NAME" node -e '
 const snmp = require("/app/server/node_modules/net-snmp");
 const agent = snmp.createAgent({ port: 16161, address: "127.0.0.1" }, () => {});
@@ -200,14 +203,23 @@ for (const [name, oid, type, value] of [
 }
 setTimeout(() => process.exit(0), 120000);' "$COMMUNITY"
 sleep 1
+}
+
+# scan_ok NETWORK_ID: scan it and wait for the run to complete.
+scan_ok() {
+  local run status=""
+  run="$(api POST "/networks/$1/scan" '{}' | json '(b.run || b).id')"
+  for i in $(seq 1 30); do
+    status="$(api GET "/scans/${run}" | json 'b.run.status')"
+    case "$status" in queued|running) sleep 1 ;; *) break ;; esac
+  done
+  test "$status" = "completed" || fail "scan ended ${status}"
+}
+
+echo "real SNMP scan against an agent on the container's loopback"
+start_agent
 NET_ID="$(api POST /networks "{\"name\":\"Smoke loopback\",\"targets\":\"127.0.0.1\",\"snmpCredentialIds\":[${CRED_ID}],\"snmpPort\":16161,\"snmpTimeoutMs\":1000,\"snmpRetries\":0}" | json '(b.network || b).id')"
-RUN_ID="$(api POST "/networks/${NET_ID}/scan" '{}' | json '(b.run || b).id')"
-STATUS=""
-for i in $(seq 1 30); do
-  STATUS="$(api GET "/scans/${RUN_ID}" | json 'b.run.status')"
-  case "$STATUS" in queued|running) sleep 1 ;; *) break ;; esac
-done
-test "$STATUS" = "completed" || fail "scan ended ${STATUS}"
+scan_ok "$NET_ID"
 api GET "/devices?search=leaf1" | json 'b.total === 1 && b.items[0].vendor === "Arista Networks" && /EOS/.test(b.items[0].platform)'
 if docker logs "$NAME" 2>&1 | grep -q -e "$COMMUNITY" -e "$NEW_PASSWORD" -e "$FIRST_PASSWORD" -e "$MFA_SECRET"; then
   fail "a secret appeared in the container log"
@@ -223,6 +235,35 @@ JAR="$(mktemp)"
 api POST /auth/login "{\"username\":\"admin\",\"password\":\"${NEW_PASSWORD}\"}" | json 'b.mfaRequired === true'
 api POST /auth/mfa "{\"code\":\"${RECOVERY_CODE}\"}" | json 'b.user.mustChangePassword === false && b.user.mfaEnabled === true'
 api GET "/devices?search=leaf1" | json 'b.total === 1'
+
+# rotate_key [docker run options]: the rotate-key command in a one-off container on the volume.
+rotate_key() {
+  docker run --rm --read-only --tmpfs /tmp --security-opt no-new-privileges --cap-drop ALL -v "${VOLUME}:/data" "$@" "$IMAGE" rotate-key 2>&1
+}
+key_sum() {
+  docker run --rm --read-only --cap-drop ALL -v "${VOLUME}:/data" --entrypoint sha256sum "$IMAGE" /data/secret.key | cut -d' ' -f1
+}
+
+echo "rotate-key refuses while the server runs, then re-encrypts every secret under a new key"
+if OUT="$(rotate_key)"; then fail "rotate-key ran beside a running server"; fi
+grep -q "NerdPoll is running on this data folder" <<<"$OUT" || fail "rotate-key did not say the server runs: $OUT"
+docker stop "$NAME" >/dev/null
+OLD_SUM="$(key_sum)"
+OUT="$(rotate_key)" || fail "rotate-key failed: $OUT"
+grep -q "Re-encrypted 2 stored secrets under the new key and checked that each decrypts." <<<"$OUT" || fail "rotate-key output: $OUT"
+test "$(key_sum)" != "$OLD_SUM" || fail "secret.key did not change"
+docker start "$NAME" >/dev/null
+wait_http || fail "health after the key rotation"
+test "$(docker exec "$NAME" stat -c %a /data/secret.key)" = "600" || fail "/data/secret.key mode after the rotation"
+docker exec "$NAME" test ! -e /data/secret.key.new || fail "secret.key.new left behind"
+rm -f "$JAR"
+JAR="$(mktemp)"
+api POST /auth/login "{\"username\":\"admin\",\"password\":\"${NEW_PASSWORD}\"}" | json 'b.mfaRequired === true'
+api POST /auth/mfa "{\"code\":\"${RECOVERY_CODE_2}\"}" | json 'b.user.mfaEnabled === true'
+start_agent
+scan_ok "$NET_ID"
+api GET /audit | json 'b.items.some((e) => e.action === "key.rotate")'
+if docker logs "$NAME" 2>&1 | grep -qi "not the one this database was saved with"; then fail "the server warned about its key after the rotation"; fi
 
 echo "a root-owned bind mount stops with a clear message"
 docker stop "$NAME" >/dev/null
