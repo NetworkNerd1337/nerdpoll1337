@@ -1,13 +1,24 @@
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import type { AppContext } from "../context.js";
+import { clientIp } from "../audit.js";
 import { HttpError, sendError } from "../http.js";
 import { hashToken, readCookie, SESSION_COOKIE } from "../security/sessions.js";
+import { Throttle } from "../security/throttle.js";
+import type { TokenCaller } from "../tokens/store.js";
 import { mfaSetupRequired, type UserRow } from "../users/store.js";
 
 export type AuthInfo = {
+  /**
+   * The caller. For an API token this is the administrator who created it,
+   * named "<username> via token <prefix>" so the audit log shows the token,
+   * with the role the token grants: admin, or user for a viewer or scan token.
+   */
   user: UserRow;
+  /** The session token; empty for an API token. */
   token: string;
   sessionHash: string;
+  /** Set when the request came with an API token instead of a session. */
+  apiToken?: TokenCaller;
 };
 
 declare module "express-serve-static-core" {
@@ -17,9 +28,68 @@ declare module "express-serve-static-core" {
   }
 }
 
-/** Attach req.auth when the session cookie names a live session of an enabled user. */
+export const BAD_API_TOKEN = "The API token is not valid: it is unknown, expired, or was deleted.";
+
+/**
+ * Mounted in front of the routes an API token can never reach: signing in and
+ * out, the caller's own profile and two-factor settings, user administration,
+ * and API tokens. A token cannot make or change people, passwords, or tokens.
+ */
+export function requireSession(req: Request, res: Response, next: NextFunction): void {
+  if (req.auth?.apiToken) {
+    sendError(res, new HttpError("forbidden", "An API token cannot be used here. Sign in to the web interface for this."));
+    return;
+  }
+  next();
+}
+
+function requestPath(req: Request): string {
+  return (req.originalUrl.split("?")[0] ?? "").replace(/\/+$/, "");
+}
+
+/**
+ * Attach req.auth. A request whose Authorization header carries a NerdPoll API
+ * token ("Bearer np_...") is checked as that token and only as one: a bad token
+ * is refused, even beside a session cookie. Any other Authorization header,
+ * such as one a reverse proxy adds for its own sign-in, is ignored. Otherwise
+ * req.auth is set when the session cookie names a live session of an enabled user.
+ */
 export function authenticate(ctx: AppContext): RequestHandler {
-  return (req, _res, next) => {
+  // A token is 256 random bits, so guessing is hopeless; this only stops a
+  // misconfigured script from hammering the database.
+  const badTokens = new Throttle(30, 60 * 1000);
+  return (req, res, next) => {
+    const match = /^Bearer\s+(np_\S*)\s*$/i.exec(req.headers.authorization ?? "");
+    if (match) {
+      const ip = clientIp(req);
+      const check = ctx.tokens.authenticate(match[1]!, ip);
+      if (!check.ok) {
+        const wait = badTokens.hit(ip);
+        if (wait > 0) {
+          res.setHeader("Retry-After", String(wait));
+          sendError(res, new HttpError("rate_limited", "Too many requests with a bad API token. Wait a minute and try again."));
+          return;
+        }
+        res.setHeader("WWW-Authenticate", 'Bearer realm="NerdPoll1337"');
+        sendError(res, new HttpError("unauthorized", BAD_API_TOKEN));
+        return;
+      }
+      const { token, user } = check;
+      req.auth = {
+        user: { ...user, username: `${user.username} via token ${token.prefix}`, role: token.role === "admin" ? "admin" : "user" },
+        token: "",
+        sessionHash: "",
+        apiToken: token,
+      };
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        const started = `${req.method} ${requestPath(req)}`;
+        res.on("finish", () => {
+          ctx.audit.record(req, "token.use", `${token.name} (${token.prefix})`, `${started} → ${res.statusCode}`, { id: user.id, username: req.auth!.user.username });
+        });
+      }
+      next();
+      return;
+    }
     const token = readCookie(req, SESSION_COOKIE);
     const session = ctx.sessions.lookup(token, "session");
     if (session && token) {
@@ -56,7 +126,12 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
     sendError(res, new HttpError("unauthorized", "Sign in to continue."));
     return;
   }
-  const path = (req.originalUrl.split("?")[0] ?? "").replace(/\/+$/, "");
+  // A token has no password or second factor of its own: its creator set both up to make it.
+  if (req.auth.apiToken) {
+    next();
+    return;
+  }
+  const path = requestPath(req);
   if (req.auth.user.must_change_password && !PASSWORD_CHANGE_ALLOWED.has(`${req.method} ${path}`)) {
     sendError(res, new HttpError("password_change_required", "Change your password to continue."));
     return;

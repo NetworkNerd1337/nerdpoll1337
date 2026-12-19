@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { clientIp } from "../audit.js";
 import type { AppContext } from "../context.js";
+import { requireSession } from "./middleware.js";
 import { httpFail, parseWith, route } from "../http.js";
 import { dummyPasswordHash, passwordNeedsRehash, verifyPassword } from "../security/passwords.js";
 import {
@@ -43,6 +44,11 @@ export function checkSecondFactor(ctx: AppContext, user: UserRow, code: string):
 
 export function authRoutes(ctx: AppContext): Router {
   const router = Router();
+  // An API token may ask who it is (GET /me) and nothing else here.
+  router.use((req, res, next) => {
+    if (req.method === "GET" && req.path.replace(/\/+$/, "").toLowerCase() === "/me") next();
+    else requireSession(req, res, next);
+  });
   const ipThrottle = new Throttle(20, 60 * 1000);
   const userThrottle = new Throttle(10, 60 * 1000);
 
@@ -147,6 +153,12 @@ export function authRoutes(ctx: AppContext): Router {
     "/me",
     route((req, res) => {
       if (!req.auth) httpFail("unauthorized", "Sign in to continue.");
+      const apiToken = req.auth.apiToken;
+      if (apiToken) {
+        const creator = ctx.users.byId(apiToken.creatorId)!;
+        res.json({ user: toPublicUser(creator), token: { name: apiToken.name, prefix: apiToken.prefix, role: apiToken.role, expiresAt: apiToken.expiresAt } });
+        return;
+      }
       res.json({ user: toPublicUser(req.auth.user) });
     }),
   );

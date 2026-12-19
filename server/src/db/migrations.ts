@@ -615,4 +615,26 @@ CREATE INDEX webhook_deliveries_due ON webhook_deliveries (status, next_attempt_
 CREATE INDEX webhook_deliveries_created ON webhook_deliveries (created_at);
 `,
   },
+  {
+    id: 17,
+    name: "API tokens",
+    sql: `
+-- Bearer tokens for scripts (#44). Only a SHA-256 hash of the token is kept, never
+-- the token. prefix is its first characters, to tell tokens apart. role: viewer,
+-- scan, or admin. A token dies with the user who created it.
+CREATE TABLE api_tokens (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  prefix TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  role TEXT NOT NULL CHECK (role IN ('viewer', 'scan', 'admin')),
+  created_by INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  last_used_at TEXT,
+  last_used_ip TEXT NOT NULL DEFAULT '',
+  use_count INTEGER NOT NULL DEFAULT 0
+);
+`,
+  },
 ];

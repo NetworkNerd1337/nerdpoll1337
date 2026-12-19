@@ -7,6 +7,7 @@ import { azureSdkFactory } from "./cloud/azure/sdk.js";
 import type { GcpApiFactory } from "./cloud/gcp/api.js";
 import { gcpSdkFactory } from "./cloud/gcp/sdk.js";
 import type { AppConfig } from "./config.js";
+import { ApiTokenStore } from "./tokens/store.js";
 import { WebhookStore } from "./webhooks/store.js";
 import { ConsumerStore } from "./consumers/store.js";
 import { CredentialStore } from "./credentials/store.js";
@@ -43,6 +44,7 @@ export type AppContext = {
   consumers: ConsumerStore;
   discovery: DiscoveryService;
   webhooks: WebhookStore;
+  tokens: ApiTokenStore;
 };
 
 export function createContext(
@@ -64,6 +66,7 @@ export function createContext(
   const settings = new SettingsStore(db);
   const consumers = new ConsumerStore(db, box, networks, devices);
   const webhooks = new WebhookStore(db, box);
+  const tokens = new ApiTokenStore(db, users);
   consumers.onSyncFailed = (consumer, failed) => {
     for (const result of failed) {
       webhooks.notify({
@@ -91,5 +94,5 @@ export function createContext(
     notify: (batch) => void webhooks.notify(batch),
     onScanFinished: (run) => (run.status === "completed" ? consumers.afterScan(run.network_id) : undefined),
   });
-  return { config, db, box, users, sessions, audit, credentials, mibs, networks, scans, devices, changes, settings, consumers, discovery, webhooks };
+  return { config, db, box, users, sessions, audit, credentials, mibs, networks, scans, devices, changes, settings, consumers, discovery, webhooks, tokens };
 }

@@ -20,13 +20,13 @@ test.beforeAll(async ({ browser }) => {
 test.afterAll(async () => viewer.context.close());
 test.afterEach(() => expect(viewer.watched.problems, "problems seen in the browser").toEqual([]));
 
-test("R1 a viewer has no Users, Audit log, or Settings & NerdGram, and those addresses go to the dashboard", async () => {
+test("R1 a viewer has no Users, API tokens, Audit log, or Settings & NerdGram, and those addresses go to the dashboard", async () => {
   const { page } = viewer;
   await page.goto("/dashboard");
   const nav = page.locator("#sidebar nav, #sidebar").first();
   await expect(nav.getByRole("link", { name: "Devices" })).toBeVisible();
-  for (const label of ["Users", "Audit log", "Settings & NerdGram"]) await expect(nav.getByRole("link", { name: label })).toHaveCount(0);
-  for (const path of ["/users", "/audit", "/settings"]) {
+  for (const label of ["Users", "API tokens", "Audit log", "Settings & NerdGram"]) await expect(nav.getByRole("link", { name: label })).toHaveCount(0);
+  for (const path of ["/users", "/tokens", "/audit", "/settings"]) {
     await page.goto(path);
     await page.waitForURL("**/dashboard");
   }

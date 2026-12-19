@@ -37,6 +37,7 @@ If the key is lost or replaced, NerdPoll still starts and everything that is not
 - 10 single-use recovery codes per account, each 80 random bits. They are stored only as HMAC-SHA-256 values under a key derived from the secret key (HKDF-SHA-256, separate from the encryption key), so a copy of the database without the key gives no way to test guesses offline.
 - Lockout after 5 failed passwords for 15 minutes, and rate limits per address and per user name. Sign-in errors do not reveal whether a user name exists.
 - Sessions are random 256-bit tokens. The database keeps only their SHA-256 hash. They expire when idle and after a maximum age, and are revoked on sign-out, password change, password reset, and disable.
+- [API tokens](api.md#api-tokens) are random 256-bit values that start with `np_`, shown once. The database keeps only their SHA-256 hash and their first 11 characters. Making one takes an administrator with two-factor sign-in and a current authenticator code (not a recovery code). Each has a role (viewer, scan, or administrator) and expires after at most 365 days. A token works only while the administrator who made it is enabled and still an administrator, and it can never reach sign-in, profiles, users, or other tokens, so a leaked token cannot make accounts, change passwords, or make more tokens. Every request a token makes that changes something is in the audit log as `token.use`; its reads update its last use, address, and count.
 - The first-start admin password is random unless you set one, and must be changed at first sign-in. NerdPoll then deletes `initial-admin-password.txt`. Two-factor setup comes next; until both are done, the server refuses every other request from the built-in admin.
 
 ## The web app
@@ -49,6 +50,7 @@ If the key is lost or replaced, NerdPoll still starts and everything that is not
 - Every request body is validated against a strict schema, and unknown fields are refused. Query parameters are validated too.
 - Errors shown to users or written to the log never include a secret, a stack trace, or a file path.
 - Every configuration change requires the administrator role on the server, not just in the UI.
+- A script that sends an API token in an `Authorization` header is not exposed to cross-site requests: a browser never adds that header by itself. NerdPoll reads only `Bearer np_…` as a token and ignores any other `Authorization` header, so a reverse proxy's own sign-in does not get in the way.
 
 ## Discovery
 

@@ -393,3 +393,21 @@ export type ChangeList = {
   counts: Partial<Record<ChangeKind, number>>;
   summary: string;
 };
+
+export type ApiTokenRole = "viewer" | "scan" | "admin";
+
+/** An API token as the server lists it: never the token itself. */
+export type ApiToken = {
+  id: number;
+  name: string;
+  /** The token's first 11 characters, such as np_Ab12Cd34. */
+  prefix: string;
+  role: ApiTokenRole;
+  createdBy: string;
+  createdAt: string;
+  expiresAt: string;
+  expired: boolean;
+  lastUsedAt: string | null;
+  lastUsedIp: string;
+  useCount: number;
+};

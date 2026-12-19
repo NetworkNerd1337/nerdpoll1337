@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import type { SnmpClientFactory } from "../src/discovery/snmp.js";
 import { totp } from "../src/security/totp.js";
-import { adminAgent, fakeSnmpFactory, makeTestApp, signIn, signInAdmin, syntheticDevice, userAgent, type TestApp } from "./helpers.js";
+import { adminAgent, apiToken, fakeSnmpFactory, makeTestApp, signIn, signInAdmin, syntheticDevice, userAgent, type TestApp } from "./helpers.js";
 
 type Who = "anyone" | "user" | "admin" | "scan";
 type DocumentedRoute = { method: "get" | "post" | "put" | "patch" | "delete"; path: string; who: Who };
@@ -99,6 +99,50 @@ describe("route contract", () => {
       const res = await viewer[route.method](concrete(route.path)).send({});
       expect(res.status, `${route.method.toUpperCase()} ${route.path}`).toBe(404);
     }
+  });
+});
+
+/**
+ * Routes an API token can never reach, as docs/api.md says: sign-in and out,
+ * the caller's profile, user administration, and API tokens; GET /api/auth/me excepted.
+ */
+const sessionOnly = (route: DocumentedRoute) =>
+  /^\/api\/(auth|profile|users|tokens)(\/|$)/.test(route.path) && !(route.method === "get" && route.path === "/api/auth/me");
+
+describe("route contract for API tokens", () => {
+  it("documents the session-only routes in docs/api.md", () => {
+    const text = readFileSync(new URL("../../docs/api.md", import.meta.url), "utf8");
+    expect(text).toContain("An API token can never reach");
+    expect(ROUTES.filter(sessionOnly).length).toBeGreaterThan(10);
+  });
+
+  it("gives each token role exactly what its Who allows, and never a session-only route", async () => {
+    test = await makeTestApp();
+    const admin = await adminAgent(test);
+    const anonymous = (await import("supertest")).default(test.app);
+    const tokens = {
+      viewer: (await apiToken(test, admin, "viewer")).secret,
+      scan: (await apiToken(test, admin, "scan")).secret,
+      admin: (await apiToken(test, admin, "admin")).secret,
+    };
+    const wrong: string[] = [];
+    const call = (route: DocumentedRoute, secret: string) =>
+      anonymous[route.method](concrete(route.path)).set("Authorization", `Bearer ${secret}`).send({});
+    for (const route of ROUTES.filter((item) => item.who !== "anyone")) {
+      const label = `${route.method.toUpperCase()} ${route.path}`;
+      for (const role of ["viewer", "scan", "admin"] as const) {
+        const res = await call(route, tokens[role]);
+        let allowed: boolean;
+        if (sessionOnly(route)) allowed = false;
+        else if (route.who === "admin") allowed = role === "admin";
+        else if (route.who === "scan") allowed = role !== "viewer";
+        else allowed = true;
+        if (res.status === 401) wrong.push(`${role} ${label}: 401`);
+        else if (allowed && res.status === 403) wrong.push(`${role} ${label}: 403 ${JSON.stringify(res.body)}`);
+        else if (!allowed && res.status !== 403) wrong.push(`${role} ${label}: ${res.status}`);
+      }
+    }
+    expect(wrong).toEqual([]);
   });
 });
 

@@ -352,6 +352,8 @@ export type TestApp = {
   dataDir: string;
   /** The built-in admin's unused recovery codes, once adminAgent has set up its two-factor sign-in. */
   adminRecoveryCodes: string[];
+  /** The built-in admin's authenticator secret, once adminAgent has set it up. */
+  adminTotpSecret: string;
   close: () => Promise<void>;
 };
 
@@ -375,6 +377,7 @@ export async function makeTestApp(
     app,
     dataDir,
     adminRecoveryCodes: [],
+    adminTotpSecret: "",
     async close() {
       await ctx.discovery.stop();
       ctx.webhooks.stop();
@@ -408,7 +411,24 @@ export async function adminAgent(test: TestApp) {
   const enable = await agent.post("/api/profile/mfa/enable").send({ code: totp(setup.body.secret as string, Date.now() - 30_000) });
   if (enable.status !== 200) throw new Error(`MFA enable failed: ${enable.status} ${JSON.stringify(enable.body)}`);
   test.adminRecoveryCodes = [...(enable.body.recoveryCodes as string[])];
+  test.adminTotpSecret = setup.body.secret as string;
   return agent;
+}
+
+/**
+ * A current authenticator code for the built-in admin that the server will
+ * accept: forgets the last code used, as if the next 30-second step had come.
+ */
+export function adminCode(test: TestApp): string {
+  test.ctx.db.run("UPDATE users SET mfa_last_counter = NULL WHERE username = 'admin'");
+  return totp(test.adminTotpSecret);
+}
+
+/** Create an API token as the built-in admin and return the token itself. */
+export async function apiToken(test: TestApp, admin: Awaited<ReturnType<typeof adminAgent>>, role: "viewer" | "scan" | "admin", name = `${role} token`) {
+  const res = await admin.post("/api/tokens").send({ name, role, expiresInDays: 30, code: adminCode(test) });
+  if (res.status !== 201) throw new Error(`create token failed: ${res.status} ${JSON.stringify(res.body)}`);
+  return { secret: res.body.secret as string, id: res.body.token.id as number };
 }
 
 /** Sign in again as the built-in admin set up by adminAgent, spending one recovery code. */

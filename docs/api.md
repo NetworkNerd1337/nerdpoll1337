@@ -1,12 +1,16 @@
 # HTTP API
 
-The JSON API that the web app uses, for scripts that read the inventory or start scans.
+The JSON API that the web app uses, for scripts that read the inventory or start scans, and the API tokens they sign in with.
 
 [Back to the documentation index](README.md)
 
 ## Contents
 
 - [Before you start](#before-you-start)
+- [API tokens](#api-tokens)
+  - [Token roles](#token-roles)
+  - [What a token cannot do](#what-a-token-cannot-do)
+  - [When a token stops working](#when-a-token-stops-working)
 - [Sign in from a script](#sign-in-from-a-script)
   - [Two-factor sign-in](#two-factor-sign-in)
   - [A script account](#a-script-account)
@@ -23,8 +27,57 @@ The JSON API that the web app uses, for scripts that read the inventory or start
 - The API is at `/api` on the same address as the web app, for example `http://127.0.0.1:8790/api`.
 - It is the web app's own API. It is not versioned yet and may change between releases; the [changelog](../CHANGELOG.md) names changes that affect it. Pin a version when you depend on it.
 - It uses the same sign-in and the same roles as the web app. A viewer can read; changes to configuration need an administrator. See [Roles](users.md#roles).
-- There are no API tokens yet. A script signs in with a user name and password and keeps the session cookie.
+- A script uses an [API token](#api-tokens): an administrator makes one on the **API tokens** page and the script sends it in an `Authorization` header. A script can also [sign in](#sign-in-from-a-script) with a user name and password and keep the session cookie.
 - Every call is checked and recorded like a click in the web app. Sign-ins, changes, scans, and CSV exports appear in the [audit log](users.md#audit-log).
+
+## API tokens
+
+An API token lets a script call the API without a password, a session cookie, or a two-factor code. An administrator makes one on the **API tokens** page (under **Configuration**), gives it a name, a [role](#token-roles), and a lifetime (30, 90, 180, or 365 days; 90 by default), and confirms with a current code from their authenticator app. A token can be made only by an administrator who has turned on two-factor sign-in, and a recovery code does not count.
+
+The token is shown once, when it is made. It starts with `np_` and is 46 characters long. Copy it into the script's secret store; NerdPoll keeps only a SHA-256 hash of it and its first 11 characters (its *prefix*, such as `np_Ab12Cd34`), so it cannot show the token again. If it is lost, delete it and make another.
+
+Send it as a bearer token:
+
+```bash
+curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" http://127.0.0.1:8790/api/auth/me
+```
+
+The answer names the administrator who made the token and the token itself: `{"user":{...},"token":{"name":"Inventory export","prefix":"np_Ab12Cd34","role":"viewer","expiresAt":"..."}}`. Read the token from a file or an environment variable, never from the command line of a shared machine, where other users can see it in the process list.
+
+- Only an `Authorization` header that starts `Bearer np_` is read as a token. NerdPoll ignores any other `Authorization` header, such as one a reverse proxy adds for its own sign-in, and goes on to the session cookie.
+- A request with a token is checked as that token only. A token that is unknown, expired, or deleted answers `401` with `{"error":"The API token is not valid: it is unknown, expired, or was deleted.","code":"unauthorized"}`, even when a good session cookie comes with it. More than 30 bad tokens a minute from one address answer `429`.
+- A token has no password to change and no second factor, so the password-change and two-factor setup gates of a session do not apply to it.
+- A token needs no `Origin` header and is not affected by the cross-site check, which is for browsers.
+
+### Token roles
+
+| Role | What it may call |
+| --- | --- |
+| `viewer` | Every *user* route in the [table](#routes): it reads. It never starts a scan, even when **Settings & NerdGram** lets viewers scan. |
+| `scan` | What `viewer` may, and the *scan* routes: start and cancel scans. |
+| `admin` | Every route a signed-in administrator may call, except those in [What a token cannot do](#what-a-token-cannot-do). |
+
+What a token does is recorded under the name `<administrator> via token <prefix>`, such as `admin via token np_Ab12Cd34`: in the audit log, and as the scan's requester. Each call that changes something (any method but `GET`) also writes a `token.use` entry with the method, path, and status, such as `POST /api/networks/3/scan → 202`, whether it was allowed or not. Reads are not written to the audit log, so a script that polls does not flood it; the **API tokens** page shows each token's last use, the address it came from, and how many calls it has made.
+
+### What a token cannot do
+
+An API token can never reach these routes. They answer `403` with `{"error":"An API token cannot be used here. Sign in to the web interface for this.","code":"forbidden"}`, whatever the token's role:
+
+- `/api/auth/*` (sign-in, two-factor sign-in, sign-out), except `GET /api/auth/me`;
+- `/api/profile` and everything under it: a token cannot change a password or two-factor settings;
+- `/api/users` and everything under it: a token cannot create, change, or delete a user;
+- `/api/tokens` and everything under it: a token cannot list, make, or delete tokens.
+
+### When a token stops working
+
+A token stops working, and answers `401`, when:
+
+- it expires;
+- an administrator deletes it on the **API tokens** page (it stops at once);
+- the administrator who made it is disabled or is no longer an administrator (it works again if they are enabled or made an administrator again before it expires);
+- the administrator who made it is deleted (their tokens are deleted with them).
+
+Changing that administrator's password, or signing them out, does not stop their tokens. Delete a token as soon as it may have leaked: anyone who holds it can use it until it expires.
 
 ## Sign in from a script
 
@@ -68,16 +121,16 @@ A script cannot read codes from a phone, so this is mainly for tools that ask a 
 
 ### A script account
 
-For a script, create its own user with the viewer role (`"role":"user"` in the API) when it only reads, and give it a long random password that it reads from a file or a secret store, not from the command line. Viewers can also start and cancel scans when **Settings & NerdGram** allows it. Use an administrator account only when the script must change configuration.
+Prefer an [API token](#api-tokens). To sign in with a password instead, create the script's own user with the viewer role (`"role":"user"` in the API) when it only reads, and give it a long random password that it reads from a file or a secret store, not from the command line. Viewers can also start and cancel scans when **Settings & NerdGram** allows it. Use an administrator account only when the script must change configuration.
 
 ## Examples
 
-All examples assume the cookie file from [Sign in from a script](#sign-in-from-a-script).
+All examples send an [API token](#api-tokens) from `$NERDPOLL_TOKEN`. With a session instead, replace `-H "Authorization: Bearer $NERDPOLL_TOKEN"` with `-b nerdpoll.cookies`.
 
-Find devices, 50 to a page, sorted by address:
+Find devices (any token role), 50 to a page, sorted by address:
 
 ```bash
-curl -s -b nerdpoll.cookies 'http://127.0.0.1:8790/api/devices?search=core&status=up&sort=ip&pageSize=50'
+curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" 'http://127.0.0.1:8790/api/devices?search=core&status=up&sort=ip&pageSize=50'
 ```
 
 The answer has `items`, `total`, `page`, `pageSize`, `pages`, and `vendors` (every vendor in the inventory, for a filter list). Each item has the device's `id`, `name`, `managementIp`, `hostname`, `sysName`, `sysDescr`, `sysObjectId`, `sysObjectName`, `sysLocation`, `sysContact`, `uptimeSeconds`, `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site`, `status` (`up`, `reachable` for a device that answers TCP but neither SNMP nor SSH, shown as **no management access**, or `unreachable`), `tcpAnswer` (with `reachable`, the ports that answered, such as `22 open, 443 refused`; else empty), `polledVia` (`snmp`, or `ssh` for a device that answers only SSH), `snmpVersion`, `snmpCredentialName`, `sshHostKey`, `networkId`, `networkName`, `interfaceCount`, `neighborCount`, `endpointCount` (endpoints learned on its access ports, when its network collects them), `firstSeenAt`, `lastSeenAt`, `lastPolledAt`, and `staleSince` (when the device went [stale](discovery.md#stale-devices), or `null`).
@@ -85,7 +138,7 @@ The answer has `items`, `total`, `page`, `pageSize`, `pages`, and `vendors` (eve
 One device, with its interfaces, neighbors, routing peers, and links:
 
 ```bash
-curl -s -b nerdpoll.cookies http://127.0.0.1:8790/api/devices/12
+curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" http://127.0.0.1:8790/api/devices/12
 ```
 
 - Each interface has `ipv4` and `ipv6`, lists of `{address, prefix}`, `vrf`: the VRF, or for a cloud subnet its VPC, empty for the default table or when there is none, `memberOf`: the port-channel the interface is a member of, empty when none, and `switchport`: `null` on a routed port or one the device did not place in a VLAN, otherwise `{mode, accessVlan, nativeVlan, trunkVlans}`, where `mode` is `access` (with `accessVlan`) or `trunk` (with `nativeVlan`, or `null` when none is untagged, and `trunkVlans`, a list of VLAN IDs, or `null` when the trunk carries every VLAN).
@@ -98,19 +151,19 @@ curl -s -b nerdpoll.cookies http://127.0.0.1:8790/api/devices/12
 The inventory as CSV, with the same filters as the list:
 
 ```bash
-curl -s -b nerdpoll.cookies -o devices.csv 'http://127.0.0.1:8790/api/devices/export.csv?status=up'
+curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" -o devices.csv 'http://127.0.0.1:8790/api/devices/export.csv?status=up'
 ```
 
-Start a scan of network 3, then follow it:
+Start a scan of network 3 (a `scan` or `admin` token), then follow it:
 
 ```bash
-curl -s -b nerdpoll.cookies -X POST http://127.0.0.1:8790/api/networks/3/scan
+curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" -X POST http://127.0.0.1:8790/api/networks/3/scan
 ```
 
 The answer is `202` with `{"run":{...},"alreadyRunning":false}`. If that network is already scanning, `alreadyRunning` is `true` and `run` is the scan in progress. Read the run, and its log, by its `id`:
 
 ```bash
-curl -s -b nerdpoll.cookies http://127.0.0.1:8790/api/scans/41
+curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" http://127.0.0.1:8790/api/scans/41
 ```
 
 `run.status` is `queued`, `running`, `completed`, `failed`, or `cancelled`. Poll every few seconds until it is one of the last three. Once it is, `run.changeCount` is how many changes the scan found since the scan before and `run.changeSummary` sums them up, such as `1 device found, 1 link lost` (empty when there were none). `changeCount` is `null` while the scan runs, and for a run from before change history. `run.networkKind` is `devices`, `aws`, `azure`, or `gcp`; for an AWS network, `hostsTotal` and `hostsDone` count regions, for an Azure network subscriptions, for a GCP network projects, and `devicesFound` counts resources.
@@ -118,7 +171,7 @@ curl -s -b nerdpoll.cookies http://127.0.0.1:8790/api/scans/41
 What changed in network 3 in the last 24 hours, links only:
 
 ```bash
-curl -s -b nerdpoll.cookies "http://127.0.0.1:8790/api/changes?networkId=3&kind=link_gained,link_lost&since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
+curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" "http://127.0.0.1:8790/api/changes?networkId=3&kind=link_gained,link_lost&since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
 ```
 
 The answer has `items`, `total`, `page`, `pageSize`, `counts` (how many of each kind match, such as `{"link_lost":1}`), and `summary` (the same in words, as the scan log has it). Items are newest first, and the changes of one scan in the order it found them. Each has `id`, `at`, `networkId`, `networkName`, `runId` (`null` once the run is pruned from scan history), `deviceId` (`null` once the device is deleted), `deviceName`, `otherDeviceId` (the device at a link's far end, when NerdPoll holds it), `kind`, `subject` (the interface, link, or routing peer), `before`, `after`, and `description` (the change in words). The kinds are `device_found`, `device_moved`, `device_removed`, `device_status`, `os_changed`, `serial_changed`, `interface_added`, `interface_removed`, `interface_status`, `interface_addresses`, `link_gained`, `link_lost`, `hybrid_link_gained`, `hybrid_link_lost`, `peer_up`, and `peer_down`. See [Change history](discovery.md#change-history).
@@ -126,19 +179,19 @@ The answer has `items`, `total`, `page`, `pageSize`, `counts` (how many of each 
 Look up an OID name, or the OID of a name:
 
 ```bash
-curl -s -b nerdpoll.cookies 'http://127.0.0.1:8790/api/mibs/translate?oid=1.3.6.1.2.1.1.5.0'
+curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" 'http://127.0.0.1:8790/api/mibs/translate?oid=1.3.6.1.2.1.1.5.0'
 ```
 
 ```bash
-curl -s -b nerdpoll.cookies 'http://127.0.0.1:8790/api/mibs/translate?name=SNMPv2-MIB::sysName'
+curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" 'http://127.0.0.1:8790/api/mibs/translate?name=SNMPv2-MIB::sysName'
 ```
 
 The answers are `{"oid":"1.3.6.1.2.1.1.5.0","name":"SNMPv2-MIB::sysName.0"}` and `{"name":"SNMPv2-MIB::sysName","oid":"1.3.6.1.2.1.1.5"}`. A name can leave out its module (`?name=sysName`) and can end in an instance (`?name=sysName.0` gives `1.3.6.1.2.1.1.5.0`). When nothing matches, `name` or `oid` is `null`.
 
-Send one network to a NerdGram connection now (administrators):
+Send one network to a NerdGram connection now (an `admin` token):
 
 ```bash
-curl -s -b nerdpoll.cookies -H 'Content-Type: application/json' -d '{"networkId":3}' http://127.0.0.1:8790/api/nerdgram/1/sync
+curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" -H 'Content-Type: application/json' -d '{"networkId":3}' http://127.0.0.1:8790/api/nerdgram/1/sync
 ```
 
 Without `networkId`, every network is sent. Each entry in `results` has `networkId`, `networkName`, `path`, `ok`, and `message`. A NerdGram failure does not fail the call: it shows as `"ok":false` with the reason in `message`, as **Test** does.
@@ -159,16 +212,16 @@ An error answers with a status code and a body like `{"error":"Network not found
 | Code | Status | Meaning |
 | --- | --- | --- |
 | `invalid` | 400 | The body or query did not pass validation. The message names the field. |
-| `unauthorized` | 401 | Not signed in, or the session ended. |
+| `unauthorized` | 401 | Not signed in, the session ended, or the API token is not valid. |
 | `mfa_required` | 401 | The two-factor code was wrong. Send another. |
-| `forbidden` | 403 | Signed in, but the role does not allow this, or the request came from another site. |
+| `forbidden` | 403 | Signed in, but the role does not allow this, the route is one an [API token cannot reach](#what-a-token-cannot-do), or the request came from another site. |
 | `password_change_required` | 403 | The account must change its password first. |
 | `mfa_setup_required` | 403 | The built-in admin must set up two-factor sign-in first. |
 | `not_found` | 404 | No such item, or no such API route. |
 | `conflict` | 409 | The change clashes with the current state: a name already in use, the last administrator, a scan that is not running, or a stored secret that the current key cannot read. |
 | `too_large` | 413 | The body is over 3 MB. |
 | `unsupported_media` | 415 | The body is not `application/json`. |
-| `rate_limited` | 429 | Too many attempts. Wait for `Retry-After` seconds. |
+| `rate_limited` | 429 | Too many attempts, or too many bad API tokens. Wait for `Retry-After` seconds. |
 | `internal` | 500 | Something went wrong on the server. The server log has the details; the answer never does. |
 
 ### Pages
@@ -181,7 +234,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 
 ## Routes
 
-**Who** is who may call the route: *anyone* (no sign-in), *user* (any signed-in user), *admin*, or *scan* (administrators, and viewers when **Settings & NerdGram** allows them to scan).
+**Who** is who may call the route: *anyone* (no sign-in), *user* (any signed-in user), *admin*, or *scan* (administrators, and viewers when **Settings & NerdGram** allows them to scan). With an API token, *user* routes need any token role, *scan* routes a `scan` or `admin` token, and *admin* routes an `admin` token; a token never reaches the routes under `/api/auth` (but `GET /api/auth/me`), `/api/profile`, `/api/users`, or `/api/tokens`. See [Token roles](#token-roles).
 
 | Method and path | Who | What it does |
 | --- | --- | --- |
@@ -190,7 +243,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `POST /api/auth/login` | anyone | `{username, password}`. Starts a session, or asks for a code. |
 | `POST /api/auth/mfa` | anyone | `{code}`: a six-digit code or a recovery code, after `login`. |
 | `POST /api/auth/logout` | anyone | Ends this session, if there is one, and any half-finished two-factor sign-in. |
-| `GET /api/auth/me` | user | The signed-in user. |
+| `GET /api/auth/me` | user | The signed-in user. With an API token, the administrator who made it, and `token`: `{name, prefix, role, expiresAt}`. |
 | `GET /api/profile` | user | Your profile. |
 | `PUT /api/profile` | user | Change your name, user name, email, phone, or notes. |
 | `POST /api/profile/password` | user | `{currentPassword, newPassword}`. Signs out your other sessions. |
@@ -206,7 +259,10 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `POST /api/users/:id/password` | admin | Set a user's password. |
 | `POST /api/users/:id/mfa/reset` | admin | Turn off a user's two-factor sign-in. The built-in admin must set it up again at its next sign-in. |
 | `POST /api/users/:id/unlock` | admin | End a lockout. |
-| `DELETE /api/users/:id` | admin | Delete a user. Not the built-in admin, not yourself. |
+| `DELETE /api/users/:id` | admin | Delete a user, and the API tokens they made. Not the built-in admin, not yourself. |
+| `GET /api/tokens` | admin | `{items}`: API tokens, newest first, each `{id, name, prefix, role, createdBy, createdAt, expiresAt, expired, lastUsedAt, lastUsedIp, useCount}`. Never the token itself. |
+| `POST /api/tokens` | admin | `{name, role, expiresInDays?, code}`. `role` is `viewer`, `scan`, or `admin`; `expiresInDays` is 1 to 365 (90 by default); `code` is a current six-digit code from your authenticator app. Answers `201` with `{token, secret}`: `secret` is the token, shown this once. Needs two-factor sign-in turned on; names are unique; at most 100 tokens. |
+| `DELETE /api/tokens/:id` | admin | Delete an API token. It stops working at once. |
 | `GET /api/credentials` | user | Credential sets. Viewers get name, kind, and description only. |
 | `GET /api/credentials/:id` | admin | One credential set, without secrets. |
 | `POST /api/credentials` | admin | Create a set: `kind` is `snmp_v2c`, `snmp_v3`, `ssh`, `aws`, `azure`, or `gcp`. An `aws` set has the access key ID in `username`, the secret access key in `secrets.secret`, and optional `roleArn` and `secrets.externalId`. An `azure` set has the directory (tenant) ID in `tenantId`, the application (client) ID in `username` (both GUIDs, returned lowercase), and the client secret in `secrets.secret`. A `gcp` set has the whole service account key file, as text, in `secrets.secret`: NerdPoll keeps its `client_email` (returned as `username`), its `project_id` (returned as `projectId`), and its private key, and drops the rest. Saving a `gcp` set without `secrets.secret` keeps the stored key. |
@@ -255,7 +311,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/dashboard` | user | Counts, recent scans, and NerdGram status for the dashboard. |
 | `GET /api/audit` | admin | The audit log, newest first. `?search=` filters. |
 
-The bodies of the create and change routes are the same as the forms in the web app send. The schemas are in `server/src/routes.ts`, `server/src/credentials/routes.ts`, `server/src/users/routes.ts`, and `server/src/webhooks/routes.ts`.
+The bodies of the create and change routes are the same as the forms in the web app send. The schemas are in `server/src/routes.ts`, `server/src/credentials/routes.ts`, `server/src/users/routes.ts`, `server/src/webhooks/routes.ts`, and `server/src/tokens/routes.ts`.
 
 ## See also
 
