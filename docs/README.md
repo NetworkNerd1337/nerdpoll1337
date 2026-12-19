@@ -31,7 +31,7 @@ Running NerdPoll:
 
 Reference:
 
-- [HTTP API](api.md). The JSON API the web app uses, for scripts that read the inventory or start scans.
+- [HTTP API](api.md). The JSON API the web app uses, for scripts that read the inventory or start scans, and the API tokens they use.
 - [Versions and releases](releases.md). How versions are numbered and where the changes are listed.
 - [Roadmap](roadmap.md). What is built, and what is planned.
 - [Developing](developing.md). The project folders, the npm scripts, the checks, CI, and the technology stack policy.

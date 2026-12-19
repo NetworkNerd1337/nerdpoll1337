@@ -23,6 +23,7 @@ A tour of every screen in NerdPoll, what it shows, and who can use it.
 - [MIBs and vendors](#mibs-and-vendors)
 - [Settings and NerdGram](#settings-and-nerdgram)
 - [Users](#users)
+- [API tokens](#api-tokens)
 - [Audit log](#audit-log)
 - [Your profile](#your-profile)
 - [Who can use what](#who-can-use-what)
@@ -55,6 +56,7 @@ The menu on the left has two groups.
 | **MIBs & vendors** | OID lookup, loaded MIBs, MIB import, vendor identification | Everyone |
 | **Settings & NerdGram** | NerdGram connections, webhooks, and scan settings | Administrators |
 | **Users** | User accounts | Administrators |
+| **API tokens** | Tokens that let scripts call the API | Administrators |
 | **Audit log** | Who did what | Administrators |
 
 At the bottom are your name and role, which open [your profile](#your-profile), the appearance switch, and **Sign out**.
@@ -273,6 +275,17 @@ Choose **Save settings**. The settings take effect at once and are kept in the d
 
 Pills show **Built-in**, **Disabled**, **Locked**, **2FA on** or **2FA off**, and **Must change password**. See [Users, roles, and sign-in](users.md#managing-users).
 
+## API tokens
+
+**API tokens** is for administrators: the tokens scripts use to call the [HTTP API](api.md#api-tokens) without a password.
+
+- **Create token** asks for a **Name**, a **Role** (**Viewer: reads**, **Scan: reads, starts and cancels scans**, or **Administrator: reads and changes configuration**), when it **Expires after** (30, 90, 180, or 365 days; 90 by default), and a **Code from your authenticator app**. It is offered only once you have turned on two-factor sign-in on your profile, and a recovery code does not work.
+- The token is shown once, with **Copy**. NerdPoll keeps only a hash of it; if it is lost, delete it and make another.
+- The list shows each token's name and first 11 characters, its role, who made it and when, when it expires (or **Expired**), and when it was last used, from which address, and how many calls it has made (or **Never used**).
+- **Delete** asks first. The token stops working at once.
+
+A token stops working when it expires, is deleted, or when the administrator who made it is disabled, deleted, or no longer an administrator. A token can never reach sign-in, profiles, users, or tokens. See [API tokens](api.md#api-tokens).
+
 ## Audit log
 
 **Audit log** is for administrators: who signed in, and who changed what, newest first.
@@ -301,7 +314,7 @@ Open **Profile** from your name at the bottom of the menu.
 | MIBs: lookup and browse | Yes | Yes |
 | MIBs: import and delete | Yes | No |
 | Add, change, or delete networks, credentials, devices | Yes | No |
-| Settings, NerdGram connections, users, audit log | Yes | No |
+| Settings, NerdGram connections, users, API tokens, audit log | Yes | No |
 | Own profile, password, and two-factor sign-in | Yes | Yes |
 
 The server enforces every rule in this table. The menu only hides what a role cannot use.

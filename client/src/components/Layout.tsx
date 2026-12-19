@@ -20,6 +20,7 @@ const CONFIG: Item[] = [
   { to: "/mibs", label: "MIBs & vendors", icon: "≣" },
   { to: "/settings", label: "Settings & NerdGram", icon: "⚙", admin: true },
   { to: "/users", label: "Users", icon: "☺", admin: true },
+  { to: "/tokens", label: "API tokens", icon: "⚷", admin: true },
   { to: "/audit", label: "Audit log", icon: "☰", admin: true },
 ];
 

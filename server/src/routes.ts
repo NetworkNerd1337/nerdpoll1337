@@ -128,8 +128,13 @@ function validateCloudNetwork(ctx: AppContext, body: z.infer<typeof NetworkBody>
   };
 }
 
-/** Admins may always scan. Other users may when Settings allows it. */
+/**
+ * Admins may always scan. Other users may when Settings allows it. An API token
+ * may when its role is admin or scan; a viewer token never may.
+ */
 function canScan(ctx: AppContext, req: Request): boolean {
+  const apiToken = req.auth!.apiToken;
+  if (apiToken) return apiToken.role === "admin" || apiToken.role === "scan";
   return req.auth!.user.role === "admin" || ctx.settings.get().allowUserScans;
 }
 

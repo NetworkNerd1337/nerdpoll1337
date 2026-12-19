@@ -124,6 +124,7 @@ The session cookie is `HttpOnly` and `SameSite=Strict`, and `Secure` over HTTPS.
 - credentials created, changed, deleted, and tested;
 - networks, devices, MIBs, settings, and NerdGram connections changed, and NerdGram syncs;
 - scans started and cancelled, and CSV exports;
+- API tokens created (and wrong codes when creating one) and deleted, and every call a token makes that changes something (`token.use`, with the method, path, and status). What a token does is recorded under `<administrator> via token <prefix>`;
 - built-in admin resets at startup.
 
 It never records a password, code, token, or community string.

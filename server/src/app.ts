@@ -1,12 +1,13 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
-import { authenticate, mutationGuard, requireAuth } from "./auth/middleware.js";
+import { authenticate, mutationGuard, requireAuth, requireSession } from "./auth/middleware.js";
 import { authRoutes } from "./auth/routes.js";
 import type { AppContext } from "./context.js";
 import { credentialRoutes } from "./credentials/routes.js";
 import { errorHandler, HttpError, sendError } from "./http.js";
 import { mibRoutes } from "./mibs/routes.js";
+import { tokenRoutes } from "./tokens/routes.js";
 import { webhookRoutes } from "./webhooks/routes.js";
 import { auditRoutes, changeRoutes, consumerRoutes, dashboardRoutes, deviceRoutes, networkRoutes, scanRoutes, settingsRoutes } from "./routes.js";
 import { profileRoutes, userAdminRoutes } from "./users/routes.js";
@@ -61,8 +62,9 @@ export function createApp(ctx: AppContext): Express {
   });
 
   api.use("/auth", authRoutes(ctx));
-  api.use("/profile", requireAuth, profileRoutes(ctx));
-  api.use("/users", requireAuth, userAdminRoutes(ctx));
+  api.use("/profile", requireSession, requireAuth, profileRoutes(ctx));
+  api.use("/users", requireSession, requireAuth, userAdminRoutes(ctx));
+  api.use("/tokens", requireSession, requireAuth, tokenRoutes(ctx));
   api.use("/credentials", requireAuth, credentialRoutes(ctx));
   api.use("/mibs", requireAuth, mibRoutes(ctx));
   api.use("/networks", requireAuth, networkRoutes(ctx));

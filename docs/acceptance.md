@@ -27,6 +27,7 @@ Every feature NerdPoll has today, how to check it in the web app, and which auto
 - [Settings and NerdGram](#settings-and-nerdgram)
 - [Webhooks](#webhooks)
 - [Users, audit log, and profile](#users-audit-log-and-profile)
+- [API tokens](#api-tokens)
 - [Viewers](#viewers)
 - [Every page](#every-page)
 - [See also](#see-also)
@@ -318,11 +319,22 @@ An endpoint NerdPoll tells about changes: see [Webhooks](webhooks.md). The rows 
 | P4 | **Sign out other sessions** asks first and leaves this session signed in. | routes › POST /api/profile/sessions/revoke-others |
 | P5 | The built-in admin's **Profile** shows two-factor sign-in as on, with no **Turn off**, and says how to move it to a new phone. | auth › must set up two-factor sign-in after the password change |
 
+## API tokens
+
+Bearer tokens for scripts: see [API tokens](api.md#api-tokens). The rows sign in as `tara`, an administrator with two-factor sign-in, and call the API as a script does, with the token and no session. They leave the scan token for the [Every page](#every-page) rows.
+
+| ID | Check | Server test |
+| --- | --- | --- |
+| K5 | **API tokens** is empty: `No API token yet. Create one for each script, with the smallest role it needs.` **Create token** expires after 90 days unless changed; a wrong code says `That code did not work. Enter the current six-digit code from your authenticator app.` and empties the field. With a current code it shows `The token is ready. Copy it now: it is not shown again.` and the token, `np_` and 43 more characters; **Copy** puts it on the clipboard. The list shows its name, its first 11 characters, `Viewer`, `by tara`, and `Never used`, and never the token again. | `tokens.test.ts` creates a token once, stores only its hash, and never shows it again; needs a current authenticator code, not a recovery code, and two-factor sign-in turned on |
+| K6 | A viewer token reads (`GET /api/auth/me` names `tara` and the token), is refused a change with `403`, and gets `An API token cannot be used here. Sign in to the web interface for this.` from `/api/users`. The list shows `just now` and `from 127.0.0.1 · 4 calls`; the audit log has `token.use` by `tara via token <prefix>` with `POST /api/networks → 403`. | `tokens.test.ts` a viewer token reads, and records when and from where it was used; can never reach sign-in, profiles, users, or tokens; `routes.test.ts` gives each token role exactly what its Who allows |
+| K7 | A scan token starts a scan of `HQ devices` (`202`); the scan says `started by tara via token <prefix>`, and so does `scan.start` in the audit log. It cannot create a network. | `tokens.test.ts` a scan token starts and cancels scans but changes no configuration, and its writes are audited |
+| K8 | **Delete** asks `Delete the API token Inventory export? Scripts that use it stop working at once.` and says `Deleted Inventory export. It no longer works.`; the token then answers `401` with `The API token is not valid: it is unknown, expired, or was deleted.`, and the audit log has `token.delete`. | `tokens.test.ts` refuses an unknown, expired, or deleted token, even beside a good session; stops working when its creator is disabled, deleted, or no longer an administrator |
+
 ## Viewers
 
 | ID | Check | Server test |
 | --- | --- | --- |
-| R1 | A viewer sees no **Users**, **Audit log**, or **Settings & NerdGram** in the sidebar, and opening those addresses goes to the dashboard. | — |
+| R1 | A viewer sees no **Users**, **API tokens**, **Audit log**, or **Settings & NerdGram** in the sidebar, and opening those addresses goes to the dashboard. | — |
 | R2 | A viewer sees no add, edit, or delete buttons on any page; credentials show name, kind, and description only. | config › shows non-admins names only and refuses changes |
 | R3 | The server refuses every administrator route to a viewer, and scan routes unless **Let viewers start and cancel scans** is on. | routes › refuses admin routes, and scan routes unless allowed, to a viewer |
 | R4 | With viewer scans off, **Scans** tells a viewer that an administrator starts scans. | — |

@@ -1,7 +1,7 @@
 // Rules that hold on every page: loading and empty states, banners, busy
 // buttons, dialogs, destructive actions, and a clean console.
 import type { Page, Request } from "@playwright/test";
-import { api, ensureHqDevices, ensureUser, expect, signedIn, test, type Api } from "./lab.js";
+import { api, ensureHqDevices, ensureUser, expect, signedIn, test, tokenAdmin, type Api } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -24,7 +24,7 @@ let deviceId = 0;
 let scanId = 0;
 
 /** Every page of the app, with the ids of a device and a scan that exist. */
-const pages = () => ["/dashboard", "/devices", `/devices/${deviceId}`, "/networks", "/scans", `/scans/${scanId}`, "/changes", "/credentials", "/mibs", "/settings", "/users", "/audit", "/profile"];
+const pages = () => ["/dashboard", "/devices", `/devices/${deviceId}`, "/networks", "/scans", `/scans/${scanId}`, "/changes", "/credentials", "/mibs", "/settings", "/users", "/tokens", "/audit", "/profile"];
 
 test.beforeAll(async ({ browser }) => {
   const admin = await browser.newContext({ storageState: ".auth/admin.json" });
@@ -33,6 +33,12 @@ test.beforeAll(async ({ browser }) => {
   await ensureUser(client, "vera");
   deviceId = (await client.get("/devices?search=core1")).body.items[0].id;
   scanId = (await client.get("/scans")).body.items[0].id;
+  // An API token to delete; the API tokens rows leave one.
+  if (!((await client.get("/tokens")).body.items as unknown[]).length) {
+    const tara = await tokenAdmin(browser);
+    expect((await tara.client.post("/tokens", { name: "Spare token", role: "viewer", code: await tara.codes.next() })).status).toBe(201);
+    await tara.context.close();
+  }
   await admin.close();
 });
 
@@ -59,6 +65,7 @@ test("E1 every page shows Loading while it loads, and an empty state when there 
     "/api/mibs": { items: [], modules: [] },
     "/api/nerdgram": { items: [] },
     "/api/webhooks": { items: [] },
+    "/api/tokens": { items: [] },
     "/api/audit": { items: [], total: 0, page: 1, pageSize: 50 },
     "/api/scans": { items: [], total: 0, page: 1, pageSize: 25 },
     "/api/devices": { items: [], total: 0, page: 1, pageSize: 25, pages: 0, vendors: [] },
@@ -74,6 +81,7 @@ test("E1 every page shows Loading while it loads, and an empty state when there 
     ["/mibs", "No custom MIBs imported."],
     ["/settings", "No NerdGram connection yet. Add one so NerdPoll knows where to send diagrams."],
     ["/settings", "No webhook yet. Add one to hear about changes without opening NerdPoll."],
+    ["/tokens", "No API token yet. Create one for each script, with the smallest role it needs."],
     ["/audit", "No entries."],
     ["/scans", "No scans yet. Start one from the Networks page."],
     ["/devices", "No devices discovered yet. Define a network and run a scan to fill this list."],
@@ -219,6 +227,7 @@ test("E4 every dialog focuses its first field, keeps Tab inside, and closes on E
   await checkDialog(page, click("/credentials", "Add SSH"), "Add SSH");
   await checkDialog(page, click("/credentials", "Test", "Lab v2c"), "Test credential");
   await checkDialog(page, click("/users", "Add user"), "Add user");
+  await checkDialog(page, click("/tokens", "Create token"), "Create API token");
   await checkDialog(page, click("/settings", "Add NerdGram"), "Add NerdGram");
   await checkDialog(page, click("/settings", "Add webhook"), "Add webhook");
   await checkDialog(page, click(`/devices/${deviceId}`, "Edit role & site"), "Edit device");
@@ -242,7 +251,7 @@ test("E5 every destructive action asks first, says Delete, and dismissing it del
     if (request.method() === "DELETE") deletes.push(new URL(request.url()).pathname);
   });
   const destructive = /delete|remove|erase|destroy|drop/i;
-  for (const path of ["/networks", "/credentials", "/mibs", "/settings", "/users", `/devices/${deviceId}`]) {
+  for (const path of ["/networks", "/credentials", "/mibs", "/settings", "/users", "/tokens", `/devices/${deviceId}`]) {
     await page.goto(path);
     await expect(page.locator("main h1")).toBeVisible();
     await page.waitForLoadState("networkidle");

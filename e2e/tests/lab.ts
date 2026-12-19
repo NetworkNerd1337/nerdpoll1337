@@ -2,6 +2,7 @@
 // placeholder from the lab (server/test/lab.ts): synthetic devices on
 // documentation ranges, and a fake NerdGram on loopback.
 import { createHmac } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { test as base, expect, type APIRequestContext, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { BASE_URL, LAB_NERDGRAM_PORT } from "./ports.js";
 
@@ -188,4 +189,81 @@ export function confirmAll(page: Page): string[] {
     void dialog.accept();
   });
   return asked;
+}
+
+/**
+ * Authenticator codes for one account that the server will accept: each newer
+ * than the last one used, waiting for the next 30-second step when needed.
+ * The last step used is kept in a file under .auth, so later test files go on
+ * from it.
+ */
+export class CodeClock {
+  constructor(
+    readonly secret: string,
+    private readonly file: string,
+    private last = -Infinity,
+  ) {}
+
+  static load(file: string): CodeClock | null {
+    if (!existsSync(file)) return null;
+    const saved = JSON.parse(readFileSync(file, "utf8")) as { secret: string; last: number };
+    return new CodeClock(saved.secret, file, saved.last);
+  }
+
+  async next(): Promise<string> {
+    const now = () => Math.floor(Date.now() / 30_000);
+    const step = Math.max(now() - 1, this.last + 1);
+    // The server accepts one step either side of its own.
+    while (step > now() + 1) await new Promise((done) => setTimeout(done, 1_000));
+    this.last = step;
+    mkdirSync(".auth", { recursive: true });
+    writeFileSync(this.file, JSON.stringify({ secret: this.secret, last: this.last }));
+    return totp(this.secret, step * 30_000);
+  }
+}
+
+export const TOKEN_ADMIN = "tara";
+
+/**
+ * A browser context signed in as tara, an administrator with two-factor sign-in
+ * on, who makes API tokens. The built-in admin's session in .auth/admin.json is
+ * left alone.
+ */
+export async function tokenAdmin(browser: Browser): Promise<{ context: BrowserContext; page: Page; watched: Watch; client: Api; codes: CodeClock }> {
+  const admin = await browser.newContext({ storageState: ".auth/admin.json" });
+  await ensureUser(api(admin.request), TOKEN_ADMIN, "admin");
+  await admin.close();
+  const file = ".auth/tara-totp.json";
+  const context = await browser.newContext({ baseURL: BASE_URL, viewport: { width: 1280, height: 800 }, storageState: { cookies: [], origins: [] } });
+  const client = api(context.request);
+  const login = await signIn(client, TOKEN_ADMIN, USER_PASSWORD);
+  expect(login.status, JSON.stringify(login.body)).toBe(200);
+  let codes = CodeClock.load(file);
+  if (login.body.mfaRequired) {
+    if (!codes) throw new Error("tara has two-factor sign-in but its secret is not in .auth");
+    const mfa = await client.post("/auth/mfa", { code: await codes.next() });
+    expect(mfa.status, JSON.stringify(mfa.body)).toBe(200);
+  } else {
+    const setup = await client.post("/profile/mfa/setup", { password: USER_PASSWORD });
+    expect(setup.status, JSON.stringify(setup.body)).toBe(200);
+    codes = new CodeClock(setup.body.secret as string, file);
+    const enabled = await client.post("/profile/mfa/enable", { code: await codes.next() });
+    expect(enabled.status, JSON.stringify(enabled.body)).toBe(200);
+  }
+  const page = await context.newPage();
+  return { context, page, watched: watch(page), client, codes };
+}
+
+/** A request with an API token and no session, as a script sends it. */
+export function bearer(request: APIRequestContext, token: string) {
+  const call = async (method: string, path: string, data?: unknown) => {
+    const response = await request.fetch(`${BASE_URL}/api${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      ...(data === undefined ? {} : { data }),
+    });
+    const body = (await response.json().catch(() => ({}))) as Record<string, any>;
+    return { status: response.status(), body };
+  };
+  return { get: (path: string) => call("GET", path), post: (path: string, data: unknown = {}) => call("POST", path, data) };
 }

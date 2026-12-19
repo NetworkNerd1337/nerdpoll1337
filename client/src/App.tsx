@@ -17,6 +17,7 @@ import { ProfilePage } from "./pages/Profile";
 import { ScanDetailPage, ScansPage } from "./pages/Scans";
 import { SettingsPage } from "./pages/Settings";
 import { SetupTwoFactorPage } from "./pages/SetupTwoFactor";
+import { TokensPage } from "./pages/Tokens";
 import { UsersPage } from "./pages/Users";
 
 function Gate({ children, admin }: { children: ReactNode; admin?: boolean }) {
@@ -86,6 +87,7 @@ export function App() {
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/settings" element={<Gate admin><SettingsPage /></Gate>} />
             <Route path="/users" element={<Gate admin><UsersPage /></Gate>} />
+            <Route path="/tokens" element={<Gate admin><TokensPage /></Gate>} />
             <Route path="/audit" element={<Gate admin><AuditPage /></Gate>} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
