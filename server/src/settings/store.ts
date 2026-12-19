@@ -11,6 +11,8 @@ export const SettingsSchema = z
     endpointsPerDevice: z.number().int().min(100).max(50000),
     /** Days an endpoint stays after it was last seen. */
     endpointRetentionDays: z.number().int().min(1).max(365),
+    /** Days change history (#36) is kept. */
+    changeRetentionDays: z.number().int().min(1).max(3650),
   })
   .strict();
 
@@ -22,6 +24,7 @@ export const DEFAULT_SETTINGS: Settings = {
   maxConcurrentScans: 2,
   endpointsPerDevice: 2000,
   endpointRetentionDays: 30,
+  changeRetentionDays: 90,
 };
 
 export class SettingsStore {

@@ -186,6 +186,24 @@ add(LOCKED, {
   sysName: "lock-sw1.example.com", sysObjectId: "1.3.6.1.4.1.9.1.2588", sysDescr: "Cisco IOS Software, Catalyst L3 Switch Software (CAT9K_IOSXE), Version 17.9.4a", model: "C9300-24T", serial: "LAB0000L001",
   interfaces: [{ ifIndex: 1, name: "Vlan1", ip: LOCKED }],
 });
+// Changes: chg-sw1 is upgraded between its first and second poll. The second
+// poll sees a new OS version, a new port Ethernet2, and an LLDP neighbor on it,
+// chg-ap1, that NerdPoll does not poll: change history logs each.
+const CHANGING = "198.51.100.211";
+const chgSw = (version: string, upgraded: boolean): FakeAgent =>
+  syntheticDevice({
+    sysName: "chg-sw1.example.com", sysObjectId: "1.3.6.1.4.1.30065.1.3011.7050.3741.48", community: LAB_COMMUNITY,
+    sysDescr: `Arista Networks EOS version ${version} running on an Arista Networks DCS-7050SX3-48YC8`, model: "DCS-7050SX3-48YC8", serial: "LAB0000X001",
+    interfaces: [
+      { ifIndex: 1, name: "Ethernet1" },
+      ...(upgraded ? [{ ifIndex: 2, name: "Ethernet2" }] : []),
+      { ifIndex: 999001, name: "Management1", ip: CHANGING },
+    ],
+    lldp: upgraded ? [{ localPort: 2, remoteName: "chg-ap1.example.com", remotePort: "eth0" }] : [],
+  });
+agents[CHANGING] = chgSw("4.30.1F", false);
+let changingPolls = 0;
+
 const tcpProbe = tableTcpProbe({
   [LOCKED]: { 22: "open", 830: "open" },
   "198.51.100.202": { 22: "refused" },
@@ -354,6 +372,8 @@ const inner = fakeSnmpFactory(agents);
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 let flakyTimer: NodeJS.Timeout | undefined;
 const snmpFactory: SnmpClientFactory = (host, credential, options) => {
+  // Each poll of chg-sw1 opens one client; from the second on it answers as upgraded.
+  if (host === CHANGING && (changingPolls += 1) === 2) agents[CHANGING] = chgSw("4.31.2F", true);
   if (host === FLAKY && !flakyTimer && agents[FLAKY]) {
     flakyTimer = setTimeout(() => {
       delete agents[FLAKY];
@@ -424,7 +444,7 @@ nerdgram.on("error", (error) => {
 const server = createApp(ctx).listen(port, "127.0.0.1", () => {
   console.log(`NerdPoll lab on http://127.0.0.1:${port} (synthetic devices only; nothing is sent on the network).`);
   console.log(`Sign in as admin. The first password is in server/test/lab.ts and docs/acceptance.md.`);
-  console.log(`SNMP targets: 192.0.2.0/24 (HQ), 198.51.100.0/28 and 198.51.100.20 (branch), 203.0.113.10 (edge, SSH), 198.51.100.64/26 and wan-dual.example.com (WAN), 198.51.100.201-203 (locked). Credentials: see docs/acceptance.md.`);
+  console.log(`SNMP targets: 192.0.2.0/24 (HQ), 198.51.100.0/28 and 198.51.100.20 (branch), 203.0.113.10 (edge, SSH), 198.51.100.64/26 and wan-dual.example.com (WAN), 198.51.100.201-203 (locked), 198.51.100.211 (changes). Credentials: see docs/acceptance.md.`);
   console.log(`AWS: a fake account; regions us-east-1 (reads) and eu-west-1 (refuses). Access key: see docs/acceptance.md.`);
   console.log(`Azure: a fake tenant; subscriptions lab-connectivity (reads) and lab-locked (refuses). Service principal: see docs/acceptance.md.`);
   console.log(`GCP: a fake service account; projects lab-network-01 (reads) and lab-locked-01 (refuses). Key file: see docs/acceptance.md.`);

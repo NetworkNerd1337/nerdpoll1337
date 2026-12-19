@@ -262,6 +262,7 @@ export type Settings = {
   maxConcurrentScans: number;
   endpointsPerDevice: number;
   endpointRetentionDays: number;
+  changeRetentionDays: number;
 };
 
 /** A host a switch learned on an access port, with the addresses ARP gives it. vlan 0: the switch did not say. */

@@ -1,0 +1,241 @@
+/**
+ * Change history (#36): what a network looked like when a scan started and
+ * when it ended, and the differences between the two. Worked out from the
+ * device store alone, so every collector (SNMP, SSH, AWS, Azure, GCP) gets it
+ * without changes of its own. Nothing here holds a credential or a host key.
+ */
+import { canonicalInterface, type DerivedLink } from "./links.js";
+
+export type ChangeKind =
+  | "device_found"
+  | "device_moved"
+  | "device_removed"
+  | "device_status"
+  | "os_changed"
+  | "serial_changed"
+  | "interface_added"
+  | "interface_removed"
+  | "interface_status"
+  | "interface_addresses"
+  | "link_gained"
+  | "link_lost"
+  | "hybrid_link_gained"
+  | "hybrid_link_lost"
+  | "peer_up"
+  | "peer_down";
+
+export const CHANGE_KINDS: readonly ChangeKind[] = [
+  "device_found",
+  "device_moved",
+  "device_removed",
+  "device_status",
+  "os_changed",
+  "serial_changed",
+  "interface_added",
+  "interface_removed",
+  "interface_status",
+  "interface_addresses",
+  "link_gained",
+  "link_lost",
+  "hybrid_link_gained",
+  "hybrid_link_lost",
+  "peer_up",
+  "peer_down",
+];
+
+/** One difference. deviceName is the device's name at the time, kept when the device is deleted. */
+export type ChangeEvent = {
+  kind: ChangeKind;
+  deviceId: number | null;
+  /** The device at a link's far end, when NerdPoll holds it. */
+  otherDeviceId: number | null;
+  deviceName: string;
+  /** The interface, link, or routing peer the change is about; "" for the device itself. */
+  subject: string;
+  before: string;
+  after: string;
+};
+
+export type DeviceFacts = { name: string; status: string; osVersion: string; serial: string; firstSeenAt: string };
+export type LinkFacts = { a: number; b: number | null; other: number | null; text: string; hybrid: boolean };
+
+/** A network's state at one moment: its devices, their interfaces and routing peers, and its links. */
+export type NetworkState = {
+  devices: Map<number, DeviceFacts>;
+  /** By device id and interface name. */
+  interfaces: Map<string, { deviceId: number; name: string; oper: string; addresses: string }>;
+  /** By both ends, in either order. */
+  links: Map<string, LinkFacts>;
+  /** By device id, protocol, VRF, and the peer's address or router ID. */
+  peers: Map<string, { deviceId: number; text: string; up: boolean }>;
+};
+
+/** The most events one scan records; the log counts the rest. */
+export const CHANGES_PER_SCAN = 10000;
+/** The longest before or after value stored. */
+export const CHANGE_VALUE_MAX = 200;
+
+const STATUS_TEXT: Record<string, string> = { up: "up", reachable: "no management access", unreachable: "unreachable" };
+export const statusText = (status: string) => STATUS_TEXT[status] ?? status;
+
+/** A link's key: its two ends, sorted, so a link reported from either side is one link. */
+export function linkKey(link: DerivedLink): string {
+  const far = link.b.deviceId !== null ? String(link.b.deviceId) : `x:${link.b.external?.key ?? ""}`;
+  return [`${link.a.deviceId}|${canonicalInterface(link.a.interface)}`, `${far}|${canonicalInterface(link.b.interface)}`].sort().join("~");
+}
+
+/** How a link reads in a change: `Gi1/0/2 to sw9.example.com Gi0/1 (LLDP)`. */
+export function linkText(link: DerivedLink, names: Map<number, string>): string {
+  const far = link.b.deviceId !== null ? (names.get(link.b.deviceId) ?? `device ${link.b.deviceId}`) : (link.b.external?.label ?? "");
+  const remote = [far, link.b.interface].filter(Boolean).join(" ");
+  // A neighbor link has no label of its own: name the protocol that found it.
+  const tag = link.label || (link.kind === "lldp" || link.kind === "cdp" ? link.kind.toUpperCase() : "");
+  return `${link.a.interface || "(no interface)"} to ${remote}${tag ? ` (${tag})` : ""}`;
+}
+
+const clip = (text: string) => (text.length > CHANGE_VALUE_MAX ? `${text.slice(0, CHANGE_VALUE_MAX - 1)}…` : text);
+
+/**
+ * The differences between two states of one network. A device seen for the
+ * first time gets one device_found (or device_moved, when it was in another
+ * network) and no events for its interfaces, links, or peers: they are its
+ * baseline. A link is compared only when the devices at both its polled ends
+ * were in the network before. `since` is when the scan started; `exists` says
+ * whether a device that left the network is still held (it moved elsewhere).
+ */
+export function diffStates(before: NetworkState, after: NetworkState, since: string, exists: (id: number) => boolean): ChangeEvent[] {
+  const events: ChangeEvent[] = [];
+  const nameOf = (id: number) => after.devices.get(id)?.name ?? before.devices.get(id)?.name ?? `device ${id}`;
+  const push = (kind: ChangeKind, deviceId: number | null, subject: string, beforeValue: string, afterValue: string, otherDeviceId: number | null = null) =>
+    events.push({
+      kind,
+      deviceId,
+      otherDeviceId,
+      deviceName: clip(deviceId === null ? "" : nameOf(deviceId)),
+      subject: clip(subject),
+      before: clip(beforeValue),
+      after: clip(afterValue),
+    });
+
+  const known = (id: number) => before.devices.has(id) && after.devices.has(id);
+  for (const [id, now] of after.devices) {
+    const was = before.devices.get(id);
+    if (!was) {
+      push(now.firstSeenAt >= since ? "device_found" : "device_moved", id, "", "", statusText(now.status));
+      continue;
+    }
+    if (was.status !== now.status) push("device_status", id, "", statusText(was.status), statusText(now.status));
+    if (now.osVersion && was.osVersion !== now.osVersion) push("os_changed", id, "", was.osVersion, now.osVersion);
+    if (was.serial && now.serial && was.serial !== now.serial) push("serial_changed", id, "", was.serial, now.serial);
+  }
+  for (const [id, was] of before.devices) {
+    if (!after.devices.has(id) && !exists(id)) {
+      events.push({ kind: "device_removed", deviceId: null, otherDeviceId: null, deviceName: clip(was.name), subject: "", before: statusText(was.status), after: "" });
+    }
+  }
+
+  for (const [key, now] of after.interfaces) {
+    if (!known(now.deviceId)) continue;
+    const was = before.interfaces.get(key);
+    if (!was) {
+      push("interface_added", now.deviceId, now.name, "", now.addresses);
+      continue;
+    }
+    if (was.oper && now.oper && was.oper !== now.oper) push("interface_status", now.deviceId, now.name, was.oper, now.oper);
+    if (was.addresses !== now.addresses) push("interface_addresses", now.deviceId, now.name, was.addresses || "none", now.addresses || "none");
+  }
+  for (const [key, was] of before.interfaces) {
+    if (known(was.deviceId) && !after.interfaces.has(key)) push("interface_removed", was.deviceId, was.name, was.addresses, "");
+  }
+
+  const comparable = (link: LinkFacts) => known(link.a) && (link.b === null || known(link.b));
+  for (const [key, now] of after.links) {
+    if (before.links.has(key) || !comparable(now)) continue;
+    push(now.hybrid ? "hybrid_link_gained" : "link_gained", now.a, now.text, "", "up", now.other);
+  }
+  for (const [key, was] of before.links) {
+    if (after.links.has(key) || !comparable(was)) continue;
+    push(was.hybrid ? "hybrid_link_lost" : "link_lost", was.a, was.text, "up", "", was.other);
+  }
+
+  for (const [key, now] of after.peers) {
+    if (!known(now.deviceId)) continue;
+    const was = before.peers.get(key);
+    if (now.up && !was?.up) push("peer_up", now.deviceId, now.text, was ? "down" : "", "up");
+    if (!now.up && was?.up) push("peer_down", now.deviceId, now.text, "up", "down");
+  }
+  for (const [key, was] of before.peers) {
+    if (known(was.deviceId) && was.up && !after.peers.has(key)) push("peer_down", was.deviceId, was.text, "up", "gone");
+  }
+  return events;
+}
+
+const NOUNS: Record<ChangeKind, [string, string]> = {
+  device_found: ["device found", "devices found"],
+  device_moved: ["device moved here from another network", "devices moved here from another network"],
+  device_removed: ["device removed", "devices removed"],
+  device_status: ["status change", "status changes"],
+  os_changed: ["OS version changed", "OS versions changed"],
+  serial_changed: ["serial number changed", "serial numbers changed"],
+  interface_added: ["interface added", "interfaces added"],
+  interface_removed: ["interface removed", "interfaces removed"],
+  interface_status: ["interface status change", "interface status changes"],
+  interface_addresses: ["interface address change", "interface address changes"],
+  link_gained: ["link gained", "links gained"],
+  link_lost: ["link lost", "links lost"],
+  hybrid_link_gained: ["hybrid link gained", "hybrid links gained"],
+  hybrid_link_lost: ["hybrid link lost", "hybrid links lost"],
+  peer_up: ["routing peer up", "routing peers up"],
+  peer_down: ["routing peer down", "routing peers down"],
+};
+
+/** `1 device found, 2 links lost`, in the order of CHANGE_KINDS. */
+export function summarizeChanges(events: { kind: ChangeKind }[]): string {
+  const counts = new Map<ChangeKind, number>();
+  for (const event of events) counts.set(event.kind, (counts.get(event.kind) ?? 0) + 1);
+  return CHANGE_KINDS.filter((kind) => counts.has(kind))
+    .map((kind) => {
+      const n = counts.get(kind)!;
+      return `${n} ${NOUNS[kind][n === 1 ? 0 : 1]}`;
+    })
+    .join(", ");
+}
+
+/** One change in words, after the device's name: `OS version 17.9.4a → 17.12.1`. */
+export function describeChange(event: Pick<ChangeEvent, "kind" | "subject" | "before" | "after">): string {
+  const { subject, before, after } = event;
+  switch (event.kind) {
+    case "device_found":
+      return `found, new to NerdPoll (${after})`;
+    case "device_moved":
+      return `found here, moved from another network (${after})`;
+    case "device_removed":
+      return "removed: the scan no longer reports it";
+    case "device_status":
+      return `status ${before} → ${after}`;
+    case "os_changed":
+      return `OS version ${before || "unknown"} → ${after}`;
+    case "serial_changed":
+      return `serial number ${before} → ${after}: the hardware may have been replaced`;
+    case "interface_added":
+      return `interface ${subject} added${after ? ` (${after})` : ""}`;
+    case "interface_removed":
+      return `interface ${subject} removed`;
+    case "interface_status":
+      return `interface ${subject} ${before} → ${after}`;
+    case "interface_addresses":
+      return `interface ${subject} addresses ${before} → ${after}`;
+    case "link_gained":
+      return `link gained: ${subject}`;
+    case "link_lost":
+      return `link lost: ${subject}`;
+    case "hybrid_link_gained":
+      return `hybrid link gained: ${subject}`;
+    case "hybrid_link_lost":
+      return `hybrid link lost: ${subject}`;
+    case "peer_up":
+      return `routing peer ${subject} up`;
+    case "peer_down":
+      return after === "gone" ? `routing peer ${subject} down: no longer reported` : `routing peer ${subject} down`;
+  }
+}

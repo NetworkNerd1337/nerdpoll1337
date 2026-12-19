@@ -23,6 +23,7 @@ Administrators set up credentials and networks. Everyone can browse the results.
 - [How a scan works](#how-a-scan-works)
 - [Reachability](#reachability)
 - [Endpoints](#endpoints)
+- [Change history](#change-history)
 - [What NerdPoll reads](#what-nerdpoll-reads)
   - [Links](#links)
   - [Port-channels](#port-channels)
@@ -249,6 +250,23 @@ A device that answers neither SNMP nor SSH may be down, or it may be up with SNM
 - **The scan log** says how many endpoints each switch has, then `Endpoints: <n> endpoints on <n> devices, <n> with an IP address from the ARP tables.`
 - **Personal data.** A MAC address and an IP address can identify a person's computer or phone. Where data protection law applies, collect endpoints only where you have a reason to, keep the retention short, and see [Security](security.md#discovery).
 - **NerdGram** does not draw endpoints: they stay in NerdPoll.
+
+## Change history
+
+Every scan, of a network of devices or of a cloud account, compares the network as it was when the scan started with the network when it ends, and records each difference as a change. The scan log lists them under `Changes since the last scan:`, or says `No changes since the last scan.`
+
+- **What is compared.**
+  - Devices: found, moved here from another network, removed, and their status (`up`, `no management access`, `unreachable`), OS version, and serial number.
+  - Interfaces: added, removed, up or down (operational status), and their IPv4 and IPv6 addresses.
+  - Links, as NerdGram would draw them (CDP, LLDP, routing, subnet, port-channel, and cloud links): gained and lost. Hybrid links to a device in another network are counted apart.
+  - Routing peers (OSPF and BGP, in any VRF): up, down, and no longer reported.
+- **A new device is its own baseline.** A device the network did not have before gets one change, **found** (new to NerdPoll) or **moved** (it was in another network), and nothing for its interfaces, links, or peers. A link counts only when the devices at both its polled ends were in the network before the scan.
+- **What does not count as a change.** A value the scan could not read this time (an empty OS version, serial number, or interface status) is not a change, and a serial number read for the first time is not a replacement. A device that stops answering keeps what was found before, so its interfaces and links do not change: its status does.
+- **Removed and moved.** A device is **removed** when the scan no longer reports it and NerdPoll no longer holds it: in practice, a cloud resource that is gone. A device that moved to another network is recorded there, as moved, not here as removed. Each change keeps the device's name, so history stays readable after the device is deleted.
+- **Limits.** One scan records at most 10,000 changes, and the log lists the first 20, then `and <n> more.` A value longer than 200 characters is cut short.
+- **How long** (**Settings › Scanning**): **Change history (days)** (1 to 3,650, default 90). Older changes are deleted after each scan, and the log says how many.
+- **A failed scan** records what it stored before it failed, so the history matches the inventory.
+- **What changes hold.** Names, interface names, addresses, versions, and serial numbers, as the inventory shows them. Never a credential, a community, or a host key.
 
 ## What NerdPoll reads
 

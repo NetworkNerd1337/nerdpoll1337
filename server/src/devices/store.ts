@@ -8,7 +8,9 @@ import { httpFail } from "../http.js";
 import type { Identity } from "../mibs/vendors.js";
 import { joinHybrid, hybridName, isPolled, type HybridNote, type HybridResult } from "./hybrid.js";
 import { byPort } from "../discovery/endpoints.js";
-import { deriveLinks, type DerivedLink, type HybridLinkData } from "./links.js";
+import type { NetworkState } from "./changes.js";
+import { linkKey, linkText } from "./changes.js";
+import { addressesOf, deriveLinks, type DerivedLink, type HybridLinkData } from "./links.js";
 
 export type DeviceRow = {
   id: number;
@@ -888,6 +890,42 @@ export class DeviceStore {
       });
     }
     return out;
+  }
+
+  /**
+   * What change history compares (#36): the network's devices, their
+   * interfaces and routing peers, and its links as the consumers draw them.
+   */
+  networkState(networkId: number): NetworkState {
+    const data = this.forNetwork(networkId);
+    const names = new Map(data.devices.map((row) => [row.id, row.sys_name || row.management_ip || row.cloud_resource_id || `device ${row.id}`]));
+    const state: NetworkState = { devices: new Map(), interfaces: new Map(), links: new Map(), peers: new Map() };
+    for (const row of data.devices) {
+      state.devices.set(row.id, { name: names.get(row.id)!, status: row.status, osVersion: row.os_version, serial: row.serial, firstSeenAt: row.first_seen_at });
+    }
+    for (const item of data.interfaces) {
+      const addresses = addressesOf(item)
+        .map((entry) => `${entry.address}/${entry.prefix}`)
+        .sort()
+        .join(", ");
+      state.interfaces.set(`${item.device_id}|${item.name}`, { deviceId: item.device_id, name: item.name, oper: item.oper_status, addresses });
+    }
+    for (const peer of data.routingPeers) {
+      const remote = peer.protocol === "ospf" ? peer.remote_id || peer.remote_address : peer.remote_address || peer.remote_id;
+      const text = `${peer.protocol.toUpperCase()} ${remote}${peer.remote_as ? ` AS ${peer.remote_as}` : ""}${peer.vrf ? ` in VRF ${peer.vrf}` : ""}`;
+      state.peers.set(`${peer.device_id}|${peer.protocol}|${peer.vrf}|${remote}`, { deviceId: peer.device_id, text, up: peer.up === 1 });
+    }
+    for (const link of deriveLinks(data)) {
+      const other = link.b.deviceId ?? link.b.external?.deviceId ?? null;
+      state.links.set(linkKey(link), {
+        a: link.a.deviceId,
+        b: link.b.deviceId,
+        other,
+        text: linkText(link, names),
+        hybrid: link.b.deviceId === null && link.b.external?.deviceId !== undefined,
+      });
+    }
+    return state;
   }
 
   /** Everything the consumers need for one network. */
