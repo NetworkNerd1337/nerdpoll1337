@@ -14,6 +14,7 @@ import type { DeviceStore } from "../devices/store.js";
 import { errorSummary } from "../http.js";
 import { nowIso } from "../db/database.js";
 import { logger } from "../logger.js";
+import type { FinishedScan } from "../metrics/metrics.js";
 import type { MibService } from "../mibs/store.js";
 import { identify } from "../mibs/vendors.js";
 import type { NetworkRow, NetworkStore } from "../networks/store.js";
@@ -61,6 +62,8 @@ export type DiscoveryDeps = {
   notify?: (batch: WebhookBatch) => void;
   /** Called after a scan finishes, completed or not. */
   onScanFinished?: (run: ScanRunRow) => void | Promise<void>;
+  /** Counts each finished scan for the metrics (#50). */
+  onScanCounted?: (scan: FinishedScan) => void;
 };
 
 /**
@@ -114,6 +117,8 @@ export class DiscoveryService {
     if (index >= 0) {
       this.#queue.splice(index, 1);
       this.deps.scans.finish(runId, "cancelled", "Cancelled before it started.");
+      const run = this.deps.scans.byId(runId);
+      this.count(run, run ? this.deps.networks.byId(run.network_id) : undefined, null);
       return true;
     }
     return false;
@@ -205,6 +210,20 @@ export class DiscoveryService {
       this.notify(scan, network, changes, failure);
     } catch (problem) {
       logger.warn("webhook events not queued", { runId: run.id, error: errorSummary(problem) });
+    }
+    this.count(this.deps.scans.byId(run.id), network, network.kind === "devices" ? null : { failed: failure !== "", unread: scan.unread.length });
+  }
+
+  /** Count a finished scan for the metrics (#50). A metrics problem never fails a scan. */
+  private count(run: ScanRunRow | undefined, network: NetworkRow | undefined, cloud: FinishedScan["cloud"] | null): void {
+    if (!this.deps.onScanCounted || !run || !network || !["completed", "failed", "cancelled"].includes(run.status)) return;
+    const started = run.started_at ? Date.parse(run.started_at) : NaN;
+    const finished = run.finished_at ? Date.parse(run.finished_at) : NaN;
+    const seconds = Number.isNaN(started) || Number.isNaN(finished) ? null : (finished - started) / 1000;
+    try {
+      this.deps.onScanCounted({ networkId: run.network_id, networkCreatedAt: network.created_at, status: run.status as FinishedScan["status"], seconds, ...(cloud ? { cloud } : {}) });
+    } catch (problem) {
+      logger.warn("scan not counted", { runId: run.id, error: errorSummary(problem) });
     }
   }
 

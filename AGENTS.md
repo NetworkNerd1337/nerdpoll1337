@@ -16,7 +16,7 @@ Design rules:
 
 ## Current state
 
-SNMP v2c/v3 and SSH (CDP/LLDP) discovery, the device inventory, users and roles with TOTP MFA (required for the built-in admin), MIB import, scheduled scans, the NerdGram consumer, the AWS (issues #10, #11), Azure (#12), and GCP (#13) collectors, and hybrid cloud-to-terrestrial links (#14) are built. Epic #8 tracks what remains of cloud work: a combined diagram of several networks is an open decision. The next plans, in order, are #19 (discovery depth: port-channels (#22), VRFs (#24), VLANs (#26), IPv6 routing peers (#28), more platforms over SSH (#30), reachability without SNMP (#32), and endpoints at the edge (#34) are built), #20 (change over time: change events (#36), viewing them (#38), stale devices (#40), and webhook notifications (#42) are built), and #21 (operational readiness for the MVP: API tokens (#44), encryption key rotation (#46), and backups with a restore check (#48) are built); each step is its own issue and pull request.
+SNMP v2c/v3 and SSH (CDP/LLDP) discovery, the device inventory, users and roles with TOTP MFA (required for the built-in admin), MIB import, scheduled scans, the NerdGram consumer, the AWS (issues #10, #11), Azure (#12), and GCP (#13) collectors, and hybrid cloud-to-terrestrial links (#14) are built. Epic #8 tracks what remains of cloud work: a combined diagram of several networks, to be built before the first release (after #21 step 5, before step 6). The next plans, in order, are #19 (discovery depth: port-channels (#22), VRFs (#24), VLANs (#26), IPv6 routing peers (#28), more platforms over SSH (#30), reachability without SNMP (#32), and endpoints at the edge (#34) are built), #20 (change over time: change events (#36), viewing them (#38), stale devices (#40), and webhook notifications (#42) are built), and #21 (operational readiness for the MVP: API tokens (#44), encryption key rotation (#46), backups with a restore check (#48), and Prometheus metrics (#50) are built); each step is its own issue and pull request.
 
 ## Stack
 
@@ -79,6 +79,7 @@ server/src/
   consumers/                     outputs: NerdGram first
   webhooks/                      webhook endpoints, events, payloads, signed delivery with retries
   tokens/                        API tokens: hashed bearer tokens with a role, for scripts
+  metrics/                       GET /api/metrics: Prometheus text format, written by hand
   routes.ts, scheduler.ts        REST routes for the model, the scan scheduler
 server/test/                     Vitest suites with synthetic devices and fake cloud accounts (fakeAws.ts, fakeAzure.ts, fakeGcp.ts); lab.ts is the acceptance lab
 e2e/tests/                       the browser gate: one Playwright test per row of docs/acceptance.md; ownServer.ts runs a NerdPoll of a test file's own

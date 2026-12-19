@@ -18,6 +18,7 @@ import { DiscoveryService } from "./discovery/service.js";
 import { netSnmpFactory, type SnmpClientFactory } from "./discovery/snmp.js";
 import { ssh2Runner, type SshRunner } from "./discovery/ssh.js";
 import { netTcpProbe, type TcpProbe } from "./discovery/tcp.js";
+import { Metrics } from "./metrics/metrics.js";
 import { MibService } from "./mibs/store.js";
 import { NetworkStore } from "./networks/store.js";
 import { ScanRunStore } from "./scans/store.js";
@@ -45,6 +46,7 @@ export type AppContext = {
   discovery: DiscoveryService;
   webhooks: WebhookStore;
   tokens: ApiTokenStore;
+  metrics: Metrics;
 };
 
 export function createContext(
@@ -67,6 +69,8 @@ export function createContext(
   const consumers = new ConsumerStore(db, box, networks, devices);
   const webhooks = new WebhookStore(db, box);
   const tokens = new ApiTokenStore(db, users);
+  const metrics = new Metrics();
+  consumers.onSyncFinished = (consumer, status) => metrics.syncFinished(consumer.id, consumer.created_at, status);
   consumers.onSyncFailed = (consumer, failed) => {
     for (const result of failed) {
       webhooks.notify({
@@ -92,7 +96,8 @@ export function createContext(
     azureApi: seams.azureApi ?? azureSdkFactory(),
     gcpApi: seams.gcpApi ?? gcpSdkFactory(),
     notify: (batch) => void webhooks.notify(batch),
+    onScanCounted: (scan) => metrics.scanFinished(scan),
     onScanFinished: (run) => (run.status === "completed" ? consumers.afterScan(run.network_id) : undefined),
   });
-  return { config, db, box, users, sessions, audit, credentials, mibs, networks, scans, devices, changes, settings, consumers, discovery, webhooks, tokens };
+  return { config, db, box, users, sessions, audit, credentials, mibs, networks, scans, devices, changes, settings, consumers, discovery, webhooks, tokens, metrics };
 }

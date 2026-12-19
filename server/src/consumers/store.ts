@@ -63,6 +63,8 @@ export type SyncResult = { networkId: number; networkName: string; path: string;
 export class ConsumerStore {
   /** Told of each network a sync could not send, for webhooks (#42). */
   onSyncFailed?: (consumer: string, failed: SyncResult[]) => void;
+  /** Told how each sync went, for the metrics (#50). */
+  onSyncFinished?: (consumer: { id: number; created_at: string }, status: "ok" | "partial" | "failed") => void;
 
   constructor(
     private readonly db: Database,
@@ -202,6 +204,11 @@ export class ConsumerStore {
       message.slice(0, 1000),
       id,
     ]);
+    try {
+      this.onSyncFinished?.(row, status);
+    } catch (error) {
+      logger.warn("sync not counted", { error: errorSummary(error) });
+    }
     if (failed.length > 0) {
       try {
         this.onSyncFailed?.(row.name, failed);

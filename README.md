@@ -4,7 +4,7 @@ NerdPoll1337 is a polling engine for network discovery. It finds devices on your
 
 The first consumer is [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337). NerdPoll feeds NerdGram's automation API, so network diagrams are created and kept up to date after every scan.
 
-> **Status:** pre-release. Terrestrial discovery (SNMP v2c and v3, SSH-only devices, CDP, LLDP, OSPF, and BGP neighbors, IPv6), AWS accounts, Azure subscriptions, GCP projects, links between cloud and terrestrial networks, change history and webhooks, the inventory, users with two-factor sign-in, API tokens, and the NerdGram integration work. Readiness for a first release (metrics, an upgrade test, a signed image) is next.
+> **Status:** pre-release. Terrestrial discovery (SNMP v2c and v3, SSH-only devices, CDP, LLDP, OSPF, and BGP neighbors, IPv6), AWS accounts, Azure subscriptions, GCP projects, links between cloud and terrestrial networks, change history and webhooks, the inventory, users with two-factor sign-in, API tokens, backups, metrics, and the NerdGram integration work. Readiness for a first release (an upgrade test and a signed image) is next.
 
 ![The NerdPoll dashboard: device counts, recent scans, and the device inventory.](docs/images/dashboard.png)
 
@@ -19,6 +19,7 @@ The first consumer is [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram
 - **Draws diagrams in NerdGram**: each network becomes a NerdGram network diagram, refreshed after each scan.
 - **Keeps credentials safe**: SNMP communities, SNMPv3 passphrases, SSH passwords and keys, AWS secret access keys, Azure client secrets, GCP service account keys, and API tokens are encrypted at rest and never shown again. The encryption key can be [rotated](docs/data-and-backups.md#rotate-the-key) without entering any of them again, and a [backup can be checked](docs/data-and-backups.md#verify-a-backup) before it is needed.
 - **Controls access**: administrators and read-only viewers, a built-in admin that cannot be deleted, authenticator-app two-factor sign-in (required for the built-in admin, optional for others), and an audit log.
+- **Can be monitored**: Prometheus metrics for scans, devices, NerdGram syncs, and cloud reads, read with a viewer API token. See [Monitoring](docs/monitoring.md).
 - Light and dark themes, in the same style as NerdGram.
 
 ## Quick start
@@ -38,7 +39,7 @@ Open http://127.0.0.1:8790 and sign in as `admin`. The first sign-in asks for a 
 ## Documentation
 
 - [Getting started](docs/getting-started.md): from a fresh install to a scanned network and a NerdGram diagram.
-- [Install](docs/install.md), [Configuration](docs/configuration.md), [Data and backups](docs/data-and-backups.md), and [Upgrading](docs/upgrading.md).
+- [Install](docs/install.md), [Configuration](docs/configuration.md), [Data and backups](docs/data-and-backups.md), [Monitoring](docs/monitoring.md), and [Upgrading](docs/upgrading.md).
 - [Features](docs/features.md), [Discovering networks](docs/discovery.md), [Sending diagrams to NerdGram](docs/nerdgram.md), and [Users, roles, and sign-in](docs/users.md).
 - [Troubleshooting](docs/troubleshooting.md) and the [FAQ](docs/faq.md).
 - [Security](docs/security.md), the [HTTP API](docs/api.md), and [Developing](docs/developing.md).
