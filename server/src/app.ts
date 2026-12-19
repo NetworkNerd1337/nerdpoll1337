@@ -6,6 +6,7 @@ import { authRoutes } from "./auth/routes.js";
 import type { AppContext } from "./context.js";
 import { credentialRoutes } from "./credentials/routes.js";
 import { errorHandler, HttpError, sendError } from "./http.js";
+import { metricsRoutes } from "./metrics/routes.js";
 import { mibRoutes } from "./mibs/routes.js";
 import { tokenRoutes } from "./tokens/routes.js";
 import { webhookRoutes } from "./webhooks/routes.js";
@@ -76,6 +77,7 @@ export function createApp(ctx: AppContext): Express {
   api.use("/settings", requireAuth, settingsRoutes(ctx));
   api.use("/dashboard", requireAuth, dashboardRoutes(ctx));
   api.use("/audit", requireAuth, auditRoutes(ctx));
+  api.use("/metrics", requireAuth, metricsRoutes(ctx));
   api.get("/about", requireAuth, (_req, res) => {
     res.json({ version: ctx.config.version, commit: ctx.config.commit, install: ctx.config.install });
   });

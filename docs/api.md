@@ -57,6 +57,8 @@ The answer names the administrator who made the token and the token itself: `{"u
 | `scan` | What `viewer` may, and the *scan* routes: start and cancel scans. |
 | `admin` | Every route a signed-in administrator may call, except those in [What a token cannot do](#what-a-token-cannot-do). |
 
+Give each script the smallest role it needs. Prometheus needs only a `viewer` token to read [`/api/metrics`](monitoring.md).
+
 What a token does is recorded under the name `<administrator> via token <prefix>`, such as `admin via token np_Ab12Cd34`: in the audit log, and as the scan's requester. Each call that changes something (any method but `GET`) also writes a `token.use` entry with the method, path, and status, such as `POST /api/networks/3/scan → 202`, whether it was allowed or not. Reads are not written to the audit log, so a script that polls does not flood it; the **API tokens** page shows each token's last use, the address it came from, and how many calls it has made.
 
 ### What a token cannot do
@@ -240,6 +242,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | --- | --- | --- |
 | `GET /api/health` | anyone | `{"ok":true,"name":"NerdPoll1337","version":...,"install":...}` |
 | `GET /api/about` | user | Version, git commit, and install type. |
+| `GET /api/metrics` | user | Prometheus metrics in the text format 0.0.4, not JSON: scans, devices, NerdGram syncs, cloud reads, and the process. See [Monitoring](monitoring.md). |
 | `POST /api/auth/login` | anyone | `{username, password}`. Starts a session, or asks for a code. |
 | `POST /api/auth/mfa` | anyone | `{code}`: a six-digit code or a recovery code, after `login`. |
 | `POST /api/auth/logout` | anyone | Ends this session, if there is one, and any half-finished two-factor sign-in. |
@@ -320,3 +323,4 @@ The bodies of the create and change routes are the same as the forms in the web 
 - [Configuration](configuration.md)
 - [Sending diagrams to NerdGram](nerdgram.md)
 - [Webhooks](webhooks.md)
+- [Monitoring](monitoring.md)

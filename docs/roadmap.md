@@ -39,13 +39,13 @@ Three plans follow the cloud collectors, in this order. Each step is its own iss
 
 1. **Discovery depth** (issue #19): port-channels drawn as one link (built, #22), VRFs (built, #24), VLANs (built, #26), IPv6 BGP and OSPF peers (built, #28), more platforms over SSH (FortiOS, PAN-OS, MikroTik RouterOS, and OSPF and BGP on Huawei and H3C; built, #30), telling a device that is down from one that refuses SNMP and SSH (built, #32), and, optional per network, the hosts on switches' access ports (built, #34).
 2. **Change over time** (issue #20): a record of what changed at each scan (built, #36), a Changes page and device history (built, #38), ageing out devices that are gone (built, #40), and webhook notifications (built, #42).
-3. **Ready for a first release** (issue #21): API tokens for scripts (built, #44), encryption key rotation (built, #46), a built-in backup check (built, #48), metrics, an upgrade test, and a release workflow that publishes a signed image.
+3. **Ready for a first release** (issue #21): API tokens for scripts (built, #44), encryption key rotation (built, #46), a built-in backup check (built, #48), metrics (built, #50), an upgrade test, and a release workflow that publishes a signed image.
 
 ## Next: hyperscaler collectors
 
 What is built is now shown to work automatically, including in the browser: every row of the [acceptance checklist](acceptance.md) is a browser test in CI. The maintainer has lifted the hold on the collectors (issue #6), so they can be built, each with its own acceptance rows and tests; see [Functional gates](developing.md#functional-gates).
 
-Read network resources from cloud provider APIs, the same way devices are read today: into the inventory, and from there to every consumer. AWS (issues #10 and #11), Azure (#12), GCP (#13), and links between cloud and terrestrial networks (#14) are built; see [Hybrid links](cloud.md#hybrid-links). Next under issue #8: whether NerdGram should get one combined diagram of several networks.
+Read network resources from cloud provider APIs, the same way devices are read today: into the inventory, and from there to every consumer. AWS (issues #10 and #11), Azure (#12), GCP (#13), and links between cloud and terrestrial networks (#14) are built; see [Hybrid links](cloud.md#hybrid-links). Next under issue #8, before the first release: one combined NerdGram diagram of several networks, with each device drawn once and links between the networks drawn as links.
 
 - **Sources**: AWS, Azure, and GCP first; others after.
 - **What they read**: virtual networks (VPCs and VNets) and their subnets, route tables, gateways (internet, NAT, VPN, transit), peerings, load balancers, firewalls and security groups, and the interfaces of instances. Read only, like device discovery.

@@ -28,6 +28,7 @@ Every feature NerdPoll has today, how to check it in the web app, and which auto
 - [Webhooks](#webhooks)
 - [Users, audit log, and profile](#users-audit-log-and-profile)
 - [API tokens](#api-tokens)
+- [Metrics](#metrics)
 - [Encryption key rotation](#encryption-key-rotation)
 - [Backups](#backups)
 - [Viewers](#viewers)
@@ -331,6 +332,15 @@ Bearer tokens for scripts: see [API tokens](api.md#api-tokens). The rows sign in
 | K6 | A viewer token reads (`GET /api/auth/me` names `tara` and the token), is refused a change with `403`, and gets `An API token cannot be used here. Sign in to the web interface for this.` from `/api/users`. The list shows `just now` and `from 127.0.0.1 · 4 calls`; the audit log has `token.use` by `tara via token <prefix>` with `POST /api/networks → 403`. | `tokens.test.ts` a viewer token reads, and records when and from where it was used; can never reach sign-in, profiles, users, or tokens; `routes.test.ts` gives each token role exactly what its Who allows |
 | K7 | A scan token starts a scan of `HQ devices` (`202`); the scan says `started by tara via token <prefix>`, and so does `scan.start` in the audit log. It cannot create a network. | `tokens.test.ts` a scan token starts and cancels scans but changes no configuration, and its writes are audited |
 | K8 | **Delete** asks `Delete the API token Inventory export? Scripts that use it stop working at once.` and says `Deleted Inventory export. It no longer works.`; the token then answers `401` with `The API token is not valid: it is unknown, expired, or was deleted.`, and the audit log has `token.delete`. | `tokens.test.ts` refuses an unknown, expired, or deleted token, even beside a good session; stops working when its creator is disabled, deleted, or no longer an administrator |
+
+## Metrics
+
+[Monitoring](monitoring.md). The rows read `/api/metrics` as Prometheus does, with only a viewer token named `Prometheus` that `tara` makes, and compare the numbers before and after a scan or a sync. They delete the token and the connection they add.
+
+| ID | Check | Server test |
+| --- | --- | --- |
+| K13 | After scans of `HQ devices` and `AWS prod`, the token reads `text/plain; version=0.0.4; charset=utf-8`: `nerdpoll_scans_total{network="HQ devices",status="completed"}` and the scan duration count rose by 1, `nerdpoll_last_scan_success` is 1, and `nerdpoll_devices` for `up`, `reachable`, and `unreachable` match the **Devices** totals for `HQ devices`. `nerdpoll_cloud_collection_errors_total{network="AWS prod",provider="aws"}` rose by 1 and `nerdpoll_cloud_scopes_unread` is 1, for eu-west-1. Signed in, `/api/metrics` opens in the browser. **API tokens** shows the token used `from 127.0.0.1 · 2 calls`, and the audit log has no `token.use` for it. | `metrics.test.ts` is for signed-in users and API tokens, in the Prometheus text format; counts scans, their duration, devices by status, and each network's last scan; counts a failed scan, and a scan cancelled before it started without a duration; counts cloud collection errors and the scopes the last cloud scan could not read; `routes.test.ts` refuses it to an anonymous caller |
+| K14 | **Sync now** on `Lab NerdGram` adds 1 to `nerdpoll_consumer_syncs_total{consumer="Lab NerdGram",result="ok"}` and sets its last sync success to 1. On a connection to an address where nothing listens, every network with devices fails: it adds 1 to `result="partial"`, or to `result="failed"` when no network is skipped for having no devices, and sets last sync success to 0. Once that connection is deleted, it is gone from the metrics. | `metrics.test.ts` counts NerdGram syncs by result, and shows each connection's last sync |
 
 ## Encryption key rotation
 
