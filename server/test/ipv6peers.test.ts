@@ -13,7 +13,7 @@ import { deriveLinks, routingLabel } from "../src/devices/links.js";
 import type { DeviceRow, InterfaceRow, RoutingPeerRow } from "../src/devices/store.js";
 import { parseBgpSummary, parseOspfv3Neighbors } from "../src/discovery/cli.js";
 import { collectInterfaces, collectRoutingPeers, dottedId, inetFromIndex } from "../src/discovery/collect.js";
-import { PROFILES, pollCommands, snapshotFromSsh, VERSION_COMMANDS } from "../src/discovery/sshProfiles.js";
+import { pollCommands, PROFILES, READ_ONLY, snapshotFromSsh, VERSION_COMMANDS } from "../src/discovery/sshProfiles.js";
 import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, type FakeAgent, type TestApp } from "./helpers.js";
 
 let test: TestApp | undefined;
@@ -261,7 +261,7 @@ describe("IPv6 routing peers over SSH", () => {
     expect(pollCommands(PROFILES.eos, { arp: false })).toEqual(expect.arrayContaining(["show ipv6 ospf neighbor", "show ipv6 bgp summary vrf all"]));
     // Junos's show bgp summary already lists IPv6 sessions.
     expect(pollCommands(PROFILES.junos, { arp: false })).toEqual(expect.arrayContaining(["show ospf3 neighbor", "show bgp summary"]));
-    for (const profile of Object.values(PROFILES)) for (const command of pollCommands(profile, { arp: true })) expect(command).toMatch(/^(show|display) /);
+    for (const profile of Object.values(PROFILES)) for (const command of pollCommands(profile, { arp: true })) expect(command).toMatch(READ_ONLY);
 
     const { snapshot } = snapshotFromSsh("198.51.100.83", PROFILES.junos, "Hostname: wan-sw9\nModel: ex4300-48t\nJunos: 22.4R3", {
       "show interfaces terse": ["Interface               Admin Link Proto    Local                 Remote", "ge-0/0/2                up    up", "ge-0/0/2.0              up    up   inet6    2001:db8:83::1/64"].join("\n"),

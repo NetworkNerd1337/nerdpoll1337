@@ -52,7 +52,7 @@ If the key is lost or replaced, NerdPoll still starts and everything that is not
 
 ## Discovery
 
-- NerdPoll only reads. SNMP is GET and walk; it never sets a value. Over SSH it runs only read-only `show` and `display` commands, chosen for the device's platform. See [Command sets](discovery.md#command-sets).
+- NerdPoll only reads. SNMP is GET and walk; it never sets a value. Over SSH it runs only read-only `show`, `display`, and `get` commands, and RouterOS `print` commands, chosen for the device's platform. A test checks every command NerdPoll can send against that rule. See [Command sets](discovery.md#command-sets).
 - **SSH discovery** (off by default) sends the network's SSH credentials to every target address that answers on port 22 but not SNMP. Something listening on port 22 that is not your device would receive the user name and, for a password credential, the password. Turn it on only for targets you trust, prefer SSH keys (a key is never sent; only a signature is), and give the account read-only rights. A host's key is pinned on the first sign-in like any other SSH connection.
 - Address recovery looks up neighbors' names in DNS with the NerdPoll machine's resolver. The query reveals the name to that resolver, and nothing else.
 - SSH host keys are pinned on first use. A changed key stops SSH to that device until an administrator chooses **Forget host key**.
@@ -79,7 +79,7 @@ If the key is lost or replaced, NerdPoll still starts and everything that is not
 - Keep NerdPoll on `127.0.0.1` (the default) and reach it through a TLS reverse proxy. See [Remote access](configuration.md#remote-access).
 - Use the container as shipped: non-root (uid 1001), read-only root file system, all capabilities dropped, `no-new-privileges`.
 - Turn on two-factor sign-in for every administrator (the built-in admin always has it), and keep a second administrator account.
-- Give NerdPoll read-only device accounts: an SNMPv3 user with a read view, and an SSH account limited to `show` commands.
+- Give NerdPoll read-only device accounts: an SNMPv3 user with a read view, and an SSH account limited to read-only commands (a FortiOS read-only profile, a PAN-OS read-only administrator, a RouterOS `read` group user).
 - Prefer SNMPv3 authPriv with SHA256 or stronger and AES. SNMPv2c sends the community in clear text on the wire.
 - Give the NerdGram token only the read-write scope it needs, and revoke it in NerdGram if NerdPoll is retired.
 - Review the audit log.

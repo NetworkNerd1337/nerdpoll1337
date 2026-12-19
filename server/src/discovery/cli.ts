@@ -11,15 +11,15 @@ import { canonicalIp, isLocalOnly, normalizeMac } from "./ip.js";
 
 const MAC_TOKEN = /^(?:[0-9a-f]{4}[.-][0-9a-f]{4}[.-][0-9a-f]{4}|(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2})$/i;
 
-function lines(text: string): string[] {
+export function lines(text: string): string[] {
   return text.replace(/\r/g, "").split("\n");
 }
 
-function blankInterface(ifIndex: number, name: string): InterfaceSnapshot {
+export function blankInterface(ifIndex: number, name: string): InterfaceSnapshot {
   return { ifIndex, name, descr: name, alias: "", type: null, mtu: null, speedMbps: null, mac: "", adminStatus: "", operStatus: "", ipv4: [], ipv6: [] };
 }
 
-function addAddress(item: InterfaceSnapshot, text: string): void {
+export function addAddress(item: InterfaceSnapshot, text: string): void {
   const match = /^([0-9a-fA-F:.]+)(?:\/(\d{1,3}))?$/.exec(text.trim());
   if (!match) return;
   const family = isIP(match[1]!);
@@ -128,7 +128,7 @@ export type BundleMember = { bundle: string; member: string };
 
 const PORT_TOKEN = /^[A-Za-z][A-Za-z-]*\d[\w/.:-]*$/;
 
-function uniqueMembers(list: BundleMember[]): BundleMember[] {
+export function uniqueMembers(list: BundleMember[]): BundleMember[] {
   const seen = new Set<string>();
   return list.filter((item) => {
     const key = `${item.bundle.toLowerCase()}|${item.member.toLowerCase()}`;
@@ -238,7 +238,7 @@ export function parseEthTrunk(text: string): BundleMember[] {
 /** An interface in a VRF. vrf is "" for the default table. */
 export type VrfMember = { vrf: string; interface: string };
 
-function vrfMembers(list: VrfMember[]): VrfMember[] {
+export function vrfMembers(list: VrfMember[]): VrfMember[] {
   const seen = new Set<string>();
   return list.filter((entry) => {
     if (!entry.interface || seen.has(entry.interface)) return false;
@@ -369,11 +369,15 @@ export function parseVpnInstance(text: string): VrfMember[] {
 }
 
 
-/** Any ARP table: each line with an IPv4 address and a MAC address is one entry, in whatever column order. */
+/** Any ARP table: each line with an IPv4 address and a MAC address is one entry, in whatever column order or key=value form. */
 export function parseArp(text: string): ArpEntry[] {
   const out: ArpEntry[] = [];
   for (const line of lines(text)) {
-    const tokens = line.trim().split(/[\s,]+/);
+    // RouterOS terse output prints key=value pairs: keep the values.
+    const tokens = line
+      .trim()
+      .split(/[\s,]+/)
+      .map((token) => token.replace(/^[a-z][\w.-]*=/, "").replace(/^"|"$/g, ""));
     const ip = tokens.find((token) => isIP(token) === 4);
     const macToken = tokens.find((token) => MAC_TOKEN.test(token));
     if (!ip || !macToken) continue;
@@ -385,7 +389,7 @@ export function parseArp(text: string): ArpEntry[] {
   return out;
 }
 
-const OSPF_STATE = /^(FULL|2WAY|2-WAY|INIT|EXSTART|EXCHANGE|LOADING|DOWN|ATTEMPT)/i;
+export const OSPF_STATE = /^(FULL|2WAY|2-WAY|INIT|EXSTART|EXCHANGE|LOADING|DOWN|ATTEMPT)/i;
 
 /**
  * Cisco and Arista `show ip ospf neighbor` (Neighbor ID first, then Address)
@@ -424,7 +428,7 @@ function ospfInterface(tokens: string[]): string {
 }
 
 /** FULL, 2WAY, or Init as OSPF-MIB words: Full, 2-Way, Init. */
-function ospfStateWord(state: string): string {
+export function ospfStateWord(state: string): string {
   return /^2-?WAY$/i.test(state) ? "2-Way" : state[0]!.toUpperCase() + state.slice(1).toLowerCase();
 }
 
@@ -476,11 +480,84 @@ export function parseOspfv3Neighbors(text: string): RoutingPeerSnapshot[] {
   return out;
 }
 
+/**
+ * Huawei VRP and H3C Comware `display ospf peer`. VRP prints a block per
+ * neighbor: an "Area A interface X(Name)'s neighbors" line, then "Router ID: R
+ * Address: N" and "State: Full". Comware 7 prints a table instead: Router ID,
+ * Address, Pri, Dead-Time, State, Interface. The process header gives the
+ * device's own router ID.
+ */
+export function parseDisplayOspfPeer(text: string): RoutingPeerSnapshot[] {
+  const out: RoutingPeerSnapshot[] = [];
+  let localId = "";
+  let iface = "";
+  let last: RoutingPeerSnapshot | null = null;
+  const peer = (remoteId: string, remoteAddress: string, localInterface: string, state: string): RoutingPeerSnapshot => ({
+    protocol: "ospf",
+    source: "ssh",
+    localInterface,
+    localAddress: "",
+    remoteAddress,
+    remoteId,
+    localId,
+    remoteAs: null,
+    state: state ? ospfStateWord(state) : "",
+    up: /^(FULL|2WAY|2-WAY)/i.test(state),
+  });
+  for (const line of lines(text)) {
+    const header = /Process \d+ with Router ID (\d+\.\d+\.\d+\.\d+)/i.exec(line);
+    if (header) {
+      localId = header[1]!;
+      last = null;
+      continue;
+    }
+    const area = /interface\s+([\d.]+)\(([^)]+)\)'s neighbors/i.exec(line);
+    if (area) {
+      iface = area[2]!.trim();
+      last = null;
+      continue;
+    }
+    const block = /Router ID:\s*(\d+\.\d+\.\d+\.\d+)\s+Address:\s*(\d+\.\d+\.\d+\.\d+)/i.exec(line);
+    if (block) {
+      last = peer(block[1]!, block[2]!, iface, "");
+      out.push(last);
+      continue;
+    }
+    const state = /^\s*State:\s*([\w-]+)/i.exec(line);
+    if (state && last && !last.state) {
+      last.state = ospfStateWord(state[1]!);
+      last.up = /^(FULL|2WAY|2-WAY)/i.test(state[1]!);
+      continue;
+    }
+    // Comware's table row: Router ID first, then Address, a state such as Full/DR, and the interface last.
+    const tokens = line.trim().split(/\s+/);
+    const stateToken = tokens.find((token) => OSPF_STATE.test(token));
+    if (tokens.length >= 4 && isIP(tokens[0]!) === 4 && isIP(tokens[1]!) === 4 && stateToken) {
+      out.push(peer(tokens[0]!, tokens[1]!, ospfInterface(tokens.slice(2)), stateToken.split("/")[0]!));
+      last = null;
+    }
+  }
+  return out;
+}
+
 const BGP_STATE = /^(Established|Establ|Estab|Idle|Active|Connect|OpenSent|OpenConfirm)/i;
+
+/** A BGP AS number, plain or in asdot form ("65000.10" is 65000 * 65536 + 10, as Huawei VRP prints 4-byte numbers). */
+export function asNumber(token: string): number | null {
+  const plain = /^\d+$/.test(token) ? Number(token) : null;
+  if (plain !== null) return plain > 0 && plain <= 4294967295 ? plain : null;
+  const dot = /^(\d+)\.(\d+)$/.exec(token);
+  if (!dot) return null;
+  const high = Number(dot[1]);
+  const low = Number(dot[2]);
+  return high <= 65535 && low <= 65535 && high * 65536 + low > 0 ? high * 65536 + low : null;
+}
 
 /**
  * Cisco IOS, IOS-XE, NX-OS, and Arista EOS `show ip bgp summary` and their IPv6
- * summaries (`show bgp ipv6 unicast summary`, `show ipv6 bgp summary`); Junos `show bgp summary`.
+ * summaries (`show bgp ipv6 unicast summary`, `show ipv6 bgp summary`); Junos `show bgp summary`;
+ * FortiOS `get router info bgp summary` (Cisco's layout); Huawei VRP `display bgp peer`
+ * and H3C Comware `display bgp peer ipv4` (a version column on VRP, none on Comware, the state last).
  * A peer line starts with the peer's address. Cisco prints a prefix count
  * where Junos and EOS print the state, so a number in the last column means Established.
  */
@@ -489,7 +566,7 @@ export function parseBgpSummary(text: string): RoutingPeerSnapshot[] {
   /** The VRF a "vrf all" header names (NX-OS, EOS), or null where the output has none. */
   let vrf: string | null = null;
   let last: RoutingPeerSnapshot | null = null;
-  /** The device's own BGP identifier: "BGP router identifier X, local AS number N" (IOS, NX-OS), "Router identifier X" (EOS). */
+  /** The device's own BGP identifier: "BGP router identifier X, local AS number N" (IOS, NX-OS, FortiOS), "Router identifier X" (EOS), "BGP local router ID : X" (VRP, Comware). */
   let localId = "";
   /** IOS prints a long IPv6 address on a line of its own and the rest of the peer's line under it. */
   let wrapped = "";
@@ -501,9 +578,9 @@ export function parseBgpSummary(text: string): RoutingPeerSnapshot[] {
       wrapped = "";
       continue;
     }
-    const own = /router identifier (\d+\.\d+\.\d+\.\d+)/i.exec(raw);
+    const own = /router identifier (\d+\.\d+\.\d+\.\d+)|local router ID\s*:\s*(\d+\.\d+\.\d+\.\d+)/i.exec(raw);
     if (own) {
-      localId = own[1]!;
+      localId = (own[1] ?? own[2])!;
       continue;
     }
     const alone = raw.trim();
@@ -519,11 +596,12 @@ export function parseBgpSummary(text: string): RoutingPeerSnapshot[] {
       last.vrf = vrfName(table[1]!);
       continue;
     }
-    const tokens = line.trim().split(/\s+/);
+    // Comware marks a dynamically created peer with "*" before its address.
+    const tokens = line.trim().replace(/^\*\s*/, "").split(/\s+/);
     if (tokens.length < 3 || isIP(tokens[0]!) === 0) continue;
     const ciscoStyle = tokens[1] === "4" && tokens.length >= 9;
-    const as = Number(ciscoStyle ? tokens[2] : tokens[1]);
-    if (!Number.isInteger(as) || as <= 0) continue;
+    const as = asNumber((ciscoStyle ? tokens[2] : tokens[1])!);
+    if (as === null) continue;
     const stateToken = tokens.slice(3).find((token) => BGP_STATE.test(token));
     const lastNumeric = /^\d+$/.test(tokens.at(-1) ?? "");
     let state = stateToken ?? (ciscoStyle && lastNumeric ? "Established" : (tokens.at(-1) ?? ""));
@@ -535,9 +613,10 @@ export function parseBgpSummary(text: string): RoutingPeerSnapshot[] {
   return out;
 }
 
-export type VersionFacts = { platform: string; vendor: string; osVersion: string; hostname: string; model: string; serial: string };
+/** What a version command says. role is set where the platform says what the device is (a firewall), else "". */
+export type VersionFacts = { platform: string; vendor: string; osVersion: string; hostname: string; model: string; serial: string; role: string };
 
-const PLATFORMS: { pattern: RegExp; platform: string; vendor: string }[] = [
+const PLATFORMS: { pattern: RegExp; platform: string; vendor: string; role?: string }[] = [
   { pattern: /Cisco Nexus|NX-OS/i, platform: "Cisco NX-OS", vendor: "Cisco" },
   { pattern: /Cisco IOS XR|IOS-XR/i, platform: "Cisco IOS-XR", vendor: "Cisco" },
   { pattern: /IOS[ -]XE|IOSXE/i, platform: "Cisco IOS-XE", vendor: "Cisco" },
@@ -546,6 +625,12 @@ const PLATFORMS: { pattern: RegExp; platform: string; vendor: string }[] = [
   { pattern: /^Junos:|JUNOS/m, platform: "Junos", vendor: "Juniper Networks" },
   { pattern: /Comware/i, platform: "H3C Comware", vendor: "H3C" },
   { pattern: /Huawei Versatile Routing Platform|VRP \(R\) software/i, platform: "Huawei VRP", vendor: "Huawei" },
+  // FortiOS `get system status`: "Version: FortiGate-60F v7.4.3,build2573,240201 (GA.F)".
+  { pattern: /^Version:\s*Forti\S+ v\d/m, platform: "FortiOS", vendor: "Fortinet", role: "firewall" },
+  // PAN-OS `show system info`: "key: value" lines with sw-version.
+  { pattern: /^sw-version:\s*\d/m, platform: "PAN-OS", vendor: "Palo Alto Networks", role: "firewall" },
+  // RouterOS `/system resource print`: "platform: MikroTik".
+  { pattern: /^\s*platform:\s*MikroTik/im, platform: "MikroTik RouterOS", vendor: "MikroTik", role: "router" },
 ];
 
 function first(text: string, patterns: RegExp[]): string {
@@ -560,7 +645,37 @@ function first(text: string, patterns: RegExp[]): string {
 export function parseVersion(text: string): VersionFacts {
   const clean = text.replace(/\r/g, "");
   const known = PLATFORMS.find((entry) => entry.pattern.test(clean));
-  const facts: VersionFacts = { platform: known?.platform ?? "", vendor: known?.vendor ?? "", osVersion: "", hostname: "", model: "", serial: "" };
+  const facts: VersionFacts = { platform: known?.platform ?? "", vendor: known?.vendor ?? "", osVersion: "", hostname: "", model: "", serial: "", role: known?.role ?? "" };
+  if (known?.platform === "FortiOS") {
+    const version = /^Version:\s*(Forti\S+) v(\d+\.\d+\.\d+)(?:,build(\d+))?/m.exec(clean);
+    return {
+      ...facts,
+      model: version?.[1] ?? "",
+      osVersion: version ? `${version[2]}${version[3] ? ` build ${version[3]}` : ""}` : "",
+      hostname: first(clean, [/^Hostname:\s*(\S+)/m]),
+      serial: first(clean, [/^Serial-Number:\s*(\S+)/m]),
+    };
+  }
+  if (known?.platform === "PAN-OS") {
+    const serial = first(clean, [/^serial:\s*(\S+)/m]);
+    return {
+      ...facts,
+      model: first(clean, [/^model:\s*(\S+)/m]),
+      osVersion: first(clean, [/^sw-version:\s*(\S+)/m]),
+      hostname: first(clean, [/^hostname:\s*(\S+)/m]),
+      serial: /^unknown$/i.test(serial) ? "" : serial,
+    };
+  }
+  if (known?.platform === "MikroTik RouterOS") {
+    // /system resource print, /system identity print ("name: R1"), and /system routerboard print.
+    return {
+      ...facts,
+      model: first(clean, [/^\s*model:\s*(.+?)\s*$/m, /^\s*board-name:\s*(.+?)\s*$/m]),
+      osVersion: first(clean, [/^\s*version:\s*(\S+)/m]),
+      hostname: first(clean, [/^\s*name:\s*(.+?)\s*$/m]).replace(/^"|"$/g, ""),
+      serial: first(clean, [/^\s*serial-number:\s*(\S+)/m]),
+    };
+  }
   facts.hostname = first(clean, [/^(\S+) uptime is /m, /^\s*Device name:\s*(\S+)/m, /^Hostname:\s*(\S+)/m, /^FQDN:\s*(\S+)/m, /^\s*sysname\s+(\S+)/m]);
   facts.osVersion = first(clean, [
     /^Junos:\s*(\S+)/m,

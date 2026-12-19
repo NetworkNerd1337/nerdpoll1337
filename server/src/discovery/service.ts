@@ -24,7 +24,7 @@ import { parseCdpDetail } from "./neighborText.js";
 import type { Resolver } from "./resolve.js";
 import { SnmpTimeoutError, type SnmpClientFactory, type SnmpCredential } from "./snmp.js";
 import { HostKeyMismatchError, isUnreachable, type SshCredential, type SshRunner } from "./ssh.js";
-import { neighborCommands, parseNeighbors, pollCommands, profileFor, snapshotFromSsh, VERSION_COMMANDS, type SshProfile } from "./sshProfiles.js";
+import { neighborCommands, parseNeighbors, pollCommands, profileFor, snapshotFromSsh, VERSION_PROBES, type SshProfile } from "./sshProfiles.js";
 import { AddressSet, expandTargets, isHostName, parseTargets, PRIVATE_SCOPE } from "./targets.js";
 
 export const SSH_COMMANDS = { cdp: "show cdp neighbors detail", lldp: "show lldp neighbors detail" } as const;
@@ -626,8 +626,10 @@ export class DiscoveryService {
         let sshCredentialId: number | null = null;
         let sshHostKey = "";
         const wantSsh = network.ssh_mode === "always" || (network.ssh_mode === "fallback" && snapshot.neighbors.length === 0);
-        if (wantSsh && sshCredentials.length > 0) {
-          const ssh = await this.sshNeighbors(address, sshCredentials, this.deps.devices.byIp(address)?.ssh_host_key ?? "", profileFor(identity.platform), log);
+        const profile = profileFor(identity.platform);
+        // FortiOS has no neighbor command NerdPoll runs, so SSH would add nothing.
+        if (wantSsh && sshCredentials.length > 0 && neighborCommands(profile).length > 0) {
+          const ssh = await this.sshNeighbors(address, sshCredentials, this.deps.devices.byIp(address)?.ssh_host_key ?? "", profile, log);
           if (ssh) {
             sshCredentialId = ssh.credentialId;
             sshHostKey = ssh.hostKey;
@@ -645,30 +647,35 @@ export class DiscoveryService {
     return null;
   }
 
-  /** Poll a device that answers SSH but not SNMP: the version output picks the command set, then one pass reads the rest. */
+  /**
+   * Poll a device that answers SSH but not SNMP: the version commands are
+   * tried in turn (VERSION_PROBES) until one names a platform, which picks the
+   * command set; then one pass reads the rest.
+   */
   private async sshPoll(address: string, credentials: SshCredential[], crawl: boolean, log: (line: string) => void): Promise<PollResult | null> {
     const known = this.deps.devices.byIp(address)?.ssh_host_key ?? "";
     const runner = this.deps.sshRunner;
     for (const credential of credentials) {
       try {
-        const first = await runner.run(address, 22, credential, [VERSION_COMMANDS.show], known, SSH_TIMEOUT_MS, SSH_CONNECT_TIMEOUT_MS);
-        let hostKey = first.hostKey || known;
-        let versionText = first.outputs[VERSION_COMMANDS.show] ?? "";
-        if (!parseVersion(versionText).platform) {
-          const second = await runner.run(address, 22, credential, [VERSION_COMMANDS.display], hostKey, SSH_TIMEOUT_MS, SSH_CONNECT_TIMEOUT_MS);
-          hostKey = second.hostKey || hostKey;
-          versionText = second.outputs[VERSION_COMMANDS.display] ?? "";
+        let hostKey = known;
+        let versionText = "";
+        let platform = "";
+        for (const command of VERSION_PROBES) {
+          const probe = await runner.run(address, 22, credential, [command], hostKey, SSH_TIMEOUT_MS, SSH_CONNECT_TIMEOUT_MS);
+          hostKey = probe.hostKey || hostKey;
+          versionText = probe.outputs[command] ?? "";
+          platform = parseVersion(versionText).platform;
+          if (platform) break;
         }
-        const platform = parseVersion(versionText).platform;
         if (!platform) {
-          log(`${address}: signed in over SSH with ${credential.name}, but neither show version nor display version names a network operating system NerdPoll knows. Skipped.`);
+          log(`${address}: signed in over SSH with ${credential.name}, but no version command (${VERSION_PROBES.join(", ")}) names a network operating system NerdPoll knows. Skipped.`);
           return null;
         }
         const profile = profileFor(platform);
         const rest = await runner.run(address, 22, credential, pollCommands(profile, { arp: crawl }), hostKey, SSH_TIMEOUT_MS, SSH_CONNECT_TIMEOUT_MS);
         const { snapshot, facts } = snapshotFromSsh(address, profile, versionText, rest.outputs);
         log(`${address}: no SNMP answer; signed in over SSH with ${credential.name} and read it with the ${profile.label} commands.`);
-        const role = snapshot.routingPeers.length > 0 ? "router" : "";
+        const role = facts.role || (snapshot.routingPeers.length > 0 ? "router" : "");
         return {
           snapshot,
           identity: { vendor: facts.vendor, platform: facts.platform, osVersion: facts.osVersion, role, enterprise: null },

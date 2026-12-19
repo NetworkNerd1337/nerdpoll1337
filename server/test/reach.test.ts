@@ -10,7 +10,7 @@ import { bigIntToIpv6, canonicalIp, inSubnet, ipv6ToBigInt, isLocalOnly, normali
 import { parseCdpDetail, parseDisplayLldp, parseJunosLldp, parseLldpDetail } from "../src/discovery/neighborText.js";
 import { tableResolver } from "../src/discovery/resolve.js";
 import type { SshRunner } from "../src/discovery/ssh.js";
-import { profileFor, VERSION_COMMANDS } from "../src/discovery/sshProfiles.js";
+import { profileFor, READ_ONLY, VERSION_COMMANDS } from "../src/discovery/sshProfiles.js";
 import { addressListErrors, AddressSet, expandTargets, parseTargets } from "../src/discovery/targets.js";
 import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, type FakeAgent, type TestApp } from "./helpers.js";
 
@@ -263,7 +263,10 @@ describe("CLI parsers", () => {
     expect(profileFor("Junos").neighbors.map((item) => item.command)).toEqual(["show lldp neighbors"]);
     expect(profileFor("Huawei VRP").neighbors.map((item) => item.command)).toEqual(["display lldp neighbor"]);
     expect(profileFor("H3C Comware").neighbors.map((item) => item.command)).toEqual(["display lldp neighbor-information verbose"]);
-    expect(profileFor("FortiOS").id).toBe("generic");
+    expect(profileFor("FortiOS").id).toBe("fortios");
+    expect(profileFor("PAN-OS").id).toBe("panos");
+    expect(profileFor("MikroTik RouterOS").id).toBe("routeros");
+    expect(profileFor("SonicOS").id).toBe("generic");
   });
 });
 
@@ -348,8 +351,8 @@ describe("SSH discovery", () => {
     expect(ios.neighbors[0]).toMatchObject({ source: "ssh", protocol: "cdp", remoteName: "core1.example.com", remoteIp: "192.0.2.1" });
     const iosCommands = seen.filter((call) => call.host === "192.0.2.90").flatMap((call) => call.commands);
     expect(iosCommands).toEqual(["show version", "show interfaces", "show cdp neighbors detail", "show lldp neighbors detail", "show ip ospf neighbor", "show ip bgp summary", "show ipv6 ospf neighbor", "show bgp ipv6 unicast summary", "show etherchannel summary", "show ip vrf interfaces", "show vlan brief", "show interfaces trunk"]);
-    // Read-only: every command shows or displays.
-    for (const call of seen) for (const command of call.commands) expect(command).toMatch(/^(show|display) /);
+    // Read-only: every command shows, displays, gets, or prints.
+    for (const call of seen) for (const command of call.commands) expect(command).toMatch(READ_ONLY);
 
     const junos = await deviceByName(admin, "br-sw9");
     expect(junos.device).toMatchObject({ polledVia: "ssh", platform: "Junos", vendor: "Juniper Networks", serial: "LAB0000S002" });
@@ -374,7 +377,11 @@ describe("SSH discovery", () => {
     const { run, log } = await scan(admin, { targets: "192.0.2.140-141", snmpCredentialIds: [snmpId], sshCredentialIds: [sshId], sshDiscovery: true });
     expect(run.devicesFound).toBe(1);
     expect(seen.filter((call) => call.host === "192.0.2.140").map((call) => call.commands[0])).toEqual(["show version", "display version", "display current-configuration | include sysname"]);
-    expect(log).toMatch(/192\.0\.2\.141: signed in over SSH with Lab SSH, but neither show version nor display version names a network operating system NerdPoll knows\. Skipped\./);
+    expect(log).toMatch(
+      /192\.0\.2\.141: signed in over SSH with Lab SSH, but no version command \(show version, display version, show system info, get system status, \/system resource print\) names a network operating system NerdPoll knows\. Skipped\./,
+    );
+    // Each version command is tried in turn, then nothing else is sent.
+    expect(seen.filter((call) => call.host === "192.0.2.141").map((call) => call.commands)).toEqual([["show version"], ["display version"], ["show system info"], ["get system status"], ["/system resource print"]]);
     const agg = await deviceByName(admin, "agg9");
     expect(agg.device).toMatchObject({ platform: "Huawei VRP", polledVia: "ssh" });
     expect(agg.interfaces[0]).toMatchObject({ name: "Vlanif10", ipv4: [{ address: "192.0.2.140", prefix: 25 }] });

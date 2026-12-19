@@ -15,7 +15,7 @@ import type { DeviceRow, InterfaceRow, NeighborRow } from "../src/devices/store.
 import { parseEosPortChannel, parseEtherchannelSummary, parseEthTrunk, parseJunosLacp, parseJunosTerse } from "../src/discovery/cli.js";
 import { collectInterfaces, isAggregate } from "../src/discovery/collect.js";
 import type { SshRunner } from "../src/discovery/ssh.js";
-import { PROFILES, pollCommands, snapshotFromSsh, VERSION_COMMANDS } from "../src/discovery/sshProfiles.js";
+import { pollCommands, PROFILES, READ_ONLY, snapshotFromSsh, VERSION_COMMANDS } from "../src/discovery/sshProfiles.js";
 import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, type FakeAgent, type TestApp } from "./helpers.js";
 
 let test: TestApp | undefined;
@@ -239,7 +239,7 @@ describe("bundle membership over SSH", () => {
     expect(pollCommands(PROFILES.eos, { arp: false })).toContain("show port-channel");
     expect(pollCommands(PROFILES.junos, { arp: false })).toContain("show lacp interfaces");
     expect(pollCommands(PROFILES.vrp, { arp: false })).toContain("display eth-trunk");
-    for (const profile of Object.values(PROFILES)) for (const command of pollCommands(profile, { arp: true })) expect(command).toMatch(/^(show|display) /);
+    for (const profile of Object.values(PROFILES)) for (const command of pollCommands(profile, { arp: true })) expect(command).toMatch(READ_ONLY);
 
     // VRP lists only interfaces with an address; the trunk's ports are added.
     const { snapshot } = snapshotFromSsh("192.0.2.140", PROFILES.vrp, "Huawei Versatile Routing Platform Software\nVRP (R) software, Version 8.180", {

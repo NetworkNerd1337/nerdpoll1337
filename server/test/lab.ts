@@ -28,6 +28,7 @@ import { fakeAwsFactory, labAwsAccount } from "./fakeAws.js";
 import { fakeAzureFactory, labAzureTenant } from "./fakeAzure.js";
 import { fakeGcpFactory, labGcpAccount } from "./fakeGcp.js";
 import { fakeSnmpFactory, syntheticDevice, type FakeAgent } from "./helpers.js";
+import { PLATFORM_DEVICES } from "./platformLab.js";
 
 /** The lab's SNMPv2c community. Any SNMPv3 user and passphrases also answer. */
 export const LAB_COMMUNITY = "placeholder-lab";
@@ -291,11 +292,14 @@ const SSH_DEVICES: Record<string, { hostKey: string; outputs: Record<string, str
 const sshRunner: SshRunner = {
   async run(host, _port, _credential, commands) {
     await new Promise((done) => setTimeout(done, 50));
-    const device = SSH_DEVICES[host];
+    // The edge platforms (FortiOS, PAN-OS, RouterOS) refuse an unknown command in their own words.
+    const device: { hostKey: string; refusal?: string; outputs: Record<string, string> } | undefined =
+      SSH_DEVICES[host] ?? PLATFORM_DEVICES[host];
     if (!device) throw Object.assign(new Error(`connect ECONNREFUSED ${host}:22`), { code: "ECONNREFUSED" });
+    const refusal = device.refusal ?? "% Invalid input detected at '^' marker.";
     return {
       hostKey: device.hostKey,
-      outputs: Object.fromEntries(commands.map((command) => [command, device.outputs[command] ?? "% Invalid input detected at '^' marker."])),
+      outputs: Object.fromEntries(commands.map((command) => [command, device.outputs[command] ?? refusal])),
     };
   },
 };
