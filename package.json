@@ -1,6 +1,6 @@
 {
   "name": "nerdpoll1337",
-  "version": "0.1.0",
+  "version": "1.0.5",
   "private": true,
   "description": "Network discovery and polling engine by NetworkNerd1337",
   "license": "MIT",

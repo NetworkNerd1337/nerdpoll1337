@@ -78,7 +78,7 @@ The first lines look like this:
 ```text
 # HELP nerdpoll_build_info The running NerdPoll's version, git commit, and install type.
 # TYPE nerdpoll_build_info gauge
-nerdpoll_build_info{version="0.1.0",commit="",install="docker"} 1
+nerdpoll_build_info{version="1.0.5",commit="",install="docker"} 1
 # HELP nerdpoll_network_info Each network and its kind: devices, aws, azure, or gcp.
 # TYPE nerdpoll_network_info gauge
 nerdpoll_network_info{network="AWS prod",kind="aws"} 1

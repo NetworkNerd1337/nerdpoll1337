@@ -22,7 +22,7 @@ How to move an install to a newer NerdPoll, and back again if you need to.
 2. Make a backup, and keep the key with it. The [`backup` command](data-and-backups.md#online-backup) makes one and checks it before you stop NerdPoll; an [offline backup](data-and-backups.md#offline-backup) of the whole data folder also works, since you stop NerdPoll for the upgrade anyway. Run `backup` with the version you have now, before you move the checkout; a version from before the command was added needs the offline backup.
 3. Pick a quiet time. Stopping NerdPoll fails any scan that is running, and cancels queued ones; scheduled scans that fall due while it is stopped run at the next scheduler check after it starts.
 
-No release has been published yet, so an upgrade today means moving your checkout to a newer commit of `main`. When releases exist, you can check out a release tag instead, or move to a newer [published image](install.md#the-published-image); see [Releases](releases.md).
+Releases are tagged `vX.Y.Z`. Move a checkout to the new tag, or Docker to the new [published image](install.md#the-published-image); see [Releases](releases.md).
 
 ## Upgrade a Docker install
 
@@ -128,7 +128,9 @@ If you run NerdPoll on Node.js 22, upgrade to Node.js 24 before you update NerdP
 
 ## Notes for each version
 
-No release has been published yet, so there are no version-specific steps. When a release needs action from you, its notes appear here and as **Upgrade:** bullets in the [changelog](../CHANGELOG.md).
+### 1.0.5
+
+The first release. If you ran a checkout of `main` from before it, read the **Upgrade:** bullets in its [changelog](../CHANGELOG.md) section: the database migrations run by themselves at the first start, and the built-in admin is asked to set up two-factor sign-in if it has not. A later release that needs action from you lists it here and as **Upgrade:** bullets.
 
 ## See also
 

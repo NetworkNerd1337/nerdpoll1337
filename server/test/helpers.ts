@@ -14,7 +14,7 @@ import { tableResolver, type Resolver } from "../src/discovery/resolve.js";
 import { tableTcpProbe, type TcpProbe } from "../src/discovery/tcp.js";
 import type { SshRunner } from "../src/discovery/ssh.js";
 import { SecretBox } from "../src/security/secretBox.js";
-import { totp } from "../src/security/totp.js";
+import { totp, TOTP_STEP_SECONDS } from "../src/security/totp.js";
 import type { AwsApiFactory } from "../src/cloud/aws/api.js";
 import type { AzureApiFactory } from "../src/cloud/azure/api.js";
 import { fakeAwsFactory } from "./fakeAws.js";
@@ -396,6 +396,28 @@ export async function signIn(app: TestApp["app"], username: string, password: st
   return agent;
 }
 
+/** Milliseconds a step must still have left for the previous step's code to stay accepted. */
+export const STEP_MARGIN_MS = 5_000;
+
+/**
+ * How long to wait before taking the previous step's code at `nowMs`: none,
+ * or until the next step starts when this one has less than STEP_MARGIN_MS
+ * left. Without the wait, a step that ends before the server checks the code
+ * makes it two steps old, outside the one-step window, and the check fails.
+ */
+export function previousStepWait(nowMs: number): number {
+  const stepMs = TOTP_STEP_SECONDS * 1000;
+  const left = stepMs - (nowMs % stepMs);
+  return left < STEP_MARGIN_MS ? left : 0;
+}
+
+/** The previous 30-second step's code, taken where the step it is checked in cannot end first. */
+export async function previousStepCode(secret: string): Promise<string> {
+  const wait = previousStepWait(Date.now());
+  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait + 50));
+  return totp(secret, Date.now() - TOTP_STEP_SECONDS * 1000);
+}
+
 /**
  * Sign in as the built-in admin and complete the first sign-in: the forced
  * password change, then the required two-factor setup. The recovery codes are
@@ -408,7 +430,7 @@ export async function adminAgent(test: TestApp) {
   const setup = await agent.post("/api/profile/mfa/setup").send({ password: NEW_ADMIN_PASSWORD });
   if (setup.status !== 200) throw new Error(`MFA setup failed: ${setup.status} ${JSON.stringify(setup.body)}`);
   // The previous step's code, so later sign-ins in this test cannot collide with it.
-  const enable = await agent.post("/api/profile/mfa/enable").send({ code: totp(setup.body.secret as string, Date.now() - 30_000) });
+  const enable = await agent.post("/api/profile/mfa/enable").send({ code: await previousStepCode(setup.body.secret as string) });
   if (enable.status !== 200) throw new Error(`MFA enable failed: ${enable.status} ${JSON.stringify(enable.body)}`);
   test.adminRecoveryCodes = [...(enable.body.recoveryCodes as string[])];
   test.adminTotpSecret = setup.body.secret as string;

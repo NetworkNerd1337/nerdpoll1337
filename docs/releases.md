@@ -23,7 +23,7 @@ Releases use semantic versions, `X.Y.Z`:
 - `Y`, the minor version, adds features. Upgrading needs no action beyond [the usual steps](upgrading.md).
 - `Z`, the patch, fixes problems.
 
-The root `package.json` `version` is the version of the tree you have; `server/package.json` and `client/package.json` carry the same number. A git tag and a GitHub Release use the same numbers with a leading `v`, such as `v0.1.0`. A release may also have a code name, written in its changelog heading.
+The root `package.json` `version` is the version of the tree you have; `server/package.json` and `client/package.json` carry the same number. A git tag and a GitHub Release use the same numbers with a leading `v`, such as `v1.0.5`. A release may also have a code name, written in its changelog heading.
 
 ## Where the version is shown
 
@@ -38,7 +38,7 @@ The root `package.json` `version` is the version of the tree you have; `server/p
 
 ## Current state
 
-No release has been published yet. The tree is at `0.1.0` and is pre-release: anything may change before `1.0.0`. The release workflow is ready; the first release publishes the first image to `ghcr.io/networknerd1337/nerdpoll1337`. Until then, Compose builds `nerdpoll1337:local` from your checkout. See [Install](install.md).
+The first release is `1.0.5`. Its image is `ghcr.io/networknerd1337/nerdpoll1337:1.0.5`, or Compose builds `nerdpoll1337:local` from your checkout; see [Install](install.md). From here on the numbers follow [Version numbers](#version-numbers): a change that needs action from you, such as a change to the HTTP API, raises the major version.
 
 ## The changelog
 
@@ -56,7 +56,7 @@ Each bullet starts with its kind:
 
 ## Supported versions
 
-Until the first release, only the latest commit on `main` is supported. Once releases exist, fixes, including security fixes, go into the newest release. Report security problems as [SECURITY.md](../SECURITY.md) explains.
+Fixes, including security fixes, go into the newest release. Upgrade to it to get them. Report security problems as [SECURITY.md](../SECURITY.md) explains.
 
 ## Cutting a release
 

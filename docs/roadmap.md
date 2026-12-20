@@ -17,7 +17,7 @@ What is built, what comes next, and what NerdPoll will not do. This is a plan, n
 
 ## Where we are
 
-NerdPoll is pre-release, at `0.1.0`, with no published release yet. See [Releases](releases.md).
+NerdPoll's first release is `1.0.5`. See [Releases](releases.md).
 
 Built and documented:
 
@@ -39,7 +39,7 @@ Three plans follow the cloud collectors, in this order. Each step is its own iss
 
 1. **Discovery depth** (issue #19): port-channels drawn as one link (built, #22), VRFs (built, #24), VLANs (built, #26), IPv6 BGP and OSPF peers (built, #28), more platforms over SSH (FortiOS, PAN-OS, MikroTik RouterOS, and OSPF and BGP on Huawei and H3C; built, #30), telling a device that is down from one that refuses SNMP and SSH (built, #32), and, optional per network, the hosts on switches' access ports (built, #34).
 2. **Change over time** (issue #20): a record of what changed at each scan (built, #36), a Changes page and device history (built, #38), ageing out devices that are gone (built, #40), and webhook notifications (built, #42).
-3. **Ready for a first release** (issue #21): API tokens for scripts (built, #44), encryption key rotation (built, #46), a built-in backup check (built, #48), metrics (built, #50), an upgrade test (built, #52), and a release workflow that publishes a signed image.
+3. **Ready for a first release** (issue #21): API tokens for scripts (built, #44), encryption key rotation (built, #46), a built-in backup check (built, #48), metrics (built, #50), an upgrade test (built, #52), and a release workflow that publishes a signed image (built, #56). Done: the first release is `1.0.5`.
 
 ## Next: hyperscaler collectors
 
