@@ -3,9 +3,9 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import request from "supertest";
 import { afterEach, describe, expect, it } from "vitest";
-import { totp } from "../src/security/totp.js";
+import { totp, totpCounter, verifyTotp } from "../src/security/totp.js";
 import { resetAdminIfRequested } from "../src/users/recovery.js";
-import { ADMIN_PASSWORD, adminAgent, makeTestApp, NEW_ADMIN_PASSWORD, signIn, userAgent, type TestApp } from "./helpers.js";
+import { ADMIN_PASSWORD, adminAgent, makeTestApp, NEW_ADMIN_PASSWORD, previousStepCode, previousStepWait, signIn, STEP_MARGIN_MS, userAgent, type TestApp } from "./helpers.js";
 
 let test: TestApp;
 afterEach(async () => {
@@ -208,7 +208,7 @@ describe("two-factor sign-in", () => {
     expect(setup.body.uri).toMatch(/^otpauth:\/\/totp\/NerdPoll1337%3Amfauser\?secret=/);
     const secret = setup.body.secret as string;
     expect((await agent.post("/api/profile/mfa/enable").send({ code: "000000" })).status).toBe(400);
-    const enable = await agent.post("/api/profile/mfa/enable").send({ code: totp(secret, Date.now() - 30_000) });
+    const enable = await agent.post("/api/profile/mfa/enable").send({ code: await previousStepCode(secret) });
     expect(enable.status).toBe(200);
     const recoveryCodes = enable.body.recoveryCodes as string[];
     expect(recoveryCodes).toHaveLength(10);
@@ -380,5 +380,35 @@ describe("built-in admin recovery", () => {
     expect(password.length).toBeGreaterThanOrEqual(16);
     const agent = await signIn(test.app, "admin", password);
     expect((await agent.get("/api/auth/me")).body.user.mustChangePassword).toBe(true);
+  });
+});
+
+describe("the previous-step code the tests use", () => {
+  const secret = "JBSWY3DPEHPK3PXP";
+  const stepMs = 30_000;
+  const boundary = Math.ceil(1_800_000_000_000 / stepMs) * stepMs;
+
+  it("is two steps old, and refused, when its step ends before the server checks it", () => {
+    const code = totp(secret, boundary - 1 - stepMs);
+    expect(verifyTotp(secret, code, { nowMs: boundary - 1 })).toBe(totpCounter(boundary - 1) - 1);
+    expect(verifyTotp(secret, code, { nowMs: boundary + 1 })).toBeNull();
+  });
+
+  it("waits for the next step near the end of one, so the code stays accepted while it is checked", () => {
+    expect(previousStepWait(boundary - 1)).toBe(1);
+    expect(previousStepWait(boundary - STEP_MARGIN_MS + 1)).toBe(STEP_MARGIN_MS - 1);
+    expect(previousStepWait(boundary - STEP_MARGIN_MS)).toBe(0);
+    expect(previousStepWait(boundary)).toBe(0);
+    for (const taken of [boundary - STEP_MARGIN_MS, boundary - 1, boundary]) {
+      const at = taken + previousStepWait(taken);
+      const code = totp(secret, at - stepMs);
+      expect(verifyTotp(secret, code, { nowMs: at })).not.toBeNull();
+      expect(verifyTotp(secret, code, { nowMs: at + STEP_MARGIN_MS - 1 })).not.toBeNull();
+    }
+  });
+
+  it("is a previous-step code now", async () => {
+    const code = await previousStepCode(secret);
+    expect(verifyTotp(secret, code)).not.toBeNull();
   });
 });
