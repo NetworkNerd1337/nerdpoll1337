@@ -69,7 +69,7 @@ Discovery and output are separate in NerdPoll, so none of the steps below change
 
 1. **Topology export** (built, #72): `GET /api/networks/:id/topology`, and several networks in one document with the hybrid links between them. The format is NerdPoll's own, versioned and documented. See [Using NerdPoll with other tools](integrations.md).
 2. **HTTP feed** (built, #73): after each scan, NerdPoll posts the topology to any address an administrator sets up. Deliveries are signed and retried like webhooks, and the address and secret are stored encrypted. See [Push the topology after each scan](integrations.md#push-the-topology-after-each-scan).
-3. **Settings & outputs** (#74): the menu, the settings page, the dashboard, and the stale-device option are named for every output, not only NerdGram. NerdGram stays first on the page.
+3. **Settings & outputs** (built, #74): the menu, the settings page, the dashboard's **Outputs** card, and the stale-device option are named for every output, not only NerdGram, and a network's **Leave stale devices out of outputs** applies to HTTP feeds too. NerdGram stays first on the page. See [Settings and outputs](features.md#settings-and-outputs).
 4. **Ready-made outputs** (#75), each its own pull request:
    - Prometheus HTTP service discovery, so `snmp_exporter` polls what NerdPoll found;
    - NetBox: devices, interfaces, addresses, cables, and VLANs. NerdPoll changes only the objects it created, and nothing is deleted unless you ask;

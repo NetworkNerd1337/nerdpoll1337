@@ -74,7 +74,7 @@ export type NetworkInput = {
   staleAfterDays: number;
   /** Days without an answer before a device is removed. 0: off. */
   removeAfterDays: number;
-  /** Leave stale devices out of NerdGram diagrams. */
+  /** Leave stale devices out of outputs: NerdGram diagrams and HTTP feeds. */
   omitStale: boolean;
   snmpPort: number;
   snmpTimeoutMs: number;
@@ -385,6 +385,7 @@ export type Dashboard = {
   recentScans: ScanRun[];
   credentials: number;
   consumers: { id: number; name: string; enabled: boolean; lastSyncAt: string | null; lastSyncStatus: string }[];
+  feeds: { id: number; name: string; enabled: boolean; lastDeliveryAt: string | null; lastDeliveryStatus: string }[];
 };
 
 export type Session = { current: boolean; createdAt: string; lastSeenAt: string; expiresAt: string; ip: string; userAgent: string };

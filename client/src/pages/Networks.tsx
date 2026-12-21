@@ -553,8 +553,12 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
               </Field>
               <label className="check wide">
                 <input type="checkbox" checked={form.omitStale} onChange={(event) => set("omitStale", event.target.checked)} />
-                <span>Leave stale devices out of NerdGram diagrams</span>
+                <span>Leave stale devices out of outputs</span>
               </label>
+              <p className="muted small wide">
+                NerdGram diagrams and HTTP feeds then leave out stale devices, their links, and the hybrid links that end on one. The topology export leaves them out only when a
+                script asks for it.
+              </p>
             </div>
           ) : null}
           <label className="check gap-top">

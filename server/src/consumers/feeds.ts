@@ -414,7 +414,8 @@ export class FeedStore {
     const network = delivery.network_id === null ? undefined : this.networks.byId(delivery.network_id);
     if (!network) return { problem: "The network was deleted." };
     if (!this.covers(feed, network.id)) return { problem: `The feed no longer sends ${network.name}.` };
-    const topology = buildTopology(this.devices, [network], { omitStale: feed.omit_stale === 1 });
+    // The network's own "Leave stale devices out of outputs" applies to every feed as well.
+    const topology = buildTopology(this.devices, [network], { omitStale: feed.omit_stale === 1 || network.omit_stale === 1 });
     return { json: JSON.stringify(topology), devices: topology.devices.length };
   }
 

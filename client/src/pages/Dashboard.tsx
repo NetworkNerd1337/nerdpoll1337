@@ -47,7 +47,7 @@ export function DashboardPage() {
           {isAdmin ? (
             <>
               Get started: add an SNMP credential on <Link to="/credentials">Credentials</Link>, define a network on{" "}
-              <Link to="/networks">Networks</Link>, then run a scan. Connect NerdGram under <Link to="/settings">Settings &amp; NerdGram</Link>.
+              <Link to="/networks">Networks</Link>, then run a scan. Choose where NerdPoll sends what it finds under <Link to="/settings">Settings &amp; outputs</Link>.
             </>
           ) : (
             "No networks are defined yet. An administrator sets them up."
@@ -141,28 +141,50 @@ export function DashboardPage() {
 
       <section className="card">
         <div className="card-head">
-          <h2>NerdGram</h2>
+          <h2>Outputs</h2>
           {isAdmin ? (
             <Link to="/settings" className="btn btn-small">
-              Manage connections
+              Manage outputs
             </Link>
           ) : null}
         </div>
-        {data && data.consumers.length === 0 ? (
-          <p className="muted">No NerdGram connection yet. {isAdmin ? "Add one under Settings & NerdGram to send discovered networks as diagrams." : ""}</p>
+        {data && data.consumers.length === 0 && data.feeds.length === 0 ? (
+          <p className="muted">
+            No output yet.{" "}
+            {isAdmin ? (
+              <>
+                Add a NerdGram connection to draw each network as a diagram, or an HTTP feed to send each network&apos;s topology to another app, under{" "}
+                <Link to="/settings">Settings &amp; outputs</Link>.
+              </>
+            ) : (
+              "An administrator adds NerdGram connections and HTTP feeds."
+            )}
+          </p>
         ) : (
-          <div className="row">
+          <ul className="outputs">
             {(data?.consumers ?? []).map((consumer) => (
-              <span key={consumer.id} className="row small">
+              <li key={`nerdgram-${consumer.id}`} className="row small">
                 <strong>{consumer.name}</strong>
+                <span className="pill">NerdGram</span>
                 <span className="muted">
                   {consumer.enabled ? "" : "off · "}
                   {consumer.lastSyncAt ? <When at={consumer.lastSyncAt} prefix="synced" /> : "never synced"}
                 </span>
                 {consumer.lastSyncStatus ? <StatusPill status={consumer.lastSyncStatus} /> : null}
-              </span>
+              </li>
             ))}
-          </div>
+            {(data?.feeds ?? []).map((feed) => (
+              <li key={`feed-${feed.id}`} className="row small">
+                <strong>{feed.name}</strong>
+                <span className="pill">HTTP feed</span>
+                <span className="muted">
+                  {feed.enabled ? "" : "off · "}
+                  {feed.lastDeliveryAt ? <When at={feed.lastDeliveryAt} prefix="sent" /> : "never sent"}
+                </span>
+                {feed.lastDeliveryStatus ? <StatusPill status={feed.lastDeliveryStatus} /> : null}
+              </li>
+            ))}
+          </ul>
         )}
       </section>
     </>

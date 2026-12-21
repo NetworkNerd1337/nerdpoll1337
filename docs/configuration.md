@@ -21,7 +21,7 @@ Every environment variable, the settings an administrator changes in the app, lo
 | Kind | Where | When it applies |
 | --- | --- | --- |
 | How NerdPoll runs: port, data folder, keys, cookies, sessions | Environment variables | At start. Restart after a change. |
-| How scans behave, NerdGram connections | **Settings & NerdGram** in the app, stored in the database | At once |
+| How scans behave, and the outputs: NerdGram connections, HTTP feeds, webhooks | **Settings & outputs** in the app, stored in the database | At once |
 | Networks, credentials, users, MIBs | Their pages in the app, stored in the database | At once |
 
 ## Environment variables
@@ -57,7 +57,7 @@ Keep `NERDPOLL_SECRET_KEY` and `NERDPOLL_ADMIN_PASSWORD` out of shell history an
 
 ## Settings in the app
 
-Administrators change these on **Settings & NerdGram**. They are stored in the database and apply at once.
+Administrators change these on **Settings & outputs**. They are stored in the database and apply at once.
 
 | Setting | Default | Range | What it does |
 | --- | --- | --- | --- |
@@ -65,7 +65,7 @@ Administrators change these on **Settings & NerdGram**. They are stored in the d
 | **Scan history kept per network** | 50 | 5 to 1000 | Older runs and their logs are deleted. |
 | **Let viewers (non-admin users) start and cancel scans** | Off | | Viewers still cannot change networks or credentials. |
 
-NerdGram connections are on the same page. See [Sending diagrams to NerdGram](nerdgram.md).
+The rest of the scan settings are in [Features](features.md#settings-and-outputs). The outputs are on the same page: NerdGram connections (see [Sending diagrams to NerdGram](nerdgram.md)), HTTP feeds (see [Push the topology after each scan](integrations.md#push-the-topology-after-each-scan)), and webhooks (see [Webhooks](webhooks.md)).
 
 Each network has its own SNMP timeout, retries, hosts at once, SSH, crawl, and schedule. See [Define a network](discovery.md#2-define-a-network).
 

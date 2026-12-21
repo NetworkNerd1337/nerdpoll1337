@@ -195,7 +195,7 @@ NerdPoll checks for due networks every 30 seconds. A due network that is already
 
 **Scan now** on a network starts a scan. If one is already queued or running for that network, you are taken to it instead. **Scans** lists every run. A scan's page shows its log as it runs, and **Cancel scan** stops it. See [Scans](features.md#scans).
 
-**Settings & NerdGram** (administrators) controls **Scans at the same time** (1 to 8; more wait in a queue), **Scan history kept per network**, and whether viewers may start and cancel scans.
+**Settings & outputs** (administrators) controls **Scans at the same time** (1 to 8; more wait in a queue), **Scan history kept per network**, and whether viewers may start and cancel scans.
 
 ## How a scan works
 
@@ -276,7 +276,7 @@ A device that stops answering stays in the inventory with what was found before,
 
 - **Stale after (days)**, 1 to 3,650: a device that has not answered SNMP or SSH (or, for a cloud resource, has not been read) for this many days is marked stale. The scan log says `<name>: stale: not seen in the last <n> days.`, and the change history records it.
 - **Remove after (days)**, 1 to 3,650, and more days than Stale after when both are on: a device that has not answered for this many days is deleted, with its interfaces, neighbors, routing peers, VLANs, and endpoints. The log says `<name>: removed: not seen in the last <n> days.` Its change history keeps its name. A later scan that finds it again adds it as a new device.
-- **Leave stale devices out of NerdGram diagrams** (needs Stale after): a sync sends the network without its stale devices, their links, and the hybrid links that end on one, and says `Sent <n> devices. Left out <k> stale.` A network whose every device is stale is skipped: `Skipped: every device is stale.` A device that is not stale and still reports a stale one as its CDP or LLDP neighbor keeps that neighbor, drawn as a device NerdPoll does not poll.
+- **Leave stale devices out of outputs** (needs Stale after): NerdGram diagrams and [HTTP feeds](integrations.md#push-the-topology-after-each-scan) leave out the network's stale devices, their links, and the hybrid links that end on one. A NerdGram sync says `Sent <n> devices. Left out <k> stale.`, and a feed's body counts them in `leftOutStale`. The [topology export](integrations.md#read-the-topology) leaves them out only when a script asks for it with `omitStale=true`. A NerdGram sync skips a network whose every device is stale: `Skipped: every device is stale.` A device that is not stale and still reports a stale one as its CDP or LLDP neighbor keeps that neighbor, drawn as a device NerdPoll does not poll.
 - **When devices age.** Only after a **completed** scan of their network: a failed or cancelled scan marks and removes nothing, so a broken credential or a network outage during a scan does not empty the inventory. Days count from the last time the device answered (the device page's **Last answered**), not from the scan.
 - **Still there.** A device that answers TCP on a management port but neither SNMP nor SSH (`no management access`, see [Reachability](#reachability)) is there: it is never marked stale or removed, and answering TCP again takes the stale mark off.
 - **Seen again.** A scan that reaches a stale device again takes the mark off, and the change history records `seen again after being stale`.

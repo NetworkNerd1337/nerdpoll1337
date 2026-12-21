@@ -19,7 +19,7 @@ A webhook endpoint is an address NerdPoll sends an HTTP `POST` to. After each sc
 
 ## Add an endpoint
 
-As an administrator, open **Settings & NerdGram**, then **Webhooks**, **Add webhook**.
+As an administrator, open **Settings & outputs**, then **Webhooks**, **Add webhook**.
 
 | Field | What to enter |
 | --- | --- |

@@ -20,12 +20,16 @@ test.beforeAll(async ({ browser }) => {
 test.afterAll(async () => viewer.context.close());
 test.afterEach(() => expect(viewer.watched.problems, "problems seen in the browser").toEqual([]));
 
-test("R1 a viewer has no Users, API tokens, Audit log, or Settings & NerdGram, and those addresses go to the dashboard", async () => {
+test("R1 a viewer has no Users, API tokens, Audit log, or Settings & outputs, and those addresses go to the dashboard", async () => {
   const { page } = viewer;
   await page.goto("/dashboard");
   const nav = page.locator("#sidebar nav, #sidebar").first();
   await expect(nav.getByRole("link", { name: "Devices" })).toBeVisible();
-  for (const label of ["Users", "API tokens", "Audit log", "Settings & NerdGram"]) await expect(nav.getByRole("link", { name: label })).toHaveCount(0);
+  for (const label of ["Users", "API tokens", "Audit log", "Settings & outputs"]) await expect(nav.getByRole("link", { name: label })).toHaveCount(0);
+  // The dashboard's Outputs card shows each output's last result, but nothing to manage.
+  const outputs = page.locator("section", { has: page.locator("h2", { hasText: "Outputs" }) });
+  await expect(outputs).toBeVisible();
+  await expect(outputs.getByRole("link", { name: "Manage outputs" })).toHaveCount(0);
   for (const path of ["/users", "/tokens", "/audit", "/settings"]) {
     await page.goto(path);
     await page.waitForURL("**/dashboard");

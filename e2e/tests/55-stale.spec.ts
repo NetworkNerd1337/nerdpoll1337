@@ -42,10 +42,13 @@ test("Y1 the network form sets Stale after and Remove after, warns before remova
   const remove = modal.getByLabel("Remove a device when it has not answered for longer");
   await expect(stale).not.toBeChecked();
   await expect(modal.getByLabel("Stale after (days)")).toHaveCount(0);
-  await expect(modal.getByLabel("Leave stale devices out of NerdGram diagrams")).toHaveCount(0);
+  await expect(modal.getByLabel("Leave stale devices out of outputs")).toHaveCount(0);
 
   await stale.check();
   await expect(modal.getByLabel("Stale after (days)")).toHaveValue("30");
+  await expect(modal.locator("fieldset", { hasText: "Stale devices" })).toContainText(
+    "NerdGram diagrams and HTTP feeds then leave out stale devices, their links, and the hybrid links that end on one. The topology export leaves them out only when a script asks for it.",
+  );
   await remove.check();
   await expect(modal.getByLabel("Remove after (days)")).toHaveValue("90");
   await expect(modal.locator(".banner-warn")).toContainText("A completed scan deletes a device that has not answered for this many days");
@@ -54,7 +57,7 @@ test("Y1 the network form sets Stale after and Remove after, warns before remova
   await expect(modal.locator(".banner-error")).toHaveText("removeAfterDays: Remove after more days than Stale after, so a device is stale before it is removed.");
 
   await modal.getByLabel("Remove after (days)").fill("60");
-  await modal.getByLabel("Leave stale devices out of NerdGram diagrams").check();
+  await modal.getByLabel("Leave stale devices out of outputs").check();
   await modal.getByRole("button", { name: "Save network" }).click();
   await expect(modal).toHaveCount(0);
   const saved = (await client.get("/networks")).body.items.find((item: { name: string }) => item.name === "Ageing");
@@ -67,7 +70,7 @@ test("Y1 the network form sets Stale after and Remove after, warns before remova
   await page.locator("tr", { hasText: "Ageing" }).getByRole("button", { name: "Edit" }).click();
   await expect(modal.getByLabel("Stale after (days)")).toHaveValue("30");
   await expect(modal.getByLabel("Remove after (days)")).toHaveValue("60");
-  await expect(modal.getByLabel("Leave stale devices out of NerdGram diagrams")).toBeChecked();
+  await expect(modal.getByLabel("Leave stale devices out of outputs")).toBeChecked();
 });
 
 test("Y2 a device silent past Stale after is marked stale: the scan log says so, Devices dims it with a stale pill and filters by it, and its page says since when", async ({ page }) => {

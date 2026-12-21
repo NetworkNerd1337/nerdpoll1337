@@ -18,7 +18,7 @@ const MAIN: Item[] = [
 const CONFIG: Item[] = [
   { to: "/credentials", label: "Credentials", icon: "⚿" },
   { to: "/mibs", label: "MIBs & vendors", icon: "≣" },
-  { to: "/settings", label: "Settings & NerdGram", icon: "⚙", admin: true },
+  { to: "/settings", label: "Settings & outputs", icon: "⚙", admin: true },
   { to: "/users", label: "Users", icon: "☺", admin: true },
   { to: "/tokens", label: "API tokens", icon: "⚷", admin: true },
   { to: "/audit", label: "Audit log", icon: "☰", admin: true },

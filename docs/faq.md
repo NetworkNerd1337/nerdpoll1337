@@ -29,7 +29,7 @@ No. On its own NerdPoll discovers, keeps the inventory, and records what changed
 - [Webhooks](webhooks.md) tell Slack, Microsoft Teams, or your own systems when a device or link changes, or a scan fails.
 - [Prometheus metrics](monitoring.md) show how NerdPoll itself is doing.
 
-What needs NerdGram today is a drawn diagram: without it, NerdPoll shows links as tables. Any other app can read a whole network, or take it from an HTTP feed after each scan. Next come outputs for Prometheus, NetBox, and Ansible, and a map in NerdPoll itself. See [NerdPoll on its own and with other tools](roadmap.md#next-nerdpoll-on-its-own-and-with-other-tools).
+In the app, NerdGram is one of the outputs on **Settings & outputs**, beside HTTP feeds, and the dashboard's **Outputs** card shows how each one last went. What needs NerdGram today is a drawn diagram: without it, NerdPoll shows links as tables. Any other app can read a whole network, or take it from an HTTP feed after each scan. Next come outputs for Prometheus, NetBox, and Ansible, and a map in NerdPoll itself. See [NerdPoll on its own and with other tools](roadmap.md#next-nerdpoll-on-its-own-and-with-other-tools).
 
 ### Does it scan cloud accounts (AWS, Azure, GCP)?
 

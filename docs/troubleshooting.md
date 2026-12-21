@@ -134,10 +134,10 @@ SSH runs only when the network asks for it: **SSH neighbors for SNMP devices** s
 
 ### A scan waits or does not start
 
-- **Queued.** At most **Scans at the same time** (2 by default) run at once; others wait. Raise it in **Settings & NerdGram**, up to 8.
+- **Queued.** At most **Scans at the same time** (2 by default) run at once; others wait. Raise it in **Settings & outputs**, up to 8.
 - **Already running.** Starting a network that is already scanning shows that run instead of starting a second.
 - **Scheduled scans do not run.** Check that the network's schedule is on and has a next run time, and that `NERDPOLL_SCHEDULER` is not `off`. The scheduler checks every 30 seconds.
-- **`Starting a scan needs an administrator.`** Viewers can start and cancel scans only when an administrator turns on **Let viewers (non-admin users) start and cancel scans** in **Settings & NerdGram**.
+- **`Starting a scan needs an administrator.`** Viewers can start and cancel scans only when an administrator turns on **Let viewers (non-admin users) start and cancel scans** in **Settings & outputs**.
 
 ### AWS scans
 
@@ -176,7 +176,7 @@ SSH runs only when the network asks for it: **SSH neighbors for SNMP devices** s
 
 ## NerdGram
 
-The connection's status on **Settings & NerdGram** and the result of **Test** name the problem. The full list of messages and fixes is in [When a sync fails](nerdgram.md#when-a-sync-fails). The most common:
+The connection's status on **Settings & outputs** and the result of **Test** name the problem. The full list of messages and fixes is in [When a sync fails](nerdgram.md#when-a-sync-fails). The most common:
 
 - **`Could not reach NerdGram at ...`.** Wrong address, NerdGram not running, or NerdPoll in Docker trying `127.0.0.1`, which is the container itself. See [NerdGram on another machine or in Docker](nerdgram.md#nerdgram-on-another-machine-or-in-docker).
 - **`NerdGram answered 401`.** The token is wrong or revoked.

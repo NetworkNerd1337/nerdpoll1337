@@ -134,6 +134,26 @@ test("K19 Send test delivers a signed test body, and Send now posts HQ devices' 
   await log.locator(".form-actions").getByRole("button", { name: "Close" }).click();
 });
 
+test("D10 the dashboard's Outputs card lists each NerdGram connection, then each HTTP feed, with its last result", async ({ page }) => {
+  const dashboard = (await api(page.request).get("/dashboard")).body as { consumers: { name: string }[]; feeds: { name: string }[] };
+  expect(dashboard.feeds.map((feed) => feed.name)).toContain("Lab inventory");
+  expect(JSON.stringify(dashboard)).not.toContain(SECRET_PATH);
+  await page.goto("/dashboard");
+  const outputs = page.locator("section", { has: page.locator("h2", { hasText: "Outputs" }) });
+  const items = outputs.locator("li");
+  await expect(items).toHaveCount(dashboard.consumers.length + dashboard.feeds.length);
+  for (const [index, consumer] of dashboard.consumers.entries()) {
+    await expect(items.nth(index).locator("strong")).toHaveText(consumer.name);
+    await expect(items.nth(index).locator(".pill").first()).toHaveText("NerdGram");
+  }
+  const inventory = outputs.locator("li", { hasText: "Lab inventory" });
+  await expect(inventory.locator(".pill").first()).toHaveText("HTTP feed");
+  await expect(inventory.locator("time.when")).toHaveText(/^sent (just now|\d+ min ago)$/);
+  await expect(inventory.locator(".pill", { hasText: "delivered" })).toBeVisible();
+  await outputs.getByRole("link", { name: "Manage outputs" }).click();
+  await expect(page.locator("h1")).toHaveText("Settings & outputs");
+});
+
 test("K20 a scan of HQ devices posts its topology after the scan; a feed that fails says so, retries, and counts in the metrics", async ({ page }) => {
   const client = api(page.request);
   const networkId = await ensureHqDevices(client);

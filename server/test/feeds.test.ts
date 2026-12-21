@@ -397,6 +397,47 @@ describe("feed deliveries", () => {
     expect((await admin.get(`/api/feeds/${id}/deliveries`)).body.items[0].devices).toBe(1);
   });
 
+  it("leaves stale devices out when the network asks, even if the feed does not", async () => {
+    const { admin, core } = await setup();
+    const sink = await receiver();
+    await scan(admin, core);
+    const id = await createFeed(admin, `${sink.url}/feed/ok`, { allNetworks: false, networkIds: [core] });
+    test!.ctx.db.run("UPDATE devices SET stale_since = ? WHERE management_ip = ?", ["2026-01-01T00:00:00.000Z", SW2]);
+    await admin.post(`/api/feeds/${id}/send`).send({});
+    expect((JSON.parse(sink.received.at(-1)!.text) as { devices: unknown[] }).devices).toHaveLength(2);
+    const { snmpCredentialIds } = (await admin.get(`/api/networks/${core}`)).body.network as { snmpCredentialIds: number[] };
+    const changed = await admin
+      .put(`/api/networks/${core}`)
+      .send({ name: "Core", targets: `${SW1}\n${SW2}`, snmpTimeoutMs: 250, snmpCredentialIds, staleAfterDays: 30, omitStale: true });
+    expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+    // Saving the network works staleness out again from when each device last answered.
+    test!.ctx.db.run("UPDATE devices SET stale_since = ? WHERE management_ip = ?", ["2026-01-01T00:00:00.000Z", SW2]);
+    await admin.post(`/api/feeds/${id}/send`).send({});
+    const body = JSON.parse(sink.received.at(-1)!.text) as { devices: { name: string }[]; leftOutStale: number };
+    expect(body.devices.map((item) => item.name)).toEqual(["sw71.example.com"]);
+    expect(body.leftOutStale).toBe(1);
+  });
+
+  it("shows each feed's last delivery on the dashboard, without its address", async () => {
+    const { admin, core } = await setup();
+    const sink = await receiver();
+    await scan(admin, core);
+    const id = await createFeed(admin, `${sink.url}${SECRET_PATH}`, { allNetworks: false, networkIds: [core], secret: SECRET });
+    await createFeed(admin, `${sink.url}/feed/ok/off`, { name: "Off", enabled: false });
+    await admin.post(`/api/feeds/${id}/send`).send({});
+    const { agent: viewer } = await userAgent(test!, admin);
+    const dashboard = await viewer.get("/api/dashboard");
+    expect(dashboard.status).toBe(200);
+    expect(dashboard.body.feeds).toEqual([
+      { id, name: "Inventory", enabled: true, lastDeliveryAt: expect.any(String), lastDeliveryStatus: "delivered" },
+      { id: expect.any(Number), name: "Off", enabled: false, lastDeliveryAt: null, lastDeliveryStatus: "" },
+    ]);
+    const text = JSON.stringify(dashboard.body);
+    expect(text).not.toContain(SECRET_PATH);
+    expect(text).not.toContain(SECRET);
+    expect(text).not.toContain("127.0.0.1");
+  });
+
   it("retries a server error after 1, 5, 30, and 120 minutes, then gives up, raises feed.failed, and counts it", async () => {
     const { admin, core } = await setup();
     const sink = await receiver();

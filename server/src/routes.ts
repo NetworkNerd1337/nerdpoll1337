@@ -651,6 +651,14 @@ export function dashboardRoutes(ctx: AppContext): Router {
           lastSyncAt: row.last_sync_at,
           lastSyncStatus: row.last_sync_status,
         })),
+        // Only what the dashboard shows: never a feed's address.
+        feeds: ctx.feeds.list().map((row) => ({
+          id: row.id,
+          name: row.name,
+          enabled: row.enabled === 1,
+          lastDeliveryAt: row.last_delivery_at,
+          lastDeliveryStatus: row.last_delivery_status,
+        })),
       });
     }),
   );
