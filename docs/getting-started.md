@@ -90,6 +90,8 @@ The **Dashboard** shows the totals and the first page of devices. **Devices** is
 
 ![The dashboard: device counts, then the discovered-devices table with search and filters.](images/dashboard.png)
 
+To see it drawn, open **Map** and choose the network: devices in layers by role, solid lines for CDP and LLDP links, dashed for the ones NerdPoll inferred, and a click on a device opens its page. See [Map](features.md#map).
+
 When the first scan looks right, edit the network and turn on **Scan on a schedule**.
 
 ## 7. Send it to NerdGram

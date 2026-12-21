@@ -58,12 +58,12 @@ Decided in issue #9: each collector uses its provider's SDK, behind a read-only 
 
 NerdGram is the first app that reads NerdPoll's inventory, and it stays first. But NerdPoll should be useful without it, and its data should reach the other tools a network team already runs.
 
-Today, without NerdGram, NerdPoll has the inventory, device pages, change history, the [HTTP API](api.md) with [API tokens](api.md#api-tokens), a [topology export](integrations.md#read-the-topology) of whole networks, [HTTP feeds](integrations.md#push-the-topology-after-each-scan) that post it to any app after each scan, [Prometheus targets](integrations.md#prometheus) for snmp_exporter, a [NetBox output](integrations.md#netbox), an [Ansible inventory](integrations.md#ansible), CSV export, [webhooks](webhooks.md) for changes, and [metrics](monitoring.md). What it lacked, before this plan:
+Today, without NerdGram, NerdPoll has the inventory, device pages, change history, the [HTTP API](api.md) with [API tokens](api.md#api-tokens), a [topology export](integrations.md#read-the-topology) of whole networks, [HTTP feeds](integrations.md#push-the-topology-after-each-scan) that post it to any app after each scan, [Prometheus targets](integrations.md#prometheus) for snmp_exporter, a [NetBox output](integrations.md#netbox), an [Ansible inventory](integrations.md#ansible), a [map](features.md#map), CSV export, [webhooks](webhooks.md) for changes, and [metrics](monitoring.md). What it lacked, before this plan:
 
 - a way to read a whole network's topology in one call (now built);
 - a way to push the network itself, not only change events, to an app other than NerdGram (now built);
 - outputs for common tools (Prometheus, NetBox, and Ansible built);
-- a drawing of the network without NerdGram.
+- a drawing of the network without NerdGram (now built).
 
 Discovery and output are separate in NerdPoll, so none of the steps below changes how devices are found. In order, each its own issue and pull request with its own acceptance rows and tests:
 
@@ -74,7 +74,7 @@ Discovery and output are separate in NerdPoll, so none of the steps below change
    - Prometheus HTTP service discovery (built), so `snmp_exporter` polls what NerdPoll found. See [Prometheus](integrations.md#prometheus);
    - NetBox (built): devices, interfaces, addresses, cables, and VLANs. NerdPoll changes only the objects it created, and nothing is deleted unless you ask. See [NetBox](integrations.md#netbox);
    - Ansible dynamic inventory (built): every device as a host, grouped by network, site, role, vendor, and platform. See [Ansible](integrations.md#ansible).
-5. **Map** (#76): a view-only drawing of one or more networks in NerdPoll itself. Inferred links are dashed, a click opens a device, and the drawing downloads as SVG. Editing diagrams stays NerdGram's job.
+5. **Map** (built, #76): a view-only drawing of one network, or all of them with the hybrid links between them, in NerdPoll itself. Devices sit in layers by role, inferred links are dashed, a click opens a device, the drawing downloads as SVG, and **Tables** gives the same as text. Editing diagrams stays NerdGram's job. See [Map](features.md#map).
 
 Every output sends data only where an administrator set it up, and needs no new package. Other NetworkNerd1337 apps can follow, each set up like a NerdGram connection.
 

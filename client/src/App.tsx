@@ -11,6 +11,7 @@ import { DashboardPage } from "./pages/Dashboard";
 import { DeviceDetailPage } from "./pages/DeviceDetail";
 import { DevicesPage } from "./pages/Devices";
 import { LandingPage } from "./pages/Landing";
+import { MapPage } from "./pages/Map";
 import { MibsPage } from "./pages/Mibs";
 import { NetworksPage } from "./pages/Networks";
 import { ProfilePage } from "./pages/Profile";
@@ -78,6 +79,7 @@ export function App() {
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/devices" element={<DevicesPage />} />
             <Route path="/devices/:id" element={<DeviceDetailPage />} />
+            <Route path="/map" element={<MapPage />} />
             <Route path="/networks" element={<NetworksPage />} />
             <Route path="/scans" element={<ScansPage />} />
             <Route path="/scans/:id" element={<ScanDetailPage />} />

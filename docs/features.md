@@ -17,6 +17,10 @@ A tour of every screen in NerdPoll, what it shows, and who can use it.
   - [Search, filters, and sorting](#search-filters-and-sorting)
   - [Export CSV](#export-csv)
 - [Device details](#device-details)
+- [Map](#map)
+  - [Moving around](#moving-around)
+  - [Download SVG](#download-svg)
+  - [Large networks](#large-networks)
 - [Networks](#networks)
 - [Scans](#scans)
   - [Scan details](#scan-details)
@@ -51,6 +55,7 @@ The menu on the left has two groups.
 | --- | --- | --- |
 | **Dashboard** | Totals, the first page of devices, recent scans, vendors, and each output's last result | Everyone |
 | **Devices** | The full device inventory | Everyone |
+| **Map** | A drawing of one network, or all of them together | Everyone |
 | **Networks** | The networks NerdPoll scans | Everyone |
 | **Scans** | Every scan, with progress and logs | Everyone |
 | **Changes** | What each scan found had changed | Everyone |
@@ -144,6 +149,41 @@ Administrators can also:
 - **Edit role & site**. The role sets the device's shape in NerdGram. Suggestions are router, switch, firewall, wireless, server, phone, and host, or type your own. A later scan keeps what you set.
 - **Forget host key**, when a device's SSH host key changed for a known reason. See [SSH](discovery.md#ssh-neighbor-collection).
 - **Delete** the device. It comes back if a later scan finds it again.
+
+## Map
+
+**Map** draws your networks as NerdPoll found them, from the same [topology export](integrations.md#read-the-topology) scripts read, so it needs no NerdGram. It is view only: to lay out, edit, and share diagrams, see [Sending diagrams to NerdGram](nerdgram.md).
+
+![The Map with every network together: AWS, Azure, and GCP gateways in the top layer, the WAN routers below them joined to the transit gateway by IPsec tunnels, dashed OSPF and BGP links between the routers, and switches and load balancers in the layers underneath.](images/map.png)
+
+Choose a network, or **All networks** to draw every network in one picture with the [hybrid links](cloud.md#hybrid-links) between them. **Site** narrows it to one site's devices. The address keeps what you chose, so a link to the map opens the same view.
+
+- **Devices** are drawn in layers by role: **Cloud and WAN** (cloud gateways and routers), **Core** (routers and firewalls), **Distribution** (switches linked to the core), **Access** (other switches and wireless), and **Endpoints** (servers and load balancers). A role you set yourself to `wan`, `core`, `distribution`, or `access` puts the device in that layer. A device with no role sits under the device it links to. Each group of linked devices is laid out on its own, side by side, so a lab, a branch, and a cloud account do not tangle. The layout comes only from the devices and links: the same network looks the same every time.
+- **Each device** has an icon for its role (router, switch, firewall, wireless, server, cloud gateway, or unknown), its name, and its status: **up** (a tick), **no management access** (`!`, and `no access` under its name), or **unreachable** (a cross). The badge's shape says it as well as its colour. A [stale](discovery.md#stale-devices) device has a dashed outline and `stale` under its name. A neighbor NerdPoll did not poll is grey, with `not polled`; a device of a network not drawn, such as a cloud gateway at the end of a tunnel, says `other network`. Hover for its role and full status.
+- **Links** follow the rule in [Links](discovery.md#links): CDP, LLDP, and cloud links are solid, and OSPF, BGP, and shared-subnet links are dashed, as inferred. A port-channel is one thicker line. Two links between the same devices curve apart. Hover over a link for both ends' interfaces and its label.
+- **Show stale devices**, on by default, draws stale devices; turn it off to leave them out.
+- **Select a device** to open its page. A neighbor NerdPoll did not poll has no page, so it opens nothing.
+
+The summary above the drawing counts the devices, the neighbors at the edge, and the links, with how many are inferred. The legend under it says what each mark means.
+
+**Tables** shows the same devices and links as two tables: each device's role, site, and status, and each link's ends, how NerdPoll knows of it, and whether it is drawn solid or dashed. It is the map's text alternative for a screen reader, and a quick way to find one device.
+
+### Moving around
+
+| To | Mouse or touch | Keyboard (the drawing focused) |
+| --- | --- | --- |
+| Move | Drag | Arrow keys |
+| Zoom | Wheel, or pinch | `+` and `-`, or **Zoom in** and **Zoom out** |
+| See it all | **Fit to screen** | `0` |
+| Open a device | Click it | Tab to it, then Enter |
+
+### Download SVG
+
+**Download SVG** saves the whole drawing, whatever part is on screen, as `nerdpoll-map-<network>.svg`. The file stands alone: it carries its own light colours and dashed lines, and has no script or link, so it opens in a browser or a drawing app and can go into a document.
+
+### Large networks
+
+The map draws up to 500 devices at once. Over that it draws nothing and asks you to choose one network or a site; **Devices** lists every device whatever the count. A layer with many devices wraps onto several rows.
 
 ## Networks
 
@@ -341,7 +381,7 @@ Open **Profile** from your name at the bottom of the menu.
 
 | | Administrator | Viewer |
 | --- | --- | --- |
-| Dashboard, devices, device details, changes, CSV export | Yes | Yes |
+| Dashboard, devices, device details, the map, changes, CSV export | Yes | Yes |
 | Networks and scans, with their logs | Yes | View |
 | Start and cancel scans | Yes | Only if **Settings & outputs** allows it |
 | Credentials | Yes | Names and kinds only |
