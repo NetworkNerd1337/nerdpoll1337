@@ -2,10 +2,11 @@
 //
 // Two kinds of numbers:
 // - counters this process keeps from the events it sees (scans that finished,
-//   NerdGram syncs, cloud collection errors). They start at zero when NerdPoll
+//   NerdGram syncs, feed deliveries, cloud collection errors). They start at zero when NerdPoll
 //   starts; Prometheus's rate() and increase() allow for that.
 // - gauges read from the database at each scrape (devices by status, the last
-//   scan of each network, the last sync of each connection), so they hold
+//   scan of each network, the last sync of each connection, the last delivery
+//   of each feed), so they hold
 //   across restarts.
 // Counters are kept by network or connection id and creation time, and named at
 // each scrape, so a renamed network keeps its counts, a deleted one drops out,
@@ -23,8 +24,10 @@ export const SCAN_DURATION_BUCKETS = [1, 5, 15, 30, 60, 120, 300, 600, 1800, 360
 
 export type ScanResult = "completed" | "failed" | "cancelled";
 export type SyncResult = "ok" | "partial" | "failed";
+export type FeedResult = "delivered" | "failed";
 const SCAN_RESULTS: ScanResult[] = ["completed", "failed", "cancelled"];
 const SYNC_RESULTS: SyncResult[] = ["ok", "partial", "failed"];
+const FEED_RESULTS: FeedResult[] = ["delivered", "failed"];
 const DEVICE_STATUSES = ["up", "reachable", "unreachable"] as const;
 
 type ScanCounts = { results: Record<ScanResult, number>; buckets: number[]; sum: number; count: number };
@@ -45,6 +48,7 @@ export class Metrics {
   // Keyed by rowKey(id, created_at).
   readonly #scans = new Map<string, ScanCounts>();
   readonly #syncs = new Map<string, Record<SyncResult, number>>();
+  readonly #feeds = new Map<string, Record<FeedResult, number>>();
   readonly #cloudErrors = new Map<string, number>();
   readonly #scopesUnread = new Map<string, number>();
 
@@ -78,10 +82,19 @@ export class Metrics {
     this.#syncs.set(key, counts);
   }
 
-  /** Forget the counts of networks and connections that no longer exist. */
-  #prune(networks: Set<string>, consumers: Set<string>): void {
+  /** A feed delivery (#73) that ended: delivered, or failed for good. Tests are not counted. */
+  feedFinished(feedId: number, feedCreatedAt: string, result: FeedResult): void {
+    const key = rowKey(feedId, feedCreatedAt);
+    const counts = this.#feeds.get(key) ?? { delivered: 0, failed: 0 };
+    counts[result] += 1;
+    this.#feeds.set(key, counts);
+  }
+
+  /** Forget the counts of networks, connections, and feeds that no longer exist. */
+  #prune(networks: Set<string>, consumers: Set<string>, feeds: Set<string>): void {
     for (const map of [this.#scans, this.#cloudErrors, this.#scopesUnread]) for (const key of map.keys()) if (!networks.has(key)) map.delete(key);
     for (const key of this.#syncs.keys()) if (!consumers.has(key)) this.#syncs.delete(key);
+    for (const key of this.#feeds.keys()) if (!feeds.has(key)) this.#feeds.delete(key);
   }
 
   /** The whole exposition, for one scrape. */
@@ -181,7 +194,10 @@ export class Metrics {
         "SELECT id, name, created_at, last_sync_at, last_sync_status FROM consumers ORDER BY name COLLATE NOCASE, id",
       )
       .map((consumer) => ({ ...consumer, key: rowKey(consumer.id, consumer.created_at) }));
-    this.#prune(new Set(networks.map((network) => network.key)), new Set(consumers.map((consumer) => consumer.key)));
+    const feeds = db
+      .all<{ id: number; name: string; created_at: string }>("SELECT id, name, created_at FROM feeds ORDER BY name COLLATE NOCASE, id")
+      .map((feed) => ({ ...feed, key: rowKey(feed.id, feed.created_at) }));
+    this.#prune(new Set(networks.map((network) => network.key)), new Set(consumers.map((consumer) => consumer.key)), new Set(feeds.map((feed) => feed.key)));
     out.family("nerdpoll_consumer_syncs_total", "counter", "Syncs to each NerdGram connection since NerdPoll started, by result: ok, partial (some networks failed), or failed (every network failed). A network skipped for having no devices counts as sent.");
     for (const consumer of consumers) {
       const counts = this.#syncs.get(consumer.key);
@@ -194,6 +210,30 @@ export class Metrics {
       if (at === null || !consumer.last_sync_status) continue;
       out.sample("nerdpoll_consumer_last_sync_success", { consumer: consumer.name }, consumer.last_sync_status === "ok" ? 1 : 0);
       out.sample("nerdpoll_consumer_last_sync_timestamp_seconds", { consumer: consumer.name }, at);
+    }
+
+    // HTTP feeds (#73). The last delivery is the newest one that ended, not counting tests.
+    out.family("nerdpoll_feed_deliveries_total", "counter", "Deliveries to each HTTP feed since NerdPoll started that ended, by result: delivered, or failed after its last retry. Tests are not counted.");
+    for (const feed of feeds) {
+      const counts = this.#feeds.get(feed.key);
+      for (const result of FEED_RESULTS) out.sample("nerdpoll_feed_deliveries_total", { feed: feed.name, result }, counts?.[result] ?? 0);
+    }
+    const lastFeed = new Map(
+      db
+        .all<{ feed_id: number; status: string; at: string }>(
+          `SELECT feed_id, status, finished_at AS at FROM feed_deliveries
+           WHERE id IN (SELECT MAX(id) FROM feed_deliveries WHERE kind <> 'test' AND status IN ('delivered', 'failed') GROUP BY feed_id)`,
+        )
+        .map((row) => [row.feed_id, row]),
+    );
+    out.family("nerdpoll_feed_last_delivery_success", "gauge", "1 if the feed's last delivery that ended was delivered, 0 if it failed. Absent before its first.");
+    out.family("nerdpoll_feed_last_delivery_timestamp_seconds", "gauge", "When the feed's last delivery that ended was delivered or gave up, in seconds since the Unix epoch.");
+    for (const feed of feeds) {
+      const row = lastFeed.get(feed.id);
+      const at = epochSeconds(row?.at ?? null);
+      if (!row || at === null) continue;
+      out.sample("nerdpoll_feed_last_delivery_success", { feed: feed.name }, row.status === "delivered" ? 1 : 0);
+      out.sample("nerdpoll_feed_last_delivery_timestamp_seconds", { feed: feed.name }, at);
     }
 
     // The process.

@@ -16,6 +16,7 @@ export const WEBHOOK_EVENTS = [
   "host_key.changed",
   "scan.failed",
   "sync.failed",
+  "feed.failed",
   "cloud.failing",
 ] as const;
 
@@ -31,7 +32,7 @@ export type WebhookEvent = {
   after?: string;
 };
 
-/** Events from one source at one time: a scan, a NerdGram sync, or a test. */
+/** Events from one source at one time: a scan, a NerdGram sync, a feed delivery, or a test. */
 export type WebhookBatch = {
   network: { id: number; name: string } | null;
   run: { id: number; status: string } | null;
@@ -51,6 +52,7 @@ const NOUNS: Record<WebhookEventName | "test", [string, string]> = {
   "host_key.changed": ["SSH host key changed", "SSH host keys changed"],
   "scan.failed": ["scan failed", "scans failed"],
   "sync.failed": ["NerdGram sync failed", "NerdGram syncs failed"],
+  "feed.failed": ["feed delivery failed", "feed deliveries failed"],
   "cloud.failing": ["cloud read failing", "cloud reads failing"],
   test: ["test event", "test events"],
 };

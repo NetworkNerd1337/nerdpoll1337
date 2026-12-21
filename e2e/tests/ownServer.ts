@@ -92,7 +92,9 @@ export class OwnServer {
   /** A code for the next 30-second step the server has not seen, waiting for it when needed. */
   async nextCode(): Promise<string> {
     const now = () => Math.floor(Date.now() / 30_000);
-    const step = Math.max(now() - 1, this.lastStep + 1);
+    // The server accepts one step either side of its own. The current step's code stays
+    // good until the end of the next step; the last step's could expire before it is sent.
+    const step = Math.max(now(), this.lastStep + 1);
     while (step > now() + 1) await new Promise((done) => setTimeout(done, 1_000));
     this.lastStep = step;
     return totp(this.mfaSecret, step * 30_000);

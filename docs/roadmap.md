@@ -58,17 +58,17 @@ Decided in issue #9: each collector uses its provider's SDK, behind a read-only 
 
 NerdGram is the first app that reads NerdPoll's inventory, and it stays first. But NerdPoll should be useful without it, and its data should reach the other tools a network team already runs.
 
-Today, without NerdGram, NerdPoll has the inventory, device pages, change history, the [HTTP API](api.md) with [API tokens](api.md#api-tokens), a [topology export](integrations.md#read-the-topology) of whole networks, CSV export, [webhooks](webhooks.md) for changes, and [metrics](monitoring.md). What it lacked, before this plan:
+Today, without NerdGram, NerdPoll has the inventory, device pages, change history, the [HTTP API](api.md) with [API tokens](api.md#api-tokens), a [topology export](integrations.md#read-the-topology) of whole networks, [HTTP feeds](integrations.md#push-the-topology-after-each-scan) that post it to any app after each scan, CSV export, [webhooks](webhooks.md) for changes, and [metrics](monitoring.md). What it lacked, before this plan:
 
 - a way to read a whole network's topology in one call (now built);
-- a way to push the network itself, not only change events, to an app other than NerdGram;
+- a way to push the network itself, not only change events, to an app other than NerdGram (now built);
 - outputs for common tools;
 - a drawing of the network without NerdGram.
 
 Discovery and output are separate in NerdPoll, so none of the steps below changes how devices are found. In order, each its own issue and pull request with its own acceptance rows and tests:
 
 1. **Topology export** (built, #72): `GET /api/networks/:id/topology`, and several networks in one document with the hybrid links between them. The format is NerdPoll's own, versioned and documented. See [Using NerdPoll with other tools](integrations.md).
-2. **HTTP feed** (#73): after each scan, NerdPoll posts the topology to any address an administrator sets up. Deliveries are signed and retried like webhooks, and the address and secret are stored encrypted.
+2. **HTTP feed** (built, #73): after each scan, NerdPoll posts the topology to any address an administrator sets up. Deliveries are signed and retried like webhooks, and the address and secret are stored encrypted. See [Push the topology after each scan](integrations.md#push-the-topology-after-each-scan).
 3. **Settings & outputs** (#74): the menu, the settings page, the dashboard, and the stale-device option are named for every output, not only NerdGram. NerdGram stays first on the page.
 4. **Ready-made outputs** (#75), each its own pull request:
    - Prometheus HTTP service discovery, so `snmp_exporter` polls what NerdPoll found;

@@ -16,12 +16,13 @@ export const WEBHOOK_EVENT_LABEL: Record<WebhookEventName, string> = {
   "host_key.changed": "A device presents a different SSH host key",
   "scan.failed": "A scan fails",
   "sync.failed": "A NerdGram sync fails",
+  "feed.failed": "A feed delivery fails",
   "cloud.failing": "A cloud region, subscription, or project cannot be read",
 };
 
 const EVENTS = Object.keys(WEBHOOK_EVENT_LABEL) as WebhookEventName[];
 /** A new endpoint starts with the events that need someone's attention. */
-const DEFAULT_EVENTS: WebhookEventName[] = ["device.unreachable", "device.back", "host_key.changed", "scan.failed", "sync.failed", "cloud.failing"];
+const DEFAULT_EVENTS: WebhookEventName[] = ["device.unreachable", "device.back", "host_key.changed", "scan.failed", "sync.failed", "feed.failed", "cloud.failing"];
 
 const FORMAT_LABEL: Record<WebhookFormat, string> = { json: "JSON (NerdPoll)", slack: "Slack", teams: "Microsoft Teams" };
 
@@ -63,7 +64,7 @@ export function WebhooksCard() {
         <div>
           <h2 id="webhooks-title">Webhooks</h2>
           <p className="muted small">
-            Tell a chat channel or another system when something changes: a device stops answering, a link is lost, a scan or a NerdGram sync fails. NerdPoll
+            Tell a chat channel or another system when something changes: a device stops answering, a link is lost, a scan, a NerdGram sync, or a feed delivery fails. NerdPoll
             sends one message per scan with every event the endpoint chose.
           </p>
         </div>

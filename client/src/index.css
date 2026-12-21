@@ -798,7 +798,7 @@ th button.sort {
 }
 
 /*
- * Row actions stay on one line. A table with more actions than fit (Users)
+ * Row actions stay on one line. A table with more actions than fit (Users, HTTP feeds)
  * adds "wrap", so they wrap inside their cell rather than push the table
  * past its card.
  */

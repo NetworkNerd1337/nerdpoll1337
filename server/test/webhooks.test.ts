@@ -12,8 +12,8 @@ import type { ChangeEvent } from "../src/devices/changes.js";
 import { HostKeyMismatchError, type SshRunner } from "../src/discovery/ssh.js";
 import { SSH_COMMANDS } from "../src/discovery/service.js";
 import { eventsFromChanges, summarizeEvents, type WebhookBatch } from "../src/webhooks/events.js";
-import { buildPayload, signature } from "../src/webhooks/payload.js";
-import { RETRY_MINUTES } from "../src/webhooks/store.js";
+import { RETRY_MINUTES, signature } from "../src/delivery/send.js";
+import { buildPayload } from "../src/webhooks/payload.js";
 import { fakeAwsFactory, LAB_AWS_ACCESS_KEY_ID, LAB_AWS_SECRET, labAwsAccount } from "./fakeAws.js";
 import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, userAgent, type FakeAgent, type TestApp } from "./helpers.js";
 

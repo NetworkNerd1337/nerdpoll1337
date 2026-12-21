@@ -3,8 +3,8 @@
  * signature. `json` is NerdPoll's own format. `slack` is a Slack incoming
  * webhook message. `teams` is an Adaptive Card message, as a Microsoft Teams
  * workflow ("Post to a channel when a webhook request is received") takes it.
+ * The signature is in ../delivery/send.ts, shared with HTTP feeds (#73).
  */
-import { createHmac } from "node:crypto";
 import { EVENTS_PER_DELIVERY, summarizeEvents, type WebhookBatch, type WebhookEvent } from "./events.js";
 
 export type WebhookFormat = "json" | "slack" | "teams";
@@ -60,14 +60,4 @@ export function buildPayload(format: WebhookFormat, batch: WebhookBatch, deliver
     };
   }
   return { body: JSON.stringify(body), summary, events };
-}
-
-/**
- * The signature header: `t=<unix seconds>,v1=<hex>`, where hex is the
- * HMAC-SHA256 of `<t>.<body>` with the endpoint's secret. A receiver checks
- * it, and that t is recent, to know the delivery is from NerdPoll and fresh.
- */
-export function signature(secret: string, body: string, unixSeconds: number): string {
-  const mac = createHmac("sha256", secret).update(`${unixSeconds}.${body}`).digest("hex");
-  return `t=${unixSeconds},v1=${mac}`;
 }

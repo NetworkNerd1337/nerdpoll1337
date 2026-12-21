@@ -15,6 +15,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { gunzipSync } from "node:zlib";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { createContext } from "../src/context.js";
@@ -440,9 +441,13 @@ const stopScheduler = startScheduler(ctx);
 // A fake NerdGram: whoami and generate/upsert, as NerdGram's automation API answers them.
 // Under /hook/ it is also a webhook endpoint (#42): POST /hook/ok… answers 204,
 // /hook/fail 500, /hook/redirect 302; GET /hook/received lists what it got.
+// Under /feed/ it is also an HTTP feed receiver (#73): POST /feed/ok… answers 204 and
+// /feed/fail 500; GET /feed/received lists what it got, each body decompressed, with
+// its signature header, so a browser test can check the signature itself.
 // GET /lab/diagrams lists the diagrams it was sent, newest last, so a browser test can read what NerdGram got (#54).
 const nerdgramPort = Number(process.env.LAB_NERDGRAM_PORT ?? 8796);
 const received: { path: string; event: string; signed: boolean; body: unknown }[] = [];
+const feedReceived: { path: string; event: string; delivery: string; signature: string; gzip: boolean; text: string }[] = [];
 const diagrams: { path: string; view: string; text: string }[] = [];
 const nerdgram = createServer((req, res) => {
   const chunks: Buffer[] = [];
@@ -452,6 +457,26 @@ const nerdgram = createServer((req, res) => {
     const url = req.url ?? "";
     if (req.method === "GET" && url === "/lab/diagrams") {
       res.end(JSON.stringify({ items: diagrams }));
+      return;
+    }
+    if (url.startsWith("/feed/")) {
+      if (req.method === "GET" && url === "/feed/received") {
+        res.end(JSON.stringify({ items: feedReceived }));
+        return;
+      }
+      const raw = Buffer.concat(chunks);
+      const gzip = req.headers["content-encoding"] === "gzip";
+      feedReceived.push({
+        path: url,
+        event: String(req.headers["x-nerdpoll-event"] ?? ""),
+        delivery: String(req.headers["x-nerdpoll-delivery"] ?? ""),
+        signature: String(req.headers["x-nerdpoll-signature"] ?? ""),
+        gzip,
+        text: (gzip ? gunzipSync(raw) : raw).toString("utf8"),
+      });
+      if (feedReceived.length > 200) feedReceived.shift();
+      if (url.startsWith("/feed/ok")) res.writeHead(204).end();
+      else res.writeHead(500).end(JSON.stringify({ error: "The lab's feed receiver fails on purpose." }));
       return;
     }
     if (url.startsWith("/hook/")) {
@@ -501,7 +526,7 @@ const server = createApp(ctx).listen(port, "127.0.0.1", () => {
   console.log(`AWS: a fake account; regions us-east-1 (reads) and eu-west-1 (refuses). Access key: see docs/acceptance.md.`);
   console.log(`Azure: a fake tenant; subscriptions lab-connectivity (reads) and lab-locked (refuses). Service principal: see docs/acceptance.md.`);
   console.log(`GCP: a fake service account; projects lab-network-01 (reads) and lab-locked-01 (refuses). Key file: see docs/acceptance.md.`);
-  console.log(`Fake NerdGram on http://127.0.0.1:${nerdgramPort}, and a webhook endpoint at /hook/ok (204), /hook/fail (500), /hook/redirect (302).`);
+  console.log(`Fake NerdGram on http://127.0.0.1:${nerdgramPort}, a webhook endpoint at /hook/ok (204), /hook/fail (500), /hook/redirect (302), and a feed receiver at /feed/ok (204), /feed/fail (500).`);
 });
 server.on("error", (error) => {
   console.error(`The lab cannot listen on 127.0.0.1:${port}: ${(error as NodeJS.ErrnoException).code ?? "error"}. Set LAB_PORT.`);
@@ -512,6 +537,7 @@ function stop() {
   stopScheduler();
   server.close();
   nerdgram.close();
+  ctx.feeds.stop();
   ctx.webhooks.stop();
   void ctx.discovery.stop().finally(() => {
     db.close();

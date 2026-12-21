@@ -130,7 +130,7 @@ const STATUS_CLASS: Record<string, string> = {
   failed: "pill-bad",
   cancelled: "pill-warn",
   partial: "pill-warn",
-  // Webhook deliveries.
+  // Webhook and feed deliveries.
   delivered: "pill-ok",
   pending: "pill-accent",
   retrying: "pill-warn",

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill, When, useBusy } from "../components/ui";
+import { FeedsCard } from "../components/FeedsCard";
 import { WebhooksCard } from "../components/WebhooksCard";
 import { del, errorText, get, post, put } from "../lib/api";
 import type { Consumer, Network, Settings, SyncResult } from "../lib/types";
@@ -12,6 +13,7 @@ export function SettingsPage() {
     <>
       <PageHead title="Settings & NerdGram" lead="Where NerdPoll sends what it discovers, who it tells about changes, and how scans behave." />
       <ConsumersCard />
+      <FeedsCard />
       <WebhooksCard />
       <AppSettingsCard />
     </>
@@ -399,7 +401,7 @@ function AppSettingsCard() {
           <Field label="Change history (days)" hint="Changes the scans found are kept this long, then deleted after the next scan.">
             <input type="number" min={1} max={3650} value={form.changeRetentionDays} onChange={(event) => setForm({ ...form, changeRetentionDays: Number(event.target.value) })} />
           </Field>
-          <Field label="Webhook delivery log (days)" hint="Delivered and failed webhook deliveries are kept this long.">
+          <Field label="Delivery log (days)" hint="Delivered and failed webhook and feed deliveries are kept this long.">
             <input type="number" min={1} max={365} value={form.webhookLogDays} onChange={(event) => setForm({ ...form, webhookLogDays: Number(event.target.value) })} />
           </Field>
           <label className="check wide">

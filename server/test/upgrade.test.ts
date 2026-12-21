@@ -290,6 +290,8 @@ describe("upgrade path", () => {
     });
     cleanup.push(async () => {
       await ctx.discovery.stop();
+      ctx.feeds.stop();
+      await ctx.feeds.idle();
       ctx.webhooks.stop();
       await ctx.webhooks.idle();
     });
