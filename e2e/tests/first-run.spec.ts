@@ -72,11 +72,19 @@ test("S3 the dashboard greets the built-in admin by user name", async () => {
   await expect(page.locator("h1")).toHaveText("Hello, admin");
 });
 
-test("D1 an empty dashboard says what to do first", async () => {
+test("D1 an empty dashboard says what to do first, and that no output is set up yet", async () => {
   const main = page.locator("main");
   await expect(main).toContainText("run a scan");
   await expect(main.getByRole("link", { name: "Networks" }).first()).toBeVisible();
   await expect(main).toContainText("Nothing discovered yet.");
+  const outputs = main.locator("section", { has: page.locator("h2", { hasText: "Outputs" }) });
+  await expect(outputs.locator("p")).toHaveText(
+    "No output yet. Add a NerdGram connection to draw each network as a diagram, or an HTTP feed to send each network's topology to another app, under Settings & outputs.",
+  );
+  await outputs.getByRole("link", { name: "Settings & outputs" }).click();
+  await expect(page.locator("h1")).toHaveText("Settings & outputs");
+  await expect(page.locator("#sidebar").getByRole("link", { name: "Settings & outputs" })).toHaveAttribute("aria-current", "page");
+  await page.goto("/dashboard");
 });
 
 test("S6 the theme changes, on the landing page and in the app, and is kept", async ({ browser }) => {

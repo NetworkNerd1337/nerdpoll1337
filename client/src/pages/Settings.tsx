@@ -11,7 +11,7 @@ const VIEW_LABEL: Record<Consumer["view"], string> = { l2: "Layer 2 (links)", l3
 export function SettingsPage() {
   return (
     <>
-      <PageHead title="Settings & NerdGram" lead="Where NerdPoll sends what it discovers, who it tells about changes, and how scans behave." />
+      <PageHead title="Settings & outputs" lead="Where NerdPoll sends what it discovers (NerdGram diagrams and HTTP feeds), who it tells about changes, and how scans behave." />
       <ConsumersCard />
       <FeedsCard />
       <WebhooksCard />

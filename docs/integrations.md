@@ -99,7 +99,7 @@ Use a feed for a CMDB, an inventory database, or your own service that should al
 
 ### Add a feed
 
-As an administrator, open **Settings & NerdGram**, then **HTTP feeds**, **Add feed**.
+As an administrator, open **Settings & outputs**, then **HTTP feeds**, **Add feed**.
 
 | Field | What to enter |
 | --- | --- |
@@ -108,7 +108,7 @@ As an administrator, open **Settings & NerdGram**, then **HTTP feeds**, **Add fe
 | **Signing secret (optional)** | A secret NerdPoll signs each delivery with, so your app can check that it came from NerdPoll. See [What NerdPoll sends](#what-nerdpoll-sends). On edit, leave it empty to keep it, or tick **Remove the stored secret**. |
 | **Networks** | **Every network, including ones added later** (the default), or **Only the networks I choose**, with at least one ticked. |
 | **Send after scans** | On by default: each completed scan of a network the feed takes sends that network. Off, the feed sends only with **Send now**. A failed or cancelled scan sends nothing. |
-| **Leave out stale devices** | Off by default. On, devices that passed their network's **Stale after** days are left out, as with `omitStale=true`; `leftOutStale` counts them. |
+| **Leave out stale devices** | Off by default. On, devices that passed their network's **Stale after** days are left out, as with `omitStale=true`; `leftOutStale` counts them. A network with **Leave stale devices out of outputs** on leaves them out of every feed, whatever this says. |
 | **Allow plain HTTP for this feed** | Off by default. Over plain HTTP, every device name, address, and interface in the network crosses the network unencrypted. Use it only on a network you control. |
 | **Enabled** | Off keeps the feed without sending it anything. **Send test** still works. |
 

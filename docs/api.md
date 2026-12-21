@@ -56,7 +56,7 @@ The answer names the administrator who made the token and the token itself: `{"u
 
 | Role | What it may call |
 | --- | --- |
-| `viewer` | Every *user* route in the [table](#routes): it reads. It never starts a scan, even when **Settings & NerdGram** lets viewers scan. |
+| `viewer` | Every *user* route in the [table](#routes): it reads. It never starts a scan, even when **Settings & outputs** lets viewers scan. |
 | `scan` | What `viewer` may, and the *scan* routes: start and cancel scans. |
 | `admin` | Every route a signed-in administrator may call, except those in [What a token cannot do](#what-a-token-cannot-do). |
 
@@ -126,7 +126,7 @@ A script cannot read codes from a phone, so this is mainly for tools that ask a 
 
 ### A script account
 
-Prefer an [API token](#api-tokens). To sign in with a password instead, create the script's own user with the viewer role (`"role":"user"` in the API) when it only reads, and give it a long random password that it reads from a file or a secret store, not from the command line. Viewers can also start and cancel scans when **Settings & NerdGram** allows it. Use an administrator account only when the script must change configuration.
+Prefer an [API token](#api-tokens). To sign in with a password instead, create the script's own user with the viewer role (`"role":"user"` in the API) when it only reads, and give it a long random password that it reads from a file or a secret store, not from the command line. Viewers can also start and cancel scans when **Settings & outputs** allows it. Use an administrator account only when the script must change configuration.
 
 ## Examples
 
@@ -219,7 +219,7 @@ curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" 'http://127.0.0.1:8790/api/to
 
 Both take two options, each `true` or `false` (`false` by default):
 
-- `omitStale=true` leaves [stale devices](discovery.md#stale-devices) out, with their interfaces, routing peers, VLANs, and links. A link to a stale device that is left out becomes a link to a neighbor at the edge, as in a NerdGram diagram. `leftOutStale` says how many were left out.
+- `omitStale=true` leaves [stale devices](discovery.md#stale-devices) out, with their interfaces, routing peers, VLANs, and links. A link to a stale device that is left out becomes a link to a neighbor at the edge, as in a NerdGram diagram. `leftOutStale` says how many were left out. The network's own **Leave stale devices out of outputs** does not apply here: a script asks for it with `omitStale=true`.
 - `endpoints=true` adds `endpoints`: the hosts learned on switches' access ports, for networks that [collect them](discovery.md#endpoints). Leave it off unless you need it: a large campus can have tens of thousands.
 
 In a document of several networks, a device is listed once, and a [hybrid link](cloud.md#hybrid-links) or a neighbor link between two of the networks ends on the device itself. A link to a device in a network you did not ask for keeps that device at the edge, named in `external` with its `deviceId`.
@@ -319,7 +319,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 
 ## Routes
 
-**Who** is who may call the route: *anyone* (no sign-in), *user* (any signed-in user), *admin*, or *scan* (administrators, and viewers when **Settings & NerdGram** allows them to scan). With an API token, *user* routes need any token role, *scan* routes a `scan` or `admin` token, and *admin* routes an `admin` token; a token never reaches the routes under `/api/auth` (but `GET /api/auth/me`), `/api/profile`, `/api/users`, or `/api/tokens`. See [Token roles](#token-roles).
+**Who** is who may call the route: *anyone* (no sign-in), *user* (any signed-in user), *admin*, or *scan* (administrators, and viewers when **Settings & outputs** allows them to scan). With an API token, *user* routes need any token role, *scan* routes a `scan` or `admin` token, and *admin* routes an `admin` token; a token never reaches the routes under `/api/auth` (but `GET /api/auth/me`), `/api/profile`, `/api/users`, or `/api/tokens`. See [Token roles](#token-roles).
 
 | Method and path | Who | What it does |
 | --- | --- | --- |
@@ -365,7 +365,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/networks/:id` | user | One network. |
 | `GET /api/networks/:id/topology` | user | The network's devices, interfaces, links, routing peers, and VLANs in one [topology document](#topology). `?omitStale=true` leaves stale devices out; `?endpoints=true` adds endpoints. |
 | `POST /api/networks/validate-targets` | user | `{targets}`. Counts the addresses and lists lines it cannot read. |
-| `POST /api/networks` | admin | Create a network. `kind` is `devices` (the default), `aws`, `azure`, or `gcp`. A `devices` network needs `targets` and at least one id in `snmpCredentialIds`, or `sshDiscovery: true` with at least one id in `sshCredentialIds`. `collectEndpoints: true` reads the switches' forwarding tables for the hosts on their access ports and needs an SNMP credential; a `PUT` that turns it off deletes the network's endpoints. Any network takes `staleAfterDays` and `removeAfterDays` (0, the default, is off, else 1 to 3650; with both on, `removeAfterDays` must be larger) and `omitStale` (leave stale devices out of NerdGram diagrams; needs `staleAfterDays`); see [Stale devices](discovery.md#stale-devices). An `aws` network needs `cloudCredentialId` (an `aws` set) and `cloudScope` (regions, one per line), and takes `includeInstances`. An `azure` network needs `cloudCredentialId` (an `azure` set); its `cloudScope` is subscription IDs, one per line, or empty for every subscription the credential can read; `includeInstances` adds virtual machines. A `gcp` network needs `cloudCredentialId` (a `gcp` set) and `cloudScope` (project IDs, one per line, returned lowercase); `includeInstances` adds VM instances. |
+| `POST /api/networks` | admin | Create a network. `kind` is `devices` (the default), `aws`, `azure`, or `gcp`. A `devices` network needs `targets` and at least one id in `snmpCredentialIds`, or `sshDiscovery: true` with at least one id in `sshCredentialIds`. `collectEndpoints: true` reads the switches' forwarding tables for the hosts on their access ports and needs an SNMP credential; a `PUT` that turns it off deletes the network's endpoints. Any network takes `staleAfterDays` and `removeAfterDays` (0, the default, is off, else 1 to 3650; with both on, `removeAfterDays` must be larger) and `omitStale` (**Leave stale devices out of outputs**: NerdGram diagrams and HTTP feeds; needs `staleAfterDays`); see [Stale devices](discovery.md#stale-devices). An `aws` network needs `cloudCredentialId` (an `aws` set) and `cloudScope` (regions, one per line), and takes `includeInstances`. An `azure` network needs `cloudCredentialId` (an `azure` set); its `cloudScope` is subscription IDs, one per line, or empty for every subscription the credential can read; `includeInstances` adds virtual machines. A `gcp` network needs `cloudCredentialId` (a `gcp` set) and `cloudScope` (project IDs, one per line, returned lowercase); `includeInstances` adds VM instances. |
 | `PUT /api/networks/:id` | admin | Change a network. Its `kind` cannot change. A longer `staleAfterDays`, or 0, takes the stale mark off the devices it no longer covers; it never removes a device. |
 | `DELETE /api/networks/:id` | admin | Delete a network. Its devices stay. |
 | `POST /api/networks/:id/scan` | scan | Start a scan. Answers `202`. |
@@ -403,7 +403,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/feeds/:id/deliveries` | admin | `{items}`: the feed's 50 newest deliveries, each `{id, kind, networkId, networkName, status, attempts, responseCode, error, devices, bytes, gzipped, nextAttemptAt, createdAt, deliveredAt}`. `kind` is `scan`, `manual`, or `test`; `status` is `pending`, `retrying`, `delivered`, `failed`, or `replaced`. |
 | `GET /api/settings` | user | Scan settings. |
 | `PUT /api/settings` | admin | Change scan settings: `allowUserScans`, `scanHistoryPerNetwork` (5–1000), `maxConcurrentScans` (1–8), `endpointsPerDevice` (100–50000), `endpointRetentionDays` (1–365), `changeRetentionDays` (1–3650), `webhookLogDays` (1–365). |
-| `GET /api/dashboard` | user | Counts, recent scans, and NerdGram status for the dashboard. |
+| `GET /api/dashboard` | user | Counts, recent scans, and each output's last result for the dashboard: `consumers` (NerdGram connections) and `feeds` (HTTP feeds: id, name, on or off, and the last delivery's time and status, never the address). |
 | `GET /api/audit` | admin | The audit log, newest first. `?search=` filters. |
 
 The bodies of the create and change routes are the same as the forms in the web app send. The schemas are in `server/src/routes.ts`, `server/src/credentials/routes.ts`, `server/src/users/routes.ts`, `server/src/webhooks/routes.ts`, `server/src/consumers/feedRoutes.ts`, and `server/src/tokens/routes.ts`.

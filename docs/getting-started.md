@@ -96,9 +96,11 @@ When the first scan looks right, edit the network and turn on **Scan on a schedu
 
 In NerdGram, create an automation token with the **read-write** scope (**Settings**, **Automation tokens**).
 
-In NerdPoll, open **Settings & NerdGram**, choose **Add NerdGram**, and enter NerdGram's address and the token. Turn on **Send a network's diagram after each completed scan**. Choose **Test**, then **Sync now**.
+In NerdPoll, open **Settings & outputs**, choose **Add NerdGram**, and enter NerdGram's address and the token. Turn on **Send a network's diagram after each completed scan**. Choose **Test**, then **Sync now**.
 
 Each network becomes a diagram in NerdGram under the folder you chose (`NerdPoll/HQ campus.mmd` by default). See [Sending diagrams to NerdGram](nerdgram.md).
+
+Not using NerdGram? Add an **HTTP feed** on the same page to send each network's topology to another app after every scan, or read it with an API token. See [Using NerdPoll with other tools](integrations.md). The dashboard's **Outputs** card shows how each output last went.
 
 ## 8. Invite your team
 

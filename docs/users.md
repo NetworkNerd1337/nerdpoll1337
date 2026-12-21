@@ -25,12 +25,12 @@ There are two roles. The app calls them **Administrator** and **Viewer**.
 | --- | --- | --- |
 | Dashboard, devices, device details, CSV export | Yes | Yes |
 | Networks, scans and their logs | Yes | View |
-| Start and cancel scans | Yes | Only if **Settings & NerdGram** allows it |
+| Start and cancel scans | Yes | Only if **Settings & outputs** allows it |
 | Credentials | Yes | Names and kinds only, never a secret |
 | MIBs: browse, OID lookup | Yes | Yes |
 | MIBs: import and delete | Yes | No |
 | Add, change, or delete networks, credentials, devices | Yes | No |
-| Settings and NerdGram connections | Yes | No |
+| Settings and outputs: NerdGram connections, HTTP feeds, webhooks | Yes | No |
 | Users and the audit log | Yes | No |
 | Own profile, password, and two-factor sign-in | Yes | Yes |
 
@@ -122,7 +122,7 @@ The session cookie is `HttpOnly` and `SameSite=Strict`, and `Secure` over HTTPS.
 - profile changes, password changes, and two-factor sign-in turned on or off;
 - users created, changed, deleted, unlocked, and passwords and two-factor sign-in reset;
 - credentials created, changed, deleted, and tested;
-- networks, devices, MIBs, settings, and NerdGram connections changed, and NerdGram syncs;
+- networks, devices, MIBs, settings, NerdGram connections, HTTP feeds, and webhook endpoints changed; NerdGram syncs; and feed and webhook tests and **Send now**;
 - scans started and cancelled, and CSV exports;
 - API tokens created (and wrong codes when creating one) and deleted, and every call a token makes that changes something (`token.use`, with the method, path, and status). What a token does is recorded under `<administrator> via token <prefix>`;
 - built-in admin resets at startup, encryption key rotations (`key.rotate`, with the number of secrets re-encrypted), and backups (`backup.create`, with the file name). The user is blank for these: the commands run outside the web app.

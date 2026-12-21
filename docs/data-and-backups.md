@@ -386,7 +386,7 @@ The data folder is the same for a Node.js install and Docker, so moving between 
 
 | Data | Kept |
 | --- | --- |
-| Scan history | The newest runs per network, 50 by default. Older runs are removed after each scan. Change it in **Settings & NerdGram**, from 5 to 1,000. |
+| Scan history | The newest runs per network, 50 by default. Older runs are removed after each scan. Change it in **Settings & outputs**, from 5 to 1,000. |
 | Devices, interfaces, neighbors | Until you delete the device, or its network's **Remove after** days pass without an answer (off by default; checked after each completed scan; see [Stale devices](discovery.md#stale-devices)). Otherwise a device that stops answering is marked **unreachable** (or **no management access** when it still answers TCP), and **stale** after the network's **Stale after** days, not removed. A cloud scan removes a resource that is gone from what it read. Deleting a network keeps its devices, without a network. |
 | Endpoints (MAC and IP addresses of hosts on access ports) | Only for networks with **Collect endpoints** on. One not seen for **Endpoint retention** days (30 by default, 1 to 365) is deleted after the next completed scan of a network of devices. A switch keeps at most **Endpoints kept per device** (2,000 by default). Turning collection off on a network, or deleting the device, deletes them. See [Endpoints](discovery.md#endpoints). |
 | Change history (what each scan found had changed) | **Change history** days (90 by default, 1 to 3,650). Older changes are deleted after each scan. Deleting a device or a network keeps its changes, with the device's name. See [Change history](discovery.md#change-history). |

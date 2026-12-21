@@ -23,7 +23,7 @@ A tour of every screen in NerdPoll, what it shows, and who can use it.
 - [Changes](#changes)
 - [Credentials](#credentials)
 - [MIBs and vendors](#mibs-and-vendors)
-- [Settings and NerdGram](#settings-and-nerdgram)
+- [Settings and outputs](#settings-and-outputs)
 - [Users](#users)
 - [API tokens](#api-tokens)
 - [Audit log](#audit-log)
@@ -49,14 +49,14 @@ The menu on the left has two groups.
 
 | Item | What it opens | Who sees it |
 | --- | --- | --- |
-| **Dashboard** | Totals, the first page of devices, recent scans, vendors, and NerdGram status | Everyone |
+| **Dashboard** | Totals, the first page of devices, recent scans, vendors, and each output's last result | Everyone |
 | **Devices** | The full device inventory | Everyone |
 | **Networks** | The networks NerdPoll scans | Everyone |
 | **Scans** | Every scan, with progress and logs | Everyone |
 | **Changes** | What each scan found had changed | Everyone |
 | **Credentials** | SNMP and SSH credential sets | Everyone. Viewers see names and kinds only. |
 | **MIBs & vendors** | OID lookup, loaded MIBs, MIB import, vendor identification | Everyone |
-| **Settings & NerdGram** | NerdGram connections, HTTP feeds, webhooks, and scan settings | Administrators |
+| **Settings & outputs** | NerdGram connections, HTTP feeds, webhooks, and scan settings | Administrators |
 | **Users** | User accounts | Administrators |
 | **API tokens** | Tokens that let scripts call the API | Administrators |
 | **Audit log** | Who did what | Administrators |
@@ -91,7 +91,7 @@ The dashboard greets you by first name and answers "what has NerdPoll found, and
 - **Discovered devices**: the same table as [Devices](#devices), 10 rows to a page. **Open device inventory** goes to the full page.
 - **Recent scans**: the last eight runs, with their status, how many devices answered, and when. Select one to open it.
 - **Vendors** and **Platforms**: how many devices of each.
-- **NerdGram**: each connection, whether it is on, and when it last synced and how that went.
+- **Outputs**: each NerdGram connection, then each HTTP feed, whether it is on, and when it last synced or sent and how that went. Administrators get **Manage outputs**. With no output yet, it says so and links to **Settings & outputs**.
 
 Before any network exists, a banner says what to do first: add a credential, define a network, then scan.
 
@@ -156,7 +156,7 @@ Administrators can also:
 
 A network's **Kind** is **Devices (SNMP and SSH)**, **AWS account**, **Azure subscriptions**, or **GCP projects**, and cannot change once saved. An AWS network asks for an **AWS credential**, the **Regions** to read, and whether to **Include EC2 instances**, instead of targets; see [Add an AWS network](cloud.md#3-add-an-aws-network). An Azure network asks for an **Azure credential**, optional **Subscriptions** (empty reads every subscription the credential can read), and whether to **Include virtual machines**; see [Add an Azure network](cloud.md#azure-3-add-an-azure-network). A GCP network asks for a **GCP credential**, the **Projects** to read, and whether to **Include VM instances**; see [Add a GCP network](cloud.md#gcp-3-add-a-gcp-network). The rest of this section is about networks of devices.
 
-The network form has the targets, the credentials to try, SNMP timing, SSH neighbor collection and SSH discovery, neighbor crawling, the schedule, and **Stale devices**: **Stale after (days)**, **Remove after (days)** (with a warning, since a scan then deletes devices), and **Leave stale devices out of NerdGram diagrams**. Stale devices is on every kind of network; see [Stale devices](discovery.md#stale-devices). As you type targets, it shows how many addresses they add up to.
+The network form has the targets, the credentials to try, SNMP timing, SSH neighbor collection and SSH discovery, neighbor crawling, the schedule, and **Stale devices**: **Stale after (days)**, **Remove after (days)** (with a warning, since a scan then deletes devices), and **Leave stale devices out of outputs** (NerdGram diagrams and HTTP feeds). Stale devices is on every kind of network; see [Stale devices](discovery.md#stale-devices). As you type targets, it shows how many addresses they add up to.
 
 ![The network form: name, site, description, targets, exclusions, and the SNMP credentials to try.](images/network-form.png)
 
@@ -174,7 +174,7 @@ A scan's status is one of:
 
 | Status | Meaning |
 | --- | --- |
-| `queued` | Waiting for a free slot. See **Scans at the same time** in [Settings](#settings-and-nerdgram). |
+| `queued` | Waiting for a free slot. See **Scans at the same time** in [Settings](#settings-and-outputs). |
 | `running` | Probing addresses now. |
 | `completed` | Finished. Devices that did not answer are marked unreachable, or no management access when they answer TCP. |
 | `failed` | Stopped by an error, such as a network with no usable credential, or NerdPoll restarting mid-scan. The scan's page says why. |
@@ -190,13 +190,13 @@ The log names each device that answered, with its platform and how many interfac
 
 A finished scan's page also has **Changes (<n>)**: the summary and the first 50 changes the scan found, or `No changes since the last scan.` **Open on Changes** shows them all on the [Changes](#changes) page.
 
-Administrators can always start and cancel scans. Viewers can when **Settings & NerdGram** allows it.
+Administrators can always start and cancel scans. Viewers can when **Settings & outputs** allows it.
 
 ## Changes
 
 **Changes** lists what the scans found had changed since the scan before: devices found, moved, or removed, status, OS version, and serial number changes, interfaces added, removed, up or down, or readdressed, links gained or lost, and routing peers up or down. See [Change history](discovery.md#change-history) for what counts as a change.
 
-- **When**: **Since the last scan** (the default: each network's most recent finished scan), **24 hours**, **7 days**, or **All** that is kept (90 days by default; see **Change history** in [Settings](#settings-and-nerdgram)).
+- **When**: **Since the last scan** (the default: each network's most recent finished scan), **24 hours**, **7 days**, or **All** that is kept (90 days by default; see **Change history** in [Settings](#settings-and-outputs)).
 - **Network** and **Kind** (devices, interfaces, links, or routing peers) narrow the list. The choices are in the page's address, so a reload or a bookmark keeps them.
 - A line above the table counts what matches, such as `4 changes: 1 device found, 1 OS version changed, 1 interface added, 1 link gained.`
 - Each row has when (which opens the scan that found it, while scan history keeps it), the network, the device (which opens its page, while NerdPoll holds it), and the change. Losses are shown in red.
@@ -232,9 +232,9 @@ Viewers see each credential's name, kind, and description, never the details. Se
 
 See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-platform).
 
-## Settings and NerdGram
+## Settings and outputs
 
-**Settings & NerdGram** is for administrators. It has four cards.
+**Settings & outputs** is for administrators. It lists where NerdPoll sends what it discovers, then who it tells about changes, then how scans behave, in four cards. The address stays `/settings`.
 
 ![The Settings page: a NerdGram connection with Test, Sync now, Edit, and Delete, then the HTTP feeds card with two signed feeds, one sent after each scan and one only with Send now.](images/settings.png)
 
@@ -333,12 +333,12 @@ Open **Profile** from your name at the bottom of the menu.
 | --- | --- | --- |
 | Dashboard, devices, device details, changes, CSV export | Yes | Yes |
 | Networks and scans, with their logs | Yes | View |
-| Start and cancel scans | Yes | Only if **Settings & NerdGram** allows it |
+| Start and cancel scans | Yes | Only if **Settings & outputs** allows it |
 | Credentials | Yes | Names and kinds only |
 | MIBs: lookup and browse | Yes | Yes |
 | MIBs: import and delete | Yes | No |
 | Add, change, or delete networks, credentials, devices | Yes | No |
-| Settings, NerdGram connections, users, API tokens, audit log | Yes | No |
+| Settings and outputs (NerdGram connections, HTTP feeds, webhooks), users, API tokens, audit log | Yes | No |
 | Own profile, password, and two-factor sign-in | Yes | Yes |
 
 The server enforces every rule in this table. The menu only hides what a role cannot use.

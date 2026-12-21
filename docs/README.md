@@ -47,7 +47,7 @@ A pull request does not bump the version. Add the change under `## Unreleased` i
 
 ### Writing rules
 
-- Write short, plain sentences. Name buttons, fields, and menu items exactly as the app shows them, in bold: **Scan now**, **Settings & NerdGram**.
+- Write short, plain sentences. Name buttons, fields, and menu items exactly as the app shows them, in bold: **Scan now**, **Settings & outputs**.
 - Use relative links between pages. `node scripts/check-repo.mjs` fails when a relative link or a `#anchor` does not resolve.
 - Examples use synthetic data only: documentation IP ranges (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`), `example.com` names, and placeholder credentials. Never a real host name, address, community, or token.
 - Give each shell command its own code block, so it can be copied on its own.

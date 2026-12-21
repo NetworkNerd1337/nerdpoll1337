@@ -1167,6 +1167,15 @@ dl.facts dd {
   align-items: center;
 }
 
+/* The dashboard's Outputs card: one output to a line, NerdGram connections first. */
+.outputs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
 .spread {
   display: flex;
   flex-wrap: wrap;

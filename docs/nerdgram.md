@@ -34,7 +34,7 @@ Name it after NerdPoll, so NerdGram's own logs show which tool wrote each diagra
 
 ## 2. Add the connection in NerdPoll
 
-As an administrator, open **Settings & NerdGram**, then **Add NerdGram**.
+As an administrator, open **Settings & outputs**, then **Add NerdGram**.
 
 ![The NerdGram connection form: name, address, API token, folder, diagram view, and the switches.](images/nerdgram-form.png)
 
@@ -160,6 +160,6 @@ A failed sync never fails the scan. The scan's devices are kept, and the next sy
 ## See also
 
 - [Getting started](getting-started.md#7-send-it-to-nerdgram)
-- [Features](features.md#settings-and-nerdgram)
+- [Features](features.md#settings-and-outputs)
 - [Troubleshooting](troubleshooting.md#nerdgram)
 - [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337)
