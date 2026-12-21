@@ -90,7 +90,7 @@ export function UsersPage() {
                   <td className="small">
                     <When at={user.lastLoginAt} />
                   </td>
-                  <td className="actions">
+                  <td className="actions wrap">
                     <button type="button" className="btn btn-small" onClick={() => setEditing(user)}>
                       Edit
                     </button>

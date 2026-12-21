@@ -23,11 +23,19 @@ export function AuditPage() {
   );
   return (
     <>
-      <PageHead title="Audit log" lead="Who signed in and who changed what. Secret values are never recorded.">
-        <input className="input" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search action, user, target" aria-label="Search the audit log" />
-      </PageHead>
+      <PageHead title="Audit log" lead="Who signed in and who changed what. Secret values are never recorded." />
       <Banner>{error}</Banner>
       <section className="card">
+        <div className="toolbar mb">
+          <input
+            className="input grow"
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search action, user, target"
+            aria-label="Search the audit log"
+          />
+        </div>
         <div className="table-wrap">
           <table>
             <thead>
@@ -43,7 +51,7 @@ export function AuditPage() {
             <tbody>
               {(data?.items ?? []).map((entry) => (
                 <tr key={entry.id}>
-                  <td className="small">{dateTime(entry.at)}</td>
+                  <td className="small nowrap">{dateTime(entry.at)}</td>
                   <td>{entry.username || "—"}</td>
                   <td>
                     <span className={`pill${/failed/.test(entry.action) ? " pill-bad" : ""}`}>{entry.action}</span>

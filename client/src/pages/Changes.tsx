@@ -58,56 +58,57 @@ export function ChangesPage() {
 
   return (
     <>
-      <PageHead title="Changes" lead="What each scan found had changed since the scan before: devices, interfaces, links, and routing peers.">
-        <div className="segmented" role="group" aria-label="Time range">
-          {RANGES.map((item) => (
-            <button key={item.id} type="button" aria-pressed={range === item.id} onClick={() => choose("range", item.id === "last" ? "" : item.id)}>
-              {item.label}
-            </button>
-          ))}
-        </div>
-        <select className="input" aria-label="Network" value={networkId} onChange={(event) => choose("networkId", event.target.value)}>
-          <option value="">All networks</option>
-          {(networks.data?.items ?? []).map((network) => (
-            <option key={network.id} value={network.id}>
-              {network.name}
-            </option>
-          ))}
-        </select>
-        <select className="input" aria-label="Kind" value={group} onChange={(event) => choose("kind", event.target.value)}>
-          <option value="">All changes</option>
-          {CHANGE_GROUPS.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.label}
-            </option>
-          ))}
-        </select>
-        <a className="btn" href={`/api/changes/export.csv${query(filters(range, networkId, group, deviceId, runId))}`} download>
-          Export CSV
-        </a>
-      </PageHead>
+      <PageHead title="Changes" lead="What each scan found had changed since the scan before: devices, interfaces, links, and routing peers." />
       <Banner>{error || networks.error || device.error}</Banner>
-      {deviceId || runId ? (
-        <p className="row small">
-          {deviceId ? (
-            <span className="pill">
-              Device: {device.data?.device.name ?? `#${deviceId}`}
-              <button type="button" className="link-button" aria-label="Show every device" onClick={() => choose("deviceId", "")}>
-                ✕
-              </button>
-            </span>
-          ) : null}
-          {runId ? (
-            <span className="pill">
-              <Link to={`/scans/${runId}`}>Scan run {runId}</Link>
-              <button type="button" className="link-button" aria-label="Show every scan" onClick={() => choose("runId", "")}>
-                ✕
-              </button>
-            </span>
-          ) : null}
-        </p>
-      ) : null}
       <section className="card">
+        <div className="toolbar mb">
+          <div className="segmented" role="group" aria-label="Time range">
+            {RANGES.map((item) => (
+              <button key={item.id} type="button" aria-pressed={range === item.id} onClick={() => choose("range", item.id === "last" ? "" : item.id)}>
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <select className="input" aria-label="Network" value={networkId} onChange={(event) => choose("networkId", event.target.value)}>
+            <option value="">All networks</option>
+            {(networks.data?.items ?? []).map((network) => (
+              <option key={network.id} value={network.id}>
+                {network.name}
+              </option>
+            ))}
+          </select>
+          <select className="input" aria-label="Kind" value={group} onChange={(event) => choose("kind", event.target.value)}>
+            <option value="">All changes</option>
+            {CHANGE_GROUPS.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+          <a className="btn" href={`/api/changes/export.csv${query(filters(range, networkId, group, deviceId, runId))}`} download>
+            Export CSV
+          </a>
+        </div>
+        {deviceId || runId ? (
+          <p className="row small">
+            {deviceId ? (
+              <span className="pill">
+                Device: {device.data?.device.name ?? `#${deviceId}`}
+                <button type="button" className="link-button" aria-label="Show every device" onClick={() => choose("deviceId", "")}>
+                  ✕
+                </button>
+              </span>
+            ) : null}
+            {runId ? (
+              <span className="pill">
+                <Link to={`/scans/${runId}`}>Scan run {runId}</Link>
+                <button type="button" className="link-button" aria-label="Show every scan" onClick={() => choose("runId", "")}>
+                  ✕
+                </button>
+              </span>
+            ) : null}
+          </p>
+        ) : null}
         {!data && !error ? <Empty>Loading changes…</Empty> : null}
         {data && data.total > 0 ? (
           <p className="change-summary">

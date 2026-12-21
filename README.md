@@ -6,7 +6,7 @@ The first consumer is [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram
 
 > **Status:** `1.0.5`, the first release. Terrestrial discovery (SNMP v2c and v3, SSH-only devices, CDP, LLDP, OSPF, and BGP neighbors, IPv6), AWS accounts, Azure subscriptions, GCP projects, links between cloud and terrestrial networks, change history and webhooks, the inventory, users with two-factor sign-in, API tokens, backups, metrics, and the NerdGram integration work. Each release has a tested upgrade path and a signed multi-architecture image on GHCR.
 
-![The NerdPoll dashboard: device counts, recent scans, and the device inventory.](docs/images/dashboard.png)
+![The NerdPoll dashboard: device counts, then the discovered-devices table with search and filters.](docs/images/dashboard.png)
 
 ## What it does
 
