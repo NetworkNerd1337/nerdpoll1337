@@ -1,9 +1,11 @@
-// Prometheus HTTP service discovery (#75): GET /api/integrations/prometheus.
+// Ready-made outputs other tools read (#75). Prometheus HTTP service discovery:
+// GET /api/integrations/prometheus. Ansible dynamic inventory: GET /api/integrations/ansible.
 // The devices NerdPoll polls over SNMP, in Prometheus's http_sd format: a JSON
 // array of {targets, labels}, every label value a string. Synthetic devices
 // only: documentation addresses, example.com names, placeholder credentials.
 import request from "supertest";
 import { afterEach, describe, expect, it } from "vitest";
+import { groupName } from "../src/consumers/ansible.js";
 import { adminAgent, apiToken, fakeSnmpFactory, makeTestApp, syntheticDevice, userAgent, type FakeAgent, type TestApp } from "./helpers.js";
 
 let test: TestApp | undefined;
@@ -175,5 +177,125 @@ describe("Prometheus HTTP service discovery", () => {
     expect(asToken.body).toHaveLength(3);
     expect((await request(test!.app).get("/api/integrations/prometheus")).status).toBe(401);
     expect((await request(test!.app).get("/api/integrations/prometheus").set("Authorization", "Bearer np_placeholder-not-a-token")).status).toBe(401);
+  });
+});
+
+type Inventory = { _meta: { hostvars: Record<string, Record<string, unknown>> } } & Record<string, { hosts: string[] }>;
+
+/** The groups of an inventory, without _meta, by name. */
+const groupsOf = (body: Inventory) => Object.fromEntries(Object.entries(body).filter(([name]) => name !== "_meta")) as Record<string, { hosts: string[] }>;
+
+describe("Ansible dynamic inventory", () => {
+  it("lists every device polled at an address, in the format of an inventory script's --list, grouped by network, site, role, vendor, and platform", async () => {
+    const { admin, core, branch, id } = await setup();
+    expect((await admin.patch(`/api/devices/${id("192.0.2.82")}`).send({ role: "router" })).status).toBe(200);
+    const res = await admin.get("/api/integrations/ansible");
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toMatch(/^application\/json/);
+    const body = res.body as Inventory;
+
+    // Every device read over SNMP or SSH with an address: the SSH-only device too, the cloud resource not.
+    expect(Object.keys(body._meta.hostvars).sort()).toEqual(["br-sw1.example.com", "core-rtr1.example.com", "core-sw1.example.com", "ssh-only.example.com"]);
+    const platform = test!.ctx.db.get<{ platform: string; model: string; os_version: string }>("SELECT platform, model, os_version FROM devices WHERE id = ?", [id("192.0.2.82")])!;
+    expect(body._meta.hostvars["core-rtr1.example.com"]).toEqual({
+      ansible_host: "192.0.2.82",
+      nerdpoll_device_id: id("192.0.2.82"),
+      nerdpoll_network: "Core",
+      nerdpoll_site: "HQ",
+      nerdpoll_role: "router",
+      nerdpoll_vendor: "Cisco",
+      nerdpoll_platform: platform.platform,
+      nerdpoll_model: platform.model,
+      nerdpoll_os_version: platform.os_version,
+      nerdpoll_status: "up",
+      nerdpoll_stale: false,
+      nerdpoll_polled_via: "snmp",
+    });
+    expect(body._meta.hostvars["ssh-only.example.com"]).toMatchObject({ ansible_host: "192.0.2.90", nerdpoll_polled_via: "ssh", nerdpoll_network: "Core" });
+
+    // Groups: one per network, site, role, vendor, and platform, each with its hosts in name order; an empty value is no group.
+    const groups = groupsOf(body);
+    expect(groups.network_core).toEqual({ hosts: ["core-rtr1.example.com", "core-sw1.example.com", "ssh-only.example.com"] });
+    expect(groups.network_branch).toEqual({ hosts: ["br-sw1.example.com"] });
+    expect(groups.site_hq).toEqual({ hosts: ["core-rtr1.example.com", "core-sw1.example.com"] });
+    expect(groups.site_branch_1).toEqual({ hosts: ["br-sw1.example.com"] });
+    expect(groups.role_router).toEqual({ hosts: ["core-rtr1.example.com"] });
+    expect(groups.vendor_arista_networks).toEqual({ hosts: ["br-sw1.example.com", "core-sw1.example.com"] });
+    expect(groups.vendor_cisco).toEqual({ hosts: ["core-rtr1.example.com", "ssh-only.example.com"] });
+    expect(groups[groupName("platform", platform.platform)!]?.hosts).toContain("core-rtr1.example.com");
+    // Ansible's rules: a group is {hosts} with names Ansible takes without a warning, and every host in a group has hostvars.
+    for (const [name, group] of Object.entries(groups)) {
+      expect(name).toMatch(/^[a-z][a-z0-9_]*$/);
+      expect(Object.keys(group)).toEqual(["hosts"]);
+      for (const host of group.hosts) expect(body._meta.hostvars[host], `${name} ${host}`).toBeDefined();
+    }
+    // Every host is in its network's group.
+    for (const [host, vars] of Object.entries(body._meta.hostvars)) expect(groups[groupName("network", String(vars.nerdpoll_network))!]?.hosts).toContain(host);
+    // No credential: neither the community nor the credential's name.
+    expect(res.text).not.toContain(COMMUNITY);
+    expect(res.text).not.toContain(CREDENTIAL_NAME);
+    expect(core + branch).toBeGreaterThan(0);
+  });
+
+  it("filters by network, status, and stale devices, keeps a device with no network, and keeps a host name to one device", async () => {
+    const { admin, core, id } = await setup();
+    const hosts = async (query: string) => Object.keys(((await admin.get(`/api/integrations/ansible${query}`)).body as Inventory)._meta.hostvars).sort();
+    expect(await hosts(`?networkId=${core}`)).toEqual(["core-rtr1.example.com", "core-sw1.example.com", "ssh-only.example.com"]);
+
+    test!.ctx.db.run("UPDATE devices SET status = 'unreachable' WHERE id = ?", [id("192.0.2.81")]);
+    expect(await hosts("?status=up")).toEqual(["br-sw1.example.com", "core-rtr1.example.com", "ssh-only.example.com"]);
+    expect(await hosts("?status=unreachable")).toEqual(["core-sw1.example.com"]);
+
+    test!.ctx.db.run("UPDATE devices SET stale_since = '2026-01-02T00:00:00.000Z' WHERE id = ?", [id("198.51.100.83")]);
+    expect(((await admin.get("/api/integrations/ansible")).body as Inventory)._meta.hostvars["br-sw1.example.com"]?.nerdpoll_stale).toBe(true);
+    expect(await hosts("?omitStale=true")).toEqual(["core-rtr1.example.com", "core-sw1.example.com", "ssh-only.example.com"]);
+
+    // A device whose network was deleted stays a host, with no network group.
+    test!.ctx.db.run("UPDATE devices SET network_id = NULL WHERE id = ?", [id("192.0.2.82")]);
+    const orphaned = (await admin.get("/api/integrations/ansible")).body as Inventory;
+    expect(orphaned._meta.hostvars["core-rtr1.example.com"]).toMatchObject({ ansible_host: "192.0.2.82", nerdpoll_network: "" });
+    expect(Object.keys(orphaned).filter((name) => name.startsWith("network_")).sort()).toEqual(["network_branch", "network_core"]);
+    expect(orphaned.network_core!.hosts).not.toContain("core-rtr1.example.com");
+    expect(orphaned.vendor_cisco!.hosts).toContain("core-rtr1.example.com");
+
+    // Two devices with one name, in any case: each host gets its device ID, so neither stands for the other.
+    test!.ctx.db.run("UPDATE devices SET sys_name = 'Core-SW1.example.com' WHERE id = ?", [id("198.51.100.83")]);
+    const both = (await admin.get("/api/integrations/ansible")).body as Inventory;
+    const twins = [`Core-SW1.example.com_${id("198.51.100.83")}`, `core-sw1.example.com_${id("192.0.2.81")}`];
+    for (const host of twins) expect(Object.keys(both._meta.hostvars)).toContain(host);
+    expect(both._meta.hostvars[twins[0]!]?.ansible_host).toBe("198.51.100.83");
+    expect(both._meta.hostvars["core-sw1.example.com"]).toBeUndefined();
+  });
+
+  it("answers an empty inventory before any scan, 404 for an unknown network, and 400 for a bad query", async () => {
+    test = await makeTestApp();
+    const admin = await adminAgent(test);
+    const empty = await admin.get("/api/integrations/ansible");
+    expect(empty.status).toBe(200);
+    expect(empty.body).toEqual({ _meta: { hostvars: {} } });
+    expect((await admin.get("/api/integrations/ansible?networkId=9999")).status).toBe(404);
+    for (const bad of ["?unknown=1", "?status=down", "?networkId=abc", "?omitStale=yes", "?vendor=Cisco"]) {
+      expect((await admin.get(`/api/integrations/ansible${bad}`)).status, bad).toBe(400);
+    }
+  });
+
+  it("is for any signed-in user and for a viewer API token, and no one else", async () => {
+    const { admin } = await setup();
+    const viewer = await userAgent(test!, admin);
+    expect(Object.keys((await viewer.agent.get("/api/integrations/ansible")).body._meta.hostvars)).toHaveLength(4);
+    const token = await apiToken(test!, admin, "viewer", "Ansible");
+    const asToken = await request(test!.app).get("/api/integrations/ansible").set("Authorization", `Bearer ${token.secret}`);
+    expect(asToken.status).toBe(200);
+    expect(Object.keys(asToken.body._meta.hostvars)).toHaveLength(4);
+    expect((await request(test!.app).get("/api/integrations/ansible")).status).toBe(401);
+  });
+
+  it("makes names safe for Ansible groups", () => {
+    expect(groupName("network", "HQ campus")).toBe("network_hq_campus");
+    expect(groupName("vendor", "Arista Networks")).toBe("vendor_arista_networks");
+    expect(groupName("platform", "Cisco IOS-XE")).toBe("platform_cisco_ios_xe");
+    expect(groupName("site", "  Zürich / DC-2 ")).toBe("site_zurich_dc_2");
+    expect(groupName("role", "")).toBeNull();
+    expect(groupName("role", "---")).toBeNull();
   });
 });
