@@ -297,6 +297,8 @@ Pills show **Built-in**, **Disabled**, **Locked**, **2FA on** or **2FA off**, an
 
 A token stops working when it expires, is deleted, or when the administrator who made it is disabled, deleted, or no longer an administrator. A token can never reach sign-in, profiles, users, or tokens. See [API tokens](api.md#api-tokens).
 
+A **Viewer** token is enough to read a whole network's devices, interfaces, and links in one call for another tool. See [Using NerdPoll with other tools](integrations.md).
+
 ## Audit log
 
 **Audit log** is for administrators: who signed in, and who changed what, newest first.
@@ -335,4 +337,5 @@ The server enforces every rule in this table. The menu only hides what a role ca
 - [Getting started](getting-started.md)
 - [Discovering networks](discovery.md)
 - [Sending diagrams to NerdGram](nerdgram.md)
+- [Using NerdPoll with other tools](integrations.md)
 - [Users, roles, and sign-in](users.md)

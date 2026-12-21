@@ -2,6 +2,7 @@ import { Router, type Request } from "express";
 import { z } from "zod";
 import { requireAdmin } from "./auth/middleware.js";
 import { normalizeBaseUrl } from "./consumers/nerdgram.js";
+import { buildTopology } from "./consumers/topology.js";
 import type { AppContext } from "./context.js";
 import { regionErrors } from "./cloud/aws/regions.js";
 import { subscriptionErrors } from "./cloud/azure/subscriptions.js";
@@ -138,6 +139,19 @@ function canScan(ctx: AppContext, req: Request): boolean {
   return req.auth!.user.role === "admin" || ctx.settings.get().allowUserScans;
 }
 
+/** A query flag: true or false, as text. */
+const Flag = z.enum(["true", "false"]).transform((value) => value === "true");
+
+const TopologyQuery = z.object({ omitStale: Flag.default(false), endpoints: Flag.default(false) }).strict();
+
+const CombinedTopologyQuery = TopologyQuery.extend({
+  networkIds: z
+    .string()
+    .regex(/^\d+(,\d+)*$/, "Give network ids separated by commas, such as 1,2,3.")
+    .transform((value) => [...new Set(value.split(",").map(Number))])
+    .refine((ids) => ids.length <= 200, "At most 200 networks."),
+}).strict();
+
 export function networkRoutes(ctx: AppContext): Router {
   const router = Router();
 
@@ -153,6 +167,14 @@ export function networkRoutes(ctx: AppContext): Router {
     route((req, res) => {
       const row = ctx.networks.byId(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "Network not found.");
       res.json({ network: ctx.networks.toPublic(row) });
+    }),
+  );
+
+  router.get(
+    "/:id/topology",
+    route((req, res) => {
+      const network = ctx.networks.byId(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "Network not found.");
+      res.json(buildTopology(ctx.devices, [network], parseWith(TopologyQuery, req.query)));
     }),
   );
 
@@ -215,6 +237,22 @@ export function networkRoutes(ctx: AppContext): Router {
       const { run, alreadyRunning } = ctx.discovery.request(id, "manual", req.auth!.user.username);
       if (!alreadyRunning) ctx.audit.record(req, "scan.start", network.name, `run ${run.id}`);
       res.status(alreadyRunning ? 200 : 202).json({ run: ctx.scans.toPublic(run), alreadyRunning });
+    }),
+  );
+
+  return router;
+}
+
+/** GET /api/topology: several networks in one topology document (#72). */
+export function topologyRoutes(ctx: AppContext): Router {
+  const router = Router();
+
+  router.get(
+    "/",
+    route((req, res) => {
+      const query = parseWith(CombinedTopologyQuery, req.query);
+      const networks = query.networkIds.map((id) => ctx.networks.byId(id) ?? httpFail("not_found", `Network ${id} not found.`));
+      res.json(buildTopology(ctx.devices, networks, query));
     }),
   );
 

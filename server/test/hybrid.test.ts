@@ -519,6 +519,63 @@ async function recordingNerdGram(): Promise<{ url: string; diagrams: Diagram[] }
 const between = (doc: Diagram["doc"], one: string, other: string) =>
   doc.links.filter((link) => (link.a.device === one && link.b.device === other) || (link.a.device === other && link.b.device === one));
 
+describe("topology export (#72)", () => {
+  type TopoLink = { kind: string; inferred: boolean; label: string; a: { deviceId: number; interface: string }; b: { deviceId: number | null; interface: string; external: { name: string; deviceId: number | null } | null } };
+  type Topo = { devices: { id: number; name: string }[]; links: TopoLink[]; routingPeers: { deviceId: number; remoteAddress: string; knownDeviceId: number | null }[] };
+  /** A device's links as its page lists them, read from a topology document. */
+  const seenFrom = (topo: Topo, id: number) => {
+    const names = new Map(topo.devices.map((device) => [device.id, device.name]));
+    return topo.links
+      .filter((link) => link.a.deviceId === id || link.b.deviceId === id)
+      .map((link) => {
+        const local = link.a.deviceId === id;
+        const remoteId = local ? (link.b.deviceId ?? link.b.external?.deviceId ?? null) : link.a.deviceId;
+        const remoteName = local ? (link.b.deviceId !== null ? names.get(link.b.deviceId) : link.b.external?.name) : names.get(link.a.deviceId);
+        return `${link.kind} ${local ? link.a.interface : link.b.interface} -> ${remoteName} ${local ? link.b.interface : link.a.interface} [${remoteId}] ${link.label}${link.inferred ? " inferred" : ""}`;
+      })
+      .sort();
+  };
+  const fromPage = (links: LinkEntry[]) =>
+    links.map((entry) => `${entry.kind} ${entry.localInterface} -> ${entry.remoteName} ${entry.remoteInterface} [${entry.remoteDeviceId}] ${entry.label}${entry.inferred ? " inferred" : ""}`).sort();
+
+  it("has every device page's links, hybrid ones included, and joins two networks' devices in one document", async () => {
+    const { admin, networks, scan, deviceByName } = await setup();
+    await scan(networks.wan);
+    await scan(networks.aws);
+    await scan(networks.gcp);
+
+    // Each network's own document has exactly the links each of its devices' pages lists.
+    for (const networkId of [networks.wan, networks.aws, networks.gcp]) {
+      const res = await admin.get(`/api/networks/${networkId}/topology`);
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      const topo = res.body as Topo;
+      expect(topo.devices.length).toBeGreaterThan(0);
+      for (const device of topo.devices) {
+        const page = (await admin.get(`/api/devices/${device.id}`)).body;
+        expect(seenFrom(topo, device.id), device.name).toEqual(fromPage(page.links));
+      }
+    }
+
+    // WAN alone: core-tgw is at the edge, named by its device id.
+    const tgw = (await deviceByName("core-tgw")).device.id as number;
+    const wanRtr = (await deviceByName("wan-rtr1.example.com")).device.id as number;
+    const wanOnly = (await admin.get(`/api/networks/${networks.wan}/topology`)).body as Topo;
+    const edge = wanOnly.links.filter((link) => link.b.external?.deviceId === tgw);
+    expect(edge.length).toBeGreaterThan(0);
+    expect(edge.every((link) => link.b.deviceId === null && link.a.deviceId === wanRtr)).toBe(true);
+    // The routing peer in the settled tunnel names core-tgw, as on the device page.
+    expect(wanOnly.routingPeers.find((peer) => peer.deviceId === wanRtr && peer.remoteAddress === "169.254.11.1")!.knownDeviceId).toBe(tgw);
+
+    // WAN and AWS together: the same tunnels end on core-tgw itself; GCP's gateway stays at the edge.
+    const both = (await admin.get(`/api/topology?networkIds=${networks.wan},${networks.aws}`)).body as Topo;
+    const between = both.links.filter((link) => (link.a.deviceId === wanRtr && link.b.deviceId === tgw) || (link.a.deviceId === tgw && link.b.deviceId === wanRtr));
+    expect(between.map((link) => link.label).sort()).toEqual(["BGP AS 64512", "IPsec tunnel", "IPsec tunnel"]);
+    expect(both.links.some((link) => link.b.external?.deviceId === tgw)).toBe(false);
+    expect(both.links.some((link) => link.b.external?.name === "ha-vpn-central")).toBe(true);
+    expect(new Set(both.devices.map((device) => device.id)).size).toBe(both.devices.length);
+  });
+});
+
 describe("combined diagrams", () => {
   it("draw each device of several networks once, with hybrid links between real devices, sent on sync and after a scan", async () => {
     const { admin, networks, scan } = await setup();

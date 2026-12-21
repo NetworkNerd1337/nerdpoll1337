@@ -29,6 +29,7 @@ Every feature NerdPoll has today, how to check it in the web app, and which auto
 - [Users, audit log, and profile](#users-audit-log-and-profile)
 - [API tokens](#api-tokens)
 - [Metrics](#metrics)
+- [Topology export](#topology-export)
 - [Encryption key rotation](#encryption-key-rotation)
 - [Backups](#backups)
 - [Upgrades](#upgrades)
@@ -344,6 +345,14 @@ Bearer tokens for scripts: see [API tokens](api.md#api-tokens). The rows sign in
 | --- | --- | --- |
 | K13 | After scans of `HQ devices` and `AWS prod`, the token reads `text/plain; version=0.0.4; charset=utf-8`: `nerdpoll_scans_total{network="HQ devices",status="completed"}` and the scan duration count rose by 1, `nerdpoll_last_scan_success` is 1, and `nerdpoll_devices` for `up`, `reachable`, and `unreachable` match the **Devices** totals for `HQ devices`. `nerdpoll_cloud_collection_errors_total{network="AWS prod",provider="aws"}` rose by 1 and `nerdpoll_cloud_scopes_unread` is 1, for eu-west-1. Signed in, `/api/metrics` opens in the browser. **API tokens** shows the token used `from 127.0.0.1 · 2 calls`, and the audit log has no `token.use` for it. | `metrics.test.ts` is for signed-in users and API tokens, in the Prometheus text format; counts scans, their duration, devices by status, and each network's last scan; counts a failed scan, and a scan cancelled before it started without a duration; counts cloud collection errors and the scopes the last cloud scan could not read; `routes.test.ts` refuses it to an anonymous caller |
 | K14 | **Sync now** on `Lab NerdGram` adds 1 to `nerdpoll_consumer_syncs_total{consumer="Lab NerdGram",result="ok"}` and sets its last sync success to 1. On a connection to an address where nothing listens, every network with devices fails: it adds 1 to `result="partial"`, or to `result="failed"` when no network is skipped for having no devices, and sets last sync success to 0. Once that connection is deleted, it is gone from the metrics. | `metrics.test.ts` counts NerdGram syncs by result, and shows each connection's last sync |
+
+## Topology export
+
+[Using NerdPoll with other tools](integrations.md). The row reads a network's topology as another tool does, with only a viewer token named `Topology export` that `tara` makes, and deletes the token.
+
+| ID | Check | Server test |
+| --- | --- | --- |
+| K17 | After a scan of `HQ devices`, the token reads `GET /api/networks/<id>/topology`: `format` is `nerdpoll.topology`, `schemaVersion` 1, `networks` is `HQ devices` alone, and `devices` are the devices the **Devices** list shows for `HQ devices`, with more interfaces than devices. The **Links (n)** heading on `core1.example.com`'s page counts the links the document has for it. `GET /api/topology?networkIds=<id>,<id>` lists the network and its devices once. Without the token, the export answers `401`. **API tokens** shows the token used `2 calls`. | `topology.test.ts` gives one network's devices, every interface, and its links, a port-channel as one link with its members, the same links as each device's page; puts several networks in one document, each device once, and checks the ids; leaves stale devices out and adds endpoints when asked; answers a viewer token; `hybrid.test.ts` the topology export has every device page's links, hybrid ones included, and joins two networks' devices; `routes.test.ts` refuses both routes to an anonymous caller |
 
 ## Encryption key rotation
 

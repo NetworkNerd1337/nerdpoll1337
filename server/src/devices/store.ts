@@ -893,6 +893,54 @@ export class DeviceStore {
     return holder === exceptId ? null : holder;
   }
 
+  /**
+   * The device at the far end of each routing peer, by peer id; null when NerdPoll holds none.
+   * The device page and the topology export (#72) both name peers this way.
+   */
+  knownPeerDevices(peers: RoutingPeerRow[]): Map<number, number | null> {
+    // A peer that a hybrid join pairs with a session on another device is that device. A link-local
+    // address (a tunnel's inside address) is reused across tunnels and clouds: on its own it names no device.
+    const joined = new Map<number, number>();
+    if (peers.some((peer) => peer.protocol === "bgp")) {
+      for (const join of this.hybrid().joins) {
+        if (join.cloudPeerId !== undefined) joined.set(join.cloudPeerId, join.terrestrial.deviceId);
+        if (join.polledPeerId !== undefined) joined.set(join.polledPeerId, join.cloud.deviceId);
+      }
+    }
+    const out = new Map<number, number | null>();
+    for (const peer of peers) {
+      out.set(
+        peer.id,
+        joined.get(peer.id) ??
+          (!peer.remote_address || (isLocalOnly(peer.remote_address) && ipFamily(peer.remote_address) === 6)
+            ? this.idByRouterId(peer.remote_id, peer.device_id)
+            : isLocalOnly(peer.remote_address)
+              ? null
+              : peer.vrf
+                ? this.idByAddressInVrf(peer.remote_address, peer.vrf, peer.device_id)
+                : this.idByAddress(peer.remote_address)),
+      );
+    }
+    return out;
+  }
+
+  /** Every endpoint these devices hold, in port order within each device. */
+  endpointsOf(deviceIds: number[]): (PublicEndpoint & { deviceId: number })[] {
+    if (deviceIds.length === 0) return [];
+    const rows = this.db.all<EndpointRow>(`SELECT * FROM endpoints WHERE device_id IN (${deviceIds.map(() => "?").join(",")})`, deviceIds);
+    return rows
+      .map((row) => ({
+        deviceId: row.device_id,
+        interface: row.interface,
+        vlan: row.vlan,
+        mac: row.mac,
+        ips: row.ips ? row.ips.split(",") : [],
+        firstSeenAt: row.first_seen_at,
+        lastSeenAt: row.last_seen_at,
+      }))
+      .sort((a, b) => a.deviceId - b.deviceId || byPort(a, b));
+  }
+
   detail(id: number): {
     device: PublicDevice;
     cloud: CloudDetails | null;
@@ -910,27 +958,8 @@ export class DeviceStore {
       [id],
     );
     const peers = this.db.all<RoutingPeerRow>("SELECT * FROM routing_peers WHERE device_id = ? ORDER BY protocol, remote_address", [id]);
-    // A peer that a hybrid join pairs with a session on another device is that device. A link-local
-    // address (a tunnel's inside address) is reused across tunnels and clouds: on its own it names no device.
-    const joined = new Map<number, number>();
-    if (peers.some((peer) => peer.protocol === "bgp")) {
-      for (const join of this.hybrid().joins) {
-        if (join.cloudPeerId !== undefined) joined.set(join.cloudPeerId, join.terrestrial.deviceId);
-        if (join.polledPeerId !== undefined) joined.set(join.polledPeerId, join.cloud.deviceId);
-      }
-    }
-    const routingPeers = peers.map((peer) => ({
-      ...peer,
-      known_device_id:
-        joined.get(peer.id) ??
-        (!peer.remote_address || (isLocalOnly(peer.remote_address) && ipFamily(peer.remote_address) === 6)
-          ? this.idByRouterId(peer.remote_id, id)
-          : isLocalOnly(peer.remote_address)
-            ? null
-            : peer.vrf
-              ? this.idByAddressInVrf(peer.remote_address, peer.vrf, id)
-              : this.idByAddress(peer.remote_address)),
-    }));
+    const known = this.knownPeerDevices(peers);
+    const routingPeers = peers.map((peer) => ({ ...peer, known_device_id: known.get(peer.id) ?? null }));
     let cloud: CloudDetails | null = null;
     if (row.cloud_resource_id) {
       try {
