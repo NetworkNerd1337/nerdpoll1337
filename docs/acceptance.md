@@ -31,6 +31,7 @@ Every feature NerdPoll has today, how to check it in the web app, and which auto
 - [Metrics](#metrics)
 - [Topology export](#topology-export)
 - [HTTP feeds](#http-feeds)
+- [Prometheus targets](#prometheus-targets)
 - [Encryption key rotation](#encryption-key-rotation)
 - [Backups](#backups)
 - [Upgrades](#upgrades)
@@ -366,6 +367,14 @@ Bearer tokens for scripts: see [API tokens](api.md#api-tokens). The rows sign in
 | K19 | **Send test** says `Lab inventory: Delivered: HTTP 204.`; the receiver gets a `test` event, `nerdpoll.feed.test`, whose `X-NerdPoll-Signature` checks out with the secret. **Send now** says `Lab inventory: Sent 1 network.`; the receiver gets a `topology` event, signed, whose `format` is `nerdpoll.topology` and whose devices are the **Devices** list for `HQ devices`. **Deliveries** lists both, newest first: `HQ devices`, `Send now`, `delivered`, `1 attempt`, `HTTP 204`, and the device count, then `Test`. | `feeds.test.ts` sends a signed test body that is not a topology, and logs it; Send now sends every network the feed takes, or one of them, and refuses a feed that is off; gzip-compresses a body over the size limit and signs the JSON before compression |
 | K20 | A scan of `HQ devices` posts its topology to `Lab inventory` once; **Deliveries** shows it `After a scan`, and `nerdpoll_feed_deliveries_total{feed="Lab inventory",result="delivered"}` rises by 1, with last delivery success 1. A feed `Lab failing` to an address that answers `500`, with **Send after scans** off, shows `Only with Send now`; **Send now** says `Lab failing: Sent 0 of 1 networks. HQ devices: HTTP 500. Trying again in 1 minute.`, its row shows `retrying`, and **Deliveries** shows when it tries next. | `feeds.test.ts` posts each network's topology after a scan, signed, the same as the topology export, only to the feeds that take it; retries a server error after 1, 5, 30, and 120 minutes, then gives up, raises feed.failed, and counts it; replaces a delivery still waiting with a newer one of the same network; leaves stale devices out when the feed asks; fails a delivery at once when its network was deleted or the key cannot read the address |
 | K21 | **Delete** on each feed asks `Delete the feed <name> and its delivery log?` and says `Deleted <name>.`; the list is empty again, and the audit log has `feed.delete` and `feed.send` and neither the address's path nor the secret. | `feeds.test.ts` deletes finished deliveries past the delivery log's days; adds migration 20 |
+
+## Prometheus targets
+
+[Using NerdPoll with other tools](integrations.md#prometheus). The row reads the target list as Prometheus does, with only a viewer token named `Prometheus SD` that `tara` makes, and deletes the token.
+
+| ID | Check | Server test |
+| --- | --- | --- |
+| K22 | After a scan of `HQ devices`, the token reads `GET /api/integrations/prometheus`: one target per device the **Devices** list shows as read over SNMP, across every network, and none read over SSH alone or from a cloud; every label value is a string, and no label holds a credential's name. `?networkId=<id>` gives `HQ devices`' SNMP devices, and `core1.example.com`'s labels name it, its device ID, `HQ devices`, and its vendor. `?vendor=` in lower case gives that vendor's devices; a vendor with no device gives `[]`. Without the token, it answers `401`. **API tokens** shows the token used `4 calls`. | `integrations.test.ts` lists every SNMP-polled device in Prometheus's format with its labels, and leaves out SSH-only devices and cloud resources; filters by network, status, vendor (case ignored), and stale devices; keeps an unreachable device as a target; answers `[]` when nothing matches, `404` for an unknown network, and `400` for a bad query; is for any signed-in user and a viewer API token; `routes.test.ts` refuses it to an anonymous caller |
 
 ## Encryption key rotation
 

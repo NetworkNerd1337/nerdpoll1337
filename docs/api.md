@@ -377,6 +377,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/devices/:id` | user | `{device, interfaces, neighbors}`. |
 | `GET /api/changes` | user | Change history, newest first. `?networkId=`, `deviceId=` (the device, or the device at a link's far end), `runId=`, `kind=` (one or more kinds, comma-separated), `since=` and `until=` (ISO 8601; since inclusive, until exclusive), `latest=true` (only each network's most recent finished scan). |
 | `GET /api/topology` | user | Several networks in one [topology document](#topology): `?networkIds=1,2,3` (at most 200), with the same `omitStale` and `endpoints`. A device in two of them is listed once, and links between them end on real devices. |
+| `GET /api/integrations/prometheus` | user | [Prometheus HTTP service discovery](integrations.md#prometheus): a JSON array of `{targets, labels}`, one per device polled over SNMP with an address, `[]` when none. `?networkId=`, `?status=` (`up`, `reachable`, or `unreachable`), `?vendor=` (case ignored), and `?omitStale=true` narrow it. Labels never hold a credential. |
 | `GET /api/changes/export.csv` | user | The same filters, as CSV, at most 100,000 rows. |
 | `GET /api/devices/:id/endpoints` | user | `{items}`: the hosts learned on the device's access ports, each `{interface, vlan, mac, ips, firstSeenAt, lastSeenAt}`, in port order. `vlan` is 0 when the switch does not say. |
 | `PATCH /api/devices/:id` | admin | `{role?, site?}`. |
@@ -406,7 +407,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/dashboard` | user | Counts, recent scans, and each output's last result for the dashboard: `consumers` (NerdGram connections) and `feeds` (HTTP feeds: id, name, on or off, and the last delivery's time and status, never the address). |
 | `GET /api/audit` | admin | The audit log, newest first. `?search=` filters. |
 
-The bodies of the create and change routes are the same as the forms in the web app send. The schemas are in `server/src/routes.ts`, `server/src/credentials/routes.ts`, `server/src/users/routes.ts`, `server/src/webhooks/routes.ts`, `server/src/consumers/feedRoutes.ts`, and `server/src/tokens/routes.ts`.
+The bodies of the create and change routes are the same as the forms in the web app send. The schemas are in `server/src/routes.ts`, `server/src/credentials/routes.ts`, `server/src/users/routes.ts`, `server/src/webhooks/routes.ts`, `server/src/consumers/feedRoutes.ts`, `server/src/consumers/integrationRoutes.ts`, and `server/src/tokens/routes.ts`.
 
 ## See also
 

@@ -20,6 +20,10 @@ NerdGram is the first app NerdPoll feeds, and [its own page](nerdgram.md) covers
   - [Example: a receiver in Node.js](#example-a-receiver-in-nodejs)
   - [Retries and the delivery log](#retries-and-the-delivery-log)
   - [When a delivery fails](#when-a-delivery-fails)
+- [Prometheus](#prometheus)
+  - [What the list holds](#what-the-list-holds)
+  - [Set up Prometheus](#set-up-prometheus)
+  - [Check it by hand](#check-it-by-hand)
 - [Coming next](#coming-next)
 - [See also](#see-also)
 
@@ -33,6 +37,7 @@ NerdGram is the first app NerdPoll feeds, and [its own page](nerdgram.md) covers
 | What changed, and when | `GET /api/changes`, or its CSV export | [HTTP API](api.md#examples) |
 | To be told when a device or link changes, or a scan fails | Webhooks to Slack, Microsoft Teams, or your own endpoint | [Webhooks](webhooks.md) |
 | To start a scan from a script or a scheduler | `POST /api/networks/:id/scan` with a scan token | [HTTP API](api.md#examples) |
+| Prometheus and snmp_exporter to poll every device NerdPoll found | Prometheus HTTP service discovery | [Prometheus](#prometheus) |
 | To watch NerdPoll itself | Prometheus metrics | [Monitoring](monitoring.md) |
 
 Each way to read takes an [API token](api.md#api-tokens); reading needs only a **Viewer** token. Webhooks and HTTP feeds are set up by an administrator and need no token: NerdPoll sends to them.
@@ -228,9 +233,150 @@ A delivery keeps no copy of the body. Delivered, failed, and replaced deliveries
 | `The stored address or secret cannot be read with this encryption key. Enter them again in Edit.` | The [encryption key](data-and-backups.md#the-encryption-key) changed. Enter the address, and the secret if it had one, in **Edit**. |
 | `Gave up after 5 attempts.` | Your app failed for over two and a half hours. Fix it, then **Send now**. |
 
+## Prometheus
+
+NerdPoll can give Prometheus its list of devices to monitor, in Prometheus's own [HTTP service discovery](https://prometheus.io/docs/prometheus/latest/http_sd/) format. Prometheus reads the list from NerdPoll, and [snmp_exporter](https://github.com/prometheus/snmp_exporter) polls each device on it. A device a scan finds is monitored from the next refresh, with no target file to keep up to date.
+
+This is about your network's devices. To watch NerdPoll itself, see [Monitoring](monitoring.md).
+
+### What the list holds
+
+`GET /api/integrations/prometheus` answers with one entry per device NerdPoll reads over SNMP and has a management address for, in network and then name order. Devices read over SSH alone and cloud resources are left out: snmp_exporter could not poll them. A device that stopped answering stays on the list, so Prometheus keeps trying it and a failing check shows it; add `?status=up` to leave such devices out.
+
+```json
+[
+  {
+    "targets": ["192.0.2.1"],
+    "labels": {
+      "nerdpoll_device": "core1.example.com",
+      "nerdpoll_device_id": "12",
+      "nerdpoll_network": "HQ devices",
+      "nerdpoll_site": "HQ",
+      "nerdpoll_role": "router",
+      "nerdpoll_vendor": "Cisco",
+      "nerdpoll_platform": "IOS XE",
+      "nerdpoll_status": "up",
+      "nerdpoll_stale": "false",
+      "nerdpoll_snmp_version": "v2c"
+    }
+  }
+]
+```
+
+| Label | What it holds |
+| --- | --- |
+| `nerdpoll_device` | The device's name, or its address when it has none. |
+| `nerdpoll_device_id` | Its ID in NerdPoll: `/devices/<id>` opens its page. |
+| `nerdpoll_network` | The network it was found in. |
+| `nerdpoll_site`, `nerdpoll_role` | Its site and role, as on its page. Empty when not set. |
+| `nerdpoll_vendor`, `nerdpoll_platform` | What NerdPoll identified. |
+| `nerdpoll_status` | `up`, `reachable` (answers TCP on a management port but neither SNMP nor SSH: `no management access` on its page), or `unreachable`. |
+| `nerdpoll_stale` | `true` when the device is [stale](discovery.md#stale-devices). |
+| `nerdpoll_snmp_version` | `v2c` or `v3`: the version NerdPoll read it with. |
+
+Every value is a string. No label holds a credential, its name, or anything secret: snmp_exporter needs its own SNMP settings (see below). When nothing matches, the answer is `[]`, so Prometheus clears the list rather than keep old targets.
+
+Narrow the list with any of these:
+
+| Query | What it does |
+| --- | --- |
+| `?networkId=3` | One network's devices. An unknown network answers `404`. |
+| `?status=up` | Only devices that answered SNMP at the last scan. Also `reachable` or `unreachable`. |
+| `?vendor=Cisco` | One vendor's devices. Case is ignored. |
+| `?omitStale=true` | Leave [stale devices](discovery.md#stale-devices) out. |
+
+Any other query answers `400`. Each target is an address as NerdPoll stores it; an IPv6 address comes without brackets, such as `2001:db8::10`. How snmp_exporter takes an IPv6 target depends on its version: check its documentation before you rely on IPv6 targets.
+
+### Set up Prometheus
+
+1. As an administrator with two-factor sign-in on, open **API tokens** and create a **Viewer** token named `Prometheus`. A viewer token can read and change nothing else. If Prometheus already reads [NerdPoll's metrics](monitoring.md), the same token works for both.
+2. Put the token in a file only Prometheus can read, such as `/etc/prometheus/nerdpoll-token`:
+
+   ```bash
+   sudo install -m 0600 -o prometheus -g prometheus /dev/null /etc/prometheus/nerdpoll-token
+   ```
+
+   ```bash
+   sudoedit /etc/prometheus/nerdpoll-token
+   ```
+
+3. In snmp_exporter's `snmp.yml`, give it the SNMP settings of your devices. NerdPoll never hands over a community or a passphrase, so snmp_exporter needs its own. This example names one for each SNMP version:
+
+   ```yaml
+   auths:
+     nerdpoll_v2c:
+       version: 2
+       community: your-community
+     nerdpoll_v3:
+       version: 3
+       username: your-user
+       security_level: authPriv
+       auth_protocol: SHA256
+       password: your-auth-passphrase
+       priv_protocol: AES
+       priv_password: your-priv-passphrase
+   ```
+
+   Keep `snmp.yml` readable only by snmp_exporter.
+
+4. Add a scrape job to `prometheus.yml`. Use the address you open NerdPoll at, and snmp_exporter's address:
+
+   ```yaml
+   scrape_configs:
+     - job_name: network-devices
+       scrape_interval: 60s
+       scrape_timeout: 50s
+       metrics_path: /snmp
+       params:
+         module: [if_mib]
+         auth: [nerdpoll_v2c]
+       http_sd_configs:
+         - url: https://nerdpoll.example.com/api/integrations/prometheus?status=up
+           refresh_interval: 5m
+           authorization:
+             type: Bearer
+             credentials_file: /etc/prometheus/nerdpoll-token
+       relabel_configs:
+         # Devices NerdPoll reads with SNMPv3 use the v3 settings.
+         - source_labels: [nerdpoll_snmp_version]
+           regex: v3
+           target_label: __param_auth
+           replacement: nerdpoll_v3
+         # Ask snmp_exporter to poll the device, and name the series after it.
+         - source_labels: [__address__]
+           target_label: __param_target
+         - source_labels: [nerdpoll_device]
+           target_label: instance
+         # Send the scrape to snmp_exporter itself.
+         - target_label: __address__
+           replacement: 127.0.0.1:9116
+   ```
+
+   Every `nerdpoll_` label is on every series of the device, so a query or an alert can use `nerdpoll_network` or `nerdpoll_site`. To keep fewer, add `- action: labeldrop` with `regex: nerdpoll_(platform|stale)` under `metric_relabel_configs`. For NerdPoll on the same machine without a reverse proxy, use `http://127.0.0.1:8790/api/integrations/prometheus`. Send the token only over HTTPS when it crosses a network.
+
+5. Check the file and reload Prometheus:
+
+   ```bash
+   promtool check config /etc/prometheus/prometheus.yml
+   ```
+
+   ```bash
+   sudo systemctl reload prometheus
+   ```
+
+6. Open **Status**, then **Service discovery** in Prometheus: `network-devices` lists NerdPoll's devices with their labels. **Targets** shows each one being scraped through snmp_exporter.
+
+Prometheus reads the whole list at every refresh. NerdPoll builds it from what it has stored, so a read asks no device and is quick; there is no need to refresh more often than your scans run. If a read fails, for example with an expired token (`401`), Prometheus keeps the last list it read and logs the error. The token's row on **API tokens** shows when Prometheus last read the list.
+
+### Check it by hand
+
+```bash
+curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" 'https://nerdpoll.example.com/api/integrations/prometheus?networkId=3'
+```
+
 ## Coming next
 
-The [roadmap](roadmap.md#next-nerdpoll-on-its-own-and-with-other-tools) has the plan: outputs for Prometheus, NetBox, and Ansible (#75), and a map in NerdPoll itself (#76). Each will get its own section here.
+The [roadmap](roadmap.md#next-nerdpoll-on-its-own-and-with-other-tools) has the plan: outputs for NetBox and Ansible (#75), and a map in NerdPoll itself (#76). Each will get its own section here.
 
 ## See also
 

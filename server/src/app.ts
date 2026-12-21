@@ -4,6 +4,7 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import { authenticate, mutationGuard, requireAuth, requireSession } from "./auth/middleware.js";
 import { authRoutes } from "./auth/routes.js";
 import { feedRoutes } from "./consumers/feedRoutes.js";
+import { integrationRoutes } from "./consumers/integrationRoutes.js";
 import type { AppContext } from "./context.js";
 import { credentialRoutes } from "./credentials/routes.js";
 import { errorHandler, HttpError, sendError } from "./http.js";
@@ -77,6 +78,7 @@ export function createApp(ctx: AppContext): Express {
   api.use("/nerdgram", requireAuth, consumerRoutes(ctx));
   api.use("/webhooks", requireAuth, webhookRoutes(ctx));
   api.use("/feeds", requireAuth, feedRoutes(ctx));
+  api.use("/integrations", requireAuth, integrationRoutes(ctx));
   api.use("/settings", requireAuth, settingsRoutes(ctx));
   api.use("/dashboard", requireAuth, dashboardRoutes(ctx));
   api.use("/audit", requireAuth, auditRoutes(ctx));
