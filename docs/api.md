@@ -279,7 +279,7 @@ The example leaves out fields to stay short; every device, interface, and routin
 - Join `links[].a.deviceId` and `links[].b.deviceId` to `devices[].id`. A link is listed once, from one end: to list a device's links, take those where it is `a` or `b`.
 - The document is built from what NerdPoll has stored, not by asking devices again, so it is as current as the last scan. `devices[].lastSeenAt` says when each device last answered.
 - It holds no credential, community, or secret, and no SSH host key. A viewer token is enough to read it.
-- It can be large: every interface of every device. Fetch it after a scan rather than in a tight loop; [webhooks](webhooks.md) tell you when a scan found changes.
+- It can be large: every interface of every device. Fetch it after a scan rather than in a tight loop; [webhooks](webhooks.md) tell you when a scan found changes, and an [HTTP feed](integrations.md#push-the-topology-after-each-scan) posts it to your app after each scan.
 
 ## Requests and responses
 
@@ -394,12 +394,19 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `DELETE /api/webhooks/:id` | admin | Delete an endpoint and its delivery log. |
 | `POST /api/webhooks/:id/test` | admin | Send a test delivery now, once, even to an endpoint that is turned off. Answers `{ok, message, delivery, webhook}`. |
 | `GET /api/webhooks/:id/deliveries` | admin | `{items}`: the endpoint's 50 newest deliveries, each `{id, events, summary, status, attempts, responseCode, error, nextAttemptAt, createdAt, deliveredAt}`. `status` is `pending`, `retrying`, `delivered`, or `failed`. |
+| `GET /api/feeds` | admin | [HTTP feeds](integrations.md#push-the-topology-after-each-scan). Each answers with `urlOrigin` (scheme, host, and port) and `hasSecret`, never the address or the secret, and `allNetworks`, `networkIds`, `allowHttp`, `enabled`, `sendAfterScans`, `omitStale`, and its last delivery. |
+| `POST /api/feeds` | admin | Create a feed: `{name, url, secret?, allNetworks?, networkIds?, allowHttp?, enabled?, sendAfterScans?, omitStale?}`. `allNetworks` (the default) sends every network, including ones added later; otherwise `networkIds` names at least one. `url` must be `https://` unless `allowHttp` is true, and holds no user name or password. |
+| `PUT /api/feeds/:id` | admin | Change a feed. An empty `url` or `secret` keeps the stored one; `clearSecret: true` removes the secret. |
+| `DELETE /api/feeds/:id` | admin | Delete a feed and its delivery log. |
+| `POST /api/feeds/:id/test` | admin | Send a test body (`nerdpoll.feed.test`, not a topology) now, once, even to a feed that is turned off. Answers `{ok, message, delivery, feed}`. |
+| `POST /api/feeds/:id/send` | admin | Send now: `{networkId?}`. Sends each network the feed takes, or the one named, at once; a server error or no answer goes on to the retry schedule. Answers `{ok, message, deliveries, feed}`. `409` for a feed that is turned off. |
+| `GET /api/feeds/:id/deliveries` | admin | `{items}`: the feed's 50 newest deliveries, each `{id, kind, networkId, networkName, status, attempts, responseCode, error, devices, bytes, gzipped, nextAttemptAt, createdAt, deliveredAt}`. `kind` is `scan`, `manual`, or `test`; `status` is `pending`, `retrying`, `delivered`, `failed`, or `replaced`. |
 | `GET /api/settings` | user | Scan settings. |
 | `PUT /api/settings` | admin | Change scan settings: `allowUserScans`, `scanHistoryPerNetwork` (5–1000), `maxConcurrentScans` (1–8), `endpointsPerDevice` (100–50000), `endpointRetentionDays` (1–365), `changeRetentionDays` (1–3650), `webhookLogDays` (1–365). |
 | `GET /api/dashboard` | user | Counts, recent scans, and NerdGram status for the dashboard. |
 | `GET /api/audit` | admin | The audit log, newest first. `?search=` filters. |
 
-The bodies of the create and change routes are the same as the forms in the web app send. The schemas are in `server/src/routes.ts`, `server/src/credentials/routes.ts`, `server/src/users/routes.ts`, `server/src/webhooks/routes.ts`, and `server/src/tokens/routes.ts`.
+The bodies of the create and change routes are the same as the forms in the web app send. The schemas are in `server/src/routes.ts`, `server/src/credentials/routes.ts`, `server/src/users/routes.ts`, `server/src/webhooks/routes.ts`, `server/src/consumers/feedRoutes.ts`, and `server/src/tokens/routes.ts`.
 
 ## See also
 

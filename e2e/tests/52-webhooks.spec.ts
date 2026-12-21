@@ -37,7 +37,7 @@ test("O1 Add webhook refuses plain HTTP until it is allowed, warns about it, sav
   await modal.getByLabel("Format").selectOption("slack");
   await modal.getByLabel("Endpoint address").fill(ALERTS_URL);
   // A new endpoint starts with the events that need attention.
-  for (const label of ["A device stops answering", "A device answers again", "A device presents a different SSH host key", "A scan fails", "A NerdGram sync fails", "A cloud region, subscription, or project cannot be read"]) {
+  for (const label of ["A device stops answering", "A device answers again", "A device presents a different SSH host key", "A scan fails", "A NerdGram sync fails", "A feed delivery fails", "A cloud region, subscription, or project cannot be read"]) {
     await expect(modal.getByLabel(label), label).toBeChecked();
   }
   for (const label of ["A new device is found", "A device turns stale", "A device is removed", "A link is lost"]) await expect(modal.getByLabel(label), label).not.toBeChecked();
@@ -148,7 +148,7 @@ test("O4 a scan's events reach the endpoint: AWS prod's unreadable region is a c
 test("O5 Delete asks first and removes an endpoint with its log; the delivery log's days save with the scan settings", async ({ page }) => {
   const asked: string[] = [];
   await page.goto("/settings");
-  const days = page.getByLabel("Webhook delivery log (days)");
+  const days = page.getByLabel("Delivery log (days)");
   await expect(days).toHaveValue("30");
   await days.fill("60");
   await page.getByRole("button", { name: "Save settings" }).click();

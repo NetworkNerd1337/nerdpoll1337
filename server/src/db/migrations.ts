@@ -670,4 +670,58 @@ ALTER TABLE consumers ADD COLUMN combined_name TEXT NOT NULL DEFAULT '';
 ALTER TABLE consumers ADD COLUMN combined_network_ids TEXT NOT NULL DEFAULT '[]';
 `,
   },
+  {
+    id: 20,
+    name: "HTTP feeds",
+    sql: `
+-- HTTP feeds (#73): after a scan, NerdPoll posts the network's topology document (#72) to an
+-- address an administrator set up. The address and the signing secret are SecretBox values,
+-- as for webhooks; url_origin (scheme, host, port) is for display. all_networks: every network,
+-- including ones added later; otherwise network_ids, a JSON array.
+CREATE TABLE feeds (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  url_enc TEXT,
+  url_origin TEXT NOT NULL DEFAULT '',
+  secret_enc TEXT,
+  all_networks INTEGER NOT NULL DEFAULT 1,
+  network_ids TEXT NOT NULL DEFAULT '[]',
+  allow_http INTEGER NOT NULL DEFAULT 0,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  send_after_scans INTEGER NOT NULL DEFAULT 1,
+  omit_stale INTEGER NOT NULL DEFAULT 0,
+  last_delivery_at TEXT,
+  last_delivery_status TEXT NOT NULL DEFAULT '',
+  last_delivery_message TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX feeds_name ON feeds (name COLLATE NOCASE);
+-- One row per delivery of one network's topology, or a test. The body is not kept: each attempt
+-- sends the network as it is then. kind: scan, manual (Send now), or test. status: pending,
+-- retrying, delivered, failed, or replaced (a newer delivery of the same network took its place).
+-- network_id is not a reference: a delivery outlives its network, and says so.
+CREATE TABLE feed_deliveries (
+  id INTEGER PRIMARY KEY,
+  feed_id INTEGER NOT NULL REFERENCES feeds (id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  network_id INTEGER,
+  network_name TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  response_code INTEGER,
+  error TEXT NOT NULL DEFAULT '',
+  devices INTEGER,
+  bytes INTEGER,
+  gzipped INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at TEXT,
+  created_at TEXT NOT NULL,
+  delivered_at TEXT,
+  finished_at TEXT
+);
+CREATE INDEX feed_deliveries_feed ON feed_deliveries (feed_id, id);
+CREATE INDEX feed_deliveries_due ON feed_deliveries (status, next_attempt_at);
+CREATE INDEX feed_deliveries_created ON feed_deliveries (created_at);
+`,
+  },
 ];

@@ -106,6 +106,9 @@ A signed-in user can also open `/api/metrics` in the browser.
 | `nerdpoll_consumer_syncs_total` | counter | `consumer`, `result` | Syncs to each NerdGram connection, after a scan or from **Sync now**, by `ok` (every network was sent, or skipped because it has no devices), `partial` (some networks failed), or `failed` (every network failed). |
 | `nerdpoll_consumer_last_sync_success` | gauge | `consumer` | 1 if the connection's last sync sent every network, 0 if any failed. Not there before the first sync. |
 | `nerdpoll_consumer_last_sync_timestamp_seconds` | gauge | `consumer` | When the connection last synced, in seconds since 1970. |
+| `nerdpoll_feed_deliveries_total` | counter | `feed`, `result` | Deliveries to each [HTTP feed](integrations.md#push-the-topology-after-each-scan) that ended, after a scan or from **Send now**, by `delivered` or `failed` (after its last retry, or at once). A delivery still retrying, a replaced one, and a test are not counted. |
+| `nerdpoll_feed_last_delivery_success` | gauge | `feed` | 1 if the feed's last delivery that ended was delivered, 0 if it failed. Tests are skipped. Not there before the first. |
+| `nerdpoll_feed_last_delivery_timestamp_seconds` | gauge | `feed` | When the feed's last delivery that ended was delivered or gave up, in seconds since 1970. |
 | `process_start_time_seconds` | gauge | | When NerdPoll started, in seconds since 1970. |
 | `process_resident_memory_bytes` | gauge | | Memory NerdPoll holds. |
 | `process_cpu_seconds_total` | counter | | CPU time NerdPoll has used. |
@@ -114,12 +117,12 @@ A signed-in user can also open `/api/metrics` in the browser.
 
 The counters (`_total` and the histogram) count from when NerdPoll started, so they go back to zero at a restart. Prometheus's `rate()` and `increase()` allow for that. `nerdpoll_cloud_scopes_unread` also starts empty at a restart and fills in as cloud scans run.
 
-The other gauges are read from the database at each scrape, so they hold across restarts: device counts, the last scan of each network, and the last sync of each connection.
+The other gauges are read from the database at each scrape, so they hold across restarts: device counts, the last scan of each network, the last sync of each connection, and the last delivery of each feed.
 
 ### Labels
 
-- `network` is the network's name, and `consumer` is the NerdGram connection's name, as they show in the app. Rename one and its series carry on under the new name, with their counts.
-- A deleted network or connection drops out at the next scrape.
+- `network` is the network's name, `consumer` is the NerdGram connection's name, and `feed` is the HTTP feed's name, as they show in the app. Rename one and its series carry on under the new name, with their counts.
+- A deleted network, connection, or feed drops out at the next scrape.
 - When a network is deleted its devices are kept, and `nerdpoll_devices` counts them with an empty `network` label.
 
 ## Example alerts

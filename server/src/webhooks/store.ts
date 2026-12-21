@@ -9,14 +9,17 @@
  * with a timeout and without following redirects. A network error, a
  * timeout, 5xx, 408, or 429 is retried after 1, 5, 30, and 120 minutes; any
  * other answer that is not 2xx fails at once. Error texts never hold the URL.
+ * The sending and the retry schedule are ../delivery/send.ts, which HTTP
+ * feeds (#73) share.
  */
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
+import { DeliveryPump, checkDestinationUrl, outcome, postOnce, signature, type DeliveryStatus } from "../delivery/send.js";
 import { httpFail } from "../http.js";
 import { logger } from "../logger.js";
 import type { SecretBox } from "../security/secretBox.js";
 import { WEBHOOK_EVENTS, type WebhookBatch, type WebhookEventName } from "./events.js";
-import { buildPayload, signature, type WebhookFormat } from "./payload.js";
+import { buildPayload, type WebhookFormat } from "./payload.js";
 
 export type WebhookRow = {
   id: number;
@@ -66,8 +69,6 @@ export type WebhookInput = {
   enabled: boolean;
 };
 
-export type DeliveryStatus = "pending" | "retrying" | "delivered" | "failed";
-
 type DeliveryRow = {
   id: number;
   webhook_id: number;
@@ -96,38 +97,18 @@ export type PublicDelivery = {
   deliveredAt: string | null;
 };
 
-/** Minutes to wait before each retry. One first attempt, then these: five in all. */
-export const RETRY_MINUTES = [1, 5, 30, 120];
 const DEFAULT_TIMEOUT_MS = 10_000;
 const DELIVERIES_LISTED = 50;
 
 /** A URL an endpoint may use: http(s) only, https unless plain HTTP is allowed, no user name or password. */
 export function checkWebhookUrl(raw: string, allowHttp: boolean): { url: string; origin: string } {
-  let url: URL;
-  try {
-    url = new URL(raw.trim());
-  } catch {
-    httpFail("invalid", "url: Enter a full address, such as https://hooks.example.com/services/...");
-  }
-  if (url.protocol !== "https:" && url.protocol !== "http:") httpFail("invalid", "url: Use an https:// address.");
-  if (url.protocol === "http:" && !allowHttp) httpFail("invalid", "url: Use an https:// address, or turn on Allow plain HTTP for this endpoint.");
-  if (url.username || url.password) httpFail("invalid", "url: Put no user name or password in the address. Use the signing secret instead.");
-  url.hash = "";
-  return { url: url.toString(), origin: url.origin };
+  return checkDestinationUrl(raw, allowHttp, "endpoint", "https://hooks.example.com/services/...");
 }
-
-const minutes = (n: number) => (n === 1 ? "1 minute" : `${n} minutes`);
-const seconds = (ms: number) => {
-  const n = Math.max(1, Math.round(ms / 1000));
-  return n === 1 ? "1 second" : `${n} seconds`;
-};
 
 export class WebhookStore {
   /** How long one request may take. */
   timeoutMs = DEFAULT_TIMEOUT_MS;
-  #running: Promise<void> | null = null;
-  #again = false;
-  #stopped = false;
+  readonly #pump = new DeliveryPump((now) => this.deliverDue(now), "Webhook");
 
   constructor(
     private readonly db: Database,
@@ -288,30 +269,16 @@ export class WebhookStore {
 
   /** Send what is due, unless a pass is already running; then that pass looks again. */
   kick(now?: number): void {
-    if (this.#stopped) return;
-    if (this.#running) {
-      this.#again = true;
-      return;
-    }
-    this.#running = (async () => {
-      do {
-        this.#again = false;
-        await this.deliverDue(now);
-      } while (this.#again && !this.#stopped);
-    })()
-      .catch((error: unknown) => logger.error("Webhook delivery pass failed", { error: error instanceof Error ? error.name : "error" }))
-      .finally(() => {
-        this.#running = null;
-      });
+    this.#pump.kick(now);
   }
 
   /** Resolves when no delivery pass is running. */
   async idle(): Promise<void> {
-    while (this.#running) await this.#running;
+    await this.#pump.idle();
   }
 
   stop(): void {
-    this.#stopped = true;
+    this.#pump.stop();
   }
 
   /** Send every delivery whose time has come, oldest first. */
@@ -321,9 +288,9 @@ export class WebhookStore {
         "SELECT * FROM webhook_deliveries WHERE status IN ('pending', 'retrying') AND next_attempt_at <= ? ORDER BY id LIMIT 20",
         [new Date(now).toISOString()],
       );
-      if (due.length === 0 || this.#stopped) return;
+      if (due.length === 0 || this.#pump.stopped) return;
       for (const delivery of due) {
-        if (this.#stopped) return;
+        if (this.#pump.stopped) return;
         await this.attempt(delivery, true, now);
       }
     }
@@ -372,32 +339,9 @@ export class WebhookStore {
       ...(secret ? { "X-NerdPoll-Signature": signature(secret, delivery.payload, unix) } : {}),
     };
 
-    let code: number | null = null;
-    let problem = "";
-    let retryable = false;
-    try {
-      const response = await fetch(url, { method: "POST", headers, body: delivery.payload, redirect: "manual", signal: AbortSignal.timeout(this.timeoutMs) });
-      await response.body?.cancel().catch(() => undefined);
-      code = response.status;
-      if (code >= 200 && code < 300) return finish("delivered", code, "", null);
-      if (code >= 300 && code < 400) problem = `HTTP ${code}: the endpoint redirects, and NerdPoll does not follow redirects. Use the final address.`;
-      else {
-        retryable = code >= 500 || code === 408 || code === 429;
-        problem = `HTTP ${code}.${code === 401 || code === 403 ? " Check the address and the secret." : code === 404 ? " Check the address." : ""}`;
-      }
-    } catch (error) {
-      retryable = true;
-      const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
-      const cause = error instanceof Error ? (error.cause as { code?: unknown } | undefined) : undefined;
-      problem = timedOut
-        ? `No answer within ${seconds(this.timeoutMs)}.`
-        : `Could not connect${typeof cause?.code === "string" ? ` (${cause.code})` : ""}.`;
-    }
-    if (retry && retryable && attempts <= RETRY_MINUTES.length) {
-      const wait = RETRY_MINUTES[attempts - 1]!;
-      return finish("retrying", code, `${problem} Trying again in ${minutes(wait)}.`, new Date(now + wait * 60_000).toISOString());
-    }
-    return finish("failed", code, retry && retryable ? `${problem} Gave up after ${attempts} attempts.` : problem, null);
+    const result = await postOnce(url, headers, delivery.payload, this.timeoutMs);
+    const next = outcome(result, attempts, retry, now);
+    return finish(next.status, result.code, next.error, next.next);
   }
 
   /** Send a test delivery now, once, and say how it went. It is in the delivery log like any other. */

@@ -9,6 +9,7 @@ import { gcpSdkFactory } from "./cloud/gcp/sdk.js";
 import type { AppConfig } from "./config.js";
 import { ApiTokenStore } from "./tokens/store.js";
 import { WebhookStore } from "./webhooks/store.js";
+import { FeedStore } from "./consumers/feeds.js";
 import { ConsumerStore } from "./consumers/store.js";
 import { CredentialStore } from "./credentials/store.js";
 import type { Database } from "./db/database.js";
@@ -43,6 +44,7 @@ export type AppContext = {
   changes: ChangeStore;
   settings: SettingsStore;
   consumers: ConsumerStore;
+  feeds: FeedStore;
   discovery: DiscoveryService;
   webhooks: WebhookStore;
   tokens: ApiTokenStore;
@@ -68,6 +70,7 @@ export function createContext(
   const settings = new SettingsStore(db);
   const consumers = new ConsumerStore(db, box, networks, devices);
   const webhooks = new WebhookStore(db, box);
+  const feeds = new FeedStore(db, box, networks, devices);
   const tokens = new ApiTokenStore(db, users);
   const metrics = new Metrics();
   consumers.onSyncFinished = (consumer, status) => metrics.syncFinished(consumer.id, consumer.created_at, status);
@@ -79,6 +82,14 @@ export function createContext(
         events: [{ event: "sync.failed", text: `${consumer}: ${result.networkName}: ${result.message}`, subject: consumer }],
       });
     }
+  };
+  feeds.onFinished = (feed, status) => metrics.feedFinished(feed.id, feed.created_at, status);
+  feeds.onFailed = (feed, network, message) => {
+    webhooks.notify({
+      network: network.id === null ? null : { id: network.id, name: network.name },
+      run: null,
+      events: [{ event: "feed.failed", text: `${feed}: ${network.name ? `${network.name}: ` : ""}${message}`, subject: feed }],
+    });
   };
   const discovery = new DiscoveryService({
     networks,
@@ -97,7 +108,11 @@ export function createContext(
     gcpApi: seams.gcpApi ?? gcpSdkFactory(),
     notify: (batch) => void webhooks.notify(batch),
     onScanCounted: (scan) => metrics.scanFinished(scan),
-    onScanFinished: (run) => (run.status === "completed" ? consumers.afterScan(run.network_id) : undefined),
+    onScanFinished: (run) => {
+      if (run.status !== "completed") return undefined;
+      feeds.afterScan(run.network_id);
+      return consumers.afterScan(run.network_id);
+    },
   });
-  return { config, db, box, users, sessions, audit, credentials, mibs, networks, scans, devices, changes, settings, consumers, discovery, webhooks, tokens, metrics };
+  return { config, db, box, users, sessions, audit, credentials, mibs, networks, scans, devices, changes, settings, consumers, feeds, discovery, webhooks, tokens, metrics };
 }

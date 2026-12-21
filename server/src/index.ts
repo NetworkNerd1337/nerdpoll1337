@@ -103,9 +103,11 @@ async function main(): Promise<void> {
         .stop()
         .catch(() => undefined)
         // A delivery under way finishes; the rest wait in the database for the next start.
-        .then(() => {
+        .then(async () => {
+          ctx.feeds.stop();
+          await ctx.feeds.idle();
           ctx.webhooks.stop();
-          return ctx.webhooks.idle();
+          await ctx.webhooks.idle();
         })
         .finally(() => {
           stopPresence();

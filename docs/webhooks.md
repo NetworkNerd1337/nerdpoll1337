@@ -1,6 +1,6 @@
 # Webhooks
 
-How NerdPoll tells a chat channel or another system when something changes: a device stops answering, a link is lost, a scan or a NerdGram sync fails.
+How NerdPoll tells a chat channel or another system when something changes: a device stops answering, a link is lost, a scan, a NerdGram sync, or a feed delivery fails.
 
 [Back to the documentation index](README.md)
 
@@ -27,7 +27,7 @@ As an administrator, open **Settings & NerdGram**, then **Webhooks**, **Add webh
 | **Format** | **Slack**, **Microsoft Teams**, or **JSON (NerdPoll)**. See [Formats](#formats). |
 | **Endpoint address** | The full address the service gave you, such as `https://hooks.slack.com/services/...`. It must start with `https://`, unless you tick **Allow plain HTTP for this endpoint**, and holds no user name or password. A chat service's webhook address is itself a secret: NerdPoll encrypts it and shows only its origin (scheme, host, and port) again. On edit, leave it empty to keep the stored address. |
 | **Signing secret (optional)** | A secret NerdPoll signs each delivery with, for your own endpoint to check. See [Check the signature](#check-the-signature). Slack and Teams do not use one. On edit, leave it empty to keep it, or tick **Remove the stored secret**. |
-| **Send when** | The [events](#events) this endpoint gets. A new endpoint starts with the ones that need someone's attention: a device stops answering or answers again, a changed SSH host key, a failed scan or sync, and a cloud scope that cannot be read. |
+| **Send when** | The [events](#events) this endpoint gets. A new endpoint starts with the ones that need someone's attention: a device stops answering or answers again, a changed SSH host key, a failed scan, sync, or feed delivery, and a cloud scope that cannot be read. |
 | **Allow plain HTTP for this endpoint** | Off by default. Over plain HTTP, device names and addresses cross the network unencrypted. Use it only on a network you control. |
 | **Enabled** | Off keeps the endpoint without sending it anything. **Send test** still works. |
 
@@ -56,6 +56,7 @@ In the Teams channel, add a workflow that posts to the channel when a webhook re
 | `host_key.changed` | A device presented a different SSH host key than the one NerdPoll pinned, so NerdPoll did not sign in. | `edge1.example.com: presented a different SSH host key than the one stored. NerdPoll did not sign in.` |
 | `scan.failed` | A scan failed. | `Scan failed: No region could be read. See the log for each region's error.` |
 | `sync.failed` | A NerdGram sync, after a scan or by hand, could not send a network. | `<connection>: <network>: <the sync's error>` |
+| `feed.failed` | A delivery to an [HTTP feed](integrations.md#push-the-topology-after-each-scan) failed for good, after its retries or at once. A test does not raise it. | `<feed>: <network>: HTTP 500. Gave up after 5 attempts.` |
 | `cloud.failing` | A cloud scan could not read a region, subscription, or project, or could not read the account at all. | `AWS prod: could not read eu-west-1. See the scan's log.` |
 
 The device events come from the scan's [change history](discovery.md#change-history), so the texts match the **Changes** page. A scan that changed nothing an endpoint chose sends it nothing. A cancelled scan sends what it found before it stopped.
@@ -173,7 +174,7 @@ def verify(secret: str, raw_body: bytes, header: str) -> bool:
 
 **Deliveries** on an endpoint lists its 50 newest deliveries: when each was queued, its events, its status (`pending`, `retrying`, `delivered`, or `failed`), its attempts, and the answer or the error. A retrying delivery shows its next try.
 
-Delivered and failed deliveries are deleted after **Webhook delivery log (days)** (30 by default, 1 to 365), in **Scanning** on the same page. Each delivery keeps the body it sent, with device names and addresses.
+Delivered and failed deliveries are deleted after **Delivery log (days)** (30 by default, 1 to 365), in **Scanning** on the same page. The same setting covers [HTTP feed](integrations.md#retries-and-the-delivery-log) deliveries. Each delivery keeps the body it sent, with device names and addresses.
 
 ## Security
 
@@ -197,6 +198,7 @@ Delivered and failed deliveries are deleted after **Webhook delivery log (days)*
 ## See also
 
 - [Sending diagrams to NerdGram](nerdgram.md)
+- [HTTP feeds](integrations.md#push-the-topology-after-each-scan): the whole network, not only what changed
 - [Change history](discovery.md#change-history)
 - [HTTP API](api.md)
 - [Security](security.md)

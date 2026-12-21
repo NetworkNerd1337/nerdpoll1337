@@ -291,6 +291,7 @@ export type WebhookEventName =
   | "host_key.changed"
   | "scan.failed"
   | "sync.failed"
+  | "feed.failed"
   | "cloud.failing";
 
 export type WebhookFormat = "json" | "slack" | "teams";
@@ -320,6 +321,44 @@ export type WebhookDelivery = {
   attempts: number;
   responseCode: number | null;
   error: string;
+  nextAttemptAt: string | null;
+  createdAt: string;
+  deliveredAt: string | null;
+};
+
+/** An HTTP feed (#73). The API shows only the origin of its address, and whether it has a signing secret. */
+export type Feed = {
+  id: number;
+  name: string;
+  urlOrigin: string;
+  hasSecret: boolean;
+  /** Every network, including ones added later. */
+  allNetworks: boolean;
+  /** The chosen networks, when allNetworks is false. */
+  networkIds: number[];
+  allowHttp: boolean;
+  enabled: boolean;
+  sendAfterScans: boolean;
+  omitStale: boolean;
+  lastDeliveryAt: string | null;
+  lastDeliveryStatus: "" | "pending" | "retrying" | "delivered" | "failed";
+  lastDeliveryMessage: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type FeedDelivery = {
+  id: number;
+  kind: "scan" | "manual" | "test";
+  networkId: number | null;
+  networkName: string;
+  status: "pending" | "retrying" | "delivered" | "failed" | "replaced";
+  attempts: number;
+  responseCode: number | null;
+  error: string;
+  devices: number | null;
+  bytes: number | null;
+  gzipped: boolean;
   nextAttemptAt: string | null;
   createdAt: string;
   deliveredAt: string | null;

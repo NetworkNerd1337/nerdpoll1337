@@ -56,7 +56,7 @@ The menu on the left has two groups.
 | **Changes** | What each scan found had changed | Everyone |
 | **Credentials** | SNMP and SSH credential sets | Everyone. Viewers see names and kinds only. |
 | **MIBs & vendors** | OID lookup, loaded MIBs, MIB import, vendor identification | Everyone |
-| **Settings & NerdGram** | NerdGram connections, webhooks, and scan settings | Administrators |
+| **Settings & NerdGram** | NerdGram connections, HTTP feeds, webhooks, and scan settings | Administrators |
 | **Users** | User accounts | Administrators |
 | **API tokens** | Tokens that let scripts call the API | Administrators |
 | **Audit log** | Who did what | Administrators |
@@ -79,7 +79,7 @@ An action that deletes something or cannot be undone, such as **Delete**, **Rese
 
 ### Times
 
-A list says how long ago something happened, such as `3 min ago` or `in 2 h`, and shows the exact time when you point at it. Anything older than a week shows its date. A detail field, such as **First seen** on a device, shows the exact time first and how long ago after it. The **Audit log** and a webhook's **Deliveries** are records, so they show exact times.
+A list says how long ago something happened, such as `3 min ago` or `in 2 h`, and shows the exact time when you point at it. Anything older than a week shows its date. A detail field, such as **First seen** on a device, shows the exact time first and how long ago after it. The **Audit log** and a webhook's or feed's **Deliveries** are records, so they show exact times.
 
 ## Dashboard
 
@@ -234,9 +234,9 @@ See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-
 
 ## Settings and NerdGram
 
-**Settings & NerdGram** is for administrators. It has three cards.
+**Settings & NerdGram** is for administrators. It has four cards.
 
-![The Settings page: a NerdGram connection with Test, Sync now, Edit, and Delete, the Webhooks card, and the start of the Scanning settings.](images/settings.png)
+![The Settings page: a NerdGram connection with Test, Sync now, Edit, and Delete, then the HTTP feeds card with two signed feeds, one sent after each scan and one only with Send now.](images/settings.png)
 
 **NerdGram connections**: where NerdPoll sends diagrams.
 
@@ -250,6 +250,17 @@ See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-
 ![The NerdGram connection form: name, address, API token, folder, diagram view, and the switches.](images/nerdgram-form.png)
 
 The fields are in [Sending diagrams to NerdGram](nerdgram.md#2-add-the-connection-in-nerdpoll).
+
+**HTTP feeds**: where NerdPoll pushes each network's topology, for any app that accepts an HTTP POST.
+
+- **Add feed**, then **Send now**, **Send test**, **Deliveries**, **Edit**, and **Delete** on each feed. **Delete** asks first, and deletes the feed's delivery log.
+- Each row shows only the origin of the feed's address, whether it sends after each scan or only with **Send now**, and its networks. Pills show when it is **Off**, **Signed**, or uses **Plain HTTP**, and the row says when it leaves out stale devices.
+- **Send now** sends each of the feed's networks at once; **Send test** sends a small test body that is never retried.
+- **Deliveries** lists the newest 50 deliveries, with the network, why it was sent, status, attempts, size, and the answer or error.
+
+![The Add feed form: name, address, signing secret, networks, and the switches.](images/feed-form.png)
+
+See [Push the topology after each scan](integrations.md#push-the-topology-after-each-scan) for the fields, the body, signatures, and retries.
 
 **Webhooks**: who NerdPoll tells about changes.
 
@@ -267,7 +278,7 @@ The fields are in [Sending diagrams to NerdGram](nerdgram.md#2-add-the-connectio
 | **Endpoints kept per device** | 2000 | 100 to 50000. For networks that [collect endpoints](discovery.md#endpoints): a switch with more keeps the first, in port order. |
 | **Endpoint retention (days)** | 30 | 1 to 365. An endpoint not seen for this long is deleted after the next completed scan. |
 | **Change history (days)** | 90 | 1 to 3650. Changes the scans found are kept this long, then deleted after the next scan. See [Change history](discovery.md#change-history). |
-| **Webhook delivery log (days)** | 30 | 1 to 365. Delivered and failed webhook deliveries are kept this long. See [The delivery log](webhooks.md#the-delivery-log). |
+| **Delivery log (days)** | 30 | 1 to 365. Delivered and failed webhook and feed deliveries are kept this long. See [The delivery log](webhooks.md#the-delivery-log). |
 | **Let viewers (non-admin users) start and cancel scans** | Off | Viewers still cannot change networks or credentials. |
 
 Choose **Save settings**. The settings take effect at once and are kept in the database.

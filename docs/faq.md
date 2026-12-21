@@ -25,10 +25,11 @@ No. On its own NerdPoll discovers, keeps the inventory, and records what changed
 
 - The web app has the inventory with search and CSV export, each device's interfaces, neighbors, routing peers, and links, the change history, and the scan logs.
 - Scripts and other apps read the same data through the [HTTP API](api.md) with an [API token](api.md#api-tokens): a whole network's devices, interfaces, and links in one call (see [Using NerdPoll with other tools](integrations.md)), devices, endpoints, changes, and scans.
+- An [HTTP feed](integrations.md#push-the-topology-after-each-scan) pushes each network's topology to any app after every scan.
 - [Webhooks](webhooks.md) tell Slack, Microsoft Teams, or your own systems when a device or link changes, or a scan fails.
 - [Prometheus metrics](monitoring.md) show how NerdPoll itself is doing.
 
-What needs NerdGram today is a drawn diagram: without it, NerdPoll shows links as tables. NerdGram is also the only app NerdPoll pushes a whole network to; others read it. The next plan is to change that: a feed to any app, outputs for Prometheus, NetBox, and Ansible, and a map in NerdPoll itself. See [NerdPoll on its own and with other tools](roadmap.md#next-nerdpoll-on-its-own-and-with-other-tools).
+What needs NerdGram today is a drawn diagram: without it, NerdPoll shows links as tables. Any other app can read a whole network, or take it from an HTTP feed after each scan. Next come outputs for Prometheus, NetBox, and Ansible, and a map in NerdPoll itself. See [NerdPoll on its own and with other tools](roadmap.md#next-nerdpoll-on-its-own-and-with-other-tools).
 
 ### Does it scan cloud accounts (AWS, Azure, GCP)?
 
@@ -40,7 +41,7 @@ No. SNMP is read only: GET and walk, never SET. Over SSH it runs only read-only 
 
 ### Does it send data anywhere?
 
-Only to the NerdGram connections an administrator adds. There is no telemetry and no update check. See [Security](security.md#discovery).
+Only to the NerdGram connections, [HTTP feeds](integrations.md#push-the-topology-after-each-scan), and [webhook endpoints](webhooks.md) an administrator adds. There is no telemetry and no update check. See [Security](security.md#discovery).
 
 ### Is it free?
 

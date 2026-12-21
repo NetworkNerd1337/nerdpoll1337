@@ -34,6 +34,8 @@ const COMMUNITY = "placeholder-rotate-community";
 const NERDGRAM_TOKEN = "placeholder-rotate-nerdgram-token";
 const WEBHOOK_URL = "https://hooks.example.com/services/T0000/B0000/placeholderrotatepath";
 const WEBHOOK_SECRET = "placeholder-rotate-signing-secret";
+const FEED_URL = "https://inventory.example.com/nerdpoll/placeholderrotatefeed";
+const FEED_SECRET = "placeholder-rotate-feed-secret";
 const PENDING_TOTP = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
 
 /** A test app with a secret in every SecretBox column, each saved through its own store. */
@@ -56,6 +58,7 @@ async function seeded() {
   expect((await admin.post("/api/nerdgram").send({ name: "Main", baseUrl: "https://nerdgram.example.com", token: NERDGRAM_TOKEN })).status).toBe(201);
   const hook = await admin.post("/api/webhooks").send({ name: "Alerts", url: WEBHOOK_URL, format: "slack", events: ["scan.failed"], secret: WEBHOOK_SECRET });
   expect(hook.status).toBe(201);
+  expect((await admin.post("/api/feeds").send({ name: "Inventory", url: FEED_URL, secret: FEED_SECRET })).status).toBe(201);
   // A user part way through two-factor setup has a pending secret.
   expect((await admin.post("/api/users").send({ username: "pat", role: "user", password: "Placeholder-User-Pass-1", mustChangePassword: false })).status).toBe(201);
   const pat = ctx.users.byUsername("pat")!;
@@ -126,12 +129,12 @@ describe("rotateSecrets", () => {
     const before = db.all<Record<string, string>>("SELECT * FROM credentials ORDER BY id");
 
     const count = rotateSecrets(db, oldBox, new SecretBox(NEW_KEY));
-    // v2c 1, v3 2, ssh 3, aws 2, the admin's TOTP 1, pat's pending TOTP 1, NerdGram 1, webhook 2.
-    expect(count).toBe(13);
+    // v2c 1, v3 2, ssh 3, aws 2, the admin's TOTP 1, pat's pending TOTP 1, NerdGram 1, webhook 2, feed 2.
+    expect(count).toBe(15);
     const after = db.all<Record<string, string>>("SELECT * FROM credentials ORDER BY id");
     expect(after.map((row) => row.secret_enc)).not.toEqual(before.map((row) => row.secret_enc));
     expect(unreadableSecrets(db, new SecretBox(NEW_KEY))).toEqual([]);
-    expect(unreadableSecrets(db, new SecretBox(OLD_KEY))).toHaveLength(15);
+    expect(unreadableSecrets(db, new SecretBox(OLD_KEY))).toHaveLength(17);
 
     const next = restarted(t, NEW_KEY);
     expect(next.status).toBe("matches");
@@ -145,6 +148,9 @@ describe("rotateSecrets", () => {
     const hook = db.get<{ id: number; url_enc: string; secret_enc: string }>("SELECT id, url_enc, secret_enc FROM webhooks")!;
     expect(next.ctx.box.decrypt(hook.url_enc, `webhooks:${hook.id}:url`)).toBe(WEBHOOK_URL);
     expect(next.ctx.box.decrypt(hook.secret_enc, `webhooks:${hook.id}:secret`)).toBe(WEBHOOK_SECRET);
+    const feed = db.get<{ id: number; url_enc: string; secret_enc: string }>("SELECT id, url_enc, secret_enc FROM feeds")!;
+    expect(next.ctx.box.decrypt(feed.url_enc, `feeds:${feed.id}:url`)).toBe(FEED_URL);
+    expect(next.ctx.box.decrypt(feed.secret_enc, `feeds:${feed.id}:secret`)).toBe(FEED_SECRET);
 
     // Signing in after the rotation: the password, then a recovery code made under the old key.
     const agent = request.agent(next.app);
@@ -158,7 +164,7 @@ describe("rotateSecrets", () => {
 
     // A second rotation keeps the recovery codes too: the MAC key moves with the secrets.
     const third = new SecretBox(Buffer.alloc(32, 11));
-    expect(rotateSecrets(db, next.ctx.box, third)).toBe(13);
+    expect(rotateSecrets(db, next.ctx.box, third)).toBe(15);
     const later = restarted(t, Buffer.alloc(32, 11));
     expect(later.status).toBe("matches");
     const agent3 = request.agent(later.app);
@@ -167,7 +173,7 @@ describe("rotateSecrets", () => {
 
     const audit = t.ctx.audit.page(0, 50).items.filter((item) => item.action === "key.rotate");
     expect(audit).toHaveLength(2);
-    expect(audit[0]).toMatchObject({ username: "", target: "secret key", detail: "13 stored secrets re-encrypted under a new key" });
+    expect(audit[0]).toMatchObject({ username: "", target: "secret key", detail: "15 stored secrets re-encrypted under a new key" });
   });
 
   it("changes nothing with a wrong current key, the same key, or a value the current key cannot read", async () => {
@@ -205,7 +211,7 @@ describe("the rotate-key command", () => {
     writeFileSync(keyFile, `${OLD_HEX}\n`, { mode: 0o600 });
     const { code, text } = run({});
     expect(code).toBe(0);
-    expect(text).toContain("Re-encrypted 13 stored secrets under the new key and checked that each decrypts. Recovery codes keep working.");
+    expect(text).toContain("Re-encrypted 15 stored secrets under the new key and checked that each decrypts. Recovery codes keep working.");
     expect(text).toContain("secret.key now holds the new key. Start NerdPoll.");
     expect(text).toContain("Backups made before now still need the old key.");
     const newHex = readFileSync(keyFile, "utf8").trim();
