@@ -1,9 +1,8 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ChangeTable } from "../components/ChangeTable";
-import { Banner, ConfirmButton, Empty, PageHead, Pager, StatusPill, useBusy } from "../components/ui";
+import { Banner, ConfirmButton, Empty, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
 import { errorText, get, post, query } from "../lib/api";
-import { dateTime, relativeTime } from "../lib/format";
 import { useSession } from "../lib/session";
 import type { ChangeList, Network, ScanRun, Settings } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
@@ -116,7 +115,9 @@ export function ScansPage() {
                       {run.devicesNew ? <span className="muted small"> ({run.devicesNew} new)</span> : null}
                     </td>
                     <td className="small">{changeText(run)}</td>
-                    <td title={dateTime(run.startedAt ?? run.createdAt)}>{relativeTime(run.startedAt ?? run.createdAt)}</td>
+                    <td>
+                      <When at={run.startedAt ?? run.createdAt} />
+                    </td>
                     <td className="small">{run.trigger === "schedule" ? "Schedule" : run.requestedBy}</td>
                   </tr>
                 ))}
@@ -211,7 +212,9 @@ export function ScanDetailPage() {
           <span>{cloud ? "New resources" : "New devices"}</span>
         </div>
         <div className="stat">
-          <strong className="small">{relativeTime(run.finishedAt ?? run.startedAt ?? run.createdAt)}</strong>
+          <strong className="small">
+            <When at={run.finishedAt ?? run.startedAt ?? run.createdAt} />
+          </strong>
           <span>{run.finishedAt ? "Finished" : run.startedAt ? "Started" : "Queued"}</span>
         </div>
       </div>

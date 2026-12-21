@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill, useBusy } from "../components/ui";
+import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill, When, useBusy } from "../components/ui";
 import { del, errorText, get, post, put } from "../lib/api";
-import { every, KIND_LABEL, relativeTime } from "../lib/format";
+import { every, KIND_LABEL } from "../lib/format";
 import { useSession } from "../lib/session";
 import type { Credential, Network, NetworkInput, ScanRun, Settings } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
@@ -128,7 +128,9 @@ export function NetworksPage() {
                       {network.scheduleEnabled ? (
                         <>
                           {every(network.scheduleMinutes)}
-                          <div className="muted">next {relativeTime(network.nextRunAt)}</div>
+                          <div className="muted">
+                            <When at={network.nextRunAt} prefix="next" />
+                          </div>
                         </>
                       ) : (
                         <span className="muted">On demand</span>
@@ -143,7 +145,9 @@ export function NetworksPage() {
                       ) : (
                         <span className="muted">Never</span>
                       )}
-                      {network.lastRun?.finishedAt ? <div className="muted small">{relativeTime(network.lastRun.finishedAt)}</div> : null}
+                      {network.lastRun?.finishedAt ? <div className="muted small">
+                          <When at={network.lastRun.finishedAt} />
+                        </div> : null}
                     </td>
                     <td className="actions">
                       {canScan ? (

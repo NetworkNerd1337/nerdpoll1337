@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { get, query } from "../lib/api";
-import { dateTime, relativeTime } from "../lib/format";
+import { dateTime } from "../lib/format";
 import type { DevicePage, Network } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
-import { Banner, Empty, Pager, StatusPill } from "./ui";
+import { Banner, Empty, Pager, StatusPill, When } from "./ui";
 
 type Sort = "name" | "ip" | "vendor" | "platform" | "model" | "status" | "lastSeen" | "network";
 
@@ -129,13 +129,15 @@ export function DeviceTable({ initialPageSize = 25, showExport = false }: { init
                   ) : null}
                 </td>
                 <td>{device.vendor || "—"}</td>
-                <td>
+                <td className="break-any">
                   {device.platform || "—"}
                   {device.osVersion ? <div className="muted small">{device.osVersion}</div> : null}
                 </td>
-                <td>{device.model || device.sysObjectName || "—"}</td>
+                <td className="break-any">{device.model || device.sysObjectName || "—"}</td>
                 <td>{device.networkName || "—"}</td>
-                <td title={dateTime(device.lastSeenAt)}>{relativeTime(device.lastSeenAt)}</td>
+                <td>
+                  <When at={device.lastSeenAt} />
+                </td>
               </tr>
             ))}
           </tbody>

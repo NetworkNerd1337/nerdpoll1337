@@ -1,8 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { ProfileFields, type ProfileForm } from "../components/ProfileFields";
-import { Banner, ConfirmButton, Empty, Field, Modal, PageHead } from "../components/ui";
+import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, When } from "../components/ui";
 import { del, errorText, get, post, put } from "../lib/api";
-import { relativeTime } from "../lib/format";
 import { useSession } from "../lib/session";
 import type { Role, User } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
@@ -88,7 +87,9 @@ export function UsersPage() {
                       {user.mustChangePassword ? <span className="pill pill-warn">Must change password</span> : null}
                     </div>
                   </td>
-                  <td className="small">{relativeTime(user.lastLoginAt)}</td>
+                  <td className="small">
+                    <When at={user.lastLoginAt} />
+                  </td>
                   <td className="actions">
                     <button type="button" className="btn btn-small" onClick={() => setEditing(user)}>
                       Edit
@@ -210,7 +211,7 @@ function UserForm({ user, self, onClose, onSaved }: { user: User | null; self: b
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? "Saving…" : user ? "Save" : "Create user"}
+            {busy ? "Saving…" : user ? "Save user" : "Create user"}
           </button>
         </div>
       </form>

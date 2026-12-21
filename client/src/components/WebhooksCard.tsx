@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { del, errorText, get, post, put } from "../lib/api";
-import { dateTime, relativeTime } from "../lib/format";
+import { dateTime } from "../lib/format";
 import type { Webhook, WebhookDelivery, WebhookEventName, WebhookFormat } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
-import { Banner, ConfirmButton, Empty, Field, Modal, StatusPill } from "./ui";
+import { Banner, ConfirmButton, Empty, Field, Modal, StatusPill, When } from "./ui";
 
 /** Every event, in the order the server lists them, with what it means. */
 export const WEBHOOK_EVENT_LABEL: Record<WebhookEventName, string> = {
@@ -108,7 +108,7 @@ export function WebhooksCard() {
                   <td className="small">
                     {webhook.lastDeliveryAt ? (
                       <>
-                        <StatusPill status={webhook.lastDeliveryStatus} /> {relativeTime(webhook.lastDeliveryAt)}
+                        <StatusPill status={webhook.lastDeliveryStatus} /> <When at={webhook.lastDeliveryAt} />
                         {webhook.lastDeliveryStatus !== "delivered" && webhook.lastDeliveryMessage ? <div className="muted">{webhook.lastDeliveryMessage}</div> : null}
                       </>
                     ) : (
@@ -264,7 +264,7 @@ function WebhookForm({ webhook, onClose, onSaved }: { webhook: Webhook | null; o
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy || events.size === 0}>
-            {busy ? "Saving…" : "Save"}
+            {busy ? "Saving…" : "Save webhook"}
           </button>
         </div>
       </form>

@@ -1,8 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ProfileFields, type ProfileForm } from "../components/ProfileFields";
-import { Banner, ConfirmButton, Empty, Field, PageHead, useBusy } from "../components/ui";
+import { Banner, ConfirmButton, Empty, Field, PageHead, When, useBusy } from "../components/ui";
 import { errorText, get, post, put } from "../lib/api";
-import { dateTime, relativeTime } from "../lib/format";
 import { qrDataUrl } from "../lib/qr";
 import { useSession } from "../lib/session";
 import type { Session, User } from "../lib/types";
@@ -354,9 +353,15 @@ function SessionsCard() {
                   {item.current ? <span className="pill pill-accent">This browser</span> : null} {item.userAgent.slice(0, 90) || "—"}
                 </td>
                 <td className="mono small">{item.ip || "—"}</td>
-                <td className="small">{dateTime(item.createdAt)}</td>
-                <td className="small">{relativeTime(item.lastSeenAt)}</td>
-                <td className="small">{dateTime(item.expiresAt)}</td>
+                <td className="small">
+                  <When at={item.createdAt} />
+                </td>
+                <td className="small">
+                  <When at={item.lastSeenAt} />
+                </td>
+                <td className="small">
+                  <When at={item.expiresAt} />
+                </td>
               </tr>
             ))}
           </tbody>
