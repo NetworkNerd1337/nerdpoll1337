@@ -178,8 +178,10 @@ test("M11 the Map works from the keyboard: filters, the stale switch, moving and
   expect(asked.url()).toContain("omitStale=true");
   await expect(stale).not.toBeChecked();
   await expect(page).toHaveURL(/stale=hide/);
-  await page.keyboard.press("Space");
+  // Back on: wait for the whole topology before moving the map, since a new topology is fitted afresh.
+  await Promise.all([page.waitForResponse((response) => response.url().includes("/api/topology") && !response.url().includes("omitStale=true")), page.keyboard.press("Space")]);
   await expect(stale).toBeChecked();
+  await expect(page.locator(".map-summary")).toContainText(`${topology.devices.length} devices`);
 
   // The drawing takes the focus; the arrow keys move it, + and - zoom, 0 fits it again.
   await map.focus();

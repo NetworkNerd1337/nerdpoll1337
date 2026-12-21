@@ -147,7 +147,9 @@ function summary(model: { nodes: MapNode[]; links: MapLink[] }, what: string): s
 
 function Drawing({ model, placed, title, onOpen }: { model: { nodes: MapNode[]; links: MapLink[] }; placed: NonNullable<ReturnType<typeof layout>>; title: string; onOpen: (deviceId: number) => void }) {
   const svg = useRef<SVGSVGElement>(null);
-  const full = useMemo<View>(() => ({ x: 0, y: 0, w: placed.width, h: placed.height }), [placed]);
+  // The whole drawing. A reload that lays out the same size keeps where you
+  // had moved and zoomed to; a different drawing is fitted afresh.
+  const full = useMemo<View>(() => ({ x: 0, y: 0, w: placed.width, h: placed.height }), [placed.width, placed.height]);
   const [view, setView] = useState<View>(full);
   useEffect(() => setView(full), [full]);
   const names = useMemo(() => new Map(model.nodes.map((node) => [node.id, node.name])), [model]);
