@@ -148,16 +148,16 @@ export function DashboardPage() {
             </Link>
           ) : null}
         </div>
-        {data && data.consumers.length === 0 && data.feeds.length === 0 ? (
+        {data && data.consumers.length === 0 && data.feeds.length === 0 && data.netbox.length === 0 ? (
           <p className="muted">
             No output yet.{" "}
             {isAdmin ? (
               <>
-                Add a NerdGram connection to draw each network as a diagram, or an HTTP feed to send each network&apos;s topology to another app, under{" "}
+                Add a NerdGram connection to draw each network as a diagram, an HTTP feed to send each network&apos;s topology to another app, or a NetBox to keep its inventory, under{" "}
                 <Link to="/settings">Settings &amp; outputs</Link>.
               </>
             ) : (
-              "An administrator adds NerdGram connections and HTTP feeds."
+              "An administrator adds NerdGram connections, HTTP feeds, and NetBox connections."
             )}
           </p>
         ) : (
@@ -182,6 +182,17 @@ export function DashboardPage() {
                   {feed.lastDeliveryAt ? <When at={feed.lastDeliveryAt} prefix="sent" /> : "never sent"}
                 </span>
                 {feed.lastDeliveryStatus ? <StatusPill status={feed.lastDeliveryStatus} /> : null}
+              </li>
+            ))}
+            {(data?.netbox ?? []).map((connection) => (
+              <li key={`netbox-${connection.id}`} className="row small">
+                <strong>{connection.name}</strong>
+                <span className="pill">NetBox</span>
+                <span className="muted">
+                  {connection.enabled ? "" : "off · "}
+                  {connection.lastSyncAt ? <When at={connection.lastSyncAt} prefix="synced" /> : "never synced"}
+                </span>
+                {connection.lastSyncStatus ? <StatusPill status={connection.lastSyncStatus} /> : null}
               </li>
             ))}
           </ul>

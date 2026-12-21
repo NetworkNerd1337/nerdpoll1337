@@ -719,6 +719,11 @@ tr.stale td {
   margin-bottom: 1rem;
 }
 
+/* Seven totals in a dialog, such as a NetBox sync's, fit on one row. */
+.stats.compact {
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+}
+
 .stat {
   background: var(--bg-elevated);
   border: 1px solid var(--line);

@@ -21,6 +21,7 @@ Problems you may meet when starting NerdPoll, signing in, scanning, or sending d
   - [GCP scans](#gcp-scans)
 - [Credentials](#credentials)
 - [NerdGram](#nerdgram)
+- [NetBox](#netbox)
 - [Report a problem](#report-a-problem)
 - [See also](#see-also)
 
@@ -184,6 +185,15 @@ The connection's status on **Settings & outputs** and the result of **Test** nam
 - **`NerdGram answered 409`.** A diagram that you drew by hand already uses that path.
 - **`Skipped: no devices discovered yet.`** The network has no devices yet. Run a scan first.
 - **No diagram after a scan.** Automatic sync needs **Send a network's diagram after each completed scan** on the connection and a scan that completed. Failed and cancelled scans are not sent.
+
+## NetBox
+
+The report of **Test**, **Dry run**, or **Sync now**, and the connection's last sync on **Settings & outputs**, name the problem. The full list is in [NetBox troubleshooting](integrations.md#troubleshooting) and [Conflicts](integrations.md#conflicts). The most common:
+
+- **`NetBox answered 403 to …`.** NetBox does not know the token, the token is not write enabled, or its user lacks a permission. See [Make a token in NetBox](integrations.md#make-a-token-in-netbox).
+- **`Could not reach NetBox at ...`.** Wrong address, NetBox down, or a certificate NerdPoll does not trust. In Docker, `127.0.0.1` is the container itself.
+- **A conflict line.** NetBox already has an object NerdPoll did not create where NerdPoll would put its own. NerdPoll leaves it alone; the line says what to do.
+- **Nothing in NetBox after a scan.** **Sync after scans** must be on, the connection enabled, and the scanned network one the connection syncs. Failed and cancelled scans are not synced.
 
 ## Report a problem
 

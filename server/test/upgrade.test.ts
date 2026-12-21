@@ -243,9 +243,11 @@ describe("upgrade path", () => {
       { ipv6: "[]", vrf: "", member_of: "", switchport_mode: "", access_vlan: null, native_vlan: null, trunk_vlans: null },
     ]);
     expect(db.all("SELECT DISTINCT remote_ip_source FROM neighbors")).toEqual([{ remote_ip_source: "" }]);
+    // Device ids are never used again: the high water starts at the newest old device.
+    expect(db.get("SELECT value FROM id_high_water WHERE name = 'devices'")).toEqual({ value: 11 });
     expect(db.all("SELECT DISTINCT cloud_role_arn, external_id_enc, cloud_tenant FROM credentials")).toEqual([{ cloud_role_arn: "", external_id_enc: null, cloud_tenant: "" }]);
     expect(db.get("SELECT change_count, change_summary FROM scan_runs")).toEqual({ change_count: null, change_summary: "" });
-    for (const table of ["routing_peers", "declared_links", "vlans", "endpoints", "change_events", "webhooks", "webhook_deliveries", "api_tokens", "key_material", "server_presence"]) {
+    for (const table of ["routing_peers", "declared_links", "vlans", "endpoints", "change_events", "webhooks", "webhook_deliveries", "api_tokens", "key_material", "server_presence", "netbox_connections", "aged_out_devices"]) {
       expect(db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)?.n, table).toBe(0);
     }
 

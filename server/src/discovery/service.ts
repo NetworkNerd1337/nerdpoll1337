@@ -279,6 +279,7 @@ export class DiscoveryService {
     }
     const days = this.deps.settings.get().changeRetentionDays;
     const pruned = this.deps.changes.prune(days);
+    this.deps.devices.pruneAgedOut(days);
     if (pruned > 0) log(`${count(pruned, "change")} older than ${count(days, "day")} ${pruned === 1 ? "was" : "were"} deleted from the change history.`);
     return found;
   }

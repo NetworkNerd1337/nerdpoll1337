@@ -135,13 +135,13 @@ test("K19 Send test delivers a signed test body, and Send now posts HQ devices' 
 });
 
 test("D10 the dashboard's Outputs card lists each NerdGram connection, then each HTTP feed, with its last result", async ({ page }) => {
-  const dashboard = (await api(page.request).get("/dashboard")).body as { consumers: { name: string }[]; feeds: { name: string }[] };
+  const dashboard = (await api(page.request).get("/dashboard")).body as { consumers: { name: string }[]; feeds: { name: string }[]; netbox: { name: string }[] };
   expect(dashboard.feeds.map((feed) => feed.name)).toContain("Lab inventory");
   expect(JSON.stringify(dashboard)).not.toContain(SECRET_PATH);
   await page.goto("/dashboard");
   const outputs = page.locator("section", { has: page.locator("h2", { hasText: "Outputs" }) });
   const items = outputs.locator("li");
-  await expect(items).toHaveCount(dashboard.consumers.length + dashboard.feeds.length);
+  await expect(items).toHaveCount(dashboard.consumers.length + dashboard.feeds.length + dashboard.netbox.length);
   for (const [index, consumer] of dashboard.consumers.entries()) {
     await expect(items.nth(index).locator("strong")).toHaveText(consumer.name);
     await expect(items.nth(index).locator(".pill").first()).toHaveText("NerdGram");

@@ -10,6 +10,7 @@ import type { AppConfig } from "./config.js";
 import { ApiTokenStore } from "./tokens/store.js";
 import { WebhookStore } from "./webhooks/store.js";
 import { FeedStore } from "./consumers/feeds.js";
+import { NetboxStore } from "./consumers/netboxStore.js";
 import { ConsumerStore } from "./consumers/store.js";
 import { CredentialStore } from "./credentials/store.js";
 import type { Database } from "./db/database.js";
@@ -45,6 +46,7 @@ export type AppContext = {
   settings: SettingsStore;
   consumers: ConsumerStore;
   feeds: FeedStore;
+  netbox: NetboxStore;
   discovery: DiscoveryService;
   webhooks: WebhookStore;
   tokens: ApiTokenStore;
@@ -71,6 +73,7 @@ export function createContext(
   const consumers = new ConsumerStore(db, box, networks, devices);
   const webhooks = new WebhookStore(db, box);
   const feeds = new FeedStore(db, box, networks, devices);
+  const netbox = new NetboxStore(db, box, networks, devices);
   const tokens = new ApiTokenStore(db, users);
   const metrics = new Metrics();
   consumers.onSyncFinished = (consumer, status) => metrics.syncFinished(consumer.id, consumer.created_at, status);
@@ -111,8 +114,9 @@ export function createContext(
     onScanFinished: (run) => {
       if (run.status !== "completed") return undefined;
       feeds.afterScan(run.network_id);
+      netbox.afterScan(run.network_id);
       return consumers.afterScan(run.network_id);
     },
   });
-  return { config, db, box, users, sessions, audit, credentials, mibs, networks, scans, devices, changes, settings, consumers, feeds, discovery, webhooks, tokens, metrics };
+  return { config, db, box, users, sessions, audit, credentials, mibs, networks, scans, devices, changes, settings, consumers, feeds, netbox, discovery, webhooks, tokens, metrics };
 }

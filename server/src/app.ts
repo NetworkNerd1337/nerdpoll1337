@@ -5,6 +5,7 @@ import { authenticate, mutationGuard, requireAuth, requireSession } from "./auth
 import { authRoutes } from "./auth/routes.js";
 import { feedRoutes } from "./consumers/feedRoutes.js";
 import { integrationRoutes } from "./consumers/integrationRoutes.js";
+import { netboxRoutes } from "./consumers/netboxRoutes.js";
 import type { AppContext } from "./context.js";
 import { credentialRoutes } from "./credentials/routes.js";
 import { errorHandler, HttpError, sendError } from "./http.js";
@@ -78,6 +79,7 @@ export function createApp(ctx: AppContext): Express {
   api.use("/nerdgram", requireAuth, consumerRoutes(ctx));
   api.use("/webhooks", requireAuth, webhookRoutes(ctx));
   api.use("/feeds", requireAuth, feedRoutes(ctx));
+  api.use("/netbox", requireAuth, netboxRoutes(ctx));
   api.use("/integrations", requireAuth, integrationRoutes(ctx));
   api.use("/settings", requireAuth, settingsRoutes(ctx));
   api.use("/dashboard", requireAuth, dashboardRoutes(ctx));

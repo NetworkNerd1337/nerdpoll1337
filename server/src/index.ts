@@ -108,6 +108,8 @@ async function main(): Promise<void> {
           await ctx.feeds.idle();
           ctx.webhooks.stop();
           await ctx.webhooks.idle();
+          // A NetBox sync under way finishes; the next scan or Sync now picks up from NetBox as it is.
+          await ctx.netbox.idle();
         })
         .finally(() => {
           stopPresence();

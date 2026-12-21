@@ -556,8 +556,8 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
                 <span>Leave stale devices out of outputs</span>
               </label>
               <p className="muted small wide">
-                NerdGram diagrams and HTTP feeds then leave out stale devices, their links, and the hybrid links that end on one. The topology export leaves them out only when a
-                script asks for it.
+                NerdGram diagrams and HTTP feeds then leave out stale devices, their links, and the hybrid links that end on one, and a NetBox sync leaves them as NetBox has them.
+                The topology export leaves them out only when a script asks for it.
               </p>
             </div>
           ) : null}

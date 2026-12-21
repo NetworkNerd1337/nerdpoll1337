@@ -30,6 +30,7 @@ import { SecretBox } from "../src/security/secretBox.js";
 import { fakeAwsFactory, labAwsAccount } from "./fakeAws.js";
 import { fakeAzureFactory, labAzureTenant } from "./fakeAzure.js";
 import { fakeGcpFactory, labGcpAccount } from "./fakeGcp.js";
+import { createFakeNetbox } from "./fakeNetbox.js";
 import { fakeSnmpFactory, syntheticDevice, type FakeAgent } from "./helpers.js";
 import { PLATFORM_DEVICES } from "./platformLab.js";
 
@@ -40,6 +41,9 @@ export const LAB_ADMIN_PASSWORD = "Placeholder-Lab-Pass-1";
 /** Tokens the fake NerdGram accepts: one that can write diagrams, one that can only read. */
 export const LAB_NERDGRAM_TOKEN = "placeholder-lab-token";
 export const LAB_NERDGRAM_READONLY_TOKEN = "placeholder-lab-readonly";
+/** Tokens the lab's fake NetBox accepts: one that can write, one that can only read. */
+export const LAB_NETBOX_TOKEN = "placeholder-lab-netbox-token";
+export const LAB_NETBOX_READONLY_TOKEN = "placeholder-lab-netbox-readonly";
 
 type Spec = Parameters<typeof syntheticDevice>[0];
 const agents: Record<string, FakeAgent> = {};
@@ -445,11 +449,18 @@ const stopScheduler = startScheduler(ctx);
 // /feed/fail 500; GET /feed/received lists what it got, each body decompressed, with
 // its signature header, so a browser test can check the signature itself.
 // GET /lab/diagrams lists the diagrams it was sent, newest last, so a browser test can read what NerdGram got (#54).
+// Under /netbox/ it is also a fake NetBox 4.7 (#75, fakeNetbox.ts): its address is http://127.0.0.1:<port>/netbox.
 const nerdgramPort = Number(process.env.LAB_NERDGRAM_PORT ?? 8796);
 const received: { path: string; event: string; signed: boolean; body: unknown }[] = [];
 const feedReceived: { path: string; event: string; delivery: string; signature: string; gzip: boolean; text: string }[] = [];
 const diagrams: { path: string; view: string; text: string }[] = [];
+const netbox = createFakeNetbox({ tokens: { [LAB_NETBOX_TOKEN]: "write", [LAB_NETBOX_READONLY_TOKEN]: "read" } });
 const nerdgram = createServer((req, res) => {
+  if ((req.url ?? "").startsWith("/netbox/")) {
+    netbox.handle(req, res, "/netbox");
+    if (netbox.state.requests.length > 2000) netbox.state.requests.splice(0, 1000);
+    return;
+  }
   const chunks: Buffer[] = [];
   req.on("data", (chunk: Buffer) => chunks.push(chunk));
   req.on("end", () => {
@@ -526,7 +537,7 @@ const server = createApp(ctx).listen(port, "127.0.0.1", () => {
   console.log(`AWS: a fake account; regions us-east-1 (reads) and eu-west-1 (refuses). Access key: see docs/acceptance.md.`);
   console.log(`Azure: a fake tenant; subscriptions lab-connectivity (reads) and lab-locked (refuses). Service principal: see docs/acceptance.md.`);
   console.log(`GCP: a fake service account; projects lab-network-01 (reads) and lab-locked-01 (refuses). Key file: see docs/acceptance.md.`);
-  console.log(`Fake NerdGram on http://127.0.0.1:${nerdgramPort}, a webhook endpoint at /hook/ok (204), /hook/fail (500), /hook/redirect (302), and a feed receiver at /feed/ok (204), /feed/fail (500).`);
+  console.log(`Fake NerdGram on http://127.0.0.1:${nerdgramPort}, a webhook endpoint at /hook/ok (204), /hook/fail (500), /hook/redirect (302), a feed receiver at /feed/ok (204), /feed/fail (500), and a fake NetBox at /netbox.`);
 });
 server.on("error", (error) => {
   console.error(`The lab cannot listen on 127.0.0.1:${port}: ${(error as NodeJS.ErrnoException).code ?? "error"}. Set LAB_PORT.`);
