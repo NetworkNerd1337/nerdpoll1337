@@ -26,6 +26,22 @@ Releases are tagged `vX.Y.Z`. Move a checkout to the new tag, or Docker to the n
 
 ## Upgrade a Docker install
 
+### Upgrade the published image
+
+If you run the [published image](install.md#the-published-image) on the `latest` tag, make the backup first, then from the folder with `compose.yaml`:
+
+```bash
+docker compose pull nerdpoll
+```
+
+```bash
+docker compose up -d
+```
+
+Compose replaces the container with the newest release and keeps the `nerdpoll-data` volume. With `pull_policy: always`, any `docker compose up -d` does this, so make the backup before every one. On a pinned tag such as `1.0.5`, change the tag in `compose.override.yaml` to the new version first.
+
+### Upgrade a build from the checkout
+
 From the folder with `compose.yaml`:
 
 ```bash

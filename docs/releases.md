@@ -38,7 +38,7 @@ The root `package.json` `version` is the version of the tree you have; `server/p
 
 ## Current state
 
-The first release is `1.0.5`. Its image is `ghcr.io/networknerd1337/nerdpoll1337:1.0.5`, or Compose builds `nerdpoll1337:local` from your checkout; see [Install](install.md). From here on the numbers follow [Version numbers](#version-numbers): a change that needs action from you, such as a change to the HTTP API, raises the major version.
+The first release is `1.0.5`. Its image is `ghcr.io/networknerd1337/nerdpoll1337:1.0.5`, and `latest` names it until the next release; or Compose builds `nerdpoll1337:local` from your checkout; see [Install](install.md). From here on the numbers follow [Version numbers](#version-numbers): a change that needs action from you, such as a change to the HTTP API, raises the major version.
 
 ## The changelog
 

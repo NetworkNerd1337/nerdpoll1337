@@ -42,6 +42,8 @@ Both serve the web UI and the API on one port and keep everything in one data fo
 
 Install Docker Engine and the Compose plugin from [docs.docker.com](https://docs.docker.com/engine/install/). On Ubuntu and Debian those are the `docker-ce` and `docker-compose-plugin` packages from Docker's apt repository.
 
+To run a release you need nothing more: see [The published image](#the-published-image). To build the image from a checkout you also need BuildKit, the `docker buildx` plugin: it comes with Docker Desktop, and on Ubuntu and Debian it is the `docker-buildx-plugin` package. Without it the build stops with `the --mount option requires BuildKit`.
+
 Get the code and start the container:
 
 ```bash
@@ -115,12 +117,12 @@ Every variable is listed in [Configuration](configuration.md#environment-variabl
 
 Each release is published as `ghcr.io/networknerd1337/nerdpoll1337`, for linux/amd64 and linux/arm64, tagged with its version (`1.0.5`), its minor version (`1.0`, which moves to each patch), and `latest`. The first release is `1.0.5`. See [Releases](releases.md).
 
-To run a release instead of building, put the version in a `compose.override.yaml` next to `compose.yaml`, then pull and start it:
+To run the newest release instead of building, put the `latest` tag in a `compose.override.yaml` next to `compose.yaml`, then pull and start it:
 
 ```yaml
 services:
   nerdpoll:
-    image: ghcr.io/networknerd1337/nerdpoll1337:1.0.5
+    image: ghcr.io/networknerd1337/nerdpoll1337:latest
     pull_policy: always
 ```
 
@@ -132,7 +134,9 @@ docker compose pull nerdpoll
 docker compose up -d
 ```
 
-Name an exact version rather than `latest`, so an upgrade happens when you choose it; read [Upgrading](upgrading.md) first. The image is the same one `compose.yaml` builds, with the same user, read-only root, and health check.
+`latest` always names the newest release; it never names a build of `main` between releases. With `pull_policy: always`, each `docker compose up -d` checks for a newer release and moves to it, so back up before you run it (see [Upgrading](upgrading.md#upgrade-the-published-image)): a newer release upgrades the database at its first start, and going back means restoring that backup. A restart by Docker, after a reboot or a crash, keeps the image you have.
+
+To choose when you upgrade, name a tag that moves less: `1.0` takes only the patch releases of 1.0, and `1.0.5` never moves. Put it in place of `latest`. The image is the same one `compose.yaml` builds, with the same user, read-only root, and health check.
 
 ### Verify the image
 

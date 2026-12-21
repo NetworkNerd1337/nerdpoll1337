@@ -45,6 +45,8 @@ When NerdPoll cannot start it logs `NerdPoll1337 could not start` with the reaso
 | `This database was changed by a newer NerdPoll (migration <n>; this version knows up to <m>) ...` | A newer NerdPoll has run on this data folder, and this one is older: a rollback, or an old image or checkout. Start the newer version again, or [roll back](upgrading.md#roll-back) by restoring the backup made before the upgrade. NerdPoll changed nothing. |
 | `The secret key must be 32 bytes.` | `NERDPOLL_SECRET_KEY` or `secret.key` is not 64 hex characters or base64 of 32 bytes. Check for a missing character or stray quotes. Do not generate a new key unless you accept losing stored secrets; see [The encryption key](data-and-backups.md#the-encryption-key). |
 
+Building the image with `docker compose up -d --build` stops with `the --mount option requires BuildKit` (after `buildx Docker CLI plugin not found: falling back to the classic builder`) when the `docker buildx` plugin is missing. Run the [published image](install.md#the-published-image) instead, which needs no build, or install the plugin: it comes with Docker Desktop, and on Ubuntu and Debian it is the `docker-buildx-plugin` package.
+
 Other things you may see at start:
 
 - `ExperimentalWarning: SQLite is an experimental feature`. It is Node's notice about the built-in `node:sqlite` module, not an error.
