@@ -1,4 +1,4 @@
-import { api, confirmAll, ensureUser, expect, signedIn, test } from "./lab.js";
+import { api, answerYes, ensureUser, expect, signedIn, test } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -94,15 +94,18 @@ test("M3 Source opens the imported file's text, for viewers too", async ({ page,
 });
 
 test("M4 Delete refuses a MIB another imports, and deletes it once nothing does", async ({ page }) => {
-  const asked = confirmAll(page);
+  const asked: string[] = [];
   await page.goto("/mibs");
   const rows = page.locator("section", { has: page.locator("h2", { hasText: "Imported MIBs" }) }).locator("tbody tr");
   await rows.filter({ hasText: "TINY-TEST-MIB.mib" }).getByRole("button", { name: "Delete" }).click();
+  asked.push(await answerYes(page));
   await expect(page.locator(".banner-error")).toContainText("CHILD-TEST-MIB");
   await expect(rows).toHaveCount(2);
   await rows.filter({ hasText: "CHILD-TEST-MIB.mib" }).getByRole("button", { name: "Delete" }).click();
+  asked.push(await answerYes(page));
   await expect(page.locator(".banner-ok")).toHaveText("Deleted CHILD-TEST-MIB.");
   await rows.filter({ hasText: "TINY-TEST-MIB.mib" }).getByRole("button", { name: "Delete" }).click();
+  asked.push(await answerYes(page));
   await expect(page.locator(".banner-ok")).toHaveText("Deleted TINY-TEST-MIB.");
   await expect(page.locator(".empty", { hasText: "No custom MIBs imported." })).toBeVisible();
   expect(asked).toEqual(["Delete TINY-TEST-MIB?", "Delete CHILD-TEST-MIB?", "Delete TINY-TEST-MIB?"]);

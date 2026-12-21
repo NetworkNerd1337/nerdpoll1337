@@ -1,7 +1,7 @@
 // Rules that hold on every page: loading and empty states, banners, busy
 // buttons, dialogs, destructive actions, and a clean console.
 import type { Page, Request } from "@playwright/test";
-import { api, ensureHqDevices, ensureUser, expect, signedIn, test, tokenAdmin, type Api } from "./lab.js";
+import { api, confirmDialog, ensureHqDevices, ensureUser, expect, signedIn, test, tokenAdmin, type Api } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -163,20 +163,21 @@ test("E3 a button that sends a request is disabled until it returns, so a double
   const mine = ((await client.get("/credentials")).body.items as { id: number; name: string }[]).filter((item) => item.name === "Double click");
   expect(mine).toHaveLength(1);
 
-  // A button that asks first. Reload first: clearing the banner above the
-  // table would move the rows under the second click.
+  // A button that asks first: a double click opens one question, whose
+  // dialog the second click does not close, and one yes deletes once. Reload
+  // first: clearing the banner above the table would move the rows under the
+  // second click.
   const deleted = await slowAndCount(page, "DELETE", /^\/api\/credentials\/\d+$/);
-  const asked: string[] = [];
-  page.on("dialog", (dialog) => {
-    asked.push(dialog.message());
-    void dialog.accept();
-  });
   await page.reload();
   const remove = page.locator("tr", { hasText: "Double click" }).getByRole("button", { name: "Delete" });
   await remove.dblclick();
+  const question = confirmDialog(page);
+  await expect(question).toHaveCount(1);
+  await expect(question.locator(".confirm-question")).toHaveText("Delete the credential Double click?");
+  await question.getByRole("button", { name: "Delete" }).click();
+  await expect(question).toHaveCount(0);
   await expect(page.locator(".banner-ok")).toHaveText("Deleted Double click.");
   expect(deleted).toHaveLength(1);
-  expect(asked).toEqual(["Delete the credential Double click?"]);
 
   // Scan now.
   const scans = await slowAndCount(page, "POST", /^\/api\/networks\/\d+\/scan$/);
@@ -233,7 +234,7 @@ test("E4 every dialog focuses its first field, keeps Tab inside, and closes on E
   await checkDialog(page, click(`/devices/${deviceId}`, "Edit role & site"), "Edit device");
 });
 
-test("E5 every destructive action asks first, says Delete, and dismissing it deletes nothing", async ({ page }) => {
+test("E5 every destructive action asks first in NerdPoll's own dialog, says Delete, and answering no deletes nothing", async ({ page }) => {
   const client = api(page.request);
   // Something to delete on each page that has deletes.
   const mib = await client.post("/mibs", { fileName: "E2E-TINY-MIB.mib", source: TINY_MIB });
@@ -241,17 +242,17 @@ test("E5 every destructive action asks first, says Delete, and dismissing it del
   if (!((await client.get("/nerdgram")).body.items as unknown[]).length) {
     expect((await client.post("/nerdgram", { name: "Spare NerdGram", baseUrl: "http://127.0.0.1:9", token: "placeholder-spare-token" })).status).toBe(201);
   }
-  const asked: string[] = [];
-  page.on("dialog", (dialog) => {
-    asked.push(dialog.message());
-    void dialog.dismiss();
-  });
   const deletes: string[] = [];
   page.on("request", (request) => {
     if (request.method() === "DELETE") deletes.push(new URL(request.url()).pathname);
   });
   const destructive = /delete|remove|erase|destroy|drop/i;
-  for (const path of ["/networks", "/credentials", "/mibs", "/settings", "/users", "/tokens", `/devices/${deviceId}`]) {
+  // Each page answers no a different way; the watch fixture fails the row if
+  // the browser's own confirm ever opens.
+  const ways = ["Cancel", "Escape", "✕"] as const;
+  const paths = ["/networks", "/credentials", "/mibs", "/settings", "/users", "/tokens", `/devices/${deviceId}`];
+  for (const [index, path] of paths.entries()) {
+    const way = ways[index % ways.length]!;
     await page.goto(path);
     await expect(page.locator("main h1")).toBeVisible();
     await page.waitForLoadState("networkidle");
@@ -259,10 +260,30 @@ test("E5 every destructive action asks first, says Delete, and dismissing it del
     expect(labels.length, `${path} has a Delete button`).toBeGreaterThan(0);
     expect(new Set(labels), `${path} destructive buttons`).toEqual(new Set(["Delete"]));
     const before = await page.locator("main tbody tr").count();
-    const count = asked.length;
     await page.locator("main").getByRole("button", { name: "Delete" }).first().click();
-    await expect.poll(() => asked.length, `${path} asks first`).toBe(count + 1);
-    expect(asked.at(-1), path).toMatch(/^Delete /);
+
+    // The question: titled Delete, worded "Delete …", red Delete beside Cancel, focus on Cancel.
+    const dialog = confirmDialog(page);
+    await expect(dialog, `${path} asks first`).toBeVisible();
+    await expect(dialog.locator("h2")).toHaveText("Delete");
+    await expect(dialog.locator(".confirm-question"), path).toHaveText(/^Delete /);
+    await expect(dialog).toHaveAttribute("aria-modal", "true");
+    const buttons = dialog.locator(".form-actions .btn");
+    await expect(buttons).toHaveText(["Cancel", "Delete"]);
+    await expect(buttons.last()).toHaveClass(/btn-danger/);
+    await expect(buttons.first(), `${path}: focus on Cancel`).toBeFocused();
+    for (let i = 0; i < 4; i += 1) {
+      await page.keyboard.press("Tab");
+      expect(await page.evaluate(() => !!document.activeElement?.closest("[role=alertdialog]")), `${path}: Tab ${i + 1}`).toBe(true);
+    }
+    // A click outside does not answer it.
+    await page.locator(".modal-backdrop").click({ position: { x: 5, y: 5 } });
+    await expect(dialog, `${path}: backdrop`).toBeVisible();
+
+    if (way === "Cancel") await buttons.first().click();
+    else if (way === "Escape") await page.keyboard.press("Escape");
+    else await dialog.locator(".modal-head").getByRole("button", { name: "Close" }).click();
+    await expect(dialog, `${path}: ${way}`).toHaveCount(0);
     await page.waitForTimeout(300);
     expect(await page.locator("main tbody tr").count(), `${path} rows`).toBe(before);
     await expect(page.locator(".banner-ok")).toHaveCount(0);

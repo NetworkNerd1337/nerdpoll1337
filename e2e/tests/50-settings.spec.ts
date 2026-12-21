@@ -1,4 +1,4 @@
-import { NERDGRAM_READONLY_TOKEN, NERDGRAM_TOKEN, NERDGRAM_URL, api, confirmAll, ensureHqDevices, expect, test } from "./lab.js";
+import { NERDGRAM_READONLY_TOKEN, NERDGRAM_TOKEN, NERDGRAM_URL, api, answerYes, ensureHqDevices, expect, test } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -81,10 +81,11 @@ test("G3 Sync now lists each network's result and path", async ({ page }) => {
 });
 
 test("G4 Delete on a connection asks first and says diagrams in NerdGram stay", async ({ page }) => {
-  const asked = confirmAll(page);
+  const asked: string[] = [];
   await page.goto("/settings");
   const card = connections(page);
   await card.locator("tbody tr", { hasText: "Read-only NerdGram" }).getByRole("button", { name: "Delete" }).click();
+  asked.push(await answerYes(page));
   await expect(card.locator(".banner-ok")).toHaveText("Deleted Read-only NerdGram.");
   expect(asked).toEqual(["Delete the connection Read-only NerdGram? Diagrams already in NerdGram stay."]);
   await expect(card.locator("tbody tr")).toHaveCount(1);

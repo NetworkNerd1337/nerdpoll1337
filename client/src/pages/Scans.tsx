@@ -185,7 +185,7 @@ export function ScanDetailPage() {
       <PageHead title={`Scan of ${run.networkName}`} lead={`Run ${run.id} · ${run.trigger === "schedule" ? "scheduled" : `started by ${run.requestedBy}`}`}>
         <StatusPill status={run.status} />
         {canControl && active ? (
-          <ConfirmButton label="Cancel scan" className="btn btn-danger" question={`Cancel this scan of ${run.networkName}? Devices it already found are kept.`} onConfirm={cancel} />
+          <ConfirmButton label="Cancel scan" cancelLabel="Keep scanning" className="btn btn-danger" question={`Cancel this scan of ${run.networkName}? Devices it already found are kept.`} onConfirm={cancel} />
         ) : null}
         {canControl && !active ? (
           <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void again()}>

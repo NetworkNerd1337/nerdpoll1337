@@ -1,4 +1,4 @@
-import { api, COMMUNITY, confirmAll, ensureNetwork, expect, test } from "./lab.js";
+import { api, COMMUNITY, answerYes, ensureNetwork, expect, test } from "./lab.js";
 
 /** Form controls in the open dialog that no label names. */
 async function unlabeled(page: import("@playwright/test").Page): Promise<string[]> {
@@ -78,15 +78,17 @@ test("K4 a credential a network uses cannot be deleted until no network uses it"
   const client = api(page.request);
   const spare = await client.post("/credentials", { kind: "snmp_v2c", name: "Spare v2c", secrets: { secret: "placeholder-spare" } });
   const networkId = await ensureNetwork(client, "Uses spare", { targets: "192.0.2.200", snmpCredentialIds: [spare.body.credential.id] });
-  const asked = confirmAll(page);
+  const asked: string[] = [];
   await page.goto("/credentials");
   await page.locator("tr", { hasText: "Spare v2c" }).getByRole("button", { name: "Delete" }).click();
+  asked.push(await answerYes(page));
   await expect(page.locator(".banner-error")).toHaveText("Remove this credential from Uses spare first.");
   expect(asked).toEqual(["Delete the credential Spare v2c?"]);
 
   expect((await client.del(`/networks/${networkId}`)).status).toBe(200);
   await page.reload();
   await page.locator("tr", { hasText: "Spare v2c" }).getByRole("button", { name: "Delete" }).click();
+  asked.push(await answerYes(page));
   await expect(page.locator(".banner-ok")).toHaveText("Deleted Spare v2c.");
   await expect(page.locator("tr", { hasText: "Spare v2c" })).toHaveCount(0);
 });

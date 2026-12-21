@@ -5,7 +5,7 @@
 // AWS prod reads us-east-1 and cannot read eu-west-1. The rows delete their
 // endpoints at the end, so later rows get no deliveries.
 import type { APIRequestContext, Page } from "@playwright/test";
-import { NERDGRAM_URL, api, confirmAll, ensureNetwork, expect, scan, test, type Api } from "./lab.js";
+import { NERDGRAM_URL, api, answerYes, ensureNetwork, expect, scan, test, type Api } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -146,7 +146,7 @@ test("O4 a scan's events reach the endpoint: AWS prod's unreadable region is a c
 });
 
 test("O5 Delete asks first and removes an endpoint with its log; the delivery log's days save with the scan settings", async ({ page }) => {
-  const asked = confirmAll(page);
+  const asked: string[] = [];
   await page.goto("/settings");
   const days = page.getByLabel("Webhook delivery log (days)");
   await expect(days).toHaveValue("30");
@@ -157,6 +157,7 @@ test("O5 Delete asks first and removes an endpoint with its log; the delivery lo
 
   for (const name of ["Lab failing", "Lab alerts"]) {
     await row(page, name).getByRole("button", { name: "Delete" }).click();
+    asked.push(await answerYes(page));
     await expect(card(page).locator(".banner-ok")).toHaveText(`Deleted ${name}.`);
     expect(asked.at(-1)).toBe(`Delete the webhook ${name} and its delivery log?`);
   }

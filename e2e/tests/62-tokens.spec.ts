@@ -4,7 +4,7 @@
 // leave the scan token in place for the Every page rows.
 import { request as playwrightRequest, type APIRequestContext } from "@playwright/test";
 import { BASE_URL } from "./ports.js";
-import { TOKEN_ADMIN, bearer, confirmAll, ensureHqDevices, expect, test, tokenAdmin, waitForRun } from "./lab.js";
+import { TOKEN_ADMIN, bearer, answerYes, ensureHqDevices, expect, test, tokenAdmin, waitForRun } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -122,9 +122,10 @@ test("K7 a scan token starts a scan, and the scan and audit log name the token",
 
 test("K8 Delete asks first, says Deleted, and the token stops working at once", async () => {
   const { page } = tara;
-  const asked = confirmAll(page);
+  const asked: string[] = [];
   await page.goto("/tokens");
   await page.locator("main tbody tr", { hasText: "Inventory export" }).getByRole("button", { name: "Delete" }).click();
+  asked.push(await answerYes(page));
   await expect(page.locator(".banner-ok")).toHaveText("Deleted Inventory export. It no longer works.");
   expect(asked).toEqual(["Delete the API token Inventory export? Scripts that use it stop working at once."]);
   await expect(page.locator("main tbody tr")).toHaveCount(1);

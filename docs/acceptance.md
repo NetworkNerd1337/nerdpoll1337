@@ -387,9 +387,9 @@ Bearer tokens for scripts: see [API tokens](api.md#api-tokens). The rows sign in
 | --- | --- | --- |
 | E1 | Every page shows `Loading …` while it loads, and an empty state when there is nothing. | — |
 | E2 | An error shows in a red banner near the top of the page, scrolled into view; a success shows in a green banner. | — |
-| E3 | Every button that sends a request is disabled until it returns, so a double click does one thing. | — |
+| E3 | Every button that sends a request is disabled until it returns, so a double click does one thing; a double click on **Delete** opens one question, and one yes deletes once. | — |
 | E4 | Every dialog puts focus in its first field, keeps Tab inside it, and closes on Escape, the backdrop, or ✕. | — |
-| E5 | Every destructive action asks first, and the button says **Delete**. Answering no deletes nothing. | — |
+| E5 | Every destructive action asks first, in NerdPoll's own dialog and never the browser's, and the button says **Delete**. The dialog repeats **Delete** on a red button beside **Cancel**, starts with focus on **Cancel**, keeps Tab inside, and ignores a click outside it. **Cancel**, Escape, or ✕ deletes nothing. No row of this list may open a browser `confirm`, `alert`, or `prompt`. | — |
 | E6 | The browser console shows no script errors on any page. The only network errors it logs are requests the server refused on purpose: `/api/auth/me` before sign-in, a wrong password, or a form the page answers with a message. | — |
 | E7 | Every API call the web app makes is to a route the server has. | `node scripts/check-routes.mjs` |
 

@@ -1,4 +1,4 @@
-import { api, confirmAll, ensureNetwork, ensureV2c, expect, scan, test, waitForRun } from "./lab.js";
+import { api, answerYes, ensureNetwork, ensureV2c, expect, scan, test, waitForRun } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -82,8 +82,9 @@ test("C4 Scan again starts a new run and opens it", async ({ page }) => {
 test("C3 Cancel scan asks first, then the run ends cancelled", async ({ page }) => {
   const runId = Number(page.url().split("/").pop()) || (await api(page.request).get("/scans")).body.items[0].id;
   await page.goto(`/scans/${runId}`);
-  const asked = confirmAll(page);
+  const asked: string[] = [];
   await page.getByRole("button", { name: "Cancel scan" }).click();
+  asked.push(await answerYes(page));
   await expect.poll(async () => (await api(page.request).get(`/scans/${runId}`)).body.run.status).toBe("cancelled");
   expect(asked).toEqual(["Cancel this scan of HQ? Devices it already found are kept."]);
   await expect(page.locator("main")).toContainText("cancelled");
@@ -134,9 +135,10 @@ test("C7 no page or answer shows a community, passphrase, or password", async ({
 });
 
 test("N4 Delete on a network asks first and keeps its devices without a network", async ({ page }) => {
-  const asked = confirmAll(page);
+  const asked: string[] = [];
   await page.goto("/networks");
   await page.locator("tr", { hasText: "Branch" }).getByRole("button", { name: "Delete" }).click();
+  asked.push(await answerYes(page));
   await expect(page.locator(".banner-ok")).toHaveText("Deleted Branch. Its devices stay in the inventory.");
   expect(asked).toEqual(["Delete the network Branch? Discovered devices stay in the inventory."]);
   const left = (await api(page.request).get("/devices?search=br-")).body.items as { networkId: number | null }[];

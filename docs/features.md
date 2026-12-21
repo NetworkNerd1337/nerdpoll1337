@@ -10,6 +10,7 @@ A tour of every screen in NerdPoll, what it shows, and who can use it.
 - [The menu](#the-menu)
   - [Appearance](#appearance)
   - [Small screens](#small-screens)
+  - [Questions before an action](#questions-before-an-action)
 - [Dashboard](#dashboard)
 - [Devices](#devices)
   - [Search, filters, and sorting](#search-filters-and-sorting)
@@ -70,6 +71,10 @@ At the bottom are your name and role, which open [your profile](#your-profile), 
 ### Small screens
 
 On a phone or a narrow window the menu folds into a **Menu** button at the top. It closes when you choose a page, tap outside it, or press Escape.
+
+### Questions before an action
+
+An action that deletes something or cannot be undone, such as **Delete**, **Reset password**, **Cancel scan**, or **Sign out other sessions**, asks first in NerdPoll's own dialog, in the current theme. The dialog says what will happen, and its confirm button repeats the action's name. Focus starts on **Cancel**, so pressing Enter alone does nothing. **Cancel**, Escape, or ✕ closes it without doing anything; a click outside it does not.
 
 ## Dashboard
 

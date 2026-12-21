@@ -4,7 +4,7 @@
 // the other end is an edge device; in the combined one both are real devices,
 // each drawn once. The lab's NerdGram keeps what it is sent (GET /lab/diagrams).
 import type { APIRequestContext, Page } from "@playwright/test";
-import { NERDGRAM_TOKEN, NERDGRAM_URL, api, confirmAll, expect, test } from "./lab.js";
+import { NERDGRAM_TOKEN, NERDGRAM_URL, api, answerYes, expect, test } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -126,8 +126,9 @@ test("G7 A combined diagram named like a network is refused, and turning it off 
   const saved = ((await client.get("/nerdgram")).body.items as { name: string; combined: unknown }[]).find((item) => item.name === CONNECTION);
   expect(saved?.combined).toBeNull();
   // Leave the settings as the files after this one expect: one connection.
-  const asked = confirmAll(page);
+  const asked: string[] = [];
   await row.getByRole("button", { name: "Delete" }).click();
+  asked.push(await answerYes(page));
   await expect(card.locator(".banner-ok")).toHaveText(`Deleted ${CONNECTION}.`);
   expect(asked).toHaveLength(1);
 });
