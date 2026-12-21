@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill, When, useBusy } from "../components/ui";
 import { FeedsCard } from "../components/FeedsCard";
+import { NetboxCard } from "../components/NetboxCard";
 import { WebhooksCard } from "../components/WebhooksCard";
 import { del, errorText, get, post, put } from "../lib/api";
 import type { Consumer, Network, Settings, SyncResult } from "../lib/types";
@@ -11,9 +12,10 @@ const VIEW_LABEL: Record<Consumer["view"], string> = { l2: "Layer 2 (links)", l3
 export function SettingsPage() {
   return (
     <>
-      <PageHead title="Settings & outputs" lead="Where NerdPoll sends what it discovers (NerdGram diagrams and HTTP feeds), who it tells about changes, and how scans behave." />
+      <PageHead title="Settings & outputs" lead="Where NerdPoll sends what it discovers (NerdGram diagrams, HTTP feeds, and NetBox), who it tells about changes, and how scans behave." />
       <ConsumersCard />
       <FeedsCard />
+      <NetboxCard />
       <WebhooksCard />
       <AppSettingsCard />
     </>

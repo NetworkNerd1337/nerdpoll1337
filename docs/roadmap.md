@@ -72,7 +72,7 @@ Discovery and output are separate in NerdPoll, so none of the steps below change
 3. **Settings & outputs** (built, #74): the menu, the settings page, the dashboard's **Outputs** card, and the stale-device option are named for every output, not only NerdGram, and a network's **Leave stale devices out of outputs** applies to HTTP feeds too. NerdGram stays first on the page. See [Settings and outputs](features.md#settings-and-outputs).
 4. **Ready-made outputs** (#75), each its own pull request:
    - Prometheus HTTP service discovery (built), so `snmp_exporter` polls what NerdPoll found. See [Prometheus](integrations.md#prometheus);
-   - NetBox: devices, interfaces, addresses, cables, and VLANs. NerdPoll changes only the objects it created, and nothing is deleted unless you ask;
+   - NetBox (built): devices, interfaces, addresses, cables, and VLANs. NerdPoll changes only the objects it created, and nothing is deleted unless you ask. See [NetBox](integrations.md#netbox);
    - Ansible dynamic inventory.
 5. **Map** (#76): a view-only drawing of one or more networks in NerdPoll itself. Inferred links are dashed, a click opens a device, and the drawing downloads as SVG. Editing diagrams stays NerdGram's job.
 

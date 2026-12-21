@@ -12,6 +12,12 @@ import type { NetworkState } from "./changes.js";
 import { linkKey, linkText } from "./changes.js";
 import { addressesOf, deriveLinks, type DerivedLink, type HybridLinkData } from "./links.js";
 
+/**
+ * The id a new device gets: above every device there is and every device ever
+ * deleted (id_high_water, kept by a trigger), so an id is never used twice.
+ */
+const NEXT_DEVICE_ID = `(SELECT MAX(COALESCE((SELECT MAX(id) FROM devices), 0), COALESCE((SELECT value FROM id_high_water WHERE name = 'devices'), 0)) + 1)`;
+
 export type DeviceRow = {
   id: number;
   network_id: number | null;
@@ -410,10 +416,10 @@ export class DeviceStore {
         );
       } else {
         id = this.db.run(
-          `INSERT INTO devices (network_id, management_ip, hostname, sys_name, sys_descr, sys_object_id, sys_object_name, sys_location,
+          `INSERT INTO devices (id, network_id, management_ip, hostname, sys_name, sys_descr, sys_object_id, sys_object_name, sys_location,
              sys_contact, uptime_seconds, vendor, platform, os_version, model, serial, snmp_credential_id, snmp_version,
              ssh_credential_id, last_seen_at, last_polled_at, last_scan_run_id, polled_via, role, site, ssh_host_key, first_seen_at, status)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'up')`,
+           VALUES (${NEXT_DEVICE_ID}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'up')`,
           [...values, context.identity.role, context.site, context.sshHostKey, now] as never[],
         ).lastInsertRowid;
       }
@@ -521,9 +527,9 @@ export class DeviceStore {
           );
         } else {
           id = this.db.run(
-            `INSERT INTO devices (network_id, management_ip, sys_name, sys_descr, vendor, platform, model, last_seen_at, last_polled_at,
+            `INSERT INTO devices (id, network_id, management_ip, sys_name, sys_descr, vendor, platform, model, last_seen_at, last_polled_at,
                last_scan_run_id, polled_via, cloud_account, cloud_region, cloud_details, role, site, cloud_resource_id, first_seen_at, status)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'up')`,
+             VALUES (${NEXT_DEVICE_ID}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'up')`,
             [...values, resource.role, context.site || resource.region, resource.resourceId, now] as never[],
           ).lastInsertRowid;
           added += 1;
@@ -713,7 +719,18 @@ export class DeviceStore {
               ])
               .map((row) => row.id)
           : [];
-      for (const id of removed) this.db.run("DELETE FROM devices WHERE id = ?", [id]);
+      const at = new Date(now).toISOString();
+      for (const id of removed) {
+        // Kept so a NetBox output (#75) can tell a device Remove after took out from one removed another way.
+        const row = this.byId(id);
+        this.db.run("INSERT OR REPLACE INTO aged_out_devices (device_id, network_id, name, removed_at) VALUES (?, ?, ?, ?)", [
+          id,
+          networkId,
+          row ? row.sys_name || row.management_ip : "",
+          at,
+        ]);
+        this.db.run("DELETE FROM devices WHERE id = ?", [id]);
+      }
       const stale =
         staleDays > 0
           ? this.db
@@ -723,10 +740,19 @@ export class DeviceStore {
               )
               .map((row) => row.id)
           : [];
-      const at = new Date(now).toISOString();
       for (const id of stale) this.db.run("UPDATE devices SET stale_since = ? WHERE id = ?", [at, id]);
       return { removed, stale };
     });
+  }
+
+  /** Whether a network's Remove after timer removed this device (#40), not a person or a deleted network. */
+  agedOut(id: number): boolean {
+    return this.db.get("SELECT device_id FROM aged_out_devices WHERE device_id = ?", [id]) !== undefined;
+  }
+
+  /** Forget aged-out devices removed more than `days` ago, with the change history. */
+  pruneAgedOut(days: number, now = Date.now()): number {
+    return Number(this.db.run("DELETE FROM aged_out_devices WHERE removed_at < ?", [new Date(now - days * 86_400_000).toISOString()]).changes);
   }
 
   /**

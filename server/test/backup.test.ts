@@ -208,16 +208,17 @@ describe("verify-backup", () => {
   it("applies the migrations an older backup still needs, on its own copy", async () => {
     const { t, file } = await made();
     const older = variant(t, file, "older.db", (db) => {
-      // Undo migrations 20 (HTTP feeds), 19 (the combined diagram's columns), and 18 (the key check), as a backup made before them has it.
+      // Undo migrations 21 (NetBox outputs), 20 (HTTP feeds), 19 (the combined diagram's columns), and 18 (the key check), as a backup made before them has it.
+      db.exec("DROP TRIGGER devices_id_high_water; DROP TABLE id_high_water; DROP TABLE aged_out_devices; DROP TABLE netbox_connections");
       db.exec("DROP TABLE feed_deliveries; DROP TABLE feeds");
       db.exec("ALTER TABLE consumers DROP COLUMN combined_name; ALTER TABLE consumers DROP COLUMN combined_network_ids");
-      db.exec(`DROP TABLE key_material; DROP TABLE server_presence; DELETE FROM schema_migrations WHERE id >= ${LATEST - 2}`);
+      db.exec(`DROP TABLE key_material; DROP TABLE server_presence; DELETE FROM schema_migrations WHERE id >= ${LATEST - 3}`);
     });
-    expect(LATEST).toBe(20);
+    expect(LATEST).toBe(21);
     const before = sha256(older);
     const result = await verify(t, older);
     expect(result.code, result.text()).toBe(0);
-    expect(result.lines[2]).toBe(`Schema: migration ${LATEST - 3}, from an older NerdPoll. The 3 newer migrations NerdPoll applies when it starts on it apply cleanly.`);
+    expect(result.lines[2]).toBe(`Schema: migration ${LATEST - 4}, from an older NerdPoll. The 4 newer migrations NerdPoll applies when it starts on it apply cleanly.`);
     // With no key check, every secret is tried.
     expect(result.lines[3]).toMatch(/^Secrets: \d+ stored secrets decrypt with the current key\.$/);
     expect(sha256(older)).toBe(before);

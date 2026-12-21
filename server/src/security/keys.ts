@@ -45,6 +45,7 @@ export const SECRET_COLUMNS: readonly SecretColumn[] = [
   { table: "webhooks", column: "secret_enc", key: "id", context: (id) => `webhooks:${id}:secret` },
   { table: "feeds", column: "url_enc", key: "id", context: (id) => `feeds:${id}:url` },
   { table: "feeds", column: "secret_enc", key: "id", context: (id) => `feeds:${id}:secret` },
+  { table: "netbox_connections", column: "token_enc", key: "id", context: (id) => `netbox_connections:${id}:token` },
   { table: "key_material", column: "value_enc", key: "name", context: (name) => `key_material:${name}` },
 ];
 

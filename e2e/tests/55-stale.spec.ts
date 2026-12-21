@@ -47,7 +47,7 @@ test("Y1 the network form sets Stale after and Remove after, warns before remova
   await stale.check();
   await expect(modal.getByLabel("Stale after (days)")).toHaveValue("30");
   await expect(modal.locator("fieldset", { hasText: "Stale devices" })).toContainText(
-    "NerdGram diagrams and HTTP feeds then leave out stale devices, their links, and the hybrid links that end on one. The topology export leaves them out only when a script asks for it.",
+    "NerdGram diagrams and HTTP feeds then leave out stale devices, their links, and the hybrid links that end on one, and a NetBox sync leaves them as NetBox has them. The topology export leaves them out only when a script asks for it.",
   );
   await remove.check();
   await expect(modal.getByLabel("Remove after (days)")).toHaveValue("90");

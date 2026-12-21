@@ -74,7 +74,7 @@ export type NetworkInput = {
   staleAfterDays: number;
   /** Days without an answer before a device is removed. 0: off. */
   removeAfterDays: number;
-  /** Leave stale devices out of outputs: NerdGram diagrams and HTTP feeds. */
+  /** Leave stale devices out of outputs: NerdGram diagrams and HTTP feeds; a NetBox sync leaves them as they are. */
   omitStale: boolean;
   snmpPort: number;
   snmpTimeoutMs: number;
@@ -347,6 +347,44 @@ export type Feed = {
   updatedAt: string;
 };
 
+/** A NetBox output (#75). The API shows NetBox's address but never the token. */
+export type NetboxConnection = {
+  id: number;
+  name: string;
+  baseUrl: string;
+  hasToken: boolean;
+  allowHttp: boolean;
+  enabled: boolean;
+  syncAfterScans: boolean;
+  allNetworks: boolean;
+  networkIds: number[];
+  /** Delete a device from NetBox when its network's Remove after removes it from NerdPoll. */
+  deleteRemoved: boolean;
+  netboxVersion: string;
+  lastSyncAt: string | null;
+  lastSyncStatus: "" | "ok" | "partial" | "failed";
+  lastSyncMessage: string;
+  lastSyncCounts: NetboxCounts | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type NetboxCounts = { created: number; changed: number; unchanged: number; conflicts: number; deleted: number; left: number; errors: number };
+
+export type NetboxAction = "create" | "change" | "conflict" | "delete" | "leave" | "error";
+
+/** What a NetBox sync did, or a dry run would do. */
+export type NetboxReport = {
+  dryRun: boolean;
+  status: "ok" | "partial" | "failed";
+  message: string;
+  version: string;
+  counts: NetboxCounts;
+  lines: { action: NetboxAction; object: string; name: string; detail: string }[];
+  moreLines: number;
+  connection: NetboxConnection;
+};
+
 export type FeedDelivery = {
   id: number;
   kind: "scan" | "manual" | "test";
@@ -386,6 +424,7 @@ export type Dashboard = {
   credentials: number;
   consumers: { id: number; name: string; enabled: boolean; lastSyncAt: string | null; lastSyncStatus: string }[];
   feeds: { id: number; name: string; enabled: boolean; lastDeliveryAt: string | null; lastDeliveryStatus: string }[];
+  netbox: { id: number; name: string; enabled: boolean; lastSyncAt: string | null; lastSyncStatus: string }[];
 };
 
 export type Session = { current: boolean; createdAt: string; lastSeenAt: string; expiresAt: string; ip: string; userAgent: string };

@@ -56,7 +56,7 @@ The menu on the left has two groups.
 | **Changes** | What each scan found had changed | Everyone |
 | **Credentials** | SNMP and SSH credential sets | Everyone. Viewers see names and kinds only. |
 | **MIBs & vendors** | OID lookup, loaded MIBs, MIB import, vendor identification | Everyone |
-| **Settings & outputs** | NerdGram connections, HTTP feeds, webhooks, and scan settings | Administrators |
+| **Settings & outputs** | NerdGram connections, HTTP feeds, NetBox, webhooks, and scan settings | Administrators |
 | **Users** | User accounts | Administrators |
 | **API tokens** | Tokens that let scripts call the API | Administrators |
 | **Audit log** | Who did what | Administrators |
@@ -156,7 +156,7 @@ Administrators can also:
 
 A network's **Kind** is **Devices (SNMP and SSH)**, **AWS account**, **Azure subscriptions**, or **GCP projects**, and cannot change once saved. An AWS network asks for an **AWS credential**, the **Regions** to read, and whether to **Include EC2 instances**, instead of targets; see [Add an AWS network](cloud.md#3-add-an-aws-network). An Azure network asks for an **Azure credential**, optional **Subscriptions** (empty reads every subscription the credential can read), and whether to **Include virtual machines**; see [Add an Azure network](cloud.md#azure-3-add-an-azure-network). A GCP network asks for a **GCP credential**, the **Projects** to read, and whether to **Include VM instances**; see [Add a GCP network](cloud.md#gcp-3-add-a-gcp-network). The rest of this section is about networks of devices.
 
-The network form has the targets, the credentials to try, SNMP timing, SSH neighbor collection and SSH discovery, neighbor crawling, the schedule, and **Stale devices**: **Stale after (days)**, **Remove after (days)** (with a warning, since a scan then deletes devices), and **Leave stale devices out of outputs** (NerdGram diagrams and HTTP feeds). Stale devices is on every kind of network; see [Stale devices](discovery.md#stale-devices). As you type targets, it shows how many addresses they add up to.
+The network form has the targets, the credentials to try, SNMP timing, SSH neighbor collection and SSH discovery, neighbor crawling, the schedule, and **Stale devices**: **Stale after (days)**, **Remove after (days)** (with a warning, since a scan then deletes devices), and **Leave stale devices out of outputs** (NerdGram diagrams and HTTP feeds; a NetBox sync leaves them as NetBox has them). Stale devices is on every kind of network; see [Stale devices](discovery.md#stale-devices). As you type targets, it shows how many addresses they add up to.
 
 ![The network form: name, site, description, targets, exclusions, and the SNMP credentials to try.](images/network-form.png)
 
@@ -234,7 +234,7 @@ See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-
 
 ## Settings and outputs
 
-**Settings & outputs** is for administrators. It lists where NerdPoll sends what it discovers, then who it tells about changes, then how scans behave, in four cards. The address stays `/settings`.
+**Settings & outputs** is for administrators. It lists where NerdPoll sends what it discovers, then who it tells about changes, then how scans behave, in five cards. The address stays `/settings`.
 
 ![The Settings page: a NerdGram connection with Test, Sync now, Edit, and Delete, then the HTTP feeds card with two signed feeds, one sent after each scan and one only with Send now.](images/settings.png)
 
@@ -261,6 +261,16 @@ The fields are in [Sending diagrams to NerdGram](nerdgram.md#2-add-the-connectio
 ![The Add feed form: name, address, signing secret, networks, and the switches.](images/feed-form.png)
 
 See [Push the topology after each scan](integrations.md#push-the-topology-after-each-scan) for the fields, the body, signatures, and retries.
+
+**NetBox**: NetBox instances NerdPoll keeps up to date with devices, interfaces, IP addresses, VLANs, and cables from CDP and LLDP.
+
+- **Add NetBox**, then **Sync now**, **Dry run**, **Test**, **Edit**, and **Delete** on each connection. **Delete** asks first; nothing in NetBox is changed.
+- Each row shows NetBox's address and version, whether it syncs after each scan or only with **Sync now**, its networks, and its last sync with its result. Pills show when it is **Off**, **Deletes removed devices**, or uses **Plain HTTP**.
+- **Dry run** and **Sync now** open a report: the totals, then a line for each object created, changed, deleted, left in NetBox, in conflict, or refused by NetBox.
+
+![A NetBox dry run: the totals, then a line for each object a sync would create, with its kind, name, and detail.](images/netbox-dry-run.png)
+
+See [NetBox](integrations.md#netbox) for the token, what NerdPoll writes and never touches, and conflicts.
 
 **Webhooks**: who NerdPoll tells about changes.
 
@@ -338,7 +348,7 @@ Open **Profile** from your name at the bottom of the menu.
 | MIBs: lookup and browse | Yes | Yes |
 | MIBs: import and delete | Yes | No |
 | Add, change, or delete networks, credentials, devices | Yes | No |
-| Settings and outputs (NerdGram connections, HTTP feeds, webhooks), users, API tokens, audit log | Yes | No |
+| Settings and outputs (NerdGram connections, HTTP feeds, NetBox, webhooks), users, API tokens, audit log | Yes | No |
 | Own profile, password, and two-factor sign-in | Yes | Yes |
 
 The server enforces every rule in this table. The menu only hides what a role cannot use.

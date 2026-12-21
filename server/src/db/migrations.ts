@@ -724,4 +724,58 @@ CREATE INDEX feed_deliveries_due ON feed_deliveries (status, next_attempt_at);
 CREATE INDEX feed_deliveries_created ON feed_deliveries (created_at);
 `,
   },
+  {
+    id: 21,
+    name: "NetBox outputs",
+    sql: `
+-- NetBox outputs (#75): NerdPoll creates and updates NetBox objects through NetBox's REST API.
+-- The API token is a SecretBox value; base_url is the NetBox address, which holds no secret.
+-- all_networks: every network, including ones added later; otherwise network_ids, a JSON array.
+-- delete_removed: delete a NetBox device NerdPoll created once a network's Remove after removed
+-- the device in NerdPoll. Off by default. last_sync_counts: what the last sync did, a JSON object.
+CREATE TABLE netbox_connections (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  base_url TEXT NOT NULL,
+  token_enc TEXT,
+  allow_http INTEGER NOT NULL DEFAULT 0,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  sync_after_scans INTEGER NOT NULL DEFAULT 1,
+  all_networks INTEGER NOT NULL DEFAULT 1,
+  network_ids TEXT NOT NULL DEFAULT '[]',
+  delete_removed INTEGER NOT NULL DEFAULT 0,
+  netbox_version TEXT NOT NULL DEFAULT '',
+  last_sync_at TEXT,
+  last_sync_status TEXT NOT NULL DEFAULT '',
+  last_sync_message TEXT NOT NULL DEFAULT '',
+  last_sync_counts TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX netbox_connections_name ON netbox_connections (name COLLATE NOCASE);
+-- Devices a network's Remove after timer removed (#40), so a NetBox output can tell them from
+-- devices removed any other way. device_id is not a reference: the device is gone.
+CREATE TABLE aged_out_devices (
+  device_id INTEGER PRIMARY KEY,
+  network_id INTEGER,
+  name TEXT NOT NULL DEFAULT '',
+  removed_at TEXT NOT NULL
+);
+CREATE INDEX aged_out_devices_removed ON aged_out_devices (removed_at);
+-- A device id is never used twice. devices.id is a plain INTEGER PRIMARY KEY, so SQLite would give
+-- the next device the id of the newest one deleted; an app that keeps device ids, such as a NetBox
+-- output's custom field, would then take one device for another. The trigger keeps the highest id
+-- ever deleted, and DeviceStore gives each new device an id above it.
+CREATE TABLE id_high_water (
+  name TEXT PRIMARY KEY,
+  value INTEGER NOT NULL
+);
+INSERT INTO id_high_water (name, value) VALUES ('devices', COALESCE((SELECT MAX(id) FROM devices), 0));
+CREATE TRIGGER devices_id_high_water AFTER DELETE ON devices
+BEGIN
+  INSERT INTO id_high_water (name, value) VALUES ('devices', OLD.id)
+    ON CONFLICT (name) DO UPDATE SET value = MAX(value, excluded.value);
+END;
+`,
+  },
 ];

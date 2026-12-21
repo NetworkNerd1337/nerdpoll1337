@@ -79,7 +79,7 @@ test("D1 an empty dashboard says what to do first, and that no output is set up 
   await expect(main).toContainText("Nothing discovered yet.");
   const outputs = main.locator("section", { has: page.locator("h2", { hasText: "Outputs" }) });
   await expect(outputs.locator("p")).toHaveText(
-    "No output yet. Add a NerdGram connection to draw each network as a diagram, or an HTTP feed to send each network's topology to another app, under Settings & outputs.",
+    "No output yet. Add a NerdGram connection to draw each network as a diagram, an HTTP feed to send each network's topology to another app, or a NetBox to keep its inventory, under Settings & outputs.",
   );
   await outputs.getByRole("link", { name: "Settings & outputs" }).click();
   await expect(page.locator("h1")).toHaveText("Settings & outputs");

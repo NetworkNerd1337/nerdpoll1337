@@ -384,6 +384,7 @@ export async function makeTestApp(
       await ctx.feeds.idle();
       ctx.webhooks.stop();
       await ctx.webhooks.idle();
+      await ctx.netbox.idle();
       db.close();
       rmSync(dataDir, { recursive: true, force: true });
     },

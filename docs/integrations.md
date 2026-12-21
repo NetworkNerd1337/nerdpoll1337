@@ -24,6 +24,14 @@ NerdGram is the first app NerdPoll feeds, and [its own page](nerdgram.md) covers
   - [What the list holds](#what-the-list-holds)
   - [Set up Prometheus](#set-up-prometheus)
   - [Check it by hand](#check-it-by-hand)
+- [NetBox](#netbox)
+  - [Make a token in NetBox](#make-a-token-in-netbox)
+  - [Add the connection](#add-the-connection)
+  - [What NerdPoll writes](#what-nerdpoll-writes)
+  - [What is never touched](#what-is-never-touched)
+  - [Dry run](#dry-run)
+  - [Conflicts](#conflicts)
+  - [Troubleshooting](#troubleshooting)
 - [Coming next](#coming-next)
 - [See also](#see-also)
 
@@ -38,9 +46,10 @@ NerdGram is the first app NerdPoll feeds, and [its own page](nerdgram.md) covers
 | To be told when a device or link changes, or a scan fails | Webhooks to Slack, Microsoft Teams, or your own endpoint | [Webhooks](webhooks.md) |
 | To start a scan from a script or a scheduler | `POST /api/networks/:id/scan` with a scan token | [HTTP API](api.md#examples) |
 | Prometheus and snmp_exporter to poll every device NerdPoll found | Prometheus HTTP service discovery | [Prometheus](#prometheus) |
+| NetBox kept up to date with devices, interfaces, addresses, VLANs, and cables | A NetBox output | [NetBox](#netbox) |
 | To watch NerdPoll itself | Prometheus metrics | [Monitoring](monitoring.md) |
 
-Each way to read takes an [API token](api.md#api-tokens); reading needs only a **Viewer** token. Webhooks and HTTP feeds are set up by an administrator and need no token: NerdPoll sends to them.
+Each way to read takes an [API token](api.md#api-tokens); reading needs only a **Viewer** token. Webhooks, HTTP feeds, and NetBox outputs are set up by an administrator and need no NerdPoll token: NerdPoll sends to them.
 
 ## Read the topology
 
@@ -374,9 +383,107 @@ Prometheus reads the whole list at every refresh. NerdPoll builds it from what i
 curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" 'https://nerdpoll.example.com/api/integrations/prometheus?networkId=3'
 ```
 
+## NetBox
+
+NerdPoll can keep a [NetBox](https://netboxlabs.com/docs/netbox/) up to date with what it discovers. After each scan, or when you choose **Sync now**, it creates and updates devices, interfaces, IP addresses, VLANs, and cables in NetBox through NetBox's REST API. It changes only the objects it created, and deletes nothing unless you turn that on.
+
+NerdPoll works with **NetBox 4.0 or later**. It was built against NetBox's REST API from 4.0 to 4.7, where every field it writes has stayed the same. **Test** reads NetBox's version and refuses a NetBox older than 4.0, which named the device role field differently.
+
+### Make a token in NetBox
+
+NerdPoll uses a NetBox API token. Give it a NetBox user of its own, so you can see what NerdPoll changed and take its access away on its own.
+
+1. In NetBox, as an administrator, open **Admin**, then **Authentication**, then **Users**, and add a user named `nerdpoll`.
+2. Under **Admin**, then **Authentication**, then **Permissions**, add a permission for that user with these object types and actions:
+
+   | Object types | Actions | Why |
+   | --- | --- | --- |
+   | DCIM › Site, Manufacturer, Device type, Device role, Platform | View, Add | Found by slug, made when missing, never changed. |
+   | Extras › Tag, Custom field | View, Add | The tag `nerdpoll` and the custom field `nerdpoll_device_id`, made on the first sync. |
+   | DCIM › Device, Interface | View, Add, Change | NerdPoll's devices and their interfaces. |
+   | IPAM › IP address, VLAN | View, Add, Change | Addresses on NerdPoll's interfaces, and the VLANs they carry. |
+   | DCIM › Cable | View, Add | Cables from CDP and LLDP. |
+   | DCIM › Device | Delete | Only if you turn on **Delete removed devices**. |
+
+   NetBox's own permissions cannot say "only objects tagged `nerdpoll`" for an add, so NerdPoll's own rules, below, are what keep it to its objects. If you would rather make the tag and the custom field yourself, leave out the second row: make a tag with slug `nerdpoll`, and an integer custom field named `nerdpoll_device_id` on **DCIM › Device**.
+3. Under **Admin**, then **Authentication**, then **API tokens**, add a token for `nerdpoll` with **Write enabled** ticked. NetBox 4.5 and later make v2 tokens, which start `nbt_`; NerdPoll sends those as `Bearer`, and older tokens as `Token`.
+
+A token cannot do more than its user. A token without **Write enabled**, or a user without a permission, gets `403` from NetBox, and NerdPoll says which call was refused.
+
+### Add the connection
+
+1. Open **Settings & outputs** and choose **Add NetBox** in the **NetBox** card.
+2. Enter a **Name**, the **NetBox address** you open NetBox at, such as `https://netbox.example.com` (with or without `/api` at the end), and the **API token**. NerdPoll encrypts the token and never shows it again; **Edit** keeps it unless you enter a new one.
+3. Choose the **Networks** it syncs: every network, including ones added later (the default), or only the ones you tick.
+4. Leave **Sync after scans** on to sync after each completed scan of one of those networks, or turn it off to sync only with **Sync now**.
+5. Leave **Delete removed devices** off unless you want NerdPoll to delete devices from NetBox. See [What is never touched](#what-is-never-touched).
+6. **Allow plain HTTP for this connection** only for a NetBox on a network you control: over `http://` the token crosses the network unencrypted.
+7. Choose **Save connection**, then **Test**, then **Dry run**.
+
+**Test** reads NetBox's version and one device with the token, and writes nothing. It says, for example, `Connected to NetBox 4.7.7. The token can read devices. Run a dry run to see what a sync would write.` A read-only token passes **Test**; a sync with it is refused at its first write.
+
+### What NerdPoll writes
+
+Each sync looks at every device NerdPoll read over SNMP or SSH in the connection's networks, as one inventory, so a cable between two networks is found too. Cloud resources are not synced. Every object NerdPoll creates carries the tag `nerdpoll`, and each device carries its NerdPoll device ID in the custom field `nerdpoll_device_id`; that is how NerdPoll finds its devices again after a rename. NerdPoll never uses a device ID twice, even after the device is deleted, so an ID in NetBox always means the same device.
+
+| NetBox object | From NerdPoll | Found by | Kept in step |
+| --- | --- | --- | --- |
+| Site | The device's site, else its network's **Site**, else its network's name | Slug | Never changed. |
+| Manufacturer | The device's vendor, or `Unknown` | Slug | Never changed. |
+| Device type | The device's model (or platform), under its manufacturer | Slug, within the manufacturer | Never changed. |
+| Device role | The device's role, or `Network device` | Slug | Never changed. |
+| Platform | The device's platform, when known | Slug | Never changed. |
+| Device | Name, site, role, device type, platform, serial number; status `active` when created | `nerdpoll_device_id` | Name, serial number, device type, and platform. Site and role only when NerdPoll has its own value for them, so a site or role you set in NetBox stays. |
+| Interface | Every interface: name, enabled or disabled, description, its port-channel, and its VLAN mode with its untagged and tagged VLANs. Type from its name and speed: `lag` for a port-channel, `virtual` for a VLAN, loopback, or tunnel interface, else by speed, or `other`. | Name, on the device | All but the type, which you can refine in NetBox. |
+| IP address | Each interface address, with its prefix length. Link-local IPv6 addresses are left out. The management address becomes the device's primary IPv4 or IPv6 address. | The address, with its mask, in the global table | Its interface stays as NerdPoll found it. |
+| VLAN | Each VLAN a switch reports: ID and name, at the device's site | Site and VLAN ID | Name. |
+| Cable | One per CDP or LLDP neighbor between two of NerdPoll's devices; one per member port of a port-channel, never on the port-channel itself; status `connected` | Its two ends | Never changed. |
+
+Links that NerdPoll only infers (from subnets, routing peers, or the cloud) never become cables. Neither does a neighbor NerdPoll has not polled.
+
+### What is never touched
+
+- An object NerdPoll did not create. A device, interface, address, or VLAN without the tag `nerdpoll` is read and left as it is; NerdPoll uses an existing site, manufacturer, device type, role, or platform as it is, and never changes one.
+- Fields NerdPoll does not map, on its own objects too: a device's rack, position, tenant, comments, asset tag, config context, and custom fields other than `nerdpoll_device_id`; an interface's type once created, its MTU, and MAC address.
+- Anything outside DCIM and IPAM's devices, interfaces, IP addresses, VLANs, and cables: prefixes, aggregates, circuits, power, virtualization, and so on.
+- Deletions. NerdPoll deletes nothing, with one exception: when **Delete removed devices** is on and a network's [**Remove after**](discovery.md#stale-devices) removed a device from NerdPoll, the next sync deletes that device from NetBox. NetBox then deletes its interfaces, their IP addresses, and its cables with it. A device an administrator deleted from NerdPoll, or one whose network was deleted, is left in NetBox, as is every device while the option is off. The dry run lists each as **Leave** with the reason.
+- A stale device in a network that has **Leave stale devices out of outputs** on: a sync leaves it as NetBox has it.
+
+### Dry run
+
+**Dry run** shows what a sync would do, and writes nothing. It opens a report: totals for create, change, unchanged, conflicts, delete, leave, and refused, then up to 500 lines, each with its action, the kind of object, its name, and what would change. Unchanged objects are counted, not listed. Run one after adding a connection, after changing its networks, and before turning on **Delete removed devices**.
+
+A sync opens the same report for what it did, and the row keeps its last result: **ok**, **partial** (NetBox refused some writes; the rest were made), or **failed** (NetBox could not be reached, or refused the token).
+
+### Conflicts
+
+NerdPoll stops rather than take over an object it did not create. Each conflict is a line in the report, and the sync goes on with everything else:
+
+| Line | What it means | What to do |
+| --- | --- | --- |
+| `NetBox already has a device named <name> at <site> that NerdPoll did not create. Left alone.` | A device of that name, in any case, is at that site. NetBox allows one name per site. | Delete or rename the other device, or add the tag `nerdpoll` and set `nerdpoll_device_id` to the NerdPoll device ID (in the address of its page in NerdPoll) to hand it to NerdPoll. |
+| `This interface was not created by NerdPoll. Left alone, with no addresses or cables from NerdPoll.` | NerdPoll's device has an interface of that name without the tag, often made by NetBox from the device type's interface templates. | Use a device type without interface templates for NerdPoll's devices, or let NerdPoll make its own, or tag the interfaces `nerdpoll`. |
+| `NetBox already has this address on another interface, or on none. Left alone.` | NetBox keeps one copy of each address in the global table, and someone already has it. | Delete the other copy, or assign it to NerdPoll's interface. |
+| `One end already has another cable in NetBox. Left alone.` | One of the two ports already has a cable. | If the cable is wrong, delete it in NetBox. |
+
+### Troubleshooting
+
+| What you see | Why | What to do |
+| --- | --- | --- |
+| `NetBox answered 403 to GET /api/status/: Invalid v1 token. …` | NetBox does not know the token, or it expired. | Enter the token again in **Edit**. |
+| `NetBox answered 403 to POST /api/…: You do not have permission to perform this action. …` | The token is not write enabled, or its user lacks a permission. | Tick **Write enabled** on the token, and check the permission table above. |
+| `NetBox <version> is older than NerdPoll supports. Use NetBox 4.0 or later.` | NetBox 3.x. | Upgrade NetBox. |
+| `Could not reach NetBox at <address>: …` | Wrong address, NetBox down, a firewall, or a certificate NerdPoll does not trust. | Open the address from the machine NerdPoll runs on. For a private CA, start NerdPoll with `NODE_EXTRA_CA_CERTS` set to the CA certificate's path (in Docker, mount the file into the container too). |
+| `NetBox answered 404 to /api/…. Check the address: it should be NetBox's own, without /api.` | The address is not NetBox's, or points at a path NetBox does not serve. | Use the address NetBox's web interface opens at. |
+| `url: Use an https:// address, or turn on Allow plain HTTP for this connection.` | An `http://` address. | Use `https://`, or allow plain HTTP for a NetBox on a network you control. |
+| `The stored token cannot be read with this encryption key. Enter it again in Edit.` | NerdPoll runs with another encryption key than the one the token was saved with. | Enter the token again, or start NerdPoll with its old key. |
+| `This NetBox connection is turned off.` | **Sync now** on a connection that is off. | Tick **Enabled** in **Edit**; **Dry run** works either way. |
+
+Each sync, and each change to a connection, is in the audit log, with the address and never the token.
+
 ## Coming next
 
-The [roadmap](roadmap.md#next-nerdpoll-on-its-own-and-with-other-tools) has the plan: outputs for NetBox and Ansible (#75), and a map in NerdPoll itself (#76). Each will get its own section here.
+The [roadmap](roadmap.md#next-nerdpoll-on-its-own-and-with-other-tools) has the plan: an Ansible inventory (#75), and a map in NerdPoll itself (#76). Each will get its own section here.
 
 ## See also
 
