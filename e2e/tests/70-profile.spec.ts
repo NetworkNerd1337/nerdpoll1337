@@ -1,7 +1,7 @@
 // Profile, as the viewer pat, so the admin session the other files use is not signed out.
 import type { Browser, Page } from "@playwright/test";
 import { BASE_URL } from "./ports.js";
-import { USER_PASSWORD, api, ensureUser, expect, signedIn, test, totp, watch, type Watch } from "./lab.js";
+import { USER_PASSWORD, api, confirmDialog, ensureUser, expect, signedIn, test, totp, watch, type Watch } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -57,17 +57,15 @@ test("P2 changing your password signs out your other sessions, and the list upda
 test("P4 Sign out other sessions asks first and leaves this session signed in", async ({ browser }) => {
   const other = await signedIn(browser, "pat", NEW_PASSWORD);
   const { page } = pat;
-  const asked: string[] = [];
-  page.once("dialog", (dialog) => {
-    asked.push(dialog.message());
-    void dialog.accept();
-  });
   await page.goto("/profile");
   const sessions = card(page, "Sessions");
   await expect(sessions.locator("tbody tr")).toHaveCount(2);
   await sessions.getByRole("button", { name: "Sign out other sessions" }).click();
+  const dialog = confirmDialog(page);
+  await expect(dialog.locator(".confirm-question")).toHaveText("Sign out your 1 other session?");
+  await dialog.getByRole("button", { name: "Sign out other sessions" }).click();
+  await expect(dialog).toHaveCount(0);
   await expect(sessions.locator(".banner-ok")).toHaveText("Signed out everywhere else.");
-  expect(asked).toEqual(["Sign out your 1 other session?"]);
   await expect(sessions.locator("tbody tr")).toHaveCount(1);
   await expect(sessions.getByRole("button", { name: "Sign out other sessions" })).toBeDisabled();
   expect((await other.client.get("/auth/me")).status).toBe(401);

@@ -892,6 +892,17 @@ dl.facts dd {
   width: min(960px, 100%);
 }
 
+.modal.narrow {
+  width: min(460px, 100%);
+}
+
+.confirm-question {
+  margin: 0;
+  color: var(--ink);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 .modal-head {
   display: flex;
   justify-content: space-between;

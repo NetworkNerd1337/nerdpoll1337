@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { api, confirmAll, ensureHqDevices, ensureNetwork, ensureV2c, expect, scan, test, type Api } from "./lab.js";
+import { api, answerYes, ensureHqDevices, ensureNetwork, ensureV2c, expect, scan, test, type Api } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -167,9 +167,10 @@ test("D6 Edit saves role and site, and a later scan keeps them", async ({ page }
 test("D7 Delete asks first, returns to Devices, and a device that still answers comes back", async ({ page }) => {
   const client = api(page.request);
   const fw1 = (await client.get("/devices?search=fw1")).body.items[0] as { id: number };
-  const asked = confirmAll(page);
+  const asked: string[] = [];
   await page.goto(`/devices/${fw1.id}`);
   await page.getByRole("button", { name: "Delete" }).click();
+  asked.push(await answerYes(page));
   await page.waitForURL("**/devices");
   expect(asked).toEqual(["Delete fw1.example.com? It comes back if a later scan finds it again."]);
   await expect(page.locator(".banner-error")).toHaveCount(0);
@@ -182,7 +183,7 @@ test("D7 Delete asks first, returns to Devices, and a device that still answers 
 test("D8 Forget host key clears the pinned SSH key", async ({ page }) => {
   const client = api(page.request);
   const edge1 = (await client.get("/devices?search=edge1")).body.items[0] as { id: number };
-  const asked = confirmAll(page);
+  const asked: string[] = [];
   await page.goto(`/devices/${edge1.id}`);
   const neighbors = page.locator("section", { has: page.locator("h2", { hasText: "Neighbors (" }) });
   await expect(neighbors).toContainText("upstream.example.net");
@@ -190,6 +191,7 @@ test("D8 Forget host key clears the pinned SSH key", async ({ page }) => {
   const key = page.locator("dt:text-is('SSH host key') + dd");
   await expect(key).toContainText(EDGE_KEY);
   await key.getByRole("button", { name: "Forget host key" }).click();
+  asked.push(await answerYes(page));
   await expect(page.locator(".banner-ok")).toHaveText("The host key was cleared.");
   expect(asked).toEqual(["Forget the stored SSH host key? The next SSH connection will trust whatever key the device presents."]);
   await expect(key).toHaveText("—");

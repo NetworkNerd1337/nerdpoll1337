@@ -1,4 +1,4 @@
-import { ADMIN, USER_PASSWORD, api, confirmAll, enableMfa, ensureUser, expect, signIn, signedIn, test } from "./lab.js";
+import { ADMIN, USER_PASSWORD, api, answerYes, enableMfa, ensureUser, expect, signIn, signedIn, test } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -58,7 +58,7 @@ test("U2 editing your own name in Users updates the sidebar at once", async ({ p
 
 test("U3 Reset password, Unlock, Reset 2FA, and Delete work; the built-in admin and yourself are protected", async ({ page, browser }) => {
   const client = api(page.request);
-  const asked = confirmAll(page);
+  const asked: string[] = [];
   // lou is locked out by five wrong passwords; mia has two-factor sign-in on.
   const louId = await ensureUser(client, "lou");
   await ensureUser(client, "mia");
@@ -71,6 +71,7 @@ test("U3 Reset password, Unlock, Reset 2FA, and Delete work; the built-in admin 
 
   await page.goto("/users");
   await row(page, "uma").getByRole("button", { name: "Reset password" }).click();
+  asked.push(await answerYes(page));
   await expect(page.locator(".banner-ok")).toHaveText("Reset the password for uma. They are signed out and must choose a new password.");
   await expect(page.locator(".banner-warn")).toContainText("One-time password for uma:");
 
@@ -85,10 +86,12 @@ test("U3 Reset password, Unlock, Reset 2FA, and Delete work; the built-in admin 
 
   await expect(row(page, "mia")).toContainText("2FA on");
   await row(page, "mia").getByRole("button", { name: "Reset 2FA" }).click();
+  asked.push(await answerYes(page));
   await expect(page.locator(".banner-ok")).toHaveText("Two-factor sign-in is off for mia.");
   await expect(row(page, "mia")).toContainText("2FA off");
 
   await lou.getByRole("button", { name: "Delete" }).click();
+  asked.push(await answerYes(page));
   await expect(page.locator(".banner-ok")).toHaveText("Deleted lou.");
   await expect(lou).toHaveCount(0);
 

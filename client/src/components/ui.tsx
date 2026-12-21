@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { ScanStatus } from "../lib/types";
 
 export function Banner({ kind = "error", children }: { kind?: "error" | "ok" | "warn" | "info"; children: ReactNode }) {
@@ -19,7 +20,28 @@ export function Banner({ kind = "error", children }: { kind?: "error" | "ok" | "
 
 const FOCUSABLE = "input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href]";
 
-export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+export function Modal({
+  title,
+  onClose,
+  children,
+  wide,
+  narrow,
+  alert,
+  describedBy,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  wide?: boolean;
+  narrow?: boolean;
+  /**
+   * A question that needs an answer (role alertdialog): a click outside does
+   * not close it, so the second click of a double click on the button that
+   * opened it cannot dismiss it unseen. Escape, ✕, and Cancel still do.
+   */
+  alert?: boolean;
+  describedBy?: string;
+}) {
   const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
   // Parents pass a new onClose on every render (and pages re-render when they
@@ -37,6 +59,8 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
     const body = dialog?.querySelector<HTMLElement>(inBody);
     (body ?? dialog)?.focus();
     const onKey = (event: KeyboardEvent) => {
+      // Only the dialog on top answers, when one opens over another.
+      if (dialog && [...document.querySelectorAll(".modal")].at(-1) !== dialog) return;
       if (event.key === "Escape") {
         closeRef.current();
         return;
@@ -62,8 +86,16 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
     };
   }, []);
   return (
-    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && closeRef.current()}>
-      <div className={`modal${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby={titleId} ref={ref} tabIndex={-1}>
+    <div className="modal-backdrop" onMouseDown={(event) => !alert && event.target === event.currentTarget && closeRef.current()}>
+      <div
+        className={`modal${wide ? " wide" : ""}${narrow ? " narrow" : ""}`}
+        role={alert ? "alertdialog" : "dialog"}
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={describedBy}
+        ref={ref}
+        tabIndex={-1}
+      >
         <div className="modal-head">
           <h2 id={titleId}>{title}</h2>
           <button type="button" className="btn btn-ghost btn-small" onClick={() => closeRef.current()} aria-label="Close">
@@ -198,9 +230,52 @@ export function Empty({ children }: { children: ReactNode }) {
 }
 
 /**
- * A button for a destructive or disruptive action. It asks once with the
- * browser's confirm dialog, then stays disabled until the action finishes, so
- * a double click cannot send it twice.
+ * The question asked before a destructive or disruptive action, in the app's
+ * own dialog, never the browser's. Focus starts on Cancel, so Enter alone
+ * does nothing; the confirm button repeats the action's name.
+ */
+export function ConfirmDialog({
+  title,
+  question,
+  confirmLabel,
+  cancelLabel = "Cancel",
+  danger,
+  onConfirm,
+  onCancel,
+}: {
+  title: string;
+  question: string;
+  confirmLabel: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const questionId = useId();
+  // On document.body: a button in a table cell would otherwise put the dialog
+  // inside the cell, under its nowrap and right alignment, and in its row's text.
+  return createPortal(
+    <Modal title={title} onClose={onCancel} narrow alert describedBy={questionId}>
+      <p id={questionId} className="confirm-question">
+        {question}
+      </p>
+      <div className="form-actions">
+        <button type="button" className="btn" onClick={onCancel}>
+          {cancelLabel}
+        </button>
+        <button type="button" className={`btn ${danger ? "btn-danger" : "btn-primary"}`} onClick={onConfirm}>
+          {confirmLabel}
+        </button>
+      </div>
+    </Modal>,
+    document.body,
+  );
+}
+
+/**
+ * A button for a destructive or disruptive action. It asks once in a
+ * ConfirmDialog, then stays disabled until the action finishes, so a double
+ * click cannot send it twice.
  */
 export function ConfirmButton({
   label,
@@ -208,13 +283,17 @@ export function ConfirmButton({
   onConfirm,
   className = "btn btn-small btn-danger",
   disabled,
+  cancelLabel,
 }: {
   label: string;
   question: string;
   onConfirm: () => unknown;
   className?: string;
   disabled?: boolean;
+  /** The dismiss button's words, when "Cancel" would read as the action itself (Cancel scan). */
+  cancelLabel?: string;
 }) {
+  const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
   useEffect(
@@ -223,8 +302,9 @@ export function ConfirmButton({
     },
     [],
   );
-  const click = async () => {
-    if (busy || !window.confirm(question)) return;
+  const confirm = async () => {
+    setAsking(false);
+    if (busy) return;
     setBusy(true);
     try {
       await onConfirm();
@@ -233,9 +313,29 @@ export function ConfirmButton({
     }
   };
   return (
-    <button type="button" className={className} disabled={disabled || busy} aria-busy={busy || undefined} onClick={() => void click()}>
-      {label}
-    </button>
+    <>
+      <button
+        type="button"
+        className={className}
+        disabled={disabled || busy}
+        aria-busy={busy || undefined}
+        aria-haspopup="dialog"
+        onClick={() => !busy && setAsking(true)}
+      >
+        {label}
+      </button>
+      {asking ? (
+        <ConfirmDialog
+          title={label}
+          question={question}
+          confirmLabel={label}
+          cancelLabel={cancelLabel}
+          danger={className.split(/\s+/).includes("btn-danger")}
+          onConfirm={() => void confirm()}
+          onCancel={() => setAsking(false)}
+        />
+      ) : null}
+    </>
   );
 }
 

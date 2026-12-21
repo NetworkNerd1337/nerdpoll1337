@@ -5,7 +5,7 @@
 // connection they make.
 import { request as playwrightRequest, type APIRequestContext } from "@playwright/test";
 import { BASE_URL } from "./ports.js";
-import { NERDGRAM_TOKEN, NERDGRAM_URL, api, confirmAll, ensureHqDevices, ensureNetwork, expect, scan, test, tokenAdmin, type Api } from "./lab.js";
+import { NERDGRAM_TOKEN, NERDGRAM_URL, api, answerYes, ensureHqDevices, ensureNetwork, expect, scan, test, tokenAdmin, type Api } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -136,8 +136,9 @@ test("K14 Sync now shows in the NerdGram metrics, a sync that works as ok and on
   expect(after.get('nerdpoll_consumer_last_sync_success{consumer="Unreachable NerdGram"}')).toBe(0);
 
   // A deleted connection drops out.
-  const asked = confirmAll(page);
+  const asked: string[] = [];
   await card.locator("tbody tr", { hasText: "Unreachable NerdGram" }).getByRole("button", { name: "Delete" }).click();
+  asked.push(await answerYes(page));
   await expect(card.locator(".banner-ok")).toHaveText("Deleted Unreachable NerdGram.");
   expect(asked).toHaveLength(1);
   const gone = await scrape();

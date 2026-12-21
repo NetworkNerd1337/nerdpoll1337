@@ -33,6 +33,12 @@ export function watch(page: Page): Watch {
   const result: Watch = { problems: [] };
   const where = () => new URL(page.url()).pathname;
   page.on("pageerror", (error) => result.problems.push(`script error on ${where()}: ${error.message}`));
+  // NerdPoll asks in its own dialog (ConfirmDialog), never with the browser's
+  // confirm, alert, or prompt. Dismiss one if it appears, and fail the row.
+  page.on("dialog", (dialog) => {
+    result.problems.push(`browser ${dialog.type()} dialog on ${where()}: ${dialog.message()}`);
+    void dialog.dismiss();
+  });
   page.on("console", (message) => {
     if (message.type() !== "error" && message.type() !== "warning") return;
     if (/^Failed to load resource: the server responded with a status of 4\d\d/.test(message.text())) return;
@@ -181,14 +187,23 @@ export function totp(base32Secret: string, at = Date.now()): string {
   return String((hmac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
 }
 
-/** Accept every confirm() and remember what it asked. */
-export function confirmAll(page: Page): string[] {
-  const asked: string[] = [];
-  page.on("dialog", (dialog) => {
-    asked.push(dialog.message());
-    void dialog.accept();
-  });
-  return asked;
+/** NerdPoll's own question dialog (ConfirmDialog). */
+export function confirmDialog(page: Page) {
+  return page.getByRole("alertdialog");
+}
+
+/**
+ * Answer yes to the question NerdPoll asks in its own dialog: wait for it,
+ * read it, press its confirm button (the last one), and wait for it to close.
+ * Returns the question.
+ */
+export async function answerYes(page: Page): Promise<string> {
+  const dialog = confirmDialog(page);
+  await expect(dialog).toBeVisible();
+  const question = (await dialog.locator(".confirm-question").innerText()).trim();
+  await dialog.locator(".form-actions .btn").last().click();
+  await expect(dialog).toHaveCount(0);
+  return question;
 }
 
 /**

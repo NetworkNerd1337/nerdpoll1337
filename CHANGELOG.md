@@ -6,6 +6,7 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
+- **Changed:** Questions before an action, such as **Delete**, **Reset password**, **Cancel scan**, and **Sign out other sessions**, use NerdPoll's own dialog in the current theme instead of the browser's confirm box. Focus starts on **Cancel**, and a click outside the dialog does not answer it.
 - **Docs:** Install now runs the published image on its `latest` tag, which always names the newest release, and explains pinning `1.0` or an exact version instead. Upgrading has steps for the published image, and `compose.yaml` no longer says that no image is published. Install and Troubleshooting say that building the image needs the `docker buildx` plugin, and what the error looks like without it.
 
 ## 1.0.5 - 2026-12-20
