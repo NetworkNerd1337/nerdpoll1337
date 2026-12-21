@@ -12,6 +12,7 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 - **Changed:** The search box and filters on **Changes**, **Scans**, and **Audit log** sit inside the list's card, above the table, as they do on **Devices**, instead of in the page heading. **Open on Changes** on a scan's page is a small button like the other card links, and a network's **Scan now**, **Edit**, and **Delete** stay on one line.
 - **Fixed:** The audit log's time no longer breaks across two lines.
 - **Docs:** Every screenshot in the guide is new, from a lab with four networks (one in AWS), cloud and routing-peer links, and the pages as they look now.
+- **Docs:** The FAQ says what NerdPoll does without NerdGram and what does need it, and the roadmap has the next plan: a topology export, an HTTP feed to any app, Settings & outputs, outputs for Prometheus, NetBox, and Ansible, and a built-in map (issues #72 to #76).
 - **Docs:** Install now runs the published image on its `latest` tag, which always names the newest release, and explains pinning `1.0` or an exact version instead. Upgrading has steps for the published image, and `compose.yaml` no longer says that no image is published. Install and Troubleshooting say that building the image needs the `docker buildx` plugin, and what the error looks like without it.
 
 ## 1.0.5 - 2026-12-20

@@ -9,7 +9,7 @@ What is built, what comes next, and what NerdPoll will not do. This is a plan, n
 - [Where we are](#where-we-are)
 - [Next: the plans after the cloud collectors](#next-the-plans-after-the-cloud-collectors)
 - [Next: hyperscaler collectors](#next-hyperscaler-collectors)
-- [More consumers](#more-consumers)
+- [Next: NerdPoll on its own and with other tools](#next-nerdpoll-on-its-own-and-with-other-tools)
 - [Future ideas (not committed)](#future-ideas-not-committed)
 - [What NerdPoll will not do](#what-nerdpoll-will-not-do)
 - [Suggest something](#suggest-something)
@@ -54,9 +54,29 @@ Read network resources from cloud provider APIs, the same way devices are read t
 
 Decided in issue #9: each collector uses its provider's SDK, behind a read-only seam so tests use a fake account.
 
-## More consumers
+## Next: NerdPoll on its own and with other tools
 
-NerdGram is the first app that reads NerdPoll's inventory, not the only one. Discovery and output are separate in NerdPoll, so a new consumer needs no change to how devices are found. Other NetworkNerd1337 apps can follow, each configured by an administrator like a NerdGram connection.
+NerdGram is the first app that reads NerdPoll's inventory, and it stays first. But NerdPoll should be useful without it, and its data should reach the other tools a network team already runs.
+
+Today, without NerdGram, NerdPoll has the inventory, device pages, change history, the [HTTP API](api.md) with [API tokens](api.md#api-tokens), CSV export, [webhooks](webhooks.md) for changes, and [metrics](monitoring.md). What it lacks:
+
+- a way to read a whole network's topology in one call;
+- a way to push the network itself, not only change events, to an app other than NerdGram;
+- outputs for common tools;
+- a drawing of the network without NerdGram.
+
+Discovery and output are separate in NerdPoll, so none of the steps below changes how devices are found. In order, each its own issue and pull request with its own acceptance rows and tests:
+
+1. **Topology export** (issue #72): `GET /api/networks/:id/topology`, and several networks in one document with the hybrid links between them. The format is NerdPoll's own, versioned and documented. It starts a new page, "Using NerdPoll with other tools".
+2. **HTTP feed** (#73): after each scan, NerdPoll posts the topology to any address an administrator sets up. Deliveries are signed and retried like webhooks, and the address and secret are stored encrypted.
+3. **Settings & outputs** (#74): the menu, the settings page, the dashboard, and the stale-device option are named for every output, not only NerdGram. NerdGram stays first on the page.
+4. **Ready-made outputs** (#75), each its own pull request:
+   - Prometheus HTTP service discovery, so `snmp_exporter` polls what NerdPoll found;
+   - NetBox: devices, interfaces, addresses, cables, and VLANs. NerdPoll changes only the objects it created, and nothing is deleted unless you ask;
+   - Ansible dynamic inventory.
+5. **Map** (#76): a view-only drawing of one or more networks in NerdPoll itself. Inferred links are dashed, a click opens a device, and the drawing downloads as SVG. Editing diagrams stays NerdGram's job.
+
+Every output sends data only where an administrator set it up, and needs no new package. Other NetworkNerd1337 apps can follow, each set up like a NerdGram connection.
 
 ## Future ideas (not committed)
 

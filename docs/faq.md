@@ -21,7 +21,14 @@ A polling engine. It finds devices on your networks with SNMP and SSH, keeps an 
 
 ### Does it need NerdGram?
 
-No. The inventory, search, device details, and CSV export work on their own. NerdGram is where the diagrams are drawn.
+No. On its own NerdPoll discovers, keeps the inventory, and records what changed, and other tools can use what it finds:
+
+- The web app has the inventory with search and CSV export, each device's interfaces, neighbors, routing peers, and links, the change history, and the scan logs.
+- Scripts and other apps read the same data through the [HTTP API](api.md) with an [API token](api.md#api-tokens): devices, a device's links and routing peers, endpoints, changes, and scans.
+- [Webhooks](webhooks.md) tell Slack, Microsoft Teams, or your own systems when a device or link changes, or a scan fails.
+- [Prometheus metrics](monitoring.md) show how NerdPoll itself is doing.
+
+What needs NerdGram today is a drawn diagram: without it, NerdPoll shows links as tables. NerdGram is also the only app NerdPoll pushes a whole network to. The next plan is to change that: a topology export, a feed to any app, outputs for Prometheus, NetBox, and Ansible, and a map in NerdPoll itself. See [NerdPoll on its own and with other tools](roadmap.md#next-nerdpoll-on-its-own-and-with-other-tools).
 
 ### Does it scan cloud accounts (AWS, Azure, GCP)?
 
@@ -143,7 +150,7 @@ Stop it and copy the data folder, or take an online copy of the database. See [D
 
 ### Is there an API?
 
-Yes, the JSON API the web app uses. See [HTTP API](api.md).
+Yes, the JSON API the web app uses. Scripts call it with an [API token](api.md#api-tokens) that has a viewer, scan, or administrator role. See [HTTP API](api.md).
 
 ## See also
 
