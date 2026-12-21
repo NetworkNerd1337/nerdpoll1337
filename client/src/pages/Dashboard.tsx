@@ -1,8 +1,7 @@
 import { Link } from "react-router-dom";
 import { DeviceTable } from "../components/DeviceTable";
-import { Banner, Empty, PageHead, StatusPill } from "../components/ui";
+import { Banner, Empty, PageHead, StatusPill, When } from "../components/ui";
 import { get } from "../lib/api";
-import { relativeTime } from "../lib/format";
 import { useSession } from "../lib/session";
 import type { Dashboard } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
@@ -121,7 +120,9 @@ export function DashboardPage() {
                     <td className="small">
                       {run.devicesFound} device{run.devicesFound === 1 ? "" : "s"}
                     </td>
-                    <td className="small muted">{relativeTime(run.finishedAt ?? run.startedAt ?? run.createdAt)}</td>
+                    <td className="small muted">
+                      <When at={run.finishedAt ?? run.startedAt ?? run.createdAt} />
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -156,7 +157,7 @@ export function DashboardPage() {
                 <strong>{consumer.name}</strong>
                 <span className="muted">
                   {consumer.enabled ? "" : "off · "}
-                  {consumer.lastSyncAt ? `synced ${relativeTime(consumer.lastSyncAt)}` : "never synced"}
+                  {consumer.lastSyncAt ? <When at={consumer.lastSyncAt} prefix="synced" /> : "never synced"}
                 </span>
                 {consumer.lastSyncStatus ? <StatusPill status={consumer.lastSyncStatus} /> : null}
               </span>

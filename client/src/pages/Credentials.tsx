@@ -1,7 +1,7 @@
 import { Fragment, useId, useState, type FormEvent } from "react";
-import { Banner, ConfirmButton, Empty, Field, Modal, PageHead } from "../components/ui";
+import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, When } from "../components/ui";
 import { del, errorText, get, post, put } from "../lib/api";
-import { KIND_LABEL, relativeTime } from "../lib/format";
+import { KIND_LABEL } from "../lib/format";
 import { useSession } from "../lib/session";
 import type { Credential, CredentialKind, SecretField, SnmpLevel } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
@@ -46,7 +46,7 @@ export function CredentialsPage() {
             <button type="button" className="btn" onClick={() => setEditing("snmp_v2c")}>
               Add SNMP v2c
             </button>
-            <button type="button" className="btn btn-primary" onClick={() => setEditing("snmp_v3")}>
+            <button type="button" className="btn" onClick={() => setEditing("snmp_v3")}>
               Add SNMP v3
             </button>
             <button type="button" className="btn" onClick={() => setEditing("ssh")}>
@@ -132,7 +132,9 @@ export function CredentialsPage() {
                             User <span className="mono">{credential.username}</span> · {[credential.has?.secret ? "password" : "", credential.has?.privateKey ? "private key" : ""].filter(Boolean).join(" + ")}
                           </>
                         ) : null}
-                        <div className="muted">Updated {relativeTime(credential.updatedAt)}</div>
+                        <div className="muted">
+                          <When at={credential.updatedAt} prefix="Updated" />
+                        </div>
                       </td>
                     ) : null}
                     {isAdmin ? <td className="small">{credential.usedBy?.map((network) => network.name).join(", ") || <span className="muted">Not used</span>}</td> : null}

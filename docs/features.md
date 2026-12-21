@@ -11,6 +11,7 @@ A tour of every screen in NerdPoll, what it shows, and who can use it.
   - [Appearance](#appearance)
   - [Small screens](#small-screens)
   - [Questions before an action](#questions-before-an-action)
+  - [Times](#times)
 - [Dashboard](#dashboard)
 - [Devices](#devices)
   - [Search, filters, and sorting](#search-filters-and-sorting)
@@ -75,6 +76,10 @@ On a phone or a narrow window the menu folds into a **Menu** button at the top. 
 ### Questions before an action
 
 An action that deletes something or cannot be undone, such as **Delete**, **Reset password**, **Cancel scan**, or **Sign out other sessions**, asks first in NerdPoll's own dialog, in the current theme. The dialog says what will happen, and its confirm button repeats the action's name. Focus starts on **Cancel**, so pressing Enter alone does nothing. **Cancel**, Escape, or ✕ closes it without doing anything; a click outside it does not.
+
+### Times
+
+A list says how long ago something happened, such as `3 min ago` or `in 2 h`, and shows the exact time when you point at it. Anything older than a week shows its date. A detail field, such as **First seen** on a device, shows the exact time first and how long ago after it. The **Audit log** and a webhook's **Deliveries** are records, so they show exact times.
 
 ## Dashboard
 
@@ -223,7 +228,7 @@ Viewers see each credential's name, kind, and description, never the details. Se
 - **OID lookup**: type an OID (`1.3.6.1.2.1.31.1.1.1.1`) or a name (`ifName`, `sysName.0`, or `IF-MIB::ifName`) and choose **Translate**. A name without its module is looked up in every loaded module.
 - **Loaded modules**: the built-in standard MIBs and every MIB you imported.
 - **Imported MIBs**: each imported module with its file, object count, the modules it imports, its status, and who imported it when. Anyone signed in can open **Source** to see the file. Administrators can **Import MIB files** (several at once) and **Delete**.
-- **Vendor identification**: the IANA enterprise numbers NerdPoll knows, with a **Filter**.
+- **Vendor identification**: the IANA enterprise numbers NerdPoll knows, with a filter box for a vendor name or an enterprise number.
 
 See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-platform).
 

@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { Banner, ConfirmButton, Empty, Field, Modal, PageHead } from "../components/ui";
+import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, When } from "../components/ui";
 import { del, errorText, get, post } from "../lib/api";
-import { dateTime, relativeTime } from "../lib/format";
 import { useSession } from "../lib/session";
 import type { ApiToken, ApiTokenRole } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
@@ -73,16 +72,16 @@ export function TokensPage() {
                       <span className={`pill${token.role === "admin" ? " pill-warn" : ""}`}>{ROLE_SHORT[token.role]}</span>
                     </td>
                     <td className="small">
-                      <span title={dateTime(token.createdAt)}>{relativeTime(token.createdAt)}</span>
+                      <When at={token.createdAt} />
                       <div className="muted">by {token.createdBy}</div>
                     </td>
                     <td className="small nowrap">
-                      {token.expired ? <span className="pill pill-bad">Expired</span> : <span title={dateTime(token.expiresAt)}>{new Date(token.expiresAt).toLocaleDateString()}</span>}
+                      {token.expired ? <span className="pill pill-bad">Expired</span> : <When at={token.expiresAt} />}
                     </td>
                     <td className="small">
                       {token.lastUsedAt ? (
                         <>
-                          <span title={dateTime(token.lastUsedAt)}>{relativeTime(token.lastUsedAt)}</span>
+                          <When at={token.lastUsedAt} />
                           <div className="muted">
                             from <span className="mono">{token.lastUsedIp || "—"}</span> · {token.useCount} call{token.useCount === 1 ? "" : "s"}
                           </div>

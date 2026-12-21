@@ -325,3 +325,82 @@ test("E7 every API call the web app makes is to a route the server has", async (
   const client: Api = api(page.request);
   expect((await client.get("/no-such-route")).body.error, "the server's answer for an unknown route").toBe("No such API route.");
 });
+
+/** What breaks a page's shared look: read in the browser, so a failure names every case at once. */
+async function lookProblems(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const problems: string[] = [];
+    const main = document.querySelector("main");
+    if (!main) return ["no main"];
+    const say = (element: Element) => (element.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 60);
+    // Every relative time is a <time class="when"> with its exact time, on one line.
+    const relative = /^(?:(?:synced|next|Updated) )?(?:just now|in a moment|(?:in )?\d+ (?:min|h|days?)(?: ago)?)$/;
+    for (const element of main.querySelectorAll("td, dd, strong, span, div, a")) {
+      const own = [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent ?? "").join("").trim();
+      if (own && relative.test(own) && !element.closest("time.when")) problems.push(`relative time without <When>: "${own}"`);
+    }
+    for (const time of main.querySelectorAll("time.when")) {
+      if (!time.getAttribute("title")) problems.push(`no exact time on hover: "${say(time)}"`);
+      const tops = new Set([...time.getClientRects()].map((rect) => Math.round(rect.top)));
+      if (tops.size !== 1) problems.push(`time on more than one line: "${say(time)}"`);
+    }
+    // No table is wider than its card, and no row action is cut off.
+    for (const wrap of main.querySelectorAll(".table-wrap")) {
+      if (wrap.scrollWidth > wrap.clientWidth + 1) problems.push(`table wider than its card (${wrap.scrollWidth} > ${wrap.clientWidth}): ${say(wrap.querySelector("thead") ?? wrap)}`);
+    }
+    // A page's buttons and a card's action end at the right edge of the heading's row.
+    for (const head of main.querySelectorAll(".page-head, .card-head")) {
+      const last = head.lastElementChild;
+      if (!last || last === head.firstElementChild) continue;
+      const gap = head.getBoundingClientRect().right - last.getBoundingClientRect().right;
+      if (Math.abs(gap) > 1) problems.push(`"${say(last)}" ends ${Math.round(gap)} px short of the right of "${say(head.firstElementChild ?? head)}"`);
+    }
+    return problems;
+  });
+}
+
+test("E8 the same thing looks the same on every page: times, tables, heading buttons, and dialog buttons", async ({ page }) => {
+  const problems: string[] = [];
+  for (const path of pages()) {
+    await page.goto(path);
+    await expect(page.locator("main h1"), path).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    await expect(page.locator("main .empty", { hasText: /^Loading/ }), path).toHaveCount(0);
+    problems.push(...(await lookProblems(page)).map((problem) => `${path}: ${problem}`));
+  }
+  // The device's Polling card shows each moment the same way: exact, then how long ago.
+  await page.goto(`/devices/${deviceId}`);
+  const polling = page.locator("section", { has: page.locator("h2", { hasText: "Polling" }) });
+  for (const label of ["First seen", "Last answered", "Last polled"]) {
+    await expect(polling.locator("dt", { hasText: label }).locator("+ dd time.when"), label).toHaveText(/^\S.* \((just now|\d+ (min|h|days?) ago)\)$/);
+  }
+  // Each dialog's submit button names what it saves.
+  const dialogs: [string, string, string?][] = [
+    ["/networks", "Add network"],
+    ["/networks", "Edit", "HQ devices"],
+    ["/credentials", "Add SNMP v2c"],
+    ["/credentials", "Edit", "Lab v2c"],
+    ["/users", "Add user"],
+    ["/users", "Edit", "vera"],
+    ["/tokens", "Create token"],
+    ["/settings", "Add NerdGram"],
+    ["/settings", "Add webhook"],
+    [`/devices/${deviceId}`, "Edit role & site"],
+  ];
+  for (const [path, button, row] of dialogs) {
+    await page.goto(path);
+    const scope = row ? page.locator("tbody tr", { hasText: row }) : page.locator("main");
+    await scope.getByRole("button", { name: button, exact: true }).click();
+    const submit = page.locator(".modal button[type=submit]");
+    await expect(submit, `${path} ${button}`).toHaveCount(1);
+    const words = (await submit.innerText()).trim();
+    if (!/^(Save|Create) \S/.test(words)) problems.push(`${path} ${button}: the submit button says "${words}"`);
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".modal")).toHaveCount(0);
+  }
+  // Credentials offers six equal choices: none is singled out as the main one.
+  await page.goto("/credentials");
+  await expect(page.locator(".page-head .btn")).toHaveCount(6);
+  await expect(page.locator(".page-head .btn-primary")).toHaveCount(0);
+  expect(problems).toEqual([]);
+});

@@ -118,13 +118,13 @@ test("M5 the vendor table filters by name or number", async ({ page }) => {
   await expect(rows.first()).toBeVisible();
   const all = await rows.count();
   expect(all).toBeGreaterThan(5);
-  await table.getByLabel("Filter").fill("cisco");
+  await table.getByLabel("Filter vendors").fill("cisco");
   await expect(rows.first()).toContainText("Cisco");
   expect(await rows.count()).toBeLessThan(all);
   for (const vendor of await rows.locator("td:first-child").allInnerTexts()) expect(vendor.toLowerCase()).toContain("cisco");
-  await table.getByLabel("Filter").fill("30065");
+  await table.getByLabel("Filter vendors").fill("30065");
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText("Arista");
-  await table.getByLabel("Filter").fill("");
+  await table.getByLabel("Filter vendors").fill("");
   await expect(rows).toHaveCount(all);
 });

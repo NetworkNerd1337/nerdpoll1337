@@ -50,7 +50,7 @@ test("U2 editing your own name in Users updates the sidebar at once", async ({ p
   await expect(modal).toContainText("The built-in administrator always stays an administrator.");
   await modal.getByLabel("First name").fill("Avery");
   await modal.getByLabel("Last name").fill("Admin");
-  await modal.getByRole("button", { name: "Save" }).click();
+  await modal.getByRole("button", { name: "Save user" }).click();
   await expect(modal).toHaveCount(0);
   await expect(sidebar).toContainText("Avery Admin");
   expect((await client.put(`/users/${me.id}`, { firstName: me.firstName, lastName: me.lastName })).status).toBe(200);

@@ -154,7 +154,7 @@ test("D6 Edit saves role and site, and a later scan keeps them", async ({ page }
   await expect(modal.getByLabel("Role")).toBeFocused();
   await modal.getByLabel("Role").fill("distribution");
   await modal.getByLabel("Site").fill("HQ East");
-  await modal.getByRole("button", { name: "Save" }).click();
+  await modal.getByRole("button", { name: "Save device" }).click();
   await expect(modal).toHaveCount(0);
   await expect(page.locator(".banner-ok")).toHaveText("Saved.");
   expect((await scan(client, hqNetwork)).status).toBe("completed");

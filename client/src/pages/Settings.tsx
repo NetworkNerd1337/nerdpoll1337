@@ -1,8 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill, useBusy } from "../components/ui";
+import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill, When, useBusy } from "../components/ui";
 import { WebhooksCard } from "../components/WebhooksCard";
 import { del, errorText, get, post, put } from "../lib/api";
-import { relativeTime } from "../lib/format";
 import type { Consumer, Network, Settings, SyncResult } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
@@ -160,7 +159,7 @@ function ConsumersCard() {
                     <td className="small">
                       {consumer.lastSyncAt ? (
                         <>
-                          <StatusPill status={consumer.lastSyncStatus} /> {relativeTime(consumer.lastSyncAt)}
+                          <StatusPill status={consumer.lastSyncStatus} /> <When at={consumer.lastSyncAt} />
                           {consumer.lastSyncStatus !== "ok" && consumer.lastSyncMessage ? <div className="muted">{consumer.lastSyncMessage}</div> : null}
                         </>
                       ) : (
@@ -259,7 +258,7 @@ function ConsumerForm({
   };
 
   return (
-    <Modal title={consumer ? `Edit ${consumer.name}` : "Add NerdGram"} onClose={onClose}>
+    <Modal title={consumer ? `Edit ${consumer.name}` : "Add NerdGram connection"} onClose={onClose}>
       <Banner>{error}</Banner>
       <form onSubmit={submit}>
         <div className="form-grid">
@@ -340,7 +339,7 @@ function ConsumerForm({
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy || (combine && combinedIds.length < 2)}>
-            {busy ? "Saving…" : "Save"}
+            {busy ? "Saving…" : "Save connection"}
           </button>
         </div>
       </form>

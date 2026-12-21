@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { dateTime, relativeTime } from "../lib/format";
+import { When } from "./ui";
 import type { Change, ChangeKind } from "../lib/types";
 
 /** The kinds of change in groups, for the Changes page's Kind filter. */
@@ -29,8 +29,14 @@ export function ChangeTable({ items, showNetwork = true, showDevice = true }: { 
         <tbody>
           {items.map((change) => (
             <tr key={change.id}>
-              <td className="small" title={dateTime(change.at)}>
-                {change.runId !== null ? <Link to={`/scans/${change.runId}`}>{relativeTime(change.at)}</Link> : relativeTime(change.at)}
+              <td className="small">
+                {change.runId !== null ? (
+                  <Link to={`/scans/${change.runId}`}>
+                    <When at={change.at} />
+                  </Link>
+                ) : (
+                  <When at={change.at} />
+                )}
               </td>
               {showNetwork ? <td className="small">{change.networkName || <span className="muted">—</span>}</td> : null}
               {showDevice ? (

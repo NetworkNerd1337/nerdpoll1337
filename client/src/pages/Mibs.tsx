@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type FormEvent } from "react";
-import { Banner, ConfirmButton, Empty, Field, PageHead, StatusPill } from "../components/ui";
+import { Banner, ConfirmButton, Empty, PageHead, StatusPill } from "../components/ui";
 import { del, errorText, get, post, query } from "../lib/api";
 import { relativeTime } from "../lib/format";
 import { useSession } from "../lib/session";
@@ -181,9 +181,14 @@ export function MibsPage() {
       <section className="card">
         <div className="card-head">
           <h2>Vendor identification</h2>
-          <Field label="Filter">
-            <input value={vendorFilter} onChange={(event) => setVendorFilter(event.target.value)} placeholder="Vendor or enterprise number" />
-          </Field>
+          <input
+            className="input"
+            type="search"
+            value={vendorFilter}
+            onChange={(event) => setVendorFilter(event.target.value)}
+            placeholder="Vendor or enterprise number"
+            aria-label="Filter vendors"
+          />
         </div>
         <p className="muted small">
           NerdPoll names the vendor from the IANA enterprise number in sysObjectID, and the platform and OS version from sysDescr.

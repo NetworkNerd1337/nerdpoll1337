@@ -50,10 +50,10 @@ test("G6 A connection's combined diagram of WAN and AWS prod is sent by Sync now
   await choices.getByLabel("WAN", { exact: true }).check();
   // One network is not enough: Save waits for a second.
   await expect(choices).toContainText("Choose two or more networks.");
-  await expect(modal.getByRole("button", { name: "Save" })).toBeDisabled();
+  await expect(modal.getByRole("button", { name: "Save connection" })).toBeDisabled();
   await choices.getByLabel("AWS prod", { exact: true }).check();
   await expect(choices).not.toContainText("Choose two or more networks.");
-  await modal.getByRole("button", { name: "Save" }).click();
+  await modal.getByRole("button", { name: "Save connection" }).click();
   await expect(modal).toHaveCount(0);
   const card = connections(page);
   await expect(card.locator(".banner-ok")).toHaveText(`Saved ${CONNECTION}. Use Test to check the token.`);
@@ -114,13 +114,13 @@ test("G7 A combined diagram named like a network is refused, and turning it off 
   await expect(modal.getByLabel("Combined diagram name")).toHaveValue(NAME);
   // Its diagram would be Combined/WAN.mmd, which is the WAN network's.
   await modal.getByLabel("Combined diagram name").fill("wan");
-  await modal.getByRole("button", { name: "Save" }).click();
+  await modal.getByRole("button", { name: "Save connection" }).click();
   await expect(modal.locator(".banner-error")).toHaveText(
     `combined: The network WAN has the same diagram, ${FOLDER}/wan.mmd. Give the combined diagram another name.`,
   );
   await modal.getByText("Also send a combined diagram of several networks").click();
   await expect(modal.getByLabel("Combined diagram name")).toHaveCount(0);
-  await modal.getByRole("button", { name: "Save" }).click();
+  await modal.getByRole("button", { name: "Save connection" }).click();
   await expect(modal).toHaveCount(0);
   await expect(row).not.toContainText("Combined:");
   const saved = ((await client.get("/nerdgram")).body.items as { name: string; combined: unknown }[]).find((item) => item.name === CONNECTION);

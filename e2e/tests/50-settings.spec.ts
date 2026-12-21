@@ -20,7 +20,7 @@ test("G1 Add NerdGram saves a connection, never shows the token again, and refus
   await modal.getByLabel("API token").fill(NERDGRAM_TOKEN);
   const folder = modal.getByLabel("Folder in NerdGram");
   await folder.fill("Lab*Diagrams");
-  await modal.getByRole("button", { name: "Save" }).click();
+  await modal.getByRole("button", { name: "Save connection" }).click();
   // The browser refuses the pattern; nothing is sent.
   await expect(modal).toBeVisible();
   expect(await folder.evaluate((input: HTMLInputElement) => input.validity.patternMismatch)).toBe(true);
@@ -29,7 +29,7 @@ test("G1 Add NerdGram saves a connection, never shows the token again, and refus
   const refused = await api(page.request).post("/nerdgram", { name: "x", baseUrl: NERDGRAM_URL, token: NERDGRAM_TOKEN, folder: "Lab*Diagrams" });
   expect(refused.status).toBe(400);
   await folder.fill("Lab/Diagrams_1.0 - test");
-  await modal.getByRole("button", { name: "Save" }).click();
+  await modal.getByRole("button", { name: "Save connection" }).click();
   await expect(modal).toHaveCount(0);
   await expect(connections(page).locator(".banner-ok")).toHaveText("Saved Lab NerdGram. Use Test to check the token.");
   const row = connections(page).locator("tbody tr", { hasText: "Lab NerdGram" });

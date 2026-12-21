@@ -1,7 +1,7 @@
 import { Fragment, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ChangeTable } from "../components/ChangeTable";
-import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill, useBusy } from "../components/ui";
+import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill, When, useBusy } from "../components/ui";
 import { del, errorText, get, patch, post, query } from "../lib/api";
 import { carriesVlan, dateTime, duration, isLinkLocal, peerProtocol, relativeTime, speed, switchportText } from "../lib/format";
 import { useSession } from "../lib/session";
@@ -171,13 +171,17 @@ export function DeviceDetailPage() {
               </>
             )}
             <dt>First seen</dt>
-            <dd>{dateTime(device.firstSeenAt)}</dd>
+            <dd>
+              <When at={device.firstSeenAt} exact />
+            </dd>
             <dt>Last answered</dt>
             <dd>
-              {dateTime(device.lastSeenAt)} ({relativeTime(device.lastSeenAt)})
+              <When at={device.lastSeenAt} exact />
             </dd>
             <dt>Last polled</dt>
-            <dd>{dateTime(device.lastPolledAt)}</dd>
+            <dd>
+              <When at={device.lastPolledAt} exact />
+            </dd>
             {device.status === "reachable" ? (
               <>
                 <dt>TCP</dt>
@@ -480,7 +484,11 @@ function HistoryCard({ deviceId, lastSeenAt }: { deviceId: number; lastSeenAt: s
     <section className="card">
       <div className="card-head">
         <h2>History{data ? ` (${data.total})` : ""}</h2>
-        {data && data.total > 0 ? <Link to={`/changes${query({ deviceId, range: "all" })}`}>All changes</Link> : null}
+        {data && data.total > 0 ? (
+          <Link to={`/changes${query({ deviceId, range: "all" })}`} className="btn btn-small">
+            All changes
+          </Link>
+        ) : null}
       </div>
       <Banner>{error}</Banner>
       {!data && !error ? <Empty>Loading history…</Empty> : null}
@@ -650,7 +658,7 @@ function EditDevice({ device, onClose, onSaved }: { device: Device; onClose: () 
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy}>
-            Save
+            {busy ? "Saving…" : "Save device"}
           </button>
         </div>
       </form>

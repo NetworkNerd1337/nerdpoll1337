@@ -597,6 +597,24 @@ tr.stale td {
   color: var(--ink-soft);
 }
 
+/*
+ * A page's or a card's heading and lead wrap, so its buttons keep their place
+ * at the right whenever they fit beside 20rem of text, however long the lead.
+ */
+.page-head > :first-child,
+.card-head > :first-child {
+  flex: 1 1 20rem;
+  min-width: 0;
+}
+
+.page-head > .toolbar,
+.card-head > :not(:first-child) {
+  flex: 0 1 auto;
+  justify-content: flex-end;
+  /* At the right even on a line of its own, when the buttons do not fit beside the heading. */
+  margin-left: auto;
+}
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -779,13 +797,24 @@ th button.sort {
   gap: 0.25rem;
 }
 
+/* Row actions wrap inside their cell rather than push the table past its card. */
 td.actions {
   text-align: right;
+}
+
+td.actions .btn {
+  white-space: nowrap;
+  margin: 0.15rem 0 0.15rem 0.35rem;
+}
+
+/* The same moment on every page: "3 min ago", never broken over two lines. */
+.when {
   white-space: nowrap;
 }
 
-td.actions .btn + .btn {
-  margin-left: 0.35rem;
+/* A long name with no spaces (Standard_MeteredData) breaks rather than widen its table. */
+.break-any {
+  overflow-wrap: anywhere;
 }
 
 .empty {

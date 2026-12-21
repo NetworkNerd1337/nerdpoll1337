@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { dateTime, relativeTime } from "../lib/format";
 import type { ScanStatus } from "../lib/types";
 
 export function Banner({ kind = "error", children }: { kind?: "error" | "ok" | "warn" | "info"; children: ReactNode }) {
@@ -222,6 +223,23 @@ export function PageHead({ title, lead, children }: { title: string; lead?: Reac
       </div>
       {children ? <div className="toolbar">{children}</div> : null}
     </div>
+  );
+}
+
+/**
+ * A moment, said the same way on every page: "3 min ago" (or "in 2 h"), with
+ * the exact time on hover; `exact` shows the exact time first, for a detail
+ * field. It never wraps. Logs (the audit log, webhook deliveries) show
+ * dateTime() on its own instead.
+ */
+export function When({ at, exact, prefix }: { at: string | null | undefined; exact?: boolean; prefix?: string }) {
+  const relative = relativeTime(at);
+  if (relative === "—") return <span className="muted">—</span>;
+  const full = dateTime(at);
+  return (
+    <time className="when" dateTime={at ?? undefined} title={full}>
+      {`${prefix ? `${prefix} ` : ""}${exact ? `${full} (${relative})` : relative}`}
+    </time>
   );
 }
 

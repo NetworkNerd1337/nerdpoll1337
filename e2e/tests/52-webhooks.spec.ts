@@ -41,13 +41,13 @@ test("O1 Add webhook refuses plain HTTP until it is allowed, warns about it, sav
     await expect(modal.getByLabel(label), label).toBeChecked();
   }
   for (const label of ["A new device is found", "A device turns stale", "A device is removed", "A link is lost"]) await expect(modal.getByLabel(label), label).not.toBeChecked();
-  await modal.getByRole("button", { name: "Save" }).click();
+  await modal.getByRole("button", { name: "Save webhook" }).click();
   await expect(modal.locator(".banner-error")).toHaveText("url: Use an https:// address, or turn on Allow plain HTTP for this endpoint.");
 
   await expect(modal.locator(".banner-warn")).toHaveCount(0);
   await modal.getByLabel("Allow plain HTTP for this endpoint").check();
   await expect(modal.locator(".banner-warn")).toContainText("Over plain HTTP, device names and addresses cross the network unencrypted");
-  await modal.getByRole("button", { name: "Save" }).click();
+  await modal.getByRole("button", { name: "Save webhook" }).click();
   await expect(modal).toHaveCount(0);
   await expect(card(page).locator(".banner-ok")).toHaveText("Saved Lab alerts. Use Send test to check it.");
 
@@ -76,7 +76,7 @@ test("O2 Send test delivers a Slack message; adding a signing secret keeps the a
   await expect(modal.getByLabel("Endpoint address")).toHaveValue("");
   await expect(modal).toContainText(`It sends to ${NERDGRAM_URL}/… now. Leave empty to keep the address; it is never shown again.`);
   await modal.getByLabel("Signing secret (optional)").fill(SIGNING_SECRET);
-  await modal.getByRole("button", { name: "Save" }).click();
+  await modal.getByRole("button", { name: "Save webhook" }).click();
   await expect(modal).toHaveCount(0);
   await expect(row(page, "Lab alerts").locator(".pill", { hasText: "Signed" })).toBeVisible();
   await row(page, "Lab alerts").getByRole("button", { name: "Send test" }).click();
@@ -103,7 +103,7 @@ test("O3 an endpoint that fails or redirects is reported, and NerdPoll does not 
   await modal.getByLabel("Name", { exact: true }).fill("Lab failing");
   await modal.getByLabel("Endpoint address").fill(`${NERDGRAM_URL}/hook/fail`);
   await modal.getByLabel("Allow plain HTTP for this endpoint").check();
-  await modal.getByRole("button", { name: "Save" }).click();
+  await modal.getByRole("button", { name: "Save webhook" }).click();
   await expect(modal).toHaveCount(0);
 
   await row(page, "Lab failing").getByRole("button", { name: "Send test" }).click();
@@ -113,7 +113,7 @@ test("O3 an endpoint that fails or redirects is reported, and NerdPoll does not 
 
   await row(page, "Lab failing").getByRole("button", { name: "Edit" }).click();
   await modal.getByLabel("Endpoint address").fill(`${NERDGRAM_URL}/hook/redirect`);
-  await modal.getByRole("button", { name: "Save" }).click();
+  await modal.getByRole("button", { name: "Save webhook" }).click();
   await expect(modal).toHaveCount(0);
   await row(page, "Lab failing").getByRole("button", { name: "Send test" }).click();
   await expect(card(page).locator(".banner-error")).toHaveText(
