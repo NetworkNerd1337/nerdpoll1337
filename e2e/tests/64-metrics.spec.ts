@@ -21,7 +21,8 @@ test.beforeAll(async ({ browser }) => {
   expect(created.status, JSON.stringify(created.body)).toBe(201);
   token = created.body.secret;
   tokenId = created.body.token.id;
-  prometheus = await playwrightRequest.newContext();
+  // No cookies: the project's storage state would sign it in as the admin.
+  prometheus = await playwrightRequest.newContext({ storageState: { cookies: [], origins: [] } });
 });
 test.afterAll(async () => {
   await prometheus.dispose();
@@ -60,6 +61,8 @@ test("K13 a viewer token reads the Prometheus metrics: scans, devices by status,
   const client = api(page.request);
   const hq = await ensureHqDevices(client);
   const aws = await ensureAwsProd(client);
+  // Prometheus has only its token: without it, the metrics are refused.
+  expect((await prometheus.get(`${BASE_URL}/api/metrics`)).status()).toBe(401);
   const before = await scrape();
 
   expect((await scan(client, hq)).status).toBe("completed");

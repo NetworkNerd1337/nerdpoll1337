@@ -16,7 +16,8 @@ let scanToken = "";
 test.beforeAll(async ({ browser }) => {
   tara = await tokenAdmin(browser);
   await tara.context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE_URL });
-  script = await playwrightRequest.newContext();
+  // No cookies: the project's storage state would sign it in as the admin.
+  script = await playwrightRequest.newContext({ storageState: { cookies: [], origins: [] } });
 });
 test.afterAll(async () => {
   await script.dispose();
