@@ -5,9 +5,13 @@
 # machines, put it behind a TLS reverse proxy (see docs/install.md) rather than
 # publishing every interface.
 #
-# No image is published yet. Build from this tree and start it:
+# Build from this tree and start it:
 #
 #   docker compose up -d --build
+#
+# Or run the newest published release instead of building: put
+# `image: ghcr.io/networknerd1337/nerdpoll1337:latest` in a compose.override.yaml
+# (see docs/install.md#the-published-image).
 #
 # Then read the one-time admin password (or set NERDPOLL_ADMIN_PASSWORD first):
 #

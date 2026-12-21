@@ -34,6 +34,8 @@ docker compose up -d --build
 docker compose exec nerdpoll cat /data/initial-admin-password.txt
 ```
 
+Compose builds the image from this checkout, which needs the `docker buildx` plugin. To run the newest published release, `ghcr.io/networknerd1337/nerdpoll1337:latest`, instead, see [The published image](docs/install.md#the-published-image).
+
 Open http://127.0.0.1:8790 and sign in as `admin`. The first sign-in asks for a new password, then two-factor setup with an authenticator app on your phone. Then follow [Getting started](docs/getting-started.md). See [Install](docs/install.md) for Node.js and running it as a service.
 
 ## Documentation
