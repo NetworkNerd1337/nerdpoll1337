@@ -32,6 +32,10 @@ NerdGram is the first app NerdPoll feeds, and [its own page](nerdgram.md) covers
   - [Dry run](#dry-run)
   - [Conflicts](#conflicts)
   - [Troubleshooting](#troubleshooting)
+- [Ansible](#ansible)
+  - [What the inventory holds](#what-the-inventory-holds)
+  - [The inventory script](#the-inventory-script)
+  - [Use it](#use-it)
 - [Coming next](#coming-next)
 - [See also](#see-also)
 
@@ -47,6 +51,7 @@ NerdGram is the first app NerdPoll feeds, and [its own page](nerdgram.md) covers
 | To start a scan from a script or a scheduler | `POST /api/networks/:id/scan` with a scan token | [HTTP API](api.md#examples) |
 | Prometheus and snmp_exporter to poll every device NerdPoll found | Prometheus HTTP service discovery | [Prometheus](#prometheus) |
 | NetBox kept up to date with devices, interfaces, addresses, VLANs, and cables | A NetBox output | [NetBox](#netbox) |
+| Ansible to run playbooks against every device NerdPoll found | The Ansible dynamic inventory | [Ansible](#ansible) |
 | To watch NerdPoll itself | Prometheus metrics | [Monitoring](monitoring.md) |
 
 Each way to read takes an [API token](api.md#api-tokens); reading needs only a **Viewer** token. Webhooks, HTTP feeds, and NetBox outputs are set up by an administrator and need no NerdPoll token: NerdPoll sends to them.
@@ -481,9 +486,139 @@ NerdPoll stops rather than take over an object it did not create. Each conflict 
 
 Each sync, and each change to a connection, is in the audit log, with the address and never the token.
 
+## Ansible
+
+NerdPoll can be Ansible's inventory. `GET /api/integrations/ansible` answers with the JSON an Ansible [inventory script](https://docs.ansible.com/ansible/latest/dev_guide/developing_inventory.html#inventory-script-conventions) prints for `--list`, so a short script that reads it makes every device NerdPoll found a host, grouped by network, site, role, vendor, and platform. A device a scan finds is in the next playbook run, with no hosts file to keep up to date.
+
+### What the inventory holds
+
+One host per device NerdPoll reads over SNMP or SSH and has a management address for. Cloud resources are left out: Ansible would have no way in. A host is named by the device's name, or by its address when it has none. When two devices share a name, in any case, each host gets its device ID after the name (`core1.example.com_12`), so no host stands for two devices.
+
+```json
+{
+  "_meta": {
+    "hostvars": {
+      "core1.example.com": {
+        "ansible_host": "192.0.2.1",
+        "nerdpoll_device_id": 12,
+        "nerdpoll_network": "HQ devices",
+        "nerdpoll_site": "HQ",
+        "nerdpoll_role": "router",
+        "nerdpoll_vendor": "Cisco",
+        "nerdpoll_platform": "Cisco IOS-XE",
+        "nerdpoll_model": "C9300-48P",
+        "nerdpoll_os_version": "17.09.04a",
+        "nerdpoll_status": "up",
+        "nerdpoll_stale": false,
+        "nerdpoll_polled_via": "snmp"
+      }
+    }
+  },
+  "network_hq_devices": { "hosts": ["core1.example.com"] },
+  "platform_cisco_ios_xe": { "hosts": ["core1.example.com"] },
+  "role_router": { "hosts": ["core1.example.com"] },
+  "site_hq": { "hosts": ["core1.example.com"] },
+  "vendor_cisco": { "hosts": ["core1.example.com"] }
+}
+```
+
+| Variable | What it holds |
+| --- | --- |
+| `ansible_host` | The management address: where Ansible connects. |
+| `nerdpoll_device_id` | Its ID in NerdPoll: `/devices/<id>` opens its page. |
+| `nerdpoll_network`, `nerdpoll_site`, `nerdpoll_role` | Its network, site, and role, as on its page. Site and role are empty when not set, and the network is empty when it was deleted. |
+| `nerdpoll_vendor`, `nerdpoll_platform`, `nerdpoll_model`, `nerdpoll_os_version` | What NerdPoll identified. |
+| `nerdpoll_status` | `up`, `reachable` (answers TCP on a management port but neither SNMP nor SSH), or `unreachable`. |
+| `nerdpoll_stale` | `true` when the device is [stale](discovery.md#stale-devices). |
+| `nerdpoll_polled_via` | `snmp` or `ssh`: how NerdPoll read it. |
+
+No variable holds a credential or its name: give Ansible its own credentials, for example `ansible_user` and `ansible_network_os` in `group_vars/vendor_cisco.yml`.
+
+Each group name is a prefix (`network_`, `site_`, `role_`, `vendor_`, or `platform_`) and the value in lower case, with each run of other characters made one underscore: `HQ campus` is `network_hq_campus`, `Arista Networks` is `vendor_arista_networks`. Such names are ones Ansible takes without a warning. An empty site or role makes no group, and neither does a device whose network was deleted (its devices stay in the inventory). Every host is also in Ansible's own `all`.
+
+Narrow it with any of these:
+
+| Query | What it does |
+| --- | --- |
+| `?networkId=3` | One network's devices. An unknown network answers `404`. |
+| `?status=up` | Only devices that answered at the last scan. Also `reachable` or `unreachable`. |
+| `?omitStale=true` | Leave [stale devices](discovery.md#stale-devices) out. |
+
+Any other query answers `400`. With no device, the answer is `{"_meta": {"hostvars": {}}}`.
+
+### The inventory script
+
+Make a **Viewer** [API token](api.md#api-tokens) for Ansible, then save this as `nerdpoll.sh` next to your playbooks and make it executable (`chmod +x nerdpoll.sh`). It needs only a POSIX shell and `curl`. It reads the token from the `NERDPOLL_TOKEN` environment variable, so the token is never in the file.
+
+```sh
+#!/bin/sh
+# Ansible inventory from NerdPoll. Needs NERDPOLL_TOKEN (a Viewer API token).
+# NERDPOLL_URL defaults to http://127.0.0.1:8790; NERDPOLL_QUERY narrows it (status=up).
+set -eu
+: "${NERDPOLL_TOKEN:?set NERDPOLL_TOKEN to a NerdPoll Viewer API token}"
+url="${NERDPOLL_URL:-http://127.0.0.1:8790}/api/integrations/ansible"
+[ -n "${NERDPOLL_QUERY:-}" ] && url="$url?$NERDPOLL_QUERY"
+case "${1:-}" in
+  --list)
+    # The token goes to curl on standard input, never on its command line.
+    printf 'header = "Authorization: Bearer %s"\n' "$NERDPOLL_TOKEN" |
+      curl --fail --silent --show-error --max-time 30 --config - "$url"
+    ;;
+  --host)
+    # Every host's variables are in --list's _meta, so Ansible does not ask.
+    echo '{}'
+    ;;
+  *)
+    echo "usage: $0 --list | --host <name>" >&2
+    exit 2
+    ;;
+esac
+```
+
+`curl --fail` makes a refused read (`401` for a missing or expired token) end the script with an error. By default Ansible then only warns `Failed to parse inventory with 'script' plugin` and goes on with no hosts. To make it stop instead, set this in `ansible.cfg` (or `ANSIBLE_INVENTORY_UNPARSED_FAILED=true`):
+
+```ini
+[inventory]
+unparsed_is_failed = True
+```
+
+Use `https://` in `NERDPOLL_URL` when the token crosses a network.
+
+### Use it
+
+```bash
+export NERDPOLL_TOKEN='np_...'
+export NERDPOLL_URL='https://nerdpoll.example.com'
+ansible-inventory -i nerdpoll.sh --graph
+```
+
+```text
+@all:
+  |--@ungrouped:
+  |--@network_hq_devices:
+  |  |--core1.example.com
+  |  |--edge1.example.com
+  |--@platform_arista_eos:
+  |  |--edge1.example.com
+  |--@platform_cisco_ios_xe:
+  |  |--core1.example.com
+  |--@role_router:
+  |  |--core1.example.com
+  ...
+```
+
+Then use the groups as you would any others:
+
+```bash
+ansible-playbook -i nerdpoll.sh backup-configs.yml --limit 'network_hq_devices:&vendor_cisco'
+NERDPOLL_QUERY='status=up&omitStale=true' ansible -i nerdpoll.sh role_router -m ansible.netcommon.cli_command -a 'command="show version"'
+```
+
+The inventory is read at the start of every run, from what NerdPoll has stored: it asks no device and is quick. The token's row on **API tokens** shows when Ansible last read it.
+
 ## Coming next
 
-The [roadmap](roadmap.md#next-nerdpoll-on-its-own-and-with-other-tools) has the plan: an Ansible inventory (#75), and a map in NerdPoll itself (#76). Each will get its own section here.
+The [roadmap](roadmap.md#next-nerdpoll-on-its-own-and-with-other-tools) has the plan: a map in NerdPoll itself (#76). It will get its own section here.
 
 ## See also
 
