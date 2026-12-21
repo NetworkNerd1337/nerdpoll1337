@@ -10,7 +10,7 @@ import { metricsRoutes } from "./metrics/routes.js";
 import { mibRoutes } from "./mibs/routes.js";
 import { tokenRoutes } from "./tokens/routes.js";
 import { webhookRoutes } from "./webhooks/routes.js";
-import { auditRoutes, changeRoutes, consumerRoutes, dashboardRoutes, deviceRoutes, networkRoutes, scanRoutes, settingsRoutes } from "./routes.js";
+import { auditRoutes, changeRoutes, consumerRoutes, dashboardRoutes, deviceRoutes, networkRoutes, scanRoutes, settingsRoutes, topologyRoutes } from "./routes.js";
 import { profileRoutes, userAdminRoutes } from "./users/routes.js";
 
 const CSP = [
@@ -72,6 +72,7 @@ export function createApp(ctx: AppContext): Express {
   api.use("/scans", requireAuth, scanRoutes(ctx));
   api.use("/devices", requireAuth, deviceRoutes(ctx));
   api.use("/changes", requireAuth, changeRoutes(ctx));
+  api.use("/topology", requireAuth, topologyRoutes(ctx));
   api.use("/nerdgram", requireAuth, consumerRoutes(ctx));
   api.use("/webhooks", requireAuth, webhookRoutes(ctx));
   api.use("/settings", requireAuth, settingsRoutes(ctx));

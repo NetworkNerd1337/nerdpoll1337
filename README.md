@@ -17,7 +17,7 @@ The first consumer is [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram
 - **Identifies vendors and platforms** from sysObjectID and sysDescr, with built-in standard MIBs and import for vendor MIBs.
 - **Collects** interfaces, addresses, neighbors, model, and serial number into a searchable, paginated inventory with CSV export.
 - **Draws diagrams in NerdGram**: each network becomes a NerdGram network diagram, refreshed after each scan.
-- **Works without NerdGram**: scripts and other apps read the inventory, each device's links and routing peers, and the change history through the [HTTP API](docs/api.md) with an API token. [Webhooks](docs/webhooks.md) tell Slack, Microsoft Teams, or your own systems what changed. A topology export, a feed to any app, outputs for Prometheus, NetBox, and Ansible, and a built-in map are [next](docs/roadmap.md#next-nerdpoll-on-its-own-and-with-other-tools).
+- **Works without NerdGram**: scripts and other apps read a whole network's devices, interfaces, and links in one call with the [topology export](docs/integrations.md#read-the-topology), and the inventory and change history through the [HTTP API](docs/api.md), with an API token. [Webhooks](docs/webhooks.md) tell Slack, Microsoft Teams, or your own systems what changed. A feed to any app, outputs for Prometheus, NetBox, and Ansible, and a built-in map are [next](docs/roadmap.md#next-nerdpoll-on-its-own-and-with-other-tools).
 - **Keeps credentials safe**: SNMP communities, SNMPv3 passphrases, SSH passwords and keys, AWS secret access keys, Azure client secrets, GCP service account keys, and API tokens are encrypted at rest and never shown again. The encryption key can be [rotated](docs/data-and-backups.md#rotate-the-key) without entering any of them again, and a [backup can be checked](docs/data-and-backups.md#verify-a-backup) before it is needed.
 - **Controls access**: administrators and read-only viewers, a built-in admin that cannot be deleted, authenticator-app two-factor sign-in (required for the built-in admin, optional for others), and an audit log.
 - **Can be monitored**: Prometheus metrics for scans, devices, NerdGram syncs, and cloud reads, read with a viewer API token. See [Monitoring](docs/monitoring.md).
@@ -43,7 +43,7 @@ Open http://127.0.0.1:8790 and sign in as `admin`. The first sign-in asks for a 
 
 - [Getting started](docs/getting-started.md): from a fresh install to a scanned network and a NerdGram diagram.
 - [Install](docs/install.md), [Configuration](docs/configuration.md), [Data and backups](docs/data-and-backups.md), [Monitoring](docs/monitoring.md), and [Upgrading](docs/upgrading.md).
-- [Features](docs/features.md), [Discovering networks](docs/discovery.md), [Sending diagrams to NerdGram](docs/nerdgram.md), and [Users, roles, and sign-in](docs/users.md).
+- [Features](docs/features.md), [Discovering networks](docs/discovery.md), [Sending diagrams to NerdGram](docs/nerdgram.md), [Using NerdPoll with other tools](docs/integrations.md), and [Users, roles, and sign-in](docs/users.md).
 - [Troubleshooting](docs/troubleshooting.md) and the [FAQ](docs/faq.md).
 - [Security](docs/security.md), the [HTTP API](docs/api.md), and [Developing](docs/developing.md).
 - [Documentation index](docs/README.md) for every page.

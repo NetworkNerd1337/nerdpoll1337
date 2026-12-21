@@ -18,6 +18,7 @@ Using NerdPoll:
 - [Discovering networks](discovery.md). Credentials, targets, SNMP and SSH, neighbor crawling, schedules, vendor identification, MIBs, and what each scan reads.
 - [Reading cloud accounts](cloud.md). AWS: the read-only IAM policy, the credential and network, what each resource becomes, links, and regions that cannot be read. Azure: the Reader role, the service principal, what is read and how it maps, and subscriptions that cannot be read. GCP: the read-only custom role, the service account key, what is read and how it maps, Cloud Router BGP sessions, and projects that cannot be read.
 - [Sending diagrams to NerdGram](nerdgram.md). Connect NerdGram1337, choose a diagram view, and see what is sent.
+- [Using NerdPoll with other tools](integrations.md). Read a whole network's devices, interfaces, and links in one call, with an API token, for scripts, a CMDB, or your own apps, and what else other tools can use.
 - [Webhooks](webhooks.md). Tell Slack, Microsoft Teams, or your own systems when a device stops answering, a link is lost, or a scan or sync fails, with signed deliveries and retries.
 - [Users, roles, and sign-in](users.md). Administrators and viewers, the built-in admin, profiles, passwords, two-factor sign-in, sessions, and the audit log.
 
@@ -80,7 +81,7 @@ Leave out Contents when the page has fewer than about four sections. See also st
 
 ### Where a new topic goes
 
-Put the section on the page a reader would open for that topic. Install steps go in [Install](install.md). A setting goes in [Configuration](configuration.md). Something you do on a screen goes in [Features](features.md), with the detail on the topic page: a new discovery source in [Discovering networks](discovery.md), a new consumer on its own page like [Sending diagrams to NerdGram](nerdgram.md). A problem and its fix go in [Troubleshooting](troubleshooting.md).
+Put the section on the page a reader would open for that topic. Install steps go in [Install](install.md). A setting goes in [Configuration](configuration.md). Something you do on a screen goes in [Features](features.md), with the detail on the topic page: a new discovery source in [Discovering networks](discovery.md), a new consumer on its own page like [Sending diagrams to NerdGram](nerdgram.md), or, for an output to tools other than NerdGram, a section in [Using NerdPoll with other tools](integrations.md). A problem and its fix go in [Troubleshooting](troubleshooting.md).
 
 A cloud source goes in [Reading cloud accounts](cloud.md): AWS, Azure, and GCP today.
 

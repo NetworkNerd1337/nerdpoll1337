@@ -15,6 +15,9 @@ The JSON API that the web app uses, for scripts that read the inventory or start
   - [Two-factor sign-in](#two-factor-sign-in)
   - [A script account](#a-script-account)
 - [Examples](#examples)
+- [Topology](#topology)
+  - [Topology fields](#topology-fields)
+  - [Reading a topology](#reading-a-topology)
 - [Requests and responses](#requests-and-responses)
   - [Errors](#errors)
   - [Pages](#pages)
@@ -198,6 +201,86 @@ curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" -H 'Content-Type: application
 
 Without `networkId`, every network is sent. Each entry in `results` has `networkId`, `networkName`, `path`, `ok`, and `message`. The connection's [combined diagram](nerdgram.md#combined-diagrams), when it has one and the sync covers one of its networks, comes last, with `networkId` `null`, its name as `networkName`, and `combined: true`. A NerdGram failure does not fail the call: it shows as `"ok":false` with the reason in `message`, as **Test** does.
 
+## Topology
+
+A whole network in one call: its devices, every interface, the links NerdPoll draws between them, routing peers, VLANs, and, when you ask, endpoints. It is the same data the device pages and NerdGram's diagrams come from, with the same link rules, so a script, a CMDB, or a monitoring system can read the network without calling each device. The format is NerdPoll's own and does not change with NerdGram's. See [Using NerdPoll with other tools](integrations.md).
+
+One network (any token role):
+
+```bash
+curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" http://127.0.0.1:8790/api/networks/3/topology
+```
+
+Several networks as one document, for example a WAN and the AWS account it connects to:
+
+```bash
+curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" 'http://127.0.0.1:8790/api/topology?networkIds=3,4'
+```
+
+Both take two options, each `true` or `false` (`false` by default):
+
+- `omitStale=true` leaves [stale devices](discovery.md#stale-devices) out, with their interfaces, routing peers, VLANs, and links. A link to a stale device that is left out becomes a link to a neighbor at the edge, as in a NerdGram diagram. `leftOutStale` says how many were left out.
+- `endpoints=true` adds `endpoints`: the hosts learned on switches' access ports, for networks that [collect them](discovery.md#endpoints). Leave it off unless you need it: a large campus can have tens of thousands.
+
+In a document of several networks, a device is listed once, and a [hybrid link](cloud.md#hybrid-links) or a neighbor link between two of the networks ends on the device itself. A link to a device in a network you did not ask for keeps that device at the edge, named in `external` with its `deviceId`.
+
+### Topology fields
+
+The document is JSON. Fields are never removed or renamed within one `schemaVersion`; new fields can be added, so ignore fields you do not know.
+
+| Field | What it holds |
+| --- | --- |
+| `format` | Always `nerdpoll.topology`. |
+| `schemaVersion` | `1`. A change that removes or renames a field raises it. |
+| `generatedAt` | When NerdPoll built the document, in ISO 8601. |
+| `networks` | The networks asked for, in that order: `{id, name, kind}`, where `kind` is `devices`, `aws`, `azure`, or `gcp`. |
+| `devices` | One per device, by name: `id`, `networkId`, `name`, `managementIp`, `hostname`, `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site`, `status` (`up`, `reachable`, or `unreachable`), `polledVia` (`snmp`, `ssh`, `aws`, `azure`, or `gcp`), `cloudResourceId`, `cloudAccount`, `cloudRegion` (empty for a polled device), `firstSeenAt`, `lastSeenAt`, and `staleSince` (or `null`). |
+| `interfaces` | Every interface of every device, not only those with an address or a link: `deviceId`, `name`, `description`, `speedMbps` (or `null`), `mac`, `adminStatus`, `operStatus`, `ipv4` and `ipv6` (lists of `{address, prefix}`), `vrf`, `memberOf` (the port-channel it belongs to, or empty), and `switchport` (as on a [device's page](#examples), or `null`). |
+| `links` | One per link, each listed once: `kind` (`cloud`, `cdp`, `lldp`, `ospf`, `bgp`, or `subnet`), `inferred` (`true` for OSPF, BGP, and shared-subnet links, which NerdGram draws dashed), `label`, `a` (`{deviceId, interface}`), `b` (`{deviceId, interface, external}`), and `members` (for a port-channel, its member ports as `{a, b}` pairs, else empty). |
+| `links[].b.external` | `null` when `b.deviceId` is a device in this document. Otherwise `b.deviceId` is `null` and `external` names the far end: `{name, platform, role, address, deviceId}`, where `deviceId` is set for a device NerdPoll holds in a network not in this document, and is `null` for a neighbor it did not poll. |
+| `routingPeers` | `deviceId`, then the same fields as on a [device's page](#examples): `protocol`, `source`, `localInterface`, `localAddress`, `remoteAddress`, `remoteId`, `localId`, `remoteAs` (or `null`), `state`, `up`, `vrf`, and `knownDeviceId`. |
+| `vlans` | Each switch's VLANs: `{deviceId, id, name}`. |
+| `endpoints` | Only with `endpoints=true`: `{deviceId, interface, vlan, mac, ips, firstSeenAt, lastSeenAt}`, by device and then by port. |
+| `leftOutStale` | How many stale devices `omitStale=true` left out; `0` otherwise. |
+
+A short example, trimmed to one link:
+
+```json
+{
+  "format": "nerdpoll.topology",
+  "schemaVersion": 1,
+  "generatedAt": "2026-01-01T12:00:00.000Z",
+  "networks": [{ "id": 3, "name": "HQ campus", "kind": "devices" }],
+  "devices": [
+    { "id": 7, "networkId": 3, "name": "core1.example.com", "managementIp": "192.0.2.1", "vendor": "Cisco", "status": "up", "staleSince": null },
+    { "id": 9, "networkId": 3, "name": "dist1.example.com", "managementIp": "192.0.2.11", "vendor": "Arista Networks", "status": "up", "staleSince": null }
+  ],
+  "interfaces": [{ "deviceId": 7, "name": "TenGigabitEthernet1/1/1", "ipv4": [{ "address": "192.0.2.1", "prefix": 24 }], "memberOf": "" }],
+  "links": [
+    {
+      "kind": "lldp",
+      "inferred": false,
+      "label": "",
+      "a": { "deviceId": 7, "interface": "TenGigabitEthernet1/1/1" },
+      "b": { "deviceId": 9, "interface": "Ethernet1", "external": null },
+      "members": []
+    }
+  ],
+  "routingPeers": [],
+  "vlans": [],
+  "leftOutStale": 0
+}
+```
+
+The example leaves out fields to stay short; every device, interface, and routing peer has every field in the table.
+
+### Reading a topology
+
+- Join `links[].a.deviceId` and `links[].b.deviceId` to `devices[].id`. A link is listed once, from one end: to list a device's links, take those where it is `a` or `b`.
+- The document is built from what NerdPoll has stored, not by asking devices again, so it is as current as the last scan. `devices[].lastSeenAt` says when each device last answered.
+- It holds no credential, community, or secret, and no SSH host key. A viewer token is enough to read it.
+- It can be large: every interface of every device. Fetch it after a scan rather than in a tight loop; [webhooks](webhooks.md) tell you when a scan found changes.
+
 ## Requests and responses
 
 - Request and response bodies are JSON (UTF-8). A request with a body must send `Content-Type: application/json`; anything else is refused with `415`. The largest body is 3 MB.
@@ -280,6 +363,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `DELETE /api/mibs/:id` | admin | Remove an imported MIB. |
 | `GET /api/networks` | user | All networks. |
 | `GET /api/networks/:id` | user | One network. |
+| `GET /api/networks/:id/topology` | user | The network's devices, interfaces, links, routing peers, and VLANs in one [topology document](#topology). `?omitStale=true` leaves stale devices out; `?endpoints=true` adds endpoints. |
 | `POST /api/networks/validate-targets` | user | `{targets}`. Counts the addresses and lists lines it cannot read. |
 | `POST /api/networks` | admin | Create a network. `kind` is `devices` (the default), `aws`, `azure`, or `gcp`. A `devices` network needs `targets` and at least one id in `snmpCredentialIds`, or `sshDiscovery: true` with at least one id in `sshCredentialIds`. `collectEndpoints: true` reads the switches' forwarding tables for the hosts on their access ports and needs an SNMP credential; a `PUT` that turns it off deletes the network's endpoints. Any network takes `staleAfterDays` and `removeAfterDays` (0, the default, is off, else 1 to 3650; with both on, `removeAfterDays` must be larger) and `omitStale` (leave stale devices out of NerdGram diagrams; needs `staleAfterDays`); see [Stale devices](discovery.md#stale-devices). An `aws` network needs `cloudCredentialId` (an `aws` set) and `cloudScope` (regions, one per line), and takes `includeInstances`. An `azure` network needs `cloudCredentialId` (an `azure` set); its `cloudScope` is subscription IDs, one per line, or empty for every subscription the credential can read; `includeInstances` adds virtual machines. A `gcp` network needs `cloudCredentialId` (a `gcp` set) and `cloudScope` (project IDs, one per line, returned lowercase); `includeInstances` adds VM instances. |
 | `PUT /api/networks/:id` | admin | Change a network. Its `kind` cannot change. A longer `staleAfterDays`, or 0, takes the stale mark off the devices it no longer covers; it never removes a device. |
@@ -292,6 +376,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/devices/export.csv` | user | The same filters, as CSV. The last column is `staleSince`. |
 | `GET /api/devices/:id` | user | `{device, interfaces, neighbors}`. |
 | `GET /api/changes` | user | Change history, newest first. `?networkId=`, `deviceId=` (the device, or the device at a link's far end), `runId=`, `kind=` (one or more kinds, comma-separated), `since=` and `until=` (ISO 8601; since inclusive, until exclusive), `latest=true` (only each network's most recent finished scan). |
+| `GET /api/topology` | user | Several networks in one [topology document](#topology): `?networkIds=1,2,3` (at most 200), with the same `omitStale` and `endpoints`. A device in two of them is listed once, and links between them end on real devices. |
 | `GET /api/changes/export.csv` | user | The same filters, as CSV, at most 100,000 rows. |
 | `GET /api/devices/:id/endpoints` | user | `{items}`: the hosts learned on the device's access ports, each `{interface, vlan, mac, ips, firstSeenAt, lastSeenAt}`, in port order. `vlan` is 0 when the switch does not say. |
 | `PATCH /api/devices/:id` | admin | `{role?, site?}`. |
@@ -317,6 +402,8 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 The bodies of the create and change routes are the same as the forms in the web app send. The schemas are in `server/src/routes.ts`, `server/src/credentials/routes.ts`, `server/src/users/routes.ts`, `server/src/webhooks/routes.ts`, and `server/src/tokens/routes.ts`.
 
 ## See also
+
+- [Using NerdPoll with other tools](integrations.md)
 
 - [Users, roles, and sign-in](users.md)
 - [Security](security.md)
