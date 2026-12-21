@@ -6,6 +6,8 @@ How to watch NerdPoll itself with Prometheus: scans that fail or stop running, d
 
 NerdPoll serves its numbers at `GET /api/metrics` in the Prometheus text format (version 0.0.4). Prometheus, Grafana Agent, Grafana Alloy, VictoriaMetrics, and the OpenTelemetry Collector's Prometheus receiver all read it. NerdPoll writes the format itself and needs no exporter or plugin.
 
+To monitor your network's devices themselves, Prometheus can also read the list of devices NerdPoll found and poll each with snmp_exporter. See [Prometheus](integrations.md#prometheus) in Using NerdPoll with other tools. One viewer token can do both.
+
 ## Contents
 
 - [Set up Prometheus](#set-up-prometheus)
@@ -178,6 +180,7 @@ For a message when something happens, rather than a number to graph, NerdPoll's 
 
 ## See also
 
+- [Prometheus targets for your devices](integrations.md#prometheus)
 - [HTTP API](api.md)
 - [Webhooks](webhooks.md)
 - [Configuration](configuration.md)
