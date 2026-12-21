@@ -137,7 +137,7 @@ A [stale](discovery.md#stale-devices) device's page opens with `Stale since <tim
 - **History**: the device's 10 most recent changes, its own and those of links that reach it. **All changes** opens them all on [Changes](#changes).
 - **Endpoints**, on a switch in a network that collects them: each host learned on an access port, with port, VLAN, MAC, IP address, and when it was last seen (first seen on hover). **Filter endpoints** matches a port, a VLAN, part of a MAC in any form, or an IP address. See [Endpoints](discovery.md#endpoints).
 
-![A router's routing peers (a BGP peer and an OSPF neighbor) and its links: two LLDP links, and inferred BGP, OSPF, and shared-subnet links.](images/device-links.png)
+![A router's routing peers (three BGP, one OSPF, and one OSPFv3 neighbor) and the start of its links: two cloud IPsec tunnels to a transit gateway, then LLDP links.](images/device-links.png)
 
 Administrators can also:
 
@@ -149,7 +149,7 @@ Administrators can also:
 
 **Networks** lists the address ranges and cloud accounts NerdPoll scans, with each network's targets, schedule, device count, and last scan.
 
-![The Networks page with two networks, their schedules, device counts, and last scans.](images/networks.png)
+![The Networks page with four networks, one of them in AWS, with their schedules, device counts, and last scans.](images/networks.png)
 
 - **Scan now** starts a scan and opens it. If that network is already scanning, you go to the running scan instead.
 - **Add network**, **Edit**, and **Delete** are for administrators. Deleting a network stops its scan if one is running. Its devices stay in the inventory, without a network.
@@ -166,7 +166,7 @@ Every field is explained in [Discovering networks](discovery.md#2-define-a-netwo
 
 ## Scans
 
-**Scans** lists every scan, newest first: the network, the status, progress, how many devices answered and how many were new, what changed since the scan before (such as `1 device found, 1 link lost`, or **None**; a dash while it runs, and for scans from before change history), when it started, and who or what started it (a user name, or **Schedule**). Filter by network at the top. It refreshes every 4 seconds.
+**Scans** lists every scan, newest first: the network, the status, progress, how many devices answered and how many were new, what changed since the scan before (such as `1 device found, 1 link lost`, or **None**; a dash while it runs, and for scans from before change history), when it started, and who or what started it (a user name, or **Schedule**). Filter by network above the list. It refreshes every 4 seconds.
 
 ![The Scans page: each run's status, progress, devices found, start time, and trigger.](images/scans.png)
 
@@ -207,7 +207,7 @@ Administrators can always start and cancel scans. Viewers can when **Settings & 
 
 **Credentials** holds the SNMP communities, SNMPv3 users, SSH logins, AWS access keys, Azure service principals, and GCP service accounts that networks use.
 
-![The Credentials page: an SNMPv2c, an SNMPv3, and an SSH credential, with what is stored and which networks use each.](images/credentials.png)
+![The Credentials page: an AWS, an SNMPv2c, an SNMPv3, and an SSH credential, with what is stored and which networks use each.](images/credentials.png)
 
 - **Add SNMP v2c**, **Add SNMP v3**, **Add SSH**, **Add AWS**, **Add Azure**, and **Add GCP** open the form for that kind. A credential's kind cannot change later.
 - Each row shows the kind, what is stored (for example `Community stored`), and which networks use it.
@@ -236,7 +236,7 @@ See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-
 
 **Settings & NerdGram** is for administrators. It has three cards.
 
-![The Settings page: a NerdGram connection with Test, Sync now, Edit, and Delete, and the Scanning settings.](images/settings.png)
+![The Settings page: a NerdGram connection with Test, Sync now, Edit, and Delete, the Webhooks card, and the start of the Scanning settings.](images/settings.png)
 
 **NerdGram connections**: where NerdPoll sends diagrams.
 
@@ -276,7 +276,7 @@ Choose **Save settings**. The settings take effect at once and are kept in the d
 
 **Users** is for administrators: every account, its role, contact details, security state, and last sign-in.
 
-![The Users page: the built-in admin, an administrator, and a viewer, with their 2FA and password states.](images/users.png)
+![The Users page: the built-in admin, another administrator, and two viewers, one of whom must change their password, with their 2FA and password states.](images/users.png)
 
 - **Add user** creates an account. **Edit** changes details, role, and **Disabled**.
 - **Unlock** appears for a locked account.

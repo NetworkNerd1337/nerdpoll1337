@@ -344,10 +344,24 @@ async function lookProblems(page: Page): Promise<string[]> {
       const tops = new Set([...time.getClientRects()].map((rect) => Math.round(rect.top)));
       if (tops.size !== 1) problems.push(`time on more than one line: "${say(time)}"`);
     }
+    // An exact time in a table, like the audit log's, stays on one line too.
+    for (const cell of main.querySelectorAll("td")) {
+      if (!/^\d{1,2}\/\d{1,2}\/\d{4}, \d{1,2}:\d{2}/.test(say(cell))) continue;
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      const tops = new Set([...range.getClientRects()].map((rect) => Math.round(rect.top)));
+      if (tops.size > 1) problems.push(`time on more than one line: "${say(cell)}"`);
+    }
     // No table is wider than its card, and no row action is cut off.
     for (const wrap of main.querySelectorAll(".table-wrap")) {
       if (wrap.scrollWidth > wrap.clientWidth + 1) problems.push(`table wider than its card (${wrap.scrollWidth} > ${wrap.clientWidth}): ${say(wrap.querySelector("thead") ?? wrap)}`);
     }
+    // A list's search box and filters sit inside its card, above the table, never in the page heading.
+    for (const control of main.querySelectorAll(".page-head input:not([type=file]), .page-head select, .page-head .segmented")) {
+      problems.push(`filter in the page heading: ${control.getAttribute("aria-label") ?? say(control)}`);
+    }
+    // A card's link in its heading is a small button, like the dashboard's.
+    for (const link of main.querySelectorAll(".card-head > a:not(.btn)")) problems.push(`plain link in a card heading: "${say(link)}"`);
     // A page's buttons and a card's action end at the right edge of the heading's row.
     for (const head of main.querySelectorAll(".page-head, .card-head")) {
       const last = head.lastElementChild;
@@ -359,7 +373,7 @@ async function lookProblems(page: Page): Promise<string[]> {
   });
 }
 
-test("E8 the same thing looks the same on every page: times, tables, heading buttons, and dialog buttons", async ({ page }) => {
+test("E8 the same thing looks the same on every page: times, tables, filters, heading buttons, and dialog buttons", async ({ page }) => {
   const problems: string[] = [];
   for (const path of pages()) {
     await page.goto(path);

@@ -41,7 +41,11 @@ function RunChanges({ run }: { run: ScanRun }) {
     <section className="card">
       <div className="card-head">
         <h2>Changes ({run.changeCount})</h2>
-        {run.changeCount > 0 ? <Link to={`/changes${query({ runId: run.id, range: "all" })}`}>Open on Changes</Link> : null}
+        {run.changeCount > 0 ? (
+          <Link to={`/changes${query({ runId: run.id, range: "all" })}`} className="btn btn-small">
+            Open on Changes
+          </Link>
+        ) : null}
       </div>
       {run.changeCount === 0 ? <Empty>No changes since the last scan.</Empty> : <p className="change-summary">{run.changeSummary}.</p>}
       <Banner>{error}</Banner>
@@ -70,18 +74,19 @@ export function ScansPage() {
   const canScan = isAdmin || settings.data?.settings.allowUserScans === true;
   return (
     <>
-      <PageHead title="Scans" lead="Every scan, on demand or scheduled. Open one for its progress and log.">
-        <select className="input" aria-label="Network" value={networkId} onChange={(event) => { setNetworkId(event.target.value); setPage(1); }}>
-          <option value="">All networks</option>
-          {(networks.data?.items ?? []).map((network) => (
-            <option key={network.id} value={network.id}>
-              {network.name}
-            </option>
-          ))}
-        </select>
-      </PageHead>
+      <PageHead title="Scans" lead="Every scan, on demand or scheduled. Open one for its progress and log." />
       <Banner>{error || networks.error}</Banner>
       <section className="card">
+        <div className="toolbar mb">
+          <select className="input" aria-label="Network" value={networkId} onChange={(event) => { setNetworkId(event.target.value); setPage(1); }}>
+            <option value="">All networks</option>
+            {(networks.data?.items ?? []).map((network) => (
+              <option key={network.id} value={network.id}>
+                {network.name}
+              </option>
+            ))}
+          </select>
+        </div>
         {!data && !error ? <Empty>Loading scans…</Empty> : null}
         {data && data.items.length === 0 ? (
           <Empty>{canScan ? "No scans yet. Start one from the Networks page." : "No scans yet. An administrator starts scans from the Networks page."}</Empty>

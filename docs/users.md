@@ -50,7 +50,7 @@ NerdPoll also refuses any change that would leave no enabled administrator, and 
 
 Administrators open **Users**.
 
-![The Users page: the built-in admin, an administrator, and a viewer, with their 2FA and password states.](images/users.png)
+![The Users page: the built-in admin, another administrator, and two viewers, one of whom must change their password, with their 2FA and password states.](images/users.png)
 
 - **Add user**: username, role, first and last name, email, phone, notes, and an **Initial password**. Leave the password empty and NerdPoll makes one, shows it once, and asks the user to change it at first sign-in. Either way, the user chooses their own password at first sign-in.
 - **Edit**: change a user's details and role, or tick **Disabled (cannot sign in)**. A disabled user is signed out at once.

@@ -797,12 +797,25 @@ th button.sort {
   gap: 0.25rem;
 }
 
-/* Row actions wrap inside their cell rather than push the table past its card. */
+/*
+ * Row actions stay on one line. A table with more actions than fit (Users)
+ * adds "wrap", so they wrap inside their cell rather than push the table
+ * past its card.
+ */
 td.actions {
   text-align: right;
+  white-space: nowrap;
 }
 
-td.actions .btn {
+td.actions .btn + .btn {
+  margin-left: 0.35rem;
+}
+
+td.actions.wrap {
+  white-space: normal;
+}
+
+td.actions.wrap .btn {
   white-space: nowrap;
   margin: 0.15rem 0 0.15rem 0.35rem;
 }
@@ -1210,6 +1223,11 @@ dl.facts dd {
 
 .toolbar .input.grow {
   flex: 1 1 260px;
+}
+
+/* A card's own filter sits beside its heading, not on a line of its own. */
+.card-head > .input {
+  width: min(18rem, 100%);
 }
 
 .mb {
