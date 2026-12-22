@@ -1,4 +1,4 @@
-import type { CryptoCertificate, CryptoEndpoint, CryptoPortTier, SshHostKey } from "./types";
+import type { CryptoCertificate, CryptoEndpoint, CryptoPortTier, IkeFound, IkeV1Chosen, SshHostKey, Transport } from "./types";
 
 /** How the crypto inventory (#88) says things, in one place for its page and the device card. */
 
@@ -10,16 +10,21 @@ export const TLS_VERSIONS = ["TLSv1.3", "TLSv1.2", "TLSv1.1", "TLSv1"] as const;
 /** With SSL 3.0, which only a hand-built ClientHello can offer (#91). */
 export const ALL_VERSIONS = [...TLS_VERSIONS, "SSLv3"] as const;
 
-/** TLSv1 → TLS 1.0, TLSv1.3 → TLS 1.3, SSLv3 → SSL 3.0. */
+/** DTLS, TLS over UDP (#93): 1.3 (RFC 9147), 1.2 (RFC 6347), and 1.0, deprecated with TLS 1.1 (RFC 8996). */
+export const DTLS_VERSIONS = ["DTLSv1.3", "DTLSv1.2", "DTLSv1"] as const;
+
+/** TLSv1 → TLS 1.0, TLSv1.3 → TLS 1.3, SSLv3 → SSL 3.0, DTLSv1 → DTLS 1.0, DTLSv1.2 → DTLS 1.2. */
 export function versionLabel(version: string): string {
   if (version === "SSLv3") return "SSL 3.0";
+  if (version === "DTLSv1") return "DTLS 1.0";
+  if (version.startsWith("DTLSv")) return version.replace(/^DTLSv/, "DTLS ");
   return version === "TLSv1" ? "TLS 1.0" : version.replace(/^TLSv/, "TLS ");
 }
 
-/** TLS 1.3 is good, 1.2 is fine, 1.1 and 1.0 are deprecated (RFC 8996), SSL 3.0 is broken (RFC 7568). */
+/** TLS and DTLS 1.3 are good, 1.2 is fine, TLS 1.1 and 1.0 and DTLS 1.0 are deprecated (RFC 8996), SSL 3.0 is broken (RFC 7568). */
 export function versionTone(version: string): Tone {
-  if (version === "TLSv1.3") return "ok";
-  if (version === "TLSv1.2") return "";
+  if (version === "TLSv1.3" || version === "DTLSv1.3") return "ok";
+  if (version === "TLSv1.2" || version === "DTLSv1.2") return "";
   return "bad";
 }
 
@@ -132,9 +137,55 @@ export function sanText(san: string): string {
   return san.replace(/^(DNS|IP):/, "");
 }
 
-/** An address and port as a URL writes it: [2001:db8::1]:443. */
-export function place(address: string, port: number): string {
-  return `${address.includes(":") ? `[${address}]` : address}:${port}`;
+/** An address and port as a URL writes it: [2001:db8::1]:443, and 192.0.2.254:500/udp for IKE and DTLS (#93). */
+export function place(address: string, port: number, transport: Transport = "tcp"): string {
+  return `${address.includes(":") ? `[${address}]` : address}:${port}${transport === "udp" ? "/udp" : ""}`;
+}
+
+// --- IKE (#93) -------------------------------------------------------------------
+
+/** The IANA number at the end of a key exchange's name: "MODP-2048 (14)" → 14. */
+function keId(name: string): number | null {
+  const match = /\((\d+)\)$/.exec(name);
+  return match ? Number(match[1]) : null;
+}
+
+/** ML-KEM (FIPS 203), as IKEv2 names it: ML-KEM-512, -768, -1024 (35 to 37). */
+export function isPostQuantumKe(name: string): boolean {
+  const id = keId(name);
+  return id !== null ? id >= 35 && id <= 37 : /ML-KEM/i.test(name);
+}
+
+/**
+ * How an IKE transform reads, as the findings do (RFC 8247): DES and 3DES, MD5 and SHA-1, and MODP groups
+ * under 2048 bits or with small subgroups are weak.
+ */
+export function ikeTone(name: string): Tone {
+  if (/^(DES|DES-IV64|3DES|NULL)(-|$)/.test(name)) return "bad";
+  if (/MD5|SHA1/.test(name)) return "bad";
+  const id = keId(name);
+  if (id !== null && [1, 2, 5, 22, 23, 24].includes(id)) return "bad";
+  return "";
+}
+
+/** An IKEv1 transform in words: "3DES, SHA1, MODP-1024 (2), pre-shared key". */
+export function v1Text(chosen: IkeV1Chosen): string {
+  return [chosen.encr, chosen.hash, chosen.group, chosen.auth].join(", ");
+}
+
+export function v1Tone(chosen: IkeV1Chosen): Tone {
+  return ikeTone(chosen.encr) || ikeTone(chosen.hash) || ikeTone(chosen.group);
+}
+
+/** IKEv2 only is current; a gateway that still takes IKEv1 (RFC 9395 deprecates it) reads as weak. */
+export function ikeVersionTone(version: string): Tone {
+  return version === "IKEv2" ? "ok" : "bad";
+}
+
+/** The chosen proposal's transforms, in order: encryption, PRF, integrity (none with AEAD), key exchange, then additional ones. */
+export function chosenList(ike: IkeFound): string[] {
+  if (!ike.chosen) return [];
+  return [ike.chosen.encr, ike.chosen.prf, ike.chosen.integ, ike.chosen.ke, ...ike.chosen.addke].filter(Boolean);
 }
 
 /** The time a crypto scan of `addresses` takes at least: every port of each, paced at the rate. */

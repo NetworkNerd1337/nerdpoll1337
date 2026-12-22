@@ -1,20 +1,21 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { FindingsOverview, FindingsPanel, Readiness } from "../components/CryptoFindings";
-import { CertificateCell, CsvLink, EndpointDetail, HostKeysCell, NegotiatedCell, SshCell, StartTlsPill, VersionChips, withoutPaging } from "../components/CryptoBits";
+import { CertificateCell, CsvLink, EndpointDetail, HostKeysCell, IkeCell, IkeVersionChips, NegotiatedCell, SshCell, StartTlsPill, UdpPill, VersionChips, withoutPaging } from "../components/CryptoBits";
 import { Banner, ConfirmButton, Empty, Modal, PageHead, Pager, StatusPill, When } from "../components/ui";
 import { errorText, get, post, query } from "../lib/api";
-import { expiryText, expiryTone, keyText, keyTone, pillClass, place, sanText, signatureText, signatureTone, tierTitle, ALL_VERSIONS, versionLabel } from "../lib/crypto";
+import { expiryText, expiryTone, keyText, keyTone, pillClass, place, sanText, signatureText, signatureTone, tierTitle, v1Text, v1Tone, ALL_VERSIONS, DTLS_VERSIONS, versionLabel } from "../lib/crypto";
 import { dateTime } from "../lib/format";
 import { useSession } from "../lib/session";
 import type { CryptoCertificate, CryptoEndpoint, CryptoScan, CryptoScanChange, CryptoSummary, KnownCrypto, Network, Paged } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
-type Tab = "findings" | "endpoints" | "ssh" | "certificates" | "known" | "scans";
+type Tab = "findings" | "endpoints" | "ssh" | "ike" | "certificates" | "known" | "scans";
 const TABS: { id: Tab; label: string }[] = [
   { id: "findings", label: "Findings" },
   { id: "endpoints", label: "Endpoints" },
   { id: "ssh", label: "SSH" },
+  { id: "ike", label: "VPN (IKE)" },
   { id: "certificates", label: "Certificates" },
   { id: "known", label: "From discovery" },
   { id: "scans", label: "Crypto scans" },
@@ -29,19 +30,26 @@ const HOST_KEY_TYPES: { value: string; label: string }[] = [
   { value: "ssh-dss", label: "DSA key" },
 ];
 
-/** The Protocol filter, as the endpoint list's tls, ssh, and starttls filters. */
-const PROTOCOLS: Record<string, { tls?: string; ssh?: string; starttls?: string }> = {
-  tls: { tls: "true" },
+/** The Protocol filter, as the endpoint list's tls, ssh, starttls, transport, and ike filters. */
+const PROTOCOLS: Record<string, { tls?: string; ssh?: string; starttls?: string; transport?: string; ike?: string }> = {
+  tls: { tls: "true", transport: "tcp" },
   starttlsAny: { starttls: "any" },
   starttls: { starttls: "upgraded" },
   plain: { starttls: "missing" },
   ssh: { ssh: "true" },
-  other: { tls: "false", ssh: "false" },
+  dtls: { tls: "true", transport: "udp" },
+  ike: { ike: "true" },
+  udp: { transport: "udp" },
+  other: { tls: "false", ssh: "false", transport: "tcp" },
 };
-function protocolOf(tls: string, ssh: string, starttls: string): string {
+const PROTOCOL_KEYS = { tls: undefined, ssh: undefined, starttls: undefined, transport: undefined, ike: undefined };
+function protocolOf(tls: string, ssh: string, starttls: string, transport: string, ike: string): string {
   if (starttls === "any") return "starttlsAny";
   if (starttls === "upgraded") return "starttls";
   if (starttls === "missing") return "plain";
+  if (ike === "true") return "ike";
+  if (tls === "true" && transport === "udp") return "dtls";
+  if (transport === "udp") return "udp";
   if (tls === "true") return "tls";
   if (ssh === "true") return "ssh";
   if (tls === "false" && ssh === "false") return "other";
@@ -241,6 +249,26 @@ export function CryptoPage() {
               onClick={() => show("endpoints", { starttls: "missing" })}
             />
           </div>
+          {s.ikeEndpoints + s.dtlsEndpoints > 0 || allowed.some((network) => network.cryptoUdp) ? (
+            <>
+              <h3 className="crypto-stats-head" id="crypto-stats-udp">
+                VPN and DTLS <span className="pill pill-udp">UDP</span>
+              </h3>
+              <div className="crypto-stats" role="group" aria-labelledby="crypto-stats-udp">
+                <StatTile value={s.ikeEndpoints} label="IKE endpoints" detail="VPN gateways on UDP 500 and 4500" onClick={() => show("ike")} />
+                <StatTile
+                  value={s.ikePostQuantum}
+                  label="Post-quantum IKE"
+                  detail={s.ikeEndpoints ? `${Math.round((s.ikePostQuantum / s.ikeEndpoints) * 100)}% take ML-KEM (RFC 9370)` : "ML-KEM additional key exchange"}
+                  tone={s.ikePostQuantum > 0 ? "pq" : ""}
+                  meter={s.ikeEndpoints ? s.ikePostQuantum / s.ikeEndpoints : 0}
+                  onClick={() => show("ike", { ikePostQuantum: "true" })}
+                />
+                <StatTile value={s.ikeV1} label="Still take IKEv1" detail="deprecated, RFC 9395" tone={s.ikeV1 > 0 ? "bad" : ""} onClick={() => show("ike", { ikeVersion: "IKEv1" })} />
+                <StatTile value={s.dtlsEndpoints} label="DTLS endpoints" detail="TLS over UDP: VPN, RDP, CoAP" onClick={() => show("endpoints", { tls: "true", transport: "udp" })} />
+              </div>
+            </>
+          ) : null}
           <Readiness readiness={s.readiness} onShow={show} />
           </>
         )}
@@ -283,6 +311,7 @@ export function CryptoPage() {
               {item.id === "findings" && s ? <span className="tab-count">{s.findings.critical + s.findings.high + s.findings.medium + s.findings.low}</span> : null}
               {item.id === "endpoints" && s ? <span className="tab-count">{s.endpoints}</span> : null}
               {item.id === "ssh" && s ? <span className="tab-count">{s.sshEndpoints}</span> : null}
+              {item.id === "ike" && s ? <span className="tab-count">{s.ikeEndpoints}</span> : null}
               {item.id === "certificates" && s ? <span className="tab-count">{s.certificates}</span> : null}
             </button>
           ))}
@@ -291,6 +320,7 @@ export function CryptoPage() {
           {tab === "findings" ? <FindingsPanel params={params} update={update} show={show} /> : null}
           {tab === "endpoints" ? <EndpointsPanel params={params} update={update} /> : null}
           {tab === "ssh" ? <SshPanel params={params} update={update} /> : null}
+          {tab === "ike" ? <IkePanel params={params} update={update} /> : null}
           {tab === "certificates" ? <CertificatesPanel params={params} update={update} /> : null}
           {tab === "known" ? <KnownPanel params={params} update={update} /> : null}
           {tab === "scans" ? <ScansPanel params={params} update={update} onChanged={() => void summary.reload()} /> : null}
@@ -342,6 +372,8 @@ function EndpointsPanel({ params, update }: PanelProps) {
     tls: params.get("tls") ?? "",
     ssh: params.get("ssh") ?? "",
     starttls: params.get("starttls") ?? "",
+    transport: params.get("transport") ?? "",
+    ike: params.get("ike") ?? "",
     postQuantum: params.get("postQuantum") ?? "",
     trusted: params.get("trusted") ?? "",
     address: params.get("address") ?? "",
@@ -360,6 +392,8 @@ function EndpointsPanel({ params, update }: PanelProps) {
     tls: filters.tls,
     ssh: filters.ssh,
     starttls: filters.starttls,
+    transport: filters.transport,
+    ike: filters.ike,
     postQuantum: filters.postQuantum,
     trusted: filters.trusted,
     address: filters.address,
@@ -388,7 +422,12 @@ function EndpointsPanel({ params, update }: PanelProps) {
               Takes {versionLabel(version)}
             </option>
           ))}
-          <option value="legacy">Takes SSL 3.0, TLS 1.0, or 1.1</option>
+          {DTLS_VERSIONS.map((version) => (
+            <option key={version} value={version}>
+              Takes {versionLabel(version)}
+            </option>
+          ))}
+          <option value="legacy">Takes SSL 3.0, TLS 1.0 or 1.1, or DTLS 1.0</option>
         </select>
         <select className="input" aria-label="Key type" value={filters.keyType} onChange={(event) => update({ keyType: event.target.value })}>
           <option value="">Any key</option>
@@ -406,8 +445,8 @@ function EndpointsPanel({ params, update }: PanelProps) {
         <select
           className="input"
           aria-label="Protocol"
-          value={protocolOf(filters.tls, filters.ssh, filters.starttls)}
-          onChange={(event) => update({ tls: undefined, ssh: undefined, starttls: undefined, ...PROTOCOLS[event.target.value] })}
+          value={protocolOf(filters.tls, filters.ssh, filters.starttls, filters.transport, filters.ike)}
+          onChange={(event) => update({ ...PROTOCOL_KEYS, ...PROTOCOLS[event.target.value] })}
         >
           <option value="">Any protocol</option>
           <option value="tls">TLS</option>
@@ -415,6 +454,9 @@ function EndpointsPanel({ params, update }: PanelProps) {
           <option value="starttls">TLS after STARTTLS</option>
           <option value="plain">Plain text, no STARTTLS</option>
           <option value="ssh">SSH</option>
+          <option value="udp">Any UDP port</option>
+          <option value="ike">IKE (VPN, UDP)</option>
+          <option value="dtls">DTLS (UDP)</option>
           <option value="other">Neither</option>
         </select>
         {filtered ? (
@@ -430,6 +472,8 @@ function EndpointsPanel({ params, update }: PanelProps) {
                 tls: undefined,
                 ssh: undefined,
                 starttls: undefined,
+                transport: undefined,
+                ike: undefined,
                 postQuantum: undefined,
                 trusted: undefined,
                 address: undefined,
@@ -469,7 +513,7 @@ function EndpointsPanel({ params, update }: PanelProps) {
             <thead>
               <tr>
                 <th>Endpoint</th>
-                <th>TLS versions</th>
+                <th>Versions</th>
                 <th>A modern client gets</th>
                 <th>Certificate or host keys</th>
                 <th />
@@ -477,12 +521,17 @@ function EndpointsPanel({ params, update }: PanelProps) {
             </thead>
             <tbody>
               {data.items.map((endpoint) => (
-                <tr key={endpoint.id} className={endpoint.tls || endpoint.ssh || endpoint.starttls ? undefined : "crypto-row-plain"}>
+                <tr key={endpoint.id} className={endpoint.tls || endpoint.ssh || endpoint.starttls || endpoint.ike ? undefined : "crypto-row-plain"}>
                   <td>
-                    <span className="mono">{place(endpoint.address, endpoint.port)}</span>
+                    <span className="mono">{place(endpoint.address, endpoint.port, endpoint.transport)}</span>
                     {endpoint.starttls ? (
                       <div className="crypto-endpoint-tag">
                         <StartTlsPill endpoint={endpoint} />
+                      </div>
+                    ) : null}
+                    {endpoint.transport === "udp" ? (
+                      <div className="crypto-endpoint-tag">
+                        <UdpPill endpoint={endpoint} />
                       </div>
                     ) : null}
                     <div className="small">
@@ -495,13 +544,23 @@ function EndpointsPanel({ params, update }: PanelProps) {
                       ) : null}
                     </div>
                   </td>
-                  <td>{endpoint.tls ? <VersionChips versions={endpoint.tlsVersions} /> : <span className="muted">—</span>}</td>
+                  <td>
+                    {endpoint.ike ? <IkeVersionChips ike={endpoint.ike} /> : endpoint.tls ? <VersionChips versions={endpoint.tlsVersions} /> : <span className="muted">—</span>}
+                  </td>
                   <td>
                     <NegotiatedCell endpoint={endpoint} />
                   </td>
-                  <td>{endpoint.ssh ? <HostKeysCell endpoint={endpoint} /> : <CertificateCell cert={endpoint.certificate} endpoint={endpoint} />}</td>
+                  <td>
+                    {endpoint.ike ? (
+                      <span className="muted small">None before IKE_AUTH, which NerdPoll never sends</span>
+                    ) : endpoint.ssh ? (
+                      <HostKeysCell endpoint={endpoint} />
+                    ) : (
+                      <CertificateCell cert={endpoint.certificate} endpoint={endpoint} />
+                    )}
+                  </td>
                   <td className="actions">
-                    <button type="button" className="btn btn-small" onClick={() => setOpen(endpoint.id)} aria-label={`Details of ${place(endpoint.address, endpoint.port)}`}>
+                    <button type="button" className="btn btn-small" onClick={() => setOpen(endpoint.id)} aria-label={`Details of ${place(endpoint.address, endpoint.port, endpoint.transport)}`}>
                       Details
                     </button>
                   </td>
@@ -638,12 +697,160 @@ function SshPanel({ params, update }: PanelProps) {
                     <HostKeysCell endpoint={endpoint} />
                   </td>
                   <td className="actions">
-                    <button type="button" className="btn btn-small" onClick={() => setOpen(endpoint.id)} aria-label={`Details of ${place(endpoint.address, endpoint.port)}`}>
+                    <button type="button" className="btn btn-small" onClick={() => setOpen(endpoint.id)} aria-label={`Details of ${place(endpoint.address, endpoint.port, endpoint.transport)}`}>
                       Details
                     </button>
                   </td>
                 </tr>
               ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {data && data.total > 0 ? (
+        <Pager
+          page={data.page}
+          pages={Math.ceil(data.total / pageSize)}
+          total={data.total}
+          pageSize={pageSize}
+          onPage={(next) => update({ page: String(next) })}
+          onPageSize={(size) => update({ size: String(size) })}
+        />
+      ) : null}
+      {open !== null ? <EndpointDetail endpointId={open} onClose={() => setOpen(null)} /> : null}
+    </>
+  );
+}
+
+/**
+ * VPN gateways a crypto scan read over UDP (#93): the IKE versions each answered, the proposal it chose, each
+ * transform it takes, and what IKEv1 still gets from it.
+ */
+function IkePanel({ params, update }: PanelProps) {
+  const page = Number(params.get("page") ?? 1) || 1;
+  const pageSize = Number(params.get("size") ?? 25) || 25;
+  const filters = {
+    networkId: params.get("networkId") ?? "",
+    ikeVersion: params.get("ikeVersion") ?? "",
+    ikePostQuantum: params.get("ikePostQuantum") ?? "",
+    deviceId: params.get("deviceId") ?? "",
+    q: params.get("q") ?? "",
+  };
+  const [text, setText] = useState(filters.q);
+  const [open, setOpen] = useState<number | null>(null);
+  const search = { page, pageSize, ike: "true", ...filters };
+  const { data, error } = useLoad(() => get<Paged<CryptoEndpoint>>(`/crypto/endpoints${query(search)}`), [page, pageSize, ...Object.values(filters)], 10000);
+  const filtered = Object.entries(filters).some(([key, value]) => key !== "networkId" && value);
+  return (
+    <>
+      <div className="toolbar filters">
+        <input
+          className="input grow"
+          type="search"
+          placeholder="Address or device name"
+          aria-label="Search IKE endpoints"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => event.key === "Enter" && update({ q: text.trim() })}
+          onBlur={() => text.trim() !== filters.q && update({ q: text.trim() })}
+        />
+        <select className="input" aria-label="IKE version" value={filters.ikeVersion} onChange={(event) => update({ ikeVersion: event.target.value })}>
+          <option value="">Any IKE version</option>
+          <option value="IKEv2">Answers IKEv2</option>
+          <option value="IKEv1">Still answers IKEv1</option>
+        </select>
+        <select className="input" aria-label="IKE key exchange" value={filters.ikePostQuantum} onChange={(event) => update({ ikePostQuantum: event.target.value })}>
+          <option value="">Any key exchange</option>
+          <option value="true">Takes ML-KEM</option>
+          <option value="false">Classical only</option>
+        </select>
+        {filtered ? (
+          <button
+            type="button"
+            className="btn btn-small btn-ghost"
+            onClick={() => {
+              setText("");
+              update({ ikeVersion: undefined, ikePostQuantum: undefined, deviceId: undefined, q: undefined });
+            }}
+          >
+            Clear filters
+          </button>
+        ) : null}
+        <CsvLink href={`/api/crypto/endpoints.csv${query(withoutPaging(search))}`} what="IKE endpoints" />
+      </div>
+      <p className="muted small crypto-filter-note">
+        Read only when a network&apos;s crypto scans also probe UDP. NerdPoll sends the first message of IKE and stops at the gateway&apos;s answer: never IKE_AUTH,
+        so no tunnel is made. Gateways log these as failed negotiations.
+      </p>
+      <Banner>{error}</Banner>
+      {!data ? (
+        error ? null : <Empty>Loading IKE endpoints…</Empty>
+      ) : data.items.length === 0 ? (
+        <Empty>{filtered ? "No IKE endpoint matches the filters." : "No IKE endpoints yet. Tick Also probe UDP on a network's crypto settings, then run a crypto scan."}</Empty>
+      ) : (
+        <div className="table-wrap">
+          <table className="crypto-table">
+            <thead>
+              <tr>
+                <th>Endpoint</th>
+                <th>Versions</th>
+                <th>Chosen proposal</th>
+                <th>IKEv1</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {data.items.map((endpoint) => {
+                const ike = endpoint.ike!;
+                return (
+                  <tr key={endpoint.id}>
+                    <td>
+                      <span className="mono">{place(endpoint.address, endpoint.port, endpoint.transport)}</span>
+                      <div className="crypto-endpoint-tag">
+                        <UdpPill endpoint={endpoint} />
+                      </div>
+                      <div className="small">
+                        <span className="muted">{endpoint.service}</span>
+                        {endpoint.device ? (
+                          <>
+                            <span className="muted"> · </span>
+                            <Link to={`/devices/${endpoint.device.id}`}>{endpoint.device.name}</Link>
+                          </>
+                        ) : null}
+                      </div>
+                    </td>
+                    <td>
+                      <IkeVersionChips ike={ike} />
+                    </td>
+                    <td>
+                      <IkeCell ike={{ ...ike, v1: null }} />
+                      {ike.enumerated ? (
+                        <div className="muted small gap-top-small">
+                          Takes {ike.accepted.encr.length} cipher{ike.accepted.encr.length === 1 ? "" : "s"}, {ike.accepted.ke.length} group
+                          {ike.accepted.ke.length === 1 ? "" : "s"}
+                          {ike.accepted.addke.length ? `, ${ike.accepted.addke.length} additional` : ""}
+                          {ike.incomplete ? " (some questions got no answer)" : ""}
+                        </div>
+                      ) : null}
+                    </td>
+                    <td>
+                      {ike.v1?.chosen ? (
+                        <div className="crypto-cert-cell">
+                          <span className={`small mono${v1Tone(ike.v1.chosen) ? " text-bad" : ""}`}>{v1Text(ike.v1.chosen)}</span>
+                          {ike.v1.weak ? <span className="small text-bad">Weakest: {v1Text(ike.v1.weak)}</span> : <span className="small text-ok">Refuses the broken transforms</span>}
+                        </div>
+                      ) : (
+                        <span className="muted small">{ike.v1 ? "Answers IKEv1, chose nothing offered" : ike.natT ? "Not asked on 4500" : "Does not answer IKEv1"}</span>
+                      )}
+                    </td>
+                    <td className="actions">
+                      <button type="button" className="btn btn-small" onClick={() => setOpen(endpoint.id)} aria-label={`Details of ${place(endpoint.address, endpoint.port, endpoint.transport)}`}>
+                        Details
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -922,6 +1129,7 @@ function ScansPanel({ params, update, onChanged }: PanelProps & { onChanged: () 
                 <th>Open ports</th>
                 <th>TLS</th>
                 <th>SSH</th>
+                <th>UDP</th>
                 <th>Certificates</th>
                 <th>Changes</th>
                 <th>Started</th>
@@ -948,6 +1156,15 @@ function ScansPanel({ params, update, onChanged }: PanelProps & { onChanged: () 
                   <td>{scan.openPorts}</td>
                   <td>{scan.tlsEndpoints}</td>
                   <td>{scan.sshEndpoints}</td>
+                  <td>
+                    {scan.udpPorts > 0 ? (
+                      <span className="small" title={`${scan.datagrams.toLocaleString()} datagrams sent`}>
+                        {scan.ikeEndpoints} IKE · {scan.dtlsEndpoints} DTLS
+                      </span>
+                    ) : (
+                      <span className="muted">Off</span>
+                    )}
+                  </td>
                   <td>{scan.certificates}</td>
                   <td>
                     <ChangeSummary scan={scan} />
@@ -1022,14 +1239,26 @@ function ScanLog({ scanId, onClose }: { scanId: number; onClose: () => void }) {
             <StatusPill status={scan.status} />
             <ScanProgress scan={scan} />
             <span className="small">
-              <strong>{scan.openPorts}</strong> open ports · <strong>{scan.tlsEndpoints}</strong> TLS · <strong>{scan.sshEndpoints}</strong> SSH · <strong>{scan.starttlsEndpoints}</strong> STARTTLS · <strong>{scan.certificates}</strong> certificates ·{" "}
-              <strong>{scan.connections}</strong> connections
+              <strong>{scan.openPorts}</strong> open ports · <strong>{scan.tlsEndpoints}</strong> TLS · <strong>{scan.sshEndpoints}</strong> SSH · <strong>{scan.starttlsEndpoints}</strong> STARTTLS ·{" "}
+              {scan.udpPorts > 0 ? (
+                <>
+                  <strong>{scan.ikeEndpoints}</strong> IKE · <strong>{scan.dtlsEndpoints}</strong> DTLS ·{" "}
+                </>
+              ) : null}
+              <strong>{scan.certificates}</strong> certificates · <strong>{scan.connections}</strong> connections
+              {scan.udpPorts > 0 ? (
+                <>
+                  {" "}
+                  · <strong>{scan.datagrams}</strong> UDP datagrams
+                </>
+              ) : null}
             </span>
           </div>
           {scan.error ? <Banner kind={scan.status === "cancelled" ? "warn" : "error"}>{scan.error}</Banner> : null}
           <p className="muted small">
             {scan.scope === "devices" ? "Discovered devices" : "Every target address"} · {tierTitle(scan.portTier)}
-            {scan.portTier === "all" ? "" : " ports"}, {scan.portsPerHost.toLocaleString()} each · {scan.trigger === "schedule" ? "started on its schedule" : `started by ${scan.requestedBy}`}{" "}
+            {scan.portTier === "all" ? "" : " ports"}, {scan.portsPerHost.toLocaleString()} each
+            {scan.udpPorts > 0 ? `, and ${scan.udpPorts} UDP ports` : ""} · {scan.trigger === "schedule" ? "started on its schedule" : `started by ${scan.requestedBy}`}{" "}
             {scan.startedAt ? <>on {dateTime(scan.startedAt)}</> : null}
           </p>
           <section className="crypto-changes" aria-label="What changed">
@@ -1055,7 +1284,7 @@ function ScanLog({ scanId, onClose }: { scanId: number; onClose: () => void }) {
                         <td>
                           <span className={`pill change-pill change-pill-${change.kind}`}>{CHANGE_LABEL[change.kind]}</span>
                         </td>
-                        <td className="mono small">{change.address.includes(":") ? `[${change.address}]:${change.port}` : `${change.address}:${change.port}`}</td>
+                        <td className="mono small">{place(change.address, change.port, change.transport)}</td>
                         <td className="small">{change.service}</td>
                         <td className="small">{change.detail}</td>
                       </tr>

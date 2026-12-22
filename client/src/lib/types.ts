@@ -92,6 +92,8 @@ export type NetworkInput = {
   cryptoScheduleEnabled: boolean;
   cryptoScheduleMinutes: number;
   cryptoScheduleScope: CryptoScope;
+  /** Also try IKE on UDP 500 and 4500 and DTLS on 4433, 3391, and 5684 (#93); off by default. */
+  cryptoUdp: boolean;
 };
 
 export type Network = NetworkInput & {
@@ -520,7 +522,10 @@ export type CryptoScope = "all" | "devices";
 export type CryptoPortTier = "default" | "extended" | "custom" | "all";
 
 /** What changed since the crypto scan before (#92). */
-export type CryptoScanChange = { kind: "new" | "gone" | "certificate"; address: string; port: number; service: string; detail: string };
+export type CryptoScanChange = { kind: "new" | "gone" | "certificate"; address: string; port: number; transport: Transport; service: string; detail: string };
+
+/** TCP, or UDP for IKE and DTLS (#93). */
+export type Transport = "tcp" | "udp";
 
 export type CryptoScan = {
   id: number;
@@ -542,6 +547,11 @@ export type CryptoScan = {
   sshEndpoints: number;
   starttlsEndpoints: number;
   certificates: number;
+  /** UDP (#93): the UDP ports it tried on each address (0 without UDP), the datagrams it sent, and the IKE and DTLS endpoints it found. */
+  udpPorts: number;
+  datagrams: number;
+  ikeEndpoints: number;
+  dtlsEndpoints: number;
   error: string;
   createdAt: string;
   startedAt: string | null;
@@ -579,6 +589,8 @@ export type CryptoEndpoint = {
   networkName: string;
   address: string;
   port: number;
+  /** udp for IKE and DTLS (#93). */
+  transport: Transport;
   service: string;
   servername: string;
   device: { id: number; name: string } | null;
@@ -608,10 +620,31 @@ export type CryptoEndpoint = {
   pinnedHostKey: { fingerprint: string; seen: boolean } | null;
   /** On a port where a service upgrades plain text to TLS: the protocol, what the upgrade did and why, and what NerdPoll sends to it. */
   starttls: { protocol: string; label: string; status: "upgraded" | "notOffered" | "refused"; detail: string; sent: string[] } | null;
+  /** On an IKE port (#93): what the VPN gateway takes; null elsewhere. */
+  ike: IkeFound | null;
   lastScanId: number | null;
   firstSeenAt: string;
   lastSeenAt: string;
 };
+
+/** What IKE_SA_INIT and IKEv1 Main Mode showed of a VPN gateway (#93). */
+export type IkeFound = {
+  versions: ("IKEv2" | "IKEv1")[];
+  /** UDP 4500, after the non-ESP marker. */
+  natT: boolean;
+  /** What it chose from the first IKE_SA_INIT; null when it chose nothing. */
+  chosen: IkeChosen | null;
+  /** Each transform it takes, by type, when NerdPoll asked about each. */
+  accepted: { encr: string[]; prf: string[]; integ: string[]; ke: string[]; addke: string[] };
+  enumerated: boolean;
+  /** Some questions got no answer, so the lists may be short. */
+  incomplete: boolean;
+  v1: { chosen: IkeV1Chosen | null; weak: IkeV1Chosen | null } | null;
+  postQuantum: boolean;
+  notes: string[];
+};
+export type IkeChosen = { encr: string; prf: string; integ: string; ke: string; addke: string[] };
+export type IkeV1Chosen = { encr: string; hash: string; auth: string; group: string };
 
 export type SshAlgorithms = { kex: string[]; hostKey: string[]; ciphers: string[]; macs: string[]; compression: string[] };
 
@@ -659,6 +692,11 @@ export type CryptoSummary = {
   starttlsEndpoints: number;
   starttlsUpgraded: number;
   starttlsMissing: number;
+  /** UDP (#93): IKE endpoints, those that take ML-KEM, those that still take IKEv1, and DTLS endpoints. */
+  ikeEndpoints: number;
+  ikePostQuantum: number;
+  ikeV1: number;
+  dtlsEndpoints: number;
   findings: FindingCounts;
   readiness: {
     keyExchange: { endpoints: number; postQuantum: number };
@@ -700,12 +738,15 @@ export type CryptoPlan = {
   devices: number;
   ports: number;
   connections: number;
+  /** UDP (#93): ports each and datagrams at most, counted in seconds. */
+  udpPorts: number;
+  datagrams: number;
   perSecond: number;
   seconds: number;
   error: string;
 };
 
 /** What a crypto scan of every target address would send, for a form not yet saved (#92). */
-export type CryptoEstimate = { addresses: number; ports: number; connections: number; perSecond: number; seconds: number; tooMany: boolean; error: string };
+export type CryptoEstimate = { addresses: number; ports: number; connections: number; udpPorts: number; datagrams: number; perSecond: number; seconds: number; tooMany: boolean; error: string };
 
 export type Paged<T> = { items: T[]; total: number; page: number; pageSize: number };

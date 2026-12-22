@@ -1,5 +1,6 @@
 import type { Database } from "../db/database.js";
-import { helloSuiteByName } from "./tls.js";
+import { helloSuiteByName, versionText } from "./tls.js";
+import { isWeakEncryption, isWeakGroup, isWeakHash, keId, type IkeFound } from "./ike.js";
 import { knownCrypto } from "./known.js";
 import type { CryptoStore, PublicCertificate, PublicCryptoEndpoint } from "./store.js";
 
@@ -66,6 +67,14 @@ export const FINDING_RULES: readonly FindingRule[] = [
     source: "NIST SP 800-131A Rev. 2, section 2",
   },
   {
+    id: "ike-des",
+    severity: "critical",
+    title: "IKE with DES or NULL encryption",
+    why: "DES has a 56-bit key, found by brute force in hours, and NULL encrypts nothing; the IKE SA protects the keys of every IPsec tunnel under it.",
+    fix: "Remove DES and NULL from the gateway's IKE proposals; use AES-GCM or AES-CBC with a SHA-2 integrity algorithm.",
+    source: "RFC 8247, section 2.1",
+  },
+  {
     id: "certificate-expired",
     severity: "critical",
     title: "Certificate expired",
@@ -77,8 +86,8 @@ export const FINDING_RULES: readonly FindingRule[] = [
     id: "tls-legacy-version",
     severity: "high",
     title: "TLS 1.0 or 1.1 offered",
-    why: "TLS 1.0 and 1.1 are deprecated: they rely on SHA-1 and MD5 and lack modern suites.",
-    fix: "Offer TLS 1.2 and 1.3 only.",
+    why: "TLS 1.0 and 1.1, and DTLS 1.0, which is TLS 1.1 over UDP, are deprecated: they rely on SHA-1 and MD5 and lack modern suites.",
+    fix: "Offer TLS 1.2 and 1.3 only (DTLS 1.2 and 1.3 over UDP).",
     source: "RFC 8996; NIST SP 800-52 Rev. 2, section 3.1",
   },
   {
@@ -96,6 +105,30 @@ export const FINDING_RULES: readonly FindingRule[] = [
     why: "3DES has a 64-bit block, so long sessions leak data (SWEET32), and NIST disallows it for encryption after 2023.",
     fix: "Remove the 3DES suites.",
     source: "NIST SP 800-131A Rev. 2, section 2; CVE-2016-2183",
+  },
+  {
+    id: "ike-3des",
+    severity: "high",
+    title: "IKE with 3DES",
+    why: "3DES has a 64-bit block and NIST disallows it for encryption after 2023; IKEv2 deprecates it.",
+    fix: "Remove 3DES from the gateway's IKE proposals; use AES-GCM or AES-CBC.",
+    source: "RFC 8247, section 2.1; NIST SP 800-131A Rev. 2, section 2",
+  },
+  {
+    id: "ike-weak-group",
+    severity: "high",
+    title: "IKE with a weak Diffie-Hellman group",
+    why: "Groups 1, 2, and 5 (768, 1024, and 1536-bit MODP) are within reach of a well-funded attacker (Logjam), and groups 22 to 24 have small subgroups.",
+    fix: "Offer group 19, 20, or 31 (elliptic curves) or group 14 or larger MODP, and a post-quantum ML-KEM exchange where the gateway has one.",
+    source: "RFC 8247, section 2.4; NIST SP 800-77 Rev. 1, section 3.3",
+  },
+  {
+    id: "ike-v1-only",
+    severity: "high",
+    title: "IKEv1 only",
+    why: "IKEv1 is deprecated: its aggressive mode gives away a hash of the pre-shared key to crack offline, and it has none of IKEv2's fixes, AEAD ciphers, or post-quantum key exchange.",
+    fix: "Move the VPN to IKEv2, then turn IKEv1 off.",
+    source: "RFC 9395; NIST SP 800-77 Rev. 1, section 3",
   },
   {
     id: "certificate-rsa-small",
@@ -168,6 +201,22 @@ export const FINDING_RULES: readonly FindingRule[] = [
     why: "MD5 and SHA-1 authentication and DES privacy are past their time.",
     fix: "Use SHA-256 or stronger authentication (RFC 7860) and AES privacy (RFC 3826).",
     source: "RFC 7860; RFC 3826",
+  },
+  {
+    id: "ike-v1",
+    severity: "medium",
+    title: "IKEv1 accepted beside IKEv2",
+    why: "A gateway that still takes IKEv1 keeps IKEv1's weaknesses for any peer that asks for it, whatever its IKEv2 settings are.",
+    fix: "Move the peers that still use IKEv1 to IKEv2, then turn IKEv1 off.",
+    source: "RFC 9395",
+  },
+  {
+    id: "ike-weak-integrity",
+    severity: "medium",
+    title: "IKE with MD5 or SHA-1",
+    why: "HMAC-MD5 is not to be used in IKE, and HMAC-SHA-1 is on its way out as both PRF and integrity algorithm.",
+    fix: "Use HMAC-SHA2-256 or stronger as PRF and integrity algorithm, or an AEAD cipher.",
+    source: "RFC 8247, sections 2.2 and 2.3",
   },
   {
     id: "certificate-expiring",
@@ -265,7 +314,37 @@ export type FindingCounts = Record<FindingSeverity, number>;
 const DAY = 86_400_000;
 
 function versionName(version: string): string {
-  return version === "SSLv3" ? "SSL 3.0" : version === "TLSv1" ? "TLS 1.0" : version.replace(/^TLSv/, "TLS ");
+  return versionText(version);
+}
+
+/** What an IKE endpoint takes, in IKEv2 and IKEv1, as `IKEv2 3DES` and `IKEv1 DES`: each name once per version. */
+function ikeNames(ike: IkeFound, pick: (names: { encr: string[]; integrity: string[]; groups: string[] }) => string[]): string[] {
+  const v2 = {
+    encr: [...ike.accepted.encr, ...(ike.chosen ? [ike.chosen.encr] : [])],
+    integrity: [...ike.accepted.prf, ...ike.accepted.integ, ...(ike.chosen ? [ike.chosen.prf, ike.chosen.integ] : [])],
+    groups: [...ike.accepted.ke, ...(ike.chosen ? [ike.chosen.ke] : [])],
+  };
+  const taken = [ike.v1?.chosen, ike.v1?.weak].filter((item) => !!item);
+  const v1 = { encr: taken.map((item) => item.encr), integrity: taken.map((item) => item.hash), groups: taken.map((item) => item.group) };
+  const label = (version: string, names: string[]) => [...new Set(names.filter(Boolean))].map((name) => `${version} ${name}`);
+  return [...label("IKEv2", pick(v2)), ...label("IKEv1", pick(v1))];
+}
+
+/** The findings of an IKE endpoint (#93): the versions it speaks, and each weak algorithm it takes. */
+function ikeFindings(ike: IkeFound): { rule: string; detail: string }[] {
+  const out: { rule: string; detail: string }[] = [];
+  const v1 = ike.versions.includes("IKEv1");
+  if (v1 && !ike.versions.includes("IKEv2")) out.push({ rule: "ike-v1-only", detail: "IKEv1 answered; IKEv2 did not" });
+  else if (v1) out.push({ rule: "ike-v1", detail: "IKEv1 and IKEv2 both answered" });
+  const des = ikeNames(ike, (names) => names.encr.filter((name) => isWeakEncryption(name) && !name.startsWith("3DES")));
+  if (des.length) out.push({ rule: "ike-des", detail: des.join(", ") });
+  const triple = ikeNames(ike, (names) => names.encr.filter((name) => name.startsWith("3DES")));
+  if (triple.length) out.push({ rule: "ike-3des", detail: triple.join(", ") });
+  const groups = ikeNames(ike, (names) => names.groups.filter((name) => isWeakGroup(keId(name) ?? 0)));
+  if (groups.length) out.push({ rule: "ike-weak-group", detail: groups.join(", ") });
+  const hashes = ikeNames(ike, (names) => names.integrity.filter((name) => isWeakHash(name)));
+  if (hashes.length) out.push({ rule: "ike-weak-integrity", detail: hashes.join(", ") });
+  return out;
 }
 
 /** What kind of suite this is, by the rules above: one only a hand-built ClientHello finds, or by its IANA name. */
@@ -293,6 +372,7 @@ function suitesText(names: string[]): string {
 /** The findings of one endpoint: its TLS versions and suites, its chain, its STARTTLS, and its SSH algorithms and host keys. */
 export function endpointFindings(endpoint: PublicCryptoEndpoint): { rule: string; detail: string }[] {
   const out: { rule: string; detail: string }[] = [];
+  if (endpoint.ike) out.push(...ikeFindings(endpoint.ike));
   if (endpoint.starttls && endpoint.starttls.status !== "upgraded") {
     out.push({
       rule: endpoint.starttls.protocol === "rdp" ? "rdp-standard-security" : "plain-text-only",
@@ -302,7 +382,7 @@ export function endpointFindings(endpoint: PublicCryptoEndpoint): { rule: string
   if (endpoint.tls) {
     const versions = endpoint.tlsVersions;
     if (versions.includes("SSLv3")) out.push({ rule: "tls-ssl3", detail: "SSL 3.0" });
-    const legacy = versions.filter((version) => version === "TLSv1" || version === "TLSv1.1");
+    const legacy = versions.filter((version) => version === "TLSv1" || version === "TLSv1.1" || version === "DTLSv1");
     if (legacy.length) out.push({ rule: "tls-legacy-version", detail: legacy.map(versionName).join(", ") });
     const byKind = new Map<string, Set<string>>();
     for (const suite of endpoint.suites) {
@@ -320,9 +400,9 @@ export function endpointFindings(endpoint: PublicCryptoEndpoint): { rule: string
       const names = byKind.get(kind);
       if (names) out.push({ rule, detail: suitesText([...names]) });
     }
-    // Before TLS 1.3, every suite CBC: no AEAD to fall back to. TLS 1.3 suites are all AEAD.
-    const older = endpoint.suites.filter((suite) => suite.version !== "TLSv1.3");
-    if (older.length > 0 && !versions.includes("TLSv1.3") && older.every((suite) => suiteKind(suite) === "CBC")) {
+    // Before TLS 1.3 (DTLS 1.3), every suite CBC: no AEAD to fall back to. TLS 1.3 suites are all AEAD.
+    const older = endpoint.suites.filter((suite) => suite.version !== "TLSv1.3" && suite.version !== "DTLSv1.3");
+    if (older.length > 0 && !versions.includes("TLSv1.3") && !versions.includes("DTLSv1.3") && older.every((suite) => suiteKind(suite) === "CBC")) {
       out.push({ rule: "tls-cbc-only", detail: `${older.length} CBC suite${older.length === 1 ? "" : "s"}, no AES-GCM or ChaCha20-Poly1305` });
     }
     if (endpoint.negotiated && endpoint.certificate) {
@@ -406,7 +486,7 @@ export function cryptoFindings(
   const all: CryptoFinding[] = [];
   const endpoints = store.endpoints({ networkId: filter.networkId, deviceId: filter.deviceId }, 0, 1_000_000).items;
   for (const endpoint of endpoints) {
-    const label = `${place(endpoint)} ${endpoint.service}`;
+    const label = `${place(endpoint)}${endpoint.transport === "udp" ? " UDP" : ""} ${endpoint.service}`;
     const target: FindingTarget = { kind: "endpoint", endpointId: endpoint.id, address: endpoint.address, port: endpoint.port, service: endpoint.service };
     for (const found of endpointFindings(endpoint)) {
       all.push(make(found.rule, found.detail, label, target, endpoint.device, endpoint.networkId, endpoint.networkName, `endpoint:${endpoint.id}`));

@@ -5,7 +5,9 @@
  *
  * Every entry is a `cryptographic-asset` component:
  * - one `protocol` per TLS version and per SSH server at each endpoint, with
- *   its cipher suites and the algorithms, certificates, and keys it uses;
+ *   its cipher suites and the algorithms, certificates, and keys it uses; DTLS
+ *   (#93) as TLS at `address:port/udp`, and IKEv2 and IKEv1 (#93) as `ike`, IKEv2
+ *   with each transform it takes by type (`ikev2TransformTypes`);
  * - one `algorithm` per algorithm, however many endpoints use it;
  * - one `certificate` per certificate, by its SHA-256 fingerprint;
  * - one `related-crypto-material` per public key: a certificate's, or an SSH host key.
@@ -21,6 +23,9 @@ import {
   cipherFacts,
   groupFacts,
   hostKeyFacts,
+  ikeEncrFacts,
+  ikeKeFacts,
+  ikeMacFacts,
   isSshPseudoAlgorithm,
   macFacts,
   publicKeyFacts,
@@ -70,6 +75,10 @@ const VERSIONS: Record<string, { version: string; label: string }> = {
   "TLSv1.1": { version: "1.1", label: "TLS 1.1" },
   TLSv1: { version: "1.0", label: "TLS 1.0" },
   SSLv3: { version: "3.0", label: "SSL 3.0" },
+  // DTLS (#93): TLS over UDP; its own version numbers.
+  "DTLSv1.3": { version: "1.3", label: "DTLS 1.3" },
+  "DTLSv1.2": { version: "1.2", label: "DTLS 1.2" },
+  DTLSv1: { version: "1.0", label: "DTLS 1.0" },
 };
 
 /** A bom-ref from free text: lower case, with anything but letters, digits, and `.@+-` as `-`. */
@@ -223,7 +232,10 @@ function hostKey(builder: Builder, key: PublicHostKey): string {
 
 function where(endpoint: PublicCryptoEndpoint): { location: string; context: string } {
   const host = endpoint.address.includes(":") ? `[${endpoint.address}]` : endpoint.address;
-  return { location: `${host}:${endpoint.port}`, context: [endpoint.service, endpoint.networkName, endpoint.device?.name].filter(Boolean).join(", ") };
+  return {
+    location: `${host}:${endpoint.port}${endpoint.transport === "udp" ? "/udp" : ""}`,
+    context: [endpoint.service, endpoint.networkName, endpoint.device?.name].filter(Boolean).join(", "),
+  };
 }
 
 function endpointProperties(endpoint: PublicCryptoEndpoint): Property[] {
@@ -231,6 +243,7 @@ function endpointProperties(endpoint: PublicCryptoEndpoint): Property[] {
     ["network", endpoint.networkName],
     ["address", endpoint.address],
     ["port", endpoint.port],
+    ["transport", endpoint.transport === "udp" ? "udp" : undefined],
     ["service", endpoint.service],
     ["device", endpoint.device?.name],
   ]);
@@ -258,8 +271,8 @@ function tls(builder: Builder, endpoint: PublicCryptoEndpoint & { chain: PublicC
         const identifiers = suiteIdentifiers(suite.standardName, helloSuiteByName(suite.name)?.code);
         return { name: suite.standardName, ...(algorithms.length > 0 ? { algorithms } : {}), ...(identifiers.length > 0 ? { identifiers } : {}) };
       });
-    // Key exchange groups are offered in TLS 1.3 and in TLS 1.2's ECDHE and DHE.
-    const versionGroups = version === "TLSv1.3" || version === "TLSv1.2" ? groups : [];
+    // Key exchange groups are offered in TLS 1.3 and in TLS 1.2's ECDHE and DHE, and in the DTLS versions built on them.
+    const versionGroups = ["TLSv1.3", "TLSv1.2", "DTLSv1.3", "DTLSv1.2"].includes(version) ? groups : [];
     for (const group of versionGroups) used.add(group);
     for (const algorithm of used) builder.occur(algorithm, location, context);
     builder.add({
@@ -309,7 +322,81 @@ function ssh(builder: Builder, endpoint: PublicCryptoEndpoint): void {
   builder.depend(ref, ...used);
 }
 
-/** The CBOM of these networks: every TLS and SSH endpoint their crypto scans found. */
+/** An IKE endpoint (#93): IKEv2 with each transform it takes by type, and IKEv1 with what it chose. */
+function ike(builder: Builder, endpoint: PublicCryptoEndpoint): void {
+  const found = endpoint.ike;
+  if (!found) return;
+  const { location, context } = where(endpoint);
+  const refs = (names: string[], read: (name: string) => AlgorithmFacts) => [...new Set(names.filter(Boolean).map((name) => builder.algorithm(read(name))))];
+  if (found.versions.includes("IKEv2") && found.chosen) {
+    const types = {
+      encr: refs(found.accepted.encr, ikeEncrFacts),
+      prf: refs(found.accepted.prf, ikeMacFacts),
+      integ: refs(found.accepted.integ, ikeMacFacts),
+      // Additional key exchanges (RFC 9370) are key exchange methods too.
+      ke: refs([...found.accepted.ke, ...found.accepted.addke], ikeKeFacts),
+    };
+    const used = [...new Set([...types.encr, ...types.prf, ...types.integ, ...types.ke])];
+    for (const ref of used) builder.occur(ref, location, context);
+    const ref = `crypto/protocol/${endpoint.id}/ikev2`;
+    const chosen = [found.chosen.encr, found.chosen.prf, found.chosen.integ, found.chosen.ke, ...found.chosen.addke].filter(Boolean).join(", ");
+    builder.add({
+      type: "cryptographic-asset",
+      "bom-ref": ref,
+      name: `IKEv2 at ${location}`,
+      cryptoProperties: {
+        assetType: "protocol",
+        protocolProperties: {
+          type: "ike",
+          version: "2",
+          ikev2TransformTypes: Object.fromEntries(Object.entries(types).filter(([, list]) => list.length > 0)),
+          cryptoRefArray: used,
+        },
+      },
+      properties: [
+        ...endpointProperties(endpoint),
+        ...properties([
+          ["chosen", chosen],
+          ["natTraversal", found.natT],
+          ["eachTransformAsked", found.enumerated],
+          ["postQuantum", found.postQuantum],
+        ]),
+      ],
+    });
+    builder.occur(ref, location, context);
+    builder.depend(ref, ...used);
+  }
+  const v1 = [found.v1?.chosen, found.v1?.weak].filter((item) => !!item);
+  if (found.versions.includes("IKEv1") && v1.length > 0) {
+    const used = [
+      ...new Set([
+        ...refs(v1.map((item) => item.encr), ikeEncrFacts),
+        ...refs(v1.map((item) => item.hash), ikeMacFacts),
+        ...refs(v1.map((item) => item.group), ikeKeFacts),
+      ]),
+    ];
+    for (const ref of used) builder.occur(ref, location, context);
+    const ref = `crypto/protocol/${endpoint.id}/ikev1`;
+    const text = (item: { encr: string; hash: string; auth: string; group: string }) => `${item.encr}, ${item.hash}, ${item.group}, ${item.auth}`;
+    builder.add({
+      type: "cryptographic-asset",
+      "bom-ref": ref,
+      name: `IKEv1 at ${location}`,
+      cryptoProperties: { assetType: "protocol", protocolProperties: { type: "ike", version: "1", cryptoRefArray: used } },
+      properties: [
+        ...endpointProperties(endpoint),
+        ...properties([
+          ["chosen", found.v1?.chosen ? text(found.v1.chosen) : undefined],
+          ["weakestTaken", found.v1?.weak ? text(found.v1.weak) : undefined],
+        ]),
+      ],
+    });
+    builder.occur(ref, location, context);
+    builder.depend(ref, ...used);
+  }
+}
+
+/** The CBOM of these networks: every TLS, DTLS, SSH, and IKE endpoint their crypto scans found. */
 export function buildCbom(store: CryptoStore, networks: { id: number; name: string }[], options: { version: string; now?: Date }): Cbom {
   const builder = new Builder();
   let endpoints = 0;
@@ -320,7 +407,8 @@ export function buildCbom(store: CryptoStore, networks: { id: number; name: stri
         if (full) tls(builder, full);
       }
       if (item.ssh) ssh(builder, item);
-      if ((item.tls && item.tlsVersions.length > 0) || (item.ssh && item.sshAlgorithms)) endpoints += 1;
+      if (item.ike) ike(builder, item);
+      if ((item.tls && item.tlsVersions.length > 0) || (item.ssh && item.sshAlgorithms) || item.ike?.chosen || item.ike?.v1?.chosen) endpoints += 1;
     }
   }
   const { components, dependencies } = builder.result();

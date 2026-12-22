@@ -59,7 +59,8 @@ describe("port tiers", () => {
     const doc = readFileSync(join(import.meta.dirname, "..", "..", "docs", "crypto.md"), "utf8");
     const start = doc.indexOf("### Extended ports");
     expect(start).toBeGreaterThan(0);
-    const section = doc.slice(start, doc.indexOf("\n## ", start));
+    // To the next heading: the UDP ports follow.
+    const section = doc.slice(start, doc.slice(start + 1).search(/\n##+ /) + start + 1);
     const documented = [...section.matchAll(/^\| (\d+) \| ([^|]+) \|/gm)].map((match) => ({ port: Number(match[1]), service: match[2]!.trim() }));
     expect(documented).toEqual(EXTENDED_PORTS);
     expect(portService(15671)).toBe("RabbitMQ management over TLS");
@@ -148,7 +149,7 @@ describe("network crypto settings", () => {
   it("estimates a scan before it is saved or started: connections, and time at the current rate", async () => {
     const { admin, networkId, body, save } = await appNetwork();
     const plan = async (query: string) => (await admin.get(`/api/networks/${networkId}/crypto-plan?scope=all${query}`)).body as Record<string, unknown>;
-    expect(await plan("")).toEqual({ scope: "all", portTier: "default", addresses: 1, devices: 0, ports: 61, connections: 61, perSecond: 500, seconds: 1, error: "" });
+    expect(await plan("")).toEqual({ scope: "all", portTier: "default", addresses: 1, devices: 0, ports: 61, connections: 61, udpPorts: 0, datagrams: 0, perSecond: 500, seconds: 1, error: "" });
     expect(await plan("&portTier=extended")).toMatchObject({ portTier: "extended", ports: 61 + EXTENDED_PORTS.length, connections: 61 + EXTENDED_PORTS.length });
     expect(await plan(`&portTier=custom&customPorts=${encodeURIComponent("8000-8100, 9999")}`)).toMatchObject({ portTier: "custom", ports: 162, connections: 162 });
     expect(await plan("&portTier=custom&customPorts=0")).toMatchObject({ ports: 0, connections: 0, error: "0: a port is from 1 to 65535." });
@@ -158,7 +159,7 @@ describe("network crypto settings", () => {
     expect((await admin.put("/api/settings").send({ cryptoConnectionsPerSecond: 100 })).status).toBe(200);
     expect((await save({ targets: "192.0.2.0/24", cryptoPortTier: "all" })).status).toBe(200);
     const wide = await plan("");
-    expect(wide).toEqual({ scope: "all", portTier: "all", addresses: 254, devices: 0, ports: 65535, connections: 254 * 65535, perSecond: 100, seconds: Math.ceil((254 * 65535) / 100), error: "" });
+    expect(wide).toEqual({ scope: "all", portTier: "all", addresses: 254, devices: 0, ports: 65535, connections: 254 * 65535, udpPorts: 0, datagrams: 0, perSecond: 100, seconds: Math.ceil((254 * 65535) / 100), error: "" });
     expect((wide.seconds as number) / 3600).toBeCloseTo(46.24, 1);
     // The saved tier is what a scan uses; the query only counts another choice.
     expect(await plan("&portTier=default")).toMatchObject({ ports: 61, connections: 254 * 61 });
@@ -172,6 +173,8 @@ describe("network crypto settings", () => {
       addresses: 191,
       ports: 65535,
       connections: 191 * 65535,
+      udpPorts: 0,
+      datagrams: 0,
       perSecond: 500,
       seconds: Math.ceil((191 * 65535) / 500),
       tooMany: false,
@@ -210,7 +213,7 @@ describe("crypto scans of each tier", () => {
     expect(extended.scan).toMatchObject({ status: "completed", portTier: "extended", portsPerHost: 61 + EXTENDED_PORTS.length, changes: { endpointsNew: 1, endpointsGone: 0, certificatesChanged: 0 } });
     expect(await ports()).toEqual([443, 15671]);
     expect(extended.changes).toEqual([
-      { kind: "new", address: APP_ADDRESS, port: 15671, service: "RabbitMQ management over TLS", detail: expect.stringMatching(/^TLS, certificate app1\.example\.com, expires \d{4}-\d\d-\d\d$/) },
+      { kind: "new", address: APP_ADDRESS, port: 15671, service: "RabbitMQ management over TLS", detail: expect.stringMatching(/^TLS, certificate app1\.example\.com, expires \d{4}-\d\d-\d\d$/), transport: "tcp" },
     ]);
     expect(extended.log).toContain(`Crypto scan of 1 address on ${61 + EXTENDED_PORTS.length} TCP ports, the extended list (the network's targets and devices).`);
     expect(extended.log).toContain("Since the last crypto scan: 1 new endpoint, 0 endpoints gone, 0 certificates changed.");
@@ -238,8 +241,9 @@ describe("crypto scans of each tier", () => {
         port: 15671,
         service: "RabbitMQ management over TLS",
         detail: `app1.example.com, expires ${expires(lab!.certs.app.der)} → app1.example.com, expires ${expires(lab!.certs.appRenewed.der)}`,
+        transport: "tcp",
       },
-      { kind: "gone", address: APP_ADDRESS, port: 443, service: "HTTPS", detail: "was TLS" },
+      { kind: "gone", address: APP_ADDRESS, port: 443, service: "HTTPS", detail: "was TLS", transport: "tcp" },
     ]);
     expect(changed.log).toContain("Since the last crypto scan: 0 new endpoints, 1 endpoint gone, 1 certificate changed.");
 

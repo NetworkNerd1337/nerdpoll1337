@@ -21,6 +21,8 @@ const MATERIAL_TYPES = ["private-key", "public-key", "secret-key", "key", "ciphe
 const PROTOCOL = ["type", "version", "cipherSuites", "ikev2TransformTypes", "cryptoRefArray"];
 const PROTOCOL_TYPES = ["tls", "ssh", "ipsec", "ike", "sstp", "wpa", "other", "unknown"];
 const CIPHER_SUITE = ["name", "algorithms", "identifiers"];
+// ikev2TransformTypes: each type a cryptoRefArray (an array of bom-refs), esn a boolean.
+const IKEV2_TRANSFORMS = ["encr", "prf", "integ", "ke", "esn", "auth"];
 const EVIDENCE = ["identity", "occurrences", "callstack", "licenses", "copyright"];
 const OCCURRENCE = ["bom-ref", "location", "line", "offset", "symbol", "additionalContext"];
 const DEPENDENCY = ["ref", "dependsOn", "provides"];
@@ -141,6 +143,14 @@ export function cycloneDxProblems(bom: unknown): string[] {
           if (suite.algorithms !== undefined && array(suite.algorithms, `${sp}.algorithms`)) suite.algorithms.forEach((ref, k) => pointers.push([`${sp}.algorithms[${k}]`, ref]));
           if (suite.identifiers !== undefined && array(suite.identifiers, `${sp}.identifiers`)) suite.identifiers.forEach((id, k) => string(id, `${sp}.identifiers[${k}]`));
         });
+      }
+      if (pr.ikev2TransformTypes !== undefined && object(pr.ikev2TransformTypes, `${p}.protocolProperties.ikev2TransformTypes`, IKEV2_TRANSFORMS)) {
+        const t = pr.ikev2TransformTypes;
+        for (const key of ["encr", "prf", "integ", "ke", "auth"]) {
+          const tp = `${p}.protocolProperties.ikev2TransformTypes.${key}`;
+          if (t[key] !== undefined && array(t[key], tp)) (t[key] as unknown[]).forEach((ref, k) => pointers.push([`${tp}[${k}]`, ref]));
+        }
+        if (t.esn !== undefined && typeof t.esn !== "boolean") fail(`${p}.protocolProperties.ikev2TransformTypes.esn`, "is not a boolean");
       }
       if (pr.cryptoRefArray !== undefined && array(pr.cryptoRefArray, `${p}.protocolProperties.cryptoRefArray`)) pr.cryptoRefArray.forEach((ref, k) => pointers.push([`${p}.protocolProperties.cryptoRefArray[${k}]`, ref]));
     }

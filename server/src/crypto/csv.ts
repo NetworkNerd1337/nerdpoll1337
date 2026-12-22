@@ -10,6 +10,7 @@
  */
 import { FINDING_RULES, type CryptoFinding } from "./findings.js";
 import type { PublicCertificate, PublicCryptoEndpoint } from "./store.js";
+import { versionText } from "./tls.js";
 
 type Cell = string | number | boolean | null | undefined;
 
@@ -28,11 +29,12 @@ export function toCsv(header: string[], rows: Cell[][]): string {
   return [header, ...rows].map((row) => row.map(csvField).join(",")).join("\r\n") + "\r\n";
 }
 
-const VERSION_NAMES: Record<string, string> = { "TLSv1.3": "TLS 1.3", "TLSv1.2": "TLS 1.2", "TLSv1.1": "TLS 1.1", TLSv1: "TLS 1.0", SSLv3: "SSL 3.0" };
-const version = (name: string) => VERSION_NAMES[name] ?? name;
+const version = (name: string) => versionText(name);
 
 function protocolOf(endpoint: PublicCryptoEndpoint): string {
+  if (endpoint.ike) return "IKE";
   if (endpoint.ssh) return "SSH";
+  if (endpoint.transport === "udp") return endpoint.tls ? "DTLS" : "other";
   if (endpoint.starttls && endpoint.starttls.status !== "upgraded") return "plain text";
   if (endpoint.tls) return endpoint.starttls ? "STARTTLS" : "TLS";
   return "other";
@@ -44,6 +46,7 @@ export function endpointsCsv(endpoints: PublicCryptoEndpoint[]): string {
     "device",
     "address",
     "port",
+    "transport",
     "service",
     "protocol",
     "starttls",
@@ -68,17 +71,28 @@ export function endpointsCsv(endpoints: PublicCryptoEndpoint[]): string {
     "ssh_macs",
     "ssh_legacy",
     "ssh_host_keys",
+    "ike_versions",
+    "ike_chosen",
+    "ike_encryption",
+    "ike_prf",
+    "ike_integrity",
+    "ike_key_exchange",
+    "ike_v1_chosen",
+    "ike_v1_weakest",
     "note",
     "last_seen",
   ];
   const rows = endpoints.map((e) => {
     const cert = e.certificate;
-    const postQuantum = e.ssh ? e.sshPostQuantum : e.groups.some((group) => group.postQuantum);
+    const postQuantum = e.ike ? e.ike.postQuantum : e.ssh ? e.sshPostQuantum : e.groups.some((group) => group.postQuantum);
+    const ike = e.ike;
+    const v1 = (item: { encr: string; hash: string; group: string; auth: string } | null | undefined) => (item ? `${item.encr} ${item.hash} ${item.group} ${item.auth}` : "");
     return [
       e.networkName,
       e.device?.name,
       e.address,
       e.port,
+      e.transport,
       e.service,
       protocolOf(e),
       e.starttls ? `${e.starttls.label}: ${e.starttls.status}` : "",
@@ -86,7 +100,7 @@ export function endpointsCsv(endpoints: PublicCryptoEndpoint[]): string {
       e.negotiated ? version(e.negotiated.version) : "",
       e.negotiated?.suite,
       e.negotiated?.group,
-      e.tls || e.ssh ? postQuantum : "",
+      e.tls || e.ssh || ike?.chosen ? postQuantum : "",
       e.groups.map((group) => group.name).join(" "),
       e.suites.map((suite) => `${version(suite.version)} ${suite.standardName}`).join("; "),
       e.negotiated ? e.trusted : "",
@@ -103,6 +117,14 @@ export function endpointsCsv(endpoints: PublicCryptoEndpoint[]): string {
       e.sshAlgorithms?.macs.join(" "),
       e.sshLegacy.join(" "),
       e.hostKeys.map((key) => `${key.type} ${key.fingerprint}`).join("; "),
+      ike?.versions.join(" "),
+      ike?.chosen ? [ike.chosen.encr, ike.chosen.prf, ike.chosen.integ, ike.chosen.ke, ...ike.chosen.addke].filter(Boolean).join(" ") : "",
+      ike?.accepted.encr.join(" "),
+      ike?.accepted.prf.join(" "),
+      ike?.accepted.integ.join(" "),
+      ike ? [...ike.accepted.ke, ...ike.accepted.addke].join("; ") : "",
+      v1(ike?.v1?.chosen),
+      v1(ike?.v1?.weak),
       e.note,
       e.lastSeenAt,
     ];

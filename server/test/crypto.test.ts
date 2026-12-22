@@ -418,6 +418,8 @@ describe("crypto scans", () => {
       devices: 2,
       ports: CRYPTO_PORTS.length,
       connections: 2 * CRYPTO_PORTS.length,
+      udpPorts: 0,
+      datagrams: 0,
       perSecond: 500,
       seconds: 1,
       error: "",

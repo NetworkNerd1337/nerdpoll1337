@@ -51,6 +51,8 @@ export type NetworkRow = {
   crypto_schedule_scope: CryptoScheduleScope;
   crypto_next_run_at: string | null;
   crypto_last_run_at: string | null;
+  /** Crypto scans (#93): also try UDP, IKE and DTLS. */
+  crypto_udp: number;
   created_at: string;
   updated_at: string;
 };
@@ -98,6 +100,8 @@ export type NetworkInput = {
   cryptoScheduleEnabled: boolean;
   cryptoScheduleMinutes: number;
   cryptoScheduleScope: CryptoScheduleScope;
+  /** Crypto scans also try UDP (#93): IKE on VPN gateways, and DTLS. */
+  cryptoUdp: boolean;
 };
 
 export type PublicNetwork = NetworkInput & {
@@ -175,6 +179,7 @@ export class NetworkStore {
       cryptoScheduleScope: row.crypto_schedule_scope,
       cryptoNextRunAt: row.crypto_next_run_at,
       cryptoLastRunAt: row.crypto_last_run_at,
+      cryptoUdp: row.crypto_udp === 1,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -212,6 +217,7 @@ export class NetworkStore {
       input.cryptoScheduleEnabled ? 1 : 0,
       input.cryptoScheduleMinutes,
       input.cryptoScheduleScope,
+      input.cryptoUdp ? 1 : 0,
     ];
   }
 
@@ -232,9 +238,9 @@ export class NetworkStore {
       `INSERT INTO networks (name, description, site, targets, exclusions, snmp_credential_ids, ssh_credential_ids, ssh_mode, ssh_discovery,
          snmp_port, snmp_timeout_ms, snmp_retries, concurrency, crawl_neighbors, crawl_scope, crawl_depth, schedule_enabled,
          schedule_minutes, cloud_credential_id, cloud_scope, include_instances, collect_endpoints, stale_after_days, remove_after_days, omit_stale,
-         crypto_port_tier, crypto_custom_ports, crypto_schedule_enabled, crypto_schedule_minutes, crypto_schedule_scope, kind, next_run_at,
+         crypto_port_tier, crypto_custom_ports, crypto_schedule_enabled, crypto_schedule_minutes, crypto_schedule_scope, crypto_udp, kind, next_run_at,
          crypto_next_run_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [...this.values(input), input.kind, this.nextRun(input), this.nextCryptoRun(input), now, now] as never[],
     );
     return this.byId(lastInsertRowid)!;
@@ -262,7 +268,7 @@ export class NetworkStore {
          crawl_neighbors = ?, crawl_scope = ?, crawl_depth = ?, schedule_enabled = ?, schedule_minutes = ?, cloud_credential_id = ?,
          cloud_scope = ?, include_instances = ?, collect_endpoints = ?, stale_after_days = ?, remove_after_days = ?, omit_stale = ?,
          crypto_port_tier = ?, crypto_custom_ports = ?, crypto_schedule_enabled = ?, crypto_schedule_minutes = ?, crypto_schedule_scope = ?,
-         next_run_at = ?, crypto_next_run_at = ?, updated_at = ? WHERE id = ?`,
+         crypto_udp = ?, next_run_at = ?, crypto_next_run_at = ?, updated_at = ? WHERE id = ?`,
       [...this.values(input), nextRunAt, cryptoNextRunAt, nowIso(), id] as never[],
     );
     return this.byId(id)!;

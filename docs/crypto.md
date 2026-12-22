@@ -1,6 +1,6 @@
 # Crypto inventory
 
-Find the cryptography your network uses: the TLS versions, cipher suites, key exchange groups, and certificates every address offers, the algorithms and host keys of its SSH servers, and what discovery already knows about SNMP and VPN crypto, so you can retire what is weak and plan the move to post-quantum key exchange.
+Find the cryptography your network uses: the TLS versions, cipher suites, key exchange groups, and certificates every address offers, the algorithms and host keys of its SSH servers, what its VPN gateways take in IKE and its DTLS services offer over UDP, and what discovery already knows about SNMP and VPN crypto, so you can retire what is weak and plan the move to post-quantum key exchange.
 
 [Back to the documentation index](README.md)
 
@@ -11,6 +11,7 @@ A crypto scan is not part of discovery. An administrator allows it for one netwo
 - [What a crypto scan reads](#what-a-crypto-scan-reads)
   - [SSH](#ssh)
   - [STARTTLS](#starttls)
+  - [UDP: IKE and DTLS](#udp-ike-and-dtls)
 - [Allow crypto scans of a network](#allow-crypto-scans-of-a-network)
 - [Choose the ports](#choose-the-ports)
   - [The estimate](#the-estimate)
@@ -35,6 +36,7 @@ A crypto scan is not part of discovery. An administrator allows it for one netwo
 - [Ports](#ports)
   - [Default ports](#default-ports)
   - [Extended ports](#extended-ports)
+  - [UDP ports](#udp-ports)
 - [The API](#the-api)
 - [See also](#see-also)
 
@@ -104,6 +106,36 @@ Some services start in plain text and switch to TLS when the client asks: mail, 
 
 When what answers on one of these ports is not that protocol (an HTTPS server on 25, say), NerdPoll reads the port as it reads any other: TLS, then SSH. A PostgreSQL server that sends anything after its `S` before TLS starts is recorded as refusing (the bytes could not be trusted; CVE-2021-23222).
 
+### UDP: IKE and DTLS
+
+VPN gateways negotiate IPsec in IKE, and some VPNs, Remote Desktop gateways, and IoT devices speak DTLS, which is TLS over UDP. Neither listens on TCP, so a crypto scan reads them only when the network asks for it: tick **Also probe UDP (IKEv2 on 500 and 4500, DTLS on 4433, 3391, and 5684)** under **Crypto inventory**. It is off by default. NerdPoll then tries the [UDP ports](#udp-ports) on each address after its TCP ports.
+
+![The Crypto inventory part of a network's form in the light theme: Ports to scan on Default, then Also probe UDP (IKEv2 on 500 and 4500, DTLS on 4433, 3391, and 5684) ticked in teal, with its warning that gateways log each probe as a failed negotiation; the estimate below counts 4 addresses, 61 TCP ports each, 244 connections at least, 420 UDP datagrams at most, 5 ports each (in teal), and about 2 s at 500 a second.](images/crypto-udp.png)
+
+**IKE on UDP 500** (RFC 7296). NerdPoll sends an IKE_SA_INIT, the first message of IKEv2, offering every encryption, PRF, integrity, and key exchange transform it knows, AEAD and CBC, with ML-KEM-768, -512, and -1024 as additional key exchanges (RFC 9370). The gateway answers with the proposal it chose, or `NO_PROPOSAL_CHOSEN`. NerdPoll answers a `COOKIE` request and an `INVALID_KE_PAYLOAD` (the gateway wants another group) once each, as any initiator does, with real public keys. Then it asks once per transform, offering that one alone in a proposal the gateway takes otherwise, and lists each one the gateway accepts: about 28 more messages. Last, it sends an IKEv1 Main Mode first message, strongest transforms first, then one with only the broken ones, weakest first, to see whether the gateway still takes IKEv1, and the worst it takes. Every message carries the Vendor ID `NerdPoll_crypto`.
+
+NerdPoll never sends IKE_AUTH, the message that proves who a peer is: it holds no pre-shared key or certificate for your VPN, and it never goes past the gateway's first answer, so no IKE SA is made. For each IKE endpoint it records:
+
+| What | How NerdPoll finds it |
+| --- | --- |
+| **Versions** | IKEv2, IKEv1, or both, as they answered. |
+| **What it chose** | The encryption, PRF, integrity, key exchange, and additional key exchange from the first IKE_SA_INIT, such as `AES-GCM-16-256, HMAC-SHA2-512, Curve25519 (31), ML-KEM-768 (36)`. |
+| **Each transform it takes** | By type: encryption (with key length), PRF, integrity, key exchange groups by IANA name and number, such as `MODP-2048 (14)`, and additional key exchanges. |
+| **Post-quantum** | Whether it takes ML-KEM (FIPS 203) as an additional key exchange (RFC 9370) or its main one. |
+| **IKEv1** | The transform it chose in Main Mode (encryption, hash, group, authentication method), and the weakest it still takes. |
+
+**IKE on UDP 4500** (RFC 3948): the same IKE_SA_INIT after the four zero bytes of the non-ESP marker, sent once, since gateways that use NAT traversal answer there with the choices they make on 500. NerdPoll does not ask about each transform there, and sends no IKEv1.
+
+**DTLS on 4433, 3391, and 5684** (RFC 6347, RFC 9147). NerdPoll builds the ClientHello itself, since Node.js has no DTLS. It answers a HelloVerifyRequest's cookie, as every DTLS client must, puts a certificate sent in several datagrams back together, and reads DTLS 1.2 with every suite and then each suite left by elimination, as for TLS; DTLS 1.0; and DTLS 1.3 with each of its suites. It reads the ServerHello, the certificate chain, and the key exchange group, then stops: no key exchange is finished. A DTLS endpoint is listed with the TLS ones, its versions `DTLS 1.3`, `DTLS 1.2`, and `DTLS 1.0`, and its chain checked against the same CAs.
+
+![The VPN (IKE) tab in the light theme: four IKE endpoints. 192.0.2.11:500/udp answers IKEv2 and IKEv1 (IKEv1 in red), chose AES-CBC-256, HMAC-SHA2-256, HMAC-SHA2-256-128, and MODP-2048 (14), and in IKEv1 still takes 3DES, SHA1, MODP-1024 (2) in red; 192.0.2.21:500/udp answers IKEv1 only, its weakest DES, MD5, MODP-768 (1), pre-shared key in red; 192.0.2.254 on 500 and 4500 answers IKEv2 alone and chose AES-GCM-16-256, HMAC-SHA2-512, Curve25519 (31), and ML-KEM-768 (36), marked PQ.](images/crypto-ike.png)
+
+An IKE endpoint's **Details** shows which versions answered, what it chose, and each transform it takes by type, the weak ones in red:
+
+![An IKE endpoint's details in the dark theme: IKEv2 Answered, IKEv1 No answer, a note that NerdPoll never sends IKE_AUTH, what it chose with ML-KEM-768 (36) marked PQ, and each transform it takes: encryption AES-GCM-16-256 and -128, three PRFs, integrity None: AEAD ciphers only, and key exchange groups.](images/crypto-ike-detail-dark.png)
+
+UDP gives no sign of a closed port unless the host sends an ICMP port unreachable, and many hosts and firewalls drop UDP they do not want. So a UDP port that does not answer is never recorded as closed: NerdPoll sends each first message twice, then logs `No answer: open or filtered, UDP cannot tell` and moves on. Only a port that answers is an endpoint; one that sent ICMP port unreachable is logged as closed. A VPN gateway answers only peers it is set up for, on some models, so silence on 500 does not prove there is no VPN.
+
 ## Allow crypto scans of a network
 
 Crypto scans are off for every network until an administrator turns them on:
@@ -130,6 +162,8 @@ The tier changes which ports a scan tries, nothing else: each open port is read 
 ### The estimate
 
 Under the choice, NerdPoll counts what a crypto scan of every target address would send, from the form as it is before you save it: the addresses (the targets less the exclusions, each name once), the ports each, the connections the scan starts with, and how long they take at the rate in [Limits and settings](#limits-and-settings). For a /24 on **All ports** at 100 a second, that is 254 addresses, 65,535 ports each, 16,645,890 connections, about 46.2 h.
+
+With **Also probe UDP** ticked, it adds the UDP ports and about how many datagrams they take on addresses that answer on every one, counted in the time at the same rate: 105 more for each address. That is about the most an address that answers on every UDP port takes, when its gateway does not ask for a cookie each time; an address that answers nothing takes 18.
 
 **All ports**, or a custom list of 1,000 ports or more, adds a warning with the count and the time, and asks you to tell your security team first. The [Crypto scan](#run-a-crypto-scan) dialog shows the same warning before such a scan starts. Scanning the discovered devices only sends less: their count, not the targets', times the ports.
 
@@ -241,10 +275,14 @@ Each type opens the certificates or SSH servers that use it, and **TLS without i
 | `tls-null` | Critical | NULL suites offered | A NULL suite encrypts nothing: everything travels in clear text inside TLS records. Remove the NULL suites. | NIST SP 800-52 Rev. 2, section 3.3.1 |
 | `tls-export` | Critical | Export suites offered | Export suites use 40-bit keys that are broken in minutes; FREAK and Logjam downgrade to them. Remove the export suites. | RFC 4346 (TLS 1.1), appendix A.5; NIST SP 800-52 Rev. 2, section 3.3.1 |
 | `tls-des` | Critical | Single DES suites offered | DES has a 56-bit key, found by brute force in hours. Remove the DES suites. | NIST SP 800-131A Rev. 2, section 2 |
+| `ike-des` | Critical | IKE with DES or NULL encryption | DES has a 56-bit key, found by brute force in hours, and NULL encrypts nothing; the IKE SA protects the keys of every IPsec tunnel under it. Remove DES and NULL from the gateway's IKE proposals; use AES-GCM or AES-CBC with a SHA-2 integrity algorithm. | RFC 8247, section 2.1 |
 | `certificate-expired` | Critical | Certificate expired | Clients that check refuse it; clients that do not have learned to ignore warnings. Renew the certificate and install it on every endpoint that sends it. | RFC 5280, section 4.1.2.5 |
-| `tls-legacy-version` | High | TLS 1.0 or 1.1 offered | TLS 1.0 and 1.1 are deprecated: they rely on SHA-1 and MD5 and lack modern suites. Offer TLS 1.2 and 1.3 only. | RFC 8996; NIST SP 800-52 Rev. 2, section 3.1 |
+| `tls-legacy-version` | High | TLS 1.0 or 1.1 offered | TLS 1.0 and 1.1, and DTLS 1.0, which is TLS 1.1 over UDP, are deprecated: they rely on SHA-1 and MD5 and lack modern suites. Offer TLS 1.2 and 1.3 only (DTLS 1.2 and 1.3 over UDP). | RFC 8996; NIST SP 800-52 Rev. 2, section 3.1 |
 | `tls-rc4` | High | RC4 suites offered | RC4's keystream is biased, so repeated secrets such as cookies can be recovered. Remove the RC4 suites. | RFC 7465 |
 | `tls-3des` | High | 3DES suites offered | 3DES has a 64-bit block, so long sessions leak data (SWEET32), and NIST disallows it for encryption after 2023. Remove the 3DES suites. | NIST SP 800-131A Rev. 2, section 2; CVE-2016-2183 |
+| `ike-3des` | High | IKE with 3DES | 3DES has a 64-bit block and NIST disallows it for encryption after 2023; IKEv2 deprecates it. Remove 3DES from the gateway's IKE proposals; use AES-GCM or AES-CBC. | RFC 8247, section 2.1; NIST SP 800-131A Rev. 2, section 2 |
+| `ike-weak-group` | High | IKE with a weak Diffie-Hellman group | Groups 1, 2, and 5 (768, 1024, and 1536-bit MODP) are within reach of a well-funded attacker (Logjam), and groups 22 to 24 have small subgroups. Offer group 19, 20, or 31 (elliptic curves) or group 14 or larger MODP, and a post-quantum ML-KEM exchange where the gateway has one. | RFC 8247, section 2.4; NIST SP 800-77 Rev. 1, section 3.3 |
+| `ike-v1-only` | High | IKEv1 only | IKEv1 is deprecated: its aggressive mode gives away a hash of the pre-shared key to crack offline, and it has none of IKEv2's fixes, AEAD ciphers, or post-quantum key exchange. Move the VPN to IKEv2, then turn IKEv1 off. | RFC 9395; NIST SP 800-77 Rev. 1, section 3 |
 | `certificate-rsa-small` | High | RSA key under 2048 bits | RSA keys under 2048 bits give under 112 bits of security, which NIST disallows. Issue a new certificate with an RSA 3072 or EC P-256 key. | NIST SP 800-131A Rev. 2, section 3 |
 | `certificate-weak-signature` | High | SHA-1 or MD5 signature | SHA-1 and MD5 collisions are practical, so a certificate signed with them can be forged. Reissue the certificate signed with SHA-256 or stronger. | NIST SP 800-131A Rev. 2, section 9; CA/Browser Forum Baseline Requirements, section 7.1.3 |
 | `plain-text-only` | High | Plain text only: no STARTTLS | A mail, file, chat, directory, or database service without STARTTLS sends passwords and data in clear text. Turn on STARTTLS, or the service's TLS port, and require it. | RFC 8314 (mail); RFC 4513, section 3 (LDAP); RFC 4217 (FTP) |
@@ -254,6 +292,8 @@ Each type opens the certificates or SSH servers that use it, and **TLS without i
 | `ssh-rsa-small` | High | SSH RSA host key under 2048 bits | An RSA host key under 2048 bits gives under 112 bits of security. Generate a new host key: Ed25519, or RSA 3072. | NIST SP 800-131A Rev. 2, section 3 |
 | `snmp-unprotected` | High | SNMP without protection | SNMP v1 and v2c send the community in clear text, and SNMPv3 noAuthNoPriv proves and hides nothing. Move the device to SNMPv3 authPriv with SHA-2 and AES. | RFC 3414; RFC 3410, section 6 |
 | `snmp-weak-v3` | High | SNMPv3 with MD5 or DES | MD5 and SHA-1 authentication and DES privacy are past their time. Use SHA-256 or stronger authentication (RFC 7860) and AES privacy (RFC 3826). | RFC 7860; RFC 3826 |
+| `ike-v1` | Medium | IKEv1 accepted beside IKEv2 | A gateway that still takes IKEv1 keeps IKEv1's weaknesses for any peer that asks for it, whatever its IKEv2 settings are. Move the peers that still use IKEv1 to IKEv2, then turn IKEv1 off. | RFC 9395 |
+| `ike-weak-integrity` | Medium | IKE with MD5 or SHA-1 | HMAC-MD5 is not to be used in IKE, and HMAC-SHA-1 is on its way out as both PRF and integrity algorithm. Use HMAC-SHA2-256 or stronger as PRF and integrity algorithm, or an AEAD cipher. | RFC 8247, sections 2.2 and 2.3 |
 | `certificate-expiring` | Medium | Certificate expires soon | Clients refuse it once it expires. Renew it before it expires, on every endpoint that sends it. | RFC 5280, section 4.1.2.5 |
 | `tls-untrusted` | Medium | Chain does not verify | A client cannot tell this server from an impostor without trusting the certificate by hand. Use a certificate from a CA the clients trust, with its whole chain. | NIST SP 800-52 Rev. 2, section 4.5.2 |
 | `tls-name-mismatch` | Medium | Certificate does not name the host | The certificate does not name the host name NerdPoll reached the endpoint by, so a client that checks refuses it. Issue the certificate for the names and addresses clients use. | RFC 6125, section 6 |
@@ -316,13 +356,13 @@ The [metrics](monitoring.md#metrics) have `nerdpoll_crypto_certificate_expiry_ti
 
 | Setting | Default | Range | What it limits |
 | --- | --- | --- | --- |
-| New connections a second | 20 | 1 to 500 | New TCP connections, TLS handshakes, and SSH connections a second, for the whole scan, spaced evenly. |
+| New connections a second | 20 | 1 to 500 | New TCP connections, TLS handshakes, and SSH connections a second, for the whole scan, spaced evenly. With UDP, each datagram counts as one: UDP has no connection, so the limit counts packets. |
 | Connections open at once | 16 | 1 to 128 | Connections open at the same time, for the whole scan. |
 | Connections to one address at once | 2 | 1 to 8 | So no one device sees more than this many at a time. |
-| Time to answer (ms) | 3000 | 500 to 15000 | How long NerdPoll waits for a connection or a handshake. |
+| Time to answer (ms) | 3000 | 500 to 15000 | How long NerdPoll waits for a connection or a handshake, and for an answer to a UDP datagram. |
 | Certificate expiry warning (days) | 30 | 1 to 365 | Not a limit: when a certificate counts as expiring, for the Overview, findings, and the expiry alert. |
 
-At the defaults, an address that answers nothing takes 61 connections, three seconds at 20 a second; a TLS server takes 20 to 40 more. 254 addresses with five TLS servers take about 13 minutes. A cancel takes effect within a tenth of a second, even at the slowest rate.
+At the defaults, an address that answers nothing takes 61 connections, three seconds at 20 a second; a TLS server takes 20 to 40 more. 254 addresses with five TLS servers take about 13 minutes. With UDP, an address that answers nothing takes 18 datagrams more (each first message sent twice: IKEv2 and IKEv1 on 500, DTLS 1.2 and 1.3 on each DTLS port), and waits for each answer, two ports at a time. A cancel takes effect within a tenth of a second, even at the slowest rate.
 
 ## For your security team
 
@@ -337,13 +377,19 @@ What a crypto scan does:
 - Reads only the addresses of a network an administrator allowed, and records who started each scan in the audit log; a scheduled one is recorded as `scheduled`.
 - Tries the network's [port choice](#choose-the-ports): 61 ports on each address by default, 112 on **Extended**, every TCP port on **All ports**. All ports is a port scan in your tools' eyes; ask the network's owners before choosing it.
 - Stores certificates, which are public, and what the handshakes showed. It stores no secret.
+- Only when the network asks for UDP: sends IKE_SA_INIT and IKEv1 Main Mode first messages, each with the Vendor ID `NerdPoll_crypto`, to UDP 500 and 4500, and DTLS ClientHellos to 4433, 3391, and 5684, from its own address, at the same rate (a datagram counts as a connection). It never sends IKE_AUTH or a key exchange, and makes no IKE SA or tunnel.
 
 What your tools will see: many short TLS connections from one host to many ports, some that fail on purpose (a handshake limited to one old version or one suite), and a few short SSH connections to each SSH server that end before login. IDS rules for TLS version or cipher probing, or for SSH connections without a login, may fire; that is expected. They are not brute force: NerdPoll never tries a login.
+
+With UDP, VPN gateways log each IKE_SA_INIT NerdPoll sends as a failed or half-open negotiation from an unknown peer (`NO_PROPOSAL_CHOSEN` for the questions they refuse, and an IKE SA that times out for the ones they take), and may count them toward a rate limit or a ban of the address for a while. About 35 messages reach each gateway on 500 and a few on 4500. Tell the people who run the VPN first, and allowlist the NerdPoll host if their gateway blocks peers that fail often. DTLS servers log a handshake that stopped after the server's first flight.
 
 ## What it cannot see yet
 
 - **The certificate of a legacy-only server.** A server that takes only SSL 3.0 or suites OpenSSL cannot offer is read by hand-built ClientHellos that stop at its first answer, so its versions and suites are listed but not its certificate.
-- **MySQL's and Microsoft SQL Server's TLS**, which start inside their own protocols' handshakes, and **IKEv2 and DTLS** over UDP (step 6). Their ports show as open and not TLS.
+- **MySQL's and Microsoft SQL Server's TLS**, which start inside their own protocols' handshakes. Their ports show as open and not TLS.
+- **A VPN gateway's authentication.** NerdPoll stops before IKE_AUTH, so the gateway's certificate or the kind of pre-shared key it uses, and the IPsec (ESP) proposals of its tunnels, are not read. What discovery reads of IPsec over SNMP is under [From discovery](#from-discovery).
+- **QUIC** on UDP 443, which needs a QUIC client.
+- **A UDP service that answers only peers it knows**: silence is recorded as silence, never as closed.
 - **The host key of an SSH server that offers only post-quantum key exchange**: NerdPoll's SSH client has none, so the key is listed as not read. Its algorithms are read.
 
 The plan is [issue #87](https://github.com/NetworkNerd1337/nerdpoll1337/issues/87).
@@ -478,29 +524,43 @@ Every crypto scan tries these.
 | 61614 | ActiveMQ STOMP over TLS |
 | 61617 | ActiveMQ over TLS |
 
+### UDP ports
+
+Only when the network asks for UDP. **Datagrams** is about the most the port takes when it answers, in the [estimate](#the-estimate).
+
+| Port | Service | Protocol | Datagrams |
+| --- | --- | --- | --- |
+| 500 | IKE (IPsec VPN) | IKE | 33 |
+| 3391 | Remote Desktop Gateway (DTLS) | DTLS | 23 |
+| 4433 | DTLS VPN (F5 and others) | DTLS | 23 |
+| 4500 | IKE NAT traversal (IPsec VPN) | IKE | 3 |
+| 5684 | CoAP over DTLS | DTLS | 23 |
+
+UDP 443 is not tried: QUIC there needs a QUIC client.
+
 ## The API
 
 Every user may read; an administrator starts and cancels crypto scans. Each route is in the [route table](api.md#routes).
 
 | Route | What it does |
 | --- | --- |
-| `GET /api/networks/:id/crypto-plan?scope=` | How many addresses and connections a crypto scan of the network would start with, or why it cannot run: `{scope, portTier, addresses, devices, ports, connections, perSecond, seconds, error}`. `scope` is `all` (default) or `devices`. The network's port choice, unless `portTier` (`default`, `extended`, `custom`, `all`) and `customPorts` count another. |
-| `POST /api/networks/crypto-estimate` | [The estimate](#the-estimate) for a form not yet saved: `{targets, exclusions, portTier, customPorts}` gives `{addresses, ports, connections, perSecond, seconds, tooMany, error}`. Admin. |
+| `GET /api/networks/:id/crypto-plan?scope=` | How many addresses and connections a crypto scan of the network would start with, or why it cannot run: `{scope, portTier, addresses, devices, ports, connections, udpPorts, datagrams, perSecond, seconds, error}`. `scope` is `all` (default) or `devices`. The network's port choice, unless `portTier` (`default`, `extended`, `custom`, `all`) and `customPorts` count another, and `udp` (`true` or `false`) another UDP choice. `seconds` counts connections and datagrams. |
+| `POST /api/networks/crypto-estimate` | [The estimate](#the-estimate) for a form not yet saved: `{targets, exclusions, portTier, customPorts, udp}` gives `{addresses, ports, connections, udpPorts, datagrams, perSecond, seconds, tooMany, error}`. Admin. |
 | `POST /api/networks/:id/crypto-scan` | Start a crypto scan: `{"scope": "all"}` or `{"scope": "devices"}`. `202` with the scan; `200` with the one already running. |
-| `GET /api/crypto/summary?networkId=` | The counts on the page's cards, and the last scan; `findings` by severity; `expiringSoon` within `expiringDays`, the setting; and `readiness`: `keyExchange` (`endpoints` read, how many `postQuantum`), `certificateKeys` and `hostKeys` (each `{type, count, postQuantum}`). |
+| `GET /api/crypto/summary?networkId=` | The counts on the page's cards, and the last scan; `findings` by severity; `expiringSoon` within `expiringDays`, the setting; and `readiness`: `keyExchange` (`endpoints` read, how many `postQuantum`; an IKE endpoint counts once its gateway chose a proposal), `certificateKeys` and `hostKeys` (each `{type, count, postQuantum}`). With UDP: `ikeEndpoints`, `ikePostQuantum`, `ikeV1` (still takes IKEv1), and `dtlsEndpoints`. |
 | `GET /api/crypto/findings` | [Findings](#findings-and-post-quantum-readiness), most severe first, paged (`page`, `pageSize` up to 500): `{items, total, counts, byRule, rules}`. Each item is `{key, rule, severity, title, detail, label, target, device, networkId, networkName}`; `target` is an `endpoint` (with its address, port, and service), a `certificate` (with its fingerprint and how many endpoints send it), or a `device`. `counts` (by severity) and `byRule` count everything in scope before the `severity` and `rule` filters; `rules` is the rule table. Filters: `networkId`, `deviceId`, `severity` (`critical`, `high`, `medium`, `low`), `rule` (a rule's id), `q`. |
-| `GET /api/crypto/endpoints` | Endpoints, paged (`page`, `pageSize` up to 200). Filters: `networkId`, `deviceId`, `address`, `port`, `tlsVersion` (`TLSv1.3`, `TLSv1.2`, `TLSv1.1`, `TLSv1`, `SSLv3`, or `legacy` for SSL 3.0, TLS 1.0, or 1.1), `keyType` (`RSA`, `EC`, `Ed25519`, …), `expiresBefore` and `expiresAfter` (a date or time), `tls`, `ssh`, `postQuantum` (takes a post-quantum group, or `false`: a TLS endpoint that takes none), `trusted` (`false`: completed a handshake whose chain does not verify), each `true` or `false`, `starttls` (`any` STARTTLS port, `upgraded` to TLS, or `missing`: plain text only), and `q` (address, service, name, certificate subject, or SSH software). |
-| `GET /api/crypto/endpoints/:id` | One endpoint, with its whole certificate chain. |
+| `GET /api/crypto/endpoints` | Endpoints, paged (`page`, `pageSize` up to 200). Filters: `networkId`, `deviceId`, `address`, `port`, `tlsVersion` (`TLSv1.3`, `TLSv1.2`, `TLSv1.1`, `TLSv1`, `SSLv3`, `DTLSv1.3`, `DTLSv1.2`, `DTLSv1`, or `legacy` for SSL 3.0, TLS 1.0, 1.1, or DTLS 1.0), `transport` (`tcp` or `udp`), `ike` (`true`: IKE endpoints only), `ikeVersion` (`IKEv2` or `IKEv1`: answered in it), `ikePostQuantum` (takes ML-KEM, or `false`), `keyType` (`RSA`, `EC`, `Ed25519`, …), `expiresBefore` and `expiresAfter` (a date or time), `tls`, `ssh`, `postQuantum` (takes a post-quantum group, or `false`: a TLS endpoint that takes none), `trusted` (`false`: completed a handshake whose chain does not verify), each `true` or `false`, `starttls` (`any` STARTTLS port, `upgraded` to TLS, or `missing`: plain text only), and `q` (address, service, name, certificate subject, or SSH software). |
+| `GET /api/crypto/endpoints/:id` | One endpoint, with its whole certificate chain. Each endpoint has `transport` (`tcp` or `udp`) and `ike`: on an IKE port, `{versions, natT, chosen, accepted, enumerated, incomplete, v1, postQuantum, notes}`, `chosen` being `{encr, prf, integ, ke, addke}`, `accepted` each transform it takes by those types, and `v1` `{chosen, weak}`, each `{encr, hash, auth, group}`; `null` elsewhere. |
 | `GET /api/crypto/ssh` | SSH servers, paged, with their algorithms, legacy algorithms, and host keys. Filters: `networkId`, `deviceId`, `address`, `port`, `postQuantum` (offers a post-quantum key exchange, or `false`: offers none), `legacy` (offers a legacy algorithm, or `false`: none), `algorithm` (an exact name, in any list), `hostKeyType` (such as `ssh-ed25519` or `ssh-rsa`), and `q` (address, name, or software). `postQuantum=false` and `legacy=false` leave out a server whose algorithms could not be read. The endpoint list takes `ssh=true` too. |
 | `GET /api/crypto/known` | What discovery knows: `{items, total}`, each `{kind, device, networkId, networkName, subject, detail, tone, advice}`, `kind` being `snmp`, `sshHostKey`, or `ipsec`, and `tone` `ok`, `warn`, `bad`, or empty. Filters: `networkId`, `deviceId`, `kind`. |
 | `GET /api/crypto/certificates` | Certificates, paged, soonest expiry first. Filters: `networkId`, `keyType`, `expiresBefore`, `expiresAfter`, `selfSigned`, `q`. |
 | `GET /api/crypto/certificates/:id/pem` | The certificate as a PEM file. |
 | `GET /api/crypto/cbom?networkIds=` | The [CBOM](#cbom), as `application/vnd.cyclonedx+json; version=1.6`. `networkIds` is a comma-separated list of networks of devices; none, all of them. An unknown network is `404`. |
 | `GET /api/crypto/endpoints.csv`, `GET /api/crypto/certificates.csv`, `GET /api/crypto/findings.csv` | The [CSV exports](#csv), as `text/csv`: every row the list's filters match, without `page` or `pageSize`. |
-| `GET /api/crypto/scans`, `GET /api/crypto/scans/:id` | Crypto scans, newest first, each with its `trigger` (`manual` or `schedule`), `portTier`, and `changes` (`{endpointsNew, endpointsGone, certificatesChanged}`, or `null` for a network's first); one scan with its log and `changes`, each `{kind, address, port, service, detail}`, `kind` being `new`, `gone`, or `certificate`. |
+| `GET /api/crypto/scans`, `GET /api/crypto/scans/:id` | Crypto scans, newest first, each with its `trigger` (`manual` or `schedule`), `portTier`, and `changes` (`{endpointsNew, endpointsGone, certificatesChanged}`, or `null` for a network's first), and with UDP `udpPorts`, `datagrams`, `ikeEndpoints`, and `dtlsEndpoints`; one scan with its log and `changes`, each `{kind, address, port, transport, service, detail}`, `kind` being `new`, `gone`, or `certificate`. |
 | `POST /api/crypto/scans/:id/cancel` | Cancel a crypto scan that is queued or running. |
 
-A network's crypto settings are fields of the network (`POST` and `PUT /api/networks`): `cryptoPortTier` (`default`, `extended`, `custom`, or `all`), `cryptoCustomPorts` (such as `"8000-8100, 9999"`), `cryptoScheduleEnabled`, `cryptoScheduleMinutes` (60 to 43200), and `cryptoScheduleScope` (`devices` or `all`). Each one a `PUT` leaves out keeps its value, as `cryptoAllowed` does, and `"cryptoAllowed": false` turns the schedule off. A network also returns `cryptoNextRunAt` and `cryptoLastRunAt`.
+A network's crypto settings are fields of the network (`POST` and `PUT /api/networks`): `cryptoPortTier` (`default`, `extended`, `custom`, or `all`), `cryptoCustomPorts` (such as `"8000-8100, 9999"`), `cryptoScheduleEnabled`, `cryptoScheduleMinutes` (60 to 43200), `cryptoScheduleScope` (`devices` or `all`), and `cryptoUdp` (also try the UDP ports; off by default). Each one a `PUT` leaves out keeps its value, as `cryptoAllowed` does, and `"cryptoAllowed": false` turns the schedule off. A network also returns `cryptoNextRunAt` and `cryptoLastRunAt`.
 
 List every endpoint that still takes TLS 1.0:
 

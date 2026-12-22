@@ -7,10 +7,12 @@ import { logger } from "../logger.js";
 import type { NetworkRow, NetworkStore } from "../networks/store.js";
 import type { SettingsStore } from "../settings/store.js";
 import { ConnectionPacer, eachLimited } from "./limiter.js";
-import { CRYPTO_PORTS, portsFor, portCount, type CryptoPort, type PortTier } from "./ports.js";
+import { CRYPTO_PORTS, portsFor, portCount, UDP_PORTS, type CryptoPort, type PortTier, type UdpPort } from "./ports.js";
+import { inventoryDtls } from "./dtls.js";
+import { inventoryIke } from "./ike.js";
 import type { CryptoProbe } from "./probe.js";
 import { inventorySsh, isKexMarker, isPostQuantumKex, legacySshAlgorithms, softwareOf, type SshFound } from "./ssh.js";
-import type { CryptoScanRow, CryptoScanTrigger, CryptoScope, CryptoStore } from "./store.js";
+import type { CryptoScanRow, CryptoScanTrigger, CryptoScope, CryptoStore, Transport } from "./store.js";
 import { STARTTLS_LABELS, STARTTLS_PORTS } from "./starttls.js";
 import { certificateNames, describeCertificate, inventoryTls, versionText, type CertificateFacts, type TlsInventory } from "./tls.js";
 
@@ -47,7 +49,7 @@ export function countCryptoAddresses(targets: string, exclusions: string): { add
 export type CryptoTarget = { address: string; servername?: string };
 
 /** The ports to plan with: the network's own tier unless a choice not yet saved is counted. */
-export type PortChoice = { tier: PortTier; custom: string };
+export type PortChoice = { tier: PortTier; custom: string; udp?: boolean };
 
 export type CryptoDeps = {
   db: Database;
@@ -94,7 +96,7 @@ export class CryptoScanService {
   }
 
   /** Check a scan can start, and count what it would scan. Names in the targets count once each; they are resolved when it runs. */
-  plan(network: NetworkRow, scope: CryptoScope, choice?: PortChoice): { addresses: number; devices: number; ports: number } {
+  plan(network: NetworkRow, scope: CryptoScope, choice?: PortChoice): { addresses: number; devices: number; ports: number; udpPorts: number } {
     if (network.kind !== "devices") throw new CryptoScanError("A crypto scan reads the TLS that addresses offer. A cloud network has no addresses NerdPoll scans.");
     if (network.crypto_allowed !== 1) {
       throw new CryptoScanError("Crypto scans of this network are not allowed. An administrator turns on Allow crypto scans in the network's settings first.");
@@ -120,7 +122,8 @@ export class CryptoScanService {
       );
     }
     const ports = choice ? portCount(choice.tier, choice.custom) : portCount(network.crypto_port_tier, network.crypto_custom_ports);
-    return { addresses, devices: devices.length, ports };
+    const udp = choice?.udp ?? network.crypto_udp === 1;
+    return { addresses, devices: devices.length, ports, udpPorts: udp ? UDP_PORTS.length : 0 };
   }
 
   /** Queue a crypto scan of the network, on its own port tier; or return the one already queued or running, so two never overlap. */
@@ -232,6 +235,89 @@ export class CryptoScanService {
     return list.slice(0, MAX_CRYPTO_HOSTS);
   }
 
+  /**
+   * One UDP port of one address (#93): IKE on 500 and 4500, DTLS on the others. An answer is recorded;
+   * silence is logged as silence, since UDP cannot tell an open port from a filtered one, and an ICMP
+   * port unreachable as closed. Neither is recorded as an endpoint.
+   */
+  private async udpPort(entry: UdpPort, target: CryptoTarget, networkId: number, scanId: number, run: UdpRun): Promise<void> {
+    const { store, probe } = this.deps;
+    const { port, service } = entry;
+    const place = placeOf(target, port);
+    if (entry.protocol === "ike") {
+      const session = await probe.udp(target.address, port);
+      let result;
+      try {
+        // On 4500 one broad question: the transforms are the same as on 500, which NerdPoll lists one by one.
+        result = await inventoryIke(session, port, { timeoutMs: run.timeoutMs, take: run.take, enumerate: port === 500 });
+      } finally {
+        session.close();
+      }
+      if (result.status === "silent") run.counts.udpSilent += 1;
+      if (result.status === "silent" || result.status === "refused") {
+        run.log(`${place} UDP ${service}: ${result.note}.`);
+        return;
+      }
+      if (run.cancelled() && !result.found) return;
+      const before = store.endpointLeaf(networkId, target.address, port, "udp");
+      run.counts.openPorts += 1;
+      if (result.found) run.counts.ikeEndpoints += 1;
+      store.recordEndpoint({
+        ...emptyEndpoint(networkId, scanId, target, port, service),
+        transport: "udp",
+        note: result.note,
+        handshakes: result.messages,
+        incomplete: result.found?.incomplete ?? false,
+        ike: result.found ?? undefined,
+      });
+      const what = result.found ? `IKE (${result.found.versions.join(", ")})` : "open, not IKE";
+      if (!before) run.change("new", target.address, port, service, what, "udp");
+      run.log(`${place} UDP ${service}: ${result.found ? result.note : `open, ${result.note.charAt(0).toLowerCase()}${result.note.slice(1)}`}.`);
+      return;
+    }
+    const result = await inventoryDtls(() => probe.udp(target.address, port), {
+      servername: target.servername,
+      timeoutMs: run.timeoutMs,
+      take: run.take,
+      extraCa: probe.extraCa,
+    });
+    if (result.status === "silent") run.counts.udpSilent += 1;
+    if (result.status === "silent" || result.status === "refused") {
+      run.log(`${place} UDP ${service}: ${result.note}.`);
+      return;
+    }
+    if (run.cancelled() && !result.found?.tls) return;
+    const found = result.found;
+    const chain = (found?.chain ?? []).map((der) => describeCertificate(der)).filter((facts): facts is CertificateFacts => facts !== null);
+    const before = store.endpointLeaf(networkId, target.address, port, "udp");
+    run.counts.openPorts += 1;
+    if (found?.tls) run.counts.dtlsEndpoints += 1;
+    store.recordEndpoint({
+      ...emptyEndpoint(networkId, scanId, target, port, service),
+      transport: "udp",
+      tls: found?.tls ?? false,
+      note: found?.note || result.note,
+      versions: found?.versions ?? [],
+      suites: found?.suites ?? [],
+      groups: found?.groups ?? [],
+      negotiated: found?.negotiated ?? null,
+      trusted: found?.trusted ?? false,
+      trustError: found?.trustError ?? "",
+      nameMatches: chain[0] ? certificateNames(chain[0].der, target.servername, target.address) : false,
+      handshakes: result.messages,
+      incomplete: found?.incomplete ?? false,
+      chain,
+    });
+    const kindNow = found?.tls ? "DTLS" : "open, not DTLS";
+    if (!before) run.change("new", target.address, port, service, chain[0] ? `${kindNow}, certificate ${certificateLabel(chain[0].subjectCn, chain[0].notAfter)}` : kindNow, "udp");
+    else if ((before.fingerprint ?? "") !== (chain[0]?.fingerprint ?? "") && (before.fingerprint || chain[0])) {
+      const was = before.fingerprint ? certificateLabel(before.subjectCn, before.notAfter) : "no certificate";
+      const now = chain[0] ? certificateLabel(chain[0].subjectCn, chain[0].notAfter) : "no certificate";
+      run.change("certificate", target.address, port, service, `${was} → ${now}`, "udp");
+    }
+    run.log(found ? describeEndpoint(target, port, `UDP ${service}`, found, chain[0], "DTLS") : `${place} UDP ${service}: open, ${result.note.charAt(0).toLowerCase()}${result.note.slice(1)}.`);
+  }
+
   private async execute(active: ActiveCryptoScan): Promise<void> {
     const { store, probe } = this.deps;
     const scan = store.scan(active.scanId);
@@ -254,42 +340,54 @@ export class CryptoScanService {
     // The network's tier as it is when the scan starts; the scan row keeps which it was.
     const ports: CryptoPort[] = portsFor(network.crypto_port_tier, network.crypto_custom_ports);
     const tried = network.crypto_port_tier === "all" ? null : ports.map((entry) => entry.port);
+    // UDP (#93), when the network asks for it: IKE and DTLS, after the TCP ports of each address.
+    const udpPorts: UdpPort[] = network.crypto_udp === 1 ? [...UDP_PORTS] : [];
+    const work: ((CryptoPort & { transport: "tcp" }) | (UdpPort & { transport: "udp" }))[] = [
+      ...ports.map((entry) => ({ ...entry, transport: "tcp" as const })),
+      ...udpPorts.map((entry) => ({ ...entry, transport: "udp" as const })),
+    ];
     // What changed since the scan before: only when an earlier scan of the network completed, so a first scan lists nothing as new.
     const compared = store.hasEarlierScan(network.id, scan.id);
     const changes = { endpointsNew: 0, endpointsGone: 0, certificatesChanged: 0, listed: 0 };
-    const change = (kind: "new" | "gone" | "certificate", address: string, port: number, service: string, detail: string) => {
+    const change = (kind: "new" | "gone" | "certificate", address: string, port: number, service: string, detail: string, transport: Transport = "tcp") => {
       if (!compared) return;
       if (kind === "new") changes.endpointsNew += 1;
       else if (kind === "gone") changes.endpointsGone += 1;
       else changes.certificatesChanged += 1;
       if (changes.listed < MAX_CHANGES) {
         changes.listed += 1;
-        store.addChange(scan.id, { kind, address, port, service, detail });
+        store.addChange(scan.id, { kind, address, port, service, detail, transport });
       }
     };
     const pacer = new ConnectionPacer(settings.cryptoConnectionsPerSecond, () => active.cancelled);
     const timeoutMs = settings.cryptoTimeoutMs;
     const perHost = settings.cryptoPerHost;
     const hostsAtOnce = Math.max(1, Math.floor(settings.cryptoMaxInFlight / perHost));
-    const counts = { hostsDone: 0, openPorts: 0, tlsEndpoints: 0, sshEndpoints: 0, starttlsEndpoints: 0 };
+    const counts = { hostsDone: 0, openPorts: 0, tlsEndpoints: 0, sshEndpoints: 0, starttlsEndpoints: 0, ikeEndpoints: 0, dtlsEndpoints: 0, datagrams: 0, udpSilent: 0 };
+    // A datagram takes the pacer as a connection does: UDP has no connection, so the limits count packets.
+    const takeDatagram = async () => {
+      const ok = await pacer.take();
+      if (ok) counts.datagrams += 1;
+      return ok;
+    };
     let lastProgress = 0;
     const progress = (force = false) => {
       const now = Date.now();
       if (!force && now - lastProgress < PROGRESS_INTERVAL_MS) return;
       lastProgress = now;
-      store.progress(scan.id, { ...counts, connections: pacer.count, certificates: store.certificateCount(scan.id) });
+      store.progress(scan.id, { ...counts, connections: pacer.count - counts.datagrams, certificates: store.certificateCount(scan.id) });
       store.changeCounts(scan.id, compared, changes);
       flush();
     };
 
     try {
       const targets = await this.targets(network, scan.scope, log);
-      store.startScan(scan.id, targets.length, ports.length);
+      store.startScan(scan.id, targets.length, ports.length, udpPorts.length);
       log(
-        `${scan.trigger === "schedule" ? "Scheduled crypto scan" : "Crypto scan"} of ${targets.length} address${targets.length === 1 ? "" : "es"} on ${ports.length.toLocaleString("en-US")} TCP ports${tierText(network.crypto_port_tier, ports.length)} (${scan.scope === "devices" ? "discovered devices" : "the network's targets and devices"}).`,
+        `${scan.trigger === "schedule" ? "Scheduled crypto scan" : "Crypto scan"} of ${targets.length} address${targets.length === 1 ? "" : "es"} on ${ports.length.toLocaleString("en-US")} TCP ports${tierText(network.crypto_port_tier, ports.length)}${udpPorts.length ? ` and ${udpPorts.length} UDP ports (IKE and DTLS)` : ""} (${scan.scope === "devices" ? "discovered devices" : "the network's targets and devices"}).`,
       );
       log(
-        `At most ${settings.cryptoConnectionsPerSecond} new connections a second, ${hostsAtOnce * perHost} open at once, ${perHost} per address; ${timeoutMs} ms to answer. Only TCP connects, TLS handshakes (after STARTTLS on the ports that use it, with no login or message), and SSH openings (as SSH-2.0-NerdPoll_crypto, with no login) are sent.`,
+        `At most ${settings.cryptoConnectionsPerSecond} new connections${udpPorts.length ? " and datagrams" : ""} a second, ${hostsAtOnce * perHost} open at once, ${perHost} per address; ${timeoutMs} ms to answer. Only TCP connects, TLS handshakes (after STARTTLS on the ports that use it, with no login or message), and SSH openings (as SSH-2.0-NerdPoll_crypto, with no login) are sent${udpPorts.length ? "; over UDP, IKE_SA_INIT and IKEv1 Main Mode first messages (with the Vendor ID NerdPoll_crypto) and DTLS ClientHellos, never a key exchange or a login" : ""}.`,
       );
       progress(true);
 
@@ -298,9 +396,15 @@ export class CryptoScanService {
         hostsAtOnce,
         async (target) => {
           await eachLimited(
-            ports,
+            work,
             perHost,
-            async ({ port, service }) => {
+            async (entry) => {
+              const { port, service } = entry;
+              if (entry.transport === "udp") {
+                await this.udpPort(entry, target, network.id, scan.id, { timeoutMs, take: takeDatagram, cancelled: () => active.cancelled, counts, change, log });
+                progress();
+                return;
+              }
               if (!(await pacer.take())) return;
               const answer = await probe.tcp(target.address, port, timeoutMs);
               if (answer !== "open" || active.cancelled) return;
@@ -382,8 +486,8 @@ export class CryptoScanService {
           );
           if (active.cancelled) return;
           // Only the ports this scan tried: what an earlier scan of other ports found stays, with when it was last seen.
-          for (const gone of store.forgetMissing(network.id, target.address, scan.id, tried)) {
-            change("gone", gone.address, gone.port, gone.service, gone.what);
+          for (const gone of store.forgetMissing(network.id, target.address, scan.id, tried, udpPorts.map((entry) => entry.port))) {
+            change("gone", gone.address, gone.port, gone.service, gone.what, gone.transport);
           }
           counts.hostsDone += 1;
           progress();
@@ -406,7 +510,11 @@ export class CryptoScanService {
       }
       store.changeCounts(scan.id, compared, changes);
       log(
-        `Done: ${counts.hostsDone} address${counts.hostsDone === 1 ? "" : "es"}, ${counts.openPorts} open port${counts.openPorts === 1 ? "" : "s"}, ${counts.tlsEndpoints} speaking TLS, ${counts.sshEndpoints} speaking SSH, ${plural(counts.starttlsEndpoints, "STARTTLS port")}, ${store.certificateCount(scan.id)} certificate${store.certificateCount(scan.id) === 1 ? "" : "s"}, ${pacer.count} connections.`,
+        `Done: ${counts.hostsDone} address${counts.hostsDone === 1 ? "" : "es"}, ${counts.openPorts} open port${counts.openPorts === 1 ? "" : "s"}, ${counts.tlsEndpoints} speaking TLS, ${counts.sshEndpoints} speaking SSH, ${plural(counts.starttlsEndpoints, "STARTTLS port")}, ${store.certificateCount(scan.id)} certificate${store.certificateCount(scan.id) === 1 ? "" : "s"}, ${pacer.count - counts.datagrams} connections${
+          udpPorts.length
+            ? `; over UDP, ${plural(counts.ikeEndpoints, "IKE endpoint")}, ${plural(counts.dtlsEndpoints, "DTLS endpoint")}, ${plural(counts.udpSilent, "silent port")} (open or filtered: UDP cannot tell), ${plural(counts.datagrams, "datagram")}`
+            : ""
+        }.`,
       );
       flush();
       store.finishScan(scan.id, "completed");
@@ -416,6 +524,41 @@ export class CryptoScanService {
       store.finishScan(scan.id, "failed", errorSummary(error));
     }
   }
+}
+
+/** What a UDP port needs to know of its scan (#93). */
+type UdpRun = {
+  timeoutMs: number;
+  take: () => Promise<boolean>;
+  cancelled: () => boolean;
+  counts: { openPorts: number; ikeEndpoints: number; dtlsEndpoints: number; udpSilent: number };
+  change: (kind: "new" | "gone" | "certificate", address: string, port: number, service: string, detail: string, transport?: Transport) => void;
+  log: (line: string) => void;
+};
+
+/** An endpoint with nothing found yet, for the fields a UDP endpoint does not use. */
+function emptyEndpoint(networkId: number, scanId: number, target: CryptoTarget, port: number, service: string) {
+  return {
+    networkId,
+    scanId,
+    address: target.address,
+    port,
+    service,
+    servername: target.servername ?? "",
+    tls: false,
+    note: "",
+    versions: [],
+    suites: [],
+    groups: [],
+    alpn: [],
+    negotiated: null,
+    trusted: false,
+    trustError: "",
+    nameMatches: false,
+    handshakes: 0,
+    incomplete: false,
+    chain: [],
+  };
 }
 
 /** How the log names a tier: nothing for the default list. */
@@ -456,7 +599,14 @@ function describeSsh(target: CryptoTarget, port: number, service: string, ssh: S
   return `${place} ${service}: SSH, ${software}. ${parts.join("; ")}.`;
 }
 
-function describeEndpoint(target: CryptoTarget, port: number, service: string, found: Awaited<ReturnType<typeof inventoryTls>>, leaf: CertificateFacts | undefined): string {
+function describeEndpoint(
+  target: CryptoTarget,
+  port: number,
+  service: string,
+  found: Awaited<ReturnType<typeof inventoryTls>>,
+  leaf: CertificateFacts | undefined,
+  protocol: "TLS" | "DTLS" = "TLS",
+): string {
   const place = `${target.address.includes(":") ? `[${target.address}]` : target.address}:${port}${target.servername ? ` (${target.servername})` : ""}`;
   const label = found.starttls ? STARTTLS_LABELS[found.starttls.protocol] : "";
   // Standard RDP security encrypts with RC4, so RDP without TLS is not plain text, but it has no server authentication.
@@ -464,9 +614,9 @@ function describeEndpoint(target: CryptoTarget, port: number, service: string, f
   if (found.starttls?.status === "notOffered") return `${place} ${service}: ${without}. ${found.starttls.detail}.`;
   if (found.starttls?.status === "refused") return `${place} ${service}: ${without}. It refused ${found.starttls.protocol === "rdp" ? "TLS" : "STARTTLS"}: ${found.starttls.detail}.`;
   if (found.tls && !found.negotiated && found.versions.length > 0) {
-    return `${place} ${service}: TLS, legacy only. ${found.note}; ${found.suites.length} suite${found.suites.length === 1 ? "" : "s"}${found.incomplete ? "; incomplete: some handshakes got no answer" : ""}.`;
+    return `${place} ${service}: ${protocol}, legacy only. ${found.note}; ${found.suites.length} suite${found.suites.length === 1 ? "" : "s"}${found.incomplete ? "; incomplete: some handshakes got no answer" : ""}.`;
   }
-  if (!found.tls || !found.negotiated) return `${place} ${service}: open, ${found.note ? found.note.charAt(0).toLowerCase() + found.note.slice(1) : "not TLS"}.`;
+  if (!found.tls || !found.negotiated) return `${place} ${service}: open, ${found.note ? found.note.charAt(0).toLowerCase() + found.note.slice(1) : `not ${protocol}`}.`;
   const parts = [
     found.versions.map(versionLabel).join(", "),
     `${found.suites.length} suite${found.suites.length === 1 ? "" : "s"}`,
@@ -476,5 +626,5 @@ function describeEndpoint(target: CryptoTarget, port: number, service: string, f
       : "no certificate",
     found.incomplete ? "incomplete: some handshakes got no answer" : "",
   ].filter(Boolean);
-  return `${place} ${service}: ${found.starttls ? "TLS after STARTTLS" : "TLS"}. ${parts.join("; ")}.`;
+  return `${place} ${service}: ${found.starttls ? "TLS after STARTTLS" : protocol}. ${parts.join("; ")}.`;
 }

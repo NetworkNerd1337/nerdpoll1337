@@ -72,7 +72,11 @@ export function helloSuiteByName(name: string) {
 
 /** `SSL 3.0`, `TLS 1.0`, `TLS 1.3`. */
 export function versionText(version: string): string {
-  return version === "SSLv3" ? "SSL 3.0" : version === "TLSv1" ? "TLS 1.0" : version.replace(/^TLSv/, "TLS ");
+  if (version === "SSLv3") return "SSL 3.0";
+  if (version === "TLSv1") return "TLS 1.0";
+  // DTLS (#93): DTLS 1.0 is TLS 1.1 over UDP, DTLS 1.2 is TLS 1.2.
+  if (version === "DTLSv1") return "DTLS 1.0";
+  return version.replace(/^TLSv/, "TLS ").replace(/^DTLSv/, "DTLS ");
 }
 
 function listText(items: string[]): string {

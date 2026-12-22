@@ -741,7 +741,7 @@ function CryptographyCard({ deviceId }: { deviceId: number }) {
                     </td>
                     <td>{endpoint.ssh ? <HostKeysCell endpoint={endpoint} /> : <CertificateCell cert={endpoint.certificate} endpoint={endpoint} />}</td>
                     <td className="actions">
-                      <button type="button" className="btn btn-small" onClick={() => setOpen(endpoint.id)} aria-label={`Details of ${place(endpoint.address, endpoint.port)}`}>
+                      <button type="button" className="btn btn-small" onClick={() => setOpen(endpoint.id)} aria-label={`Details of ${place(endpoint.address, endpoint.port, endpoint.transport)}`}>
                         Details
                       </button>
                     </td>
