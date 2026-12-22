@@ -520,6 +520,7 @@ export type CryptoScan = {
   connections: number;
   openPorts: number;
   tlsEndpoints: number;
+  sshEndpoints: number;
   certificates: number;
   error: string;
   createdAt: string;
@@ -574,9 +575,46 @@ export type CryptoEndpoint = {
   handshakes: number;
   incomplete: boolean;
   certificate: CryptoCertificate | null;
+  /** The port answered as SSH (#89). */
+  ssh: boolean;
+  sshBanner: string;
+  sshSoftware: string;
+  /** What its KEXINIT offers; null when it could not be read. */
+  sshAlgorithms: SshAlgorithms | null;
+  sshLegacy: string[];
+  sshPostQuantum: boolean;
+  hostKeys: SshHostKey[];
+  hostKeyNotes: { family: string; detail: string }[];
+  pinnedHostKey: { fingerprint: string; seen: boolean } | null;
   lastScanId: number | null;
   firstSeenAt: string;
   lastSeenAt: string;
+};
+
+export type SshAlgorithms = { kex: string[]; hostKey: string[]; ciphers: string[]; macs: string[]; compression: string[] };
+
+export type SshHostKey = {
+  id: number;
+  fingerprint: string;
+  type: string;
+  bits: number | null;
+  curve: string;
+  algorithm: string;
+  pinned: boolean;
+  firstSeenAt: string;
+  lastSeenAt: string;
+};
+
+/** What NerdPoll knows about crypto from discovery, without a crypto scan (#89). */
+export type KnownCrypto = {
+  kind: "snmp" | "sshHostKey" | "ipsec";
+  device: { id: number; name: string };
+  networkId: number;
+  networkName: string;
+  subject: string;
+  detail: string;
+  tone: "ok" | "warn" | "bad" | "";
+  advice: string;
 };
 
 export type CryptoSummary = {
@@ -590,6 +628,10 @@ export type CryptoSummary = {
   legacyTls: number;
   postQuantum: number;
   tls13: number;
+  sshEndpoints: number;
+  sshPostQuantum: number;
+  sshLegacy: number;
+  hostKeys: number;
   lastScan: CryptoScan | null;
 };
 

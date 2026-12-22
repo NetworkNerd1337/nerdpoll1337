@@ -9,8 +9,12 @@ import type { SettingsStore } from "../settings/store.js";
 import { ConnectionPacer, eachLimited } from "./limiter.js";
 import { CRYPTO_PORTS } from "./ports.js";
 import type { CryptoProbe } from "./probe.js";
+import { inventorySsh, isKexMarker, isPostQuantumKex, legacySshAlgorithms, softwareOf, type SshFound } from "./ssh.js";
 import type { CryptoScanRow, CryptoScope, CryptoStore } from "./store.js";
 import { certificateNames, describeCertificate, inventoryTls, type CertificateFacts } from "./tls.js";
+
+/** Ports where SSH is expected: NerdPoll reads SSH there first, and tries TLS only when the port is not SSH. */
+const SSH_FIRST = new Set([22, 830]);
 
 /** The most addresses one crypto scan takes: each is tried on every port of CRYPTO_PORTS. */
 export const MAX_CRYPTO_HOSTS = 4096;
@@ -209,7 +213,7 @@ export class CryptoScanService {
     const timeoutMs = settings.cryptoTimeoutMs;
     const perHost = settings.cryptoPerHost;
     const hostsAtOnce = Math.max(1, Math.floor(settings.cryptoMaxInFlight / perHost));
-    const counts = { hostsDone: 0, openPorts: 0, tlsEndpoints: 0 };
+    const counts = { hostsDone: 0, openPorts: 0, tlsEndpoints: 0, sshEndpoints: 0 };
     let lastProgress = 0;
     const progress = (force = false) => {
       const now = Date.now();
@@ -226,7 +230,7 @@ export class CryptoScanService {
         `Crypto scan of ${targets.length} address${targets.length === 1 ? "" : "es"} on ${CRYPTO_PORTS.length} TCP ports (${scan.scope === "devices" ? "discovered devices" : "the network's targets and devices"}).`,
       );
       log(
-        `At most ${settings.cryptoConnectionsPerSecond} new connections a second, ${hostsAtOnce * perHost} open at once, ${perHost} per address; ${timeoutMs} ms to answer. Only TCP connects and TLS handshakes are sent.`,
+        `At most ${settings.cryptoConnectionsPerSecond} new connections a second, ${hostsAtOnce * perHost} open at once, ${perHost} per address; ${timeoutMs} ms to answer. Only TCP connects, TLS handshakes, and SSH openings (as SSH-2.0-NerdPoll_crypto, with no login) are sent.`,
       );
       progress(true);
 
@@ -242,10 +246,33 @@ export class CryptoScanService {
               const answer = await probe.tcp(target.address, port, timeoutMs);
               if (answer !== "open" || active.cancelled) return;
               counts.openPorts += 1;
-              const found = await inventoryTls(probe, target.address, port, { servername: target.servername, timeoutMs, take: () => pacer.take() });
-              if (active.cancelled && !found.tls) return;
-              const chain = found.chain.map((der) => describeCertificate(der)).filter((facts): facts is CertificateFacts => facts !== null);
-              if (found.tls) counts.tlsEndpoints += 1;
+              const take = () => pacer.take();
+              // SSH speaks first: on its own ports read it first; elsewhere, only when the port turns out not to be TLS.
+              let ssh: SshFound | null = null;
+              if (SSH_FIRST.has(port)) {
+                if (!(await take())) return;
+                ssh = await inventorySsh(probe, target.address, port, { timeoutMs, take });
+              }
+              const found = ssh?.ssh
+                ? null
+                : await inventoryTls(probe, target.address, port, { servername: target.servername, timeoutMs, take });
+              if (found && !found.tls && found.note === "Not TLS" && !ssh && !active.cancelled && (await take())) {
+                ssh = await inventorySsh(probe, target.address, port, { timeoutMs, take });
+              }
+              if (active.cancelled && !found?.tls && !ssh?.ssh) return;
+              const chain = (found?.chain ?? []).map((der) => describeCertificate(der)).filter((facts): facts is CertificateFacts => facts !== null);
+              if (found?.tls) counts.tlsEndpoints += 1;
+              if (ssh?.ssh) counts.sshEndpoints += 1;
+              const sshRecord = ssh?.ssh
+                ? {
+                    banner: ssh.banner,
+                    algorithms: ssh.algorithms,
+                    legacy: ssh.algorithms ? legacySshAlgorithms(ssh.algorithms) : [],
+                    postQuantum: ssh.algorithms ? ssh.algorithms.kex.some(isPostQuantumKex) : false,
+                    hostKeys: ssh.hostKeys,
+                    hostKeyNotes: ssh.hostKeyNotes,
+                  }
+                : undefined;
               store.recordEndpoint({
                 networkId: network.id,
                 scanId: scan.id,
@@ -253,21 +280,22 @@ export class CryptoScanService {
                 port,
                 service,
                 servername: target.servername ?? "",
-                tls: found.tls,
-                note: found.note,
-                versions: found.versions,
-                suites: found.suites,
-                groups: found.groups,
-                alpn: found.alpn,
-                negotiated: found.negotiated,
-                trusted: found.trusted,
-                trustError: found.trustError,
+                tls: found?.tls ?? false,
+                note: sshRecord ? ssh!.note : (found?.note ?? ""),
+                versions: found?.versions ?? [],
+                suites: found?.suites ?? [],
+                groups: found?.groups ?? [],
+                alpn: found?.alpn ?? [],
+                negotiated: found?.negotiated ?? null,
+                trusted: found?.trusted ?? false,
+                trustError: found?.trustError ?? "",
                 nameMatches: chain[0] ? certificateNames(chain[0].der, target.servername, target.address) : false,
-                handshakes: found.handshakes,
-                incomplete: found.incomplete,
+                handshakes: (found?.handshakes ?? 0) + (ssh?.connections ?? 0),
+                incomplete: found?.incomplete ?? false,
                 chain,
+                ssh: sshRecord,
               });
-              log(describeEndpoint(target, port, service, found, chain[0]));
+              log(ssh?.ssh ? describeSsh(target, port, service, ssh) : describeEndpoint(target, port, service, found!, chain[0]));
               progress();
             },
             () => active.cancelled,
@@ -289,7 +317,7 @@ export class CryptoScanService {
         return;
       }
       log(
-        `Done: ${counts.hostsDone} addresses, ${counts.openPorts} open port${counts.openPorts === 1 ? "" : "s"}, ${counts.tlsEndpoints} speaking TLS, ${store.certificateCount(scan.id)} certificate${store.certificateCount(scan.id) === 1 ? "" : "s"}, ${pacer.count} connections.`,
+        `Done: ${counts.hostsDone} addresses, ${counts.openPorts} open port${counts.openPorts === 1 ? "" : "s"}, ${counts.tlsEndpoints} speaking TLS, ${counts.sshEndpoints} speaking SSH, ${store.certificateCount(scan.id)} certificate${store.certificateCount(scan.id) === 1 ? "" : "s"}, ${pacer.count} connections.`,
       );
       flush();
       store.finishScan(scan.id, "completed");
@@ -299,6 +327,31 @@ export class CryptoScanService {
       store.finishScan(scan.id, "failed", errorSummary(error));
     }
   }
+}
+
+function placeOf(target: CryptoTarget, port: number): string {
+  return `${target.address.includes(":") ? `[${target.address}]` : target.address}:${port}${target.servername ? ` (${target.servername})` : ""}`;
+}
+
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+/** One log line for an SSH endpoint: its software, key exchange, legacy algorithms, and host keys, or why they could not be read. */
+function describeSsh(target: CryptoTarget, port: number, service: string, ssh: SshFound): string {
+  const place = placeOf(target, port);
+  const software = softwareOf(ssh.banner) || "(no name)";
+  if (!ssh.algorithms) return `${place} ${service}: ${ssh.note.replace(/^SSH, but /, `SSH, ${software}, but `)} Skipped.`;
+  const pq = ssh.algorithms.kex.filter(isPostQuantumKex);
+  const legacy = legacySshAlgorithms(ssh.algorithms);
+  const parts = [
+    `${plural(ssh.algorithms.kex.filter((name) => !isKexMarker(name)).length, "key exchange")}${pq.length ? `, post-quantum ${pq.join(", ")}` : ", none post-quantum"}`,
+    `${plural(ssh.algorithms.ciphers.length, "cipher")}, ${plural(ssh.algorithms.macs.length, "MAC")}`,
+    legacy.length ? `legacy ${legacy.join(", ")}` : "",
+    ssh.hostKeys.length ? `host keys ${ssh.hostKeys.map((key) => `${key.type} ${key.fingerprint}`).join(", ")}` : "",
+    ...ssh.hostKeyNotes.map((note) => `${note.family} not read: ${note.detail.charAt(0).toLowerCase()}${note.detail.slice(1)}`),
+  ].filter(Boolean);
+  return `${place} ${service}: SSH, ${software}. ${parts.join("; ")}.`;
 }
 
 function describeEndpoint(target: CryptoTarget, port: number, service: string, found: Awaited<ReturnType<typeof inventoryTls>>, leaf: CertificateFacts | undefined): string {

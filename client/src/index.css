@@ -1918,6 +1918,91 @@ svg.map text {
   word-break: break-all;
 }
 
+/* SSH (#89): the overview's two groups, host keys in a table cell, and algorithm chips. */
+.crypto-stats-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  margin: 1.1rem 0 0.6rem;
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.crypto-stats-head:first-child {
+  margin-top: 0.2rem;
+}
+
+.crypto-stats-head::after {
+  content: "";
+  flex: 1 1 auto;
+  border-top: 1px solid var(--line);
+}
+
+.crypto-host-keys {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 9rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.crypto-host-keys li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.1rem 0.4rem;
+}
+
+.crypto-host-keys .crypto-fingerprint {
+  flex: 1 0 100%;
+}
+
+.pill.crypto-pin,
+.pill.crypto-proto {
+  padding: 0 0.45rem;
+  font-size: 0.72rem;
+  font-weight: 650;
+}
+
+.pill.crypto-algorithm {
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+
+.crypto-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem 1.5rem;
+}
+
+@media (max-width: 700px) {
+  .crypto-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.crypto-notes {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.75rem 0 0;
+  padding: 0.7rem 0.9rem 0.7rem 1.9rem;
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--line));
+  border-radius: 10px;
+  background: var(--warn-soft);
+  color: var(--ink);
+  font-size: 0.86rem;
+}
+
+.crypto-known-advice {
+  display: block;
+  margin-top: 0.2rem;
+  max-width: 34rem;
+}
+
 .crypto-scan-facts {
   display: flex;
   flex-wrap: wrap;
@@ -2017,4 +2102,39 @@ svg.map text {
   .crypto-stat:hover {
     transform: none;
   }
+}
+
+.crypto-known-lead {
+  align-self: center;
+  margin: 0;
+  min-width: 14rem;
+}
+
+/* The device page: what discovery knows about the device's crypto. */
+.crypto-known-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 0.75rem;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.crypto-known-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-muted);
+}
+
+.crypto-known-what {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
 }

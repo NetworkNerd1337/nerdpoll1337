@@ -57,7 +57,7 @@ The menu on the left has two groups.
 | **Dashboard** | Totals, the first page of devices, recent scans, vendors, and each output's last result | Everyone |
 | **Devices** | The full device inventory | Everyone |
 | **Map** | A drawing of one network, or all of them together | Everyone |
-| **Crypto inventory** | The TLS versions, suites, key exchange, and certificates crypto scans found | Everyone |
+| **Crypto inventory** | The TLS, SSH, and certificates crypto scans found, and the crypto discovery already knows | Everyone |
 | **Networks** | The networks NerdPoll scans | Everyone |
 | **Scans** | Every scan, with progress and logs | Everyone |
 | **Changes** | What each scan found had changed | Everyone |
@@ -189,15 +189,17 @@ The map draws up to 500 devices at once. Over that it draws nothing and asks you
 
 ## Crypto inventory
 
-**Crypto inventory** lists the cryptography your network's addresses offer: each port's TLS versions, cipher suites, key exchange groups (post-quantum ones marked **PQ**), ALPN, and certificate chain, and whether the chain verifies. A crypto scan is never part of a discovery scan: an administrator allows it per network, confirms they are authorized to, and starts it from **Networks** with **Crypto scan**. [Crypto inventory](crypto.md) says what it sends, how to tell your security team, and every limit.
+**Crypto inventory** lists the cryptography your network's addresses offer: each port's TLS versions, cipher suites, key exchange groups (post-quantum ones marked **PQ**), ALPN, and certificate chain, and whether the chain verifies; each SSH server's software, algorithms (legacy ones in red), and host keys; and what discovery already knows about SNMP, pinned SSH keys, and cloud VPN tunnels. A crypto scan is never part of a discovery scan: an administrator allows it per network, confirms they are authorized to, and starts it from **Networks** with **Crypto scan**. [Crypto inventory](crypto.md) says what it sends, how to tell your security team, and every limit.
 
-![Crypto inventory: eight cards over the endpoints of HQ devices, with TLS versions coloured by age, the suite and group a modern client gets, post-quantum groups marked PQ, each certificate's key and expiry, and whether it verifies.](images/crypto.png)
+![Crypto inventory: TLS and SSH cards over the endpoints of HQ devices, with TLS versions coloured by age, the suite and group a modern client gets, post-quantum groups marked PQ, each certificate's key and expiry, and whether it verifies.](images/crypto.png)
 
-- **Overview**: eight cards for one network or all: TLS endpoints, post-quantum key exchange (with a bar for its share), TLS 1.3, TLS 1.0 or 1.1, expired certificates, certificates that expire within 30 days, self-signed certificates, and endpoints that do not verify. Each opens what it counts.
-- **Endpoints**: one row per open port, filtered by TLS version, key, expiry, TLS or not, and text. **Details** shows every version accepted or refused, every group, every suite by version, ALPN, and the chain, each certificate with **Download PEM**.
+- **Overview**: for one network or all, eight TLS cards (TLS endpoints, post-quantum key exchange with a bar for its share, TLS 1.3, TLS 1.0 or 1.1, expired certificates, certificates that expire within 30 days, self-signed certificates, and endpoints that do not verify) and four SSH cards (SSH endpoints, post-quantum key exchange, legacy algorithms, and host keys). Each opens what it counts.
+- **Endpoints**: one row per open port, filtered by TLS version, key, expiry, protocol (TLS, SSH, or neither), and text. **Details** shows every version accepted or refused, every group, every suite by version, ALPN, and the chain, each certificate with **Download PEM**.
+- **SSH**: one row per SSH server: its software, **Post-quantum** or **Classical only** key exchange, legacy algorithms, and host keys (with **Pinned** on the key discovery pinned), filtered by key exchange, legacy or not, host key type, and text. **Details** lists every algorithm and the whole fingerprint of each key.
 - **Certificates**: each certificate once, soonest expiry first, with its issuer, key, signature, expiry, and how many endpoints send it; weak keys and SHA-1 signatures in red. **Download** saves it as PEM.
+- **From discovery**: with no crypto scan, each device's SNMP version and SNMPv3 protocols, its pinned SSH host key, and cloud VPN tunnels' IKE versions, each rated **Current**, **Weak**, **Unprotected**, or **Noted**. No secret is shown.
 - **Crypto scans**: every crypto scan with its progress and log; an administrator can **Cancel scan**.
-- A device's page has a **Cryptography** card once a crypto scan has found a port at its address.
+- A device's page has a **Cryptography** card once a crypto scan has found a port at its address or discovery knows something of its crypto.
 
 ## Networks
 
@@ -398,7 +400,7 @@ Open **Profile** from your name at the bottom of the menu.
 | | Administrator | Viewer |
 | --- | --- | --- |
 | Dashboard, devices, device details, the map, changes, CSV export | Yes | Yes |
-| Crypto inventory: endpoints, certificates, crypto scans and their logs | Yes | Yes |
+| Crypto inventory: endpoints, SSH servers, certificates, what discovery knows, crypto scans and their logs | Yes | Yes |
 | Allow, start, and cancel crypto scans | Yes | No |
 | Networks and scans, with their logs | Yes | View |
 | Start and cancel scans | Yes | Only if **Settings & outputs** allows it |

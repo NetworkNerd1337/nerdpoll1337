@@ -870,4 +870,38 @@ CREATE TABLE crypto_endpoint_certificates (
 CREATE INDEX crypto_endpoint_certificates_certificate ON crypto_endpoint_certificates (certificate_id);
 `,
   },
+  {
+    id: 23,
+    name: "Crypto inventory: SSH",
+    sql: `
+-- SSH in the crypto inventory (#89): what an SSH server's KEXINIT offers, and its host keys.
+-- ssh_algorithms is {kex, hostKey, ciphers, macs, compression}, each an array of names in the server's order;
+-- ssh_legacy the names among them that are past their time; ssh_host_key_notes [{family, detail}], the host key
+-- types offered whose key could not be read.
+ALTER TABLE crypto_endpoints ADD COLUMN ssh INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE crypto_endpoints ADD COLUMN ssh_banner TEXT NOT NULL DEFAULT '';
+ALTER TABLE crypto_endpoints ADD COLUMN ssh_algorithms TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE crypto_endpoints ADD COLUMN ssh_legacy TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE crypto_endpoints ADD COLUMN ssh_post_quantum INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE crypto_endpoints ADD COLUMN ssh_host_key_notes TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE crypto_scans ADD COLUMN ssh_endpoints INTEGER NOT NULL DEFAULT 0;
+-- SSH host keys, once each by SHA-256 fingerprint. Public keys only: a server never sends its private key.
+CREATE TABLE crypto_host_keys (
+  id INTEGER PRIMARY KEY,
+  fingerprint TEXT NOT NULL UNIQUE,
+  type TEXT NOT NULL DEFAULT '',
+  bits INTEGER,
+  curve TEXT NOT NULL DEFAULT '',
+  first_seen_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL
+);
+CREATE TABLE crypto_endpoint_host_keys (
+  endpoint_id INTEGER NOT NULL REFERENCES crypto_endpoints (id) ON DELETE CASCADE,
+  host_key_id INTEGER NOT NULL REFERENCES crypto_host_keys (id) ON DELETE CASCADE,
+  algorithm TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (endpoint_id, host_key_id)
+);
+CREATE INDEX crypto_endpoint_host_keys_key ON crypto_endpoint_host_keys (host_key_id);
+`,
+  },
 ];

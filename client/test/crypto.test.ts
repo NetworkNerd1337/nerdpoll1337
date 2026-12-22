@@ -2,13 +2,18 @@ import { describe, expect, it } from "vitest";
 import {
   expiryText,
   expiryTone,
+  hostKeyText,
+  hostKeyTone,
+  isPostQuantumKex,
   keyText,
   keyTone,
   place,
   sanText,
   scanEstimate,
+  shortFingerprint,
   signatureText,
   signatureTone,
+  sshKexSummary,
   trustOf,
   versionLabel,
   versionTone,
@@ -81,5 +86,24 @@ describe("crypto inventory helpers", () => {
     expect(sanText("DNS:fw1.example.com")).toBe("fw1.example.com");
     expect(sanText("IP:192.0.2.1")).toBe("192.0.2.1");
     expect(sanText("email:noc@example.com")).toBe("email:noc@example.com");
+  });
+
+  it("names SSH host keys, calls DSA and short RSA weak, and marks post-quantum key exchange", () => {
+    expect(hostKeyText({ type: "ssh-ed25519", bits: 256, curve: "" })).toBe("Ed25519");
+    expect(hostKeyText({ type: "ecdsa-sha2-nistp384", bits: 384, curve: "P-384" })).toBe("ECDSA P-384");
+    expect(hostKeyText({ type: "ssh-rsa", bits: 3072, curve: "" })).toBe("RSA 3072");
+    expect(hostKeyText({ type: "ssh-dss", bits: 1024, curve: "" })).toBe("DSA 1024");
+    expect(hostKeyTone({ type: "ssh-rsa", bits: 1024 })).toBe("bad");
+    expect(hostKeyTone({ type: "ssh-rsa", bits: 2048 })).toBe("");
+    expect(hostKeyTone({ type: "ssh-dss", bits: 1024 })).toBe("bad");
+    expect(hostKeyTone({ type: "ssh-ed25519", bits: 256 })).toBe("");
+    expect(isPostQuantumKex("mlkem768x25519-sha256")).toBe(true);
+    expect(isPostQuantumKex("sntrup761x25519-sha512@openssh.com")).toBe(true);
+    expect(isPostQuantumKex("curve25519-sha256")).toBe(false);
+    expect(shortFingerprint("SHA256:+MhfuyPGwv3lv4Gu+qk2GL4AQTupptcIhWVEjDZCar4")).toBe("SHA256:+MhfuyPGwv3l…");
+    const algorithms = { kex: ["curve25519-sha256"], hostKey: [], ciphers: [], macs: [], compression: [] };
+    expect(sshKexSummary({ sshAlgorithms: null, sshPostQuantum: false })).toEqual({ label: "Not read", tone: "" });
+    expect(sshKexSummary({ sshAlgorithms: algorithms, sshPostQuantum: true })).toEqual({ label: "Post-quantum", tone: "pq" });
+    expect(sshKexSummary({ sshAlgorithms: algorithms, sshPostQuantum: false })).toEqual({ label: "Classical only", tone: "" });
   });
 });

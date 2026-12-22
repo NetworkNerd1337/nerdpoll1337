@@ -1,20 +1,40 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { CertificateCell, EndpointDetail, NegotiatedCell, VersionChips } from "../components/CryptoBits";
+import { CertificateCell, EndpointDetail, HostKeysCell, NegotiatedCell, SshCell, VersionChips } from "../components/CryptoBits";
 import { Banner, ConfirmButton, Empty, Modal, PageHead, Pager, StatusPill, When } from "../components/ui";
 import { errorText, get, post, query } from "../lib/api";
 import { expiryText, expiryTone, keyText, keyTone, pillClass, place, sanText, signatureText, signatureTone, TLS_VERSIONS, versionLabel } from "../lib/crypto";
 import { dateTime } from "../lib/format";
 import { useSession } from "../lib/session";
-import type { CryptoCertificate, CryptoEndpoint, CryptoScan, CryptoSummary, Network, Paged } from "../lib/types";
+import type { CryptoCertificate, CryptoEndpoint, CryptoScan, CryptoSummary, KnownCrypto, Network, Paged } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
-type Tab = "endpoints" | "certificates" | "scans";
+type Tab = "endpoints" | "ssh" | "certificates" | "known" | "scans";
 const TABS: { id: Tab; label: string }[] = [
   { id: "endpoints", label: "Endpoints" },
+  { id: "ssh", label: "SSH" },
   { id: "certificates", label: "Certificates" },
+  { id: "known", label: "From discovery" },
   { id: "scans", label: "Crypto scans" },
 ];
+
+const HOST_KEY_TYPES: { value: string; label: string }[] = [
+  { value: "ssh-ed25519", label: "Ed25519 key" },
+  { value: "ecdsa-sha2-nistp256", label: "ECDSA P-256 key" },
+  { value: "ecdsa-sha2-nistp384", label: "ECDSA P-384 key" },
+  { value: "ecdsa-sha2-nistp521", label: "ECDSA P-521 key" },
+  { value: "ssh-rsa", label: "RSA key" },
+  { value: "ssh-dss", label: "DSA key" },
+];
+
+/** The Protocol filter, as the endpoint list's tls and ssh flags. */
+const PROTOCOLS: Record<string, { tls?: string; ssh?: string }> = { tls: { tls: "true" }, ssh: { ssh: "true" }, other: { tls: "false", ssh: "false" } };
+function protocolOf(tls: string, ssh: string): string {
+  if (tls === "true") return "tls";
+  if (ssh === "true") return "ssh";
+  if (tls === "false" && ssh === "false") return "other";
+  return "";
+}
 
 const DAY = 86_400_000;
 const KEY_TYPES = ["RSA", "EC", "Ed25519", "Ed448", "RSA-PSS", "DSA"];
@@ -70,7 +90,7 @@ export function CryptoPage() {
     <>
       <PageHead
         title="Crypto inventory"
-        lead="The TLS versions, cipher suites, key exchange, and certificates your network's addresses offer, found by crypto scans. An administrator allows and starts them on Networks."
+        lead="The TLS and SSH your network's addresses offer, found by crypto scans: versions, cipher suites, key exchange, certificates, and host keys, beside what discovery already knows. An administrator allows and starts crypto scans on Networks."
       >
         <a className="btn btn-small" href="https://github.com/NetworkNerd1337/nerdpoll1337/blob/main/docs/crypto.md" target="_blank" rel="noreferrer">
           How crypto scans work
@@ -107,7 +127,11 @@ export function CryptoPage() {
         {!s ? (
           summary.error ? null : <Empty>Loading the overview…</Empty>
         ) : (
-          <div className="crypto-stats">
+          <>
+          <h3 className="crypto-stats-head" id="crypto-stats-tls">
+            TLS
+          </h3>
+          <div className="crypto-stats" role="group" aria-labelledby="crypto-stats-tls">
             <StatTile value={s.tlsEndpoints} label="TLS endpoints" detail={`of ${s.endpoints} open port${s.endpoints === 1 ? "" : "s"}`} onClick={() => show("endpoints", { tls: "true" })} />
             <StatTile
               value={s.postQuantum}
@@ -124,6 +148,23 @@ export function CryptoPage() {
             <StatTile value={s.selfSigned} label="Self-signed" detail="certificates" onClick={() => show("certificates", { selfSigned: "true" })} />
             <StatTile value={s.untrusted} label="Do not verify" detail="TLS endpoints" tone={s.untrusted > 0 ? "warn" : ""} onClick={() => show("endpoints", { trusted: "false" })} />
           </div>
+          <h3 className="crypto-stats-head" id="crypto-stats-ssh">
+            SSH
+          </h3>
+          <div className="crypto-stats" role="group" aria-labelledby="crypto-stats-ssh">
+            <StatTile value={s.sshEndpoints} label="SSH endpoints" detail={`of ${s.endpoints} open port${s.endpoints === 1 ? "" : "s"}`} onClick={() => show("ssh")} />
+            <StatTile
+              value={s.sshPostQuantum}
+              label="Post-quantum key exchange"
+              detail={s.sshEndpoints ? `${Math.round((s.sshPostQuantum / s.sshEndpoints) * 100)}% of SSH endpoints` : "ML-KEM and sntrup761 hybrids"}
+              tone={s.sshPostQuantum > 0 ? "pq" : ""}
+              meter={s.sshEndpoints ? s.sshPostQuantum / s.sshEndpoints : 0}
+              onClick={() => show("ssh", { postQuantum: "true" })}
+            />
+            <StatTile value={s.sshLegacy} label="Offer legacy algorithms" detail="SHA-1, CBC, 3DES, MD5, DSA" tone={s.sshLegacy > 0 ? "bad" : ""} onClick={() => show("ssh", { legacy: "true" })} />
+            <StatTile value={s.hostKeys} label="Host keys" detail="distinct, by fingerprint" onClick={() => show("ssh")} />
+          </div>
+          </>
         )}
       </section>
 
@@ -140,7 +181,8 @@ export function CryptoPage() {
               detection off.
             </li>
             <li>
-              <strong>Run it.</strong> <em>Crypto scan</em> on the network's row reads the TLS of its discovered devices, or of every target address.
+              <strong>Run it.</strong> <em>Crypto scan</em> on the network's row reads the TLS and SSH of its discovered devices, or of every target address.
+              Meanwhile, <em>From discovery</em> below shows the SNMP, SSH, and VPN crypto NerdPoll already knows.
             </li>
           </ol>
         </section>
@@ -161,13 +203,16 @@ export function CryptoPage() {
             >
               {item.label}
               {item.id === "endpoints" && s ? <span className="tab-count">{s.endpoints}</span> : null}
+              {item.id === "ssh" && s ? <span className="tab-count">{s.sshEndpoints}</span> : null}
               {item.id === "certificates" && s ? <span className="tab-count">{s.certificates}</span> : null}
             </button>
           ))}
         </div>
         <div role="tabpanel" id={`crypto-panel-${tab}`} aria-labelledby={`crypto-tab-${tab}`}>
           {tab === "endpoints" ? <EndpointsPanel params={params} update={update} /> : null}
+          {tab === "ssh" ? <SshPanel params={params} update={update} /> : null}
           {tab === "certificates" ? <CertificatesPanel params={params} update={update} /> : null}
+          {tab === "known" ? <KnownPanel params={params} update={update} /> : null}
           {tab === "scans" ? <ScansPanel params={params} update={update} onChanged={() => void summary.reload()} /> : null}
         </div>
       </section>
@@ -215,6 +260,7 @@ function EndpointsPanel({ params, update }: PanelProps) {
     keyType: params.get("keyType") ?? "",
     expires: params.get("expires") ?? "",
     tls: params.get("tls") ?? "",
+    ssh: params.get("ssh") ?? "",
     postQuantum: params.get("postQuantum") ?? "",
     trusted: params.get("trusted") ?? "",
     address: params.get("address") ?? "",
@@ -231,6 +277,7 @@ function EndpointsPanel({ params, update }: PanelProps) {
     keyType: filters.keyType,
     ...expiry(filters.expires),
     tls: filters.tls,
+    ssh: filters.ssh,
     postQuantum: filters.postQuantum,
     trusted: filters.trusted,
     address: filters.address,
@@ -245,7 +292,7 @@ function EndpointsPanel({ params, update }: PanelProps) {
         <input
           className="input grow"
           type="search"
-          placeholder="Address, service, name, or certificate"
+          placeholder="Address, service, name, certificate, or SSH software"
           aria-label="Search endpoints"
           value={text}
           onChange={(event) => setText(event.target.value)}
@@ -275,10 +322,16 @@ function EndpointsPanel({ params, update }: PanelProps) {
           <option value="30">Expires within 30 days</option>
           <option value="90">Expires within 90 days</option>
         </select>
-        <select className="input" aria-label="TLS or not" value={filters.tls} onChange={(event) => update({ tls: event.target.value })}>
-          <option value="">TLS and not</option>
-          <option value="true">TLS only</option>
-          <option value="false">Not TLS</option>
+        <select
+          className="input"
+          aria-label="Protocol"
+          value={protocolOf(filters.tls, filters.ssh)}
+          onChange={(event) => update({ tls: undefined, ssh: undefined, ...PROTOCOLS[event.target.value] })}
+        >
+          <option value="">Any protocol</option>
+          <option value="tls">TLS</option>
+          <option value="ssh">SSH</option>
+          <option value="other">Neither</option>
         </select>
         {filtered ? (
           <button
@@ -291,6 +344,7 @@ function EndpointsPanel({ params, update }: PanelProps) {
                 keyType: undefined,
                 expires: undefined,
                 tls: undefined,
+                ssh: undefined,
                 postQuantum: undefined,
                 trusted: undefined,
                 address: undefined,
@@ -331,13 +385,13 @@ function EndpointsPanel({ params, update }: PanelProps) {
                 <th>Endpoint</th>
                 <th>TLS versions</th>
                 <th>A modern client gets</th>
-                <th>Certificate and trust</th>
+                <th>Certificate or host keys</th>
                 <th />
               </tr>
             </thead>
             <tbody>
               {data.items.map((endpoint) => (
-                <tr key={endpoint.id} className={endpoint.tls ? undefined : "crypto-row-plain"}>
+                <tr key={endpoint.id} className={endpoint.tls || endpoint.ssh ? undefined : "crypto-row-plain"}>
                   <td>
                     <span className="mono">{place(endpoint.address, endpoint.port)}</span>
                     <div className="small">
@@ -354,8 +408,143 @@ function EndpointsPanel({ params, update }: PanelProps) {
                   <td>
                     <NegotiatedCell endpoint={endpoint} />
                   </td>
+                  <td>{endpoint.ssh ? <HostKeysCell endpoint={endpoint} /> : <CertificateCell cert={endpoint.certificate} endpoint={endpoint} />}</td>
+                  <td className="actions">
+                    <button type="button" className="btn btn-small" onClick={() => setOpen(endpoint.id)} aria-label={`Details of ${place(endpoint.address, endpoint.port)}`}>
+                      Details
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {data && data.total > 0 ? (
+        <Pager
+          page={data.page}
+          pages={Math.ceil(data.total / pageSize)}
+          total={data.total}
+          pageSize={pageSize}
+          onPage={(next) => update({ page: String(next) })}
+          onPageSize={(size) => update({ size: String(size) })}
+        />
+      ) : null}
+      {open !== null ? <EndpointDetail endpointId={open} onClose={() => setOpen(null)} /> : null}
+    </>
+  );
+}
+
+/** SSH servers a crypto scan read (#89): software, key exchange, legacy algorithms, and host keys. */
+function SshPanel({ params, update }: PanelProps) {
+  const page = Number(params.get("page") ?? 1) || 1;
+  const pageSize = Number(params.get("size") ?? 25) || 25;
+  const filters = {
+    networkId: params.get("networkId") ?? "",
+    postQuantum: params.get("postQuantum") ?? "",
+    legacy: params.get("legacy") ?? "",
+    hostKeyType: params.get("hostKeyType") ?? "",
+    algorithm: params.get("algorithm") ?? "",
+    deviceId: params.get("deviceId") ?? "",
+    q: params.get("q") ?? "",
+  };
+  const [text, setText] = useState(filters.q);
+  const [open, setOpen] = useState<number | null>(null);
+  const search = { page, pageSize, ...filters };
+  const { data, error } = useLoad(() => get<Paged<CryptoEndpoint>>(`/crypto/ssh${query(search)}`), [page, pageSize, ...Object.values(filters)], 10000);
+  const filtered = Object.entries(filters).some(([key, value]) => key !== "networkId" && value);
+  return (
+    <>
+      <div className="toolbar filters">
+        <input
+          className="input grow"
+          type="search"
+          placeholder="Address, name, or SSH software"
+          aria-label="Search SSH endpoints"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => event.key === "Enter" && update({ q: text.trim() })}
+          onBlur={() => text.trim() !== filters.q && update({ q: text.trim() })}
+        />
+        <select className="input" aria-label="Key exchange" value={filters.postQuantum} onChange={(event) => update({ postQuantum: event.target.value })}>
+          <option value="">Any key exchange</option>
+          <option value="true">Offers post-quantum</option>
+          <option value="false">Classical only</option>
+        </select>
+        <select className="input" aria-label="Legacy algorithms" value={filters.legacy} onChange={(event) => update({ legacy: event.target.value })}>
+          <option value="">Legacy or not</option>
+          <option value="true">Offers legacy algorithms</option>
+          <option value="false">No legacy algorithms</option>
+        </select>
+        <select className="input" aria-label="Host key type" value={filters.hostKeyType} onChange={(event) => update({ hostKeyType: event.target.value })}>
+          <option value="">Any host key</option>
+          {HOST_KEY_TYPES.map((type) => (
+            <option key={type.value} value={type.value}>
+              {type.label}
+            </option>
+          ))}
+        </select>
+        {filtered ? (
+          <button
+            type="button"
+            className="btn btn-small btn-ghost"
+            onClick={() => {
+              setText("");
+              update({ postQuantum: undefined, legacy: undefined, hostKeyType: undefined, algorithm: undefined, deviceId: undefined, q: undefined });
+            }}
+          >
+            Clear filters
+          </button>
+        ) : null}
+      </div>
+      {filters.algorithm || filters.deviceId ? (
+        <p className="muted small crypto-filter-note">
+          Showing only SSH endpoints{filters.deviceId ? " of one device" : ""}
+          {filters.algorithm ? (
+            <>
+              {" "}
+              that offer <span className="mono">{filters.algorithm}</span>
+            </>
+          ) : null}
+          .
+        </p>
+      ) : null}
+      <Banner>{error}</Banner>
+      {!data ? (
+        error ? null : <Empty>Loading SSH endpoints…</Empty>
+      ) : data.items.length === 0 ? (
+        <Empty>{filtered ? "No SSH endpoint matches the filters." : "No SSH endpoints yet. A crypto scan reads every port that answers as SSH."}</Empty>
+      ) : (
+        <div className="table-wrap">
+          <table className="crypto-table">
+            <thead>
+              <tr>
+                <th>Endpoint</th>
+                <th>Software and key exchange</th>
+                <th>Host keys</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {data.items.map((endpoint) => (
+                <tr key={endpoint.id}>
                   <td>
-                    <CertificateCell cert={endpoint.certificate} endpoint={endpoint} />
+                    <span className="mono">{place(endpoint.address, endpoint.port)}</span>
+                    <div className="small">
+                      <span className="muted">{endpoint.service}</span>
+                      {endpoint.device ? (
+                        <>
+                          <span className="muted"> · </span>
+                          <Link to={`/devices/${endpoint.device.id}`}>{endpoint.device.name}</Link>
+                        </>
+                      ) : null}
+                    </div>
+                  </td>
+                  <td>
+                    <SshCell endpoint={endpoint} />
+                  </td>
+                  <td>
+                    <HostKeysCell endpoint={endpoint} />
                   </td>
                   <td className="actions">
                     <button type="button" className="btn btn-small" onClick={() => setOpen(endpoint.id)} aria-label={`Details of ${place(endpoint.address, endpoint.port)}`}>
@@ -379,6 +568,78 @@ function EndpointsPanel({ params, update }: PanelProps) {
         />
       ) : null}
       {open !== null ? <EndpointDetail endpointId={open} onClose={() => setOpen(null)} /> : null}
+    </>
+  );
+}
+
+const KNOWN_TONE: Record<KnownCrypto["tone"], string> = { ok: "Current", warn: "Weak", bad: "Unprotected", "": "Noted" };
+const KNOWN_KINDS: { value: KnownCrypto["kind"]; label: string }[] = [
+  { value: "snmp", label: "SNMP" },
+  { value: "sshHostKey", label: "Pinned SSH host keys" },
+  { value: "ipsec", label: "Cloud VPN tunnels" },
+];
+
+/** What NerdPoll already knows from discovery, with no crypto scan: SNMP protection, pinned SSH host keys, and cloud VPN IKE versions. */
+function KnownPanel({ params, update }: PanelProps) {
+  const filters = { networkId: params.get("networkId") ?? "", deviceId: params.get("deviceId") ?? "", kind: params.get("kind") ?? "" };
+  const { data, error } = useLoad(() => get<{ items: KnownCrypto[]; total: number }>(`/crypto/known${query(filters)}`), Object.values(filters), 15000);
+  return (
+    <>
+      <div className="toolbar filters">
+        <p className="muted small grow crypto-known-lead">
+          Read from what discovery stored: no crypto scan, and never a secret. A community string or passphrase is not shown, only how it protects.
+        </p>
+        <select className="input" aria-label="Kind" value={filters.kind} onChange={(event) => update({ kind: event.target.value })}>
+          <option value="">Everything</option>
+          {KNOWN_KINDS.map((kind) => (
+            <option key={kind.value} value={kind.value}>
+              {kind.label}
+            </option>
+          ))}
+        </select>
+        {filters.deviceId ? (
+          <button type="button" className="btn btn-small btn-ghost" onClick={() => update({ deviceId: undefined })}>
+            All devices
+          </button>
+        ) : null}
+      </div>
+      <Banner>{error}</Banner>
+      {!data ? (
+        error ? null : <Empty>Loading what discovery knows…</Empty>
+      ) : data.items.length === 0 ? (
+        <Empty>Nothing yet. Scan a network on Networks: discovery records the SNMP each device answers, the SSH host keys it signs in to, and cloud VPN tunnels.</Empty>
+      ) : (
+        <div className="table-wrap">
+          <table className="crypto-table">
+            <thead>
+              <tr>
+                <th>Device</th>
+                <th>What</th>
+                <th>What NerdPoll knows</th>
+                <th>Rating</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.items.map((item, index) => (
+                <tr key={`${item.kind}-${item.device.id}-${item.subject}-${index}`}>
+                  <td>
+                    <Link to={`/devices/${item.device.id}`}>{item.device.name}</Link>
+                    <div className="muted small">{item.networkName}</div>
+                  </td>
+                  <td>{item.subject}</td>
+                  <td>
+                    <span className={item.kind === "sshHostKey" ? "mono small crypto-fingerprint" : undefined}>{item.detail}</span>
+                    {item.advice ? <span className="muted small crypto-known-advice">{item.advice}</span> : null}
+                  </td>
+                  <td>
+                    <span className={pillClass(item.tone)}>{KNOWN_TONE[item.tone]}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </>
   );
 }
@@ -569,6 +830,7 @@ function ScansPanel({ params, update, onChanged }: PanelProps & { onChanged: () 
                 <th>Progress</th>
                 <th>Open ports</th>
                 <th>TLS</th>
+                <th>SSH</th>
                 <th>Certificates</th>
                 <th>Started</th>
                 <th />
@@ -592,6 +854,7 @@ function ScansPanel({ params, update, onChanged }: PanelProps & { onChanged: () 
                   </td>
                   <td>{scan.openPorts}</td>
                   <td>{scan.tlsEndpoints}</td>
+                  <td>{scan.sshEndpoints}</td>
                   <td>{scan.certificates}</td>
                   <td className="small">
                     <When at={scan.startedAt ?? scan.createdAt} />
@@ -644,7 +907,7 @@ function ScanLog({ scanId, onClose }: { scanId: number; onClose: () => void }) {
             <StatusPill status={scan.status} />
             <ScanProgress scan={scan} />
             <span className="small">
-              <strong>{scan.openPorts}</strong> open ports · <strong>{scan.tlsEndpoints}</strong> TLS · <strong>{scan.certificates}</strong> certificates ·{" "}
+              <strong>{scan.openPorts}</strong> open ports · <strong>{scan.tlsEndpoints}</strong> TLS · <strong>{scan.sshEndpoints}</strong> SSH · <strong>{scan.certificates}</strong> certificates ·{" "}
               <strong>{scan.connections}</strong> connections
             </span>
           </div>

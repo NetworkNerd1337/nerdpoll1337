@@ -617,7 +617,7 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
             </label>
             <p className="muted small">
               A crypto scan connects to 60 TCP ports of each address and runs TLS handshakes to list versions, cipher suites, key exchange groups, and
-              certificates. It is never part of a discovery scan: an administrator starts it from this network&apos;s row. It sends no exploit and logs in
+              certificates, and reads each SSH server&apos;s algorithms and host keys. It is never part of a discovery scan: an administrator starts it from this network&apos;s row. It sends no exploit and logs in
               nowhere, but intrusion detection may flag it, so tell your security team first and have them allowlist this NerdPoll host.
             </p>
             {network?.cryptoAllowed && cryptoAllowed ? (
@@ -721,14 +721,15 @@ function CryptoScanDialog({ network, perSecond, onClose }: { network: Network; p
                 </div>
               </div>
               <p className="muted small">
-                Each open port that speaks TLS gets up to a few dozen more handshakes to list what it accepts. The rate and limits are on Settings.
+                Each open port that speaks TLS gets up to a few dozen more handshakes to list what it accepts, and each SSH server one more connection per
+                host key type. The rate and limits are on Settings.
               </p>
             </>
           )}
         </div>
         <Banner kind="info">
-          Only TCP connects and TLS handshakes are sent, from this NerdPoll host, at a fixed rate. Nothing is spoofed, hidden, or randomized, so your
-          security tools see the scan plainly.
+          Only TCP connects, TLS handshakes, and SSH openings that name NerdPoll and end before login are sent, from this NerdPoll host, at a fixed rate.
+          Nothing is spoofed, hidden, or randomized, so your security tools see the scan plainly.
         </Banner>
         <div className="form-actions">
           <button type="button" className="btn" onClick={onClose}>

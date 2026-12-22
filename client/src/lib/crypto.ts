@@ -1,4 +1,4 @@
-import type { CryptoCertificate, CryptoEndpoint } from "./types";
+import type { CryptoCertificate, CryptoEndpoint, SshHostKey } from "./types";
 
 /** How the crypto inventory (#88) says things, in one place for its page and the device card. */
 
@@ -115,4 +115,40 @@ export function scanEstimate(connections: number, perSecond: number): string {
   const minutes = Math.round(seconds / 60);
   if (minutes < 90) return `about ${minutes} min`;
   return `about ${Math.round((minutes / 60) * 10) / 10} h`;
+}
+
+// --- SSH (#89) -------------------------------------------------------------------
+
+/** ssh-ed25519 → Ed25519, ecdsa-sha2-nistp384 → ECDSA P-384, ssh-rsa with 3072 bits → RSA 3072. */
+export function hostKeyText(key: Pick<SshHostKey, "type" | "bits" | "curve">): string {
+  if (key.type === "ssh-ed25519") return "Ed25519";
+  if (key.type === "ssh-ed448") return "Ed448";
+  if (key.type.startsWith("ecdsa-sha2-")) return `ECDSA ${key.curve || key.type.replace("ecdsa-sha2-", "")}`;
+  if (key.type === "ssh-rsa") return key.bits ? `RSA ${key.bits}` : "RSA";
+  if (key.type === "ssh-dss") return key.bits ? `DSA ${key.bits}` : "DSA";
+  return key.type;
+}
+
+/** DSA, and RSA under 2048 bits, are weak host keys (NIST SP 800-131A; OpenSSH dropped DSA in 9.8). */
+export function hostKeyTone(key: Pick<SshHostKey, "type" | "bits">): Tone {
+  if (key.type === "ssh-dss") return "bad";
+  if (key.type === "ssh-rsa" && key.bits !== null && key.bits < 2048) return "bad";
+  return "";
+}
+
+/** ML-KEM or Streamlined NTRU Prime hybrids, as the server names them. */
+export function isPostQuantumKex(name: string): boolean {
+  return /mlkem|sntrup/i.test(name);
+}
+
+/** A fingerprint short enough for a table: SHA256: and its first 12 characters. */
+export function shortFingerprint(fingerprint: string): string {
+  return fingerprint.length > 19 ? `${fingerprint.slice(0, 19)}…` : fingerprint;
+}
+
+/** What an SSH endpoint's key exchange offers, in words. */
+export function sshKexSummary(endpoint: Pick<CryptoEndpoint, "sshAlgorithms" | "sshPostQuantum">): { label: string; tone: Tone | "pq" } {
+  if (!endpoint.sshAlgorithms) return { label: "Not read", tone: "" };
+  if (endpoint.sshPostQuantum) return { label: "Post-quantum", tone: "pq" };
+  return { label: "Classical only", tone: "" };
 }

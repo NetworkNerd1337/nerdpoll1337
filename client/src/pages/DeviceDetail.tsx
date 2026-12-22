@@ -1,13 +1,13 @@
 import { Fragment, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ChangeTable } from "../components/ChangeTable";
-import { CertificateCell, EndpointDetail, NegotiatedCell, VersionChips } from "../components/CryptoBits";
+import { CertificateCell, EndpointDetail, HostKeysCell, NegotiatedCell, VersionChips } from "../components/CryptoBits";
 import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill, When, useBusy } from "../components/ui";
 import { del, errorText, get, patch, post, query } from "../lib/api";
-import { place } from "../lib/crypto";
+import { pillClass, place } from "../lib/crypto";
 import { carriesVlan, dateTime, duration, isLinkLocal, peerProtocol, relativeTime, speed, switchportText } from "../lib/format";
 import { useSession } from "../lib/session";
-import type { ChangeList, CloudDetails, CryptoEndpoint, Device, DeviceInterface, DeviceLink, DeviceNeighbor, Endpoint, RoutingPeer, Vlan } from "../lib/types";
+import type { ChangeList, CloudDetails, CryptoEndpoint, KnownCrypto, Device, DeviceInterface, DeviceLink, DeviceNeighbor, Endpoint, RoutingPeer, Vlan } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 type Detail = {
@@ -411,7 +411,7 @@ export function DeviceDetailPage() {
 
       {device.endpointCount > 0 ? <EndpointsCard deviceId={device.id} count={device.endpointCount} /> : null}
 
-      {!isCloud ? <CryptographyCard deviceId={device.id} /> : null}
+      <CryptographyCard deviceId={device.id} />
 
       <HistoryCard deviceId={device.id} lastSeenAt={device.lastSeenAt} />
 
@@ -670,62 +670,88 @@ function EditDevice({ device, onClose, onSaved }: { device: Device; onClose: () 
   );
 }
 
-/** What crypto scans found on the device's management address (#88). Shown once a crypto scan has found something there. */
+const KNOWN_RATING: Record<KnownCrypto["tone"], string> = { ok: "Current", warn: "Weak", bad: "Unprotected", "": "Noted" };
+
+/**
+ * The device's cryptography: what crypto scans found on its management
+ * address (#88, #89), and what discovery already knows (SNMP protection, the
+ * pinned SSH host key, cloud VPN IKE versions). Shown once either has something.
+ */
 function CryptographyCard({ deviceId }: { deviceId: number }) {
-  const { data, error } = useLoad(
-    () => get<{ items: CryptoEndpoint[]; total: number }>(`/crypto/endpoints${query({ deviceId, pageSize: 100 })}`),
-    [deviceId],
-  );
+  const endpoints = useLoad(() => get<{ items: CryptoEndpoint[]; total: number }>(`/crypto/endpoints${query({ deviceId, pageSize: 100 })}`), [deviceId]);
+  const known = useLoad(() => get<{ items: KnownCrypto[]; total: number }>(`/crypto/known${query({ deviceId })}`), [deviceId]);
   const [open, setOpen] = useState<number | null>(null);
-  if (error) return null;
-  if (!data || data.total === 0) return null;
-  const tls = data.items.filter((item) => item.tls);
+  const items = endpoints.data?.items ?? [];
+  const facts = known.data?.items ?? [];
+  if (items.length === 0 && facts.length === 0) return null;
+  const tls = items.filter((item) => item.tls).length;
+  const ssh = items.filter((item) => item.ssh).length;
   return (
     <section className="card" aria-labelledby="device-crypto">
       <div className="card-head">
-        <h2 id="device-crypto">Cryptography ({data.total})</h2>
-        <Link className="btn btn-small" to={`/crypto?deviceId=${deviceId}`}>
+        <h2 id="device-crypto">Cryptography ({items.length + facts.length})</h2>
+        <Link className="btn btn-small" to={`/crypto?deviceId=${deviceId}${items.length ? "" : "&tab=known"}`}>
           Open in Crypto inventory
         </Link>
       </div>
-      <p className="muted small">
-        The ports of this device&apos;s management address that answered the last crypto scan: {tls.length} speak{tls.length === 1 ? "s" : ""} TLS.
-      </p>
-      <div className="table-wrap">
-        <table className="crypto-table">
-          <thead>
-            <tr>
-              <th>Port</th>
-              <th>TLS versions</th>
-              <th>A modern client gets</th>
-              <th>Certificate and trust</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {data.items.map((endpoint) => (
-              <tr key={endpoint.id} className={endpoint.tls ? undefined : "crypto-row-plain"}>
-                <td>
-                  <span className="mono">{endpoint.port}</span>
-                  <div className="muted small">{endpoint.service}</div>
-                </td>
-                <td>{endpoint.tls ? <VersionChips versions={endpoint.tlsVersions} /> : <span className="muted">—</span>}</td>
-                <td>
-                  <NegotiatedCell endpoint={endpoint} />
-                </td>
-                <td>
-                  <CertificateCell cert={endpoint.certificate} endpoint={endpoint} />
-                </td>
-                <td className="actions">
-                  <button type="button" className="btn btn-small" onClick={() => setOpen(endpoint.id)} aria-label={`Details of ${place(endpoint.address, endpoint.port)}`}>
-                    Details
-                  </button>
-                </td>
-              </tr>
+      {facts.length ? (
+        <>
+          <h3 className="crypto-stats-head">From discovery</h3>
+          <ul className="crypto-known-list">
+            {facts.map((fact, index) => (
+              <li key={`${fact.kind}-${index}`}>
+                <div className="crypto-known-what">
+                  <strong>{fact.subject}</strong>
+                  <span className={pillClass(fact.tone)}>{KNOWN_RATING[fact.tone]}</span>
+                </div>
+                <span className={fact.kind === "sshHostKey" ? "mono small crypto-fingerprint" : "small"}>{fact.detail}</span>
+                {fact.advice ? <span className="muted small">{fact.advice}</span> : null}
+              </li>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </ul>
+        </>
+      ) : null}
+      {items.length ? (
+        <>
+          <h3 className="crypto-stats-head">From crypto scans</h3>
+          <p className="muted small">
+            The ports of this device&apos;s management address that answered the last crypto scan: {tls} speak{tls === 1 ? "s" : ""} TLS, {ssh} SSH.
+          </p>
+          <div className="table-wrap">
+            <table className="crypto-table">
+              <thead>
+                <tr>
+                  <th>Port</th>
+                  <th>TLS versions</th>
+                  <th>A modern client gets</th>
+                  <th>Certificate or host keys</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((endpoint) => (
+                  <tr key={endpoint.id} className={endpoint.tls || endpoint.ssh ? undefined : "crypto-row-plain"}>
+                    <td>
+                      <span className="mono">{endpoint.port}</span>
+                      <div className="muted small">{endpoint.service}</div>
+                    </td>
+                    <td>{endpoint.tls ? <VersionChips versions={endpoint.tlsVersions} /> : <span className="muted">—</span>}</td>
+                    <td>
+                      <NegotiatedCell endpoint={endpoint} />
+                    </td>
+                    <td>{endpoint.ssh ? <HostKeysCell endpoint={endpoint} /> : <CertificateCell cert={endpoint.certificate} endpoint={endpoint} />}</td>
+                    <td className="actions">
+                      <button type="button" className="btn btn-small" onClick={() => setOpen(endpoint.id)} aria-label={`Details of ${place(endpoint.address, endpoint.port)}`}>
+                        Details
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      ) : null}
       {open !== null ? <EndpointDetail endpointId={open} onClose={() => setOpen(null)} /> : null}
     </section>
   );

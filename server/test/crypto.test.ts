@@ -10,9 +10,11 @@ import { ConnectionPacer, eachLimited, WAKE_MS } from "../src/crypto/limiter.js"
 import { CRYPTO_PORTS, portService } from "../src/crypto/ports.js";
 import { classifyTlsError, redirectCryptoProbe } from "../src/crypto/probe.js";
 import { versionLabel } from "../src/crypto/service.js";
+import { snmpKnown } from "../src/crypto/known.js";
+import { describeHostKey, hostKeyFingerprint, hostKeyReads, inventorySsh, isKexMarker, isPostQuantumKex, legacySshAlgorithms, parseKexinit, readHello, softwareOf } from "../src/crypto/ssh.js";
 import { certificateNames, describeCertificate, inventoryTls, isPostQuantumGroup, parseSans } from "../src/crypto/tls.js";
 import { makeCertificate } from "./certs.js";
-import { startCryptoLab, type CryptoLab } from "./cryptoLab.js";
+import { kexinitPayload, sshPacket, startCryptoLab, type CryptoLab } from "./cryptoLab.js";
 import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, userAgent, type TestApp } from "./helpers.js";
 
 const COMMUNITY = "placeholder-community";
@@ -167,6 +169,122 @@ describe("TLS inventory", () => {
   });
 });
 
+// --- SSH -------------------------------------------------------------------------
+
+const MODERN = { kex: ["mlkem768x25519-sha256", "curve25519-sha256"], hostKey: ["ssh-ed25519", "rsa-sha2-512"], ciphers: ["aes256-gcm@openssh.com"], macs: ["hmac-sha2-256-etm@openssh.com"] };
+
+/** An SSH string: a length, then the bytes. */
+function sshString(value: Buffer | string): Buffer {
+  const bytes = typeof value === "string" ? Buffer.from(value, "latin1") : value;
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(bytes.length);
+  return Buffer.concat([length, bytes]);
+}
+
+describe("SSH parsing", () => {
+  it("reads a KEXINIT's lists, joining the two directions without repeats", () => {
+    expect(parseKexinit(kexinitPayload(MODERN))).toEqual({ ...MODERN, compression: ["none"] });
+    const payload = kexinitPayload({ ...MODERN, compression: ["none", "zlib@openssh.com"] });
+    expect(parseKexinit(payload).compression).toEqual(["none", "zlib@openssh.com"]);
+    expect(() => parseKexinit(Buffer.from([21]))).toThrow();
+    // A list that says it runs past the message.
+    const long = kexinitPayload(MODERN);
+    long.writeUInt32BE(9000, 17);
+    expect(() => parseKexinit(long)).toThrow(/ends early/);
+  });
+
+  it("reads the identification line and the KEXINIT, waits for more, and names what is not SSH or is malformed", () => {
+    const hello = Buffer.concat([Buffer.from("SSH-2.0-OpenSSH_9.9 Debian-1\r\n"), sshPacket(kexinitPayload(MODERN))]);
+    expect(readHello(hello)).toMatchObject({ state: "done", banner: "SSH-2.0-OpenSSH_9.9 Debian-1", algorithms: { kex: MODERN.kex } });
+    expect(softwareOf("SSH-2.0-OpenSSH_9.9 Debian-1")).toBe("OpenSSH_9.9 Debian-1");
+    // Lines before the identification line, an IGNORE packet before the KEXINIT, and bytes arriving in pieces.
+    const chatty = Buffer.concat([Buffer.from("Welcome to fw1\r\nSSH-1.99-Cisco-1.25\r\n"), sshPacket(Buffer.from([2, 0, 0, 0, 0])), sshPacket(kexinitPayload(MODERN))]);
+    expect(readHello(chatty)).toMatchObject({ state: "done", banner: "SSH-1.99-Cisco-1.25" });
+    for (let cut = 1; cut < hello.length; cut += 37) expect(readHello(hello.subarray(0, cut)).state).toBe("more");
+
+    expect(readHello(Buffer.from("HTTP/1.1 400 Bad Request\r\n\r\n")).state).toBe("notSsh");
+    expect(readHello(Buffer.from([0x16, 0x03, 0x01, 0x00, 0x2a, 0x02]))).toEqual({ state: "notSsh" });
+    expect(readHello(Buffer.from("SSH-1.5-OldServer\r\n"))).toMatchObject({ state: "malformed", detail: "it speaks only SSH protocol 1" });
+    const huge = Buffer.alloc(5);
+    huge.writeUInt32BE(1_000_000);
+    expect(readHello(Buffer.concat([Buffer.from("SSH-2.0-x\r\n"), huge]))).toMatchObject({ state: "malformed" });
+    const broken = kexinitPayload(MODERN);
+    broken.writeUInt32BE(9000, 17);
+    expect(readHello(Buffer.concat([Buffer.from("SSH-2.0-x\r\n"), sshPacket(broken)]))).toEqual({ state: "malformed", banner: "SSH-2.0-x", detail: "its KEXINIT is malformed: the message ends early" });
+  });
+
+  it("describes host keys by type, size, and curve, with OpenSSH's fingerprint", () => {
+    const ed = Buffer.concat([sshString("ssh-ed25519"), sshString(Buffer.alloc(32, 1))]);
+    expect(describeHostKey(ed)).toEqual({ type: "ssh-ed25519", bits: 256, curve: "", fingerprint: hostKeyFingerprint(ed) });
+    expect(hostKeyFingerprint(ed)).toMatch(/^SHA256:[A-Za-z0-9+/]{43}$/);
+    const modulus = Buffer.concat([Buffer.from([0x00, 0xc1]), Buffer.alloc(255, 0xff)]);
+    expect(describeHostKey(Buffer.concat([sshString("ssh-rsa"), sshString(Buffer.from([1, 0, 1])), sshString(modulus)]))).toMatchObject({ type: "ssh-rsa", bits: 2048 });
+    expect(describeHostKey(Buffer.concat([sshString("ecdsa-sha2-nistp384"), sshString("nistp384"), sshString(Buffer.alloc(97, 4))]))).toMatchObject({ bits: 384, curve: "P-384" });
+    expect(describeHostKey(Buffer.from([0, 0, 0, 9, 1]))).toBeNull();
+  });
+
+  it("reads each host key type once, RSA by its best signature, and flags post-quantum and legacy algorithms", () => {
+    expect(hostKeyReads(["rsa-sha2-512", "rsa-sha2-256", "ssh-rsa", "ssh-ed25519", "ecdsa-sha2-nistp256", "ssh-ed25519-cert-v01@openssh.com"])).toEqual([
+      { family: "ssh-rsa", algorithms: ["rsa-sha2-512", "rsa-sha2-256", "ssh-rsa"] },
+      { family: "ssh-ed25519", algorithms: ["ssh-ed25519"] },
+      { family: "ecdsa-sha2-nistp256", algorithms: ["ecdsa-sha2-nistp256"] },
+    ]);
+    expect(["mlkem768x25519-sha256", "sntrup761x25519-sha512@openssh.com", "curve25519-sha256"].map(isPostQuantumKex)).toEqual([true, true, false]);
+    expect(["kex-strict-s-v00@openssh.com", "ext-info-c", "curve25519-sha256"].map(isKexMarker)).toEqual([true, true, false]);
+    expect(
+      legacySshAlgorithms({
+        kex: ["curve25519-sha256", "diffie-hellman-group14-sha1", "diffie-hellman-group1-sha1", "diffie-hellman-group-exchange-sha1", "diffie-hellman-group14-sha256"],
+        hostKey: ["ssh-ed25519", "rsa-sha2-512", "ssh-rsa", "ssh-dss"],
+        ciphers: ["aes128-ctr", "aes128-cbc", "3des-cbc", "arcfour256", "chacha20-poly1305@openssh.com"],
+        macs: ["hmac-sha2-256", "hmac-sha1", "hmac-md5-96", "umac-64@openssh.com", "umac-128@openssh.com", "hmac-sha1-etm@openssh.com"],
+        compression: ["none"],
+      }),
+    ).toEqual([
+      "diffie-hellman-group14-sha1",
+      "diffie-hellman-group1-sha1",
+      "diffie-hellman-group-exchange-sha1",
+      "ssh-rsa",
+      "ssh-dss",
+      "aes128-cbc",
+      "3des-cbc",
+      "arcfour256",
+      "hmac-sha1",
+      "hmac-md5-96",
+      "umac-64@openssh.com",
+      "hmac-sha1-etm@openssh.com",
+    ]);
+  });
+
+  it("reads real SSH servers' algorithms and host keys without signing in, and says why a key could not be read", async () => {
+    lab = await startCryptoLab();
+    const read = (address: string) => inventorySsh(lab!.probe, address, 22, { timeoutMs: 3000, take });
+    const core = await read("192.0.2.1");
+    expect(core).toMatchObject({ ssh: true, banner: "SSH-2.0-OpenSSH_9.6", note: "", hostKeyNotes: [], connections: 3 });
+    expect(legacySshAlgorithms(core.algorithms!)).toEqual([]);
+    expect(core.hostKeys.map((key) => `${key.type} ${key.bits}${key.curve ? ` ${key.curve}` : ""} via ${key.algorithm}`)).toEqual([
+      "ssh-ed25519 256 via ssh-ed25519",
+      "ecdsa-sha2-nistp384 384 P-384 via ecdsa-sha2-nistp384",
+    ]);
+    const dist = await read("192.0.2.11");
+    expect(dist.hostKeys).toMatchObject([{ type: "ssh-rsa", bits: 1024, algorithm: "ssh-rsa" }]);
+    expect(legacySshAlgorithms(dist.algorithms!)).toEqual(["diffie-hellman-group14-sha1", "diffie-hellman-group1-sha1", "ssh-rsa", "aes128-cbc", "3des-cbc", "hmac-sha1", "hmac-md5"]);
+    const fw = await read("192.0.2.254");
+    expect(fw).toMatchObject({ banner: "SSH-2.0-OpenSSH_10.0", hostKeys: [], hostKeyNotes: [{ family: "ssh-ed25519", detail: "No key exchange in common with NerdPoll's SSH client" }] });
+    expect(fw.algorithms!.kex.filter(isPostQuantumKex)).toHaveLength(3);
+    expect(await read("192.0.2.250")).toMatchObject({ ssh: true, banner: "SSH-2.0-dropbear_2012.55", algorithms: null, note: "SSH, but its KEXINIT is malformed: the message ends early." });
+    // A TLS port is not SSH: one connection, nothing recorded.
+    expect(await inventorySsh(lab.probe, "192.0.2.1", 443, { timeoutMs: 2000, take })).toMatchObject({ ssh: false, connections: 1 });
+  });
+
+  it("rates the SNMP protection discovery uses, without a secret", () => {
+    expect(snmpKnown("v2c", null, null, null)).toMatchObject({ subject: "SNMP v2c", tone: "bad" });
+    expect(snmpKnown("v3", "noAuthNoPriv", null, null)).toMatchObject({ tone: "bad" });
+    expect(snmpKnown("v3", "authNoPriv", "sha256", null)).toMatchObject({ detail: "authNoPriv: SHA-256 authentication, no encryption", tone: "warn" });
+    expect(snmpKnown("v3", "authPriv", "sha512", "aes256r")).toEqual({ subject: "SNMPv3", detail: "authPriv: SHA-512 authentication, AES-256 (Reeder) privacy", tone: "ok", advice: "" });
+    expect(snmpKnown("v3", "authPriv", "md5", "des")).toMatchObject({ tone: "warn", advice: "MD5 authentication and DES privacy are past their time. Prefer SHA-256 or stronger and AES." });
+  });
+});
+
 describe("crypto scan pacing and ports", () => {
   it("spaces connections evenly at the rate, and hands out none once cancelled", async () => {
     let now = 0;
@@ -312,17 +430,19 @@ describe("crypto scans", () => {
     expect(started.status).toBe(202);
     expect(started.body.scan).toMatchObject({ networkId, networkName: "HQ", scope: "devices", requestedBy: "admin" });
     const { scan, log } = await finished(admin, started.body.scan.id);
-    expect(scan).toMatchObject({ status: "completed", hostsTotal: 2, hostsDone: 2, portsPerHost: CRYPTO_PORTS.length, openPorts: 4, tlsEndpoints: 3, certificates: 3 });
+    expect(scan).toMatchObject({ status: "completed", hostsTotal: 2, hostsDone: 2, portsPerHost: CRYPTO_PORTS.length, openPorts: 5, tlsEndpoints: 3, sshEndpoints: 2, certificates: 3 });
     expect(scan.connections as number).toBeGreaterThan(2 * CRYPTO_PORTS.length);
     expect(log).toContain("Crypto scan of 2 addresses on");
     expect(log).toContain("192.0.2.1:443 (core1.example.com) HTTPS: TLS. TLS 1.3, TLS 1.2;");
     expect(log).toContain("certificate core1.example.com, EC P-256");
-    expect(log).toContain("192.0.2.1:22 (core1.example.com) SSH: open, not TLS.");
-    expect(log).toMatch(/Done: 2 addresses, 4 open ports, 3 speaking TLS, 3 certificates, \d+ connections\./);
+    expect(log).toMatch(/192\.0\.2\.1:22 \(core1\.example\.com\) SSH: SSH, OpenSSH_9\.6\. \d+ key exchanges, none post-quantum; .*host keys ssh-ed25519 SHA256:/);
+    expect(log).toContain("192.0.2.254:22 (fw1.example.com) SSH: SSH, OpenSSH_10.0. 3 key exchanges, post-quantum mlkem768x25519-sha256, sntrup761x25519-sha512, sntrup761x25519-sha512@openssh.com;");
+    expect(log).toContain("ssh-ed25519 not read: no key exchange in common with NerdPoll's SSH client.");
+    expect(log).toMatch(/Done: 2 addresses, 5 open ports, 3 speaking TLS, 2 speaking SSH, 3 certificates, \d+ connections\./);
     expect(test!.ctx.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'crypto.scan_start'")!.n).toBe(1);
 
     const endpoints = (await admin.get(`/api/crypto/endpoints?networkId=${networkId}`)).body;
-    expect(endpoints.total).toBe(4);
+    expect(endpoints.total).toBe(5);
     const core = endpoints.items.find((item: { address: string; port: number }) => item.address === "192.0.2.1" && item.port === 443);
     expect(core).toMatchObject({
       service: "HTTPS",
@@ -351,7 +471,7 @@ describe("crypto scans", () => {
     // The device page's card asks by device.
     const fwDevice = (await admin.get("/api/devices?search=fw1")).body.items[0];
     const onDevice = (await admin.get(`/api/crypto/endpoints?deviceId=${fwDevice.id}`)).body;
-    expect(onDevice.items.map((item: { port: number }) => item.port).sort((a: number, b: number) => a - b)).toEqual([443, 10443]);
+    expect(onDevice.items.map((item: { port: number }) => item.port).sort((a: number, b: number) => a - b)).toEqual([22, 443, 10443]);
 
     const pem = await admin.get(`/api/crypto/certificates/${fw.id}/pem`);
     expect(pem.status).toBe(200);
@@ -368,7 +488,7 @@ describe("crypto scans", () => {
     const started = await admin.post(`/api/networks/${networkId}/crypto-scan`).send({});
     expect(started.body.scan.scope).toBe("all");
     const { scan } = await finished(admin, started.body.scan.id);
-    expect(scan).toMatchObject({ status: "completed", hostsTotal: 32, hostsDone: 32, openPorts: 7, tlsEndpoints: 6 });
+    expect(scan).toMatchObject({ status: "completed", hostsTotal: 32, hostsDone: 32, openPorts: 10, tlsEndpoints: 6, sshEndpoints: 4 });
 
     const get = async (query: string) => (await admin.get(`/api/crypto/endpoints?${query}`)).body.items.map((item: { address: string; port: number }) => `${item.address}:${item.port}`).sort();
     expect(await get("tlsVersion=TLSv1")).toEqual(["192.0.2.21:8443", "192.0.2.250:443"]);
@@ -376,7 +496,7 @@ describe("crypto scans", () => {
     expect(await get("keyType=RSA")).toEqual(["192.0.2.11:443", "192.0.2.21:8443", "192.0.2.250:443"]);
     expect(await get(`expiresBefore=${new Date(Date.now() + 30 * DAY).toISOString()}`)).toEqual(["192.0.2.21:8443", "192.0.2.254:10443", "192.0.2.254:443"]);
     expect(await get(`expiresBefore=${new Date(Date.now() + 30 * DAY).toISOString().slice(0, 10)}`)).toHaveLength(3);
-    expect(await get("tls=false")).toEqual(["192.0.2.1:22"]);
+    expect(await get("tls=false")).toEqual(["192.0.2.11:22", "192.0.2.1:22", "192.0.2.250:22", "192.0.2.254:22"]);
     // What the summary's cards count, each as a filter of its own.
     expect(await get("tlsVersion=legacy")).toEqual(["192.0.2.21:8443", "192.0.2.250:443"]);
     expect(await get("postQuantum=true")).toEqual(["192.0.2.1:443", "192.0.2.254:10443", "192.0.2.254:443"]);
@@ -388,7 +508,7 @@ describe("crypto scans", () => {
       "192.0.2.254:443",
     ]);
     expect(await get("port=10443")).toEqual(["192.0.2.254:10443"]);
-    expect(await get("address=192.0.2.11")).toEqual(["192.0.2.11:443"]);
+    expect(await get("address=192.0.2.11")).toEqual(["192.0.2.11:22", "192.0.2.11:443"]);
     expect(await get("q=access1")).toEqual(["192.0.2.21:8443"]);
     expect((await admin.get("/api/crypto/endpoints?tlsVersion=SSLv3")).status).toBe(400);
     expect((await admin.get("/api/crypto/endpoints?unknown=1")).status).toBe(400);
@@ -402,7 +522,7 @@ describe("crypto scans", () => {
 
     const summary = (await admin.get(`/api/crypto/summary?networkId=${networkId}`)).body.summary;
     expect(summary).toMatchObject({
-      endpoints: 7,
+      endpoints: 10,
       tlsEndpoints: 6,
       certificates: 6,
       expired: 1,
@@ -412,9 +532,83 @@ describe("crypto scans", () => {
       legacyTls: 2,
       postQuantum: 3,
       tls13: 3,
+      sshEndpoints: 4,
+      sshPostQuantum: 1,
+      sshLegacy: 1,
+      hostKeys: 3,
     });
     expect(summary.lastScan.id).toBe(started.body.scan.id);
-    expect((await admin.get("/api/crypto/summary")).body.summary.endpoints).toBe(7);
+    expect((await admin.get("/api/crypto/summary")).body.summary.endpoints).toBe(10);
+  });
+
+  it("lists SSH endpoints with their algorithms and host keys, filters them, and matches the key discovery pinned", async () => {
+    const { admin, networkId, body } = await setup();
+    await admin.put(`/api/networks/${networkId}`).send({ ...body, cryptoAllowed: true });
+    const core = (await admin.get("/api/devices?search=core1")).body.items[0];
+    const fwDevice = (await admin.get("/api/devices?search=fw1")).body.items[0];
+    const { log } = await finished(admin, (await admin.post(`/api/networks/${networkId}/crypto-scan`).send({})).body.scan.id);
+    expect(log).toContain("192.0.2.250:22 SSH: SSH, dropbear_2012.55, but its KEXINIT is malformed: the message ends early. Skipped.");
+    expect(log).toContain("192.0.2.11:22 SSH: SSH, Cisco-1.25. 3 key exchanges, none post-quantum; 3 ciphers, 2 MACs; legacy diffie-hellman-group14-sha1,");
+
+    const ssh = async (query = "") => (await admin.get(`/api/crypto/ssh?${query}`)).body.items.map((item: { address: string; port: number }) => `${item.address}:${item.port}`).sort();
+    expect(await ssh()).toEqual(["192.0.2.11:22", "192.0.2.1:22", "192.0.2.250:22", "192.0.2.254:22"]);
+    expect(await ssh("postQuantum=true")).toEqual(["192.0.2.254:22"]);
+    // An SSH endpoint whose algorithms could not be read is neither.
+    expect(await ssh("postQuantum=false")).toEqual(["192.0.2.11:22", "192.0.2.1:22"]);
+    expect(await ssh("legacy=true")).toEqual(["192.0.2.11:22"]);
+    expect(await ssh("legacy=false")).toEqual(["192.0.2.1:22", "192.0.2.254:22"]);
+    expect(await ssh("algorithm=3des-cbc")).toEqual(["192.0.2.11:22"]);
+    expect(await ssh("algorithm=curve25519-sha256")).toEqual(["192.0.2.1:22"]);
+    expect(await ssh("hostKeyType=ecdsa-sha2-nistp384")).toEqual(["192.0.2.1:22"]);
+    expect(await ssh("q=dropbear")).toEqual(["192.0.2.250:22"]);
+    expect(await ssh(`deviceId=${fwDevice.id}`)).toEqual(["192.0.2.254:22"]);
+    expect(await ssh("q=OpenSSH_10")).toEqual(["192.0.2.254:22"]);
+    expect((await admin.get("/api/crypto/ssh?algorithm=a%20b")).status).toBe(400);
+    expect((await admin.get("/api/crypto/ssh?tls=true")).status).toBe(400);
+    // The endpoint list takes the same filters, and an SSH port is not TLS.
+    expect((await admin.get("/api/crypto/endpoints?ssh=true")).body.total).toBe(4);
+
+    const coreSsh = (await admin.get("/api/crypto/ssh?address=192.0.2.1")).body.items[0];
+    expect(coreSsh).toMatchObject({ ssh: true, tls: false, sshBanner: "SSH-2.0-OpenSSH_9.6", sshSoftware: "OpenSSH_9.6", sshLegacy: [], sshPostQuantum: false, hostKeyNotes: [], pinnedHostKey: null, device: { name: "core1.example.com" } });
+    expect(coreSsh.sshAlgorithms.kex).toContain("curve25519-sha256");
+    expect(coreSsh.hostKeys.map((key: { type: string; bits: number; pinned: boolean }) => `${key.type} ${key.bits} ${key.pinned}`)).toEqual(["ecdsa-sha2-nistp384 384 false", "ssh-ed25519 256 false"]);
+    const dist = (await admin.get("/api/crypto/ssh?address=192.0.2.11")).body.items[0];
+    expect(dist).toMatchObject({ sshLegacy: ["diffie-hellman-group14-sha1", "diffie-hellman-group1-sha1", "ssh-rsa", "aes128-cbc", "3des-cbc", "hmac-sha1", "hmac-md5"], hostKeys: [{ type: "ssh-rsa", bits: 1024 }] });
+    const fw = (await admin.get(`/api/crypto/endpoints/${(await admin.get("/api/crypto/ssh?address=192.0.2.254")).body.items[0].id}`)).body.endpoint;
+    expect(fw).toMatchObject({ sshPostQuantum: true, hostKeys: [], hostKeyNotes: [{ family: "ssh-ed25519", detail: "No key exchange in common with NerdPoll's SSH client" }] });
+    const ups = (await admin.get("/api/crypto/ssh?address=192.0.2.250")).body.items[0];
+    expect(ups).toMatchObject({ sshAlgorithms: null, note: "SSH, but its KEXINIT is malformed: the message ends early." });
+
+    // The key discovery pinned for core1 is one the scan saw; fw1's is not.
+    const ed = coreSsh.hostKeys.find((key: { type: string }) => key.type === "ssh-ed25519");
+    test!.ctx.db.run("UPDATE devices SET ssh_host_key = ? WHERE id = ?", [ed.fingerprint, core.id]);
+    test!.ctx.db.run("UPDATE devices SET ssh_host_key = ? WHERE id = ?", ["SHA256:PlaceholderPinnedKeyThatNoScanSaw0000000000", fwDevice.id]);
+    const pinned = (await admin.get("/api/crypto/ssh?address=192.0.2.1")).body.items[0];
+    expect(pinned.pinnedHostKey).toEqual({ fingerprint: ed.fingerprint, seen: true });
+    expect(pinned.hostKeys.filter((key: { pinned: boolean }) => key.pinned)).toHaveLength(1);
+    expect((await admin.get("/api/crypto/ssh?address=192.0.2.254")).body.items[0].pinnedHostKey).toEqual({ fingerprint: "SHA256:PlaceholderPinnedKeyThatNoScanSaw0000000000", seen: false });
+
+    // From discovery: the SNMP each device answered, and each pinned key against what the scan saw.
+    const known = (await admin.get(`/api/crypto/known?networkId=${networkId}`)).body;
+    expect(known.items.map((item: { kind: string; device: { name: string }; subject: string; tone: string }) => `${item.device.name} ${item.subject} ${item.tone}`)).toEqual([
+      "core1.example.com SNMP v2c bad",
+      "core1.example.com SSH host key ",
+      "fw1.example.com SNMP v2c bad",
+      "fw1.example.com SSH host key ",
+    ]);
+    expect(known.items[1].advice).toContain("the last crypto scan saw the same key");
+    // fw1's key exchange is post-quantum only, so the scan read no key to compare.
+    expect(known.items[3].advice).toContain("No crypto scan has read this address's host keys yet.");
+    test!.ctx.db.run("UPDATE devices SET ssh_host_key = ? WHERE id = ?", ["SHA256:PlaceholderPinnedKeyThatNoScanSaw0000000000", core.id]);
+    const changed = (await admin.get(`/api/crypto/known?deviceId=${core.id}&kind=sshHostKey`)).body.items[0];
+    expect(changed).toMatchObject({ tone: "warn" });
+    expect(changed.advice).toContain("the last crypto scan saw other keys");
+    test!.ctx.db.run("UPDATE devices SET ssh_host_key = ? WHERE id = ?", [ed.fingerprint, core.id]);
+    expect(JSON.stringify(known)).not.toContain(COMMUNITY);
+    expect((await admin.get(`/api/crypto/known?deviceId=${core.id}&kind=sshHostKey`)).body.items).toMatchObject([{ detail: ed.fingerprint }]);
+    expect((await admin.get("/api/crypto/known?kind=tls")).status).toBe(400);
+    const summary = (await admin.get(`/api/crypto/summary?networkId=${networkId}`)).body.summary;
+    expect(summary).toMatchObject({ sshEndpoints: 4, sshPostQuantum: 1, sshLegacy: 1, hostKeys: 3 });
   });
 
   it("forgets a port a later scan no longer finds, and certificates no endpoint sends; deleting the network removes the rest", async () => {
@@ -426,7 +620,7 @@ describe("crypto scans", () => {
     delete lab!.table["192.0.2.1"]![443];
     await finished(admin, (await admin.post(`/api/networks/${networkId}/crypto-scan`).send({ scope: "devices" })).body.scan.id);
     const after = (await admin.get(`/api/crypto/endpoints?networkId=${networkId}`)).body.items.map((item: { address: string; port: number }) => `${item.address}:${item.port}`).sort();
-    expect(after).toEqual(["192.0.2.1:22", "192.0.2.254:443"]);
+    expect(after).toEqual(["192.0.2.1:22", "192.0.2.254:22", "192.0.2.254:443"]);
     // fw1's 443 is the same endpoint, seen again.
     const fw = (await admin.get(`/api/crypto/endpoints?address=192.0.2.254`)).body.items[0];
     expect(fw.id).toBe(before.find((item: { address: string }) => item.address === "192.0.2.254").id);
@@ -483,7 +677,7 @@ describe("crypto scans", () => {
     await finished(admin, started.body.scan.id);
     await admin.put("/api/settings").send({ allowUserScans: true });
     const { agent: viewer } = await userAgent(test!, admin);
-    expect((await viewer.get("/api/crypto/endpoints")).body.total).toBe(4);
+    expect((await viewer.get("/api/crypto/endpoints")).body.total).toBe(5);
     expect((await viewer.get("/api/crypto/summary")).body.summary.tlsEndpoints).toBe(3);
     expect((await viewer.get(`/api/crypto/scans/${started.body.scan.id}`)).body.log).toContain("Done:");
     expect((await viewer.post(`/api/networks/${networkId}/crypto-scan`).send({})).status).toBe(403);
