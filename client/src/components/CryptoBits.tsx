@@ -29,7 +29,7 @@ import {
   ALL_VERSIONS,
 } from "../lib/crypto";
 import { dateTime } from "../lib/format";
-import type { CryptoCertificate, CryptoEndpoint, IkeFound, SshHostKey, TlsGroup } from "../lib/types";
+import type { CertificateEndpoint, CryptoCertificate, CryptoEndpoint, IkeFound, SshHostKey, TlsGroup } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 import { Banner, Empty, Modal, When } from "./ui";
 
@@ -390,37 +390,149 @@ function CertificateBlock({ cert, position }: { cert: CryptoCertificate; positio
           Download PEM
         </a>
       </header>
-      <dl className="facts">
-        <dt>Subject</dt>
-        <dd className="mono small">{cert.subject || "—"}</dd>
-        {cert.sans.length ? (
-          <>
-            <dt>Names</dt>
-            <dd className="mono small">{cert.sans.map(sanText).join(", ")}</dd>
-          </>
-        ) : null}
-        <dt>Issuer</dt>
-        <dd className="mono small">{cert.issuer || "—"}</dd>
-        <dt>Key</dt>
-        <dd className={keyTone(cert) ? "text-bad" : undefined}>{keyText(cert)}</dd>
-        <dt>Signature</dt>
-        <dd className={signatureTone(cert.signatureAlgorithm) ? "text-bad" : undefined}>{signatureText(cert.signatureAlgorithm)}</dd>
-        <dt>Valid</dt>
-        <dd>
-          {dateTime(cert.notBefore)} to {dateTime(cert.notAfter)}{" "}
-          <span className={pillClass(expiryTone(cert.notAfter))}>{expiryText(cert.notAfter)}</span>
-        </dd>
-        <dt>Serial</dt>
-        <dd className="mono small">{cert.serial}</dd>
-        <dt>SHA-256</dt>
-        <dd className="mono small crypto-fingerprint">{cert.fingerprint}</dd>
-        <dt>Flags</dt>
-        <dd>
-          {cert.selfSigned ? <span className="pill">Self-signed</span> : null} {cert.isCa ? <span className="pill">CA</span> : null}
-          {!cert.selfSigned && !cert.isCa ? <span className="muted">—</span> : null}
-        </dd>
-      </dl>
+      <CertificateFacts cert={cert} />
     </article>
+  );
+}
+
+/** What a certificate says, as the chain and a certificate's details show it. */
+function CertificateFacts({ cert }: { cert: CryptoCertificate }) {
+  return (
+    <dl className="facts">
+      <dt>Subject</dt>
+      <dd className="mono small">{cert.subject || "—"}</dd>
+      {cert.sans.length ? (
+        <>
+          <dt>Names</dt>
+          <dd className="mono small">{cert.sans.map(sanText).join(", ")}</dd>
+        </>
+      ) : null}
+      <dt>Issuer</dt>
+      <dd className="mono small">{cert.issuer || "—"}</dd>
+      <dt>Key</dt>
+      <dd className={keyTone(cert) ? "text-bad" : undefined}>{keyText(cert)}</dd>
+      <dt>Signature</dt>
+      <dd className={signatureTone(cert.signatureAlgorithm) ? "text-bad" : undefined}>{signatureText(cert.signatureAlgorithm)}</dd>
+      <dt>Valid</dt>
+      <dd>
+        {dateTime(cert.notBefore)} to {dateTime(cert.notAfter)}{" "}
+        <span className={pillClass(expiryTone(cert.notAfter))}>{expiryText(cert.notAfter)}</span>
+      </dd>
+      <dt>Serial</dt>
+      <dd className="mono small">{cert.serial}</dd>
+      <dt>SHA-256</dt>
+      <dd className="mono small crypto-fingerprint">{cert.fingerprint}</dd>
+      <dt>Flags</dt>
+      <dd>
+        {cert.selfSigned ? <span className="pill">Self-signed</span> : null} {cert.isCa ? <span className="pill">CA</span> : null}
+        {!cert.selfSigned && !cert.isCa ? <span className="muted">—</span> : null}
+      </dd>
+    </dl>
+  );
+}
+
+/** Where in an endpoint's chain a certificate sits: 0 is the server's own. */
+function chainPlace(position: number): string {
+  if (position === 0) return "Its own certificate";
+  return position === 1 ? "In its chain: the CA that signed it" : `In its chain, ${position} steps up`;
+}
+
+/**
+ * A certificate's details (#101): what it says, and every endpoint that sends it, as its own certificate or in its
+ * chain. An endpoint's Details opens that endpoint; closing it comes back here.
+ */
+export function CertificateDetail({ certificateId, onClose, onEndpoint }: { certificateId: number; onClose: () => void; onEndpoint: (endpointId: number) => void }) {
+  const { data, error } = useLoad(
+    () => get<{ certificate: CryptoCertificate; endpoints: CertificateEndpoint[] }>(`/crypto/certificates/${certificateId}`),
+    [certificateId],
+  );
+  const cert = data?.certificate;
+  return (
+    <Modal title={cert ? `Certificate · ${cert.commonName || cert.subject || "(no name)"}` : "Certificate"} onClose={onClose} wide>
+      <Banner>{error}</Banner>
+      {!cert || !data ? (
+        error ? null : <Empty>Loading the certificate…</Empty>
+      ) : (
+        <div className="stack crypto-detail">
+          <div className="crypto-cert-head">
+            <div className="chips tight">
+              <span className={pillClass(expiryTone(cert.notAfter))}>{expiryText(cert.notAfter)}</span>
+              <span className={keyTone(cert) ? "pill pill-bad" : "pill"}>{keyText(cert)}</span>
+              {cert.isCa ? <span className="pill">CA</span> : null}
+              {cert.selfSigned ? <span className="pill">Self-signed</span> : null}
+            </div>
+            <a className="btn btn-small" href={`/api/crypto/certificates/${cert.id}/pem`} download>
+              Download PEM
+            </a>
+          </div>
+          <section className="crypto-section">
+            <h3>What it says</h3>
+            <CertificateFacts cert={cert} />
+            <dl className="facts">
+              <dt>First seen</dt>
+              <dd>
+                <When at={cert.firstSeenAt} exact />
+              </dd>
+              <dt>Last seen</dt>
+              <dd>
+                <When at={cert.lastSeenAt} exact />
+              </dd>
+            </dl>
+          </section>
+          <section className="crypto-section">
+            <h3>Sent by ({data.endpoints.length})</h3>
+            {data.endpoints.length ? (
+              <div className="table-wrap">
+                <table className="crypto-table crypto-cert-endpoints">
+                  <thead>
+                    <tr>
+                      <th>Endpoint</th>
+                      <th>Network</th>
+                      <th>Sends it as</th>
+                      <th>
+                        <span className="sr-only">Actions</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.endpoints.map((endpoint) => (
+                      <tr key={endpoint.id}>
+                        <td>
+                          <span className="mono">{place(endpoint.address, endpoint.port, endpoint.transport)}</span>
+                          <div className="small">
+                            <span className="muted">{endpoint.service}</span>
+                            {endpoint.device ? (
+                              <>
+                                <span className="muted"> · </span>
+                                <Link to={`/devices/${endpoint.device.id}`}>{endpoint.device.name}</Link>
+                              </>
+                            ) : null}
+                          </div>
+                        </td>
+                        <td className="small">{endpoint.networkName}</td>
+                        <td className="small">{chainPlace(endpoint.position)}</td>
+                        <td className="actions">
+                          <button
+                            type="button"
+                            className="btn btn-small"
+                            onClick={() => onEndpoint(endpoint.id)}
+                            aria-label={`Details of ${place(endpoint.address, endpoint.port, endpoint.transport)} in ${endpoint.networkName}`}
+                          >
+                            Details
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="muted">No endpoint sends it now.</p>
+            )}
+          </section>
+        </div>
+      )}
+    </Modal>
   );
 }
 

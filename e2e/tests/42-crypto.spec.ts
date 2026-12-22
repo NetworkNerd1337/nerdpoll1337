@@ -114,6 +114,41 @@ test("K28 an administrator allows crypto scans of a network after confirming the
   await expect(page.locator("main tbody tr", { hasText: "network.crypto_authorize" }).first()).toContainText("HQ devices");
 });
 
+test("K51 before a network's first crypto scan, the overview shows how to start, and how far along it is, in place of empty cards", async ({ page }) => {
+  const client = api(page.request);
+  const startId = await ensureNetwork(client, "Crypto start", { site: "Lab", targets: "198.51.100.77", snmpCredentialIds: [await ensureV2c(client)], cryptoAllowed: true, cryptoUdp: true });
+  const closedId = await ensureNetwork(client, "Crypto closed", { site: "Lab", targets: "198.51.100.78", snmpCredentialIds: [await ensureV2c(client)] });
+  try {
+    await page.goto(`/crypto?networkId=${startId}`);
+    const overview = page.getByRole("region", { name: "Overview" });
+    const start = overview.getByRole("group", { name: "Start your crypto inventory" });
+    await expect(start).toBeVisible();
+    await expect(overview.locator(".crypto-stat")).toHaveCount(0);
+    await expect(overview).toContainText("No crypto scan has run yet.");
+    const steps = start.locator(".crypto-steps > li");
+    await expect(steps).toHaveCount(3);
+    // Allowed here: the first step is done, and says so.
+    await expect(steps.nth(0)).toHaveClass(/done/);
+    await expect(steps.nth(0)).toContainText("Done Allowed on Crypto start, with UDP on Crypto start.");
+    await expect(steps.nth(2)).toContainText("TLS directly and after STARTTLS on mail, file, chat, directory, and database ports, and SSH; with UDP allowed, IKE on VPN gateways and DTLS too.");
+    await expect(page.locator(".page-head")).toContainText("TLS (directly and after STARTTLS), SSH, and, over UDP, IKE and DTLS.");
+
+    // A network that does not allow crypto scans: the first step says how.
+    await page.getByRole("combobox", { name: "Network", exact: true }).selectOption({ label: "Crypto closed" });
+    await expect(steps.nth(0)).not.toHaveClass(/done/);
+    await expect(steps.nth(0)).toContainText("edit a network and turn on Allow crypto scans");
+    await expect(steps.nth(0).getByRole("link", { name: "Networks" })).toHaveAttribute("href", "/networks");
+
+    // The guide fits a phone.
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.setViewportSize({ width: 1280, height: 800 });
+  } finally {
+    await client.del(`/networks/${startId}`);
+    await client.del(`/networks/${closedId}`);
+  }
+});
+
 test("K29 Settings sets the crypto scan limits; Crypto scan shows what it will send, and its log says what it found", async ({ page }) => {
   await page.goto("/settings");
   const card = page.locator("section.card", { has: page.getByRole("heading", { name: "Crypto scans", exact: true }) });
@@ -296,6 +331,62 @@ test("K31 Certificates lists each certificate once, filters by expiry, key, and 
   const path = await file.path();
   const { readFileSync } = await import("node:fs");
   expect(readFileSync(path, "utf8")).toMatch(/^-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]+-----END CERTIFICATE-----\n$/);
+});
+
+test("K49 a certificate's Details show what it says and every endpoint that sends it, as its own or in its chain, each opening that endpoint", async ({ page }) => {
+  await page.goto("/crypto?tab=certificates");
+  const rows = page.locator("main .crypto-table tbody tr");
+  await expect(rows).toHaveCount(8);
+  const client = api(page.request);
+  const fw = ((await client.get("/crypto/certificates?q=fw1.example.com")).body.items as { id: number; fingerprint: string }[])[0]!;
+
+  await rows.filter({ hasText: "fw1.example.com" }).getByRole("button", { name: "Details of fw1.example.com" }).click();
+  const dialog = page.getByRole("dialog", { name: "Certificate · fw1.example.com" });
+  await expect(dialog.locator(".crypto-cert-head .pill-warn")).toContainText("Expires in");
+  await expect(dialog.locator(".crypto-cert-head")).toContainText("EC P-384");
+  const facts = dialog.locator("section", { has: page.getByRole("heading", { name: "What it says" }) });
+  await expect(facts.locator("dt", { hasText: /^Names$/ }).locator("+ dd")).toHaveText("fw1.example.com, vpn.example.com");
+  await expect(facts.locator("dt", { hasText: /^SHA-256$/ }).locator("+ dd")).toHaveText(fw.fingerprint);
+  await expect(facts.locator("dt", { hasText: /^First seen$/ }).locator("+ dd time.when")).toHaveCount(1);
+  await expect(dialog.getByRole("heading", { name: "Sent by (2)" })).toBeVisible();
+  const sent = dialog.locator(".crypto-cert-endpoints tbody tr");
+  await expect(sent).toHaveCount(2);
+  await expect(sent.nth(0)).toContainText("192.0.2.254:443");
+  await expect(sent.nth(1)).toContainText("192.0.2.254:10443");
+  for (const row of [sent.nth(0), sent.nth(1)]) {
+    await expect(row).toContainText("fw1.example.com");
+    await expect(row.locator("td").nth(1)).toHaveText("HQ devices");
+    await expect(row.locator("td").nth(2)).toHaveText("Its own certificate");
+  }
+  const download = page.waitForEvent("download");
+  await dialog.getByRole("link", { name: "Download PEM" }).click();
+  expect((await download).suggestedFilename()).toBe("fw1.example.com.pem");
+
+  // An endpoint's Details opens that endpoint; closing it comes back to the certificate.
+  await sent.nth(1).getByRole("button", { name: "Details of 192.0.2.254:10443 in HQ devices" }).click();
+  const endpoint = page.getByRole("dialog", { name: "192.0.2.254:10443 · HTTPS (SSL VPN)" });
+  await expect(endpoint.getByRole("heading", { name: "Certificate chain (2)" })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await endpoint.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  // The lab CA signs three servers' certificates: each sends it in its chain.
+  await rows.filter({ hasText: "NerdPoll Lab CA" }).getByRole("button", { name: "Details of NerdPoll Lab CA" }).click();
+  const ca = page.getByRole("dialog", { name: "Certificate · NerdPoll Lab CA" });
+  await expect(ca.locator(".crypto-cert-head .pill", { hasText: /^CA$/ })).toBeVisible();
+  const chained = ca.locator(".crypto-cert-endpoints tbody tr");
+  expect(await chained.count()).toBeGreaterThanOrEqual(3);
+  await expect(chained.locator("td:nth-child(3)")).toHaveText(Array(await chained.count()).fill("In its chain: the CA that signed it"));
+  await page.keyboard.press("Escape");
+
+  // The table, with Details beside Download, still fits its card.
+  for (const width of [1280, 1100]) {
+    await page.setViewportSize({ width, height: 800 });
+    const fits = await page.locator("main .table-wrap").evaluate((wrap) => wrap.scrollWidth <= wrap.clientWidth + 1);
+    expect(fits, `the certificates table is no wider than its card at ${width} px`).toBe(true);
+  }
 });
 
 test("K32 a device's page has a Cryptography card with the ports the crypto scan found on it and what discovery knows", async ({ page }) => {

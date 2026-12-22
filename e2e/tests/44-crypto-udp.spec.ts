@@ -174,3 +174,29 @@ test("K48 the findings name IKEv1, DES, 3DES, MD5, SHA-1, and weak groups on VPN
   await expect(page.getByLabel("IKE version", { exact: true })).toHaveValue("IKEv1");
   await expect(page.locator("main tbody tr")).toHaveCount(2);
 });
+
+test("K50 with All networks, each row of Endpoints, SSH, and VPN (IKE) names its network, so an address two networks scan is told apart", async ({ page }) => {
+  // HQ devices and VPN edge both scan access2's FTP on 192.0.2.22:21: only HQ devices sends the device's name.
+  await page.goto("/crypto?tab=endpoints&q=192.0.2.22");
+  const rows = page.locator("main .crypto-table tbody tr").filter({ has: page.locator(".mono", { hasText: /^192\.0\.2\.22:21$/ }) });
+  await expect(rows).toHaveCount(2);
+  await expect(rows.locator(".crypto-row-network")).toHaveCount(2);
+  expect((await rows.locator(".crypto-row-network").allInnerTexts()).sort()).toEqual(["HQ devices", "VPN edge"]);
+  await expect(rows.filter({ has: page.locator(".crypto-row-network", { hasText: "HQ devices" }) })).toContainText("Verifies");
+  await expect(rows.filter({ has: page.locator(".crypto-row-network", { hasText: "VPN edge" }) })).toContainText("Name differs");
+  // With one network chosen, the line is not repeated on every row.
+  await page.getByRole("combobox", { name: "Network", exact: true }).selectOption({ label: "VPN edge" });
+  await expect(rows).toHaveCount(1);
+  await expect(page.locator("main .crypto-row-network")).toHaveCount(0);
+
+  await page.goto("/crypto?tab=ssh");
+  const fw = page.locator("main .crypto-table tbody tr").filter({ has: page.locator(".mono", { hasText: /^192\.0\.2\.254:22$/ }) });
+  await expect(fw).toHaveCount(2);
+  await expect(fw.locator(".crypto-row-network")).toHaveCount(2);
+  expect((await fw.locator(".crypto-row-network").allInnerTexts()).sort()).toEqual(["HQ devices", "VPN edge"]);
+
+  await page.goto("/crypto?tab=ike");
+  const gateways = page.locator("main .crypto-table tbody tr");
+  await expect(gateways).toHaveCount(4);
+  await expect(gateways.locator(".crypto-row-network")).toHaveText(Array(4).fill("VPN edge"));
+});

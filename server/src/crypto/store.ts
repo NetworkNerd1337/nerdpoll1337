@@ -159,6 +159,21 @@ type CertificateRow = {
   last_seen_at: string;
 };
 
+/** An endpoint that sends a certificate, and where in its chain: 0 is the leaf, 1 the CA that signed it, and so on. */
+export type CertificateEndpoint = {
+  id: number;
+  networkId: number;
+  networkName: string;
+  address: string;
+  port: number;
+  transport: Transport;
+  service: string;
+  servername: string;
+  device: { id: number; name: string } | null;
+  position: number;
+  lastSeenAt: string;
+};
+
 export type PublicCertificate = {
   id: number;
   fingerprint: string;
@@ -1016,6 +1031,54 @@ export class CryptoStore {
       [...params, limit, offset],
     );
     return { items: rows.map((row) => this.certificateToPublic(row, row.endpoint_count)), total };
+  }
+
+  /**
+   * One certificate and every endpoint that sends it (#101): where in each chain it sits (0 is the leaf), with the
+   * endpoint's network and device, as the Certificates tab's Details shows them.
+   */
+  certificate(id: number): { certificate: PublicCertificate; endpoints: CertificateEndpoint[] } | undefined {
+    const row = this.db.get<CertificateRow>("SELECT * FROM crypto_certificates WHERE id = ?", [id]);
+    if (!row) return undefined;
+    const rows = this.db.all<{
+      id: number;
+      network_id: number;
+      network_name: string | null;
+      address: string;
+      port: number;
+      transport: string;
+      service: string;
+      servername: string;
+      device_id: number | null;
+      device_name: string | null;
+      position: number;
+      last_seen_at: string;
+    }>(
+      `SELECT e.id, e.network_id, n.name AS network_name, e.address, e.port, e.transport, e.service, e.servername, d.id AS device_id,
+          COALESCE(NULLIF(d.sys_name, ''), NULLIF(d.hostname, ''), d.management_ip) AS device_name, MIN(ec.position) AS position, e.last_seen_at
+         FROM crypto_endpoint_certificates ec
+         JOIN crypto_endpoints e ON e.id = ec.endpoint_id
+         LEFT JOIN networks n ON n.id = e.network_id
+         LEFT JOIN devices d ON d.management_ip = e.address AND d.network_id = e.network_id
+        WHERE ec.certificate_id = ?
+        GROUP BY e.id
+        ORDER BY MIN(ec.position), n.name, e.address, e.port, e.transport`,
+      [id],
+    );
+    const endpoints = rows.map((item) => ({
+      id: item.id,
+      networkId: item.network_id,
+      networkName: item.network_name ?? "",
+      address: item.address,
+      port: item.port,
+      transport: item.transport as Transport,
+      service: item.service,
+      servername: item.servername,
+      device: item.device_id !== null ? { id: item.device_id, name: item.device_name ?? "" } : null,
+      position: item.position,
+      lastSeenAt: item.last_seen_at,
+    }));
+    return { certificate: this.certificateToPublic(row, endpoints.length), endpoints };
   }
 
   /** The certificate's DER as PEM, for download. */

@@ -784,7 +784,9 @@ tr.stale td {
   color: var(--warn);
 }
 
+/* A positioning context, so a visually hidden header (.sr-only, absolute) stays inside the scroll box (#101). */
 .table-wrap {
+  position: relative;
   overflow-x: auto;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -845,6 +847,17 @@ td.actions .btn + .btn {
 
 td.actions.wrap {
   white-space: normal;
+}
+
+/* Two row actions one above the other, so the column is only as wide as one (#101). */
+td.actions.stacked > .btn {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+td.actions.stacked > .btn + .btn {
+  margin: 0.3rem 0 0;
 }
 
 td.actions.wrap .btn {
@@ -937,6 +950,18 @@ dl.facts dt {
 dl.facts dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+/* On a phone a label sits above its value, so a one-line time never widens the page (#101). */
+@media (max-width: 560px) {
+  dl.facts {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0.15rem;
+  }
+
+  dl.facts dd + dt {
+    margin-top: 0.45rem;
+  }
 }
 
 /* --- modal --------------------------------------------------------------------- */
@@ -1733,6 +1758,29 @@ svg.map text {
 .crypto-steps li::marker {
   color: var(--accent);
   font-weight: 700;
+}
+
+/* Before a network's first crypto scan, the overview shows these steps in place of its cards (#101). */
+.crypto-start {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1.1rem 1.25rem;
+  border: 1px dashed var(--field-line);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+}
+
+.crypto-start h3,
+.crypto-start p {
+  margin: 0;
+}
+
+.crypto-steps li.done::marker {
+  color: var(--ok);
+}
+
+.crypto-steps .pill {
+  margin-right: 0.25rem;
 }
 
 /* Tabs: Endpoints, Certificates, Crypto scans. */
@@ -2687,4 +2735,22 @@ svg.map text {
     grid-template-columns: minmax(0, 1fr);
     gap: 0.35rem;
   }
+}
+
+/* A certificate's details (#101): its expiry, key, and flags beside its download, then who sends it. */
+.crypto-cert-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.crypto-cert-endpoints td {
+  vertical-align: top;
+}
+
+/* Which network a row of the crypto inventory comes from, when it shows every network (#101). */
+.crypto-row-network {
+  margin-top: 0.15rem;
 }

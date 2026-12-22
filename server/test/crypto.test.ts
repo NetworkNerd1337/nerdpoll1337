@@ -445,6 +445,8 @@ describe("crypto scans", () => {
   it("scans the discovered devices: every TLS port, its certificates once each, and the device it belongs to", async () => {
     const { admin, networkId, body } = await setup();
     await admin.put(`/api/networks/${networkId}`).send({ ...body, cryptoAllowed: true });
+    // Before the first crypto scan the summary is empty, with no last scan: the page shows how to start (#101).
+    expect((await admin.get(`/api/crypto/summary?networkId=${networkId}`)).body.summary).toMatchObject({ endpoints: 0, certificates: 0, lastScan: null });
     const started = await admin.post(`/api/networks/${networkId}/crypto-scan`).send({ scope: "devices" });
     expect(started.status).toBe(202);
     expect(started.body.scan).toMatchObject({ networkId, networkName: "HQ", scope: "devices", requestedBy: "admin" });
@@ -496,6 +498,20 @@ describe("crypto scans", () => {
     expect(pem.status).toBe(200);
     expect(pem.headers["content-disposition"]).toBe('attachment; filename="fw1.example.com.pem"');
     expect(new X509Certificate(pem.text).fingerprint256).toBe(lab!.certs.edge.fingerprint256);
+
+    // A certificate's details (#101): the certificate, and each endpoint that sends it, with where in its chain.
+    const fwDetail = (await admin.get(`/api/crypto/certificates/${fw.id}`)).body;
+    expect(fwDetail.certificate).toMatchObject({ id: fw.id, commonName: "fw1.example.com", fingerprint: fw.fingerprint, endpointCount: 2 });
+    expect(fwDetail.endpoints.map((item: { port: number; position: number; networkName: string; device: { name: string } | null; transport: string }) => [item.port, item.position, item.networkName, item.device?.name, item.transport])).toEqual([
+      [443, 0, "HQ", "fw1.example.com", "tcp"],
+      [10443, 0, "HQ", "fw1.example.com", "tcp"],
+    ]);
+    const caDetail = (await admin.get(`/api/crypto/certificates/${ca.id}`)).body;
+    expect(caDetail.endpoints).toHaveLength(3);
+    expect(caDetail.endpoints.every((item: { position: number }) => item.position === 1)).toBe(true);
+    const missing = await admin.get("/api/crypto/certificates/999999");
+    expect(missing.status).toBe(404);
+    expect(missing.body.error).toBe("Certificate not found.");
 
     const list = (await admin.get(`/api/crypto/scans?networkId=${networkId}`)).body;
     expect(list.items.map((item: { id: number }) => item.id)).toEqual([started.body.scan.id]);
