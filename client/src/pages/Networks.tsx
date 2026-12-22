@@ -2,10 +2,10 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Banner, ConfirmButton, ConfirmDialog, Empty, Field, Modal, PageHead, StatusPill, When, useBusy } from "../components/ui";
 import { del, errorText, get, post, put, query } from "../lib/api";
-import { scanEstimate } from "../lib/crypto";
+import { scanEstimate, tierTitle } from "../lib/crypto";
 import { every, KIND_LABEL } from "../lib/format";
 import { useSession } from "../lib/session";
-import type { Credential, CryptoPlan, CryptoScan, CryptoScope, Network, NetworkInput, ScanRun, Settings } from "../lib/types";
+import type { Credential, CryptoEstimate, CryptoPlan, CryptoPortTier, CryptoScan, CryptoScope, Network, NetworkInput, ScanRun, Settings } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 const BLANK: NetworkInput = {
@@ -35,6 +35,11 @@ const BLANK: NetworkInput = {
   crawlDepth: 2,
   scheduleEnabled: false,
   scheduleMinutes: 1440,
+  cryptoPortTier: "default",
+  cryptoCustomPorts: "",
+  cryptoScheduleEnabled: false,
+  cryptoScheduleMinutes: 10080,
+  cryptoScheduleScope: "devices",
 };
 
 const SCHEDULES = [
@@ -46,6 +51,25 @@ const SCHEDULES = [
   { value: 1440, label: "Every day" },
   { value: 10080, label: "Every week" },
 ];
+
+/** How often a crypto scan may run on its own schedule: at least hourly (#92). */
+const CRYPTO_SCHEDULES = [
+  { value: 360, label: "Every 6 hours" },
+  { value: 720, label: "Every 12 hours" },
+  { value: 1440, label: "Every day" },
+  { value: 10080, label: "Every week" },
+  { value: 43200, label: "Every 30 days" },
+];
+
+const PORT_TIERS: { value: CryptoPortTier; title: string; detail: string }[] = [
+  { value: "default", title: "Default", detail: "Where TLS and SSH usually listen: web, mail, directory, remote access, and management ports." },
+  { value: "extended", title: "Extended", detail: "The default ports, and less common ones where TLS is often found: alternate HTTPS, consoles, message queues, databases, and cluster APIs." },
+  { value: "custom", title: "Custom", detail: "The default ports, and the ports and ranges you list." },
+  { value: "all", title: "All ports", detail: "Every TCP port, 1 to 65,535. Slow, and your security tools will see a port scan." },
+];
+
+/** A custom range this wide or wider is warned about, as All ports is. */
+const WIDE_PORTS = 1000;
 
 export function NetworksPage() {
   const { isAdmin } = useSession();
@@ -144,6 +168,15 @@ export function NetworksPage() {
                       ) : (
                         <span className="muted">On demand</span>
                       )}
+                      {network.cryptoAllowed && network.cryptoScheduleEnabled ? (
+                        <div className="crypto-schedule">
+                          <span className="pill pill-accent">Crypto</span>
+                          <div>{every(network.cryptoScheduleMinutes)}</div>
+                          <div className="muted">
+                            <When at={network.cryptoNextRunAt} prefix="next" />
+                          </div>
+                        </div>
+                      ) : null}
                     </td>
                     <td>{network.deviceCount}</td>
                     <td>
@@ -158,7 +191,7 @@ export function NetworksPage() {
                           <When at={network.lastRun.finishedAt} />
                         </div> : null}
                     </td>
-                    <td className="actions">
+                    <td className="actions wrap">
                       {canScan ? (
                         <button
                           type="button"
@@ -611,12 +644,18 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
               <input
                 type="checkbox"
                 checked={cryptoAllowed}
-                onChange={(event) => (event.target.checked ? setConfirmCrypto(true) : setCryptoAllowed(false))}
+                onChange={(event) => {
+                  if (event.target.checked) setConfirmCrypto(true);
+                  else {
+                    setCryptoAllowed(false);
+                    set("cryptoScheduleEnabled", false);
+                  }
+                }}
               />
               <span>Allow crypto scans of this network&apos;s addresses</span>
             </label>
             <p className="muted small">
-              A crypto scan connects to 61 TCP ports of each address and runs TLS handshakes to list versions, cipher suites, key exchange groups, and
+              A crypto scan connects to 61 TCP ports of each address, or more if you choose them below, and runs TLS handshakes to list versions, cipher suites, key exchange groups, and
               certificates (on mail, file, chat, directory, and database ports, after asking for STARTTLS), and reads each SSH server&apos;s algorithms and host keys. It is never part of a discovery scan: an administrator starts it from this network&apos;s row. It sends no exploit and logs in
               nowhere, but intrusion detection may flag it, so tell your security team first and have them allowlist this NerdPoll host.
             </p>
@@ -628,6 +667,7 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
             {network?.cryptoAllowed && !cryptoAllowed ? (
               <Banner kind="warn">Saving revokes the authorization and cancels a running crypto scan of this network. What earlier scans found is kept.</Banner>
             ) : null}
+            {cryptoAllowed ? <CryptoPortsFields form={form} set={set} /> : null}
           </fieldset>
         ) : null}
 
@@ -654,6 +694,124 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
       ) : null}
     </Modal>
   );
+}
+
+type SetField = <K extends keyof NetworkInput>(key: K, value: NetworkInput[K]) => void;
+
+/**
+ * The ports a crypto scan tries, what a scan of every target address would send on them, and the crypto scan
+ * schedule (#92). The estimate is counted by the server from the form as it is, before it is saved.
+ */
+function CryptoPortsFields({ form, set }: { form: NetworkInput; set: SetField }) {
+  const [estimate, setEstimate] = useState<CryptoEstimate | null>(null);
+  useEffect(() => {
+    if (!form.targets.trim()) {
+      setEstimate(null);
+      return undefined;
+    }
+    const timer = window.setTimeout(() => {
+      post<CryptoEstimate>("/networks/crypto-estimate", { targets: form.targets, exclusions: form.exclusions, portTier: form.cryptoPortTier, customPorts: form.cryptoCustomPorts })
+        .then(setEstimate)
+        .catch(() => setEstimate(null));
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [form.targets, form.exclusions, form.cryptoPortTier, form.cryptoCustomPorts]);
+  const wide = estimate && !estimate.error && (form.cryptoPortTier === "all" || (form.cryptoPortTier === "custom" && estimate.ports >= WIDE_PORTS));
+  return (
+    <div className="crypto-ports stack">
+      <fieldset className="scope-choice">
+        <legend>Ports to scan</legend>
+        {PORT_TIERS.map((option) => (
+          <label key={option.value} className={`scope-option${form.cryptoPortTier === option.value ? " selected" : ""}`}>
+            <input type="radio" name="crypto-port-tier" value={option.value} checked={form.cryptoPortTier === option.value} onChange={() => set("cryptoPortTier", option.value)} />
+            <span>
+              <strong>{option.title}</strong>
+              <span className="muted small">{option.detail}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      {form.cryptoPortTier === "custom" ? (
+        <Field label="Ports and ranges" hint="Separate them with commas, such as 8000-8100, 9999. Up to 4,096 ports; more takes All ports.">
+          <input value={form.cryptoCustomPorts} onChange={(event) => set("cryptoCustomPorts", event.target.value)} placeholder="8000-8100, 9999" maxLength={2000} spellCheck={false} className="mono" />
+        </Field>
+      ) : null}
+      <div className="crypto-plan crypto-estimate" aria-live="polite" aria-label="Crypto scan estimate">
+        {!form.targets.trim() ? (
+          <span className="muted small">Enter the network&apos;s targets to see what a crypto scan sends.</span>
+        ) : !estimate ? (
+          <span className="muted small">Counting…</span>
+        ) : estimate.error ? (
+          <Banner kind="warn">{estimate.error}</Banner>
+        ) : (
+          <>
+            <p className="small crypto-estimate-lead">A crypto scan of every target address:</p>
+            <div className="crypto-plan-numbers">
+              <div>
+                <strong>{estimate.addresses.toLocaleString()}</strong>
+                <span>address{estimate.addresses === 1 ? "" : "es"}</span>
+              </div>
+              <div>
+                <strong>{estimate.ports.toLocaleString()}</strong>
+                <span>TCP ports each</span>
+              </div>
+              <div>
+                <strong>{estimate.connections.toLocaleString()}</strong>
+                <span>connections at least</span>
+              </div>
+              <div>
+                <strong>{scanEstimate(estimate.connections, estimate.perSecond)}</strong>
+                <span>at {estimate.perSecond} a second</span>
+              </div>
+            </div>
+            {estimate.tooMany ? <Banner kind="warn">That is more than 4,096 addresses, the most one crypto scan takes. Scan the discovered devices only, or split the targets.</Banner> : null}
+            {wide ? (
+              <Banner kind="warn">
+                {form.cryptoPortTier === "all" ? "All ports tries every TCP port" : `This range tries ${estimate.ports.toLocaleString()} ports`} on each address: about {compactCount(estimate.connections)} connections,{" "}
+                {scanEstimate(estimate.connections, estimate.perSecond)} at {estimate.perSecond} a second. Intrusion detection will see a port scan, so tell your security team first. Scanning the discovered devices only sends less.
+              </Banner>
+            ) : null}
+          </>
+        )}
+      </div>
+      <label className="check">
+        <input type="checkbox" checked={form.cryptoScheduleEnabled} onChange={(event) => set("cryptoScheduleEnabled", event.target.checked)} />
+        <span>Run crypto scans on a schedule</span>
+      </label>
+      {form.cryptoScheduleEnabled ? (
+        <div className="form-grid">
+          <Field label="Crypto scan frequency">
+            <select value={form.cryptoScheduleMinutes} onChange={(event) => set("cryptoScheduleMinutes", Number(event.target.value))}>
+              {(CRYPTO_SCHEDULES.some((option) => option.value === form.cryptoScheduleMinutes)
+                ? CRYPTO_SCHEDULES
+                : [...CRYPTO_SCHEDULES, { value: form.cryptoScheduleMinutes, label: every(form.cryptoScheduleMinutes) }]
+              ).map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Crypto scan addresses">
+            <select value={form.cryptoScheduleScope} onChange={(event) => set("cryptoScheduleScope", event.target.value as CryptoScope)}>
+              <option value="devices">Discovered devices</option>
+              <option value="all">Every target address</option>
+            </select>
+          </Field>
+          <p className="muted small wide">
+            On its own schedule, apart from discovery: it waits while a discovery scan of this network runs, and never starts while another crypto scan of it is
+            queued or running. Each is in the audit log and on Crypto inventory&apos;s Crypto scans tab, with what changed since the scan before.
+          </p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** 16,645,890 → "16.6 million"; 427 → "427". */
+function compactCount(count: number): string {
+  if (count >= 1_000_000) return `${(Math.floor(count / 100_000) / 10).toLocaleString()} million`;
+  return count.toLocaleString();
 }
 
 const SCOPES: { value: CryptoScope; title: string; detail: string }[] = [
@@ -721,9 +879,16 @@ function CryptoScanDialog({ network, perSecond, onClose }: { network: Network; p
                 </div>
               </div>
               <p className="muted small">
-                Each open port that speaks TLS gets up to a few dozen more handshakes to list what it accepts, and each SSH server one more connection per
-                host key type. The rate and limits are on Settings.
+                Ports: <strong>{tierTitle(p.portTier)}</strong>, as the network&apos;s settings choose. Each open
+                port that speaks TLS gets up to a few dozen more handshakes to list what it accepts, and each SSH server one more connection per host key type. The
+                rate and limits are on Settings.
               </p>
+              {p.portTier === "all" || p.ports >= WIDE_PORTS ? (
+                <Banner kind="warn">
+                  This scan tries {p.ports.toLocaleString()} TCP ports on each address: about {compactCount(p.connections)} connections,{" "}
+                  {scanEstimate(p.connections, perSecond)} at {perSecond} a second. Intrusion detection will see a port scan, so tell your security team first.
+                </Banner>
+              ) : null}
             </>
           )}
         </div>

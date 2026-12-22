@@ -1,8 +1,11 @@
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
 import { httpFail } from "../http.js";
+import type { PortTier } from "../crypto/ports.js";
 
 export type SshMode = "off" | "fallback" | "always";
+/** What a crypto scan covers: the network's discovered devices, or every target address and its devices (#88). */
+export type CryptoScheduleScope = "devices" | "all";
 /** devices: addresses NerdPoll polls. aws: an AWS account NerdPoll reads through its API. */
 export type NetworkKind = "devices" | "aws" | "azure" | "gcp";
 
@@ -40,6 +43,14 @@ export type NetworkRow = {
   crypto_allowed: number;
   crypto_authorized_by: string;
   crypto_authorized_at: string | null;
+  /** Crypto scans (#92): the port tier, the custom ports, and the crypto scan schedule. */
+  crypto_port_tier: PortTier;
+  crypto_custom_ports: string;
+  crypto_schedule_enabled: number;
+  crypto_schedule_minutes: number;
+  crypto_schedule_scope: CryptoScheduleScope;
+  crypto_next_run_at: string | null;
+  crypto_last_run_at: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -79,6 +90,14 @@ export type NetworkInput = {
   crawlDepth: number;
   scheduleEnabled: boolean;
   scheduleMinutes: number;
+  /** The ports a crypto scan tries (#92): default, extended, custom (the default and cryptoCustomPorts), or all. */
+  cryptoPortTier: PortTier;
+  /** Ports and ranges, such as `8000-8100, 9999`, for the custom tier. */
+  cryptoCustomPorts: string;
+  /** A crypto scan on its own schedule, apart from discovery. Needs crypto scans allowed. */
+  cryptoScheduleEnabled: boolean;
+  cryptoScheduleMinutes: number;
+  cryptoScheduleScope: CryptoScheduleScope;
 };
 
 export type PublicNetwork = NetworkInput & {
@@ -91,6 +110,8 @@ export type PublicNetwork = NetworkInput & {
   cryptoAllowed: boolean;
   cryptoAuthorizedBy: string;
   cryptoAuthorizedAt: string | null;
+  cryptoNextRunAt: string | null;
+  cryptoLastRunAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -147,6 +168,13 @@ export class NetworkStore {
       cryptoAllowed: row.crypto_allowed === 1,
       cryptoAuthorizedBy: row.crypto_authorized_by,
       cryptoAuthorizedAt: row.crypto_authorized_at,
+      cryptoPortTier: row.crypto_port_tier,
+      cryptoCustomPorts: row.crypto_custom_ports,
+      cryptoScheduleEnabled: row.crypto_schedule_enabled === 1,
+      cryptoScheduleMinutes: row.crypto_schedule_minutes,
+      cryptoScheduleScope: row.crypto_schedule_scope,
+      cryptoNextRunAt: row.crypto_next_run_at,
+      cryptoLastRunAt: row.crypto_last_run_at,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -179,11 +207,20 @@ export class NetworkStore {
       input.staleAfterDays,
       input.removeAfterDays,
       input.omitStale ? 1 : 0,
+      input.cryptoPortTier,
+      input.cryptoCustomPorts,
+      input.cryptoScheduleEnabled ? 1 : 0,
+      input.cryptoScheduleMinutes,
+      input.cryptoScheduleScope,
     ];
   }
 
   private nextRun(input: NetworkInput, from = Date.now()): string | null {
     return input.scheduleEnabled ? new Date(from + input.scheduleMinutes * 60 * 1000).toISOString() : null;
+  }
+
+  private nextCryptoRun(input: NetworkInput, from = Date.now()): string | null {
+    return input.cryptoScheduleEnabled ? new Date(from + input.cryptoScheduleMinutes * 60 * 1000).toISOString() : null;
   }
 
   create(input: NetworkInput): NetworkRow {
@@ -194,10 +231,11 @@ export class NetworkStore {
     const { lastInsertRowid } = this.db.run(
       `INSERT INTO networks (name, description, site, targets, exclusions, snmp_credential_ids, ssh_credential_ids, ssh_mode, ssh_discovery,
          snmp_port, snmp_timeout_ms, snmp_retries, concurrency, crawl_neighbors, crawl_scope, crawl_depth, schedule_enabled,
-         schedule_minutes, cloud_credential_id, cloud_scope, include_instances, collect_endpoints, stale_after_days, remove_after_days, omit_stale, kind, next_run_at,
-         created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [...this.values(input), input.kind, this.nextRun(input), now, now] as never[],
+         schedule_minutes, cloud_credential_id, cloud_scope, include_instances, collect_endpoints, stale_after_days, remove_after_days, omit_stale,
+         crypto_port_tier, crypto_custom_ports, crypto_schedule_enabled, crypto_schedule_minutes, crypto_schedule_scope, kind, next_run_at,
+         crypto_next_run_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [...this.values(input), input.kind, this.nextRun(input), this.nextCryptoRun(input), now, now] as never[],
     );
     return this.byId(lastInsertRowid)!;
   }
@@ -211,13 +249,21 @@ export class NetworkStore {
     const scheduleChanged =
       existing.schedule_enabled !== (input.scheduleEnabled ? 1 : 0) || existing.schedule_minutes !== input.scheduleMinutes;
     const nextRunAt = scheduleChanged ? this.nextRun(input) : input.scheduleEnabled ? existing.next_run_at ?? this.nextRun(input) : null;
+    const cryptoChanged =
+      existing.crypto_schedule_enabled !== (input.cryptoScheduleEnabled ? 1 : 0) || existing.crypto_schedule_minutes !== input.cryptoScheduleMinutes;
+    const cryptoNextRunAt = cryptoChanged
+      ? this.nextCryptoRun(input)
+      : input.cryptoScheduleEnabled
+        ? existing.crypto_next_run_at ?? this.nextCryptoRun(input)
+        : null;
     this.db.run(
       `UPDATE networks SET name = ?, description = ?, site = ?, targets = ?, exclusions = ?, snmp_credential_ids = ?,
          ssh_credential_ids = ?, ssh_mode = ?, ssh_discovery = ?, snmp_port = ?, snmp_timeout_ms = ?, snmp_retries = ?, concurrency = ?,
          crawl_neighbors = ?, crawl_scope = ?, crawl_depth = ?, schedule_enabled = ?, schedule_minutes = ?, cloud_credential_id = ?,
          cloud_scope = ?, include_instances = ?, collect_endpoints = ?, stale_after_days = ?, remove_after_days = ?, omit_stale = ?,
-         next_run_at = ?, updated_at = ? WHERE id = ?`,
-      [...this.values(input), nextRunAt, nowIso(), id] as never[],
+         crypto_port_tier = ?, crypto_custom_ports = ?, crypto_schedule_enabled = ?, crypto_schedule_minutes = ?, crypto_schedule_scope = ?,
+         next_run_at = ?, crypto_next_run_at = ?, updated_at = ? WHERE id = ?`,
+      [...this.values(input), nextRunAt, cryptoNextRunAt, nowIso(), id] as never[],
     );
     return this.byId(id)!;
   }
@@ -227,7 +273,13 @@ export class NetworkStore {
     const row = this.byId(id) ?? httpFail("not_found", "Network not found.");
     if ((row.crypto_allowed === 1) === allowed) return false;
     if (allowed) this.db.run("UPDATE networks SET crypto_allowed = 1, crypto_authorized_by = ?, crypto_authorized_at = ? WHERE id = ?", [by, nowIso(), id]);
-    else this.db.run("UPDATE networks SET crypto_allowed = 0, crypto_authorized_by = '', crypto_authorized_at = NULL WHERE id = ?", [id]);
+    // Revoking also stops the crypto scan schedule: nothing may scan the network until an administrator allows it again.
+    else {
+      this.db.run(
+        "UPDATE networks SET crypto_allowed = 0, crypto_authorized_by = '', crypto_authorized_at = NULL, crypto_schedule_enabled = 0, crypto_next_run_at = NULL WHERE id = ?",
+        [id],
+      );
+    }
     return true;
   }
 
@@ -240,6 +292,23 @@ export class NetworkStore {
   /** Networks whose schedule is due. */
   due(now = nowIso()): NetworkRow[] {
     return this.db.all<NetworkRow>("SELECT * FROM networks WHERE schedule_enabled = 1 AND next_run_at IS NOT NULL AND next_run_at <= ?", [now]);
+  }
+
+  /** Networks of devices whose crypto scan schedule is due, crypto scans allowed (#92). */
+  cryptoDue(now = nowIso()): NetworkRow[] {
+    return this.db.all<NetworkRow>(
+      `SELECT * FROM networks WHERE kind = 'devices' AND crypto_allowed = 1 AND crypto_schedule_enabled = 1
+         AND crypto_next_run_at IS NOT NULL AND crypto_next_run_at <= ?`,
+      [now],
+    );
+  }
+
+  /** A crypto scan of the network started (or was due and one was running): the next is one interval on. */
+  markCryptoRun(id: number, startedAt: string): void {
+    const row = this.byId(id);
+    if (!row) return;
+    const next = row.crypto_schedule_enabled ? new Date(Date.parse(startedAt) + row.crypto_schedule_minutes * 60 * 1000).toISOString() : null;
+    this.db.run("UPDATE networks SET crypto_last_run_at = ?, crypto_next_run_at = ? WHERE id = ?", [startedAt, next, id]);
   }
 
   markRun(id: number, startedAt: string): void {

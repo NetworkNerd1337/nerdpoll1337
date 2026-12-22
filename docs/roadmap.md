@@ -35,6 +35,7 @@ Built and documented:
 - GCP projects: VPC networks, subnets, peering, Cloud Routers and their BGP sessions, HA and Classic VPN, VLAN attachments, forwarding rules, and VM instances, read with the Compute Engine API and a read-only custom role.
 - A crypto inventory of the TLS each address offers: versions, cipher suites, key exchange groups with post-quantum ones marked, ALPN, and certificate chains, from crypto scans an administrator allows per network. See [Crypto inventory](crypto.md).
 - SSH in the crypto inventory: each SSH server's key exchange (post-quantum marked), host key, cipher, and MAC algorithms, the legacy ones among them, and its host keys checked against the key discovery pinned; and the crypto discovery already knows: SNMP protection, pinned SSH keys, and cloud VPN IKE versions. See [SSH](crypto.md#ssh).
+- Crypto scans of the ports you choose (the default list, an extended list, your own ports and ranges, or all of them, with an estimate first) and on a schedule of their own, each listing what changed since the one before.
 
 ## Next: the plans after the cloud collectors
 
@@ -89,7 +90,7 @@ Plan [#87](https://github.com/NetworkNerd1337/nerdpoll1337/issues/87): find the 
 2. **SSH algorithms and known crypto** (built, #89): each SSH server's key exchange, host key, cipher, and MAC algorithms, and its host keys, and the crypto NerdPoll already knows from discovery.
 3. **STARTTLS** (built, #90): TLS after STARTTLS on SMTP, IMAP, POP3, FTP, XMPP, LDAP, and PostgreSQL, and Remote Desktop's TLS, and which of those services are left in plain text.
 4. **Findings and exports** (built, #91): graded findings and post-quantum readiness, a hand-written ClientHello for SSL 3.0 and legacy suites, a CycloneDX 1.6 CBOM, CSV exports, a webhook for expiring certificates, and crypto metrics.
-5. **Port tiers and schedules** (#92): common, extended, and custom port sets, an estimate before a scan, and scheduled crypto scans.
+5. **Port tiers and schedules** (built, #92): the default, extended, and custom port lists and all ports, an estimate before a wide scan is saved or started, scheduled crypto scans apart from discovery, and what changed since the scan before. See [Choose the ports](crypto.md#choose-the-ports).
 6. **IKEv2 and DTLS** (#93): IPsec and DTLS over UDP.
 
 ## Future ideas (not committed)

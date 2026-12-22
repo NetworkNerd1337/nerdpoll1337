@@ -10,10 +10,11 @@ import { projectErrors } from "./cloud/gcp/projects.js";
 import { addressListErrors, parseTargets } from "./discovery/targets.js";
 import { storedSwitchport } from "./discovery/vlans.js";
 import { CHANGE_KINDS, type ChangeKind } from "./devices/changes.js";
-import { CryptoScanError } from "./crypto/service.js";
+import { parseCustomPorts, portCount, PORT_TIERS, tierLabel, type PortTier } from "./crypto/ports.js";
+import { countCryptoAddresses, CryptoScanError, MAX_CRYPTO_HOSTS } from "./crypto/service.js";
 import type { ChangeFilter } from "./changes/store.js";
 import { httpFail, parseWith, route } from "./http.js";
-import type { NetworkInput } from "./networks/store.js";
+import type { NetworkInput, NetworkRow } from "./networks/store.js";
 import { SettingsSchema } from "./settings/store.js";
 
 const IdParam = z.coerce.number().int().positive();
@@ -54,11 +55,38 @@ const NetworkBody = z
     scheduleMinutes: z.number().int().min(15).max(43200).default(1440),
     /** Crypto scans (#88): true confirms an administrator is authorized to scan the network. Left out: unchanged. */
     cryptoAllowed: z.boolean().optional(),
+    /**
+     * The ports a crypto scan tries (#92), and the custom tier's own ports; a crypto scan on its own schedule, at
+     * least hourly, at most every 30 days. Each left out: as it is (a new network: the default), so a script written
+     * before #92 does not turn a schedule off.
+     */
+    cryptoPortTier: z.enum(PORT_TIERS as [PortTier, ...PortTier[]]).optional(),
+    cryptoCustomPorts: z.string().trim().max(2000).optional(),
+    cryptoScheduleEnabled: z.boolean().optional(),
+    cryptoScheduleMinutes: z.number().int().min(60).max(43200).optional(),
+    cryptoScheduleScope: z.enum(["devices", "all"]).optional(),
   })
   .strict();
 
 const CryptoScanBody = z.object({ scope: z.enum(["all", "devices"]).default("all") }).strict();
-const CryptoPlanQuery = z.object({ scope: z.enum(["all", "devices"]).default("all") }).strict();
+/** The estimate on the network form, before the network is saved (#92). */
+const CryptoEstimateBody = z
+  .object({
+    targets: z.string().max(20000),
+    exclusions: z.string().max(20000).default(""),
+    portTier: z.enum(PORT_TIERS as [PortTier, ...PortTier[]]),
+    customPorts: z.string().trim().max(2000).default(""),
+  })
+  .strict();
+
+/** The plan of a crypto scan; a tier and custom ports, to count a choice not yet saved (#92). */
+const CryptoPlanQuery = z
+  .object({
+    scope: z.enum(["all", "devices"]).default("all"),
+    portTier: z.enum(PORT_TIERS as [PortTier, ...PortTier[]]).optional(),
+    customPorts: z.string().trim().max(2000).optional(),
+  })
+  .strict();
 
 /** Record a change to Allow crypto scans in the audit log. */
 function auditCrypto(ctx: AppContext, req: Request, networkId: number, name: string, allowed: boolean | undefined): void {
@@ -70,10 +98,31 @@ function auditCrypto(ctx: AppContext, req: Request, networkId: number, name: str
   }
 }
 
-function validateNetwork(ctx: AppContext, body: z.infer<typeof NetworkBody>): NetworkInput {
+/** The network's crypto settings (#92): each one the body leaves out, as it is, or the default for a new network. Revoking crypto scans turns the schedule off. */
+function cryptoSettings(sent: z.infer<typeof NetworkBody>, existing?: NetworkRow) {
+  return {
+    ...sent,
+    cryptoPortTier: sent.cryptoPortTier ?? existing?.crypto_port_tier ?? "default",
+    cryptoCustomPorts: sent.cryptoCustomPorts ?? existing?.crypto_custom_ports ?? "",
+    cryptoScheduleEnabled: sent.cryptoScheduleEnabled ?? (sent.cryptoAllowed === false ? false : existing?.crypto_schedule_enabled === 1),
+    cryptoScheduleMinutes: sent.cryptoScheduleMinutes ?? existing?.crypto_schedule_minutes ?? 10080,
+    cryptoScheduleScope: sent.cryptoScheduleScope ?? existing?.crypto_schedule_scope ?? "devices",
+  };
+}
+
+function validateNetwork(ctx: AppContext, sent: z.infer<typeof NetworkBody>, existing?: NetworkRow): NetworkInput {
+  const body = cryptoSettings(sent, existing);
   validateAgeing(body);
   if (body.cryptoAllowed && body.kind !== "devices") httpFail("invalid", "cryptoAllowed: A crypto scan reads addresses. A cloud network has none to scan.");
-  if (body.kind !== "devices") return validateCloudNetwork(ctx, body);
+  if (body.kind !== "devices") {
+    if (body.cryptoScheduleEnabled) httpFail("invalid", "cryptoScheduleEnabled: A cloud network has no addresses a crypto scan reads.");
+    return { ...validateCloudNetwork(ctx, body), cryptoPortTier: "default", cryptoCustomPorts: "", cryptoScheduleEnabled: false };
+  }
+  validateCryptoPorts(body);
+  const allowed = body.cryptoAllowed ?? existing?.crypto_allowed === 1;
+  if (body.cryptoScheduleEnabled && !allowed) {
+    httpFail("invalid", "cryptoScheduleEnabled: Allow crypto scans of the network first. A scheduled crypto scan needs the same authorization as one started by hand.");
+  }
   if (!body.targets.trim()) httpFail("invalid", "targets: Enter at least one target.");
   if (body.cloudCredentialId !== null) httpFail("invalid", "cloudCredentialId: A network of devices uses SNMP and SSH credentials, not a cloud credential.");
   const targets = parseTargets(body.targets);
@@ -103,6 +152,14 @@ function validateNetwork(ctx: AppContext, body: z.infer<typeof NetworkBody>): Ne
   return { ...body, cloudScope: "", includeInstances: false };
 }
 
+/** The custom tier needs its ports, each from 1 to 65535, at most MAX_CUSTOM_PORTS of them (#92). Other tiers keep the text unchecked but unused. */
+function validateCryptoPorts(body: ReturnType<typeof cryptoSettings>): void {
+  if (body.cryptoPortTier !== "custom" && !body.cryptoCustomPorts) return;
+  const { ports, errors } = parseCustomPorts(body.cryptoCustomPorts);
+  if (errors.length > 0) httpFail("invalid", `cryptoCustomPorts: ${errors.join(" ")}`, { lines: errors });
+  if (body.cryptoPortTier === "custom" && ports.length === 0) httpFail("invalid", "cryptoCustomPorts: Add the ports or ranges to scan, such as 8000-8100, 9999.");
+}
+
 /**
  * Stale and removal timers (#40), for every kind of network. A device goes
  * stale before it is removed, so a removal timer must be longer.
@@ -119,7 +176,7 @@ function validateAgeing(body: z.infer<typeof NetworkBody>): void {
  * regions; Azure subscriptions, where none means every one the credential
  * can read; GCP projects). The device fields do not apply and are stored empty.
  */
-function validateCloudNetwork(ctx: AppContext, body: z.infer<typeof NetworkBody>): NetworkInput {
+function validateCloudNetwork(ctx: AppContext, body: ReturnType<typeof cryptoSettings>): NetworkInput {
   const credential = body.cloudCredentialId === null ? undefined : ctx.credentials.byId(body.cloudCredentialId);
   const provider = { aws: "an AWS", azure: "an Azure", gcp: "a GCP" }[body.kind as "aws" | "azure" | "gcp"];
   if (credential?.kind !== body.kind) httpFail("invalid", `cloudCredentialId: Choose ${provider} credential.`);
@@ -222,7 +279,7 @@ export function networkRoutes(ctx: AppContext): Router {
     route((req, res) => {
       const id = parseWith(IdParam, req.params.id);
       const body = parseWith(NetworkBody, req.body);
-      const input = validateNetwork(ctx, body);
+      const input = validateNetwork(ctx, body, ctx.networks.byId(id));
       ctx.networks.update(id, input);
       // Turning endpoint collection off deletes what it collected: the MAC and IP addresses of hosts.
       const purged = input.collectEndpoints ? 0 : ctx.devices.purgeEndpoints(id);
@@ -264,18 +321,56 @@ export function networkRoutes(ctx: AppContext): Router {
     }),
   );
 
+  /**
+   * What a crypto scan of every target address would send, for targets and a port tier not yet saved (#92): the
+   * network form shows it before All ports or a large custom range is saved.
+   */
+  router.post(
+    "/crypto-estimate",
+    requireAdmin,
+    route((req, res) => {
+      const body = parseWith(CryptoEstimateBody, req.body);
+      const perSecond = ctx.settings.get().cryptoConnectionsPerSecond;
+      const empty = { addresses: 0, ports: 0, connections: 0, perSecond, seconds: 0, tooMany: false };
+      const exclusionErrors = addressListErrors(body.exclusions);
+      const custom = body.portTier === "custom" ? parseCustomPorts(body.customPorts) : { ports: [0], errors: [] };
+      const counted = exclusionErrors.length > 0 ? { addresses: 0, errors: exclusionErrors } : countCryptoAddresses(body.targets, body.exclusions);
+      const error = [...counted.errors, ...custom.errors].join(" ") || (custom.ports.length === 0 ? "Add the ports or ranges to scan." : "");
+      if (error) {
+        res.json({ ...empty, error });
+        return;
+      }
+      const ports = portCount(body.portTier, body.customPorts);
+      const addresses = Math.min(counted.addresses, MAX_CRYPTO_HOSTS);
+      const connections = addresses * ports;
+      res.json({ addresses, ports, connections, perSecond, seconds: Math.ceil(connections / perSecond), tooMany: counted.addresses > MAX_CRYPTO_HOSTS, error: "" });
+    }),
+  );
+
   /** What a crypto scan of the network would scan, or why it cannot run (#88). */
   router.get(
     "/:id/crypto-plan",
     route((req, res) => {
       const network = ctx.networks.byId(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "Network not found.");
-      const { scope } = parseWith(CryptoPlanQuery, req.query);
+      const query = parseWith(CryptoPlanQuery, req.query);
+      const { scope } = query;
+      const portTier = query.portTier ?? network.crypto_port_tier;
+      const customPorts = query.customPorts ?? network.crypto_custom_ports;
+      const perSecond = ctx.settings.get().cryptoConnectionsPerSecond;
+      if (portTier === "custom") {
+        const { ports, errors } = parseCustomPorts(customPorts);
+        if (errors.length > 0 || ports.length === 0) {
+          res.json({ scope, portTier, addresses: 0, devices: 0, ports: 0, connections: 0, perSecond, seconds: 0, error: errors.join(" ") || "Add the ports or ranges to scan." });
+          return;
+        }
+      }
       try {
-        const plan = ctx.cryptoScans.plan(network, scope);
-        res.json({ scope, ...plan, connections: plan.addresses * plan.ports, error: "" });
+        const plan = ctx.cryptoScans.plan(network, scope, { tier: portTier, custom: customPorts });
+        const connections = plan.addresses * plan.ports;
+        res.json({ scope, portTier, ...plan, connections, perSecond, seconds: Math.ceil(connections / perSecond), error: "" });
       } catch (error) {
         if (!(error instanceof CryptoScanError)) throw error;
-        res.json({ scope, addresses: 0, devices: 0, ports: 0, connections: 0, error: error.message });
+        res.json({ scope, portTier, addresses: 0, devices: 0, ports: 0, connections: 0, perSecond, seconds: 0, error: error.message });
       }
     }),
   );
@@ -293,7 +388,9 @@ export function networkRoutes(ctx: AppContext): Router {
         if (error instanceof CryptoScanError) httpFail("invalid", error.message);
         throw error;
       }
-      if (!result.alreadyRunning) ctx.audit.record(req, "crypto.scan_start", network.name, `crypto scan ${result.scan.id}, ${scope === "devices" ? "discovered devices" : "every address"}`);
+      const tier = network.crypto_port_tier;
+      const ports = tier === "default" ? "" : `, ${tierLabel(tier).toLowerCase()}${tier === "all" ? "" : " ports"}`;
+      if (!result.alreadyRunning) ctx.audit.record(req, "crypto.scan_start", network.name, `crypto scan ${result.scan.id}, ${scope === "devices" ? "discovered devices" : "every address"}${ports}`);
       res.status(result.alreadyRunning ? 200 : 202).json({ scan: ctx.crypto.scanToPublic(result.scan), alreadyRunning: result.alreadyRunning });
     }),
   );

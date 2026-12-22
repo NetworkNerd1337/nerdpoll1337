@@ -6,6 +6,7 @@ import { X509Certificate } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import ssh2 from "ssh2";
 import { ConnectionPacer, eachLimited, WAKE_MS } from "../src/crypto/limiter.js";
 import { CRYPTO_PORTS, portService } from "../src/crypto/ports.js";
 import { classifyTlsError, redirectCryptoProbe } from "../src/crypto/probe.js";
@@ -14,7 +15,7 @@ import { snmpKnown } from "../src/crypto/known.js";
 import { describeHostKey, hostKeyFingerprint, hostKeyReads, inventorySsh, isKexMarker, isPostQuantumKex, legacySshAlgorithms, parseKexinit, readHello, softwareOf } from "../src/crypto/ssh.js";
 import { certificateNames, describeCertificate, inventoryTls, isPostQuantumGroup, parseSans } from "../src/crypto/tls.js";
 import { makeCertificate } from "./certs.js";
-import { kexinitPayload, sshPacket, startCryptoLab, type CryptoLab } from "./cryptoLab.js";
+import { ed25519HostKey, kexinitPayload, sshPacket, startCryptoLab, type CryptoLab } from "./cryptoLab.js";
 import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, userAgent, type TestApp } from "./helpers.js";
 
 const COMMUNITY = "placeholder-community";
@@ -341,13 +342,19 @@ describe("crypto scan pacing and ports", () => {
     expect(most).toBe(3);
   });
 
+  it("makes lab SSH host keys ssh2 reads every time", () => {
+    // ssh2 makes about one Ed25519 key in 250 that it cannot read; 2,000 without the retry fail almost surely.
+    for (let index = 0; index < 2000; index += 1) expect(ssh2.utils.parseKey(ed25519HostKey())).not.toBeInstanceOf(Error);
+  });
+
   it("lists each port once, in order, and docs/crypto.md lists the same ports", () => {
     const ports = CRYPTO_PORTS.map((entry) => entry.port);
     expect(new Set(ports).size).toBe(ports.length);
     expect([...ports].sort((a, b) => a - b)).toEqual(ports);
     expect(ports).toEqual(expect.arrayContaining([22, 443, 636, 993, 8443, 3389, 6443, 8883]));
     const doc = readFileSync(join(import.meta.dirname, "..", "..", "docs", "crypto.md"), "utf8");
-    const section = doc.slice(doc.indexOf("## Ports"), doc.indexOf("\n## ", doc.indexOf("## Ports") + 5));
+    // The default list; the extended list is under its own heading (#92, cryptoPorts.test.ts).
+    const section = doc.slice(doc.indexOf("### Default ports"), doc.indexOf("### Extended ports"));
     const documented = [...section.matchAll(/^\| (\d+) \| ([^|]+) \|/gm)].map((match) => ({ port: Number(match[1]), service: match[2]!.trim() }));
     expect(documented).toEqual(CRYPTO_PORTS);
     expect(portService(443)).toBe("HTTPS");
@@ -404,7 +411,17 @@ describe("crypto scans", () => {
     expect(audit).toEqual([{ action: "network.crypto_authorize", target: "HQ" }]);
 
     const plan = await admin.get(`/api/networks/${networkId}/crypto-plan?scope=devices`);
-    expect(plan.body).toEqual({ scope: "devices", addresses: 2, devices: 2, ports: CRYPTO_PORTS.length, connections: 2 * CRYPTO_PORTS.length, error: "" });
+    expect(plan.body).toEqual({
+      scope: "devices",
+      portTier: "default",
+      addresses: 2,
+      devices: 2,
+      ports: CRYPTO_PORTS.length,
+      connections: 2 * CRYPTO_PORTS.length,
+      perSecond: 500,
+      seconds: 1,
+      error: "",
+    });
     // Every target address: 30 in the /27, 192.0.2.250, and fw1, which is also a device.
     expect((await admin.get(`/api/networks/${networkId}/crypto-plan?scope=all`)).body.addresses).toBe(32);
 

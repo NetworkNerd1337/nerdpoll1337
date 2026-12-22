@@ -3,15 +3,22 @@ import { nowIso } from "../db/database.js";
 import { softwareOf, type SshAlgorithms, type SshHostKeyFound } from "./ssh.js";
 import { STARTTLS_LABELS, type StartTlsProtocol } from "./starttls.js";
 import type { CertificateFacts, TlsGroupFound, TlsSuiteFound } from "./tls.js";
+import type { PortTier } from "./ports.js";
 
 export type CryptoScanStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
 export type CryptoScope = "all" | "devices";
+/** manual: an administrator started it. schedule: the network's crypto scan schedule did (#92). */
+export type CryptoScanTrigger = "manual" | "schedule";
+export type CryptoChangeKind = "new" | "gone" | "certificate";
+
+/** One thing a crypto scan found changed since the scan before it (#92). */
+export type CryptoScanChange = { kind: CryptoChangeKind; address: string; port: number; service: string; detail: string };
 
 export type CryptoScanRow = {
   id: number;
   network_id: number;
   scope: CryptoScope;
-  trigger: "manual";
+  trigger: CryptoScanTrigger;
   requested_by: string;
   status: CryptoScanStatus;
   hosts_total: number;
@@ -23,6 +30,11 @@ export type CryptoScanRow = {
   ssh_endpoints: number;
   starttls_endpoints: number;
   certificates: number;
+  port_tier: PortTier;
+  compared: number;
+  endpoints_new: number;
+  endpoints_gone: number;
+  certificates_changed: number;
   error: string;
   log: string;
   created_at: string;
@@ -35,7 +47,7 @@ export type PublicCryptoScan = {
   networkId: number;
   networkName: string;
   scope: CryptoScope;
-  trigger: "manual";
+  trigger: CryptoScanTrigger;
   requestedBy: string;
   status: CryptoScanStatus;
   hostsTotal: number;
@@ -48,6 +60,10 @@ export type PublicCryptoScan = {
   /** Ports where a service upgrades plain text to TLS, whether it did or not. */
   starttlsEndpoints: number;
   certificates: number;
+  /** The port tier it tried (#92). */
+  portTier: PortTier;
+  /** What changed since the scan before; null for a network's first scan, which has nothing to compare with. */
+  changes: { endpointsNew: number; endpointsGone: number; certificatesChanged: number } | null;
   error: string;
   createdAt: string;
   startedAt: string | null;
@@ -334,10 +350,10 @@ export class CryptoStore {
 
   // --- scans -----------------------------------------------------------------
 
-  createScan(networkId: number, scope: CryptoScope, requestedBy: string): CryptoScanRow {
+  createScan(networkId: number, scope: CryptoScope, requestedBy: string, trigger: CryptoScanTrigger = "manual", portTier: PortTier = "default"): CryptoScanRow {
     const { lastInsertRowid } = this.db.run(
-      "INSERT INTO crypto_scans (network_id, scope, trigger, requested_by, status, created_at) VALUES (?, ?, 'manual', ?, 'queued', ?)",
-      [networkId, scope, requestedBy, nowIso()],
+      "INSERT INTO crypto_scans (network_id, scope, trigger, requested_by, status, port_tier, created_at) VALUES (?, ?, ?, ?, 'queued', ?, ?)",
+      [networkId, scope, trigger, requestedBy, portTier, nowIso()],
     );
     return this.scan(lastInsertRowid)!;
   }
@@ -371,6 +387,8 @@ export class CryptoStore {
       sshEndpoints: row.ssh_endpoints,
       starttlsEndpoints: row.starttls_endpoints ?? 0,
       certificates: row.certificates,
+      portTier: row.port_tier ?? "default",
+      changes: row.compared ? { endpointsNew: row.endpoints_new, endpointsGone: row.endpoints_gone, certificatesChanged: row.certificates_changed } : null,
       error: row.error,
       createdAt: row.created_at,
       startedAt: row.started_at,
@@ -416,6 +434,37 @@ export class CryptoStore {
     let log = row.log + lines.map((line) => `${new Date().toISOString().slice(11, 19)} ${line}\n`).join("");
     if (log.length > MAX_LOG) log = `[earlier lines trimmed]\n${log.slice(log.length - MAX_LOG)}`;
     this.db.run("UPDATE crypto_scans SET log = ? WHERE id = ?", [log, id]);
+  }
+
+  /** Whether an earlier crypto scan of the network finished, so this one has something to compare with. */
+  hasEarlierScan(networkId: number, scanId: number): boolean {
+    return !!this.db.get("SELECT 1 AS one FROM crypto_scans WHERE network_id = ? AND id < ? AND status IN ('completed', 'cancelled') LIMIT 1", [networkId, scanId]);
+  }
+
+  addChange(scanId: number, change: CryptoScanChange): void {
+    this.db.run("INSERT INTO crypto_scan_changes (scan_id, kind, address, port, service, detail) VALUES (?, ?, ?, ?, ?, ?)", [
+      scanId,
+      change.kind,
+      change.address,
+      change.port,
+      change.service,
+      change.detail.slice(0, 300),
+    ]);
+  }
+
+  changeCounts(scanId: number, compared: boolean, counts: { endpointsNew: number; endpointsGone: number; certificatesChanged: number }): void {
+    this.db.run("UPDATE crypto_scans SET compared = ?, endpoints_new = ?, endpoints_gone = ?, certificates_changed = ? WHERE id = ?", [
+      compared ? 1 : 0,
+      counts.endpointsNew,
+      counts.endpointsGone,
+      counts.certificatesChanged,
+      scanId,
+    ]);
+  }
+
+  /** What a crypto scan found changed, in the order it found them: new endpoints, endpoints gone, and certificates changed. */
+  scanChanges(scanId: number): CryptoScanChange[] {
+    return this.db.all<CryptoScanChange>("SELECT kind, address, port, service, detail FROM crypto_scan_changes WHERE scan_id = ? ORDER BY id", [scanId]);
   }
 
   finishScan(id: number, status: Exclude<CryptoScanStatus, "queued" | "running">, error = ""): void {
@@ -569,13 +618,31 @@ export class CryptoStore {
     });
   }
 
-  /** After a host is scanned in full: what an earlier scan found there and this one did not is gone. */
-  forgetMissing(networkId: number, address: string, scanId: number): number {
-    return this.db.run("DELETE FROM crypto_endpoints WHERE network_id = ? AND address = ? AND (last_scan_id IS NULL OR last_scan_id <> ?)", [
-      networkId,
-      address,
-      scanId,
-    ]).changes;
+  /** The endpoint at a place before this scan records it, with the certificate it sent; undefined when there was none. */
+  endpointLeaf(networkId: number, address: string, port: number): { fingerprint: string | null; subjectCn: string; notAfter: string } | undefined {
+    const row = this.db.get<{ fingerprint: string | null; subject_cn: string | null; not_after: string | null }>(
+      `SELECT c.fingerprint, c.subject_cn, c.not_after FROM crypto_endpoints e
+         LEFT JOIN crypto_endpoint_certificates ec ON ec.endpoint_id = e.id AND ec.position = 0
+         LEFT JOIN crypto_certificates c ON c.id = ec.certificate_id
+       WHERE e.network_id = ? AND e.address = ? AND e.port = ?`,
+      [networkId, address, port],
+    );
+    return row ? { fingerprint: row.fingerprint, subjectCn: row.subject_cn ?? "", notAfter: row.not_after ?? "" } : undefined;
+  }
+
+  /**
+   * After a host is scanned in full: what an earlier scan found on a port this one tried, and this one did not,
+   * is gone. `tried` is the ports it tried, or null for all of them. Returns what went, and what it was.
+   */
+  forgetMissing(networkId: number, address: string, scanId: number, tried: number[] | null = null): { address: string; port: number; service: string; what: string }[] {
+    const where = `network_id = ? AND address = ? AND (last_scan_id IS NULL OR last_scan_id <> ?)${tried ? " AND port IN (SELECT value FROM json_each(?))" : ""}`;
+    const params = tried ? [networkId, address, scanId, JSON.stringify(tried)] : [networkId, address, scanId];
+    const gone = this.db.all<{ address: string; port: number; service: string; tls: number; ssh: number }>(
+      `SELECT address, port, service, tls, ssh FROM crypto_endpoints WHERE ${where} ORDER BY port`,
+      params,
+    );
+    if (gone.length > 0) this.db.run(`DELETE FROM crypto_endpoints WHERE ${where}`, params);
+    return gone.map((row) => ({ address: row.address, port: row.port, service: row.service, what: row.ssh ? "was SSH" : row.tls ? "was TLS" : "was open" }));
   }
 
   /** Certificates no endpoint sends any more, and host keys no endpoint presents any more. */
@@ -703,7 +770,7 @@ export class CryptoStore {
       COALESCE(NULLIF(d.sys_name, ''), NULLIF(d.hostname, ''), d.management_ip) AS device_name, d.ssh_host_key AS device_host_key
     FROM crypto_endpoints e
     LEFT JOIN networks n ON n.id = e.network_id
-    LEFT JOIN devices d ON d.management_ip = e.address
+    LEFT JOIN devices d ON d.management_ip = e.address AND d.network_id = e.network_id
     LEFT JOIN crypto_endpoint_certificates leaf ON leaf.endpoint_id = e.id AND leaf.position = 0
     LEFT JOIN crypto_certificates c ON c.id = leaf.certificate_id`;
 

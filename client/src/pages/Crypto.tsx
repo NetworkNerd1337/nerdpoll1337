@@ -4,10 +4,10 @@ import { FindingsOverview, FindingsPanel, Readiness } from "../components/Crypto
 import { CertificateCell, CsvLink, EndpointDetail, HostKeysCell, NegotiatedCell, SshCell, StartTlsPill, VersionChips, withoutPaging } from "../components/CryptoBits";
 import { Banner, ConfirmButton, Empty, Modal, PageHead, Pager, StatusPill, When } from "../components/ui";
 import { errorText, get, post, query } from "../lib/api";
-import { expiryText, expiryTone, keyText, keyTone, pillClass, place, sanText, signatureText, signatureTone, ALL_VERSIONS, versionLabel } from "../lib/crypto";
+import { expiryText, expiryTone, keyText, keyTone, pillClass, place, sanText, signatureText, signatureTone, tierTitle, ALL_VERSIONS, versionLabel } from "../lib/crypto";
 import { dateTime } from "../lib/format";
 import { useSession } from "../lib/session";
-import type { CryptoCertificate, CryptoEndpoint, CryptoScan, CryptoSummary, KnownCrypto, Network, Paged } from "../lib/types";
+import type { CryptoCertificate, CryptoEndpoint, CryptoScan, CryptoScanChange, CryptoSummary, KnownCrypto, Network, Paged } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 type Tab = "findings" | "endpoints" | "ssh" | "certificates" | "known" | "scans";
@@ -923,6 +923,7 @@ function ScansPanel({ params, update, onChanged }: PanelProps & { onChanged: () 
                 <th>TLS</th>
                 <th>SSH</th>
                 <th>Certificates</th>
+                <th>Changes</th>
                 <th>Started</th>
                 <th />
               </tr>
@@ -933,7 +934,8 @@ function ScansPanel({ params, update, onChanged }: PanelProps & { onChanged: () 
                   <td>
                     <strong>{scan.networkName}</strong>
                     <div className="muted small">
-                      Crypto scan {scan.id} · {scan.scope === "devices" ? "discovered devices" : "every target address"}
+                      Crypto scan {scan.id} · {scan.scope === "devices" ? "discovered devices" : "every target address"} · {tierTitle(scan.portTier).toLowerCase()}
+                      {scan.portTier === "all" ? "" : " ports"}
                     </div>
                   </td>
                   <td>
@@ -947,9 +949,12 @@ function ScansPanel({ params, update, onChanged }: PanelProps & { onChanged: () 
                   <td>{scan.tlsEndpoints}</td>
                   <td>{scan.sshEndpoints}</td>
                   <td>{scan.certificates}</td>
+                  <td>
+                    <ChangeSummary scan={scan} />
+                  </td>
                   <td className="small">
                     <When at={scan.startedAt ?? scan.createdAt} />
-                    <div className="muted">{scan.requestedBy}</div>
+                    <div className="muted">{scan.trigger === "schedule" ? <span className="pill pill-accent">Scheduled</span> : scan.requestedBy}</div>
                   </td>
                   <td className="actions">
                     <button type="button" className="btn btn-small" onClick={() => update({ scan: String(scan.id), page: String(page) })}>
@@ -976,11 +981,30 @@ function ScansPanel({ params, update, onChanged }: PanelProps & { onChanged: () 
   );
 }
 
+/** What changed since the scan before (#92): new endpoints, endpoints gone, and certificates changed; or that a first scan has nothing to compare with. */
+function ChangeSummary({ scan }: { scan: CryptoScan }) {
+  const changes = scan.changes;
+  if (!changes) return <span className="muted small">{scan.status === "completed" || scan.status === "cancelled" ? "First scan" : "—"}</span>;
+  const parts = [
+    changes.endpointsNew ? <span key="new" className="change-new">{changes.endpointsNew} new</span> : null,
+    changes.endpointsGone ? <span key="gone" className="change-gone">{changes.endpointsGone} gone</span> : null,
+    changes.certificatesChanged ? (
+      <span key="certificate" className="change-certificate">
+        {changes.certificatesChanged} certificate{changes.certificatesChanged === 1 ? "" : "s"}
+      </span>
+    ) : null,
+  ].filter(Boolean);
+  if (parts.length === 0) return <span className="muted small">No change</span>;
+  return <span className="crypto-change-summary small">{parts}</span>;
+}
+
+const CHANGE_LABEL: Record<CryptoScanChange["kind"], string> = { new: "New", gone: "Gone", certificate: "Certificate changed" };
+
 function ScanLog({ scanId, onClose }: { scanId: number; onClose: () => void }) {
   const [poll, setPoll] = useState(true);
   const { data, error } = useLoad(
     async () => {
-      const result = await get<{ scan: CryptoScan; log: string }>(`/crypto/scans/${scanId}`);
+      const result = await get<{ scan: CryptoScan; log: string; changes: CryptoScanChange[] }>(`/crypto/scans/${scanId}`);
       if (result.scan.status !== "running" && result.scan.status !== "queued") setPoll(false);
       return result;
     },
@@ -1004,9 +1028,46 @@ function ScanLog({ scanId, onClose }: { scanId: number; onClose: () => void }) {
           </div>
           {scan.error ? <Banner kind={scan.status === "cancelled" ? "warn" : "error"}>{scan.error}</Banner> : null}
           <p className="muted small">
-            {scan.scope === "devices" ? "Discovered devices" : "Every target address"} · {scan.portsPerHost} ports each · started by {scan.requestedBy}{" "}
+            {scan.scope === "devices" ? "Discovered devices" : "Every target address"} · {tierTitle(scan.portTier)}
+            {scan.portTier === "all" ? "" : " ports"}, {scan.portsPerHost.toLocaleString()} each · {scan.trigger === "schedule" ? "started on its schedule" : `started by ${scan.requestedBy}`}{" "}
             {scan.startedAt ? <>on {dateTime(scan.startedAt)}</> : null}
           </p>
+          <section className="crypto-changes" aria-label="What changed">
+            <h3>What changed since the scan before</h3>
+            {!scan.changes ? (
+              <p className="muted small">The network&apos;s first crypto scan: nothing to compare with yet.</p>
+            ) : (data?.changes ?? []).length === 0 ? (
+              <p className="muted small">{scan.status === "running" || scan.status === "queued" ? "Nothing yet." : "Nothing changed."}</p>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Change</th>
+                      <th>Endpoint</th>
+                      <th>Service</th>
+                      <th>What</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(data?.changes ?? []).map((change, index) => (
+                      <tr key={`${change.kind}-${change.address}-${change.port}-${index}`}>
+                        <td>
+                          <span className={`pill change-pill change-pill-${change.kind}`}>{CHANGE_LABEL[change.kind]}</span>
+                        </td>
+                        <td className="mono small">{change.address.includes(":") ? `[${change.address}]:${change.port}` : `${change.address}:${change.port}`}</td>
+                        <td className="small">{change.service}</td>
+                        <td className="small">{change.detail}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {scan.changes && (data?.changes ?? []).length < scan.changes.endpointsNew + scan.changes.endpointsGone + scan.changes.certificatesChanged ? (
+              <p className="muted small">The first 500 are listed; the counts above take in every change.</p>
+            ) : null}
+          </section>
           <pre className="log crypto-log" aria-label="Crypto scan log">
             {lines.length ? lines.join("\n") : "No lines yet."}
           </pre>

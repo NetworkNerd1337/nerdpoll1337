@@ -80,7 +80,7 @@ test("K28 an administrator allows crypto scans of a network after confirming the
 
   let dialog = await editNetwork(page, "HQ devices");
   const fieldset = dialog.locator("fieldset", { has: page.locator("legend", { hasText: "Crypto inventory" }) });
-  await expect(fieldset).toContainText("A crypto scan connects to 61 TCP ports of each address");
+  await expect(fieldset).toContainText("A crypto scan connects to 61 TCP ports of each address, or more if you choose them below");
   const allow = fieldset.getByRole("checkbox", { name: "Allow crypto scans of this network's addresses" });
   // Ticking asks first, and leaves it off until the answer; Cancel keeps it off.
   await allow.click();

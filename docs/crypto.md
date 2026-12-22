@@ -4,7 +4,7 @@ Find the cryptography your network uses: the TLS versions, cipher suites, key ex
 
 [Back to the documentation index](README.md)
 
-A crypto scan is not part of discovery. An administrator allows it for one network, starts it by hand, and it reads only that network's addresses. It is visible on the network by design: plain TCP connections, ordinary TLS handshakes, and SSH openings that name NerdPoll, at a fixed, modest rate. Tell your security team before the first scan; [For your security team](#for-your-security-team) is written for them.
+A crypto scan is not part of discovery. An administrator allows it for one network, starts it by hand or [on its own schedule](#scheduled-crypto-scans), and it reads only that network's addresses. It is visible on the network by design: plain TCP connections, ordinary TLS handshakes, and SSH openings that name NerdPoll, at a fixed, modest rate. Tell your security team before the first scan; [For your security team](#for-your-security-team) is written for them.
 
 ## Contents
 
@@ -12,7 +12,11 @@ A crypto scan is not part of discovery. An administrator allows it for one netwo
   - [SSH](#ssh)
   - [STARTTLS](#starttls)
 - [Allow crypto scans of a network](#allow-crypto-scans-of-a-network)
+- [Choose the ports](#choose-the-ports)
+  - [The estimate](#the-estimate)
 - [Run a crypto scan](#run-a-crypto-scan)
+  - [What changed](#what-changed)
+- [Scheduled crypto scans](#scheduled-crypto-scans)
 - [Read the inventory](#read-the-inventory)
   - [Endpoints](#endpoints)
   - [The SSH tab](#the-ssh-tab)
@@ -29,6 +33,8 @@ A crypto scan is not part of discovery. An administrator allows it for one netwo
 - [For your security team](#for-your-security-team)
 - [What it cannot see yet](#what-it-cannot-see-yet)
 - [Ports](#ports)
+  - [Default ports](#default-ports)
+  - [Extended ports](#extended-ports)
 - [The API](#the-api)
 - [See also](#see-also)
 
@@ -108,6 +114,27 @@ Crypto scans are off for every network until an administrator turns them on:
 
 NerdPoll records who confirmed it and when (**Edit** says `Allowed by <name>`), marks the network `Crypto scans allowed` on **Networks**, and writes `network.crypto_authorize` to the audit log. Unticking it warns that saving revokes it; saved, NerdPoll writes `network.crypto_revoke` and cancels a crypto scan of the network that is running. What earlier scans found is kept. A cloud network has no addresses NerdPoll scans, so it cannot allow crypto scans.
 
+## Choose the ports
+
+Once crypto scans are allowed, **Ports to scan** under **Crypto inventory** chooses the TCP ports a crypto scan of the network tries on each address. **Save network** keeps the choice; each crypto scan of the network, by hand or on its schedule, uses it.
+
+| Choice | Ports on each address | When to choose it |
+| --- | --- | --- |
+| **Default** | The 61 [default ports](#default-ports) | Where TLS and SSH usually listen: web, mail, directory, remote access, and management. The choice for a first scan. |
+| **Extended** | The default ports and the 51 [extended ports](#extended-ports), 112 in all | Less common ports where TLS is often found: alternate HTTPS, appliance consoles, message queues, databases, secret stores, and cluster APIs. |
+| **Custom** | The default ports, and the ports and ranges you list | A service you know of on a port of its own. Separate the ports and ranges with commas, spaces, or new lines: `8000-8100, 9999`. A port is from 1 to 65535; a range runs from the lower port to the higher; up to 4,096 ports in all. A port in the default list is tried once. |
+| **All ports** | Every TCP port, 1 to 65,535 | Only when you must find every TLS service, and only after the network's owners agree: it is slow, and intrusion detection will see a port scan. |
+
+The tier changes which ports a scan tries, nothing else: each open port is read as in [What a crypto scan reads](#what-a-crypto-scan-reads), and a port no list names is listed as `TCP <port>`. A crypto scan of every port of one address that answers nothing takes 65,535 connections, about 55 minutes at 20 a second; NerdPoll sends them at the same fixed rate as any other.
+
+### The estimate
+
+Under the choice, NerdPoll counts what a crypto scan of every target address would send, from the form as it is before you save it: the addresses (the targets less the exclusions, each name once), the ports each, the connections the scan starts with, and how long they take at the rate in [Limits and settings](#limits-and-settings). For a /24 on **All ports** at 100 a second, that is 254 addresses, 65,535 ports each, 16,645,890 connections, about 46.2 h.
+
+**All ports**, or a custom list of 1,000 ports or more, adds a warning with the count and the time, and asks you to tell your security team first. The [Crypto scan](#run-a-crypto-scan) dialog shows the same warning before such a scan starts. Scanning the discovered devices only sends less: their count, not the targets', times the ports.
+
+![The Crypto inventory part of a network's form: Ports to scan with Default, Extended, Custom, and All ports, All ports chosen; for targets of 198.51.100.0/24, 254 addresses, 65,535 TCP ports each, 16,645,890 connections at least, about 9.3 h at 500 a second, and a warning to tell the security team first; below, Run crypto scans on a schedule, every day, of every target address.](images/crypto-ports.png)
+
 ## Run a crypto scan
 
 On **Networks**, an administrator sees **Crypto scan** on each network that allows crypto scans. Choose what to scan:
@@ -115,13 +142,39 @@ On **Networks**, an administrator sees **Crypto scan** on each network that allo
 - **Discovered devices**: the management address of each device the network's scans polled over SNMP or SSH. Its name is sent as the TLS server name (SNI).
 - **Every target address**: the network's targets (names resolved when the scan runs), less its exclusions, and its devices. At most 4,096 addresses; scan the devices only, or split the targets, for more.
 
-The dialog counts the addresses, the ports each, the connections the scan starts with, and how long that takes at the rate in [Limits and settings](#limits-and-settings). **Start crypto scan** queues it and opens its log on **Crypto inventory**. One crypto scan runs at a time, apart from discovery scans; others wait in order.
+The dialog counts the addresses, the ports each (from the network's [port choice](#choose-the-ports), which it names), the connections the scan starts with, and how long that takes at the rate in [Limits and settings](#limits-and-settings). **Start crypto scan** queues it and opens its log on **Crypto inventory**. One crypto scan runs at a time, apart from discovery scans; others wait in order.
 
-![The Crypto scan dialog for HQ devices: Discovered devices chosen, 7 addresses, 61 TCP ports each, 427 connections at least, about 1 s at 500 a second, and a note that only TCP connects, TLS handshakes (after STARTTLS where a service needs it), and SSH openings that name NerdPoll and end before login are sent.](images/crypto-scan.png)
+![The Crypto scan dialog for HQ devices: Discovered devices chosen, 7 addresses, 61 TCP ports each, 427 connections at least, about 1 s at 500 a second, Ports: Default as the network's settings choose, and a note that only TCP connects, TLS handshakes (after STARTTLS where a service needs it), and SSH openings that name NerdPoll and end before login are sent.](images/crypto-scan.png)
 
-The **Crypto scans** tab of **Crypto inventory** lists every crypto scan with its progress; **Log** shows what each found, one line per open port, and an administrator can **Cancel scan** one that is queued or running. A cancelled scan keeps what it found. A scan that was running when NerdPoll stopped is marked failed when it starts again.
+The **Crypto scans** tab of **Crypto inventory** lists every crypto scan with its ports, its progress, what changed, and who started it (**Scheduled** for one that started on its schedule); **Log** shows what each found, one line per open port, and what changed, and an administrator can **Cancel scan** one that is queued or running. A cancelled scan keeps what it found. A scan that was running when NerdPoll stopped is marked failed when it starts again.
 
-A new scan of an address replaces what the last one found there. A port that answered before and does not now is removed from the inventory, and so is a certificate no endpoint sends any more. Deleting a network deletes its crypto inventory.
+A new scan of an address replaces what the last one found there on the ports it tried. A port it tried that answered before and does not now is removed from the inventory, and so is a certificate no endpoint sends any more. A port it did not try is kept as the last scan that tried it found it: a custom scan of `8000-8100` does not forget what an extended scan found on 15671. Deleting a network deletes its crypto inventory.
+
+### What changed
+
+Each crypto scan after a network's first compares what it finds with the inventory before it, on the ports it tries, and lists:
+
+| Change | When | What it says |
+| --- | --- | --- |
+| **New** | An endpoint the inventory did not have | Whether it speaks TLS or SSH, or is open; for TLS, the certificate's name and expiry. |
+| **Gone** | An endpoint that answered before and does not now | What it was: TLS, SSH, or open. |
+| **Certificate changed** | An endpoint that now sends another certificate | The old certificate's name and expiry, and the new one's. |
+
+The counts are on the **Crypto scans** tab (`2 new`, `1 gone`, `1 certificate`, or `No change`; a network's first scan says `First scan`), the scan's log ends with them (`Since the last crypto scan: 1 new endpoint, 1 endpoint gone, 1 certificate changed.`), and **Log** lists each, up to 500 a scan. A cancelled scan lists what it compared before it stopped.
+
+![A scheduled crypto scan's log in the dark theme: custom ports, 162 each, started on its schedule; What changed since the scan before lists Certificate changed on 198.51.100.40:15671, with the old expiry and the new, and Gone on 198.51.100.40:443, which was TLS; the log ends with the counts.](images/crypto-changes-dark.png)
+
+## Scheduled crypto scans
+
+A network that allows crypto scans can run them on a schedule of their own, apart from discovery. Under **Crypto inventory**, tick **Run crypto scans on a schedule**, choose **Crypto scan frequency** (every 6 or 12 hours, every day, every week, or every 30 days) and **Crypto scan addresses** (**Discovered devices**, the default, or **Every target address**), and **Save network**. The schedule uses the network's [port choice](#choose-the-ports). **Networks** shows the schedule and the next run under the discovery schedule.
+
+- It is off for every network until an administrator turns it on, and it needs crypto scans allowed. Revoking the authorization turns the schedule off; allowing it again leaves the schedule off until you turn it on.
+- It never runs with discovery: a scheduled crypto scan waits while a discovery scan of the network is queued or running, and a scheduled discovery scan waits while a crypto scan of the network is. Neither is lost; each starts when the other is done, within half a minute.
+- It never overlaps another crypto scan of the network. When one is queued or running at the time, that run is skipped and the next is one interval later.
+- It runs within half a minute of its time, while NerdPoll runs. A run missed while NerdPoll was stopped starts once, when it starts again.
+- Each run is listed on the **Crypto scans** tab with its start, its end, and [what changed](#what-changed), and in the audit log as `crypto.scan_start` with `scheduled` in its detail and no user. One that cannot start, such as **Discovered devices** before discovery has found any, is listed as failed with the reason.
+
+A scheduled crypto scan is as visible as one started by hand: tell your security team its times, so they expect it.
 
 ## Read the inventory
 
@@ -281,7 +334,8 @@ What a crypto scan does:
 - On a port that accepts, sends TLS ClientHellos and closes the connection once the server has answered. It sends no request after the handshake, offers no client certificate, and logs in to nothing.
 - On an SSH server, identifies itself as `SSH-2.0-NerdPoll_crypto`, so the server's log names it. It reads the server's algorithm lists and host keys and closes each connection before authentication: no user name, password, or key is ever sent. Servers may log these as connections closed before authentication (OpenSSH: `Connection closed by … [preauth]`).
 - Paces itself at the rate in [Limits and settings](#limits-and-settings): evenly spaced, never in bursts, with no random timing.
-- Reads only the addresses of a network an administrator allowed, and records who started each scan in the audit log.
+- Reads only the addresses of a network an administrator allowed, and records who started each scan in the audit log; a scheduled one is recorded as `scheduled`.
+- Tries the network's [port choice](#choose-the-ports): 61 ports on each address by default, 112 on **Extended**, every TCP port on **All ports**. All ports is a port scan in your tools' eyes; ask the network's owners before choosing it.
 - Stores certificates, which are public, and what the handshakes showed. It stores no secret.
 
 What your tools will see: many short TLS connections from one host to many ports, some that fail on purpose (a handshake limited to one old version or one suite), and a few short SSH connections to each SSH server that end before login. IDS rules for TLS version or cipher probing, or for SSH connections without a login, may fire; that is expected. They are not brute force: NerdPoll never tries a login.
@@ -296,7 +350,11 @@ The plan is [issue #87](https://github.com/NetworkNerd1337/nerdpoll1337/issues/8
 
 ## Ports
 
-A crypto scan tries each of these TCP ports on each address, in this order.
+A crypto scan tries the default ports first, in this order, then the ports its [port choice](#choose-the-ports) adds, lowest first.
+
+### Default ports
+
+Every crypto scan tries these.
 
 | Port | Service |
 | --- | --- |
@@ -362,13 +420,72 @@ A crypto scan tries each of these TCP ports on each address, in this order.
 | 27017 | MongoDB |
 | 50000 | SAP over TLS |
 
+### Extended ports
+
+**Extended** tries these too. None of them is in the default list.
+
+| Port | Service |
+| --- | --- |
+| 631 | IPP (printing) |
+| 902 | VMware ESXi (TLS) |
+| 1443 | HTTPS (alternate) |
+| 2222 | SSH (alternate) |
+| 2377 | Docker Swarm (TLS) |
+| 2443 | HTTPS (alternate) |
+| 3443 | HTTPS (alternate) |
+| 4222 | NATS (TLS) |
+| 4433 | HTTPS (alternate) |
+| 4646 | Nomad API |
+| 4848 | GlassFish admin over TLS |
+| 5000 | Container registry |
+| 5001 | HTTPS (Synology) |
+| 5349 | TURN over TLS |
+| 5480 | VMware appliance (VAMI) |
+| 6379 | Redis |
+| 6380 | Redis over TLS |
+| 7002 | WebLogic over TLS |
+| 7071 | Zimbra admin over TLS |
+| 7473 | Neo4j over HTTPS |
+| 7687 | Neo4j Bolt |
+| 8007 | HTTPS (Proxmox Backup) |
+| 8089 | Splunk management |
+| 8172 | IIS Web Deploy over TLS |
+| 8181 | HTTPS (alternate) |
+| 8200 | HashiCorp Vault |
+| 8243 | HTTPS (WSO2) |
+| 8444 | HTTPS (alternate) |
+| 8501 | Consul over HTTPS |
+| 8843 | HTTPS (UniFi) |
+| 9042 | Cassandra CQL |
+| 9043 | WebSphere admin over TLS |
+| 9094 | Kafka over TLS (alternate) |
+| 9142 | Cassandra CQL over TLS |
+| 9243 | HTTPS (Elastic) |
+| 9300 | Elasticsearch transport |
+| 9392 | HTTPS (Greenbone) |
+| 9440 | HTTPS (Nutanix Prism) |
+| 9444 | HTTPS (alternate) |
+| 10000 | HTTPS (Webmin) |
+| 10257 | Kubernetes controller manager |
+| 10259 | Kubernetes scheduler |
+| 11207 | Couchbase over TLS |
+| 12443 | HTTPS (alternate) |
+| 15671 | RabbitMQ management over TLS |
+| 18091 | Couchbase admin over TLS |
+| 26257 | CockroachDB |
+| 27018 | MongoDB shard |
+| 27019 | MongoDB config server |
+| 61614 | ActiveMQ STOMP over TLS |
+| 61617 | ActiveMQ over TLS |
+
 ## The API
 
 Every user may read; an administrator starts and cancels crypto scans. Each route is in the [route table](api.md#routes).
 
 | Route | What it does |
 | --- | --- |
-| `GET /api/networks/:id/crypto-plan?scope=` | How many addresses and connections a crypto scan of the network would start with, or why it cannot run. `scope` is `all` (default) or `devices`. |
+| `GET /api/networks/:id/crypto-plan?scope=` | How many addresses and connections a crypto scan of the network would start with, or why it cannot run: `{scope, portTier, addresses, devices, ports, connections, perSecond, seconds, error}`. `scope` is `all` (default) or `devices`. The network's port choice, unless `portTier` (`default`, `extended`, `custom`, `all`) and `customPorts` count another. |
+| `POST /api/networks/crypto-estimate` | [The estimate](#the-estimate) for a form not yet saved: `{targets, exclusions, portTier, customPorts}` gives `{addresses, ports, connections, perSecond, seconds, tooMany, error}`. Admin. |
 | `POST /api/networks/:id/crypto-scan` | Start a crypto scan: `{"scope": "all"}` or `{"scope": "devices"}`. `202` with the scan; `200` with the one already running. |
 | `GET /api/crypto/summary?networkId=` | The counts on the page's cards, and the last scan; `findings` by severity; `expiringSoon` within `expiringDays`, the setting; and `readiness`: `keyExchange` (`endpoints` read, how many `postQuantum`), `certificateKeys` and `hostKeys` (each `{type, count, postQuantum}`). |
 | `GET /api/crypto/findings` | [Findings](#findings-and-post-quantum-readiness), most severe first, paged (`page`, `pageSize` up to 500): `{items, total, counts, byRule, rules}`. Each item is `{key, rule, severity, title, detail, label, target, device, networkId, networkName}`; `target` is an `endpoint` (with its address, port, and service), a `certificate` (with its fingerprint and how many endpoints send it), or a `device`. `counts` (by severity) and `byRule` count everything in scope before the `severity` and `rule` filters; `rules` is the rule table. Filters: `networkId`, `deviceId`, `severity` (`critical`, `high`, `medium`, `low`), `rule` (a rule's id), `q`. |
@@ -380,8 +497,10 @@ Every user may read; an administrator starts and cancels crypto scans. Each rout
 | `GET /api/crypto/certificates/:id/pem` | The certificate as a PEM file. |
 | `GET /api/crypto/cbom?networkIds=` | The [CBOM](#cbom), as `application/vnd.cyclonedx+json; version=1.6`. `networkIds` is a comma-separated list of networks of devices; none, all of them. An unknown network is `404`. |
 | `GET /api/crypto/endpoints.csv`, `GET /api/crypto/certificates.csv`, `GET /api/crypto/findings.csv` | The [CSV exports](#csv), as `text/csv`: every row the list's filters match, without `page` or `pageSize`. |
-| `GET /api/crypto/scans`, `GET /api/crypto/scans/:id` | Crypto scans, newest first; one scan with its log. |
+| `GET /api/crypto/scans`, `GET /api/crypto/scans/:id` | Crypto scans, newest first, each with its `trigger` (`manual` or `schedule`), `portTier`, and `changes` (`{endpointsNew, endpointsGone, certificatesChanged}`, or `null` for a network's first); one scan with its log and `changes`, each `{kind, address, port, service, detail}`, `kind` being `new`, `gone`, or `certificate`. |
 | `POST /api/crypto/scans/:id/cancel` | Cancel a crypto scan that is queued or running. |
+
+A network's crypto settings are fields of the network (`POST` and `PUT /api/networks`): `cryptoPortTier` (`default`, `extended`, `custom`, or `all`), `cryptoCustomPorts` (such as `"8000-8100, 9999"`), `cryptoScheduleEnabled`, `cryptoScheduleMinutes` (60 to 43200), and `cryptoScheduleScope` (`devices` or `all`). Each one a `PUT` leaves out keeps its value, as `cryptoAllowed` does, and `"cryptoAllowed": false` turns the schedule off. A network also returns `cryptoNextRunAt` and `cryptoLastRunAt`.
 
 List every endpoint that still takes TLS 1.0:
 

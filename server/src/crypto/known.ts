@@ -116,7 +116,7 @@ export function knownCrypto(db: Database, filter: KnownFilter): KnownCrypto[] {
         `SELECT k.fingerprint FROM crypto_endpoints e
            JOIN crypto_endpoint_host_keys ek ON ek.endpoint_id = e.id
            JOIN crypto_host_keys k ON k.id = ek.host_key_id
-           JOIN devices d ON d.management_ip = e.address
+           JOIN devices d ON d.management_ip = e.address AND d.network_id = e.network_id
           WHERE d.id = ?`,
         [row.id],
       );

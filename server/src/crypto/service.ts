@@ -7,23 +7,47 @@ import { logger } from "../logger.js";
 import type { NetworkRow, NetworkStore } from "../networks/store.js";
 import type { SettingsStore } from "../settings/store.js";
 import { ConnectionPacer, eachLimited } from "./limiter.js";
-import { CRYPTO_PORTS } from "./ports.js";
+import { CRYPTO_PORTS, portsFor, portCount, type CryptoPort, type PortTier } from "./ports.js";
 import type { CryptoProbe } from "./probe.js";
 import { inventorySsh, isKexMarker, isPostQuantumKex, legacySshAlgorithms, softwareOf, type SshFound } from "./ssh.js";
-import type { CryptoScanRow, CryptoScope, CryptoStore } from "./store.js";
+import type { CryptoScanRow, CryptoScanTrigger, CryptoScope, CryptoStore } from "./store.js";
 import { STARTTLS_LABELS, STARTTLS_PORTS } from "./starttls.js";
 import { certificateNames, describeCertificate, inventoryTls, versionText, type CertificateFacts, type TlsInventory } from "./tls.js";
 
 /** Ports where SSH is expected: NerdPoll reads SSH there first, and tries TLS only when the port is not SSH. */
-const SSH_FIRST = new Set([22, 830]);
+const SSH_FIRST = new Set([22, 830, 2222]);
 
-/** The most addresses one crypto scan takes: each is tried on every port of CRYPTO_PORTS. */
+const DEFAULT_PORT_COUNT = CRYPTO_PORTS.length;
+
+/** The most changes a crypto scan lists one by one; past it, they are counted only. */
+const MAX_CHANGES = 500;
+
+/** The most addresses one crypto scan takes: each is tried on every port of its network's tier. */
 export const MAX_CRYPTO_HOSTS = 4096;
 const PROGRESS_INTERVAL_MS = 1000;
 
 export class CryptoScanError extends Error {}
 
+/**
+ * How many addresses a crypto scan of every target address would cover, before the network is saved (#92):
+ * the targets less the exclusions, each name once (it is resolved when the scan runs). It stops counting
+ * past MAX_CRYPTO_HOSTS.
+ */
+export function countCryptoAddresses(targets: string, exclusions: string): { addresses: number; errors: string[] } {
+  const parsed = parseTargets(targets);
+  if (parsed.errors.length > 0) return { addresses: 0, errors: parsed.errors };
+  let addresses = 0;
+  for (const address of expandTargets(parsed.specs, AddressSet.fromText(exclusions))) {
+    if (address) addresses += 1;
+    if (addresses > MAX_CRYPTO_HOSTS) break;
+  }
+  return { addresses, errors: [] };
+}
+
 export type CryptoTarget = { address: string; servername?: string };
+
+/** The ports to plan with: the network's own tier unless a choice not yet saved is counted. */
+export type PortChoice = { tier: PortTier; custom: string };
 
 export type CryptoDeps = {
   db: Database;
@@ -70,7 +94,7 @@ export class CryptoScanService {
   }
 
   /** Check a scan can start, and count what it would scan. Names in the targets count once each; they are resolved when it runs. */
-  plan(network: NetworkRow, scope: CryptoScope): { addresses: number; devices: number; ports: number } {
+  plan(network: NetworkRow, scope: CryptoScope, choice?: PortChoice): { addresses: number; devices: number; ports: number } {
     if (network.kind !== "devices") throw new CryptoScanError("A crypto scan reads the TLS that addresses offer. A cloud network has no addresses NerdPoll scans.");
     if (network.crypto_allowed !== 1) {
       throw new CryptoScanError("Crypto scans of this network are not allowed. An administrator turns on Allow crypto scans in the network's settings first.");
@@ -95,17 +119,34 @@ export class CryptoScanService {
         `That is more than ${MAX_CRYPTO_HOSTS} addresses, the most one crypto scan takes. Scan the discovered devices only, or split the network's targets.`,
       );
     }
-    return { addresses, devices: devices.length, ports: CRYPTO_PORTS.length };
+    const ports = choice ? portCount(choice.tier, choice.custom) : portCount(network.crypto_port_tier, network.crypto_custom_ports);
+    return { addresses, devices: devices.length, ports };
   }
 
-  request(network: NetworkRow, scope: CryptoScope, requestedBy: string): { scan: CryptoScanRow; alreadyRunning: boolean } {
+  /** Queue a crypto scan of the network, on its own port tier; or return the one already queued or running, so two never overlap. */
+  request(network: NetworkRow, scope: CryptoScope, requestedBy: string, trigger: CryptoScanTrigger = "manual"): { scan: CryptoScanRow; alreadyRunning: boolean } {
     const existing = this.deps.store.activeScan(network.id);
     if (existing) return { scan: existing, alreadyRunning: true };
     this.plan(network, scope);
-    const scan = this.deps.store.createScan(network.id, scope, requestedBy);
+    const scan = this.deps.store.createScan(network.id, scope, requestedBy, trigger, network.crypto_port_tier);
     this.#queue.push(scan.id);
     this.pump();
     return { scan, alreadyRunning: false };
+  }
+
+  /**
+   * The scheduler's crypto scan (#92). When it cannot start (no devices yet, too many addresses), a failed scan
+   * says why on the Crypto scans tab, so a schedule that does nothing is seen.
+   */
+  requestScheduled(network: NetworkRow): { scan: CryptoScanRow; alreadyRunning: boolean } {
+    try {
+      return this.request(network, network.crypto_schedule_scope, "scheduler", "schedule");
+    } catch (error) {
+      if (!(error instanceof CryptoScanError)) throw error;
+      const scan = this.deps.store.createScan(network.id, network.crypto_schedule_scope, "scheduler", "schedule", network.crypto_port_tier);
+      this.deps.store.finishScan(scan.id, "failed", error.message);
+      return { scan: this.deps.store.scan(scan.id)!, alreadyRunning: false };
+    }
   }
 
   cancel(scanId: number): boolean {
@@ -210,6 +251,22 @@ export class CryptoScanService {
       return;
     }
     const settings = this.deps.settings.get();
+    // The network's tier as it is when the scan starts; the scan row keeps which it was.
+    const ports: CryptoPort[] = portsFor(network.crypto_port_tier, network.crypto_custom_ports);
+    const tried = network.crypto_port_tier === "all" ? null : ports.map((entry) => entry.port);
+    // What changed since the scan before: only when an earlier scan of the network completed, so a first scan lists nothing as new.
+    const compared = store.hasEarlierScan(network.id, scan.id);
+    const changes = { endpointsNew: 0, endpointsGone: 0, certificatesChanged: 0, listed: 0 };
+    const change = (kind: "new" | "gone" | "certificate", address: string, port: number, service: string, detail: string) => {
+      if (!compared) return;
+      if (kind === "new") changes.endpointsNew += 1;
+      else if (kind === "gone") changes.endpointsGone += 1;
+      else changes.certificatesChanged += 1;
+      if (changes.listed < MAX_CHANGES) {
+        changes.listed += 1;
+        store.addChange(scan.id, { kind, address, port, service, detail });
+      }
+    };
     const pacer = new ConnectionPacer(settings.cryptoConnectionsPerSecond, () => active.cancelled);
     const timeoutMs = settings.cryptoTimeoutMs;
     const perHost = settings.cryptoPerHost;
@@ -221,14 +278,15 @@ export class CryptoScanService {
       if (!force && now - lastProgress < PROGRESS_INTERVAL_MS) return;
       lastProgress = now;
       store.progress(scan.id, { ...counts, connections: pacer.count, certificates: store.certificateCount(scan.id) });
+      store.changeCounts(scan.id, compared, changes);
       flush();
     };
 
     try {
       const targets = await this.targets(network, scan.scope, log);
-      store.startScan(scan.id, targets.length, CRYPTO_PORTS.length);
+      store.startScan(scan.id, targets.length, ports.length);
       log(
-        `Crypto scan of ${targets.length} address${targets.length === 1 ? "" : "es"} on ${CRYPTO_PORTS.length} TCP ports (${scan.scope === "devices" ? "discovered devices" : "the network's targets and devices"}).`,
+        `${scan.trigger === "schedule" ? "Scheduled crypto scan" : "Crypto scan"} of ${targets.length} address${targets.length === 1 ? "" : "es"} on ${ports.length.toLocaleString("en-US")} TCP ports${tierText(network.crypto_port_tier, ports.length)} (${scan.scope === "devices" ? "discovered devices" : "the network's targets and devices"}).`,
       );
       log(
         `At most ${settings.cryptoConnectionsPerSecond} new connections a second, ${hostsAtOnce * perHost} open at once, ${perHost} per address; ${timeoutMs} ms to answer. Only TCP connects, TLS handshakes (after STARTTLS on the ports that use it, with no login or message), and SSH openings (as SSH-2.0-NerdPoll_crypto, with no login) are sent.`,
@@ -240,7 +298,7 @@ export class CryptoScanService {
         hostsAtOnce,
         async (target) => {
           await eachLimited(
-            CRYPTO_PORTS,
+            ports,
             perHost,
             async ({ port, service }) => {
               if (!(await pacer.take())) return;
@@ -273,6 +331,7 @@ export class CryptoScanService {
               if (found?.tls) counts.tlsEndpoints += 1;
               if (ssh?.ssh) counts.sshEndpoints += 1;
               if (found?.starttls && found.starttls.status !== "notService") counts.starttlsEndpoints += 1;
+              const before = store.endpointLeaf(network.id, target.address, port);
               const sshRecord = ssh?.ssh
                 ? {
                     banner: ssh.banner,
@@ -309,13 +368,23 @@ export class CryptoScanService {
                     ? { protocol: found.starttls.protocol, status: found.starttls.status, detail: found.starttls.detail, sent: found.starttls.sent }
                     : undefined,
               });
+              const kindNow = ssh?.ssh ? "SSH" : found?.tls ? "TLS" : found?.starttls && found.starttls.status !== "notService" ? "plain text only" : "open, not TLS";
+              if (!before) change("new", target.address, port, service, chain[0] ? `${kindNow}, certificate ${certificateLabel(chain[0].subjectCn, chain[0].notAfter)}` : kindNow);
+              else if ((before.fingerprint ?? "") !== (chain[0]?.fingerprint ?? "") && (before.fingerprint || chain[0])) {
+                const was = before.fingerprint ? certificateLabel(before.subjectCn, before.notAfter) : "no certificate";
+                const now = chain[0] ? certificateLabel(chain[0].subjectCn, chain[0].notAfter) : "no certificate";
+                change("certificate", target.address, port, service, `${was} → ${now}`);
+              }
               log(ssh?.ssh ? describeSsh(target, port, service, ssh) : describeEndpoint(target, port, service, found!, chain[0]));
               progress();
             },
             () => active.cancelled,
           );
           if (active.cancelled) return;
-          store.forgetMissing(network.id, target.address, scan.id);
+          // Only the ports this scan tried: what an earlier scan of other ports found stays, with when it was last seen.
+          for (const gone of store.forgetMissing(network.id, target.address, scan.id, tried)) {
+            change("gone", gone.address, gone.port, gone.service, gone.what);
+          }
           counts.hostsDone += 1;
           progress();
         },
@@ -330,6 +399,12 @@ export class CryptoScanService {
         store.finishScan(scan.id, "cancelled", "Cancelled by a user.");
         return;
       }
+      if (compared) {
+        log(
+          `Since the last crypto scan: ${plural(changes.endpointsNew, "new endpoint")}, ${plural(changes.endpointsGone, "endpoint")} gone, ${plural(changes.certificatesChanged, "certificate")} changed.`,
+        );
+      }
+      store.changeCounts(scan.id, compared, changes);
       log(
         `Done: ${counts.hostsDone} address${counts.hostsDone === 1 ? "" : "es"}, ${counts.openPorts} open port${counts.openPorts === 1 ? "" : "s"}, ${counts.tlsEndpoints} speaking TLS, ${counts.sshEndpoints} speaking SSH, ${plural(counts.starttlsEndpoints, "STARTTLS port")}, ${store.certificateCount(scan.id)} certificate${store.certificateCount(scan.id) === 1 ? "" : "s"}, ${pacer.count} connections.`,
       );
@@ -341,6 +416,19 @@ export class CryptoScanService {
       store.finishScan(scan.id, "failed", errorSummary(error));
     }
   }
+}
+
+/** How the log names a tier: nothing for the default list. */
+function tierText(tier: PortTier, count: number): string {
+  if (tier === "extended") return ", the extended list";
+  if (tier === "custom") return `, the default list and ${plural(count - DEFAULT_PORT_COUNT, "custom port")}`;
+  if (tier === "all") return ", every port";
+  return "";
+}
+
+/** "core1.example.com, expires 2027-01-01". */
+function certificateLabel(commonName: string, notAfter: string): string {
+  return `${commonName || "(no name)"}, expires ${notAfter.slice(0, 10)}`;
 }
 
 function placeOf(target: CryptoTarget, port: number): string {
