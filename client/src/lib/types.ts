@@ -93,6 +93,10 @@ export type Network = NetworkInput & {
   lastRunAt: string | null;
   deviceCount: number;
   lastRun: { id: number; status: string; finishedAt: string | null; devicesFound: number } | null;
+  /** Crypto scans (#88): allowed by an administrator, who, and when. */
+  cryptoAllowed: boolean;
+  cryptoAuthorizedBy: string;
+  cryptoAuthorizedAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -279,6 +283,10 @@ export type Settings = {
   endpointRetentionDays: number;
   changeRetentionDays: number;
   webhookLogDays: number;
+  cryptoConnectionsPerSecond: number;
+  cryptoMaxInFlight: number;
+  cryptoPerHost: number;
+  cryptoTimeoutMs: number;
 };
 
 export type WebhookEventName =
@@ -493,3 +501,98 @@ export type ApiToken = {
   lastUsedIp: string;
   useCount: number;
 };
+
+// --- crypto inventory (#88) ---------------------------------------------------
+
+export type CryptoScope = "all" | "devices";
+
+export type CryptoScan = {
+  id: number;
+  networkId: number;
+  networkName: string;
+  scope: CryptoScope;
+  trigger: "manual";
+  requestedBy: string;
+  status: ScanStatus;
+  hostsTotal: number;
+  hostsDone: number;
+  portsPerHost: number;
+  connections: number;
+  openPorts: number;
+  tlsEndpoints: number;
+  certificates: number;
+  error: string;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+};
+
+export type CryptoCertificate = {
+  id: number;
+  fingerprint: string;
+  subject: string;
+  commonName: string;
+  sans: string[];
+  issuer: string;
+  issuerCommonName: string;
+  serial: string;
+  notBefore: string;
+  notAfter: string;
+  keyType: string;
+  keyBits: number | null;
+  keyCurve: string;
+  signatureAlgorithm: string;
+  selfSigned: boolean;
+  isCa: boolean;
+  endpointCount: number;
+  firstSeenAt: string;
+  lastSeenAt: string;
+};
+
+export type TlsSuite = { version: string; name: string; standardName: string };
+export type TlsGroup = { name: string; postQuantum: boolean; bits: number | null };
+
+export type CryptoEndpoint = {
+  id: number;
+  networkId: number;
+  networkName: string;
+  address: string;
+  port: number;
+  service: string;
+  servername: string;
+  device: { id: number; name: string } | null;
+  tls: boolean;
+  note: string;
+  tlsVersions: string[];
+  suites: TlsSuite[];
+  groups: TlsGroup[];
+  alpn: string[];
+  negotiated: { version: string; suite: string; group: string } | null;
+  trusted: boolean;
+  trustError: string;
+  nameMatches: boolean;
+  handshakes: number;
+  incomplete: boolean;
+  certificate: CryptoCertificate | null;
+  lastScanId: number | null;
+  firstSeenAt: string;
+  lastSeenAt: string;
+};
+
+export type CryptoSummary = {
+  endpoints: number;
+  tlsEndpoints: number;
+  certificates: number;
+  expired: number;
+  expiringIn30Days: number;
+  selfSigned: number;
+  untrusted: number;
+  legacyTls: number;
+  postQuantum: number;
+  tls13: number;
+  lastScan: CryptoScan | null;
+};
+
+export type CryptoPlan = { scope: CryptoScope; addresses: number; devices: number; ports: number; connections: number; error: string };
+
+export type Paged<T> = { items: T[]; total: number; page: number; pageSize: number };

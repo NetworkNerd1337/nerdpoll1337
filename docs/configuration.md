@@ -65,7 +65,7 @@ Administrators change these on **Settings & outputs**. They are stored in the da
 | **Scan history kept per network** | 50 | 5 to 1000 | Older runs and their logs are deleted. |
 | **Let viewers (non-admin users) start and cancel scans** | Off | | Viewers still cannot change networks or credentials. |
 
-The rest of the scan settings are in [Features](features.md#settings-and-outputs). The outputs are on the same page: NerdGram connections (see [Sending diagrams to NerdGram](nerdgram.md)), HTTP feeds (see [Push the topology after each scan](integrations.md#push-the-topology-after-each-scan)), and webhooks (see [Webhooks](webhooks.md)).
+The rest of the scan settings are in [Features](features.md#settings-and-outputs), and the crypto scan limits in [Crypto inventory](crypto.md#limits-and-settings). The outputs are on the same page: NerdGram connections (see [Sending diagrams to NerdGram](nerdgram.md)), HTTP feeds (see [Push the topology after each scan](integrations.md#push-the-topology-after-each-scan)), and webhooks (see [Webhooks](webhooks.md)).
 
 Each network has its own SNMP timeout, retries, hosts at once, SSH, crawl, and schedule. See [Define a network](discovery.md#2-define-a-network).
 

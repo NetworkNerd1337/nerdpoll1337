@@ -75,6 +75,8 @@ async function main(): Promise<void> {
 
   const interrupted = ctx.scans.failInterrupted();
   if (interrupted > 0) logger.warn("Marked scans interrupted by the last shutdown as failed", { count: interrupted });
+  const cryptoInterrupted = ctx.crypto.failInterrupted();
+  if (cryptoInterrupted > 0) logger.warn("Marked crypto scans interrupted by the last shutdown as failed", { count: cryptoInterrupted });
   await ctx.users.ensureBuiltinAdmin(config.dataDir, config.initialAdminPassword);
   await resetAdminIfRequested(ctx, process.env.NERDPOLL_RESET_ADMIN);
 
@@ -99,8 +101,7 @@ async function main(): Promise<void> {
     const force = setTimeout(() => process.exit(1), 15000);
     force.unref();
     server.close(() => {
-      void ctx.discovery
-        .stop()
+      void Promise.all([ctx.discovery.stop(), ctx.cryptoScans.stop()])
         .catch(() => undefined)
         // A delivery under way finishes; the rest wait in the database for the next start.
         .then(async () => {

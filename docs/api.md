@@ -366,12 +366,22 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/networks/:id/topology` | user | The network's devices, interfaces, links, routing peers, and VLANs in one [topology document](#topology). `?omitStale=true` leaves stale devices out; `?endpoints=true` adds endpoints. |
 | `POST /api/networks/validate-targets` | user | `{targets}`. Counts the addresses and lists lines it cannot read. |
 | `POST /api/networks` | admin | Create a network. `kind` is `devices` (the default), `aws`, `azure`, or `gcp`. A `devices` network needs `targets` and at least one id in `snmpCredentialIds`, or `sshDiscovery: true` with at least one id in `sshCredentialIds`. `collectEndpoints: true` reads the switches' forwarding tables for the hosts on their access ports and needs an SNMP credential; a `PUT` that turns it off deletes the network's endpoints. Any network takes `staleAfterDays` and `removeAfterDays` (0, the default, is off, else 1 to 3650; with both on, `removeAfterDays` must be larger) and `omitStale` (**Leave stale devices out of outputs**: NerdGram diagrams and HTTP feeds leave them out, a NetBox sync leaves them as they are; needs `staleAfterDays`); see [Stale devices](discovery.md#stale-devices). An `aws` network needs `cloudCredentialId` (an `aws` set) and `cloudScope` (regions, one per line), and takes `includeInstances`. An `azure` network needs `cloudCredentialId` (an `azure` set); its `cloudScope` is subscription IDs, one per line, or empty for every subscription the credential can read; `includeInstances` adds virtual machines. A `gcp` network needs `cloudCredentialId` (a `gcp` set) and `cloudScope` (project IDs, one per line, returned lowercase); `includeInstances` adds VM instances. |
-| `PUT /api/networks/:id` | admin | Change a network. Its `kind` cannot change. A longer `staleAfterDays`, or 0, takes the stale mark off the devices it no longer covers; it never removes a device. |
-| `DELETE /api/networks/:id` | admin | Delete a network. Its devices stay. |
+| `PUT /api/networks/:id` | admin | Change a network. Its `kind` cannot change. A longer `staleAfterDays`, or 0, takes the stale mark off the devices it no longer covers; it never removes a device. `cryptoAllowed: true` (on `POST` too) confirms you are authorized to run [crypto scans](crypto.md) of a `devices` network and records who and when; `false` stops them; left out, it stays as it is. |
+| `DELETE /api/networks/:id` | admin | Delete a network. Its devices stay; its crypto inventory goes. |
 | `POST /api/networks/:id/scan` | scan | Start a scan. Answers `202`. |
+| `GET /api/networks/:id/crypto-plan` | user | What a [crypto scan](crypto.md#run-a-crypto-scan) would scan: `{addresses, devices, ports, connections}`, or `error` saying why it cannot run. `?scope=all` (default) or `devices`. |
+| `POST /api/networks/:id/crypto-scan` | admin | Start a crypto scan: `{"scope": "all"}` or `{"scope": "devices"}`. Answers `202`, or `200` with the crypto scan already queued or running. Needs **Allow crypto scans** on the network. |
 | `GET /api/scans` | user | Scan runs, newest first. `?networkId=` filters. |
 | `GET /api/scans/:id` | user | One run, with `changeCount` and `changeSummary`, and its log. |
 | `POST /api/scans/:id/cancel` | scan | Cancel a queued or running scan. |
+| `GET /api/crypto/summary` | user | The [crypto inventory](crypto.md#read-the-inventory)'s counts, and the last crypto scan. `?networkId=` filters. |
+| `GET /api/crypto/endpoints` | user | Open ports crypto scans found, with TLS versions, suites, groups, ALPN, trust, and the server's certificate. Filters: `networkId`, `deviceId`, `address`, `port`, `tlsVersion` (or `legacy`: TLS 1.0 or 1.1), `keyType`, `expiresBefore`, `expiresAfter`, `tls`, `postQuantum`, `trusted`, `q`; paged. |
+| `GET /api/crypto/endpoints/:id` | user | One endpoint, with its certificate chain. |
+| `GET /api/crypto/certificates` | user | Certificates, once each by fingerprint, soonest expiry first, with how many endpoints send each. Filters: `networkId`, `keyType`, `expiresBefore`, `expiresAfter`, `selfSigned`, `q`; paged. |
+| `GET /api/crypto/certificates/:id/pem` | user | One certificate as a PEM file. |
+| `GET /api/crypto/scans` | user | Crypto scans, newest first. `?networkId=` filters. |
+| `GET /api/crypto/scans/:id` | user | One crypto scan, with its log. |
+| `POST /api/crypto/scans/:id/cancel` | admin | Cancel a queued or running crypto scan. What it found so far is kept. |
 | `GET /api/devices` | user | The inventory. `?search=` (also matches an endpoint's MAC, in any common form, or IP address), `status=up\|reachable\|unreachable`, `stale=true\|false`, `networkId=`, `vendor=`, `sort=name\|ip\|vendor\|platform\|model\|status\|lastSeen\|network`, `dir=asc\|desc`. |
 | `GET /api/devices/export.csv` | user | The same filters, as CSV. The last column is `staleSince`. |
 | `GET /api/devices/:id` | user | `{device, interfaces, neighbors}`. |

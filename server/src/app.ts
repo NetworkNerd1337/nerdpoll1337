@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
+import { cryptoRoutes } from "./crypto/routes.js";
 import { authenticate, mutationGuard, requireAuth, requireSession } from "./auth/middleware.js";
 import { authRoutes } from "./auth/routes.js";
 import { feedRoutes } from "./consumers/feedRoutes.js";
@@ -76,6 +77,7 @@ export function createApp(ctx: AppContext): Express {
   api.use("/devices", requireAuth, deviceRoutes(ctx));
   api.use("/changes", requireAuth, changeRoutes(ctx));
   api.use("/topology", requireAuth, topologyRoutes(ctx));
+  api.use("/crypto", requireAuth, cryptoRoutes(ctx));
   api.use("/nerdgram", requireAuth, consumerRoutes(ctx));
   api.use("/webhooks", requireAuth, webhookRoutes(ctx));
   api.use("/feeds", requireAuth, feedRoutes(ctx));

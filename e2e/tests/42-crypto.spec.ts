@@ -1,0 +1,350 @@
+// The crypto inventory (#88): an administrator allows crypto scans of HQ
+// devices, runs one, and reads what the lab's TLS servers on 127.0.0.1 offer
+// (server/test/cryptoLab.ts): core1 (192.0.2.1) TLS 1.2 and 1.3 with a lab CA
+// certificate, dist1 (.11) TLS 1.2 only and self-signed, access1 (.21) TLS 1.0
+// to 1.2 with an expired RSA 1024 certificate, fw1 (.254) TLS 1.3 only with
+// post-quantum groups on 443 and 10443, and ups1 (.250) TLS 1.0 and 1.1 only.
+// It raises the scan rate on Settings so a scan takes seconds, and puts the
+// limits back at the end.
+import type { Page } from "@playwright/test";
+import { answerYes, api, confirmDialog, ensureHqDevices, ensureUser, expect, signedIn, test, type Api } from "./lab.js";
+
+test.describe.configure({ mode: "serial" });
+
+let networkId = 0;
+const DEFAULT_LIMITS = { cryptoConnectionsPerSecond: 20, cryptoMaxInFlight: 16, cryptoPerHost: 2, cryptoTimeoutMs: 3000 };
+
+test.beforeAll(async ({ browser }) => {
+  const admin = await browser.newContext({ storageState: ".auth/admin.json" });
+  const client = api(admin.request);
+  networkId = await ensureHqDevices(client);
+  await ensureUser(client, "vera");
+  await admin.close();
+});
+
+test.afterAll(async ({ browser }) => {
+  const admin = await browser.newContext({ storageState: ".auth/admin.json" });
+  await api(admin.request).put("/settings", DEFAULT_LIMITS);
+  await admin.close();
+});
+
+/** Wait for the crypto scan to finish, through the API the page polls. */
+async function finished(client: Api, scanId: number, timeoutMs = 60_000) {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    const { scan } = (await client.get(`/crypto/scans/${scanId}`)).body;
+    if (scan.status !== "running" && scan.status !== "queued") return scan;
+    if (Date.now() > until) throw new Error(`crypto scan ${scanId} is still ${scan.status}`);
+    await new Promise((done) => setTimeout(done, 500));
+  }
+}
+
+function networkRow(page: Page, name: string) {
+  return page.locator("main tbody tr", { has: page.locator("strong", { hasText: new RegExp(`^${name}$`) }) });
+}
+
+async function editNetwork(page: Page, name: string) {
+  await page.goto("/networks");
+  await networkRow(page, name).getByRole("button", { name: "Edit" }).click();
+  return page.getByRole("dialog", { name: `Edit ${name}` });
+}
+
+test("K28 an administrator allows crypto scans of a network after confirming they may, and the audit log records it", async ({ page }) => {
+  const client = api(page.request);
+  // Start from a network that is not allowed, whatever an earlier run left.
+  const network = ((await client.get("/networks")).body.items as { id: number; cryptoAllowed: boolean }[]).find((item) => item.id === networkId)!;
+  if (network.cryptoAllowed) expect((await client.put(`/networks/${networkId}`, { ...pick(network), cryptoAllowed: false })).status).toBe(200);
+
+  await page.goto("/networks");
+  const row = networkRow(page, "HQ devices");
+  await expect(row.getByRole("button", { name: "Crypto scan" })).toHaveCount(0);
+
+  let dialog = await editNetwork(page, "HQ devices");
+  const fieldset = dialog.locator("fieldset", { has: page.locator("legend", { hasText: "Crypto inventory" }) });
+  await expect(fieldset).toContainText("A crypto scan connects to 60 TCP ports of each address");
+  const allow = fieldset.getByRole("checkbox", { name: "Allow crypto scans of this network's addresses" });
+  // Ticking asks first, and leaves it off until the answer; Cancel keeps it off.
+  await allow.click();
+  await expect(allow).not.toBeChecked();
+  const question = confirmDialog(page);
+  await expect(question).toContainText("I am authorized to scan the addresses of HQ devices");
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await expect(allow).not.toBeChecked();
+  // Yes ticks it.
+  await allow.click();
+  expect(await answerYes(page)).toContain("The audit log records that I allowed it.");
+  await expect(allow).toBeChecked();
+  await dialog.getByRole("button", { name: "Save network" }).click();
+  await expect(page.locator(".banner-ok")).toHaveText("Saved HQ devices.");
+
+  await expect(row.locator(".crypto-allowed-pill")).toHaveText("Crypto scans allowed");
+  await expect(row.getByRole("button", { name: "Crypto scan" })).toBeVisible();
+  dialog = await editNetwork(page, "HQ devices");
+  await expect(dialog.locator(".crypto-authorized")).toContainText("Allowed by admin");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+
+  // A cloud network has no such choice.
+  const cloud = ((await client.get("/networks")).body.items as { name: string; kind: string }[]).find((item) => item.kind !== "devices");
+  if (cloud) {
+    const cloudDialog = await editNetwork(page, cloud.name);
+    await expect(cloudDialog.locator("legend", { hasText: "Crypto inventory" })).toHaveCount(0);
+    await cloudDialog.getByRole("button", { name: "Cancel" }).click();
+  }
+
+  await page.goto("/audit");
+  await expect(page.locator("main tbody tr", { hasText: "network.crypto_authorize" }).first()).toContainText("HQ devices");
+});
+
+test("K29 Settings sets the crypto scan limits; Crypto scan shows what it will send, and its log says what it found", async ({ page }) => {
+  await page.goto("/settings");
+  const card = page.locator("section.card", { has: page.getByRole("heading", { name: "Crypto scans", exact: true }) });
+  await expect(card).toContainText("no bursts and no random timing");
+  const rate = card.getByLabel("New connections a second");
+  await expect(rate).toHaveValue("20");
+  await rate.fill("501");
+  await card.getByRole("button", { name: "Save crypto limits" }).click();
+  // The browser stops a number over its max; the server would too.
+  await expect(card.locator(".banner-ok")).toHaveCount(0);
+  await rate.fill("500");
+  await card.getByLabel(/^Connections open at once/).fill("64");
+  await card.getByLabel("Connections to one address at once").fill("4");
+  await card.getByLabel("Time to answer (ms)").fill("2000");
+  await card.getByRole("button", { name: "Save crypto limits" }).click();
+  await expect(card.locator(".banner-ok")).toHaveText("Saved the crypto scan limits.");
+  // Saving the Scanning card does not put the crypto limits back.
+  const scanning = page.locator("section.card", { has: page.getByRole("heading", { name: "Scanning", exact: true }) });
+  await scanning.getByRole("button", { name: "Save settings" }).click();
+  await expect(scanning.locator(".banner-ok")).toHaveText("Saved settings.");
+  expect((await api(page.request).get("/settings")).body.settings).toMatchObject({ cryptoConnectionsPerSecond: 500, cryptoMaxInFlight: 64, cryptoPerHost: 4, cryptoTimeoutMs: 2000 });
+
+  await page.goto("/networks");
+  await networkRow(page, "HQ devices").getByRole("button", { name: "Crypto scan" }).click();
+  const dialog = page.getByRole("dialog", { name: "Crypto scan of HQ devices" });
+  await expect(dialog.getByRole("radio", { name: /Discovered devices/ })).toBeChecked();
+  const plan = dialog.locator(".crypto-plan-numbers");
+  await expect(plan).toContainText("7addresses");
+  await expect(plan).toContainText("60TCP ports each");
+  await expect(plan).toContainText("420connections at least");
+  await expect(plan).toContainText("at 500 a second");
+  await dialog.getByRole("radio", { name: /Every target address/ }).check();
+  await expect(plan).toContainText("7addresses");
+  await expect(dialog).toContainText("Only TCP connects and TLS handshakes are sent");
+  await dialog.getByRole("radio", { name: /Discovered devices/ }).check();
+  await dialog.getByRole("button", { name: "Start crypto scan" }).click();
+
+  await expect(page).toHaveURL(/\/crypto\?tab=scans&scan=\d+/);
+  const scanId = Number(new URL(page.url()).searchParams.get("scan"));
+  const log = page.getByRole("dialog", { name: `Crypto scan ${scanId} · HQ devices` });
+  await expect(log.locator(".crypto-scan-facts > .pill")).toHaveText("completed", { timeout: 60_000 });
+  const text = log.getByLabel("Crypto scan log");
+  await expect(text).toContainText("Crypto scan of 7 addresses on 60 TCP ports (discovered devices).");
+  await expect(text).toContainText("At most 500 new connections a second, 64 open at once, 4 per address; 2000 ms to answer. Only TCP connects and TLS handshakes are sent.");
+  await expect(text).toContainText("192.0.2.254:443 (fw1.example.com) HTTPS: TLS. TLS 1.3;");
+  await expect(text).toContainText("192.0.2.1:22 (core1.example.com) SSH: open, not TLS.");
+  await expect(text).toContainText("Done: 7 addresses, 7 open ports, 6 speaking TLS, 6 certificates");
+  await expect(log).toContainText("7 open ports · 6 TLS · 6 certificates");
+  await log.getByRole("button", { name: "Close" }).click();
+  await expect(page.locator("main tbody tr").first()).toContainText("completed");
+
+  await page.goto("/audit");
+  await expect(page.locator("main tbody tr", { hasText: "crypto.scan_start" }).first()).toContainText(`crypto scan ${scanId}, discovered devices`);
+});
+
+test("K30 the overview counts what the scan found, each card opens what it counts, and an endpoint's details list its versions, groups, suites, and chain", async ({ page }) => {
+  await page.goto("/crypto");
+  await expect(page.locator("main h1")).toHaveText("Crypto inventory");
+  await expect(page.getByRole("link", { name: "Crypto inventory" })).toHaveAttribute("aria-current", "page");
+  const stats = page.locator(".crypto-stats");
+  const card = (label: string) => stats.getByRole("button", { name: new RegExp(`^${label}: `) });
+  await expect(card("TLS endpoints")).toContainText("6TLS endpointsof 7 open ports");
+  await expect(card("Post-quantum key exchange")).toContainText("3");
+  await expect(card("Post-quantum key exchange")).toContainText("50% of TLS endpoints");
+  await expect(card("Take TLS 1.3")).toContainText("3");
+  await expect(card("Take TLS 1.0 or 1.1")).toContainText("2");
+  await expect(card("Expired certificates")).toContainText("1Expired certificatesof 6");
+  await expect(card("Expire within 30 days")).toContainText("1");
+  await expect(card("Self-signed")).toContainText("4");
+  await expect(card("Do not verify")).toContainText("3");
+  await expect(page.locator(".crypto-last-scan")).toContainText("HQ devices");
+
+  const rows = page.locator("main .crypto-table tbody tr");
+  await expect(rows).toHaveCount(7);
+  // Long TLS 1.2 suite names wrap: the table fits its card on a laptop screen and a narrower window.
+  for (const width of [1280, 1100]) {
+    await page.setViewportSize({ width, height: 800 });
+    const fits = await page.locator("main .table-wrap").evaluate((wrap) => wrap.scrollWidth <= wrap.clientWidth + 1);
+    expect(fits, `the endpoints table is no wider than its card at ${width} px`).toBe(true);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await card("Post-quantum key exchange").click();
+  await expect(page).toHaveURL(/postQuantum=true/);
+  await expect(rows).toHaveCount(3);
+  await expect(page.locator(".crypto-filter-note")).toHaveText("Showing only endpoints that take a post-quantum group.");
+  await card("Take TLS 1.0 or 1.1").click();
+  await expect(rows).toHaveCount(2);
+  await expect(page.getByRole("combobox", { name: "TLS version", exact: true })).toHaveValue("legacy");
+  await expect(rows.first().locator(".crypto-version", { hasText: "TLS 1.0" })).toHaveClass(/pill-bad/);
+  await card("Do not verify").click();
+  await expect(rows).toHaveCount(3);
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(rows).toHaveCount(7);
+  await page.getByRole("combobox", { name: "Key type", exact: true }).selectOption("EC");
+  await expect(rows).toHaveCount(3);
+  await page.getByRole("combobox", { name: "Key type", exact: true }).selectOption("");
+  await page.getByLabel("Search endpoints").fill("access1");
+  await page.getByLabel("Search endpoints").press("Enter");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("192.0.2.21:8443");
+  await expect(rows.first()).toContainText("RSA 1024");
+  await expect(rows.first().locator(".pill", { hasText: "Expired" })).toHaveClass(/pill-bad/);
+  await page.getByRole("button", { name: "Clear filters" }).click();
+
+  // fw1's HTTPS: TLS 1.3 only, a post-quantum group, a chain of two.
+  const fw1 = rows.filter({ hasText: "192.0.2.254:443" });
+  await expect(fw1.locator(".pill-pq").first()).toContainText("PQ");
+  await fw1.getByRole("button", { name: "Details of 192.0.2.254:443" }).click();
+  const detail = page.getByRole("dialog", { name: "192.0.2.254:443 · HTTPS" });
+  await expect(detail.locator(".crypto-version-tile.on")).toHaveCount(1);
+  await expect(detail.locator(".crypto-version-tile.on")).toContainText("TLS 1.3Accepted");
+  await expect(detail.locator(".pill-pq", { hasText: "X25519MLKEM768" })).toBeVisible();
+  await expect(detail.locator(".pill-pq", { hasText: "SecP256r1MLKEM768" })).toBeVisible();
+  await expect(detail).toContainText("TLS_AES_256_GCM_SHA384");
+  await expect(detail.locator(".crypto-chain-item")).toHaveCount(2);
+  await expect(detail.locator(".crypto-chain-item").first()).toContainText("fw1.example.com");
+  await expect(detail.locator(".crypto-chain-item").first()).toContainText("EC P-384");
+  await expect(detail.locator(".crypto-chain-item").nth(1)).toContainText("NerdPoll Lab CA");
+  // The lab's probe trusts the lab CA, as NerdPoll trusts a company's own CA once it is in the trust store.
+  await expect(detail.locator("dd .pill").first()).toHaveText("Verifies");
+  const download = page.waitForEvent("download");
+  await detail.locator(".crypto-chain-item").first().getByRole("link", { name: "Download PEM" }).click();
+  expect((await download).suggestedFilename()).toBe("fw1.example.com.pem");
+  await detail.getByRole("button", { name: "Close" }).click();
+  await expect(detail).toHaveCount(0);
+});
+
+test("K31 Certificates lists each certificate once, filters by expiry, key, and self-signed, and downloads one as PEM", async ({ page }) => {
+  await page.goto("/crypto?tab=certificates");
+  await expect(page.getByRole("tab", { name: /Certificates/ })).toHaveAttribute("aria-selected", "true");
+  const rows = page.locator("main .crypto-table tbody tr");
+  await expect(rows).toHaveCount(6);
+  for (const width of [1280, 1100]) {
+    await page.setViewportSize({ width, height: 800 });
+    const fits = await page.locator("main .table-wrap").evaluate((wrap) => wrap.scrollWidth <= wrap.clientWidth + 1);
+    expect(fits, `the certificates table is no wider than its card at ${width} px`).toBe(true);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  // fw1's certificate is sent on two ports, and listed once.
+  await expect(rows.filter({ hasText: "fw1.example.com" })).toHaveCount(1);
+  await expect(rows.filter({ hasText: "fw1.example.com" }).locator("td").nth(4)).toHaveText("2");
+  // Names are shown without their "DNS:" prefix.
+  await expect(rows.filter({ hasText: "fw1.example.com" }).locator("td").first()).toContainText("fw1.example.com, vpn.example.com");
+  await page.getByRole("combobox", { name: "Certificate expiry", exact: true }).selectOption("expired");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("access1.example.com");
+  await expect(rows.first()).toContainText("SHA-1 with RSA");
+  // An RSA key under 2048 bits and a SHA-1 signature are both marked bad.
+  await expect(rows.first().locator("td").nth(2).locator(".text-bad")).toHaveText(["RSA 1024", "SHA-1 with RSA"]);
+  await page.getByRole("combobox", { name: "Certificate expiry", exact: true }).selectOption("30");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("fw1.example.com");
+  await expect(rows.first().locator(".pill-warn")).toContainText("Expires in");
+  await page.getByRole("combobox", { name: "Certificate expiry", exact: true }).selectOption("");
+  await page.getByRole("combobox", { name: "Self-signed", exact: true }).selectOption("true");
+  await expect(rows).toHaveCount(4);
+  await page.getByRole("combobox", { name: "Self-signed", exact: true }).selectOption("");
+  await page.getByLabel("Search certificates").fill("vpn.example");
+  await page.getByLabel("Search certificates").press("Enter");
+  await expect(rows).toHaveCount(1);
+  const download = page.waitForEvent("download");
+  await rows.first().getByRole("link", { name: "Download fw1.example.com as PEM" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("fw1.example.com.pem");
+  const path = await file.path();
+  const { readFileSync } = await import("node:fs");
+  expect(readFileSync(path, "utf8")).toMatch(/^-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]+-----END CERTIFICATE-----\n$/);
+});
+
+test("K32 a device's page has a Cryptography card with the ports the crypto scan found on it", async ({ page }) => {
+  const core1 = (await api(page.request).get("/devices?search=core1")).body.items[0];
+  await page.goto(`/devices/${core1.id}`);
+  const card = page.locator("section.card", { has: page.getByRole("heading", { name: "Cryptography (2)" }) });
+  await expect(card).toContainText("1 speaks TLS");
+  const rows = card.locator("tbody tr");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.filter({ hasText: "443" })).toContainText("TLS 1.3");
+  await expect(rows.filter({ hasText: "443" })).toContainText("core1.example.com");
+  await expect(rows.filter({ hasText: "SSH" })).toContainText("Not TLS");
+  await card.getByRole("link", { name: "Open in Crypto inventory" }).click();
+  await expect(page).toHaveURL(new RegExp(`/crypto\\?deviceId=${core1.id}$`));
+  await expect(page.locator("main .crypto-table tbody tr")).toHaveCount(2);
+  await expect(page.locator(".crypto-filter-note")).toHaveText("Showing only endpoints of one device.");
+
+  // A device no crypto scan reached has no such card.
+  const dist2 = (await api(page.request).get("/devices?search=dist2")).body.items[0];
+  await page.goto(`/devices/${dist2.id}`);
+  await expect(page.locator("main h1")).toContainText("dist2");
+  await expect(page.getByRole("heading", { name: /^Cryptography/ })).toHaveCount(0);
+});
+
+test("K33 an administrator cancels a crypto scan and keeps what it found; revoking cancels one too; a viewer reads but cannot start or cancel", async ({ page, browser }) => {
+  const client = api(page.request);
+  // Slow enough to cancel: one connection a second.
+  expect((await client.put("/settings", { cryptoConnectionsPerSecond: 1 })).status).toBe(200);
+  const started = await client.post(`/networks/${networkId}/crypto-scan`, { scope: "all" });
+  expect(started.status).toBe(202);
+  const scanId = started.body.scan.id as number;
+
+  // The viewer sees the inventory and the running scan, and no button to start or cancel one.
+  const vera = await signedIn(browser, "vera");
+  await vera.page.goto("/crypto?tab=scans");
+  const veraRow = vera.page.locator("main tbody tr", { hasText: `Crypto scan ${scanId}` });
+  await expect(veraRow).toContainText("running");
+  await expect(veraRow.getByRole("button", { name: "Cancel scan" })).toHaveCount(0);
+  await vera.page.goto("/networks");
+  await expect(networkRow(vera.page, "HQ devices").locator(".crypto-allowed-pill")).toBeVisible();
+  await expect(vera.page.getByRole("button", { name: "Crypto scan" })).toHaveCount(0);
+  expect((await vera.client.post(`/networks/${networkId}/crypto-scan`, {})).status).toBe(403);
+  expect((await vera.client.post(`/crypto/scans/${scanId}/cancel`)).status).toBe(403);
+  expect(vera.watched.problems).toEqual([]);
+  await vera.context.close();
+
+  await page.goto("/crypto?tab=scans");
+  const row = page.locator("main tbody tr", { hasText: `Crypto scan ${scanId}` });
+  await row.getByRole("button", { name: "Cancel scan" }).click();
+  expect(await answerYes(page)).toBe("Cancel the crypto scan of HQ devices? What it found so far is kept.");
+  await expect(row.locator("td").nth(1)).toHaveText("cancelled");
+  await row.getByRole("button", { name: "Log" }).click();
+  const log = page.getByRole("dialog", { name: `Crypto scan ${scanId} · HQ devices` });
+  await expect(log.locator(".banner-warn")).toHaveText("Cancelled by a user.");
+  await expect(log.getByLabel("Crypto scan log")).toContainText("Cancelled. What was found before the cancel is kept.");
+  await log.getByRole("button", { name: "Close" }).click();
+  expect((await client.get("/crypto/summary")).body.summary.tlsEndpoints).toBeGreaterThanOrEqual(6);
+
+  // Revoking the authorization cancels a running scan.
+  const again = await client.post(`/networks/${networkId}/crypto-scan`, { scope: "all" });
+  expect(again.status).toBe(202);
+  const dialog = await editNetwork(page, "HQ devices");
+  await dialog.getByRole("checkbox", { name: "Allow crypto scans of this network's addresses" }).uncheck();
+  await expect(dialog.locator(".banner-warn")).toContainText("Saving revokes the authorization and cancels a running crypto scan of this network.");
+  await dialog.getByRole("button", { name: "Save network" }).click();
+  await expect(page.locator(".banner-ok")).toHaveText("Saved HQ devices.");
+  expect((await finished(client, again.body.scan.id)).status).toBe("cancelled");
+  await expect(networkRow(page, "HQ devices").getByRole("button", { name: "Crypto scan" })).toHaveCount(0);
+  expect((await client.post(`/networks/${networkId}/crypto-scan`, {})).status).toBe(400);
+
+  await page.goto("/audit");
+  await expect(page.locator("main tbody tr", { hasText: "crypto.scan_cancel" }).first()).toBeVisible();
+  await expect(page.locator("main tbody tr", { hasText: "network.crypto_revoke" }).first()).toContainText("HQ devices");
+  // What the scans found stays readable.
+  expect((await client.get("/crypto/endpoints")).body.total).toBeGreaterThanOrEqual(7);
+});
+
+/** The fields PUT /networks/:id takes, from GET's answer. */
+function pick(network: object) {
+  const keys = [
+    "name", "kind", "cloudCredentialId", "cloudScope", "includeInstances", "description", "site", "targets", "exclusions", "snmpCredentialIds",
+    "sshCredentialIds", "sshMode", "sshDiscovery", "collectEndpoints", "staleAfterDays", "removeAfterDays", "omitStale", "snmpPort", "snmpTimeoutMs",
+    "snmpRetries", "concurrency", "crawlNeighbors", "crawlScope", "crawlDepth", "scheduleEnabled", "scheduleMinutes",
+  ];
+  return Object.fromEntries(keys.map((key) => [key, (network as Record<string, unknown>)[key]]));
+}

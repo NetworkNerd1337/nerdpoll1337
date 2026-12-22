@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest";
+import {
+  expiryText,
+  expiryTone,
+  keyText,
+  keyTone,
+  place,
+  sanText,
+  scanEstimate,
+  signatureText,
+  signatureTone,
+  trustOf,
+  versionLabel,
+  versionTone,
+} from "../src/lib/crypto";
+
+const DAY = 86_400_000;
+
+describe("crypto inventory helpers", () => {
+  it("names TLS versions and marks the deprecated ones", () => {
+    expect(versionLabel("TLSv1")).toBe("TLS 1.0");
+    expect(versionLabel("TLSv1.3")).toBe("TLS 1.3");
+    expect(versionTone("TLSv1.3")).toBe("ok");
+    expect(versionTone("TLSv1.2")).toBe("");
+    expect(versionTone("TLSv1.1")).toBe("bad");
+    expect(versionTone("TLSv1")).toBe("bad");
+  });
+
+  it("describes keys, and calls RSA under 2048 bits weak", () => {
+    expect(keyText({ keyType: "EC", keyBits: 256, keyCurve: "P-256" })).toBe("EC P-256");
+    expect(keyText({ keyType: "RSA", keyBits: 2048, keyCurve: "" })).toBe("RSA 2048");
+    expect(keyText({ keyType: "Ed25519", keyBits: null, keyCurve: "" })).toBe("Ed25519");
+    expect(keyText({ keyType: "", keyBits: null, keyCurve: "" })).toBe("Unknown");
+    expect(keyTone({ keyType: "RSA", keyBits: 1024 })).toBe("bad");
+    expect(keyTone({ keyType: "RSA", keyBits: 2048 })).toBe("");
+    expect(keyTone({ keyType: "EC", keyBits: 256 })).toBe("");
+  });
+
+  it("reads signature algorithms, and calls SHA-1 and MD5 weak", () => {
+    expect(signatureText("sha256WithRSAEncryption")).toBe("SHA-256 with RSA");
+    expect(signatureText("sha1WithRSAEncryption")).toBe("SHA-1 with RSA");
+    expect(signatureText("ecdsa-with-SHA384")).toBe("ECDSA with SHA-384");
+    expect(signatureText("ED25519")).toBe("Ed25519");
+    expect(signatureText("")).toBe("—");
+    expect(signatureTone("sha1WithRSAEncryption")).toBe("bad");
+    expect(signatureTone("md5WithRSAEncryption")).toBe("bad");
+    expect(signatureTone("sha256WithRSAEncryption")).toBe("");
+  });
+
+  it("says how far off an expiry is", () => {
+    const now = Date.parse("2026-06-01T00:00:00Z");
+    expect(expiryText(new Date(now - 3 * DAY).toISOString(), now)).toBe("Expired 3 days ago");
+    expect(expiryText(new Date(now - 1 * DAY).toISOString(), now)).toBe("Expired 1 day ago");
+    expect(expiryText(new Date(now + 20 * DAY).toISOString(), now)).toBe("Expires in 20 days");
+    expect(expiryText("2027-12-22T00:00:00.000Z", now)).toBe("Expires 2027-12-22");
+    expect(expiryTone(new Date(now - DAY).toISOString(), now)).toBe("bad");
+    expect(expiryTone(new Date(now + 20 * DAY).toISOString(), now)).toBe("warn");
+    expect(expiryTone(new Date(now + 200 * DAY).toISOString(), now)).toBe("");
+  });
+
+  it("puts the trust check in words", () => {
+    const base = { tls: true, negotiated: { version: "TLSv1.3", suite: "TLS_AES_128_GCM_SHA256", group: "X25519" }, trusted: true, trustError: "", nameMatches: true };
+    expect(trustOf(base).label).toBe("Verifies");
+    expect(trustOf({ ...base, nameMatches: false }).label).toBe("Name differs");
+    expect(trustOf({ ...base, trusted: false, trustError: "DEPTH_ZERO_SELF_SIGNED_CERT" })).toMatchObject({ label: "Self-signed", tone: "warn" });
+    expect(trustOf({ ...base, trusted: false, trustError: "CERT_HAS_EXPIRED" })).toMatchObject({ label: "Expired", tone: "bad" });
+    expect(trustOf({ ...base, trusted: false, trustError: "SOMETHING_ELSE" })).toMatchObject({ label: "Not trusted", detail: "SOMETHING_ELSE" });
+    expect(trustOf({ ...base, negotiated: null }).label).toBe("Handshake refused");
+    expect(trustOf({ ...base, tls: false }).label).toBe("—");
+  });
+
+  it("writes an IPv6 address with its port in brackets, and estimates a scan's length", () => {
+    expect(place("192.0.2.1", 443)).toBe("192.0.2.1:443");
+    expect(place("2001:db8::1", 443)).toBe("[2001:db8::1]:443");
+    expect(scanEstimate(120, 20)).toBe("about 6 s");
+    expect(scanEstimate(15240, 20)).toBe("about 13 min");
+    expect(scanEstimate(15240 * 16, 20)).toBe("about 3.4 h");
+  });
+
+  it("shows a subject alternative name without its DNS: or IP: prefix", () => {
+    expect(sanText("DNS:fw1.example.com")).toBe("fw1.example.com");
+    expect(sanText("IP:192.0.2.1")).toBe("192.0.2.1");
+    expect(sanText("email:noc@example.com")).toBe("email:noc@example.com");
+  });
+});

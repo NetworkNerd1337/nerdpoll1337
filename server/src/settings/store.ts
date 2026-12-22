@@ -15,6 +15,14 @@ export const SettingsSchema = z
     changeRetentionDays: z.number().int().min(1).max(3650),
     /** Days the webhook delivery log (#42) is kept. */
     webhookLogDays: z.number().int().min(1).max(365),
+    /** Crypto scans (#88): new connections a second, at most, for the whole scan. */
+    cryptoConnectionsPerSecond: z.number().int().min(1).max(500),
+    /** Connections open at once, at most, for the whole scan. */
+    cryptoMaxInFlight: z.number().int().min(1).max(128),
+    /** Connections open at once to one address, at most. */
+    cryptoPerHost: z.number().int().min(1).max(8),
+    /** How long to wait for a connection or a handshake. */
+    cryptoTimeoutMs: z.number().int().min(500).max(15000),
   })
   .strict();
 
@@ -28,6 +36,10 @@ export const DEFAULT_SETTINGS: Settings = {
   endpointRetentionDays: 30,
   changeRetentionDays: 90,
   webhookLogDays: 30,
+  cryptoConnectionsPerSecond: 20,
+  cryptoMaxInFlight: 16,
+  cryptoPerHost: 2,
+  cryptoTimeoutMs: 3000,
 };
 
 export class SettingsStore {

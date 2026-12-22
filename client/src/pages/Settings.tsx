@@ -18,6 +18,7 @@ export function SettingsPage() {
       <NetboxCard />
       <WebhooksCard />
       <AppSettingsCard />
+      <CryptoSettingsCard />
     </>
   );
 }
@@ -373,7 +374,9 @@ function AppSettingsCard() {
       setMessage("");
       setSaveError("");
       try {
-        const res = await put<{ settings: Settings }>("/settings", form);
+        // Only this card's fields: the Crypto scans card saves its own.
+        const { cryptoConnectionsPerSecond: _rate, cryptoMaxInFlight: _open, cryptoPerHost: _perHost, cryptoTimeoutMs: _timeout, ...mine } = form;
+        const res = await put<{ settings: Settings }>("/settings", mine);
         setForm(res.settings);
         setMessage("Saved settings.");
       } catch (failure) {
@@ -414,6 +417,78 @@ function AppSettingsCard() {
         <div className="form-actions">
           <button type="submit" className="btn btn-primary" disabled={busy}>
             Save settings
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+type CryptoLimits = Pick<Settings, "cryptoConnectionsPerSecond" | "cryptoMaxInFlight" | "cryptoPerHost" | "cryptoTimeoutMs">;
+
+/** How hard a crypto scan (#88) may push: fixed limits a security team can predict. */
+function CryptoSettingsCard() {
+  const { data, error } = useLoad(() => get<{ settings: Settings }>("/settings"), []);
+  const [form, setForm] = useState<CryptoLimits | null>(null);
+  const [message, setMessage] = useState("");
+  const [saveError, setSaveError] = useState("");
+  useEffect(() => {
+    if (data) {
+      const { cryptoConnectionsPerSecond, cryptoMaxInFlight, cryptoPerHost, cryptoTimeoutMs } = data.settings;
+      setForm({ cryptoConnectionsPerSecond, cryptoMaxInFlight, cryptoPerHost, cryptoTimeoutMs });
+    }
+  }, [data]);
+  const { busy, run } = useBusy();
+  if (!form)
+    return (
+      <section className="card">
+        <h2>Crypto scans</h2>
+        {error ? <Banner>{error}</Banner> : <Empty>Loading settings…</Empty>}
+      </section>
+    );
+  const set = (key: keyof CryptoLimits, value: string) => setForm({ ...form, [key]: Number(value) });
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void run(async () => {
+      setMessage("");
+      setSaveError("");
+      try {
+        const res = await put<{ settings: Settings }>("/settings", form);
+        const { cryptoConnectionsPerSecond, cryptoMaxInFlight, cryptoPerHost, cryptoTimeoutMs } = res.settings;
+        setForm({ cryptoConnectionsPerSecond, cryptoMaxInFlight, cryptoPerHost, cryptoTimeoutMs });
+        setMessage("Saved the crypto scan limits.");
+      } catch (failure) {
+        setSaveError(errorText(failure));
+      }
+    });
+  };
+  return (
+    <section className="card" aria-labelledby="crypto-settings">
+      <h2 id="crypto-settings">Crypto scans</h2>
+      <p className="muted small">
+        Fixed limits for every crypto scan, so the people who watch the network know what to expect. The same rate every time: no bursts and no random
+        timing. A slower rate is gentler on firewalls and takes longer.
+      </p>
+      <Banner>{saveError}</Banner>
+      <Banner kind="ok">{message}</Banner>
+      <form onSubmit={submit}>
+        <div className="form-grid">
+          <Field label="New connections a second" hint="For the whole scan. 1 to 500.">
+            <input type="number" min={1} max={500} value={form.cryptoConnectionsPerSecond} onChange={(event) => set("cryptoConnectionsPerSecond", event.target.value)} />
+          </Field>
+          <Field label="Connections open at once" hint="For the whole scan. 1 to 128.">
+            <input type="number" min={1} max={128} value={form.cryptoMaxInFlight} onChange={(event) => set("cryptoMaxInFlight", event.target.value)} />
+          </Field>
+          <Field label="Connections to one address at once" hint="1 to 8. Keeps a single device from being flooded.">
+            <input type="number" min={1} max={8} value={form.cryptoPerHost} onChange={(event) => set("cryptoPerHost", event.target.value)} />
+          </Field>
+          <Field label="Time to answer (ms)" hint="For a connection or a handshake. 500 to 15000.">
+            <input type="number" min={500} max={15000} step={100} value={form.cryptoTimeoutMs} onChange={(event) => set("cryptoTimeoutMs", event.target.value)} />
+          </Field>
+        </div>
+        <div className="form-actions">
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            Save crypto limits
           </button>
         </div>
       </form>

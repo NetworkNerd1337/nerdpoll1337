@@ -10,6 +10,7 @@ import { projectErrors } from "./cloud/gcp/projects.js";
 import { addressListErrors, parseTargets } from "./discovery/targets.js";
 import { storedSwitchport } from "./discovery/vlans.js";
 import { CHANGE_KINDS, type ChangeKind } from "./devices/changes.js";
+import { CryptoScanError } from "./crypto/service.js";
 import type { ChangeFilter } from "./changes/store.js";
 import { httpFail, parseWith, route } from "./http.js";
 import type { NetworkInput } from "./networks/store.js";
@@ -51,11 +52,27 @@ const NetworkBody = z
     crawlDepth: z.number().int().min(1).max(5).default(2),
     scheduleEnabled: z.boolean().default(false),
     scheduleMinutes: z.number().int().min(15).max(43200).default(1440),
+    /** Crypto scans (#88): true confirms an administrator is authorized to scan the network. Left out: unchanged. */
+    cryptoAllowed: z.boolean().optional(),
   })
   .strict();
 
+const CryptoScanBody = z.object({ scope: z.enum(["all", "devices"]).default("all") }).strict();
+const CryptoPlanQuery = z.object({ scope: z.enum(["all", "devices"]).default("all") }).strict();
+
+/** Record a change to Allow crypto scans in the audit log. */
+function auditCrypto(ctx: AppContext, req: Request, networkId: number, name: string, allowed: boolean | undefined): void {
+  if (allowed === undefined) return;
+  if (ctx.networks.setCryptoAllowed(networkId, allowed, req.auth!.user.username)) {
+    // Stopping crypto scans also stops one under way.
+    if (!allowed) ctx.cryptoScans.cancelNetwork(networkId);
+    ctx.audit.record(req, allowed ? "network.crypto_authorize" : "network.crypto_revoke", name, allowed ? "crypto scans allowed" : "crypto scans stopped");
+  }
+}
+
 function validateNetwork(ctx: AppContext, body: z.infer<typeof NetworkBody>): NetworkInput {
   validateAgeing(body);
+  if (body.cryptoAllowed && body.kind !== "devices") httpFail("invalid", "cryptoAllowed: A crypto scan reads addresses. A cloud network has none to scan.");
   if (body.kind !== "devices") return validateCloudNetwork(ctx, body);
   if (!body.targets.trim()) httpFail("invalid", "targets: Enter at least one target.");
   if (body.cloudCredentialId !== null) httpFail("invalid", "cloudCredentialId: A network of devices uses SNMP and SSH credentials, not a cloud credential.");
@@ -191,10 +208,11 @@ export function networkRoutes(ctx: AppContext): Router {
     "/",
     requireAdmin,
     route((req, res) => {
-      const input = validateNetwork(ctx, parseWith(NetworkBody, req.body));
-      const row = ctx.networks.create(input);
-      ctx.audit.record(req, "network.create", row.name);
-      res.status(201).json({ network: ctx.networks.toPublic(row) });
+      const body = parseWith(NetworkBody, req.body);
+      const created = ctx.networks.create(validateNetwork(ctx, body));
+      ctx.audit.record(req, "network.create", created.name);
+      auditCrypto(ctx, req, created.id, created.name, body.cryptoAllowed);
+      res.status(201).json({ network: ctx.networks.toPublic(ctx.networks.byId(created.id)!) });
     }),
   );
 
@@ -203,15 +221,18 @@ export function networkRoutes(ctx: AppContext): Router {
     requireAdmin,
     route((req, res) => {
       const id = parseWith(IdParam, req.params.id);
-      const input = validateNetwork(ctx, parseWith(NetworkBody, req.body));
-      const row = ctx.networks.update(id, input);
+      const body = parseWith(NetworkBody, req.body);
+      const input = validateNetwork(ctx, body);
+      ctx.networks.update(id, input);
       // Turning endpoint collection off deletes what it collected: the MAC and IP addresses of hosts.
       const purged = input.collectEndpoints ? 0 : ctx.devices.purgeEndpoints(id);
       // A longer Stale after, or none, takes the mark off devices it no longer covers. Nothing is removed here: only a scan removes.
       const unstaled = ctx.devices.unstale(id, input.staleAfterDays);
       const notes = [purged > 0 ? `${purged} endpoint(s) deleted` : "", unstaled > 0 ? `${unstaled} device(s) no longer stale` : ""].filter(Boolean);
-      ctx.audit.record(req, "network.update", row.name, notes.join(", "));
-      res.json({ network: ctx.networks.toPublic(row) });
+      const updated = ctx.networks.byId(id)!;
+      ctx.audit.record(req, "network.update", updated.name, notes.join(", "));
+      auditCrypto(ctx, req, id, updated.name, body.cryptoAllowed);
+      res.json({ network: ctx.networks.toPublic(ctx.networks.byId(id)!) });
     }),
   );
 
@@ -222,7 +243,10 @@ export function networkRoutes(ctx: AppContext): Router {
       const id = parseWith(IdParam, req.params.id);
       const active = ctx.scans.active(id);
       if (active) ctx.discovery.cancel(active.id);
+      ctx.cryptoScans.cancelNetwork(id);
       const row = ctx.networks.delete(id);
+      // Its crypto endpoints went with it; certificates no other network's endpoints send go too.
+      ctx.crypto.pruneCertificates();
       ctx.audit.record(req, "network.delete", row.name, "devices kept without a network");
       res.json({ ok: true });
     }),
@@ -237,6 +261,40 @@ export function networkRoutes(ctx: AppContext): Router {
       const { run, alreadyRunning } = ctx.discovery.request(id, "manual", req.auth!.user.username);
       if (!alreadyRunning) ctx.audit.record(req, "scan.start", network.name, `run ${run.id}`);
       res.status(alreadyRunning ? 200 : 202).json({ run: ctx.scans.toPublic(run), alreadyRunning });
+    }),
+  );
+
+  /** What a crypto scan of the network would scan, or why it cannot run (#88). */
+  router.get(
+    "/:id/crypto-plan",
+    route((req, res) => {
+      const network = ctx.networks.byId(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "Network not found.");
+      const { scope } = parseWith(CryptoPlanQuery, req.query);
+      try {
+        const plan = ctx.cryptoScans.plan(network, scope);
+        res.json({ scope, ...plan, connections: plan.addresses * plan.ports, error: "" });
+      } catch (error) {
+        if (!(error instanceof CryptoScanError)) throw error;
+        res.json({ scope, addresses: 0, devices: 0, ports: 0, connections: 0, error: error.message });
+      }
+    }),
+  );
+
+  router.post(
+    "/:id/crypto-scan",
+    requireAdmin,
+    route((req, res) => {
+      const network = ctx.networks.byId(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "Network not found.");
+      const { scope } = parseWith(CryptoScanBody, req.body ?? {});
+      let result;
+      try {
+        result = ctx.cryptoScans.request(network, scope, req.auth!.user.username);
+      } catch (error) {
+        if (error instanceof CryptoScanError) httpFail("invalid", error.message);
+        throw error;
+      }
+      if (!result.alreadyRunning) ctx.audit.record(req, "crypto.scan_start", network.name, `crypto scan ${result.scan.id}, ${scope === "devices" ? "discovered devices" : "every address"}`);
+      res.status(result.alreadyRunning ? 200 : 202).json({ scan: ctx.crypto.scanToPublic(result.scan), alreadyRunning: result.alreadyRunning });
     }),
   );
 

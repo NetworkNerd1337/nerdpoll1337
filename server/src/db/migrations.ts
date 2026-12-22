@@ -778,4 +778,96 @@ BEGIN
 END;
 `,
   },
+  {
+    id: 22,
+    name: "Crypto inventory",
+    sql: `
+-- Crypto inventory (#88): an opt-in scan, per network, of the TLS a network's addresses offer.
+-- crypto_allowed: an administrator confirmed the scan is authorized; who and when are kept.
+ALTER TABLE networks ADD COLUMN crypto_allowed INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE networks ADD COLUMN crypto_authorized_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE networks ADD COLUMN crypto_authorized_at TEXT;
+-- One row per crypto scan. scope: all (the network's targets and its devices) or devices.
+CREATE TABLE crypto_scans (
+  id INTEGER PRIMARY KEY,
+  network_id INTEGER NOT NULL REFERENCES networks (id) ON DELETE CASCADE,
+  scope TEXT NOT NULL DEFAULT 'all',
+  trigger TEXT NOT NULL DEFAULT 'manual',
+  requested_by TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'queued',
+  hosts_total INTEGER NOT NULL DEFAULT 0,
+  hosts_done INTEGER NOT NULL DEFAULT 0,
+  ports_per_host INTEGER NOT NULL DEFAULT 0,
+  connections INTEGER NOT NULL DEFAULT 0,
+  open_ports INTEGER NOT NULL DEFAULT 0,
+  tls_endpoints INTEGER NOT NULL DEFAULT 0,
+  certificates INTEGER NOT NULL DEFAULT 0,
+  error TEXT NOT NULL DEFAULT '',
+  log TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  started_at TEXT,
+  finished_at TEXT
+);
+CREATE INDEX crypto_scans_network ON crypto_scans (network_id, id);
+-- An open port at an address, as the newest scan of it found it. The JSON columns are arrays:
+-- tls_versions of names, suites of {version, name, standardName}, groups of {name, postQuantum, bits},
+-- alpn of names; negotiated is {version, suite, group}, what a modern client gets.
+CREATE TABLE crypto_endpoints (
+  id INTEGER PRIMARY KEY,
+  network_id INTEGER NOT NULL REFERENCES networks (id) ON DELETE CASCADE,
+  address TEXT NOT NULL,
+  port INTEGER NOT NULL,
+  service TEXT NOT NULL DEFAULT '',
+  servername TEXT NOT NULL DEFAULT '',
+  tls INTEGER NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT '',
+  tls_versions TEXT NOT NULL DEFAULT '[]',
+  suites TEXT NOT NULL DEFAULT '[]',
+  groups TEXT NOT NULL DEFAULT '[]',
+  alpn TEXT NOT NULL DEFAULT '[]',
+  negotiated TEXT NOT NULL DEFAULT '{}',
+  trusted INTEGER NOT NULL DEFAULT 0,
+  trust_error TEXT NOT NULL DEFAULT '',
+  name_matches INTEGER NOT NULL DEFAULT 0,
+  handshakes INTEGER NOT NULL DEFAULT 0,
+  incomplete INTEGER NOT NULL DEFAULT 0,
+  last_scan_id INTEGER,
+  first_seen_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX crypto_endpoints_place ON crypto_endpoints (network_id, address, port);
+CREATE INDEX crypto_endpoints_address ON crypto_endpoints (address);
+-- Certificates, once each by SHA-256 fingerprint. der is the certificate itself, which is public.
+CREATE TABLE crypto_certificates (
+  id INTEGER PRIMARY KEY,
+  fingerprint TEXT NOT NULL UNIQUE,
+  subject TEXT NOT NULL DEFAULT '',
+  subject_cn TEXT NOT NULL DEFAULT '',
+  sans TEXT NOT NULL DEFAULT '[]',
+  issuer TEXT NOT NULL DEFAULT '',
+  issuer_cn TEXT NOT NULL DEFAULT '',
+  serial TEXT NOT NULL DEFAULT '',
+  not_before TEXT NOT NULL,
+  not_after TEXT NOT NULL,
+  key_type TEXT NOT NULL DEFAULT '',
+  key_bits INTEGER,
+  key_curve TEXT NOT NULL DEFAULT '',
+  signature_algorithm TEXT NOT NULL DEFAULT '',
+  self_signed INTEGER NOT NULL DEFAULT 0,
+  is_ca INTEGER NOT NULL DEFAULT 0,
+  der TEXT NOT NULL DEFAULT '',
+  first_seen_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL
+);
+CREATE INDEX crypto_certificates_not_after ON crypto_certificates (not_after);
+-- The chain an endpoint sent, the server's own certificate at position 0.
+CREATE TABLE crypto_endpoint_certificates (
+  endpoint_id INTEGER NOT NULL REFERENCES crypto_endpoints (id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  certificate_id INTEGER NOT NULL REFERENCES crypto_certificates (id) ON DELETE CASCADE,
+  PRIMARY KEY (endpoint_id, position)
+);
+CREATE INDEX crypto_endpoint_certificates_certificate ON crypto_endpoint_certificates (certificate_id);
+`,
+  },
 ];

@@ -24,7 +24,7 @@ let deviceId = 0;
 let scanId = 0;
 
 /** Every page of the app, with the ids of a device and a scan that exist. */
-const pages = () => ["/dashboard", "/devices", `/devices/${deviceId}`, "/map", "/networks", "/scans", `/scans/${scanId}`, "/changes", "/credentials", "/mibs", "/settings", "/users", "/tokens", "/audit", "/profile"];
+const pages = () => ["/dashboard", "/devices", `/devices/${deviceId}`, "/map", "/crypto", "/networks", "/scans", `/scans/${scanId}`, "/changes", "/credentials", "/mibs", "/settings", "/users", "/tokens", "/audit", "/profile"];
 
 test.beforeAll(async ({ browser }) => {
   const admin = await browser.newContext({ storageState: ".auth/admin.json" });
@@ -70,6 +70,10 @@ test("E1 every page shows Loading while it loads, and an empty state when there 
     "/api/scans": { items: [], total: 0, page: 1, pageSize: 25 },
     "/api/devices": { items: [], total: 0, page: 1, pageSize: 25, pages: 0, vendors: [] },
     "/api/changes": { items: [], total: 0, page: 1, pageSize: 25, counts: {}, summary: "" },
+    "/api/crypto/endpoints": { items: [], total: 0, page: 1, pageSize: 25 },
+    "/api/crypto/summary": {
+      summary: { endpoints: 0, tlsEndpoints: 0, certificates: 0, expired: 0, expiringIn30Days: 0, selfSigned: 0, untrusted: 0, legacyTls: 0, postQuantum: 0, tls13: 0, lastScan: null },
+    },
   };
   await page.route(
     (url) => url.pathname in empty,
@@ -87,6 +91,7 @@ test("E1 every page shows Loading while it loads, and an empty state when there 
     ["/devices", "No devices discovered yet. Define a network and run a scan to fill this list."],
     ["/changes", "No changes since the last scan."],
     ["/map", "No networks yet. Add one and run a scan to see it here."],
+    ["/crypto", "No endpoints yet. Run a crypto scan from Networks."],
   ] as const) {
     await page.goto(path);
     await expect(page.locator("main .empty", { hasText: text }), path).toBeVisible();
