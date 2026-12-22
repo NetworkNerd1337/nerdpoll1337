@@ -13,6 +13,9 @@ import { FeedStore } from "./consumers/feeds.js";
 import { NetboxStore } from "./consumers/netboxStore.js";
 import { ConsumerStore } from "./consumers/store.js";
 import { CredentialStore } from "./credentials/store.js";
+import { netCryptoProbe, type CryptoProbe } from "./crypto/probe.js";
+import { CryptoScanService } from "./crypto/service.js";
+import { CryptoStore } from "./crypto/store.js";
 import type { Database } from "./db/database.js";
 import { DeviceStore } from "./devices/store.js";
 import { systemResolver, type Resolver } from "./discovery/resolve.js";
@@ -48,6 +51,9 @@ export type AppContext = {
   feeds: FeedStore;
   netbox: NetboxStore;
   discovery: DiscoveryService;
+  /** The crypto inventory (#88): what crypto scans found, and the scans. */
+  crypto: CryptoStore;
+  cryptoScans: CryptoScanService;
   webhooks: WebhookStore;
   tokens: ApiTokenStore;
   metrics: Metrics;
@@ -57,7 +63,7 @@ export function createContext(
   config: AppConfig,
   db: Database,
   box: SecretBox,
-  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; tcpProbe?: TcpProbe; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory; gcpApi?: GcpApiFactory } = {},
+  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; tcpProbe?: TcpProbe; cryptoProbe?: CryptoProbe; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory; gcpApi?: GcpApiFactory } = {},
 ): AppContext {
   const users = new UserStore(db, box);
   const sessions = new SessionStore(db, config);
@@ -118,5 +124,14 @@ export function createContext(
       return consumers.afterScan(run.network_id);
     },
   });
-  return { config, db, box, users, sessions, audit, credentials, mibs, networks, scans, devices, changes, settings, consumers, feeds, netbox, discovery, webhooks, tokens, metrics };
+  const crypto = new CryptoStore(db);
+  const cryptoScans = new CryptoScanService({
+    db,
+    store: crypto,
+    networks,
+    settings,
+    probe: seams.cryptoProbe ?? netCryptoProbe,
+    resolver: seams.resolver ?? systemResolver,
+  });
+  return { config, db, box, users, sessions, audit, credentials, mibs, networks, scans, devices, changes, settings, consumers, feeds, netbox, discovery, crypto, cryptoScans, webhooks, tokens, metrics };
 }

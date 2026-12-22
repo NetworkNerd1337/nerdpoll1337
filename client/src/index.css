@@ -23,6 +23,9 @@
   --ok-soft: #e8f4ec;
   --warn: #6b5316;
   --warn-soft: #f8f1dc;
+  /* Post-quantum key exchange in the crypto inventory (#88). */
+  --pq: #5b3fa8;
+  --pq-soft: #ece6fa;
   --shadow: 0 10px 30px rgba(28, 36, 32, 0.08);
   --radius: 14px;
   --font-display: "Fraunces", Georgia, serif;
@@ -62,6 +65,8 @@ html[data-theme="dark"] {
   --ok-soft: #1c3328;
   --warn: #f0d48a;
   --warn-soft: #2a2618;
+  --pq: #cbb8ff;
+  --pq-soft: #2a2342;
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
   color-scheme: dark;
   background:
@@ -1489,4 +1494,527 @@ svg.map text {
 .map-table-head {
   font-size: 1rem;
   margin: 1rem 0 0.5rem;
+}
+
+/* --- the crypto inventory (#88) ----------------------------------------------
+   Every colour is a theme variable, so light and dark keep their contrast. */
+
+.text-bad {
+  color: var(--danger);
+}
+
+.text-warn {
+  color: var(--warn);
+}
+
+.text-ok {
+  color: var(--ok);
+}
+
+.gap-left {
+  margin-left: 0.5rem;
+}
+
+.gap-top-small {
+  margin-top: 0.6rem;
+}
+
+.chips.tight {
+  gap: 0.25rem;
+}
+
+.pill-pq {
+  background: var(--pq-soft);
+  color: var(--pq);
+  border-color: color-mix(in srgb, var(--pq) 30%, transparent);
+}
+
+.pq-mark {
+  display: inline-grid;
+  place-items: center;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  background: var(--pq);
+  color: var(--bg-elevated);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.35;
+}
+
+.pill.crypto-negotiated {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.crypto-allowed-pill {
+  margin: 0.2rem 0;
+}
+
+.btn-crypto {
+  border-color: color-mix(in srgb, var(--pq) 45%, var(--line));
+  color: var(--pq);
+}
+
+.btn-crypto:hover {
+  border-color: var(--pq);
+  background: var(--pq-soft);
+}
+
+/* The overview: eight cards that each open what they count. */
+.crypto-overview .card-head > .input {
+  width: min(16rem, 100%);
+}
+
+.crypto-last-scan {
+  margin: 0.25rem 0 0;
+}
+
+.crypto-last-scan .link-button {
+  color: var(--accent);
+  text-decoration: underline;
+  padding: 0;
+}
+
+/* Eight cards: four to a row where they fit, else two. */
+.crypto-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+@media (max-width: 1100px) {
+  .crypto-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.crypto-stat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  min-height: 7rem;
+  padding: 0.9rem 1rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: linear-gradient(160deg, var(--bg-elevated) 0%, color-mix(in srgb, var(--bg-muted) 70%, var(--bg-elevated)) 100%);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    border-color 0.15s ease,
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.crypto-stat::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: var(--line);
+}
+
+.crypto-stat:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow);
+}
+
+.crypto-stat strong {
+  font-family: var(--font-display);
+  font-size: 1.9rem;
+  font-weight: 650;
+  line-height: 1.05;
+}
+
+.crypto-stat-label {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.crypto-stat-detail {
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+
+.crypto-stat.tone-ok::before {
+  background: var(--ok);
+}
+
+.crypto-stat.tone-ok strong {
+  color: var(--ok);
+}
+
+.crypto-stat.tone-warn::before {
+  background: var(--warn);
+}
+
+.crypto-stat.tone-warn strong {
+  color: var(--warn);
+}
+
+.crypto-stat.tone-bad::before {
+  background: var(--danger);
+}
+
+.crypto-stat.tone-bad strong {
+  color: var(--danger);
+}
+
+.crypto-stat.tone-pq::before {
+  background: var(--pq);
+}
+
+.crypto-stat.tone-pq strong {
+  color: var(--pq);
+}
+
+.meter {
+  display: block;
+  align-self: stretch;
+  height: 0.35rem;
+  margin-top: auto;
+  border-radius: 999px;
+  background: var(--bg-muted);
+  overflow: hidden;
+}
+
+.meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--pq);
+}
+
+.crypto-steps {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding-left: 1.3rem;
+}
+
+.crypto-steps li::marker {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* Tabs: Endpoints, Certificates, Crypto scans. */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: -0.2rem 0 1rem;
+  padding: 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-muted);
+  width: fit-content;
+  max-width: 100%;
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.1rem;
+  padding: 0.3rem 1rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-soft);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--ink);
+}
+
+.tab.active {
+  background: var(--bg-elevated);
+  color: var(--ink);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+}
+
+.tab-count {
+  min-width: 1.5rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.toolbar.filters {
+  margin-bottom: 0.9rem;
+}
+
+.toolbar.filters > select.input {
+  flex: 0 1 auto;
+}
+
+.nowrap-text {
+  white-space: nowrap;
+}
+
+@media (max-width: 700px) {
+  .toolbar.filters > .input,
+  .toolbar.filters > select.input {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    border-radius: 14px;
+  }
+
+  .tab {
+    justify-content: center;
+    padding: 0.3rem 0.4rem;
+    border-radius: 10px;
+    font-size: 0.85rem;
+    text-align: center;
+  }
+}
+
+.crypto-filter-note {
+  margin: -0.3rem 0 0.8rem;
+}
+
+.crypto-table td {
+  vertical-align: middle;
+}
+
+.crypto-row-plain td {
+  color: var(--ink-soft);
+}
+
+.crypto-cert-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 9rem;
+}
+
+.crypto-cert-name {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+/* The endpoint dialog. */
+.crypto-detail {
+  gap: 1.1rem;
+}
+
+.crypto-section {
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.crypto-section h3 {
+  margin-bottom: 0.65rem;
+}
+
+.crypto-version-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 0.65rem;
+}
+
+.crypto-version-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  color: var(--ink-soft);
+}
+
+.crypto-version-tile span {
+  font-size: 0.8rem;
+}
+
+.crypto-version-tile.on {
+  border-style: solid;
+  color: var(--ink);
+  background: var(--bg-muted);
+}
+
+.crypto-version-tile.on.tone-ok {
+  background: var(--ok-soft);
+  border-color: color-mix(in srgb, var(--ok) 40%, transparent);
+  color: var(--ok);
+}
+
+.crypto-version-tile.on.tone-bad {
+  background: var(--danger-soft);
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+  color: var(--danger);
+}
+
+.crypto-chain {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.crypto-chain-item {
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+}
+
+.crypto-chain-item + .crypto-chain-item {
+  position: relative;
+}
+
+.crypto-chain-item + .crypto-chain-item::before {
+  content: "";
+  position: absolute;
+  left: 1.7rem;
+  top: calc(-0.75rem - 1px);
+  height: 0.75rem;
+  border-left: 2px dotted var(--field-line);
+}
+
+.crypto-chain-item header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.crypto-chain-item header > div {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.crypto-chain-step {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 0.8rem;
+}
+
+.crypto-fingerprint {
+  word-break: break-all;
+}
+
+.crypto-scan-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+}
+
+.crypto-log {
+  max-height: 24rem;
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+
+/* Networks: the authorization fieldset and the scan dialog. */
+.crypto-fieldset p {
+  margin: 0.6rem 0 0;
+}
+
+.crypto-authorized {
+  color: var(--ok);
+}
+
+.scope-choice {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.scope-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.scope-option:hover {
+  border-color: var(--field-line);
+}
+
+.scope-option.selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 60%, transparent);
+}
+
+.scope-option input {
+  margin-top: 0.3rem;
+  accent-color: var(--accent);
+}
+
+.scope-option > span {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.crypto-plan {
+  min-height: 3rem;
+}
+
+.crypto-plan-numbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+}
+
+.crypto-plan-numbers > div {
+  display: flex;
+  flex-direction: column;
+  padding: 0.6rem 0.75rem;
+  border-radius: 10px;
+  background: var(--bg-muted);
+}
+
+.crypto-plan-numbers strong {
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  line-height: 1.15;
+}
+
+.crypto-plan-numbers span {
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .crypto-stat,
+  .scope-option {
+    transition: none;
+  }
+
+  .crypto-stat:hover {
+    transform: none;
+  }
 }

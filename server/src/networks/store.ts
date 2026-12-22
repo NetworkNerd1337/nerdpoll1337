@@ -36,6 +36,10 @@ export type NetworkRow = {
   schedule_minutes: number;
   next_run_at: string | null;
   last_run_at: string | null;
+  /** Crypto scans (#88): 1 once an administrator confirmed they are authorized. */
+  crypto_allowed: number;
+  crypto_authorized_by: string;
+  crypto_authorized_at: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -83,6 +87,10 @@ export type PublicNetwork = NetworkInput & {
   lastRunAt: string | null;
   deviceCount: number;
   lastRun: { id: number; status: string; finishedAt: string | null; devicesFound: number } | null;
+  /** Crypto scans (#88): allowed, and the administrator who confirmed they are authorized, and when. */
+  cryptoAllowed: boolean;
+  cryptoAuthorizedBy: string;
+  cryptoAuthorizedAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -136,6 +144,9 @@ export class NetworkStore {
       lastRunAt: row.last_run_at,
       deviceCount,
       lastRun: last ? { id: last.id, status: last.status, finishedAt: last.finished_at, devicesFound: last.devices_found } : null,
+      cryptoAllowed: row.crypto_allowed === 1,
+      cryptoAuthorizedBy: row.crypto_authorized_by,
+      cryptoAuthorizedAt: row.crypto_authorized_at,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -209,6 +220,15 @@ export class NetworkStore {
       [...this.values(input), nextRunAt, nowIso(), id] as never[],
     );
     return this.byId(id)!;
+  }
+
+  /** Allow or stop crypto scans (#88). Allowing records who confirmed they are authorized, and when. Returns whether it changed. */
+  setCryptoAllowed(id: number, allowed: boolean, by: string): boolean {
+    const row = this.byId(id) ?? httpFail("not_found", "Network not found.");
+    if ((row.crypto_allowed === 1) === allowed) return false;
+    if (allowed) this.db.run("UPDATE networks SET crypto_allowed = 1, crypto_authorized_by = ?, crypto_authorized_at = ? WHERE id = ?", [by, nowIso(), id]);
+    else this.db.run("UPDATE networks SET crypto_allowed = 0, crypto_authorized_by = '', crypto_authorized_at = NULL WHERE id = ?", [id]);
+    return true;
   }
 
   delete(id: number): NetworkRow {

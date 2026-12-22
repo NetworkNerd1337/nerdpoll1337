@@ -21,6 +21,7 @@ A tour of every screen in NerdPoll, what it shows, and who can use it.
   - [Moving around](#moving-around)
   - [Download SVG](#download-svg)
   - [Large networks](#large-networks)
+- [Crypto inventory](#crypto-inventory)
 - [Networks](#networks)
 - [Scans](#scans)
   - [Scan details](#scan-details)
@@ -56,6 +57,7 @@ The menu on the left has two groups.
 | **Dashboard** | Totals, the first page of devices, recent scans, vendors, and each output's last result | Everyone |
 | **Devices** | The full device inventory | Everyone |
 | **Map** | A drawing of one network, or all of them together | Everyone |
+| **Crypto inventory** | The TLS versions, suites, key exchange, and certificates crypto scans found | Everyone |
 | **Networks** | The networks NerdPoll scans | Everyone |
 | **Scans** | Every scan, with progress and logs | Everyone |
 | **Changes** | What each scan found had changed | Everyone |
@@ -185,6 +187,18 @@ The summary above the drawing counts the devices, the neighbors at the edge, and
 
 The map draws up to 500 devices at once. Over that it draws nothing and asks you to choose one network or a site; **Devices** lists every device whatever the count. A layer with many devices wraps onto several rows.
 
+## Crypto inventory
+
+**Crypto inventory** lists the cryptography your network's addresses offer: each port's TLS versions, cipher suites, key exchange groups (post-quantum ones marked **PQ**), ALPN, and certificate chain, and whether the chain verifies. A crypto scan is never part of a discovery scan: an administrator allows it per network, confirms they are authorized to, and starts it from **Networks** with **Crypto scan**. [Crypto inventory](crypto.md) says what it sends, how to tell your security team, and every limit.
+
+![Crypto inventory: eight cards over the endpoints of HQ devices, with TLS versions coloured by age, the suite and group a modern client gets, post-quantum groups marked PQ, each certificate's key and expiry, and whether it verifies.](images/crypto.png)
+
+- **Overview**: eight cards for one network or all: TLS endpoints, post-quantum key exchange (with a bar for its share), TLS 1.3, TLS 1.0 or 1.1, expired certificates, certificates that expire within 30 days, self-signed certificates, and endpoints that do not verify. Each opens what it counts.
+- **Endpoints**: one row per open port, filtered by TLS version, key, expiry, TLS or not, and text. **Details** shows every version accepted or refused, every group, every suite by version, ALPN, and the chain, each certificate with **Download PEM**.
+- **Certificates**: each certificate once, soonest expiry first, with its issuer, key, signature, expiry, and how many endpoints send it; weak keys and SHA-1 signatures in red. **Download** saves it as PEM.
+- **Crypto scans**: every crypto scan with its progress and log; an administrator can **Cancel scan**.
+- A device's page has a **Cryptography** card once a crypto scan has found a port at its address.
+
 ## Networks
 
 **Networks** lists the address ranges and cloud accounts NerdPoll scans, with each network's targets, schedule, device count, and last scan.
@@ -274,7 +288,7 @@ See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-
 
 ## Settings and outputs
 
-**Settings & outputs** is for administrators. It lists where NerdPoll sends what it discovers, then who it tells about changes, then how scans behave, in five cards. The address stays `/settings`.
+**Settings & outputs** is for administrators. It lists where NerdPoll sends what it discovers, then who it tells about changes, then how scans and crypto scans behave, in six cards. The address stays `/settings`.
 
 ![The Settings page: a NerdGram connection with Test, Sync now, Edit, and Delete, then the HTTP feeds card with two signed feeds, one sent after each scan and one only with Send now.](images/settings.png)
 
@@ -333,6 +347,8 @@ See [NetBox](integrations.md#netbox) for the token, what NerdPoll writes and nev
 
 Choose **Save settings**. The settings take effect at once and are kept in the database.
 
+**Crypto scans**: how hard a [crypto scan](crypto.md) may push, the same every time so the people who watch the network know what to expect: **New connections a second** (20), **Connections open at once** (16), **Connections to one address at once** (2), and **Time to answer (ms)** (3000). **Save crypto limits** saves them for the next crypto scan. See [Limits and settings](crypto.md#limits-and-settings).
+
 ## Users
 
 **Users** is for administrators: every account, its role, contact details, security state, and last sign-in.
@@ -382,6 +398,8 @@ Open **Profile** from your name at the bottom of the menu.
 | | Administrator | Viewer |
 | --- | --- | --- |
 | Dashboard, devices, device details, the map, changes, CSV export | Yes | Yes |
+| Crypto inventory: endpoints, certificates, crypto scans and their logs | Yes | Yes |
+| Allow, start, and cancel crypto scans | Yes | No |
 | Networks and scans, with their logs | Yes | View |
 | Start and cancel scans | Yes | Only if **Settings & outputs** allows it |
 | Credentials | Yes | Names and kinds only |

@@ -1,7 +1,7 @@
 // The acceptance lab: the real NerdPoll app with synthetic devices behind the
 // SNMP and SSH seams, a fake AWS account, a fake Azure tenant, and a fake GCP
-// service account behind the cloud seams, and a fake NerdGram (also a webhook
-// endpoint) on loopback.
+// service account behind the cloud seams, TLS servers on loopback for crypto
+// scans, and a fake NerdGram (also a webhook endpoint) on loopback.
 // Nothing is sent on the network: SNMP, SSH, AWS, Azure, and GCP are answered in memory, and the NerdGram listens on 127.0.0.1 only. The browser suite in e2e/ runs docs/acceptance.md against it.
 //
 //   npm run build --prefix client
@@ -30,6 +30,7 @@ import { SecretBox } from "../src/security/secretBox.js";
 import { fakeAwsFactory, labAwsAccount } from "./fakeAws.js";
 import { fakeAzureFactory, labAzureTenant } from "./fakeAzure.js";
 import { fakeGcpFactory, labGcpAccount } from "./fakeGcp.js";
+import { startCryptoLab } from "./cryptoLab.js";
 import { createFakeNetbox } from "./fakeNetbox.js";
 import { fakeSnmpFactory, syntheticDevice, type FakeAgent } from "./helpers.js";
 import { PLATFORM_DEVICES } from "./platformLab.js";
@@ -438,7 +439,18 @@ const awsApi = fakeAwsFactory([labAwsAccount()]);
 const azureApi = fakeAzureFactory([labAzureTenant()]);
 // GCP: one service account (see fakeGcp.ts), which signs in with any RSA key. lab-network-01 reads; lab-locked-01 refuses.
 const gcpApi = fakeGcpFactory([labGcpAccount()]);
-const ctx = createContext(config, db, new SecretBox(Buffer.alloc(32, 11)), { snmpFactory, sshRunner, resolver, tcpProbe, awsApi, azureApi, gcpApi });
+// Crypto scans (#88): TLS servers on 127.0.0.1 answer for HQ's devices (see cryptoLab.ts); every other address answers nothing.
+const cryptoLab = await startCryptoLab();
+const ctx = createContext(config, db, new SecretBox(Buffer.alloc(32, 11)), {
+  snmpFactory,
+  sshRunner,
+  resolver,
+  tcpProbe,
+  cryptoProbe: cryptoLab.probe,
+  awsApi,
+  azureApi,
+  gcpApi,
+});
 await ctx.users.ensureBuiltinAdmin(dataDir, LAB_ADMIN_PASSWORD);
 const stopScheduler = startScheduler(ctx);
 
@@ -537,6 +549,7 @@ const server = createApp(ctx).listen(port, "127.0.0.1", () => {
   console.log(`AWS: a fake account; regions us-east-1 (reads) and eu-west-1 (refuses). Access key: see docs/acceptance.md.`);
   console.log(`Azure: a fake tenant; subscriptions lab-connectivity (reads) and lab-locked (refuses). Service principal: see docs/acceptance.md.`);
   console.log(`GCP: a fake service account; projects lab-network-01 (reads) and lab-locked-01 (refuses). Key file: see docs/acceptance.md.`);
+  console.log(`Crypto scans: TLS on HQ's core1, dist1, access1, fw1, and ups1 (local TLS servers; see server/test/cryptoLab.ts).`);
   console.log(`Fake NerdGram on http://127.0.0.1:${nerdgramPort}, a webhook endpoint at /hook/ok (204), /hook/fail (500), /hook/redirect (302), a feed receiver at /feed/ok (204), /feed/fail (500), and a fake NetBox at /netbox.`);
 });
 server.on("error", (error) => {
@@ -550,7 +563,7 @@ function stop() {
   nerdgram.close();
   ctx.feeds.stop();
   ctx.webhooks.stop();
-  void ctx.discovery.stop().finally(() => {
+  void Promise.all([ctx.discovery.stop(), ctx.cryptoScans.stop(), cryptoLab.close()]).finally(() => {
     db.close();
     if (!keep) rmSync(dataDir, { recursive: true, force: true });
     process.exit(0);

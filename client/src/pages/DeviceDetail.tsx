@@ -1,11 +1,13 @@
 import { Fragment, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ChangeTable } from "../components/ChangeTable";
+import { CertificateCell, EndpointDetail, NegotiatedCell, VersionChips } from "../components/CryptoBits";
 import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill, When, useBusy } from "../components/ui";
 import { del, errorText, get, patch, post, query } from "../lib/api";
+import { place } from "../lib/crypto";
 import { carriesVlan, dateTime, duration, isLinkLocal, peerProtocol, relativeTime, speed, switchportText } from "../lib/format";
 import { useSession } from "../lib/session";
-import type { ChangeList, CloudDetails, Device, DeviceInterface, DeviceLink, DeviceNeighbor, Endpoint, RoutingPeer, Vlan } from "../lib/types";
+import type { ChangeList, CloudDetails, CryptoEndpoint, Device, DeviceInterface, DeviceLink, DeviceNeighbor, Endpoint, RoutingPeer, Vlan } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 type Detail = {
@@ -409,6 +411,8 @@ export function DeviceDetailPage() {
 
       {device.endpointCount > 0 ? <EndpointsCard deviceId={device.id} count={device.endpointCount} /> : null}
 
+      {!isCloud ? <CryptographyCard deviceId={device.id} /> : null}
+
       <HistoryCard deviceId={device.id} lastSeenAt={device.lastSeenAt} />
 
       <section className="card">
@@ -663,5 +667,66 @@ function EditDevice({ device, onClose, onSaved }: { device: Device; onClose: () 
         </div>
       </form>
     </Modal>
+  );
+}
+
+/** What crypto scans found on the device's management address (#88). Shown once a crypto scan has found something there. */
+function CryptographyCard({ deviceId }: { deviceId: number }) {
+  const { data, error } = useLoad(
+    () => get<{ items: CryptoEndpoint[]; total: number }>(`/crypto/endpoints${query({ deviceId, pageSize: 100 })}`),
+    [deviceId],
+  );
+  const [open, setOpen] = useState<number | null>(null);
+  if (error) return null;
+  if (!data || data.total === 0) return null;
+  const tls = data.items.filter((item) => item.tls);
+  return (
+    <section className="card" aria-labelledby="device-crypto">
+      <div className="card-head">
+        <h2 id="device-crypto">Cryptography ({data.total})</h2>
+        <Link className="btn btn-small" to={`/crypto?deviceId=${deviceId}`}>
+          Open in Crypto inventory
+        </Link>
+      </div>
+      <p className="muted small">
+        The ports of this device&apos;s management address that answered the last crypto scan: {tls.length} speak{tls.length === 1 ? "s" : ""} TLS.
+      </p>
+      <div className="table-wrap">
+        <table className="crypto-table">
+          <thead>
+            <tr>
+              <th>Port</th>
+              <th>TLS versions</th>
+              <th>A modern client gets</th>
+              <th>Certificate and trust</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {data.items.map((endpoint) => (
+              <tr key={endpoint.id} className={endpoint.tls ? undefined : "crypto-row-plain"}>
+                <td>
+                  <span className="mono">{endpoint.port}</span>
+                  <div className="muted small">{endpoint.service}</div>
+                </td>
+                <td>{endpoint.tls ? <VersionChips versions={endpoint.tlsVersions} /> : <span className="muted">—</span>}</td>
+                <td>
+                  <NegotiatedCell endpoint={endpoint} />
+                </td>
+                <td>
+                  <CertificateCell cert={endpoint.certificate} endpoint={endpoint} />
+                </td>
+                <td className="actions">
+                  <button type="button" className="btn btn-small" onClick={() => setOpen(endpoint.id)} aria-label={`Details of ${place(endpoint.address, endpoint.port)}`}>
+                    Details
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {open !== null ? <EndpointDetail endpointId={open} onClose={() => setOpen(null)} /> : null}
+    </section>
   );
 }

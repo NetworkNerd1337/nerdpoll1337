@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill, When, useBusy } from "../components/ui";
-import { del, errorText, get, post, put } from "../lib/api";
+import { Banner, ConfirmButton, ConfirmDialog, Empty, Field, Modal, PageHead, StatusPill, When, useBusy } from "../components/ui";
+import { del, errorText, get, post, put, query } from "../lib/api";
+import { scanEstimate } from "../lib/crypto";
 import { every, KIND_LABEL } from "../lib/format";
 import { useSession } from "../lib/session";
-import type { Credential, Network, NetworkInput, ScanRun, Settings } from "../lib/types";
+import type { Credential, CryptoPlan, CryptoScan, CryptoScope, Network, NetworkInput, ScanRun, Settings } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 const BLANK: NetworkInput = {
@@ -52,6 +53,7 @@ export function NetworksPage() {
   const { data, error, reload } = useLoad(() => get<{ items: Network[] }>("/networks"), [], 10000);
   const settings = useLoad(() => get<{ settings: Settings }>("/settings"), []);
   const [editing, setEditing] = useState<Network | "new" | null>(null);
+  const [cryptoFor, setCryptoFor] = useState<Network | null>(null);
   const [message, setMessage] = useState("");
   const [actionError, setActionError] = useState("");
   const canScan = isAdmin || settings.data?.settings.allowUserScans === true;
@@ -116,6 +118,13 @@ export function NetworksPage() {
                   <tr key={network.id}>
                     <td>
                       <strong>{network.name}</strong>
+                      {network.cryptoAllowed ? (
+                        <div>
+                          <span className="pill pill-accent crypto-allowed-pill" title={`Crypto scans allowed by ${network.cryptoAuthorizedBy}`}>
+                            Crypto scans allowed
+                          </span>
+                        </div>
+                      ) : null}
                       {network.site ? <div className="muted small">Site: {network.site}</div> : null}
                       {network.description ? <div className="muted small">{network.description}</div> : null}
                     </td>
@@ -160,6 +169,11 @@ export function NetworksPage() {
                           Scan now
                         </button>
                       ) : null}
+                      {isAdmin && network.kind === "devices" && network.cryptoAllowed ? (
+                        <button type="button" className="btn btn-small btn-crypto" onClick={() => setCryptoFor(network)}>
+                          Crypto scan
+                        </button>
+                      ) : null}
                       {isAdmin ? (
                         <>
                           <button type="button" className="btn btn-small" onClick={() => setEditing(network)}>
@@ -180,6 +194,7 @@ export function NetworksPage() {
           </div>
         )}
       </section>
+      {cryptoFor ? <CryptoScanDialog network={cryptoFor} perSecond={settings.data?.settings.cryptoConnectionsPerSecond ?? 20} onClose={() => setCryptoFor(null)} /> : null}
       {editing ? (
         <NetworkForm
           network={editing === "new" ? null : editing}
@@ -232,6 +247,8 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
   });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [cryptoAllowed, setCryptoAllowed] = useState(network?.cryptoAllowed ?? false);
+  const [confirmCrypto, setConfirmCrypto] = useState(false);
   const [preview, setPreview] = useState<{ hostCount: number; errors: string[] } | null>(null);
   const credentials = useLoad(() => get<{ items: Credential[] }>("/credentials"), []);
   const snmp = (credentials.data?.items ?? []).filter((item) => item.kind === "snmp_v2c" || item.kind === "snmp_v3");
@@ -259,8 +276,10 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
     setBusy(true);
     setError("");
     try {
-      if (network) await put(`/networks/${network.id}`, form);
-      else await post("/networks", form);
+      // Sent only when it changes: an unchanged form neither authorizes again nor revokes.
+      const body = !isCloud && cryptoAllowed !== (network?.cryptoAllowed ?? false) ? { ...form, cryptoAllowed } : form;
+      if (network) await put(`/networks/${network.id}`, body);
+      else await post("/networks", body);
       onSaved(form.name);
     } catch (failure) {
       setError(errorText(failure));
@@ -585,6 +604,33 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
           <p className="muted small">Devices age only after a completed scan: a failed or cancelled scan changes nothing.</p>
         </fieldset>
 
+        {!isCloud ? (
+          <fieldset className="crypto-fieldset">
+            <legend>Crypto inventory</legend>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={cryptoAllowed}
+                onChange={(event) => (event.target.checked ? setConfirmCrypto(true) : setCryptoAllowed(false))}
+              />
+              <span>Allow crypto scans of this network&apos;s addresses</span>
+            </label>
+            <p className="muted small">
+              A crypto scan connects to 60 TCP ports of each address and runs TLS handshakes to list versions, cipher suites, key exchange groups, and
+              certificates. It is never part of a discovery scan: an administrator starts it from this network&apos;s row. It sends no exploit and logs in
+              nowhere, but intrusion detection may flag it, so tell your security team first and have them allowlist this NerdPoll host.
+            </p>
+            {network?.cryptoAllowed && cryptoAllowed ? (
+              <p className="small crypto-authorized">
+                Allowed by <strong>{network.cryptoAuthorizedBy}</strong>, <When at={network.cryptoAuthorizedAt} />.
+              </p>
+            ) : null}
+            {network?.cryptoAllowed && !cryptoAllowed ? (
+              <Banner kind="warn">Saving revokes the authorization and cancels a running crypto scan of this network. What earlier scans found is kept.</Banner>
+            ) : null}
+          </fieldset>
+        ) : null}
+
         <div className="form-actions">
           <button type="button" className="btn" onClick={onClose}>
             Cancel
@@ -594,6 +640,105 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
           </button>
         </div>
       </form>
+      {confirmCrypto ? (
+        <ConfirmDialog
+          title="Allow crypto scans"
+          question={`I am authorized to scan the addresses of ${form.name || "this network"} for their cryptography, and the people who run them know it may set off intrusion detection. The audit log records that I allowed it.`}
+          confirmLabel="Allow crypto scans"
+          onConfirm={() => {
+            setCryptoAllowed(true);
+            setConfirmCrypto(false);
+          }}
+          onCancel={() => setConfirmCrypto(false)}
+        />
+      ) : null}
+    </Modal>
+  );
+}
+
+const SCOPES: { value: CryptoScope; title: string; detail: string }[] = [
+  { value: "devices", title: "Discovered devices", detail: "The management address of each device the network's scans polled over SNMP or SSH. Its name is sent as the TLS server name." },
+  { value: "all", title: "Every target address", detail: "Every address in the network's targets, less its exclusions, whether a discovery scan found a device there or not." },
+];
+
+/** Start a crypto scan of a network (#88): choose what it covers, see how much it sends, then start it. */
+function CryptoScanDialog({ network, perSecond, onClose }: { network: Network; perSecond: number; onClose: () => void }) {
+  const navigate = useNavigate();
+  const [scope, setScope] = useState<CryptoScope>("devices");
+  const [error, setError] = useState("");
+  const { busy, run } = useBusy();
+  const plan = useLoad(() => get<CryptoPlan>(`/networks/${network.id}/crypto-plan${query({ scope })}`), [network.id, scope]);
+  const start = () =>
+    run(async () => {
+      setError("");
+      try {
+        const res = await post<{ scan: CryptoScan; alreadyRunning: boolean }>(`/networks/${network.id}/crypto-scan`, { scope });
+        navigate(`/crypto?tab=scans&scan=${res.scan.id}`);
+      } catch (failure) {
+        setError(errorText(failure));
+      }
+    });
+  const p = plan.data;
+  return (
+    <Modal title={`Crypto scan of ${network.name}`} onClose={onClose}>
+      <Banner>{error || plan.error}</Banner>
+      <div className="stack">
+        <fieldset className="scope-choice">
+          <legend>What to scan</legend>
+          {SCOPES.map((option) => (
+            <label key={option.value} className={`scope-option${scope === option.value ? " selected" : ""}`}>
+              <input type="radio" name="crypto-scope" value={option.value} checked={scope === option.value} onChange={() => setScope(option.value)} />
+              <span>
+                <strong>{option.title}</strong>
+                <span className="muted small">{option.detail}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        <div className="crypto-plan" aria-live="polite">
+          {!p ? (
+            <span className="muted">Counting…</span>
+          ) : p.error ? (
+            <Banner kind="warn">{p.error}</Banner>
+          ) : (
+            <>
+              <div className="crypto-plan-numbers">
+                <div>
+                  <strong>{p.addresses}</strong>
+                  <span>address{p.addresses === 1 ? "" : "es"}</span>
+                </div>
+                <div>
+                  <strong>{p.ports}</strong>
+                  <span>TCP ports each</span>
+                </div>
+                <div>
+                  <strong>{p.connections.toLocaleString()}</strong>
+                  <span>connections at least</span>
+                </div>
+                <div>
+                  <strong>{scanEstimate(p.connections, perSecond)}</strong>
+                  <span>at {perSecond} a second</span>
+                </div>
+              </div>
+              <p className="muted small">
+                Each open port that speaks TLS gets up to a few dozen more handshakes to list what it accepts. The rate and limits are on Settings.
+              </p>
+            </>
+          )}
+        </div>
+        <Banner kind="info">
+          Only TCP connects and TLS handshakes are sent, from this NerdPoll host, at a fixed rate. Nothing is spoofed, hidden, or randomized, so your
+          security tools see the scan plainly.
+        </Banner>
+        <div className="form-actions">
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className="btn btn-primary" disabled={busy || !p || !!p.error} onClick={() => void start()}>
+            {busy ? "Starting…" : "Start crypto scan"}
+          </button>
+        </div>
+      </div>
     </Modal>
   );
 }

@@ -10,6 +10,7 @@ What is built, what comes next, and what NerdPoll will not do. This is a plan, n
 - [Next: the plans after the cloud collectors](#next-the-plans-after-the-cloud-collectors)
 - [Next: hyperscaler collectors](#next-hyperscaler-collectors)
 - [Next: NerdPoll on its own and with other tools](#next-nerdpoll-on-its-own-and-with-other-tools)
+- [Next: the crypto inventory](#next-the-crypto-inventory)
 - [Future ideas (not committed)](#future-ideas-not-committed)
 - [What NerdPoll will not do](#what-nerdpoll-will-not-do)
 - [Suggest something](#suggest-something)
@@ -32,6 +33,7 @@ Built and documented:
 - AWS accounts: VPCs, subnets, route tables, gateways, transit gateways, VPN tunnels, peering, Direct Connect, load balancers, firewalls, and EC2 instances, read with the AWS SDK and a read-only IAM policy. See [Reading cloud accounts](cloud.md).
 - Azure subscriptions: VNets, subnets, route tables, VPN and ExpressRoute gateways and connections, ExpressRoute circuits, peering, Virtual WAN hubs, firewalls, load balancers, application gateways, Bastion, NAT gateways, private endpoints, and virtual machines, read with Azure Resource Graph and the Reader role.
 - GCP projects: VPC networks, subnets, peering, Cloud Routers and their BGP sessions, HA and Classic VPN, VLAN attachments, forwarding rules, and VM instances, read with the Compute Engine API and a read-only custom role.
+- A crypto inventory of the TLS each address offers: versions, cipher suites, key exchange groups with post-quantum ones marked, ALPN, and certificate chains, from crypto scans an administrator allows per network. See [Crypto inventory](crypto.md).
 
 ## Next: the plans after the cloud collectors
 
@@ -77,6 +79,17 @@ Discovery and output are separate in NerdPoll, so none of the steps below change
 5. **Map** (built, #76): a view-only drawing of one network, or all of them with the hybrid links between them, in NerdPoll itself. Devices sit in layers by role, inferred links are dashed, a click opens a device, the drawing downloads as SVG, and **Tables** gives the same as text. Editing diagrams stays NerdGram's job. See [Map](features.md#map).
 
 Every output sends data only where an administrator set it up, and needs no new package. Other NetworkNerd1337 apps can follow, each set up like a NerdGram connection.
+
+## Next: the crypto inventory
+
+Plan [#87](https://github.com/NetworkNerd1337/nerdpoll1337/issues/87): find the cryptography a network uses, so a team can retire what is weak and plan the move to post-quantum key exchange. Crypto scans are separate from discovery: an administrator allows them per network, confirming they are authorized to, and they are visible on the network by design, never evasive. They read only, store no secret, and need no new package. In order, each its own issue and pull request:
+
+1. **Crypto scans and the TLS inventory** (built, #88): 60 TCP ports per address, every TLS version, suite, key exchange group (post-quantum included), ALPN, and certificate chain, at a fixed rate an administrator sets, with the **Crypto inventory** page, a device's **Cryptography** card, and the API. See [Crypto inventory](crypto.md).
+2. **SSH algorithms and known crypto** (#89): each SSH server's key exchange, host key, cipher, and MAC algorithms, and its host keys, and the crypto NerdPoll already knows from discovery.
+3. **STARTTLS** (#90): TLS on SMTP, IMAP, POP3, LDAP, FTP, PostgreSQL, and RDP.
+4. **Findings and exports** (#91): graded findings and post-quantum readiness, a hand-written ClientHello for SSL 3.0 and legacy suites, a CycloneDX CBOM, CSV, webhooks, and metrics.
+5. **Port tiers and schedules** (#92): common, extended, and custom port sets, an estimate before a scan, and scheduled crypto scans.
+6. **IKEv2 and DTLS** (#93): IPsec and DTLS over UDP.
 
 ## Future ideas (not committed)
 

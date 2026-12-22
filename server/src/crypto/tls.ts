@@ -1,0 +1,323 @@
+import { X509Certificate } from "node:crypto";
+import { getCiphers } from "node:tls";
+import { OFFER_ALL, type CryptoProbe, type TlsAttempt, type TlsGroup, type TlsOutcome, type TlsSuccess, type TlsVersion } from "./probe.js";
+
+/**
+ * What a TLS port offers (#88), read with ordinary handshakes:
+ *
+ * 1. One handshake as a modern client would make it, which also gives the
+ *    certificate chain and whether it verifies.
+ * 2. One per protocol version the first did not use: TLS 1.3, 1.2, 1.1, 1.0.
+ * 3. TLS 1.3: one per suite. TLS 1.2 and earlier: offer every suite, note the
+ *    one the server picks, offer the rest again, until the server refuses.
+ * 4. Key exchange groups: one handshake per group, at the newest version the
+ *    server speaks, post-quantum hybrids (X25519MLKEM768) first.
+ * 5. ALPN: h2 and http/1.1.
+ *
+ * About 30 handshakes for a typical server. Every one goes through `take`,
+ * the scan's rate limit. Node's OpenSSL cannot offer SSL 3.0, RC4, export, or
+ * NULL suites, so a server that speaks only those is reported as refusing.
+ */
+
+export const TLS_VERSIONS: readonly TlsVersion[] = ["TLSv1.3", "TLSv1.2", "TLSv1.1", "TLSv1"];
+
+export const TLS13_SUITES = [
+  "TLS_AES_256_GCM_SHA384",
+  "TLS_AES_128_GCM_SHA256",
+  "TLS_CHACHA20_POLY1305_SHA256",
+  "TLS_AES_128_CCM_SHA256",
+  "TLS_AES_128_CCM_8_SHA256",
+] as const;
+
+/** Post-quantum groups: ML-KEM (FIPS 203), alone or in a hybrid with a classical curve. */
+export const PQ_GROUPS = ["X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024", "MLKEM512", "MLKEM768", "MLKEM1024"] as const;
+const CLASSICAL_GROUPS = ["X25519", "X448", "prime256v1", "secp384r1", "secp521r1"] as const;
+const FFDHE_GROUPS = ["ffdhe2048", "ffdhe3072", "ffdhe4096", "ffdhe6144", "ffdhe8192"] as const;
+
+/** OpenSSL's TLS 1.2-and-earlier suites this Node can offer, by OpenSSL name. */
+export function legacySuiteNames(): string[] {
+  return getCiphers()
+    .filter((name) => !name.startsWith("tls_") && !/psk|srp/.test(name))
+    .map((name) => name.toUpperCase());
+}
+
+export const GROUP_LABELS: Record<string, string> = {
+  prime256v1: "P-256",
+  secp384r1: "P-384",
+  secp521r1: "P-521",
+};
+
+export function isPostQuantumGroup(name: string): boolean {
+  return /MLKEM/i.test(name);
+}
+
+export type TlsSuiteFound = { version: string; name: string; standardName: string };
+export type TlsGroupFound = { name: string; postQuantum: boolean; bits: number | null };
+
+export type TlsInventory = {
+  /** false: something answered on the port that is not TLS, or refused every handshake. */
+  tls: boolean;
+  /** Why the port is not recorded as TLS; empty when it is. */
+  note: string;
+  versions: string[];
+  suites: TlsSuiteFound[];
+  groups: TlsGroupFound[];
+  alpn: string[];
+  /** What a modern client gets: the first handshake. */
+  negotiated: { version: string; suite: string; group: string } | null;
+  chain: Buffer[];
+  trusted: boolean;
+  trustError: string;
+  handshakes: number;
+  /** Some handshakes got no answer, so what is listed may be short. */
+  incomplete: boolean;
+};
+
+const MAX_ELIMINATION = 48;
+
+function groupFound(group: TlsGroup | null): TlsGroupFound | null {
+  if (!group) return null;
+  const name = group.type === "DH" ? `ffdhe${group.size ?? ""}` : group.name;
+  return { name: GROUP_LABELS[name] ?? name, postQuantum: isPostQuantumGroup(name), bits: group.size };
+}
+
+export async function inventoryTls(
+  probe: CryptoProbe,
+  address: string,
+  port: number,
+  options: { servername?: string; timeoutMs: number; take: () => Promise<boolean> },
+): Promise<TlsInventory> {
+  const result: TlsInventory = {
+    tls: false,
+    note: "",
+    versions: [],
+    suites: [],
+    groups: [],
+    alpn: [],
+    negotiated: null,
+    chain: [],
+    trusted: false,
+    trustError: "",
+    handshakes: 0,
+    incomplete: false,
+  };
+  let silent = 0;
+  let stopped = false;
+  const attempt = async (spec: Omit<TlsAttempt, "servername">): Promise<TlsOutcome | null> => {
+    if (stopped || silent >= 3) return null;
+    if (!(await options.take())) {
+      stopped = true;
+      result.incomplete = true;
+      return null;
+    }
+    result.handshakes += 1;
+    const outcome = await probe.tls(address, port, { ...spec, servername: options.servername }, options.timeoutMs);
+    if (!outcome.ok && (outcome.reason === "timeout" || outcome.reason === "refused")) {
+      silent += 1;
+      if (silent >= 3) result.incomplete = true;
+    }
+    return outcome;
+  };
+  const suites = new Map<string, TlsSuiteFound>();
+  const groups = new Map<string, TlsGroupFound>();
+  const addSuite = (success: TlsSuccess) => {
+    const key = `${success.version} ${success.suite.standardName}`;
+    if (!suites.has(key)) suites.set(key, { version: success.version, name: success.suite.name, standardName: success.suite.standardName });
+  };
+  const addGroup = (success: TlsSuccess) => {
+    const found = groupFound(success.group);
+    if (found && !groups.has(found.name)) groups.set(found.name, found);
+  };
+
+  // 1. As a modern client: every version Node can offer, every suite, its default groups.
+  const first = await attempt({ minVersion: "TLSv1", maxVersion: "TLSv1.3", ciphers: OFFER_ALL, alpn: ["h2", "http/1.1"] });
+  if (!first || !first.ok) {
+    result.note = !first ? "No answer" : first.reason === "notTls" ? "Not TLS" : first.reason === "alert" ? `TLS handshake refused (${first.detail.replace(/^Alert: /, "")})` : first.detail;
+    if (first && !first.ok && first.reason === "alert") result.tls = true;
+    return result;
+  }
+  result.tls = true;
+  result.chain = first.chain;
+  result.trusted = first.trusted;
+  result.trustError = first.trustError;
+  result.negotiated = { version: first.version, suite: first.suite.standardName, group: groupFound(first.group)?.name ?? "" };
+  addSuite(first);
+  addGroup(first);
+  const versions = new Set<string>([first.version]);
+  const alpn = new Set<string>(first.alpn ? [first.alpn] : []);
+
+  // 2. Versions.
+  for (const version of TLS_VERSIONS) {
+    if (versions.has(version)) continue;
+    const outcome = await attempt({ minVersion: version, maxVersion: version, ciphers: OFFER_ALL });
+    if (outcome?.ok) {
+      versions.add(outcome.version);
+      addSuite(outcome);
+      addGroup(outcome);
+    }
+  }
+
+  // 3. Suites.
+  if (versions.has("TLSv1.3")) {
+    for (const suite of TLS13_SUITES) {
+      if (suites.has(`TLSv1.3 ${suite}`)) continue;
+      const outcome = await attempt({ minVersion: "TLSv1.3", maxVersion: "TLSv1.3", ciphers: suite });
+      if (outcome?.ok) addSuite(outcome);
+    }
+  }
+  for (const version of ["TLSv1.2", "TLSv1.1", "TLSv1"] as const) {
+    if (!versions.has(version)) continue;
+    let offer = legacySuiteNames();
+    for (let round = 0; round < MAX_ELIMINATION && offer.length > 0; round += 1) {
+      const outcome = await attempt({ minVersion: version, maxVersion: version, ciphers: `${offer.join(":")}:@SECLEVEL=0` });
+      if (!outcome?.ok) break;
+      addSuite(outcome);
+      addGroup(outcome);
+      const before = offer.length;
+      offer = offer.filter((name) => name !== outcome.suite.name);
+      if (offer.length === before) break;
+    }
+  }
+
+  // 4. Groups, at the newest version.
+  const top = TLS_VERSIONS.find((version) => versions.has(version));
+  if (top) {
+    const candidates = top === "TLSv1.3" ? [...PQ_GROUPS, ...CLASSICAL_GROUPS, ...FFDHE_GROUPS] : [...CLASSICAL_GROUPS];
+    for (const group of candidates) {
+      const label = GROUP_LABELS[group] ?? group;
+      if (groups.has(label)) continue;
+      const outcome = await attempt({ minVersion: top, maxVersion: top, ciphers: OFFER_ALL, groups: group });
+      if (outcome?.ok) addGroup(outcome);
+    }
+  }
+
+  // 5. ALPN: the protocol the first handshake did not get.
+  // A server that picked neither when offered both does not speak ALPN.
+  for (const protocol of alpn.size > 0 ? ["h2", "http/1.1"] : []) {
+    if (alpn.has(protocol)) continue;
+    const outcome = await attempt({ minVersion: "TLSv1", maxVersion: "TLSv1.3", ciphers: OFFER_ALL, alpn: [protocol] });
+    if (outcome?.ok && outcome.alpn) alpn.add(outcome.alpn);
+  }
+
+  result.versions = TLS_VERSIONS.filter((version) => versions.has(version));
+  const order = (version: string) => TLS_VERSIONS.indexOf(version as TlsVersion);
+  result.suites = [...suites.values()].sort((a, b) => order(a.version) - order(b.version) || a.standardName.localeCompare(b.standardName));
+  result.groups = [...groups.values()].sort((a, b) => Number(b.postQuantum) - Number(a.postQuantum) || a.name.localeCompare(b.name));
+  result.alpn = [...alpn];
+  return result;
+}
+
+// --- certificates ------------------------------------------------------------
+
+export type CertificateFacts = {
+  fingerprint: string;
+  subject: string;
+  subjectCn: string;
+  sans: string[];
+  issuer: string;
+  issuerCn: string;
+  serial: string;
+  notBefore: string;
+  notAfter: string;
+  keyType: string;
+  keyBits: number | null;
+  keyCurve: string;
+  signatureAlgorithm: string;
+  selfSigned: boolean;
+  isCa: boolean;
+  der: Buffer;
+};
+
+const CURVES: Record<string, { label: string; bits: number }> = {
+  prime256v1: { label: "P-256", bits: 256 },
+  secp384r1: { label: "P-384", bits: 384 },
+  secp521r1: { label: "P-521", bits: 521 },
+  secp256k1: { label: "secp256k1", bits: 256 },
+  brainpoolP256r1: { label: "brainpoolP256r1", bits: 256 },
+  brainpoolP384r1: { label: "brainpoolP384r1", bits: 384 },
+  brainpoolP512r1: { label: "brainpoolP512r1", bits: 512 },
+};
+
+const KEY_TYPES: Record<string, string> = { rsa: "RSA", "rsa-pss": "RSA-PSS", ec: "EC", ed25519: "Ed25519", ed448: "Ed448", dsa: "DSA", dh: "DH" };
+
+function nameText(text: string): string {
+  return text.split("\n").filter(Boolean).join(", ");
+}
+
+function commonName(text: string): string {
+  return /(?:^|\n)CN=([^\n]*)/.exec(text)?.[1] ?? "";
+}
+
+/** subjectAltName as Node gives it: `DNS:a.example.com, IP Address:192.0.2.1`. */
+export function parseSans(text: string | undefined): string[] {
+  if (!text) return [];
+  return text
+    .split(/,\s*/)
+    .map((entry) => entry.replace(/^IP Address:/, "IP:").replace(/^DNS:/, "DNS:"))
+    .filter(Boolean);
+}
+
+export function describeCertificate(der: Buffer): CertificateFacts | null {
+  let cert: X509Certificate;
+  try {
+    cert = new X509Certificate(der);
+  } catch {
+    return null;
+  }
+  let keyType = "unknown";
+  let keyBits: number | null = null;
+  let keyCurve = "";
+  try {
+    const key = cert.publicKey;
+    const type = key.asymmetricKeyType ?? "";
+    keyType = KEY_TYPES[type] ?? (type.startsWith("ml-dsa") ? type.toUpperCase() : type || "unknown");
+    const details = key.asymmetricKeyDetails ?? {};
+    if (typeof details.modulusLength === "number") keyBits = details.modulusLength;
+    if (typeof details.namedCurve === "string") {
+      const curve = CURVES[details.namedCurve];
+      keyCurve = curve?.label ?? details.namedCurve;
+      keyBits = curve?.bits ?? null;
+    }
+    if (type === "ed25519") keyBits = 256;
+    if (type === "ed448") keyBits = 456;
+  } catch {
+    // A key type this OpenSSL cannot load: recorded as unknown.
+  }
+  let selfSigned = false;
+  if (cert.subject === cert.issuer) {
+    try {
+      selfSigned = cert.verify(cert.publicKey);
+    } catch {
+      selfSigned = false;
+    }
+  }
+  return {
+    fingerprint: cert.fingerprint256,
+    subject: nameText(cert.subject),
+    subjectCn: commonName(cert.subject),
+    sans: parseSans(cert.subjectAltName),
+    issuer: nameText(cert.issuer),
+    issuerCn: commonName(cert.issuer),
+    serial: cert.serialNumber,
+    notBefore: cert.validFromDate.toISOString(),
+    notAfter: cert.validToDate.toISOString(),
+    keyType,
+    keyBits,
+    keyCurve,
+    signatureAlgorithm: cert.signatureAlgorithm ?? "",
+    selfSigned,
+    isCa: cert.ca,
+    der,
+  };
+}
+
+/** Whether the server's certificate names the host it was reached by: the SNI name, else the address. */
+export function certificateNames(der: Buffer, servername: string | undefined, address: string): boolean {
+  try {
+    const cert = new X509Certificate(der);
+    if (servername && cert.checkHost(servername)) return true;
+    return cert.checkIP(address) !== undefined;
+  } catch {
+    return false;
+  }
+}

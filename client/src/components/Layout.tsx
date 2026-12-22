@@ -11,6 +11,7 @@ const MAIN: Item[] = [
   { to: "/dashboard", label: "Dashboard", icon: "◎" },
   { to: "/devices", label: "Devices", icon: "▦" },
   { to: "/map", label: "Map", icon: "⌖" },
+  { to: "/crypto", label: "Crypto inventory", icon: "◈" },
   { to: "/networks", label: "Networks", icon: "⌗" },
   { to: "/scans", label: "Scans", icon: "↻" },
   { to: "/changes", label: "Changes", icon: "Δ" },

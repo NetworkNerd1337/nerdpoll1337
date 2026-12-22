@@ -1,0 +1,317 @@
+import type { Database } from "../db/database.js";
+import type { Resolver } from "../discovery/resolve.js";
+import { AddressSet, expandTargets, isHostName, parseTargets } from "../discovery/targets.js";
+import { canonicalIp } from "../discovery/ip.js";
+import { errorSummary } from "../http.js";
+import { logger } from "../logger.js";
+import type { NetworkRow, NetworkStore } from "../networks/store.js";
+import type { SettingsStore } from "../settings/store.js";
+import { ConnectionPacer, eachLimited } from "./limiter.js";
+import { CRYPTO_PORTS } from "./ports.js";
+import type { CryptoProbe } from "./probe.js";
+import type { CryptoScanRow, CryptoScope, CryptoStore } from "./store.js";
+import { certificateNames, describeCertificate, inventoryTls, type CertificateFacts } from "./tls.js";
+
+/** The most addresses one crypto scan takes: each is tried on every port of CRYPTO_PORTS. */
+export const MAX_CRYPTO_HOSTS = 4096;
+const PROGRESS_INTERVAL_MS = 1000;
+
+export class CryptoScanError extends Error {}
+
+export type CryptoTarget = { address: string; servername?: string };
+
+export type CryptoDeps = {
+  db: Database;
+  store: CryptoStore;
+  networks: NetworkStore;
+  settings: SettingsStore;
+  probe: CryptoProbe;
+  resolver: Resolver;
+  onFinished?: (scan: CryptoScanRow) => void;
+};
+
+type ActiveCryptoScan = { scanId: number; cancelled: boolean; promise: Promise<void> };
+
+export function versionLabel(version: string): string {
+  return version === "TLSv1" ? "TLS 1.0" : version.replace(/^TLSv/, "TLS ");
+}
+
+/**
+ * Crypto scans (#88). A crypto scan is separate from discovery: an
+ * administrator starts it, for one network whose crypto scans an
+ * administrator has allowed, and it reads only addresses of that network.
+ * One runs at a time; others wait in order. It is visible on the network by
+ * design: plain TCP connects and ordinary TLS handshakes, at a fixed rate.
+ */
+export class CryptoScanService {
+  readonly #queue: number[] = [];
+  #active: ActiveCryptoScan | null = null;
+  #stopped = false;
+
+  constructor(private readonly deps: CryptoDeps) {}
+
+  /** The devices NerdPoll found in the network, with the name to send as SNI. */
+  private deviceTargets(network: NetworkRow, exclusions: AddressSet): CryptoTarget[] {
+    return this.deps.db
+      .all<{ management_ip: string; sys_name: string; hostname: string }>(
+        "SELECT management_ip, sys_name, hostname FROM devices WHERE network_id = ? AND polled_via IN ('snmp', 'ssh') AND management_ip <> '' ORDER BY management_ip",
+        [network.id],
+      )
+      .filter((device) => !exclusions.has(device.management_ip))
+      .map((device) => {
+        const name = [device.sys_name, device.hostname].find((text) => text.includes(".") && isHostName(text));
+        return { address: canonicalIp(device.management_ip), servername: name?.replace(/\.$/, "") };
+      });
+  }
+
+  /** Check a scan can start, and count what it would scan. Names in the targets count once each; they are resolved when it runs. */
+  plan(network: NetworkRow, scope: CryptoScope): { addresses: number; devices: number; ports: number } {
+    if (network.kind !== "devices") throw new CryptoScanError("A crypto scan reads the TLS that addresses offer. A cloud network has no addresses NerdPoll scans.");
+    if (network.crypto_allowed !== 1) {
+      throw new CryptoScanError("Crypto scans of this network are not allowed. An administrator turns on Allow crypto scans in the network's settings first.");
+    }
+    const exclusions = AddressSet.fromText(network.exclusions);
+    const devices = this.deviceTargets(network, exclusions);
+    let addresses = devices.length;
+    if (scope === "all") {
+      const parsed = parseTargets(network.targets);
+      if (parsed.errors.length > 0) throw new CryptoScanError(parsed.errors.join(" "));
+      const known = new Set(devices.map((device) => device.address));
+      for (const address of expandTargets(parsed.specs, exclusions)) {
+        if (!known.has(address)) addresses += 1;
+        if (addresses > MAX_CRYPTO_HOSTS) break;
+      }
+    }
+    if (addresses === 0) {
+      throw new CryptoScanError(scope === "devices" ? "The network has no discovered devices yet. Run a discovery scan first, or scan every target address." : "The network has no addresses to scan.");
+    }
+    if (addresses > MAX_CRYPTO_HOSTS) {
+      throw new CryptoScanError(
+        `That is more than ${MAX_CRYPTO_HOSTS} addresses, the most one crypto scan takes. Scan the discovered devices only, or split the network's targets.`,
+      );
+    }
+    return { addresses, devices: devices.length, ports: CRYPTO_PORTS.length };
+  }
+
+  request(network: NetworkRow, scope: CryptoScope, requestedBy: string): { scan: CryptoScanRow; alreadyRunning: boolean } {
+    const existing = this.deps.store.activeScan(network.id);
+    if (existing) return { scan: existing, alreadyRunning: true };
+    this.plan(network, scope);
+    const scan = this.deps.store.createScan(network.id, scope, requestedBy);
+    this.#queue.push(scan.id);
+    this.pump();
+    return { scan, alreadyRunning: false };
+  }
+
+  cancel(scanId: number): boolean {
+    if (this.#active?.scanId === scanId) {
+      this.#active.cancelled = true;
+      return true;
+    }
+    const index = this.#queue.indexOf(scanId);
+    if (index >= 0) {
+      this.#queue.splice(index, 1);
+      this.deps.store.finishScan(scanId, "cancelled", "Cancelled before it started.");
+      return true;
+    }
+    return false;
+  }
+
+  /** Cancel the scans of a network about to be deleted. */
+  cancelNetwork(networkId: number): void {
+    const active = this.deps.store.activeScan(networkId);
+    if (active) this.cancel(active.id);
+  }
+
+  async idle(): Promise<void> {
+    while (this.#active || this.#queue.length > 0) {
+      if (this.#active) await this.#active.promise;
+      else this.pump();
+    }
+  }
+
+  async stop(): Promise<void> {
+    this.#stopped = true;
+    for (const scanId of this.#queue.splice(0)) this.deps.store.finishScan(scanId, "cancelled", "NerdPoll is shutting down.");
+    if (this.#active) {
+      this.#active.cancelled = true;
+      await this.#active.promise;
+    }
+  }
+
+  private pump(): void {
+    if (this.#stopped || this.#active || this.#queue.length === 0) return;
+    const scanId = this.#queue.shift()!;
+    const active: ActiveCryptoScan = { scanId, cancelled: false, promise: Promise.resolve() };
+    this.#active = active;
+    active.promise = this.execute(active)
+      .catch((error) => logger.error("Crypto scan crashed", { scanId, error: errorSummary(error) }))
+      .finally(() => {
+        this.#active = null;
+        const finished = this.deps.store.scan(scanId);
+        if (finished) {
+          this.deps.store.pruneScans(finished.network_id, this.deps.settings.get().scanHistoryPerNetwork);
+          try {
+            this.deps.onFinished?.(finished);
+          } catch (error) {
+            logger.warn("After-crypto-scan hook failed", { scanId, error: errorSummary(error) });
+          }
+        }
+        this.pump();
+      });
+  }
+
+  /** Every address to scan: the devices first, then the targets, each once; names resolved, each address with the name as SNI. */
+  private async targets(network: NetworkRow, scope: CryptoScope, log: (line: string) => void): Promise<CryptoTarget[]> {
+    const exclusions = AddressSet.fromText(network.exclusions);
+    const list = this.deviceTargets(network, exclusions);
+    const seen = new Set(list.map((target) => target.address));
+    if (scope === "all") {
+      for (const item of expandTargets(parseTargets(network.targets).specs, exclusions)) {
+        if (isHostName(item) && !/^[\d.]+$/.test(item) && !item.includes(":")) {
+          const addresses = await this.deps.resolver(item).catch(() => [] as string[]);
+          if (addresses.length === 0) log(`${item}: not found in DNS.`);
+          for (const address of addresses.map(canonicalIp)) {
+            if (seen.has(address) || exclusions.has(address)) continue;
+            seen.add(address);
+            list.push({ address, servername: item.replace(/\.$/, "") });
+          }
+        } else if (!seen.has(item)) {
+          seen.add(item);
+          list.push({ address: item });
+        }
+        if (list.length >= MAX_CRYPTO_HOSTS) break;
+      }
+    }
+    return list.slice(0, MAX_CRYPTO_HOSTS);
+  }
+
+  private async execute(active: ActiveCryptoScan): Promise<void> {
+    const { store, probe } = this.deps;
+    const scan = store.scan(active.scanId);
+    if (!scan) return;
+    const network = this.deps.networks.byId(scan.network_id);
+    const pending: string[] = [];
+    const log = (line: string) => pending.push(line);
+    const flush = () => store.appendLog(scan.id, pending.splice(0));
+    if (!network) {
+      store.finishScan(scan.id, "failed", "The network was deleted.");
+      return;
+    }
+    try {
+      this.plan(network, scan.scope);
+    } catch (error) {
+      store.finishScan(scan.id, "failed", error instanceof CryptoScanError ? error.message : errorSummary(error));
+      return;
+    }
+    const settings = this.deps.settings.get();
+    const pacer = new ConnectionPacer(settings.cryptoConnectionsPerSecond, () => active.cancelled);
+    const timeoutMs = settings.cryptoTimeoutMs;
+    const perHost = settings.cryptoPerHost;
+    const hostsAtOnce = Math.max(1, Math.floor(settings.cryptoMaxInFlight / perHost));
+    const counts = { hostsDone: 0, openPorts: 0, tlsEndpoints: 0 };
+    let lastProgress = 0;
+    const progress = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastProgress < PROGRESS_INTERVAL_MS) return;
+      lastProgress = now;
+      store.progress(scan.id, { ...counts, connections: pacer.count, certificates: store.certificateCount(scan.id) });
+      flush();
+    };
+
+    try {
+      const targets = await this.targets(network, scan.scope, log);
+      store.startScan(scan.id, targets.length, CRYPTO_PORTS.length);
+      log(
+        `Crypto scan of ${targets.length} address${targets.length === 1 ? "" : "es"} on ${CRYPTO_PORTS.length} TCP ports (${scan.scope === "devices" ? "discovered devices" : "the network's targets and devices"}).`,
+      );
+      log(
+        `At most ${settings.cryptoConnectionsPerSecond} new connections a second, ${hostsAtOnce * perHost} open at once, ${perHost} per address; ${timeoutMs} ms to answer. Only TCP connects and TLS handshakes are sent.`,
+      );
+      progress(true);
+
+      await eachLimited(
+        targets,
+        hostsAtOnce,
+        async (target) => {
+          await eachLimited(
+            CRYPTO_PORTS,
+            perHost,
+            async ({ port, service }) => {
+              if (!(await pacer.take())) return;
+              const answer = await probe.tcp(target.address, port, timeoutMs);
+              if (answer !== "open" || active.cancelled) return;
+              counts.openPorts += 1;
+              const found = await inventoryTls(probe, target.address, port, { servername: target.servername, timeoutMs, take: () => pacer.take() });
+              if (active.cancelled && !found.tls) return;
+              const chain = found.chain.map((der) => describeCertificate(der)).filter((facts): facts is CertificateFacts => facts !== null);
+              if (found.tls) counts.tlsEndpoints += 1;
+              store.recordEndpoint({
+                networkId: network.id,
+                scanId: scan.id,
+                address: target.address,
+                port,
+                service,
+                servername: target.servername ?? "",
+                tls: found.tls,
+                note: found.note,
+                versions: found.versions,
+                suites: found.suites,
+                groups: found.groups,
+                alpn: found.alpn,
+                negotiated: found.negotiated,
+                trusted: found.trusted,
+                trustError: found.trustError,
+                nameMatches: chain[0] ? certificateNames(chain[0].der, target.servername, target.address) : false,
+                handshakes: found.handshakes,
+                incomplete: found.incomplete,
+                chain,
+              });
+              log(describeEndpoint(target, port, service, found, chain[0]));
+              progress();
+            },
+            () => active.cancelled,
+          );
+          if (active.cancelled) return;
+          store.forgetMissing(network.id, target.address, scan.id);
+          counts.hostsDone += 1;
+          progress();
+        },
+        () => active.cancelled,
+      );
+
+      store.pruneCertificates();
+      progress(true);
+      if (active.cancelled) {
+        log("Cancelled. What was found before the cancel is kept.");
+        flush();
+        store.finishScan(scan.id, "cancelled", "Cancelled by a user.");
+        return;
+      }
+      log(
+        `Done: ${counts.hostsDone} addresses, ${counts.openPorts} open port${counts.openPorts === 1 ? "" : "s"}, ${counts.tlsEndpoints} speaking TLS, ${store.certificateCount(scan.id)} certificate${store.certificateCount(scan.id) === 1 ? "" : "s"}, ${pacer.count} connections.`,
+      );
+      flush();
+      store.finishScan(scan.id, "completed");
+    } catch (error) {
+      log(`Failed: ${errorSummary(error)}`);
+      flush();
+      store.finishScan(scan.id, "failed", errorSummary(error));
+    }
+  }
+}
+
+function describeEndpoint(target: CryptoTarget, port: number, service: string, found: Awaited<ReturnType<typeof inventoryTls>>, leaf: CertificateFacts | undefined): string {
+  const place = `${target.address.includes(":") ? `[${target.address}]` : target.address}:${port}${target.servername ? ` (${target.servername})` : ""}`;
+  if (!found.tls || !found.negotiated) return `${place} ${service}: open, ${found.note ? found.note.charAt(0).toLowerCase() + found.note.slice(1) : "not TLS"}.`;
+  const parts = [
+    found.versions.map(versionLabel).join(", "),
+    `${found.suites.length} suite${found.suites.length === 1 ? "" : "s"}`,
+    found.groups.length ? `groups ${found.groups.map((group) => group.name).join(", ")}` : "",
+    leaf
+      ? `certificate ${leaf.subjectCn || leaf.subject || "(no name)"}, ${leaf.keyType}${leaf.keyCurve ? ` ${leaf.keyCurve}` : leaf.keyBits ? ` ${leaf.keyBits}` : ""}, expires ${leaf.notAfter.slice(0, 10)}${found.trusted ? ", verifies" : leaf.selfSigned ? ", self-signed" : ", does not verify"}`
+      : "no certificate",
+    found.incomplete ? "incomplete: some handshakes got no answer" : "",
+  ].filter(Boolean);
+  return `${place} ${service}: TLS. ${parts.join("; ")}.`;
+}

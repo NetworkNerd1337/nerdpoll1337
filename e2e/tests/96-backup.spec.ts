@@ -34,7 +34,7 @@ test("K11 backup beside the running NerdPoll writes a checked 0600 file; verify-
   const lines = made.out.trimEnd().split("\n");
   const name = /^Wrote backups\/(nerdpoll-\d{4}-\d\d-\d\dT\d{6}Z\.db) in the data folder, and checked it:$/.exec(lines[0]!)?.[1];
   expect(name, made.out).toBeTruthy();
-  expect(lines.slice(1, 4)).toEqual(["Integrity check: ok.", "Schema: migration 21, the current one.", "Secrets: 4 stored secrets decrypt with the current key."]);
+  expect(lines.slice(1, 4)).toEqual(["Integrity check: ok.", "Schema: migration 22, the current one.", "Secrets: 4 stored secrets decrypt with the current key."]);
   expect(lines.at(-1)).toBe("It holds every stored secret, encrypted: keep it where only you can read it. Restoring it needs the current key, which is not in it: store the key apart from it.");
   backupFile = join(server.dataDir, "backups", name!);
   expect(statSync(backupFile).mode & 0o777).toBe(0o600);
@@ -43,7 +43,7 @@ test("K11 backup beside the running NerdPoll writes a checked 0600 file; verify-
 
   const fromFile = server.command(["verify-backup", backupFile]);
   expect(fromFile.code, fromFile.out).toBe(0);
-  expect(fromFile.out).toMatch(/^The backup is good\.\nIntegrity check: ok\.\nSchema: migration 21, the current one\.\nSecrets: 4 stored secrets decrypt with the current key\.\nIt holds 1 user, 0 networks, 0 devices, and 0 credential sets\./);
+  expect(fromFile.out).toMatch(/^The backup is good\.\nIntegrity check: ok\.\nSchema: migration 22, the current one\.\nSecrets: 4 stored secrets decrypt with the current key\.\nIt holds 1 user, 0 networks, 0 devices, and 0 credential sets\./);
   const fromInput = server.command(["verify-backup", "-"], readFileSync(backupFile));
   expect(fromInput.code, fromInput.out).toBe(0);
   expect(fromInput.out).toBe(fromFile.out);

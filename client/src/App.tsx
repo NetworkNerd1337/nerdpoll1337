@@ -7,6 +7,7 @@ import { AuditPage } from "./pages/Audit";
 import { ChangePasswordPage } from "./pages/ChangePassword";
 import { ChangesPage } from "./pages/Changes";
 import { CredentialsPage } from "./pages/Credentials";
+import { CryptoPage } from "./pages/Crypto";
 import { DashboardPage } from "./pages/Dashboard";
 import { DeviceDetailPage } from "./pages/DeviceDetail";
 import { DevicesPage } from "./pages/Devices";
@@ -80,6 +81,7 @@ export function App() {
             <Route path="/devices" element={<DevicesPage />} />
             <Route path="/devices/:id" element={<DeviceDetailPage />} />
             <Route path="/map" element={<MapPage />} />
+            <Route path="/crypto" element={<CryptoPage />} />
             <Route path="/networks" element={<NetworksPage />} />
             <Route path="/scans" element={<ScansPage />} />
             <Route path="/scans/:id" element={<ScanDetailPage />} />

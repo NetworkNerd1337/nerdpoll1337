@@ -5,6 +5,7 @@ import request from "supertest";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { createContext, type AppContext } from "../src/context.js";
+import { redirectCryptoProbe, type CryptoProbe } from "../src/crypto/probe.js";
 import { openDataDatabase } from "../src/db/database.js";
 import { OID } from "../src/discovery/collect.js";
 import { ipv4ToInt, ipv6ToBigInt } from "../src/discovery/ip.js";
@@ -359,17 +360,18 @@ export type TestApp = {
 
 /**
  * Tests never ask real DNS: names resolve from a table, empty unless a test gives one.
+ * Tests never open a crypto scan's connection to an address: the crypto seam answers nothing unless a test gives it local TLS servers.
  * Tests never reach AWS: the AWS seam is a fake with no account unless a test gives one.
  */
 export async function makeTestApp(
-  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; tcpProbe?: TcpProbe; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory; gcpApi?: GcpApiFactory } = {},
+  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; tcpProbe?: TcpProbe; cryptoProbe?: CryptoProbe; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory; gcpApi?: GcpApiFactory } = {},
 ): Promise<TestApp> {
   const dataDir = mkdtempSync(join(tmpdir(), "nerdpoll-test-"));
   const config = loadConfig({ NERDPOLL_DATA_DIR: dataDir, NERDPOLL_ADMIN_PASSWORD: ADMIN_PASSWORD, NERDPOLL_SCHEDULER: "off" }, "0.0.0-test");
   config.clientDist = join(dataDir, "no-client");
   const box = new SecretBox(Buffer.alloc(32, 7));
   const db = openDataDatabase(dataDir);
-  const ctx = createContext(config, db, box, { snmpFactory: seams.snmpFactory ?? fakeSnmpFactory({}), sshRunner: seams.sshRunner ?? noSsh, resolver: seams.resolver ?? tableResolver({}), tcpProbe: seams.tcpProbe ?? tableTcpProbe({}), awsApi: seams.awsApi ?? fakeAwsFactory([]), azureApi: seams.azureApi ?? fakeAzureFactory([]), gcpApi: seams.gcpApi ?? fakeGcpFactory([]) });
+  const ctx = createContext(config, db, box, { snmpFactory: seams.snmpFactory ?? fakeSnmpFactory({}), sshRunner: seams.sshRunner ?? noSsh, resolver: seams.resolver ?? tableResolver({}), tcpProbe: seams.tcpProbe ?? tableTcpProbe({}), cryptoProbe: seams.cryptoProbe ?? redirectCryptoProbe({}), awsApi: seams.awsApi ?? fakeAwsFactory([]), azureApi: seams.azureApi ?? fakeAzureFactory([]), gcpApi: seams.gcpApi ?? fakeGcpFactory([]) });
   await ctx.users.ensureBuiltinAdmin(dataDir, ADMIN_PASSWORD);
   const app = createApp(ctx);
   return {
@@ -380,6 +382,7 @@ export async function makeTestApp(
     adminTotpSecret: "",
     async close() {
       await ctx.discovery.stop();
+      await ctx.cryptoScans.stop();
       ctx.feeds.stop();
       await ctx.feeds.idle();
       ctx.webhooks.stop();
