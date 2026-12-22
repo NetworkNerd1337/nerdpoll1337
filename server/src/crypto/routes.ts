@@ -26,6 +26,7 @@ const EndpointQuery = z
     expiresAfter: When.optional(),
     tls: Flag.optional(),
     ssh: Flag.optional(),
+    starttls: z.enum(["any", "upgraded", "missing"]).optional(),
     postQuantum: Flag.optional(),
     trusted: Flag.optional(),
     q: z.string().trim().min(1).max(200).optional(),

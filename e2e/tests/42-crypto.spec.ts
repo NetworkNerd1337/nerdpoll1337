@@ -4,8 +4,9 @@
 // certificate, dist1 (.11) TLS 1.2 only and self-signed, access1 (.21) TLS 1.0
 // to 1.2 with an expired RSA 1024 certificate, fw1 (.254) TLS 1.3 only with
 // post-quantum groups on 443 and 10443, and ups1 (.250) TLS 1.0 and 1.1 only.
-// It raises the scan rate on Settings so a scan takes seconds, and puts the
-// limits back at the end.
+// access2 (.22) runs the lab's STARTTLS services and Remote Desktop (#90).
+// It raises the scan rate on Settings so a scan takes seconds, and puts
+// the limits back at the end.
 import type { Page } from "@playwright/test";
 import { answerYes, api, confirmDialog, ensureHqDevices, ensureNetwork, ensureUser, ensureV2c, expect, scan, signedIn, test, type Api } from "./lab.js";
 
@@ -78,7 +79,7 @@ test("K28 an administrator allows crypto scans of a network after confirming the
 
   let dialog = await editNetwork(page, "HQ devices");
   const fieldset = dialog.locator("fieldset", { has: page.locator("legend", { hasText: "Crypto inventory" }) });
-  await expect(fieldset).toContainText("A crypto scan connects to 60 TCP ports of each address");
+  await expect(fieldset).toContainText("A crypto scan connects to 61 TCP ports of each address");
   const allow = fieldset.getByRole("checkbox", { name: "Allow crypto scans of this network's addresses" });
   // Ticking asks first, and leaves it off until the answer; Cancel keeps it off.
   await allow.click();
@@ -140,12 +141,12 @@ test("K29 Settings sets the crypto scan limits; Crypto scan shows what it will s
   await expect(dialog.getByRole("radio", { name: /Discovered devices/ })).toBeChecked();
   const plan = dialog.locator(".crypto-plan-numbers");
   await expect(plan).toContainText("7addresses");
-  await expect(plan).toContainText("60TCP ports each");
-  await expect(plan).toContainText("420connections at least");
+  await expect(plan).toContainText("61TCP ports each");
+  await expect(plan).toContainText("427connections at least");
   await expect(plan).toContainText("at 500 a second");
   await dialog.getByRole("radio", { name: /Every target address/ }).check();
   await expect(plan).toContainText("7addresses");
-  await expect(dialog).toContainText("Only TCP connects, TLS handshakes, and SSH openings that name NerdPoll and end before login are sent");
+  await expect(dialog).toContainText("Only TCP connects, TLS handshakes (after STARTTLS where a service needs it, with no login or message), and SSH openings that name NerdPoll and end before login are sent");
   await dialog.getByRole("radio", { name: /Discovered devices/ }).check();
   await dialog.getByRole("button", { name: "Start crypto scan" }).click();
 
@@ -154,16 +155,18 @@ test("K29 Settings sets the crypto scan limits; Crypto scan shows what it will s
   const log = page.getByRole("dialog", { name: `Crypto scan ${scanId} · HQ devices` });
   await expect(log.locator(".crypto-scan-facts > .pill")).toHaveText("completed", { timeout: 60_000 });
   const text = log.getByLabel("Crypto scan log");
-  await expect(text).toContainText("Crypto scan of 7 addresses on 60 TCP ports (discovered devices).");
+  await expect(text).toContainText("Crypto scan of 7 addresses on 61 TCP ports (discovered devices).");
   await expect(text).toContainText(
-    "At most 500 new connections a second, 64 open at once, 4 per address; 2000 ms to answer. Only TCP connects, TLS handshakes, and SSH openings (as SSH-2.0-NerdPoll_crypto, with no login) are sent.",
+    "At most 500 new connections a second, 64 open at once, 4 per address; 2000 ms to answer. Only TCP connects, TLS handshakes (after STARTTLS on the ports that use it, with no login or message), and SSH openings (as SSH-2.0-NerdPoll_crypto, with no login) are sent.",
   );
   await expect(text).toContainText("192.0.2.254:443 (fw1.example.com) HTTPS: TLS. TLS 1.3;");
   await expect(text).toContainText("192.0.2.1:22 (core1.example.com) SSH: SSH, OpenSSH_9.6. 11 key exchanges, none post-quantum;");
   await expect(text).toContainText("192.0.2.250:22 (ups1.example.com) SSH: SSH, dropbear_2012.55, but its KEXINIT is malformed: the message ends early. Skipped.");
   await expect(text).toContainText("ssh-ed25519 not read: no key exchange in common with NerdPoll's SSH client.");
-  await expect(text).toContainText("Done: 7 addresses, 10 open ports, 6 speaking TLS, 4 speaking SSH, 6 certificates");
-  await expect(log).toContainText("10 open ports · 6 TLS · 4 SSH · 6 certificates");
+  await expect(text).toContainText("192.0.2.22:110 (access2.example.com) POP3 (STARTTLS): POP3 in plain text only. It refused STARTTLS: TLS is turned off on this server.");
+  await expect(text).toContainText("192.0.2.22:25 (access2.example.com) SMTP (STARTTLS): TLS after STARTTLS. TLS 1.3, TLS 1.2;");
+  await expect(text).toContainText("Done: 7 addresses, 19 open ports, 13 speaking TLS, 4 speaking SSH, 9 STARTTLS ports, 8 certificates");
+  await expect(log).toContainText("19 open ports · 13 TLS · 4 SSH · 9 STARTTLS · 8 certificates");
   await log.getByRole("button", { name: "Close" }).click();
   await expect(page.locator("main tbody tr").first()).toContainText("completed");
 
@@ -177,19 +180,19 @@ test("K30 the overview counts what the scan found, each card opens what it count
   await expect(page.getByRole("link", { name: "Crypto inventory" })).toHaveAttribute("aria-current", "page");
   const stats = page.getByRole("group", { name: "TLS" });
   const card = (label: string) => stats.getByRole("button", { name: new RegExp(`^${label}: `) });
-  await expect(card("TLS endpoints")).toContainText("6TLS endpointsof 10 open ports");
-  await expect(card("Post-quantum key exchange")).toContainText("3");
-  await expect(card("Post-quantum key exchange")).toContainText("50% of TLS endpoints");
-  await expect(card("Take TLS 1.3")).toContainText("3");
-  await expect(card("Take TLS 1.0 or 1.1")).toContainText("2");
-  await expect(card("Expired certificates")).toContainText("1Expired certificatesof 6");
+  await expect(card("TLS endpoints")).toContainText("13TLS endpointsof 19 open ports");
+  await expect(card("Post-quantum key exchange")).toContainText("8");
+  await expect(card("Post-quantum key exchange")).toContainText("62% of TLS endpoints");
+  await expect(card("Take TLS 1.3")).toContainText("8");
+  await expect(card("Take TLS 1.0 or 1.1")).toContainText("3");
+  await expect(card("Expired certificates")).toContainText("1Expired certificatesof 8");
   await expect(card("Expire within 30 days")).toContainText("1");
-  await expect(card("Self-signed")).toContainText("4");
-  await expect(card("Do not verify")).toContainText("3");
+  await expect(card("Self-signed")).toContainText("5");
+  await expect(card("Do not verify")).toContainText("4");
   await expect(page.locator(".crypto-last-scan")).toContainText("HQ devices");
 
   const rows = page.locator("main .crypto-table tbody tr");
-  await expect(rows).toHaveCount(10);
+  await expect(rows).toHaveCount(19);
   // Long TLS 1.2 suite names wrap: the table fits its card on a laptop screen and a narrower window.
   for (const width of [1280, 1100]) {
     await page.setViewportSize({ width, height: 800 });
@@ -199,27 +202,27 @@ test("K30 the overview counts what the scan found, each card opens what it count
   await page.setViewportSize({ width: 1280, height: 800 });
   await card("Post-quantum key exchange").click();
   await expect(page).toHaveURL(/postQuantum=true/);
-  await expect(rows).toHaveCount(3);
+  await expect(rows).toHaveCount(8);
   await expect(page.locator(".crypto-filter-note")).toHaveText("Showing only endpoints that take a post-quantum group.");
   await card("Take TLS 1.0 or 1.1").click();
-  await expect(rows).toHaveCount(2);
+  await expect(rows).toHaveCount(3);
   await expect(page.getByRole("combobox", { name: "TLS version", exact: true })).toHaveValue("legacy");
   await expect(rows.first().locator(".crypto-version", { hasText: "TLS 1.0" })).toHaveClass(/pill-bad/);
   await card("Do not verify").click();
-  await expect(rows).toHaveCount(3);
+  await expect(rows).toHaveCount(4);
   await page.getByRole("button", { name: "Clear filters" }).click();
-  await expect(rows).toHaveCount(10);
+  await expect(rows).toHaveCount(19);
   // The Protocol filter: SSH servers show their software and host keys in the same table.
   await page.getByRole("combobox", { name: "Protocol", exact: true }).selectOption("ssh");
   await expect(rows).toHaveCount(4);
   await expect(rows.filter({ hasText: "192.0.2.1:22" })).toContainText("OpenSSH_9.6");
   await expect(rows.filter({ hasText: "192.0.2.1:22" })).toContainText("ECDSA P-384");
   await page.getByRole("combobox", { name: "Protocol", exact: true }).selectOption("tls");
-  await expect(rows).toHaveCount(6);
+  await expect(rows).toHaveCount(13);
   await page.getByRole("combobox", { name: "Protocol", exact: true }).selectOption("");
-  await expect(rows).toHaveCount(10);
+  await expect(rows).toHaveCount(19);
   await page.getByRole("combobox", { name: "Key type", exact: true }).selectOption("EC");
-  await expect(rows).toHaveCount(3);
+  await expect(rows).toHaveCount(9);
   await page.getByRole("combobox", { name: "Key type", exact: true }).selectOption("");
   await page.getByLabel("Search endpoints").fill("access1");
   await page.getByLabel("Search endpoints").press("Enter");
@@ -256,7 +259,7 @@ test("K31 Certificates lists each certificate once, filters by expiry, key, and 
   await page.goto("/crypto?tab=certificates");
   await expect(page.getByRole("tab", { name: /Certificates/ })).toHaveAttribute("aria-selected", "true");
   const rows = page.locator("main .crypto-table tbody tr");
-  await expect(rows).toHaveCount(6);
+  await expect(rows).toHaveCount(8);
   for (const width of [1280, 1100]) {
     await page.setViewportSize({ width, height: 800 });
     const fits = await page.locator("main .table-wrap").evaluate((wrap) => wrap.scrollWidth <= wrap.clientWidth + 1);
@@ -280,7 +283,7 @@ test("K31 Certificates lists each certificate once, filters by expiry, key, and 
   await expect(rows.first().locator(".pill-warn")).toContainText("Expires in");
   await page.getByRole("combobox", { name: "Certificate expiry", exact: true }).selectOption("");
   await page.getByRole("combobox", { name: "Self-signed", exact: true }).selectOption("true");
-  await expect(rows).toHaveCount(4);
+  await expect(rows).toHaveCount(5);
   await page.getByRole("combobox", { name: "Self-signed", exact: true }).selectOption("");
   await page.getByLabel("Search certificates").fill("vpn.example");
   await page.getByLabel("Search certificates").press("Enter");
@@ -333,7 +336,7 @@ test("K34 the SSH tab lists each SSH server's software, key exchange, legacy alg
   await page.goto("/crypto");
   const stats = page.getByRole("group", { name: "SSH" });
   const card = (label: string) => stats.getByRole("button", { name: new RegExp(`^${label}: `) });
-  await expect(card("SSH endpoints")).toContainText("4SSH endpointsof 10 open ports");
+  await expect(card("SSH endpoints")).toContainText("4SSH endpointsof 19 open ports");
   await expect(card("Post-quantum key exchange")).toContainText("1Post-quantum key exchange25% of SSH endpoints");
   await expect(card("Offer legacy algorithms")).toContainText("1");
   await expect(card("Offer legacy algorithms")).toHaveClass(/tone-bad/);
@@ -468,6 +471,99 @@ test("K36 From discovery lists the SNMP, pinned SSH keys, and VPN crypto NerdPol
   const body = await page.locator("main").innerText();
   const answer = JSON.stringify((await api(page.request).get("/crypto/known")).body);
   for (const text of [body, answer]) expect(text).not.toMatch(/placeholder-(community|auth|priv)/i);
+});
+
+test("K37 STARTTLS: the overview counts the ports that upgrade and those left in plain text, each card opens them, and the Protocol filter tells them apart", async ({ page }) => {
+  const client = api(page.request);
+  await page.goto(`/crypto?networkId=${networkId}`);
+  const group = page.getByRole("group", { name: "STARTTLS" });
+  await expect(group.locator(".crypto-stat")).toHaveCount(3);
+  await expect(group.locator(".crypto-stat").nth(0)).toHaveText("9STARTTLS portsmail, files, chat, directory, database");
+  await expect(group.locator(".crypto-stat").nth(1)).toHaveText("7Upgrade to TLS78% of STARTTLS ports");
+  await expect(group.locator(".crypto-stat").nth(1)).toHaveClass(/tone-ok/);
+  await expect(group.locator(".crypto-stat").nth(2)).toHaveText("2Plain text onlyno STARTTLS, or it refused");
+  await expect(group.locator(".crypto-stat").nth(2)).toHaveClass(/tone-bad/);
+
+  await group.getByRole("button", { name: "Plain text only: 2. Show them." }).click();
+  await expect(page).toHaveURL(/tab=endpoints/);
+  await expect(page).toHaveURL(/starttls=missing/);
+  const protocol = page.getByRole("combobox", { name: "Protocol", exact: true });
+  await expect(protocol).toHaveValue("plain");
+  const rows = page.locator("main .crypto-table tbody tr");
+  await expect(rows).toHaveCount(2);
+  const pop3 = rows.filter({ hasText: "192.0.2.22:110" });
+  await expect(pop3.locator(".pill-bad.crypto-proto")).toHaveText("Plain text · POP3");
+  await expect(pop3.locator(".crypto-plain-note")).toHaveText("It offers STARTTLS but refused it: TLS is turned off on this server.");
+  const submission = rows.filter({ hasText: "192.0.2.22:587" });
+  await expect(submission.locator(".crypto-proto")).toHaveText("Plain text · SMTP");
+  await expect(submission.locator(".crypto-plain-note")).toHaveText("Its EHLO reply lists no STARTTLS.");
+
+  await protocol.selectOption("starttls");
+  await expect(page).toHaveURL(/starttls=upgraded/);
+  await expect(rows).toHaveCount(7);
+  await expect(rows.locator(".crypto-proto.pill-ok")).toHaveCount(7);
+  await expect(rows.filter({ hasText: "192.0.2.22:25" }).locator(".crypto-proto")).toHaveText("STARTTLS · SMTP");
+  await expect(rows.filter({ hasText: "192.0.2.22:3389" }).locator(".crypto-proto")).toHaveText("TLS · RDP");
+  await expect(rows.filter({ hasText: "192.0.2.22:389" }).locator(".pill-bad", { hasText: "TLS 1.0" })).toBeVisible();
+  await protocol.selectOption("starttlsAny");
+  await expect(rows).toHaveCount(9);
+  for (const width of [1280, 1100]) {
+    await page.setViewportSize({ width, height: 800 });
+    const fits = await page.locator("main .table-wrap").evaluate((wrap) => wrap.scrollWidth <= wrap.clientWidth + 1);
+    expect(fits, `the STARTTLS endpoints fit at ${width}px`).toBe(true);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(protocol).toHaveValue("");
+  expect((await client.get(`/crypto/endpoints?networkId=${networkId}&starttls=missing`)).body.total).toBe(2);
+});
+
+test("K38 a STARTTLS endpoint's details say what NerdPoll sent before TLS and what came of it, with no login", async ({ page }) => {
+  const client = api(page.request);
+  await page.goto(`/crypto?tab=endpoints&networkId=${networkId}&starttls=any`);
+  const rows = page.locator("main .crypto-table tbody tr");
+  await rows.filter({ hasText: "192.0.2.22:25" }).getByRole("button", { name: "Details of 192.0.2.22:25" }).click();
+  const smtp = page.getByRole("dialog", { name: "192.0.2.22:25 · SMTP (STARTTLS)" });
+  await expect(smtp.locator("dd .crypto-proto")).toHaveText("STARTTLS · SMTP");
+  const section = smtp.locator(".crypto-section", { has: page.getByRole("heading", { name: "STARTTLS: what NerdPoll sent" }) });
+  // Exactly what was sent: after an upgrade there is no QUIT.
+  await expect(section.locator(".crypto-sent li")).toHaveText(["EHLO nerdpoll-crypto.invalid", "STARTTLS"]);
+  await expect(section).toContainText("No sender, login, user name, password, or query is ever sent.");
+  await expect(smtp).toContainText("Not offered after STARTTLS: this protocol does not use ALPN.");
+  await expect(smtp.locator(".crypto-version-tile.on")).toHaveCount(2);
+  await expect(smtp.locator(".crypto-chain-item")).toHaveCount(2);
+  await expect(smtp).toContainText("mail.example.com");
+  await smtp.getByRole("button", { name: "Close" }).click();
+
+  await rows.filter({ hasText: "192.0.2.22:110" }).getByRole("button", { name: "Details of 192.0.2.22:110" }).click();
+  const pop3 = page.getByRole("dialog", { name: "192.0.2.22:110 · POP3 (STARTTLS)" });
+  await expect(pop3.locator("dd .crypto-proto.pill-bad")).toHaveText("Plain text · POP3");
+  await expect(pop3.locator(".crypto-sent li")).toHaveText(["CAPA", "STLS", "QUIT"]);
+  await pop3.getByRole("button", { name: "Close" }).click();
+  await rows.filter({ hasText: "192.0.2.22:587" }).getByRole("button", { name: "Details of 192.0.2.22:587" }).click();
+  const submission = page.getByRole("dialog", { name: "192.0.2.22:587 · SMTP submission (STARTTLS)" });
+  // No STARTTLS was offered, so none was sent.
+  await expect(submission.locator(".crypto-sent li")).toHaveText(["EHLO nerdpoll-crypto.invalid", "QUIT"]);
+  await submission.getByRole("button", { name: "Close" }).click();
+  await rows.filter({ hasText: "192.0.2.22:110" }).getByRole("button", { name: "Details of 192.0.2.22:110" }).click();
+  await expect(pop3.locator("p.crypto-plain-note")).toHaveText(
+    "It offers STARTTLS but refused it: TLS is turned off on this server. Everything on this port travels in plain text.",
+  );
+  await expect(pop3.locator(".crypto-version-grid")).toHaveCount(0);
+  await expect(pop3.locator("dt", { hasText: "SNI name" })).toHaveCount(0);
+  await pop3.getByRole("button", { name: "Close" }).click();
+
+  await rows.filter({ hasText: "192.0.2.22:3389" }).getByRole("button", { name: "Details of 192.0.2.22:3389" }).click();
+  const rdp = page.getByRole("dialog", { name: "192.0.2.22:3389 · Remote Desktop (X.224, then TLS)" });
+  await expect(rdp.getByRole("heading", { name: "Before TLS: what NerdPoll sent" })).toBeVisible();
+  await expect(rdp.locator(".crypto-sent li")).toHaveText(["X.224 Connection Request asking for TLS or CredSSP (19 bytes, with no cookie or routing token)"]);
+  await expect(rdp.locator("dd .crypto-proto")).toHaveText("TLS · RDP");
+  await expect(rdp.locator("dd .pill-warn", { hasText: "Self-signed" })).toBeVisible();
+  await rdp.getByRole("button", { name: "Close" }).click();
+
+  // Nothing NerdPoll sent was a login: the API says the same.
+  const items = (await client.get(`/crypto/endpoints?networkId=${networkId}&starttls=any&pageSize=50`)).body.items as { starttls: { sent: string[] } }[];
+  for (const item of items) for (const line of item.starttls.sent) expect(line).not.toMatch(/MAIL FROM|\bLOGIN\b|\bPASS\b|\bUSER\b|AUTHENTICATE/i);
 });
 
 test("K33 an administrator cancels a crypto scan and keeps what it found; revoking cancels one too; a viewer reads but cannot start or cancel", async ({ page, browser }) => {

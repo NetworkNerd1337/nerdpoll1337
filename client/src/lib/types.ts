@@ -521,6 +521,7 @@ export type CryptoScan = {
   openPorts: number;
   tlsEndpoints: number;
   sshEndpoints: number;
+  starttlsEndpoints: number;
   certificates: number;
   error: string;
   createdAt: string;
@@ -586,6 +587,8 @@ export type CryptoEndpoint = {
   hostKeys: SshHostKey[];
   hostKeyNotes: { family: string; detail: string }[];
   pinnedHostKey: { fingerprint: string; seen: boolean } | null;
+  /** On a port where a service upgrades plain text to TLS: the protocol, what the upgrade did and why, and what NerdPoll sends to it. */
+  starttls: { protocol: string; label: string; status: "upgraded" | "notOffered" | "refused"; detail: string; sent: string[] } | null;
   lastScanId: number | null;
   firstSeenAt: string;
   lastSeenAt: string;
@@ -632,6 +635,9 @@ export type CryptoSummary = {
   sshPostQuantum: number;
   sshLegacy: number;
   hostKeys: number;
+  starttlsEndpoints: number;
+  starttlsUpgraded: number;
+  starttlsMissing: number;
   lastScan: CryptoScan | null;
 };
 

@@ -15,6 +15,7 @@ import {
   shortFingerprint,
   signatureTone,
   sshKexSummary,
+  starttlsOf,
   trustOf,
   versionLabel,
   versionTone,
@@ -302,8 +303,40 @@ function SshSections({ endpoint }: { endpoint: CryptoEndpoint }) {
 }
 
 /** What a modern client gets: version, suite, and group. An SSH port shows its software instead. */
+/** On a STARTTLS port: whether it switched to TLS, as a pill, with what happened on hover. */
+export function StartTlsPill({ endpoint }: { endpoint: Pick<CryptoEndpoint, "starttls"> }) {
+  const state = starttlsOf(endpoint.starttls);
+  if (!state) return null;
+  return (
+    <span className={`${pillClass(state.tone)} crypto-proto`} title={state.detail}>
+      {state.label}
+    </span>
+  );
+}
+
+/** What NerdPoll said to a STARTTLS service before TLS, and what came of it. */
+function StartTlsSection({ endpoint }: { endpoint: CryptoEndpoint }) {
+  const state = starttlsOf(endpoint.starttls);
+  if (!endpoint.starttls || !state) return null;
+  return (
+    <section className="crypto-section">
+      <h3>{endpoint.starttls.protocol === "rdp" ? "Before TLS" : "STARTTLS"}: what NerdPoll sent</h3>
+      <ol className="crypto-sent">
+        {endpoint.starttls.sent.map((line) => (
+          <li key={line} className="mono small">
+            {line}
+          </li>
+        ))}
+      </ol>
+      <p className={`small gap-top-small${state.tone === "bad" ? " crypto-plain-note" : " muted"}`}>{state.detail}</p>
+      <p className="muted small">No sender, login, user name, password, or query is ever sent.</p>
+    </section>
+  );
+}
+
 export function NegotiatedCell({ endpoint }: { endpoint: CryptoEndpoint }) {
   if (endpoint.ssh) return <SshCell endpoint={endpoint} />;
+  if (endpoint.starttls && endpoint.starttls.status !== "upgraded") return <span className="crypto-plain-note small">{starttlsOf(endpoint.starttls)!.detail.split(". ")[0]}.</span>;
   if (!endpoint.negotiated) return <span className="muted">{endpoint.tls ? "—" : endpoint.note || "Not TLS"}</span>;
   const group = endpoint.groups.find((item) => item.name === endpoint.negotiated!.group);
   return (
@@ -396,6 +429,14 @@ export function EndpointDetail({ endpointId, onClose }: { endpointId: number; on
             <dd>
               <When at={endpoint.lastSeenAt} exact />
             </dd>
+            {endpoint.starttls ? (
+              <>
+                <dt>{endpoint.starttls.protocol === "rdp" ? "TLS negotiation" : "STARTTLS"}</dt>
+                <dd>
+                  <StartTlsPill endpoint={endpoint} />
+                </dd>
+              </>
+            ) : null}
             {endpoint.tls ? (
               <>
                 <dt>Trust</dt>
@@ -415,13 +456,15 @@ export function EndpointDetail({ endpointId, onClose }: { endpointId: number; on
                   <span className="pill pill-accent">SSH</span> <span className="mono small">{endpoint.sshSoftware}</span>
                 </dd>
               </>
-            ) : (
+            ) : endpoint.starttls ? null : (
               <>
                 <dt>TLS</dt>
                 <dd className="muted">{endpoint.note || "Not TLS"}</dd>
               </>
             )}
           </dl>
+
+          <StartTlsSection endpoint={endpoint} />
 
           {endpoint.ssh ? <SshSections endpoint={endpoint} /> : null}
 
@@ -507,7 +550,7 @@ export function EndpointDetail({ endpointId, onClose }: { endpointId: number; on
                     ))}
                   </div>
                 ) : (
-                  <p className="muted">The server picks no application protocol.</p>
+                  <p className="muted">{endpoint.starttls ? "Not offered after STARTTLS: this protocol does not use ALPN." : "The server picks no application protocol."}</p>
                 )}
               </section>
             </>

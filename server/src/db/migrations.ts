@@ -904,4 +904,18 @@ CREATE TABLE crypto_endpoint_host_keys (
 CREATE INDEX crypto_endpoint_host_keys_key ON crypto_endpoint_host_keys (host_key_id);
 `,
   },
+  {
+    id: 24,
+    name: "Crypto inventory: STARTTLS",
+    sql: `
+-- STARTTLS in the crypto inventory (#90): on a port where a service upgrades a plain-text connection,
+-- the protocol NerdPoll spoke (smtp, imap, pop3, ftp, xmpp, ldap, postgres) and what the upgrade did:
+-- upgraded, notOffered, or refused, with the server's reason. Empty on every other port.
+ALTER TABLE crypto_endpoints ADD COLUMN starttls TEXT NOT NULL DEFAULT '';
+ALTER TABLE crypto_endpoints ADD COLUMN starttls_status TEXT NOT NULL DEFAULT '';
+ALTER TABLE crypto_endpoints ADD COLUMN starttls_detail TEXT NOT NULL DEFAULT '';
+ALTER TABLE crypto_endpoints ADD COLUMN starttls_sent TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE crypto_scans ADD COLUMN starttls_endpoints INTEGER NOT NULL DEFAULT 0;
+`,
+  },
 ];

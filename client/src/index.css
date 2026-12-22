@@ -1690,6 +1690,11 @@ svg.map text {
   background: var(--pq);
 }
 
+/* A meter takes its card's tone: green for a share that is good to have. */
+.crypto-stat.tone-ok .meter > span {
+  background: var(--ok);
+}
+
 .crypto-steps {
   display: grid;
   gap: 0.6rem;
@@ -1808,6 +1813,11 @@ svg.map text {
 .crypto-cert-name {
   overflow-wrap: anywhere;
   font-weight: 600;
+}
+
+/* A certificate's names: long host names break anywhere, so the table fits its card. */
+.crypto-sans {
+  overflow-wrap: anywhere;
 }
 
 /* The endpoint dialog. */
@@ -1966,6 +1976,38 @@ svg.map text {
   padding: 0 0.45rem;
   font-size: 0.72rem;
   font-weight: 650;
+}
+
+/* What NerdPoll sent to a STARTTLS service, numbered as sent. */
+.crypto-sent {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding-left: 1.6rem;
+}
+
+.crypto-sent li {
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-muted);
+  overflow-wrap: anywhere;
+}
+
+.crypto-sent li::marker {
+  color: var(--ink-soft);
+  font-family: inherit;
+}
+
+/* The STARTTLS pill under an endpoint's address. */
+.crypto-endpoint-tag {
+  margin: 0.2rem 0 0.15rem;
+}
+
+/* A port that should be encrypted and is not. */
+.crypto-plain-note {
+  color: var(--danger);
+  font-weight: 550;
 }
 
 .pill.crypto-algorithm {
