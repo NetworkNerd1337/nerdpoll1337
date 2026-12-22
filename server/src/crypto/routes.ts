@@ -255,7 +255,7 @@ export function cryptoRoutes(ctx: AppContext): Router {
     "/scans/:id",
     route((req, res) => {
       const row = ctx.crypto.scan(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "Crypto scan not found.");
-      res.json({ scan: ctx.crypto.scanToPublic(row), log: row.log });
+      res.json({ scan: ctx.crypto.scanToPublic(row), log: row.log, changes: ctx.crypto.scanChanges(row.id) });
     }),
   );
 

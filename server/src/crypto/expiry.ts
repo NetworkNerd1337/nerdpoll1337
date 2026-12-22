@@ -59,7 +59,7 @@ export class CertificateExpiry {
         const places = db.all<Place>(
           `SELECT e.address, e.port, d.id AS device_id, COALESCE(NULLIF(d.sys_name, ''), NULLIF(d.hostname, ''), d.management_ip) AS device_name
            FROM crypto_endpoint_certificates ec JOIN crypto_endpoints e ON e.id = ec.endpoint_id
-           LEFT JOIN devices d ON d.management_ip = e.address
+           LEFT JOIN devices d ON d.management_ip = e.address AND d.network_id = e.network_id
            WHERE ec.certificate_id = ? AND e.network_id = ?
            GROUP BY e.id ORDER BY e.address, e.port`,
           [row.id, row.network_id],

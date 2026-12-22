@@ -10,6 +10,7 @@ import {
   place,
   sanText,
   scanEstimate,
+  tierTitle,
   shortFingerprint,
   signatureText,
   signatureTone,
@@ -85,6 +86,10 @@ describe("crypto inventory helpers", () => {
     expect(scanEstimate(120, 20)).toBe("about 6 s");
     expect(scanEstimate(15240, 20)).toBe("about 13 min");
     expect(scanEstimate(15240 * 16, 20)).toBe("about 3.4 h");
+    // All ports of a /24 at 100 a second (#92): hours up to three days, then days.
+    expect(scanEstimate(254 * 65535, 100)).toBe("about 46.2 h");
+    expect(scanEstimate(254 * 65535, 20)).toBe("about 9.6 days");
+    expect(["default", "extended", "custom", "all"].map((tier) => tierTitle(tier as "default"))).toEqual(["Default", "Extended", "Custom", "All ports"]);
   });
 
   it("shows a subject alternative name without its DNS: or IP: prefix", () => {

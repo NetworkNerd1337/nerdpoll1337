@@ -200,7 +200,7 @@ The map draws up to 500 devices at once. Over that it draws nothing and asks you
 - **Certificates**: each certificate once, soonest expiry first, with its issuer, key, signature, expiry, and how many endpoints send it; weak keys and SHA-1 signatures in red. **Download** saves it as PEM.
 - **Download CBOM** saves the inventory of one network or all as a [CycloneDX 1.6 CBOM](crypto.md#cbom), every protocol, certificate, key, and algorithm with its security levels, for tools that track cryptography; the Endpoints, Certificates, and Findings tabs each have **Download CSV** for the rows their filters match. A [webhook](crypto.md#certificate-expiry-alerts-and-metrics) tells you when a certificate comes within the warning or expires, and the [metrics](monitoring.md#metrics) carry each certificate's expiry and the findings by severity.
 - **From discovery**: with no crypto scan, each device's SNMP version and SNMPv3 protocols, its pinned SSH host key, and cloud VPN tunnels' IKE versions, each rated **Current**, **Weak**, **Unprotected**, or **Noted**. No secret is shown.
-- **Crypto scans**: every crypto scan with its progress and log; an administrator can **Cancel scan**.
+- **Crypto scans**: every crypto scan with its ports, progress, and log, who started it (**Scheduled** for one its schedule started), and [what changed](crypto.md#what-changed) since the scan before (`1 new`, `1 gone`, `1 certificate`); **Log** lists each change. An administrator can **Cancel scan**.
 - A device's page has a **Cryptography** card once a crypto scan has found a port at its address or discovery knows something of its crypto.
 
 ## Networks
@@ -221,6 +221,8 @@ The network form has the targets, the credentials to try, SNMP timing, SSH neigh
 ![The rest of the network form: SNMP timing, SSH neighbor collection and SSH discovery, and the neighbor crawl with its scope.](images/network-form-options.png)
 
 Every field is explained in [Discovering networks](discovery.md#2-define-a-network).
+
+Once an administrator allows crypto scans of a network, its form's **Crypto inventory** also chooses the [ports a crypto scan tries](crypto.md#choose-the-ports) (**Default**, **Extended**, **Custom**, or **All ports**), shows what a crypto scan of every target address would send before you save (addresses, ports, connections, and time, with a warning before All ports or a wide custom range), and can [run crypto scans on a schedule](crypto.md#scheduled-crypto-scans) of their own, apart from discovery. **Networks** shows that schedule under the discovery schedule.
 
 ## Scans
 

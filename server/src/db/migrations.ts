@@ -936,4 +936,39 @@ CREATE TABLE crypto_certificate_warnings (
 CREATE INDEX crypto_certificate_warnings_network ON crypto_certificate_warnings (network_id);
 `,
   },
+  {
+    id: 26,
+    name: "Crypto inventory: port tiers and schedules",
+    sql: `
+-- Wider port coverage and scheduled crypto scans (#92).
+-- crypto_port_tier: default, extended, custom (the default ports and crypto_custom_ports), or all (1 to 65535).
+-- crypto_schedule_*: a crypto scan on its own schedule, off by default; scope devices or all.
+ALTER TABLE networks ADD COLUMN crypto_port_tier TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE networks ADD COLUMN crypto_custom_ports TEXT NOT NULL DEFAULT '';
+ALTER TABLE networks ADD COLUMN crypto_schedule_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE networks ADD COLUMN crypto_schedule_minutes INTEGER NOT NULL DEFAULT 10080;
+ALTER TABLE networks ADD COLUMN crypto_schedule_scope TEXT NOT NULL DEFAULT 'devices';
+ALTER TABLE networks ADD COLUMN crypto_next_run_at TEXT;
+ALTER TABLE networks ADD COLUMN crypto_last_run_at TEXT;
+-- What each crypto scan tried, and what changed since the scan before it: endpoints new and gone, and
+-- endpoints whose certificate changed.
+ALTER TABLE crypto_scans ADD COLUMN port_tier TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE crypto_scans ADD COLUMN endpoints_new INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE crypto_scans ADD COLUMN endpoints_gone INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE crypto_scans ADD COLUMN certificates_changed INTEGER NOT NULL DEFAULT 0;
+-- compared: 1 when an earlier scan of the network had finished, so the counts above mean something.
+ALTER TABLE crypto_scans ADD COLUMN compared INTEGER NOT NULL DEFAULT 0;
+-- The changes themselves, the first 500 of a scan. kind: new, gone, or certificate.
+CREATE TABLE crypto_scan_changes (
+  id INTEGER PRIMARY KEY,
+  scan_id INTEGER NOT NULL REFERENCES crypto_scans (id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('new', 'gone', 'certificate')),
+  address TEXT NOT NULL,
+  port INTEGER NOT NULL,
+  service TEXT NOT NULL DEFAULT '',
+  detail TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX crypto_scan_changes_scan ON crypto_scan_changes (scan_id, id);
+`,
+  },
 ];

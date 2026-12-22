@@ -2157,6 +2157,117 @@ svg.map text {
   font-size: 0.8rem;
 }
 
+/* Networks: the crypto port tiers, the estimate, and the crypto scan schedule (#92). */
+.crypto-ports {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px dashed var(--line);
+}
+
+.crypto-ports .scope-choice {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 640px) {
+  .crypto-ports .scope-choice {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.crypto-ports .scope-choice legend {
+  grid-column: 1 / -1;
+}
+
+.crypto-estimate {
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-muted) 55%, transparent);
+}
+
+.crypto-estimate .crypto-plan-numbers {
+  margin-bottom: 0;
+}
+
+.crypto-estimate .banner {
+  margin: 0.7rem 0 0;
+}
+
+.crypto-estimate-lead {
+  margin: 0 0 0.55rem;
+  color: var(--ink-soft);
+}
+
+.crypto-schedule {
+  margin-top: 0.45rem;
+  padding-top: 0.45rem;
+  border-top: 1px dashed var(--line);
+}
+
+.crypto-schedule .pill {
+  margin-bottom: 0.2rem;
+}
+
+/* Crypto inventory: what changed since the scan before (#92). */
+.crypto-change-summary {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.6rem;
+  white-space: nowrap;
+}
+
+.change-new {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.change-gone {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.change-certificate {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.change-pill-new {
+  background: var(--ok-soft);
+  color: var(--ok);
+  border-color: transparent;
+}
+
+.change-pill-gone {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: transparent;
+}
+
+.change-pill-certificate {
+  background: var(--warn-soft);
+  color: var(--warn);
+  border-color: transparent;
+}
+
+.crypto-changes {
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.crypto-changes h3 {
+  margin: 0 0 0.6rem;
+  font-size: 0.95rem;
+}
+
+.crypto-changes p {
+  margin: 0;
+}
+
+.crypto-changes .table-wrap + p {
+  margin-top: 0.6rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .crypto-stat,
   .scope-option {

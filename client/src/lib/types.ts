@@ -85,6 +85,13 @@ export type NetworkInput = {
   crawlDepth: number;
   scheduleEnabled: boolean;
   scheduleMinutes: number;
+  /** The ports a crypto scan tries (#92), and the custom tier's own ports and ranges. */
+  cryptoPortTier: CryptoPortTier;
+  cryptoCustomPorts: string;
+  /** A crypto scan on its own schedule, apart from discovery; needs crypto scans allowed. */
+  cryptoScheduleEnabled: boolean;
+  cryptoScheduleMinutes: number;
+  cryptoScheduleScope: CryptoScope;
 };
 
 export type Network = NetworkInput & {
@@ -97,6 +104,8 @@ export type Network = NetworkInput & {
   cryptoAllowed: boolean;
   cryptoAuthorizedBy: string;
   cryptoAuthorizedAt: string | null;
+  cryptoNextRunAt: string | null;
+  cryptoLastRunAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -507,13 +516,21 @@ export type ApiToken = {
 // --- crypto inventory (#88) ---------------------------------------------------
 
 export type CryptoScope = "all" | "devices";
+/** default: the default list; extended: and the extended list; custom: and the network's own ports; all: 1 to 65535 (#92). */
+export type CryptoPortTier = "default" | "extended" | "custom" | "all";
+
+/** What changed since the crypto scan before (#92). */
+export type CryptoScanChange = { kind: "new" | "gone" | "certificate"; address: string; port: number; service: string; detail: string };
 
 export type CryptoScan = {
   id: number;
   networkId: number;
   networkName: string;
   scope: CryptoScope;
-  trigger: "manual";
+  trigger: "manual" | "schedule";
+  portTier: CryptoPortTier;
+  /** null for a network's first crypto scan, which has nothing to compare with. */
+  changes: { endpointsNew: number; endpointsGone: number; certificatesChanged: number } | null;
   requestedBy: string;
   status: ScanStatus;
   hostsTotal: number;
@@ -676,6 +693,19 @@ export type CryptoFinding = {
 
 export type CryptoFindings = Paged<CryptoFinding> & { counts: FindingCounts; byRule: Record<string, number>; rules: FindingRule[] };
 
-export type CryptoPlan = { scope: CryptoScope; addresses: number; devices: number; ports: number; connections: number; error: string };
+export type CryptoPlan = {
+  scope: CryptoScope;
+  portTier: CryptoPortTier;
+  addresses: number;
+  devices: number;
+  ports: number;
+  connections: number;
+  perSecond: number;
+  seconds: number;
+  error: string;
+};
+
+/** What a crypto scan of every target address would send, for a form not yet saved (#92). */
+export type CryptoEstimate = { addresses: number; ports: number; connections: number; perSecond: number; seconds: number; tooMany: boolean; error: string };
 
 export type Paged<T> = { items: T[]; total: number; page: number; pageSize: number };

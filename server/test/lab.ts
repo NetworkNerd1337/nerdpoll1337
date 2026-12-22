@@ -20,7 +20,7 @@ import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { createContext } from "../src/context.js";
 import { openDataDatabase } from "../src/db/database.js";
-import { startScheduler } from "../src/scheduler.js";
+import { startDueCryptoScans, startScheduler } from "../src/scheduler.js";
 import { SSH_COMMANDS } from "../src/discovery/service.js";
 import { tableResolver } from "../src/discovery/resolve.js";
 import { tableTcpProbe } from "../src/discovery/tcp.js";
@@ -482,6 +482,24 @@ const nerdgram = createServer((req, res) => {
       res.end(JSON.stringify({ items: diagrams }));
       return;
     }
+    // Crypto scans (#92): app1 changes between two crypto scans, and a network's crypto scan schedule comes due now,
+    // so the browser suite need not wait for the clock. The scan itself starts through the product's scheduler code.
+    if (req.method === "POST" && url === "/lab/crypto/change-app") {
+      cryptoLab.changeApp();
+      res.end("{}");
+      return;
+    }
+    if (req.method === "POST" && url === "/lab/crypto/undo-app") {
+      cryptoLab.undoApp();
+      res.end("{}");
+      return;
+    }
+    if (req.method === "POST" && url.startsWith("/lab/crypto/due?network=")) {
+      const name = decodeURIComponent(url.slice("/lab/crypto/due?network=".length));
+      ctx.db.run("UPDATE networks SET crypto_next_run_at = ? WHERE name = ? AND crypto_schedule_enabled = 1", [new Date(Date.now() - 1000).toISOString(), name]);
+      res.end(JSON.stringify({ started: startDueCryptoScans(ctx) }));
+      return;
+    }
     if (url.startsWith("/feed/")) {
       if (req.method === "GET" && url === "/feed/received") {
         res.end(JSON.stringify({ items: feedReceived }));
@@ -549,7 +567,7 @@ const server = createApp(ctx).listen(port, "127.0.0.1", () => {
   console.log(`AWS: a fake account; regions us-east-1 (reads) and eu-west-1 (refuses). Access key: see docs/acceptance.md.`);
   console.log(`Azure: a fake tenant; subscriptions lab-connectivity (reads) and lab-locked (refuses). Service principal: see docs/acceptance.md.`);
   console.log(`GCP: a fake service account; projects lab-network-01 (reads) and lab-locked-01 (refuses). Key file: see docs/acceptance.md.`);
-  console.log(`Crypto scans: TLS on HQ's core1, dist1, access1, fw1, and ups1 (local TLS servers; see server/test/cryptoLab.ts).`);
+  console.log(`Crypto scans: TLS on HQ's core1, dist1, access1, fw1, and ups1, and on app1 (198.51.100.40) on a default, an extended, and a custom port (local TLS servers; see server/test/cryptoLab.ts).`);
   console.log(`Fake NerdGram on http://127.0.0.1:${nerdgramPort}, a webhook endpoint at /hook/ok (204), /hook/fail (500), /hook/redirect (302), a feed receiver at /feed/ok (204), /feed/fail (500), and a fake NetBox at /netbox.`);
 });
 server.on("error", (error) => {

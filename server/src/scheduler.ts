@@ -1,11 +1,33 @@
 import type { AppContext } from "./context.js";
+import { tierLabel } from "./crypto/ports.js";
 import { errorSummary } from "./http.js";
 import { logger } from "./logger.js";
 
 const TICK_MS = 30 * 1000;
 
 /**
- * Starts scans whose schedule is due, purges expired sessions, tells webhooks of
+ * Starts the scheduled crypto scans that are due (#92). A crypto scan never runs together with discovery: one
+ * whose network is being discovered waits for the next tick; one whose network already has a crypto scan queued
+ * or running is not started again, and its next run moves forward. Each is in the audit log, as a manual one is.
+ */
+export function startDueCryptoScans(ctx: AppContext, now = new Date()): number {
+  let started = 0;
+  for (const network of ctx.networks.cryptoDue(now.toISOString())) {
+    if (ctx.scans.active(network.id)) continue;
+    const { scan, alreadyRunning } = ctx.cryptoScans.requestScheduled(network);
+    ctx.networks.markCryptoRun(network.id, now.toISOString());
+    if (alreadyRunning) continue;
+    started += 1;
+    const what = network.crypto_schedule_scope === "devices" ? "discovered devices" : "every address";
+    const ports = network.crypto_port_tier === "default" ? "" : `, ${tierLabel(network.crypto_port_tier).toLowerCase()}${network.crypto_port_tier === "all" ? "" : " ports"}`;
+    ctx.audit.record(null, "crypto.scan_start", network.name, `crypto scan ${scan.id}, scheduled, ${what}${ports}${scan.status === "failed" ? `; it could not start: ${scan.error}` : ""}`);
+    logger.info("Started a scheduled crypto scan", { network: network.name, scanId: scan.id, status: scan.status });
+  }
+  return started;
+}
+
+/**
+ * Starts scans whose schedule is due, and crypto scans whose own schedule is due, purges expired sessions, tells webhooks of
  * certificates that came within the expiry warning or expired, sends webhook and
  * feed deliveries whose retry is due, and deletes old delivery records.
  * A due network that is already scanning is skipped; its next run moves forward.
@@ -14,10 +36,13 @@ export function startScheduler(ctx: AppContext): () => void {
   const tick = () => {
     try {
       for (const network of ctx.networks.due()) {
+        // A discovery scan never runs together with a crypto scan of the same network: it waits for the next tick.
+        if (ctx.crypto.activeScan(network.id)) continue;
         const { alreadyRunning, run } = ctx.discovery.request(network.id, "schedule", "scheduler");
         if (alreadyRunning) ctx.networks.markRun(network.id, new Date().toISOString());
         else logger.info("Started a scheduled scan", { network: network.name, runId: run.id });
       }
+      startDueCryptoScans(ctx);
       ctx.sessions.purgeExpired();
       ctx.certificateExpiry.check();
       ctx.webhooks.kick();

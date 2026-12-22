@@ -208,7 +208,12 @@ describe("verify-backup", () => {
   it("applies the migrations an older backup still needs, on its own copy", async () => {
     const { t, file } = await made();
     const older = variant(t, file, "older.db", (db) => {
-      // Undo migrations 25 (certificate expiry warnings), 24 (STARTTLS), 23 (SSH in the crypto inventory), 22 (the crypto inventory), 21 (NetBox outputs), 20 (HTTP feeds), 19 (the combined diagram's columns), and 18 (the key check), as a backup made before them has it.
+      // Undo migrations 26 (crypto port tiers and schedules), 25 (certificate expiry warnings), 24 (STARTTLS), 23 (SSH in the crypto inventory), 22 (the crypto inventory), 21 (NetBox outputs), 20 (HTTP feeds), 19 (the combined diagram's columns), and 18 (the key check), as a backup made before them has it.
+      db.exec("DROP TABLE crypto_scan_changes");
+      for (const column of ["crypto_port_tier", "crypto_custom_ports", "crypto_schedule_enabled", "crypto_schedule_minutes", "crypto_schedule_scope", "crypto_next_run_at", "crypto_last_run_at"]) {
+        db.exec(`ALTER TABLE networks DROP COLUMN ${column}`);
+      }
+      for (const column of ["port_tier", "endpoints_new", "endpoints_gone", "certificates_changed", "compared"]) db.exec(`ALTER TABLE crypto_scans DROP COLUMN ${column}`);
       db.exec("DROP TABLE crypto_certificate_warnings");
       db.exec("ALTER TABLE crypto_endpoints DROP COLUMN starttls; ALTER TABLE crypto_endpoints DROP COLUMN starttls_status; ALTER TABLE crypto_endpoints DROP COLUMN starttls_detail; ALTER TABLE crypto_endpoints DROP COLUMN starttls_sent");
       db.exec("DROP TABLE crypto_endpoint_host_keys; DROP TABLE crypto_host_keys");
@@ -217,13 +222,13 @@ describe("verify-backup", () => {
       db.exec("DROP TRIGGER devices_id_high_water; DROP TABLE id_high_water; DROP TABLE aged_out_devices; DROP TABLE netbox_connections");
       db.exec("DROP TABLE feed_deliveries; DROP TABLE feeds");
       db.exec("ALTER TABLE consumers DROP COLUMN combined_name; ALTER TABLE consumers DROP COLUMN combined_network_ids");
-      db.exec(`DROP TABLE key_material; DROP TABLE server_presence; DELETE FROM schema_migrations WHERE id >= ${LATEST - 7}`);
+      db.exec(`DROP TABLE key_material; DROP TABLE server_presence; DELETE FROM schema_migrations WHERE id >= ${LATEST - 8}`);
     });
-    expect(LATEST).toBe(25);
+    expect(LATEST).toBe(26);
     const before = sha256(older);
     const result = await verify(t, older);
     expect(result.code, result.text()).toBe(0);
-    expect(result.lines[2]).toBe(`Schema: migration ${LATEST - 8}, from an older NerdPoll. The 8 newer migrations NerdPoll applies when it starts on it apply cleanly.`);
+    expect(result.lines[2]).toBe(`Schema: migration ${LATEST - 9}, from an older NerdPoll. The 9 newer migrations NerdPoll applies when it starts on it apply cleanly.`);
     // With no key check, every secret is tried.
     expect(result.lines[3]).toMatch(/^Secrets: \d+ stored secrets decrypt with the current key\.$/);
     expect(sha256(older)).toBe(before);

@@ -131,11 +131,24 @@ export function sshPacket(payload: Buffer): Buffer {
   return Buffer.concat([header, payload, Buffer.alloc(padding)]);
 }
 
+/**
+ * An Ed25519 host key made now, in the OpenSSH format ssh2's server reads. ssh2 makes a key it cannot read
+ * itself about once in 250 (`Malformed OpenSSH private key`), which failed a lab start now and then: make
+ * another until ssh2 reads it.
+ */
+export function ed25519HostKey(): string {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const key = ssh2.utils.generateKeyPairSync("ed25519").private;
+    if (!(ssh2.utils.parseKey(key) instanceof Error)) return key;
+  }
+  throw new Error("ssh2 made no Ed25519 key it can read in 20 attempts.");
+}
+
 /** Host keys made now, in the formats ssh2's server reads. */
 function sshHostKeys(): { ed25519: string; ecdsa: string; rsa1024: string } {
   const pem = (key: ReturnType<typeof generateKeyPairSync>["privateKey"], type: "pkcs1" | "sec1") => key.export({ type, format: "pem" }).toString();
   return {
-    ed25519: ssh2.utils.generateKeyPairSync("ed25519").private,
+    ed25519: ed25519HostKey(),
     ecdsa: pem(generateKeyPairSync("ec", { namedCurve: "secp384r1" }).privateKey, "sec1"),
     rsa1024: pem(generateKeyPairSync("rsa", { modulusLength: 1024 }).privateKey, "pkcs1"),
   };
@@ -145,9 +158,20 @@ export type CryptoLab = {
   probe: CryptoProbe;
   /** Documentation address → port → the 127.0.0.1 port that answers for it. */
   table: Record<string, Record<number, number>>;
-  certs: Record<"ca" | "core" | "dist" | "access" | "edge" | "ups" | "mail" | "rdp", MadeCertificate>;
+  certs: Record<"ca" | "core" | "dist" | "access" | "edge" | "ups" | "mail" | "rdp" | "app" | "appRenewed", MadeCertificate>;
+  /**
+   * What changes on app1 between two crypto scans (#92): HTTPS on 443 stops answering, and the RabbitMQ
+   * console on 15671 sends a renewed certificate. undo puts both back.
+   */
+  changeApp: () => void;
+  undoApp: () => void;
   close: () => Promise<void>;
 };
+
+/** app1, outside every network's targets but its own (#92): its services sit on a default, an extended, and a custom port. */
+export const APP_ADDRESS = "198.51.100.40";
+/** Where the renewed certificate is served from; no network targets it. */
+const APP_RENEWED_ADDRESS = "198.51.100.41";
 
 /** A service that upgrades plain text to TLS: upgrade does; none offers no STARTTLS; refuse offers it and says no. */
 type StartTlsSpec = { protocol: StartTlsProtocol; mode: "upgrade" | "none" | "refuse"; tls: TlsOptions };
@@ -323,6 +347,10 @@ function startTlsServer(spec: StartTlsSpec): Server {
  *    (TLS 1.3, post-quantum key exchange) all upgrade; SMTP submission on 587 offers no STARTTLS; POP3 on 110
  *    offers STLS and refuses it. Remote Desktop on 3389 chooses TLS in its X.224 answer, with its own self-signed
  *    RSA 2048 certificate.
+ *  - app1 (198.51.100.40), an application server no lab network targets but its own (#92): HTTPS on 443 (the default
+ *    list), a RabbitMQ console on 15671 (only the extended list has it), and a metrics endpoint on 8050 (no list has
+ *    it: only a custom range finds it), all TLS 1.2 and 1.3 with one EC P-256 certificate from the lab CA, valid for
+ *    three years. changeApp() stops 443 and renews the certificate on 15671.
  */
 export async function startCryptoLab(): Promise<CryptoLab> {
   const ca = makeCertificate({ commonName: "NerdPoll Lab CA", organization: "Example Lab", isCa: true, key: { type: "rsa", bits: 2048 } });
@@ -347,6 +375,8 @@ export async function startCryptoLab(): Promise<CryptoLab> {
   const mail = makeCertificate({ commonName: "access2.example.com", dnsNames: ["access2.example.com", "mail.example.com"], issuer: ca });
   // Remote Desktop makes its own self-signed certificate, named for the host.
   const rdp = makeCertificate({ commonName: "access2.example.com", key: { type: "rsa", bits: 2048 } });
+  const app = makeCertificate({ commonName: "app1.example.com", dnsNames: ["app1.example.com"], issuer: ca, notAfter: new Date(Date.now() + 3 * 365 * DAY) });
+  const appRenewed = makeCertificate({ commonName: "app1.example.com", dnsNames: ["app1.example.com"], issuer: ca, notAfter: new Date(Date.now() + 4 * 365 * DAY) });
   const chain = (leaf: MadeCertificate) => `${leaf.cert}${ca.cert}`;
   const legacy = "@SECLEVEL=0";
 
@@ -396,7 +426,7 @@ export async function startCryptoLab(): Promise<CryptoLab> {
         ),
       ]),
     },
-    { address: "203.0.113.10", port: 22, ssh: { hostKeys: [ssh2.utils.generateKeyPairSync("ed25519").private], ident: "OpenSSH_9.8" } },
+    { address: "203.0.113.10", port: 22, ssh: { hostKeys: [ed25519HostKey()], ident: "OpenSSH_9.8" } },
     { address: "192.0.2.250", port: 22, raw: Buffer.concat([Buffer.from("SSH-2.0-dropbear_2012.55\r\n"), sshPacket(malformed)]) },
     {
       address: "192.0.2.11",
@@ -429,6 +459,8 @@ export async function startCryptoLab(): Promise<CryptoLab> {
       starttls: { protocol, mode, tls: { key: mail.key, cert: chain(mail), ...options } as TlsOptions },
     })),
     { address: "192.0.2.22", port: 3389, starttls: { protocol: "rdp", mode: "upgrade", tls: { key: rdp.key, cert: rdp.cert, minVersion: "TLSv1.2" } } },
+    ...[443, 15671, 8050].map((port) => ({ address: APP_ADDRESS, port, tls: { key: app.key, cert: chain(app), minVersion: "TLSv1.2" as const } })),
+    { address: APP_RENEWED_ADDRESS, port: 15671, tls: { key: appRenewed.key, cert: chain(appRenewed), minVersion: "TLSv1.2" } },
   ];
 
   const servers: { close: (done: () => void) => void }[] = [];
@@ -474,10 +506,19 @@ export async function startCryptoLab(): Promise<CryptoLab> {
     (table[spec.address] ??= {})[spec.port] = local;
     servers.push(server);
   }
+  const appPorts = { ...table[APP_ADDRESS] };
   return {
     probe: redirectCryptoProbe(table, [ca.cert]),
     table,
-    certs: { ca, core, dist, access, edge, ups, mail, rdp },
+    certs: { ca, core, dist, access, edge, ups, mail, rdp, app, appRenewed },
+    changeApp: () => {
+      const ports = table[APP_ADDRESS]!;
+      delete ports[443];
+      ports[15671] = table[APP_RENEWED_ADDRESS]![15671]!;
+    },
+    undoApp: () => {
+      table[APP_ADDRESS] = { ...appPorts };
+    },
     close: async () => {
       for (const socket of sockets) socket.destroy();
       await Promise.all(servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))));

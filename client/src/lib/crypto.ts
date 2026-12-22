@@ -1,4 +1,4 @@
-import type { CryptoCertificate, CryptoEndpoint, SshHostKey } from "./types";
+import type { CryptoCertificate, CryptoEndpoint, CryptoPortTier, SshHostKey } from "./types";
 
 /** How the crypto inventory (#88) says things, in one place for its page and the device card. */
 
@@ -138,12 +138,19 @@ export function place(address: string, port: number): string {
 }
 
 /** The time a crypto scan of `addresses` takes at least: every port of each, paced at the rate. */
+/** A port tier's name, as Networks and Crypto inventory show it (#92). */
+export function tierTitle(tier: CryptoPortTier): string {
+  return { default: "Default", extended: "Extended", custom: "Custom", all: "All ports" }[tier];
+}
+
 export function scanEstimate(connections: number, perSecond: number): string {
   const seconds = Math.ceil(connections / Math.max(1, perSecond));
   if (seconds < 90) return `about ${seconds} s`;
   const minutes = Math.round(seconds / 60);
   if (minutes < 90) return `about ${minutes} min`;
-  return `about ${Math.round((minutes / 60) * 10) / 10} h`;
+  const hours = minutes / 60;
+  if (hours < 72) return `about ${Math.round(hours * 10) / 10} h`;
+  return `about ${Math.round((hours / 24) * 10) / 10} days`;
 }
 
 // --- SSH (#89) -------------------------------------------------------------------
