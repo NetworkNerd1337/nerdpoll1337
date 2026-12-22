@@ -971,4 +971,25 @@ CREATE TABLE crypto_scan_changes (
 CREATE INDEX crypto_scan_changes_scan ON crypto_scan_changes (scan_id, id);
 `,
   },
+  {
+    id: 27,
+    name: "Crypto inventory: IKE and DTLS over UDP",
+    sql: `
+-- UDP in crypto scans (#93): IKE on VPN gateways, and DTLS. crypto_udp: a network's crypto scans also try
+-- the UDP ports, off by default.
+ALTER TABLE networks ADD COLUMN crypto_udp INTEGER NOT NULL DEFAULT 0;
+-- transport: tcp or udp, so TCP 500 and UDP 500 are two endpoints. ike: what an IKE port answered, as JSON
+-- (versions, the proposal chosen, each transform taken, IKEv1); empty on every other endpoint.
+ALTER TABLE crypto_endpoints ADD COLUMN transport TEXT NOT NULL DEFAULT 'tcp' CHECK (transport IN ('tcp', 'udp'));
+ALTER TABLE crypto_endpoints ADD COLUMN ike TEXT NOT NULL DEFAULT '';
+DROP INDEX crypto_endpoints_place;
+CREATE UNIQUE INDEX crypto_endpoints_place ON crypto_endpoints (network_id, address, transport, port);
+ALTER TABLE crypto_scan_changes ADD COLUMN transport TEXT NOT NULL DEFAULT 'tcp';
+-- What a scan tried over UDP, and found: UDP ports each address, datagrams sent, IKE and DTLS endpoints.
+ALTER TABLE crypto_scans ADD COLUMN udp_ports INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE crypto_scans ADD COLUMN datagrams INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE crypto_scans ADD COLUMN ike_endpoints INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE crypto_scans ADD COLUMN dtls_endpoints INTEGER NOT NULL DEFAULT 0;
+`,
+  },
 ];

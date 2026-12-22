@@ -311,3 +311,55 @@ export function suiteIdentifiers(standardName: string, legacyCode?: number): str
   if (code === undefined) return [];
   return [code >> 8, code & 0xff].map((byte) => `0x${byte.toString(16).toUpperCase().padStart(2, "0")}`);
 }
+
+/**
+ * An IKE encryption transform by the name ike.ts gives it (`AES-GCM-16-256`, `3DES`, `ChaCha20-Poly1305`),
+ * as the same algorithm a TLS suite names: AES-256-GCM in IKE and in TLS is one entry. The ICV length of
+ * an AES-GCM or AES-CCM transform (8, 12, or 16 bytes) is a parameter of its use, not another algorithm.
+ */
+export function ikeEncrFacts(name: string): AlgorithmFacts {
+  const aes = /^AES-(CBC|CTR|GCM|CCM)(?:-(?:8|12|16))?-(128|192|256)$/.exec(name);
+  if (aes) return cipherFacts(`AES_${aes[2]}_${aes[1]}`);
+  const camellia = /^CAMELLIA-CBC-(128|192|256)$/.exec(name);
+  if (camellia) return cipherFacts(`CAMELLIA_${camellia[1]}_CBC`);
+  if (name === "ChaCha20-Poly1305") return cipherFacts("CHACHA20_POLY1305");
+  if (name === "3DES") return cipherFacts("3DES_EDE_CBC");
+  if (name === "DES" || name === "DES-IV64") return cipherFacts("DES_CBC");
+  if (name === "NULL") return cipherFacts("NULL");
+  return facts(name, "unknown");
+}
+
+/**
+ * An IKE PRF or integrity transform (`HMAC-SHA2-256`, `HMAC-SHA2-256-128`, `HMAC-SHA1-96`), or an IKEv1
+ * hash (`SHA1`, `SHA2-256`, `MD5`), as an HMAC.
+ */
+export function ikeMacFacts(name: string): AlgorithmFacts {
+  const hmac = /^(?:HMAC-)?(MD5|SHA1|SHA2-(256|384|512))(?:-(96|128|192|256))?$/.exec(name);
+  if (!hmac) return facts(name, /CMAC|XCBC/.test(name) ? "mac" : "unknown");
+  const base = hmac[2] ? `sha${hmac[2]}` : hmac[1]!.toLowerCase();
+  return macFacts(`hmac-${base}${hmac[3] === "96" ? "-96" : ""}`, true);
+}
+
+/** An IKE key exchange method by the name ike.ts gives it (`MODP-2048 (14)`, `ECP-256 (19)`, `ML-KEM-768 (36)`). */
+export function ikeKeFacts(name: string): AlgorithmFacts {
+  const bare = name.replace(/ \(\d+\)$/, "");
+  const kem = /^ML-KEM-(512|768|1024)$/.exec(bare);
+  if (kem) return facts(bare, "kem", { parameterSetIdentifier: kem[1], nistQuantumSecurityLevel: ML_KEM[kem[1]!], postQuantum: true, oid: ML_KEM_OIDS[kem[1]!] });
+  if (bare === "Curve25519") return groupFacts("x25519");
+  if (bare === "Curve448") return groupFacts("x448");
+  const ecp = /^ECP-(256|384|521)$/.exec(bare);
+  if (ecp) return groupFacts(`P-${ecp[1]}`);
+  if (/^brainpoolP(256|384|512)r1$/.test(bare)) return groupFacts(bare);
+  // MODP groups with a small subgroup (RFC 5114): the weaker of the modulus and half the subgroup sets the strength.
+  const subgroup = /^MODP-(\d+)-(\d+)$/.exec(bare);
+  if (subgroup) {
+    const strength = Math.min(factoringStrength(Number(subgroup[1])) ?? 0, Number(subgroup[2]) / 2);
+    return facts(bare, "key-agree", { parameterSetIdentifier: subgroup[1], ...level(strength || undefined), nistQuantumSecurityLevel: 0 });
+  }
+  const modp = /^MODP-(\d+)$/.exec(bare);
+  if (modp) return facts(`MODP-${modp[1]}`, "key-agree", { parameterSetIdentifier: modp[1], ...level(factoringStrength(Number(modp[1]))), nistQuantumSecurityLevel: 0 });
+  return facts(bare, "key-agree", { nistQuantumSecurityLevel: 0 });
+}
+
+/** ML-KEM's OIDs (NIST CSOR, 2.16.840.1.101.3.4.4). */
+const ML_KEM_OIDS: Record<string, string> = { "512": "2.16.840.1.101.3.4.4.1", "768": "2.16.840.1.101.3.4.4.2", "1024": "2.16.840.1.101.3.4.4.3" };

@@ -40,6 +40,7 @@ const BLANK: NetworkInput = {
   cryptoScheduleEnabled: false,
   cryptoScheduleMinutes: 10080,
   cryptoScheduleScope: "devices",
+  cryptoUdp: false,
 };
 
 const SCHEDULES = [
@@ -147,6 +148,11 @@ export function NetworksPage() {
                           <span className="pill pill-accent crypto-allowed-pill" title={`Crypto scans allowed by ${network.cryptoAuthorizedBy}`}>
                             Crypto scans allowed
                           </span>
+                          {network.cryptoUdp ? (
+                            <span className="pill crypto-udp-pill" title="Crypto scans also try IKE on UDP 500 and 4500, and DTLS on 4433, 3391, and 5684">
+                              + UDP: IKE, DTLS
+                            </span>
+                          ) : null}
                         </div>
                       ) : null}
                       {network.site ? <div className="muted small">Site: {network.site}</div> : null}
@@ -710,12 +716,12 @@ function CryptoPortsFields({ form, set }: { form: NetworkInput; set: SetField })
       return undefined;
     }
     const timer = window.setTimeout(() => {
-      post<CryptoEstimate>("/networks/crypto-estimate", { targets: form.targets, exclusions: form.exclusions, portTier: form.cryptoPortTier, customPorts: form.cryptoCustomPorts })
+      post<CryptoEstimate>("/networks/crypto-estimate", { targets: form.targets, exclusions: form.exclusions, portTier: form.cryptoPortTier, customPorts: form.cryptoCustomPorts, udp: form.cryptoUdp })
         .then(setEstimate)
         .catch(() => setEstimate(null));
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [form.targets, form.exclusions, form.cryptoPortTier, form.cryptoCustomPorts]);
+  }, [form.targets, form.exclusions, form.cryptoPortTier, form.cryptoCustomPorts, form.cryptoUdp]);
   const wide = estimate && !estimate.error && (form.cryptoPortTier === "all" || (form.cryptoPortTier === "custom" && estimate.ports >= WIDE_PORTS));
   return (
     <div className="crypto-ports stack">
@@ -736,6 +742,16 @@ function CryptoPortsFields({ form, set }: { form: NetworkInput; set: SetField })
           <input value={form.cryptoCustomPorts} onChange={(event) => set("cryptoCustomPorts", event.target.value)} placeholder="8000-8100, 9999" maxLength={2000} spellCheck={false} className="mono" />
         </Field>
       ) : null}
+      <label className={`scope-option udp-option${form.cryptoUdp ? " selected" : ""}`}>
+        <input type="checkbox" checked={form.cryptoUdp} onChange={(event) => set("cryptoUdp", event.target.checked)} />
+        <span>
+          <strong>Also probe UDP (IKEv2 on 500 and 4500, DTLS on 4433, 3391, and 5684)</strong>
+          <span className="muted small">
+            Reads what VPN gateways take in IKE, and what DTLS services offer. NerdPoll stops at the gateway&apos;s first answer and never sends IKE_AUTH, but
+            gateways log each probe as a failed negotiation: tell the people who run them first.
+          </span>
+        </span>
+      </label>
       <div className="crypto-plan crypto-estimate" aria-live="polite" aria-label="Crypto scan estimate">
         {!form.targets.trim() ? (
           <span className="muted small">Enter the network&apos;s targets to see what a crypto scan sends.</span>
@@ -759,8 +775,16 @@ function CryptoPortsFields({ form, set }: { form: NetworkInput; set: SetField })
                 <strong>{estimate.connections.toLocaleString()}</strong>
                 <span>connections at least</span>
               </div>
+              {estimate.udpPorts > 0 ? (
+                <div className="udp-count">
+                  <strong>{estimate.datagrams.toLocaleString()}</strong>
+                  <span>
+                    UDP datagrams at most, {estimate.udpPorts} ports each
+                  </span>
+                </div>
+              ) : null}
               <div>
-                <strong>{scanEstimate(estimate.connections, estimate.perSecond)}</strong>
+                <strong>{scanEstimate(estimate.connections + estimate.datagrams, estimate.perSecond)}</strong>
                 <span>at {estimate.perSecond} a second</span>
               </div>
             </div>
@@ -873,8 +897,14 @@ function CryptoScanDialog({ network, perSecond, onClose }: { network: Network; p
                   <strong>{p.connections.toLocaleString()}</strong>
                   <span>connections at least</span>
                 </div>
+                {p.udpPorts > 0 ? (
+                  <div className="udp-count">
+                    <strong>{p.datagrams.toLocaleString()}</strong>
+                    <span>UDP datagrams at most, {p.udpPorts} ports each</span>
+                  </div>
+                ) : null}
                 <div>
-                  <strong>{scanEstimate(p.connections, perSecond)}</strong>
+                  <strong>{scanEstimate(p.connections + p.datagrams, perSecond)}</strong>
                   <span>at {perSecond} a second</span>
                 </div>
               </div>
@@ -882,6 +912,7 @@ function CryptoScanDialog({ network, perSecond, onClose }: { network: Network; p
                 Ports: <strong>{tierTitle(p.portTier)}</strong>, as the network&apos;s settings choose. Each open
                 port that speaks TLS gets up to a few dozen more handshakes to list what it accepts, and each SSH server one more connection per host key type. The
                 rate and limits are on Settings.
+                {p.udpPorts > 0 ? " UDP is on: IKE_SA_INIT to 500 and 4500, which VPN gateways log as failed negotiations, and DTLS ClientHellos to 4433, 3391, and 5684." : ""}
               </p>
               {p.portTier === "all" || p.ports >= WIDE_PORTS ? (
                 <Banner kind="warn">
@@ -893,7 +924,8 @@ function CryptoScanDialog({ network, perSecond, onClose }: { network: Network; p
           )}
         </div>
         <Banner kind="info">
-          Only TCP connects, TLS handshakes (after STARTTLS where a service needs it, with no login or message), and SSH openings that name NerdPoll and end before login are sent, from this NerdPoll host, at a fixed rate.
+          Only TCP connects, TLS handshakes (after STARTTLS where a service needs it, with no login or message), and SSH openings that name NerdPoll and end before login are sent
+          {network.cryptoUdp ? ", and over UDP the first message of IKE (never IKE_AUTH) and DTLS ClientHellos," : ","} from this NerdPoll host, at a fixed rate.
           Nothing is spoofed, hidden, or randomized, so your security tools see the scan plainly.
         </Banner>
         <div className="form-actions">

@@ -1,3 +1,4 @@
+import { createSocket } from "node:dgram";
 import { connect as netConnect, isIP, type Socket } from "node:net";
 import ssh2 from "ssh2";
 import { rootCertificates, connect as tlsConnect, type PeerCertificate, type TLSSocket } from "node:tls";
@@ -79,8 +80,24 @@ export type HelloAttempt = { version: LegacyVersion; suites: number[]; servernam
 /** The server's first answer: the version and suite it chose, or why it did not choose one. */
 export type HelloOutcome = { ok: true; version: LegacyVersion; suite: number } | TlsFailure;
 
+/**
+ * One UDP conversation with an address and port (#93): the datagrams NerdPoll
+ * sends and the ones that come back from there. receive gives the next one
+ * within waitMs, null when none came, or "refused" when the host said the port
+ * is unreachable; silence says nothing about whether the port is open.
+ */
+export type UdpSession = {
+  send(datagram: Buffer): Promise<void>;
+  receive(waitMs: number): Promise<Buffer | null | "refused">;
+  close(): void;
+};
+
 export type CryptoProbe = {
   tcp: TcpProbe;
+  /** A UDP conversation, for IKE and DTLS (#93). */
+  udp(address: string, port: number): Promise<UdpSession>;
+  /** CAs to trust besides Node's own when checking a chain read by hand (DTLS): the lab's CA. */
+  extraCa?: string[];
   tls(address: string, port: number, attempt: TlsAttempt, timeoutMs: number): Promise<TlsOutcome>;
   /** One hand-built ClientHello; the connection closes at the server's first answer. */
   hello(address: string, port: number, attempt: HelloAttempt, timeoutMs: number): Promise<HelloOutcome>;
@@ -417,8 +434,76 @@ function sshErrorText(error: unknown): string {
   return "The key exchange failed";
 }
 
+/** The most datagrams a conversation keeps unread: an answer is a few, and a flood is dropped. */
+const UDP_QUEUE = 32;
+
+/** The real UDP conversation: a node:dgram socket connected to the address and port, so only their datagrams arrive. */
+export async function netUdpSession(host: string, port: number): Promise<UdpSession> {
+  const socket = createSocket(isIP(host) === 6 ? "udp6" : "udp4");
+  const queue: Buffer[] = [];
+  let refused = false;
+  let closed = false;
+  let waiter: (() => void) | null = null;
+  const wake = () => {
+    const resolve = waiter;
+    waiter = null;
+    resolve?.();
+  };
+  socket.on("message", (datagram) => {
+    if (queue.length < UDP_QUEUE) queue.push(Buffer.from(datagram));
+    wake();
+  });
+  socket.on("error", (error: NodeJS.ErrnoException) => {
+    if (error.code === "ECONNREFUSED") refused = true;
+    wake();
+  });
+  await new Promise<void>((resolve, reject) => {
+    socket.once("error", reject);
+    socket.connect(port, host, () => {
+      socket.off("error", reject);
+      resolve();
+    });
+  });
+  return {
+    send: (datagram) =>
+      new Promise<void>((resolve) => {
+        if (closed) return resolve();
+        socket.send(datagram, (error) => {
+          if ((error as NodeJS.ErrnoException | null)?.code === "ECONNREFUSED") refused = true;
+          resolve();
+        });
+      }),
+    receive: async (waitMs) => {
+      if (queue.length === 0 && !refused && !closed && waitMs > 0) {
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(() => {
+            waiter = null;
+            resolve();
+          }, waitMs);
+          waiter = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+        });
+      }
+      if (queue.length > 0) return queue.shift()!;
+      return refused ? "refused" : null;
+    },
+    close: () => {
+      if (closed) return;
+      closed = true;
+      wake();
+      socket.close();
+    },
+  };
+}
+
+/** A conversation with an address that answers nothing, at once: the redirect's for every address not in its table. */
+const SILENT_SESSION: UdpSession = { send: async () => undefined, receive: async () => null, close: () => undefined };
+
 export const netCryptoProbe: CryptoProbe = {
   tcp: netTcpProbe,
+  udp: netUdpSession,
   tls: (address, port, attempt, timeoutMs) => netTlsAttempt(address, port, attempt, timeoutMs),
   hello: netHelloAttempt,
   sshHello: netSshHello,
@@ -431,9 +516,18 @@ export const netCryptoProbe: CryptoProbe = {
  * address answers nothing, at once. No connection leaves the machine.
  * extraCa: the lab's own CA, trusted as a company's private CA would be.
  */
-export function redirectCryptoProbe(table: Record<string, Record<number, number>>, extraCa: string[] = []): CryptoProbe {
+export function redirectCryptoProbe(
+  table: Record<string, Record<number, number>>,
+  extraCa: string[] = [],
+  udpTable: Record<string, Record<number, number>> = {},
+): CryptoProbe {
   const local = (address: string, port: number) => table[address]?.[port];
   return {
+    extraCa,
+    udp: async (address, port) => {
+      const target = udpTable[address]?.[port];
+      return target === undefined ? SILENT_SESSION : netUdpSession("127.0.0.1", target);
+    },
     tcp: async (address, port, timeoutMs) => {
       const target = local(address, port);
       if (target === undefined) return (table[address] ? "refused" : "silent") as TcpAnswer;

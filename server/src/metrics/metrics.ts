@@ -246,19 +246,20 @@ export class Metrics {
     out.family(
       "nerdpoll_crypto_certificate_expiry_timestamp_seconds",
       "gauge",
-      "When a certificate an endpoint sends expires, in seconds since the Unix epoch, by network, endpoint, its place in the chain (0 is the server's own), SHA-256 fingerprint, and subject.",
+      "When a certificate an endpoint sends expires, in seconds since the Unix epoch, by network, endpoint (address:port, with /udp for DTLS), its place in the chain (0 is the server's own), SHA-256 fingerprint, and subject.",
     );
-    for (const row of db.all<{ network: string; address: string; port: number; position: number; fingerprint: string; subject_cn: string; subject: string; not_after: string }>(
-      `SELECT n.name AS network, e.address, e.port, ec.position, c.fingerprint, c.subject_cn, c.subject, c.not_after
+    for (const row of db.all<{ network: string; address: string; port: number; transport: string; position: number; fingerprint: string; subject_cn: string; subject: string; not_after: string }>(
+      `SELECT n.name AS network, e.address, e.port, e.transport, ec.position, c.fingerprint, c.subject_cn, c.subject, c.not_after
        FROM crypto_endpoint_certificates ec
        JOIN crypto_endpoints e ON e.id = ec.endpoint_id
        JOIN networks n ON n.id = e.network_id
        JOIN crypto_certificates c ON c.id = ec.certificate_id
-       ORDER BY n.name COLLATE NOCASE, e.address, e.port, ec.position`,
+       ORDER BY n.name COLLATE NOCASE, e.address, e.port, e.transport, ec.position`,
     )) {
       const at = epochSeconds(row.not_after);
       if (at === null) continue;
-      const endpoint = `${row.address.includes(":") ? `[${row.address}]` : row.address}:${row.port}`;
+      // A DTLS endpoint (#93) is marked /udp, so it never shares its labels with TLS on the same port.
+      const endpoint = `${row.address.includes(":") ? `[${row.address}]` : row.address}:${row.port}${row.transport === "udp" ? "/udp" : ""}`;
       out.sample(
         "nerdpoll_crypto_certificate_expiry_timestamp_seconds",
         { network: row.network, endpoint, chain_position: String(row.position), fingerprint: row.fingerprint, subject: row.subject_cn || row.subject },

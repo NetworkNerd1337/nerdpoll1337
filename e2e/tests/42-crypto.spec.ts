@@ -738,9 +738,12 @@ test("K41 Download CBOM saves a CycloneDX 1.6 CBOM of the network chosen, and Do
   await page.goto(`/crypto?tab=endpoints&networkId=${networkId}&tlsVersion=legacy`);
   const endpoints = await csv("Download the endpoints as CSV");
   expect(endpoints.name).toBe("nerdpoll-crypto-endpoints.csv");
-  expect(endpoints.lines[0]).toMatch(/^network,device,address,port,service,protocol,starttls,tls_versions,/);
+  expect(endpoints.lines[0]).toMatch(/^network,device,address,port,transport,service,protocol,starttls,tls_versions,/);
   expect(endpoints.lines).toHaveLength(5);
-  for (const line of endpoints.lines.slice(1)) expect(line).toContain("TLS 1.0");
+  for (const line of endpoints.lines.slice(1)) {
+    expect(line).toContain("TLS 1.0");
+    expect(line).toMatch(/^HQ devices,[^,]*,[\d.]+,\d+,tcp,/);
+  }
   // Expired certificates: access1's, with its days left below zero.
   await page.goto(`/crypto?tab=certificates&networkId=${networkId}&expires=expired`);
   const certificates = await csv("Download the certificates as CSV");

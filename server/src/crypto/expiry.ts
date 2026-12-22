@@ -27,7 +27,7 @@ type Row = {
   network_name: string;
 };
 
-type Place = { address: string; port: number; device_id: number | null; device_name: string | null };
+type Place = { address: string; port: number; transport: string; device_id: number | null; device_name: string | null };
 
 export type ExpiryDeps = { db: Database; settings: SettingsStore; notify: (batch: WebhookBatch) => void };
 
@@ -57,11 +57,11 @@ export class CertificateExpiry {
       for (const row of rows) {
         const expired = row.not_after < nowIso;
         const places = db.all<Place>(
-          `SELECT e.address, e.port, d.id AS device_id, COALESCE(NULLIF(d.sys_name, ''), NULLIF(d.hostname, ''), d.management_ip) AS device_name
+          `SELECT e.address, e.port, e.transport, d.id AS device_id, COALESCE(NULLIF(d.sys_name, ''), NULLIF(d.hostname, ''), d.management_ip) AS device_name
            FROM crypto_endpoint_certificates ec JOIN crypto_endpoints e ON e.id = ec.endpoint_id
            LEFT JOIN devices d ON d.management_ip = e.address AND d.network_id = e.network_id
            WHERE ec.certificate_id = ? AND e.network_id = ?
-           GROUP BY e.id ORDER BY e.address, e.port`,
+           GROUP BY e.id ORDER BY e.address, e.port, e.transport`,
           [row.id, row.network_id],
         );
         let batch = batches.get(row.network_id);
@@ -83,7 +83,7 @@ export class CertificateExpiry {
     const date = row.not_after.slice(0, 10);
     const days = Math.max(0, Math.ceil((Date.parse(row.not_after) - now) / DAY));
     const when = expired ? `expired ${date}` : `expires ${date}, in ${days} day${days === 1 ? "" : "s"}`;
-    const shown = places.slice(0, PLACES_NAMED).map((place) => `${place.address.includes(":") ? `[${place.address}]` : place.address}:${place.port}${place.device_name ? ` (${place.device_name})` : ""}`);
+    const shown = places.slice(0, PLACES_NAMED).map((place) => `${place.address.includes(":") ? `[${place.address}]` : place.address}:${place.port}${place.transport === "udp" ? "/udp" : ""}${place.device_name ? ` (${place.device_name})` : ""}`);
     const more = places.length - shown.length;
     const sent = shown.length === 0 ? "" : ` Sent by ${shown.join(", ")}${more > 0 ? ` and ${more} more` : ""}.`;
     const device = places.find((place) => place.device_id !== null);

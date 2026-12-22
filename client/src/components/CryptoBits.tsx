@@ -1,6 +1,13 @@
 import { Link } from "react-router-dom";
 import { get } from "../lib/api";
 import {
+  chosenList,
+  ikeTone,
+  ikeVersionTone,
+  isPostQuantumKe,
+  v1Text,
+  v1Tone,
+  DTLS_VERSIONS,
   expiryText,
   expiryTone,
   hostKeyText,
@@ -22,7 +29,7 @@ import {
   ALL_VERSIONS,
 } from "../lib/crypto";
 import { dateTime } from "../lib/format";
-import type { CryptoCertificate, CryptoEndpoint, SshHostKey, TlsGroup } from "../lib/types";
+import type { CryptoCertificate, CryptoEndpoint, IkeFound, SshHostKey, TlsGroup } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 import { Banner, Empty, Modal, When } from "./ui";
 
@@ -349,6 +356,7 @@ function StartTlsSection({ endpoint }: { endpoint: CryptoEndpoint }) {
 }
 
 export function NegotiatedCell({ endpoint }: { endpoint: CryptoEndpoint }) {
+  if (endpoint.ike) return <IkeCell ike={endpoint.ike} />;
   if (endpoint.ssh) return <SshCell endpoint={endpoint} />;
   if (endpoint.starttls && endpoint.starttls.status !== "upgraded") return <span className="crypto-plain-note small">{starttlsOf(endpoint.starttls)!.detail.split(". ")[0]}.</span>;
   if (!endpoint.negotiated) return <span className="muted">{endpoint.tls ? "—" : endpoint.note || "Not TLS"}</span>;
@@ -416,13 +424,197 @@ function CertificateBlock({ cert, position }: { cert: CryptoCertificate; positio
   );
 }
 
+// --- UDP: IKE and DTLS (#93) ---------------------------------------------------------
+
+/** A UDP endpoint's protocol as a pill: IKE (with NAT-T on 4500) or DTLS. */
+export function UdpPill({ endpoint }: { endpoint: Pick<CryptoEndpoint, "transport" | "ike" | "tls"> }) {
+  if (endpoint.transport !== "udp") return null;
+  if (endpoint.ike) {
+    return (
+      <span className="pill pill-udp crypto-proto" title={endpoint.ike.natT ? "IKE on UDP 4500, after the non-ESP marker (NAT traversal)" : "IKE on UDP"}>
+        UDP · IKE{endpoint.ike.natT ? " NAT-T" : ""}
+      </span>
+    );
+  }
+  return (
+    <span className="pill pill-udp crypto-proto" title="TLS over UDP (RFC 6347, RFC 9147)">
+      UDP · DTLS
+    </span>
+  );
+}
+
+/** An IKE transform as a chip: ML-KEM marked PQ, a weak one (RFC 8247) in red. */
+export function IkeChip({ name }: { name: string }) {
+  const pq = isPostQuantumKe(name);
+  const weak = ikeTone(name) === "bad";
+  return (
+    <span className={`pill mono crypto-algorithm${pq ? " pill-pq" : weak ? " pill-bad" : ""}`} title={pq ? "Post-quantum key exchange (ML-KEM, FIPS 203)" : weak ? "Weak: RFC 8247 says not to use it" : undefined}>
+      {pq ? <span className="pq-mark">PQ</span> : null}
+      {name}
+      {weak ? <span className="sr-only"> (weak)</span> : null}
+    </span>
+  );
+}
+
+function IkeChips({ names, empty }: { names: string[]; empty: string }) {
+  if (names.length === 0) return <span className="muted small">{empty}</span>;
+  return (
+    <span className="chips tight">
+      {names.map((name) => (
+        <IkeChip key={name} name={name} />
+      ))}
+    </span>
+  );
+}
+
+/** The IKE versions a gateway answered in, IKEv1 in red. */
+export function IkeVersionChips({ ike }: { ike: IkeFound }) {
+  if (ike.versions.length === 0) return <span className="muted">—</span>;
+  return (
+    <span className="chips tight" aria-label={`IKE versions: ${ike.versions.join(", ")}`}>
+      {ike.versions.map((version) => (
+        <span key={version} className={`${pillClass(ikeVersionTone(version))} crypto-version`} title={version === "IKEv1" ? "Deprecated (RFC 9395)" : undefined}>
+          {version}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** An IKE endpoint in a table cell: the proposal a gateway chose, or what it said instead. */
+export function IkeCell({ ike }: { ike: IkeFound }) {
+  if (!ike.chosen) {
+    const v1 = ike.v1?.chosen;
+    return (
+      <div className="crypto-cert-cell">
+        <span className="small text-warn">{ike.versions.includes("IKEv1") ? "IKEv1 only: no IKEv2 proposal chosen" : ike.notes[0] || "No proposal chosen"}</span>
+        {v1 ? <span className={`small mono${v1Tone(v1) ? " text-bad" : ""}`}>{v1Text(v1)}</span> : null}
+      </div>
+    );
+  }
+  return (
+    <div className="crypto-cert-cell">
+      <IkeChips names={chosenList(ike)} empty="—" />
+      {ike.v1?.weak ? (
+        <span className="small text-bad" title="The weakest IKEv1 transform it still takes">
+          IKEv1 still takes {v1Text(ike.v1.weak)}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+const IKE_TYPES: { key: keyof IkeFound["accepted"]; label: string; empty: string }[] = [
+  { key: "encr", label: "Encryption", empty: "None listed" },
+  { key: "prf", label: "Pseudorandom function", empty: "None listed" },
+  { key: "integ", label: "Integrity", empty: "None: AEAD ciphers only" },
+  { key: "ke", label: "Key exchange", empty: "None listed" },
+  { key: "addke", label: "Additional key exchange (RFC 9370)", empty: "None: no ML-KEM hybrid" },
+];
+
+/** What IKE_SA_INIT and IKEv1 Main Mode showed of a VPN gateway: versions, the chosen proposal, each transform it takes, and IKEv1. */
+function IkeSections({ ike }: { ike: IkeFound }) {
+  return (
+    <>
+      <section className="crypto-section">
+        <h3>IKE versions</h3>
+        <div className="crypto-version-grid">
+          {(["IKEv2", "IKEv1"] as const).map((version) => {
+            const on = ike.versions.includes(version);
+            // IKEv1 is asked on UDP 500 only: on 4500 it follows NAT detection in a Main Mode already under way.
+            const tried = version === "IKEv2" || !ike.natT;
+            return (
+              <div key={version} className={`crypto-version-tile${on ? ` on tone-${ikeVersionTone(version) || "plain"}` : ""}`}>
+                <strong>{version}</strong>
+                <span>{on ? "Answered" : tried ? "No answer" : "Not asked"}</span>
+              </div>
+            );
+          })}
+        </div>
+        <p className="muted small">
+          {ike.natT ? "On UDP 4500, each message after the four zero bytes of the non-ESP marker (RFC 3948). " : ""}
+          NerdPoll sent only the first message of each exchange and stopped at the gateway&apos;s answer: never IKE_AUTH, so no IKE SA or tunnel was made, and no
+          key or certificate of the VPN was used.
+        </p>
+      </section>
+
+      <section className="crypto-section">
+        <h3>What it chose</h3>
+        {ike.chosen ? (
+          <>
+            <IkeChips names={chosenList(ike)} empty="—" />
+            <p className="muted small gap-top-small">
+              From an IKE_SA_INIT offering every transform NerdPoll knows, AEAD and CBC, with ML-KEM as an additional key exchange.
+              {ike.postQuantum ? " It takes ML-KEM: traffic recorded today stays safe from a future quantum computer." : " No ML-KEM: traffic recorded today could be decrypted by a future quantum computer."}
+            </p>
+          </>
+        ) : (
+          <p className="text-warn">It chose no IKEv2 proposal.</p>
+        )}
+      </section>
+
+      {ike.enumerated ? (
+        <section className="crypto-section">
+          <h3>
+            Each transform it takes
+            {ike.incomplete ? <span className="pill pill-warn gap-left">Incomplete: some questions got no answer</span> : null}
+          </h3>
+          <dl className="crypto-ike-types">
+            {IKE_TYPES.map((type) => (
+              <div key={type.key} className="crypto-ike-type">
+                <dt>{type.label}</dt>
+                <dd>
+                  <IkeChips names={ike.accepted[type.key]} empty={type.empty} />
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <p className="muted small gap-top-small">One IKE_SA_INIT per transform, offering it alone in a proposal the gateway otherwise takes.</p>
+        </section>
+      ) : null}
+
+      {!ike.natT ? (
+        <section className="crypto-section">
+          <h3>IKEv1 Main Mode</h3>
+          {ike.v1 && (ike.v1.chosen || ike.v1.weak) ? (
+            <dl className="facts">
+              <dt>It chose</dt>
+              <dd className={ike.v1.chosen && v1Tone(ike.v1.chosen) ? "text-bad mono small" : "mono small"}>{ike.v1.chosen ? v1Text(ike.v1.chosen) : "—"}</dd>
+              <dt>Weakest it takes</dt>
+              <dd className={ike.v1.weak ? "text-bad mono small" : "muted"}>{ike.v1.weak ? v1Text(ike.v1.weak) : "None of the broken transforms"}</dd>
+            </dl>
+          ) : ike.v1 ? (
+            <p className="muted">It answers IKEv1, but chose nothing from NerdPoll&apos;s offer.</p>
+          ) : (
+            <p className="text-ok">It did not answer IKEv1.</p>
+          )}
+          {ike.versions.includes("IKEv1") ? <p className="muted small gap-top-small">IKEv1 is deprecated (RFC 9395). Turn it off once every peer speaks IKEv2.</p> : null}
+        </section>
+      ) : null}
+
+      {ike.notes.length ? (
+        <section className="crypto-section">
+          <h3>What else it said</h3>
+          <ul className="crypto-sent">
+            {ike.notes.map((note) => (
+              <li key={note} className="small">
+                {note}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </>
+  );
+}
+
 /** Everything a crypto scan found at one port: suites by version, groups, ALPN, and the chain. */
 export function EndpointDetail({ endpointId, onClose }: { endpointId: number; onClose: () => void }) {
   const { data, error } = useLoad(() => get<{ endpoint: CryptoEndpoint & { chain: CryptoCertificate[] } }>(`/crypto/endpoints/${endpointId}`), [endpointId]);
   const endpoint = data?.endpoint;
   const trust = endpoint ? trustOf(endpoint) : null;
   return (
-    <Modal title={endpoint ? `${place(endpoint.address, endpoint.port)} · ${endpoint.service}` : "Endpoint"} onClose={onClose} wide>
+    <Modal title={endpoint ? `${place(endpoint.address, endpoint.port, endpoint.transport)} · ${endpoint.service}` : "Endpoint"} onClose={onClose} wide>
       <Banner>{error}</Banner>
       {!endpoint ? (
         error ? null : <Empty>Loading the endpoint…</Empty>
@@ -451,6 +643,14 @@ export function EndpointDetail({ endpointId, onClose }: { endpointId: number; on
                 </dd>
               </>
             ) : null}
+            {endpoint.tls && endpoint.transport === "udp" ? (
+              <>
+                <dt>Protocol</dt>
+                <dd>
+                  <UdpPill endpoint={endpoint} />
+                </dd>
+              </>
+            ) : null}
             {endpoint.tls ? (
               <>
                 <dt>Trust</dt>
@@ -461,6 +661,13 @@ export function EndpointDetail({ endpointId, onClose }: { endpointId: number; on
                 <dd>
                   {endpoint.handshakes}
                   {endpoint.incomplete ? <span className="pill pill-warn gap-left">Incomplete: some handshakes got no answer</span> : null}
+                </dd>
+              </>
+            ) : endpoint.ike ? (
+              <>
+                <dt>Protocol</dt>
+                <dd>
+                  <UdpPill endpoint={endpoint} />
                 </dd>
               </>
             ) : endpoint.ssh ? (
@@ -482,12 +689,14 @@ export function EndpointDetail({ endpointId, onClose }: { endpointId: number; on
 
           {endpoint.ssh ? <SshSections endpoint={endpoint} /> : null}
 
+          {endpoint.ike ? <IkeSections ike={endpoint.ike} /> : null}
+
           {endpoint.negotiated || endpoint.tlsVersions.length ? (
             <>
               <section className="crypto-section">
                 <h3>Protocol versions</h3>
                 <div className="crypto-version-grid">
-                  {ALL_VERSIONS.map((version) => {
+                  {(endpoint.transport === "udp" ? DTLS_VERSIONS : ALL_VERSIONS).map((version) => {
                     const on = endpoint.tlsVersions.includes(version);
                     return (
                       <div key={version} className={`crypto-version-tile${on ? ` on tone-${versionTone(version) || "plain"}` : ""}`}>

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  chosenList,
+  ikeTone,
+  ikeVersionTone,
+  isPostQuantumKe,
+  v1Text,
+  v1Tone,
   expiryText,
   expiryTone,
   hostKeyText,
@@ -24,6 +30,41 @@ import {
 const DAY = 86_400_000;
 
 describe("crypto inventory helpers", () => {
+  it("names DTLS versions and marks DTLS 1.0 deprecated, and marks a UDP endpoint's place (#93)", () => {
+    expect(["DTLSv1.3", "DTLSv1.2", "DTLSv1"].map(versionLabel)).toEqual(["DTLS 1.3", "DTLS 1.2", "DTLS 1.0"]);
+    expect(["DTLSv1.3", "DTLSv1.2", "DTLSv1"].map(versionTone)).toEqual(["ok", "", "bad"]);
+    expect(place("192.0.2.254", 4433, "udp")).toBe("192.0.2.254:4433/udp");
+    expect(place("2001:db8::1", 500, "udp")).toBe("[2001:db8::1]:500/udp");
+    expect(place("192.0.2.254", 4433, "tcp")).toBe("192.0.2.254:4433");
+  });
+
+  it("reads IKE transforms as the findings do: DES, 3DES, MD5, SHA-1, and weak MODP groups are weak; ML-KEM is post-quantum (#93)", () => {
+    expect(["DES", "3DES", "AES-CBC-256", "AES-GCM-16-256", "HMAC-SHA1", "HMAC-SHA1-96", "HMAC-MD5", "SHA1", "HMAC-SHA2-256", "MODP-768 (1)", "MODP-1024 (2)", "MODP-1536 (5)", "MODP-2048 (14)", "Curve25519 (31)"].map(ikeTone)).toEqual([
+      "bad", "bad", "", "", "bad", "bad", "bad", "bad", "", "bad", "bad", "bad", "", "",
+    ]);
+    expect(["ML-KEM-768 (36)", "ML-KEM-1024 (37)", "Curve25519 (31)", "MODP-2048 (14)"].map(isPostQuantumKe)).toEqual([true, true, false, false]);
+    expect(ikeVersionTone("IKEv2")).toBe("ok");
+    expect(ikeVersionTone("IKEv1")).toBe("bad");
+    const weak = { encr: "DES", hash: "MD5", group: "MODP-768 (1)", auth: "pre-shared key" };
+    expect(v1Text(weak)).toBe("DES, MD5, MODP-768 (1), pre-shared key");
+    expect(v1Tone(weak)).toBe("bad");
+    expect(v1Tone({ encr: "AES-CBC-256", hash: "SHA2-256", group: "MODP-2048 (14)", auth: "pre-shared key" })).toBe("");
+    const ike = {
+      versions: ["IKEv2" as const],
+      natT: false,
+      chosen: { encr: "AES-GCM-16-256", prf: "HMAC-SHA2-512", integ: "", ke: "Curve25519 (31)", addke: ["ML-KEM-768 (36)"] },
+      accepted: { encr: [], prf: [], integ: [], ke: [], addke: [] },
+      enumerated: true,
+      incomplete: false,
+      v1: null,
+      postQuantum: true,
+      notes: [],
+    };
+    // An AEAD cipher has no integrity transform: none is listed.
+    expect(chosenList(ike)).toEqual(["AES-GCM-16-256", "HMAC-SHA2-512", "Curve25519 (31)", "ML-KEM-768 (36)"]);
+    expect(chosenList({ ...ike, chosen: null })).toEqual([]);
+  });
+
   it("names TLS versions and marks the deprecated ones", () => {
     expect(versionLabel("TLSv1")).toBe("TLS 1.0");
     expect(versionLabel("TLSv1.3")).toBe("TLS 1.3");

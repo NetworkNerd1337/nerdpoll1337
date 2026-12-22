@@ -26,6 +26,9 @@
   /* Post-quantum key exchange in the crypto inventory (#88). */
   --pq: #5b3fa8;
   --pq-soft: #ece6fa;
+  /* UDP endpoints in the crypto inventory, IKE and DTLS (#93): 5.3:1 on its soft background, 6.2:1 on the card. */
+  --udp: #0f6b6b;
+  --udp-soft: #dcf2f0;
   /* Crypto finding severities (#91): each text colour is at least 4.5:1 on its soft background and on the card. */
   --sev-critical: #9b1c24;
   --sev-critical-soft: #fbe3e5;
@@ -76,6 +79,8 @@ html[data-theme="dark"] {
   --warn-soft: #2a2618;
   --pq: #cbb8ff;
   --pq-soft: #2a2342;
+  --udp: #7fe0d6;
+  --udp-soft: #16302f;
   --sev-critical: #ffaab0;
   --sev-critical-soft: #3d1a1e;
   --sev-high: #ffc390;
@@ -1546,6 +1551,12 @@ svg.map text {
   border-color: color-mix(in srgb, var(--pq) 30%, transparent);
 }
 
+.pill-udp {
+  background: var(--udp-soft);
+  color: var(--udp);
+  border-color: color-mix(in srgb, var(--udp) 30%, transparent);
+}
+
 .pq-mark {
   display: inline-grid;
   place-items: center;
@@ -2607,4 +2618,73 @@ svg.map text {
   text-align: left;
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+/* UDP in the crypto inventory (#93): the network's UDP option, its count in the estimate, and an IKE gateway's transforms. */
+.crypto-ports .udp-option {
+  border-style: dashed;
+}
+
+.crypto-ports .udp-option.selected {
+  border-style: solid;
+  border-color: var(--udp);
+  background: color-mix(in srgb, var(--udp-soft) 70%, transparent);
+}
+
+.crypto-ports .udp-option input {
+  accent-color: var(--udp);
+}
+
+.crypto-plan-numbers > .udp-count {
+  background: var(--udp-soft);
+}
+
+.crypto-plan-numbers > .udp-count strong {
+  color: var(--udp);
+}
+
+.crypto-udp-pill {
+  margin-left: 0.35rem;
+  background: var(--udp-soft);
+  color: var(--udp);
+  border-color: transparent;
+}
+
+.crypto-stats-head .pill-udp {
+  align-self: center;
+  text-transform: none;
+  letter-spacing: 0;
+  font-family: var(--font-sans);
+  font-size: 0.72rem;
+}
+
+.crypto-ike-types {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.crypto-ike-type {
+  display: grid;
+  grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: start;
+  padding: 0.6rem 0.75rem;
+  border-radius: 10px;
+  background: var(--bg-muted);
+}
+
+.crypto-ike-type dt {
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+
+.crypto-ike-type dd {
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .crypto-ike-type {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.35rem;
+  }
 }

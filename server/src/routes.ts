@@ -10,7 +10,7 @@ import { projectErrors } from "./cloud/gcp/projects.js";
 import { addressListErrors, parseTargets } from "./discovery/targets.js";
 import { storedSwitchport } from "./discovery/vlans.js";
 import { CHANGE_KINDS, type ChangeKind } from "./devices/changes.js";
-import { parseCustomPorts, portCount, PORT_TIERS, tierLabel, type PortTier } from "./crypto/ports.js";
+import { parseCustomPorts, portCount, PORT_TIERS, tierLabel, UDP_DATAGRAMS_PER_ADDRESS, UDP_PORTS, type PortTier } from "./crypto/ports.js";
 import { countCryptoAddresses, CryptoScanError, MAX_CRYPTO_HOSTS } from "./crypto/service.js";
 import type { ChangeFilter } from "./changes/store.js";
 import { httpFail, parseWith, route } from "./http.js";
@@ -65,6 +65,8 @@ const NetworkBody = z
     cryptoScheduleEnabled: z.boolean().optional(),
     cryptoScheduleMinutes: z.number().int().min(60).max(43200).optional(),
     cryptoScheduleScope: z.enum(["devices", "all"]).optional(),
+    /** Crypto scans also try UDP: IKE on 500 and 4500, DTLS on 4433, 3391, and 5684 (#93). Left out: as it is (a new network: off). */
+    cryptoUdp: z.boolean().optional(),
   })
   .strict();
 
@@ -76,6 +78,8 @@ const CryptoEstimateBody = z
     exclusions: z.string().max(20000).default(""),
     portTier: z.enum(PORT_TIERS as [PortTier, ...PortTier[]]),
     customPorts: z.string().trim().max(2000).default(""),
+    /** UDP too (#93): the estimate counts its datagrams. */
+    udp: z.boolean().default(false),
   })
   .strict();
 
@@ -85,6 +89,7 @@ const CryptoPlanQuery = z
     scope: z.enum(["all", "devices"]).default("all"),
     portTier: z.enum(PORT_TIERS as [PortTier, ...PortTier[]]).optional(),
     customPorts: z.string().trim().max(2000).optional(),
+    udp: z.enum(["true", "false"]).optional(),
   })
   .strict();
 
@@ -107,6 +112,7 @@ function cryptoSettings(sent: z.infer<typeof NetworkBody>, existing?: NetworkRow
     cryptoScheduleEnabled: sent.cryptoScheduleEnabled ?? (sent.cryptoAllowed === false ? false : existing?.crypto_schedule_enabled === 1),
     cryptoScheduleMinutes: sent.cryptoScheduleMinutes ?? existing?.crypto_schedule_minutes ?? 10080,
     cryptoScheduleScope: sent.cryptoScheduleScope ?? existing?.crypto_schedule_scope ?? "devices",
+    cryptoUdp: sent.cryptoUdp ?? existing?.crypto_udp === 1,
   };
 }
 
@@ -116,7 +122,8 @@ function validateNetwork(ctx: AppContext, sent: z.infer<typeof NetworkBody>, exi
   if (body.cryptoAllowed && body.kind !== "devices") httpFail("invalid", "cryptoAllowed: A crypto scan reads addresses. A cloud network has none to scan.");
   if (body.kind !== "devices") {
     if (body.cryptoScheduleEnabled) httpFail("invalid", "cryptoScheduleEnabled: A cloud network has no addresses a crypto scan reads.");
-    return { ...validateCloudNetwork(ctx, body), cryptoPortTier: "default", cryptoCustomPorts: "", cryptoScheduleEnabled: false };
+    if (body.cryptoUdp) httpFail("invalid", "cryptoUdp: A cloud network has no addresses a crypto scan reads.");
+    return { ...validateCloudNetwork(ctx, body), cryptoPortTier: "default", cryptoCustomPorts: "", cryptoScheduleEnabled: false, cryptoUdp: false };
   }
   validateCryptoPorts(body);
   const allowed = body.cryptoAllowed ?? existing?.crypto_allowed === 1;
@@ -331,7 +338,7 @@ export function networkRoutes(ctx: AppContext): Router {
     route((req, res) => {
       const body = parseWith(CryptoEstimateBody, req.body);
       const perSecond = ctx.settings.get().cryptoConnectionsPerSecond;
-      const empty = { addresses: 0, ports: 0, connections: 0, perSecond, seconds: 0, tooMany: false };
+      const empty = { addresses: 0, ports: 0, connections: 0, udpPorts: 0, datagrams: 0, perSecond, seconds: 0, tooMany: false };
       const exclusionErrors = addressListErrors(body.exclusions);
       const custom = body.portTier === "custom" ? parseCustomPorts(body.customPorts) : { ports: [0], errors: [] };
       const counted = exclusionErrors.length > 0 ? { addresses: 0, errors: exclusionErrors } : countCryptoAddresses(body.targets, body.exclusions);
@@ -343,7 +350,20 @@ export function networkRoutes(ctx: AppContext): Router {
       const ports = portCount(body.portTier, body.customPorts);
       const addresses = Math.min(counted.addresses, MAX_CRYPTO_HOSTS);
       const connections = addresses * ports;
-      res.json({ addresses, ports, connections, perSecond, seconds: Math.ceil(connections / perSecond), tooMany: counted.addresses > MAX_CRYPTO_HOSTS, error: "" });
+      // UDP has no connection: its limits count datagrams, so they take the same seconds a connection does.
+      const udpPorts = body.udp ? UDP_PORTS.length : 0;
+      const datagrams = body.udp ? addresses * UDP_DATAGRAMS_PER_ADDRESS : 0;
+      res.json({
+        addresses,
+        ports,
+        connections,
+        udpPorts,
+        datagrams,
+        perSecond,
+        seconds: Math.ceil((connections + datagrams) / perSecond),
+        tooMany: counted.addresses > MAX_CRYPTO_HOSTS,
+        error: "",
+      });
     }),
   );
 
@@ -360,17 +380,18 @@ export function networkRoutes(ctx: AppContext): Router {
       if (portTier === "custom") {
         const { ports, errors } = parseCustomPorts(customPorts);
         if (errors.length > 0 || ports.length === 0) {
-          res.json({ scope, portTier, addresses: 0, devices: 0, ports: 0, connections: 0, perSecond, seconds: 0, error: errors.join(" ") || "Add the ports or ranges to scan." });
+          res.json({ scope, portTier, addresses: 0, devices: 0, ports: 0, connections: 0, udpPorts: 0, datagrams: 0, perSecond, seconds: 0, error: errors.join(" ") || "Add the ports or ranges to scan." });
           return;
         }
       }
       try {
-        const plan = ctx.cryptoScans.plan(network, scope, { tier: portTier, custom: customPorts });
+        const plan = ctx.cryptoScans.plan(network, scope, { tier: portTier, custom: customPorts, udp: query.udp === undefined ? undefined : query.udp === "true" });
         const connections = plan.addresses * plan.ports;
-        res.json({ scope, portTier, ...plan, connections, perSecond, seconds: Math.ceil(connections / perSecond), error: "" });
+        const datagrams = plan.udpPorts ? plan.addresses * UDP_DATAGRAMS_PER_ADDRESS : 0;
+        res.json({ scope, portTier, ...plan, connections, datagrams, perSecond, seconds: Math.ceil((connections + datagrams) / perSecond), error: "" });
       } catch (error) {
         if (!(error instanceof CryptoScanError)) throw error;
-        res.json({ scope, portTier, addresses: 0, devices: 0, ports: 0, connections: 0, perSecond, seconds: 0, error: error.message });
+        res.json({ scope, portTier, addresses: 0, devices: 0, ports: 0, connections: 0, udpPorts: 0, datagrams: 0, perSecond, seconds: 0, error: error.message });
       }
     }),
   );

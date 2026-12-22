@@ -10,6 +10,8 @@ import ssh2 from "ssh2";
 import { redirectCryptoProbe, type CryptoProbe } from "../src/crypto/probe.js";
 import { LDAP_STARTTLS_REQUEST, POSTGRES_SSL_REQUEST, RDP_CONNECTION_REQUEST, type StartTlsProtocol } from "../src/crypto/starttls.js";
 import { makeCertificate, type MadeCertificate } from "./certs.js";
+import { dtlsServer } from "./dtlsLab.js";
+import { ikeResponder } from "./ikeLab.js";
 
 const DAY = 86_400_000;
 
@@ -158,6 +160,8 @@ export type CryptoLab = {
   probe: CryptoProbe;
   /** Documentation address → port → the 127.0.0.1 port that answers for it. */
   table: Record<string, Record<number, number>>;
+  /** The same for UDP (#93): IKE and DTLS. */
+  udpTable: Record<string, Record<number, number>>;
   certs: Record<"ca" | "core" | "dist" | "access" | "edge" | "ups" | "mail" | "rdp" | "app" | "appRenewed", MadeCertificate>;
   /**
    * What changes on app1 between two crypto scans (#92): HTTPS on 443 stops answering, and the RabbitMQ
@@ -506,10 +510,43 @@ export async function startCryptoLab(): Promise<CryptoLab> {
     (table[spec.address] ??= {})[spec.port] = local;
     servers.push(server);
   }
+  // UDP (#93). fw1: a modern VPN gateway, IKEv2 only with ML-KEM, on 500 and 4500, and DTLS 1.2 and 1.3 on 4433.
+  // dist1: an old gateway that still takes 3DES, SHA-1, and MODP-1024, and IKEv1. access1: IKEv1 only, with DES and MD5.
+  // access2: a Remote Desktop gateway with DTLS 1.0 and CBC suites on 3391.
+  const fw1Ike = { encr: ["AES-GCM-16-256", "AES-GCM-16-128"], prf: ["HMAC-SHA2-512", "HMAC-SHA2-384", "HMAC-SHA2-256"], integ: [], ke: [31, 20, 19], addke: [36], cookie: true };
+  const udpSpecs: { address: string; port: number; start: () => Promise<{ close: () => void; address: () => { port: number } }> }[] = [
+    { address: "192.0.2.254", port: 500, start: () => ikeResponder({ v2: fw1Ike }) },
+    { address: "192.0.2.254", port: 4500, start: () => ikeResponder({ v2: fw1Ike, natT: true }) },
+    {
+      address: "192.0.2.254",
+      port: 4433,
+      start: () =>
+        dtlsServer({ versions: ["DTLSv1.3", "DTLSv1.2"], suites: [0xc02c, 0xc02b, 0xcca9], tls13Suites: [0x1302, 0x1301, 0x1303], chain: [edge.der, ca.der], group: 0x001d, cookie: true, fragment: 400 }),
+    },
+    {
+      address: "192.0.2.11",
+      port: 500,
+      start: () =>
+        ikeResponder({
+          v2: { encr: ["AES-CBC-256", "AES-CBC-128", "3DES"], prf: ["HMAC-SHA2-256", "HMAC-SHA1"], integ: ["HMAC-SHA2-256-128", "HMAC-SHA1-96"], ke: [14, 2] },
+          v1: ["AES-CBC-256/SHA1/14", "3DES/SHA1/2"],
+        }),
+    },
+    { address: "192.0.2.21", port: 500, start: () => ikeResponder({ v1: ["DES/MD5/1", "3DES/SHA1/2"] }) },
+    { address: "192.0.2.22", port: 3391, start: () => dtlsServer({ versions: ["DTLSv1.2", "DTLSv1"], suites: [0xc014, 0xc013, 0x000a], chain: [rdp.der], group: 0x0017 }) },
+  ];
+  const udpTable: Record<string, Record<number, number>> = {};
+  for (const spec of udpSpecs) {
+    const socket = await spec.start();
+    (udpTable[spec.address] ??= {})[spec.port] = socket.address().port;
+    servers.push({ close: (done) => (socket.close(), done()) });
+  }
+
   const appPorts = { ...table[APP_ADDRESS] };
   return {
-    probe: redirectCryptoProbe(table, [ca.cert]),
+    probe: redirectCryptoProbe(table, [ca.cert], udpTable),
     table,
+    udpTable,
     certs: { ca, core, dist, access, edge, ups, mail, rdp, app, appRenewed },
     changeApp: () => {
       const ports = table[APP_ADDRESS]!;
