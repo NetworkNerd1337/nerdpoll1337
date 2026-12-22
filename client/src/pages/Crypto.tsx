@@ -1076,7 +1076,7 @@ function CertificatesPanel({ params, update }: PanelProps) {
                     </span>
                   </td>
                   <td>{cert.endpointCount}</td>
-                  <td className="actions">
+                  <td className="actions stacked">
                     <button type="button" className="btn btn-small" onClick={() => setOpen(cert.id)} aria-label={`Details of ${cert.commonName || "certificate"}`}>
                       Details
                     </button>

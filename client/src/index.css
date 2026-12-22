@@ -849,6 +849,17 @@ td.actions.wrap {
   white-space: normal;
 }
 
+/* Two row actions one above the other, so the column is only as wide as one (#101). */
+td.actions.stacked > .btn {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+td.actions.stacked > .btn + .btn {
+  margin: 0.3rem 0 0;
+}
+
 td.actions.wrap .btn {
   white-space: nowrap;
   margin: 0.15rem 0 0.15rem 0.35rem;
