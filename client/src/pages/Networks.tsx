@@ -616,8 +616,8 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
               <span>Allow crypto scans of this network&apos;s addresses</span>
             </label>
             <p className="muted small">
-              A crypto scan connects to 60 TCP ports of each address and runs TLS handshakes to list versions, cipher suites, key exchange groups, and
-              certificates, and reads each SSH server&apos;s algorithms and host keys. It is never part of a discovery scan: an administrator starts it from this network&apos;s row. It sends no exploit and logs in
+              A crypto scan connects to 61 TCP ports of each address and runs TLS handshakes to list versions, cipher suites, key exchange groups, and
+              certificates (on mail, file, chat, directory, and database ports, after asking for STARTTLS), and reads each SSH server&apos;s algorithms and host keys. It is never part of a discovery scan: an administrator starts it from this network&apos;s row. It sends no exploit and logs in
               nowhere, but intrusion detection may flag it, so tell your security team first and have them allowlist this NerdPoll host.
             </p>
             {network?.cryptoAllowed && cryptoAllowed ? (
@@ -728,7 +728,7 @@ function CryptoScanDialog({ network, perSecond, onClose }: { network: Network; p
           )}
         </div>
         <Banner kind="info">
-          Only TCP connects, TLS handshakes, and SSH openings that name NerdPoll and end before login are sent, from this NerdPoll host, at a fixed rate.
+          Only TCP connects, TLS handshakes (after STARTTLS where a service needs it, with no login or message), and SSH openings that name NerdPoll and end before login are sent, from this NerdPoll host, at a fixed rate.
           Nothing is spoofed, hidden, or randomized, so your security tools see the scan plainly.
         </Banner>
         <div className="form-actions">

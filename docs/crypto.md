@@ -10,6 +10,7 @@ A crypto scan is not part of discovery. An administrator allows it for one netwo
 
 - [What a crypto scan reads](#what-a-crypto-scan-reads)
   - [SSH](#ssh)
+  - [STARTTLS](#starttls)
 - [Allow crypto scans of a network](#allow-crypto-scans-of-a-network)
 - [Run a crypto scan](#run-a-crypto-scan)
 - [Read the inventory](#read-the-inventory)
@@ -27,19 +28,19 @@ A crypto scan is not part of discovery. An administrator allows it for one netwo
 
 ## What a crypto scan reads
 
-For each address, NerdPoll tries a TCP connection to each port in [Ports](#ports). On every port that accepts it, NerdPoll tries TLS (on 22 and 830, SSH first; see [SSH](#ssh)), and when the port speaks TLS it records:
+For each address, NerdPoll tries a TCP connection to each port in [Ports](#ports). On every port that accepts it, NerdPoll tries TLS (on 22 and 830, SSH first; see [SSH](#ssh); on the mail, file, chat, directory, database, and Remote Desktop ports, after STARTTLS; see [STARTTLS](#starttls)), and when the port speaks TLS it records:
 
 | What | How NerdPoll finds it |
 | --- | --- |
 | **TLS versions** | One handshake as a modern client makes it, then one limited to each version it did not get: TLS 1.3, 1.2, 1.1, and 1.0. |
 | **Cipher suites** | TLS 1.3: one handshake per suite. TLS 1.2 and earlier: NerdPoll offers every suite, notes the one the server picks, and offers the rest again, until the server refuses. That lists exactly the suites the server takes. |
 | **Key exchange groups** | One handshake per group at the newest version the server speaks: the post-quantum groups `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`, and `MLKEM512`, `MLKEM768`, `MLKEM1024` (ML-KEM, FIPS 203), then X25519, X448, P-256, P-384, P-521, and the finite-field groups `ffdhe2048` to `ffdhe8192`. A group whose name has `MLKEM` in it is post-quantum. |
-| **ALPN** | Whether the server picks `h2` or `http/1.1`. |
+| **ALPN** | Whether the server picks `h2` or `http/1.1`. Not offered after STARTTLS: mail, file, chat, directory, and database protocols do not use it. |
 | **What a modern client gets** | The version, suite, and group of the first handshake. |
 | **The certificate chain** | Each certificate the server sends: subject, names (SANs), issuer, serial number, validity, key type and size (RSA bits, or the EC curve), signature algorithm, SHA-256 fingerprint, and whether it is self-signed or a CA. |
 | **Trust** | Whether the chain verifies to a CA in the [Mozilla CA store that Node.js ships](https://nodejs.org/api/tls.html#tlsrootcertificates), and if not, OpenSSL's reason, such as `DEPTH_ZERO_SELF_SIGNED_CERT` or `CERT_HAS_EXPIRED`. Whether the certificate names the address, or the device's name when NerdPoll knows one. |
 
-A port that accepts the connection but speaks neither TLS nor SSH is recorded as open, **not TLS**, after one handshake. Protocols that start in plain text and switch to TLS (STARTTLS) come in a later step; see [What it cannot see yet](#what-it-cannot-see-yet).
+A port that accepts the connection but speaks neither TLS nor SSH is recorded as open, **not TLS**, after one handshake.
 
 A typical TLS server takes 20 to 40 handshakes. A certificate is stored once, by its fingerprint, however many ports send it. When NerdPoll knows the device at an address, it sends the device's name as SNI, so a server with several certificates shows the one for that name.
 
@@ -60,6 +61,34 @@ A server whose KEXINIT cannot be read (a list that runs past its message, a pack
 
 An SSH server takes one connection, plus one per host key type, usually three or four.
 
+### STARTTLS
+
+Some services start in plain text and switch to TLS when the client asks: mail, file transfer, chat, directories, and databases. Remote Desktop asks for TLS in its first message, so NerdPoll treats it the same way. On their ports NerdPoll speaks the protocol just far enough to ask, then reads TLS as on any other port, so each handshake in the list above follows the same few messages. It sends only what the upgrade needs: never a sender (`MAIL FROM`), a login, a user name, a password, or a query.
+
+| Protocol | Ports | What NerdPoll sends, in order |
+| --- | --- | --- |
+| **SMTP** | 25, 587 | `EHLO nerdpoll-crypto.invalid`, `STARTTLS`; `QUIT` when there is no upgrade (RFC 3207) |
+| **IMAP** | 143 | `a1 CAPABILITY`, `a2 STARTTLS`; `a2 LOGOUT` when there is no upgrade (RFC 3501) |
+| **POP3** | 110 | `CAPA`, `STLS`; `QUIT` when there is no upgrade (RFC 2595) |
+| **FTP** | 21 | `FEAT`, `AUTH TLS`; `QUIT` when there is no upgrade (RFC 4217) |
+| **XMPP** | 5222 | `<stream:stream to='…'>` (the device's name, else its address), `<starttls/>`; `</stream:stream>` when there is no upgrade (RFC 6120) |
+| **LDAP** | 389 | One `StartTLS extended request` (OID `1.3.6.1.4.1.1466.20037`, RFC 4511) |
+| **PostgreSQL** | 5432 | One `SSLRequest` (8 bytes); the server answers `S` or `N` |
+| **RDP** | 3389 | One `X.224 Connection Request asking for TLS or CredSSP` (19 bytes, with no cookie or routing token, so no user name; MS-RDPBCGR 2.2.1.1); CredSSP's authentication runs inside TLS, after the handshake NerdPoll reads, so it is never reached |
+
+`nerdpoll-crypto.invalid` is a reserved name (RFC 2606) that says what is asking. Each such port shows one of:
+
+- **Upgraded**: the service took STARTTLS. Its TLS versions, suites, groups, and certificate are listed as for any TLS port, marked **STARTTLS**.
+- **No STARTTLS**: the service does not offer it (its capability list does not name it, LDAP answers `protocolError`, PostgreSQL answers `N`). Everything on that port, passwords and mail included, travels in plain text.
+- **STARTTLS refused**: it offers STARTTLS and said no, with its reason (`454 TLS not available`, `-ERR …`). Also plain text only.
+- On Remote Desktop, **TLS · RDP** or **No TLS · RDP**: a server without TLS uses Standard RDP Security, which encrypts with RC4 and does not prove the server is who it says, so it is shown in red too, with the server's reason (`SSL_NOT_ALLOWED_BY_SERVER`, `SSL_CERT_NOT_ON_SERVER`).
+
+![The Endpoints tab filtered to Any STARTTLS port: FTP, SMTP, IMAP, and LDAP each marked with a green STARTTLS pill, LDAP's TLS 1.1 and 1.0 in red, and Remote Desktop marked TLS · RDP with a self-signed RSA 2048 certificate; most take TLS 1.3 with the post-quantum group X25519MLKEM768.](images/crypto-starttls.png)
+
+![A POP3 port's details in the dark theme: Plain text · POP3 in red, and what NerdPoll sent, in order: CAPA, STLS, and QUIT, then, in red, that it offers STARTTLS but refused it, so everything on the port travels in plain text, and that no sender, login, user name, password, or query is ever sent.](images/crypto-starttls-dark.png)
+
+When what answers on one of these ports is not that protocol (an HTTPS server on 25, say), NerdPoll reads the port as it reads any other: TLS, then SSH. A PostgreSQL server that sends anything after its `S` before TLS starts is recorded as refusing (the bytes could not be trusted; CVE-2021-23222).
+
 ## Allow crypto scans of a network
 
 Crypto scans are off for every network until an administrator turns them on:
@@ -79,7 +108,7 @@ On **Networks**, an administrator sees **Crypto scan** on each network that allo
 
 The dialog counts the addresses, the ports each, the connections the scan starts with, and how long that takes at the rate in [Limits and settings](#limits-and-settings). **Start crypto scan** queues it and opens its log on **Crypto inventory**. One crypto scan runs at a time, apart from discovery scans; others wait in order.
 
-![The Crypto scan dialog for HQ devices: Discovered devices chosen, 7 addresses, 60 TCP ports each, 420 connections at least, about 1 s at 500 a second, and a note that only TCP connects, TLS handshakes, and SSH openings that name NerdPoll and end before login are sent.](images/crypto-scan.png)
+![The Crypto scan dialog for HQ devices: Discovered devices chosen, 7 addresses, 61 TCP ports each, 427 connections at least, about 1 s at 500 a second, and a note that only TCP connects, TLS handshakes (after STARTTLS where a service needs it), and SSH openings that name NerdPoll and end before login are sent.](images/crypto-scan.png)
 
 The **Crypto scans** tab of **Crypto inventory** lists every crypto scan with its progress; **Log** shows what each found, one line per open port, and an administrator can **Cancel scan** one that is queued or running. A cancelled scan keeps what it found. A scan that was running when NerdPoll stopped is marked failed when it starts again.
 
@@ -87,13 +116,13 @@ A new scan of an address replaces what the last one found there. A port that ans
 
 ## Read the inventory
 
-**Crypto inventory** is in the menu after **Map**. Every user can read it. Its **Overview** counts, for one network or all, in two groups. **TLS**: TLS endpoints, endpoints that take a post-quantum key exchange group (with their share of the TLS endpoints), endpoints that take TLS 1.3, endpoints that still take TLS 1.0 or 1.1, certificates that have expired and that expire within 30 days, self-signed certificates, and TLS endpoints whose chain does not verify. **SSH**: SSH endpoints, those that offer a post-quantum key exchange (with their share), those that offer a legacy algorithm, and distinct host keys. Each card opens the endpoints, SSH servers, or certificates it counts. The tabs are **Endpoints**, **SSH**, **Certificates**, **From discovery**, and **Crypto scans**. The page's address keeps its tab and filters, so a filtered view can be bookmarked or shared.
+**Crypto inventory** is in the menu after **Map**. Every user can read it. Its **Overview** counts, for one network or all, in three groups. **TLS**: TLS endpoints, endpoints that take a post-quantum key exchange group (with their share of the TLS endpoints), endpoints that take TLS 1.3, endpoints that still take TLS 1.0 or 1.1, certificates that have expired and that expire within 30 days, self-signed certificates, and TLS endpoints whose chain does not verify. **SSH**: SSH endpoints, those that offer a post-quantum key exchange (with their share), those that offer a legacy algorithm, and distinct host keys. **STARTTLS**: the ports where a service starts in plain text and can switch to TLS, those that did (with their share), and those left in **plain text only** (no STARTTLS, or it refused), in red. Each card opens the endpoints, SSH servers, or certificates it counts. The tabs are **Endpoints**, **SSH**, **Certificates**, **From discovery**, and **Crypto scans**. The page's address keeps its tab and filters, so a filtered view can be bookmarked or shared.
 
-![Crypto inventory's overview: eight TLS cards (TLS endpoints, post-quantum key exchange, TLS 1.3, TLS 1.0 or 1.1, expired, expiring, self-signed, not verifying) and four SSH cards (SSH endpoints, post-quantum key exchange, legacy algorithms in red, host keys), over the tabs Endpoints, SSH, Certificates, From discovery, and Crypto scans.](images/crypto.png)
+![Crypto inventory's overview after a completed crypto scan of HQ devices: eight TLS cards (13 TLS endpoints of 20 open ports, 8 with post-quantum key exchange at 62%, 8 taking TLS 1.3, 3 taking TLS 1.0 or 1.1 in red, 1 expired certificate of 8, 1 expiring, 5 self-signed, 4 not verifying), four SSH cards (5 SSH endpoints, 1 post-quantum, 2 offering legacy algorithms in red, 4 host keys), and three STARTTLS cards (9 STARTTLS ports, 7 upgrading to TLS at 78% in green, 2 plain text only in red).](images/crypto.png)
 
 ### Endpoints
 
-One row per open port: the address and its device, the port and its service, the TLS versions (TLS 1.3 in green, 1.0 and 1.1 in red), what a modern client gets, the certificate's name, key, and expiry, and whether it verifies (`Verifies`, `Name differs`, `Self-signed`, `Unknown CA`, `Expired`, or `Not trusted`, with OpenSSL's reason on hover). An SSH port shows its software, whether its key exchange is post-quantum, how many legacy algorithms it offers, and its host keys instead. Filter by network, TLS version (or **Takes TLS 1.0 or 1.1**), key type, expiry, protocol (TLS, SSH, or neither), and text. **Details** opens every version accepted or refused, every key exchange group (post-quantum ones marked **PQ**, the one a modern client gets outlined), every suite by version, ALPN, and the whole chain, each certificate with **Download PEM**.
+One row per open port: the address and its device, the port and its service, the TLS versions (TLS 1.3 in green, 1.0 and 1.1 in red), what a modern client gets, the certificate's name, key, and expiry, and whether it verifies (`Verifies`, `Name differs`, `Self-signed`, `Unknown CA`, `Expired`, or `Not trusted`, with OpenSSL's reason on hover). An SSH port shows its software, whether its key exchange is post-quantum, how many legacy algorithms it offers, and its host keys instead. Filter by network, TLS version (or **Takes TLS 1.0 or 1.1**), key type, expiry, protocol (TLS, any STARTTLS port, TLS after STARTTLS, plain text with no STARTTLS, SSH, or neither), and text. A STARTTLS port has a pill by its address: green `STARTTLS · SMTP` when it switched to TLS, red `Plain text · POP3` when it did not, and why (`Its EHLO reply lists no STARTTLS`) where the suite would be. **Details** opens every version accepted or refused, every key exchange group (post-quantum ones marked **PQ**, the one a modern client gets outlined), every suite by version, ALPN, and the whole chain, each certificate with **Download PEM**. On a STARTTLS port it also lists, in order, exactly what NerdPoll sent before TLS on that port (no `QUIT` after an upgrade, no `STARTTLS` where none was offered), and what came of it.
 
 ![An endpoint's details in the dark theme: only TLS 1.3 accepted, the groups SecP256r1MLKEM768 and X25519MLKEM768 marked PQ, and its three TLS 1.3 suites.](images/crypto-endpoint-dark.png)
 
@@ -134,7 +163,7 @@ Once a crypto scan has found an open port at a device's management address, or d
 | Connections to one address at once | 2 | 1 to 8 | So no one device sees more than this many at a time. |
 | Time to answer (ms) | 3000 | 500 to 15000 | How long NerdPoll waits for a connection or a handshake. |
 
-At the defaults, an address that answers nothing takes 60 connections, three seconds at 20 a second; a TLS server takes 20 to 40 more. 254 addresses with five TLS servers take about 13 minutes. A cancel takes effect within a tenth of a second, even at the slowest rate.
+At the defaults, an address that answers nothing takes 61 connections, three seconds at 20 a second; a TLS server takes 20 to 40 more. 254 addresses with five TLS servers take about 13 minutes. A cancel takes effect within a tenth of a second, even at the slowest rate.
 
 ## For your security team
 
@@ -154,7 +183,7 @@ What your tools will see: many short TLS connections from one host to many ports
 ## What it cannot see yet
 
 - **SSL 3.0, RC4, export, NULL, and 3DES suites.** The OpenSSL in Node.js cannot offer them, so a server that takes only those shows as refusing the handshake. A later step adds a hand-written ClientHello that can.
-- **STARTTLS** on SMTP, IMAP, POP3, LDAP, FTP, PostgreSQL, and RDP (step 3), and **IKEv2 and DTLS** over UDP (step 6). Until then their ports show as open and not TLS.
+- **MySQL's and Microsoft SQL Server's TLS**, which start inside their own protocols' handshakes, and **IKEv2 and DTLS** over UDP (step 6). Their ports show as open and not TLS.
 - **The host key of an SSH server that offers only post-quantum key exchange**: NerdPoll's SSH client has none, so the key is listed as not read. Its algorithms are read.
 - **Findings and post-quantum readiness** (weak keys, weak signatures, legacy versions, expiry, graded), a CycloneDX CBOM export, CSV export, webhooks, and metrics (step 4).
 
@@ -196,12 +225,13 @@ A crypto scan tries each of these TCP ports on each address, in this order.
 | 2484 | Oracle over TLS |
 | 3269 | Global Catalog over TLS |
 | 3306 | MySQL |
-| 3389 | Remote Desktop |
+| 3389 | Remote Desktop (X.224, then TLS) |
 | 4343 | HTTPS (Aruba) |
 | 4443 | HTTPS (alternate) |
 | 5061 | SIP over TLS |
+| 5222 | XMPP (STARTTLS) |
 | 5223 | XMPP over TLS |
-| 5432 | PostgreSQL |
+| 5432 | PostgreSQL (SSLRequest) |
 | 5443 | HTTPS (alternate) |
 | 5671 | AMQP over TLS |
 | 5986 | WinRM over HTTPS |
@@ -236,7 +266,7 @@ Every user may read; an administrator starts and cancels crypto scans. Each rout
 | `GET /api/networks/:id/crypto-plan?scope=` | How many addresses and connections a crypto scan of the network would start with, or why it cannot run. `scope` is `all` (default) or `devices`. |
 | `POST /api/networks/:id/crypto-scan` | Start a crypto scan: `{"scope": "all"}` or `{"scope": "devices"}`. `202` with the scan; `200` with the one already running. |
 | `GET /api/crypto/summary?networkId=` | The counts on the page's cards, and the last scan. |
-| `GET /api/crypto/endpoints` | Endpoints, paged (`page`, `pageSize` up to 200). Filters: `networkId`, `deviceId`, `address`, `port`, `tlsVersion` (`TLSv1.3`, `TLSv1.2`, `TLSv1.1`, `TLSv1`, or `legacy` for TLS 1.0 or 1.1), `keyType` (`RSA`, `EC`, `Ed25519`, …), `expiresBefore` and `expiresAfter` (a date or time), `tls`, `ssh`, `postQuantum` (takes a post-quantum group, or `false`: a TLS endpoint that takes none), `trusted` (`false`: completed a handshake whose chain does not verify), each `true` or `false`, and `q` (address, service, name, certificate subject, or SSH software). |
+| `GET /api/crypto/endpoints` | Endpoints, paged (`page`, `pageSize` up to 200). Filters: `networkId`, `deviceId`, `address`, `port`, `tlsVersion` (`TLSv1.3`, `TLSv1.2`, `TLSv1.1`, `TLSv1`, or `legacy` for TLS 1.0 or 1.1), `keyType` (`RSA`, `EC`, `Ed25519`, …), `expiresBefore` and `expiresAfter` (a date or time), `tls`, `ssh`, `postQuantum` (takes a post-quantum group, or `false`: a TLS endpoint that takes none), `trusted` (`false`: completed a handshake whose chain does not verify), each `true` or `false`, `starttls` (`any` STARTTLS port, `upgraded` to TLS, or `missing`: plain text only), and `q` (address, service, name, certificate subject, or SSH software). |
 | `GET /api/crypto/endpoints/:id` | One endpoint, with its whole certificate chain. |
 | `GET /api/crypto/ssh` | SSH servers, paged, with their algorithms, legacy algorithms, and host keys. Filters: `networkId`, `deviceId`, `address`, `port`, `postQuantum` (offers a post-quantum key exchange, or `false`: offers none), `legacy` (offers a legacy algorithm, or `false`: none), `algorithm` (an exact name, in any list), `hostKeyType` (such as `ssh-ed25519` or `ssh-rsa`), and `q` (address, name, or software). `postQuantum=false` and `legacy=false` leave out a server whose algorithms could not be read. The endpoint list takes `ssh=true` too. |
 | `GET /api/crypto/known` | What discovery knows: `{items, total}`, each `{kind, device, networkId, networkName, subject, detail, tone, advice}`, `kind` being `snmp`, `sshHostKey`, or `ipsec`, and `tone` `ok`, `warn`, `bad`, or empty. Filters: `networkId`, `deviceId`, `kind`. |

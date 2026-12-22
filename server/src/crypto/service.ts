@@ -11,7 +11,8 @@ import { CRYPTO_PORTS } from "./ports.js";
 import type { CryptoProbe } from "./probe.js";
 import { inventorySsh, isKexMarker, isPostQuantumKex, legacySshAlgorithms, softwareOf, type SshFound } from "./ssh.js";
 import type { CryptoScanRow, CryptoScope, CryptoStore } from "./store.js";
-import { certificateNames, describeCertificate, inventoryTls, type CertificateFacts } from "./tls.js";
+import { STARTTLS_LABELS, STARTTLS_PORTS } from "./starttls.js";
+import { certificateNames, describeCertificate, inventoryTls, type CertificateFacts, type TlsInventory } from "./tls.js";
 
 /** Ports where SSH is expected: NerdPoll reads SSH there first, and tries TLS only when the port is not SSH. */
 const SSH_FIRST = new Set([22, 830]);
@@ -213,7 +214,7 @@ export class CryptoScanService {
     const timeoutMs = settings.cryptoTimeoutMs;
     const perHost = settings.cryptoPerHost;
     const hostsAtOnce = Math.max(1, Math.floor(settings.cryptoMaxInFlight / perHost));
-    const counts = { hostsDone: 0, openPorts: 0, tlsEndpoints: 0, sshEndpoints: 0 };
+    const counts = { hostsDone: 0, openPorts: 0, tlsEndpoints: 0, sshEndpoints: 0, starttlsEndpoints: 0 };
     let lastProgress = 0;
     const progress = (force = false) => {
       const now = Date.now();
@@ -230,7 +231,7 @@ export class CryptoScanService {
         `Crypto scan of ${targets.length} address${targets.length === 1 ? "" : "es"} on ${CRYPTO_PORTS.length} TCP ports (${scan.scope === "devices" ? "discovered devices" : "the network's targets and devices"}).`,
       );
       log(
-        `At most ${settings.cryptoConnectionsPerSecond} new connections a second, ${hostsAtOnce * perHost} open at once, ${perHost} per address; ${timeoutMs} ms to answer. Only TCP connects, TLS handshakes, and SSH openings (as SSH-2.0-NerdPoll_crypto, with no login) are sent.`,
+        `At most ${settings.cryptoConnectionsPerSecond} new connections a second, ${hostsAtOnce * perHost} open at once, ${perHost} per address; ${timeoutMs} ms to answer. Only TCP connects, TLS handshakes (after STARTTLS on the ports that use it, with no login or message), and SSH openings (as SSH-2.0-NerdPoll_crypto, with no login) are sent.`,
       );
       progress(true);
 
@@ -247,22 +248,31 @@ export class CryptoScanService {
               if (answer !== "open" || active.cancelled) return;
               counts.openPorts += 1;
               const take = () => pacer.take();
+              // A STARTTLS port: upgrade as its protocol does. What answers there in another protocol is read as on any port.
+              let found: TlsInventory | null = null;
+              let extraConnections = 0;
+              const protocol = STARTTLS_PORTS[port];
+              if (protocol) {
+                const upgraded = await inventoryTls(probe, target.address, port, { servername: target.servername, starttls: protocol, timeoutMs, take });
+                if (upgraded.starttls?.status === "notService" || (!upgraded.starttls && !upgraded.tls)) extraConnections += upgraded.handshakes;
+                else found = upgraded;
+                if (active.cancelled && !found) return;
+              }
               // SSH speaks first: on its own ports read it first; elsewhere, only when the port turns out not to be TLS.
               let ssh: SshFound | null = null;
-              if (SSH_FIRST.has(port)) {
+              if (!found && SSH_FIRST.has(port)) {
                 if (!(await take())) return;
                 ssh = await inventorySsh(probe, target.address, port, { timeoutMs, take });
               }
-              const found = ssh?.ssh
-                ? null
-                : await inventoryTls(probe, target.address, port, { servername: target.servername, timeoutMs, take });
-              if (found && !found.tls && found.note === "Not TLS" && !ssh && !active.cancelled && (await take())) {
+              if (!found && !ssh?.ssh) found = await inventoryTls(probe, target.address, port, { servername: target.servername, timeoutMs, take });
+              if (found && !found.tls && !found.starttls && found.note === "Not TLS" && !ssh && !active.cancelled && (await take())) {
                 ssh = await inventorySsh(probe, target.address, port, { timeoutMs, take });
               }
               if (active.cancelled && !found?.tls && !ssh?.ssh) return;
               const chain = (found?.chain ?? []).map((der) => describeCertificate(der)).filter((facts): facts is CertificateFacts => facts !== null);
               if (found?.tls) counts.tlsEndpoints += 1;
               if (ssh?.ssh) counts.sshEndpoints += 1;
+              if (found?.starttls && found.starttls.status !== "notService") counts.starttlsEndpoints += 1;
               const sshRecord = ssh?.ssh
                 ? {
                     banner: ssh.banner,
@@ -290,10 +300,14 @@ export class CryptoScanService {
                 trusted: found?.trusted ?? false,
                 trustError: found?.trustError ?? "",
                 nameMatches: chain[0] ? certificateNames(chain[0].der, target.servername, target.address) : false,
-                handshakes: (found?.handshakes ?? 0) + (ssh?.connections ?? 0),
+                handshakes: (found?.handshakes ?? 0) + (ssh?.connections ?? 0) + extraConnections,
                 incomplete: found?.incomplete ?? false,
                 chain,
                 ssh: sshRecord,
+                starttls:
+                  found?.starttls && found.starttls.status !== "notService"
+                    ? { protocol: found.starttls.protocol, status: found.starttls.status, detail: found.starttls.detail, sent: found.starttls.sent }
+                    : undefined,
               });
               log(ssh?.ssh ? describeSsh(target, port, service, ssh) : describeEndpoint(target, port, service, found!, chain[0]));
               progress();
@@ -317,7 +331,7 @@ export class CryptoScanService {
         return;
       }
       log(
-        `Done: ${counts.hostsDone} addresses, ${counts.openPorts} open port${counts.openPorts === 1 ? "" : "s"}, ${counts.tlsEndpoints} speaking TLS, ${counts.sshEndpoints} speaking SSH, ${store.certificateCount(scan.id)} certificate${store.certificateCount(scan.id) === 1 ? "" : "s"}, ${pacer.count} connections.`,
+        `Done: ${counts.hostsDone} address${counts.hostsDone === 1 ? "" : "es"}, ${counts.openPorts} open port${counts.openPorts === 1 ? "" : "s"}, ${counts.tlsEndpoints} speaking TLS, ${counts.sshEndpoints} speaking SSH, ${plural(counts.starttlsEndpoints, "STARTTLS port")}, ${store.certificateCount(scan.id)} certificate${store.certificateCount(scan.id) === 1 ? "" : "s"}, ${pacer.count} connections.`,
       );
       flush();
       store.finishScan(scan.id, "completed");
@@ -356,6 +370,11 @@ function describeSsh(target: CryptoTarget, port: number, service: string, ssh: S
 
 function describeEndpoint(target: CryptoTarget, port: number, service: string, found: Awaited<ReturnType<typeof inventoryTls>>, leaf: CertificateFacts | undefined): string {
   const place = `${target.address.includes(":") ? `[${target.address}]` : target.address}:${port}${target.servername ? ` (${target.servername})` : ""}`;
+  const label = found.starttls ? STARTTLS_LABELS[found.starttls.protocol] : "";
+  // Standard RDP security encrypts with RC4, so RDP without TLS is not plain text, but it has no server authentication.
+  const without = found.starttls?.protocol === "rdp" ? `${label} without TLS` : `${label} in plain text only`;
+  if (found.starttls?.status === "notOffered") return `${place} ${service}: ${without}. ${found.starttls.detail}.`;
+  if (found.starttls?.status === "refused") return `${place} ${service}: ${without}. It refused ${found.starttls.protocol === "rdp" ? "TLS" : "STARTTLS"}: ${found.starttls.detail}.`;
   if (!found.tls || !found.negotiated) return `${place} ${service}: open, ${found.note ? found.note.charAt(0).toLowerCase() + found.note.slice(1) : "not TLS"}.`;
   const parts = [
     found.versions.map(versionLabel).join(", "),
@@ -366,5 +385,5 @@ function describeEndpoint(target: CryptoTarget, port: number, service: string, f
       : "no certificate",
     found.incomplete ? "incomplete: some handshakes got no answer" : "",
   ].filter(Boolean);
-  return `${place} ${service}: TLS. ${parts.join("; ")}.`;
+  return `${place} ${service}: ${found.starttls ? "TLS after STARTTLS" : "TLS"}. ${parts.join("; ")}.`;
 }

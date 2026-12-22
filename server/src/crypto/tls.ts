@@ -1,5 +1,6 @@
 import { X509Certificate } from "node:crypto";
 import { getCiphers } from "node:tls";
+import type { StartTlsProtocol } from "./starttls.js";
 import { OFFER_ALL, type CryptoProbe, type TlsAttempt, type TlsGroup, type TlsOutcome, type TlsSuccess, type TlsVersion } from "./probe.js";
 
 /**
@@ -13,6 +14,10 @@ import { OFFER_ALL, type CryptoProbe, type TlsAttempt, type TlsGroup, type TlsOu
  * 4. Key exchange groups: one handshake per group, at the newest version the
  *    server speaks, post-quantum hybrids (X25519MLKEM768) first.
  * 5. ALPN: h2 and http/1.1.
+ *
+ * On a STARTTLS port (#90) every handshake follows the protocol's upgrade
+ * dialogue, and ALPN, which mail and directory protocols do not use, is not
+ * offered.
  *
  * About 30 handshakes for a typical server. Every one goes through `take`,
  * the scan's rate limit. Node's OpenSSL cannot offer SSL 3.0, RC4, export, or
@@ -71,7 +76,15 @@ export type TlsInventory = {
   handshakes: number;
   /** Some handshakes got no answer, so what is listed may be short. */
   incomplete: boolean;
+  /**
+   * On a STARTTLS port: upgraded, the service took STARTTLS; notOffered or
+   * refused, it did not, so it speaks only plain text; notService, what
+   * answered is not that protocol. Null elsewhere.
+   */
+  starttls: { protocol: StartTlsProtocol; status: StartTlsStatus; detail: string; sent: string[] } | null;
 };
+
+export type StartTlsStatus = "upgraded" | "notOffered" | "refused" | "notService";
 
 const MAX_ELIMINATION = 48;
 
@@ -85,7 +98,7 @@ export async function inventoryTls(
   probe: CryptoProbe,
   address: string,
   port: number,
-  options: { servername?: string; timeoutMs: number; take: () => Promise<boolean> },
+  options: { servername?: string; starttls?: StartTlsProtocol; timeoutMs: number; take: () => Promise<boolean> },
 ): Promise<TlsInventory> {
   const result: TlsInventory = {
     tls: false,
@@ -100,7 +113,9 @@ export async function inventoryTls(
     trustError: "",
     handshakes: 0,
     incomplete: false,
+    starttls: null,
   };
+  const starttls = options.starttls;
   let silent = 0;
   let stopped = false;
   const attempt = async (spec: Omit<TlsAttempt, "servername">): Promise<TlsOutcome | null> => {
@@ -111,7 +126,7 @@ export async function inventoryTls(
       return null;
     }
     result.handshakes += 1;
-    const outcome = await probe.tls(address, port, { ...spec, servername: options.servername }, options.timeoutMs);
+    const outcome = await probe.tls(address, port, { ...spec, servername: options.servername, ...(starttls ? { starttls, alpn: undefined } : {}) }, options.timeoutMs);
     if (!outcome.ok && (outcome.reason === "timeout" || outcome.reason === "refused")) {
       silent += 1;
       if (silent >= 3) result.incomplete = true;
@@ -131,6 +146,25 @@ export async function inventoryTls(
 
   // 1. As a modern client: every version Node can offer, every suite, its default groups.
   const first = await attempt({ minVersion: "TLSv1", maxVersion: "TLSv1.3", ciphers: OFFER_ALL, alpn: ["h2", "http/1.1"] });
+  if (starttls && first) {
+    const status: StartTlsStatus | null = first.ok
+      ? "upgraded"
+      : first.reason === "noStarttls"
+        ? "notOffered"
+        : first.reason === "starttlsRefused"
+          ? "refused"
+          : first.reason === "notService"
+            ? "notService"
+            : // The upgrade went through and the TLS handshake failed: the dialogue ended in a handshake.
+              first.reason === "alert" || first.reason === "notTls"
+              ? "upgraded"
+              : null;
+    if (status) result.starttls = { protocol: starttls, status, detail: first.ok || status === "upgraded" ? "" : first.detail, sent: first.sent ?? [] };
+    if (!first.ok && (status === "notOffered" || status === "refused" || status === "notService")) {
+      result.note = status === "notOffered" ? `No STARTTLS: ${first.detail}` : status === "refused" ? `STARTTLS refused: ${first.detail}` : first.detail;
+      return result;
+    }
+  }
   if (!first || !first.ok) {
     result.note = !first ? "No answer" : first.reason === "notTls" ? "Not TLS" : first.reason === "alert" ? `TLS handshake refused (${first.detail.replace(/^Alert: /, "")})` : first.detail;
     if (first && !first.ok && first.reason === "alert") result.tls = true;

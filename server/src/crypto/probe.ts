@@ -1,13 +1,14 @@
-import { connect as netConnect, isIP } from "node:net";
+import { connect as netConnect, isIP, type Socket } from "node:net";
 import ssh2 from "ssh2";
 import { rootCertificates, connect as tlsConnect, type PeerCertificate, type TLSSocket } from "node:tls";
 import { netTcpProbe, type TcpAnswer, type TcpProbe } from "../discovery/tcp.js";
 import { readHello, SSH_BANNER, SSH_IDENT, type SshAlgorithms } from "./ssh.js";
+import { describeSent, STARTTLS_MAX_BYTES, startTlsDialogue, type StartTlsEnd, type StartTlsProtocol } from "./starttls.js";
 
 /**
- * The crypto inventory's seam (#88, #89): how a crypto scan talks to an
+ * The crypto inventory's seam (#88, #89, #90): how a crypto scan talks to an
  * address. A plain TCP connect; one TLS handshake with the options it is
- * given; SSH's opening (identification lines and the server's KEXINIT); and
+ * given, after a STARTTLS dialogue when it names one; SSH's opening (identification lines and the server's KEXINIT); and
  * an SSH key exchange far enough to see one host key. Nothing else: no
  * request is sent after a TLS handshake, no certificate of NerdPoll's is
  * offered, no SSH login is tried, and each connection closes as soon as the
@@ -26,6 +27,8 @@ export type TlsAttempt = {
   alpn?: string[];
   /** A DNS name for SNI. Never an address. */
   servername?: string;
+  /** Upgrade a plain-text connection first, with this protocol's STARTTLS dialogue. */
+  starttls?: StartTlsProtocol;
 };
 
 export type TlsGroup = { name: string; type: string; size: number | null };
@@ -42,10 +45,21 @@ export type TlsSuccess = {
   /** Whether the chain verifies to a CA in Node's CA store; why not when it does not. */
   trusted: boolean;
   trustError: string;
+  /** With STARTTLS: what NerdPoll sent before TLS, described. */
+  sent?: string[];
 };
 
-/** alert: the server answered TLS and refused the handshake. notTls: something answered that is not TLS. */
-export type TlsFailure = { ok: false; reason: "alert" | "notTls" | "timeout" | "closed" | "refused"; detail: string };
+/**
+ * alert: the server answered TLS and refused the handshake. notTls: something answered that is not TLS.
+ * With STARTTLS: noStarttls, the service offers none; starttlsRefused, it said no; notService, what answered is not that protocol.
+ */
+export type TlsFailure = {
+  ok: false;
+  reason: "alert" | "notTls" | "timeout" | "closed" | "refused" | "noStarttls" | "starttlsRefused" | "notService";
+  detail: string;
+  /** With STARTTLS: what NerdPoll sent before TLS, described. */
+  sent?: string[];
+};
 
 export type TlsOutcome = TlsSuccess | TlsFailure;
 
@@ -104,7 +118,17 @@ export function classifyTlsError(error: NodeJS.ErrnoException): TlsFailure {
 
 /** The real probe: node:net for the connect, node:tls for the handshake. */
 /** extraCa: CAs to trust besides Node's own, for the lab's CA. */
-export function netTlsAttempt(host: string, port: number, attempt: TlsAttempt, timeoutMs: number, extraCa: string[] = []): Promise<TlsOutcome> {
+export async function netTlsAttempt(host: string, port: number, attempt: TlsAttempt, timeoutMs: number, extraCa: string[] = []): Promise<TlsOutcome> {
+  const started = Date.now();
+  let plain: Socket | undefined;
+  let sent: string[] | undefined;
+  if (attempt.starttls) {
+    const upgraded = await netStartTls(host, port, attempt.starttls, attempt.servername || host, timeoutMs);
+    if (!upgraded.ok) return { ...upgraded.failure, sent: upgraded.sent };
+    plain = upgraded.socket;
+    sent = upgraded.sent;
+  }
+  const left = Math.max(timeoutMs - (Date.now() - started), 250);
   return new Promise((resolve) => {
     let settled = false;
     const finish = (outcome: TlsOutcome) => {
@@ -112,11 +136,11 @@ export function netTlsAttempt(host: string, port: number, attempt: TlsAttempt, t
       settled = true;
       clearTimeout(timer);
       socket.destroy();
-      resolve(outcome);
+      plain?.destroy();
+      resolve(sent ? { ...outcome, sent } : outcome);
     };
     const socket = tlsConnect({
-      host,
-      port,
+      ...(plain ? { socket: plain } : { host, port }),
       servername: attempt.servername && !isIP(attempt.servername) ? attempt.servername : undefined,
       minVersion: attempt.minVersion,
       maxVersion: attempt.maxVersion,
@@ -128,7 +152,7 @@ export function netTlsAttempt(host: string, port: number, attempt: TlsAttempt, t
       ...(extraCa.length ? { ca: [...rootCertificates, ...extraCa] } : {}),
       checkServerIdentity: () => undefined,
     });
-    const timer = setTimeout(() => finish({ ok: false, reason: "timeout", detail: "No answer" }), timeoutMs);
+    const timer = setTimeout(() => finish({ ok: false, reason: "timeout", detail: "No answer" }), left);
     socket.once("secureConnect", () => {
       const cipher = socket.getCipher();
       const key = socket.getEphemeralKeyInfo() as { type?: string; name?: string; size?: number } | null;
@@ -147,6 +171,79 @@ export function netTlsAttempt(host: string, port: number, attempt: TlsAttempt, t
     });
     socket.once("error", (error: NodeJS.ErrnoException) => finish(classifyTlsError(error)));
     socket.once("close", () => finish({ ok: false, reason: "closed", detail: "Closed during the handshake" }));
+  });
+}
+
+/** A STARTTLS dialogue's end, as the reason a TLS attempt did not start. */
+function startTlsFailure(end: Exclude<StartTlsEnd, { state: "upgrade" }>): TlsFailure {
+  if (end.state === "notOffered") return { ok: false, reason: "noStarttls", detail: end.detail };
+  if (end.state === "refused") return { ok: false, reason: "starttlsRefused", detail: end.detail };
+  return { ok: false, reason: "notService", detail: end.detail };
+}
+
+/**
+ * A STARTTLS dialogue on a plain connection: what the protocol needs before
+ * TLS, and nothing else. On upgrade, the socket is handed over with no byte
+ * of the server's left unread (bytes sent before TLS starts are not used).
+ */
+export function netStartTls(
+  host: string,
+  port: number,
+  protocol: StartTlsProtocol,
+  to: string,
+  timeoutMs: number,
+): Promise<({ ok: true; socket: Socket } | { ok: false; failure: TlsFailure }) & { sent: string[] }> {
+  return new Promise((resolve) => {
+    const dialogue = startTlsDialogue(protocol, to);
+    const sent: string[] = [];
+    const write = (message: Buffer) => {
+      sent.push(describeSent(protocol, message));
+      socket.write(message);
+    };
+    let settled = false;
+    let received = Buffer.alloc(0);
+    const finish = (result: { ok: true; socket: Socket } | { ok: false; failure: TlsFailure }, goodbye?: Buffer) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.removeAllListeners("data");
+      socket.removeAllListeners("error");
+      socket.removeAllListeners("close");
+      socket.removeAllListeners("connect");
+      if (result.ok) {
+        socket.on("error", () => undefined);
+        return resolve({ ...result, sent });
+      }
+      socket.on("error", () => undefined);
+      if (goodbye) {
+        sent.push(describeSent(protocol, goodbye));
+        socket.end(goodbye);
+      } else socket.destroy();
+      setTimeout(() => socket.destroy(), 1000).unref();
+      resolve({ ...result, sent });
+    };
+    const socket = netConnect({ host, port });
+    const timer = setTimeout(
+      () => finish({ ok: false, failure: received.length ? { ok: false, reason: "notService", detail: "It did not answer as the protocol does" } : { ok: false, reason: "timeout", detail: "No answer" } }),
+      timeoutMs,
+    );
+    socket.once("connect", () => {
+      const opening = dialogue.open();
+      if (opening) write(opening);
+    });
+    socket.on("data", (chunk: Buffer) => {
+      received = Buffer.concat([received, chunk]);
+      if (received.length > STARTTLS_MAX_BYTES) return finish({ ok: false, failure: { ok: false, reason: "notService", detail: "It sent more than the protocol does" } });
+      const turn = dialogue.receive(received);
+      if (!turn) return;
+      if (turn.end?.state === "upgrade") return finish({ ok: true, socket });
+      if (turn.end) return finish({ ok: false, failure: startTlsFailure(turn.end) }, turn.send);
+      if (turn.send) write(turn.send);
+    });
+    socket.once("error", (error: NodeJS.ErrnoException) =>
+      finish({ ok: false, failure: error.code === "ECONNREFUSED" ? { ok: false, reason: "refused", detail: "Connection refused" } : { ok: false, reason: "closed", detail: "Closed before TLS" } }),
+    );
+    socket.once("close", () => finish({ ok: false, failure: { ok: false, reason: "closed", detail: "Closed before TLS" } }));
   });
 }
 

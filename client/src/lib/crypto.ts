@@ -94,6 +94,27 @@ export function trustOf(endpoint: Pick<CryptoEndpoint, "tls" | "negotiated" | "t
   return { label: "Not trusted", tone: "bad", detail: endpoint.trustError || "The chain does not verify." };
 }
 
+/** What STARTTLS did on a port, in words: the pill's text and tone, and a sentence for the details. */
+export function starttlsOf(starttls: CryptoEndpoint["starttls"]): { label: string; tone: Tone; detail: string } | null {
+  if (!starttls) return null;
+  if (starttls.protocol === "rdp") {
+    // RDP asks for TLS in its own first message; without it, Standard RDP Security uses RC4 and does not authenticate the server.
+    if (starttls.status === "upgraded") return { label: "TLS · RDP", tone: "ok", detail: "It chose TLS in its first answer, before anything else was sent." };
+    return {
+      label: "No TLS · RDP",
+      tone: "bad",
+      detail: `${starttls.detail || "It does not take TLS"}. Standard RDP Security encrypts with RC4 and does not prove the server is who it says.`,
+    };
+  }
+  if (starttls.status === "upgraded") {
+    return { label: `STARTTLS · ${starttls.label}`, tone: "ok", detail: `It took STARTTLS: ${starttls.label} switched to TLS before anything else was sent.` };
+  }
+  if (starttls.status === "refused") {
+    return { label: `Plain text · ${starttls.label}`, tone: "bad", detail: `It offers STARTTLS but refused it${starttls.detail ? `: ${starttls.detail}` : ""}. Everything on this port travels in plain text.` };
+  }
+  return { label: `Plain text · ${starttls.label}`, tone: "bad", detail: `${starttls.detail || "It does not offer STARTTLS"}. Everything on this port, passwords included, travels in plain text.` };
+}
+
 export function pillClass(tone: Tone): string {
   return tone ? `pill pill-${tone}` : "pill";
 }

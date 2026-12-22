@@ -14,6 +14,7 @@ import {
   signatureText,
   signatureTone,
   sshKexSummary,
+  starttlsOf,
   trustOf,
   versionLabel,
   versionTone,
@@ -105,5 +106,29 @@ describe("crypto inventory helpers", () => {
     expect(sshKexSummary({ sshAlgorithms: null, sshPostQuantum: false })).toEqual({ label: "Not read", tone: "" });
     expect(sshKexSummary({ sshAlgorithms: algorithms, sshPostQuantum: true })).toEqual({ label: "Post-quantum", tone: "pq" });
     expect(sshKexSummary({ sshAlgorithms: algorithms, sshPostQuantum: false })).toEqual({ label: "Classical only", tone: "" });
+  });
+
+  it("says what STARTTLS did on a port, and that plain text is bad", () => {
+    expect(starttlsOf(null)).toBeNull();
+    const base = { protocol: "smtp", label: "SMTP", detail: "", sent: ["EHLO nerdpoll-crypto.invalid", "STARTTLS"] };
+    expect(starttlsOf({ ...base, status: "upgraded" })).toMatchObject({ label: "STARTTLS · SMTP", tone: "ok" });
+    expect(starttlsOf({ ...base, status: "notOffered", detail: "Its EHLO reply lists no STARTTLS" })).toEqual({
+      label: "Plain text · SMTP",
+      tone: "bad",
+      detail: "Its EHLO reply lists no STARTTLS. Everything on this port, passwords included, travels in plain text.",
+    });
+    expect(starttlsOf({ ...base, protocol: "pop3", label: "POP3", status: "refused", detail: "TLS is turned off" })).toEqual({
+      label: "Plain text · POP3",
+      tone: "bad",
+      detail: "It offers STARTTLS but refused it: TLS is turned off. Everything on this port travels in plain text.",
+    });
+    // Without TLS, RDP is not plain text: Standard RDP Security uses RC4, and does not authenticate the server.
+    const rdp = { protocol: "rdp", label: "RDP", sent: [], detail: "It allows only standard RDP security, which uses no TLS (SSL_NOT_ALLOWED_BY_SERVER)" };
+    expect(starttlsOf({ ...rdp, status: "notOffered" })).toEqual({
+      label: "No TLS · RDP",
+      tone: "bad",
+      detail: "It allows only standard RDP security, which uses no TLS (SSL_NOT_ALLOWED_BY_SERVER). Standard RDP Security encrypts with RC4 and does not prove the server is who it says.",
+    });
+    expect(starttlsOf({ ...rdp, status: "upgraded", detail: "" })).toMatchObject({ label: "TLS · RDP", tone: "ok" });
   });
 });

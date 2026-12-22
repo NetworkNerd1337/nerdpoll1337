@@ -1,7 +1,8 @@
 /**
  * The TCP ports a crypto scan tries on each address (#88): where TLS is
  * spoken from the first byte, and where a service that may carry or offer
- * cryptography listens (SSH, and protocols that upgrade to TLS with STARTTLS).
+ * cryptography listens (SSH, and protocols that upgrade to TLS with STARTTLS:
+ * STARTTLS_PORTS in starttls.ts).
  * A port that answers is recorded; TLS is tried on every one that answers.
  * docs/crypto.md lists the same ports, and crypto.test.ts fails if the two differ.
  */
@@ -38,12 +39,13 @@ export const CRYPTO_PORTS: readonly CryptoPort[] = [
   { port: 2484, service: "Oracle over TLS" },
   { port: 3269, service: "Global Catalog over TLS" },
   { port: 3306, service: "MySQL" },
-  { port: 3389, service: "Remote Desktop" },
+  { port: 3389, service: "Remote Desktop (X.224, then TLS)" },
   { port: 4343, service: "HTTPS (Aruba)" },
   { port: 4443, service: "HTTPS (alternate)" },
   { port: 5061, service: "SIP over TLS" },
+  { port: 5222, service: "XMPP (STARTTLS)" },
   { port: 5223, service: "XMPP over TLS" },
-  { port: 5432, service: "PostgreSQL" },
+  { port: 5432, service: "PostgreSQL (SSLRequest)" },
   { port: 5443, service: "HTTPS (alternate)" },
   { port: 5671, service: "AMQP over TLS" },
   { port: 5986, service: "WinRM over HTTPS" },

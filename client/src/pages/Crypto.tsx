@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { CertificateCell, EndpointDetail, HostKeysCell, NegotiatedCell, SshCell, VersionChips } from "../components/CryptoBits";
+import { CertificateCell, EndpointDetail, HostKeysCell, NegotiatedCell, SshCell, StartTlsPill, VersionChips } from "../components/CryptoBits";
 import { Banner, ConfirmButton, Empty, Modal, PageHead, Pager, StatusPill, When } from "../components/ui";
 import { errorText, get, post, query } from "../lib/api";
 import { expiryText, expiryTone, keyText, keyTone, pillClass, place, sanText, signatureText, signatureTone, TLS_VERSIONS, versionLabel } from "../lib/crypto";
@@ -27,9 +27,19 @@ const HOST_KEY_TYPES: { value: string; label: string }[] = [
   { value: "ssh-dss", label: "DSA key" },
 ];
 
-/** The Protocol filter, as the endpoint list's tls and ssh flags. */
-const PROTOCOLS: Record<string, { tls?: string; ssh?: string }> = { tls: { tls: "true" }, ssh: { ssh: "true" }, other: { tls: "false", ssh: "false" } };
-function protocolOf(tls: string, ssh: string): string {
+/** The Protocol filter, as the endpoint list's tls, ssh, and starttls filters. */
+const PROTOCOLS: Record<string, { tls?: string; ssh?: string; starttls?: string }> = {
+  tls: { tls: "true" },
+  starttlsAny: { starttls: "any" },
+  starttls: { starttls: "upgraded" },
+  plain: { starttls: "missing" },
+  ssh: { ssh: "true" },
+  other: { tls: "false", ssh: "false" },
+};
+function protocolOf(tls: string, ssh: string, starttls: string): string {
+  if (starttls === "any") return "starttlsAny";
+  if (starttls === "upgraded") return "starttls";
+  if (starttls === "missing") return "plain";
   if (tls === "true") return "tls";
   if (ssh === "true") return "ssh";
   if (tls === "false" && ssh === "false") return "other";
@@ -164,6 +174,32 @@ export function CryptoPage() {
             <StatTile value={s.sshLegacy} label="Offer legacy algorithms" detail="SHA-1, CBC, 3DES, MD5, DSA" tone={s.sshLegacy > 0 ? "bad" : ""} onClick={() => show("ssh", { legacy: "true" })} />
             <StatTile value={s.hostKeys} label="Host keys" detail="distinct, by fingerprint" onClick={() => show("ssh")} />
           </div>
+          <h3 className="crypto-stats-head" id="crypto-stats-starttls">
+            STARTTLS
+          </h3>
+          <div className="crypto-stats" role="group" aria-labelledby="crypto-stats-starttls">
+            <StatTile
+              value={s.starttlsEndpoints}
+              label="STARTTLS ports"
+              detail="mail, files, chat, directory, database"
+              onClick={() => show("endpoints", { starttls: "any" })}
+            />
+            <StatTile
+              value={s.starttlsUpgraded}
+              label="Upgrade to TLS"
+              detail={s.starttlsEndpoints ? `${Math.round((s.starttlsUpgraded / s.starttlsEndpoints) * 100)}% of STARTTLS ports` : "take STARTTLS"}
+              tone={s.starttlsUpgraded > 0 ? "ok" : ""}
+              meter={s.starttlsEndpoints ? s.starttlsUpgraded / s.starttlsEndpoints : 0}
+              onClick={() => show("endpoints", { starttls: "upgraded" })}
+            />
+            <StatTile
+              value={s.starttlsMissing}
+              label="Plain text only"
+              detail="no STARTTLS, or it refused"
+              tone={s.starttlsMissing > 0 ? "bad" : ""}
+              onClick={() => show("endpoints", { starttls: "missing" })}
+            />
+          </div>
           </>
         )}
       </section>
@@ -261,6 +297,7 @@ function EndpointsPanel({ params, update }: PanelProps) {
     expires: params.get("expires") ?? "",
     tls: params.get("tls") ?? "",
     ssh: params.get("ssh") ?? "",
+    starttls: params.get("starttls") ?? "",
     postQuantum: params.get("postQuantum") ?? "",
     trusted: params.get("trusted") ?? "",
     address: params.get("address") ?? "",
@@ -278,6 +315,7 @@ function EndpointsPanel({ params, update }: PanelProps) {
     ...expiry(filters.expires),
     tls: filters.tls,
     ssh: filters.ssh,
+    starttls: filters.starttls,
     postQuantum: filters.postQuantum,
     trusted: filters.trusted,
     address: filters.address,
@@ -325,11 +363,14 @@ function EndpointsPanel({ params, update }: PanelProps) {
         <select
           className="input"
           aria-label="Protocol"
-          value={protocolOf(filters.tls, filters.ssh)}
-          onChange={(event) => update({ tls: undefined, ssh: undefined, ...PROTOCOLS[event.target.value] })}
+          value={protocolOf(filters.tls, filters.ssh, filters.starttls)}
+          onChange={(event) => update({ tls: undefined, ssh: undefined, starttls: undefined, ...PROTOCOLS[event.target.value] })}
         >
           <option value="">Any protocol</option>
           <option value="tls">TLS</option>
+          <option value="starttlsAny">Any STARTTLS port</option>
+          <option value="starttls">TLS after STARTTLS</option>
+          <option value="plain">Plain text, no STARTTLS</option>
           <option value="ssh">SSH</option>
           <option value="other">Neither</option>
         </select>
@@ -345,6 +386,7 @@ function EndpointsPanel({ params, update }: PanelProps) {
                 expires: undefined,
                 tls: undefined,
                 ssh: undefined,
+                starttls: undefined,
                 postQuantum: undefined,
                 trusted: undefined,
                 address: undefined,
@@ -391,9 +433,14 @@ function EndpointsPanel({ params, update }: PanelProps) {
             </thead>
             <tbody>
               {data.items.map((endpoint) => (
-                <tr key={endpoint.id} className={endpoint.tls || endpoint.ssh ? undefined : "crypto-row-plain"}>
+                <tr key={endpoint.id} className={endpoint.tls || endpoint.ssh || endpoint.starttls ? undefined : "crypto-row-plain"}>
                   <td>
                     <span className="mono">{place(endpoint.address, endpoint.port)}</span>
+                    {endpoint.starttls ? (
+                      <div className="crypto-endpoint-tag">
+                        <StartTlsPill endpoint={endpoint} />
+                      </div>
+                    ) : null}
                     <div className="small">
                       <span className="muted">{endpoint.service}</span>
                       {endpoint.device ? (
@@ -735,7 +782,7 @@ function CertificatesPanel({ params, update }: PanelProps) {
                   <td>
                     <strong className="crypto-cert-name">{cert.commonName || cert.subject || "(no name)"}</strong>
                     {cert.sans.length ? (
-                      <div className="muted small mono">
+                      <div className="muted small mono crypto-sans">
                         {cert.sans.slice(0, 3).map(sanText).join(", ")}
                         {cert.sans.length > 3 ? ` +${cert.sans.length - 3}` : ""}
                       </div>
@@ -907,7 +954,7 @@ function ScanLog({ scanId, onClose }: { scanId: number; onClose: () => void }) {
             <StatusPill status={scan.status} />
             <ScanProgress scan={scan} />
             <span className="small">
-              <strong>{scan.openPorts}</strong> open ports · <strong>{scan.tlsEndpoints}</strong> TLS · <strong>{scan.sshEndpoints}</strong> SSH · <strong>{scan.certificates}</strong> certificates ·{" "}
+              <strong>{scan.openPorts}</strong> open ports · <strong>{scan.tlsEndpoints}</strong> TLS · <strong>{scan.sshEndpoints}</strong> SSH · <strong>{scan.starttlsEndpoints}</strong> STARTTLS · <strong>{scan.certificates}</strong> certificates ·{" "}
               <strong>{scan.connections}</strong> connections
             </span>
           </div>

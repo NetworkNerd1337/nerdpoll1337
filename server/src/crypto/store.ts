@@ -1,6 +1,7 @@
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
 import { softwareOf, type SshAlgorithms, type SshHostKeyFound } from "./ssh.js";
+import { STARTTLS_LABELS, type StartTlsProtocol } from "./starttls.js";
 import type { CertificateFacts, TlsGroupFound, TlsSuiteFound } from "./tls.js";
 
 export type CryptoScanStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
@@ -20,6 +21,7 @@ export type CryptoScanRow = {
   open_ports: number;
   tls_endpoints: number;
   ssh_endpoints: number;
+  starttls_endpoints: number;
   certificates: number;
   error: string;
   log: string;
@@ -43,6 +45,8 @@ export type PublicCryptoScan = {
   openPorts: number;
   tlsEndpoints: number;
   sshEndpoints: number;
+  /** Ports where a service upgrades plain text to TLS, whether it did or not. */
+  starttlsEndpoints: number;
   certificates: number;
   error: string;
   createdAt: string;
@@ -75,6 +79,10 @@ type EndpointRow = {
   ssh_legacy: string;
   ssh_post_quantum: number;
   ssh_host_key_notes: string;
+  starttls: string;
+  starttls_status: string;
+  starttls_detail: string;
+  starttls_sent: string;
   last_scan_id: number | null;
   first_seen_at: string;
   last_seen_at: string;
@@ -183,6 +191,12 @@ export type PublicCryptoEndpoint = {
   hostKeyNotes: { family: string; detail: string }[];
   /** The host key discovery pinned for the device at this address, when it signed in over SSH; whether the scan saw it. */
   pinnedHostKey: { fingerprint: string; seen: boolean } | null;
+  /**
+   * On a port where a service upgrades plain text to TLS (#90): the protocol
+   * NerdPoll spoke, and whether the service took STARTTLS (upgraded) or not
+   * (notOffered, refused), with its reason. Null on every other port.
+   */
+  starttls: { protocol: StartTlsProtocol; label: string; status: "upgraded" | "notOffered" | "refused"; detail: string; sent: string[] } | null;
   lastScanId: number | null;
   firstSeenAt: string;
   lastSeenAt: string;
@@ -216,6 +230,8 @@ export type EndpointFilter = {
   algorithm?: string;
   /** SSH endpoints with a host key of this type. */
   hostKeyType?: string;
+  /** STARTTLS ports: any, those that upgraded, or those that speak only plain text (missing: not offered or refused). */
+  starttls?: "any" | "upgraded" | "missing";
   /** Free text: address, service, name, certificate subject, or SSH software. */
   q?: string;
 };
@@ -242,6 +258,10 @@ export type CryptoSummary = {
   sshLegacy: number;
   /** Distinct SSH host keys. */
   hostKeys: number;
+  /** Ports where a service upgrades plain text to TLS, those that did, and those that speak only plain text. */
+  starttlsEndpoints: number;
+  starttlsUpgraded: number;
+  starttlsMissing: number;
   lastScan: PublicCryptoScan | null;
 };
 
@@ -273,6 +293,7 @@ export type EndpointRecord = {
     hostKeys: SshHostKeyFound[];
     hostKeyNotes: { family: string; detail: string }[];
   };
+  starttls?: { protocol: StartTlsProtocol; status: "upgraded" | "notOffered" | "refused"; detail: string; sent: string[] };
 };
 
 const MAX_LOG = 64 * 1024;
@@ -330,6 +351,7 @@ export class CryptoStore {
       openPorts: row.open_ports,
       tlsEndpoints: row.tls_endpoints,
       sshEndpoints: row.ssh_endpoints,
+      starttlsEndpoints: row.starttls_endpoints ?? 0,
       certificates: row.certificates,
       error: row.error,
       createdAt: row.created_at,
@@ -359,10 +381,13 @@ export class CryptoStore {
     ]);
   }
 
-  progress(id: number, fields: { hostsDone: number; connections: number; openPorts: number; tlsEndpoints: number; sshEndpoints: number; certificates: number }): void {
+  progress(
+    id: number,
+    fields: { hostsDone: number; connections: number; openPorts: number; tlsEndpoints: number; sshEndpoints: number; starttlsEndpoints: number; certificates: number },
+  ): void {
     this.db.run(
-      "UPDATE crypto_scans SET hosts_done = ?, connections = ?, open_ports = ?, tls_endpoints = ?, ssh_endpoints = ?, certificates = ? WHERE id = ?",
-      [fields.hostsDone, fields.connections, fields.openPorts, fields.tlsEndpoints, fields.sshEndpoints, fields.certificates, id],
+      "UPDATE crypto_scans SET hosts_done = ?, connections = ?, open_ports = ?, tls_endpoints = ?, ssh_endpoints = ?, starttls_endpoints = ?, certificates = ? WHERE id = ?",
+      [fields.hostsDone, fields.connections, fields.openPorts, fields.tlsEndpoints, fields.sshEndpoints, fields.starttlsEndpoints, fields.certificates, id],
     );
   }
 
@@ -474,6 +499,10 @@ export class CryptoStore {
         JSON.stringify(record.ssh?.legacy ?? []),
         record.ssh?.postQuantum ? 1 : 0,
         JSON.stringify(record.ssh?.hostKeyNotes ?? []),
+        record.starttls?.protocol ?? "",
+        record.starttls?.status ?? "",
+        record.starttls?.detail ?? "",
+        JSON.stringify(record.starttls?.sent ?? []),
         record.scanId,
         seenAt,
       ];
@@ -488,7 +517,8 @@ export class CryptoStore {
         this.db.run(
           `UPDATE crypto_endpoints SET service = ?, servername = ?, tls = ?, note = ?, tls_versions = ?, suites = ?, groups = ?, alpn = ?,
              negotiated = ?, trusted = ?, trust_error = ?, name_matches = ?, handshakes = ?, incomplete = ?, ssh = ?, ssh_banner = ?,
-             ssh_algorithms = ?, ssh_legacy = ?, ssh_post_quantum = ?, ssh_host_key_notes = ?, last_scan_id = ?, last_seen_at = ?
+             ssh_algorithms = ?, ssh_legacy = ?, ssh_post_quantum = ?, ssh_host_key_notes = ?, starttls = ?, starttls_status = ?,
+             starttls_detail = ?, starttls_sent = ?, last_scan_id = ?, last_seen_at = ?
            WHERE id = ?`,
           [...values, id],
         );
@@ -498,8 +528,8 @@ export class CryptoStore {
         id = this.db.run(
           `INSERT INTO crypto_endpoints (service, servername, tls, note, tls_versions, suites, groups, alpn, negotiated, trusted, trust_error,
              name_matches, handshakes, incomplete, ssh, ssh_banner, ssh_algorithms, ssh_legacy, ssh_post_quantum, ssh_host_key_notes,
-             last_scan_id, last_seen_at, network_id, address, port, first_seen_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             starttls, starttls_status, starttls_detail, starttls_sent, last_scan_id, last_seen_at, network_id, address, port, first_seen_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [...values, record.networkId, record.address, record.port, seenAt],
         ).lastInsertRowid;
       }
@@ -635,6 +665,16 @@ export class CryptoStore {
       hostKeys,
       hostKeyNotes: json<{ family: string; detail: string }[]>(row.ssh_host_key_notes, []),
       pinnedHostKey: row.ssh === 1 && pinned ? { fingerprint: pinned, seen: hostKeys.some((key) => key.pinned) } : null,
+      starttls:
+        row.starttls && row.starttls_status
+          ? {
+              protocol: row.starttls as StartTlsProtocol,
+              label: STARTTLS_LABELS[row.starttls as StartTlsProtocol] ?? row.starttls,
+              status: row.starttls_status as "upgraded" | "notOffered" | "refused",
+              detail: row.starttls_detail,
+              sent: json<string[]>(row.starttls_sent ?? "[]", []),
+            }
+          : null,
       lastScanId: row.last_scan_id,
       firstSeenAt: row.first_seen_at,
       lastSeenAt: row.last_seen_at,
@@ -713,6 +753,15 @@ export class CryptoStore {
         `e.ssh = 1 AND EXISTS (SELECT 1 FROM json_each(e.ssh_algorithms) list, json_each(list.value) name WHERE name.value = ?)`,
       );
       params.push(filter.algorithm);
+    }
+    if (filter.starttls) {
+      where.push(
+        filter.starttls === "any"
+          ? "e.starttls_status <> ''"
+          : filter.starttls === "upgraded"
+            ? "e.starttls_status = 'upgraded'"
+            : "e.starttls_status IN ('notOffered', 'refused')",
+      );
     }
     if (filter.hostKeyType) {
       where.push("EXISTS (SELECT 1 FROM crypto_endpoint_host_keys ek JOIN crypto_host_keys k ON k.id = ek.host_key_id WHERE ek.endpoint_id = e.id AND k.type = ?)");
@@ -800,7 +849,20 @@ export class CryptoStore {
     const scope = networkId ? "WHERE e.network_id = ?" : "";
     const params = networkId ? [networkId] : [];
     const counts =
-      this.db.get<{ endpoints: number; tls: number; legacy: number; pq: number; tls13: number; untrusted: number; ssh: number; sshPq: number; sshLegacy: number }>(
+      this.db.get<{
+        endpoints: number;
+        tls: number;
+        legacy: number;
+        pq: number;
+        tls13: number;
+        untrusted: number;
+        ssh: number;
+        sshPq: number;
+        sshLegacy: number;
+        starttls: number;
+        starttlsUp: number;
+        starttlsMissing: number;
+      }>(
         `SELECT COUNT(*) AS endpoints, COALESCE(SUM(e.tls), 0) AS tls,
             COALESCE(SUM(CASE WHEN e.tls = 1 AND EXISTS (SELECT 1 FROM json_each(e.tls_versions) WHERE value IN ('TLSv1', 'TLSv1.1')) THEN 1 ELSE 0 END), 0) AS legacy,
             COALESCE(SUM(CASE WHEN EXISTS (SELECT 1 FROM json_each(e.groups) WHERE json_extract(value, '$.postQuantum') = 1) THEN 1 ELSE 0 END), 0) AS pq,
@@ -808,10 +870,13 @@ export class CryptoStore {
             COALESCE(SUM(CASE WHEN e.tls = 1 AND e.negotiated <> '{}' AND e.trusted = 0 THEN 1 ELSE 0 END), 0) AS untrusted,
             COALESCE(SUM(e.ssh), 0) AS ssh,
             COALESCE(SUM(CASE WHEN e.ssh = 1 AND e.ssh_post_quantum = 1 THEN 1 ELSE 0 END), 0) AS sshPq,
-            COALESCE(SUM(CASE WHEN e.ssh = 1 AND e.ssh_legacy <> '[]' THEN 1 ELSE 0 END), 0) AS sshLegacy
+            COALESCE(SUM(CASE WHEN e.ssh = 1 AND e.ssh_legacy <> '[]' THEN 1 ELSE 0 END), 0) AS sshLegacy,
+            COALESCE(SUM(CASE WHEN e.starttls_status <> '' THEN 1 ELSE 0 END), 0) AS starttls,
+            COALESCE(SUM(CASE WHEN e.starttls_status = 'upgraded' THEN 1 ELSE 0 END), 0) AS starttlsUp,
+            COALESCE(SUM(CASE WHEN e.starttls_status IN ('notOffered', 'refused') THEN 1 ELSE 0 END), 0) AS starttlsMissing
            FROM crypto_endpoints e ${scope}`,
         params,
-      ) ?? { endpoints: 0, tls: 0, legacy: 0, pq: 0, tls13: 0, untrusted: 0, ssh: 0, sshPq: 0, sshLegacy: 0 };
+      ) ?? { endpoints: 0, tls: 0, legacy: 0, pq: 0, tls13: 0, untrusted: 0, ssh: 0, sshPq: 0, sshLegacy: 0, starttls: 0, starttlsUp: 0, starttlsMissing: 0 };
     const hostKeys =
       this.db.get<{ n: number }>(
         `SELECT COUNT(DISTINCT ek.host_key_id) AS n FROM crypto_endpoint_host_keys ek JOIN crypto_endpoints e ON e.id = ek.endpoint_id ${scope}`,
@@ -847,6 +912,9 @@ export class CryptoStore {
       sshPostQuantum: counts.sshPq,
       sshLegacy: counts.sshLegacy,
       hostKeys,
+      starttlsEndpoints: counts.starttls,
+      starttlsUpgraded: counts.starttlsUp,
+      starttlsMissing: counts.starttlsMissing,
       lastScan: last ? this.scanToPublic(last) : null,
     };
   }

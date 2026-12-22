@@ -4,10 +4,11 @@
 // connections to them. Their certificates and keys are made when this runs
 // (certs.ts) and live only in memory.
 import { generateKeyPairSync } from "node:crypto";
-import { createServer as createTcpServer, type Server } from "node:net";
-import { createServer as createTlsServer, type TlsOptions } from "node:tls";
+import { createServer as createTcpServer, type Server, type Socket } from "node:net";
+import { createSecureContext, createServer as createTlsServer, TLSSocket, type TlsOptions } from "node:tls";
 import ssh2 from "ssh2";
 import { redirectCryptoProbe, type CryptoProbe } from "../src/crypto/probe.js";
+import { LDAP_STARTTLS_REQUEST, POSTGRES_SSL_REQUEST, RDP_CONNECTION_REQUEST, type StartTlsProtocol } from "../src/crypto/starttls.js";
 import { makeCertificate, type MadeCertificate } from "./certs.js";
 
 const DAY = 86_400_000;
@@ -57,11 +58,157 @@ export type CryptoLab = {
   probe: CryptoProbe;
   /** Documentation address → port → the 127.0.0.1 port that answers for it. */
   table: Record<string, Record<number, number>>;
-  certs: Record<"ca" | "core" | "dist" | "access" | "edge" | "ups", MadeCertificate>;
+  certs: Record<"ca" | "core" | "dist" | "access" | "edge" | "ups" | "mail" | "rdp", MadeCertificate>;
   close: () => Promise<void>;
 };
 
-type Spec = { address: string; port: number } & ({ tls: TlsOptions } | { banner: string } | { raw: Buffer } | { ssh: ssh2.ServerConfig });
+/** A service that upgrades plain text to TLS: upgrade does; none offers no STARTTLS; refuse offers it and says no. */
+type StartTlsSpec = { protocol: StartTlsProtocol; mode: "upgrade" | "none" | "refuse"; tls: TlsOptions };
+
+type Spec = { address: string; port: number } & (
+  | { tls: TlsOptions }
+  | { banner: string }
+  | { raw: Buffer }
+  | { ssh: ssh2.ServerConfig }
+  | { starttls: StartTlsSpec }
+);
+
+/**
+ * A plain-text server for one STARTTLS protocol, as small as the dialogue
+ * needs: it greets, answers the capability query and the upgrade command,
+ * and on upgrade hands the socket to TLS. Anything else gets the protocol's
+ * error or is ignored. It takes no login and stores nothing.
+ */
+function startTlsServer(spec: StartTlsSpec): Server {
+  const context = createSecureContext(spec.tls);
+  const offer = spec.mode !== "none";
+  return createTcpServer((socket: Socket) => {
+    socket.on("error", () => undefined);
+    socket.setTimeout(5000, () => socket.destroy());
+    let buffered = Buffer.alloc(0);
+    let upgraded = false;
+    let opened = false;
+    const upgrade = () => {
+      upgraded = true;
+      socket.removeAllListeners("data");
+      const secure = new TLSSocket(socket, { isServer: true, secureContext: context });
+      secure.on("error", () => undefined);
+      secure.on("secure", () => secure.end());
+    };
+    const say = (text: string) => socket.write(text.replace(/\n/g, "\r\n"));
+    const lines = (): string[] => {
+      const all = buffered.toString("latin1");
+      const end = all.lastIndexOf("\n");
+      if (end < 0) return [];
+      buffered = Buffer.from(all.slice(end + 1), "latin1");
+      return all.slice(0, end).split("\n").map((line) => line.replace(/\r$/, ""));
+    };
+    const greet: Record<StartTlsProtocol, string> = {
+      smtp: "220 access2.example.com ESMTP Lab\n",
+      imap: `* OK [CAPABILITY IMAP4rev1${offer ? " STARTTLS" : ""} LOGINDISABLED] Lab IMAP ready\n`,
+      pop3: "+OK Lab POP3 ready\n",
+      ftp: "220-Lab FTP\n220 Ready\n",
+      xmpp: "",
+      ldap: "",
+      postgres: "",
+      rdp: "",
+    };
+    if (greet[spec.protocol]) say(greet[spec.protocol]);
+    socket.on("data", (chunk: Buffer) => {
+      if (upgraded) return;
+      buffered = Buffer.concat([buffered, chunk]);
+      if (spec.protocol === "ldap") {
+        if (buffered.length < LDAP_STARTTLS_REQUEST.length) return;
+        // An ExtendedResponse, message ID 1: success, or unwillingToPerform (53).
+        const code = spec.mode === "upgrade" ? 0 : spec.mode === "refuse" ? 53 : 2;
+        socket.write(Buffer.from([0x30, 0x0c, 0x02, 0x01, 0x01, 0x78, 0x07, 0x0a, 0x01, code, 0x04, 0x00, 0x04, 0x00]));
+        if (spec.mode === "upgrade") upgrade();
+        return;
+      }
+      if (spec.protocol === "rdp") {
+        if (buffered.length < RDP_CONNECTION_REQUEST.length) return;
+        // A Connection Confirm: an RDP_NEG_RSP choosing TLS (1), or an RDP_NEG_FAILURE (2: TLS not allowed; 3: no certificate).
+        const answer = spec.mode === "upgrade" ? [0x02, 0x00, 0x08, 0x00, 0x01] : [0x03, 0x00, 0x08, 0x00, spec.mode === "none" ? 2 : 3];
+        socket.write(Buffer.from([0x03, 0x00, 0x00, 0x13, 0x0e, 0xd0, 0x00, 0x00, 0x12, 0x34, 0x00, ...answer, 0x00, 0x00, 0x00]));
+        if (spec.mode === "upgrade") upgrade();
+        else socket.end();
+        return;
+      }
+      if (spec.protocol === "postgres") {
+        if (buffered.length < POSTGRES_SSL_REQUEST.length) return;
+        socket.write(spec.mode === "upgrade" ? "S" : "N");
+        if (spec.mode === "upgrade") upgrade();
+        return;
+      }
+      if (spec.protocol === "xmpp") {
+        const text = buffered.toString("latin1");
+        if (!opened && /<stream:stream\b[^>]*>/.test(text)) {
+          opened = true;
+          buffered = Buffer.from(text.replace(/^[\s\S]*?<stream:stream\b[^>]*>/, ""), "latin1");
+          say(
+            "<?xml version='1.0'?><stream:stream from='example.com' id='lab1' version='1.0' xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams'>" +
+              `<stream:features>${offer ? "<starttls xmlns='urn:ietf:params:xml:ns:xmpp-tls'><required/></starttls>" : ""}<mechanisms xmlns='urn:ietf:params:xml:ns:xmpp-sasl'><mechanism>SCRAM-SHA-256</mechanism></mechanisms></stream:features>`,
+          );
+        }
+        const rest = buffered.toString("latin1");
+        if (opened && /<starttls\b/.test(rest)) {
+          if (spec.mode === "upgrade") {
+            say("<proceed xmlns='urn:ietf:params:xml:ns:xmpp-tls'/>");
+            return upgrade();
+          }
+          buffered = Buffer.alloc(0);
+          say("<failure xmlns='urn:ietf:params:xml:ns:xmpp-tls'/></stream:stream>");
+        } else if (/<\/stream:stream>/.test(rest)) socket.end("</stream:stream>");
+        return;
+      }
+      for (const line of lines()) {
+        const command = line.trim().toUpperCase();
+        if (spec.protocol === "smtp") {
+          if (command.startsWith("EHLO")) say(`250-access2.example.com\n250-PIPELINING\n${offer ? "250-STARTTLS\n" : ""}250 8BITMIME\n`);
+          else if (command === "STARTTLS") {
+            if (spec.mode === "upgrade") {
+              say("220 2.0.0 Ready to start TLS\n");
+              return upgrade();
+            }
+            say("454 4.7.0 TLS not available due to temporary reason\n");
+          } else if (command === "QUIT") socket.end("221 2.0.0 Bye\r\n");
+          else say("502 5.5.1 Not implemented here\n");
+        } else if (spec.protocol === "imap") {
+          const [tag = "", verb = ""] = line.split(" ");
+          if (verb.toUpperCase() === "CAPABILITY") say(`* CAPABILITY IMAP4rev1${offer ? " STARTTLS" : ""} LOGINDISABLED\n${tag} OK CAPABILITY completed\n`);
+          else if (verb.toUpperCase() === "STARTTLS") {
+            if (spec.mode === "upgrade") {
+              say(`${tag} OK Begin TLS negotiation now\n`);
+              return upgrade();
+            }
+            say(`${tag} NO TLS is not available\n`);
+          } else if (verb.toUpperCase() === "LOGOUT") socket.end(`* BYE Logging out\r\n${tag} OK LOGOUT completed\r\n`);
+          else say(`${tag} BAD Not here\n`);
+        } else if (spec.protocol === "pop3") {
+          if (command === "CAPA") say(`+OK Capability list follows\nUSER\n${offer ? "STLS\n" : ""}.\n`);
+          else if (command === "STLS") {
+            if (spec.mode === "upgrade") {
+              say("+OK Begin TLS negotiation\n");
+              return upgrade();
+            }
+            say("-ERR TLS is turned off on this server\n");
+          } else if (command === "QUIT") socket.end("+OK Bye\r\n");
+          else say("-ERR Not here\n");
+        } else if (spec.protocol === "ftp") {
+          if (command === "FEAT") say(`211-Features:\n${offer ? " AUTH TLS\n PBSZ\n PROT\n" : ""} UTF8\n211 End\n`);
+          else if (command === "AUTH TLS") {
+            if (spec.mode === "upgrade") {
+              say("234 Proceed with negotiation.\n");
+              return upgrade();
+            }
+            say("534 Request denied for policy reasons.\n");
+          } else if (command === "QUIT") socket.end("221 Goodbye.\r\n");
+          else say("502 Command not implemented.\n");
+        }
+      }
+    });
+  });
+}
 
 /**
  * The lab's crypto endpoints:
@@ -81,6 +228,12 @@ type Spec = { address: string; port: number } & ({ tls: TlsOptions } | { banner:
  *  - fw1 (192.0.2.254): HTTPS on 443 and an SSL VPN on 10443, TLS 1.3 only, the same EC P-384 certificate on
  *    both, from the lab CA, expiring in 20 days.
  *  - ups1 (192.0.2.250): HTTPS with TLS 1.0 and 1.1 only.
+ *  - access2 (192.0.2.22) runs the lab's mail, file, chat, directory, and database services, so one address shows
+ *    every STARTTLS protocol, with an EC P-256 certificate from the lab CA: SMTP on 25 (TLS 1.2 and 1.3), IMAP on
+ *    143 (TLS 1.3), FTP on 21 (TLS 1.2), XMPP on 5222, LDAP on 389 (TLS 1.0 to 1.2), and PostgreSQL on 5432
+ *    (TLS 1.3, post-quantum key exchange) all upgrade; SMTP submission on 587 offers no STARTTLS; POP3 on 110
+ *    offers STLS and refuses it. Remote Desktop on 3389 chooses TLS in its X.224 answer, with its own self-signed
+ *    RSA 2048 certificate.
  */
 export async function startCryptoLab(): Promise<CryptoLab> {
   const ca = makeCertificate({ commonName: "NerdPoll Lab CA", organization: "Example Lab", isCa: true, key: { type: "rsa", bits: 2048 } });
@@ -102,6 +255,9 @@ export async function startCryptoLab(): Promise<CryptoLab> {
     notAfter: new Date(Date.now() + 20 * DAY),
   });
   const ups = makeCertificate({ commonName: "ups1.example.com", key: { type: "rsa", bits: 2048 } });
+  const mail = makeCertificate({ commonName: "access2.example.com", dnsNames: ["access2.example.com", "mail.example.com"], issuer: ca });
+  // Remote Desktop makes its own self-signed certificate, named for the host.
+  const rdp = makeCertificate({ commonName: "access2.example.com", key: { type: "rsa", bits: 2048 } });
   const chain = (leaf: MadeCertificate) => `${leaf.cert}${ca.cert}`;
   const legacy = "@SECLEVEL=0";
 
@@ -165,6 +321,23 @@ export async function startCryptoLab(): Promise<CryptoLab> {
       tls: { key: edge.key, cert: chain(edge), minVersion: "TLSv1.3" as const, ecdhCurve: "X25519MLKEM768:SecP256r1MLKEM768:X25519", ALPNProtocols: ["http/1.1"] },
     })),
     { address: "192.0.2.250", port: 443, tls: { key: ups.key, cert: ups.cert, minVersion: "TLSv1", maxVersion: "TLSv1.1", ciphers: `AES128-SHA:ECDHE-RSA-AES256-SHA:${legacy}` } },
+    ...(
+      [
+        [25, "smtp", "upgrade", { minVersion: "TLSv1.2" }],
+        [587, "smtp", "none", {}],
+        [143, "imap", "upgrade", { minVersion: "TLSv1.3" }],
+        [110, "pop3", "refuse", {}],
+        [21, "ftp", "upgrade", { minVersion: "TLSv1.2", maxVersion: "TLSv1.2", ciphers: "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384" }],
+        [5222, "xmpp", "upgrade", { minVersion: "TLSv1.2" }],
+        [389, "ldap", "upgrade", { minVersion: "TLSv1", maxVersion: "TLSv1.2", ciphers: `ECDHE-ECDSA-AES128-SHA:ECDHE-ECDSA-AES256-GCM-SHA384:${legacy}` }],
+        [5432, "postgres", "upgrade", { minVersion: "TLSv1.3", ecdhCurve: "X25519MLKEM768:X25519" }],
+      ] as const
+    ).map(([port, protocol, mode, options]) => ({
+      address: "192.0.2.22",
+      port,
+      starttls: { protocol, mode, tls: { key: mail.key, cert: chain(mail), ...options } as TlsOptions },
+    })),
+    { address: "192.0.2.22", port: 3389, starttls: { protocol: "rdp", mode: "upgrade", tls: { key: rdp.key, cert: rdp.cert, minVersion: "TLSv1.2" } } },
   ];
 
   const servers: { close: (done: () => void) => void }[] = [];
@@ -185,7 +358,9 @@ export async function startCryptoLab(): Promise<CryptoLab> {
       continue;
     }
     const server: Server =
-      "tls" in spec
+      "starttls" in spec
+        ? startTlsServer(spec.starttls)
+        : "tls" in spec
         ? createTlsServer(spec.tls, (socket) => socket.end())
         : createTcpServer((socket) => {
             socket.on("error", () => undefined);
@@ -209,7 +384,7 @@ export async function startCryptoLab(): Promise<CryptoLab> {
   return {
     probe: redirectCryptoProbe(table, [ca.cert]),
     table,
-    certs: { ca, core, dist, access, edge, ups },
+    certs: { ca, core, dist, access, edge, ups, mail, rdp },
     close: async () => {
       for (const socket of sockets) socket.destroy();
       await Promise.all(servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))));
