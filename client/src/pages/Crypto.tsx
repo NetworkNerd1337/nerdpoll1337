@@ -96,8 +96,13 @@ export function CryptoPage() {
   const allowed = deviceNetworks.filter((network) => network.cryptoAllowed);
 
   /** Change some of the page's state; filters reset the page to 1. */
+  /**
+   * Changes start from the address as it is now, not from `params`: React Router renders a new address as a
+   * transition, so a handler can run before it does (Clear filters, then Enter in the search box at once).
+   */
+  const current = () => new URLSearchParams(window.location.search);
   const update = (changes: Record<string, string | undefined>) => {
-    const next = new URLSearchParams(params);
+    const next = current();
     for (const [key, value] of Object.entries(changes)) {
       if (value) next.set(key, value);
       else next.delete(key);
@@ -108,7 +113,8 @@ export function CryptoPage() {
   /** Open a tab with exactly these filters (a stat card). */
   const show = (target: Tab, filters: Record<string, string> = {}) => {
     const next = new URLSearchParams();
-    if (networkId) next.set("networkId", networkId);
+    const network = current().get("networkId");
+    if (network) next.set("networkId", network);
     next.set("tab", target);
     for (const [key, value] of Object.entries(filters)) next.set(key, value);
     setParams(next, { replace: true });

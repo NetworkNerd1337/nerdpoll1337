@@ -618,11 +618,18 @@ test("K39 Findings lists what is past its time, most severe first, with its rule
   await rule.selectOption("tls-rc4");
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText("TLS_RSA_WITH_RC4_128_SHA");
-  await page.getByRole("button", { name: "Clear filters" }).click();
-  await page.getByLabel("Search findings").fill("ldap");
-  await page.getByLabel("Search findings").press("Enter");
+  // Clear filters, then a search typed at once, before the cleared address has rendered: the search starts from the cleared filters, not the rule before them.
+  await page.getByLabel("Search findings").evaluate((input: HTMLInputElement) => {
+    const clear = [...document.querySelectorAll("button")].find((button) => button.textContent === "Clear filters");
+    clear?.click();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "ldap");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  await expect(page).toHaveURL(/q=ldap/);
+  await expect(page).not.toHaveURL(/rule=/);
+  await expect(rows.filter({ hasText: "TLS 1.1, TLS 1.0" })).toHaveCount(1);
   await expect(rows).toHaveCount(1);
-  await expect(rows.first()).toContainText("TLS 1.1, TLS 1.0");
   await page.getByRole("button", { name: "Clear filters" }).click();
 
   // A legacy-only endpoint: a modern client is refused, and the hand-built ClientHello found SSL 3.0, RC4, and 3DES.
