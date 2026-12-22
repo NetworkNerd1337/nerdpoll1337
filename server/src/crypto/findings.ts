@@ -337,7 +337,8 @@ export function endpointFindings(endpoint: PublicCryptoEndpoint): { rule: string
     const a = endpoint.sshAlgorithms;
     const kexSha1 = a.kex.filter((name) => /-sha1(@|$)|^rsa1024-/.test(name));
     if (kexSha1.length) out.push({ rule: "ssh-kex-sha1", detail: kexSha1.join(", ") });
-    if (a.hostKey.some((name) => /^ssh-dss/.test(name))) out.push({ rule: "ssh-dss", detail: a.hostKey.filter((name) => /^ssh-dss/.test(name)).join(", ") });
+    const dss = a.hostKey.filter((name) => name.startsWith("ssh-dss"));
+    if (dss.length) out.push({ rule: "ssh-dss", detail: dss.join(", ") });
     if (a.hostKey.some((name) => /^ssh-rsa(-cert|$)/.test(name))) out.push({ rule: "ssh-rsa-sha1", detail: a.hostKey.filter((name) => /^ssh-rsa(-cert|$)/.test(name)).join(", ") });
     const ciphers = a.ciphers.filter((name) => /-cbc(@|$)|^3des|^arcfour|^blowfish|^cast128|^des|^rijndael-cbc|^none$/.test(name));
     if (ciphers.length) out.push({ rule: "ssh-weak-cipher", detail: ciphers.join(", ") });
@@ -345,7 +346,7 @@ export function endpointFindings(endpoint: PublicCryptoEndpoint): { rule: string
     if (macs.length) out.push({ rule: "ssh-weak-mac", detail: macs.join(", ") });
     const strict = a.kex.includes("kex-strict-s-v00@openssh.com");
     const chacha = a.ciphers.includes("chacha20-poly1305@openssh.com");
-    const cbcEtm = a.ciphers.some((name) => /-cbc(@|$)/.test(name)) && a.macs.some((name) => /-etm@openssh\.com$/.test(name));
+    const cbcEtm = a.ciphers.some((name) => /-cbc(@|$)/.test(name)) && a.macs.some((name) => name.endsWith("-etm@openssh.com"));
     if (!strict && (chacha || cbcEtm)) {
       out.push({ rule: "ssh-terrapin", detail: `${chacha ? "chacha20-poly1305@openssh.com" : "CBC with encrypt-then-MAC"}, no kex-strict-s-v00@openssh.com` });
     }
