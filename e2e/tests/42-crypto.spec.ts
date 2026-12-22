@@ -7,11 +7,28 @@
 // It raises the scan rate on Settings so a scan takes seconds, and puts the
 // limits back at the end.
 import type { Page } from "@playwright/test";
-import { answerYes, api, confirmDialog, ensureHqDevices, ensureUser, expect, signedIn, test, type Api } from "./lab.js";
+import { answerYes, api, confirmDialog, ensureHqDevices, ensureNetwork, ensureUser, ensureV2c, expect, scan, signedIn, test, type Api } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
 let networkId = 0;
+const EDGE_KEY = "SHA256:LabEdge1HostKeyPlaceholder0000000000000000000";
+
+/** The Edge network of the devices tests: edge1 answers SNMP, and SSH discovery signs in to it and pins its host key. */
+async function ensureEdge(client: Api): Promise<number> {
+  const credentials = (await client.get("/credentials")).body.items as { id: number; name: string }[];
+  let sshId = credentials.find((item) => item.name === "Lab SSH")?.id;
+  if (!sshId) {
+    const created = await client.post("/credentials", { kind: "ssh", name: "Lab SSH", username: "nerdpoll", secrets: { secret: "placeholder-ssh-1" } });
+    expect(created.status).toBe(201);
+    sshId = created.body.credential.id as number;
+  }
+  const edgeId = await ensureNetwork(client, "Edge", { site: "Edge", targets: "203.0.113.10", snmpCredentialIds: [await ensureV2c(client)], sshCredentialIds: [sshId], sshMode: "fallback" });
+  const runs = (await client.get(`/scans?networkId=${edgeId}`)).body.items as { status: string }[];
+  if (!runs.some((run) => run.status === "completed")) expect((await scan(client, edgeId)).status).toBe("completed");
+  return edgeId;
+}
+
 const DEFAULT_LIMITS = { cryptoConnectionsPerSecond: 20, cryptoMaxInFlight: 16, cryptoPerHost: 2, cryptoTimeoutMs: 3000 };
 
 test.beforeAll(async ({ browser }) => {
@@ -128,7 +145,7 @@ test("K29 Settings sets the crypto scan limits; Crypto scan shows what it will s
   await expect(plan).toContainText("at 500 a second");
   await dialog.getByRole("radio", { name: /Every target address/ }).check();
   await expect(plan).toContainText("7addresses");
-  await expect(dialog).toContainText("Only TCP connects and TLS handshakes are sent");
+  await expect(dialog).toContainText("Only TCP connects, TLS handshakes, and SSH openings that name NerdPoll and end before login are sent");
   await dialog.getByRole("radio", { name: /Discovered devices/ }).check();
   await dialog.getByRole("button", { name: "Start crypto scan" }).click();
 
@@ -138,11 +155,15 @@ test("K29 Settings sets the crypto scan limits; Crypto scan shows what it will s
   await expect(log.locator(".crypto-scan-facts > .pill")).toHaveText("completed", { timeout: 60_000 });
   const text = log.getByLabel("Crypto scan log");
   await expect(text).toContainText("Crypto scan of 7 addresses on 60 TCP ports (discovered devices).");
-  await expect(text).toContainText("At most 500 new connections a second, 64 open at once, 4 per address; 2000 ms to answer. Only TCP connects and TLS handshakes are sent.");
+  await expect(text).toContainText(
+    "At most 500 new connections a second, 64 open at once, 4 per address; 2000 ms to answer. Only TCP connects, TLS handshakes, and SSH openings (as SSH-2.0-NerdPoll_crypto, with no login) are sent.",
+  );
   await expect(text).toContainText("192.0.2.254:443 (fw1.example.com) HTTPS: TLS. TLS 1.3;");
-  await expect(text).toContainText("192.0.2.1:22 (core1.example.com) SSH: open, not TLS.");
-  await expect(text).toContainText("Done: 7 addresses, 7 open ports, 6 speaking TLS, 6 certificates");
-  await expect(log).toContainText("7 open ports · 6 TLS · 6 certificates");
+  await expect(text).toContainText("192.0.2.1:22 (core1.example.com) SSH: SSH, OpenSSH_9.6. 11 key exchanges, none post-quantum;");
+  await expect(text).toContainText("192.0.2.250:22 (ups1.example.com) SSH: SSH, dropbear_2012.55, but its KEXINIT is malformed: the message ends early. Skipped.");
+  await expect(text).toContainText("ssh-ed25519 not read: no key exchange in common with NerdPoll's SSH client.");
+  await expect(text).toContainText("Done: 7 addresses, 10 open ports, 6 speaking TLS, 4 speaking SSH, 6 certificates");
+  await expect(log).toContainText("10 open ports · 6 TLS · 4 SSH · 6 certificates");
   await log.getByRole("button", { name: "Close" }).click();
   await expect(page.locator("main tbody tr").first()).toContainText("completed");
 
@@ -154,9 +175,9 @@ test("K30 the overview counts what the scan found, each card opens what it count
   await page.goto("/crypto");
   await expect(page.locator("main h1")).toHaveText("Crypto inventory");
   await expect(page.getByRole("link", { name: "Crypto inventory" })).toHaveAttribute("aria-current", "page");
-  const stats = page.locator(".crypto-stats");
+  const stats = page.getByRole("group", { name: "TLS" });
   const card = (label: string) => stats.getByRole("button", { name: new RegExp(`^${label}: `) });
-  await expect(card("TLS endpoints")).toContainText("6TLS endpointsof 7 open ports");
+  await expect(card("TLS endpoints")).toContainText("6TLS endpointsof 10 open ports");
   await expect(card("Post-quantum key exchange")).toContainText("3");
   await expect(card("Post-quantum key exchange")).toContainText("50% of TLS endpoints");
   await expect(card("Take TLS 1.3")).toContainText("3");
@@ -168,7 +189,7 @@ test("K30 the overview counts what the scan found, each card opens what it count
   await expect(page.locator(".crypto-last-scan")).toContainText("HQ devices");
 
   const rows = page.locator("main .crypto-table tbody tr");
-  await expect(rows).toHaveCount(7);
+  await expect(rows).toHaveCount(10);
   // Long TLS 1.2 suite names wrap: the table fits its card on a laptop screen and a narrower window.
   for (const width of [1280, 1100]) {
     await page.setViewportSize({ width, height: 800 });
@@ -187,7 +208,16 @@ test("K30 the overview counts what the scan found, each card opens what it count
   await card("Do not verify").click();
   await expect(rows).toHaveCount(3);
   await page.getByRole("button", { name: "Clear filters" }).click();
-  await expect(rows).toHaveCount(7);
+  await expect(rows).toHaveCount(10);
+  // The Protocol filter: SSH servers show their software and host keys in the same table.
+  await page.getByRole("combobox", { name: "Protocol", exact: true }).selectOption("ssh");
+  await expect(rows).toHaveCount(4);
+  await expect(rows.filter({ hasText: "192.0.2.1:22" })).toContainText("OpenSSH_9.6");
+  await expect(rows.filter({ hasText: "192.0.2.1:22" })).toContainText("ECDSA P-384");
+  await page.getByRole("combobox", { name: "Protocol", exact: true }).selectOption("tls");
+  await expect(rows).toHaveCount(6);
+  await page.getByRole("combobox", { name: "Protocol", exact: true }).selectOption("");
+  await expect(rows).toHaveCount(10);
   await page.getByRole("combobox", { name: "Key type", exact: true }).selectOption("EC");
   await expect(rows).toHaveCount(3);
   await page.getByRole("combobox", { name: "Key type", exact: true }).selectOption("");
@@ -264,26 +294,180 @@ test("K31 Certificates lists each certificate once, filters by expiry, key, and 
   expect(readFileSync(path, "utf8")).toMatch(/^-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]+-----END CERTIFICATE-----\n$/);
 });
 
-test("K32 a device's page has a Cryptography card with the ports the crypto scan found on it", async ({ page }) => {
+test("K32 a device's page has a Cryptography card with the ports the crypto scan found on it and what discovery knows", async ({ page }) => {
   const core1 = (await api(page.request).get("/devices?search=core1")).body.items[0];
   await page.goto(`/devices/${core1.id}`);
-  const card = page.locator("section.card", { has: page.getByRole("heading", { name: "Cryptography (2)" }) });
-  await expect(card).toContainText("1 speaks TLS");
+  const card = page.locator("section.card", { has: page.getByRole("heading", { name: "Cryptography (3)" }) });
+  await expect(card).toContainText("1 speaks TLS, 1 SSH");
   const rows = card.locator("tbody tr");
   await expect(rows).toHaveCount(2);
   await expect(rows.filter({ hasText: "443" })).toContainText("TLS 1.3");
   await expect(rows.filter({ hasText: "443" })).toContainText("core1.example.com");
-  await expect(rows.filter({ hasText: "SSH" })).toContainText("Not TLS");
+  await expect(rows.filter({ hasText: "OpenSSH_9.6" })).toContainText("Ed25519");
+  // Discovery read core1 over SNMP v2c: the community travels in clear text.
+  const known = card.locator(".crypto-known-list li");
+  await expect(known).toHaveCount(1);
+  await expect(known.first()).toContainText("SNMP v2c");
+  await expect(known.first().locator(".pill")).toHaveText("Unprotected");
+  await expect(known.first().locator(".pill")).toHaveClass(/pill-bad/);
   await card.getByRole("link", { name: "Open in Crypto inventory" }).click();
   await expect(page).toHaveURL(new RegExp(`/crypto\\?deviceId=${core1.id}$`));
   await expect(page.locator("main .crypto-table tbody tr")).toHaveCount(2);
   await expect(page.locator(".crypto-filter-note")).toHaveText("Showing only endpoints of one device.");
 
-  // A device no crypto scan reached has no such card.
+  // A device no crypto scan reached shows only what discovery knows.
   const dist2 = (await api(page.request).get("/devices?search=dist2")).body.items[0];
   await page.goto(`/devices/${dist2.id}`);
   await expect(page.locator("main h1")).toContainText("dist2");
-  await expect(page.getByRole("heading", { name: /^Cryptography/ })).toHaveCount(0);
+  const dist2Card = page.locator("section.card", { has: page.getByRole("heading", { name: "Cryptography (1)" }) });
+  await expect(dist2Card.getByRole("heading", { name: "From discovery" })).toBeVisible();
+  await expect(dist2Card.getByRole("heading", { name: "From crypto scans" })).toHaveCount(0);
+  await expect(dist2Card.locator("table")).toHaveCount(0);
+  await dist2Card.getByRole("link", { name: "Open in Crypto inventory" }).click();
+  await expect(page).toHaveURL(new RegExp(`/crypto\\?deviceId=${dist2.id}&tab=known$`));
+  await expect(page.getByRole("tab", { name: "From discovery" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("main .crypto-table tbody tr")).toHaveCount(1);
+});
+
+test("K34 the SSH tab lists each SSH server's software, key exchange, legacy algorithms, and host keys, filters them, and the overview's SSH cards open them", async ({ page }) => {
+  await page.goto("/crypto");
+  const stats = page.getByRole("group", { name: "SSH" });
+  const card = (label: string) => stats.getByRole("button", { name: new RegExp(`^${label}: `) });
+  await expect(card("SSH endpoints")).toContainText("4SSH endpointsof 10 open ports");
+  await expect(card("Post-quantum key exchange")).toContainText("1Post-quantum key exchange25% of SSH endpoints");
+  await expect(card("Offer legacy algorithms")).toContainText("1");
+  await expect(card("Offer legacy algorithms")).toHaveClass(/tone-bad/);
+  await expect(card("Host keys")).toContainText("3");
+  await expect(page.getByRole("tab", { name: /SSH/ })).toContainText("4");
+
+  await card("SSH endpoints").click();
+  await expect(page).toHaveURL(/tab=ssh/);
+  await expect(page.getByRole("tab", { name: /SSH/ })).toHaveAttribute("aria-selected", "true");
+  const rows = page.locator("main .crypto-table tbody tr");
+  await expect(rows).toHaveCount(4);
+  for (const width of [1280, 1100]) {
+    await page.setViewportSize({ width, height: 800 });
+    const fits = await page.locator("main .table-wrap").evaluate((wrap) => wrap.scrollWidth <= wrap.clientWidth + 1);
+    expect(fits, `the SSH table is no wider than its card at ${width} px`).toBe(true);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const row = (address: string) => rows.filter({ hasText: `${address}:22` });
+  await expect(row("192.0.2.1")).toContainText("OpenSSH_9.6");
+  await expect(row("192.0.2.1")).toContainText("Classical only");
+  await expect(row("192.0.2.1").locator(".crypto-host-keys li")).toHaveCount(2);
+  await expect(row("192.0.2.1").locator(".crypto-host-keys li").first()).toContainText(/ECDSA P-384\s*SHA256:/);
+  await expect(row("192.0.2.11")).toContainText("Cisco-1.25");
+  await expect(row("192.0.2.11").locator(".pill-bad")).toHaveText("7 legacy");
+  await expect(row("192.0.2.11").locator(".crypto-host-keys .text-bad")).toHaveText("RSA 1024");
+  await expect(row("192.0.2.254").locator(".pill-pq")).toContainText("Post-quantum");
+  await expect(row("192.0.2.254")).toContainText("Not read");
+  await expect(row("192.0.2.250")).toContainText("SSH, but its KEXINIT is malformed: the message ends early.");
+
+  await card("Post-quantum key exchange").click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("OpenSSH_10.0");
+  await card("Offer legacy algorithms").click();
+  await expect(rows).toHaveCount(1);
+  await expect(page.getByRole("combobox", { name: "Legacy algorithms", exact: true })).toHaveValue("true");
+  await expect(rows.first()).toContainText("192.0.2.11:22");
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(rows).toHaveCount(4);
+  await page.getByRole("combobox", { name: "Key exchange", exact: true }).selectOption("false");
+  await expect(rows).toHaveCount(2);
+  await page.getByRole("combobox", { name: "Key exchange", exact: true }).selectOption("");
+  await page.getByRole("combobox", { name: "Host key type", exact: true }).selectOption("ssh-ed25519");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("192.0.2.1:22");
+  await page.getByRole("combobox", { name: "Host key type", exact: true }).selectOption("");
+  await page.getByLabel("Search SSH endpoints").fill("dropbear");
+  await page.getByLabel("Search SSH endpoints").press("Enter");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("ups1.example.com");
+  // A bookmark can ask for one algorithm.
+  await page.goto("/crypto?tab=ssh&algorithm=3des-cbc");
+  await expect(rows).toHaveCount(1);
+  await expect(page.locator(".crypto-filter-note")).toHaveText("Showing only SSH endpoints that offer 3des-cbc.");
+});
+
+test("K35 an SSH server's details list every algorithm, mark post-quantum and legacy ones, and show its host keys against the key discovery pinned", async ({ page }) => {
+  const client = api(page.request);
+  await page.goto("/crypto?tab=ssh");
+  const rows = page.locator("main .crypto-table tbody tr");
+  await rows.filter({ hasText: "192.0.2.11:22" }).getByRole("button", { name: "Details of 192.0.2.11:22" }).click();
+  const legacy = page.getByRole("dialog", { name: "192.0.2.11:22 · SSH" });
+  await expect(legacy.locator("dd .pill-accent")).toHaveText("SSH");
+  // SNI is a TLS name: an SSH server's details do not show one.
+  await expect(legacy.locator("dt", { hasText: "SNI name" })).toHaveCount(0);
+  await expect(legacy).toContainText("SSH-2.0-Cisco-1.25");
+  await expect(legacy).toContainText("SSH-2.0-NerdPoll_crypto");
+  for (const name of ["diffie-hellman-group1-sha1", "3des-cbc", "aes128-cbc", "hmac-md5", "ssh-rsa"]) {
+    await expect(legacy.locator(".crypto-algorithm.pill-bad", { hasText: new RegExp(`^${name}`) }).first()).toBeVisible();
+  }
+  await expect(legacy.locator(".crypto-algorithm", { hasText: /^aes128-ctr$/ })).not.toHaveClass(/pill-bad/);
+  await expect(legacy.locator(".banner-warn")).toContainText("Offers 7 algorithms past their time");
+  await expect(legacy).toContainText("No post-quantum key exchange");
+  await expect(legacy.locator(".crypto-chain-item")).toHaveCount(1);
+  await expect(legacy.locator(".crypto-chain-item strong.text-bad")).toHaveText("RSA 1024");
+  await legacy.getByRole("button", { name: "Close" }).click();
+
+  await rows.filter({ hasText: "192.0.2.254:22" }).getByRole("button", { name: "Details of 192.0.2.254:22" }).click();
+  const pq = page.getByRole("dialog", { name: "192.0.2.254:22 · SSH" });
+  await expect(pq.locator(".crypto-algorithm.pill-pq")).toHaveCount(3);
+  await expect(pq.locator(".crypto-algorithm.pill-pq").first()).toContainText("PQmlkem768x25519-sha256");
+  // The strict key exchange marker is not an algorithm, so it is not listed.
+  await expect(pq.locator(".crypto-algorithm", { hasText: "kex-strict" })).toHaveCount(0);
+  await expect(pq.locator(".crypto-notes")).toHaveText("ssh-ed25519 not read: No key exchange in common with NerdPoll's SSH client.");
+  await pq.getByRole("button", { name: "Close" }).click();
+
+  // edge1 signs in over SSH for discovery, which pinned its host key. The key its SSH server presents now is another one.
+  const edgeNetwork = await ensureEdge(client);
+  const edgeNetworkBody = ((await client.get("/networks")).body.items as { id: number }[]).find((item) => item.id === edgeNetwork)!;
+  expect((await client.put(`/networks/${edgeNetwork}`, { ...pick(edgeNetworkBody), cryptoAllowed: true })).status).toBe(200);
+  const edgeScan = await client.post(`/networks/${edgeNetwork}/crypto-scan`, { scope: "devices" });
+  expect(edgeScan.status).toBe(202);
+  expect((await finished(client, edgeScan.body.scan.id)).status).toBe("completed");
+  await page.goto("/crypto?tab=ssh&q=203.0.113.10");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("OpenSSH_9.8");
+  await expect(rows.first().locator(".crypto-pin")).toHaveCount(0);
+  await rows.first().getByRole("button", { name: "Details of 203.0.113.10:22" }).click();
+  const changed = page.getByRole("dialog", { name: "203.0.113.10:22 · SSH" });
+  await expect(changed.locator("p.text-warn")).toHaveText(
+    `Discovery pinned ${EDGE_KEY}, which this scan did not see. If the key changed on purpose, forget it on the device's page.`,
+  );
+  await expect(changed.locator(".crypto-chain-item")).toHaveCount(1);
+  await expect(changed.locator(".crypto-chain-item")).not.toContainText("Pinned by discovery");
+  await changed.getByRole("button", { name: "Close" }).click();
+});
+
+test("K36 From discovery lists the SNMP, pinned SSH keys, and VPN crypto NerdPoll already knows, rated, with no secret", async ({ page }) => {
+  await page.goto("/crypto?tab=known");
+  await expect(page.getByRole("tab", { name: "From discovery" })).toHaveAttribute("aria-selected", "true");
+  const rows = page.locator("main .crypto-table tbody tr");
+  await expect(rows.first()).toBeVisible();
+  // core1 answered SNMP v2c and signs in to nothing; edge1's pinned key is not the one its server presents now (K35).
+  const core = rows.filter({ hasText: "core1.example.com" });
+  await expect(core).toHaveCount(1);
+  await expect(core.locator(".pill")).toHaveText("Unprotected");
+  await expect(core).toContainText("Community string, sent in clear text; no encryption");
+  const edge = rows.filter({ hasText: "edge1" }).filter({ hasText: "SSH host key" });
+  await expect(edge).toContainText(EDGE_KEY);
+  await expect(edge).toContainText("the last crypto scan saw other keys");
+  await expect(edge.locator(".pill")).toHaveText("Weak");
+  await expect(edge.locator(".pill")).toHaveClass(/pill-warn/);
+  await page.getByRole("combobox", { name: "Kind", exact: true }).selectOption("sshHostKey");
+  await expect(rows.filter({ hasText: "SNMP" })).toHaveCount(0);
+  await expect(rows.filter({ hasText: "SSH host key" }).first()).toBeVisible();
+  for (const width of [1280, 1100]) {
+    await page.setViewportSize({ width, height: 800 });
+    const fits = await page.locator("main .table-wrap").evaluate((wrap) => wrap.scrollWidth <= wrap.clientWidth + 1);
+    expect(fits, `the From discovery table is no wider than its card at ${width} px`).toBe(true);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  // Never a community or passphrase, here or in the answer.
+  const body = await page.locator("main").innerText();
+  const answer = JSON.stringify((await api(page.request).get("/crypto/known")).body);
+  for (const text of [body, answer]) expect(text).not.toMatch(/placeholder-(community|auth|priv)/i);
 });
 
 test("K33 an administrator cancels a crypto scan and keeps what it found; revoking cancels one too; a viewer reads but cannot start or cancel", async ({ page, browser }) => {

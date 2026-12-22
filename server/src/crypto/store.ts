@@ -1,5 +1,6 @@
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
+import { softwareOf, type SshAlgorithms, type SshHostKeyFound } from "./ssh.js";
 import type { CertificateFacts, TlsGroupFound, TlsSuiteFound } from "./tls.js";
 
 export type CryptoScanStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
@@ -18,6 +19,7 @@ export type CryptoScanRow = {
   connections: number;
   open_ports: number;
   tls_endpoints: number;
+  ssh_endpoints: number;
   certificates: number;
   error: string;
   log: string;
@@ -40,6 +42,7 @@ export type PublicCryptoScan = {
   connections: number;
   openPorts: number;
   tlsEndpoints: number;
+  sshEndpoints: number;
   certificates: number;
   error: string;
   createdAt: string;
@@ -66,9 +69,33 @@ type EndpointRow = {
   name_matches: number;
   handshakes: number;
   incomplete: number;
+  ssh: number;
+  ssh_banner: string;
+  ssh_algorithms: string;
+  ssh_legacy: string;
+  ssh_post_quantum: number;
+  ssh_host_key_notes: string;
   last_scan_id: number | null;
   first_seen_at: string;
   last_seen_at: string;
+};
+
+type EndpointJoinRow = EndpointRow & { network_name: string | null; device_id: number | null; device_name: string | null; device_host_key: string | null };
+
+type HostKeyRow = { id: number; fingerprint: string; type: string; bits: number | null; curve: string; algorithm: string; first_seen_at: string; last_seen_at: string };
+
+export type PublicHostKey = {
+  id: number;
+  fingerprint: string;
+  type: string;
+  bits: number | null;
+  curve: string;
+  /** The host key algorithm NerdPoll asked for to read it. */
+  algorithm: string;
+  /** The device at this address pinned this key when discovery signed in over SSH. */
+  pinned: boolean;
+  firstSeenAt: string;
+  lastSeenAt: string;
 };
 
 type CertificateRow = {
@@ -140,6 +167,22 @@ export type PublicCryptoEndpoint = {
   incomplete: boolean;
   /** The server's own certificate, if it sent one. */
   certificate: PublicCertificate | null;
+  /** The port answered as SSH. */
+  ssh: boolean;
+  /** The server's identification line, and the software in it. */
+  sshBanner: string;
+  sshSoftware: string;
+  /** What its KEXINIT offers; null when it could not be read. */
+  sshAlgorithms: SshAlgorithms | null;
+  /** The offered algorithms that are past their time. */
+  sshLegacy: string[];
+  /** It offers a post-quantum key exchange. */
+  sshPostQuantum: boolean;
+  hostKeys: PublicHostKey[];
+  /** Host key types offered whose key could not be read, and why. */
+  hostKeyNotes: { family: string; detail: string }[];
+  /** The host key discovery pinned for the device at this address, when it signed in over SSH; whether the scan saw it. */
+  pinnedHostKey: { fingerprint: string; seen: boolean } | null;
   lastScanId: number | null;
   firstSeenAt: string;
   lastSeenAt: string;
@@ -163,7 +206,17 @@ export type EndpointFilter = {
   postQuantum?: boolean;
   /** TLS endpoints whose chain verifies (true), or that completed a handshake whose chain does not (false). */
   trusted?: boolean;
-  /** Free text: address, service, name, or certificate subject. */
+  /** Only SSH endpoints (true), or only those that are not (false). */
+  ssh?: boolean;
+  /** SSH endpoints that offer a post-quantum key exchange (true), or that offer none (false). */
+  sshPostQuantum?: boolean;
+  /** SSH endpoints that offer an algorithm past its time (true), or none (false). */
+  sshLegacy?: boolean;
+  /** SSH endpoints that offer this algorithm, in any of their lists. */
+  algorithm?: string;
+  /** SSH endpoints with a host key of this type. */
+  hostKeyType?: string;
+  /** Free text: address, service, name, certificate subject, or SSH software. */
   q?: string;
 };
 
@@ -182,6 +235,13 @@ export type CryptoSummary = {
   /** Endpoints that accept a post-quantum key exchange group. */
   postQuantum: number;
   tls13: number;
+  sshEndpoints: number;
+  /** SSH endpoints that offer a post-quantum key exchange. */
+  sshPostQuantum: number;
+  /** SSH endpoints that offer an algorithm past its time. */
+  sshLegacy: number;
+  /** Distinct SSH host keys. */
+  hostKeys: number;
   lastScan: PublicCryptoScan | null;
 };
 
@@ -205,6 +265,14 @@ export type EndpointRecord = {
   handshakes: number;
   incomplete: boolean;
   chain: CertificateFacts[];
+  ssh?: {
+    banner: string;
+    algorithms: SshAlgorithms | null;
+    legacy: string[];
+    postQuantum: boolean;
+    hostKeys: SshHostKeyFound[];
+    hostKeyNotes: { family: string; detail: string }[];
+  };
 };
 
 const MAX_LOG = 64 * 1024;
@@ -261,6 +329,7 @@ export class CryptoStore {
       connections: row.connections,
       openPorts: row.open_ports,
       tlsEndpoints: row.tls_endpoints,
+      sshEndpoints: row.ssh_endpoints,
       certificates: row.certificates,
       error: row.error,
       createdAt: row.created_at,
@@ -290,10 +359,10 @@ export class CryptoStore {
     ]);
   }
 
-  progress(id: number, fields: { hostsDone: number; connections: number; openPorts: number; tlsEndpoints: number; certificates: number }): void {
+  progress(id: number, fields: { hostsDone: number; connections: number; openPorts: number; tlsEndpoints: number; sshEndpoints: number; certificates: number }): void {
     this.db.run(
-      "UPDATE crypto_scans SET hosts_done = ?, connections = ?, open_ports = ?, tls_endpoints = ?, certificates = ? WHERE id = ?",
-      [fields.hostsDone, fields.connections, fields.openPorts, fields.tlsEndpoints, fields.certificates, id],
+      "UPDATE crypto_scans SET hosts_done = ?, connections = ?, open_ports = ?, tls_endpoints = ?, ssh_endpoints = ?, certificates = ? WHERE id = ?",
+      [fields.hostsDone, fields.connections, fields.openPorts, fields.tlsEndpoints, fields.sshEndpoints, fields.certificates, id],
     );
   }
 
@@ -363,6 +432,23 @@ export class CryptoStore {
     ).lastInsertRowid;
   }
 
+  /** Store an SSH host key once by fingerprint; returns its id. */
+  private hostKeyId(key: SshHostKeyFound, seenAt: string): number {
+    const existing = this.db.get<{ id: number }>("SELECT id FROM crypto_host_keys WHERE fingerprint = ?", [key.fingerprint]);
+    if (existing) {
+      this.db.run("UPDATE crypto_host_keys SET last_seen_at = ? WHERE id = ?", [seenAt, existing.id]);
+      return existing.id;
+    }
+    return this.db.run("INSERT INTO crypto_host_keys (fingerprint, type, bits, curve, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)", [
+      key.fingerprint,
+      key.type,
+      key.bits,
+      key.curve,
+      seenAt,
+      seenAt,
+    ]).lastInsertRowid;
+  }
+
   /** Record what a scan found at one address and port, replacing what an earlier scan found there. */
   recordEndpoint(record: EndpointRecord): number {
     const seenAt = nowIso();
@@ -382,6 +468,12 @@ export class CryptoStore {
         record.nameMatches ? 1 : 0,
         record.handshakes,
         record.incomplete ? 1 : 0,
+        record.ssh ? 1 : 0,
+        record.ssh?.banner ?? "",
+        JSON.stringify(record.ssh?.algorithms ?? {}),
+        JSON.stringify(record.ssh?.legacy ?? []),
+        record.ssh?.postQuantum ? 1 : 0,
+        JSON.stringify(record.ssh?.hostKeyNotes ?? []),
         record.scanId,
         seenAt,
       ];
@@ -395,16 +487,19 @@ export class CryptoStore {
         id = existing.id;
         this.db.run(
           `UPDATE crypto_endpoints SET service = ?, servername = ?, tls = ?, note = ?, tls_versions = ?, suites = ?, groups = ?, alpn = ?,
-             negotiated = ?, trusted = ?, trust_error = ?, name_matches = ?, handshakes = ?, incomplete = ?, last_scan_id = ?, last_seen_at = ?
+             negotiated = ?, trusted = ?, trust_error = ?, name_matches = ?, handshakes = ?, incomplete = ?, ssh = ?, ssh_banner = ?,
+             ssh_algorithms = ?, ssh_legacy = ?, ssh_post_quantum = ?, ssh_host_key_notes = ?, last_scan_id = ?, last_seen_at = ?
            WHERE id = ?`,
           [...values, id],
         );
         this.db.run("DELETE FROM crypto_endpoint_certificates WHERE endpoint_id = ?", [id]);
+        this.db.run("DELETE FROM crypto_endpoint_host_keys WHERE endpoint_id = ?", [id]);
       } else {
         id = this.db.run(
           `INSERT INTO crypto_endpoints (service, servername, tls, note, tls_versions, suites, groups, alpn, negotiated, trusted, trust_error,
-             name_matches, handshakes, incomplete, last_scan_id, last_seen_at, network_id, address, port, first_seen_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             name_matches, handshakes, incomplete, ssh, ssh_banner, ssh_algorithms, ssh_legacy, ssh_post_quantum, ssh_host_key_notes,
+             last_scan_id, last_seen_at, network_id, address, port, first_seen_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [...values, record.networkId, record.address, record.port, seenAt],
         ).lastInsertRowid;
       }
@@ -415,6 +510,13 @@ export class CryptoStore {
           this.certificateId(facts, seenAt),
         ]);
       });
+      for (const key of record.ssh?.hostKeys ?? []) {
+        this.db.run("INSERT OR IGNORE INTO crypto_endpoint_host_keys (endpoint_id, host_key_id, algorithm) VALUES (?, ?, ?)", [
+          id,
+          this.hostKeyId(key, seenAt),
+          key.algorithm,
+        ]);
+      }
       return id;
     });
   }
@@ -428,8 +530,9 @@ export class CryptoStore {
     ]).changes;
   }
 
-  /** Certificates no endpoint sends any more. */
+  /** Certificates no endpoint sends any more, and host keys no endpoint presents any more. */
   pruneCertificates(): number {
+    this.db.run("DELETE FROM crypto_host_keys WHERE id NOT IN (SELECT host_key_id FROM crypto_endpoint_host_keys)");
     return this.db.run("DELETE FROM crypto_certificates WHERE id NOT IN (SELECT certificate_id FROM crypto_endpoint_certificates)").changes;
   }
 
@@ -470,13 +573,35 @@ export class CryptoStore {
     };
   }
 
-  private endpointToPublic(row: EndpointRow & { network_name: string | null; device_id: number | null; device_name: string | null }): PublicCryptoEndpoint {
+  private endpointToPublic(row: EndpointJoinRow): PublicCryptoEndpoint {
     const leaf = this.db.get<CertificateRow>(
       `SELECT c.* FROM crypto_endpoint_certificates ec JOIN crypto_certificates c ON c.id = ec.certificate_id
         WHERE ec.endpoint_id = ? AND ec.position = 0`,
       [row.id],
     );
     const negotiated = json<{ version?: string; suite?: string; group?: string }>(row.negotiated, {});
+    const pinned = row.device_host_key ?? "";
+    const hostKeys =
+      row.ssh === 1
+        ? this.db
+            .all<HostKeyRow>(
+              `SELECT k.*, ek.algorithm FROM crypto_endpoint_host_keys ek JOIN crypto_host_keys k ON k.id = ek.host_key_id
+                WHERE ek.endpoint_id = ? ORDER BY k.type, k.fingerprint`,
+              [row.id],
+            )
+            .map((key) => ({
+              id: key.id,
+              fingerprint: key.fingerprint,
+              type: key.type,
+              bits: key.bits,
+              curve: key.curve,
+              algorithm: key.algorithm,
+              pinned: pinned !== "" && pinned === key.fingerprint,
+              firstSeenAt: key.first_seen_at,
+              lastSeenAt: key.last_seen_at,
+            }))
+        : [];
+    const algorithms = json<Partial<SshAlgorithms>>(row.ssh_algorithms, {});
     return {
       id: row.id,
       networkId: row.network_id,
@@ -499,6 +624,17 @@ export class CryptoStore {
       handshakes: row.handshakes,
       incomplete: row.incomplete === 1,
       certificate: leaf ? this.certificateToPublic(leaf) : null,
+      ssh: row.ssh === 1,
+      sshBanner: row.ssh_banner,
+      sshSoftware: row.ssh_banner ? softwareOf(row.ssh_banner) : "",
+      sshAlgorithms: algorithms.kex
+        ? { kex: algorithms.kex, hostKey: algorithms.hostKey ?? [], ciphers: algorithms.ciphers ?? [], macs: algorithms.macs ?? [], compression: algorithms.compression ?? [] }
+        : null,
+      sshLegacy: json<string[]>(row.ssh_legacy, []),
+      sshPostQuantum: row.ssh_post_quantum === 1,
+      hostKeys,
+      hostKeyNotes: json<{ family: string; detail: string }[]>(row.ssh_host_key_notes, []),
+      pinnedHostKey: row.ssh === 1 && pinned ? { fingerprint: pinned, seen: hostKeys.some((key) => key.pinned) } : null,
       lastScanId: row.last_scan_id,
       firstSeenAt: row.first_seen_at,
       lastSeenAt: row.last_seen_at,
@@ -506,7 +642,7 @@ export class CryptoStore {
   }
 
   private static ENDPOINT_SELECT = `SELECT e.*, n.name AS network_name, d.id AS device_id,
-      COALESCE(NULLIF(d.sys_name, ''), NULLIF(d.hostname, ''), d.management_ip) AS device_name
+      COALESCE(NULLIF(d.sys_name, ''), NULLIF(d.hostname, ''), d.management_ip) AS device_name, d.ssh_host_key AS device_host_key
     FROM crypto_endpoints e
     LEFT JOIN networks n ON n.id = e.network_id
     LEFT JOIN devices d ON d.management_ip = e.address
@@ -562,23 +698,45 @@ export class CryptoStore {
       where.push("c.not_after >= ?");
       params.push(filter.expiresAfter);
     }
+    if (filter.ssh !== undefined) {
+      where.push("e.ssh = ?");
+      params.push(filter.ssh ? 1 : 0);
+    }
+    if (filter.sshPostQuantum !== undefined) {
+      where.push(filter.sshPostQuantum ? "e.ssh = 1 AND e.ssh_post_quantum = 1" : "e.ssh = 1 AND e.ssh_algorithms <> '{}' AND e.ssh_post_quantum = 0");
+    }
+    if (filter.sshLegacy !== undefined) {
+      where.push(filter.sshLegacy ? "e.ssh = 1 AND e.ssh_legacy <> '[]'" : "e.ssh = 1 AND e.ssh_algorithms <> '{}' AND e.ssh_legacy = '[]'");
+    }
+    if (filter.algorithm) {
+      where.push(
+        `e.ssh = 1 AND EXISTS (SELECT 1 FROM json_each(e.ssh_algorithms) list, json_each(list.value) name WHERE name.value = ?)`,
+      );
+      params.push(filter.algorithm);
+    }
+    if (filter.hostKeyType) {
+      where.push("EXISTS (SELECT 1 FROM crypto_endpoint_host_keys ek JOIN crypto_host_keys k ON k.id = ek.host_key_id WHERE ek.endpoint_id = e.id AND k.type = ?)");
+      params.push(filter.hostKeyType);
+    }
     if (filter.q) {
-      where.push("(e.address LIKE ? ESCAPE '\\' OR e.service LIKE ? ESCAPE '\\' OR e.servername LIKE ? ESCAPE '\\' OR c.subject LIKE ? ESCAPE '\\' OR d.sys_name LIKE ? ESCAPE '\\')");
+      where.push(
+        "(e.address LIKE ? ESCAPE '\\' OR e.service LIKE ? ESCAPE '\\' OR e.servername LIKE ? ESCAPE '\\' OR c.subject LIKE ? ESCAPE '\\' OR d.sys_name LIKE ? ESCAPE '\\' OR e.ssh_banner LIKE ? ESCAPE '\\')",
+      );
       const pattern = like(filter.q);
-      params.push(pattern, pattern, pattern, pattern, pattern);
+      params.push(pattern, pattern, pattern, pattern, pattern, pattern);
     }
     const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
     const total =
       this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM (${CryptoStore.ENDPOINT_SELECT} ${clause})`, params)?.n ?? 0;
-    const rows = this.db.all<EndpointRow & { network_name: string | null; device_id: number | null; device_name: string | null }>(
-      `${CryptoStore.ENDPOINT_SELECT} ${clause} ORDER BY e.tls DESC, e.address, e.port LIMIT ? OFFSET ?`,
+    const rows = this.db.all<EndpointJoinRow>(
+      `${CryptoStore.ENDPOINT_SELECT} ${clause} ORDER BY e.tls DESC, e.ssh DESC, e.address, e.port LIMIT ? OFFSET ?`,
       [...params, limit, offset],
     );
     return { items: rows.map((row) => this.endpointToPublic(row)), total };
   }
 
   endpoint(id: number): (PublicCryptoEndpoint & { chain: PublicCertificate[] }) | undefined {
-    const row = this.db.get<EndpointRow & { network_name: string | null; device_id: number | null; device_name: string | null }>(
+    const row = this.db.get<EndpointJoinRow>(
       `${CryptoStore.ENDPOINT_SELECT} WHERE e.id = ?`,
       [id],
     );
@@ -642,15 +800,23 @@ export class CryptoStore {
     const scope = networkId ? "WHERE e.network_id = ?" : "";
     const params = networkId ? [networkId] : [];
     const counts =
-      this.db.get<{ endpoints: number; tls: number; legacy: number; pq: number; tls13: number; untrusted: number }>(
+      this.db.get<{ endpoints: number; tls: number; legacy: number; pq: number; tls13: number; untrusted: number; ssh: number; sshPq: number; sshLegacy: number }>(
         `SELECT COUNT(*) AS endpoints, COALESCE(SUM(e.tls), 0) AS tls,
             COALESCE(SUM(CASE WHEN e.tls = 1 AND EXISTS (SELECT 1 FROM json_each(e.tls_versions) WHERE value IN ('TLSv1', 'TLSv1.1')) THEN 1 ELSE 0 END), 0) AS legacy,
             COALESCE(SUM(CASE WHEN EXISTS (SELECT 1 FROM json_each(e.groups) WHERE json_extract(value, '$.postQuantum') = 1) THEN 1 ELSE 0 END), 0) AS pq,
             COALESCE(SUM(CASE WHEN EXISTS (SELECT 1 FROM json_each(e.tls_versions) WHERE value = 'TLSv1.3') THEN 1 ELSE 0 END), 0) AS tls13,
-            COALESCE(SUM(CASE WHEN e.tls = 1 AND e.negotiated <> '{}' AND e.trusted = 0 THEN 1 ELSE 0 END), 0) AS untrusted
+            COALESCE(SUM(CASE WHEN e.tls = 1 AND e.negotiated <> '{}' AND e.trusted = 0 THEN 1 ELSE 0 END), 0) AS untrusted,
+            COALESCE(SUM(e.ssh), 0) AS ssh,
+            COALESCE(SUM(CASE WHEN e.ssh = 1 AND e.ssh_post_quantum = 1 THEN 1 ELSE 0 END), 0) AS sshPq,
+            COALESCE(SUM(CASE WHEN e.ssh = 1 AND e.ssh_legacy <> '[]' THEN 1 ELSE 0 END), 0) AS sshLegacy
            FROM crypto_endpoints e ${scope}`,
         params,
-      ) ?? { endpoints: 0, tls: 0, legacy: 0, pq: 0, tls13: 0, untrusted: 0 };
+      ) ?? { endpoints: 0, tls: 0, legacy: 0, pq: 0, tls13: 0, untrusted: 0, ssh: 0, sshPq: 0, sshLegacy: 0 };
+    const hostKeys =
+      this.db.get<{ n: number }>(
+        `SELECT COUNT(DISTINCT ek.host_key_id) AS n FROM crypto_endpoint_host_keys ek JOIN crypto_endpoints e ON e.id = ek.endpoint_id ${scope}`,
+        params,
+      )?.n ?? 0;
     const certScope = networkId
       ? "WHERE c.id IN (SELECT ec.certificate_id FROM crypto_endpoint_certificates ec JOIN crypto_endpoints e ON e.id = ec.endpoint_id WHERE e.network_id = ?)"
       : "";
@@ -677,6 +843,10 @@ export class CryptoStore {
       legacyTls: counts.legacy,
       postQuantum: counts.pq,
       tls13: counts.tls13,
+      sshEndpoints: counts.ssh,
+      sshPostQuantum: counts.sshPq,
+      sshLegacy: counts.sshLegacy,
+      hostKeys,
       lastScan: last ? this.scanToPublic(last) : null,
     };
   }

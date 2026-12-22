@@ -1,13 +1,17 @@
-import { isIP } from "node:net";
+import { connect as netConnect, isIP } from "node:net";
+import ssh2 from "ssh2";
 import { rootCertificates, connect as tlsConnect, type PeerCertificate, type TLSSocket } from "node:tls";
 import { netTcpProbe, type TcpAnswer, type TcpProbe } from "../discovery/tcp.js";
+import { readHello, SSH_BANNER, SSH_IDENT, type SshAlgorithms } from "./ssh.js";
 
 /**
- * The crypto inventory's seam (#88): how a crypto scan talks to an address.
- * A plain TCP connect, and one TLS handshake with the options it is given.
- * Nothing else: no request is sent after the handshake, no certificate of
- * NerdPoll's is offered, and the connection closes as soon as the server has
- * answered. Tests and the lab use redirectCryptoProbe, which sends the
+ * The crypto inventory's seam (#88, #89): how a crypto scan talks to an
+ * address. A plain TCP connect; one TLS handshake with the options it is
+ * given; SSH's opening (identification lines and the server's KEXINIT); and
+ * an SSH key exchange far enough to see one host key. Nothing else: no
+ * request is sent after a TLS handshake, no certificate of NerdPoll's is
+ * offered, no SSH login is tried, and each connection closes as soon as the
+ * server has answered. Tests and the lab use redirectCryptoProbe, which sends the
  * documentation addresses they scan to TLS servers of their own on 127.0.0.1.
  */
 export type TlsVersion = "TLSv1.3" | "TLSv1.2" | "TLSv1.1" | "TLSv1";
@@ -45,9 +49,19 @@ export type TlsFailure = { ok: false; reason: "alert" | "notTls" | "timeout" | "
 
 export type TlsOutcome = TlsSuccess | TlsFailure;
 
+/** What an SSH server sent first. malformed: it is SSH, but what it sent cannot be read; banner says what it called itself. */
+export type SshHelloOutcome =
+  | { ok: true; banner: string; algorithms: SshAlgorithms }
+  | { ok: false; reason: "notSsh" | "malformed" | "timeout" | "closed" | "refused"; detail: string; banner: string };
+
+/** One host key, as the server sent it during a key exchange limited to the given host key algorithms. */
+export type SshHostKeyOutcome = { ok: true; key: Buffer } | { ok: false; detail: string };
+
 export type CryptoProbe = {
   tcp: TcpProbe;
   tls(address: string, port: number, attempt: TlsAttempt, timeoutMs: number): Promise<TlsOutcome>;
+  sshHello(address: string, port: number, timeoutMs: number): Promise<SshHelloOutcome>;
+  sshHostKey(address: string, port: number, algorithms: string[], timeoutMs: number): Promise<SshHostKeyOutcome>;
 };
 
 /** A ciphers string that also offers what OpenSSL leaves out by default, so a weak server is seen as it is. */
@@ -136,9 +150,122 @@ export function netTlsAttempt(host: string, port: number, attempt: TlsAttempt, t
   });
 }
 
+/**
+ * SSH's opening, by hand: connect, send NerdPoll's identification line, and
+ * read the server's lines and its first packet. Then close. NerdPoll sends
+ * no KEXINIT of its own, so no key exchange starts.
+ */
+export function netSshHello(host: string, port: number, timeoutMs: number): Promise<SshHelloOutcome> {
+  return new Promise((resolve) => {
+    let settled = false;
+    let received = Buffer.alloc(0);
+    let banner = "";
+    const finish = (outcome: SshHelloOutcome) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(outcome);
+    };
+    const socket = netConnect({ host, port });
+    const timer = setTimeout(
+      () => finish({ ok: false, reason: banner ? "malformed" : "timeout", detail: banner ? "it sent no KEXINIT in time" : "No answer", banner }),
+      timeoutMs,
+    );
+    socket.once("connect", () => socket.write(`${SSH_BANNER}\r\n`));
+    socket.on("data", (chunk: Buffer) => {
+      received = Buffer.concat([received, chunk]);
+      if (received.length > 64 * 1024) return finish({ ok: false, reason: "notSsh", detail: "Not SSH", banner });
+      const hello = readHello(received);
+      if (hello.state === "more") {
+        banner = /^SSH-[^\r\n]*/m.exec(received.toString("latin1"))?.[0] ?? banner;
+        return;
+      }
+      if (hello.state === "notSsh") return finish({ ok: false, reason: "notSsh", detail: "Not SSH", banner: "" });
+      if (hello.state === "malformed") return finish({ ok: false, reason: "malformed", detail: hello.detail, banner: hello.banner });
+      finish({ ok: true, banner: hello.banner, algorithms: hello.algorithms });
+    });
+    socket.once("error", (error: NodeJS.ErrnoException) =>
+      finish({ ok: false, reason: error.code === "ECONNREFUSED" ? "refused" : "closed", detail: error.code === "ECONNREFUSED" ? "Connection refused" : "Closed", banner }),
+    );
+    socket.once("close", () =>
+      finish(banner ? { ok: false, reason: "malformed", detail: "it closed the connection before its KEXINIT", banner } : { ok: false, reason: "closed", detail: "Closed", banner }),
+    );
+  });
+}
+
+/**
+ * One host key: an SSH key exchange that offers only the given host key
+ * algorithms, and every key exchange, cipher, and MAC NerdPoll's SSH client
+ * knows, so it works with old servers too. The key is taken where the
+ * client would check it, and refused there, so the connection closes before
+ * authentication: no user name or credential is ever sent.
+ */
+export function netSshHostKey(host: string, port: number, algorithms: string[], timeoutMs: number): Promise<SshHostKeyOutcome> {
+  return new Promise((resolve) => {
+    let settled = false;
+    let key: Buffer | null = null;
+    const client = new ssh2.Client();
+    const finish = (outcome: SshHostKeyOutcome) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      client.removeAllListeners();
+      client.on("error", () => undefined);
+      client.end();
+      client.destroy();
+      resolve(outcome);
+    };
+    const timer = setTimeout(() => finish(key ? { ok: true, key } : { ok: false, detail: "No answer in time" }), timeoutMs + 500);
+    client.on("error", (error: Error) => finish(key ? { ok: true, key } : { ok: false, detail: sshErrorText(error) }));
+    client.on("close", () => finish(key ? { ok: true, key } : { ok: false, detail: "The server closed the connection" }));
+    try {
+      client.connect({
+        host,
+        port,
+        // Never sent: the connection ends at the host key check, before authentication.
+        username: "nerdpoll-crypto",
+        ident: SSH_IDENT,
+        readyTimeout: timeoutMs,
+        tryKeyboard: false,
+        algorithms: {
+          kex: EVERY_ALGORITHM,
+          cipher: EVERY_ALGORITHM,
+          hmac: EVERY_ALGORITHM,
+          serverHostKey: algorithms as never,
+        },
+        hostVerifier: (presented: Buffer) => {
+          key = Buffer.from(presented);
+          return false;
+        },
+      });
+    } catch (error) {
+      finish({ ok: false, detail: sshErrorText(error) });
+    }
+  });
+}
+
+/** ssh2 appends each algorithm it supports that matches a RegExp; its type definitions do not say so. */
+const EVERY_ALGORITHM = { append: /./ } as never;
+
+/** An ssh2 error as a short reason, without addresses or paths. */
+function sshErrorText(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error);
+  if (/no matching key exchange/i.test(text)) return "No key exchange in common with NerdPoll's SSH client";
+  if (/no matching host key/i.test(text)) return "The server did not use this host key type";
+  if (/no matching (cipher|C->S cipher|S->C cipher)/i.test(text)) return "No cipher in common with NerdPoll's SSH client";
+  if (/no matching (MAC|C->S MAC|S->C MAC)/i.test(text)) return "No MAC in common with NerdPoll's SSH client";
+  if (/Unsupported algorithm/i.test(text)) return "NerdPoll's SSH client cannot use this host key type";
+  if (/Timed out/i.test(text)) return "No answer in time";
+  if (/ECONNREFUSED/.test(text)) return "Connection refused";
+  return "The key exchange failed";
+}
+
 export const netCryptoProbe: CryptoProbe = {
   tcp: netTcpProbe,
   tls: (address, port, attempt, timeoutMs) => netTlsAttempt(address, port, attempt, timeoutMs),
+  sshHello: netSshHello,
+  sshHostKey: netSshHostKey,
 };
 
 /**
@@ -159,6 +286,16 @@ export function redirectCryptoProbe(table: Record<string, Record<number, number>
       const target = local(address, port);
       if (target === undefined) return { ok: false, reason: "refused", detail: "Connection refused" };
       return netTlsAttempt("127.0.0.1", target, attempt, timeoutMs, extraCa);
+    },
+    sshHello: async (address, port, timeoutMs) => {
+      const target = local(address, port);
+      if (target === undefined) return { ok: false, reason: "refused", detail: "Connection refused", banner: "" };
+      return netSshHello("127.0.0.1", target, timeoutMs);
+    },
+    sshHostKey: async (address, port, algorithms, timeoutMs) => {
+      const target = local(address, port);
+      if (target === undefined) return { ok: false, detail: "Connection refused" };
+      return netSshHostKey("127.0.0.1", target, algorithms, timeoutMs);
     },
   };
 }

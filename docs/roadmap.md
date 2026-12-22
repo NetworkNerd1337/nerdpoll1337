@@ -34,6 +34,7 @@ Built and documented:
 - Azure subscriptions: VNets, subnets, route tables, VPN and ExpressRoute gateways and connections, ExpressRoute circuits, peering, Virtual WAN hubs, firewalls, load balancers, application gateways, Bastion, NAT gateways, private endpoints, and virtual machines, read with Azure Resource Graph and the Reader role.
 - GCP projects: VPC networks, subnets, peering, Cloud Routers and their BGP sessions, HA and Classic VPN, VLAN attachments, forwarding rules, and VM instances, read with the Compute Engine API and a read-only custom role.
 - A crypto inventory of the TLS each address offers: versions, cipher suites, key exchange groups with post-quantum ones marked, ALPN, and certificate chains, from crypto scans an administrator allows per network. See [Crypto inventory](crypto.md).
+- SSH in the crypto inventory: each SSH server's key exchange (post-quantum marked), host key, cipher, and MAC algorithms, the legacy ones among them, and its host keys checked against the key discovery pinned; and the crypto discovery already knows: SNMP protection, pinned SSH keys, and cloud VPN IKE versions. See [SSH](crypto.md#ssh).
 
 ## Next: the plans after the cloud collectors
 
@@ -85,7 +86,7 @@ Every output sends data only where an administrator set it up, and needs no new 
 Plan [#87](https://github.com/NetworkNerd1337/nerdpoll1337/issues/87): find the cryptography a network uses, so a team can retire what is weak and plan the move to post-quantum key exchange. Crypto scans are separate from discovery: an administrator allows them per network, confirming they are authorized to, and they are visible on the network by design, never evasive. They read only, store no secret, and need no new package. In order, each its own issue and pull request:
 
 1. **Crypto scans and the TLS inventory** (built, #88): 60 TCP ports per address, every TLS version, suite, key exchange group (post-quantum included), ALPN, and certificate chain, at a fixed rate an administrator sets, with the **Crypto inventory** page, a device's **Cryptography** card, and the API. See [Crypto inventory](crypto.md).
-2. **SSH algorithms and known crypto** (#89): each SSH server's key exchange, host key, cipher, and MAC algorithms, and its host keys, and the crypto NerdPoll already knows from discovery.
+2. **SSH algorithms and known crypto** (built, #89): each SSH server's key exchange, host key, cipher, and MAC algorithms, and its host keys, and the crypto NerdPoll already knows from discovery.
 3. **STARTTLS** (#90): TLS on SMTP, IMAP, POP3, LDAP, FTP, PostgreSQL, and RDP.
 4. **Findings and exports** (#91): graded findings and post-quantum readiness, a hand-written ClientHello for SSL 3.0 and legacy suites, a CycloneDX CBOM, CSV, webhooks, and metrics.
 5. **Port tiers and schedules** (#92): common, extended, and custom port sets, an estimate before a scan, and scheduled crypto scans.

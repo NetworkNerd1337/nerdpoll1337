@@ -3,20 +3,25 @@ import { get } from "../lib/api";
 import {
   expiryText,
   expiryTone,
+  hostKeyText,
+  hostKeyTone,
+  isPostQuantumKex,
   keyText,
   keyTone,
   pillClass,
   place,
   sanText,
   signatureText,
+  shortFingerprint,
   signatureTone,
+  sshKexSummary,
   trustOf,
   versionLabel,
   versionTone,
   TLS_VERSIONS,
 } from "../lib/crypto";
 import { dateTime } from "../lib/format";
-import type { CryptoCertificate, CryptoEndpoint, TlsGroup } from "../lib/types";
+import type { CryptoCertificate, CryptoEndpoint, SshHostKey, TlsGroup } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 import { Banner, Empty, Modal, When } from "./ui";
 
@@ -98,8 +103,207 @@ export function SuiteName({ name }: { name: string }) {
   );
 }
 
-/** What a modern client gets: version, suite, and group. */
+/** An SSH endpoint in a table cell: its software and whether its key exchange is post-quantum. */
+export function SshCell({ endpoint }: { endpoint: CryptoEndpoint }) {
+  const kex = sshKexSummary(endpoint);
+  return (
+    <div className="crypto-cert-cell">
+      <span className="small">
+        <span className="pill pill-accent crypto-proto">SSH</span> <span className="mono">{endpoint.sshSoftware || "(no name)"}</span>
+      </span>
+      {endpoint.sshAlgorithms ? (
+        <span className="chips tight">
+          <span className={kex.tone === "pq" ? "pill pill-pq" : "pill"}>
+            {kex.tone === "pq" ? <span className="pq-mark">PQ</span> : null}
+            {kex.label}
+          </span>
+          {endpoint.sshLegacy.length ? (
+            <span className="pill pill-bad" title={endpoint.sshLegacy.join(", ")}>
+              {endpoint.sshLegacy.length} legacy
+            </span>
+          ) : null}
+        </span>
+      ) : (
+        <span className="small text-warn">{endpoint.note || "Its algorithms could not be read."}</span>
+      )}
+    </div>
+  );
+}
+
+/** SSH host keys in a table cell: type and size, the start of each fingerprint, and which one discovery pinned. */
+export function HostKeysCell({ endpoint }: { endpoint: CryptoEndpoint }) {
+  if (endpoint.hostKeys.length === 0) {
+    return <span className="muted small">{endpoint.hostKeyNotes.length ? "Not read" : "—"}</span>;
+  }
+  return (
+    <ul className="crypto-host-keys">
+      {endpoint.hostKeys.map((key) => (
+        <li key={key.id}>
+          <span className={hostKeyTone(key) ? "text-bad" : undefined}>{hostKeyText(key)}</span>
+          {key.pinned ? (
+            <span className="pill pill-ok crypto-pin" title="Discovery pinned this key when it signed in over SSH">
+              Pinned
+            </span>
+          ) : null}
+          <span className="mono small muted crypto-fingerprint" title={key.fingerprint}>
+            {shortFingerprint(key.fingerprint)}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** SSH algorithm names as chips: post-quantum key exchange marked PQ, anything past its time marked in red. */
+export function SshAlgorithmChips({ names, legacy }: { names: string[]; legacy: string[] }) {
+  if (names.length === 0) return <span className="muted">None offered</span>;
+  return (
+    <div className="chips">
+      {names.map((name) => {
+        const pq = isPostQuantumKex(name);
+        const old = legacy.includes(name);
+        return (
+          <span
+            key={name}
+            className={`pill mono crypto-algorithm${pq ? " pill-pq" : old ? " pill-bad" : ""}`}
+            title={pq ? "Post-quantum hybrid key exchange" : old ? "Past its time: a client that asks for it gets it" : undefined}
+          >
+            {pq ? <span className="pq-mark">PQ</span> : null}
+            {name}
+            {old ? <span className="sr-only"> (legacy)</span> : null}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+function HostKeyBlock({ hostKey }: { hostKey: SshHostKey }) {
+  return (
+    <article className="crypto-chain-item">
+      <header>
+        <span className="crypto-chain-step" aria-hidden="true">
+          <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+            <circle cx="5" cy="8" r="3" />
+            <path d="M8 8h7M12.5 8v2.5M15 8v2" />
+          </svg>
+        </span>
+        <div>
+          <strong className={hostKeyTone(hostKey) ? "text-bad" : undefined}>{hostKeyText(hostKey)}</strong>
+          <div className="muted small">
+            <span className="mono">{hostKey.type}</span>, read with <span className="mono">{hostKey.algorithm}</span>
+          </div>
+        </div>
+        {hostKey.pinned ? (
+          <span className="pill pill-ok" title="Discovery pinned this key when it signed in over SSH">
+            Pinned by discovery
+          </span>
+        ) : null}
+      </header>
+      <dl className="facts">
+        <dt>SHA-256</dt>
+        <dd className="mono small crypto-fingerprint">{hostKey.fingerprint}</dd>
+        <dt>First seen</dt>
+        <dd>
+          <When at={hostKey.firstSeenAt} exact />
+        </dd>
+      </dl>
+    </article>
+  );
+}
+
+/** Everything a crypto scan read from an SSH server: its software, algorithm lists, and host keys. */
+function SshSections({ endpoint }: { endpoint: CryptoEndpoint }) {
+  const algorithms = endpoint.sshAlgorithms;
+  // The strict key exchange and extension markers are not key exchanges.
+  const kex = (algorithms?.kex ?? []).filter((name) => !/^(kex-strict-[cs]-v00@openssh\.com|ext-info-[cs])$/.test(name));
+  const pinned = endpoint.pinnedHostKey;
+  return (
+    <>
+      <section className="crypto-section">
+        <h3>SSH server</h3>
+        <dl className="facts">
+          <dt>Identification</dt>
+          <dd className="mono small">{endpoint.sshBanner || "—"}</dd>
+          <dt>Read as</dt>
+          <dd className="small">
+            <span className="mono">SSH-2.0-NerdPoll_crypto</span> <span className="muted">— no login is tried; each connection ends at the key exchange.</span>
+          </dd>
+          {endpoint.note ? (
+            <>
+              <dt>Note</dt>
+              <dd className="text-warn">{endpoint.note}</dd>
+            </>
+          ) : null}
+        </dl>
+      </section>
+      {algorithms ? (
+        <>
+          <section className="crypto-section">
+            <h3>Key exchange ({kex.length})</h3>
+            <SshAlgorithmChips names={kex} legacy={endpoint.sshLegacy} />
+            {!endpoint.sshPostQuantum ? (
+              <p className="muted small gap-top-small">No post-quantum key exchange: sessions recorded today could be decrypted by a future quantum computer. OpenSSH 9.0 and later offer one.</p>
+            ) : null}
+          </section>
+          <section className="crypto-section">
+            <h3>Host key algorithms ({algorithms.hostKey.length})</h3>
+            <SshAlgorithmChips names={algorithms.hostKey} legacy={endpoint.sshLegacy} />
+          </section>
+          <section className="crypto-section crypto-two">
+            <div>
+              <h3>Ciphers ({algorithms.ciphers.length})</h3>
+              <SshAlgorithmChips names={algorithms.ciphers} legacy={endpoint.sshLegacy} />
+            </div>
+            <div>
+              <h3>MACs ({algorithms.macs.length})</h3>
+              <SshAlgorithmChips names={algorithms.macs} legacy={endpoint.sshLegacy} />
+            </div>
+          </section>
+          {endpoint.sshLegacy.length ? (
+            <Banner kind="warn">
+              Offers {endpoint.sshLegacy.length} algorithm{endpoint.sshLegacy.length === 1 ? "" : "s"} past {endpoint.sshLegacy.length === 1 ? "its" : "their"} time:{" "}
+              <span className="mono">{endpoint.sshLegacy.join(", ")}</span>. A client that asks for one gets it; remove them from the server&apos;s configuration.
+            </Banner>
+          ) : null}
+        </>
+      ) : null}
+      <section className="crypto-section">
+        <h3>Host keys ({endpoint.hostKeys.length})</h3>
+        {pinned ? (
+          <p className={`small ${pinned.seen ? "text-ok" : endpoint.hostKeys.length ? "text-warn" : "muted"}`}>
+            {pinned.seen
+              ? "Discovery pinned one of these keys when it signed in over SSH: the server still presents it."
+              : endpoint.hostKeys.length
+                ? `Discovery pinned ${pinned.fingerprint}, which this scan did not see. If the key changed on purpose, forget it on the device's page.`
+                : `Discovery pinned ${pinned.fingerprint}; this scan could read no key to compare.`}
+          </p>
+        ) : null}
+        {endpoint.hostKeys.length ? (
+          <div className="crypto-chain">
+            {endpoint.hostKeys.map((hostKey) => (
+              <HostKeyBlock key={hostKey.id} hostKey={hostKey} />
+            ))}
+          </div>
+        ) : null}
+        {endpoint.hostKeyNotes.length ? (
+          <ul className="crypto-notes">
+            {endpoint.hostKeyNotes.map((note) => (
+              <li key={note.family}>
+                <span className="mono">{note.family}</span> not read: {note.detail}.
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {endpoint.hostKeys.length === 0 && endpoint.hostKeyNotes.length === 0 ? <p className="muted">No host key was read.</p> : null}
+      </section>
+    </>
+  );
+}
+
+/** What a modern client gets: version, suite, and group. An SSH port shows its software instead. */
 export function NegotiatedCell({ endpoint }: { endpoint: CryptoEndpoint }) {
+  if (endpoint.ssh) return <SshCell endpoint={endpoint} />;
   if (!endpoint.negotiated) return <span className="muted">{endpoint.tls ? "—" : endpoint.note || "Not TLS"}</span>;
   const group = endpoint.groups.find((item) => item.name === endpoint.negotiated!.group);
   return (
@@ -182,7 +386,7 @@ export function EndpointDetail({ endpointId, onClose }: { endpointId: number; on
             <dd>{endpoint.device ? <Link to={`/devices/${endpoint.device.id}`}>{endpoint.device.name}</Link> : <span className="muted">Not a known device</span>}</dd>
             <dt>Network</dt>
             <dd>{endpoint.networkName}</dd>
-            {endpoint.servername ? (
+            {endpoint.tls && endpoint.servername ? (
               <>
                 <dt>SNI name</dt>
                 <dd className="mono small">{endpoint.servername}</dd>
@@ -204,6 +408,13 @@ export function EndpointDetail({ endpointId, onClose }: { endpointId: number; on
                   {endpoint.incomplete ? <span className="pill pill-warn gap-left">Incomplete: some handshakes got no answer</span> : null}
                 </dd>
               </>
+            ) : endpoint.ssh ? (
+              <>
+                <dt>Protocol</dt>
+                <dd>
+                  <span className="pill pill-accent">SSH</span> <span className="mono small">{endpoint.sshSoftware}</span>
+                </dd>
+              </>
             ) : (
               <>
                 <dt>TLS</dt>
@@ -211,6 +422,8 @@ export function EndpointDetail({ endpointId, onClose }: { endpointId: number; on
               </>
             )}
           </dl>
+
+          {endpoint.ssh ? <SshSections endpoint={endpoint} /> : null}
 
           {endpoint.negotiated ? (
             <>

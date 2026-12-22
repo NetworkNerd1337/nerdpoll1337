@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireAdmin } from "../auth/middleware.js";
 import type { AppContext } from "../context.js";
 import { httpFail, parseWith, route } from "../http.js";
+import { knownCrypto } from "./known.js";
 
 const IdParam = z.coerce.number().int().positive();
 const Page = {
@@ -24,6 +25,7 @@ const EndpointQuery = z
     expiresBefore: When.optional(),
     expiresAfter: When.optional(),
     tls: Flag.optional(),
+    ssh: Flag.optional(),
     postQuantum: Flag.optional(),
     trusted: Flag.optional(),
     q: z.string().trim().min(1).max(200).optional(),
@@ -42,6 +44,33 @@ const CertificateQuery = z
   })
   .strict();
 
+const SshQuery = z
+  .object({
+    ...Page,
+    networkId: z.coerce.number().int().positive().optional(),
+    deviceId: z.coerce.number().int().positive().optional(),
+    address: z.string().trim().min(1).max(100).optional(),
+    port: z.coerce.number().int().min(1).max(65535).optional(),
+    postQuantum: Flag.optional(),
+    legacy: Flag.optional(),
+    algorithm: z
+      .string()
+      .trim()
+      .regex(/^[\x21-\x7e]{1,100}$/, "An algorithm name is printable ASCII without spaces.")
+      .optional(),
+    hostKeyType: z.string().trim().min(1).max(64).optional(),
+    q: z.string().trim().min(1).max(200).optional(),
+  })
+  .strict();
+
+const KnownQuery = z
+  .object({
+    networkId: z.coerce.number().int().positive().optional(),
+    deviceId: z.coerce.number().int().positive().optional(),
+    kind: z.enum(["snmp", "sshHostKey", "ipsec"]).optional(),
+  })
+  .strict();
+
 const ScanQuery = z.object({ ...Page, networkId: z.coerce.number().int().positive().optional() }).strict();
 const SummaryQuery = z.object({ networkId: z.coerce.number().int().positive().optional() }).strict();
 
@@ -51,7 +80,7 @@ function instant(text: string | undefined): string | undefined {
   return new Date(text.length === 10 ? `${text}T00:00:00Z` : text).toISOString();
 }
 
-/** /api/crypto: what crypto scans found (#88). Reading is for every user; cancelling a scan is for administrators. */
+/** /api/crypto: what crypto scans found (#88, #89). Reading is for every user; cancelling a scan is for administrators. */
 export function cryptoRoutes(ctx: AppContext): Router {
   const router = Router();
 
@@ -78,6 +107,23 @@ export function cryptoRoutes(ctx: AppContext): Router {
     route((req, res) => {
       const endpoint = ctx.crypto.endpoint(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "Endpoint not found.");
       res.json({ endpoint });
+    }),
+  );
+
+  router.get(
+    "/ssh",
+    route((req, res) => {
+      const { page, pageSize, postQuantum, legacy, ...filter } = parseWith(SshQuery, req.query);
+      const { items, total } = ctx.crypto.endpoints({ ...filter, ssh: true, sshPostQuantum: postQuantum, sshLegacy: legacy }, (page - 1) * pageSize, pageSize);
+      res.json({ items, total, page, pageSize });
+    }),
+  );
+
+  router.get(
+    "/known",
+    route((req, res) => {
+      const items = knownCrypto(ctx.db, parseWith(KnownQuery, req.query));
+      res.json({ items, total: items.length });
     }),
   );
 
