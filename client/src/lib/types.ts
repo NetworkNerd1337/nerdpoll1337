@@ -558,6 +558,21 @@ export type CryptoScan = {
   finishedAt: string | null;
 };
 
+/** An endpoint that sends a certificate (#101): `position` 0 is its own certificate, 1 the CA that signed it. */
+export type CertificateEndpoint = {
+  id: number;
+  networkId: number;
+  networkName: string;
+  address: string;
+  port: number;
+  transport: "tcp" | "udp";
+  service: string;
+  servername: string;
+  device: { id: number; name: string } | null;
+  position: number;
+  lastSeenAt: string;
+};
+
 export type CryptoCertificate = {
   id: number;
   fingerprint: string;

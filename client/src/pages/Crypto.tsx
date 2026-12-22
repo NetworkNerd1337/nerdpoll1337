@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { FindingsOverview, FindingsPanel, Readiness } from "../components/CryptoFindings";
-import { CertificateCell, CsvLink, EndpointDetail, HostKeysCell, IkeCell, IkeVersionChips, NegotiatedCell, SshCell, StartTlsPill, UdpPill, VersionChips, withoutPaging } from "../components/CryptoBits";
+import { CertificateCell, CertificateDetail, CsvLink, EndpointDetail, HostKeysCell, IkeCell, IkeVersionChips, NegotiatedCell, SshCell, StartTlsPill, UdpPill, VersionChips, withoutPaging } from "../components/CryptoBits";
 import { Banner, ConfirmButton, Empty, Modal, PageHead, Pager, StatusPill, When } from "../components/ui";
 import { errorText, get, post, query } from "../lib/api";
 import { expiryText, expiryTone, keyText, keyTone, pillClass, place, sanText, signatureText, signatureTone, tierTitle, v1Text, v1Tone, ALL_VERSIONS, DTLS_VERSIONS, versionLabel } from "../lib/crypto";
@@ -132,7 +132,7 @@ export function CryptoPage() {
     <>
       <PageHead
         title="Crypto inventory"
-        lead="The TLS and SSH your network's addresses offer, found by crypto scans: versions, cipher suites, key exchange, certificates, and host keys, beside what discovery already knows. An administrator allows and starts crypto scans on Networks."
+        lead="The cryptography your networks' addresses offer, found by crypto scans: TLS (directly and after STARTTLS), SSH, and, over UDP, IKE and DTLS. Versions, cipher suites, key exchange, certificates, and host keys, rated as findings with post-quantum readiness, beside what discovery already knows. An administrator allows and starts crypto scans on Networks."
       >
         <a className="btn btn-small" href="https://github.com/NetworkNerd1337/nerdpoll1337/blob/main/docs/crypto.md" target="_blank" rel="noreferrer">
           How crypto scans work
@@ -178,6 +178,8 @@ export function CryptoPage() {
         </div>
         {!s ? (
           summary.error ? null : <Empty>Loading the overview…</Empty>
+        ) : s.endpoints === 0 && !s.lastScan ? (
+          <CryptoStart networks={networkId ? deviceNetworks.filter((network) => String(network.id) === networkId) : deviceNetworks} loaded={Boolean(networks.data)} />
         ) : (
           <>
           <FindingsOverview counts={s.findings} onShow={(severity) => show("findings", severity ? { severity } : {})} />
@@ -274,26 +276,6 @@ export function CryptoPage() {
         )}
       </section>
 
-      {networks.data && allowed.length === 0 && s && s.endpoints === 0 ? (
-        <section className="card crypto-start">
-          <h2>Start your crypto inventory</h2>
-          <ol className="crypto-steps">
-            <li>
-              <strong>Allow crypto scans.</strong> On <Link to="/networks">Networks</Link>, edit a network and turn on <em>Allow crypto scans</em>. You confirm that you
-              are authorized to scan its addresses.
-            </li>
-            <li>
-              <strong>Tell your security team.</strong> A crypto scan is visible on the network by design. Have them allowlist the NerdPoll host rather than turn
-              detection off.
-            </li>
-            <li>
-              <strong>Run it.</strong> <em>Crypto scan</em> on the network's row reads the TLS and SSH of its discovered devices, or of every target address.
-              Meanwhile, <em>From discovery</em> below shows the SNMP, SSH, and VPN crypto NerdPoll already knows.
-            </li>
-          </ol>
-        </section>
-      ) : null}
-
       <section className="card">
         <div className="tabs" role="tablist" aria-label="Crypto inventory">
           {TABS.map((item) => (
@@ -327,6 +309,49 @@ export function CryptoPage() {
         </div>
       </section>
     </>
+  );
+}
+
+/**
+ * Before a network's first crypto scan (#101): what to do, in order, and how far along it is, in place of a grid of
+ * zeros. `networks` are the networks of devices the overview is for: the one chosen, or every one.
+ */
+function CryptoStart({ networks, loaded }: { networks: Network[]; loaded: boolean }) {
+  const allowed = networks.filter((network) => network.cryptoAllowed);
+  const udp = allowed.filter((network) => network.cryptoUdp);
+  const names = (list: Network[]) => list.map((network) => network.name).join(", ");
+  return (
+    <div className="crypto-start" aria-label="Start your crypto inventory" role="group">
+      <h3>Start your crypto inventory</h3>
+      <p className="muted">No crypto scan has found anything here yet. Findings, certificates, and post-quantum readiness fill in once one runs.</p>
+      <ol className="crypto-steps">
+        <li className={allowed.length ? "done" : undefined}>
+          <strong>Allow crypto scans.</strong>{" "}
+          {allowed.length ? (
+            <>
+              <span className="pill pill-ok">Done</span> Allowed on {names(allowed)}
+              {udp.length ? `, with UDP on ${names(udp)}` : ""}.
+            </>
+          ) : loaded ? (
+            <>
+              On <Link to="/networks">Networks</Link>, edit a network and turn on <em>Allow crypto scans</em>. You confirm that you are authorized to scan its
+              addresses. Turn on UDP too to read VPN gateways (IKE) and DTLS.
+            </>
+          ) : (
+            "…"
+          )}
+        </li>
+        <li>
+          <strong>Tell your security team.</strong> A crypto scan is visible on the network by design. Have them allowlist the NerdPoll host rather than turn
+          detection off.
+        </li>
+        <li>
+          <strong>Run it.</strong> <em>Crypto scan</em> on the network's row on <Link to="/networks">Networks</Link> reads its discovered devices, or every target
+          address: TLS directly and after STARTTLS on mail, file, chat, directory, and database ports, and SSH; with UDP allowed, IKE on VPN gateways and DTLS
+          too. Or schedule it in the network's settings. Meanwhile, <em>From discovery</em> below shows the SNMP, SSH, and VPN crypto NerdPoll already knows.
+        </li>
+      </ol>
+    </div>
   );
 }
 
@@ -534,15 +559,7 @@ function EndpointsPanel({ params, update }: PanelProps) {
                         <UdpPill endpoint={endpoint} />
                       </div>
                     ) : null}
-                    <div className="small">
-                      <span className="muted">{endpoint.service}</span>
-                      {endpoint.device ? (
-                        <>
-                          <span className="muted"> · </span>
-                          <Link to={`/devices/${endpoint.device.id}`}>{endpoint.device.name}</Link>
-                        </>
-                      ) : null}
-                    </div>
+                    <EndpointWhere endpoint={endpoint} allNetworks={!filters.networkId} />
                   </td>
                   <td>
                     {endpoint.ike ? <IkeVersionChips ike={endpoint.ike} /> : endpoint.tls ? <VersionChips versions={endpoint.tlsVersions} /> : <span className="muted">—</span>}
@@ -582,6 +599,25 @@ function EndpointsPanel({ params, update }: PanelProps) {
       ) : null}
       {open !== null ? <EndpointDetail endpointId={open} onClose={() => setOpen(null)} /> : null}
     </>
+  );
+}
+
+/**
+ * What an endpoint is and whose: its service, its device, and, when the page shows every network, the network
+ * whose crypto scan found it, so an address two networks scan does not look listed twice (#101).
+ */
+function EndpointWhere({ endpoint, allNetworks }: { endpoint: CryptoEndpoint; allNetworks: boolean }) {
+  return (
+    <div className="small">
+      <span className="muted">{endpoint.service}</span>
+      {endpoint.device ? (
+        <>
+          <span className="muted"> · </span>
+          <Link to={`/devices/${endpoint.device.id}`}>{endpoint.device.name}</Link>
+        </>
+      ) : null}
+      {allNetworks && endpoint.networkName ? <div className="muted crypto-row-network">{endpoint.networkName}</div> : null}
+    </div>
   );
 }
 
@@ -680,15 +716,7 @@ function SshPanel({ params, update }: PanelProps) {
                 <tr key={endpoint.id}>
                   <td>
                     <span className="mono">{place(endpoint.address, endpoint.port)}</span>
-                    <div className="small">
-                      <span className="muted">{endpoint.service}</span>
-                      {endpoint.device ? (
-                        <>
-                          <span className="muted"> · </span>
-                          <Link to={`/devices/${endpoint.device.id}`}>{endpoint.device.name}</Link>
-                        </>
-                      ) : null}
-                    </div>
+                    <EndpointWhere endpoint={endpoint} allNetworks={!filters.networkId} />
                   </td>
                   <td>
                     <SshCell endpoint={endpoint} />
@@ -809,15 +837,7 @@ function IkePanel({ params, update }: PanelProps) {
                       <div className="crypto-endpoint-tag">
                         <UdpPill endpoint={endpoint} />
                       </div>
-                      <div className="small">
-                        <span className="muted">{endpoint.service}</span>
-                        {endpoint.device ? (
-                          <>
-                            <span className="muted"> · </span>
-                            <Link to={`/devices/${endpoint.device.id}`}>{endpoint.device.name}</Link>
-                          </>
-                        ) : null}
-                      </div>
+                      <EndpointWhere endpoint={endpoint} allNetworks={!filters.networkId} />
                     </td>
                     <td>
                       <IkeVersionChips ike={ike} />
@@ -962,6 +982,8 @@ function CertificatesPanel({ params, update }: PanelProps) {
     selfSigned: filters.selfSigned,
     q: filters.q,
   };
+  const [open, setOpen] = useState<number | null>(null);
+  const [endpoint, setEndpoint] = useState<number | null>(null);
   const { data, error } = useLoad(() => get<Paged<CryptoCertificate>>(`/crypto/certificates${query(search)}`), [page, pageSize, ...Object.values(filters)], 10000);
   const filtered = Object.entries(filters).some(([key, value]) => key !== "networkId" && value);
   return (
@@ -1055,6 +1077,9 @@ function CertificatesPanel({ params, update }: PanelProps) {
                   </td>
                   <td>{cert.endpointCount}</td>
                   <td className="actions">
+                    <button type="button" className="btn btn-small" onClick={() => setOpen(cert.id)} aria-label={`Details of ${cert.commonName || "certificate"}`}>
+                      Details
+                    </button>
                     <a className="btn btn-small" href={`/api/crypto/certificates/${cert.id}/pem`} download aria-label={`Download ${cert.commonName || "certificate"} as PEM`}>
                       Download
                     </a>
@@ -1075,6 +1100,8 @@ function CertificatesPanel({ params, update }: PanelProps) {
           onPageSize={(size) => update({ size: String(size) })}
         />
       ) : null}
+      {open !== null && endpoint === null ? <CertificateDetail certificateId={open} onClose={() => setOpen(null)} onEndpoint={setEndpoint} /> : null}
+      {endpoint !== null ? <EndpointDetail endpointId={endpoint} onClose={() => setEndpoint(null)} /> : null}
     </>
   );
 }

@@ -448,3 +448,18 @@ test("E8 the same thing looks the same on every page: times, tables, filters, he
   await expect(page.locator(".page-head .btn-primary")).toHaveCount(0);
   expect(problems).toEqual([]);
 });
+
+test("E9 at phone width no page scrolls sideways: a wide table scrolls inside its own box", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const tabs = ["findings", "endpoints", "ssh", "ike", "certificates", "known", "scans"].map((tab) => `/crypto?tab=${tab}`);
+  const problems: string[] = [];
+  for (const path of [...pages(), ...tabs]) {
+    await page.goto(path);
+    await expect(page.locator("main h1"), path).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    await expect(page.locator("main .empty", { hasText: /^Loading/ }), path).toHaveCount(0);
+    const width = await page.evaluate(() => document.documentElement.scrollWidth);
+    if (width > 391) problems.push(`${path}: the page is ${width} px wide at 390 px`);
+  }
+  expect(problems).toEqual([]);
+});

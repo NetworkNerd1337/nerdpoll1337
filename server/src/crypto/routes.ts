@@ -237,6 +237,13 @@ export function cryptoRoutes(ctx: AppContext): Router {
   );
 
   router.get(
+    "/certificates/:id",
+    route((req, res) => {
+      res.json(ctx.crypto.certificate(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "Certificate not found."));
+    }),
+  );
+
+  router.get(
     "/certificates/:id/pem",
     route((req, res) => {
       const found = ctx.crypto.certificatePem(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "Certificate not found.");
