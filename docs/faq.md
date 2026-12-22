@@ -23,7 +23,7 @@ A polling engine. It finds devices on your networks with SNMP and SSH, keeps an 
 
 No. On its own NerdPoll discovers, keeps the inventory, and records what changed, and other tools can use what it finds:
 
-- The web app has the inventory with search and CSV export, each device's interfaces, neighbors, routing peers, and links, the change history, and the scan logs.
+- The web app has the inventory with search and CSV export, a [map](features.md#map) of each network or all of them together, each device's interfaces, neighbors, routing peers, and links, the change history, and the scan logs.
 - Scripts and other apps read the same data through the [HTTP API](api.md) with an [API token](api.md#api-tokens): a whole network's devices, interfaces, and links in one call (see [Using NerdPoll with other tools](integrations.md)), devices, endpoints, changes, and scans.
 - An [HTTP feed](integrations.md#push-the-topology-after-each-scan) pushes each network's topology to any app after every scan.
 - [Webhooks](webhooks.md) tell Slack, Microsoft Teams, or your own systems when a device or link changes, or a scan fails.
@@ -32,7 +32,11 @@ No. On its own NerdPoll discovers, keeps the inventory, and records what changed
 - [Ansible](integrations.md#ansible) reads every device NerdPoll found as its inventory, grouped by network, site, role, vendor, and platform.
 - [Prometheus metrics](monitoring.md) show how NerdPoll itself is doing.
 
-In the app, NerdGram is one of the outputs on **Settings & outputs**, beside HTTP feeds and NetBox, and the dashboard's **Outputs** card shows how each one last went. What needs NerdGram today is a drawn diagram: without it, NerdPoll shows links as tables. Any other app can read a whole network, or take it from an HTTP feed after each scan. Next comes a map in NerdPoll itself. See [NerdPoll on its own and with other tools](roadmap.md#next-nerdpoll-on-its-own-and-with-other-tools).
+In the app, NerdGram is one of the outputs on **Settings & outputs**, beside HTTP feeds and NetBox, and the dashboard's **Outputs** card shows how each one last went. Any other app can read a whole network, or take it from an HTTP feed after each scan. See [NerdPoll on its own and with other tools](roadmap.md#next-nerdpoll-on-its-own-and-with-other-tools).
+
+### Do I need NerdGram to see a diagram?
+
+No. **Map** draws any network, or all of them with the hybrid links between them, in NerdPoll itself, and **Download SVG** saves the drawing. It is view only and lays itself out: you cannot move a device or add a note. To edit, arrange, and share diagrams, and to keep your edits when the network changes, send them to NerdGram. See [Map](features.md#map) and [Sending diagrams to NerdGram](nerdgram.md).
 
 ### Does it scan cloud accounts (AWS, Azure, GCP)?
 
@@ -76,7 +80,7 @@ It is optional. Some devices do not expose CDP or LLDP neighbors over SNMP, and 
 
 ### How does it draw links between devices?
 
-From CDP and LLDP first (solid lines), then from OSPF and BGP adjacencies, then from two polled devices sharing a point-to-point subnet. Those last two are drawn dashed, as inferred. See [Links](discovery.md#links).
+From CDP and LLDP first (solid lines), then from OSPF and BGP adjacencies, then from two polled devices sharing a point-to-point subnet. Those last two are drawn dashed, as inferred, on the [Map](features.md#map) and in NerdGram. See [Links](discovery.md#links).
 
 ### A device has two addresses and shows up once. Why?
 

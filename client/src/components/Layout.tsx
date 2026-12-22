@@ -10,6 +10,7 @@ type Item = { to: string; label: string; icon: string; admin?: boolean };
 const MAIN: Item[] = [
   { to: "/dashboard", label: "Dashboard", icon: "◎" },
   { to: "/devices", label: "Devices", icon: "▦" },
+  { to: "/map", label: "Map", icon: "⌖" },
   { to: "/networks", label: "Networks", icon: "⌗" },
   { to: "/scans", label: "Scans", icon: "↻" },
   { to: "/changes", label: "Changes", icon: "Δ" },

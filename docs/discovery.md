@@ -309,7 +309,7 @@ Every read is a GET or a walk. NerdPoll never sets an SNMP value, and over SSH i
 
 ### Links
 
-A device's page lists its **Links**: the lines NerdGram draws for it. They come from these sources, most trusted first, and a pair of devices already joined by a stronger source gets no weaker link. A link can reach a device in another network, where a cloud network meets a polled router: see [Hybrid links](cloud.md#hybrid-links).
+A device's page lists its **Links**: the lines the [Map](features.md#map) and NerdGram draw for it. They come from these sources, most trusted first, and a pair of devices already joined by a stronger source gets no weaker link. A link can reach a device in another network, where a cloud network meets a polled router: see [Hybrid links](cloud.md#hybrid-links).
 
 | Kind | Where it comes from | Drawn |
 | --- | --- | --- |
@@ -317,6 +317,8 @@ A device's page lists its **Links**: the lines NerdGram draws for it. They come 
 | CDP and LLDP | A neighbor the device reported. Neighbors on the member ports of a port-channel make one link between the two port-channels, labeled `LAG, <n> members`; see [Port-channels](#port-channels). | Solid. |
 | OSPF and BGP | An OSPF neighbor in the Full or 2-Way state, or an established BGP peer, labeled `OSPF`, `OSPFv3` (OSPF over IPv6), or `BGP AS <number>`. A neighbor with no address to go by, such as an OSPFv3 neighbor at a link-local address, ends on the router with its router ID: see [IPv6 routing peers](#ipv6-routing-peers). A neighbor NerdPoll did not poll is added as a device named by its address (or its router ID, for one with no usable address), except a cloud gateway's or router's BGP peer, which is drawn through its VPN tunnel or circuit instead. A BGP session between a polled router and a cloud gateway is drawn between them: see [Hybrid links](cloud.md#hybrid-links). | Dashed (inferred). |
 | Shared subnet | Two polled devices with addresses in the same point-to-point subnet (IPv4 `/29` to `/31`, IPv6 `/112` to `/127`) and no one else in it, labeled `subnet <block>`, or `subnet <block>, VRF <name>` when both ends are in that VRF. Two different VRFs never make a link: see [VRFs](#vrfs). | Dashed (inferred). |
+
+**Drawn** is how the [Map](features.md#map) and NerdGram draw each kind; the map's **Tables** view says it in words for each link.
 
 ![A router's routing peers (three BGP, one OSPF, and one OSPFv3 neighbor) and the start of its links: two cloud IPsec tunnels to a transit gateway, then LLDP links.](images/device-links.png)
 

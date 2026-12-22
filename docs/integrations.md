@@ -36,7 +36,7 @@ NerdGram is the first app NerdPoll feeds, and [its own page](nerdgram.md) covers
   - [What the inventory holds](#what-the-inventory-holds)
   - [The inventory script](#the-inventory-script)
   - [Use it](#use-it)
-- [Coming next](#coming-next)
+- [The map](#the-map)
 - [See also](#see-also)
 
 ## What you can use today
@@ -52,6 +52,7 @@ NerdGram is the first app NerdPoll feeds, and [its own page](nerdgram.md) covers
 | Prometheus and snmp_exporter to poll every device NerdPoll found | Prometheus HTTP service discovery | [Prometheus](#prometheus) |
 | NetBox kept up to date with devices, interfaces, addresses, VLANs, and cables | A NetBox output | [NetBox](#netbox) |
 | Ansible to run playbooks against every device NerdPoll found | The Ansible dynamic inventory | [Ansible](#ansible) |
+| To see a network drawn, without NerdGram | The Map, and its **Download SVG** | [The map](#the-map) |
 | To watch NerdPoll itself | Prometheus metrics | [Monitoring](monitoring.md) |
 
 Each way to read takes an [API token](api.md#api-tokens); reading needs only a **Viewer** token. Webhooks, HTTP feeds, and NetBox outputs are set up by an administrator and need no NerdPoll token: NerdPoll sends to them.
@@ -616,9 +617,9 @@ NERDPOLL_QUERY='status=up&omitStale=true' ansible -i nerdpoll.sh role_router -m 
 
 The inventory is read at the start of every run, from what NerdPoll has stored: it asks no device and is quick. The token's row on **API tokens** shows when Ansible last read it.
 
-## Coming next
+## The map
 
-The [roadmap](roadmap.md#next-nerdpoll-on-its-own-and-with-other-tools) has the plan: a map in NerdPoll itself (#76). It will get its own section here.
+The [Map](features.md#map) in NerdPoll draws the same topology export this page describes: it calls `GET /api/networks/:id/topology`, or `GET /api/topology` for every network together, like any other reader. What a script reads is what the map draws, and an app that draws its own diagram can start from the same document.
 
 ## See also
 

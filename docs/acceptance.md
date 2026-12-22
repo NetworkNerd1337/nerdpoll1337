@@ -23,6 +23,7 @@ Every feature NerdPoll has today, how to check it in the web app, and which auto
 - [Credentials](#credentials)
 - [Cloud accounts](#cloud-accounts)
 - [Hybrid links](#hybrid-links)
+- [Map](#map)
 - [MIBs and vendors](#mibs-and-vendors)
 - [Settings and outputs](#settings-and-outputs)
 - [Webhooks](#webhooks)
@@ -32,6 +33,8 @@ Every feature NerdPoll has today, how to check it in the web app, and which auto
 - [Topology export](#topology-export)
 - [HTTP feeds](#http-feeds)
 - [Prometheus targets](#prometheus-targets)
+- [NetBox](#netbox)
+- [Ansible inventory](#ansible-inventory)
 - [Encryption key rotation](#encryption-key-rotation)
 - [Backups](#backups)
 - [Upgrades](#upgrades)
@@ -280,6 +283,19 @@ Where a cloud network meets a polled router: see [Hybrid links](cloud.md#hybrid-
 | H1 | core-tgw's page lists its two `IPsec tunnel` links ending on wan-rtr1's GigabitEthernet0/0/1, which has the customer gateway's address, not on hq-wan-rtr1, and a `BGP AS 65010` link, marked inferred, from tunnel 1 to wan-rtr1's Tunnel1 that opens wan-rtr1's page. | hybrid › hybrid links end to end join cloud tunnels, circuits, and BGP sessions to polled routers, and log what they cannot settle; hybrid › hybrid joins: a cloud link's far address ends on the one polled device with that address, on the interface that holds it; hybrid › hybrid joins: BGP sessions lets the session with more evidence win: the tunnel's outside address as well as the AS |
 | H2 | wan-rtr1's page lists `IPsec tunnel` links from GigabitEthernet0/0/1 to core-tgw (two) and ha-vpn-central, and a `BGP AS 64512` link from Tunnel1 to core-tgw; its routing peer `169.254.11.1` opens core-tgw's page. br-rtr1's page lists an `IPsec tunnel` link to hub-vpngw, and its routing peer `203.0.113.142` opens hub-vpngw's page. | hybrid › hybrid links end to end join cloud tunnels, circuits, and BGP sessions to polled routers, and log what they cannot settle; hybrid › hybrid joins: BGP sessions pairs a cloud session with the polled router's peer at its address, on the interface that holds the far address; hybrid › hybrid joins: BGP sessions matches a link-local inside address only with the AS or the tunnel's outside address |
 | H3 | A WAN scan logs `Hybrid links: joined to core-tgw (AWS), ha-vpn-central (GCP) in other networks.` and that wan-rtr1's BGP peer `169.254.10.1 (AS 64512)` matches 2 cloud BGP sessions, core-tgw's and cr-central's, `Not drawn.` That peer links to no device, wan-rtr1's Tunnel2 link ends at `169.254.10.1`, and cr-central has no link to wan-rtr1. | hybrid › hybrid links end to end join cloud tunnels, circuits, and BGP sessions to polled routers, and log what they cannot settle; hybrid › hybrid joins: BGP sessions notes a router's peer that fits two cloud sessions equally, and draws neither; hybrid › hybrid joins: a cloud link's far address notes an address two polled devices have, and draws neither |
+
+## Map
+
+[The Map](features.md#map). These rows run after the [Hybrid links](#hybrid-links) rows, so the map holds every network of the lab: the WAN, the branch, HQ, the edge, AWS, Azure, and GCP. They take their counts from `GET /api/topology` of every network, the document the page draws. Their IDs follow the MIB rows' because every letter is in use.
+
+| ID | Check | Server test |
+| --- | --- | --- |
+| M6 | **Map** with **All networks** draws each device of every network once and each link of the topology once, and its summary says `All networks: <n> devices` and `<n> links`; the hybrid `IPsec tunnel` links join wan-rtr1 and core-tgw as cloud links. Devices sit in named layers, **Cloud and WAN** at the top, so core-tgw is above wan-rtr1. The legend names each status, line, and mark in words, and the page links to `Sending diagrams to NerdGram`. | mapLayout › the map model makes a node of each device and each neighbor at the edge, and a line of each link; mapLayout › the map layout puts devices in layers by role: cloud and WAN, core, distribution, access, endpoints; mapLayout › the map layout gives the same network the same layout, in whatever order its devices and links come; mapLayout › the map model lays out groups of linked devices side by side, and devices linked to nothing last; topology › topology export puts several networks in one document, each device once, and checks the ids it is given |
+| M7 | Each OSPF, BGP, and shared-subnet link is dashed and every CDP, LLDP, and cloud link solid; the summary counts the inferred ones as `(<n> inferred, dashed)`. dist1 and dist2's Port-Channel2000 is one line, thicker than the rest, whose hover text names both ends' interfaces and `port-channel of 2`. | mapLayout › the map model says what a link is, both ends and how NerdPoll knows of it; mapLayout › the map model curves links between the same two devices apart; topology › topology export gives one network's devices, interfaces, and links in one document, a port-channel as one link with its members |
+| M8 | A click on core1 opens its device page; a click on a neighbor NerdPoll did not poll opens nothing. Each device's hover text names it, its role, and its status. | — |
+| M9 | **Download SVG**, zoomed in or not, saves `nerdpoll-map-all-networks.svg`: an SVG file of the whole map, titled `NerdPoll map: all networks`, with its own styles (dashed lines included), and no script, link, or focus handle; a browser opens it as an image. | — |
+| M10 | With more than 500 devices, the page draws nothing and says `That is <n> devices, more than the 500 the map draws at once. Choose one network or a site to see it here, or see every device on Devices.`, with a link to **Devices**. Choosing a site with fewer draws it, and the address keeps the site. | mapLayout › the map layout wraps a long layer onto rows and draws the most the page allows quickly; mapLayout › the map model draws one site: its devices, their neighbors, and the links between them |
+| M11 | Every control works from the keyboard: **Show stale devices** (off asks for the topology without stale devices, and the address keeps it); the map takes the focus, the arrow keys move it, `+` and `-` zoom, and `0` fits it again, as **Fit to screen** does; Tab reaches a device and Enter opens its page. **Tables** shows the same devices and links as two tables, a link's line `Dashed (inferred)` or `Solid`, and a device's name opens its page. | — |
 
 ## MIBs and vendors
 
