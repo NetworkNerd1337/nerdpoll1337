@@ -287,6 +287,7 @@ export type Settings = {
   cryptoMaxInFlight: number;
   cryptoPerHost: number;
   cryptoTimeoutMs: number;
+  cryptoExpiryWarningDays: number;
 };
 
 export type WebhookEventName =
@@ -625,7 +626,9 @@ export type CryptoSummary = {
   tlsEndpoints: number;
   certificates: number;
   expired: number;
-  expiringIn30Days: number;
+  /** Certificates that expire within expiringDays, the setting (#91). */
+  expiringSoon: number;
+  expiringDays: number;
   selfSigned: number;
   untrusted: number;
   legacyTls: number;
@@ -638,8 +641,39 @@ export type CryptoSummary = {
   starttlsEndpoints: number;
   starttlsUpgraded: number;
   starttlsMissing: number;
+  findings: FindingCounts;
+  readiness: {
+    keyExchange: { endpoints: number; postQuantum: number };
+    certificateKeys: KeyTypeCount[];
+    hostKeys: KeyTypeCount[];
+  };
   lastScan: CryptoScan | null;
 };
+
+export type KeyTypeCount = { type: string; count: number; postQuantum: boolean };
+
+export type FindingSeverity = "critical" | "high" | "medium" | "low";
+export type FindingCounts = Record<FindingSeverity, number>;
+
+export type FindingRule = { id: string; severity: FindingSeverity; title: string; why: string; fix: string; source: string };
+
+export type CryptoFinding = {
+  key: string;
+  rule: string;
+  severity: FindingSeverity;
+  title: string;
+  detail: string;
+  label: string;
+  target:
+    | { kind: "endpoint"; endpointId: number; address: string; port: number; service: string }
+    | { kind: "certificate"; certificateId: number; fingerprint: string; commonName: string; endpointCount: number }
+    | { kind: "device" };
+  device: { id: number; name: string } | null;
+  networkId: number | null;
+  networkName: string;
+};
+
+export type CryptoFindings = Paged<CryptoFinding> & { counts: FindingCounts; byRule: Record<string, number>; rules: FindingRule[] };
 
 export type CryptoPlan = { scope: CryptoScope; addresses: number; devices: number; ports: number; connections: number; error: string };
 

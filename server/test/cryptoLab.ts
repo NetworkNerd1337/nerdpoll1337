@@ -13,6 +13,93 @@ import { makeCertificate, type MadeCertificate } from "./certs.js";
 
 const DAY = 86_400_000;
 
+/** A ClientHello as a server reads it: for tests of the hand-built one (#91), and for the lab's legacy server. */
+export type ClientHelloRead = { recordVersion: number; version: number; suites: number[]; servername: string; extensions: number[] };
+
+/** The first record's ClientHello, or null while it is not all there. Throws on what is not one. */
+export function parseClientHello(data: Buffer): ClientHelloRead | null {
+  if (data.length < 5) return null;
+  if (data[0] !== 0x16) throw new Error("Not a handshake record");
+  const length = data.readUInt16BE(3);
+  if (data.length < 5 + length) return null;
+  const body = data.subarray(5, 5 + length);
+  if (body[0] !== 1) throw new Error("Not a ClientHello");
+  const size = (body[1]! << 16) | (body[2]! << 8) | body[3]!;
+  if (size !== body.length - 4) throw new Error("A ClientHello whose length is wrong");
+  let at = 4;
+  const version = body.readUInt16BE(at);
+  at += 2 + 32;
+  at += 1 + body[at]!;
+  const suiteBytes = body.readUInt16BE(at);
+  const suites: number[] = [];
+  for (let i = 0; i < suiteBytes; i += 2) suites.push(body.readUInt16BE(at + 2 + i));
+  at += 2 + suiteBytes;
+  at += 1 + body[at]!;
+  const extensions: number[] = [];
+  let servername = "";
+  if (at < body.length) {
+    const end = at + 2 + body.readUInt16BE(at);
+    if (end !== body.length) throw new Error("Extensions whose length is wrong");
+    at += 2;
+    while (at < end) {
+      const type = body.readUInt16BE(at);
+      const extLength = body.readUInt16BE(at + 2);
+      const ext = body.subarray(at + 4, at + 4 + extLength);
+      extensions.push(type);
+      if (type === 0) servername = ext.subarray(5, 5 + ext.readUInt16BE(3)).toString("ascii");
+      at += 4 + extLength;
+    }
+  }
+  return { recordVersion: data.readUInt16BE(1), version, suites, servername, extensions };
+}
+
+/**
+ * An old TLS stack, by hand: it speaks only the versions and suites it is
+ * given, which Node's OpenSSL cannot offer, so it answers OpenSSL's
+ * handshakes with an alert, and a hand-built ClientHello with a ServerHello.
+ * It never goes past the ServerHello: NerdPoll closes there.
+ */
+export function legacyTlsServer(spec: { versions: number[]; suites: number[] }): Server {
+  return createTcpServer((socket) => {
+    socket.on("error", () => undefined);
+    let data = Buffer.alloc(0);
+    const record = (type: number, version: number, body: Buffer) => {
+      const head = Buffer.alloc(5);
+      head[0] = type;
+      head.writeUInt16BE(version, 1);
+      head.writeUInt16BE(body.length, 3);
+      return Buffer.concat([head, body]);
+    };
+    socket.on("data", (chunk: Buffer) => {
+      data = Buffer.concat([data, chunk]);
+      let hello: ClientHelloRead | null;
+      try {
+        hello = parseClientHello(data);
+      } catch {
+        return void socket.end(record(0x15, 0x0301, Buffer.from([2, 50])));
+      }
+      if (!hello) return;
+      socket.removeAllListeners("data");
+      const version = spec.versions.filter((v) => v <= hello.version).sort((a, b) => b - a)[0];
+      if (version === undefined) return void socket.end(record(0x15, 0x0301, Buffer.from([2, 70])));
+      const suite = spec.suites.find((code) => hello.suites.includes(code));
+      if (suite === undefined) return void socket.end(record(0x15, version, Buffer.from([2, 40])));
+      const body = Buffer.alloc(2 + 32 + 1 + 2 + 1);
+      body.writeUInt16BE(version, 0);
+      body.fill(0x11, 2, 34);
+      body[34] = 0;
+      body.writeUInt16BE(suite, 35);
+      body[37] = 0;
+      const handshake = Buffer.concat([Buffer.from([2, 0, 0, body.length]), body]);
+      // The ServerHello in two pieces, as a slow stack sends it; then nothing more.
+      const out = record(0x16, version, handshake);
+      socket.write(out.subarray(0, 7));
+      setTimeout(() => socket.write(out.subarray(7)), 5);
+      socket.setTimeout(5000, () => socket.destroy());
+    });
+  });
+}
+
 /** An SSH name-list. */
 function nameList(names: string[]): Buffer {
   const text = Buffer.from(names.join(","), "latin1");
@@ -71,6 +158,7 @@ type Spec = { address: string; port: number } & (
   | { raw: Buffer }
   | { ssh: ssh2.ServerConfig }
   | { starttls: StartTlsSpec }
+  | { legacyTls: { versions: number[]; suites: number[] } }
 );
 
 /**
@@ -227,7 +315,8 @@ function startTlsServer(spec: StartTlsSpec): Server {
  *  - access1 (192.0.2.21): HTTPS on 8443 with TLS 1.0 to 1.2 and an expired RSA 1024 certificate signed with SHA-1.
  *  - fw1 (192.0.2.254): HTTPS on 443 and an SSL VPN on 10443, TLS 1.3 only, the same EC P-384 certificate on
  *    both, from the lab CA, expiring in 20 days.
- *  - ups1 (192.0.2.250): HTTPS with TLS 1.0 and 1.1 only.
+ *  - ups1 (192.0.2.250): HTTPS with TLS 1.0 and 1.1 only; and Telnet over TLS on 992 from an old stack that speaks
+ *    only SSL 3.0 and TLS 1.0 with RC4 and 3DES, which only a hand-built ClientHello (#91) finds.
  *  - access2 (192.0.2.22) runs the lab's mail, file, chat, directory, and database services, so one address shows
  *    every STARTTLS protocol, with an EC P-256 certificate from the lab CA: SMTP on 25 (TLS 1.2 and 1.3), IMAP on
  *    143 (TLS 1.3), FTP on 21 (TLS 1.2), XMPP on 5222, LDAP on 389 (TLS 1.0 to 1.2), and PostgreSQL on 5432
@@ -321,6 +410,8 @@ export async function startCryptoLab(): Promise<CryptoLab> {
       tls: { key: edge.key, cert: chain(edge), minVersion: "TLSv1.3" as const, ecdhCurve: "X25519MLKEM768:SecP256r1MLKEM768:X25519", ALPNProtocols: ["http/1.1"] },
     })),
     { address: "192.0.2.250", port: 443, tls: { key: ups.key, cert: ups.cert, minVersion: "TLSv1", maxVersion: "TLSv1.1", ciphers: `AES128-SHA:ECDHE-RSA-AES256-SHA:${legacy}` } },
+    // Telnet over TLS on an old UPS card: SSL 3.0 and TLS 1.0, RC4 and 3DES only, which OpenSSL cannot offer.
+    { address: "192.0.2.250", port: 992, legacyTls: { versions: [0x0300, 0x0301], suites: [0x0005, 0x000a] } },
     ...(
       [
         [25, "smtp", "upgrade", { minVersion: "TLSv1.2" }],
@@ -358,7 +449,9 @@ export async function startCryptoLab(): Promise<CryptoLab> {
       continue;
     }
     const server: Server =
-      "starttls" in spec
+      "legacyTls" in spec
+        ? legacyTlsServer(spec.legacyTls)
+        : "starttls" in spec
         ? startTlsServer(spec.starttls)
         : "tls" in spec
         ? createTlsServer(spec.tls, (socket) => socket.end())

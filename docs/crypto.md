@@ -19,6 +19,8 @@ A crypto scan is not part of discovery. An administrator allows it for one netwo
   - [Certificates](#certificates)
   - [From discovery](#from-discovery)
   - [On a device's page](#on-a-devices-page)
+- [Findings and post-quantum readiness](#findings-and-post-quantum-readiness)
+  - [Finding rules](#finding-rules)
 - [Limits and settings](#limits-and-settings)
 - [For your security team](#for-your-security-team)
 - [What it cannot see yet](#what-it-cannot-see-yet)
@@ -38,11 +40,14 @@ For each address, NerdPoll tries a TCP connection to each port in [Ports](#ports
 | **ALPN** | Whether the server picks `h2` or `http/1.1`. Not offered after STARTTLS: mail, file, chat, directory, and database protocols do not use it. |
 | **What a modern client gets** | The version, suite, and group of the first handshake. |
 | **The certificate chain** | Each certificate the server sends: subject, names (SANs), issuer, serial number, validity, key type and size (RSA bits, or the EC curve), signature algorithm, SHA-256 fingerprint, and whether it is self-signed or a CA. |
+| **What OpenSSL cannot offer** | SSL 3.0, and RC4, 3DES, single DES, export, and NULL suites, which the OpenSSL in Node.js leaves out. NerdPoll builds the ClientHello for these itself, the first message any client of that time sent, listing only the suites it asks about: one for SSL 3.0, one up to TLS 1.2, each repeated without the suite the server picked, until it refuses. It reads the server's first answer, a ServerHello or an alert, and closes the connection: no key exchange starts. A server that takes only these is found too: it refuses every ordinary handshake, so it shows as **Legacy only**, with what it takes. |
 | **Trust** | Whether the chain verifies to a CA in the [Mozilla CA store that Node.js ships](https://nodejs.org/api/tls.html#tlsrootcertificates), and if not, OpenSSL's reason, such as `DEPTH_ZERO_SELF_SIGNED_CERT` or `CERT_HAS_EXPIRED`. Whether the certificate names the address, or the device's name when NerdPoll knows one. |
 
 A port that accepts the connection but speaks neither TLS nor SSH is recorded as open, **not TLS**, after one handshake.
 
-A typical TLS server takes 20 to 40 handshakes. A certificate is stored once, by its fingerprint, however many ports send it. When NerdPoll knows the device at an address, it sends the device's name as SNI, so a server with several certificates shows the one for that name.
+A typical TLS server takes 20 to 40 handshakes, two of them hand-built.
+
+![A legacy-only endpoint's details in the dark theme: 192.0.2.250:992, Telnet over TLS, trust Legacy only in red; TLS 1.3, 1.2, and 1.1 refused, TLS 1.0 and SSL 3.0 accepted in red; a note that a modern client is refused and NerdPoll found these with ClientHellos it builds itself; and four suites, 3DES and RC4, in TLS 1.0 and SSL 3.0.](images/crypto-legacy-dark.png) A certificate is stored once, by its fingerprint, however many ports send it. When NerdPoll knows the device at an address, it sends the device's name as SNI, so a server with several certificates shows the one for that name.
 
 ### SSH
 
@@ -116,13 +121,13 @@ A new scan of an address replaces what the last one found there. A port that ans
 
 ## Read the inventory
 
-**Crypto inventory** is in the menu after **Map**. Every user can read it. Its **Overview** counts, for one network or all, in three groups. **TLS**: TLS endpoints, endpoints that take a post-quantum key exchange group (with their share of the TLS endpoints), endpoints that take TLS 1.3, endpoints that still take TLS 1.0 or 1.1, certificates that have expired and that expire within 30 days, self-signed certificates, and TLS endpoints whose chain does not verify. **SSH**: SSH endpoints, those that offer a post-quantum key exchange (with their share), those that offer a legacy algorithm, and distinct host keys. **STARTTLS**: the ports where a service starts in plain text and can switch to TLS, those that did (with their share), and those left in **plain text only** (no STARTTLS, or it refused), in red. Each card opens the endpoints, SSH servers, or certificates it counts. The tabs are **Endpoints**, **SSH**, **Certificates**, **From discovery**, and **Crypto scans**. The page's address keeps its tab and filters, so a filtered view can be bookmarked or shared.
+**Crypto inventory** is in the menu after **Map**. Every user can read it. Its **Overview** counts, for one network or all, [findings](#findings-and-post-quantum-readiness) by severity, then in three groups. **TLS**: TLS endpoints, endpoints that take a post-quantum key exchange group (with their share of the TLS endpoints), endpoints that take TLS 1.3, endpoints that still take SSL 3.0, TLS 1.0, or 1.1, certificates that have expired and that expire within the warning window (30 days unless you change it), self-signed certificates, and TLS endpoints whose chain does not verify. **SSH**: SSH endpoints, those that offer a post-quantum key exchange (with their share), those that offer a legacy algorithm, and distinct host keys. **STARTTLS**: the ports where a service starts in plain text and can switch to TLS, those that did (with their share), and those left in **plain text only** (no STARTTLS, or it refused), in red. Each card opens the endpoints, SSH servers, or certificates it counts. Below them is **Post-quantum readiness**. The tabs are **Findings**, the first, **Endpoints**, **SSH**, **Certificates**, **From discovery**, and **Crypto scans**. The page's address keeps its tab and filters, so a filtered view can be bookmarked or shared.
 
-![Crypto inventory's overview after a completed crypto scan of HQ devices: eight TLS cards (13 TLS endpoints of 20 open ports, 8 with post-quantum key exchange at 62%, 8 taking TLS 1.3, 3 taking TLS 1.0 or 1.1 in red, 1 expired certificate of 8, 1 expiring, 5 self-signed, 4 not verifying), four SSH cards (5 SSH endpoints, 1 post-quantum, 2 offering legacy algorithms in red, 4 host keys), and three STARTTLS cards (9 STARTTLS ports, 7 upgrading to TLS at 78% in green, 2 plain text only in red).](images/crypto.png)
+![Crypto inventory's overview after a completed crypto scan of HQ devices: four findings tiles over a bar split by severity (2 critical, tinted red; 19 high; 7 medium; 2 low), then the TLS cards: 14 TLS endpoints of 20 open ports, 8 with post-quantum key exchange at 57%, 8 taking TLS 1.3, 4 taking SSL 3.0, TLS 1.0, or 1.1 in red, 1 expired certificate of 8, 1 expiring within 30 days, 5 self-signed, and 4 not verifying.](images/crypto.png)
 
 ### Endpoints
 
-One row per open port: the address and its device, the port and its service, the TLS versions (TLS 1.3 in green, 1.0 and 1.1 in red), what a modern client gets, the certificate's name, key, and expiry, and whether it verifies (`Verifies`, `Name differs`, `Self-signed`, `Unknown CA`, `Expired`, or `Not trusted`, with OpenSSL's reason on hover). An SSH port shows its software, whether its key exchange is post-quantum, how many legacy algorithms it offers, and its host keys instead. Filter by network, TLS version (or **Takes TLS 1.0 or 1.1**), key type, expiry, protocol (TLS, any STARTTLS port, TLS after STARTTLS, plain text with no STARTTLS, SSH, or neither), and text. A STARTTLS port has a pill by its address: green `STARTTLS · SMTP` when it switched to TLS, red `Plain text · POP3` when it did not, and why (`Its EHLO reply lists no STARTTLS`) where the suite would be. **Details** opens every version accepted or refused, every key exchange group (post-quantum ones marked **PQ**, the one a modern client gets outlined), every suite by version, ALPN, and the whole chain, each certificate with **Download PEM**. On a STARTTLS port it also lists, in order, exactly what NerdPoll sent before TLS on that port (no `QUIT` after an upgrade, no `STARTTLS` where none was offered), and what came of it.
+One row per open port: the address and its device, the port and its service, the TLS versions (TLS 1.3 in green, 1.0, 1.1, and SSL 3.0 in red), what a modern client gets, the certificate's name, key, and expiry, and whether it verifies (`Verifies`, `Name differs`, `Self-signed`, `Unknown CA`, `Expired`, or `Not trusted`, with OpenSSL's reason on hover). An SSH port shows its software, whether its key exchange is post-quantum, how many legacy algorithms it offers, and its host keys instead. Filter by network, TLS version (or **Takes TLS 1.0 or 1.1**), key type, expiry, protocol (TLS, any STARTTLS port, TLS after STARTTLS, plain text with no STARTTLS, SSH, or neither), and text. A STARTTLS port has a pill by its address: green `STARTTLS · SMTP` when it switched to TLS, red `Plain text · POP3` when it did not, and why (`Its EHLO reply lists no STARTTLS`) where the suite would be. **Details** opens every version accepted or refused, every key exchange group (post-quantum ones marked **PQ**, the one a modern client gets outlined), every suite by version, ALPN, and the whole chain, each certificate with **Download PEM**. On a STARTTLS port it also lists, in order, exactly what NerdPoll sent before TLS on that port (no `QUIT` after an upgrade, no `STARTTLS` where none was offered), and what came of it.
 
 ![An endpoint's details in the dark theme: only TLS 1.3 accepted, the groups SecP256r1MLKEM768 and X25519MLKEM768 marked PQ, and its three TLS 1.3 suites.](images/crypto-endpoint-dark.png)
 
@@ -152,6 +157,57 @@ Filter by kind. The community string, passphrases, and keys stay encrypted where
 
 Once a crypto scan has found an open port at a device's management address, or discovery knows something of its crypto, its page has a **Cryptography** card. **From discovery** shows the device's SNMP protection, pinned SSH host key, and VPN tunnels, each rated. **From crypto scans** lists each open port with its TLS versions or SSH software, what a modern client gets, and its certificate or host keys, each with **Details**. **Open in Crypto inventory** shows the same there.
 
+## Findings and post-quantum readiness
+
+**Findings** is the first tab after **Overview**. It lists what the inventory shows to be past its time, most severe first: one row per rule an endpoint, a certificate, or a device breaks, with the severity, the rule, what it is about, what NerdPoll saw (`TLS 1.1, TLS 1.0`, `RSA 1024`, `Its EHLO reply lists no STARTTLS`), and the standard behind the rule. **Why and what to do** opens the rule's reason and its fix. Filter by severity, rule, network, and text; the severity buttons keep their counts as you filter, so you can see what is left at each level. A certificate is one finding, however many endpoints send it, and says how many do. What a finding is about opens: an endpoint's details, a certificate on **Certificates**, or a device's page.
+
+![The Findings tab: severity buttons All 30, Critical 2, High 19, Medium 7, and Low 2, a search box and a rule filter, then the list, most severe first. SSL 3.0 offered on 192.0.2.250:992 Telnet over TLS is open, showing why it matters (POODLE), what to do (turn SSL 3.0 off), and its source, RFC 7568; below it Certificate expired on access1's certificate, then high findings for SHA-1 SSH key exchange, a 1024-bit SSH host key, and TLS 1.0 and 1.1.](images/crypto-findings.png)
+
+Findings are worked out each time you read them, from what crypto scans and discovery stored: nothing is sent to a device, and a fixed endpoint loses its findings with the next crypto scan that sees it fixed. SNMP findings come from discovery alone, so a network has them before its first crypto scan.
+
+The **Overview** counts findings by severity, and has a **Post-quantum readiness** group:
+
+- **Key exchange**: of the endpoints whose key exchange NerdPoll read (a completed TLS handshake, or an SSH server's offer), how many offer a post-quantum one (ML-KEM, FIPS 203; or `mlkem768x25519-sha256` and `sntrup761x25519-sha512` in SSH). This is the part that protects traffic recorded today from being read later.
+- **Certificate keys** and **SSH host keys**: each key type in use and how many, post-quantum (ML-DSA, FIPS 204; SLH-DSA, FIPS 205) or classical. Authentication can move later than key exchange, but every classical key here is one to replace before a quantum computer can break it.
+
+Each type opens the certificates or SSH servers that use it, and **TLS without it** and **SSH without it** open the endpoints that offer no post-quantum key exchange.
+
+![Post-quantum readiness in the dark theme: key exchange 56%, 9 of 16 endpoints offering ML-KEM or another post-quantum key exchange, with a bar and the buttons TLS without it and SSH without it; certificate keys 0 of 8 post-quantum, RSA 5 and EC 3, both Classical; SSH host keys 0 of 3, ECDSA P-384, Ed25519, and ssh-rsa, all Classical.](images/crypto-readiness-dark.png)
+
+**Certificate expiry warning (days)**, on **Settings & outputs** under **Crypto scans**, sets when a certificate counts as expiring: 30 days by default, 1 to 365. The Overview's expiring card and the `certificate-expiring` finding both use it.
+
+### Finding rules
+
+| Rule | Severity | Title | Why, and what to do | Source |
+| --- | --- | --- | --- | --- |
+| `tls-ssl3` | Critical | SSL 3.0 offered | SSL 3.0 is broken: POODLE recovers what it carries, and nothing fixes it. Turn SSL 3.0 off. | RFC 7568 |
+| `tls-null` | Critical | NULL suites offered | A NULL suite encrypts nothing: everything travels in clear text inside TLS records. Remove the NULL suites. | NIST SP 800-52 Rev. 2, section 3.3.1 |
+| `tls-export` | Critical | Export suites offered | Export suites use 40-bit keys that are broken in minutes; FREAK and Logjam downgrade to them. Remove the export suites. | RFC 4346 (TLS 1.1), appendix A.5; NIST SP 800-52 Rev. 2, section 3.3.1 |
+| `tls-des` | Critical | Single DES suites offered | DES has a 56-bit key, found by brute force in hours. Remove the DES suites. | NIST SP 800-131A Rev. 2, section 2 |
+| `certificate-expired` | Critical | Certificate expired | Clients that check refuse it; clients that do not have learned to ignore warnings. Renew the certificate and install it on every endpoint that sends it. | RFC 5280, section 4.1.2.5 |
+| `tls-legacy-version` | High | TLS 1.0 or 1.1 offered | TLS 1.0 and 1.1 are deprecated: they rely on SHA-1 and MD5 and lack modern suites. Offer TLS 1.2 and 1.3 only. | RFC 8996; NIST SP 800-52 Rev. 2, section 3.1 |
+| `tls-rc4` | High | RC4 suites offered | RC4's keystream is biased, so repeated secrets such as cookies can be recovered. Remove the RC4 suites. | RFC 7465 |
+| `tls-3des` | High | 3DES suites offered | 3DES has a 64-bit block, so long sessions leak data (SWEET32), and NIST disallows it for encryption after 2023. Remove the 3DES suites. | NIST SP 800-131A Rev. 2, section 2; CVE-2016-2183 |
+| `certificate-rsa-small` | High | RSA key under 2048 bits | RSA keys under 2048 bits give under 112 bits of security, which NIST disallows. Issue a new certificate with an RSA 3072 or EC P-256 key. | NIST SP 800-131A Rev. 2, section 3 |
+| `certificate-weak-signature` | High | SHA-1 or MD5 signature | SHA-1 and MD5 collisions are practical, so a certificate signed with them can be forged. Reissue the certificate signed with SHA-256 or stronger. | NIST SP 800-131A Rev. 2, section 9; CA/Browser Forum Baseline Requirements, section 7.1.3 |
+| `plain-text-only` | High | Plain text only: no STARTTLS | A mail, file, chat, directory, or database service without STARTTLS sends passwords and data in clear text. Turn on STARTTLS, or the service's TLS port, and require it. | RFC 8314 (mail); RFC 4513, section 3 (LDAP); RFC 4217 (FTP) |
+| `rdp-standard-security` | High | Remote Desktop without TLS | Standard RDP Security encrypts with RC4 and does not prove the server is who it says. Require TLS or Network Level Authentication for Remote Desktop. | MS-RDPBCGR, section 5.3 |
+| `ssh-kex-sha1` | High | SSH key exchange with SHA-1 | SHA-1 key exchanges are weak; diffie-hellman-group1-sha1 also uses a 1024-bit group. Offer curve25519-sha256, ecdh-sha2-nistp256, or a post-quantum hybrid instead. | RFC 9142, section 4 |
+| `ssh-dss` | High | ssh-dss host key offered | DSA is limited to 1024-bit keys in SSH and withdrawn from FIPS 186-5. Remove the DSA host key; use Ed25519 or ECDSA. | FIPS 186-5; RFC 9142, section 3 |
+| `ssh-rsa-small` | High | SSH RSA host key under 2048 bits | An RSA host key under 2048 bits gives under 112 bits of security. Generate a new host key: Ed25519, or RSA 3072. | NIST SP 800-131A Rev. 2, section 3 |
+| `snmp-unprotected` | High | SNMP without protection | SNMP v1 and v2c send the community in clear text, and SNMPv3 noAuthNoPriv proves and hides nothing. Move the device to SNMPv3 authPriv with SHA-2 and AES. | RFC 3414; RFC 3410, section 6 |
+| `snmp-weak-v3` | High | SNMPv3 with MD5 or DES | MD5 and SHA-1 authentication and DES privacy are past their time. Use SHA-256 or stronger authentication (RFC 7860) and AES privacy (RFC 3826). | RFC 7860; RFC 3826 |
+| `certificate-expiring` | Medium | Certificate expires soon | Clients refuse it once it expires. Renew it before it expires, on every endpoint that sends it. | RFC 5280, section 4.1.2.5 |
+| `tls-untrusted` | Medium | Chain does not verify | A client cannot tell this server from an impostor without trusting the certificate by hand. Use a certificate from a CA the clients trust, with its whole chain. | NIST SP 800-52 Rev. 2, section 4.5.2 |
+| `tls-name-mismatch` | Medium | Certificate does not name the host | The certificate does not name the host name NerdPoll reached the endpoint by, so a client that checks refuses it. Issue the certificate for the names and addresses clients use. | RFC 6125, section 6 |
+| `ssh-rsa-sha1` | Medium | ssh-rsa (SHA-1) signatures offered | ssh-rsa signs with SHA-1; OpenSSH turned it off by default in 8.8. Offer rsa-sha2-256 and rsa-sha2-512, or an Ed25519 host key. | RFC 8332; RFC 9142, section 3 |
+| `ssh-weak-cipher` | Medium | SSH CBC, 3DES, or RC4 ciphers offered | CBC modes in SSH leak plaintext, 3DES has a 64-bit block, and RC4 is broken. Offer chacha20-poly1305 and AES-GCM or AES-CTR only. | RFC 4344, section 4; RFC 8758 |
+| `ssh-terrapin` | Medium | Open to Terrapin | It offers ChaCha20-Poly1305 or an encrypt-then-MAC mode without strict key exchange, so an attacker on the path can drop messages from the handshake. Update the SSH server to one with strict key exchange (OpenSSH 9.6 or later). | CVE-2023-48795 |
+| `tls-cbc-only` | Low | Only CBC suites | Every suite it takes is CBC mode with a separate MAC, which padding-oracle attacks target; none is AEAD. Offer AES-GCM or ChaCha20-Poly1305 suites, and TLS 1.3. | NIST SP 800-52 Rev. 2, section 3.3.1 |
+| `ssh-weak-mac` | Low | SSH MD5 or SHA-1 MACs offered | MD5 and SHA-1 MACs, and 64-bit UMAC, are past their time. Offer hmac-sha2-256-etm and hmac-sha2-512-etm. | RFC 6668 |
+
+`tls-name-mismatch` is checked only where NerdPoll sent a name, the device's name, as SNI: reached by address alone, a certificate need not name the address. `certificate-weak-signature` leaves out a self-signed CA certificate, a root, whose own signature no client checks. A rule that covers suites (`tls-rc4`, `tls-3des`, and the rest) counts the suites the OpenSSL in Node.js offers and those the hand-built ClientHello finds. `ssh-terrapin` is a finding only where the server offers the affected modes and not `kex-strict-s-v00@openssh.com`.
+
 ## Limits and settings
 
 **Settings & outputs** has a **Crypto scans** card, for administrators. **Save crypto limits** saves them; the next crypto scan uses them.
@@ -162,6 +218,7 @@ Once a crypto scan has found an open port at a device's management address, or d
 | Connections open at once | 16 | 1 to 128 | Connections open at the same time, for the whole scan. |
 | Connections to one address at once | 2 | 1 to 8 | So no one device sees more than this many at a time. |
 | Time to answer (ms) | 3000 | 500 to 15000 | How long NerdPoll waits for a connection or a handshake. |
+| Certificate expiry warning (days) | 30 | 1 to 365 | Not a limit: when a certificate counts as expiring, for the Overview and findings. |
 
 At the defaults, an address that answers nothing takes 61 connections, three seconds at 20 a second; a TLS server takes 20 to 40 more. 254 addresses with five TLS servers take about 13 minutes. A cancel takes effect within a tenth of a second, even at the slowest rate.
 
@@ -182,10 +239,10 @@ What your tools will see: many short TLS connections from one host to many ports
 
 ## What it cannot see yet
 
-- **SSL 3.0, RC4, export, NULL, and 3DES suites.** The OpenSSL in Node.js cannot offer them, so a server that takes only those shows as refusing the handshake. A later step adds a hand-written ClientHello that can.
+- **The certificate of a legacy-only server.** A server that takes only SSL 3.0 or suites OpenSSL cannot offer is read by hand-built ClientHellos that stop at its first answer, so its versions and suites are listed but not its certificate.
 - **MySQL's and Microsoft SQL Server's TLS**, which start inside their own protocols' handshakes, and **IKEv2 and DTLS** over UDP (step 6). Their ports show as open and not TLS.
 - **The host key of an SSH server that offers only post-quantum key exchange**: NerdPoll's SSH client has none, so the key is listed as not read. Its algorithms are read.
-- **Findings and post-quantum readiness** (weak keys, weak signatures, legacy versions, expiry, graded), a CycloneDX CBOM export, CSV export, webhooks, and metrics (step 4).
+- **A CycloneDX CBOM export, CSV export, a webhook for expiring certificates, and metrics** (the rest of step 4).
 
 The plan is [issue #87](https://github.com/NetworkNerd1337/nerdpoll1337/issues/87).
 
@@ -265,8 +322,9 @@ Every user may read; an administrator starts and cancels crypto scans. Each rout
 | --- | --- |
 | `GET /api/networks/:id/crypto-plan?scope=` | How many addresses and connections a crypto scan of the network would start with, or why it cannot run. `scope` is `all` (default) or `devices`. |
 | `POST /api/networks/:id/crypto-scan` | Start a crypto scan: `{"scope": "all"}` or `{"scope": "devices"}`. `202` with the scan; `200` with the one already running. |
-| `GET /api/crypto/summary?networkId=` | The counts on the page's cards, and the last scan. |
-| `GET /api/crypto/endpoints` | Endpoints, paged (`page`, `pageSize` up to 200). Filters: `networkId`, `deviceId`, `address`, `port`, `tlsVersion` (`TLSv1.3`, `TLSv1.2`, `TLSv1.1`, `TLSv1`, or `legacy` for TLS 1.0 or 1.1), `keyType` (`RSA`, `EC`, `Ed25519`, …), `expiresBefore` and `expiresAfter` (a date or time), `tls`, `ssh`, `postQuantum` (takes a post-quantum group, or `false`: a TLS endpoint that takes none), `trusted` (`false`: completed a handshake whose chain does not verify), each `true` or `false`, `starttls` (`any` STARTTLS port, `upgraded` to TLS, or `missing`: plain text only), and `q` (address, service, name, certificate subject, or SSH software). |
+| `GET /api/crypto/summary?networkId=` | The counts on the page's cards, and the last scan; `findings` by severity; `expiringSoon` within `expiringDays`, the setting; and `readiness`: `keyExchange` (`endpoints` read, how many `postQuantum`), `certificateKeys` and `hostKeys` (each `{type, count, postQuantum}`). |
+| `GET /api/crypto/findings` | [Findings](#findings-and-post-quantum-readiness), most severe first, paged (`page`, `pageSize` up to 500): `{items, total, counts, byRule, rules}`. Each item is `{key, rule, severity, title, detail, label, target, device, networkId, networkName}`; `target` is an `endpoint` (with its address, port, and service), a `certificate` (with its fingerprint and how many endpoints send it), or a `device`. `counts` (by severity) and `byRule` count everything in scope before the `severity` and `rule` filters; `rules` is the rule table. Filters: `networkId`, `deviceId`, `severity` (`critical`, `high`, `medium`, `low`), `rule` (a rule's id), `q`. |
+| `GET /api/crypto/endpoints` | Endpoints, paged (`page`, `pageSize` up to 200). Filters: `networkId`, `deviceId`, `address`, `port`, `tlsVersion` (`TLSv1.3`, `TLSv1.2`, `TLSv1.1`, `TLSv1`, `SSLv3`, or `legacy` for SSL 3.0, TLS 1.0, or 1.1), `keyType` (`RSA`, `EC`, `Ed25519`, …), `expiresBefore` and `expiresAfter` (a date or time), `tls`, `ssh`, `postQuantum` (takes a post-quantum group, or `false`: a TLS endpoint that takes none), `trusted` (`false`: completed a handshake whose chain does not verify), each `true` or `false`, `starttls` (`any` STARTTLS port, `upgraded` to TLS, or `missing`: plain text only), and `q` (address, service, name, certificate subject, or SSH software). |
 | `GET /api/crypto/endpoints/:id` | One endpoint, with its whole certificate chain. |
 | `GET /api/crypto/ssh` | SSH servers, paged, with their algorithms, legacy algorithms, and host keys. Filters: `networkId`, `deviceId`, `address`, `port`, `postQuantum` (offers a post-quantum key exchange, or `false`: offers none), `legacy` (offers a legacy algorithm, or `false`: none), `algorithm` (an exact name, in any list), `hostKeyType` (such as `ssh-ed25519` or `ssh-rsa`), and `q` (address, name, or software). `postQuantum=false` and `legacy=false` leave out a server whose algorithms could not be read. The endpoint list takes `ssh=true` too. |
 | `GET /api/crypto/known` | What discovery knows: `{items, total}`, each `{kind, device, networkId, networkName, subject, detail, tone, advice}`, `kind` being `snmp`, `sshHostKey`, or `ipsec`, and `tone` `ok`, `warn`, `bad`, or empty. Filters: `networkId`, `deviceId`, `kind`. |

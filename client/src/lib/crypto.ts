@@ -7,13 +7,16 @@ export type Tone = "ok" | "warn" | "bad" | "accent" | "";
 const DAY = 86_400_000;
 
 export const TLS_VERSIONS = ["TLSv1.3", "TLSv1.2", "TLSv1.1", "TLSv1"] as const;
+/** With SSL 3.0, which only a hand-built ClientHello can offer (#91). */
+export const ALL_VERSIONS = [...TLS_VERSIONS, "SSLv3"] as const;
 
-/** TLSv1 → TLS 1.0, TLSv1.3 → TLS 1.3. */
+/** TLSv1 → TLS 1.0, TLSv1.3 → TLS 1.3, SSLv3 → SSL 3.0. */
 export function versionLabel(version: string): string {
+  if (version === "SSLv3") return "SSL 3.0";
   return version === "TLSv1" ? "TLS 1.0" : version.replace(/^TLSv/, "TLS ");
 }
 
-/** TLS 1.3 is good, 1.2 is fine, 1.1 and 1.0 are deprecated (RFC 8996). */
+/** TLS 1.3 is good, 1.2 is fine, 1.1 and 1.0 are deprecated (RFC 8996), SSL 3.0 is broken (RFC 7568). */
 export function versionTone(version: string): Tone {
   if (version === "TLSv1.3") return "ok";
   if (version === "TLSv1.2") return "";
@@ -73,8 +76,13 @@ export function expiryText(notAfter: string, now = Date.now()): string {
 }
 
 /** What the trust check says, in words, and how it reads. */
-export function trustOf(endpoint: Pick<CryptoEndpoint, "tls" | "negotiated" | "trusted" | "trustError" | "nameMatches">): { label: string; tone: Tone; detail: string } {
+export function trustOf(
+  endpoint: Pick<CryptoEndpoint, "tls" | "negotiated" | "trusted" | "trustError" | "nameMatches"> & { tlsVersions?: string[] },
+): { label: string; tone: Tone; detail: string } {
   if (!endpoint.tls) return { label: "—", tone: "", detail: "" };
+  if (!endpoint.negotiated && endpoint.tlsVersions?.length) {
+    return { label: "Legacy only", tone: "bad", detail: "A modern client is refused; only a ClientHello for SSL 3.0 or legacy suites got an answer, so no certificate was read." };
+  }
   if (!endpoint.negotiated) return { label: "Handshake refused", tone: "", detail: "The server refused every handshake NerdPoll offered." };
   if (endpoint.trusted) {
     return endpoint.nameMatches

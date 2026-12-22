@@ -30,7 +30,7 @@ async function ensureEdge(client: Api): Promise<number> {
   return edgeId;
 }
 
-const DEFAULT_LIMITS = { cryptoConnectionsPerSecond: 20, cryptoMaxInFlight: 16, cryptoPerHost: 2, cryptoTimeoutMs: 3000 };
+const DEFAULT_LIMITS = { cryptoConnectionsPerSecond: 20, cryptoMaxInFlight: 16, cryptoPerHost: 2, cryptoTimeoutMs: 3000, cryptoExpiryWarningDays: 30 };
 
 test.beforeAll(async ({ browser }) => {
   const admin = await browser.newContext({ storageState: ".auth/admin.json" });
@@ -165,8 +165,8 @@ test("K29 Settings sets the crypto scan limits; Crypto scan shows what it will s
   await expect(text).toContainText("ssh-ed25519 not read: no key exchange in common with NerdPoll's SSH client.");
   await expect(text).toContainText("192.0.2.22:110 (access2.example.com) POP3 (STARTTLS): POP3 in plain text only. It refused STARTTLS: TLS is turned off on this server.");
   await expect(text).toContainText("192.0.2.22:25 (access2.example.com) SMTP (STARTTLS): TLS after STARTTLS. TLS 1.3, TLS 1.2;");
-  await expect(text).toContainText("Done: 7 addresses, 19 open ports, 13 speaking TLS, 4 speaking SSH, 9 STARTTLS ports, 8 certificates");
-  await expect(log).toContainText("19 open ports · 13 TLS · 4 SSH · 9 STARTTLS · 8 certificates");
+  await expect(text).toContainText("Done: 7 addresses, 20 open ports, 14 speaking TLS, 4 speaking SSH, 9 STARTTLS ports, 8 certificates");
+  await expect(log).toContainText("20 open ports · 14 TLS · 4 SSH · 9 STARTTLS · 8 certificates");
   await log.getByRole("button", { name: "Close" }).click();
   await expect(page.locator("main tbody tr").first()).toContainText("completed");
 
@@ -175,16 +175,16 @@ test("K29 Settings sets the crypto scan limits; Crypto scan shows what it will s
 });
 
 test("K30 the overview counts what the scan found, each card opens what it counts, and an endpoint's details list its versions, groups, suites, and chain", async ({ page }) => {
-  await page.goto("/crypto");
+  await page.goto("/crypto?tab=endpoints");
   await expect(page.locator("main h1")).toHaveText("Crypto inventory");
   await expect(page.getByRole("link", { name: "Crypto inventory" })).toHaveAttribute("aria-current", "page");
   const stats = page.getByRole("group", { name: "TLS" });
   const card = (label: string) => stats.getByRole("button", { name: new RegExp(`^${label}: `) });
-  await expect(card("TLS endpoints")).toContainText("13TLS endpointsof 19 open ports");
+  await expect(card("TLS endpoints")).toContainText("14TLS endpointsof 20 open ports");
   await expect(card("Post-quantum key exchange")).toContainText("8");
-  await expect(card("Post-quantum key exchange")).toContainText("62% of TLS endpoints");
+  await expect(card("Post-quantum key exchange")).toContainText("57% of TLS endpoints");
   await expect(card("Take TLS 1.3")).toContainText("8");
-  await expect(card("Take TLS 1.0 or 1.1")).toContainText("3");
+  await expect(card("Take SSL 3.0, TLS 1.0, or 1.1")).toContainText("4");
   await expect(card("Expired certificates")).toContainText("1Expired certificatesof 8");
   await expect(card("Expire within 30 days")).toContainText("1");
   await expect(card("Self-signed")).toContainText("5");
@@ -192,7 +192,7 @@ test("K30 the overview counts what the scan found, each card opens what it count
   await expect(page.locator(".crypto-last-scan")).toContainText("HQ devices");
 
   const rows = page.locator("main .crypto-table tbody tr");
-  await expect(rows).toHaveCount(19);
+  await expect(rows).toHaveCount(20);
   // Long TLS 1.2 suite names wrap: the table fits its card on a laptop screen and a narrower window.
   for (const width of [1280, 1100]) {
     await page.setViewportSize({ width, height: 800 });
@@ -204,23 +204,23 @@ test("K30 the overview counts what the scan found, each card opens what it count
   await expect(page).toHaveURL(/postQuantum=true/);
   await expect(rows).toHaveCount(8);
   await expect(page.locator(".crypto-filter-note")).toHaveText("Showing only endpoints that take a post-quantum group.");
-  await card("Take TLS 1.0 or 1.1").click();
-  await expect(rows).toHaveCount(3);
+  await card("Take SSL 3.0, TLS 1.0, or 1.1").click();
+  await expect(rows).toHaveCount(4);
   await expect(page.getByRole("combobox", { name: "TLS version", exact: true })).toHaveValue("legacy");
   await expect(rows.first().locator(".crypto-version", { hasText: "TLS 1.0" })).toHaveClass(/pill-bad/);
   await card("Do not verify").click();
   await expect(rows).toHaveCount(4);
   await page.getByRole("button", { name: "Clear filters" }).click();
-  await expect(rows).toHaveCount(19);
+  await expect(rows).toHaveCount(20);
   // The Protocol filter: SSH servers show their software and host keys in the same table.
   await page.getByRole("combobox", { name: "Protocol", exact: true }).selectOption("ssh");
   await expect(rows).toHaveCount(4);
   await expect(rows.filter({ hasText: "192.0.2.1:22" })).toContainText("OpenSSH_9.6");
   await expect(rows.filter({ hasText: "192.0.2.1:22" })).toContainText("ECDSA P-384");
   await page.getByRole("combobox", { name: "Protocol", exact: true }).selectOption("tls");
-  await expect(rows).toHaveCount(13);
+  await expect(rows).toHaveCount(14);
   await page.getByRole("combobox", { name: "Protocol", exact: true }).selectOption("");
-  await expect(rows).toHaveCount(19);
+  await expect(rows).toHaveCount(20);
   await page.getByRole("combobox", { name: "Key type", exact: true }).selectOption("EC");
   await expect(rows).toHaveCount(9);
   await page.getByRole("combobox", { name: "Key type", exact: true }).selectOption("");
@@ -314,7 +314,7 @@ test("K32 a device's page has a Cryptography card with the ports the crypto scan
   await expect(known.first().locator(".pill")).toHaveText("Unprotected");
   await expect(known.first().locator(".pill")).toHaveClass(/pill-bad/);
   await card.getByRole("link", { name: "Open in Crypto inventory" }).click();
-  await expect(page).toHaveURL(new RegExp(`/crypto\\?deviceId=${core1.id}$`));
+  await expect(page).toHaveURL(new RegExp(`/crypto\\?deviceId=${core1.id}&tab=endpoints$`));
   await expect(page.locator("main .crypto-table tbody tr")).toHaveCount(2);
   await expect(page.locator(".crypto-filter-note")).toHaveText("Showing only endpoints of one device.");
 
@@ -336,7 +336,7 @@ test("K34 the SSH tab lists each SSH server's software, key exchange, legacy alg
   await page.goto("/crypto");
   const stats = page.getByRole("group", { name: "SSH" });
   const card = (label: string) => stats.getByRole("button", { name: new RegExp(`^${label}: `) });
-  await expect(card("SSH endpoints")).toContainText("4SSH endpointsof 19 open ports");
+  await expect(card("SSH endpoints")).toContainText("4SSH endpointsof 20 open ports");
   await expect(card("Post-quantum key exchange")).toContainText("1Post-quantum key exchange25% of SSH endpoints");
   await expect(card("Offer legacy algorithms")).toContainText("1");
   await expect(card("Offer legacy algorithms")).toHaveClass(/tone-bad/);
@@ -564,6 +564,126 @@ test("K38 a STARTTLS endpoint's details say what NerdPoll sent before TLS and wh
   // Nothing NerdPoll sent was a login: the API says the same.
   const items = (await client.get(`/crypto/endpoints?networkId=${networkId}&starttls=any&pageSize=50`)).body.items as { starttls: { sent: string[] } }[];
   for (const item of items) for (const line of item.starttls.sent) expect(line).not.toMatch(/MAIL FROM|\bLOGIN\b|\bPASS\b|\bUSER\b|AUTHENTICATE/i);
+});
+
+test("K39 Findings lists what is past its time, most severe first, with its rule, why, what to do, and its source; filters by severity, rule, and text", async ({ page }) => {
+  await page.goto(`/crypto?networkId=${networkId}`);
+  // Findings is the first tab, and the overview counts them by severity.
+  await expect(page.getByRole("tab", { name: /Findings/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: /Findings/ })).toContainText("30");
+  const tiles = page.getByRole("group", { name: "Findings" });
+  await expect(tiles.locator(".crypto-stat")).toHaveText(["2Criticalbroken: fix now", "19Highdeprecated or disallowed", "7Mediumweakens trust", "2Lowpast its best"]);
+  await expect(tiles.locator(".crypto-stat").first()).toHaveClass(/severity-critical/);
+  await expect(page.locator(".severity-bar-part")).toHaveCount(4);
+
+  const severity = page.getByRole("group", { name: "Severity" });
+  await expect(severity.getByRole("button")).toHaveText(["All 30", "Critical 2", "High 19", "Medium 7", "Low 2"]);
+  const rows = page.locator("main .findings-table tbody tr.finding-row");
+  await expect(rows).toHaveCount(30);
+  await expect(rows.first()).toContainText("Critical");
+  await expect(rows.first()).toContainText("SSL 3.0 offered");
+  await expect(rows.first()).toContainText("tls-ssl3");
+  await expect(rows.first()).toContainText("192.0.2.250:992 Telnet over TLS");
+  await expect(rows.first()).toContainText("ups1.example.com · HQ devices");
+  await expect(rows.nth(1)).toContainText("Certificate expired");
+  await expect(rows.nth(1)).toContainText("Sent by 1 endpoint");
+  await expect(rows.last()).toContainText("Only CBC suites");
+  // Long details wrap: the table fits its card on a laptop screen and a narrower window.
+  for (const width of [1280, 1100]) {
+    await page.setViewportSize({ width, height: 800 });
+    const fits = await page.locator("main .table-wrap").evaluate((wrap) => wrap.scrollWidth <= wrap.clientWidth + 1);
+    expect(fits, `the findings table is no wider than its card at ${width} px`).toBe(true);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  // Why and what to do, with the standard behind the rule.
+  await rows.first().getByRole("button", { name: "Why and what to do" }).click();
+  const more = page.locator("tr.finding-more");
+  await expect(more).toContainText("POODLE");
+  await expect(more).toContainText("Turn SSL 3.0 off.");
+  await expect(more.locator(".finding-source")).toHaveText("RFC 7568");
+  await rows.first().getByRole("button", { name: "Hide" }).click();
+  await expect(more).toHaveCount(0);
+
+  // A severity keeps the others' counts, so you can see what is left at each level.
+  await severity.getByRole("button", { name: /^Critical/ }).click();
+  await expect(page).toHaveURL(/severity=critical/);
+  await expect(rows).toHaveCount(2);
+  await expect(severity.getByRole("button", { name: /^High/ })).toHaveText("High 19");
+  await expect(severity.getByRole("button", { name: /^Critical/ })).toHaveAttribute("aria-pressed", "true");
+  await severity.getByRole("button", { name: /^All/ }).click();
+  await expect(rows).toHaveCount(30);
+  const rule = page.getByRole("combobox", { name: "Rule", exact: true });
+  await expect(rule.locator("option", { hasText: "SNMP without protection (7)" })).toHaveCount(1);
+  await rule.selectOption("tls-rc4");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("TLS_RSA_WITH_RC4_128_SHA");
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await page.getByLabel("Search findings").fill("ldap");
+  await page.getByLabel("Search findings").press("Enter");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("TLS 1.1, TLS 1.0");
+  await page.getByRole("button", { name: "Clear filters" }).click();
+
+  // A legacy-only endpoint: a modern client is refused, and the hand-built ClientHello found SSL 3.0, RC4, and 3DES.
+  await rows.first().getByRole("button", { name: "192.0.2.250:992 Telnet over TLS" }).click();
+  const ups = page.getByRole("dialog", { name: "192.0.2.250:992 · Telnet over TLS" });
+  await expect(ups.locator(".crypto-version-tile.on")).toHaveText(["TLS 1.0Accepted", "SSL 3.0Accepted"]);
+  await expect(ups.locator(".crypto-version-tile.on").last()).toHaveClass(/tone-bad/);
+  await expect(ups).toContainText("A modern client is refused.");
+  await expect(ups.locator("dd .pill").first()).toHaveText("Legacy only");
+  await expect(ups.locator("dd .pill").first()).toHaveClass(/pill-bad/);
+  await expect(ups).toContainText("TLS_RSA_WITH_RC4_128_SHA");
+  await expect(ups).toContainText("TLS_RSA_WITH_3DES_EDE_CBC_SHA");
+  await expect(ups.getByRole("heading", { name: /Key exchange groups/ })).toHaveCount(0);
+  await ups.getByRole("button", { name: "Close" }).click();
+
+  // A certificate's finding opens the certificate.
+  await rows.filter({ hasText: "Certificate expired" }).getByRole("button", { name: "access1.example.com (certificate)" }).click();
+  await expect(page).toHaveURL(/tab=certificates/);
+  await expect(page.locator("main .crypto-table tbody tr")).toHaveCount(1);
+  await expect(page.locator("main .crypto-table tbody tr")).toContainText("access1.example.com");
+});
+
+test("K40 the overview's post-quantum readiness counts key exchange and the key types that authenticate, and the expiry warning follows its setting", async ({ page }) => {
+  await page.goto(`/crypto?networkId=${networkId}`);
+  const readiness = page.getByRole("group", { name: "Post-quantum readiness" });
+  const kex = readiness.getByRole("region", { name: "Key exchange" });
+  await expect(kex.locator(".readiness-figure")).toHaveText("56%9 of 16 endpoints offer ML-KEM or another post-quantum key exchange");
+  const certs = readiness.getByRole("region", { name: "Certificate keys" });
+  await expect(certs.locator(".readiness-figure strong")).toHaveText("0 of 8");
+  await expect(certs.locator(".readiness-types li")).toHaveText(["RSA5Classical", "EC3Classical"]);
+  const hostKeys = readiness.getByRole("region", { name: "SSH host keys" });
+  await expect(hostKeys.locator(".readiness-types li")).toHaveText(["ecdsa-sha2-nistp3841Classical", "ssh-ed255191Classical", "ssh-rsa1Classical"]);
+  await certs.getByRole("button", { name: "RSA" }).click();
+  await expect(page).toHaveURL(/tab=certificates/);
+  await expect(page.getByRole("combobox", { name: "Key type", exact: true })).toHaveValue("RSA");
+  await expect(page.locator("main .crypto-table tbody tr")).toHaveCount(5);
+  await kex.getByRole("button", { name: "SSH without it" }).click();
+  await expect(page).toHaveURL(/tab=ssh/);
+  await expect(page.getByRole("combobox", { name: "Key exchange", exact: true })).toHaveValue("false");
+  await kex.getByRole("button", { name: "TLS without it" }).click();
+  await expect(page).toHaveURL(/tab=endpoints/);
+  await expect(page).toHaveURL(/postQuantum=false/);
+
+  // The expiry warning: fw1's certificate expires in about 20 days, so a 10-day window leaves it out.
+  await page.goto("/settings");
+  const limits = page.locator("section.card", { has: page.getByRole("heading", { name: "Crypto scans" }) });
+  const days = limits.getByLabel("Certificate expiry warning (days)");
+  await expect(days).toHaveValue("30");
+  await days.fill("10");
+  await limits.getByRole("button", { name: "Save crypto limits" }).click();
+  await expect(limits.locator(".banner-ok")).toHaveText("Saved the crypto scan limits.");
+  await page.goto(`/crypto?networkId=${networkId}`);
+  const tls = page.getByRole("group", { name: "TLS" });
+  await expect(tls.getByRole("button", { name: /^Expire within 10 days: 0\./ })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Severity" }).getByRole("button", { name: /^Medium/ })).toHaveText("Medium 6");
+  await page.goto("/settings");
+  await days.fill("30");
+  await limits.getByRole("button", { name: "Save crypto limits" }).click();
+  await expect(limits.locator(".banner-ok")).toHaveText("Saved the crypto scan limits.");
+  await page.goto(`/crypto?networkId=${networkId}`);
+  await expect(page.getByRole("group", { name: "TLS" }).getByRole("button", { name: /^Expire within 30 days: 1\./ })).toBeVisible();
 });
 
 test("K33 an administrator cancels a crypto scan and keeps what it found; revoking cancels one too; a viewer reads but cannot start or cancel", async ({ page, browser }) => {

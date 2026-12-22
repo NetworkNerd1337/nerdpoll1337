@@ -487,20 +487,23 @@ describe("crypto scans", () => {
     await admin.put(`/api/networks/${networkId}`).send({ ...body, cryptoAllowed: true });
     const started = await admin.post(`/api/networks/${networkId}/crypto-scan`).send({});
     expect(started.body.scan.scope).toBe("all");
-    const { scan } = await finished(admin, started.body.scan.id);
-    expect(scan).toMatchObject({ status: "completed", hostsTotal: 32, hostsDone: 32, openPorts: 19, tlsEndpoints: 13, sshEndpoints: 4, starttlsEndpoints: 9 });
+    const { scan, log } = await finished(admin, started.body.scan.id);
+    expect(log).toContain("192.0.2.250:992 Telnet over TLS: TLS, legacy only. A modern client is refused: it takes only TLS 1.0 and SSL 3.0, with 3DES and RC4; 4 suites.");
+    expect(scan).toMatchObject({ status: "completed", hostsTotal: 32, hostsDone: 32, openPorts: 20, tlsEndpoints: 14, sshEndpoints: 4, starttlsEndpoints: 9 });
 
     const get = async (query: string) => (await admin.get(`/api/crypto/endpoints?${query}`)).body.items.map((item: { address: string; port: number }) => `${item.address}:${item.port}`).sort();
-    expect(await get("tlsVersion=TLSv1")).toEqual(["192.0.2.21:8443", "192.0.2.22:389", "192.0.2.250:443"]);
+    expect(await get("tlsVersion=TLSv1")).toEqual(["192.0.2.21:8443", "192.0.2.22:389", "192.0.2.250:443", "192.0.2.250:992"]);
+    // SSL 3.0 is found only by a hand-built ClientHello (#91).
+    expect(await get("tlsVersion=SSLv3")).toEqual(["192.0.2.250:992"]);
     expect(await get("tlsVersion=TLSv1.3")).toEqual(["192.0.2.1:443", "192.0.2.22:143", "192.0.2.22:25", "192.0.2.22:3389", "192.0.2.22:5222", "192.0.2.22:5432", "192.0.2.254:10443", "192.0.2.254:443"]);
     expect(await get("keyType=RSA")).toEqual(["192.0.2.11:443", "192.0.2.21:8443", "192.0.2.22:3389", "192.0.2.250:443"]);
     expect(await get(`expiresBefore=${new Date(Date.now() + 30 * DAY).toISOString()}`)).toEqual(["192.0.2.21:8443", "192.0.2.254:10443", "192.0.2.254:443"]);
     expect(await get(`expiresBefore=${new Date(Date.now() + 30 * DAY).toISOString().slice(0, 10)}`)).toHaveLength(3);
     expect(await get("tls=false")).toEqual(["192.0.2.11:22", "192.0.2.1:22", "192.0.2.22:110", "192.0.2.22:587", "192.0.2.250:22", "192.0.2.254:22"]);
     // What the summary's cards count, each as a filter of its own.
-    expect(await get("tlsVersion=legacy")).toEqual(["192.0.2.21:8443", "192.0.2.22:389", "192.0.2.250:443"]);
+    expect(await get("tlsVersion=legacy")).toEqual(["192.0.2.21:8443", "192.0.2.22:389", "192.0.2.250:443", "192.0.2.250:992"]);
     expect(await get("postQuantum=true")).toEqual(["192.0.2.1:443", "192.0.2.22:143", "192.0.2.22:25", "192.0.2.22:3389", "192.0.2.22:5222", "192.0.2.22:5432", "192.0.2.254:10443", "192.0.2.254:443"]);
-    expect(await get("postQuantum=false")).toEqual(["192.0.2.11:443", "192.0.2.21:8443", "192.0.2.22:21", "192.0.2.22:389", "192.0.2.250:443"]);
+    expect(await get("postQuantum=false")).toEqual(["192.0.2.11:443", "192.0.2.21:8443", "192.0.2.22:21", "192.0.2.22:389", "192.0.2.250:443", "192.0.2.250:992"]);
     expect(await get("trusted=false")).toEqual(["192.0.2.11:443", "192.0.2.21:8443", "192.0.2.22:3389", "192.0.2.250:443"]);
     expect(await get("trusted=true")).toEqual(["192.0.2.1:443", "192.0.2.22:143", "192.0.2.22:21", "192.0.2.22:25", "192.0.2.22:389", "192.0.2.22:5222", "192.0.2.22:5432", "192.0.2.254:10443", "192.0.2.254:443"]);
     expect(await get(`expiresAfter=${new Date().toISOString()}&expiresBefore=${new Date(Date.now() + 30 * DAY).toISOString()}`)).toEqual([
@@ -510,7 +513,7 @@ describe("crypto scans", () => {
     expect(await get("port=10443")).toEqual(["192.0.2.254:10443"]);
     expect(await get("address=192.0.2.11")).toEqual(["192.0.2.11:22", "192.0.2.11:443"]);
     expect(await get("q=access1")).toEqual(["192.0.2.21:8443"]);
-    expect((await admin.get("/api/crypto/endpoints?tlsVersion=SSLv3")).status).toBe(400);
+    expect((await admin.get("/api/crypto/endpoints?tlsVersion=SSLv2")).status).toBe(400);
     expect((await admin.get("/api/crypto/endpoints?unknown=1")).status).toBe(400);
 
     const certs = async (query: string) => (await admin.get(`/api/crypto/certificates?${query}`)).body.items.map((cert: { commonName: string }) => cert.commonName).sort();
@@ -522,14 +525,14 @@ describe("crypto scans", () => {
 
     const summary = (await admin.get(`/api/crypto/summary?networkId=${networkId}`)).body.summary;
     expect(summary).toMatchObject({
-      endpoints: 19,
-      tlsEndpoints: 13,
+      endpoints: 20,
+      tlsEndpoints: 14,
       certificates: 8,
       expired: 1,
-      expiringIn30Days: 1,
+      expiringSoon: 1,
       selfSigned: 5,
       untrusted: 4,
-      legacyTls: 3,
+      legacyTls: 4,
       postQuantum: 8,
       tls13: 8,
       sshEndpoints: 4,
@@ -541,7 +544,7 @@ describe("crypto scans", () => {
       starttlsMissing: 2,
     });
     expect(summary.lastScan.id).toBe(started.body.scan.id);
-    expect((await admin.get("/api/crypto/summary")).body.summary.endpoints).toBe(19);
+    expect((await admin.get("/api/crypto/summary")).body.summary.endpoints).toBe(20);
   });
 
   it("lists SSH endpoints with their algorithms and host keys, filters them, and matches the key discovery pinned", async () => {

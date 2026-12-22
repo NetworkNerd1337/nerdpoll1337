@@ -1,16 +1,18 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { FindingsOverview, FindingsPanel, Readiness } from "../components/CryptoFindings";
 import { CertificateCell, EndpointDetail, HostKeysCell, NegotiatedCell, SshCell, StartTlsPill, VersionChips } from "../components/CryptoBits";
 import { Banner, ConfirmButton, Empty, Modal, PageHead, Pager, StatusPill, When } from "../components/ui";
 import { errorText, get, post, query } from "../lib/api";
-import { expiryText, expiryTone, keyText, keyTone, pillClass, place, sanText, signatureText, signatureTone, TLS_VERSIONS, versionLabel } from "../lib/crypto";
+import { expiryText, expiryTone, keyText, keyTone, pillClass, place, sanText, signatureText, signatureTone, ALL_VERSIONS, versionLabel } from "../lib/crypto";
 import { dateTime } from "../lib/format";
 import { useSession } from "../lib/session";
 import type { CryptoCertificate, CryptoEndpoint, CryptoScan, CryptoSummary, KnownCrypto, Network, Paged } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
-type Tab = "endpoints" | "ssh" | "certificates" | "known" | "scans";
+type Tab = "findings" | "endpoints" | "ssh" | "certificates" | "known" | "scans";
 const TABS: { id: Tab; label: string }[] = [
+  { id: "findings", label: "Findings" },
   { id: "endpoints", label: "Endpoints" },
   { id: "ssh", label: "SSH" },
   { id: "certificates", label: "Certificates" },
@@ -57,6 +59,22 @@ function expiry(value: string): { expiresBefore?: string; expiresAfter?: string 
   return { expiresAfter: now, expiresBefore: new Date(Date.now() + Number(value) * DAY).toISOString() };
 }
 
+/** The expiry filter's choices: 30 and 90 days, and any other number in the address (the warning window, when it is set to another). */
+function ExpiryOptions({ current }: { current: string }) {
+  const days = ["30", "90"];
+  if (/^\d+$/.test(current) && !days.includes(current)) days.push(current);
+  days.sort((a, b) => Number(a) - Number(b));
+  return (
+    <>
+      {days.map((value) => (
+        <option key={value} value={value}>
+          Expires within {value} day{value === "1" ? "" : "s"}
+        </option>
+      ))}
+    </>
+  );
+}
+
 const FLAG_LABEL: Record<string, Record<string, string>> = {
   postQuantum: { true: "take a post-quantum group", false: "take no post-quantum group" },
   trusted: { true: "verify", false: "do not verify" },
@@ -69,7 +87,7 @@ const FLAG_LABEL: Record<string, Record<string, string>> = {
  */
 export function CryptoPage() {
   const [params, setParams] = useSearchParams();
-  const tab = (TABS.some((item) => item.id === params.get("tab")) ? params.get("tab") : "endpoints") as Tab;
+  const tab = (TABS.some((item) => item.id === params.get("tab")) ? params.get("tab") : "findings") as Tab;
   const networkId = params.get("networkId") ?? "";
   const networks = useLoad(() => get<{ items: Network[] }>("/networks"), []);
   const summary = useLoad(() => get<{ summary: CryptoSummary }>(`/crypto/summary${query({ networkId })}`), [networkId], 5000);
@@ -138,6 +156,7 @@ export function CryptoPage() {
           summary.error ? null : <Empty>Loading the overview…</Empty>
         ) : (
           <>
+          <FindingsOverview counts={s.findings} onShow={(severity) => show("findings", severity ? { severity } : {})} />
           <h3 className="crypto-stats-head" id="crypto-stats-tls">
             TLS
           </h3>
@@ -152,9 +171,15 @@ export function CryptoPage() {
               onClick={() => show("endpoints", { postQuantum: "true" })}
             />
             <StatTile value={s.tls13} label="Take TLS 1.3" detail="the current version" tone={s.tls13 > 0 ? "ok" : ""} onClick={() => show("endpoints", { tlsVersion: "TLSv1.3" })} />
-            <StatTile value={s.legacyTls} label="Take TLS 1.0 or 1.1" detail="deprecated, RFC 8996" tone={s.legacyTls > 0 ? "bad" : ""} onClick={() => show("endpoints", { tlsVersion: "legacy" })} />
+            <StatTile value={s.legacyTls} label="Take SSL 3.0, TLS 1.0, or 1.1" detail="deprecated, RFC 8996 and 7568" tone={s.legacyTls > 0 ? "bad" : ""} onClick={() => show("endpoints", { tlsVersion: "legacy" })} />
             <StatTile value={s.expired} label="Expired certificates" detail={`of ${s.certificates}`} tone={s.expired > 0 ? "bad" : ""} onClick={() => show("certificates", { expires: "expired" })} />
-            <StatTile value={s.expiringIn30Days} label="Expire within 30 days" detail="renew soon" tone={s.expiringIn30Days > 0 ? "warn" : ""} onClick={() => show("certificates", { expires: "30" })} />
+            <StatTile
+              value={s.expiringSoon}
+              label={`Expire within ${s.expiringDays} day${s.expiringDays === 1 ? "" : "s"}`}
+              detail="renew soon"
+              tone={s.expiringSoon > 0 ? "warn" : ""}
+              onClick={() => show("certificates", { expires: String(s.expiringDays) })}
+            />
             <StatTile value={s.selfSigned} label="Self-signed" detail="certificates" onClick={() => show("certificates", { selfSigned: "true" })} />
             <StatTile value={s.untrusted} label="Do not verify" detail="TLS endpoints" tone={s.untrusted > 0 ? "warn" : ""} onClick={() => show("endpoints", { trusted: "false" })} />
           </div>
@@ -200,6 +225,7 @@ export function CryptoPage() {
               onClick={() => show("endpoints", { starttls: "missing" })}
             />
           </div>
+          <Readiness readiness={s.readiness} onShow={show} />
           </>
         )}
       </section>
@@ -238,6 +264,7 @@ export function CryptoPage() {
               onClick={() => show(item.id)}
             >
               {item.label}
+              {item.id === "findings" && s ? <span className="tab-count">{s.findings.critical + s.findings.high + s.findings.medium + s.findings.low}</span> : null}
               {item.id === "endpoints" && s ? <span className="tab-count">{s.endpoints}</span> : null}
               {item.id === "ssh" && s ? <span className="tab-count">{s.sshEndpoints}</span> : null}
               {item.id === "certificates" && s ? <span className="tab-count">{s.certificates}</span> : null}
@@ -245,6 +272,7 @@ export function CryptoPage() {
           ))}
         </div>
         <div role="tabpanel" id={`crypto-panel-${tab}`} aria-labelledby={`crypto-tab-${tab}`}>
+          {tab === "findings" ? <FindingsPanel params={params} update={update} show={show} /> : null}
           {tab === "endpoints" ? <EndpointsPanel params={params} update={update} /> : null}
           {tab === "ssh" ? <SshPanel params={params} update={update} /> : null}
           {tab === "certificates" ? <CertificatesPanel params={params} update={update} /> : null}
@@ -339,12 +367,12 @@ function EndpointsPanel({ params, update }: PanelProps) {
         />
         <select className="input" aria-label="TLS version" value={filters.tlsVersion} onChange={(event) => update({ tlsVersion: event.target.value })}>
           <option value="">Any TLS version</option>
-          {TLS_VERSIONS.map((version) => (
+          {ALL_VERSIONS.map((version) => (
             <option key={version} value={version}>
               Takes {versionLabel(version)}
             </option>
           ))}
-          <option value="legacy">Takes TLS 1.0 or 1.1</option>
+          <option value="legacy">Takes SSL 3.0, TLS 1.0, or 1.1</option>
         </select>
         <select className="input" aria-label="Key type" value={filters.keyType} onChange={(event) => update({ keyType: event.target.value })}>
           <option value="">Any key</option>
@@ -357,8 +385,7 @@ function EndpointsPanel({ params, update }: PanelProps) {
         <select className="input" aria-label="Certificate expiry" value={filters.expires} onChange={(event) => update({ expires: event.target.value })}>
           <option value="">Any expiry</option>
           <option value="expired">Expired</option>
-          <option value="30">Expires within 30 days</option>
-          <option value="90">Expires within 90 days</option>
+          <ExpiryOptions current={filters.expires} />
         </select>
         <select
           className="input"
@@ -737,8 +764,7 @@ function CertificatesPanel({ params, update }: PanelProps) {
         <select className="input" aria-label="Certificate expiry" value={filters.expires} onChange={(event) => update({ expires: event.target.value })}>
           <option value="">Any expiry</option>
           <option value="expired">Expired</option>
-          <option value="30">Expires within 30 days</option>
-          <option value="90">Expires within 90 days</option>
+          <ExpiryOptions current={filters.expires} />
         </select>
         <select className="input" aria-label="Self-signed" value={filters.selfSigned} onChange={(event) => update({ selfSigned: event.target.value })}>
           <option value="">Self-signed or not</option>

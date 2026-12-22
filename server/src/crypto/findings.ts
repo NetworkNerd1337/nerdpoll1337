@@ -1,0 +1,440 @@
+import type { Database } from "../db/database.js";
+import { helloSuiteByName } from "./tls.js";
+import { knownCrypto } from "./known.js";
+import type { CryptoStore, PublicCertificate, PublicCryptoEndpoint } from "./store.js";
+
+/**
+ * Crypto findings (#91): what is past its time, read from what crypto scans
+ * and discovery stored. Nothing here sends a packet. Each finding names the
+ * rule it breaks, how much it matters, and the standard behind the rule; a
+ * finding is about one endpoint (an address and port), one certificate
+ * (wherever it is sent), or one device (what discovery knows of it).
+ *
+ * Findings are worked out each time they are read, so they always match the
+ * inventory and the rules of this version, and a fixed endpoint drops its
+ * findings with the next scan that sees it fixed.
+ */
+
+export type FindingSeverity = "critical" | "high" | "medium" | "low";
+export const SEVERITIES: readonly FindingSeverity[] = ["critical", "high", "medium", "low"];
+
+export type FindingRule = {
+  id: string;
+  severity: FindingSeverity;
+  /** A short name: `TLS 1.0 or 1.1 offered`. */
+  title: string;
+  /** Why it matters, in a sentence or two. */
+  why: string;
+  /** What to do about it. */
+  fix: string;
+  /** The standards behind the rule. */
+  source: string;
+};
+
+/** Every rule, most severe first. docs/crypto.md lists the same, and cryptoFindings.test.ts fails if the two differ. */
+export const FINDING_RULES: readonly FindingRule[] = [
+  {
+    id: "tls-ssl3",
+    severity: "critical",
+    title: "SSL 3.0 offered",
+    why: "SSL 3.0 is broken: POODLE recovers what it carries, and nothing fixes it.",
+    fix: "Turn SSL 3.0 off.",
+    source: "RFC 7568",
+  },
+  {
+    id: "tls-null",
+    severity: "critical",
+    title: "NULL suites offered",
+    why: "A NULL suite encrypts nothing: everything travels in clear text inside TLS records.",
+    fix: "Remove the NULL suites.",
+    source: "NIST SP 800-52 Rev. 2, section 3.3.1",
+  },
+  {
+    id: "tls-export",
+    severity: "critical",
+    title: "Export suites offered",
+    why: "Export suites use 40-bit keys that are broken in minutes; FREAK and Logjam downgrade to them.",
+    fix: "Remove the export suites.",
+    source: "RFC 4346 (TLS 1.1), appendix A.5; NIST SP 800-52 Rev. 2, section 3.3.1",
+  },
+  {
+    id: "tls-des",
+    severity: "critical",
+    title: "Single DES suites offered",
+    why: "DES has a 56-bit key, found by brute force in hours.",
+    fix: "Remove the DES suites.",
+    source: "NIST SP 800-131A Rev. 2, section 2",
+  },
+  {
+    id: "certificate-expired",
+    severity: "critical",
+    title: "Certificate expired",
+    why: "Clients that check refuse it; clients that do not have learned to ignore warnings.",
+    fix: "Renew the certificate and install it on every endpoint that sends it.",
+    source: "RFC 5280, section 4.1.2.5",
+  },
+  {
+    id: "tls-legacy-version",
+    severity: "high",
+    title: "TLS 1.0 or 1.1 offered",
+    why: "TLS 1.0 and 1.1 are deprecated: they rely on SHA-1 and MD5 and lack modern suites.",
+    fix: "Offer TLS 1.2 and 1.3 only.",
+    source: "RFC 8996; NIST SP 800-52 Rev. 2, section 3.1",
+  },
+  {
+    id: "tls-rc4",
+    severity: "high",
+    title: "RC4 suites offered",
+    why: "RC4's keystream is biased, so repeated secrets such as cookies can be recovered.",
+    fix: "Remove the RC4 suites.",
+    source: "RFC 7465",
+  },
+  {
+    id: "tls-3des",
+    severity: "high",
+    title: "3DES suites offered",
+    why: "3DES has a 64-bit block, so long sessions leak data (SWEET32), and NIST disallows it for encryption after 2023.",
+    fix: "Remove the 3DES suites.",
+    source: "NIST SP 800-131A Rev. 2, section 2; CVE-2016-2183",
+  },
+  {
+    id: "certificate-rsa-small",
+    severity: "high",
+    title: "RSA key under 2048 bits",
+    why: "RSA keys under 2048 bits give under 112 bits of security, which NIST disallows.",
+    fix: "Issue a new certificate with an RSA 3072 or EC P-256 key.",
+    source: "NIST SP 800-131A Rev. 2, section 3",
+  },
+  {
+    id: "certificate-weak-signature",
+    severity: "high",
+    title: "SHA-1 or MD5 signature",
+    why: "SHA-1 and MD5 collisions are practical, so a certificate signed with them can be forged.",
+    fix: "Reissue the certificate signed with SHA-256 or stronger.",
+    source: "NIST SP 800-131A Rev. 2, section 9; CA/Browser Forum Baseline Requirements, section 7.1.3",
+  },
+  {
+    id: "plain-text-only",
+    severity: "high",
+    title: "Plain text only: no STARTTLS",
+    why: "A mail, file, chat, directory, or database service without STARTTLS sends passwords and data in clear text.",
+    fix: "Turn on STARTTLS, or the service's TLS port, and require it.",
+    source: "RFC 8314 (mail); RFC 4513, section 3 (LDAP); RFC 4217 (FTP)",
+  },
+  {
+    id: "rdp-standard-security",
+    severity: "high",
+    title: "Remote Desktop without TLS",
+    why: "Standard RDP Security encrypts with RC4 and does not prove the server is who it says.",
+    fix: "Require TLS or Network Level Authentication for Remote Desktop.",
+    source: "MS-RDPBCGR, section 5.3",
+  },
+  {
+    id: "ssh-kex-sha1",
+    severity: "high",
+    title: "SSH key exchange with SHA-1",
+    why: "SHA-1 key exchanges are weak; diffie-hellman-group1-sha1 also uses a 1024-bit group.",
+    fix: "Offer curve25519-sha256, ecdh-sha2-nistp256, or a post-quantum hybrid instead.",
+    source: "RFC 9142, section 4",
+  },
+  {
+    id: "ssh-dss",
+    severity: "high",
+    title: "ssh-dss host key offered",
+    why: "DSA is limited to 1024-bit keys in SSH and withdrawn from FIPS 186-5.",
+    fix: "Remove the DSA host key; use Ed25519 or ECDSA.",
+    source: "FIPS 186-5; RFC 9142, section 3",
+  },
+  {
+    id: "ssh-rsa-small",
+    severity: "high",
+    title: "SSH RSA host key under 2048 bits",
+    why: "An RSA host key under 2048 bits gives under 112 bits of security.",
+    fix: "Generate a new host key: Ed25519, or RSA 3072.",
+    source: "NIST SP 800-131A Rev. 2, section 3",
+  },
+  {
+    id: "snmp-unprotected",
+    severity: "high",
+    title: "SNMP without protection",
+    why: "SNMP v1 and v2c send the community in clear text, and SNMPv3 noAuthNoPriv proves and hides nothing.",
+    fix: "Move the device to SNMPv3 authPriv with SHA-2 and AES.",
+    source: "RFC 3414; RFC 3410, section 6",
+  },
+  {
+    id: "snmp-weak-v3",
+    severity: "high",
+    title: "SNMPv3 with MD5 or DES",
+    why: "MD5 and SHA-1 authentication and DES privacy are past their time.",
+    fix: "Use SHA-256 or stronger authentication (RFC 7860) and AES privacy (RFC 3826).",
+    source: "RFC 7860; RFC 3826",
+  },
+  {
+    id: "certificate-expiring",
+    severity: "medium",
+    title: "Certificate expires soon",
+    why: "Clients refuse it once it expires.",
+    fix: "Renew it before it expires, on every endpoint that sends it.",
+    source: "RFC 5280, section 4.1.2.5",
+  },
+  {
+    id: "tls-untrusted",
+    severity: "medium",
+    title: "Chain does not verify",
+    why: "A client cannot tell this server from an impostor without trusting the certificate by hand.",
+    fix: "Use a certificate from a CA the clients trust, with its whole chain.",
+    source: "NIST SP 800-52 Rev. 2, section 4.5.2",
+  },
+  {
+    id: "tls-name-mismatch",
+    severity: "medium",
+    title: "Certificate does not name the host",
+    why: "The certificate does not name the host name NerdPoll reached the endpoint by, so a client that checks refuses it.",
+    fix: "Issue the certificate for the names and addresses clients use.",
+    source: "RFC 6125, section 6",
+  },
+  {
+    id: "ssh-rsa-sha1",
+    severity: "medium",
+    title: "ssh-rsa (SHA-1) signatures offered",
+    why: "ssh-rsa signs with SHA-1; OpenSSH turned it off by default in 8.8.",
+    fix: "Offer rsa-sha2-256 and rsa-sha2-512, or an Ed25519 host key.",
+    source: "RFC 8332; RFC 9142, section 3",
+  },
+  {
+    id: "ssh-weak-cipher",
+    severity: "medium",
+    title: "SSH CBC, 3DES, or RC4 ciphers offered",
+    why: "CBC modes in SSH leak plaintext, 3DES has a 64-bit block, and RC4 is broken.",
+    fix: "Offer chacha20-poly1305 and AES-GCM or AES-CTR only.",
+    source: "RFC 4344, section 4; RFC 8758",
+  },
+  {
+    id: "ssh-terrapin",
+    severity: "medium",
+    title: "Open to Terrapin",
+    why: "It offers ChaCha20-Poly1305 or an encrypt-then-MAC mode without strict key exchange, so an attacker on the path can drop messages from the handshake.",
+    fix: "Update the SSH server to one with strict key exchange (OpenSSH 9.6 or later).",
+    source: "CVE-2023-48795",
+  },
+  {
+    id: "tls-cbc-only",
+    severity: "low",
+    title: "Only CBC suites",
+    why: "Every suite it takes is CBC mode with a separate MAC, which padding-oracle attacks target; none is AEAD.",
+    fix: "Offer AES-GCM or ChaCha20-Poly1305 suites, and TLS 1.3.",
+    source: "NIST SP 800-52 Rev. 2, section 3.3.1",
+  },
+  {
+    id: "ssh-weak-mac",
+    severity: "low",
+    title: "SSH MD5 or SHA-1 MACs offered",
+    why: "MD5 and SHA-1 MACs, and 64-bit UMAC, are past their time.",
+    fix: "Offer hmac-sha2-256-etm and hmac-sha2-512-etm.",
+    source: "RFC 6668",
+  },
+];
+
+const RULES = new Map(FINDING_RULES.map((rule) => [rule.id, rule]));
+
+export type FindingTarget =
+  | { kind: "endpoint"; endpointId: number; address: string; port: number; service: string }
+  | { kind: "certificate"; certificateId: number; fingerprint: string; commonName: string; endpointCount: number }
+  | { kind: "device" };
+
+export type CryptoFinding = {
+  /** Stable while the finding stands: the rule and what it is about. */
+  key: string;
+  rule: string;
+  severity: FindingSeverity;
+  title: string;
+  /** What was seen: `TLS 1.0, TLS 1.1` or `RSA 1024`. */
+  detail: string;
+  /** What it is about, in a few words: `192.0.2.21:8443 HTTPS (alternate)`. */
+  label: string;
+  target: FindingTarget;
+  device: { id: number; name: string } | null;
+  networkId: number | null;
+  networkName: string;
+};
+
+export type FindingFilter = { networkId?: number; deviceId?: number; severity?: FindingSeverity; rule?: string; q?: string };
+
+export type FindingCounts = Record<FindingSeverity, number>;
+
+const DAY = 86_400_000;
+
+function versionName(version: string): string {
+  return version === "SSLv3" ? "SSL 3.0" : version === "TLSv1" ? "TLS 1.0" : version.replace(/^TLSv/, "TLS ");
+}
+
+/** What kind of suite this is, by the rules above: one only a hand-built ClientHello finds, or by its IANA name. */
+function suiteKind(suite: { name: string; standardName: string }): string {
+  const kind = helloSuiteByName(suite.name)?.kind;
+  if (kind && kind !== "CBC") return kind;
+  const name = suite.standardName;
+  if (/_EXPORT/.test(name)) return "EXPORT";
+  if (/_WITH_NULL_/.test(name)) return "NULL";
+  if (/_RC4_/.test(name)) return "RC4";
+  if (/_3DES_/.test(name)) return "3DES";
+  if (/_WITH_DES_|_DES40_/.test(name)) return "DES";
+  if (/_CBC_/.test(name)) return "CBC";
+  return "AEAD";
+}
+
+function place(endpoint: PublicCryptoEndpoint): string {
+  return `${endpoint.address.includes(":") ? `[${endpoint.address}]` : endpoint.address}:${endpoint.port}`;
+}
+
+function suitesText(names: string[]): string {
+  return names.length <= 3 ? names.join(", ") : `${names.slice(0, 3).join(", ")}, and ${names.length - 3} more`;
+}
+
+/** The findings of one endpoint: its TLS versions and suites, its chain, its STARTTLS, and its SSH algorithms and host keys. */
+export function endpointFindings(endpoint: PublicCryptoEndpoint): { rule: string; detail: string }[] {
+  const out: { rule: string; detail: string }[] = [];
+  if (endpoint.starttls && endpoint.starttls.status !== "upgraded") {
+    out.push({
+      rule: endpoint.starttls.protocol === "rdp" ? "rdp-standard-security" : "plain-text-only",
+      detail: `${endpoint.starttls.label}: ${endpoint.starttls.detail}`,
+    });
+  }
+  if (endpoint.tls) {
+    const versions = endpoint.tlsVersions;
+    if (versions.includes("SSLv3")) out.push({ rule: "tls-ssl3", detail: "SSL 3.0" });
+    const legacy = versions.filter((version) => version === "TLSv1" || version === "TLSv1.1");
+    if (legacy.length) out.push({ rule: "tls-legacy-version", detail: legacy.map(versionName).join(", ") });
+    const byKind = new Map<string, Set<string>>();
+    for (const suite of endpoint.suites) {
+      const kind = suiteKind(suite);
+      if (!byKind.has(kind)) byKind.set(kind, new Set());
+      byKind.get(kind)!.add(suite.standardName);
+    }
+    for (const [kind, rule] of [
+      ["NULL", "tls-null"],
+      ["EXPORT", "tls-export"],
+      ["DES", "tls-des"],
+      ["RC4", "tls-rc4"],
+      ["3DES", "tls-3des"],
+    ] as const) {
+      const names = byKind.get(kind);
+      if (names) out.push({ rule, detail: suitesText([...names]) });
+    }
+    // Before TLS 1.3, every suite CBC: no AEAD to fall back to. TLS 1.3 suites are all AEAD.
+    const older = endpoint.suites.filter((suite) => suite.version !== "TLSv1.3");
+    if (older.length > 0 && !versions.includes("TLSv1.3") && older.every((suite) => suiteKind(suite) === "CBC")) {
+      out.push({ rule: "tls-cbc-only", detail: `${older.length} CBC suite${older.length === 1 ? "" : "s"}, no AES-GCM or ChaCha20-Poly1305` });
+    }
+    if (endpoint.negotiated && endpoint.certificate) {
+      if (!endpoint.trusted) out.push({ rule: "tls-untrusted", detail: endpoint.trustError || "It does not verify" });
+      // Only a name NerdPoll sent can be checked: reached by address alone, a certificate need not name the address.
+      if (!endpoint.nameMatches && endpoint.servername) {
+        out.push({ rule: "tls-name-mismatch", detail: `Reached as ${endpoint.servername}; it names ${endpoint.certificate.sans.map((name) => name.replace(/^(DNS|IP):/, "")).join(", ") || endpoint.certificate.commonName || "nothing"}` });
+      }
+    }
+  }
+  if (endpoint.ssh && endpoint.sshAlgorithms) {
+    const a = endpoint.sshAlgorithms;
+    const kexSha1 = a.kex.filter((name) => /-sha1(@|$)|^rsa1024-/.test(name));
+    if (kexSha1.length) out.push({ rule: "ssh-kex-sha1", detail: kexSha1.join(", ") });
+    if (a.hostKey.some((name) => /^ssh-dss/.test(name))) out.push({ rule: "ssh-dss", detail: a.hostKey.filter((name) => /^ssh-dss/.test(name)).join(", ") });
+    if (a.hostKey.some((name) => /^ssh-rsa(-cert|$)/.test(name))) out.push({ rule: "ssh-rsa-sha1", detail: a.hostKey.filter((name) => /^ssh-rsa(-cert|$)/.test(name)).join(", ") });
+    const ciphers = a.ciphers.filter((name) => /-cbc(@|$)|^3des|^arcfour|^blowfish|^cast128|^des|^rijndael-cbc|^none$/.test(name));
+    if (ciphers.length) out.push({ rule: "ssh-weak-cipher", detail: ciphers.join(", ") });
+    const macs = a.macs.filter((name) => /^hmac-md5|^hmac-sha1|^umac-64|^hmac-ripemd|^none$/.test(name));
+    if (macs.length) out.push({ rule: "ssh-weak-mac", detail: macs.join(", ") });
+    const strict = a.kex.includes("kex-strict-s-v00@openssh.com");
+    const chacha = a.ciphers.includes("chacha20-poly1305@openssh.com");
+    const cbcEtm = a.ciphers.some((name) => /-cbc(@|$)/.test(name)) && a.macs.some((name) => /-etm@openssh\.com$/.test(name));
+    if (!strict && (chacha || cbcEtm)) {
+      out.push({ rule: "ssh-terrapin", detail: `${chacha ? "chacha20-poly1305@openssh.com" : "CBC with encrypt-then-MAC"}, no kex-strict-s-v00@openssh.com` });
+    }
+    for (const key of endpoint.hostKeys) {
+      if (/rsa/i.test(key.type) && key.bits !== null && key.bits < 2048) out.push({ rule: "ssh-rsa-small", detail: `RSA ${key.bits}, ${key.fingerprint}` });
+    }
+  }
+  return out;
+}
+
+/** The findings of one certificate, wherever it is sent. Expiring: within `expiringDays`. */
+export function certificateFindings(cert: PublicCertificate, now: number, expiringDays: number): { rule: string; detail: string }[] {
+  const out: { rule: string; detail: string }[] = [];
+  const notAfter = Date.parse(cert.notAfter);
+  if (notAfter < now) out.push({ rule: "certificate-expired", detail: `Expired ${cert.notAfter.slice(0, 10)}` });
+  else if (notAfter < now + expiringDays * DAY) {
+    const days = Math.max(0, Math.ceil((notAfter - now) / DAY));
+    out.push({ rule: "certificate-expiring", detail: `Expires ${cert.notAfter.slice(0, 10)}, in ${days} day${days === 1 ? "" : "s"}` });
+  }
+  if ((cert.keyType === "RSA" || cert.keyType === "RSA-PSS") && cert.keyBits !== null && cert.keyBits < 2048) out.push({ rule: "certificate-rsa-small", detail: `RSA ${cert.keyBits}` });
+  // A root's own signature is never checked, so only what a root signs is held to this.
+  if (/sha1|md5|md2/i.test(cert.signatureAlgorithm) && !(cert.selfSigned && cert.isCa)) out.push({ rule: "certificate-weak-signature", detail: cert.signatureAlgorithm });
+  return out;
+}
+
+function matches(finding: CryptoFinding, filter: FindingFilter): boolean {
+  if (filter.severity && finding.severity !== filter.severity) return false;
+  if (filter.rule && finding.rule !== filter.rule) return false;
+  if (filter.deviceId && finding.device?.id !== filter.deviceId) return false;
+  if (filter.q) {
+    const q = filter.q.toLowerCase();
+    const text = [finding.title, finding.detail, finding.label, finding.device?.name ?? "", finding.networkName, finding.target.kind === "certificate" ? finding.target.fingerprint : ""].join(" ").toLowerCase();
+    if (!text.includes(q)) return false;
+  }
+  return true;
+}
+
+function make(rule: string, detail: string, label: string, target: FindingTarget, device: CryptoFinding["device"], networkId: number | null, networkName: string, key: string): CryptoFinding {
+  const found = RULES.get(rule);
+  if (!found) throw new Error(`Unknown finding rule ${rule}`);
+  return { key: `${rule}:${key}`, rule, severity: found.severity, title: found.title, detail, label, target, device, networkId, networkName };
+}
+
+/** Most severe first, then by what they are about. */
+function order(a: CryptoFinding, b: CryptoFinding): number {
+  return SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || a.label.localeCompare(b.label, undefined, { numeric: true }) || a.rule.localeCompare(b.rule);
+}
+
+/** Every finding in scope, filtered, most severe first; counts are by severity before the severity and rule filters. */
+export function cryptoFindings(
+  db: Database,
+  store: CryptoStore,
+  filter: FindingFilter,
+  options: { now?: number; expiringDays: number },
+): { items: CryptoFinding[]; counts: FindingCounts; byRule: Record<string, number> } {
+  const now = options.now ?? Date.now();
+  const all: CryptoFinding[] = [];
+  const endpoints = store.endpoints({ networkId: filter.networkId, deviceId: filter.deviceId }, 0, 1_000_000).items;
+  for (const endpoint of endpoints) {
+    const label = `${place(endpoint)} ${endpoint.service}`;
+    const target: FindingTarget = { kind: "endpoint", endpointId: endpoint.id, address: endpoint.address, port: endpoint.port, service: endpoint.service };
+    for (const found of endpointFindings(endpoint)) {
+      all.push(make(found.rule, found.detail, label, target, endpoint.device, endpoint.networkId, endpoint.networkName, `endpoint:${endpoint.id}`));
+    }
+  }
+  // A certificate once, wherever it is sent; with a device only when the scope is one device.
+  const certificates = filter.deviceId
+    ? [...new Map(endpoints.flatMap((endpoint) => store.endpoint(endpoint.id)?.chain ?? []).map((cert) => [cert.id, cert])).values()]
+    : store.certificates({ networkId: filter.networkId }, 0, 1_000_000).items;
+  const device = filter.deviceId ? (endpoints.find((endpoint) => endpoint.device)?.device ?? null) : null;
+  for (const cert of certificates) {
+    const label = `${cert.commonName || cert.subject || "(no name)"} (certificate)`;
+    const target: FindingTarget = { kind: "certificate", certificateId: cert.id, fingerprint: cert.fingerprint, commonName: cert.commonName, endpointCount: cert.endpointCount };
+    for (const found of certificateFindings(cert, now, options.expiringDays)) {
+      all.push(make(found.rule, found.detail, label, target, device, filter.networkId ?? null, "", `certificate:${cert.id}`));
+    }
+  }
+  for (const known of knownCrypto(db, { networkId: filter.networkId, deviceId: filter.deviceId, kind: "snmp" })) {
+    // authNoPriv proves who answered but hides nothing, so it counts as unprotected.
+    const rule = known.tone === "bad" || known.detail.startsWith("authNoPriv") ? "snmp-unprotected" : known.tone === "warn" ? "snmp-weak-v3" : "";
+    if (!rule) continue;
+    all.push(make(rule, `${known.subject}: ${known.detail}`, known.device.name, { kind: "device" }, known.device, known.networkId, known.networkName, `device:${known.device.id}`));
+  }
+  const scoped = all.filter((finding) => matches(finding, { ...filter, severity: undefined, rule: undefined }));
+  const counts: FindingCounts = { critical: 0, high: 0, medium: 0, low: 0 };
+  const byRule: Record<string, number> = {};
+  for (const finding of scoped) {
+    counts[finding.severity] += 1;
+    byRule[finding.rule] = (byRule[finding.rule] ?? 0) + 1;
+  }
+  return { items: scoped.filter((finding) => matches(finding, filter)).sort(order), counts, byRule };
+}

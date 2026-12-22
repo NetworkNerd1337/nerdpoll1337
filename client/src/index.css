@@ -26,6 +26,15 @@
   /* Post-quantum key exchange in the crypto inventory (#88). */
   --pq: #5b3fa8;
   --pq-soft: #ece6fa;
+  /* Crypto finding severities (#91): each text colour is at least 4.5:1 on its soft background and on the card. */
+  --sev-critical: #9b1c24;
+  --sev-critical-soft: #fbe3e5;
+  --sev-high: #94440c;
+  --sev-high-soft: #fbeadb;
+  --sev-medium: #6b5316;
+  --sev-medium-soft: #f8f1dc;
+  --sev-low: #2f6f8f;
+  --sev-low-soft: #d7ebf4;
   --shadow: 0 10px 30px rgba(28, 36, 32, 0.08);
   --radius: 14px;
   --font-display: "Fraunces", Georgia, serif;
@@ -67,6 +76,14 @@ html[data-theme="dark"] {
   --warn-soft: #2a2618;
   --pq: #cbb8ff;
   --pq-soft: #2a2342;
+  --sev-critical: #ffaab0;
+  --sev-critical-soft: #3d1a1e;
+  --sev-high: #ffc390;
+  --sev-high-soft: #372617;
+  --sev-medium: #f0d48a;
+  --sev-medium-soft: #2a2618;
+  --sev-low: #8eb6ff;
+  --sev-low-soft: #1c3048;
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
   color-scheme: dark;
   background:
@@ -2179,4 +2196,299 @@ svg.map text {
   align-items: center;
   justify-content: space-between;
   gap: 0.4rem;
+}
+
+/* Crypto findings (#91): severity in four colours, with a dot so the word never stands on colour alone. */
+.severity-critical {
+  --sev: var(--sev-critical);
+  --sev-soft: var(--sev-critical-soft);
+}
+
+.severity-high {
+  --sev: var(--sev-high);
+  --sev-soft: var(--sev-high-soft);
+}
+
+.severity-medium {
+  --sev: var(--sev-medium);
+  --sev-soft: var(--sev-medium-soft);
+}
+
+.severity-low {
+  --sev: var(--sev-low);
+  --sev-soft: var(--sev-low-soft);
+}
+
+.pill.severity {
+  gap: 0.4rem;
+  padding: 0.1rem 0.65rem 0.1rem 0.5rem;
+  background: var(--sev-soft);
+  color: var(--sev);
+  border-color: color-mix(in srgb, var(--sev) 30%, transparent);
+  font-weight: 600;
+}
+
+.pill.severity::before,
+.severity-dot {
+  content: "";
+  display: inline-block;
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--sev, var(--ink-soft));
+}
+
+.severity-critical.pill.severity::before {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sev) 30%, transparent);
+}
+
+/* A severity with no finding stays grey. */
+.crypto-stat.severity-stat::before {
+  background: var(--sev, var(--line));
+}
+
+.crypto-stat.severity-stat strong {
+  color: var(--sev, var(--ink-soft));
+}
+
+.crypto-stat.severity-critical {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--sev-soft) 75%, var(--bg-elevated)) 0%, var(--bg-elevated) 100%);
+  border-color: color-mix(in srgb, var(--sev) 35%, var(--line));
+}
+
+.severity-bar {
+  display: flex;
+  gap: 3px;
+  height: 0.45rem;
+  margin: 0 0 0.75rem;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.severity-bar-part {
+  flex-basis: 0;
+  min-width: 0.4rem;
+  background: var(--sev);
+}
+
+.severity-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.9rem;
+}
+
+.severity-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.4rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.severity-choice:hover {
+  border-color: var(--sev, var(--accent));
+}
+
+.severity-choice.active {
+  background: var(--sev-soft, var(--accent-soft));
+  border-color: var(--sev, var(--accent));
+  color: var(--sev, var(--accent));
+  font-weight: 600;
+}
+
+.severity-choice .tab-count {
+  background: var(--bg-muted);
+  color: var(--ink);
+}
+
+.severity-choice.active .tab-count {
+  background: var(--bg-elevated);
+  color: var(--sev, var(--accent));
+}
+
+.findings-table td {
+  vertical-align: top;
+}
+
+.findings-table td:first-child {
+  width: 1%;
+}
+
+.finding-row > td:first-child {
+  box-shadow: inset 3px 0 0 var(--sev-row, transparent);
+}
+
+.severity-row-critical {
+  --sev-row: var(--sev-critical);
+}
+
+.severity-row-high {
+  --sev-row: var(--sev-high);
+}
+
+.severity-row-medium {
+  --sev-row: var(--sev-medium);
+}
+
+.severity-row-low {
+  --sev-row: var(--sev-low);
+}
+
+.finding-title {
+  display: block;
+  margin-bottom: 0.15rem;
+}
+
+.finding-detail {
+  max-width: 26rem;
+  overflow-wrap: anywhere;
+  font-size: 0.88rem;
+}
+
+.finding-row.open > td {
+  border-bottom-color: transparent;
+}
+
+.finding-more > td {
+  padding: 0.2rem 1rem 1rem 1.25rem;
+  background: color-mix(in srgb, var(--bg-muted) 45%, transparent);
+}
+
+.finding-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.45rem 1.25rem;
+  margin: 0.6rem 0 0;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+}
+
+.finding-facts dt {
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding-top: 0.1rem;
+}
+
+.finding-facts dd {
+  margin: 0;
+}
+
+.finding-source {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+
+/* Post-quantum readiness: three cards side by side, one under another on a narrow screen. */
+.readiness {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+@media (max-width: 1100px) {
+  .readiness {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.readiness-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid color-mix(in srgb, var(--pq) 25%, var(--line));
+  border-radius: 12px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--pq-soft) 55%, var(--bg-elevated)) 0%, var(--bg-elevated) 70%);
+}
+
+.readiness-card h4 {
+  margin: 0;
+  color: var(--pq);
+  font-size: 0.82rem;
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.readiness-card p {
+  margin: 0;
+}
+
+.readiness-figure {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.readiness-figure strong {
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  font-weight: 650;
+  line-height: 1.1;
+  color: var(--ink);
+}
+
+.readiness-meter {
+  margin-top: 0;
+  height: 0.45rem;
+}
+
+.readiness-links {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: auto;
+}
+
+.readiness-types {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.readiness-types li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.35rem 0.55rem;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg-muted) 55%, transparent);
+}
+
+.readiness-types .link-button {
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.readiness-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+/* In the findings table, what a finding is about reads as a link, as a device's name does beside it. */
+.findings-table .link-button,
+.readiness-types .link-button {
+  padding: 0;
+  color: var(--accent);
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }

@@ -23,6 +23,8 @@ export const SettingsSchema = z
     cryptoPerHost: z.number().int().min(1).max(8),
     /** How long to wait for a connection or a handshake. */
     cryptoTimeoutMs: z.number().int().min(500).max(15000),
+    /** Crypto findings (#91): a certificate that expires within this many days is a finding. */
+    cryptoExpiryWarningDays: z.number().int().min(1).max(365),
   })
   .strict();
 
@@ -40,6 +42,7 @@ export const DEFAULT_SETTINGS: Settings = {
   cryptoMaxInFlight: 16,
   cryptoPerHost: 2,
   cryptoTimeoutMs: 3000,
+  cryptoExpiryWarningDays: 30,
 };
 
 export class SettingsStore {

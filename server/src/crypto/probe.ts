@@ -3,12 +3,14 @@ import ssh2 from "ssh2";
 import { rootCertificates, connect as tlsConnect, type PeerCertificate, type TLSSocket } from "node:tls";
 import { netTcpProbe, type TcpAnswer, type TcpProbe } from "../discovery/tcp.js";
 import { readHello, SSH_BANNER, SSH_IDENT, type SshAlgorithms } from "./ssh.js";
+import { buildClientHello, HELLO_MAX_BYTES, readServerHello, type LegacyVersion } from "./hello.js";
 import { describeSent, STARTTLS_MAX_BYTES, startTlsDialogue, type StartTlsEnd, type StartTlsProtocol } from "./starttls.js";
 
 /**
  * The crypto inventory's seam (#88, #89, #90): how a crypto scan talks to an
  * address. A plain TCP connect; one TLS handshake with the options it is
- * given, after a STARTTLS dialogue when it names one; SSH's opening (identification lines and the server's KEXINIT); and
+ * given, after a STARTTLS dialogue when it names one; a hand-built ClientHello
+ * for what OpenSSL cannot offer (#91), closed at the server's first answer; SSH's opening (identification lines and the server's KEXINIT); and
  * an SSH key exchange far enough to see one host key. Nothing else: no
  * request is sent after a TLS handshake, no certificate of NerdPoll's is
  * offered, no SSH login is tried, and each connection closes as soon as the
@@ -71,9 +73,17 @@ export type SshHelloOutcome =
 /** One host key, as the server sent it during a key exchange limited to the given host key algorithms. */
 export type SshHostKeyOutcome = { ok: true; key: Buffer } | { ok: false; detail: string };
 
+/** A hand-built ClientHello (#91): the version and suites it offers, by IANA code. */
+export type HelloAttempt = { version: LegacyVersion; suites: number[]; servername?: string; starttls?: StartTlsProtocol };
+
+/** The server's first answer: the version and suite it chose, or why it did not choose one. */
+export type HelloOutcome = { ok: true; version: LegacyVersion; suite: number } | TlsFailure;
+
 export type CryptoProbe = {
   tcp: TcpProbe;
   tls(address: string, port: number, attempt: TlsAttempt, timeoutMs: number): Promise<TlsOutcome>;
+  /** One hand-built ClientHello; the connection closes at the server's first answer. */
+  hello(address: string, port: number, attempt: HelloAttempt, timeoutMs: number): Promise<HelloOutcome>;
   sshHello(address: string, port: number, timeoutMs: number): Promise<SshHelloOutcome>;
   sshHostKey(address: string, port: number, algorithms: string[], timeoutMs: number): Promise<SshHostKeyOutcome>;
 };
@@ -171,6 +181,55 @@ export async function netTlsAttempt(host: string, port: number, attempt: TlsAtte
     });
     socket.once("error", (error: NodeJS.ErrnoException) => finish(classifyTlsError(error)));
     socket.once("close", () => finish({ ok: false, reason: "closed", detail: "Closed during the handshake" }));
+  });
+}
+
+/**
+ * A hand-built ClientHello (#91), after the STARTTLS dialogue when the port
+ * needs one: read the server's first answer and close. No key exchange starts.
+ */
+export async function netHelloAttempt(host: string, port: number, attempt: HelloAttempt, timeoutMs: number): Promise<HelloOutcome> {
+  const started = Date.now();
+  let plain: Socket | undefined;
+  if (attempt.starttls) {
+    const upgraded = await netStartTls(host, port, attempt.starttls, attempt.servername || host, timeoutMs);
+    if (!upgraded.ok) return upgraded.failure;
+    plain = upgraded.socket;
+  }
+  const left = Math.max(timeoutMs - (Date.now() - started), 250);
+  const hello = buildClientHello({ version: attempt.version, suites: attempt.suites, servername: attempt.servername && !isIP(attempt.servername) ? attempt.servername : undefined });
+  return new Promise((resolve) => {
+    let settled = false;
+    let received = Buffer.alloc(0);
+    const socket = plain ?? netConnect({ host, port });
+    const finish = (outcome: HelloOutcome) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.removeAllListeners("data");
+      socket.on("error", () => undefined);
+      socket.destroy();
+      resolve(outcome);
+    };
+    const timer = setTimeout(() => finish({ ok: false, reason: "timeout", detail: "No answer" }), left);
+    const send = () => socket.write(hello);
+    if (plain) send();
+    else socket.once("connect", send);
+    socket.on("data", (chunk: Buffer) => {
+      received = Buffer.concat([received, chunk]);
+      const reply = readServerHello(received, attempt.version);
+      if (reply === null) {
+        if (received.length > HELLO_MAX_BYTES) finish({ ok: false, reason: "notTls", detail: "Too long" });
+        return;
+      }
+      if (reply.kind === "hello") finish({ ok: true, version: reply.version, suite: reply.suite });
+      else if (reply.kind === "alert") finish({ ok: false, reason: "alert", detail: `Alert: ${reply.detail}` });
+      else finish({ ok: false, reason: "notTls", detail: reply.detail });
+    });
+    socket.once("error", (error: NodeJS.ErrnoException) =>
+      finish(error.code === "ECONNREFUSED" ? { ok: false, reason: "refused", detail: "Connection refused" } : { ok: false, reason: "closed", detail: "Closed before it answered" }),
+    );
+    socket.once("close", () => finish({ ok: false, reason: "closed", detail: "Closed before it answered" }));
   });
 }
 
@@ -361,6 +420,7 @@ function sshErrorText(error: unknown): string {
 export const netCryptoProbe: CryptoProbe = {
   tcp: netTcpProbe,
   tls: (address, port, attempt, timeoutMs) => netTlsAttempt(address, port, attempt, timeoutMs),
+  hello: netHelloAttempt,
   sshHello: netSshHello,
   sshHostKey: netSshHostKey,
 };
@@ -383,6 +443,11 @@ export function redirectCryptoProbe(table: Record<string, Record<number, number>
       const target = local(address, port);
       if (target === undefined) return { ok: false, reason: "refused", detail: "Connection refused" };
       return netTlsAttempt("127.0.0.1", target, attempt, timeoutMs, extraCa);
+    },
+    hello: async (address, port, attempt, timeoutMs) => {
+      const target = local(address, port);
+      if (target === undefined) return { ok: false, reason: "refused", detail: "Connection refused" };
+      return netHelloAttempt("127.0.0.1", target, attempt, timeoutMs);
     },
     sshHello: async (address, port, timeoutMs) => {
       const target = local(address, port);

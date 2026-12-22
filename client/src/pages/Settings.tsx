@@ -375,7 +375,7 @@ function AppSettingsCard() {
       setSaveError("");
       try {
         // Only this card's fields: the Crypto scans card saves its own.
-        const { cryptoConnectionsPerSecond: _rate, cryptoMaxInFlight: _open, cryptoPerHost: _perHost, cryptoTimeoutMs: _timeout, ...mine } = form;
+        const { cryptoConnectionsPerSecond: _rate, cryptoMaxInFlight: _open, cryptoPerHost: _perHost, cryptoTimeoutMs: _timeout, cryptoExpiryWarningDays: _expiry, ...mine } = form;
         const res = await put<{ settings: Settings }>("/settings", mine);
         setForm(res.settings);
         setMessage("Saved settings.");
@@ -424,7 +424,7 @@ function AppSettingsCard() {
   );
 }
 
-type CryptoLimits = Pick<Settings, "cryptoConnectionsPerSecond" | "cryptoMaxInFlight" | "cryptoPerHost" | "cryptoTimeoutMs">;
+type CryptoLimits = Pick<Settings, "cryptoConnectionsPerSecond" | "cryptoMaxInFlight" | "cryptoPerHost" | "cryptoTimeoutMs" | "cryptoExpiryWarningDays">;
 
 /** How hard a crypto scan (#88) may push: fixed limits a security team can predict. */
 function CryptoSettingsCard() {
@@ -434,8 +434,8 @@ function CryptoSettingsCard() {
   const [saveError, setSaveError] = useState("");
   useEffect(() => {
     if (data) {
-      const { cryptoConnectionsPerSecond, cryptoMaxInFlight, cryptoPerHost, cryptoTimeoutMs } = data.settings;
-      setForm({ cryptoConnectionsPerSecond, cryptoMaxInFlight, cryptoPerHost, cryptoTimeoutMs });
+      const { cryptoConnectionsPerSecond, cryptoMaxInFlight, cryptoPerHost, cryptoTimeoutMs, cryptoExpiryWarningDays } = data.settings;
+      setForm({ cryptoConnectionsPerSecond, cryptoMaxInFlight, cryptoPerHost, cryptoTimeoutMs, cryptoExpiryWarningDays });
     }
   }, [data]);
   const { busy, run } = useBusy();
@@ -454,8 +454,8 @@ function CryptoSettingsCard() {
       setSaveError("");
       try {
         const res = await put<{ settings: Settings }>("/settings", form);
-        const { cryptoConnectionsPerSecond, cryptoMaxInFlight, cryptoPerHost, cryptoTimeoutMs } = res.settings;
-        setForm({ cryptoConnectionsPerSecond, cryptoMaxInFlight, cryptoPerHost, cryptoTimeoutMs });
+        const { cryptoConnectionsPerSecond, cryptoMaxInFlight, cryptoPerHost, cryptoTimeoutMs, cryptoExpiryWarningDays } = res.settings;
+        setForm({ cryptoConnectionsPerSecond, cryptoMaxInFlight, cryptoPerHost, cryptoTimeoutMs, cryptoExpiryWarningDays });
         setMessage("Saved the crypto scan limits.");
       } catch (failure) {
         setSaveError(errorText(failure));
@@ -484,6 +484,9 @@ function CryptoSettingsCard() {
           </Field>
           <Field label="Time to answer (ms)" hint="For a connection or a handshake. 500 to 15000.">
             <input type="number" min={500} max={15000} step={100} value={form.cryptoTimeoutMs} onChange={(event) => set("cryptoTimeoutMs", event.target.value)} />
+          </Field>
+          <Field label="Certificate expiry warning (days)" hint="1 to 365. A certificate that expires within this many days is a finding and counts as expiring.">
+            <input type="number" min={1} max={365} value={form.cryptoExpiryWarningDays} onChange={(event) => set("cryptoExpiryWarningDays", event.target.value)} />
           </Field>
         </div>
         <div className="form-actions">
