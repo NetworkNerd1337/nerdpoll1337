@@ -941,6 +941,18 @@ dl.facts dd {
   overflow-wrap: anywhere;
 }
 
+/* On a phone a label sits above its value, so a one-line time never widens the page (#101). */
+@media (max-width: 560px) {
+  dl.facts {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0.15rem;
+  }
+
+  dl.facts dd + dt {
+    margin-top: 0.45rem;
+  }
+}
+
 /* --- modal --------------------------------------------------------------------- */
 
 .modal-backdrop {

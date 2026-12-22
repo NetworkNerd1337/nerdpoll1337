@@ -493,7 +493,7 @@ Bearer tokens for scripts: see [API tokens](api.md#api-tokens). The rows sign in
 | E6 | The browser console shows no script errors on any page. The only network errors it logs are requests the server refused on purpose: `/api/auth/me` before sign-in, a wrong password, or a form the page answers with a message. | — |
 | E7 | Every API call the web app makes is to a route the server has. | `node scripts/check-routes.mjs` |
 | E8 | The same thing looks the same on every page, as an administrator at 1280 px wide. Every time that says how long ago (`3 min ago`, `in 2 h`, `just now`) shows its exact time on hover and stays on one line, and so does an exact time in a table, like the audit log's. No table is wider than its card, and no row's actions sit past its edge. A list's search box and filters sit inside its card, above the table, never in the page heading. A page's buttons and a card's action stay at the right of its heading, however long the lead, and a link there is a small button. No dialog's submit button says only **Save**: it names what it saves. | — |
-| E9 | At 390 px, no page and no tab of **Crypto inventory** is wider than the screen: a wide table scrolls inside its own box, its hidden column headers included. | — |
+| E9 | At 390 px, no page and no tab of **Crypto inventory** is wider than the screen: a wide table scrolls inside its own box, its hidden column headers included, and a device's facts put each label above its value. | — |
 
 ## See also
 
