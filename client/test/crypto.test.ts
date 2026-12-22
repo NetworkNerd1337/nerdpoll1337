@@ -26,6 +26,8 @@ describe("crypto inventory helpers", () => {
   it("names TLS versions and marks the deprecated ones", () => {
     expect(versionLabel("TLSv1")).toBe("TLS 1.0");
     expect(versionLabel("TLSv1.3")).toBe("TLS 1.3");
+    expect(versionLabel("SSLv3")).toBe("SSL 3.0");
+    expect(versionTone("SSLv3")).toBe("bad");
     expect(versionTone("TLSv1.3")).toBe("ok");
     expect(versionTone("TLSv1.2")).toBe("");
     expect(versionTone("TLSv1.1")).toBe("bad");
@@ -72,6 +74,8 @@ describe("crypto inventory helpers", () => {
     expect(trustOf({ ...base, trusted: false, trustError: "CERT_HAS_EXPIRED" })).toMatchObject({ label: "Expired", tone: "bad" });
     expect(trustOf({ ...base, trusted: false, trustError: "SOMETHING_ELSE" })).toMatchObject({ label: "Not trusted", detail: "SOMETHING_ELSE" });
     expect(trustOf({ ...base, negotiated: null }).label).toBe("Handshake refused");
+    // A legacy-only server (#91): a modern client is refused, but a hand-built ClientHello found what it takes.
+    expect(trustOf({ ...base, negotiated: null, tlsVersions: ["TLSv1", "SSLv3"] })).toMatchObject({ label: "Legacy only", tone: "bad" });
     expect(trustOf({ ...base, tls: false }).label).toBe("—");
   });
 

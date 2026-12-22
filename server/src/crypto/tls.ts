@@ -1,7 +1,8 @@
 import { X509Certificate } from "node:crypto";
 import { getCiphers } from "node:tls";
 import type { StartTlsProtocol } from "./starttls.js";
-import { OFFER_ALL, type CryptoProbe, type TlsAttempt, type TlsGroup, type TlsOutcome, type TlsSuccess, type TlsVersion } from "./probe.js";
+import { helloSuite, LEGACY_SUITES, SSL3_CBC_SUITES, type LegacyVersion } from "./hello.js";
+import { OFFER_ALL, type CryptoProbe, type HelloAttempt, type HelloOutcome, type TlsAttempt, type TlsGroup, type TlsOutcome, type TlsSuccess, type TlsVersion } from "./probe.js";
 
 /**
  * What a TLS port offers (#88), read with ordinary handshakes:
@@ -14,17 +15,23 @@ import { OFFER_ALL, type CryptoProbe, type TlsAttempt, type TlsGroup, type TlsOu
  * 4. Key exchange groups: one handshake per group, at the newest version the
  *    server speaks, post-quantum hybrids (X25519MLKEM768) first.
  * 5. ALPN: h2 and http/1.1.
+ * 6. What Node's OpenSSL cannot offer (#91), with hand-built ClientHellos:
+ *    SSL 3.0, then RC4, 3DES, DES, export, and NULL suites up to TLS 1.2,
+ *    again until the server refuses. Each connection ends at the server's
+ *    first answer.
  *
  * On a STARTTLS port (#90) every handshake follows the protocol's upgrade
  * dialogue, and ALPN, which mail and directory protocols do not use, is not
  * offered.
  *
  * About 30 handshakes for a typical server. Every one goes through `take`,
- * the scan's rate limit. Node's OpenSSL cannot offer SSL 3.0, RC4, export, or
- * NULL suites, so a server that speaks only those is reported as refusing.
+ * the scan's rate limit, and a server that speaks only what OpenSSL cannot
+ * offer is found by step 6 alone.
  */
 
 export const TLS_VERSIONS: readonly TlsVersion[] = ["TLSv1.3", "TLSv1.2", "TLSv1.1", "TLSv1"];
+/** Every version an endpoint can be found to take, newest first: SSL 3.0 only by a hand-built ClientHello. */
+export const ALL_VERSIONS: readonly string[] = [...TLS_VERSIONS, "SSLv3"];
 
 export const TLS13_SUITES = [
   "TLS_AES_256_GCM_SHA384",
@@ -54,6 +61,22 @@ export const GROUP_LABELS: Record<string, string> = {
 
 export function isPostQuantumGroup(name: string): boolean {
   return /MLKEM/i.test(name);
+}
+
+const SUITES_BY_NAME = new Map([...LEGACY_SUITES, ...SSL3_CBC_SUITES].map((suite) => [suite.name, suite]));
+
+/** A suite only a hand-built ClientHello offers, by its OpenSSL name. */
+export function helloSuiteByName(name: string) {
+  return SUITES_BY_NAME.get(name);
+}
+
+/** `SSL 3.0`, `TLS 1.0`, `TLS 1.3`. */
+export function versionText(version: string): string {
+  return version === "SSLv3" ? "SSL 3.0" : version === "TLSv1" ? "TLS 1.0" : version.replace(/^TLSv/, "TLS ");
+}
+
+function listText(items: string[]): string {
+  return items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
 
 export type TlsSuiteFound = { version: string; name: string; standardName: string };
@@ -87,6 +110,8 @@ export type TlsInventory = {
 export type StartTlsStatus = "upgraded" | "notOffered" | "refused" | "notService";
 
 const MAX_ELIMINATION = 48;
+/** Rounds of a hand-built ClientHello per question: the suites an old server takes are few. */
+const MAX_LEGACY_ROUNDS = 8;
 
 function groupFound(group: TlsGroup | null): TlsGroupFound | null {
   if (!group) return null;
@@ -133,8 +158,48 @@ export async function inventoryTls(
     }
     return outcome;
   };
+  const hello = async (spec: Pick<HelloAttempt, "version" | "suites">): Promise<HelloOutcome | null> => {
+    if (stopped || silent >= 3) return null;
+    if (!(await options.take())) {
+      stopped = true;
+      result.incomplete = true;
+      return null;
+    }
+    result.handshakes += 1;
+    const outcome = await probe.hello(address, port, { ...spec, servername: options.servername, ...(starttls ? { starttls } : {}) }, options.timeoutMs);
+    if (!outcome.ok && (outcome.reason === "timeout" || outcome.reason === "refused")) {
+      silent += 1;
+      if (silent >= 3) result.incomplete = true;
+    }
+    return outcome;
+  };
   const suites = new Map<string, TlsSuiteFound>();
   const groups = new Map<string, TlsGroupFound>();
+  const versions = new Set<string>();
+  // 6. What OpenSSL cannot offer: ask, note what the server picks, ask again without it.
+  const legacy = async () => {
+    const ask = async (version: LegacyVersion, offer: number[]) => {
+      for (let round = 0; round < MAX_LEGACY_ROUNDS && offer.length > 0; round += 1) {
+        const outcome = await hello({ version, suites: offer });
+        if (!outcome?.ok) return;
+        const suite = helloSuite(outcome.suite);
+        // A server that picks a suite it was not offered is not one to ask further.
+        if (!suite || !offer.includes(outcome.suite)) return;
+        if (version === "SSLv3" && outcome.version !== "SSLv3") return;
+        versions.add(outcome.version);
+        const key = `${outcome.version} ${suite.standardName}`;
+        if (!suites.has(key)) suites.set(key, { version: outcome.version, name: suite.name, standardName: suite.standardName });
+        offer = offer.filter((code) => code !== outcome.suite);
+      }
+    };
+    await ask("SSLv3", [...LEGACY_SUITES, ...SSL3_CBC_SUITES].map((suite) => suite.code));
+    await ask("TLSv1.2", LEGACY_SUITES.map((suite) => suite.code));
+  };
+  const order = (version: string) => ALL_VERSIONS.indexOf(version);
+  const finishVersions = () => {
+    result.versions = ALL_VERSIONS.filter((version) => versions.has(version));
+    result.suites = [...suites.values()].sort((a, b) => order(a.version) - order(b.version) || a.standardName.localeCompare(b.standardName));
+  };
   const addSuite = (success: TlsSuccess) => {
     const key = `${success.version} ${success.suite.standardName}`;
     if (!suites.has(key)) suites.set(key, { version: success.version, name: success.suite.name, standardName: success.suite.standardName });
@@ -167,7 +232,16 @@ export async function inventoryTls(
   }
   if (!first || !first.ok) {
     result.note = !first ? "No answer" : first.reason === "notTls" ? "Not TLS" : first.reason === "alert" ? `TLS handshake refused (${first.detail.replace(/^Alert: /, "")})` : first.detail;
-    if (first && !first.ok && first.reason === "alert") result.tls = true;
+    if (first && !first.ok && first.reason === "alert") {
+      result.tls = true;
+      // A server that refuses every modern handshake may still take what OpenSSL cannot offer.
+      await legacy();
+      finishVersions();
+      if (result.versions.length > 0) {
+        const kinds = [...new Set(result.suites.map((suite) => helloSuiteByName(suite.name)?.kind ?? "CBC"))].filter((kind) => kind !== "CBC");
+        result.note = `A modern client is refused: it takes only ${listText(result.versions.map(versionText))}${kinds.length ? `, with ${listText(kinds)}` : ""}`;
+      }
+    }
     return result;
   }
   result.tls = true;
@@ -177,7 +251,7 @@ export async function inventoryTls(
   result.negotiated = { version: first.version, suite: first.suite.standardName, group: groupFound(first.group)?.name ?? "" };
   addSuite(first);
   addGroup(first);
-  const versions = new Set<string>([first.version]);
+  versions.add(first.version);
   const alpn = new Set<string>(first.alpn ? [first.alpn] : []);
 
   // 2. Versions.
@@ -233,9 +307,8 @@ export async function inventoryTls(
     if (outcome?.ok && outcome.alpn) alpn.add(outcome.alpn);
   }
 
-  result.versions = TLS_VERSIONS.filter((version) => versions.has(version));
-  const order = (version: string) => TLS_VERSIONS.indexOf(version as TlsVersion);
-  result.suites = [...suites.values()].sort((a, b) => order(a.version) - order(b.version) || a.standardName.localeCompare(b.standardName));
+  await legacy();
+  finishVersions();
   result.groups = [...groups.values()].sort((a, b) => Number(b.postQuantum) - Number(a.postQuantum) || a.name.localeCompare(b.name));
   result.alpn = [...alpn];
   return result;

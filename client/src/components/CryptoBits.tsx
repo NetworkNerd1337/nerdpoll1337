@@ -19,7 +19,7 @@ import {
   trustOf,
   versionLabel,
   versionTone,
-  TLS_VERSIONS,
+  ALL_VERSIONS,
 } from "../lib/crypto";
 import { dateTime } from "../lib/format";
 import type { CryptoCertificate, CryptoEndpoint, SshHostKey, TlsGroup } from "../lib/types";
@@ -468,12 +468,12 @@ export function EndpointDetail({ endpointId, onClose }: { endpointId: number; on
 
           {endpoint.ssh ? <SshSections endpoint={endpoint} /> : null}
 
-          {endpoint.negotiated ? (
+          {endpoint.negotiated || endpoint.tlsVersions.length ? (
             <>
               <section className="crypto-section">
                 <h3>Protocol versions</h3>
                 <div className="crypto-version-grid">
-                  {TLS_VERSIONS.map((version) => {
+                  {ALL_VERSIONS.map((version) => {
                     const on = endpoint.tlsVersions.includes(version);
                     return (
                       <div key={version} className={`crypto-version-tile${on ? ` on tone-${versionTone(version) || "plain"}` : ""}`}>
@@ -483,18 +483,26 @@ export function EndpointDetail({ endpointId, onClose }: { endpointId: number; on
                     );
                   })}
                 </div>
-                <p className="muted small">
-                  A modern client gets {versionLabel(endpoint.negotiated.version)} with <span className="mono">{endpoint.negotiated.suite}</span>
-                  {endpoint.negotiated.group ? (
-                    <>
-                      {" "}
-                      over <strong>{endpoint.negotiated.group}</strong>
-                    </>
-                  ) : null}
-                  . SSL 3.0 cannot be tested yet.
-                </p>
+                {endpoint.negotiated ? (
+                  <p className="muted small">
+                    A modern client gets {versionLabel(endpoint.negotiated.version)} with <span className="mono">{endpoint.negotiated.suite}</span>
+                    {endpoint.negotiated.group ? (
+                      <>
+                        {" "}
+                        over <strong>{endpoint.negotiated.group}</strong>
+                      </>
+                    ) : null}
+                    .
+                  </p>
+                ) : (
+                  <p className="muted small">
+                    A modern client is refused. NerdPoll found these with ClientHellos it builds itself, which stop at the server's first answer, so no
+                    certificate or key exchange group was read.
+                  </p>
+                )}
               </section>
 
+              {endpoint.negotiated ? (
               <section className="crypto-section">
                 <h3>Key exchange groups ({endpoint.groups.length})</h3>
                 {endpoint.groups.length ? (
@@ -510,6 +518,7 @@ export function EndpointDetail({ endpointId, onClose }: { endpointId: number; on
                   <p className="muted small gap-top-small">No post-quantum group: traffic recorded today could be decrypted by a future quantum computer.</p>
                 ) : null}
               </section>
+              ) : null}
 
               <section className="crypto-section">
                 <h3>Cipher suites ({endpoint.suites.length})</h3>
@@ -539,6 +548,7 @@ export function EndpointDetail({ endpointId, onClose }: { endpointId: number; on
                 </div>
               </section>
 
+              {endpoint.negotiated ? (
               <section className="crypto-section">
                 <h3>ALPN</h3>
                 {endpoint.alpn.length ? (
@@ -553,6 +563,7 @@ export function EndpointDetail({ endpointId, onClose }: { endpointId: number; on
                   <p className="muted">{endpoint.starttls ? "Not offered after STARTTLS: this protocol does not use ALPN." : "The server picks no application protocol."}</p>
                 )}
               </section>
+              ) : null}
             </>
           ) : null}
 

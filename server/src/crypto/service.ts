@@ -12,7 +12,7 @@ import type { CryptoProbe } from "./probe.js";
 import { inventorySsh, isKexMarker, isPostQuantumKex, legacySshAlgorithms, softwareOf, type SshFound } from "./ssh.js";
 import type { CryptoScanRow, CryptoScope, CryptoStore } from "./store.js";
 import { STARTTLS_LABELS, STARTTLS_PORTS } from "./starttls.js";
-import { certificateNames, describeCertificate, inventoryTls, type CertificateFacts, type TlsInventory } from "./tls.js";
+import { certificateNames, describeCertificate, inventoryTls, versionText, type CertificateFacts, type TlsInventory } from "./tls.js";
 
 /** Ports where SSH is expected: NerdPoll reads SSH there first, and tries TLS only when the port is not SSH. */
 const SSH_FIRST = new Set([22, 830]);
@@ -38,7 +38,7 @@ export type CryptoDeps = {
 type ActiveCryptoScan = { scanId: number; cancelled: boolean; promise: Promise<void> };
 
 export function versionLabel(version: string): string {
-  return version === "TLSv1" ? "TLS 1.0" : version.replace(/^TLSv/, "TLS ");
+  return versionText(version);
 }
 
 /**
@@ -375,6 +375,9 @@ function describeEndpoint(target: CryptoTarget, port: number, service: string, f
   const without = found.starttls?.protocol === "rdp" ? `${label} without TLS` : `${label} in plain text only`;
   if (found.starttls?.status === "notOffered") return `${place} ${service}: ${without}. ${found.starttls.detail}.`;
   if (found.starttls?.status === "refused") return `${place} ${service}: ${without}. It refused ${found.starttls.protocol === "rdp" ? "TLS" : "STARTTLS"}: ${found.starttls.detail}.`;
+  if (found.tls && !found.negotiated && found.versions.length > 0) {
+    return `${place} ${service}: TLS, legacy only. ${found.note}; ${found.suites.length} suite${found.suites.length === 1 ? "" : "s"}${found.incomplete ? "; incomplete: some handshakes got no answer" : ""}.`;
+  }
   if (!found.tls || !found.negotiated) return `${place} ${service}: open, ${found.note ? found.note.charAt(0).toLowerCase() + found.note.slice(1) : "not TLS"}.`;
   const parts = [
     found.versions.map(versionLabel).join(", "),

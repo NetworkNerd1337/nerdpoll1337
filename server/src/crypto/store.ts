@@ -207,7 +207,7 @@ export type EndpointFilter = {
   deviceId?: number;
   address?: string;
   port?: number;
-  /** A version the endpoint takes, or "legacy": TLS 1.0 or 1.1. */
+  /** A version the endpoint takes, or "legacy": SSL 3.0, TLS 1.0, or TLS 1.1. */
   tlsVersion?: string;
   keyType?: string;
   /** Endpoints whose certificate expires before this time. */
@@ -243,10 +243,12 @@ export type CryptoSummary = {
   tlsEndpoints: number;
   certificates: number;
   expired: number;
-  expiringIn30Days: number;
+  /** Certificates that expire within expiringDays: the setting crypto findings use (#91). */
+  expiringSoon: number;
+  expiringDays: number;
   selfSigned: number;
   untrusted: number;
-  /** Endpoints that still accept TLS 1.0 or 1.1. */
+  /** Endpoints that still accept SSL 3.0, TLS 1.0, or TLS 1.1. */
   legacyTls: number;
   /** Endpoints that accept a post-quantum key exchange group. */
   postQuantum: number;
@@ -262,8 +264,24 @@ export type CryptoSummary = {
   starttlsEndpoints: number;
   starttlsUpgraded: number;
   starttlsMissing: number;
+  /**
+   * Post-quantum readiness (#91): of the endpoints whose key exchange NerdPoll
+   * read (a completed TLS handshake or an SSH KEXINIT), how many offer a
+   * post-quantum one; and the key types that authenticate them, certificates
+   * and SSH host keys, each post-quantum (ML-DSA, SLH-DSA) or classical.
+   */
+  readiness: {
+    keyExchange: { endpoints: number; postQuantum: number };
+    certificateKeys: { type: string; count: number; postQuantum: boolean }[];
+    hostKeys: { type: string; count: number; postQuantum: boolean }[];
+  };
   lastScan: PublicCryptoScan | null;
 };
+
+/** Post-quantum signature key types: ML-DSA (FIPS 204) and SLH-DSA (FIPS 205). */
+export function isPostQuantumKeyType(type: string): boolean {
+  return /^(ML-DSA|SLH-DSA)/i.test(type);
+}
 
 export type EndpointRecord = {
   networkId: number;
@@ -713,7 +731,7 @@ export class CryptoStore {
       params.push(filter.tls ? 1 : 0);
     }
     if (filter.tlsVersion === "legacy") {
-      where.push("EXISTS (SELECT 1 FROM json_each(e.tls_versions) WHERE value IN ('TLSv1', 'TLSv1.1'))");
+      where.push("EXISTS (SELECT 1 FROM json_each(e.tls_versions) WHERE value IN ('SSLv3', 'TLSv1', 'TLSv1.1'))");
     } else if (filter.tlsVersion) {
       where.push("EXISTS (SELECT 1 FROM json_each(e.tls_versions) WHERE value = ?)");
       params.push(filter.tlsVersion);
@@ -845,7 +863,7 @@ export class CryptoStore {
     return { pem: `-----BEGIN CERTIFICATE-----\n${row.der.match(/.{1,64}/g)!.join("\n")}\n-----END CERTIFICATE-----\n`, commonName: row.subject_cn };
   }
 
-  summary(networkId: number | undefined, now = Date.now()): CryptoSummary {
+  summary(networkId: number | undefined, now = Date.now(), expiringDays = 30): CryptoSummary {
     const scope = networkId ? "WHERE e.network_id = ?" : "";
     const params = networkId ? [networkId] : [];
     const counts =
@@ -862,9 +880,11 @@ export class CryptoStore {
         starttls: number;
         starttlsUp: number;
         starttlsMissing: number;
+        kex: number;
+        kexPq: number;
       }>(
         `SELECT COUNT(*) AS endpoints, COALESCE(SUM(e.tls), 0) AS tls,
-            COALESCE(SUM(CASE WHEN e.tls = 1 AND EXISTS (SELECT 1 FROM json_each(e.tls_versions) WHERE value IN ('TLSv1', 'TLSv1.1')) THEN 1 ELSE 0 END), 0) AS legacy,
+            COALESCE(SUM(CASE WHEN e.tls = 1 AND EXISTS (SELECT 1 FROM json_each(e.tls_versions) WHERE value IN ('SSLv3', 'TLSv1', 'TLSv1.1')) THEN 1 ELSE 0 END), 0) AS legacy,
             COALESCE(SUM(CASE WHEN EXISTS (SELECT 1 FROM json_each(e.groups) WHERE json_extract(value, '$.postQuantum') = 1) THEN 1 ELSE 0 END), 0) AS pq,
             COALESCE(SUM(CASE WHEN EXISTS (SELECT 1 FROM json_each(e.tls_versions) WHERE value = 'TLSv1.3') THEN 1 ELSE 0 END), 0) AS tls13,
             COALESCE(SUM(CASE WHEN e.tls = 1 AND e.negotiated <> '{}' AND e.trusted = 0 THEN 1 ELSE 0 END), 0) AS untrusted,
@@ -873,10 +893,13 @@ export class CryptoStore {
             COALESCE(SUM(CASE WHEN e.ssh = 1 AND e.ssh_legacy <> '[]' THEN 1 ELSE 0 END), 0) AS sshLegacy,
             COALESCE(SUM(CASE WHEN e.starttls_status <> '' THEN 1 ELSE 0 END), 0) AS starttls,
             COALESCE(SUM(CASE WHEN e.starttls_status = 'upgraded' THEN 1 ELSE 0 END), 0) AS starttlsUp,
-            COALESCE(SUM(CASE WHEN e.starttls_status IN ('notOffered', 'refused') THEN 1 ELSE 0 END), 0) AS starttlsMissing
+            COALESCE(SUM(CASE WHEN e.starttls_status IN ('notOffered', 'refused') THEN 1 ELSE 0 END), 0) AS starttlsMissing,
+            COALESCE(SUM(CASE WHEN (e.tls = 1 AND e.negotiated <> '{}') OR (e.ssh = 1 AND e.ssh_algorithms <> '{}') THEN 1 ELSE 0 END), 0) AS kex,
+            COALESCE(SUM(CASE WHEN (e.tls = 1 AND e.negotiated <> '{}' AND EXISTS (SELECT 1 FROM json_each(e.groups) WHERE json_extract(value, '$.postQuantum') = 1))
+                                OR (e.ssh = 1 AND e.ssh_post_quantum = 1) THEN 1 ELSE 0 END), 0) AS kexPq
            FROM crypto_endpoints e ${scope}`,
         params,
-      ) ?? { endpoints: 0, tls: 0, legacy: 0, pq: 0, tls13: 0, untrusted: 0, ssh: 0, sshPq: 0, sshLegacy: 0, starttls: 0, starttlsUp: 0, starttlsMissing: 0 };
+      ) ?? { endpoints: 0, tls: 0, legacy: 0, pq: 0, tls13: 0, untrusted: 0, ssh: 0, sshPq: 0, sshLegacy: 0, starttls: 0, starttlsUp: 0, starttlsMissing: 0, kex: 0, kexPq: 0 };
     const hostKeys =
       this.db.get<{ n: number }>(
         `SELECT COUNT(DISTINCT ek.host_key_id) AS n FROM crypto_endpoint_host_keys ek JOIN crypto_endpoints e ON e.id = ek.endpoint_id ${scope}`,
@@ -886,7 +909,7 @@ export class CryptoStore {
       ? "WHERE c.id IN (SELECT ec.certificate_id FROM crypto_endpoint_certificates ec JOIN crypto_endpoints e ON e.id = ec.endpoint_id WHERE e.network_id = ?)"
       : "";
     const nowText = new Date(now).toISOString();
-    const soon = new Date(now + 30 * DAY).toISOString();
+    const soon = new Date(now + expiringDays * DAY).toISOString();
     const certs =
       this.db.get<{ total: number; expired: number; soon: number; self: number }>(
         `SELECT COUNT(*) AS total,
@@ -896,13 +919,25 @@ export class CryptoStore {
            FROM crypto_certificates c ${certScope}`,
         [nowText, nowText, soon, ...params],
       ) ?? { total: 0, expired: 0, soon: 0, self: 0 };
+    const certificateKeys = this.db
+      .all<{ type: string; count: number }>(`SELECT c.key_type AS type, COUNT(*) AS count FROM crypto_certificates c ${certScope} GROUP BY c.key_type ORDER BY count DESC, type`, params)
+      .map((row) => ({ ...row, postQuantum: isPostQuantumKeyType(row.type) }));
+    const hostKeyTypes = this.db
+      .all<{ type: string; count: number }>(
+        `SELECT k.type AS type, COUNT(DISTINCT k.id) AS count FROM crypto_host_keys k
+           JOIN crypto_endpoint_host_keys ek ON ek.host_key_id = k.id JOIN crypto_endpoints e ON e.id = ek.endpoint_id ${scope}
+          GROUP BY k.type ORDER BY count DESC, type`,
+        params,
+      )
+      .map((row) => ({ ...row, postQuantum: isPostQuantumKeyType(row.type) }));
     const last = this.db.get<CryptoScanRow>(`SELECT * FROM crypto_scans ${networkId ? "WHERE network_id = ?" : ""} ORDER BY id DESC LIMIT 1`, params);
     return {
       endpoints: counts.endpoints,
       tlsEndpoints: counts.tls,
       certificates: certs.total,
       expired: certs.expired,
-      expiringIn30Days: certs.soon,
+      expiringSoon: certs.soon,
+      expiringDays,
       selfSigned: certs.self,
       untrusted: counts.untrusted,
       legacyTls: counts.legacy,
@@ -915,6 +950,7 @@ export class CryptoStore {
       starttlsEndpoints: counts.starttls,
       starttlsUpgraded: counts.starttlsUp,
       starttlsMissing: counts.starttlsMissing,
+      readiness: { keyExchange: { endpoints: counts.kex, postQuantum: counts.kexPq }, certificateKeys, hostKeys: hostKeyTypes },
       lastScan: last ? this.scanToPublic(last) : null,
     };
   }

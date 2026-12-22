@@ -71,8 +71,31 @@ test("E1 every page shows Loading while it loads, and an empty state when there 
     "/api/devices": { items: [], total: 0, page: 1, pageSize: 25, pages: 0, vendors: [] },
     "/api/changes": { items: [], total: 0, page: 1, pageSize: 25, counts: {}, summary: "" },
     "/api/crypto/endpoints": { items: [], total: 0, page: 1, pageSize: 25 },
+    "/api/crypto/findings": { items: [], total: 0, page: 1, pageSize: 50, counts: { critical: 0, high: 0, medium: 0, low: 0 }, byRule: {}, rules: [] },
     "/api/crypto/summary": {
-      summary: { endpoints: 0, tlsEndpoints: 0, certificates: 0, expired: 0, expiringIn30Days: 0, selfSigned: 0, untrusted: 0, legacyTls: 0, postQuantum: 0, tls13: 0, lastScan: null },
+      summary: {
+        endpoints: 0,
+        tlsEndpoints: 0,
+        certificates: 0,
+        expired: 0,
+        expiringSoon: 0,
+        expiringDays: 30,
+        selfSigned: 0,
+        untrusted: 0,
+        legacyTls: 0,
+        postQuantum: 0,
+        tls13: 0,
+        sshEndpoints: 0,
+        sshPostQuantum: 0,
+        sshLegacy: 0,
+        hostKeys: 0,
+        starttlsEndpoints: 0,
+        starttlsUpgraded: 0,
+        starttlsMissing: 0,
+        findings: { critical: 0, high: 0, medium: 0, low: 0 },
+        readiness: { keyExchange: { endpoints: 0, postQuantum: 0 }, certificateKeys: [], hostKeys: [] },
+        lastScan: null,
+      },
     },
   };
   await page.route(
@@ -91,7 +114,8 @@ test("E1 every page shows Loading while it loads, and an empty state when there 
     ["/devices", "No devices discovered yet. Define a network and run a scan to fill this list."],
     ["/changes", "No changes since the last scan."],
     ["/map", "No networks yet. Add one and run a scan to see it here."],
-    ["/crypto", "No endpoints yet. Run a crypto scan from Networks."],
+    ["/crypto", "No findings. Run a crypto scan on Networks to read TLS and SSH; SNMP findings come from discovery, and a network without them has none to show."],
+    ["/crypto?tab=endpoints", "No endpoints yet. Run a crypto scan from Networks."],
   ] as const) {
     await page.goto(path);
     await expect(page.locator("main .empty", { hasText: text }), path).toBeVisible();

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireAdmin } from "../auth/middleware.js";
 import type { AppContext } from "../context.js";
 import { httpFail, parseWith, route } from "../http.js";
+import { cryptoFindings, FINDING_RULES, SEVERITIES } from "./findings.js";
 import { knownCrypto } from "./known.js";
 
 const IdParam = z.coerce.number().int().positive();
@@ -20,7 +21,7 @@ const EndpointQuery = z
     deviceId: z.coerce.number().int().positive().optional(),
     address: z.string().trim().min(1).max(100).optional(),
     port: z.coerce.number().int().min(1).max(65535).optional(),
-    tlsVersion: z.enum(["TLSv1.3", "TLSv1.2", "TLSv1.1", "TLSv1", "legacy"]).optional(),
+    tlsVersion: z.enum(["TLSv1.3", "TLSv1.2", "TLSv1.1", "TLSv1", "SSLv3", "legacy"]).optional(),
     keyType: z.string().trim().min(1).max(40).optional(),
     expiresBefore: When.optional(),
     expiresAfter: When.optional(),
@@ -72,6 +73,18 @@ const KnownQuery = z
   })
   .strict();
 
+const FindingQuery = z
+  .object({
+    ...Page,
+    pageSize: z.coerce.number().int().min(5).max(500).default(50),
+    networkId: z.coerce.number().int().positive().optional(),
+    deviceId: z.coerce.number().int().positive().optional(),
+    severity: z.enum(SEVERITIES as [string, ...string[]]).optional(),
+    rule: z.enum(FINDING_RULES.map((rule) => rule.id) as [string, ...string[]]).optional(),
+    q: z.string().trim().min(1).max(200).optional(),
+  })
+  .strict();
+
 const ScanQuery = z.object({ ...Page, networkId: z.coerce.number().int().positive().optional() }).strict();
 const SummaryQuery = z.object({ networkId: z.coerce.number().int().positive().optional() }).strict();
 
@@ -89,7 +102,9 @@ export function cryptoRoutes(ctx: AppContext): Router {
     "/summary",
     route((req, res) => {
       const query = parseWith(SummaryQuery, req.query);
-      res.json({ summary: ctx.crypto.summary(query.networkId) });
+      const expiringDays = ctx.settings.get().cryptoExpiryWarningDays;
+      const { counts } = cryptoFindings(ctx.db, ctx.crypto, { networkId: query.networkId }, { expiringDays });
+      res.json({ summary: { ...ctx.crypto.summary(query.networkId, Date.now(), expiringDays), findings: counts } });
     }),
   );
 
@@ -125,6 +140,15 @@ export function cryptoRoutes(ctx: AppContext): Router {
     route((req, res) => {
       const items = knownCrypto(ctx.db, parseWith(KnownQuery, req.query));
       res.json({ items, total: items.length });
+    }),
+  );
+
+  router.get(
+    "/findings",
+    route((req, res) => {
+      const { page, pageSize, ...filter } = parseWith(FindingQuery, req.query);
+      const { items, counts, byRule } = cryptoFindings(ctx.db, ctx.crypto, filter as Parameters<typeof cryptoFindings>[2], { expiringDays: ctx.settings.get().cryptoExpiryWarningDays });
+      res.json({ items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length, page, pageSize, counts, byRule, rules: FINDING_RULES });
     }),
   );
 

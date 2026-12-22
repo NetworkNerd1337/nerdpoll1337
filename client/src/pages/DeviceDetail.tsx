@@ -690,7 +690,7 @@ function CryptographyCard({ deviceId }: { deviceId: number }) {
     <section className="card" aria-labelledby="device-crypto">
       <div className="card-head">
         <h2 id="device-crypto">Cryptography ({items.length + facts.length})</h2>
-        <Link className="btn btn-small" to={`/crypto?deviceId=${deviceId}${items.length ? "" : "&tab=known"}`}>
+        <Link className="btn btn-small" to={`/crypto?deviceId=${deviceId}&tab=${items.length ? "endpoints" : "known"}`}>
           Open in Crypto inventory
         </Link>
       </div>
