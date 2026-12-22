@@ -683,6 +683,8 @@ export function settingsRoutes(ctx: AppContext): Router {
       const patch = parseWith(SettingsSchema.partial().strict(), req.body);
       const settings = ctx.settings.update(patch);
       ctx.audit.record(req, "settings.update", "", `fields: ${Object.keys(patch).join(", ")}`);
+      // A longer warning takes in certificates now, not at the next tick.
+      if (patch.cryptoExpiryWarningDays !== undefined) ctx.certificateExpiry.check();
       res.json({ settings });
     }),
   );

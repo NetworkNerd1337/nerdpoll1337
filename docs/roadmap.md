@@ -88,7 +88,7 @@ Plan [#87](https://github.com/NetworkNerd1337/nerdpoll1337/issues/87): find the 
 1. **Crypto scans and the TLS inventory** (built, #88): 60 TCP ports per address (61 since #90), every TLS version, suite, key exchange group (post-quantum included), ALPN, and certificate chain, at a fixed rate an administrator sets, with the **Crypto inventory** page, a device's **Cryptography** card, and the API. See [Crypto inventory](crypto.md).
 2. **SSH algorithms and known crypto** (built, #89): each SSH server's key exchange, host key, cipher, and MAC algorithms, and its host keys, and the crypto NerdPoll already knows from discovery.
 3. **STARTTLS** (built, #90): TLS after STARTTLS on SMTP, IMAP, POP3, FTP, XMPP, LDAP, and PostgreSQL, and Remote Desktop's TLS, and which of those services are left in plain text.
-4. **Findings and exports** (#91): graded findings and post-quantum readiness, and a hand-written ClientHello for SSL 3.0 and legacy suites (built); a CycloneDX CBOM, CSV, webhooks, and metrics (next).
+4. **Findings and exports** (built, #91): graded findings and post-quantum readiness, a hand-written ClientHello for SSL 3.0 and legacy suites, a CycloneDX 1.6 CBOM, CSV exports, a webhook for expiring certificates, and crypto metrics.
 5. **Port tiers and schedules** (#92): common, extended, and custom port sets, an estimate before a scan, and scheduled crypto scans.
 6. **IKEv2 and DTLS** (#93): IPsec and DTLS over UDP.
 

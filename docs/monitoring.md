@@ -111,6 +111,8 @@ A signed-in user can also open `/api/metrics` in the browser.
 | `nerdpoll_feed_deliveries_total` | counter | `feed`, `result` | Deliveries to each [HTTP feed](integrations.md#push-the-topology-after-each-scan) that ended, after a scan or from **Send now**, by `delivered` or `failed` (after its last retry, or at once). A delivery still retrying, a replaced one, and a test are not counted. |
 | `nerdpoll_feed_last_delivery_success` | gauge | `feed` | 1 if the feed's last delivery that ended was delivered, 0 if it failed. Tests are skipped. Not there before the first. |
 | `nerdpoll_feed_last_delivery_timestamp_seconds` | gauge | `feed` | When the feed's last delivery that ended was delivered or gave up, in seconds since 1970. |
+| `nerdpoll_crypto_certificate_expiry_timestamp_seconds` | gauge | `network`, `endpoint`, `chain_position`, `fingerprint`, `subject` | When each certificate each endpoint sends expires, in seconds since 1970, from the last [crypto scan](crypto.md). `endpoint` is `address:port`; `chain_position` is `0` for the server's own certificate, `1` for its issuer, and so on; `fingerprint` is the SHA-256 fingerprint. See [Certificate expiry alerts](crypto.md#certificate-expiry-alerts-and-metrics). |
+| `nerdpoll_crypto_findings` | gauge | `network`, `severity` | [Crypto findings](crypto.md#findings-and-post-quantum-readiness) now, by `critical`, `high`, `medium`, or `low`: the same counts as the Findings tab. Every network of devices has all four. |
 | `process_start_time_seconds` | gauge | | When NerdPoll started, in seconds since 1970. |
 | `process_resident_memory_bytes` | gauge | | Memory NerdPoll holds. |
 | `process_cpu_seconds_total` | counter | | CPU time NerdPoll has used. |
@@ -156,6 +158,14 @@ groups:
         expr: nerdpoll_consumer_last_sync_success == 0
         annotations:
           summary: "The last sync to {{ $labels.consumer }} did not send every network."
+      - alert: NerdPollCertificateExpiring
+        expr: nerdpoll_crypto_certificate_expiry_timestamp_seconds{chain_position="0"} - time() < 14 * 86400
+        annotations:
+          summary: "The certificate {{ $labels.subject }} on {{ $labels.endpoint }} expires within two weeks."
+      - alert: NerdPollCryptoCritical
+        expr: nerdpoll_crypto_findings{severity="critical"} > 0
+        annotations:
+          summary: "{{ $labels.network }} has {{ $value }} critical crypto findings. See Crypto inventory."
       - alert: NerdPollDevicesUnreachable
         expr: nerdpoll_devices{status="unreachable"} > 0
         for: 1h
@@ -173,7 +183,7 @@ For a message when something happens, rather than a number to graph, NerdPoll's 
 
 ## Security
 
-- `/api/metrics` needs a sign-in or an API token. It holds network and NerdGram connection names, device counts, and the version: what any viewer can see. It holds no credential, address, host name, or token.
+- `/api/metrics` needs a sign-in or an API token. It holds network and NerdGram connection names, device counts, the version, and, once crypto scans have run, the address, port, name, and fingerprint of each certificate endpoints send: what any viewer can see on Crypto inventory. It holds no credential, private key, or token.
 - Give Prometheus a **Viewer** token. It cannot change anything, start a scan, or reach users and tokens.
 - A read is not written to the [audit log](users.md#audit-log), as no read is. The token's row on **API tokens** shows when it was last used, from which address, and how many calls it has made.
 - Keep the token file readable only by Prometheus, and send it over HTTPS when it leaves the machine.

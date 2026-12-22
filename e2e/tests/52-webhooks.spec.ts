@@ -5,7 +5,7 @@
 // AWS prod reads us-east-1 and cannot read eu-west-1. The rows delete their
 // endpoints at the end, so later rows get no deliveries.
 import type { APIRequestContext, Page } from "@playwright/test";
-import { NERDGRAM_URL, api, answerYes, ensureNetwork, expect, scan, test, type Api } from "./lab.js";
+import { NERDGRAM_URL, api, answerYes, ensureCryptoScanned, ensureNetwork, expect, scan, test, type Api } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -37,7 +37,7 @@ test("O1 Add webhook refuses plain HTTP until it is allowed, warns about it, sav
   await modal.getByLabel("Format").selectOption("slack");
   await modal.getByLabel("Endpoint address").fill(ALERTS_URL);
   // A new endpoint starts with the events that need attention.
-  for (const label of ["A device stops answering", "A device answers again", "A device presents a different SSH host key", "A scan fails", "A NerdGram sync fails", "A feed delivery fails", "A cloud region, subscription, or project cannot be read"]) {
+  for (const label of ["A device stops answering", "A device answers again", "A device presents a different SSH host key", "A scan fails", "A NerdGram sync fails", "A feed delivery fails", "A cloud region, subscription, or project cannot be read", "A certificate an endpoint sends comes within the expiry warning, or expires"]) {
     await expect(modal.getByLabel(label), label).toBeChecked();
   }
   for (const label of ["A new device is found", "A device turns stale", "A device is removed", "A link is lost"]) await expect(modal.getByLabel(label), label).not.toBeChecked();
@@ -143,6 +143,36 @@ test("O4 a scan's events reach the endpoint: AWS prod's unreadable region is a c
   await row(page, "Lab alerts").getByRole("button", { name: "Deliveries" }).click();
   await expect(page.locator(".modal tbody tr").first()).toContainText("1 cloud read failing");
   await expect(page.locator(".modal tbody tr").first()).toContainText("delivered");
+});
+
+test("O6 a longer certificate expiry warning tells Lab alerts of each certificate it brings in, once", async ({ page }) => {
+  const client = api(page.request);
+  await ensureCryptoScanned(client);
+  // The crypto scan already told of access1's expired certificate and fw1's, which expires within 30 days.
+  const before = (await received(page.request)).length;
+  const alerts = async () => (await received(page.request)).slice(before).filter((item) => item.path === `/hook/ok/alerts/${SECRET_PATH}`).map((item) => item.body?.text ?? "");
+  await page.goto("/settings");
+  const limits = page.locator("section.card", { has: page.getByRole("heading", { name: "Crypto scans" }) });
+  const days = limits.getByLabel("Certificate expiry warning (days)");
+  await expect(days).toHaveValue("30");
+  await days.fill("365");
+  await limits.getByRole("button", { name: "Save crypto limits" }).click();
+  await expect(limits.locator(".banner-ok")).toHaveText("Saved the crypto scan limits.");
+  // The lab's other certificates last a year, so 365 days brings them in.
+  await expect.poll(alerts, { timeout: 15_000 }).toEqual([expect.stringMatching(/^\*NerdPoll1337 · HQ devices: \d+ certificates expiring\*/)]);
+  const [text] = await alerts();
+  expect(text).toMatch(/• Certificate core1\.example\.com: expires \d{4}-\d{2}-\d{2}, in 36[45] days\. Sent by 192\.0\.2\.1:443 \(core1\.example\.com\)\./);
+  expect(text).toMatch(/• Certificate NerdPoll Lab CA: expires .*Sent by 192\.0\.2\.1:443 \(core1\.example\.com\), .* and \d+ more\./);
+  expect(text).not.toContain("access1.example.com");
+
+  // Back to 30 days: nothing new to tell, and saving again tells nothing twice.
+  await days.fill("30");
+  await limits.getByRole("button", { name: "Save crypto limits" }).click();
+  await expect(limits.locator(".banner-ok")).toHaveText("Saved the crypto scan limits.");
+  await row(page, "Lab alerts").getByRole("button", { name: "Deliveries" }).click();
+  await expect(page.locator(".modal tbody tr").first()).toContainText("certificates expiring");
+  await expect(page.locator(".modal tbody tr").first()).toContainText("delivered");
+  expect(await alerts()).toHaveLength(1);
 });
 
 test("O5 Delete asks first and removes an endpoint with its log; the delivery log's days save with the scan settings", async ({ page }) => {

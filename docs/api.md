@@ -382,6 +382,10 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/crypto/known` | user | [What NerdPoll already knows](crypto.md#from-discovery) from discovery, with no crypto scan: each device's SNMP version and SNMPv3 protocols, its pinned SSH host key and whether a crypto scan saw it, and cloud VPN tunnels' IKE versions. Never a secret. Filters: `networkId`, `deviceId`, `kind` (`snmp`, `sshHostKey`, `ipsec`). |
 | `GET /api/crypto/certificates` | user | Certificates, once each by fingerprint, soonest expiry first, with how many endpoints send each. Filters: `networkId`, `keyType`, `expiresBefore`, `expiresAfter`, `selfSigned`, `q`; paged. |
 | `GET /api/crypto/certificates/:id/pem` | user | One certificate as a PEM file. |
+| `GET /api/crypto/cbom` | user | The [CBOM](crypto.md#cbom-and-csv-exports): a CycloneDX 1.6 cryptographic bill of materials of every protocol, certificate, key, and algorithm crypto scans found, as a `.cdx.json` file. `?networkIds=1,2` limits it to those networks of devices; none, all of them. |
+| `GET /api/crypto/endpoints.csv` | user | The endpoints as a [CSV file](crypto.md#cbom-and-csv-exports), one row each. The filters of `GET /api/crypto/endpoints`, without paging. |
+| `GET /api/crypto/certificates.csv` | user | The certificates as a CSV file, with days left. The filters of `GET /api/crypto/certificates`, without paging. |
+| `GET /api/crypto/findings.csv` | user | The findings as a CSV file, with each rule's fix and source. The filters of `GET /api/crypto/findings`, without paging. |
 | `GET /api/crypto/scans` | user | Crypto scans, newest first. `?networkId=` filters. |
 | `GET /api/crypto/scans/:id` | user | One crypto scan, with its log. |
 | `POST /api/crypto/scans/:id/cancel` | admin | Cancel a queued or running crypto scan. What it found so far is kept. |

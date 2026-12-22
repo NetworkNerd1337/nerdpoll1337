@@ -18,6 +18,7 @@ export const WEBHOOK_EVENTS = [
   "sync.failed",
   "feed.failed",
   "cloud.failing",
+  "crypto.certificate_expiring",
 ] as const;
 
 export type WebhookEventName = (typeof WEBHOOK_EVENTS)[number];
@@ -54,6 +55,7 @@ const NOUNS: Record<WebhookEventName | "test", [string, string]> = {
   "sync.failed": ["NerdGram sync failed", "NerdGram syncs failed"],
   "feed.failed": ["feed delivery failed", "feed deliveries failed"],
   "cloud.failing": ["cloud read failing", "cloud reads failing"],
+  "crypto.certificate_expiring": ["certificate expiring", "certificates expiring"],
   test: ["test event", "test events"],
 };
 

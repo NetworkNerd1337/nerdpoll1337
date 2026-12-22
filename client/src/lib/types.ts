@@ -301,7 +301,8 @@ export type WebhookEventName =
   | "scan.failed"
   | "sync.failed"
   | "feed.failed"
-  | "cloud.failing";
+  | "cloud.failing"
+  | "crypto.certificate_expiring";
 
 export type WebhookFormat = "json" | "slack" | "teams";
 

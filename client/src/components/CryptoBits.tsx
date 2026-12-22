@@ -27,6 +27,20 @@ import { useLoad } from "../lib/useLoad";
 import { Banner, Empty, Modal, When } from "./ui";
 
 /** The TLS versions an endpoint takes, newest first, each coloured by how it reads today. */
+/** A list's search without its page: what a CSV export of the whole filtered list takes. */
+export function withoutPaging(search: Record<string, string | number | undefined>): Record<string, string | number | undefined> {
+  return Object.fromEntries(Object.entries(search).filter(([key]) => key !== "page" && key !== "pageSize"));
+}
+
+/** Download the list, with its filters and without paging, as a CSV file. At the end of a list's filters. */
+export function CsvLink({ href, what }: { href: string; what: string }) {
+  return (
+    <a className="btn btn-small toolbar-end" href={href} download title={`Every ${what.replace(/s$/, "")} the filters match, as a CSV file for a spreadsheet`} aria-label={`Download the ${what} as CSV`}>
+      Download CSV
+    </a>
+  );
+}
+
 export function VersionChips({ versions }: { versions: string[] }) {
   if (versions.length === 0) return <span className="muted">—</span>;
   return (
