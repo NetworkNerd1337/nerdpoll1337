@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { get, query } from "../lib/api";
 import type { CryptoFindings, CryptoSummary, FindingCounts, FindingSeverity, KeyTypeCount } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
-import { EndpointDetail } from "./CryptoBits";
+import { CsvLink, EndpointDetail, withoutPaging } from "./CryptoBits";
 import { Banner, Empty, Pager } from "./ui";
 
 /** Crypto findings and post-quantum readiness (#91), for the Crypto inventory page. */
@@ -219,6 +219,7 @@ export function FindingsPanel({ params, update, show }: PanelProps) {
             Clear filters
           </button>
         ) : null}
+        <CsvLink href={`/api/crypto/findings.csv${query(withoutPaging(search))}`} what="findings" />
       </div>
       <Banner>{error}</Banner>
       {!data ? (

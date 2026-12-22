@@ -1,0 +1,175 @@
+/**
+ * The crypto inventory as CSV (#91): endpoints, certificates, and findings,
+ * one row each, for a spreadsheet or a script. RFC 4180: comma-separated,
+ * CRLF line ends, a field in double quotes when it holds a comma, a quote,
+ * or a line break, with quotes doubled. What a device sent (a banner, a
+ * certificate's subject) is never read as a formula: a field that starts with
+ * `=`, `+`, `-`, `@`, a tab, or a carriage return gets a leading `'`, as
+ * OWASP's advice on CSV injection says. A number is written as it is: a
+ * negative number of days left is not a formula.
+ */
+import { FINDING_RULES, type CryptoFinding } from "./findings.js";
+import type { PublicCertificate, PublicCryptoEndpoint } from "./store.js";
+
+type Cell = string | number | boolean | null | undefined;
+
+const RULES = new Map(FINDING_RULES.map((rule) => [rule.id, rule]));
+const DAY = 86_400_000;
+
+export function csvField(value: Cell): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "number") return String(value);
+  let text = typeof value === "boolean" ? (value ? "yes" : "no") : value;
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+export function toCsv(header: string[], rows: Cell[][]): string {
+  return [header, ...rows].map((row) => row.map(csvField).join(",")).join("\r\n") + "\r\n";
+}
+
+const VERSION_NAMES: Record<string, string> = { "TLSv1.3": "TLS 1.3", "TLSv1.2": "TLS 1.2", "TLSv1.1": "TLS 1.1", TLSv1: "TLS 1.0", SSLv3: "SSL 3.0" };
+const version = (name: string) => VERSION_NAMES[name] ?? name;
+
+function protocolOf(endpoint: PublicCryptoEndpoint): string {
+  if (endpoint.ssh) return "SSH";
+  if (endpoint.starttls && endpoint.starttls.status !== "upgraded") return "plain text";
+  if (endpoint.tls) return endpoint.starttls ? "STARTTLS" : "TLS";
+  return "other";
+}
+
+export function endpointsCsv(endpoints: PublicCryptoEndpoint[]): string {
+  const header = [
+    "network",
+    "device",
+    "address",
+    "port",
+    "service",
+    "protocol",
+    "starttls",
+    "tls_versions",
+    "negotiated_version",
+    "negotiated_suite",
+    "negotiated_group",
+    "post_quantum",
+    "groups",
+    "suites",
+    "trusted",
+    "trust_error",
+    "name_matches",
+    "certificate_subject",
+    "certificate_fingerprint_sha256",
+    "certificate_not_after",
+    "certificate_key",
+    "ssh_software",
+    "ssh_kex",
+    "ssh_host_key_algorithms",
+    "ssh_ciphers",
+    "ssh_macs",
+    "ssh_legacy",
+    "ssh_host_keys",
+    "note",
+    "last_seen",
+  ];
+  const rows = endpoints.map((e) => {
+    const cert = e.certificate;
+    const postQuantum = e.ssh ? e.sshPostQuantum : e.groups.some((group) => group.postQuantum);
+    return [
+      e.networkName,
+      e.device?.name,
+      e.address,
+      e.port,
+      e.service,
+      protocolOf(e),
+      e.starttls ? `${e.starttls.label}: ${e.starttls.status}` : "",
+      e.tlsVersions.map(version).join(" "),
+      e.negotiated ? version(e.negotiated.version) : "",
+      e.negotiated?.suite,
+      e.negotiated?.group,
+      e.tls || e.ssh ? postQuantum : "",
+      e.groups.map((group) => group.name).join(" "),
+      e.suites.map((suite) => `${version(suite.version)} ${suite.standardName}`).join("; "),
+      e.negotiated ? e.trusted : "",
+      e.trustError,
+      e.negotiated && e.servername ? e.nameMatches : "",
+      cert?.subject,
+      cert?.fingerprint,
+      cert?.notAfter,
+      cert ? [cert.keyType, cert.keyBits ?? "", cert.keyCurve].filter((part) => part !== "").join(" ") : "",
+      e.sshSoftware,
+      e.sshAlgorithms?.kex.join(" "),
+      e.sshAlgorithms?.hostKey.join(" "),
+      e.sshAlgorithms?.ciphers.join(" "),
+      e.sshAlgorithms?.macs.join(" "),
+      e.sshLegacy.join(" "),
+      e.hostKeys.map((key) => `${key.type} ${key.fingerprint}`).join("; "),
+      e.note,
+      e.lastSeenAt,
+    ];
+  });
+  return toCsv(header, rows);
+}
+
+export function certificatesCsv(certificates: PublicCertificate[], now: number): string {
+  const header = [
+    "common_name",
+    "subject",
+    "subject_alternative_names",
+    "issuer",
+    "serial",
+    "fingerprint_sha256",
+    "not_before",
+    "not_after",
+    "days_left",
+    "key_type",
+    "key_bits",
+    "key_curve",
+    "signature_algorithm",
+    "self_signed",
+    "certificate_authority",
+    "endpoints",
+    "first_seen",
+    "last_seen",
+  ];
+  const rows = certificates.map((cert) => [
+    cert.commonName,
+    cert.subject,
+    cert.sans.join(" "),
+    cert.issuer,
+    cert.serial,
+    cert.fingerprint,
+    cert.notBefore,
+    cert.notAfter,
+    Math.floor((Date.parse(cert.notAfter) - now) / DAY),
+    cert.keyType,
+    cert.keyBits,
+    cert.keyCurve,
+    cert.signatureAlgorithm,
+    cert.selfSigned,
+    cert.isCa,
+    cert.endpointCount,
+    cert.firstSeenAt,
+    cert.lastSeenAt,
+  ]);
+  return toCsv(header, rows);
+}
+
+export function findingsCsv(findings: CryptoFinding[]): string {
+  const header = ["severity", "rule", "title", "about", "detail", "network", "device", "certificate_fingerprint_sha256", "fix", "source"];
+  const rows = findings.map((finding) => {
+    const rule = RULES.get(finding.rule);
+    return [
+      finding.severity,
+      finding.rule,
+      finding.title,
+      finding.label,
+      finding.detail,
+      finding.networkName,
+      finding.device?.name,
+      finding.target.kind === "certificate" ? finding.target.fingerprint : "",
+      rule?.fix,
+      rule?.source,
+    ];
+  });
+  return toCsv(header, rows);
+}

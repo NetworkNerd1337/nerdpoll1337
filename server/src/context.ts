@@ -14,6 +14,7 @@ import { NetboxStore } from "./consumers/netboxStore.js";
 import { ConsumerStore } from "./consumers/store.js";
 import { CredentialStore } from "./credentials/store.js";
 import { netCryptoProbe, type CryptoProbe } from "./crypto/probe.js";
+import { CertificateExpiry } from "./crypto/expiry.js";
 import { CryptoScanService } from "./crypto/service.js";
 import { CryptoStore } from "./crypto/store.js";
 import type { Database } from "./db/database.js";
@@ -54,6 +55,8 @@ export type AppContext = {
   /** The crypto inventory (#88): what crypto scans found, and the scans. */
   crypto: CryptoStore;
   cryptoScans: CryptoScanService;
+  /** Tells webhooks when a certificate comes within the expiry warning or expires (#91). */
+  certificateExpiry: CertificateExpiry;
   webhooks: WebhookStore;
   tokens: ApiTokenStore;
   metrics: Metrics;
@@ -125,6 +128,7 @@ export function createContext(
     },
   });
   const crypto = new CryptoStore(db);
+  const certificateExpiry = new CertificateExpiry({ db, settings, notify: (batch) => webhooks.notify(batch) });
   const cryptoScans = new CryptoScanService({
     db,
     store: crypto,
@@ -132,6 +136,9 @@ export function createContext(
     settings,
     probe: seams.cryptoProbe ?? netCryptoProbe,
     resolver: seams.resolver ?? systemResolver,
+    onFinished: (scan) => {
+      if (scan.status === "completed") certificateExpiry.check();
+    },
   });
-  return { config, db, box, users, sessions, audit, credentials, mibs, networks, scans, devices, changes, settings, consumers, feeds, netbox, discovery, crypto, cryptoScans, webhooks, tokens, metrics };
+  return { config, db, box, users, sessions, audit, credentials, mibs, networks, scans, devices, changes, settings, consumers, feeds, netbox, discovery, crypto, cryptoScans, certificateExpiry, webhooks, tokens, metrics };
 }

@@ -12,7 +12,9 @@
 // each scrape, so a renamed network keeps its counts, a deleted one drops out,
 // and a new one that SQLite gives a deleted one's id starts from zero. No label holds
 // a credential, an address, or a hostname: only network and connection names,
-// which every signed-in user can already see.
+// which every signed-in user can already see. The crypto series (#91) are the
+// exception: they name an endpoint's address and port and a certificate's
+// subject and fingerprint, as Crypto inventory shows them to every user.
 
 import type { AppConfig } from "../config.js";
 import type { Database } from "../db/database.js";
@@ -21,6 +23,10 @@ export const METRICS_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8";
 
 /** Upper bounds, in seconds, of the scan duration histogram's buckets. */
 export const SCAN_DURATION_BUCKETS = [1, 5, 15, 30, 60, 120, 300, 600, 1800, 3600];
+
+/** Findings by severity (#91), worked out by the caller for one network. */
+export type CryptoMetricsSource = { findings: (networkId: number) => Record<"critical" | "high" | "medium" | "low", number> };
+const SEVERITIES = ["critical", "high", "medium", "low"] as const;
 
 export type ScanResult = "completed" | "failed" | "cancelled";
 export type SyncResult = "ok" | "partial" | "failed";
@@ -98,7 +104,7 @@ export class Metrics {
   }
 
   /** The whole exposition, for one scrape. */
-  render(db: Database, config: Pick<AppConfig, "version" | "commit" | "install">): string {
+  render(db: Database, config: Pick<AppConfig, "version" | "commit" | "install">, crypto?: CryptoMetricsSource): string {
     const out = new Exposition();
     const networks = db
       .all<{ id: number; name: string; kind: string; created_at: string }>("SELECT id, name, kind, created_at FROM networks ORDER BY name COLLATE NOCASE, id")
@@ -234,6 +240,37 @@ export class Metrics {
       if (!row || at === null) continue;
       out.sample("nerdpoll_feed_last_delivery_success", { feed: feed.name }, row.status === "delivered" ? 1 : 0);
       out.sample("nerdpoll_feed_last_delivery_timestamp_seconds", { feed: feed.name }, at);
+    }
+
+    // The crypto inventory (#91): every certificate each endpoint sends, and findings by severity.
+    out.family(
+      "nerdpoll_crypto_certificate_expiry_timestamp_seconds",
+      "gauge",
+      "When a certificate an endpoint sends expires, in seconds since the Unix epoch, by network, endpoint, its place in the chain (0 is the server's own), SHA-256 fingerprint, and subject.",
+    );
+    for (const row of db.all<{ network: string; address: string; port: number; position: number; fingerprint: string; subject_cn: string; subject: string; not_after: string }>(
+      `SELECT n.name AS network, e.address, e.port, ec.position, c.fingerprint, c.subject_cn, c.subject, c.not_after
+       FROM crypto_endpoint_certificates ec
+       JOIN crypto_endpoints e ON e.id = ec.endpoint_id
+       JOIN networks n ON n.id = e.network_id
+       JOIN crypto_certificates c ON c.id = ec.certificate_id
+       ORDER BY n.name COLLATE NOCASE, e.address, e.port, ec.position`,
+    )) {
+      const at = epochSeconds(row.not_after);
+      if (at === null) continue;
+      const endpoint = `${row.address.includes(":") ? `[${row.address}]` : row.address}:${row.port}`;
+      out.sample(
+        "nerdpoll_crypto_certificate_expiry_timestamp_seconds",
+        { network: row.network, endpoint, chain_position: String(row.position), fingerprint: row.fingerprint, subject: row.subject_cn || row.subject },
+        at,
+      );
+    }
+    if (crypto) {
+      out.family("nerdpoll_crypto_findings", "gauge", "Crypto findings now, by network and severity: critical, high, medium, or low. The same as the Findings tab of Crypto inventory.");
+      for (const network of networks.filter((item) => item.kind === "devices")) {
+        const counts = crypto.findings(network.id);
+        for (const severity of SEVERITIES) out.sample("nerdpoll_crypto_findings", { network: network.name, severity }, counts[severity]);
+      }
     }
 
     // The process.

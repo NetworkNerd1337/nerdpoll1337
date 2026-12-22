@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { FindingsOverview, FindingsPanel, Readiness } from "../components/CryptoFindings";
-import { CertificateCell, EndpointDetail, HostKeysCell, NegotiatedCell, SshCell, StartTlsPill, VersionChips } from "../components/CryptoBits";
+import { CertificateCell, CsvLink, EndpointDetail, HostKeysCell, NegotiatedCell, SshCell, StartTlsPill, VersionChips, withoutPaging } from "../components/CryptoBits";
 import { Banner, ConfirmButton, Empty, Modal, PageHead, Pager, StatusPill, When } from "../components/ui";
 import { errorText, get, post, query } from "../lib/api";
 import { expiryText, expiryTone, keyText, keyTone, pillClass, place, sanText, signatureText, signatureTone, ALL_VERSIONS, versionLabel } from "../lib/crypto";
@@ -149,14 +149,24 @@ export function CryptoPage() {
               )}
             </p>
           </div>
-          <select className="input" aria-label="Network" value={networkId} onChange={(event) => update({ networkId: event.target.value })}>
-            <option value="">All networks</option>
-            {deviceNetworks.map((network) => (
-              <option key={network.id} value={network.id}>
-                {network.name}
-              </option>
-            ))}
-          </select>
+          <div className="toolbar">
+            <select className="input" aria-label="Network" value={networkId} onChange={(event) => update({ networkId: event.target.value })}>
+              <option value="">All networks</option>
+              {deviceNetworks.map((network) => (
+                <option key={network.id} value={network.id}>
+                  {network.name}
+                </option>
+              ))}
+            </select>
+            <a
+              className="btn btn-small"
+              href={`/api/crypto/cbom${query({ networkIds: networkId })}`}
+              download
+              title="A CycloneDX 1.6 cryptographic bill of materials of what crypto scans found, for the network chosen here"
+            >
+              Download CBOM
+            </a>
+          </div>
         </div>
         {!s ? (
           summary.error ? null : <Empty>Loading the overview…</Empty>
@@ -431,6 +441,7 @@ function EndpointsPanel({ params, update }: PanelProps) {
             Clear filters
           </button>
         ) : null}
+        <CsvLink href={`/api/crypto/endpoints.csv${query(withoutPaging(search))}`} what="endpoints" />
       </div>
       {filters.address || filters.deviceId || filters.postQuantum || filters.trusted ? (
         <p className="muted small crypto-filter-note">
@@ -789,6 +800,7 @@ function CertificatesPanel({ params, update }: PanelProps) {
             Clear filters
           </button>
         ) : null}
+        <CsvLink href={`/api/crypto/certificates.csv${query(withoutPaging(search))}`} what="certificates" />
       </div>
       <Banner>{error}</Banner>
       {!data ? (

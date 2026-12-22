@@ -133,6 +133,41 @@ export async function ensureHqDevices(client: Api): Promise<number> {
   return networkId;
 }
 
+/** The fields `PUT /api/networks/:id` takes, from a network as the API returns it. */
+export function networkBody(network: object): Record<string, unknown> {
+  const keys = [
+    "name", "kind", "cloudCredentialId", "cloudScope", "includeInstances", "description", "site", "targets", "exclusions", "snmpCredentialIds",
+    "sshCredentialIds", "sshMode", "sshDiscovery", "collectEndpoints", "staleAfterDays", "removeAfterDays", "omitStale", "snmpPort", "snmpTimeoutMs",
+    "snmpRetries", "concurrency", "crawlNeighbors", "crawlScope", "crawlDepth", "scheduleEnabled", "scheduleMinutes",
+  ];
+  return Object.fromEntries(keys.map((key) => [key, (network as Record<string, unknown>)[key]]));
+}
+
+/**
+ * HQ devices with a crypto scan's inventory. 42-crypto makes it first; a file
+ * run on its own makes its own here, at a fast rate, and puts the limits back.
+ */
+export async function ensureCryptoScanned(client: Api): Promise<number> {
+  const networkId = await ensureHqDevices(client);
+  if ((await client.get(`/crypto/summary?networkId=${networkId}`)).body.summary.certificates > 0) return networkId;
+  const { settings } = (await client.get("/settings")).body;
+  const limits = { cryptoConnectionsPerSecond: settings.cryptoConnectionsPerSecond, cryptoMaxInFlight: settings.cryptoMaxInFlight, cryptoPerHost: settings.cryptoPerHost, cryptoTimeoutMs: settings.cryptoTimeoutMs };
+  expect((await client.put("/settings", { cryptoConnectionsPerSecond: 500, cryptoMaxInFlight: 64, cryptoPerHost: 4, cryptoTimeoutMs: 2000 })).status).toBe(200);
+  const network = ((await client.get("/networks")).body.items as { id: number; cryptoAllowed: boolean }[]).find((item) => item.id === networkId)!;
+  if (!network.cryptoAllowed) expect((await client.put(`/networks/${networkId}`, { ...networkBody(network), cryptoAllowed: true })).status).toBe(200);
+  const started = await client.post(`/networks/${networkId}/crypto-scan`, { scope: "devices" });
+  expect(started.status, JSON.stringify(started.body)).toBe(202);
+  const end = Date.now() + 90_000;
+  for (;;) {
+    const { scan: run } = (await client.get(`/crypto/scans/${started.body.scan.id}`)).body;
+    if (run.status !== "queued" && run.status !== "running") break;
+    if (Date.now() > end) throw new Error(`crypto scan ${run.id} still ${run.status}`);
+    await new Promise((done) => setTimeout(done, 500));
+  }
+  expect((await client.put("/settings", limits)).status).toBe(200);
+  return networkId;
+}
+
 /** Create a user who does not have to change their password, if missing. */
 export async function ensureUser(client: Api, username: string, role: "user" | "admin" = "user"): Promise<number> {
   const found = (await client.get("/users")).body.items.find((item: { username: string }) => item.username === username);

@@ -7,8 +7,9 @@
 // access2 (.22) runs the lab's STARTTLS services and Remote Desktop (#90).
 // It raises the scan rate on Settings so a scan takes seconds, and puts
 // the limits back at the end.
+import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
-import { answerYes, api, confirmDialog, ensureHqDevices, ensureNetwork, ensureUser, ensureV2c, expect, scan, signedIn, test, type Api } from "./lab.js";
+import { answerYes, api, confirmDialog, ensureHqDevices, ensureNetwork, ensureUser, ensureV2c, expect, networkBody, scan, signedIn, test, type Api } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -71,7 +72,7 @@ test("K28 an administrator allows crypto scans of a network after confirming the
   const client = api(page.request);
   // Start from a network that is not allowed, whatever an earlier run left.
   const network = ((await client.get("/networks")).body.items as { id: number; cryptoAllowed: boolean }[]).find((item) => item.id === networkId)!;
-  if (network.cryptoAllowed) expect((await client.put(`/networks/${networkId}`, { ...pick(network), cryptoAllowed: false })).status).toBe(200);
+  if (network.cryptoAllowed) expect((await client.put(`/networks/${networkId}`, { ...networkBody(network), cryptoAllowed: false })).status).toBe(200);
 
   await page.goto("/networks");
   const row = networkRow(page, "HQ devices");
@@ -425,7 +426,7 @@ test("K35 an SSH server's details list every algorithm, mark post-quantum and le
   // edge1 signs in over SSH for discovery, which pinned its host key. The key its SSH server presents now is another one.
   const edgeNetwork = await ensureEdge(client);
   const edgeNetworkBody = ((await client.get("/networks")).body.items as { id: number }[]).find((item) => item.id === edgeNetwork)!;
-  expect((await client.put(`/networks/${edgeNetwork}`, { ...pick(edgeNetworkBody), cryptoAllowed: true })).status).toBe(200);
+  expect((await client.put(`/networks/${edgeNetwork}`, { ...networkBody(edgeNetworkBody), cryptoAllowed: true })).status).toBe(200);
   const edgeScan = await client.post(`/networks/${edgeNetwork}/crypto-scan`, { scope: "devices" });
   expect(edgeScan.status).toBe(202);
   expect((await finished(client, edgeScan.body.scan.id)).status).toBe("completed");
@@ -693,6 +694,62 @@ test("K40 the overview's post-quantum readiness counts key exchange and the key 
   await expect(page.getByRole("group", { name: "TLS" }).getByRole("button", { name: /^Expire within 30 days: 1\./ })).toBeVisible();
 });
 
+test("K41 Download CBOM saves a CycloneDX 1.6 CBOM of the network chosen, and Download CSV saves every row a list's filters match", async ({ page }) => {
+  await page.goto(`/crypto?networkId=${networkId}`);
+  const overview = page.getByRole("region", { name: "Overview" });
+  const cbomLink = overview.getByRole("link", { name: "Download CBOM" });
+  await expect(cbomLink).toHaveAttribute("href", `/api/crypto/cbom?networkIds=${networkId}`);
+  const [cbom] = await Promise.all([page.waitForEvent("download"), cbomLink.click()]);
+  expect(cbom.suggestedFilename()).toBe("nerdpoll-cbom-HQ_devices.cdx.json");
+  const bom = JSON.parse(readFileSync(await cbom.path(), "utf8")) as {
+    bomFormat: string;
+    specVersion: string;
+    serialNumber: string;
+    metadata: { properties: { name: string; value: string }[] };
+    components: { name: string; type: string; cryptoProperties: { assetType: string; algorithmProperties?: Record<string, unknown> } }[];
+  };
+  expect(bom.bomFormat).toBe("CycloneDX");
+  expect(bom.specVersion).toBe("1.6");
+  expect(bom.serialNumber).toMatch(/^urn:uuid:[0-9a-f-]{36}$/);
+  expect(bom.metadata.properties).toContainEqual({ name: "nerdpoll:networks", value: "HQ devices" });
+  const names = bom.components.map((component) => component.name);
+  for (const name of ["TLS 1.3 at 192.0.2.1:443", "SSL 3.0 at 192.0.2.250:992", "TLS 1.2 at 192.0.2.22:25", "SSH 2.0 at 192.0.2.11:22", "access1.example.com", "RSA-1024 public key of access1.example.com", "RC4-128"]) expect(names, name).toContain(name);
+  expect(bom.components.every((component) => component.type === "cryptographic-asset")).toBe(true);
+  expect(bom.components.find((component) => component.name === "X25519MLKEM768")!.cryptoProperties.algorithmProperties).toMatchObject({ primitive: "kem", nistQuantumSecurityLevel: 3 });
+  expect(bom.components.find((component) => component.name === "X25519")!.cryptoProperties.algorithmProperties).toMatchObject({ primitive: "key-agree", nistQuantumSecurityLevel: 0 });
+  // The link follows the picker: all networks.
+  await overview.getByRole("combobox", { name: "Network" }).selectOption("");
+  await expect(cbomLink).toHaveAttribute("href", "/api/crypto/cbom");
+
+  const csv = async (label: string) => {
+    const link = page.getByRole("link", { name: label });
+    await expect(link).toHaveText("Download CSV");
+    const [file] = await Promise.all([page.waitForEvent("download"), link.click()]);
+    return { name: file.suggestedFilename(), lines: readFileSync(await file.path(), "utf8").split("\r\n").filter(Boolean) };
+  };
+  // Findings: Critical, as the list shows it, not only one page.
+  await page.goto(`/crypto?networkId=${networkId}&severity=critical`);
+  await expect(page.locator("main .findings-table tbody tr.finding-row")).toHaveCount(2);
+  const findings = await csv("Download the findings as CSV");
+  expect(findings.name).toBe("nerdpoll-crypto-findings.csv");
+  expect(findings.lines[0]).toBe("severity,rule,title,about,detail,network,device,certificate_fingerprint_sha256,fix,source");
+  expect(findings.lines.slice(1).map((line) => line.split(",").slice(0, 2).join(" "))).toEqual(["critical tls-ssl3", "critical certificate-expired"]);
+  // Endpoints that take SSL 3.0, TLS 1.0, or 1.1.
+  await page.goto(`/crypto?tab=endpoints&networkId=${networkId}&tlsVersion=legacy`);
+  const endpoints = await csv("Download the endpoints as CSV");
+  expect(endpoints.name).toBe("nerdpoll-crypto-endpoints.csv");
+  expect(endpoints.lines[0]).toMatch(/^network,device,address,port,service,protocol,starttls,tls_versions,/);
+  expect(endpoints.lines).toHaveLength(5);
+  for (const line of endpoints.lines.slice(1)) expect(line).toContain("TLS 1.0");
+  // Expired certificates: access1's, with its days left below zero.
+  await page.goto(`/crypto?tab=certificates&networkId=${networkId}&expires=expired`);
+  const certificates = await csv("Download the certificates as CSV");
+  expect(certificates.name).toBe("nerdpoll-crypto-certificates.csv");
+  expect(certificates.lines).toHaveLength(2);
+  expect(certificates.lines[1]).toMatch(/^access1\.example\.com,CN=access1\.example\.com,/);
+  expect(certificates.lines[1]).toMatch(/,-\d+,RSA,1024,,sha1WithRSAEncryption,yes,no,1,/);
+});
+
 test("K33 an administrator cancels a crypto scan and keeps what it found; revoking cancels one too; a viewer reads but cannot start or cancel", async ({ page, browser }) => {
   const client = api(page.request);
   // Slow enough to cancel: one connection a second.
@@ -745,13 +802,3 @@ test("K33 an administrator cancels a crypto scan and keeps what it found; revoki
   // What the scans found stays readable.
   expect((await client.get("/crypto/endpoints")).body.total).toBeGreaterThanOrEqual(7);
 });
-
-/** The fields PUT /networks/:id takes, from GET's answer. */
-function pick(network: object) {
-  const keys = [
-    "name", "kind", "cloudCredentialId", "cloudScope", "includeInstances", "description", "site", "targets", "exclusions", "snmpCredentialIds",
-    "sshCredentialIds", "sshMode", "sshDiscovery", "collectEndpoints", "staleAfterDays", "removeAfterDays", "omitStale", "snmpPort", "snmpTimeoutMs",
-    "snmpRetries", "concurrency", "crawlNeighbors", "crawlScope", "crawlDepth", "scheduleEnabled", "scheduleMinutes",
-  ];
-  return Object.fromEntries(keys.map((key) => [key, (network as Record<string, unknown>)[key]]));
-}

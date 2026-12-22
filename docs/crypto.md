@@ -21,6 +21,10 @@ A crypto scan is not part of discovery. An administrator allows it for one netwo
   - [On a device's page](#on-a-devices-page)
 - [Findings and post-quantum readiness](#findings-and-post-quantum-readiness)
   - [Finding rules](#finding-rules)
+- [CBOM and CSV exports](#cbom-and-csv-exports)
+  - [CBOM](#cbom)
+  - [CSV](#csv)
+- [Certificate expiry alerts and metrics](#certificate-expiry-alerts-and-metrics)
 - [Limits and settings](#limits-and-settings)
 - [For your security team](#for-your-security-team)
 - [What it cannot see yet](#what-it-cannot-see-yet)
@@ -174,7 +178,7 @@ Each type opens the certificates or SSH servers that use it, and **TLS without i
 
 ![Post-quantum readiness in the dark theme: key exchange 56%, 9 of 16 endpoints offering ML-KEM or another post-quantum key exchange, with a bar and the buttons TLS without it and SSH without it; certificate keys 0 of 8 post-quantum, RSA 5 and EC 3, both Classical; SSH host keys 0 of 3, ECDSA P-384, Ed25519, and ssh-rsa, all Classical.](images/crypto-readiness-dark.png)
 
-**Certificate expiry warning (days)**, on **Settings & outputs** under **Crypto scans**, sets when a certificate counts as expiring: 30 days by default, 1 to 365. The Overview's expiring card and the `certificate-expiring` finding both use it.
+**Certificate expiry warning (days)**, on **Settings & outputs** under **Crypto scans**, sets when a certificate counts as expiring: 30 days by default, 1 to 365. The Overview's expiring card, the `certificate-expiring` finding, and the [expiry alert](#certificate-expiry-alerts-and-metrics) all use it.
 
 ### Finding rules
 
@@ -208,6 +212,51 @@ Each type opens the certificates or SSH servers that use it, and **TLS without i
 
 `tls-name-mismatch` is checked only where NerdPoll sent a name, the device's name, as SNI: reached by address alone, a certificate need not name the address. `certificate-weak-signature` leaves out a self-signed CA certificate, a root, whose own signature no client checks. A rule that covers suites (`tls-rc4`, `tls-3des`, and the rest) counts the suites the OpenSSL in Node.js offers and those the hand-built ClientHello finds. `ssh-terrapin` is a finding only where the server offers the affected modes and not `kex-strict-s-v00@openssh.com`.
 
+## CBOM and CSV exports
+
+### CBOM
+
+**Download CBOM**, beside the network picker on the Overview, saves a CBOM (cryptographic bill of materials) of the network chosen there, or of every network of devices: a [CycloneDX 1.6](https://cyclonedx.org/docs/1.6/json/) JSON file, `nerdpoll-cbom-<network>.cdx.json`, that tools which read CycloneDX can load, compare, and track. It holds what crypto scans found over TLS and SSH, each as a `cryptographic-asset` component:
+
+| Component | What it holds |
+| --- | --- |
+| Protocol | One for each TLS version an endpoint takes (`TLS 1.3 at 192.0.2.10:443`, `SSL 3.0 at 192.0.2.250:992`), with its cipher suites, each with its algorithms and, for the TLS 1.3 suites, the common TLS 1.2 ones, and the legacy ones, its IANA code point (`0x13`, `0x02`), and the key exchange groups and certificates it uses. One for each SSH server (`SSH 2.0 at 192.0.2.10:22`), with every algorithm it offers and its host keys. Its properties give the network, address, port, service, device, the STARTTLS protocol, whether it is the version a modern client gets (`nerdpoll:negotiated`), and whether the chain verifies; an SSH server's give its software and its legacy algorithms. |
+| Certificate | Subject, issuer, validity, format (`X.509`), and links to its signature algorithm and its public key. Its properties give the SHA-256 fingerprint, the serial number, the subject alternative names, and whether it is self-signed or a CA. |
+| Related crypto material | Each public key: a certificate's, or an SSH host key, with its algorithm and size. A CBOM never holds a private key or a secret: NerdPoll has none. |
+| Algorithm | Each algorithm once, however many endpoints use it: its primitive (`kem`, `key-agree`, `signature`, `ae`, `block-cipher`, `mac`, `hash`, …), parameter set, curve, mode, what it does, its classical security level in bits ([NIST SP 800-57](https://csrc.nist.gov/pubs/sp/800/57/pt1/r5/final), table 2), and its NIST quantum security level: 0 for what a quantum computer would break (RSA, ECDH, ECDSA, finite-field Diffie-Hellman), 1, 3, or 5 for AES-128, -192, and -256 and for ML-KEM-512, -768, and -1024. A signature algorithm has its OID. A post-quantum one has `nerdpoll:postQuantum`. |
+
+Each component lists where it was seen (`occurrences`: the address and port, with the service, network, and device), and `dependencies` say what uses what: a protocol uses its algorithms, groups, and certificates, a certificate its signature algorithm, its key, and its issuer, and a key its algorithm. The references are stable from one download to the next (by fingerprint, endpoint, and name), so two CBOMs can be compared; each download has its own serial number and time.
+
+A CBOM does not hold a port that answered in plain text, what NerdPoll knows only [from discovery](#from-discovery) (SNMP, IPsec), or the certificate of a [legacy-only server](#what-it-cannot-see-yet).
+
+From a script, with a Viewer token:
+
+```bash
+curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" -o hq.cdx.json 'http://127.0.0.1:8790/api/crypto/cbom?networkIds=1'
+jq -r '.components[] | select(.cryptoProperties.algorithmProperties.nistQuantumSecurityLevel == 0) | .name' hq.cdx.json
+```
+
+### CSV
+
+The **Endpoints**, **Certificates**, and **Findings** tabs each have **Download CSV**, at the end of their filters: every row the filters match, not only the page shown, as a CSV file for a spreadsheet (UTF-8, comma-separated, a header row). A field that starts with `=`, `+`, `-`, or `@` gets a leading `'`, so a spreadsheet never reads what a device sent as a formula.
+
+- **Endpoints** (`nerdpoll-crypto-endpoints.csv`): network, device, address, port, service, protocol (`TLS`, `STARTTLS`, `plain text`, `SSH`), TLS versions, what a modern client gets, post-quantum, groups, suites, trust, the certificate's subject, fingerprint, expiry, and key, and for SSH its software, algorithm lists, legacy algorithms, and host keys.
+- **Certificates** (`nerdpoll-crypto-certificates.csv`): names, subject, SANs, issuer, serial, fingerprint, validity, days left (negative once expired), key, signature algorithm, self-signed, CA, and how many endpoints send it.
+- **Findings** (`nerdpoll-crypto-findings.csv`): severity, rule, title, what it is about, what NerdPoll saw, network, device, certificate fingerprint, the fix, and its source.
+
+## Certificate expiry alerts and metrics
+
+The `crypto.certificate_expiring` [webhook event](webhooks.md#events) tells you once when a certificate an endpoint sends comes within the **Certificate expiry warning**, and once more when it expires, for each network that has it: `Certificate www.example.com: expires 2027-01-31, in 12 days. Sent by 192.0.2.10:443 (edge1.example.com).` It names up to three endpoints, then how many more. NerdPoll checks after each crypto scan, every 30 seconds, and when the warning's days change, from what it stored: it connects to nothing to check. A certificate first seen already expired is told once, as expired. A renewed certificate has a new fingerprint, so it starts afresh. A new webhook endpoint has the event ticked; tick it on an endpoint you added before.
+
+The [metrics](monitoring.md#metrics) have `nerdpoll_crypto_certificate_expiry_timestamp_seconds`, when each certificate each endpoint sends expires, and `nerdpoll_crypto_findings`, the findings by network and severity. A Prometheus alert two weeks before:
+
+```yaml
+- alert: CertificateExpiresSoon
+  expr: nerdpoll_crypto_certificate_expiry_timestamp_seconds{chain_position="0"} - time() < 14 * 86400
+  annotations:
+    summary: "{{ $labels.subject }} on {{ $labels.endpoint }} expires within two weeks."
+```
+
 ## Limits and settings
 
 **Settings & outputs** has a **Crypto scans** card, for administrators. **Save crypto limits** saves them; the next crypto scan uses them.
@@ -218,7 +267,7 @@ Each type opens the certificates or SSH servers that use it, and **TLS without i
 | Connections open at once | 16 | 1 to 128 | Connections open at the same time, for the whole scan. |
 | Connections to one address at once | 2 | 1 to 8 | So no one device sees more than this many at a time. |
 | Time to answer (ms) | 3000 | 500 to 15000 | How long NerdPoll waits for a connection or a handshake. |
-| Certificate expiry warning (days) | 30 | 1 to 365 | Not a limit: when a certificate counts as expiring, for the Overview and findings. |
+| Certificate expiry warning (days) | 30 | 1 to 365 | Not a limit: when a certificate counts as expiring, for the Overview, findings, and the expiry alert. |
 
 At the defaults, an address that answers nothing takes 61 connections, three seconds at 20 a second; a TLS server takes 20 to 40 more. 254 addresses with five TLS servers take about 13 minutes. A cancel takes effect within a tenth of a second, even at the slowest rate.
 
@@ -242,7 +291,6 @@ What your tools will see: many short TLS connections from one host to many ports
 - **The certificate of a legacy-only server.** A server that takes only SSL 3.0 or suites OpenSSL cannot offer is read by hand-built ClientHellos that stop at its first answer, so its versions and suites are listed but not its certificate.
 - **MySQL's and Microsoft SQL Server's TLS**, which start inside their own protocols' handshakes, and **IKEv2 and DTLS** over UDP (step 6). Their ports show as open and not TLS.
 - **The host key of an SSH server that offers only post-quantum key exchange**: NerdPoll's SSH client has none, so the key is listed as not read. Its algorithms are read.
-- **A CycloneDX CBOM export, CSV export, a webhook for expiring certificates, and metrics** (the rest of step 4).
 
 The plan is [issue #87](https://github.com/NetworkNerd1337/nerdpoll1337/issues/87).
 
@@ -330,6 +378,8 @@ Every user may read; an administrator starts and cancels crypto scans. Each rout
 | `GET /api/crypto/known` | What discovery knows: `{items, total}`, each `{kind, device, networkId, networkName, subject, detail, tone, advice}`, `kind` being `snmp`, `sshHostKey`, or `ipsec`, and `tone` `ok`, `warn`, `bad`, or empty. Filters: `networkId`, `deviceId`, `kind`. |
 | `GET /api/crypto/certificates` | Certificates, paged, soonest expiry first. Filters: `networkId`, `keyType`, `expiresBefore`, `expiresAfter`, `selfSigned`, `q`. |
 | `GET /api/crypto/certificates/:id/pem` | The certificate as a PEM file. |
+| `GET /api/crypto/cbom?networkIds=` | The [CBOM](#cbom), as `application/vnd.cyclonedx+json; version=1.6`. `networkIds` is a comma-separated list of networks of devices; none, all of them. An unknown network is `404`. |
+| `GET /api/crypto/endpoints.csv`, `GET /api/crypto/certificates.csv`, `GET /api/crypto/findings.csv` | The [CSV exports](#csv), as `text/csv`: every row the list's filters match, without `page` or `pageSize`. |
 | `GET /api/crypto/scans`, `GET /api/crypto/scans/:id` | Crypto scans, newest first; one scan with its log. |
 | `POST /api/crypto/scans/:id/cancel` | Cancel a crypto scan that is queued or running. |
 

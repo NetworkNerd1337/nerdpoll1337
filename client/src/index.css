@@ -1781,6 +1781,11 @@ svg.map text {
   flex: 0 1 auto;
 }
 
+/* A list's export (Download CSV): at the right end of its filters, apart from them. */
+.toolbar .toolbar-end {
+  margin-left: auto;
+}
+
 .nowrap-text {
   white-space: nowrap;
 }

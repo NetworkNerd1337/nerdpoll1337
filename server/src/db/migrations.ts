@@ -918,4 +918,22 @@ ALTER TABLE crypto_endpoints ADD COLUMN starttls_sent TEXT NOT NULL DEFAULT '[]'
 ALTER TABLE crypto_scans ADD COLUMN starttls_endpoints INTEGER NOT NULL DEFAULT 0;
 `,
   },
+  {
+    id: 25,
+    name: "Crypto inventory: certificate expiry warnings",
+    sql: `
+-- The crypto.certificate_expiring webhook event (#91): which certificates each network has been told about,
+-- so each is told once when it comes within the expiry warning (stage expiring) and once when it has expired
+-- (stage expired). not_after is the certificate's, as it was when told.
+CREATE TABLE crypto_certificate_warnings (
+  certificate_id INTEGER NOT NULL REFERENCES crypto_certificates (id) ON DELETE CASCADE,
+  network_id INTEGER NOT NULL REFERENCES networks (id) ON DELETE CASCADE,
+  stage TEXT NOT NULL CHECK (stage IN ('expiring', 'expired')),
+  not_after TEXT NOT NULL,
+  warned_at TEXT NOT NULL,
+  PRIMARY KEY (certificate_id, network_id)
+);
+CREATE INDEX crypto_certificate_warnings_network ON crypto_certificate_warnings (network_id);
+`,
+  },
 ];

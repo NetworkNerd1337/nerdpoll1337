@@ -1,6 +1,6 @@
 # Webhooks
 
-How NerdPoll tells a chat channel or another system when something changes: a device stops answering, a link is lost, a scan, a NerdGram sync, or a feed delivery fails.
+How NerdPoll tells a chat channel or another system when something changes: a device stops answering, a link is lost, a certificate is about to expire, or a scan, a NerdGram sync, or a feed delivery fails.
 
 [Back to the documentation index](README.md)
 
@@ -58,6 +58,7 @@ In the Teams channel, add a workflow that posts to the channel when a webhook re
 | `sync.failed` | A NerdGram sync, after a scan or by hand, could not send a network. | `<connection>: <network>: <the sync's error>` |
 | `feed.failed` | A delivery to an [HTTP feed](integrations.md#push-the-topology-after-each-scan) failed for good, after its retries or at once. A test does not raise it. | `<feed>: <network>: HTTP 500. Gave up after 5 attempts.` |
 | `cloud.failing` | A cloud scan could not read a region, subscription, or project, or could not read the account at all. | `AWS prod: could not read eu-west-1. See the scan's log.` |
+| `crypto.certificate_expiring` | A certificate an endpoint sends came within the [certificate expiry warning](crypto.md#certificate-expiry-alerts-and-metrics) (30 days unless you change it), or expired. Once for each, per certificate and network. | `Certificate www.example.com: expires 2027-01-31, in 12 days. Sent by 192.0.2.10:443 (edge1.example.com).` |
 
 The device events come from the scan's [change history](discovery.md#change-history), so the texts match the **Changes** page. A scan that changed nothing an endpoint chose sends it nothing. A cancelled scan sends what it found before it stopped.
 
@@ -98,7 +99,7 @@ The **JSON (NerdPoll)** format, for your own systems:
 
 - `network` and `run` are `null` for a test. A `sync.failed` delivery has the network and no run; for a connection's [combined diagram](nerdgram.md#combined-diagrams), `network` is `null` too and the text names the combined diagram.
 - `run.status` is `completed`, `cancelled`, or `failed`.
-- `events` lists at most 50 events; `more` counts the rest. `device`, `subject`, `before`, and `after` are there when they apply.
+- `events` lists at most 50 events; `more` counts the rest. `device`, `subject`, `before`, and `after` are there when they apply. A `crypto.certificate_expiring` delivery has the network and no run; its `subject` is the certificate's name and `after` its expiry date.
 - An event never holds a credential, an SNMP community, or an SSH host key.
 
 ### Slack and Microsoft Teams

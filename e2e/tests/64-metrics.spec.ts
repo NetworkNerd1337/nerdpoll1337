@@ -5,7 +5,7 @@
 // connection they make.
 import { request as playwrightRequest, type APIRequestContext } from "@playwright/test";
 import { BASE_URL } from "./ports.js";
-import { NERDGRAM_TOKEN, NERDGRAM_URL, api, answerYes, ensureHqDevices, ensureNetwork, expect, scan, test, tokenAdmin, type Api } from "./lab.js";
+import { NERDGRAM_TOKEN, NERDGRAM_URL, api, answerYes, ensureCryptoScanned, ensureHqDevices, ensureNetwork, expect, scan, test, tokenAdmin, type Api } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -147,4 +147,26 @@ test("K14 Sync now shows in the NerdGram metrics, a sync that works as ok and on
   const gone = await scrape();
   expect([...gone.keys()].some((key) => key.includes("Unreachable NerdGram"))).toBe(false);
   expect(gone.get(ok)).toBe(after.get(ok));
+});
+
+test("K42 the metrics carry when each certificate an endpoint sends expires, and the crypto findings by network and severity as Crypto inventory counts them", async () => {
+  const networkId = await ensureCryptoScanned(tara.client);
+  const counts = (await tara.client.get(`/crypto/findings?networkId=${networkId}`)).body.counts as Record<string, number>;
+  const samples = await scrape();
+  for (const severity of ["critical", "high", "medium", "low"]) {
+    expect(samples.get(`nerdpoll_crypto_findings{network="HQ devices",severity="${severity}"}`), severity).toBe(counts[severity]);
+  }
+  expect(counts.critical).toBeGreaterThan(0);
+  // core1's certificate on 443, and the lab CA above it.
+  const core1 = (await tara.client.get(`/crypto/endpoints/${(await tara.client.get(`/crypto/endpoints?networkId=${networkId}&address=192.0.2.1&port=443`)).body.items[0].id}`)).body.endpoint as {
+    chain: { fingerprint: string; commonName: string; notAfter: string }[];
+  };
+  expect(core1.chain.map((cert) => cert.commonName)).toEqual(["core1.example.com", "NerdPoll Lab CA"]);
+  core1.chain.forEach((cert, position) => {
+    const key = `nerdpoll_crypto_certificate_expiry_timestamp_seconds{network="HQ devices",endpoint="192.0.2.1:443",chain_position="${position}",fingerprint="${cert.fingerprint}",subject="${cert.commonName}"}`;
+    expect(samples.get(key), key).toBe(Math.floor(Date.parse(cert.notAfter) / 1000));
+  });
+  // access1's expired certificate is there too, in the past.
+  const expired = [...samples.entries()].find(([key]) => key.includes('endpoint="192.0.2.21:8443",chain_position="0"'));
+  expect(expired![1]).toBeLessThan(Date.now() / 1000);
 });

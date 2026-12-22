@@ -1,8 +1,10 @@
-import { Router } from "express";
+import { Router, type Response } from "express";
 import { z } from "zod";
 import { requireAdmin } from "../auth/middleware.js";
 import type { AppContext } from "../context.js";
 import { httpFail, parseWith, route } from "../http.js";
+import { buildCbom } from "./cbom.js";
+import { certificatesCsv, endpointsCsv, findingsCsv } from "./csv.js";
 import { cryptoFindings, FINDING_RULES, SEVERITIES } from "./findings.js";
 import { knownCrypto } from "./known.js";
 
@@ -85,8 +87,30 @@ const FindingQuery = z
   })
   .strict();
 
+/** A CSV takes a list's filters, without paging: every row that matches. */
+const EndpointCsvQuery = EndpointQuery.omit({ page: true, pageSize: true });
+const CertificateCsvQuery = CertificateQuery.omit({ page: true, pageSize: true });
+const FindingCsvQuery = FindingQuery.omit({ page: true, pageSize: true });
+
+/** `networkIds=1,2`: the networks a CBOM covers; none, every network of devices. */
+const CbomQuery = z
+  .object({
+    networkIds: z
+      .string()
+      .trim()
+      .regex(/^\d{1,9}(,\d{1,9}){0,99}$/, "networkIds is a comma-separated list of network IDs.")
+      .optional(),
+  })
+  .strict();
+
 const ScanQuery = z.object({ ...Page, networkId: z.coerce.number().int().positive().optional() }).strict();
 const SummaryQuery = z.object({ networkId: z.coerce.number().int().positive().optional() }).strict();
+
+function sendCsv(res: Response, filename: string, body: string): void {
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+  res.send(body);
+}
 
 /** A date alone means the start of that day, UTC. */
 function instant(text: string | undefined): string | undefined {
@@ -149,6 +173,51 @@ export function cryptoRoutes(ctx: AppContext): Router {
       const { page, pageSize, ...filter } = parseWith(FindingQuery, req.query);
       const { items, counts, byRule } = cryptoFindings(ctx.db, ctx.crypto, filter as Parameters<typeof cryptoFindings>[2], { expiringDays: ctx.settings.get().cryptoExpiryWarningDays });
       res.json({ items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length, page, pageSize, counts, byRule, rules: FINDING_RULES });
+    }),
+  );
+
+  router.get(
+    "/cbom",
+    route((req, res) => {
+      const query = parseWith(CbomQuery, req.query);
+      const devices = ctx.networks.list().filter((network) => network.kind === "devices");
+      let networks = devices;
+      if (query.networkIds) {
+        const ids = [...new Set(query.networkIds.split(",").map(Number))];
+        networks = ids.map((id) => devices.find((network) => network.id === id) ?? httpFail("not_found", `Network ${id} not found, or it is not a network of devices.`));
+      }
+      const cbom = buildCbom(ctx.crypto, networks, { version: ctx.config.version });
+      const name = networks.length === 1 ? networks[0]!.name.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 60) : "networks";
+      res.setHeader("Content-Type", "application/vnd.cyclonedx+json; version=1.6");
+      res.setHeader("Content-Disposition", `attachment; filename="nerdpoll-cbom-${name}.cdx.json"`);
+      res.send(`${JSON.stringify(cbom, null, 2)}\n`);
+    }),
+  );
+
+  router.get(
+    "/endpoints.csv",
+    route((req, res) => {
+      const filter = parseWith(EndpointCsvQuery, req.query);
+      const { items } = ctx.crypto.endpoints({ ...filter, expiresBefore: instant(filter.expiresBefore), expiresAfter: instant(filter.expiresAfter) }, 0, 1_000_000);
+      sendCsv(res, "nerdpoll-crypto-endpoints.csv", endpointsCsv(items));
+    }),
+  );
+
+  router.get(
+    "/certificates.csv",
+    route((req, res) => {
+      const filter = parseWith(CertificateCsvQuery, req.query);
+      const { items } = ctx.crypto.certificates({ ...filter, expiresBefore: instant(filter.expiresBefore), expiresAfter: instant(filter.expiresAfter) }, 0, 1_000_000);
+      sendCsv(res, "nerdpoll-crypto-certificates.csv", certificatesCsv(items, Date.now()));
+    }),
+  );
+
+  router.get(
+    "/findings.csv",
+    route((req, res) => {
+      const filter = parseWith(FindingCsvQuery, req.query);
+      const { items } = cryptoFindings(ctx.db, ctx.crypto, filter as Parameters<typeof cryptoFindings>[2], { expiringDays: ctx.settings.get().cryptoExpiryWarningDays });
+      sendCsv(res, "nerdpoll-crypto-findings.csv", findingsCsv(items));
     }),
   );
 
