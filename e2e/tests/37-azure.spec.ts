@@ -72,7 +72,7 @@ test("Z1 Add Azure saves a service principal with a label on every field, shows 
 });
 
 test("Z2 an Azure network asks for an Azure credential and optional subscription IDs instead of targets, refuses one that is not a GUID, and reads every subscription when none is listed", async ({ page }) => {
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   await page.getByRole("button", { name: "Add network" }).click();
   const modal = page.locator(".modal");
   await modal.getByLabel("Name", { exact: true }).fill("Azure lab");
@@ -106,7 +106,7 @@ test("Z2 an Azure network asks for an Azure credential and optional subscription
 });
 
 test("Z3 an Azure scan reads each subscription, logs the one it could not read, and counts subscriptions and resources", async ({ page }) => {
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   await page.locator("tr", { hasText: "Azure lab" }).getByRole("button", { name: "Scan now" }).click();
   await page.waitForURL(/\/scans\/\d+$/);
   runId = Number(page.url().split("/").pop());
@@ -170,14 +170,14 @@ test("Z4 a VNet's page shows its Cloud card with subscription, location, and rou
 
 test("Z5 Include virtual machines adds the subscription's VMs at the next scan, and turning it off removes them", async ({ page }) => {
   const client = api(page.request);
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   const row = page.locator("tr", { hasText: "Azure lab" });
   const modal = page.locator(".modal");
   const rescan = async () => {
     await row.getByRole("button", { name: "Scan now" }).click();
     await page.waitForURL(/\/scans\/\d+$/);
     await expect(page.locator("pre")).toContainText("Done:", { timeout: 30_000 });
-    await page.goto("/networks");
+    await page.goto("/networks?size=100");
   };
   const names = async () => {
     const networkId = (await client.get("/networks")).body.items.find((item: { name: string }) => item.name === "Azure lab").id;

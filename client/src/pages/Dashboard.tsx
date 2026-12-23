@@ -92,7 +92,7 @@ export function DashboardPage() {
             Open device inventory
           </Link>
         </div>
-        <DeviceTable initialPageSize={10} />
+        <DeviceTable />
       </section>
 
       <div className="grid-2 gap-top">

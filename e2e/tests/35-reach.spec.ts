@@ -36,7 +36,7 @@ test.beforeAll(async ({ browser }) => {
 });
 
 test("N5 a network needs an SNMP credential or SSH discovery; with SSH discovery on it saves, and IPv6 blocks are counted", async ({ page }) => {
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   await page.getByRole("button", { name: "Add network" }).click();
   const modal = page.locator(".modal");
   await modal.getByLabel("Name", { exact: true }).fill("WAN");
@@ -65,7 +65,7 @@ test("N5 a network needs an SNMP credential or SSH discovery; with SSH discovery
 });
 
 test("C8 a switch that answers only SSH is polled with its vendor's commands and listed as read by SSH", async ({ page }) => {
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   await page.locator("tr", { hasText: "WAN" }).getByRole("button", { name: "Scan now" }).click();
   await page.waitForURL(/\/scans\/\d+$/);
   runId = Number(page.url().split("/").pop());

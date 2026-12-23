@@ -1,14 +1,16 @@
 import { useState, type FormEvent } from "react";
 import { ProfileFields, type ProfileForm } from "../components/ProfileFields";
-import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, When } from "../components/ui";
+import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, Pager, When } from "../components/ui";
 import { del, errorText, get, post, put } from "../lib/api";
 import { useSession } from "../lib/session";
+import { usePaged } from "../lib/paging";
 import type { Role, User } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 export function UsersPage() {
   const { user: me, setUser } = useSession();
   const { data, error, reload } = useLoad(() => get<{ items: User[] }>("/users"), []);
+  const paged = usePaged(data?.items, "");
   const [editing, setEditing] = useState<User | "new" | null>(null);
   const [message, setMessage] = useState("");
   const [temporary, setTemporary] = useState<{ username: string; password: string } | null>(null);
@@ -65,7 +67,7 @@ export function UsersPage() {
               </tr>
             </thead>
             <tbody>
-              {(data?.items ?? []).map((user) => (
+              {paged.shown.map((user) => (
                 <tr key={user.id}>
                   <td>
                     <strong>{[user.firstName, user.lastName].filter(Boolean).join(" ") || user.username}</strong>
@@ -124,6 +126,7 @@ export function UsersPage() {
             </tbody>
           </table>
         </div>
+        <Pager state={paged.state} total={paged.total} label="User pages" />
       </section>
       {editing ? (
         <UserForm

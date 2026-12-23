@@ -4,6 +4,7 @@ import { ChangeTable } from "../components/ChangeTable";
 import { Banner, ConfirmButton, Empty, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
 import { errorText, get, post, query } from "../lib/api";
 import { useSession } from "../lib/session";
+import { useKeepPage, usePageState } from "../lib/paging";
 import type { ChangeList, Network, ScanRun, Settings } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
@@ -60,15 +61,16 @@ function RunChanges({ run }: { run: ScanRun }) {
 }
 
 export function ScansPage() {
-  const [page, setPage] = useState(1);
+  const paging = usePageState("");
+  const { page, pageSize } = paging;
   const [networkId, setNetworkId] = useState("");
-  const [pageSize, setPageSize] = useState(25);
   const { isAdmin } = useSession();
   const { data, error } = useLoad(
     () => get<{ items: ScanRun[]; total: number; page: number; pageSize: number }>(`/scans${query({ page, pageSize, networkId })}`),
     [page, pageSize, networkId],
     4000,
   );
+  useKeepPage(paging, data?.total, [networkId]);
   const networks = useLoad(() => get<{ items: Network[] }>("/networks"), []);
   const settings = useLoad(() => get<{ settings: Settings }>("/settings"), []);
   const canScan = isAdmin || settings.data?.settings.allowUserScans === true;
@@ -78,7 +80,7 @@ export function ScansPage() {
       <Banner>{error || networks.error}</Banner>
       <section className="card">
         <div className="toolbar mb">
-          <select className="input" aria-label="Network" value={networkId} onChange={(event) => { setNetworkId(event.target.value); setPage(1); }}>
+          <select className="input" aria-label="Network" value={networkId} onChange={(event) => setNetworkId(event.target.value)}>
             <option value="">All networks</option>
             {(networks.data?.items ?? []).map((network) => (
               <option key={network.id} value={network.id}>
@@ -131,17 +133,7 @@ export function ScansPage() {
           </div>
         )}
         {data ? (
-          <Pager
-            page={data.page}
-            pages={Math.ceil(data.total / pageSize)}
-            total={data.total}
-            pageSize={pageSize}
-            onPage={setPage}
-            onPageSize={(size) => {
-              setPageSize(size);
-              setPage(1);
-            }}
-          />
+          <Pager state={paging} total={data.total} label="Scan pages" />
         ) : null}
       </section>
     </>

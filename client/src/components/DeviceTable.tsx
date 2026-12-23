@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { get, query } from "../lib/api";
 import { dateTime } from "../lib/format";
+import { useKeepPage, usePageState } from "../lib/paging";
 import type { DevicePage, Network } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 import { Banner, Empty, Pager, StatusPill, When } from "./ui";
@@ -23,22 +24,34 @@ const COLUMNS: { key: Sort; label: string }[] = [
  * The paginated discovered-devices table: search, status, vendor, and network
  * filters, sortable columns, and page size. The dashboard and the Devices page share it.
  */
-export function DeviceTable({ initialPageSize = 25, showExport = false }: { initialPageSize?: number; showExport?: boolean }) {
-  const [search, setSearch] = useState("");
-  const [debounced, setDebounced] = useState("");
-  const [status, setStatus] = useState("");
-  const [vendor, setVendor] = useState("");
-  const [networkId, setNetworkId] = useState("");
+export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string; showExport?: boolean }) {
+  // On a page of its own the address holds the filters too, so a link such as /devices?search=core1 opens them.
+  const inAddress = pageKey !== undefined;
+  const [, setParams] = useSearchParams();
+  const initial = (name: string) => (inAddress ? (new URLSearchParams(window.location.search).get(name) ?? "") : "");
+  const [search, setSearch] = useState(() => initial("search"));
+  const [debounced, setDebounced] = useState(() => initial("search").trim());
+  const [status, setStatus] = useState(() => initial("status"));
+  const [vendor, setVendor] = useState(() => initial("vendor"));
+  const [networkId, setNetworkId] = useState(() => initial("networkId"));
   const [sort, setSort] = useState<Sort>("name");
   const [dir, setDir] = useState<"asc" | "desc">("asc");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(initialPageSize);
+  const paging = usePageState(pageKey);
+  const { page, pageSize } = paging;
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebounced(search.trim()), 250);
     return () => window.clearTimeout(timer);
   }, [search]);
-  useEffect(() => setPage(1), [debounced, status, vendor, networkId, pageSize]);
+  useEffect(() => {
+    if (!inAddress) return;
+    const next = new URLSearchParams(window.location.search);
+    for (const [name, value] of Object.entries({ search: debounced, status, vendor, networkId })) {
+      if (value) next.set(name, value);
+      else next.delete(name);
+    }
+    if (next.toString() !== new URLSearchParams(window.location.search).toString()) setParams(next, { replace: true });
+  }, [inAddress, debounced, status, vendor, networkId, setParams]);
 
   // "stale" is a filter of its own on the server, not a status.
   const filters = { search: debounced, status: status === "stale" ? "" : status, stale: status === "stale" ? "true" : "", vendor, networkId, sort, dir };
@@ -47,6 +60,7 @@ export function DeviceTable({ initialPageSize = 25, showExport = false }: { init
     [debounced, status, vendor, networkId, sort, dir, page, pageSize],
     15000,
   );
+  useKeepPage(paging, data?.total, [debounced, status, vendor, networkId]);
   const networks = useLoad(() => get<{ items: Network[] }>("/networks"), []);
 
   const sortBy = (key: Sort) => {
@@ -151,7 +165,7 @@ export function DeviceTable({ initialPageSize = 25, showExport = false }: { init
         ) : null}
         {loading && !data ? <Empty>Loading devices…</Empty> : null}
       </div>
-      {data ? <Pager page={data.page} pages={data.pages} total={data.total} pageSize={pageSize} onPage={setPage} onPageSize={setPageSize} /> : null}
+      {data ? <Pager state={paging} total={data.total} label="Device pages" /> : null}
     </div>
   );
 }

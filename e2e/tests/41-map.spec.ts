@@ -215,6 +215,10 @@ test("M11 the Map works from the keyboard: filters, the stale switch, moving and
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/view=tables/);
   const rows = page.getByRole("table", { name: "Devices on the map" }).locator("tbody tr");
+  // Each table pages; 100 a page shows every row here.
+  await expect(page.getByRole("navigation", { name: "Device pages" }).locator(".pager-count")).toHaveText(/^1–10 of \d+$/);
+  await page.getByRole("navigation", { name: "Device pages" }).getByLabel("Per page").selectOption("100");
+  if (topology.links.length > 10) await page.getByRole("navigation", { name: "Link pages" }).getByLabel("Per page").selectOption("100");
   await expect(rows.filter({ has: page.locator(".pill") })).toHaveCount(topology.devices.length);
   await expect(page.getByRole("table", { name: "Links on the map" }).locator("tbody tr")).toHaveCount(topology.links.length);
   await expect(page.getByRole("table", { name: "Links on the map" }).locator("tbody tr", { hasText: "Dashed (inferred)" })).toHaveCount(topology.links.filter((link) => link.inferred).length);

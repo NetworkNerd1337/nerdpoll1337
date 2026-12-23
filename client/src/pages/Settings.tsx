@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill, When, useBusy } from "../components/ui";
+import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
 import { FeedsCard } from "../components/FeedsCard";
 import { NetboxCard } from "../components/NetboxCard";
 import { WebhooksCard } from "../components/WebhooksCard";
 import { del, errorText, get, post, put } from "../lib/api";
+import { usePaged } from "../lib/paging";
 import type { Consumer, Network, Settings, SyncResult } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
@@ -25,6 +26,7 @@ export function SettingsPage() {
 
 function ConsumersCard() {
   const { data, error, reload } = useLoad(() => get<{ items: Consumer[] }>("/nerdgram"), []);
+  const paged = usePaged(data?.items);
   const networks = useLoad(() => get<{ items: Network[] }>("/networks"), []);
   const [editing, setEditing] = useState<Consumer | "new" | null>(null);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
@@ -138,7 +140,7 @@ function ConsumersCard() {
                 </tr>
               </thead>
               <tbody>
-                {(data?.items ?? []).map((consumer) => (
+                {paged.shown.map((consumer) => (
                   <tr key={consumer.id}>
                     <td>
                       <strong>{consumer.name}</strong>
@@ -188,6 +190,7 @@ function ConsumersCard() {
               </tbody>
             </table>
           </div>
+          <Pager state={paged.state} total={paged.total} label="NerdGram connection pages" />
         </>
       )}
       <details className="gap-top small">

@@ -2,11 +2,12 @@ import { Fragment, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ChangeTable } from "../components/ChangeTable";
 import { CertificateCell, EndpointDetail, HostKeysCell, NegotiatedCell, VersionChips } from "../components/CryptoBits";
-import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, StatusPill, When, useBusy } from "../components/ui";
+import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
 import { del, errorText, get, patch, post, query } from "../lib/api";
 import { pillClass, place } from "../lib/crypto";
 import { carriesVlan, dateTime, duration, isLinkLocal, peerProtocol, relativeTime, speed, switchportText } from "../lib/format";
 import { useSession } from "../lib/session";
+import { usePaged } from "../lib/paging";
 import type { ChangeList, CloudDetails, CryptoEndpoint, KnownCrypto, Device, DeviceInterface, DeviceLink, DeviceNeighbor, Endpoint, RoutingPeer, Vlan } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
@@ -24,6 +25,9 @@ const LINK_KIND: Record<DeviceLink["kind"], string> = { cloud: "Cloud", cdp: "CD
 
 const READ_BY: Record<Device["polledVia"], string> = { snmp: "SNMP", ssh: "SSH only (no SNMP answer)", aws: "AWS", azure: "Azure", gcp: "GCP" };
 
+/** An interface the Active only switch keeps: up, or with an address. */
+const isActive = (item: DeviceInterface) => item.operStatus === "up" || item.ipv4.length > 0 || item.ipv6.length > 0;
+
 export function DeviceDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -33,6 +37,12 @@ export function DeviceDetailPage() {
   const [message, setMessage] = useState("");
   const [actionError, setActionError] = useState("");
   const [onlyActive, setOnlyActive] = useState(false);
+  // Each table pages on its own; hooks come before the loading returns.
+  const neighborPages = usePaged(data?.neighbors);
+  const peerPages = usePaged(data?.routingPeers);
+  const linkPages = usePaged(data?.links);
+  const vlanPages = usePaged(data?.vlans);
+  const interfacePages = usePaged(data ? (onlyActive ? data.interfaces.filter(isActive) : data.interfaces) : undefined, undefined, [onlyActive]);
 
   if (error && !data) return <Banner>{error}</Banner>;
   if (!data) return <Empty>Loading device…</Empty>;
@@ -47,7 +57,7 @@ export function DeviceDetailPage() {
   const hasBundles = bundleSizes.size > 0;
   const hasSwitchports = interfaces.some((item) => item.switchport);
   const vlanNames = new Map(vlans.map((item) => [item.id, item.name]));
-  const shown = onlyActive ? interfaces.filter((item) => item.operStatus === "up" || item.ipv4.length > 0 || item.ipv6.length > 0) : interfaces;
+  const shown = onlyActive ? interfaces.filter(isActive) : interfaces;
 
   const run = async (action: () => Promise<unknown>, done: string) => {
     setActionError("");
@@ -245,7 +255,7 @@ export function DeviceDetailPage() {
                 </tr>
               </thead>
               <tbody>
-                {neighbors.map((item, index) => (
+                {neighborPages.shown.map((item, index) => (
                   <tr key={index}>
                     <td>{item.localInterface}</td>
                     <td>
@@ -272,6 +282,7 @@ export function DeviceDetailPage() {
             </table>
           </div>
         )}
+        <Pager state={neighborPages.state} total={neighborPages.total} label="Neighbor pages" />
       </section>
 
       <section className="card">
@@ -297,7 +308,7 @@ export function DeviceDetailPage() {
                 </tr>
               </thead>
               <tbody>
-                {routingPeers.map((item, index) => (
+                {peerPages.shown.map((item, index) => (
                   <tr key={index}>
                     <td>{peerProtocol(item)}</td>
                     <td>{item.localInterface || "—"}</td>
@@ -321,6 +332,7 @@ export function DeviceDetailPage() {
             </table>
           </div>
         )}
+        <Pager state={peerPages.state} total={peerPages.total} label="Routing peer pages" />
       </section>
 
       <section className="card">
@@ -346,7 +358,7 @@ export function DeviceDetailPage() {
                 </tr>
               </thead>
               <tbody>
-                {links.map((item, index) => (
+                {linkPages.shown.map((item, index) => (
                   <tr key={index}>
                     <td>
                       <span className="pill">
@@ -372,6 +384,7 @@ export function DeviceDetailPage() {
             </table>
           </div>
         )}
+        <Pager state={linkPages.state} total={linkPages.total} label="Link pages" />
       </section>
 
       {vlans.length > 0 ? (
@@ -391,7 +404,7 @@ export function DeviceDetailPage() {
                 </tr>
               </thead>
               <tbody>
-                {vlans.map((vlan) => {
+                {vlanPages.shown.map((vlan) => {
                   const access = interfaces.filter((item) => item.switchport?.mode === "access" && item.switchport.accessVlan === vlan.id);
                   const trunks = interfaces.filter((item) => item.switchport?.mode === "trunk" && !item.memberOf && carriesVlan(item.switchport, vlan.id));
                   return (
@@ -406,6 +419,7 @@ export function DeviceDetailPage() {
               </tbody>
             </table>
           </div>
+          <Pager state={vlanPages.state} total={vlanPages.total} label="VLAN pages" />
         </section>
       ) : null}
 
@@ -440,7 +454,7 @@ export function DeviceDetailPage() {
               </tr>
             </thead>
             <tbody>
-              {shown.map((item) => (
+              {interfacePages.shown.map((item) => (
                 <tr key={item.ifIndex}>
                   <td className="muted">{item.ifIndex}</td>
                   <td>{item.name}</td>
@@ -468,6 +482,7 @@ export function DeviceDetailPage() {
           </table>
           {shown.length === 0 ? <Empty>No interfaces.</Empty> : null}
         </div>
+        <Pager state={interfacePages.state} total={interfacePages.total} label="Interface pages" />
       </section>
       {editing ? <EditDevice device={device} onClose={() => setEditing(false)} onSaved={() => void run(async () => setEditing(false), "Saved.")} /> : null}
     </>
@@ -523,6 +538,7 @@ function EndpointsCard({ deviceId, count }: { deviceId: number; count: number })
           (/^[0-9a-f:.-]+$/.test(needle) && (digits.length >= 4 || (digits.length >= 2 && /[:.-]/.test(needle))) && macDigits(item.mac).includes(digits)),
       )
     : items;
+  const edgePages = usePaged(data ? shown : undefined, undefined, [needle]);
   return (
     <section className="card">
       <div className="card-head">
@@ -553,7 +569,7 @@ function EndpointsCard({ deviceId, count }: { deviceId: number; count: number })
             </tr>
           </thead>
           <tbody>
-            {shown.map((item) => (
+            {edgePages.shown.map((item) => (
               <tr key={`${item.mac}/${item.vlan}`}>
                 <td>{item.interface}</td>
                 <td className="mono">{item.vlan || "—"}</td>
@@ -568,6 +584,7 @@ function EndpointsCard({ deviceId, count }: { deviceId: number; count: number })
         </table>
         {data && shown.length === 0 ? <Empty>{needle ? "No endpoint matches the filter." : "No endpoints."}</Empty> : null}
       </div>
+      <Pager state={edgePages.state} total={edgePages.total} label="Endpoint pages" />
     </section>
   );
 }
@@ -575,6 +592,7 @@ function EndpointsCard({ deviceId, count }: { deviceId: number; count: number })
 /** What the cloud provider says about the resource: its ID, account or subscription, region or location, facts, and routes. */
 function CloudCard({ device, cloud }: { device: Device; cloud: CloudDetails }) {
   const facts = Object.entries(cloud.facts).filter(([, value]) => value !== "");
+  const routePages = usePaged(cloud.routes);
   return (
     <section className="card">
       <h2>Cloud</h2>
@@ -606,7 +624,7 @@ function CloudCard({ device, cloud }: { device: Device; cloud: CloudDetails }) {
                 </tr>
               </thead>
               <tbody>
-                {cloud.routes.map((route, index) => (
+                {routePages.shown.map((route, index) => (
                   <tr key={index}>
                     <td className="small">{route.table}</td>
                     <td className="mono small">{route.destination || "—"}</td>
@@ -617,6 +635,7 @@ function CloudCard({ device, cloud }: { device: Device; cloud: CloudDetails }) {
               </tbody>
             </table>
           </div>
+          <Pager state={routePages.state} total={routePages.total} label="Route pages" />
         </>
       ) : null}
     </section>
@@ -683,6 +702,7 @@ function CryptographyCard({ deviceId }: { deviceId: number }) {
   const [open, setOpen] = useState<number | null>(null);
   const items = endpoints.data?.items ?? [];
   const facts = known.data?.items ?? [];
+  const endpointPages = usePaged(endpoints.data?.items);
   if (items.length === 0 && facts.length === 0) return null;
   const tls = items.filter((item) => item.tls).length;
   const ssh = items.filter((item) => item.ssh).length;
@@ -729,7 +749,7 @@ function CryptographyCard({ deviceId }: { deviceId: number }) {
                 </tr>
               </thead>
               <tbody>
-                {items.map((endpoint) => (
+                {endpointPages.shown.map((endpoint) => (
                   <tr key={endpoint.id} className={endpoint.tls || endpoint.ssh ? undefined : "crypto-row-plain"}>
                     <td>
                       <span className="mono">{endpoint.port}</span>
@@ -750,6 +770,7 @@ function CryptographyCard({ deviceId }: { deviceId: number }) {
               </tbody>
             </table>
           </div>
+          <Pager state={endpointPages.state} total={endpointPages.total} label="Crypto endpoint pages" />
         </>
       ) : null}
       {open !== null ? <EndpointDetail endpointId={open} onClose={() => setOpen(null)} /> : null}

@@ -35,7 +35,7 @@ const endpointsCard = (page: import("@playwright/test").Page) => page.locator("s
 test("J1 Collect endpoints is off by default, and Edit turns it on for HQ devices; a scan logs what it found", async ({ page }) => {
   const client = api(page.request);
   expect((await hq(client)).collectEndpoints).toBe(false);
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   await hqRow(page).getByRole("button", { name: "Edit" }).click();
   const modal = page.locator(".modal");
   const box = modal.getByRole("checkbox", { name: /Collect endpoints/ });
@@ -114,7 +114,7 @@ test("J4 Settings saves Endpoints kept per device and Endpoint retention, and re
 test("J5 turning Collect endpoints off warns, then deletes the network's endpoints", async ({ page }) => {
   const client = api(page.request);
   const id = await switchId(client);
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   await hqRow(page).getByRole("button", { name: "Edit" }).click();
   const modal = page.locator(".modal");
   await modal.getByRole("checkbox", { name: /Collect endpoints/ }).uncheck();

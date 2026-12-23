@@ -128,7 +128,7 @@ test("U3 Reset password, Unlock, Reset 2FA, and Delete work; the built-in admin 
 });
 
 test("L1 Audit log lists sign-ins and changes, newest first, and searches", async ({ page }) => {
-  await page.goto("/audit");
+  await page.goto("/audit?size=50");
   const rows = page.locator("tbody tr");
   await expect(rows.first()).toBeVisible();
   const actions = (await rows.locator("td:nth-child(3)").allInnerTexts()).map((text) => text.trim());

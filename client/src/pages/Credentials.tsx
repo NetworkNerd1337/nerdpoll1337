@@ -1,8 +1,9 @@
 import { Fragment, useId, useState, type FormEvent } from "react";
-import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, When } from "../components/ui";
+import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, Pager, When } from "../components/ui";
 import { del, errorText, get, post, put } from "../lib/api";
 import { KIND_LABEL } from "../lib/format";
 import { useSession } from "../lib/session";
+import { usePaged } from "../lib/paging";
 import type { Credential, CredentialKind, SecretField, SnmpLevel } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
@@ -14,6 +15,7 @@ const PRIV_LABEL: Record<string, string> = { aes: "AES-128", aes256b: "AES-256 (
 export function CredentialsPage() {
   const { isAdmin } = useSession();
   const { data, error, reload } = useLoad(() => get<{ items: Credential[] }>("/credentials"), []);
+  const paged = usePaged(data?.items, "");
   const [editing, setEditing] = useState<Credential | CredentialKind | null>(null);
   const [testing, setTesting] = useState<Credential | null>(null);
   const [message, setMessage] = useState("");
@@ -84,7 +86,7 @@ export function CredentialsPage() {
                 </tr>
               </thead>
               <tbody>
-                {(data?.items ?? []).map((credential) => (
+                {paged.shown.map((credential) => (
                   <tr key={credential.id}>
                     <td>
                       <strong>{credential.name}</strong>
@@ -155,6 +157,7 @@ export function CredentialsPage() {
             </table>
           </div>
         )}
+        <Pager state={paged.state} total={paged.total} label="Credential pages" />
       </section>
       {editing ? (
         <CredentialForm

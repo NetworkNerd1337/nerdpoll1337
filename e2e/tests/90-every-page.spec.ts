@@ -463,3 +463,159 @@ test("E9 at phone width no page scrolls sideways: a wide table scrolls inside it
   }
   expect(problems).toEqual([]);
 });
+
+/**
+ * Answer `path` with `total` copies of the first item the server really has, as a long list. A list the server pages
+ * gets the page it asks for; a whole list gets every copy. Copies take new ids so each is a row of its own.
+ */
+async function longList(page: Page, path: string, total: number, { paged }: { paged: boolean }): Promise<Request[]> {
+  const asked: Request[] = [];
+  const real = (await api(page.request).get(path.replace(/^\/api/, ""))).body as Record<string, unknown> & { items: Record<string, unknown>[] };
+  expect(real.items.length, `${path} has an item to copy`).toBeGreaterThan(0);
+  const copy = (index: number) => {
+    const item = structuredClone(real.items[0]!);
+    for (const key of ["id", "enterprise"]) if (typeof item[key] === "number") item[key] = 900_000 + index;
+    for (const key of ["name", "username", "vendor"]) if (typeof item[key] === "string") item[key] = `${item[key] as string} ${index + 1}`;
+    return item;
+  };
+  await page.route(
+    (url) => url.pathname === path,
+    (route) => {
+      asked.push(route.request());
+      if (!paged) return route.fulfill({ json: { ...real, items: Array.from({ length: total }, (_, index) => copy(index)), total } });
+      const url = new URL(route.request().url());
+      const pageSize = Number(url.searchParams.get("pageSize"));
+      const number = Number(url.searchParams.get("page") ?? 1);
+      const from = (number - 1) * pageSize;
+      const items = Array.from({ length: Math.max(0, Math.min(pageSize, total - from)) }, (_, index) => copy(from + index));
+      return route.fulfill({ json: { ...real, items, total, page: number, pageSize, pages: Math.ceil(total / pageSize) } });
+    },
+  );
+  return asked;
+}
+
+/** The rows of the table a pager pages: the last table before it. */
+const pagedRows = (pager: ReturnType<Page["getByRole"]>) => pager.locator("xpath=preceding::table[1]").locator(":scope > tbody > tr");
+
+test("E10 every long list pages with the same control, 10 a page to start, with 10 to 100 a page to choose", async ({ page }) => {
+  const sizes = ["10", "20", "30", "40", "50", "60", "70", "80", "90", "100"];
+  // [address, API path, whether the server pages it, the pager's name]
+  const lists: [string, string, boolean, string][] = [
+    ["/devices", "/api/devices", true, "Device pages"],
+    ["/scans", "/api/scans", true, "Scan pages"],
+    ["/changes?range=all", "/api/changes", true, "Change pages"],
+    ["/audit", "/api/audit", true, "Audit log pages"],
+    ["/crypto?tab=findings", "/api/crypto/findings", true, "Finding pages"],
+    ["/crypto?tab=endpoints", "/api/crypto/endpoints", true, "Endpoint pages"],
+    ["/crypto?tab=ssh", "/api/crypto/ssh", true, "SSH server pages"],
+    ["/crypto?tab=certificates", "/api/crypto/certificates", true, "Certificate pages"],
+    ["/crypto?tab=scans", "/api/crypto/scans", true, "Crypto scan pages"],
+    ["/crypto?tab=known", "/api/crypto/known", false, "Pages of what discovery knows"],
+    ["/networks", "/api/networks", false, "Network pages"],
+    ["/credentials", "/api/credentials", false, "Credential pages"],
+    ["/users", "/api/users", false, "User pages"],
+    ["/tokens", "/api/tokens", false, "API token pages"],
+    ["/mibs", "/api/mibs/vendors", false, "Vendor pages"],
+  ];
+  for (const [address, path, paged, name] of lists) {
+    const asked = await longList(page, path, 37, { paged });
+    await page.goto(address);
+    const pager = page.getByRole("navigation", { name });
+    await expect(pager, address).toBeVisible();
+    await expect(pager.locator(".pager-count"), address).toHaveText("1–10 of 37");
+    await expect(pager.getByRole("button", { name: "Previous" }), address).toBeDisabled();
+    await expect(pager.getByRole("button", { name: "Next" }), address).toBeEnabled();
+    await expect(pager.locator(".pager-number"), address).toHaveText(["1", "2", "3", "4"]);
+    await expect(pager.getByRole("button", { name: "Page 1", exact: true }), address).toHaveAttribute("aria-current", "page");
+    await expect(pager.getByLabel("Per page"), address).toHaveValue("10");
+    expect(await pager.getByLabel("Per page").locator("option").allInnerTexts(), address).toEqual(sizes);
+    await expect(pagedRows(pager), address).toHaveCount(10);
+    if (paged) expect(new URL(asked.at(-1)!.url()).searchParams.get("pageSize"), address).toBe("10");
+    await page.unrouteAll({ behavior: "wait" });
+  }
+  // A list that fits on one page has no control.
+  await page.route(
+    (url) => url.pathname === "/api/tokens",
+    async (route) => {
+      const response = await route.fetch();
+      const body = (await response.json()) as { items: unknown[] };
+      await route.fulfill({ json: { ...body, items: body.items.slice(0, 1) } });
+    },
+  );
+  await page.goto("/tokens");
+  await expect(page.locator("main tbody tr")).toHaveCount(1);
+  await expect(page.locator(".pager")).toHaveCount(0);
+  await page.unrouteAll({ behavior: "wait" });
+});
+
+test("E11 paging: numbers and Next, page size, the address, a filter or a short list going back to a page that exists, and a phone", async ({ page }) => {
+  const asked = await longList(page, "/api/scans", 87, { paged: true });
+  await page.goto("/scans");
+  const pager = page.getByRole("navigation", { name: "Scan pages" });
+  const rows = pagedRows(pager);
+  const last = () => new URL(asked.at(-1)!.url()).searchParams;
+  // Nine pages: the first six, a gap for 7 and 8, and the last.
+  await expect(pager.locator(".pager-numbers > li")).toHaveText(["1", "2", "3", "4", "5", "6", "…", "9"]);
+  // The last page by its number: the rest of the rows, and Next is off.
+  await pager.getByRole("button", { name: "Page 9", exact: true }).click();
+  await expect(pager.locator(".pager-count")).toHaveText("81–87 of 87");
+  await expect(rows).toHaveCount(7);
+  await expect(pager.getByRole("button", { name: "Next" })).toBeDisabled();
+  await expect(page).toHaveURL(/[?&]page=9(&|$)/);
+  expect(last().get("page")).toBe("9");
+  // Previous; in the middle a gap would hide one page alone, so every number shows.
+  for (let step = 0; step < 4; step++) await pager.getByRole("button", { name: "Previous" }).click();
+  await expect(pager.locator(".pager-count")).toHaveText("41–50 of 87");
+  await expect(pager.locator(".pager-numbers > li")).toHaveText(["1", "2", "3", "4", "5", "6", "7", "8", "9"]);
+  await expect(pager.getByRole("button", { name: "Page 5", exact: true })).toHaveAttribute("aria-current", "page");
+  // A new page size starts again at page 1, and the address keeps it through a reload.
+  await pager.getByLabel("Per page").selectOption("30");
+  await expect(pager.locator(".pager-count")).toHaveText("1–30 of 87");
+  await expect(rows).toHaveCount(30);
+  await expect(page).toHaveURL(/[?&]size=30(&|$)/);
+  await expect(page).not.toHaveURL(/[?&]page=/);
+  expect(last().get("pageSize")).toBe("30");
+  await pager.getByRole("button", { name: "Next" }).click();
+  await expect(pager.locator(".pager-count")).toHaveText("31–60 of 87");
+  await page.reload();
+  await expect(pager.locator(".pager-count")).toHaveText("31–60 of 87");
+  await expect(pager.getByLabel("Per page")).toHaveValue("30");
+  // A filter starts again at page 1.
+  await page.getByLabel("Network").selectOption({ index: 1 });
+  await expect(pager.locator(".pager-count")).toHaveText("1–30 of 87");
+  await expect(page).not.toHaveURL(/[?&]page=/);
+  // An address past the end shows the last page.
+  await page.goto("/scans?page=40");
+  await expect(pager.locator(".pager-count")).toHaveText("81–87 of 87");
+  await expect(page).toHaveURL(/[?&]page=9(&|$)/);
+  // A size that is not offered falls back to 10.
+  await page.goto("/scans?size=7");
+  await expect(pager.getByLabel("Per page")).toHaveValue("10");
+  await expect(rows).toHaveCount(10);
+  await page.unrouteAll({ behavior: "wait" });
+
+  // A list paged in the browser: the MIB vendors, with a filter.
+  await longList(page, "/api/mibs/vendors", 23, { paged: false });
+  await page.goto("/mibs");
+  const vendors = page.getByRole("navigation", { name: "Vendor pages" });
+  await vendors.getByRole("button", { name: "Page 3", exact: true }).click();
+  await expect(pagedRows(vendors)).toHaveCount(3);
+  await expect(page).toHaveURL(/[?&]vendorsPage=3(&|$)/);
+  await page.getByLabel("Filter vendors").fill(" 1");
+  await expect(vendors.locator(".pager-count")).toHaveText(/^1–10 of \d+$/);
+  await expect(page).not.toHaveURL(/vendorsPage=/);
+  await page.unrouteAll({ behavior: "wait" });
+
+  // On a phone the numbers give way to "Page 2 of 9", and the control fits the screen.
+  await longList(page, "/api/scans", 87, { paged: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/scans?page=2");
+  await expect(pager.locator(".pager-numbers")).toBeHidden();
+  await expect(pager.locator(".pager-where")).toBeVisible();
+  await expect(pager.locator(".pager-where")).toHaveText("Page 2 of 9");
+  for (const name of ["Previous", "Next"]) await expect(pager.getByRole("button", { name })).toBeVisible();
+  const box = (await pager.boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
+  await page.unrouteAll({ behavior: "wait" });
+});

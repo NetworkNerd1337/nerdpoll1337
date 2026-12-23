@@ -28,7 +28,7 @@ const facts = (page: import("@playwright/test").Page) => page.locator("dl.facts"
 test("F1 scanning finds FortiOS, PAN-OS, RouterOS, and VRP devices by their own version commands and reads each with its command set", async ({ page }) => {
   const client = api(page.request);
   await ensureNetwork(client, "Edge platforms", { targets: TARGETS, sshDiscovery: true, sshCredentialIds: [await sshCredential(client)] });
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   await page.locator("tr", { hasText: "Edge platforms" }).getByRole("button", { name: "Scan now" }).click();
   await page.waitForURL(/\/scans\/\d+$/);
   const run = await waitForRun(client, Number(page.url().split("/").pop()), 60_000);
@@ -41,7 +41,7 @@ test("F1 scanning finds FortiOS, PAN-OS, RouterOS, and VRP devices by their own 
   await expect(main).toContainText("198.51.100.177: no SNMP answer; signed in over SSH with Platforms SSH and read it with the Huawei VRP commands.");
 
   // The network form names the platforms that have a command set.
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   await page.locator("tr", { hasText: "Edge platforms" }).getByRole("button", { name: "Edit" }).click();
   const ssh = page.locator(".modal").locator("fieldset", { has: page.locator("legend", { hasText: "SSH" }) });
   await expect(ssh).toContainText("Read-only show, display, get, and print commands");

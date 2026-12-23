@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Banner, Empty, PageHead, StatusPill } from "../components/ui";
+import { Banner, Empty, PageHead, Pager, StatusPill } from "../components/ui";
 import { get, query } from "../lib/api";
 import { KIND_TEXT, MAP_LIMIT, bends, layout, linkText, mapModel, type MapIcon, type MapLink, type MapNode, type MapTopology } from "../lib/mapLayout";
+import { usePaged } from "../lib/paging";
 import type { Network } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
@@ -383,7 +384,9 @@ function Legend() {
 /** The text alternative: the same devices and links, as tables. */
 function MapTables({ model }: { model: { nodes: MapNode[]; links: MapLink[] } }) {
   const names = new Map(model.nodes.map((node) => [node.id, node]));
-  const nodes = [...model.nodes].sort((a, b) => a.name.localeCompare(b.name));
+  const nodes = useMemo(() => [...model.nodes].sort((a, b) => a.name.localeCompare(b.name)), [model.nodes]);
+  const nodePages = usePaged(nodes);
+  const linkPages = usePaged(model.links);
   const name = (id: string) => {
     const node = names.get(id);
     if (!node) return id;
@@ -403,7 +406,7 @@ function MapTables({ model }: { model: { nodes: MapNode[]; links: MapLink[] } })
             </tr>
           </thead>
           <tbody>
-            {nodes.map((node) => (
+            {nodePages.shown.map((node) => (
               <tr key={node.id} className={node.stale ? "stale" : undefined}>
                 <td>{name(node.id)}</td>
                 <td>{node.role || <span className="muted">—</span>}</td>
@@ -417,6 +420,7 @@ function MapTables({ model }: { model: { nodes: MapNode[]; links: MapLink[] } })
           </tbody>
         </table>
       </div>
+      <Pager state={nodePages.state} total={nodePages.total} label="Device pages" />
       <h2 className="map-table-head">Links</h2>
       {model.links.length === 0 ? (
         <Empty>No links between these devices.</Empty>
@@ -432,7 +436,7 @@ function MapTables({ model }: { model: { nodes: MapNode[]; links: MapLink[] } })
               </tr>
             </thead>
             <tbody>
-              {model.links.map((link) => (
+              {linkPages.shown.map((link) => (
                 <tr key={link.id}>
                   <td>
                     {name(link.a)} <span className="mono small">{link.aInterface}</span>
@@ -452,6 +456,7 @@ function MapTables({ model }: { model: { nodes: MapNode[]; links: MapLink[] } })
           </table>
         </div>
       )}
+      <Pager state={linkPages.state} total={linkPages.total} label="Link pages" />
     </>
   );
 }

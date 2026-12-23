@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Banner, ConfirmButton, ConfirmDialog, Empty, Field, Modal, PageHead, StatusPill, When, useBusy } from "../components/ui";
+import { Banner, ConfirmButton, ConfirmDialog, Empty, Field, Modal, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
 import { del, errorText, get, post, put, query } from "../lib/api";
 import { scanEstimate, tierTitle } from "../lib/crypto";
 import { every, KIND_LABEL } from "../lib/format";
 import { useSession } from "../lib/session";
+import { usePaged } from "../lib/paging";
 import type { Credential, CryptoEstimate, CryptoPlan, CryptoPortTier, CryptoScan, CryptoScope, Network, NetworkInput, ScanRun, Settings } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
@@ -77,6 +78,7 @@ export function NetworksPage() {
   const navigate = useNavigate();
   const { data, error, reload } = useLoad(() => get<{ items: Network[] }>("/networks"), [], 10000);
   const settings = useLoad(() => get<{ settings: Settings }>("/settings"), []);
+  const paged = usePaged(data?.items, "");
   const [editing, setEditing] = useState<Network | "new" | null>(null);
   const [cryptoFor, setCryptoFor] = useState<Network | null>(null);
   const [message, setMessage] = useState("");
@@ -139,7 +141,7 @@ export function NetworksPage() {
                 </tr>
               </thead>
               <tbody>
-                {(data?.items ?? []).map((network) => (
+                {paged.shown.map((network) => (
                   <tr key={network.id}>
                     <td>
                       <strong>{network.name}</strong>
@@ -232,6 +234,7 @@ export function NetworksPage() {
             </table>
           </div>
         )}
+        <Pager state={paged.state} total={paged.total} label="Network pages" />
       </section>
       {cryptoFor ? <CryptoScanDialog network={cryptoFor} perSecond={settings.data?.settings.cryptoConnectionsPerSecond ?? 20} onClose={() => setCryptoFor(null)} /> : null}
       {editing ? (

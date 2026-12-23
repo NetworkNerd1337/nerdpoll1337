@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ProfileFields, type ProfileForm } from "../components/ProfileFields";
-import { Banner, ConfirmButton, Empty, Field, PageHead, When, useBusy } from "../components/ui";
+import { Banner, ConfirmButton, Empty, Field, PageHead, Pager, When, useBusy } from "../components/ui";
 import { errorText, get, post, put } from "../lib/api";
 import { qrDataUrl } from "../lib/qr";
 import { useSession } from "../lib/session";
+import { usePaged } from "../lib/paging";
 import type { Session, User } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
@@ -306,6 +307,7 @@ function MfaCard({ user, recoveryCodesLeft, onChanged }: { user: User; recoveryC
 
 function SessionsCard() {
   const { data, error, reload } = useLoad(() => get<{ items: Session[] }>("/profile/sessions"), []);
+  const paged = usePaged(data?.items);
   const [message, setMessage] = useState("");
   const [actionError, setActionError] = useState("");
   const others = (data?.items ?? []).filter((item) => !item.current).length;
@@ -347,7 +349,7 @@ function SessionsCard() {
             </tr>
           </thead>
           <tbody>
-            {(data?.items ?? []).map((item, index) => (
+            {paged.shown.map((item, index) => (
               <tr key={index}>
                 <td className="small">
                   {item.current ? <span className="pill pill-accent">This browser</span> : null} {item.userAgent.slice(0, 90) || "—"}
@@ -367,6 +369,7 @@ function SessionsCard() {
           </tbody>
         </table>
       </div>
+      <Pager state={paged.state} total={paged.total} label="Session pages" />
     </section>
   );
 }

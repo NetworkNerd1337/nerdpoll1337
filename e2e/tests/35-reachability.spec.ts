@@ -43,7 +43,7 @@ test("W1 a known switch whose community changed shows no management access, with
 
   // The device's community changed: NerdPoll still has the old one.
   await useCredential(client, networkId, await oldCommunity(client));
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   await page.locator("tr", { hasText: NETWORK }).getByRole("button", { name: "Scan now" }).click();
   await page.waitForURL(/\/scans\/\d+$/);
   lockedRun = Number(page.url().split("/").pop());
