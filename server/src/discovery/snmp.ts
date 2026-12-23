@@ -23,9 +23,25 @@ export type SnmpOptions = { port: number; timeoutMs: number; retries: number };
 export type SnmpClientFactory = (host: string, credential: SnmpCredential, options: SnmpOptions) => SnmpClient;
 
 export class SnmpTimeoutError extends Error {
-  constructor() {
-    super("No SNMP response.");
+  constructor(message = "No SNMP response.") {
+    super(message);
     this.name = "SnmpTimeoutError";
+  }
+}
+
+/**
+ * A walk that stopped answering partway through a table (#107), after one
+ * resume from the last row read. The rows read are not the whole table, so
+ * they are not returned as if they were.
+ */
+export class SnmpIncompleteError extends SnmpTimeoutError {
+  constructor(
+    readonly oid: string,
+    /** The rows read before it stopped: a device seen for the first time is stored from them. */
+    readonly read: SnmpVarbind[],
+  ) {
+    super(`The agent stopped answering after ${read.length} rows of ${oid}.`);
+    this.name = "SnmpIncompleteError";
   }
 }
 
@@ -166,15 +182,22 @@ export const netSnmpFactory: SnmpClientFactory = (host, credential, options) => 
       const rows: SnmpVarbind[] = [];
       let cursor = root;
       while (rows.length < maxRows) {
-        let varbinds: RawVarbind[];
+        let varbinds: RawVarbind[] | null = null;
+        // With no non-repeaters, the one repeated OID's rows arrive nested in the first entry.
+        const page = async () => (await call<(RawVarbind | RawVarbind[])[]>((done) => session.getBulk([cursor.join(".")], 0, WALK_REPETITIONS, done))) ?? [];
         try {
-          // With no non-repeaters, the one repeated OID's rows arrive nested in the first entry.
-          const reply = await call<(RawVarbind | RawVarbind[])[]>((done) => session.getBulk([cursor.join(".")], 0, WALK_REPETITIONS, done));
-          varbinds = (reply ?? []).flat();
+          varbinds = (await page()).flat();
         } catch (error) {
-          // A timeout before any row means the host did not answer. Later, keep what was read.
+          // A timeout before any row means the host did not answer.
           if (rows.length === 0 && error instanceof SnmpTimeoutError) throw error;
-          break;
+          // Partway through (#107): one lost reply is common on a busy device, so ask once more from the last row read.
+          if (!(error instanceof SnmpTimeoutError)) break;
+          try {
+            varbinds = (await page()).flat();
+          } catch (again) {
+            if (again instanceof SnmpTimeoutError) throw new SnmpIncompleteError(oid, rows);
+            break;
+          }
         }
         let ended = !varbinds?.length;
         for (const varbind of varbinds ?? []) {
