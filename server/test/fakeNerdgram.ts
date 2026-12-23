@@ -8,7 +8,11 @@
 // - diagrams/tags reads and changes `%% nerdgram:tag <ref> <tags>` lines (#127): PATCH appends to the
 //   ref's first line, else after the last tag line, else at the end; upsert regenerates the block, so
 //   only tag lines after `%% nerdgram:generated end` survive it, and the layered view writes its own
-//   tag line for each node inside the block, as NerdGram does.
+//   tag line for each node inside the block, as NerdGram does;
+// - lint answers {path, diagnostics}: a click link to a diagram it does not hold is broken-click, as
+//   NerdGram's own rule says, plus any diagnostics a test sets for the path (#128);
+// - render answers the diagram as SVG or PNG; its SVG carries a script, so a test can show it never runs,
+//   and renderBusy answers 429 rate_limited with Retry-After, as NerdGram does past 30 renders a minute.
 // Nothing here talks to a real NerdGram. Node ids follow NerdGram's rule for network JSON:
 // the device name lowercased, characters outside [A-Za-z0-9_-] turned into _, n_ before one that
 // does not start with a letter or _, and _2, _3 for collisions.
@@ -38,7 +42,20 @@ export type FakeNerdgramState = {
   tags: (path: string) => Map<string, string[]>;
   /** How many PATCH /diagrams/tags calls to answer 409 conflict, as if someone saved in between. */
   conflicts: number;
+  /** Diagnostics lint adds for a path, as if someone had edited the diagram in NerdGram. */
+  lint: Map<string, FakeDiagnostic[]>;
+  /** How many render calls to answer 429 rate_limited. */
+  renderBusy: number;
+  /** How many lint calls to answer 500, as a NerdGram whose checks broke. */
+  lintFails: number;
+  /** How many pictures it drew. */
+  renders: number;
 };
+
+export type FakeDiagnostic = { ruleId: string; severity: "error" | "warning"; message: string; line: number; column?: number };
+
+/** A 1×1 PNG: the fake draws every diagram as this when asked for PNG. */
+export const FAKE_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
 const BEGIN = "%% nerdgram:generated";
 const END = "%% nerdgram:generated end";
@@ -166,6 +183,10 @@ export function createFakeNerdgram(options: { tokens: Record<string, NerdGramSco
     baselines: (path) => (files.get(path)?.revisions ?? []).filter((revision) => revision.name !== null).map((revision) => revision.name!),
     tags: (path) => tagsIn(files.get(path)?.text ?? ""),
     conflicts: 0,
+    lint: new Map(),
+    renderBusy: 0,
+    lintFails: 0,
+    renders: 0,
   };
 
   const send = (res: ServerResponse, status: number, body: unknown) => {
@@ -251,6 +272,49 @@ export function createFakeNerdgram(options: { tokens: Record<string, NerdGramSco
       fail(res, 400, "path is required", "invalid");
     } else if (!file) {
       fail(res, 404, "Not found", "not_found");
+    } else if (method === "GET" && route === "/lint" && state.lintFails > 0) {
+      state.lintFails -= 1;
+      fail(res, 500, "Lint failed.", "internal");
+    } else if (method === "GET" && route === "/lint") {
+      const lines = file.text.split("\n");
+      const broken = lines.flatMap((line, index) => {
+        const match = /^\s*click (\S+) "([^"]+\.mmd)"/.exec(line);
+        if (!match || files.has(match[2]!)) return [];
+        const name = match[2]!.split("/").pop();
+        const message = `${name} isn't in this library. Use Link to diagram to pick a diagram in this library, or Repair links if the file was renamed.`;
+        return [{ ruleId: "broken-click", severity: "warning", message, line: index + 1, column: 3 }];
+      });
+      const diagnostics = [...broken, ...(state.lint.get(path) ?? [])].map((item) => ({ from: 0, to: 0, column: 1, fixes: [], ...item }));
+      send(res, 200, { path, diagnostics });
+    } else if (method === "GET" && route === "/render") {
+      const format = url.searchParams.get("format") ?? "svg";
+      if (format !== "svg" && format !== "png") fail(res, 400, "format must be svg or png", "invalid");
+      else if (state.renderBusy > 0) {
+        state.renderBusy -= 1;
+        res.setHeader("Retry-After", "12");
+        fail(res, 429, "Too many render requests.", "rate_limited");
+      } else {
+        state.renders += 1;
+        res.statusCode = 200;
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("Cache-Control", "no-store");
+        if (format === "png") {
+          res.setHeader("Content-Type", "image/png");
+          res.end(FAKE_PNG);
+        } else {
+          const labels = [...labelsOf(file.text).values()];
+          const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+          const height = 40 + labels.length * 30;
+          res.setHeader("Content-Type", "image/svg+xml");
+          res.end(
+            `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="${height}" viewBox="0 0 320 ${height}">` +
+              `<title>${escape(path)}</title><script>try{parent.__nerdgramPictureScript=1;window.__nerdgramPictureScript=1}catch(e){}</script>` +
+              `<rect width="320" height="${height}" fill="#ffffff"/>` +
+              labels.map((label, index) => `<rect x="20" y="${20 + index * 30}" width="280" height="24" rx="6" fill="#e8f0fe" stroke="#3367d6"/><text x="30" y="${37 + index * 30}" font-family="sans-serif" font-size="13">${escape(label)}</text>`).join("") +
+              `</svg>`,
+          );
+        }
+      }
     } else if (method === "GET" && route === "/diagrams/tags") {
       const tags = tagsIn(file.text);
       const labels = labelsOf(file.text);

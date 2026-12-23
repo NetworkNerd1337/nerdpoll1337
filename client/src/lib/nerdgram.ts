@@ -1,4 +1,4 @@
-import { TAG_FACTS, type Consumer, type ConsumerGroupBy, type Network, type TagFact } from "./types";
+import { TAG_FACTS, type Consumer, type ConsumerGroupBy, type DiagramLint, type Network, type TagFact } from "./types";
 
 export const VIEW_LABEL: Record<Consumer["view"], string> = { l2: "Layer 2 (links)", l3: "Layer 3 (subnets)", layered: "Layered (both)" };
 
@@ -44,6 +44,16 @@ export const TAG_FACT_LABEL: Record<TagFact, { label: string; example: string }>
 export function tagsSummary(consumer: Pick<Consumer, "tagFacts">): string {
   if (consumer.tagFacts.length === 0) return "No NerdPoll tags";
   return `nerdpoll: tags: ${TAG_FACTS.filter((fact) => consumer.tagFacts.includes(fact)).join(", ")}`;
+}
+
+/** What NerdGram's checks found in a diagram, in a few words (#128). */
+export function lintSummary(lint: DiagramLint | null): string {
+  if (!lint) return "Not checked yet";
+  if (lint.errors === 0 && lint.warnings === 0) return "No problems";
+  const parts = [];
+  if (lint.errors) parts.push(`${lint.errors} error${lint.errors === 1 ? "" : "s"}`);
+  if (lint.warnings) parts.push(`${lint.warnings} warning${lint.warnings === 1 ? "" : "s"}`);
+  return parts.join(" · ");
 }
 
 /** Which networks a connection sends, for its row. */

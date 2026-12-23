@@ -32,7 +32,7 @@ import { fakeAwsFactory, labAwsAccount } from "./fakeAws.js";
 import { fakeAzureFactory, labAzureTenant } from "./fakeAzure.js";
 import { fakeGcpFactory, labGcpAccount } from "./fakeGcp.js";
 import { startCryptoLab } from "./cryptoLab.js";
-import { createFakeNerdgram } from "./fakeNerdgram.js";
+import { createFakeNerdgram, type FakeDiagnostic } from "./fakeNerdgram.js";
 import { createFakeNetbox } from "./fakeNetbox.js";
 import { fakeSnmpFactory, syntheticDevice, type FakeAgent } from "./helpers.js";
 import { PLATFORM_DEVICES } from "./platformLab.js";
@@ -498,7 +498,8 @@ const stopScheduler = startScheduler(ctx);
 // GET /lab/diagrams lists the diagrams it was sent, newest last, with their layout (#117), so a browser test can read what NerdGram got (#54);
 // files, the paths it holds now; and renamed, each POST /api/v1/diagrams/rename it took (#118), which answers as NerdGram does:
 // 404 not_found for a path it does not hold, 409 collision for one it does; baselines, the names of each file's NerdGram baselines (#126);
-// and tags, each file's tags by ref, from its `%% nerdgram:tag` lines (#127).
+// and tags, each file's tags by ref, from its `%% nerdgram:tag` lines (#127). POST /lab/nerdgram/lint {path, diagnostics}
+// gives a diagram diagnostics that NerdGram's checks then report, as if someone had edited it there (#128).
 // Under /netbox/ it is also a fake NetBox 4.7 (#75, fakeNetbox.ts): its address is http://127.0.0.1:<port>/netbox.
 const nerdgramPort = Number(process.env.LAB_NERDGRAM_PORT ?? 8796);
 const received: { path: string; event: string; signed: boolean; body: unknown }[] = [];
@@ -529,6 +530,13 @@ const nerdgram = createServer((req, res) => {
           tags: Object.fromEntries(paths.map((path) => [path, Object.fromEntries(tags(path))])),
         }),
       );
+      return;
+    }
+    // NerdGram's checks (#128): diagnostics lint adds for a diagram, as if someone edited it in NerdGram.
+    if (req.method === "POST" && url === "/lab/nerdgram/lint") {
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { path?: string; diagnostics?: FakeDiagnostic[] };
+      if (body.path) fakeNerdgram.state.lint.set(body.path, body.diagnostics ?? []);
+      res.end(JSON.stringify({ ok: true }));
       return;
     }
     // Crypto scans (#92): app1 changes between two crypto scans, and a network's crypto scan schedule comes due now,

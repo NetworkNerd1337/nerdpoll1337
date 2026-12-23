@@ -117,16 +117,17 @@ export function testedCalls(testDir = join(root, "server", "test")) {
   return calls;
 }
 
-/** API calls in the web app: the get/post/put/patch/del helpers, and `/api/...` links. */
+/** API calls in the web app: the get/post/put/patch/del helpers, getBlob (a GET for a file), and `/api/...` links. */
 export function clientCalls(clientSrc = join(root, "client", "src")) {
   const calls = [];
   const clean = (path) => path.replace(/\$\{query\(.*?\)\}/g, "").split("?")[0];
   for (const file of tsFiles(clientSrc, []).concat(tsxFiles(clientSrc))) {
     const text = stripComments(readFileSync(file, "utf8"));
     const where = relative(root, file);
-    const helper = /\b(get|post|put|patch|del)(?:<[^(]*?>)?\(\s*(["'`])(\/[^"'`]*?)\2/g;
+    const helper = /\b(get|getBlob|post|put|patch|del)(?:<[^(]*?>)?\(\s*(["'`])(\/[^"'`]*?)\2/g;
     for (const match of text.matchAll(helper)) {
-      calls.push({ method: match[1] === "del" ? "DELETE" : match[1].toUpperCase(), path: `/api${clean(match[3])}`, file: where });
+      const method = match[1] === "del" ? "DELETE" : match[1] === "getBlob" ? "GET" : match[1].toUpperCase();
+      calls.push({ method, path: `/api${clean(match[3])}`, file: where });
     }
     for (const match of text.matchAll(/href=\{?(["'`])(\/api\/[^"'`]*?)\1/g)) calls.push({ method: "GET", path: clean(match[2]), file: where });
   }

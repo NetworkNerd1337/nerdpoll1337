@@ -306,10 +306,18 @@ export const TAG_FACTS: TagFact[] = ["role", "vendor", "stale", "crypto", "chang
 /** One diagram a sync sent. The combined diagram has no network of its own: networkId is null and combined is true. */
 /** url opens the diagram in NerdGram, when NerdGram holds it (#118). */
 /** baseline is the NerdGram baseline the send named, when it changed the diagram (#126). */
-export type SyncResult = { networkId: number | null; networkName: string; path: string; ok: boolean; message: string; combined?: boolean; url?: string; baseline?: { id: string; name: string }; tags?: { devices: number; added: number; removed: number } };
+export type SyncResult = { networkId: number | null; networkName: string; path: string; ok: boolean; message: string; combined?: boolean; url?: string; baseline?: { id: string; name: string }; tags?: { devices: number; added: number; removed: number }; lint?: DiagramLint };
+
+/** One problem NerdGram's checks found in a diagram (#128). */
+export type LintMessage = { ruleId: string; severity: "error" | "warning"; message: string; line: number };
+
+/** What NerdGram's checks found in a diagram (#128): how many errors and warnings, and the first few. */
+export type DiagramLint = { errors: number; warnings: number; messages: LintMessage[] };
 
 /** A diagram a NerdGram connection sent, or tried to (#118). networkId is null for its combined diagram. */
 export type NerdGramDiagram = {
+  /** For its picture (#128). */
+  id: number;
   consumerId: number;
   consumerName: string;
   networkId: number | null;
@@ -324,6 +332,8 @@ export type NerdGramDiagram = {
   attemptedAt: string;
   /** The last NerdGram baseline NerdPoll named for it (#126). */
   baseline: { name: string; createdAt: string } | null;
+  /** NerdGram's checks after the last send that ran them (#128); null until then. */
+  lint: (DiagramLint & { checkedAt: string }) | null;
 };
 
 /** NerdGram's comparison of two versions of a diagram (#126). */

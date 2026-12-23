@@ -21,6 +21,7 @@ NerdPoll sends to [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337
 - [What NerdPoll has sent](#what-nerdpoll-has-sent)
 - [Baselines in NerdGram's history](#baselines-in-nerdgrams-history)
 - [NerdPoll facts as tags](#nerdpoll-facts-as-tags)
+- [NerdGram's checks and pictures](#nerdgrams-checks-and-pictures)
 - [From one diagram to another](#from-one-diagram-to-another)
 - [NerdGram on another machine or in Docker](#nerdgram-on-another-machine-or-in-docker)
 - [When a sync fails](#when-a-sync-fails)
@@ -162,6 +163,7 @@ NerdPoll remembers each diagram a connection sends: where it is in NerdGram, whe
 - **Download JSON** on each saves exactly the network JSON a sync would send now (`HQ-campus.network.json`). Nothing is sent. Use it when a diagram looks wrong, to see what NerdGram was given, or to load it into NerdGram by hand.
 - **Networks** shows a **NerdGram** column to administrators: for each connection that sends the network, `Sent 5 min ago` with a link to the diagram, `Failed` (the reason on hover), `Nothing to send yet`, or `Not sent yet`. With more than one connection, each connection's name stands above its line.
 - Deleting a network deletes its record; its diagram stays in NerdGram. Deleting a connection deletes all of its records.
+- **Diagrams** also has a **Checks** column, with what [NerdGram's checks](#nerdgrams-checks-and-pictures) found after the last send, and **Show**, which draws the diagram as NerdGram does.
 - **Diagrams** also has a **Baseline** column: the last [baseline](#baselines-in-nerdgrams-history) NerdPoll named for each diagram, and when.
 
 ## Baselines in NerdGram's history
@@ -198,6 +200,21 @@ NerdGram keeps tags on each node and link of a diagram, as `%% nerdgram:tag <nod
 - With the **Layer 2** and **Layer 3** views, NerdPoll's tag lines sit after the diagram's generated block, so NerdGram keeps them when the diagram is sent again. The **Layered** view writes a tag line for every node inside the block, so NerdPoll's tags join those lines; each send writes the block anew and NerdPoll sets them again straight after.
 
 In NerdGram, the tags show in the diagram's code as `%% nerdgram:tag` lines, and in the **inspector** when the diagram has layers on (the Layered view turns them on): click a device to see its tags as chips. Scripts and agents read them with NerdGram's `GET /api/v1/diagrams/tags`, the `nerdgram tags` command, or the `nerdgram_tags` MCP tool, for example to list every device tagged `nerdpoll:stale` in a diagram.
+
+## NerdGram's checks and pictures
+
+A sync can work while the diagram it wrote still has problems: a click link to a diagram that is gone, a node someone emptied in NerdGram, or text Mermaid cannot read. After each sync, NerdPoll asks NerdGram to check the diagram (`GET /api/v1/lint`), with the same checks as **Diagram checks** in NerdGram's editor, and keeps what they found.
+
+- The result of the send says what was found: `Sent 12 devices. NerdGram's checks found 1 error and 2 warnings.` A clean diagram adds nothing.
+- **Diagrams** has a **Checks** column: `No problems`, `Not checked yet` before the first send that ran them, or a pill for the errors and one for the warnings, then the first five messages, errors first, each with its line in the diagram. **Open in NerdGram** shows the rest, with NerdGram's own fixes.
+- If NerdGram's checks fail, the send still counts as sent, its result says `Could not run NerdGram's checks:` and why, and **Diagrams** keeps what the last checks found.
+- No webhook is sent for what the checks find: it is shown, not alerted.
+
+**Show** on a diagram in **Diagrams** draws it as NerdGram does (`GET /api/v1/render`), with the connection's token, so you can see it without leaving NerdPoll. **Download SVG** and **Download PNG** save the picture under the diagram's name.
+
+- NerdGram draws at most 30 pictures a minute for a token. NerdPoll keeps each picture for 10 minutes, until a sync changes the diagram, so showing it again costs nothing. An edit made in NerdGram since then may not show for up to 10 minutes; **Open in NerdGram** always shows it as it is. When NerdGram is busy, **Show** says `NerdGram is busy; try again in <n> seconds.`
+- The picture comes from NerdGram, so NerdPoll does not trust it. It is shown only as an image, never put into the page, so a script in an SVG cannot run, and the API serves it with a sandboxing `Content-Security-Policy` and `X-Content-Type-Options: nosniff`. NerdPoll refuses anything NerdGram sends that is not the picture asked for.
+- The picture sits on white in both themes, since it brings its own colors.
 
 ## From one diagram to another
 

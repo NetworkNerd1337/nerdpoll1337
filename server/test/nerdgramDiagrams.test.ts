@@ -37,6 +37,11 @@ async function workspaceNerdGram(): Promise<{ url: string; files: Set<string>; c
         res.end(JSON.stringify({ error: "Invalid token" }));
         return;
       }
+      if ((req.url ?? "").startsWith("/api/v1/lint?")) {
+        // NerdGram's checks after each sync (#128): every diagram here is clean. A read, so not kept in calls.
+        res.end(JSON.stringify({ path: new URL(req.url!, "http://nerdgram.invalid").searchParams.get("path"), diagnostics: [] }));
+        return;
+      }
       const body = (raw ? JSON.parse(raw) : {}) as Record<string, unknown>;
       calls.push({ url: req.url ?? "", body });
       if (req.url === "/api/v1/generate/upsert") {
@@ -106,9 +111,9 @@ describe("diagrams sent to NerdGram (#118)", () => {
     const first = (await admin.post(`/api/nerdgram/${id}/sync`).send({})).body.results as Result[];
     expect(first).toEqual([
       { networkId: empty, networkName: "Empty", path: "NerdPoll/Empty.mmd", ok: true, message: "Skipped: no devices discovered yet." },
-      { networkId: hq, networkName: "HQ", path: "NerdPoll/HQ.mmd", ok: true, message: "Sent 1 devices.", url: link("NerdPoll/HQ.mmd") },
-      { networkId: lab, networkName: "Lab", path: "NerdPoll/Lab.mmd", ok: true, message: "Sent 1 devices.", url: link("NerdPoll/Lab.mmd") },
-      { networkId: null, networkName: "Everything", path: "NerdPoll/Everything.mmd", ok: true, message: "Sent 2 devices from 2 networks.", combined: true, url: link("NerdPoll/Everything.mmd") },
+      { networkId: hq, networkName: "HQ", path: "NerdPoll/HQ.mmd", ok: true, message: "Sent 1 devices.", url: link("NerdPoll/HQ.mmd"), lint: { errors: 0, warnings: 0, messages: [] } },
+      { networkId: lab, networkName: "Lab", path: "NerdPoll/Lab.mmd", ok: true, message: "Sent 1 devices.", url: link("NerdPoll/Lab.mmd"), lint: { errors: 0, warnings: 0, messages: [] } },
+      { networkId: null, networkName: "Everything", path: "NerdPoll/Everything.mmd", ok: true, message: "Sent 2 devices from 2 networks.", combined: true, url: link("NerdPoll/Everything.mmd"), lint: { errors: 0, warnings: 0, messages: [] } },
     ]);
     let diagrams = (await admin.get("/api/nerdgram/diagrams")).body.items as Diagram[];
     expect(diagrams.map((item) => [item.networkName, item.path, item.status, item.devices, item.url !== null, item.combined])).toEqual([
@@ -138,6 +143,7 @@ describe("diagrams sent to NerdGram (#118)", () => {
       ok: true,
       message: "Renamed NerdPoll/HQ.mmd to NerdPoll/HQ campus.mmd in NerdGram. Sent 1 devices.",
       url: link("NerdPoll/HQ campus.mmd"),
+      lint: { errors: 0, warnings: 0, messages: [] },
     });
     expect(nerdgram.calls.map((call) => call.url)).toEqual(["/api/v1/diagrams/rename", "/api/v1/generate/upsert", "/api/v1/generate/upsert"]);
     expect(nerdgram.calls[0]!.body).toEqual({ from: "NerdPoll/HQ.mmd", to: "NerdPoll/HQ campus.mmd", updateLinks: true });

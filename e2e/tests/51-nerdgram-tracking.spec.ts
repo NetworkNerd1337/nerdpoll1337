@@ -58,11 +58,14 @@ test("G10 Sync now links each sent diagram to NerdGram, and Diagrams lists what 
   const hqRow = modal.locator("tbody tr", { hasText: "HQ devices" });
   await expect(hqRow).toContainText(HQ_PATH);
   await expect(hqRow).toContainText(/\d+ devices/);
-  await expect(hqRow.locator(".pill")).toHaveText("ok");
+  // The Last sync column's pill: the Checks column has its own (#128).
+  await expect(hqRow.locator("td").nth(2).locator(".pill")).toHaveText("ok");
+  await expect(hqRow.locator("td").nth(4)).toHaveText("No problems");
   await expect(hqRow.getByRole("link", { name: "Open HQ devices in NerdGram" })).toHaveAttribute("href", editorUrl(HQ_PATH));
   const neverRow = modal.locator("tbody tr", { hasText: "Never scanned" });
   await expect(neverRow).toContainText("Never");
-  await expect(neverRow.locator(".pill")).toHaveText("skipped");
+  await expect(neverRow.locator("td").nth(2).locator(".pill")).toHaveText("skipped");
+  await expect(neverRow.locator("td").nth(4)).toHaveText("Not checked yet");
   await expect(neverRow).toContainText("Skipped: no devices discovered yet.");
   await expect(neverRow.getByRole("link", { name: /in NerdGram/ })).toHaveCount(0);
 

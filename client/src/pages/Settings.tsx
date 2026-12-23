@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Banner, ConfirmButton, Empty, ExportLink, Field, Modal, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
+import { DiagramPicture, LintCell } from "../components/DiagramPicture";
 import { FeedsCard } from "../components/FeedsCard";
 import { OpenInNerdGram } from "../components/NerdGramLinks";
 import { NetboxCard } from "../components/NetboxCard";
@@ -248,11 +249,12 @@ function DiagramsDialog({ consumer, networks, onClose }: { consumer: Consumer; n
   const items = (data?.items ?? []).filter((item) => item.consumerId === consumer.id);
   const sent = new Set(items.map((item) => item.networkId));
   const notYet = networks.filter((network) => (consumer.allNetworks || consumer.networkIds.includes(network.id)) && !sent.has(network.id));
+  const [shown, setShown] = useState<NerdGramDiagram | null>(null);
   return (
     <Modal title={`Diagrams of ${consumer.name}`} onClose={onClose} wide>
       <p className="muted small">
-        Where each diagram is in NerdGram, when NerdPoll last sent it, and how that went. A network or folder renamed in NerdPoll renames its diagram in NerdGram at the next sync.
-        <strong> Download JSON</strong> saves exactly what a sync would send now.
+        Where each diagram is in NerdGram, when NerdPoll last sent it, how that went, and what NerdGram&rsquo;s checks found in it. A network or folder renamed in NerdPoll renames its
+        diagram in NerdGram at the next sync. <strong>Show</strong> draws it as NerdGram does; <strong>Download JSON</strong> saves exactly what a sync would send now.
       </p>
       <Banner>{error}</Banner>
       {!data ? (
@@ -268,6 +270,7 @@ function DiagramsDialog({ consumer, networks, onClose }: { consumer: Consumer; n
                 <th>Last sent</th>
                 <th>Last sync</th>
                 <th>Baseline</th>
+                <th>Checks</th>
                 <th />
               </tr>
             </thead>
@@ -305,7 +308,21 @@ function DiagramsDialog({ consumer, networks, onClose }: { consumer: Consumer; n
                       <span className="muted">None</span>
                     )}
                   </td>
+                  <td className="small">
+                    <LintCell lint={item.lint} />
+                  </td>
                   <td className="actions">
+                    {item.sentAt ? (
+                      <button
+                        type="button"
+                        className="btn small"
+                        aria-pressed={shown?.id === item.id}
+                        aria-label={`Show ${item.networkName} as NerdGram draws it`}
+                        onClick={() => setShown(shown?.id === item.id ? null : item)}
+                      >
+                        {shown?.id === item.id ? "Hide" : "Show"}
+                      </button>
+                    ) : null}
                     {item.url ? <OpenInNerdGram url={item.url} name={item.networkName} /> : null}
                     <ExportLink
                       small
@@ -321,6 +338,7 @@ function DiagramsDialog({ consumer, networks, onClose }: { consumer: Consumer; n
           </table>
         </div>
       )}
+      {shown ? <DiagramPicture diagram={shown} onClose={() => setShown(null)} /> : null}
       {data && notYet.length > 0 ? (
         <p className="muted small gap-top">
           Not sent yet: {notYet.map((network) => network.name).join(", ")}.

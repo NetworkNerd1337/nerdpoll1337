@@ -14,18 +14,22 @@ import {
   diagramPath,
   diagramUrl,
   GROUP_BY_FOR_VIEW,
+  lintDiagram,
   nameBaseline,
   NerdGramError,
   patchTags,
   readTags,
   removeBaseline,
   renameDiagram,
+  renderDiagram,
   upsertNetworkDiagram,
   whoami,
   type DiagramDiff,
   type DiagramLayout,
   type Direction,
   type GroupBy,
+  type LintMessage,
+  type PictureFormat,
 } from "./nerdgram.js";
 
 export type View = "l2" | "l3" | "layered";
@@ -128,7 +132,19 @@ export type SyncResult = {
   baseline?: { id: string; name: string };
   /** The nerdpoll: tags this send set (#127): on how many devices, and how many tags it added and took off. */
   tags?: { devices: number; added: number; removed: number };
+  /** What NerdGram's checks found in the diagram just sent (#128). */
+  lint?: DiagramLint;
 };
+
+/** NerdGram's checks of a diagram (#128): how many errors and warnings, and the first few. */
+export type DiagramLint = { errors: number; warnings: number; messages: LintMessage[] };
+
+/** How many of NerdGram's messages NerdPoll keeps per diagram. */
+const LINT_KEEP = 5;
+
+/** How long a picture NerdGram drew is kept, and how many are, so NerdGram's 30 renders a minute are rarely reached. */
+const PICTURE_TTL_MS = 10 * 60 * 1000;
+const PICTURE_CACHE = 24;
 
 /** What NerdPoll last did with one diagram of a connection (#118). network_id is null for the combined diagram. */
 type DiagramRow = {
@@ -143,6 +159,10 @@ type DiagramRow = {
   attempted_at: string;
   mermaid_hash: string | null;
   tagged: number;
+  lint_errors: number | null;
+  lint_warnings: number | null;
+  lint_messages: string;
+  linted_at: string | null;
 };
 
 /** A baseline NerdPoll named in NerdGram (#126). */
@@ -165,6 +185,8 @@ export type ScanBaseline = {
 };
 
 export type PublicDiagram = {
+  /** For its picture (GET /api/nerdgram/diagrams/:id/picture). */
+  id: number;
   consumerId: number;
   consumerName: string;
   networkId: number | null;
@@ -181,6 +203,8 @@ export type PublicDiagram = {
   attemptedAt: string;
   /** The last baseline NerdPoll named for it in NerdGram (#126). */
   baseline: { name: string; createdAt: string } | null;
+  /** NerdGram's checks after the last send that ran them (#128); null until then. */
+  lint: (DiagramLint & { checkedAt: string }) | null;
 };
 
 /** A document ready to send, or why there is none. */
@@ -188,6 +212,16 @@ type Prepared = { document: NetworkJson; devices: number; left: number; facts: F
 
 /** What tags need of the devices sent: each one's stored row, and its name in the network JSON. */
 type FactsInput = { rows: Parameters<typeof deviceTags>[1]; names: Map<number, string> };
+
+/** The messages kept for a diagram; anything unreadable reads as none. */
+function parseLintMessages(text: string): LintMessage[] {
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    return Array.isArray(parsed) ? (parsed as LintMessage[]).slice(0, LINT_KEEP) : [];
+  } catch {
+    return [];
+  }
+}
 
 const sameDiagram = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -212,6 +246,9 @@ export class ConsumerStore {
     private readonly networks: NetworkStore,
     private readonly devices: DeviceStore,
   ) {}
+
+  /** Pictures NerdGram drew, by diagram, format, and the text they were drawn from (#128). */
+  private readonly pictures = new Map<string, { at: number; contentType: string; body: Buffer }>();
 
   private tokenContext(id: number): string {
     return `consumers:${id}:token`;
@@ -549,6 +586,7 @@ export class ConsumerStore {
         ORDER BY c.name COLLATE NOCASE, d.network_id IS NULL, n.name COLLATE NOCASE`,
     );
     return rows.map((row) => ({
+      id: row.id,
       consumerId: row.consumer_id,
       consumerName: row.consumer_name,
       networkId: row.network_id,
@@ -565,7 +603,44 @@ export class ConsumerStore {
         const last = this.db.get<BaselineRow>("SELECT * FROM nerdgram_baselines WHERE diagram_id = ? ORDER BY id DESC LIMIT 1", [row.id]);
         return last ? { name: last.name, createdAt: last.created_at } : null;
       })(),
+      lint:
+        row.linted_at === null
+          ? null
+          : { errors: row.lint_errors ?? 0, warnings: row.lint_warnings ?? 0, messages: parseLintMessages(row.lint_messages), checkedAt: row.linted_at },
     }));
+  }
+
+  /**
+   * A diagram as NerdGram draws it now, as SVG or PNG (#128), fetched with its connection's token.
+   * Kept for 10 minutes per text NerdGram last wrote, so showing it again costs no render. The
+   * picture is not trusted: the route serves it sandboxed, and the page shows it only as an image.
+   */
+  async picture(diagramId: number, format: PictureFormat): Promise<{ contentType: string; body: Buffer; filename: string }> {
+    const record = this.db.get<DiagramRow>("SELECT * FROM nerdgram_diagrams WHERE id = ?", [diagramId]) ?? httpFail("not_found", "Diagram not found.");
+    const row = this.byId(record.consumer_id) ?? httpFail("not_found", "NerdGram connection not found.");
+    if (!record.sent_at) httpFail("conflict", "NerdGram does not have this diagram yet. Sync it first.");
+    const filename = `${fileStem(record.path.split("/").pop()!.replace(/\.mmd$/, ""), "diagram")}.${format}`;
+    const key = `${record.id}:${format}:${record.path}:${record.mermaid_hash ?? record.sent_at}`;
+    const now = Date.now();
+    for (const [stored, entry] of this.pictures) if (now - entry.at > PICTURE_TTL_MS) this.pictures.delete(stored);
+    const kept = this.pictures.get(key);
+    if (kept) return { contentType: kept.contentType, body: kept.body, filename };
+    const token = this.token(row);
+    let drawn: { contentType: string; body: Buffer };
+    try {
+      drawn = await renderDiagram(row.base_url, token, record.path, format);
+    } catch (error) {
+      if (error instanceof NerdGramError && error.status === 429) {
+        const wait = error.retryAfter || 60;
+        httpFail("rate_limited", `NerdGram is busy; try again in ${wait} second${wait === 1 ? "" : "s"}.`, { retryAfter: wait });
+      }
+      if (error instanceof NerdGramError && error.status === 404) httpFail("not_found", `NerdGram no longer has ${record.path}. Sync it again, or look for it in NerdGram.`);
+      httpFail("upstream", failure(error));
+    }
+    for (const stored of this.pictures.keys()) if (stored.startsWith(`${record.id}:${format}:`)) this.pictures.delete(stored);
+    if (this.pictures.size >= PICTURE_CACHE) this.pictures.delete(this.pictures.keys().next().value!);
+    if (drawn.body.length <= 4 * 1024 * 1024) this.pictures.set(key, { at: now, ...drawn });
+    return { ...drawn, filename };
   }
 
   /**
@@ -694,13 +769,43 @@ export class ConsumerStore {
     // NerdPoll's own tags are left out: they alone never make a diagram changed (#127).
     const hash = written.mermaid === null ? null : createHash("sha256").update(withoutOwnTags(written.mermaid)).digest("hex");
     const named = await this.baseline(row, token, diagram, path, hash, scanId, `${prepared.devices} devices`);
-    const message = `${sent}${tagged.note}${named.note}`;
-    if (tagged.note || named.note) this.db.run("UPDATE nerdgram_diagrams SET message = ? WHERE consumer_id = ? AND IFNULL(network_id, 0) = ?", [message.slice(0, 1000), row.id, networkId ?? 0]);
+    const checked = await this.lint(row, token, diagram, path);
+    const message = `${sent}${tagged.note}${named.note}${checked.note}`;
+    if (tagged.note || named.note || checked.note) this.db.run("UPDATE nerdgram_diagrams SET message = ? WHERE consumer_id = ? AND IFNULL(network_id, 0) = ?", [message.slice(0, 1000), row.id, networkId ?? 0]);
     return {
       ...result(true, message, diagramUrl(row.base_url, path)),
       ...(named.baseline ? { baseline: named.baseline } : {}),
       ...(tagged.tags ? { tags: tagged.tags } : {}),
+      ...(checked.lint ? { lint: checked.lint } : {}),
     };
+  }
+
+  /**
+   * Ask NerdGram to check the diagram just sent (#128), the same checks as its editor's, and keep
+   * how many errors and warnings it found with the first few. A failure leaves the send a success.
+   */
+  private async lint(row: ConsumerRow, token: string, diagram: DiagramRow, path: string): Promise<{ note: string; lint?: DiagramLint }> {
+    let found: LintMessage[];
+    try {
+      found = await lintDiagram(row.base_url, token, path);
+    } catch (error) {
+      return { note: ` Could not run NerdGram's checks: ${failure(error)}` };
+    }
+    const errors = found.filter((item) => item.severity === "error").length;
+    const warnings = found.length - errors;
+    // Errors first, then warnings, each in the order NerdGram gave.
+    const messages = [...found.filter((item) => item.severity === "error"), ...found.filter((item) => item.severity === "warning")].slice(0, LINT_KEEP);
+    this.db.run("UPDATE nerdgram_diagrams SET lint_errors = ?, lint_warnings = ?, lint_messages = ?, linted_at = ? WHERE id = ?", [
+      errors,
+      warnings,
+      JSON.stringify(messages),
+      nowIso(),
+      diagram.id,
+    ]);
+    const lint = { errors, warnings, messages };
+    if (found.length === 0) return { note: "", lint };
+    const parts = [...(errors ? [`${errors} error${errors === 1 ? "" : "s"}`] : []), ...(warnings ? [`${warnings} warning${warnings === 1 ? "" : "s"}`] : [])];
+    return { note: ` NerdGram's checks found ${parts.join(" and ")}.`, lint };
   }
 
   /**

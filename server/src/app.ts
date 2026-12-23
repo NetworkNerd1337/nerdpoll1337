@@ -19,7 +19,8 @@ import { profileRoutes, userAdminRoutes } from "./users/routes.js";
 
 const CSP = [
   "default-src 'self'",
-  "img-src 'self' data:",
+  // blob: is for pictures NerdGram drew (#128), shown only as images: an SVG in an <img> runs no script.
+  "img-src 'self' data: blob:",
   "script-src 'self'",
   "style-src 'self'",
   "font-src 'self'",
