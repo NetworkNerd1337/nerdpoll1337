@@ -5,6 +5,7 @@
  */
 
 import { CABLE_FINDING_KINDS, type CableFindingKind, type NeighborCheck } from "./nerdgramCabling.js";
+import { readFindAnswer, readImpact, type FactDocumentKind, type FindAnswer, type ImpactFacts } from "./nerdgramFacts.js";
 import { readPlanDocument, type PlanDocument } from "./nerdgramPlans.js";
 
 export type NerdGramWhoami = { name: string; scope: "read" | "read-write" };
@@ -355,6 +356,63 @@ export async function renderDiagram(baseUrl: string, token: string, path: string
   const body = Buffer.from(await response.arrayBuffer());
   if (body.length > MAX_PICTURE_BYTES) throw new NerdGramError("NerdGram's picture of this diagram is too large to show here; open it in NerdGram.", 502, "too_large");
   return { contentType, body };
+}
+
+/** The message for a 404 from the lookups NerdGram 3.5.1 added: an unknown route means an older NerdGram. */
+function lookupMissing(error: unknown, found: (message: string) => string | null): never {
+  if (error instanceof NerdGramError && error.status === 404) {
+    const known = found(error.message);
+    throw new NerdGramError(known ?? "This NerdGram cannot look up devices. Update it to 3.5.1 or later.", 404, error.code);
+  }
+  throw error;
+}
+
+/** GET /api/v1/find: the library documents that hold a value, with the fields that match (#131). */
+export async function findValue(baseUrl: string, token: string, query: string, kinds: readonly FactDocumentKind[]): Promise<FindAnswer> {
+  try {
+    return readFindAnswer(await call(baseUrl, token, "GET", `/api/v1/find?${new URLSearchParams({ q: query, kinds: kinds.join(",") }).toString()}`));
+  } catch (error) {
+    return lookupMissing(error, () => null);
+  }
+}
+
+/** GET /api/v1/racks/content: a rack elevation's document. */
+export async function readRackElevation(baseUrl: string, token: string, path: string): Promise<unknown> {
+  try {
+    const json = (await call(baseUrl, token, "GET", `/api/v1/racks/content?${new URLSearchParams({ path }).toString()}`)) as { document?: unknown } | undefined;
+    if (!json?.document || typeof json.document !== "object") throw new NerdGramError("NerdGram answered without a rack elevation.", 502);
+    return json.document;
+  } catch (error) {
+    return lookupMissing(error, (message) => (/elevation/i.test(message) ? `NerdGram has no rack elevation ${path}.` : null));
+  }
+}
+
+/** GET /api/v1/impact?kind=device: what depends on one device of a rack elevation, by its row id. */
+export async function deviceImpact(baseUrl: string, token: string, path: string, id: string): Promise<ImpactFacts> {
+  try {
+    return readImpact(await call(baseUrl, token, "GET", `/api/v1/impact?${new URLSearchParams({ kind: "device", path, id }).toString()}`));
+  } catch (error) {
+    return lookupMissing(error, (message) => (/has no device|elevation/i.test(message) ? message.replace(/^NerdGram answered 404: /, "") : null));
+  }
+}
+
+const EDITORS: Record<FactDocumentKind, string> = {
+  diagram: "edit",
+  cablemap: "tools/cables/edit",
+  circuits: "tools/circuits/edit",
+  runbook: "tools/runbooks/edit",
+  racks: "tools/racks/edit",
+  ipplan: "tools/ipplans/edit",
+};
+
+/** Where NerdGram opens a library document of any kind: its editor, at its workspace path. */
+export function libraryUrl(baseUrl: string, kind: FactDocumentKind, path: string): string {
+  return `${baseUrl}/${EDITORS[kind]}/${path.split("/").filter(Boolean).map(encodeURIComponent).join("/")}`;
+}
+
+/** NerdGram's Impact view of one device of a rack elevation. */
+export function impactUrl(baseUrl: string, path: string, id: string): string {
+  return `${baseUrl}/impact?${new URLSearchParams({ kind: "device", path, id }).toString()}`;
 }
 
 /** Where NerdGram opens a diagram: its editor, at the diagram's workspace path. */

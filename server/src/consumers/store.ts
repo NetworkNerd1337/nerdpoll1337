@@ -9,6 +9,7 @@ import type { NetworkRow, NetworkStore } from "../networks/store.js";
 import type { SecretBox } from "../security/secretBox.js";
 import { buildNetworkJson, type DiagramLinks, type NetworkJson } from "./networkJson.js";
 import { cablingSummary, findingKey, isDifference, mergeChecks, neighborOutputs, type CableFinding, type CableProtocol, type NeighborCheck } from "./nerdgramCabling.js";
+import { lookUpDevice, withoutUrls, type DeviceFacts, type FactDevice } from "./nerdgramDeviceFacts.js";
 import { comparePlan, planFindingKey, planSummary, type PlanFacts, type PlanFinding } from "./nerdgramPlans.js";
 import { DEFAULT_TAG_FACTS, deviceRefs, deviceTags, parseTagFacts, planTagChanges, TAG_BATCH, withoutOwnTags, type CryptoFacts, type TagFact } from "./nerdgramTags.js";
 import {
@@ -373,6 +374,11 @@ function parseLintMessages(text: string): LintMessage[] {
 const sameDiagram = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /** What went wrong, for a result: summed up without a stack or a path, and NerdGram's message without the error's name and code. */
+/** How long a device's NerdGram facts are kept, how soon Refresh may ask again, and how many devices are kept (#131). */
+const FACTS_KEEP_MS = 5 * 60_000;
+const FACTS_REFRESH_MS = 15_000;
+const FACTS_CACHE_MAX = 500;
+
 const failure = (error: unknown): string => errorSummary(error).replace(/^NerdGramError(?: \([a-z_]*\))?: /, "");
 
 /**
@@ -397,6 +403,9 @@ export class ConsumerStore {
     private readonly networks: NetworkStore,
     private readonly devices: DeviceStore,
   ) {}
+
+  /** What NerdGram knew about a device, by connection and device (#131): kept 5 minutes. */
+  private readonly facts = new Map<string, { at: number; stamp: string; facts: DeviceFacts }>();
 
   /** Pictures NerdGram drew, by diagram, format, and the text they were drawn from (#128). */
   private readonly pictures = new Map<string, { at: number; contentType: string; body: Buffer }>();
@@ -1463,6 +1472,43 @@ export class ConsumerStore {
       this.db.run("DELETE FROM nerdgram_baselines WHERE id = ?", [old.id]);
     }
     return { note: ` Named NerdGram baseline "${named.name}".${pruned}`, baseline: { id: named.id, name: named.name } };
+  }
+
+  /** The connections that are on and draw a network, as its own diagram or in a combined one. */
+  drawing(networkId: number | null): ConsumerRow[] {
+    if (networkId === null) return [];
+    return this.list().filter((row) => row.enabled === 1 && (this.covers(row, networkId) || (this.combinedOf(row)?.networkIds.includes(networkId) ?? false)));
+  }
+
+  /**
+   * What each NerdGram that draws the device's network knows about it (#131): the rack rows that name it, what
+   * depends on it, and the documents that hold its name or address. Kept 5 minutes per connection and device;
+   * refresh asks again, but not more than once in 15 seconds. NerdGram's links are for an administrator only.
+   */
+  async deviceFacts(device: FactDevice & { id: number; networkId: number | null }, refresh: boolean, withUrls: boolean): Promise<DeviceFacts[]> {
+    const out: DeviceFacts[] = [];
+    for (const row of this.drawing(device.networkId)) {
+      const key = `${row.id}:${device.id}`;
+      const kept = this.facts.get(key);
+      const age = kept && kept.stamp === `${row.updated_at}\n${row.base_url}` ? Date.now() - kept.at : Number.POSITIVE_INFINITY;
+      let facts: DeviceFacts;
+      if (age < FACTS_KEEP_MS && !(refresh && age >= FACTS_REFRESH_MS)) {
+        facts = { ...kept!.facts, cached: true };
+      } else {
+        let token = "";
+        try {
+          token = this.token(row);
+        } catch (error) {
+          out.push({ consumerId: row.id, consumerName: row.name, checkedAt: nowIso(), cached: false, error: failure(error), racks: [], documents: [], more: 0 });
+          continue;
+        }
+        facts = await lookUpDevice(row.base_url, token, device, { id: row.id, name: row.name }, nowIso());
+        this.facts.set(key, { at: Date.now(), stamp: `${row.updated_at}\n${row.base_url}`, facts });
+        if (this.facts.size > FACTS_CACHE_MAX) this.facts.delete(this.facts.keys().next().value!);
+      }
+      out.push(withUrls ? facts : withoutUrls(facts));
+    }
+    return out;
   }
 
   /**

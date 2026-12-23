@@ -2,6 +2,7 @@ import { Fragment, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { PortCabling } from "../components/Cabling";
 import { DevicePlanFindings } from "../components/IpPlans";
+import { NerdGramFactsCard } from "../components/NerdGramFacts";
 import { ChangeTable } from "../components/ChangeTable";
 import { CertificateCell, EndpointDetail, HostKeysCell, NegotiatedCell, VersionChips } from "../components/CryptoBits";
 import { Banner, ExportLink, ConfirmButton, Empty, Field, Modal, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
@@ -21,6 +22,8 @@ type Detail = {
   neighbors: DeviceNeighbor[];
   routingPeers: RoutingPeer[];
   links: DeviceLink[];
+  /** How many NerdGram connections draw the device's network (#131). */
+  nerdgramConnections: number;
 };
 
 const LINK_KIND: Record<DeviceLink["kind"], string> = { cloud: "Cloud", cdp: "CDP", lldp: "LLDP", ospf: "OSPF", bgp: "BGP", subnet: "Shared subnet" };
@@ -251,6 +254,8 @@ export function DeviceDetailPage() {
           )}
         </section>
       </div>
+
+      <NerdGramFactsCard device={device} connections={data.nerdgramConnections} isAdmin={isAdmin} />
 
       <section className="card">
         <div className="card-head">

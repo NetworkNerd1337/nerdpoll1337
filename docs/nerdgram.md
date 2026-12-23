@@ -24,6 +24,7 @@ NerdPoll sends to [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337
 - [NerdGram's checks and pictures](#nerdgrams-checks-and-pictures)
 - [Cabling checked against neighbors](#cabling-checked-against-neighbors)
 - [IP and VLAN plans checked against what is in use](#ip-and-vlan-plans-checked-against-what-is-in-use)
+- [NerdGram facts on a device page](#nerdgram-facts-on-a-device-page)
 - [From one diagram to another](#from-one-diagram-to-another)
 - [NerdGram on another machine or in Docker](#nerdgram-on-another-machine-or-in-docker)
 - [When a sync fails](#when-a-sync-fails)
@@ -268,6 +269,20 @@ A NerdGram IP and VLAN plan says which subnets, gateways, VLANs, and host addres
 | **Active in the plan, but not seen** (`unseen`) | A subnet with no address in use, a VLAN no switch has (only when NerdPoll reads VLANs), or a host NerdPoll did not see (only for a host on a device it polls, or with endpoint collection). Only rows whose status is `Active`: `Planned`, `Reserved`, and `Deprecated` rows are never findings. Not a difference. |
 
 Turn **Check what is in use against NerdGram's IP and VLAN plans** off on the connection to stop checking. NerdPoll then reads no plan, and **Check IP plans now** says it is off.
+
+## NerdGram facts on a device page
+
+Before you change or replace a device, you want to know where it sits and what depends on it. NerdGram knows the rack and unit, the power feeding it, the cables and circuits on it, and the documents that name it. A device's page has an **In NerdGram** card when a NerdGram connection that is on draws the device's network, as its own diagram or in a combined one. This needs NerdGram 3.5.1 or later, and a token with the read scope or more.
+
+- **Only when asked.** Opening the page asks NerdGram nothing. **Look up in NerdGram** asks each connection that draws the network. NerdPoll keeps the answer for 5 minutes, so a second look, by you or anyone else, asks nothing; **Refresh** asks again once 15 seconds have passed. Changing the connection starts afresh.
+- **What is sent.** Only the device's short name (`core1` for `core1.example.com`) and its management address, to `GET /api/v1/find`. Then NerdPoll reads each rack elevation that names it (`GET /api/v1/racks/content`, at most 3) and NerdGram's impact report for its row (`GET /api/v1/impact`). Nothing is written to NerdGram.
+- **What counts as the device.** A field whose value is the device's full or short name, without case and as a whole word (`core1` is not `core10`), or that is its management address. For an IP and VLAN plan, the subnet that holds the address counts too.
+- **Where it is.** Each rack elevation row that names the device or holds its address: the rack, U and height, face, model, serial, status, and each power supply's PDU and outlet. Where the model or serial differs from what NerdPoll read, the card says `NerdPoll read …`.
+- **Several rows.** When more than one row matches and exactly one of them has both the device's name and its address, that row is used. Otherwise the card lists the rows, each with **Impact** in NerdGram, and reads no impact report: NerdPoll does not guess.
+- **What depends on it.** NerdGram's impact report for the row: how many devices lose a connection, the circuits, cables, addresses, and documents to check, with the circuits and cables listed (the first 25 of each) and **Open impact in NerdGram**.
+- **Documents that name it.** Each diagram, cable map, circuit inventory, change runbook, rack elevation, and IP and VLAN plan that names the device or holds its address, in that order: where in it, whether it was found by the device's name or its address, and a link to its editor. The first 40 documents are listed, with the first 5 places in each.
+- **Links.** Links into NerdGram are for administrators, because they show NerdGram's address. Anyone signed in sees the same facts without them.
+- **When NerdGram cannot answer**, the card says why: `This NerdGram cannot look up devices. Update it to 3.5.1 or later.`, NerdGram's own refusal, or `NerdGram has no rack elevation <path>.` for one that went away between the two reads.
 
 ## From one diagram to another
 
