@@ -6,18 +6,21 @@ import { errorText, get, post, query } from "../lib/api";
 import { useSession } from "../lib/session";
 import { useKeepPage, usePageState } from "../lib/paging";
 import type { ChangeList, Network, ScanRun, Settings } from "../lib/types";
+import { timeLeft } from "../lib/format";
 import { useLoad } from "../lib/useLoad";
 
 function Progress({ run }: { run: ScanRun }) {
   const percent = run.hostsTotal ? Math.round((run.hostsDone / run.hostsTotal) * 100) : 0;
+  const left = run.status === "running" ? timeLeft(run.hostsDone, run.hostsTotal, run.startedAt) : null;
   return (
-    <div className="row small">
+    <div className="row small progress-row">
       <div className="progress" role="progressbar" aria-label="Scan progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
         <div style={{ width: `${percent}%` }} />
       </div>
       <span className="muted">
-        {run.hostsDone}/{run.hostsTotal}
+        {run.hostsDone.toLocaleString()}/{run.hostsTotal.toLocaleString()}
       </span>
+      {left ? <span className="muted time-left">{left}</span> : null}
     </div>
   );
 }
@@ -155,6 +158,7 @@ export function ScanDetailPage() {
   const { run, log } = data;
   const active = run.status === "running" || run.status === "queued";
   const cloud = run.networkKind !== undefined && run.networkKind !== "devices";
+  const left = run.status === "running" ? timeLeft(run.hostsDone, run.hostsTotal, run.startedAt) : null;
 
   const cancel = async () => {
     setActionError("");
@@ -197,9 +201,10 @@ export function ScanDetailPage() {
       <div className="stats">
         <div className="stat">
           <strong>
-            {run.hostsDone}/{run.hostsTotal}
+            {run.hostsDone.toLocaleString()}/{run.hostsTotal.toLocaleString()}
           </strong>
           <span>{run.networkKind === "azure" ? "Subscriptions read" : run.networkKind === "gcp" ? "Projects read" : cloud ? "Regions read" : "Addresses probed"}</span>
+          {left ? <span className="time-left">{left}</span> : null}
         </div>
         <div className="stat accent">
           <strong>{run.devicesFound}</strong>

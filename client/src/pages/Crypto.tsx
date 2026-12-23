@@ -5,9 +5,9 @@ import { CertificateCell, CertificateDetail, CsvLink, EndpointDetail, HostKeysCe
 import { Banner, ConfirmButton, Empty, Modal, PageHead, Pager, StatusPill, When } from "../components/ui";
 import { errorText, get, post, query } from "../lib/api";
 import { expiryText, expiryTone, keyText, keyTone, pillClass, place, sanText, signatureText, signatureTone, tierTitle, v1Text, v1Tone, ALL_VERSIONS, DTLS_VERSIONS, versionLabel } from "../lib/crypto";
-import { dateTime } from "../lib/format";
+import { dateTime, timeLeft } from "../lib/format";
 import { useSession } from "../lib/session";
-import { useKeepPage, usePaged, usePageState } from "../lib/paging";
+import { useKeepPage, usePageState } from "../lib/paging";
 import type { CryptoCertificate, CryptoEndpoint, CryptoScan, CryptoScanChange, CryptoSummary, KnownCrypto, Network, Paged } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
@@ -885,8 +885,11 @@ const KNOWN_KINDS: { value: KnownCrypto["kind"]; label: string }[] = [
 /** What NerdPoll already knows from discovery, with no crypto scan: SNMP protection, pinned SSH host keys, and cloud VPN IKE versions. */
 function KnownPanel({ params, update }: PanelProps) {
   const filters = { networkId: params.get("networkId") ?? "", deviceId: params.get("deviceId") ?? "", kind: params.get("kind") ?? "" };
-  const { data, error } = useLoad(() => get<{ items: KnownCrypto[]; total: number }>(`/crypto/known${query(filters)}`), Object.values(filters), 15000);
-  const paged = usePaged(data?.items, "");
+  // The server pages it (#108), like every other tab: a large network knows tens of thousands of these.
+  const paging = usePageState("");
+  const { page, pageSize } = paging;
+  const { data, error } = useLoad(() => get<Paged<KnownCrypto>>(`/crypto/known${query({ page, pageSize, ...filters })}`), [page, pageSize, ...Object.values(filters)], 15000);
+  useKeepPage(paging, data?.total);
   return (
     <>
       <div className="toolbar filters">
@@ -924,7 +927,7 @@ function KnownPanel({ params, update }: PanelProps) {
               </tr>
             </thead>
             <tbody>
-              {paged.shown.map((item, index) => (
+              {data.items.map((item, index) => (
                 <tr key={`${item.kind}-${item.device.id}-${item.subject}-${index}`}>
                   <td>
                     <Link to={`/devices/${item.device.id}`}>{item.device.name}</Link>
@@ -944,7 +947,7 @@ function KnownPanel({ params, update }: PanelProps) {
           </table>
         </div>
       )}
-      <Pager state={paged.state} total={paged.total} label="Pages of what discovery knows" />
+      <Pager state={paging} total={data?.total ?? 0} label="Pages of what discovery knows" />
     </>
   );
 }
@@ -1090,14 +1093,16 @@ function CertificatesPanel({ params, update }: PanelProps) {
 function ScanProgress({ scan }: { scan: CryptoScan }) {
   if (scan.status === "queued") return <span className="muted small">Waiting</span>;
   const percent = scan.hostsTotal ? Math.round((scan.hostsDone / scan.hostsTotal) * 100) : 0;
+  const left = scan.status === "running" ? timeLeft(scan.hostsDone, scan.hostsTotal, scan.startedAt) : null;
   return (
-    <div className="row small">
+    <div className="row small progress-row">
       <div className="progress" role="progressbar" aria-label="Crypto scan progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
         <div style={{ width: `${percent}%` }} />
       </div>
       <span className="muted">
-        {scan.hostsDone}/{scan.hostsTotal}
+        {scan.hostsDone.toLocaleString()}/{scan.hostsTotal.toLocaleString()}
       </span>
+      {left ? <span className="muted time-left">{left}</span> : null}
     </div>
   );
 }

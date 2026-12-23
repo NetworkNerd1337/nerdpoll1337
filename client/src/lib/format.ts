@@ -91,3 +91,20 @@ export function peerProtocol(peer: { protocol: string; remoteAddress: string }):
 export function isLinkLocal(address: string): boolean {
   return /^fe[89ab][0-9a-f]:/i.test(address);
 }
+
+/**
+ * The time a running scan has left (#108), from its rate so far: "about 12 min left". Null until there is a
+ * rate worth trusting (some addresses done, at least 5 seconds in), and once every address is done.
+ */
+export function timeLeft(done: number, total: number, startedAt: string | null | undefined, now = Date.now()): string | null {
+  if (!startedAt || done <= 0 || total <= done) return null;
+  const elapsed = (now - Date.parse(startedAt)) / 1000;
+  if (!Number.isFinite(elapsed) || elapsed < 5) return null;
+  const left = ((total - done) * elapsed) / done;
+  if (left < 60) return "under a minute left";
+  const minutes = Math.round(left / 60);
+  if (minutes < 90) return `about ${minutes} min left`;
+  const hours = Math.round((minutes / 60) * 10) / 10;
+  if (hours < 48) return `about ${hours} h left`;
+  return `about ${Math.round((hours / 24) * 10) / 10} days left`;
+}

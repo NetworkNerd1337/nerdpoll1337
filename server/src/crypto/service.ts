@@ -1,6 +1,6 @@
 import type { Database } from "../db/database.js";
 import type { Resolver } from "../discovery/resolve.js";
-import { AddressSet, expandTargets, isHostName, parseTargets } from "../discovery/targets.js";
+import { AddressSet, expandTargets, isHostName, MAX_HOSTS_PER_NETWORK, parseTargets } from "../discovery/targets.js";
 import { canonicalIp } from "../discovery/ip.js";
 import { errorSummary } from "../http.js";
 import { logger } from "../logger.js";
@@ -24,8 +24,11 @@ const DEFAULT_PORT_COUNT = CRYPTO_PORTS.length;
 /** The most changes a crypto scan lists one by one; past it, they are counted only. */
 const MAX_CHANGES = 500;
 
-/** The most addresses one crypto scan takes: each is tried on every port of its network's tier. */
-export const MAX_CRYPTO_HOSTS = 4096;
+/**
+ * The most addresses one crypto scan takes: each is tried on every port of its network's tier. The same as
+ * discovery's (#108): the pacer, not this limit, sets the load, and the estimate says how long it takes.
+ */
+export const MAX_CRYPTO_HOSTS = MAX_HOSTS_PER_NETWORK;
 const PROGRESS_INTERVAL_MS = 1000;
 
 export class CryptoScanError extends Error {}
@@ -118,7 +121,7 @@ export class CryptoScanService {
     }
     if (addresses > MAX_CRYPTO_HOSTS) {
       throw new CryptoScanError(
-        `That is more than ${MAX_CRYPTO_HOSTS} addresses, the most one crypto scan takes. Scan the discovered devices only, or split the network's targets.`,
+        `That is more than ${MAX_CRYPTO_HOSTS.toLocaleString("en-US")} addresses, the most one crypto scan takes. Scan the discovered devices only, or split the network's targets.`,
       );
     }
     const ports = choice ? portCount(choice.tier, choice.custom) : portCount(network.crypto_port_tier, network.crypto_custom_ports);

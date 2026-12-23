@@ -23,12 +23,12 @@ import type { SettingsStore } from "../settings/store.js";
 import { eventsFromChanges, type WebhookBatch } from "../webhooks/events.js";
 import type { Identity } from "../mibs/vendors.js";
 import { parseVersion } from "./cli.js";
-import { collectDevice, collectSystem, type ArpEntry, type DeviceSnapshot, type NeighborSnapshot } from "./collect.js";
+import { collectDevice, collectSystem, type DeviceSnapshot, type NeighborSnapshot } from "./collect.js";
 import { canonicalIp, ipFamily, isLocalOnly, normalizeMac } from "./ip.js";
 import { parseCdpDetail } from "./neighborText.js";
 import type { Resolver } from "./resolve.js";
-import { probeManagementPorts, type TcpProbe } from "./tcp.js";
-import { addressesByMac, edgeEndpoints } from "./endpoints.js";
+import { probeManagementPorts, sshListens, type TcpProbe } from "./tcp.js";
+import { ArpAddresses, edgeEndpoints } from "./endpoints.js";
 import { SnmpTimeoutError, type SnmpClientFactory, type SnmpCredential } from "./snmp.js";
 import { HostKeyMismatchError, isUnreachable, type SshCredential, type SshRunner } from "./ssh.js";
 import { neighborCommands, parseNeighbors, pollCommands, profileFor, snapshotFromSsh, VERSION_PROBES, type SshProfile } from "./sshProfiles.js";
@@ -308,7 +308,8 @@ export class DiscoveryService {
     const collectEndpoints = network.collect_endpoints === 1;
     const reads = { arp: crawl || collectEndpoints, fdb: collectEndpoints };
     const settings = this.deps.settings.get();
-    const arpTables: ArpEntry[][] = [];
+    // Each device's ARP table is merged as it is read (#108), not kept whole until the end.
+    const arpAddresses = new ArpAddresses();
     const endpointDevices = new Set<number>();
 
     const queue: { host: string; depth: number }[] = [...expandTargets(parsed.specs, exclusions)].map((host) => ({ host, depth: 0 }));
@@ -416,14 +417,17 @@ export class DiscoveryService {
       }
       for (const address of addresses) {
         probed.add(address);
-        let found = await this.pollHost(address, network, snmpCredentials, sshDiscovery ? sshCredentials : [], sshCredentials, options, reads, log, scan);
+        let found: PollResult | IncompletePoll | null = await this.pollHost(address, network, snmpCredentials, sshCredentials, options, reads, log, scan);
         if (!found) {
-          // Down, or up with SNMP and SSH blocked? A TCP answer on a management port says up.
-          if (!scan.cancelled && !this.#stopped) {
-            const answer = await probeManagementPorts(this.deps.tcpProbe, address);
+          if (scan.cancelled || this.#stopped) continue;
+          // Down, or up with SNMP blocked? A TCP answer on a management port says up (#108: before SSH, so a
+          // silent address is not also kept waiting for an SSH connection).
+          const answer = await probeManagementPorts(this.deps.tcpProbe, address);
+          if (sshDiscovery && sshListens(answer)) found = await this.sshPoll(address, sshCredentials, reads.arp, log, scan);
+          if (!found) {
             if (answer) tcpAnswers.set(address, answer);
+            continue;
           }
-          continue;
         }
         if ("incomplete" in found) {
           const partial = found.snapshot;
@@ -482,7 +486,7 @@ export class DiscoveryService {
             `${count(snapshot.interfaces.length, "interface")}, ${count(snapshot.neighbors.length, "neighbor")}${peers}${result.isNew ? " (new)" : ""}.`,
         );
         if (collectEndpoints) {
-          arpTables.push(snapshot.arp);
+          arpAddresses.add(snapshot.arp);
           if (snapshot.fdb) {
             const edge = edgeEndpoints(snapshot);
             const kept = this.deps.devices.storeEndpoints(result.id, edge, settings.endpointsPerDevice);
@@ -526,7 +530,7 @@ export class DiscoveryService {
     if (collectEndpoints && this.deps.networks.byId(network.id)?.collect_endpoints !== 1) {
       this.deps.devices.purgeEndpoints(network.id);
     } else if (!scan.cancelled && collectEndpoints) {
-      const addresses = addressesByMac(arpTables);
+      const addresses = arpAddresses.result();
       const named = this.deps.devices.fillEndpointAddresses([...endpointDevices], addresses);
       const totals = this.deps.devices.endpointTotals([...endpointDevices]);
       log(`Endpoints: ${count(totals.endpoints, "endpoint")} on ${count(totals.devices, "device")}, ${named} with an IP address from the ARP tables.`);
@@ -812,14 +816,17 @@ export class DiscoveryService {
     address: string,
     network: NetworkRow,
     snmpCredentials: SnmpCredential[],
-    sshDiscoveryCredentials: SshCredential[],
     sshCredentials: SshCredential[],
     options: { port: number; timeoutMs: number; retries: number },
     reads: { arp: boolean; fdb: boolean },
     log: (line: string) => void,
     scan: ActiveScan,
   ): Promise<PollResult | IncompletePoll | null> {
-    for (const credential of snmpCredentials) {
+    // A device NerdPoll knows is asked first with the credential that answered last time (#108): no timeout per
+    // wrong credential on every known device, and fewer authentication failures in its log.
+    const last = this.deps.devices.byIp(address)?.snmp_credential_id ?? null;
+    const ordered = last === null ? snmpCredentials : [...snmpCredentials.filter((item) => item.id === last), ...snmpCredentials.filter((item) => item.id !== last)];
+    for (const credential of ordered) {
       const client = this.deps.snmpFactory(address, credential, options);
       try {
         const system = await collectSystem(client);
@@ -857,7 +864,6 @@ export class DiscoveryService {
         client.close();
       }
     }
-    if (sshDiscoveryCredentials.length > 0) return this.sshPoll(address, sshDiscoveryCredentials, reads.arp, log, scan);
     return null;
   }
 

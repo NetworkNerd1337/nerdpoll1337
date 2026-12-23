@@ -253,7 +253,7 @@ Once an administrator allows crypto scans of a network, its form's **Crypto inve
 
 ## Scans
 
-**Scans** lists every scan, newest first: the network, the status, progress, how many devices answered and how many were new, what changed since the scan before (such as `1 device found, 1 link lost`, or **None**; a dash while it runs, and for scans from before change history), when it started, and who or what started it (a user name, or **Schedule**). Filter by network above the list; **Export CSV** downloads every run the filter matches. It refreshes every 4 seconds.
+**Scans** lists every scan, newest first: the network, the status, progress, how many devices answered and how many were new, what changed since the scan before (such as `1 device found, 1 link lost`, or **None**; a dash while it runs, and for scans from before change history), when it started, and who or what started it (a user name, or **Schedule**). A running scan's progress shows the time left, from its rate so far (`about 12 min left`); see [How long a scan takes](discovery.md#how-long-a-scan-takes). Filter by network above the list; **Export CSV** downloads every run the filter matches. It refreshes every 4 seconds.
 
 ![The Scans page: each run's status, progress, devices found, start time, and trigger.](images/scans.png)
 

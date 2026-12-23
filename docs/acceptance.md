@@ -37,6 +37,7 @@ Every feature NerdPoll has today, how to check it in the web app, and which auto
 - [NetBox](#netbox)
 - [Ansible inventory](#ansible-inventory)
 - [Exports](#exports)
+- [Large networks](#large-networks)
 - [Encryption key rotation](#encryption-key-rotation)
 - [Backups](#backups)
 - [Upgrades](#upgrades)
@@ -457,6 +458,15 @@ Bearer tokens for scripts: see [API tokens](api.md#api-tokens). The rows sign in
 | K54 | **Networks**' **Export CSV** saves `nerdpoll-networks.csv`, a row for each network, `HQ devices` with its credential by name and no community. **Scans** filtered to `HQ devices` saves `nerdpoll-scans.csv` with every run of that network, newest first. | `exports.test.ts` exports networks with their credentials by name, never a credential; exports scan runs, newest first, with the network filter |
 | K55 | An administrator saves `nerdpoll-credentials.csv` (`Lab v2c` with `secretSet` `yes`, used by `HQ devices`, and no secret), `nerdpoll-users.csv` (no password or hash), and, with the audit log searched for `credential.export`, `nerdpoll-audit.csv` of those entries alone. A viewer's **Credentials** has no **Export CSV**, and the three exports answer them `403`; **Networks**' answers `200`. | `exports.test.ts` exports the audit log, users, and credentials to an administrator only, with no secret; `routes.test.ts` refuses them to a viewer |
 | K56 | The **Map** of `HQ devices` saves `nerdpoll-topology-hq-devices.json` with **Download JSON**: `format` `nerdpoll.topology`, the same devices and links as `GET /api/networks/<id>/topology`. | `topology.test.ts` gives one network's devices, every interface, and its links |
+
+## Large networks
+
+[How long a scan takes](discovery.md#how-long-a-scan-takes). K58 reads real runs and changes only their progress in the browser, as a long scan's would be halfway through: the lab has no range that takes minutes.
+
+| ID | Check | Server test |
+| --- | --- | --- |
+| K57 | In **Add network**, targets `2001:db8:77::/112` with `Lab v2c` ticked show **Discovery scan estimate**: `65,535` addresses, `5.5 s` for each that answers nothing, `about 3.1 h` at most, 32 at once, and **Raise Hosts at once for a range this large: at 256 it takes about 23 min.** At 256 hosts at once it says `about 23 min` and no longer suggests it. Exclusions of `2001:db8:77::/120` and a 1000 ms timeout make it `65,280` addresses at `3.5 s`. A block it cannot read shows no estimate. At 390 pixels it stays inside the dialog. | `scaleDiscovery.test.ts` counts the addresses less the exclusions, and how long a scan takes when nothing answers |
+| K58 | A discovery scan halfway through 4,000 addresses after 10 minutes shows `about 10 min left` in its row on **Scans** and under **Addresses probed** on its page; a finished one shows no time left. A crypto scan at the same point shows it on **Crypto scans**. | `lib.test.ts` (client) projects the rate so far over what is left |
 
 ## Encryption key rotation
 

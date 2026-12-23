@@ -511,7 +511,7 @@ test("E10 every long list pages with the same control, 10 a page to start, with 
     ["/crypto?tab=ssh", "/api/crypto/ssh", true, "SSH server pages"],
     ["/crypto?tab=certificates", "/api/crypto/certificates", true, "Certificate pages"],
     ["/crypto?tab=scans", "/api/crypto/scans", true, "Crypto scan pages"],
-    ["/crypto?tab=known", "/api/crypto/known", false, "Pages of what discovery knows"],
+    ["/crypto?tab=known", "/api/crypto/known", true, "Pages of what discovery knows"],
     ["/networks", "/api/networks", false, "Network pages"],
     ["/credentials", "/api/credentials", false, "Credential pages"],
     ["/users", "/api/users", false, "User pages"],

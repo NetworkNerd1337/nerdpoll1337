@@ -104,6 +104,20 @@ export function knownCrypto(db: Database, filter: KnownFilter): KnownCrypto[] {
       ORDER BY name COLLATE NOCASE, d.id`,
     params,
   );
+  // What crypto scans saw at each pinned device's address, read once for all of them (#108): one query a device
+  // took minutes on a network of tens of thousands of devices.
+  const scannedKeys = new Map<number, string[]>();
+  if (!filter.kind || filter.kind === "sshHostKey") {
+    const rows = db.all<{ device_id: number; fingerprint: string }>(
+      `SELECT d.id AS device_id, k.fingerprint FROM devices d
+         JOIN crypto_endpoints e ON e.address = d.management_ip AND e.network_id = d.network_id
+         JOIN crypto_endpoint_host_keys ek ON ek.endpoint_id = e.id
+         JOIN crypto_host_keys k ON k.id = ek.host_key_id
+        WHERE d.ssh_host_key IS NOT NULL AND d.ssh_host_key <> '' ${clause}`,
+      params,
+    );
+    for (const row of rows) scannedKeys.set(row.device_id, [...(scannedKeys.get(row.device_id) ?? []), row.fingerprint]);
+  }
   const items: KnownCrypto[] = [];
   const base = (row: DeviceRow) => ({ device: { id: row.id, name: row.name }, networkId: row.network_id, networkName: row.network_name ?? "" });
   for (const row of devices) {
@@ -112,15 +126,8 @@ export function knownCrypto(db: Database, filter: KnownFilter): KnownCrypto[] {
     }
     if ((!filter.kind || filter.kind === "sshHostKey") && row.ssh_host_key) {
       // Did a crypto scan of the device's address see the key discovery pinned?
-      const scanned = db.all<{ fingerprint: string }>(
-        `SELECT k.fingerprint FROM crypto_endpoints e
-           JOIN crypto_endpoint_host_keys ek ON ek.endpoint_id = e.id
-           JOIN crypto_host_keys k ON k.id = ek.host_key_id
-           JOIN devices d ON d.management_ip = e.address AND d.network_id = e.network_id
-          WHERE d.id = ?`,
-        [row.id],
-      );
-      const seen = scanned.some((key) => key.fingerprint === row.ssh_host_key);
+      const scanned = scannedKeys.get(row.id) ?? [];
+      const seen = scanned.includes(row.ssh_host_key);
       items.push({
         kind: "sshHostKey",
         ...base(row),

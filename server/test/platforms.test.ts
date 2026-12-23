@@ -19,7 +19,7 @@ import {
 } from "../src/discovery/cliPlatforms.js";
 import type { SshRunner } from "../src/discovery/ssh.js";
 import { pollCommands, profileFor, PROFILES, READ_ONLY, snapshotFromSsh, VERSION_COMMANDS, VERSION_PROBES } from "../src/discovery/sshProfiles.js";
-import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, type TestApp } from "./helpers.js";
+import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, type TestApp, sshPortProbe } from "./helpers.js";
 import {
   FORTI_BGP,
   FORTI_INTERFACES,
@@ -348,7 +348,7 @@ describe("FortiOS, PAN-OS, and RouterOS in a scan", () => {
       community: "placeholder-community",
       interfaces: [{ ifIndex: 1, name: "port1", ip: "198.51.100.185", mask: "255.255.255.252" }],
     });
-    test = await makeTestApp({ snmpFactory: fakeSnmpFactory({ "198.51.100.185": fortigate }), sshRunner: platformLab(seen) });
+    test = await makeTestApp({ snmpFactory: fakeSnmpFactory({ "198.51.100.185": fortigate }), sshRunner: platformLab(seen), tcpProbe: sshPortProbe });
     const admin = await adminAgent(test);
     const snmp = await admin.post("/api/credentials").send({ kind: "snmp_v2c", name: "Lab", secrets: { secret: "placeholder-community" } });
     const ssh = await admin.post("/api/credentials").send({ kind: "ssh", name: "Lab SSH", username: "netops", secrets: { secret: "placeholder-ssh-pass" } });
@@ -367,7 +367,7 @@ describe("FortiOS, PAN-OS, and RouterOS in a scan", () => {
 
   it("finds each platform by its version command, reads it over SSH alone, and links the three devices", async () => {
     const seen: { host: string; commands: string[] }[] = [];
-    test = await makeTestApp({ sshRunner: platformLab(seen) });
+    test = await makeTestApp({ sshRunner: platformLab(seen), tcpProbe: sshPortProbe });
     const admin = await adminAgent(test);
     const ssh = await admin.post("/api/credentials").send({ kind: "ssh", name: "Lab SSH", username: "netops", secrets: { secret: "placeholder-ssh-pass" } });
     const created = await admin.post("/api/networks").send({ name: "Edge", targets: "198.51.100.161-162\n198.51.100.166", sshDiscovery: true, sshCredentialIds: [ssh.body.credential.id] });

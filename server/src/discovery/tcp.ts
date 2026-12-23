@@ -57,6 +57,11 @@ export async function probeManagementPorts(probe: TcpProbe, address: string, tim
     .join(", ");
 }
 
+/** Whether a probe's answer ("22 open, 443 refused") shows SSH listening on port 22. */
+export function sshListens(answer: string): boolean {
+  return answer.split(", ").includes("22 open");
+}
+
 /** A probe over a fixed table (address → port → answer), for tests and the lab. Anything else is silent, at once. */
 export function tableTcpProbe(table: Record<string, Partial<Record<number, TcpAnswer>>>): TcpProbe {
   return async (address, port) => table[address]?.[port] ?? "silent";
