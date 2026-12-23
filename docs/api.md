@@ -62,7 +62,7 @@ The answer names the administrator who made the token and the token itself: `{"u
 
 Give each script the smallest role it needs. Prometheus needs only a `viewer` token to read [`/api/metrics`](monitoring.md).
 
-What a token does is recorded under the name `<administrator> via token <prefix>`, such as `admin via token np_Ab12Cd34`: in the audit log, and as the scan's requester. Each call that changes something (any method but `GET`) also writes a `token.use` entry with the method, path, and status, such as `POST /api/networks/3/scan → 202`, whether it was allowed or not. Reads are not written to the audit log, so a script that polls does not flood it; the **API tokens** page shows each token's last use, the address it came from, and how many calls it has made.
+What a token does is recorded under the name `<administrator> via token <prefix>`, such as `admin via token np_Ab12Cd34`: in the audit log, and as the scan's requester. Each call that changes something (any method but `GET`) also writes a `token.use` entry with the method, path, and status, such as `POST /api/networks/3/scan → 202`, whether it was allowed or not. Reads are not written to the audit log, so a script that polls does not flood it, except exports (a CSV, JSON, or CBOM file), which are recorded with how many rows they held; the **API tokens** page shows each token's last use, the address it came from, and how many calls it has made.
 
 ### What a token cannot do
 
@@ -165,7 +165,7 @@ Start a scan of network 3 (a `scan` or `admin` token), then follow it:
 curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" -X POST http://127.0.0.1:8790/api/networks/3/scan
 ```
 
-The answer is `202` with `{"run":{...},"alreadyRunning":false}`. If that network is already scanning, `alreadyRunning` is `true` and `run` is the scan in progress. Read the run, and its log, by its `id`:
+The answer is `202` with `{"run":{...},"alreadyRunning":false}`. If that network is already scanning, the answer is `200`, `alreadyRunning` is `true`, and `run` is the scan in progress. Read the run, and its log, by its `id`:
 
 ```bash
 curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" http://127.0.0.1:8790/api/scans/41
@@ -284,15 +284,15 @@ The example leaves out fields to stay short; every device, interface, and routin
 ## Requests and responses
 
 - Request and response bodies are JSON (UTF-8). A request with a body must send `Content-Type: application/json`; anything else is refused with `415`. The largest body is 3 MB.
-- Unknown fields in a body or query are refused, so a typo fails loudly instead of being ignored.
+- Unknown fields in a body or query are refused with `400`, naming the field (`networkid: Unknown field. Check its spelling: fields are case-sensitive.`), so a typo fails loudly instead of being ignored.
 - Requests that change something are refused with `403` (`Cross-site requests are not allowed.`) when they come from another site in a browser. A script that sends no `Origin` header, such as `curl`, is not affected. A script that sends one must send NerdPoll's own address.
 - Times are ISO 8601 in UTC, such as `2026-12-18T09:30:00.000Z`.
 - Responses are never cached (`Cache-Control: no-store`).
-- Sign-in is rate limited, and accounts lock after 5 failed passwords, as in the web app. A locked account gets the same `401` as a wrong password. A `429` answer has a `Retry-After` header in seconds.
+- Sign-in is rate limited, and accounts lock after 5 failed passwords, as in the web app. A locked account gets the same `401` as a wrong password. A `429` answer has a `Retry-After` header in seconds. Creating an API token allows 5 code attempts a minute for each administrator and address, and an address that sends 30 bad API tokens in a minute is refused for a minute.
 
 ### Errors
 
-An error answers with a status code and a body like `{"error":"Network not found.","code":"not_found"}`. The `error` text is meant for people and may change. Use `code` in scripts.
+An error answers with a status code and a body like `{"error":"Network not found.","code":"not_found"}`. The `error` text is meant for people and may change. Use `code` in scripts. Some errors add `details`: a validation error lists every field it refused, `{"fields":[{"field":"targets","message":"..."}]}`, and a target, exclusion, or port list that cannot be read gives the lines, `{"lines":[...]}`.
 
 | Code | Status | Meaning |
 | --- | --- | --- |
@@ -311,7 +311,11 @@ An error answers with a status code and a body like `{"error":"Network not found
 
 ### Pages
 
-Lists that can grow take `page` (from 1) and `pageSize` (5 to 200, 25 by default), and answer with `items`, `total`, `page`, and `pageSize`. The device list adds `pages`. Ask for the next page until `page * pageSize` reaches `total`.
+Lists that can grow take `page` (from 1) and `pageSize` (5 to 200, 25 by default; crypto findings 5 to 500, 50 by default; scan logs 10 to 500, 100 by default), and answer with `items`, `total`, `page`, and `pageSize`. The device list adds `pages`. Ask for the next page until `page * pageSize` reaches `total`.
+
+### Changing an item
+
+`PUT` replaces the whole item, as the forms do: a field you leave out goes back to its default, not to what was stored. Send every field you want to keep; read the item first and send it back with your change. The exceptions are the secrets (a token, a webhook or feed address or secret, a NetBox address or token: empty or left out keeps the stored one), and a network's crypto settings (`cryptoAllowed`, `cryptoUdp`, the crypto port and schedule fields: left out, each stays as it is).
 
 ### Secrets
 
@@ -327,28 +331,28 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/about` | user | Version, git commit, and install type. |
 | `GET /api/metrics` | user | Prometheus metrics in the text format 0.0.4, not JSON: scans, devices, NerdGram syncs, cloud reads, and the process. See [Monitoring](monitoring.md). |
 | `POST /api/auth/login` | anyone | `{username, password}`. Starts a session, or asks for a code. |
-| `POST /api/auth/mfa` | anyone | `{code}`: a six-digit code or a recovery code, after `login`. |
+| `POST /api/auth/mfa` | anyone | `{code}`: a six-digit code or a recovery code, after `login`. Answers `{user, recoveryCodesLeft}`. |
 | `POST /api/auth/logout` | anyone | Ends this session, if there is one, and any half-finished two-factor sign-in. |
 | `GET /api/auth/me` | user | The signed-in user. With an API token, the administrator who made it, and `token`: `{name, prefix, role, expiresAt}`. |
-| `GET /api/profile` | user | Your profile. |
+| `GET /api/profile` | user | Your profile: `{user, recoveryCodesLeft}`. |
 | `PUT /api/profile` | user | Change your name, user name, email, phone, or notes. |
-| `POST /api/profile/password` | user | `{currentPassword, newPassword}`. Signs out your other sessions. |
-| `POST /api/profile/mfa/setup` | user | Starts two-factor setup; answers with the secret and its `otpauth://` URI. |
-| `POST /api/profile/mfa/enable` | user | Confirms setup with a code; answers with recovery codes. |
+| `POST /api/profile/password` | user | `{currentPassword, newPassword}`. The new password must differ from the current one. Signs out your other sessions. |
+| `POST /api/profile/mfa/setup` | user | `{password}`: starts two-factor setup; answers with the secret and its `otpauth://` URI. |
+| `POST /api/profile/mfa/enable` | user | `{code}`: confirms setup; answers with recovery codes and signs out your other sessions. |
 | `POST /api/profile/mfa/disable` | user | Turns two-factor sign-in off; needs the password and a code. Refused (`403`) for the built-in admin. |
 | `GET /api/profile/sessions` | user | Your sessions. |
 | `POST /api/profile/sessions/revoke-others` | user | Signs out your other sessions. |
 | `GET /api/users` | admin | All users. |
 | `GET /api/users/export.csv` | admin | Users as a [CSV file](features.md#exports): name, contact, role, and state. No password, MFA secret, or recovery code. |
 | `GET /api/users/:id` | admin | One user. |
-| `POST /api/users` | admin | Create a user. |
+| `POST /api/users` | admin | Create a user. Without `password`, NerdPoll makes one, answers it once as `temporaryPassword`, and the user must change it at first sign-in. |
 | `PUT /api/users/:id` | admin | Change a user's profile, role, or disabled state. |
-| `POST /api/users/:id/password` | admin | Set a user's password. |
-| `POST /api/users/:id/mfa/reset` | admin | Turn off a user's two-factor sign-in. The built-in admin must set it up again at its next sign-in. |
+| `POST /api/users/:id/password` | admin | `{password?}`: set a user's password; without one, NerdPoll makes one and answers it once as `temporaryPassword`. The user must change it at next sign-in, is signed out everywhere, and is unlocked. |
+| `POST /api/users/:id/mfa/reset` | admin | Turn off a user's two-factor sign-in and sign them out everywhere. The built-in admin must set it up again at its next sign-in. |
 | `POST /api/users/:id/unlock` | admin | End a lockout. |
 | `DELETE /api/users/:id` | admin | Delete a user, and the API tokens they made. Not the built-in admin, not yourself. |
 | `GET /api/tokens` | admin | `{items}`: API tokens, newest first, each `{id, name, prefix, role, createdBy, createdAt, expiresAt, expired, lastUsedAt, lastUsedIp, useCount}`. Never the token itself. |
-| `POST /api/tokens` | admin | `{name, role, expiresInDays?, code}`. `role` is `viewer`, `scan`, or `admin`; `expiresInDays` is 1 to 365 (90 by default); `code` is a current six-digit code from your authenticator app. Answers `201` with `{token, secret}`: `secret` is the token, shown this once. Needs two-factor sign-in turned on; names are unique; at most 100 tokens. |
+| `POST /api/tokens` | admin | `{name, role, expiresInDays?, code}`. `role` is `viewer`, `scan`, or `admin`; `expiresInDays` is 1 to 365 (90 by default); `code` is a current six-digit code from your authenticator app. Answers `201` with `{token, secret}`: `secret` is the token, shown this once. Needs two-factor sign-in turned on (`403` without it); a wrong code answers `400`, and the sixth code in a minute `429`; names are unique; at most 100 tokens. |
 | `DELETE /api/tokens/:id` | admin | Delete an API token. It stops working at once. |
 | `GET /api/credentials` | user | Credential sets. Viewers get name, kind, and description only. |
 | `GET /api/credentials/export.csv` | admin | Credential sets as a [CSV file](features.md#exports): name, kind, an SNMPv3 or SSH user name and SNMPv3 protocols, whether a secret is set (`secretSet`), and the networks that use each. Never a secret, a cloud key, account, or tenant. |
@@ -369,10 +373,10 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/networks/:id/topology` | user | The network's devices, interfaces, links, routing peers, and VLANs in one [topology document](#topology). `?omitStale=true` leaves stale devices out; `?endpoints=true` adds endpoints. |
 | `POST /api/networks/validate-targets` | user | `{targets}`, and for the estimate the form's `exclusions`, `snmpCredentials` (how many are ticked), `snmpTimeoutMs`, `snmpRetries`, and `concurrency`. Counts the addresses and lists lines it cannot read. `estimate` (null when a line cannot be read): `addresses` (less the exclusions), `perAddressSeconds` (what an address that answers nothing costs), `seconds` (the most a scan should take when nothing answers), and `secondsAtMax` (the same at 256 at once). See [How long a scan takes](discovery.md#how-long-a-scan-takes). |
 | `POST /api/networks` | admin | Create a network. `kind` is `devices` (the default), `aws`, `azure`, or `gcp`. A `devices` network needs `targets` and at least one id in `snmpCredentialIds`, or `sshDiscovery: true` with at least one id in `sshCredentialIds`. `collectEndpoints: true` reads the switches' forwarding tables for the hosts on their access ports and needs an SNMP credential; a `PUT` that turns it off deletes the network's endpoints. Any network takes `staleAfterDays` and `removeAfterDays` (0, the default, is off, else 1 to 3650; with both on, `removeAfterDays` must be larger) and `omitStale` (**Leave stale devices out of outputs**: NerdGram diagrams and HTTP feeds leave them out, a NetBox sync leaves them as they are; needs `staleAfterDays`); see [Stale devices](discovery.md#stale-devices). An `aws` network needs `cloudCredentialId` (an `aws` set) and `cloudScope` (regions, one per line), and takes `includeInstances`. An `azure` network needs `cloudCredentialId` (an `azure` set); its `cloudScope` is subscription IDs, one per line, or empty for every subscription the credential can read; `includeInstances` adds virtual machines. A `gcp` network needs `cloudCredentialId` (a `gcp` set) and `cloudScope` (project IDs, one per line, returned lowercase); `includeInstances` adds VM instances. |
-| `PUT /api/networks/:id` | admin | Change a network. Its `kind` cannot change. A longer `staleAfterDays`, or 0, takes the stale mark off the devices it no longer covers; it never removes a device. `cryptoAllowed: true` (on `POST` too) confirms you are authorized to run [crypto scans](crypto.md) of a `devices` network and records who and when; `false` stops them and their schedule; left out, it stays as it is. `cryptoPortTier`, `cryptoCustomPorts`, `cryptoScheduleEnabled`, `cryptoScheduleMinutes`, and `cryptoScheduleScope` choose the [ports](crypto.md#choose-the-ports) and [schedule](crypto.md#scheduled-crypto-scans) of its crypto scans; each left out stays as it is. |
-| `DELETE /api/networks/:id` | admin | Delete a network. Its devices stay; its crypto inventory goes. |
-| `POST /api/networks/:id/scan` | scan | Start a scan. Answers `202`. |
-| `POST /api/networks/crypto-estimate` | admin | [The estimate](crypto.md#the-estimate) on the network form, before it is saved: `{targets, exclusions, portTier, customPorts, udp}` gives the addresses, ports each, connections, UDP ports and datagrams (with `udp`, [IKE and DTLS](crypto.md#udp-ike-and-dtls)), rate, and seconds of a crypto scan of every target address, `tooMany` past 4,096 addresses, or `error`. |
+| `PUT /api/networks/:id` | admin | Change a network. Its `kind` cannot change. A longer `staleAfterDays`, or 0, takes the stale mark off the devices it no longer covers; it never removes a device. `cryptoAllowed: true` (on `POST` too) confirms you are authorized to run [crypto scans](crypto.md) of a `devices` network and records who and when; `false` stops them and their schedule; left out, it stays as it is. `cryptoUdp` (also [probe UDP](crypto.md#udp-ike-and-dtls); refused for a cloud network), `cryptoPortTier`, `cryptoCustomPorts`, `cryptoScheduleEnabled`, `cryptoScheduleMinutes` (60 to 43,200; the form offers 6 hours to 30 days), and `cryptoScheduleScope` choose the [ports](crypto.md#choose-the-ports) and [schedule](crypto.md#scheduled-crypto-scans) of its crypto scans; each left out stays as it is. |
+| `DELETE /api/networks/:id` | admin | Delete a network. Its devices stay; its crypto inventory and its scan runs, with their logs, go. Its change history stays, without the network's name. |
+| `POST /api/networks/:id/scan` | scan | Start a scan. Answers `202`, or `200` with `alreadyRunning: true` and the scan in progress. |
+| `POST /api/networks/crypto-estimate` | admin | [The estimate](crypto.md#the-estimate) on the network form, before it is saved: `{targets, exclusions, portTier, customPorts, udp}` gives the addresses, ports each, connections, UDP ports and datagrams (with `udp`, [IKE and DTLS](crypto.md#udp-ike-and-dtls)), rate, and seconds of a crypto scan of every target address, `tooMany` past 65,536 addresses, or `error`. |
 | `GET /api/networks/:id/crypto-plan` | user | What a [crypto scan](crypto.md#run-a-crypto-scan) would scan: `{scope, portTier, addresses, devices, ports, connections, udpPorts, datagrams, perSecond, seconds}`, or `error` saying why it cannot run. `?scope=all` (default) or `devices`; `portTier` and `customPorts` count a [port choice](crypto.md#choose-the-ports) other than the saved one, and `udp` (`true` or `false`) UDP other than the network's setting. |
 | `POST /api/networks/:id/crypto-scan` | admin | Start a crypto scan: `{"scope": "all"}` or `{"scope": "devices"}`. Answers `202`, or `200` with the crypto scan already queued or running. Needs **Allow crypto scans** on the network. |
 | `GET /api/scans` | user | Scan runs, newest first. `?networkId=` filters. |
@@ -404,7 +408,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/devices/export.json` | user | The same filters, as a JSON file: `{format: "nerdpoll-devices", schemaVersion: 1, exportedAt, count, devices}`, each device with every field `GET /api/devices` gives. |
 | `GET /api/devices/interfaces.csv` | user | Every interface of every device the same filters match, as CSV: the device, its address and network, then the interface's index, name, description, alias, type, states, speed, MTU, MAC, IPv4 and IPv6 addresses, VRF, port-channel, and switch port (`access 10`, `trunk all`, `trunk 10 20 native 1`). |
 | `GET /api/devices/endpoints.csv` | user | Every [endpoint](discovery.md#endpoints) learned on the access ports of every device the same filters match, as CSV: the device, then the port, VLAN, MAC, IP addresses, and when it was first and last seen. |
-| `GET /api/devices/:id` | user | `{device, interfaces, neighbors}`. |
+| `GET /api/devices/:id` | user | `{device, cloud, interfaces, vlans, neighbors, routingPeers, links}`: `cloud` is the provider's details for a cloud resource (null otherwise); each neighbor has `remoteChassisId` and `remoteCapabilities` too. |
 | `GET /api/devices/:id/export.csv` | user | One table of the device's page as CSV: `?table=interfaces`, `neighbors`, `routingPeers`, `links`, `vlans`, or `endpoints`. The file is named for the device and the table. |
 | `GET /api/changes` | user | Change history, newest first. `?networkId=`, `deviceId=` (the device, or the device at a link's far end), `runId=`, `kind=` (one or more kinds, comma-separated), `since=` and `until=` (ISO 8601; since inclusive, until exclusive), `latest=true` (only each network's most recent finished scan). |
 | `GET /api/topology` | user | Several networks in one [topology document](#topology): `?networkIds=1,2,3` (at most 200), with the same `omitStale` and `endpoints`. A device in two of them is listed once, and links between them end on real devices. |
@@ -416,11 +420,11 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `POST /api/devices/:id/clear-host-key` | admin | Forget the pinned SSH host key. |
 | `DELETE /api/devices/:id` | admin | Delete a device. |
 | `GET /api/nerdgram` | admin | NerdGram connections. |
-| `POST /api/nerdgram` | admin | Create a connection. `{name, baseUrl, token?, enabled?, autoSync?, folder?, view?, combined?}`; `combined` is `{name, networkIds}` with two or more networks, or `null`. A combined name whose diagram path is a network's answers `409`. |
+| `POST /api/nerdgram` | admin | Create a connection. `{name, baseUrl, token, enabled?, autoSync?, folder?, view?, combined?}`: `token` is required; `enabled` defaults to on, `autoSync` to off (the form ticks it), `folder` to `NerdPoll`, `view` to `l2`; `folder` cannot contain `..`, and the address's query and `#fragment` are dropped; `combined` is `{name, networkIds}` with two or more networks, or `null`. A combined name whose diagram path is a network's answers `409`. |
 | `PUT /api/nerdgram/:id` | admin | Change a connection, with the same fields. Leaving out `token` keeps it; leaving out `combined` removes the combined diagram. |
 | `DELETE /api/nerdgram/:id` | admin | Delete a connection. |
 | `POST /api/nerdgram/:id/test` | admin | Check the address and token. |
-| `POST /api/nerdgram/:id/sync` | admin | `{networkId?}`. Send now. A network with `omitStale` is sent without its stale devices, and its result says `Left out <n> stale.` |
+| `POST /api/nerdgram/:id/sync` | admin | `{networkId?}`. Send now. Answers `{results, consumer}`: a result per diagram, and the connection with its last sync. A network with `omitStale` is sent without its stale devices, and its result says `Left out <n> stale.` |
 | `GET /api/webhooks` | admin | Webhook endpoints. Each answers with `urlOrigin` (scheme, host, and port) and `hasSecret`, never the address or the secret. |
 | `POST /api/webhooks` | admin | Create an endpoint: `{name, url, format, events, secret?, allowHttp?, enabled?}`. `format` is `json` (the default), `slack`, or `teams`; `events` names one or more of the events in [Webhooks](webhooks.md#events). `url` must be `https://` unless `allowHttp` is true, and holds no user name or password. |
 | `PUT /api/webhooks/:id` | admin | Change an endpoint. An empty `url` or `secret` keeps the stored one; `clearSecret: true` removes the secret. |
@@ -436,13 +440,13 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/feeds/:id/deliveries` | admin | `{items}`: the feed's 50 newest deliveries, each `{id, kind, networkId, networkName, status, attempts, responseCode, error, devices, bytes, gzipped, nextAttemptAt, createdAt, deliveredAt}`. `kind` is `scan`, `manual`, or `test`; `status` is `pending`, `retrying`, `delivered`, `failed`, or `replaced`. |
 | `GET /api/netbox` | admin | [NetBox outputs](integrations.md#netbox). Each answers with `baseUrl` and `hasToken`, never the token, and `allowHttp`, `enabled`, `syncAfterScans`, `allNetworks`, `networkIds`, `deleteRemoved`, `netboxVersion`, and its last sync: `lastSyncAt`, `lastSyncStatus` (`ok`, `partial`, or `failed`), `lastSyncMessage`, `lastSyncCounts`. |
 | `POST /api/netbox` | admin | Create a NetBox connection: `{name, url, token, allowHttp?, enabled?, syncAfterScans?, allNetworks?, networkIds?, deleteRemoved?}`. `url` is NetBox's address, with or without `/api`; it must be `https://` unless `allowHttp` is true, and holds no user name or password. `deleteRemoved` is off unless set. |
-| `PUT /api/netbox/:id` | admin | Change a connection, with the same fields. An empty `token` keeps the stored one. |
+| `PUT /api/netbox/:id` | admin | Change a connection, with the same fields. An empty `url` or `token` keeps the stored one. |
 | `DELETE /api/netbox/:id` | admin | Delete a connection. Nothing in NetBox is changed. |
 | `POST /api/netbox/:id/test` | admin | Read NetBox's version and one device with the token; writes nothing. Answers `{ok, version, message, connection}`. |
 | `POST /api/netbox/:id/dry-run` | admin | What a sync would do, without writing: `{dryRun, status, message, version, counts, lines, moreLines, connection}`. `counts` is `{created, changed, unchanged, conflicts, deleted, left, errors}`; `lines` lists up to 500 objects, each `{action, object, name, detail}`, `action` being `create`, `change`, `conflict`, `delete`, `leave`, or `error`. Works on a connection that is turned off. |
 | `POST /api/netbox/:id/sync` | admin | Sync now, with the same answer as the dry run. `409` for a connection that is turned off. |
 | `GET /api/settings` | user | Scan settings. |
-| `PUT /api/settings` | admin | Change scan settings: `allowUserScans`, `scanHistoryPerNetwork` (5–1000), `maxConcurrentScans` (1–8), `endpointsPerDevice` (100–50000), `endpointRetentionDays` (1–365), `changeRetentionDays` (1–3650), `webhookLogDays` (1–365). |
+| `PUT /api/settings` | admin | Change scan settings: `allowUserScans`, `scanHistoryPerNetwork` (5–1000), `maxConcurrentScans` (1–8), `endpointsPerDevice` (100–50000), `endpointRetentionDays` (1–365), `changeRetentionDays` (1–3650), `webhookLogDays` (1–365), and the [crypto scan limits](crypto.md#limits-and-settings): `cryptoConnectionsPerSecond` (1–500), `cryptoMaxInFlight` (1–128), `cryptoPerHost` (1–8), `cryptoTimeoutMs` (500–15000), and `cryptoExpiryWarningDays` (1–365). A field left out keeps its value. |
 | `GET /api/dashboard` | user | Counts, recent scans, and each output's last result for the dashboard: `consumers` (NerdGram connections) `feeds` (HTTP feeds: id, name, on or off, and the last delivery's time and status, never the address), and `netbox` (NetBox outputs: id, name, on or off, and the last sync's time and status, never the address or token). |
 | `GET /api/audit` | admin | The audit log, newest first. `?search=` filters. |
 | `GET /api/audit/export.csv` | admin | The audit log as a [CSV file](features.md#exports), newest first, at most 100,000 entries. `?search=` filters. |

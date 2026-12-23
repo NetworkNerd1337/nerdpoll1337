@@ -143,7 +143,7 @@ On **Networks**, choose **Add network**, then set **Kind** to **AWS account**.
 - **AWS credential**: the credential to read with.
 - **Regions**: one region per line, such as `us-east-1`. NerdPoll reads them in order.
 - **Include EC2 instances**: also add each instance as a device, linked to its subnet. Off by default: an account can hold far more instances than network resources.
-- **Site**: optional. When it is empty, each device's site is its region.
+- **Site**: optional. When it is empty, each device's site is its region. A resource keeps the site it was given when it was first read: a Site set or changed later reaches only resources read after it, and those whose site is empty.
 
 A network's kind is fixed once it is saved. SNMP, SSH, targets, and crawling do not apply to an AWS network. Schedules work as for any network.
 
@@ -242,7 +242,7 @@ On **Networks**, choose **Add network**, then set **Kind** to **Azure subscripti
 - **Azure credential**: the credential to read with.
 - **Subscriptions**: optional. One subscription ID per line. Leave it empty to read every subscription the credential can read; a subscription added to the principal later is then read at the next scan.
 - **Include virtual machines**: also add each VM as a device, linked to its subnet. Off by default.
-- **Site**: optional. When it is empty, each device's site is its Azure location, such as `eastus`.
+- **Site**: optional. When it is empty, each device's site is its Azure location, such as `eastus`. A resource keeps the site it was given when it was first read: a Site set or changed later reaches only resources read after it, and those whose site is empty.
 
 A network's kind is fixed once it is saved. One network can hold every subscription, so a peering between two of them joins both VNets in one diagram.
 
@@ -374,7 +374,7 @@ On **Networks**, choose **Add network**, then set **Kind** to **GCP projects**.
 - **GCP credential**: the credential to read with.
 - **Projects**: one project ID per line, such as `example-project`. NerdPoll reads them in this order. A project ID is not a project's name or number. NerdPoll cannot list your projects: that would need the Resource Manager API, which it does not use.
 - **Include VM instances**: also add each VM instance as a device, linked to its subnet. Off by default.
-- **Site**: optional. When it is empty, each device's site is its region or zone, such as `us-central1`, or `global` for a VPC network.
+- **Site**: optional. When it is empty, each device's site is its region or zone, such as `us-central1`, or `global` for a VPC network. A resource keeps the site it was given when it was first read: a Site set or changed later reaches only resources read after it, and those whose site is empty.
 
 A network's kind is fixed once it is saved. List a Shared VPC's host project with its service projects in one network, so peerings and attachments between them join in one diagram.
 

@@ -23,14 +23,16 @@ There are two roles. The app calls them **Administrator** and **Viewer**.
 
 | | Administrator | Viewer |
 | --- | --- | --- |
-| Dashboard, devices, device details, CSV export | Yes | Yes |
+| Dashboard, devices, device details, the Map, the crypto inventory, changes, and exports | Yes | Yes |
 | Networks, scans and their logs | Yes | View |
 | Start and cancel scans | Yes | Only if **Settings & outputs** allows it |
 | Credentials | Yes | Names and kinds only, never a secret |
 | MIBs: browse, OID lookup | Yes | Yes |
 | MIBs: import and delete | Yes | No |
 | Add, change, or delete networks, credentials, devices | Yes | No |
-| Settings and outputs: NerdGram connections, HTTP feeds, webhooks | Yes | No |
+| Allow, start, and cancel crypto scans | Yes | No |
+| Settings and outputs: NerdGram connections, HTTP feeds, NetBox, webhooks | Yes | No |
+| API tokens | Yes | No |
 | Users and the audit log | Yes | No |
 | Own profile, password, and two-factor sign-in | Yes | Yes |
 
@@ -75,12 +77,13 @@ Open **Profile** from your name at the bottom of the menu.
 A password must:
 
 - be 12 to 256 characters;
-- not contain the username;
-- use at least 5 different characters.
+- not contain the username (case ignored);
+- use at least 5 different characters;
+- differ from the current one, when you change your own.
 
 Long passphrases are welcome. The same rules apply to `NERDPOLL_ADMIN_PASSWORD`.
 
-After 5 wrong passwords in a row an account is locked for 15 minutes. An administrator can **Unlock** it sooner. Sign-in attempts are also rate-limited per client address (20 a minute) and per username (10 a minute). A failed sign-in never says whether the username exists, the password was wrong, or the account is locked or disabled.
+After 5 wrong passwords in a row an account is locked for 15 minutes. An administrator can **Unlock** it sooner; setting its password does too. Sign-in attempts are also rate-limited per client address (20 a minute) and per username (10 a minute). A failed sign-in never says whether the username exists, the password was wrong, or the account is locked or disabled.
 
 ## Two-factor sign-in
 
@@ -105,7 +108,8 @@ A session ends:
 
 - after 30 minutes without activity;
 - after 12 hours in total;
-- when you sign out, change your password, or have it reset;
+- when you sign out, change your password (your other sessions), or have it reset;
+- when you turn two-factor sign-in on (your other sessions), or an administrator resets it;
 - when an administrator disables your account.
 
 The two times can be changed with `NERDPOLL_SESSION_IDLE_MINUTES` and `NERDPOLL_SESSION_MAX_HOURS`. See [Configuration](configuration.md#environment-variables).
@@ -118,12 +122,12 @@ The session cookie is `HttpOnly` and `SameSite=Strict`, and `Secure` over HTTPS.
 
 **Audit log** (administrators) records, with the user, the time, and the client address:
 
-- sign-ins, failed sign-ins (and why: unknown user, bad password, locked, disabled), failed codes, recovery codes used, and sign-outs;
+- sign-ins, failed sign-ins (and why: unknown user, bad password, locked, disabled), failed codes, recovery codes used, sign-outs, and **Sign out other sessions** (`profile.sessions_revoked`);
 - profile changes, password changes, and two-factor sign-in turned on or off;
 - users created, changed, deleted, unlocked, and passwords and two-factor sign-in reset;
 - credentials created, changed, deleted, and tested;
-- networks, devices, MIBs, settings, NerdGram connections, HTTP feeds, and webhook endpoints changed; NerdGram syncs; and feed and webhook tests and **Send now**;
-- scans started and cancelled, and every [export](features.md#exports) (`device.export`, `interface.export`, `endpoint.export`, `device.table_export`, `network.export`, `scan.export`, `change.export`, `credential.export`, `user.export`, `audit.export`, and `crypto.export` for the CBOM and the crypto CSVs), with how many rows it held;
+- networks, devices (and SSH host keys cleared), MIBs, settings, NerdGram connections, HTTP feeds, NetBox connections, and webhook endpoints changed; crypto scans allowed and stopped on a network (`network.crypto_authorize`, `network.crypto_revoke`); NerdGram and NetBox syncs started by hand (syncs after a scan are in the scan's log, not here); and feed and webhook tests and **Send now**;
+- scans and crypto scans started and cancelled (`crypto.scan_start`, `crypto.scan_cancel`), and every [export](features.md#exports) (`device.export`, `interface.export`, `endpoint.export`, `device.table_export`, `network.export`, `scan.export`, `change.export`, `credential.export`, `user.export`, `audit.export`, and `crypto.export` for the CBOM and the crypto CSVs), with how many rows it held;
 - API tokens created (and wrong codes when creating one) and deleted, and every call a token makes that changes something (`token.use`, with the method, path, and status). What a token does is recorded under `<administrator> via token <prefix>`;
 - built-in admin resets at startup, encryption key rotations (`key.rotate`, with the number of secrets re-encrypted), and backups (`backup.create`, with the file name). The user is blank for these: the commands run outside the web app.
 

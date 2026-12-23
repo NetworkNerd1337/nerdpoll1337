@@ -81,9 +81,9 @@ Open **Networks**, then **Add network**. A network is a set of targets, the cred
 
 | Field | What it does |
 | --- | --- |
-| **Name** | A unique label. NerdGram uses it for the diagram's file name. |
-| **Site** | Copied onto every device found here, unless you set a device's site by hand. Shown in NerdGram. |
-| **Description** | Free text for people. |
+| **Name** | A unique label, up to 80 characters. NerdGram uses it for the diagram's file name. |
+| **Site** | Copied onto a device when it is found here, and onto a device whose site is empty. A device keeps the site it has: changing a network's Site later does not change the devices already found (set theirs on each device's page). Shown in NerdGram. Up to 80 characters. |
+| **Description** | Free text for people, up to 1,000 characters. |
 
 ### Targets and exclusions
 
@@ -105,9 +105,9 @@ core-sw1.example.com
 - An IPv6 block from `/112` to `/128`, written from its network address (`2001:db8:20::/120`). The all-zeros address, the subnet-router anycast address, is skipped for blocks larger than `/127`. Larger IPv6 blocks are too big to sweep: list those devices one by one, or let the [neighbor crawl](#neighbor-crawl) find them.
 - A host name, resolved when the scan runs to every IPv4 and IPv6 address it has, IPv4 first. Each address is tried in turn until one answers. Addresses in the exclusions are skipped.
 
-One network covers at most 65,536 addresses. The form shows how many addresses the targets add up to as you type, and names any line it cannot read.
+One network covers at most 65,536 addresses, and each of Targets, Exclusions, and Crawl scope holds up to 20,000 characters. A network tries up to 20 SNMP and 20 SSH credentials. The form shows how many addresses the targets add up to as you type, and names any line it cannot read.
 
-**Exclusions** take the same forms, plus IPv6 blocks of any size, and are never probed, not even by the [neighbor crawl](#neighbor-crawl).
+**Exclusions** take the same forms, plus IPv4 and IPv6 blocks of any size, written from any address in them (`10.0.0.0/8`, or `192.0.2.7/24` for all of `192.0.2.0/24`), network and broadcast addresses included. They are never probed, not even by the [neighbor crawl](#neighbor-crawl).
 
 ### SNMP
 
@@ -191,7 +191,7 @@ The log says which worked, for example `198.51.100.65: LLDP neighbor wan-sw1.exa
 
 Turn on **Scan on a schedule** and pick **How often**: every 15 minutes, 30 minutes, hour, 4 hours, 12 hours, day, or week.
 
-NerdPoll checks for due networks every 30 seconds. A due network that is already scanning is skipped until its next interval. Scheduled scans show **Schedule** as their trigger. `NERDPOLL_SCHEDULER=off` stops all scheduled scans; on-demand scans still run.
+NerdPoll checks for due networks every 30 seconds. A due network that is already scanning is skipped until its next interval. Scheduled scans show **Schedule** as their trigger. `NERDPOLL_SCHEDULER=off` stops all scheduled scans, and the other work of that check too (see [Environment variables](configuration.md#environment-variables)); on-demand scans still run.
 
 ## 3. Scan
 
@@ -258,7 +258,7 @@ A device that answers neither SNMP nor SSH may be down, or it may be up with SNM
 
 ## Endpoints
 
-**Collect endpoints** on a network's form (off by default) records the hosts on each switch's access ports: which MAC address is on which port, in which VLAN, and the IP addresses the network's ARP tables give it. It answers "where is this laptop plugged in?" from the device search.
+**Collect endpoints** on a network's form (off by default, and only with an SNMP credential ticked, since endpoints are read over SNMP) records the hosts on each switch's access ports: which MAC address is on which port, in which VLAN, and the IP addresses the network's ARP tables give it. It answers "where is this laptop plugged in?" from the device search.
 
 - **The forwarding table**, read over SNMP from every device that answers SNMP in the scan:
   - Q-BRIDGE-MIB `dot1qTpFdbTable`, whose filtering database ID is taken as the VLAN.
@@ -301,8 +301,8 @@ Every scan, of a network of devices or of a cloud account, compares the network 
 
 A device that stops answering stays in the inventory with what was found before, marked `unreachable`. Each network can also age such devices: mark them **stale** after some days, and remove them after more. Both are off for a new network and for networks made before this setting existed. Set them in the network's **Stale devices** section (any kind of network, devices or cloud).
 
-- **Stale after (days)**, 1 to 3,650: a device that has not answered SNMP or SSH (or, for a cloud resource, has not been read) for this many days is marked stale. The scan log says `<name>: stale: not seen in the last <n> days.`, and the change history records it.
-- **Remove after (days)**, 1 to 3,650, and more days than Stale after when both are on: a device that has not answered for this many days is deleted, with its interfaces, neighbors, routing peers, VLANs, and endpoints. The log says `<name>: removed: not seen in the last <n> days.` Its change history keeps its name. A later scan that finds it again adds it as a new device.
+- **Stale after (days)**, 1 to 3,650, set by ticking **Mark a device stale when it stops answering** (30 days to start): a device that has not answered SNMP or SSH (or, for a cloud resource, has not been read) for this many days is marked stale. The scan log says `<name>: stale: not seen in the last <n> days.`, and the change history records it.
+- **Remove after (days)**, 1 to 3,650, and more days than Stale after when both are on, set by ticking **Remove a device when it has not answered for longer** (90 days to start, or one more than Stale after): a device that has not answered for this many days is deleted, with its interfaces, neighbors, routing peers, VLANs, and endpoints. The log says `<name>: removed: not seen in the last <n> days.` Its change history keeps its name. A later scan that finds it again adds it as a new device.
 - **Leave stale devices out of outputs** (needs Stale after): NerdGram diagrams and [HTTP feeds](integrations.md#push-the-topology-after-each-scan) leave out the network's stale devices, their links, and the hybrid links that end on one. A NerdGram sync says `Sent <n> devices. Left out <k> stale.`, and a feed's body counts them in `leftOutStale`. The [topology export](integrations.md#read-the-topology) leaves them out only when a script asks for it with `omitStale=true`. A NerdGram sync skips a network whose every device is stale: `Skipped: every device is stale.` A device that is not stale and still reports a stale one as its CDP or LLDP neighbor keeps that neighbor, drawn as a device NerdPoll does not poll.
 - **When devices age.** Only after a **completed** scan of their network: a failed or cancelled scan marks and removes nothing, so a broken credential or a network outage during a scan does not empty the inventory. Days count from the last time the device answered (the device page's **Last answered**), not from the scan.
 - **Still there.** A device that answers TCP on a management port but neither SNMP nor SSH (`no management access`, see [Reachability](#reachability)) is there: it is never marked stale or removed, and answering TCP again takes the stale mark off.
@@ -433,9 +433,9 @@ A MIB can be deleted only after the MIBs that import it.
 
 ## The inventory
 
-The dashboard shows the first page of discovered devices. **Devices** is the full inventory: search by name, address, vendor, platform, model, or serial; filter by status (or stale), vendor, and network; sort any column; choose the page size; and **Export CSV** for the current filter. See [Devices](features.md#devices).
+The dashboard shows the first page of discovered devices. **Devices** is the full inventory: search by name, address, vendor, platform, model, or serial; filter by status (or stale), vendor, and network; sort any column; choose the page size; and **Export** the current filter: the devices as CSV or JSON, their interfaces, or their endpoints. See [Devices](features.md#devices).
 
-A device's page shows its identity, how it was polled (SNMP, or SSH alone), its neighbors, routing peers, links, and its interfaces. Administrators can set its **Role** and **Site** (a later scan keeps them), forget its SSH host key, or delete it. A deleted device returns if a later scan finds it again. Deleting a network keeps its devices, without a network.
+A device's page shows its identity, how it was polled (SNMP, or SSH alone), its neighbors, routing peers, links, and its interfaces. Administrators can set its **Role** (up to 40 characters) and **Site** (up to 80), forget its SSH host key, or delete it. A later scan keeps a role or site that is set; one cleared to empty is filled again from what the scan finds. A deleted device returns if a later scan finds it again. Deleting a network keeps its devices, without a network, and deletes its scan runs and their logs; its change history stays, without the network's name.
 
 ## See also
 

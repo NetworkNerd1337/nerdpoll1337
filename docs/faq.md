@@ -48,7 +48,7 @@ No. SNMP is read only: GET and walk, never SET. Over SSH it runs only read-only 
 
 ### Does it send data anywhere?
 
-Only to the NerdGram connections, [HTTP feeds](integrations.md#push-the-topology-after-each-scan), and [webhook endpoints](webhooks.md) an administrator adds. There is no telemetry and no update check. See [Security](security.md#discovery).
+Only to the NerdGram connections, [HTTP feeds](integrations.md#push-the-topology-after-each-scan), [NetBox](integrations.md#netbox) connections, and [webhook endpoints](webhooks.md) an administrator adds. There is no telemetry and no update check. See [Security](security.md#discovery).
 
 ### Is it free?
 
@@ -60,7 +60,7 @@ Yes, under the [MIT license](../LICENSE).
 
 Anything that answers SNMP v2c or v3 with a credential you give it: switches, routers, firewalls, wireless controllers, servers, and so on. NerdPoll names the vendor from sysObjectID and recognises common platforms from sysDescr. See [Vendor and platform](discovery.md#vendor-and-platform).
 
-With **SSH discovery** on, it also polls network devices that answer only SSH: Cisco IOS, IOS-XE, IOS-XR, and NX-OS, Arista EOS, Juniper Junos, Huawei VRP, and H3C or HPE Comware. See [SSH discovery](discovery.md#ssh-discovery).
+With **SSH discovery** on, it also polls network devices that answer only SSH: Cisco IOS, IOS-XE, IOS-XR, and NX-OS, Arista EOS, Juniper Junos, Huawei VRP, H3C or HPE Comware, Fortinet FortiOS, Palo Alto PAN-OS, and MikroTik RouterOS. See [SSH discovery](discovery.md#ssh-discovery).
 
 ### Does it ping sweep?
 
@@ -88,7 +88,7 @@ NerdPoll recognises the same device at another address by its serial number, or 
 
 ### What happens to a device that is gone?
 
-It is marked **unreachable** the next time a scan of its network does not get an answer from it. If it answers TCP on port 22, 443, or 830 but neither SNMP nor SSH, it is marked **no management access** instead: it is up, but NerdPoll cannot read it. It stays in the inventory until an administrator deletes it. See [Reachability](discovery.md#reachability).
+It is marked **unreachable** the next time a scan of its network does not get an answer from it. If it answers TCP on port 22, 443, or 830 but neither SNMP nor SSH, it is marked **no management access** instead: it is up, but NerdPoll cannot read it. It stays in the inventory until an administrator deletes it, or, with **Remove after** set on its network, until it has not answered for that many days. See [Reachability](discovery.md#reachability) and [Stale devices](discovery.md#stale-devices).
 
 ### Can I import my vendor's MIBs?
 

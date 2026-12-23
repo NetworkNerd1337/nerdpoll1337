@@ -20,7 +20,7 @@ How to move an install to a newer NerdPoll, and back again if you need to.
 
 1. Read the `## Unreleased` section, or the release you are moving to, in the [changelog](../CHANGELOG.md). Bullets that start with **Upgrade:** need action from you.
 2. Make a backup, and keep the key with it. The [`backup` command](data-and-backups.md#online-backup) makes one and checks it before you stop NerdPoll; an [offline backup](data-and-backups.md#offline-backup) of the whole data folder also works, since you stop NerdPoll for the upgrade anyway. Run `backup` with the version you have now, before you move the checkout; a version from before the command was added needs the offline backup.
-3. Pick a quiet time. Stopping NerdPoll fails any scan that is running, and cancels queued ones; scheduled scans that fall due while it is stopped run at the next scheduler check after it starts.
+3. Pick a quiet time. A scan that is running when NerdPoll stops resumes where it left off when it starts again, and a queued one stays queued; scheduled scans that fall due while it is stopped run at the next scheduler check after it starts. A resumed scan runs on the new version, so a scan between two releases may read some devices with each.
 
 Releases are tagged `vX.Y.Z`. Move a checkout to the new tag, or Docker to the new [published image](install.md#the-published-image); see [Releases](releases.md).
 
