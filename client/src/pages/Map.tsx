@@ -508,6 +508,13 @@ function Icon({ icon }: { icon: MapIcon }) {
           <path d="M-9-10h18M-9-2h18M-9 6h18" />
         </g>
       );
+    case "power":
+      return (
+        <g className="map-icon">
+          <rect x={-15} y={-20} width={30} height={40} rx={3} />
+          <path className="map-bolt" d="M3-13l-9 14h7l-4 12 10-15h-7z" />
+        </g>
+      );
     case "cloud":
       return (
         <g className="map-icon">
@@ -598,6 +605,7 @@ text { font-family: "IBM Plex Sans", "Segoe UI", sans-serif; }
 .map-icon circle, .map-icon rect, .map-icon > path:first-child { fill: #ffffff; stroke: #2f6b4f; stroke-width: 2.5; }
 .map-icon path { fill: none; stroke: #1c2420; stroke-width: 1.6; }
 .map-icon .map-dot { fill: #1c2420; stroke: none; }
+.map-icon .map-bolt { fill: #b7791f; stroke: #1c2420; stroke-width: 1; stroke-linejoin: round; }
 .map-unknown { fill: #1c2420; font-size: 14px; text-anchor: middle; font-weight: 700; }
 .map-reachable .map-icon circle, .map-reachable .map-icon rect, .map-reachable .map-icon > path:first-child { stroke: #6b5316; }
 .map-unreachable .map-icon circle, .map-unreachable .map-icon rect, .map-unreachable .map-icon > path:first-child { stroke: #b43838; }

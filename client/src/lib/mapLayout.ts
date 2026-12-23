@@ -11,7 +11,7 @@
 /** Draw no more devices than this at once: over it, the page asks for one network or a site. */
 export const MAP_LIMIT = 500;
 
-export type MapIcon = "cloud" | "router" | "switch" | "firewall" | "wireless" | "server" | "unknown";
+export type MapIcon = "cloud" | "router" | "switch" | "firewall" | "wireless" | "server" | "power" | "unknown";
 export type MapStatus = "up" | "reachable" | "unreachable" | "neighbor";
 
 export type MapNode = {
@@ -84,6 +84,8 @@ export function iconFor(role: string): MapIcon {
     case "load balancer":
     case "endpoint":
       return "server";
+    case "power":
+      return "power";
     default:
       return "unknown";
   }
@@ -168,7 +170,7 @@ export const LAYERS = ["Cloud and WAN", "Core", "Distribution", "Access", "Endpo
  * Which layer a node goes in, from its role: gateways, and routers in a cloud,
  * at the top; routers and firewalls are the core; a switch linked to the core
  * or above is distribution, any other switch access; servers, load balancers,
- * and endpoints at the bottom. The roles wan, core, distribution, and access
+ * UPSes and PDUs (role power), and endpoints at the bottom. The roles wan, core, distribution, and access
  * name their own layer. null for a role that says nothing: layout()
  * puts such a node one layer under the highest node it links to, and in
  * access when it links to nothing placed.
@@ -191,7 +193,7 @@ function roleLayer(node: MapNode): number | null {
   if (role === "router" || role === "firewall" || role === "core") return 1;
   if (role === "switch" || role === "distribution") return 2;
   if (role === "wireless" || role === "access") return 3;
-  if (node.icon === "server") return 4;
+  if (node.icon === "server" || node.icon === "power") return 4;
   return null;
 }
 

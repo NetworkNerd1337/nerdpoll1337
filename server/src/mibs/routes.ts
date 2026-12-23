@@ -12,7 +12,7 @@ const ImportBody = z
   })
   .strict();
 const IdParam = z.coerce.number().int().positive();
-const TranslateQuery = z.object({ oid: z.string().trim().min(1).max(512).optional(), name: z.string().trim().min(1).max(256).optional() });
+const TranslateQuery = z.object({ oid: z.string().trim().min(1).max(512).optional(), name: z.string().trim().min(1).max(256).optional() }).strict();
 
 export function mibRoutes(ctx: AppContext): Router {
   const router = Router();

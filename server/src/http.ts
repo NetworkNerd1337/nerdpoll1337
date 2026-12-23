@@ -57,10 +57,12 @@ export function httpFail(code: ErrorCode, message: string, details?: unknown): n
 export function parseWith<T>(schema: ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);
   if (result.success) return result.data;
-  const fields = result.error.issues.map((issue) => ({
-    field: issue.path.join(".") || "(body)",
-    message: issue.message,
-  }));
+  const fields = result.error.issues.map((issue) =>
+    // An unknown field (a typo such as networkid) is named, so the caller sees which one was refused.
+    issue.code === "unrecognized_keys"
+      ? { field: [...issue.path, issue.keys[0]].join("."), message: `Unknown field. Check its spelling: fields are case-sensitive.` }
+      : { field: issue.path.join(".") || "(body)", message: issue.message },
+  );
   const first = fields[0];
   throw new HttpError("invalid", first ? `${first.field}: ${first.message}` : "Invalid request.", { fields });
 }

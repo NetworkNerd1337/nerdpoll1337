@@ -4,6 +4,7 @@ import { Brand } from "../components/Brand";
 import { Banner, Field } from "../components/ui";
 import { errorText, post } from "../lib/api";
 import { useSession } from "../lib/session";
+import { codeStepEnded, keepSignInNotice, recoveryWarning } from "../lib/signIn";
 import type { User } from "../lib/types";
 
 const FEATURES = [
@@ -44,7 +45,6 @@ export function LandingPage() {
   const [step, setStep] = useState<"password" | "mfa">("password");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const codeRef = useRef<HTMLInputElement>(null);
 
   // The second step asks for one thing: put the cursor there.
@@ -77,12 +77,13 @@ export function LandingPage() {
     setError("");
     try {
       const res = await post<{ user: User; recoveryCodesLeft: number }>("/auth/mfa", { code });
-      if (res.recoveryCodesLeft <= 3) setNotice(`You have ${res.recoveryCodesLeft} recovery codes left.`);
+      // Signing in opens another page at once: the warning goes with it (Layout shows it).
+      keepSignInNotice(recoveryWarning(res.recoveryCodesLeft));
       setUser(res.user);
     } catch (failure) {
       setError(errorText(failure));
       setCode("");
-      if (failure instanceof Error && /expired|again/i.test(failure.message)) setStep("password");
+      if (codeStepEnded(failure)) setStep("password");
       // Clicking Verify moved focus to the button; a wrong code goes back to the box.
       else codeRef.current?.focus();
     } finally {
@@ -127,7 +128,6 @@ export function LandingPage() {
               : "Enter the six-digit code from your authenticator app, or one of your recovery codes."}
           </p>
           <Banner>{error}</Banner>
-          <Banner kind="warn">{notice}</Banner>
           {step === "password" ? (
             <form onSubmit={submitPassword}>
               <Field label="Username">

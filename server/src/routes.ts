@@ -35,10 +35,13 @@ import type { NetworkInput, NetworkRow } from "./networks/store.js";
 import { SettingsSchema } from "./settings/store.js";
 
 const IdParam = z.coerce.number().int().positive();
-const PageQuery = z.object({
-  page: z.coerce.number().int().min(1).max(100000).default(1),
-  pageSize: z.coerce.number().int().min(5).max(200).default(25),
-});
+/** Strict, as every query is: a mistyped filter (networkid for networkId) is refused, not ignored. Routes that extend it stay strict. */
+const PageQuery = z
+  .object({
+    page: z.coerce.number().int().min(1).max(100000).default(1),
+    pageSize: z.coerce.number().int().min(5).max(200).default(25),
+  })
+  .strict();
 
 // --- networks --------------------------------------------------------------
 

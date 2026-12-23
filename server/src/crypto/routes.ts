@@ -6,6 +6,7 @@ import type { AppContext } from "../context.js";
 import { httpFail, parseWith, route } from "../http.js";
 import { buildCbom } from "./cbom.js";
 import { certificatesCsv, endpointsCsv, findingsCsv } from "./csv.js";
+import { EXPORT_MAX } from "../exports.js";
 import { cryptoFindings, FINDING_RULES, SEVERITIES } from "./findings.js";
 import { knownCrypto } from "./known.js";
 
@@ -196,6 +197,7 @@ export function cryptoRoutes(ctx: AppContext): Router {
         networks = ids.map((id) => devices.find((network) => network.id === id) ?? httpFail("not_found", `Network ${id} not found, or it is not a network of devices.`));
       }
       const cbom = buildCbom(ctx.crypto, networks, { version: ctx.config.version });
+      ctx.audit.record(req, "crypto.export", networks.length === 1 ? String(networks[0]!.id) : "", `CBOM, ${networks.length} network${networks.length === 1 ? "" : "s"}`);
       const name = networks.length === 1 ? networks[0]!.name.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 60) : "networks";
       res.setHeader("Content-Type", "application/vnd.cyclonedx+json; version=1.6");
       res.setHeader("Content-Disposition", `attachment; filename="nerdpoll-cbom-${name}.cdx.json"`);
@@ -207,7 +209,8 @@ export function cryptoRoutes(ctx: AppContext): Router {
     "/endpoints.csv",
     route((req, res) => {
       const filter = parseWith(EndpointCsvQuery, req.query);
-      const { items } = ctx.crypto.endpoints({ ...filter, expiresBefore: instant(filter.expiresBefore), expiresAfter: instant(filter.expiresAfter) }, 0, 1_000_000);
+      const { items } = ctx.crypto.endpoints({ ...filter, expiresBefore: instant(filter.expiresBefore), expiresAfter: instant(filter.expiresAfter) }, 0, EXPORT_MAX);
+      ctx.audit.record(req, "crypto.export", "", `endpoints, ${items.length} rows`);
       sendCsv(res, "nerdpoll-crypto-endpoints.csv", endpointsCsv(items));
     }),
   );
@@ -216,7 +219,8 @@ export function cryptoRoutes(ctx: AppContext): Router {
     "/certificates.csv",
     route((req, res) => {
       const filter = parseWith(CertificateCsvQuery, req.query);
-      const { items } = ctx.crypto.certificates({ ...filter, expiresBefore: instant(filter.expiresBefore), expiresAfter: instant(filter.expiresAfter) }, 0, 1_000_000);
+      const { items } = ctx.crypto.certificates({ ...filter, expiresBefore: instant(filter.expiresBefore), expiresAfter: instant(filter.expiresAfter) }, 0, EXPORT_MAX);
+      ctx.audit.record(req, "crypto.export", "", `certificates, ${items.length} rows`);
       sendCsv(res, "nerdpoll-crypto-certificates.csv", certificatesCsv(items, Date.now()));
     }),
   );
@@ -225,7 +229,8 @@ export function cryptoRoutes(ctx: AppContext): Router {
     "/findings.csv",
     route((req, res) => {
       const filter = parseWith(FindingCsvQuery, req.query);
-      const { items } = cryptoFindings(ctx.db, ctx.crypto, filter as Parameters<typeof cryptoFindings>[2], { expiringDays: ctx.settings.get().cryptoExpiryWarningDays });
+      const items = cryptoFindings(ctx.db, ctx.crypto, filter as Parameters<typeof cryptoFindings>[2], { expiringDays: ctx.settings.get().cryptoExpiryWarningDays }).items.slice(0, EXPORT_MAX);
+      ctx.audit.record(req, "crypto.export", "", `findings, ${items.length} rows`);
       sendCsv(res, "nerdpoll-crypto-findings.csv", findingsCsv(items));
     }),
   );

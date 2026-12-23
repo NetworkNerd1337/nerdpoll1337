@@ -409,10 +409,13 @@ export class DeviceStore {
              sys_object_name = ?, sys_location = ?, sys_contact = ?, uptime_seconds = ?, vendor = ?, platform = ?, os_version = ?,
              model = ?, serial = ?, snmp_credential_id = ?, snmp_version = ?, ssh_credential_id = COALESCE(?, ssh_credential_id),
              last_seen_at = ?, last_polled_at = ?, last_scan_run_id = ?, polled_via = ?, status = 'up', tcp_answer = '', stale_since = NULL,
-             role = CASE WHEN role = '' THEN ? ELSE role END, site = CASE WHEN site = '' THEN ? ELSE site END,
+             role = CASE WHEN role = '' OR (? = 'power' AND role IN ('router', 'switch')) THEN ? ELSE role END,
+             site = CASE WHEN site = '' THEN ? ELSE site END,
              ssh_host_key = CASE WHEN ? <> '' THEN ? ELSE ssh_host_key END
            WHERE id = ?`,
-          [...values, context.identity.role, context.site, context.sshHostKey, context.sshHostKey, id] as never[],
+          // A UPS or PDU that an earlier version called a router or switch from its sysServices (#115) becomes power;
+          // any other role already stored, a hand-set one included, stays.
+          [...values, context.identity.role, context.identity.role, context.site, context.sshHostKey, context.sshHostKey, id] as never[],
         );
       } else {
         id = this.db.run(

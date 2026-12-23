@@ -108,13 +108,22 @@ export function parseKey(value: string): Buffer {
   throw new Error("NERDPOLL_SECRET_KEY must be 32 bytes, written as 64 hex characters or base64.");
 }
 
+/** A key, with an error that names where the bad one came from: the variable, or the file. */
+function keyFrom(value: string, from: string): Buffer {
+  try {
+    return parseKey(value);
+  } catch {
+    throw new Error(`${from} must be 32 bytes, written as 64 hex characters or base64. Make one with: openssl rand -hex 32`);
+  }
+}
+
 /**
  * Load the master key: NERDPOLL_SECRET_KEY when set, otherwise `<data>/secret.key`,
  * created with mode 0600 on first start. The key never leaves this process
  * and is never logged.
  */
 export function loadMasterKey(dataDir: string, fromEnv: string | undefined): Buffer {
-  if (fromEnv) return parseKey(fromEnv);
+  if (fromEnv) return keyFrom(fromEnv, "NERDPOLL_SECRET_KEY");
   if (existsSync(join(dataDir, NEW_KEY_FILE))) {
     throw new Error("A key rotation was interrupted: secret.key.new is in the data folder. Run the rotate-key command again to finish it, then start NerdPoll.");
   }
@@ -125,7 +134,7 @@ export function loadMasterKey(dataDir: string, fromEnv: string | undefined): Buf
     } catch {
       // A read-only mount keeps its own mode.
     }
-    return parseKey(readFileSync(file, "utf8"));
+    return keyFrom(readFileSync(file, "utf8"), `${KEY_FILE} in the data folder`);
   }
   const key = randomBytes(32);
   writeFileSync(file, `${key.toString("hex")}\n`, { mode: 0o600, flag: "wx" });

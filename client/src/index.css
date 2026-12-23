@@ -1643,6 +1643,14 @@ svg.map text {
   stroke: none;
 }
 
+/* The bolt in a UPS or PDU: filled, so it reads at the map's smallest zoom. */
+.map-icon .map-bolt {
+  fill: var(--warn);
+  stroke: var(--ink);
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+
 .map-unknown {
   fill: var(--ink);
   font-size: 14px;
@@ -3086,4 +3094,18 @@ svg.map text {
 /* Which network a row of the crypto inventory comes from, when it shows every network (#101). */
 .crypto-row-network {
   margin-top: 0.15rem;
+}
+
+/* The warning kept from sign-in (few recovery codes left), above the first page. */
+.sign-in-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.sign-in-notice a {
+  color: inherit;
+  font-weight: 600;
 }
