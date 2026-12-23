@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from "react";
 import { del, errorText, get, post, put } from "../lib/api";
 import { dateTime } from "../lib/format";
+import { usePaged } from "../lib/paging";
 import type { Webhook, WebhookDelivery, WebhookEventName, WebhookFormat } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
-import { Banner, ConfirmButton, Empty, Field, Modal, StatusPill, When } from "./ui";
+import { Banner, ConfirmButton, Empty, Field, Modal, Pager, StatusPill, When } from "./ui";
 
 /** Every event, in the order the server lists them, with what it means. */
 export const WEBHOOK_EVENT_LABEL: Record<WebhookEventName, string> = {
@@ -29,6 +30,7 @@ const FORMAT_LABEL: Record<WebhookFormat, string> = { json: "JSON (NerdPoll)", s
 
 export function WebhooksCard() {
   const { data, error, reload } = useLoad(() => get<{ items: Webhook[] }>("/webhooks"), []);
+  const paged = usePaged(data?.items);
   const [editing, setEditing] = useState<Webhook | "new" | null>(null);
   const [viewing, setViewing] = useState<Webhook | null>(null);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
@@ -92,7 +94,7 @@ export function WebhooksCard() {
               </tr>
             </thead>
             <tbody>
-              {data.items.map((webhook) => (
+              {paged.shown.map((webhook) => (
                 <tr key={webhook.id}>
                   <td>
                     <strong>{webhook.name}</strong>
@@ -135,6 +137,7 @@ export function WebhooksCard() {
           </table>
         </div>
       )}
+      <Pager state={paged.state} total={paged.total} label="Webhook pages" />
       {editing ? (
         <WebhookForm
           webhook={editing === "new" ? null : editing}
@@ -276,6 +279,7 @@ function WebhookForm({ webhook, onClose, onSaved }: { webhook: Webhook | null; o
 
 function DeliveriesDialog({ webhook, onClose }: { webhook: Webhook; onClose: () => void }) {
   const { data, error } = useLoad(() => get<{ items: WebhookDelivery[] }>(`/webhooks/${webhook.id}/deliveries`), [webhook.id]);
+  const paged = usePaged(data?.items);
   return (
     <Modal title={`Deliveries to ${webhook.name}`} onClose={onClose} wide>
       <p className="muted small">The newest 50. A delivery that fails with a server error or no answer is tried again after 1, 5, 30, and 120 minutes.</p>
@@ -296,7 +300,7 @@ function DeliveriesDialog({ webhook, onClose }: { webhook: Webhook; onClose: () 
               </tr>
             </thead>
             <tbody>
-              {data.items.map((delivery) => (
+              {paged.shown.map((delivery) => (
                 <tr key={delivery.id}>
                   <td className="small nowrap">{dateTime(delivery.createdAt)}</td>
                   <td className="small">{delivery.summary}</td>
@@ -314,6 +318,7 @@ function DeliveriesDialog({ webhook, onClose }: { webhook: Webhook; onClose: () 
           </table>
         </div>
       )}
+      <Pager state={paged.state} total={paged.total} label="Delivery pages" />
       <div className="form-actions">
         <button type="button" className="btn" onClick={onClose}>
           Close

@@ -1,8 +1,8 @@
-import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { CHANGE_GROUPS, ChangeTable } from "../components/ChangeTable";
 import { Banner, Empty, PageHead, Pager } from "../components/ui";
 import { get, query } from "../lib/api";
+import { useKeepPage, usePageState } from "../lib/paging";
 import type { ChangeList, Network } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
@@ -37,21 +37,23 @@ export function ChangesPage() {
   const group = params.get("kind") ?? "";
   const deviceId = params.get("deviceId") ?? "";
   const runId = params.get("runId") ?? "";
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
+  const paging = usePageState("");
+  const { page, pageSize } = paging;
 
+  // A new filter starts again at page 1.
   const choose = (key: string, value: string) => {
-    const next = new URLSearchParams(params);
+    const next = new URLSearchParams(window.location.search);
     if (value) next.set(key, value);
     else next.delete(key);
+    next.delete("page");
     setParams(next, { replace: true });
-    setPage(1);
   };
 
   const { data, error } = useLoad(
     () => get<ChangeList>(`/changes${query({ ...filters(range, networkId, group, deviceId, runId), page, pageSize })}`),
     [range, networkId, group, deviceId, runId, page, pageSize],
   );
+  useKeepPage(paging, data?.total);
   const networks = useLoad(() => get<{ items: Network[] }>("/networks"), []);
   const device = useLoad(() => (deviceId ? get<{ device: { name: string } }>(`/devices/${deviceId}`) : Promise.resolve(undefined)), [deviceId]);
   const empty = RANGES.find((item) => item.id === range)!.empty;
@@ -121,17 +123,7 @@ export function ChangesPage() {
         {data && data.items.length === 0 ? <Empty>{empty}</Empty> : null}
         {data && data.items.length > 0 ? <ChangeTable items={data.items} showDevice={true} /> : null}
         {data ? (
-          <Pager
-            page={data.page}
-            pages={Math.ceil(data.total / pageSize)}
-            total={data.total}
-            pageSize={pageSize}
-            onPage={setPage}
-            onPageSize={(size) => {
-              setPageSize(size);
-              setPage(1);
-            }}
-          />
+          <Pager state={paging} total={data.total} label="Change pages" />
         ) : null}
       </section>
     </>

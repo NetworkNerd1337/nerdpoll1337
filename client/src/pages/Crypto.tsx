@@ -7,6 +7,7 @@ import { errorText, get, post, query } from "../lib/api";
 import { expiryText, expiryTone, keyText, keyTone, pillClass, place, sanText, signatureText, signatureTone, tierTitle, v1Text, v1Tone, ALL_VERSIONS, DTLS_VERSIONS, versionLabel } from "../lib/crypto";
 import { dateTime } from "../lib/format";
 import { useSession } from "../lib/session";
+import { useKeepPage, usePaged, usePageState } from "../lib/paging";
 import type { CryptoCertificate, CryptoEndpoint, CryptoScan, CryptoScanChange, CryptoSummary, KnownCrypto, Network, Paged } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
@@ -118,11 +119,13 @@ export function CryptoPage() {
     if (!("page" in changes)) next.delete("page");
     setParams(next, { replace: true });
   };
-  /** Open a tab with exactly these filters (a stat card). */
+  /** Open a tab with exactly these filters (a stat card). The network and the page size stay: they are not filters. */
   const show = (target: Tab, filters: Record<string, string> = {}) => {
     const next = new URLSearchParams();
-    const network = current().get("networkId");
-    if (network) next.set("networkId", network);
+    for (const key of ["networkId", "size"]) {
+      const value = current().get(key);
+      if (value) next.set(key, value);
+    }
     next.set("tab", target);
     for (const [key, value] of Object.entries(filters)) next.set(key, value);
     setParams(next, { replace: true });
@@ -387,8 +390,8 @@ function StatTile({
 type PanelProps = { params: URLSearchParams; update: (changes: Record<string, string | undefined>) => void };
 
 function EndpointsPanel({ params, update }: PanelProps) {
-  const page = Number(params.get("page") ?? 1) || 1;
-  const pageSize = Number(params.get("size") ?? 25) || 25;
+  const paging = usePageState("");
+  const { page, pageSize } = paging;
   const filters = {
     networkId: params.get("networkId") ?? "",
     tlsVersion: params.get("tlsVersion") ?? "",
@@ -426,6 +429,7 @@ function EndpointsPanel({ params, update }: PanelProps) {
     q: filters.q,
   };
   const { data, error } = useLoad(() => get<Paged<CryptoEndpoint>>(`/crypto/endpoints${query(search)}`), [page, pageSize, ...Object.values(filters)], 10000);
+  useKeepPage(paging, data?.total);
   const filtered = Object.entries(filters).some(([key, value]) => key !== "networkId" && value);
   return (
     <>
@@ -588,14 +592,7 @@ function EndpointsPanel({ params, update }: PanelProps) {
         </div>
       )}
       {data && data.total > 0 ? (
-        <Pager
-          page={data.page}
-          pages={Math.ceil(data.total / pageSize)}
-          total={data.total}
-          pageSize={pageSize}
-          onPage={(next) => update({ page: String(next) })}
-          onPageSize={(size) => update({ size: String(size) })}
-        />
+        <Pager state={paging} total={data.total} label="Endpoint pages" />
       ) : null}
       {open !== null ? <EndpointDetail endpointId={open} onClose={() => setOpen(null)} /> : null}
     </>
@@ -623,8 +620,8 @@ function EndpointWhere({ endpoint, allNetworks }: { endpoint: CryptoEndpoint; al
 
 /** SSH servers a crypto scan read (#89): software, key exchange, legacy algorithms, and host keys. */
 function SshPanel({ params, update }: PanelProps) {
-  const page = Number(params.get("page") ?? 1) || 1;
-  const pageSize = Number(params.get("size") ?? 25) || 25;
+  const paging = usePageState("");
+  const { page, pageSize } = paging;
   const filters = {
     networkId: params.get("networkId") ?? "",
     postQuantum: params.get("postQuantum") ?? "",
@@ -638,6 +635,7 @@ function SshPanel({ params, update }: PanelProps) {
   const [open, setOpen] = useState<number | null>(null);
   const search = { page, pageSize, ...filters };
   const { data, error } = useLoad(() => get<Paged<CryptoEndpoint>>(`/crypto/ssh${query(search)}`), [page, pageSize, ...Object.values(filters)], 10000);
+  useKeepPage(paging, data?.total);
   const filtered = Object.entries(filters).some(([key, value]) => key !== "networkId" && value);
   return (
     <>
@@ -736,14 +734,7 @@ function SshPanel({ params, update }: PanelProps) {
         </div>
       )}
       {data && data.total > 0 ? (
-        <Pager
-          page={data.page}
-          pages={Math.ceil(data.total / pageSize)}
-          total={data.total}
-          pageSize={pageSize}
-          onPage={(next) => update({ page: String(next) })}
-          onPageSize={(size) => update({ size: String(size) })}
-        />
+        <Pager state={paging} total={data.total} label="SSH server pages" />
       ) : null}
       {open !== null ? <EndpointDetail endpointId={open} onClose={() => setOpen(null)} /> : null}
     </>
@@ -755,8 +746,8 @@ function SshPanel({ params, update }: PanelProps) {
  * transform it takes, and what IKEv1 still gets from it.
  */
 function IkePanel({ params, update }: PanelProps) {
-  const page = Number(params.get("page") ?? 1) || 1;
-  const pageSize = Number(params.get("size") ?? 25) || 25;
+  const paging = usePageState("");
+  const { page, pageSize } = paging;
   const filters = {
     networkId: params.get("networkId") ?? "",
     ikeVersion: params.get("ikeVersion") ?? "",
@@ -768,6 +759,7 @@ function IkePanel({ params, update }: PanelProps) {
   const [open, setOpen] = useState<number | null>(null);
   const search = { page, pageSize, ike: "true", ...filters };
   const { data, error } = useLoad(() => get<Paged<CryptoEndpoint>>(`/crypto/endpoints${query(search)}`), [page, pageSize, ...Object.values(filters)], 10000);
+  useKeepPage(paging, data?.total);
   const filtered = Object.entries(filters).some(([key, value]) => key !== "networkId" && value);
   return (
     <>
@@ -876,14 +868,7 @@ function IkePanel({ params, update }: PanelProps) {
         </div>
       )}
       {data && data.total > 0 ? (
-        <Pager
-          page={data.page}
-          pages={Math.ceil(data.total / pageSize)}
-          total={data.total}
-          pageSize={pageSize}
-          onPage={(next) => update({ page: String(next) })}
-          onPageSize={(size) => update({ size: String(size) })}
-        />
+        <Pager state={paging} total={data.total} label="IKE endpoint pages" />
       ) : null}
       {open !== null ? <EndpointDetail endpointId={open} onClose={() => setOpen(null)} /> : null}
     </>
@@ -901,6 +886,7 @@ const KNOWN_KINDS: { value: KnownCrypto["kind"]; label: string }[] = [
 function KnownPanel({ params, update }: PanelProps) {
   const filters = { networkId: params.get("networkId") ?? "", deviceId: params.get("deviceId") ?? "", kind: params.get("kind") ?? "" };
   const { data, error } = useLoad(() => get<{ items: KnownCrypto[]; total: number }>(`/crypto/known${query(filters)}`), Object.values(filters), 15000);
+  const paged = usePaged(data?.items, "");
   return (
     <>
       <div className="toolbar filters">
@@ -938,7 +924,7 @@ function KnownPanel({ params, update }: PanelProps) {
               </tr>
             </thead>
             <tbody>
-              {data.items.map((item, index) => (
+              {paged.shown.map((item, index) => (
                 <tr key={`${item.kind}-${item.device.id}-${item.subject}-${index}`}>
                   <td>
                     <Link to={`/devices/${item.device.id}`}>{item.device.name}</Link>
@@ -958,13 +944,14 @@ function KnownPanel({ params, update }: PanelProps) {
           </table>
         </div>
       )}
+      <Pager state={paged.state} total={paged.total} label="Pages of what discovery knows" />
     </>
   );
 }
 
 function CertificatesPanel({ params, update }: PanelProps) {
-  const page = Number(params.get("page") ?? 1) || 1;
-  const pageSize = Number(params.get("size") ?? 25) || 25;
+  const paging = usePageState("");
+  const { page, pageSize } = paging;
   const filters = {
     networkId: params.get("networkId") ?? "",
     keyType: params.get("keyType") ?? "",
@@ -985,6 +972,7 @@ function CertificatesPanel({ params, update }: PanelProps) {
   const [open, setOpen] = useState<number | null>(null);
   const [endpoint, setEndpoint] = useState<number | null>(null);
   const { data, error } = useLoad(() => get<Paged<CryptoCertificate>>(`/crypto/certificates${query(search)}`), [page, pageSize, ...Object.values(filters)], 10000);
+  useKeepPage(paging, data?.total);
   const filtered = Object.entries(filters).some(([key, value]) => key !== "networkId" && value);
   return (
     <>
@@ -1091,14 +1079,7 @@ function CertificatesPanel({ params, update }: PanelProps) {
         </div>
       )}
       {data && data.total > 0 ? (
-        <Pager
-          page={data.page}
-          pages={Math.ceil(data.total / pageSize)}
-          total={data.total}
-          pageSize={pageSize}
-          onPage={(next) => update({ page: String(next) })}
-          onPageSize={(size) => update({ size: String(size) })}
-        />
+        <Pager state={paging} total={data.total} label="Certificate pages" />
       ) : null}
       {open !== null && endpoint === null ? <CertificateDetail certificateId={open} onClose={() => setOpen(null)} onEndpoint={setEndpoint} /> : null}
       {endpoint !== null ? <EndpointDetail endpointId={endpoint} onClose={() => setEndpoint(null)} /> : null}
@@ -1123,11 +1104,13 @@ function ScanProgress({ scan }: { scan: CryptoScan }) {
 
 function ScansPanel({ params, update, onChanged }: PanelProps & { onChanged: () => void }) {
   const { isAdmin } = useSession();
-  const page = Number(params.get("page") ?? 1) || 1;
+  const paging = usePageState("");
+  const { page, pageSize } = paging;
   const networkId = params.get("networkId") ?? "";
   const open = Number(params.get("scan") ?? 0) || null;
   const [actionError, setActionError] = useState("");
-  const { data, error, reload } = useLoad(() => get<Paged<CryptoScan>>(`/crypto/scans${query({ page, pageSize: 25, networkId })}`), [page, networkId], 3000);
+  const { data, error, reload } = useLoad(() => get<Paged<CryptoScan>>(`/crypto/scans${query({ page, pageSize, networkId })}`), [page, pageSize, networkId], 3000);
+  useKeepPage(paging, data?.total);
   const cancel = async (scan: CryptoScan) => {
     setActionError("");
     try {
@@ -1219,7 +1202,7 @@ function ScansPanel({ params, update, onChanged }: PanelProps & { onChanged: () 
           </table>
         </div>
       )}
-      {data && data.total > 25 ? <Pager page={data.page} pages={Math.ceil(data.total / 25)} total={data.total} pageSize={25} onPage={(next) => update({ page: String(next) })} /> : null}
+      {data ? <Pager state={paging} total={data.total} label="Crypto scan pages" /> : null}
       {open ? <ScanLog scanId={open} onClose={() => update({ scan: undefined, page: String(page) })} /> : null}
     </>
   );

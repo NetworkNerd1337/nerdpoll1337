@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
-import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, When } from "../components/ui";
+import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, Pager, When } from "../components/ui";
 import { del, errorText, get, post } from "../lib/api";
 import { useSession } from "../lib/session";
+import { usePaged } from "../lib/paging";
 import type { ApiToken, ApiTokenRole } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
@@ -16,6 +17,7 @@ const LIFETIMES = [30, 90, 180, 365] as const;
 export function TokensPage() {
   const { user } = useSession();
   const { data, error, reload } = useLoad(() => get<{ items: ApiToken[] }>("/tokens"), []);
+  const paged = usePaged(data?.items, "");
   const [creating, setCreating] = useState(false);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
@@ -62,7 +64,7 @@ export function TokensPage() {
                 </tr>
               </thead>
               <tbody>
-                {data.items.map((token) => (
+                {paged.shown.map((token) => (
                   <tr key={token.id}>
                     <td>
                       <strong>{token.name}</strong>
@@ -99,6 +101,7 @@ export function TokensPage() {
             </table>
           </div>
         )}
+        <Pager state={paged.state} total={paged.total} label="API token pages" />
       </section>
       {creating ? (
         <CreateTokenDialog

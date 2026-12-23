@@ -73,7 +73,7 @@ test("R3 the server refuses administrator routes to a viewer, and scan routes un
   // With the switch on, the viewer can start and cancel a scan, and the page offers both.
   const admin = await browser.newContext({ storageState: ".auth/admin.json" });
   expect((await api(admin.request).put("/settings", { allowUserScans: true })).status).toBe(200);
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   const row = page.locator("tbody tr", { hasText: "HQ devices" });
   await expect(row.getByRole("button", { name: "Edit" })).toHaveCount(0);
   await row.getByRole("button", { name: "Scan now" }).click();

@@ -35,7 +35,7 @@ async function scanned(client: Api, times: number): Promise<{ networkId: number;
 test("Y1 the network form sets Stale after and Remove after, warns before removal, and refuses a removal timer that is not longer", async ({ page }) => {
   const client = api(page.request);
   await ensureNetwork(client, "Ageing", { targets: TARGETS, snmpTimeoutMs: 500, snmpCredentialIds: [await ensureV2c(client)] });
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   await page.locator("tr", { hasText: "Ageing" }).getByRole("button", { name: "Edit" }).click();
   const modal = page.locator(".modal");
   const stale = modal.getByLabel("Mark a device stale when it stops answering");

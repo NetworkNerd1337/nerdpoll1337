@@ -6,7 +6,7 @@ export function DevicesPage() {
     <>
       <PageHead title="Devices" lead="Every device NerdPoll has discovered. Select one for interfaces and neighbors." />
       <section className="card">
-        <DeviceTable showExport />
+        <DeviceTable pageKey="" showExport />
       </section>
     </>
   );

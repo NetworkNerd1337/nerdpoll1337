@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from "react";
 import { del, errorText, get, post, put } from "../lib/api";
 import { dateTime } from "../lib/format";
+import { usePaged } from "../lib/paging";
 import type { Feed, FeedDelivery, Network } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
-import { Banner, ConfirmButton, Empty, Field, Modal, StatusPill, When } from "./ui";
+import { Banner, ConfirmButton, Empty, Field, Modal, Pager, StatusPill, When } from "./ui";
 
 /** 1234 → 1.2 KB. */
 function size(bytes: number): string {
@@ -24,6 +25,7 @@ const KIND_LABEL: Record<FeedDelivery["kind"], string> = { scan: "After a scan",
 /** HTTP feeds (#73): post each network's topology to any app after a scan. */
 export function FeedsCard() {
   const { data, error, reload } = useLoad(() => get<{ items: Feed[] }>("/feeds"), []);
+  const paged = usePaged(data?.items);
   const networks = useLoad(() => get<{ items: Network[] }>("/networks"), []);
   const [editing, setEditing] = useState<Feed | "new" | null>(null);
   const [viewing, setViewing] = useState<Feed | null>(null);
@@ -89,7 +91,7 @@ export function FeedsCard() {
               </tr>
             </thead>
             <tbody>
-              {data.items.map((feed) => (
+              {paged.shown.map((feed) => (
                 <tr key={feed.id}>
                   <td>
                     <strong>{feed.name}</strong>
@@ -138,6 +140,7 @@ export function FeedsCard() {
           </table>
         </div>
       )}
+      <Pager state={paged.state} total={paged.total} label="Feed pages" />
       {editing ? (
         <FeedForm
           feed={editing === "new" ? null : editing}
@@ -292,6 +295,7 @@ function FeedForm({ feed, networks, onClose, onSaved }: { feed: Feed | null; net
 
 function DeliveriesDialog({ feed, onClose }: { feed: Feed; onClose: () => void }) {
   const { data, error } = useLoad(() => get<{ items: FeedDelivery[] }>(`/feeds/${feed.id}/deliveries`), [feed.id]);
+  const paged = usePaged(data?.items);
   return (
     <Modal title={`Deliveries to ${feed.name}`} onClose={onClose} wide>
       <p className="muted small">
@@ -314,7 +318,7 @@ function DeliveriesDialog({ feed, onClose }: { feed: Feed; onClose: () => void }
               </tr>
             </thead>
             <tbody>
-              {data.items.map((delivery) => (
+              {paged.shown.map((delivery) => (
                 <tr key={delivery.id}>
                   <td className="small nowrap">{dateTime(delivery.createdAt)}</td>
                   <td className="small">
@@ -342,6 +346,7 @@ function DeliveriesDialog({ feed, onClose }: { feed: Feed; onClose: () => void }
           </table>
         </div>
       )}
+      <Pager state={paged.state} total={paged.total} label="Delivery pages" />
       <div className="form-actions">
         <button type="button" className="btn" onClick={onClose}>
           Close

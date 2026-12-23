@@ -38,7 +38,7 @@ function networkRow(page: Page) {
 }
 
 test("K46 the network form's UDP option adds IKE and DTLS to its crypto scans, counts their datagrams, and says gateways log them", async ({ page }) => {
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   await networkRow(page).getByRole("button", { name: "Edit" }).click();
   const dialog = page.getByRole("dialog", { name: "Edit VPN edge" });
   const crypto = dialog.locator("fieldset", { has: page.locator("legend", { hasText: "Crypto inventory" }) });
@@ -70,7 +70,7 @@ test("K46 the network form's UDP option adds IKE and DTLS to its crypto scans, c
 });
 
 test("K47 a crypto scan with UDP lists each VPN gateway's IKE versions, chosen proposal, and every transform it takes, and DTLS beside TLS", async ({ page }) => {
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   await networkRow(page).getByRole("button", { name: "Crypto scan" }).click();
   const start = page.getByRole("dialog", { name: "Crypto scan of VPN edge" });
   await start.getByRole("radio", { name: /Every target address/ }).check();
@@ -150,7 +150,8 @@ test("K47 a crypto scan with UDP lists each VPN gateway's IKE versions, chosen p
 });
 
 test("K48 the findings name IKEv1, DES, 3DES, MD5, SHA-1, and weak groups on VPN gateways, and DTLS 1.0; the Overview counts IKE and DTLS", async ({ page }) => {
-  await page.goto(`/crypto?networkId=${networkId}`);
+  // 50 findings a page: the test reads them all on one page.
+  await page.goto(`/crypto?networkId=${networkId}&size=50`);
   const udp = page.getByRole("group", { name: /VPN and DTLS/ });
   await expect(udp.locator(".crypto-stat")).toHaveCount(4);
   await expect(udp).toContainText("4IKE endpoints");

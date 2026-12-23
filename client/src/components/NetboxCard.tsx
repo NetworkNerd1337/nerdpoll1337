@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { del, errorText, get, post, put } from "../lib/api";
+import { usePaged } from "../lib/paging";
 import type { NetboxAction, NetboxConnection, NetboxReport, Network } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
-import { Banner, ConfirmButton, Empty, Field, Modal, StatusPill, When } from "./ui";
+import { Banner, ConfirmButton, Empty, Field, Modal, Pager, StatusPill, When } from "./ui";
 
 /** Which networks a connection syncs, by name. */
 function networkNames(connection: NetboxConnection, networks: Network[]): string {
@@ -32,6 +33,7 @@ const ACTION_CLASS: Record<NetboxAction, string> = {
 /** NetBox outputs (#75): create and update devices, interfaces, addresses, cables, and VLANs in NetBox. */
 export function NetboxCard() {
   const { data, error, reload } = useLoad(() => get<{ items: NetboxConnection[] }>("/netbox"), []);
+  const paged = usePaged(data?.items);
   const networks = useLoad(() => get<{ items: Network[] }>("/networks"), []);
   const [editing, setEditing] = useState<NetboxConnection | "new" | null>(null);
   const [report, setReport] = useState<{ name: string; report: NetboxReport } | null>(null);
@@ -111,7 +113,7 @@ export function NetboxCard() {
               </tr>
             </thead>
             <tbody>
-              {data.items.map((connection) => (
+              {paged.shown.map((connection) => (
                 <tr key={connection.id}>
                   <td>
                     <strong>{connection.name}</strong>
@@ -160,6 +162,7 @@ export function NetboxCard() {
           </table>
         </div>
       )}
+      <Pager state={paged.state} total={paged.total} label="NetBox connection pages" />
       {editing ? (
         <NetboxForm
           connection={editing === "new" ? null : editing}
@@ -318,6 +321,7 @@ function NetboxForm({
 
 function ReportDialog({ name, report, onClose }: { name: string; report: NetboxReport; onClose: () => void }) {
   const { counts } = report;
+  const lines = usePaged(report.lines);
   const tally: [string, number][] = [
     [report.dryRun ? "Would create" : "Created", counts.created],
     [report.dryRun ? "Would change" : "Changed", counts.changed],
@@ -353,7 +357,7 @@ function ReportDialog({ name, report, onClose }: { name: string; report: NetboxR
               </tr>
             </thead>
             <tbody>
-              {report.lines.map((line, index) => (
+              {lines.shown.map((line, index) => (
                 <tr key={index}>
                   <td className="small nowrap">
                     <span className={`pill ${ACTION_CLASS[line.action]}`}>{ACTION_LABEL[line.action]}</span>
@@ -367,6 +371,7 @@ function ReportDialog({ name, report, onClose }: { name: string; report: NetboxR
           </table>
         </div>
       )}
+      <Pager state={lines.state} total={lines.total} label="Report pages" />
       {report.moreLines > 0 ? <p className="muted small">And {report.moreLines} more, not listed.</p> : null}
       <div className="form-actions">
         <button type="button" className="btn" onClick={onClose}>

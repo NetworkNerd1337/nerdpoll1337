@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { dateTime, relativeTime } from "../lib/format";
+import { PAGE_SIZES, pageCount, pageNumbers, type PageState } from "../lib/paging";
 import type { ScanStatus } from "../lib/types";
 
 export function Banner({ kind = "error", children }: { kind?: "error" | "ok" | "warn" | "info"; children: ReactNode }) {
@@ -157,59 +158,72 @@ export function StatusPill({ status }: { status: ScanStatus | "up" | "reachable"
   );
 }
 
-export function Pager({
-  page,
-  pages,
-  total,
-  pageSize,
-  onPage,
-  onPageSize,
-  sizes = [10, 25, 50, 100],
-}: {
-  page: number;
-  pages: number;
-  total: number;
-  pageSize: number;
-  onPage: (page: number) => void;
-  onPageSize?: (size: number) => void;
-  sizes?: number[];
-}) {
-  const first = total === 0 ? 0 : (page - 1) * pageSize + 1;
-  const last = Math.min(total, page * pageSize);
+/**
+ * The one pagination control (#103): the rows shown and the total, Previous, the page numbers (on a phone, `Page 2
+ * of 5`), Next, and Per page from 10 to 100. Hidden while every row fits on one page of the smallest size.
+ */
+export function Pager({ state, total, label = "Pages" }: { state: PageState; total: number; label?: string }) {
+  if (total <= PAGE_SIZES[0]!) return null;
+  const pages = pageCount(total, state.pageSize);
+  const page = Math.min(state.page, pages);
+  const first = (page - 1) * state.pageSize + 1;
+  const last = Math.min(total, page * state.pageSize);
   return (
-    <nav className="pager" aria-label="Pages">
-      <span className="muted">
-        {first}–{last} of {total}
-      </span>
-      <div className="toolbar">
-        {onPageSize ? (
-          <label className="row small">
-            <span className="muted">Per page</span>
-            <select className="input" value={pageSize} onChange={(event) => onPageSize(Number(event.target.value))}>
-              {sizes.map((size) => (
-                <option key={size} value={size}>
-                  {size}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
-        <button type="button" className="btn btn-small" disabled={page <= 1} onClick={() => onPage(1)} aria-label="First page">
-          «
-        </button>
-        <button type="button" className="btn btn-small" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+    <nav className="pager" aria-label={label}>
+      <p className="pager-count">
+        <strong>
+          {first.toLocaleString()}–{last.toLocaleString()}
+        </strong>{" "}
+        of <strong>{total.toLocaleString()}</strong>
+      </p>
+      <div className="pager-pages">
+        <button type="button" className="pager-step" disabled={page <= 1} onClick={() => state.setPage(page - 1)}>
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M10 3.5 5.5 8l4.5 4.5" />
+          </svg>
           Previous
         </button>
-        <span className="small">
-          Page {Math.min(page, Math.max(pages, 1))} of {Math.max(pages, 1)}
+        <ul className="pager-numbers">
+          {pageNumbers(page, pages).map((number, index) =>
+            number === "gap" ? (
+              <li key={`gap-${index}`} className="pager-gap" aria-hidden="true">
+                …
+              </li>
+            ) : (
+              <li key={number}>
+                <button
+                  type="button"
+                  className="pager-number"
+                  aria-current={number === page ? "page" : undefined}
+                  aria-label={`Page ${number}`}
+                  onClick={() => state.setPage(number)}
+                >
+                  {number}
+                </button>
+              </li>
+            ),
+          )}
+        </ul>
+        <span className="pager-where">
+          Page {page} of {pages}
         </span>
-        <button type="button" className="btn btn-small" disabled={page >= pages} onClick={() => onPage(page + 1)}>
+        <button type="button" className="pager-step" disabled={page >= pages} onClick={() => state.setPage(page + 1)}>
           Next
-        </button>
-        <button type="button" className="btn btn-small" disabled={page >= pages} onClick={() => onPage(pages)} aria-label="Last page">
-          »
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M6 3.5 10.5 8 6 12.5" />
+          </svg>
         </button>
       </div>
+      <label className="pager-size">
+        <span>Per page</span>
+        <select className="input" value={state.pageSize} onChange={(event) => state.setPageSize(Number(event.target.value))}>
+          {PAGE_SIZES.map((size) => (
+            <option key={size} value={size}>
+              {size}
+            </option>
+          ))}
+        </select>
+      </label>
     </nav>
   );
 }

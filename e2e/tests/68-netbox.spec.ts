@@ -109,6 +109,9 @@ test("K24 Dry run lists what a sync would create and writes nothing; Sync now wr
   await expect(report.locator(".modal-head")).toContainText("Dry run: Lab NetBox");
   await expect(report.locator(".banner").first()).toHaveText(/^Would create \d+, change 0, and leave 0 as they are\.$/);
   await expect(report).toContainText("Nothing was written to NetBox.");
+  // The report pages like every list; 100 a page shows every line.
+  await expect(report.getByRole("navigation", { name: "Report pages" }).locator(".pager-count")).toHaveText(/^1–10 of \d+$/);
+  await report.getByRole("navigation", { name: "Report pages" }).getByLabel("Per page").selectOption("100");
   const lines = await report.locator("tbody tr").evaluateAll((rows) => rows.map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent?.trim() ?? "")));
   expect(lines.filter(([action, object]) => action === "Create" && object === "device").map((line) => line[2]).sort()).toEqual([...devices.keys()].sort());
   expect(lines).toContainEqual(["Create", "tag", "NerdPoll", "Marks every object NerdPoll creates."]);

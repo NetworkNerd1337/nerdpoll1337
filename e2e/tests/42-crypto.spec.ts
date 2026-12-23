@@ -63,7 +63,7 @@ function networkRow(page: Page, name: string) {
 }
 
 async function editNetwork(page: Page, name: string) {
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   await networkRow(page, name).getByRole("button", { name: "Edit" }).click();
   return page.getByRole("dialog", { name: `Edit ${name}` });
 }
@@ -74,7 +74,7 @@ test("K28 an administrator allows crypto scans of a network after confirming the
   const network = ((await client.get("/networks")).body.items as { id: number; cryptoAllowed: boolean }[]).find((item) => item.id === networkId)!;
   if (network.cryptoAllowed) expect((await client.put(`/networks/${networkId}`, { ...networkBody(network), cryptoAllowed: false })).status).toBe(200);
 
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   const row = networkRow(page, "HQ devices");
   await expect(row.getByRole("button", { name: "Crypto scan" })).toHaveCount(0);
 
@@ -171,7 +171,7 @@ test("K29 Settings sets the crypto scan limits; Crypto scan shows what it will s
   await expect(scanning.locator(".banner-ok")).toHaveText("Saved settings.");
   expect((await api(page.request).get("/settings")).body.settings).toMatchObject({ cryptoConnectionsPerSecond: 500, cryptoMaxInFlight: 64, cryptoPerHost: 4, cryptoTimeoutMs: 2000 });
 
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   await networkRow(page, "HQ devices").getByRole("button", { name: "Crypto scan" }).click();
   const dialog = page.getByRole("dialog", { name: "Crypto scan of HQ devices" });
   await expect(dialog.getByRole("radio", { name: /Discovered devices/ })).toBeChecked();
@@ -228,6 +228,10 @@ test("K30 the overview counts what the scan found, each card opens what it count
   await expect(page.locator(".crypto-last-scan")).toContainText("HQ devices");
 
   const rows = page.locator("main .crypto-table tbody tr");
+  const pager = page.getByRole("navigation", { name: "Endpoint pages" });
+  await expect(pager.locator(".pager-count")).toHaveText("1–10 of 20");
+  await expect(rows).toHaveCount(10);
+  await pager.getByLabel("Per page").selectOption("20");
   await expect(rows).toHaveCount(20);
   // Long TLS 1.2 suite names wrap: the table fits its card on a laptop screen and a narrower window.
   for (const width of [1280, 1100]) {
@@ -536,7 +540,8 @@ test("K35 an SSH server's details list every algorithm, mark post-quantum and le
 });
 
 test("K36 From discovery lists the SNMP, pinned SSH keys, and VPN crypto NerdPoll already knows, rated, with no secret", async ({ page }) => {
-  await page.goto("/crypto?tab=known");
+  // 100 a page: every row on one page, so the check for secrets below reads them all.
+  await page.goto("/crypto?tab=known&size=100");
   await expect(page.getByRole("tab", { name: "From discovery" })).toHaveAttribute("aria-selected", "true");
   const rows = page.locator("main .crypto-table tbody tr");
   await expect(rows.first()).toBeVisible();
@@ -671,6 +676,11 @@ test("K39 Findings lists what is past its time, most severe first, with its rule
   const severity = page.getByRole("group", { name: "Severity" });
   await expect(severity.getByRole("button")).toHaveText(["All 30", "Critical 2", "High 19", "Medium 7", "Low 2"]);
   const rows = page.locator("main .findings-table tbody tr.finding-row");
+  // 10 a page to start; 30 a page shows them all, and a severity or rule keeps that size.
+  const pager = page.getByRole("navigation", { name: "Finding pages" });
+  await expect(pager.locator(".pager-count")).toHaveText("1–10 of 30");
+  await expect(rows).toHaveCount(10);
+  await pager.getByLabel("Per page").selectOption("30");
   await expect(rows).toHaveCount(30);
   await expect(rows.first()).toContainText("Critical");
   await expect(rows.first()).toContainText("SSL 3.0 offered");
@@ -858,7 +868,7 @@ test("K33 an administrator cancels a crypto scan and keeps what it found; revoki
   const veraRow = vera.page.locator("main tbody tr", { hasText: `Crypto scan ${scanId}` });
   await expect(veraRow).toContainText("running");
   await expect(veraRow.getByRole("button", { name: "Cancel scan" })).toHaveCount(0);
-  await vera.page.goto("/networks");
+  await vera.page.goto("/networks?size=100");
   await expect(networkRow(vera.page, "HQ devices").locator(".crypto-allowed-pill")).toBeVisible();
   await expect(vera.page.getByRole("button", { name: "Crypto scan" })).toHaveCount(0);
   expect((await vera.client.post(`/networks/${networkId}/crypto-scan`, {})).status).toBe(403);

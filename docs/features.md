@@ -12,6 +12,7 @@ A tour of every screen in NerdPoll, what it shows, and who can use it.
   - [Small screens](#small-screens)
   - [Questions before an action](#questions-before-an-action)
   - [Times](#times)
+  - [Long lists](#long-lists)
 - [Dashboard](#dashboard)
 - [Devices](#devices)
   - [Search, filters, and sorting](#search-filters-and-sorting)
@@ -88,6 +89,16 @@ An action that deletes something or cannot be undone, such as **Delete**, **Rese
 
 A list says how long ago something happened, such as `3 min ago` or `in 2 h`, and shows the exact time when you point at it. Anything older than a week shows its date. A detail field, such as **First seen** on a device, shows the exact time first and how long ago after it. The **Audit log** and a webhook's or feed's **Deliveries** are records, so they show exact times.
 
+### Long lists
+
+Every list that can grow past one screen pages the same way, 10 rows at a time to start: devices, scans, changes, the audit log, every tab of **Crypto inventory**, networks, credentials, MIBs and vendors, users, API tokens, your sessions, webhooks, feeds, NetBox and NerdGram connections and their deliveries, and each table on a device's page. Under the list:
+
+- `11–20 of 87` says which rows are on screen, out of how many.
+- **Previous** and **Next** move a page; the numbers between them go straight to a page, with the current one marked. Past seven pages, the numbers keep the first, the last, and those around the current page, with `…` between.
+- **Per page** shows 10 to 100 rows, in steps of 10. A new size starts again at page 1.
+
+A list that fits on one page shows none of this. A new search or filter starts again at page 1, and a page that no longer exists, after rows are deleted or a filter narrows the list, falls back to the last one. On a page of its own, the address keeps the page and its size (`?page=3&size=20`), so a reload, a bookmark, or a link you share opens the same rows. On a phone the page numbers give way to `Page 3 of 9`.
+
 ## Dashboard
 
 The dashboard greets you by first name and answers "what has NerdPoll found, and what is it doing now". It refreshes every 10 seconds.
@@ -117,7 +128,8 @@ The table refreshes every 15 seconds, so a running scan fills it as you watch.
 - **Search** matches name, IP address, vendor, platform, model, serial number, location, and site, and an [endpoint's](discovery.md#endpoints) MAC address (in any common form) or IP address: it lists the switch the host is plugged into.
 - **Any status** (**Up**, **No management access**, **Unreachable**, or **Stale**), **Any vendor**, and **Any network** narrow the list.
 - Select a column heading to sort by it. Select it again to reverse. **Last seen** sorts newest first. IP addresses sort numerically.
-- The pager at the bottom moves between pages and sets the page size.
+- The pager under the table moves between pages and sets how many rows a page shows (see [Long lists](#long-lists)).
+- The address keeps the search, the filters, the page, and its size, so a link such as `/devices?search=core1&status=up` opens the list that way.
 
 ### Export CSV
 

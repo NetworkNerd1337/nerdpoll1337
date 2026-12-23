@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState, type FormEvent } from "react";
-import { Banner, ConfirmButton, Empty, PageHead, StatusPill } from "../components/ui";
+import { Banner, ConfirmButton, Empty, PageHead, Pager, StatusPill } from "../components/ui";
 import { del, errorText, get, post, query } from "../lib/api";
 import { relativeTime } from "../lib/format";
 import { useSession } from "../lib/session";
+import { usePaged } from "../lib/paging";
 import type { Mib } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
@@ -79,6 +80,8 @@ export function MibsPage() {
     const filter = vendorFilter.trim().toLowerCase();
     return (vendors.data?.items ?? []).filter((item) => !filter || item.vendor.toLowerCase().includes(filter) || String(item.enterprise).includes(filter));
   }, [vendors.data, vendorFilter]);
+  const mibPages = usePaged(data?.items, "");
+  const vendorPages = usePaged(vendors.data ? shownVendors : undefined, "vendors", [vendorFilter]);
 
   return (
     <>
@@ -149,7 +152,7 @@ export function MibsPage() {
                 </tr>
               </thead>
               <tbody>
-                {(data?.items ?? []).map((mib) => (
+                {mibPages.shown.map((mib) => (
                   <tr key={mib.id}>
                     <td>
                       <strong>{mib.moduleName}</strong>
@@ -176,6 +179,7 @@ export function MibsPage() {
             </table>
           </div>
         )}
+        <Pager state={mibPages.state} total={mibPages.total} label="MIB pages" />
       </section>
 
       <section className="card">
@@ -203,7 +207,7 @@ export function MibsPage() {
               </tr>
             </thead>
             <tbody>
-              {shownVendors.map((item) => (
+              {vendorPages.shown.map((item) => (
                 <tr key={item.enterprise}>
                   <td>{item.vendor}</td>
                   <td>{item.enterprise}</td>
@@ -215,6 +219,7 @@ export function MibsPage() {
           {!vendors.data && !vendors.error ? <Empty>Loading vendors…</Empty> : null}
           {vendors.data && shownVendors.length === 0 ? <Empty>No vendor matches this filter.</Empty> : null}
         </div>
+        <Pager state={vendorPages.state} total={vendorPages.total} label="Vendor pages" />
       </section>
     </>
   );

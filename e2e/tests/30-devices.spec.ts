@@ -67,7 +67,7 @@ test("D3 the device table searches, filters, sorts by each column, and pages", a
   await page.getByLabel("Search devices").fill("no-such-device");
   await expect(page.locator(".empty")).toHaveText("No devices match these filters.");
   await page.getByLabel("Search devices").fill("");
-  await expect(rows).toHaveCount(Math.min(total, 25));
+  await expect(rows).toHaveCount(Math.min(total, 10));
 
   await page.getByLabel("Status").selectOption("up");
   await expect(rows.first()).toBeVisible();
@@ -85,7 +85,7 @@ test("D3 the device table searches, filters, sorts by each column, and pages", a
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText("edge1.example.com");
   await page.getByLabel("Network").selectOption("");
-  await expect(rows).toHaveCount(Math.min(total, 25));
+  await expect(rows).toHaveCount(Math.min(total, 10));
 
   // Every column sorts, ascending then descending.
   const headers = ["Device", "Management IP", "Status", "Vendor", "Platform", "Model", "Network", "Last seen"];
@@ -100,17 +100,30 @@ test("D3 the device table searches, filters, sorts by each column, and pages", a
   const key = (ip: string) => ip.split(".").map((part) => part.padStart(3, "0")).join(".");
   await ipHeader.getByRole("button").click();
   await expect(ipHeader).toHaveAttribute("aria-sort", "ascending");
-  await expect.poll(async () => (await ips.allInnerTexts()).map(key)).toEqual((await ips.allInnerTexts()).map(key).sort());
+  // The page shows the lowest addresses, in order: the first is the lowest of every device.
+  const lowest = ((await api(page.request).get("/devices?pageSize=200")).body.items as { managementIp: string }[]).map((item) => key(item.managementIp)).sort()[0];
+  await expect.poll(async () => (await ips.allInnerTexts()).map(key)).toEqual(expect.arrayContaining([lowest]));
+  await expect.poll(async () => {
+    const shown = (await ips.allInnerTexts()).map(key);
+    return shown[0] === lowest && shown.join() === [...shown].sort().join();
+  }).toBe(true);
   await ipHeader.getByRole("button").click();
   await expect(ipHeader).toHaveAttribute("aria-sort", "descending");
   await expect(ips.first()).toHaveText("203.0.113.10");
 
-  await page.locator(".pager select").selectOption("10");
+  // 10 a page to start; Next; then 20 a page, back on page 1.
+  const pager = page.getByRole("navigation", { name: "Device pages" });
+  await expect(pager.getByLabel("Per page")).toHaveValue("10");
   await expect(rows).toHaveCount(10);
-  await expect(page.locator(".pager")).toContainText(`Page 1 of ${Math.ceil(total / 10)}`);
-  await page.locator(".pager").getByRole("button", { name: "Next" }).click();
-  await expect(page.locator(".pager")).toContainText(`Page 2 of ${Math.ceil(total / 10)}`);
+  await expect(pager.locator(".pager-count")).toHaveText(`1–10 of ${total}`);
+  await expect(pager).toContainText(`Page 1 of ${Math.ceil(total / 10)}`);
+  await pager.getByRole("button", { name: "Next" }).click();
+  await expect(pager).toContainText(`Page 2 of ${Math.ceil(total / 10)}`);
+  await expect(pager.getByRole("button", { name: "Page 2", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(rows).toHaveCount(Math.min(10, total - 10));
+  await pager.getByLabel("Per page").selectOption("20");
+  await expect(rows).toHaveCount(Math.min(20, total));
+  await expect(pager.locator(".pager-count")).toHaveText(`1–${Math.min(20, total)} of ${total}`);
 });
 
 test("D4 Export CSV downloads the filtered list", async ({ page }) => {

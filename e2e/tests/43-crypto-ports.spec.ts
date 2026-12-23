@@ -38,7 +38,7 @@ function networkRow(page: Page, name: string) {
 }
 
 async function editApps(page: Page) {
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   await networkRow(page, "App servers").getByRole("button", { name: "Edit" }).click();
   const dialog = page.getByRole("dialog", { name: "Edit App servers" });
   return { dialog, crypto: dialog.locator("fieldset", { has: page.locator("legend", { hasText: "Crypto inventory" }) }) };
@@ -57,7 +57,7 @@ async function finished(client: Api, scanId: number) {
 
 /** Crypto scan on App servers, of every target address; returns the log dialog once the scan is done. */
 async function cryptoScan(page: Page, ports: string, portCount: string) {
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   await networkRow(page, "App servers").getByRole("button", { name: "Crypto scan" }).click();
   const dialog = page.getByRole("dialog", { name: "Crypto scan of App servers" });
   await dialog.getByRole("radio", { name: /Every target address/ }).check();

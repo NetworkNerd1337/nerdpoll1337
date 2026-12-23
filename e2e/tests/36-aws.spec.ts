@@ -67,7 +67,7 @@ test("A1 Add AWS saves an access key with a label on every field, shows only the
 });
 
 test("A2 an AWS network asks for an AWS credential and regions instead of targets, refuses a bad region name, and its kind is fixed once saved", async ({ page }) => {
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   await page.getByRole("button", { name: "Add network" }).click();
   const modal = page.locator(".modal");
   await modal.getByLabel("Name", { exact: true }).fill("AWS prod");
@@ -96,7 +96,7 @@ test("A2 an AWS network asks for an AWS credential and regions instead of target
 });
 
 test("A3 an AWS scan reads each region, logs the region it could not read, and counts regions and resources", async ({ page }) => {
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   await page.locator("tr", { hasText: "AWS prod" }).getByRole("button", { name: "Scan now" }).click();
   await page.waitForURL(/\/scans\/\d+$/);
   runId = Number(page.url().split("/").pop());
@@ -151,14 +151,14 @@ test("A4 a VPC's page shows its Cloud card with routes, its subnets with their V
 
 test("A5 Include EC2 instances adds the account's instances at the next scan, and turning it off removes them", async ({ page }) => {
   const client = api(page.request);
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   const row = page.locator("tr", { hasText: "AWS prod" });
   const modal = page.locator(".modal");
   const rescan = async () => {
     await row.getByRole("button", { name: "Scan now" }).click();
     await page.waitForURL(/\/scans\/\d+$/);
     await expect(page.locator("pre")).toContainText("Done:", { timeout: 30_000 });
-    await page.goto("/networks");
+    await page.goto("/networks?size=100");
   };
   const names = async () => {
     const networkId = (await client.get("/networks")).body.items.find((item: { name: string }) => item.name === "AWS prod").id;

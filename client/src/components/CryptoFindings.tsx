@@ -1,6 +1,7 @@
 import { Fragment, useState } from "react";
 import { Link } from "react-router-dom";
 import { get, query } from "../lib/api";
+import { useKeepPage, usePageState } from "../lib/paging";
 import type { CryptoFindings, CryptoSummary, FindingCounts, FindingSeverity, KeyTypeCount } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 import { CsvLink, EndpointDetail, withoutPaging } from "./CryptoBits";
@@ -144,8 +145,8 @@ type PanelProps = { params: URLSearchParams; update: (changes: Record<string, st
 
 /** Every finding in scope, most severe first, with why it matters and what to do. */
 export function FindingsPanel({ params, update, show }: PanelProps) {
-  const page = Number(params.get("page") ?? 1) || 1;
-  const pageSize = Number(params.get("size") ?? 50) || 50;
+  const paging = usePageState("");
+  const { page, pageSize } = paging;
   const filters = {
     networkId: params.get("networkId") ?? "",
     deviceId: params.get("deviceId") ?? "",
@@ -158,6 +159,7 @@ export function FindingsPanel({ params, update, show }: PanelProps) {
   const [endpoint, setEndpoint] = useState<number | null>(null);
   const search = { page, pageSize, ...filters };
   const { data, error } = useLoad(() => get<CryptoFindings>(`/crypto/findings${query(search)}`), [page, pageSize, ...Object.values(filters)], 15000);
+  useKeepPage(paging, data?.total);
   const rules = data?.rules ?? [];
   const filtered = Boolean(filters.severity || filters.rule || filters.q || filters.deviceId);
   const toggle = (key: string) =>
@@ -307,15 +309,7 @@ export function FindingsPanel({ params, update, show }: PanelProps) {
         </div>
       )}
       {data && data.total > 0 ? (
-        <Pager
-          page={data.page}
-          pages={Math.ceil(data.total / pageSize)}
-          total={data.total}
-          pageSize={pageSize}
-          sizes={[25, 50, 100, 200]}
-          onPage={(next) => update({ page: String(next) })}
-          onPageSize={(size) => update({ size: String(size) })}
-        />
+        <Pager state={paging} total={data.total} label="Finding pages" />
       ) : null}
       {endpoint !== null ? <EndpointDetail endpointId={endpoint} onClose={() => setEndpoint(null)} /> : null}
     </>

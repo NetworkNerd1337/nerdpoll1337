@@ -6,7 +6,7 @@ let hqRun = 0;
 
 test("N1 Add network and Edit save a network; bad target lines are listed before saving", async ({ page }) => {
   await ensureV2c(api(page.request));
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   await page.getByRole("button", { name: "Add network" }).click();
   const modal = page.locator(".modal");
   await modal.getByLabel("Name", { exact: true }).fill("HQ");
@@ -25,7 +25,7 @@ test("N1 Add network and Edit save a network; bad target lines are listed before
 });
 
 test("N2 the network form keeps what you typed through background refreshes, and Tab stays inside it", async ({ page }) => {
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   await page.locator("tr", { hasText: "HQ" }).getByRole("button", { name: "Edit" }).click();
   const modal = page.locator(".modal");
   await expect(modal.getByLabel("Name", { exact: true })).toBeFocused();
@@ -44,11 +44,11 @@ test("N2 the network form keeps what you typed through background refreshes, and
 });
 
 test("N3 Scan now opens the new scan; on a network already scanning it opens that scan", async ({ page }) => {
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   await page.locator("tr", { hasText: "HQ" }).getByRole("button", { name: "Scan now" }).click();
   await page.waitForURL(/\/scans\/\d+$/);
   hqRun = Number(page.url().split("/").pop());
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   await page.locator("tr", { hasText: "HQ" }).getByRole("button", { name: "Scan now" }).click();
   await page.waitForURL(`**/scans/${hqRun}`);
   const runs = (await api(page.request).get("/scans")).body.items as { id: number }[];
@@ -96,9 +96,14 @@ test("C1 Scans lists runs newest first, filters by network, and pages", async ({
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toContainText("cancelled");
   await expect(rows.nth(1)).toContainText("completed");
-  await expect(page.locator(".pager select")).toHaveValue(/\d+/);
-  const options = await page.locator(".pager select option").allInnerTexts();
-  expect(options).toEqual(["10", "25", "50", "100"]);
+  // Two runs fit on one page, so no pager shows; E10 and E11 page a long list of runs.
+  await expect(page.locator(".pager")).toHaveCount(0);
+  const asked = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/scans");
+  await page.goto("/scans?size=20&page=2");
+  const query = new URL((await asked).url()).searchParams;
+  expect([query.get("page"), query.get("pageSize")]).toEqual(["2", "20"]);
+  await page.goto("/scans");
+  await expect(rows).toHaveCount(2);
   const client = api(page.request);
   await ensureNetwork(client, "Never scanned", { targets: "192.0.2.240", snmpCredentialIds: [await ensureV2c(client)] });
   await page.reload();
@@ -136,7 +141,7 @@ test("C7 no page or answer shows a community, passphrase, or password", async ({
 
 test("N4 Delete on a network asks first and keeps its devices without a network", async ({ page }) => {
   const asked: string[] = [];
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   await page.locator("tr", { hasText: "Branch" }).getByRole("button", { name: "Delete" }).click();
   asked.push(await answerYes(page));
   await expect(page.locator(".banner-ok")).toHaveText("Deleted Branch. Its devices stay in the inventory.");

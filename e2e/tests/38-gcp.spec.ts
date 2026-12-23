@@ -80,7 +80,7 @@ test("Q1 Add GCP takes a pasted service account key with a label on every field,
 });
 
 test("Q2 a GCP network asks for a GCP credential and project IDs instead of targets, refuses one that is not a project ID, and keeps its kind", async ({ page }) => {
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   await page.getByRole("button", { name: "Add network" }).click();
   const modal = page.locator(".modal");
   await modal.getByLabel("Name", { exact: true }).fill("GCP lab");
@@ -115,7 +115,7 @@ test("Q2 a GCP network asks for a GCP credential and project IDs instead of targ
 });
 
 test("Q3 a GCP scan signs in as the service account, reads each project, logs the one it could not read, and counts projects and resources", async ({ page }) => {
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   await page.locator("tr", { hasText: "GCP lab" }).getByRole("button", { name: "Scan now" }).click();
   await page.waitForURL(/\/scans\/\d+$/);
   const runId = Number(page.url().split("/").pop());
@@ -185,14 +185,14 @@ test("Q4 a Cloud Router's page shows its project, region, and BGP AS, its BGP se
 
 test("Q5 Include VM instances adds the project's VMs at the next scan, and turning it off removes them", async ({ page }) => {
   const client = api(page.request);
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   const row = page.locator("tr", { hasText: "GCP lab" });
   const modal = page.locator(".modal");
   const rescan = async () => {
     await row.getByRole("button", { name: "Scan now" }).click();
     await page.waitForURL(/\/scans\/\d+$/);
     await expect(page.locator("pre")).toContainText("Done:", { timeout: 30_000 });
-    await page.goto("/networks");
+    await page.goto("/networks?size=100");
   };
   const names = async () => {
     const networkId = (await client.get("/networks")).body.items.find((item: { name: string }) => item.name === "GCP lab").id;
