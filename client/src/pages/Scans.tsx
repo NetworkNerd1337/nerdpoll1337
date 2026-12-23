@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ChangeTable } from "../components/ChangeTable";
-import { Banner, ConfirmButton, Empty, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
+import { Banner, ExportLink, ConfirmButton, Empty, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
 import { errorText, get, post, query } from "../lib/api";
 import { useSession } from "../lib/session";
 import { useKeepPage, usePageState } from "../lib/paging";
@@ -88,6 +88,7 @@ export function ScansPage() {
               </option>
             ))}
           </select>
+          <ExportLink href={`/api/scans/export.csv${query({ networkId })}`} title="Every scan the filter matches, not only this page" end />
         </div>
         {!data && !error ? <Empty>Loading scans…</Empty> : null}
         {data && data.items.length === 0 ? (

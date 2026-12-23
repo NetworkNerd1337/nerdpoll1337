@@ -339,6 +339,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/profile/sessions` | user | Your sessions. |
 | `POST /api/profile/sessions/revoke-others` | user | Signs out your other sessions. |
 | `GET /api/users` | admin | All users. |
+| `GET /api/users/export.csv` | admin | Users as a [CSV file](features.md#exports): name, contact, role, and state. No password, MFA secret, or recovery code. |
 | `GET /api/users/:id` | admin | One user. |
 | `POST /api/users` | admin | Create a user. |
 | `PUT /api/users/:id` | admin | Change a user's profile, role, or disabled state. |
@@ -350,6 +351,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `POST /api/tokens` | admin | `{name, role, expiresInDays?, code}`. `role` is `viewer`, `scan`, or `admin`; `expiresInDays` is 1 to 365 (90 by default); `code` is a current six-digit code from your authenticator app. Answers `201` with `{token, secret}`: `secret` is the token, shown this once. Needs two-factor sign-in turned on; names are unique; at most 100 tokens. |
 | `DELETE /api/tokens/:id` | admin | Delete an API token. It stops working at once. |
 | `GET /api/credentials` | user | Credential sets. Viewers get name, kind, and description only. |
+| `GET /api/credentials/export.csv` | admin | Credential sets as a [CSV file](features.md#exports): name, kind, an SNMPv3 or SSH user name and SNMPv3 protocols, whether a secret is set (`secretSet`), and the networks that use each. Never a secret, a cloud key, account, or tenant. |
 | `GET /api/credentials/:id` | admin | One credential set, without secrets. |
 | `POST /api/credentials` | admin | Create a set: `kind` is `snmp_v2c`, `snmp_v3`, `ssh`, `aws`, `azure`, or `gcp`. An `aws` set has the access key ID in `username`, the secret access key in `secrets.secret`, and optional `roleArn` and `secrets.externalId`. An `azure` set has the directory (tenant) ID in `tenantId`, the application (client) ID in `username` (both GUIDs, returned lowercase), and the client secret in `secrets.secret`. A `gcp` set has the whole service account key file, as text, in `secrets.secret`: NerdPoll keeps its `client_email` (returned as `username`), its `project_id` (returned as `projectId`), and its private key, and drops the rest. Saving a `gcp` set without `secrets.secret` keeps the stored key. |
 | `PUT /api/credentials/:id` | admin | Change a set. |
@@ -362,6 +364,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `POST /api/mibs` | admin | Import a MIB. |
 | `DELETE /api/mibs/:id` | admin | Remove an imported MIB. |
 | `GET /api/networks` | user | All networks. |
+| `GET /api/networks/export.csv` | user | Every network as a [CSV file](features.md#exports): its kind, site, targets, credentials by name, schedule, last run, device count, and crypto settings. |
 | `GET /api/networks/:id` | user | One network. |
 | `GET /api/networks/:id/topology` | user | The network's devices, interfaces, links, routing peers, and VLANs in one [topology document](#topology). `?omitStale=true` leaves stale devices out; `?endpoints=true` adds endpoints. |
 | `POST /api/networks/validate-targets` | user | `{targets}`. Counts the addresses and lists lines it cannot read. |
@@ -373,6 +376,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/networks/:id/crypto-plan` | user | What a [crypto scan](crypto.md#run-a-crypto-scan) would scan: `{scope, portTier, addresses, devices, ports, connections, udpPorts, datagrams, perSecond, seconds}`, or `error` saying why it cannot run. `?scope=all` (default) or `devices`; `portTier` and `customPorts` count a [port choice](crypto.md#choose-the-ports) other than the saved one, and `udp` (`true` or `false`) UDP other than the network's setting. |
 | `POST /api/networks/:id/crypto-scan` | admin | Start a crypto scan: `{"scope": "all"}` or `{"scope": "devices"}`. Answers `202`, or `200` with the crypto scan already queued or running. Needs **Allow crypto scans** on the network. |
 | `GET /api/scans` | user | Scan runs, newest first. `?networkId=` filters. |
+| `GET /api/scans/export.csv` | user | Scan runs as a [CSV file](features.md#exports), newest first, at most 100,000. `?networkId=` filters. |
 | `GET /api/scans/:id` | user | One run, with `changeCount` and `changeSummary`, and its log. |
 | `POST /api/scans/:id/cancel` | scan | Cancel a queued or running scan. |
 | `GET /api/crypto/summary` | user | The [crypto inventory](crypto.md#read-the-inventory)'s counts, findings by severity, [post-quantum readiness](crypto.md#findings-and-post-quantum-readiness), and the last crypto scan. `?networkId=` filters. |
@@ -393,7 +397,11 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `POST /api/crypto/scans/:id/cancel` | admin | Cancel a queued or running crypto scan. What it found so far is kept. |
 | `GET /api/devices` | user | The inventory. `?search=` (also matches an endpoint's MAC, in any common form, or IP address), `status=up\|reachable\|unreachable`, `stale=true\|false`, `networkId=`, `vendor=`, `sort=name\|ip\|vendor\|platform\|model\|status\|lastSeen\|network`, `dir=asc\|desc`. |
 | `GET /api/devices/export.csv` | user | The same filters, as CSV. The last column is `staleSince`. |
+| `GET /api/devices/export.json` | user | The same filters, as a JSON file: `{format: "nerdpoll-devices", schemaVersion: 1, exportedAt, count, devices}`, each device with every field `GET /api/devices` gives. |
+| `GET /api/devices/interfaces.csv` | user | Every interface of every device the same filters match, as CSV: the device, its address and network, then the interface's index, name, description, alias, type, states, speed, MTU, MAC, IPv4 and IPv6 addresses, VRF, port-channel, and switch port (`access 10`, `trunk all`, `trunk 10 20 native 1`). |
+| `GET /api/devices/endpoints.csv` | user | Every [endpoint](discovery.md#endpoints) learned on the access ports of every device the same filters match, as CSV: the device, then the port, VLAN, MAC, IP addresses, and when it was first and last seen. |
 | `GET /api/devices/:id` | user | `{device, interfaces, neighbors}`. |
+| `GET /api/devices/:id/export.csv` | user | One table of the device's page as CSV: `?table=interfaces`, `neighbors`, `routingPeers`, `links`, `vlans`, or `endpoints`. The file is named for the device and the table. |
 | `GET /api/changes` | user | Change history, newest first. `?networkId=`, `deviceId=` (the device, or the device at a link's far end), `runId=`, `kind=` (one or more kinds, comma-separated), `since=` and `until=` (ISO 8601; since inclusive, until exclusive), `latest=true` (only each network's most recent finished scan). |
 | `GET /api/topology` | user | Several networks in one [topology document](#topology): `?networkIds=1,2,3` (at most 200), with the same `omitStale` and `endpoints`. A device in two of them is listed once, and links between them end on real devices. |
 | `GET /api/integrations/prometheus` | user | [Prometheus HTTP service discovery](integrations.md#prometheus): a JSON array of `{targets, labels}`, one per device polled over SNMP with an address, `[]` when none. `?networkId=`, `?status=` (`up`, `reachable`, or `unreachable`), `?vendor=` (case ignored), and `?omitStale=true` narrow it. Labels never hold a credential. |
@@ -433,6 +441,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `PUT /api/settings` | admin | Change scan settings: `allowUserScans`, `scanHistoryPerNetwork` (5–1000), `maxConcurrentScans` (1–8), `endpointsPerDevice` (100–50000), `endpointRetentionDays` (1–365), `changeRetentionDays` (1–3650), `webhookLogDays` (1–365). |
 | `GET /api/dashboard` | user | Counts, recent scans, and each output's last result for the dashboard: `consumers` (NerdGram connections) `feeds` (HTTP feeds: id, name, on or off, and the last delivery's time and status, never the address), and `netbox` (NetBox outputs: id, name, on or off, and the last sync's time and status, never the address or token). |
 | `GET /api/audit` | admin | The audit log, newest first. `?search=` filters. |
+| `GET /api/audit/export.csv` | admin | The audit log as a [CSV file](features.md#exports), newest first, at most 100,000 entries. `?search=` filters. |
 
 The bodies of the create and change routes are the same as the forms in the web app send. The schemas are in `server/src/routes.ts`, `server/src/credentials/routes.ts`, `server/src/users/routes.ts`, `server/src/webhooks/routes.ts`, `server/src/consumers/feedRoutes.ts`, `server/src/consumers/integrationRoutes.ts`, `server/src/consumers/netboxRoutes.ts`, and `server/src/tokens/routes.ts`.
 

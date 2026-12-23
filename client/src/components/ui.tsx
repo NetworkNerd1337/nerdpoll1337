@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { dateTime, relativeTime } from "../lib/format";
 import { PAGE_SIZES, pageCount, pageNumbers, type PageState } from "../lib/paging";
@@ -155,6 +155,116 @@ export function StatusPill({ status }: { status: ScanStatus | "up" | "reachable"
       <span className="dot" aria-hidden="true" />
       {STATUS_LABEL[status] ?? status}
     </span>
+  );
+}
+
+function DownloadIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M8 2.5v7.5M4.75 7 8 10.25 11.25 7M3 12.75h10" />
+    </svg>
+  );
+}
+
+/**
+ * A download of what a list holds, every page of it, as a file (#104). It
+ * stands at the end of the list's filters, or in the page's head when the list
+ * has none, and follows the filters the page shows.
+ */
+export function ExportLink({
+  href,
+  label = "Export CSV",
+  title,
+  name,
+  filename,
+  small = false,
+  end = false,
+}: {
+  href: string;
+  label?: string;
+  title?: string;
+  /** The accessible name, when the page has more than one export. */
+  name?: string;
+  /** The file's name, for a response that does not name itself. */
+  filename?: string;
+  small?: boolean;
+  /** At the end of a row of filters. */
+  end?: boolean;
+}) {
+  return (
+    <a className={`btn btn-export${small ? " btn-small" : ""}${end ? " toolbar-end" : ""}`} href={href} download={filename ?? true} title={title} aria-label={name}>
+      <DownloadIcon />
+      {label}
+    </a>
+  );
+}
+
+export type ExportChoice = { label: string; format: string; detail: string; href: string };
+
+/**
+ * Several downloads of one list behind one button (#104): each a file, with its
+ * format and what it holds. A disclosure of links: Escape or a click outside
+ * closes it, and a choice closes it as the download starts.
+ */
+export function ExportMenu({ label = "Export", choices }: { label?: string; choices: ExportChoice[] }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const listId = useId();
+  // Under the button's right edge, moved over as far as it must be to stay on screen (a phone).
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (!open || !element) return;
+    element.style.transform = "";
+    const box = element.getBoundingClientRect();
+    const margin = 8;
+    let shift = 0;
+    if (box.left < margin) shift = margin - box.left;
+    else if (box.right > window.innerWidth - margin) shift = window.innerWidth - margin - box.right;
+    if (shift) element.style.transform = `translateX(${shift}px)`;
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: MouseEvent) => {
+      if (!ref.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      ref.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    };
+    document.addEventListener("mousedown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("mousedown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open]);
+  return (
+    <div className="export-menu" ref={ref}>
+      <button type="button" className="btn btn-export" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
+        <DownloadIcon />
+        {label}
+        <svg className="export-menu-caret" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3.5 6 8 10.5 12.5 6" />
+        </svg>
+      </button>
+      {open ? (
+        <ul className="export-menu-list" ref={list} id={listId} aria-label={label}>
+          {choices.map((choice) => (
+            <li key={choice.href}>
+              <a href={choice.href} download onClick={() => setOpen(false)}>
+                <span className="export-menu-head">
+                  <span className="export-menu-label">{choice.label}</span>
+                  <span className="export-menu-format">{choice.format}</span>
+                </span>
+                <span className="export-menu-detail">{choice.detail}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
   );
 }
 

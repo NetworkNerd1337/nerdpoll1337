@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Banner, Empty, PageHead, Pager, StatusPill } from "../components/ui";
+import { Banner, ExportLink, Empty, PageHead, Pager, StatusPill } from "../components/ui";
 import { get, query } from "../lib/api";
 import { KIND_TEXT, MAP_LIMIT, bends, layout, linkText, mapModel, type MapIcon, type MapLink, type MapNode, type MapTopology } from "../lib/mapLayout";
 import { usePaged } from "../lib/paging";
@@ -114,6 +114,15 @@ export function MapPage() {
               Tables
             </button>
           </div>
+          {doc && devices.length > 0 ? (
+            <ExportLink
+              href={networkId ? `/api/networks/${networkId}/topology${query({ omitStale })}` : `/api/topology${query({ networkIds: ids.join(","), omitStale })}`}
+              label="Download JSON"
+              filename={`nerdpoll-topology-${slug(networkName || "all-networks")}.json`}
+              title="The topology document the map is drawn from: devices, interfaces, and links of the whole network, every site"
+              end
+            />
+          ) : null}
         </div>
         {loading ? <Empty>Loading the map…</Empty> : null}
         {networks.data && networks.data.items.length === 0 ? <Empty>No networks yet. Add one and run a scan to see it here.</Empty> : null}

@@ -1,6 +1,6 @@
 import { Link, useSearchParams } from "react-router-dom";
 import { CHANGE_GROUPS, ChangeTable } from "../components/ChangeTable";
-import { Banner, Empty, PageHead, Pager } from "../components/ui";
+import { Banner, ExportLink, Empty, PageHead, Pager } from "../components/ui";
 import { get, query } from "../lib/api";
 import { useKeepPage, usePageState } from "../lib/paging";
 import type { ChangeList, Network } from "../lib/types";
@@ -87,9 +87,7 @@ export function ChangesPage() {
               </option>
             ))}
           </select>
-          <a className="btn" href={`/api/changes/export.csv${query(filters(range, networkId, group, deviceId, runId))}`} download>
-            Export CSV
-          </a>
+          <ExportLink href={`/api/changes/export.csv${query(filters(range, networkId, group, deviceId, runId))}`} />
         </div>
         {deviceId || runId ? (
           <p className="row small">

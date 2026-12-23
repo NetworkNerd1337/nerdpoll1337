@@ -13,6 +13,21 @@ import { CHANGE_KINDS, type ChangeKind } from "./devices/changes.js";
 import { parseCustomPorts, portCount, PORT_TIERS, tierLabel, UDP_DATAGRAMS_PER_ADDRESS, UDP_PORTS, type PortTier } from "./crypto/ports.js";
 import { countCryptoAddresses, CryptoScanError, MAX_CRYPTO_HOSTS } from "./crypto/service.js";
 import type { ChangeFilter } from "./changes/store.js";
+import type { InterfaceRow, PublicDevice } from "./devices/store.js";
+import {
+  auditTable,
+  DEVICE_TABLES,
+  deviceTable,
+  EXPORT_MAX,
+  fileStem,
+  inventoryEndpointsTable,
+  inventoryInterfacesTable,
+  networksTable,
+  scansTable,
+  sendCsv,
+  sendJsonFile,
+  type ExportInterface,
+} from "./exports.js";
 import { httpFail, parseWith, route } from "./http.js";
 import type { NetworkInput, NetworkRow } from "./networks/store.js";
 import { SettingsSchema } from "./settings/store.js";
@@ -243,6 +258,18 @@ export function networkRoutes(ctx: AppContext): Router {
     }),
   );
 
+  /** Every network's settings, as CSV (#104): credentials by name, never a credential. */
+  router.get(
+    "/export.csv",
+    route((req, res) => {
+      parseWith(z.object({}).strict(), req.query);
+      const items = ctx.networks.list().map((row) => ctx.networks.toPublic(row));
+      const names = new Map(ctx.credentials.list().map((row) => [row.id, row.name]));
+      ctx.audit.record(req, "network.export", "", `${items.length} rows`);
+      sendCsv(res, "nerdpoll-networks.csv", networksTable(items, (id) => names.get(id) ?? `#${id}`));
+    }),
+  );
+
   router.get(
     "/:id",
     route((req, res) => {
@@ -449,6 +476,17 @@ export function scanRoutes(ctx: AppContext): Router {
     }),
   );
 
+  /** Scan runs, newest first, as CSV (#104). `?networkId=` filters, as on the list. */
+  router.get(
+    "/export.csv",
+    route((req, res) => {
+      const query = parseWith(z.object({ networkId: z.coerce.number().int().positive().optional() }).strict(), req.query);
+      const { items } = ctx.scans.page({ networkId: query.networkId, offset: 0, limit: EXPORT_MAX });
+      ctx.audit.record(req, "scan.export", query.networkId ? String(query.networkId) : "", `${items.length} rows`);
+      sendCsv(res, "nerdpoll-scans.csv", scansTable(items.map((row) => ctx.scans.toPublic(row))));
+    }),
+  );
+
   router.get(
     "/:id",
     route((req, res) => {
@@ -486,6 +524,13 @@ const DeviceQuery = PageQuery.extend({
   sort: z.enum(["name", "ip", "vendor", "platform", "model", "status", "lastSeen", "network"]).optional(),
   dir: z.enum(["asc", "desc"]).optional(),
 });
+
+const DeviceExportQuery = DeviceQuery.omit({ page: true, pageSize: true }).strict();
+
+/** The devices an export holds: those the Devices list's filter and sort match, at most EXPORT_MAX. */
+function exportedDevices(ctx: AppContext, query: z.infer<typeof DeviceExportQuery>): PublicDevice[] {
+  return ctx.devices.page({ ...query, page: 1, pageSize: EXPORT_MAX }).items;
+}
 
 const DeviceUpdate = z.object({ role: z.string().trim().max(40).optional(), site: z.string().trim().max(80).optional() }).strict();
 
@@ -570,13 +615,61 @@ export function deviceRoutes(ctx: AppContext): Router {
   router.get(
     "/export.csv",
     route((req, res) => {
-      const query = parseWith(DeviceQuery.omit({ page: true, pageSize: true }), req.query);
-      const all = ctx.devices.page({ ...query, page: 1, pageSize: 100000 });
+      const query = parseWith(DeviceExportQuery, req.query);
+      const all = ctx.devices.page({ ...query, page: 1, pageSize: EXPORT_MAX });
       const columns = ["name", "managementIp", "status", "vendor", "platform", "osVersion", "model", "serial", "role", "site", "networkName", "sysLocation", "lastSeenAt", "staleSince"] as const;
       const lines = [columns.join(","), ...all.items.map((item) => columns.map((column) => csvCell(item[column])).join(","))];
       ctx.audit.record(req, "device.export", "", `${all.items.length} rows`);
       res.setHeader("Content-Disposition", 'attachment; filename="nerdpoll-devices.csv"');
       res.type("text/csv").send(`${lines.join("\r\n")}\r\n`);
+    }),
+  );
+
+  /** Every device a filter matches, every field, as JSON (#104). */
+  router.get(
+    "/export.json",
+    route((req, res) => {
+      const query = parseWith(DeviceExportQuery, req.query);
+      const devices = exportedDevices(ctx, query);
+      ctx.audit.record(req, "device.export", "", `${devices.length} rows, JSON`);
+      sendJsonFile(res, "nerdpoll-devices.json", { format: "nerdpoll-devices", schemaVersion: 1, exportedAt: new Date().toISOString(), count: devices.length, devices });
+    }),
+  );
+
+  /** Every interface of every device a filter matches (#104). */
+  router.get(
+    "/interfaces.csv",
+    route((req, res) => {
+      const devices = exportedDevices(ctx, parseWith(DeviceExportQuery, req.query));
+      const byId = new Map(devices.map((device) => [device.id, device]));
+      const rows = ctx.devices
+        .interfacesOf(devices.map((device) => device.id))
+        .slice(0, EXPORT_MAX)
+        .map((row) => ({ device: byId.get(row.device_id)!, interface: publicInterface(row) }));
+      // Devices in the order the list shows them, each device's ports by ifIndex.
+      const order = new Map(devices.map((device, index) => [device.id, index]));
+      rows.sort((a, b) => order.get(a.device.id)! - order.get(b.device.id)!);
+      ctx.audit.record(req, "interface.export", "", `${rows.length} rows`);
+      sendCsv(res, "nerdpoll-interfaces.csv", inventoryInterfacesTable(rows));
+    }),
+  );
+
+  /** Every endpoint learned at the edge of every device a filter matches (#104). */
+  router.get(
+    "/endpoints.csv",
+    route((req, res) => {
+      const devices = exportedDevices(ctx, parseWith(DeviceExportQuery, req.query));
+      const byId = new Map(devices.map((device) => [device.id, device]));
+      const ids = devices.map((device) => device.id);
+      const found: ReturnType<AppContext["devices"]["endpointsOf"]> = [];
+      for (let at = 0; at < ids.length && found.length < EXPORT_MAX; at += 10_000) found.push(...ctx.devices.endpointsOf(ids.slice(at, at + 10_000)));
+      const order = new Map(devices.map((device, index) => [device.id, index]));
+      const rows = found
+        .slice(0, EXPORT_MAX)
+        .sort((a, b) => order.get(a.deviceId)! - order.get(b.deviceId)!)
+        .map(({ deviceId, ...endpoint }) => ({ device: byId.get(deviceId)!, endpoint }));
+      ctx.audit.record(req, "endpoint.export", "", `${rows.length} rows`);
+      sendCsv(res, "nerdpoll-endpoints.csv", inventoryEndpointsTable(rows));
     }),
   );
 
@@ -588,53 +681,20 @@ export function deviceRoutes(ctx: AppContext): Router {
       res.json({
         device: detail.device,
         cloud: detail.cloud,
-        interfaces: detail.interfaces.map((item) => ({
-          ifIndex: item.if_index,
-          name: item.name,
-          descr: item.descr,
-          alias: item.alias,
-          type: item.if_type,
-          mtu: item.mtu,
-          speedMbps: item.speed_mbps,
-          mac: item.mac,
-          adminStatus: item.admin_status,
-          operStatus: item.oper_status,
-          ipv4: JSON.parse(item.ipv4) as { address: string; prefix: number }[],
-          ipv6: JSON.parse(item.ipv6 || "[]") as { address: string; prefix: number }[],
-          vrf: item.vrf ?? "",
-          memberOf: item.member_of ?? "",
-          switchport: storedSwitchport(item),
-        })),
-        vlans: detail.vlans.map((item) => ({ id: item.vlan_id, name: item.name })),
-        neighbors: detail.neighbors.map((item) => ({
-          protocol: item.protocol,
-          source: item.source,
-          localInterface: item.local_interface,
-          remoteName: item.remote_name,
-          remoteInterface: item.remote_interface,
-          remotePlatform: item.remote_platform,
-          remoteIp: item.remote_ip,
-          remoteChassisId: item.remote_chassis_id,
-          remoteCapabilities: item.remote_capabilities,
-          remoteIpSource: item.remote_ip_source,
-          knownDeviceId: item.known_device_id,
-        })),
-        routingPeers: detail.routingPeers.map((item) => ({
-          protocol: item.protocol,
-          source: item.source,
-          localInterface: item.local_interface,
-          localAddress: item.local_address,
-          remoteAddress: item.remote_address,
-          remoteId: item.remote_id,
-          localId: item.local_id,
-          remoteAs: item.remote_as,
-          state: item.state,
-          up: item.up === 1,
-          vrf: item.vrf,
-          knownDeviceId: item.known_device_id,
-        })),
-        links: ctx.devices.linksOf(id),
+        ...deviceTables(ctx, id, detail),
       });
+    }),
+  );
+
+  router.get(
+    "/:id/export.csv",
+    route((req, res) => {
+      const id = parseWith(IdParam, req.params.id);
+      const { table } = parseWith(DeviceTableQuery, req.query);
+      const detail = ctx.devices.detail(id);
+      const rows = deviceTable(table, { ...deviceTables(ctx, id, detail), endpoints: table === "endpoints" ? ctx.devices.endpoints(id) : [] });
+      ctx.audit.record(req, "device.table_export", detail.device.name, `${table}: ${rows.rows.length} rows`);
+      sendCsv(res, `nerdpoll-${fileStem(detail.device.name, `device-${id}`)}-${TABLE_FILE[table]}.csv`, rows);
     }),
   );
 
@@ -679,6 +739,73 @@ export function deviceRoutes(ctx: AppContext): Router {
   );
 
   return router;
+}
+
+/** A device's interfaces, as the device page and the exports show them. */
+function publicInterface(item: InterfaceRow): ExportInterface {
+  return {
+    ifIndex: item.if_index,
+    name: item.name,
+    descr: item.descr,
+    alias: item.alias,
+    type: item.if_type,
+    mtu: item.mtu,
+    speedMbps: item.speed_mbps,
+    mac: item.mac,
+    adminStatus: item.admin_status,
+    operStatus: item.oper_status,
+    ipv4: JSON.parse(item.ipv4) as { address: string; prefix: number }[],
+    ipv6: JSON.parse(item.ipv6 || "[]") as { address: string; prefix: number }[],
+    vrf: item.vrf ?? "",
+    memberOf: item.member_of ?? "",
+    switchport: storedSwitchport(item),
+  };
+}
+
+const DeviceTableQuery = z.object({ table: z.enum(DEVICE_TABLES) }).strict();
+const TABLE_FILE: Record<(typeof DEVICE_TABLES)[number], string> = {
+  interfaces: "interfaces",
+  neighbors: "neighbors",
+  routingPeers: "routing-peers",
+  links: "links",
+  vlans: "vlans",
+  endpoints: "endpoints",
+};
+
+/** The tables of a device's page: interfaces, VLANs, neighbors, routing peers, and links. */
+function deviceTables(ctx: AppContext, id: number, detail: ReturnType<AppContext["devices"]["detail"]>) {
+  return {
+    interfaces: detail.interfaces.map(publicInterface),
+    vlans: detail.vlans.map((item) => ({ id: item.vlan_id, name: item.name })),
+    neighbors: detail.neighbors.map((item) => ({
+      protocol: item.protocol,
+      source: item.source,
+      localInterface: item.local_interface,
+      remoteName: item.remote_name,
+      remoteInterface: item.remote_interface,
+      remotePlatform: item.remote_platform,
+      remoteIp: item.remote_ip,
+      remoteChassisId: item.remote_chassis_id,
+      remoteCapabilities: item.remote_capabilities,
+      remoteIpSource: item.remote_ip_source,
+      knownDeviceId: item.known_device_id,
+    })),
+    routingPeers: detail.routingPeers.map((item) => ({
+      protocol: item.protocol,
+      source: item.source,
+      localInterface: item.local_interface,
+      localAddress: item.local_address,
+      remoteAddress: item.remote_address,
+      remoteId: item.remote_id,
+      localId: item.local_id,
+      remoteAs: item.remote_as,
+      state: item.state,
+      up: item.up === 1,
+      vrf: item.vrf,
+      knownDeviceId: item.known_device_id,
+    })),
+    links: ctx.devices.linksOf(id),
+  };
 }
 
 // --- NerdGram connections ----------------------------------------------------
@@ -874,6 +1001,18 @@ export function auditRoutes(ctx: AppContext): Router {
         page: query.page,
         pageSize: query.pageSize,
       });
+    }),
+  );
+
+  /** The audit log, newest first, as CSV (#104). `?search=` filters, as on the page. */
+  router.get(
+    "/export.csv",
+    route((req, res) => {
+      const query = parseWith(z.object({ search: z.string().trim().max(100).optional() }).strict(), req.query);
+      const { items } = ctx.audit.page(0, EXPORT_MAX, query.search ?? "");
+      // Recorded after it is read, so the export does not list itself.
+      ctx.audit.record(req, "audit.export", "", `${items.length} rows`);
+      sendCsv(res, "nerdpoll-audit.csv", auditTable(items));
     }),
   );
   return router;

@@ -5,6 +5,7 @@ import { requireAdmin } from "../auth/middleware.js";
 import type { AppContext } from "../context.js";
 import { httpFail, parseWith, route } from "../http.js";
 import { parseGcpKey } from "../cloud/gcp/key.js";
+import { credentialsTable, sendCsv } from "../exports.js";
 import { AUTH_PROTOCOLS, PRIV_PROTOCOLS, type CredentialInput } from "./store.js";
 
 const printable = (max: number, label: string) =>
@@ -175,6 +176,18 @@ export function credentialRoutes(ctx: AppContext): Router {
           return admin ? item : { id: item.id, name: item.name, kind: item.kind, description: item.description };
         }),
       });
+    }),
+  );
+
+  /** Names, kinds, and where each is used, as CSV (#104). Whether a secret is set, never the secret. */
+  router.get(
+    "/export.csv",
+    requireAdmin,
+    route((req, res) => {
+      parseWith(z.object({}).strict(), req.query);
+      const items = ctx.credentials.list().map((row) => ctx.credentials.toPublic(row));
+      ctx.audit.record(req, "credential.export", "", `${items.length} rows`);
+      sendCsv(res, "nerdpoll-credentials.csv", credentialsTable(items));
     }),
   );
 

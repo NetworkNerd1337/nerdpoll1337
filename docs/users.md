@@ -123,7 +123,7 @@ The session cookie is `HttpOnly` and `SameSite=Strict`, and `Secure` over HTTPS.
 - users created, changed, deleted, unlocked, and passwords and two-factor sign-in reset;
 - credentials created, changed, deleted, and tested;
 - networks, devices, MIBs, settings, NerdGram connections, HTTP feeds, and webhook endpoints changed; NerdGram syncs; and feed and webhook tests and **Send now**;
-- scans started and cancelled, and CSV exports;
+- scans started and cancelled, and every [export](features.md#exports) (`device.export`, `interface.export`, `endpoint.export`, `device.table_export`, `network.export`, `scan.export`, `change.export`, `credential.export`, `user.export`, `audit.export`), with how many rows it held;
 - API tokens created (and wrong codes when creating one) and deleted, and every call a token makes that changes something (`token.use`, with the method, path, and status). What a token does is recorded under `<administrator> via token <prefix>`;
 - built-in admin resets at startup, encryption key rotations (`key.rotate`, with the number of secrets re-encrypted), and backups (`backup.create`, with the file name). The user is blank for these: the commands run outside the web app.
 

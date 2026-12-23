@@ -882,6 +882,84 @@ td.actions.wrap .btn {
 }
 
 /* The one pagination control (#103): count, Previous, page numbers, Next, and Per page. */
+/* Exports (#104): a download, or several behind one button. */
+.btn-export svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.export-menu {
+  position: relative;
+  display: inline-flex;
+}
+
+.export-menu .btn[aria-expanded="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.btn-export .export-menu-caret {
+  color: var(--ink-soft);
+}
+
+.export-menu-list {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  right: 0;
+  z-index: 30;
+  width: min(20rem, calc(100vw - 2rem));
+  margin: 0;
+  padding: 0.35rem;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow);
+}
+
+.export-menu-list a {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: calc(var(--radius) - 5px);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.export-menu-list a:hover,
+.export-menu-list a:focus-visible {
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.export-menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.export-menu-label {
+  font-weight: 600;
+}
+
+.export-menu-format {
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink-soft);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.export-menu-detail {
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  line-height: 1.35;
+  white-space: normal;
+}
+
 .pager {
   display: flex;
   flex-wrap: wrap;

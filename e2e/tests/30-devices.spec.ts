@@ -126,11 +126,13 @@ test("D3 the device table searches, filters, sorts by each column, and pages", a
   await expect(pager.locator(".pager-count")).toHaveText(`1–${Math.min(20, total)} of ${total}`);
 });
 
-test("D4 Export CSV downloads the filtered list", async ({ page }) => {
+test("D4 Export, then Devices as CSV, downloads the filtered list", async ({ page }) => {
   await page.goto("/devices");
   await page.getByLabel("Network").selectOption({ label: "Edge" });
   await expect(page.locator("tbody tr")).toHaveCount(1);
-  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Export CSV" }).click()]);
+  await page.getByRole("button", { name: "Export" }).click();
+  const choice = page.getByRole("list", { name: "Export" }).getByRole("link", { name: /^Devices CSV/ });
+  const [download] = await Promise.all([page.waitForEvent("download"), choice.click()]);
   expect(download.suggestedFilename()).toMatch(/\.csv$/);
   const lines = readFileSync(await download.path(), "utf8").trim().split(/\r?\n/);
   expect(lines).toHaveLength(2);

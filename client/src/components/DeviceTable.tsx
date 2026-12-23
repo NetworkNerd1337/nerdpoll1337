@@ -5,7 +5,7 @@ import { dateTime } from "../lib/format";
 import { useKeepPage, usePageState } from "../lib/paging";
 import type { DevicePage, Network } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
-import { Banner, Empty, Pager, StatusPill, When } from "./ui";
+import { Banner, Empty, ExportMenu, Pager, StatusPill, When } from "./ui";
 
 type Sort = "name" | "ip" | "vendor" | "platform" | "model" | "status" | "lastSeen" | "network";
 
@@ -106,9 +106,14 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
           ))}
         </select>
         {showExport ? (
-          <a className="btn" href={`/api/devices/export.csv${query(filters)}`} download>
-            Export CSV
-          </a>
+          <ExportMenu
+            choices={[
+              { label: "Devices", format: "CSV", detail: "One row a device, every page of the list as it is filtered.", href: `/api/devices/export.csv${query(filters)}` },
+              { label: "Devices", format: "JSON", detail: "Every field of the same devices, for a script.", href: `/api/devices/export.json${query(filters)}` },
+              { label: "Interfaces", format: "CSV", detail: "Every interface of these devices: states, speed, addresses, VRF, and VLANs.", href: `/api/devices/interfaces.csv${query(filters)}` },
+              { label: "Endpoints", format: "CSV", detail: "The hosts learned on these devices' access ports, with MAC and IP addresses.", href: `/api/devices/endpoints.csv${query(filters)}` },
+            ]}
+          />
         ) : null}
       </div>
       <Banner>{error}</Banner>
