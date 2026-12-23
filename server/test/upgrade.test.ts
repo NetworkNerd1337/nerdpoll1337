@@ -247,6 +247,16 @@ describe("upgrade path", () => {
     expect(db.get("SELECT value FROM id_high_water WHERE name = 'devices'")).toEqual({ value: 11 });
     expect(db.all("SELECT DISTINCT cloud_role_arn, external_id_enc, cloud_tenant FROM credentials")).toEqual([{ cloud_role_arn: "", external_id_enc: null, cloud_tenant: "" }]);
     expect(db.get("SELECT change_count, change_summary FROM scan_runs")).toEqual({ change_count: null, change_summary: "" });
+    // The first build's NerdGram connection sends every network as before, with NerdGram's default layout (#117);
+    // its address is https://, so plain HTTP stays off.
+    expect(db.get("SELECT all_networks, network_ids, group_by, direction, include_down, allow_http FROM consumers WHERE id = 1")).toEqual({
+      all_networks: 1,
+      network_ids: "[]",
+      group_by: "",
+      direction: "LR",
+      include_down: 0,
+      allow_http: 0,
+    });
     for (const table of ["routing_peers", "declared_links", "vlans", "endpoints", "change_events", "webhooks", "webhook_deliveries", "api_tokens", "key_material", "server_presence", "netbox_connections", "aged_out_devices"]) {
       expect(db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)?.n, table).toBe(0);
     }

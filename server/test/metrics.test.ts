@@ -270,7 +270,7 @@ describe("metrics", () => {
     const network = await admin.post("/api/networks").send({ name: "Lab", targets: "192.0.2.1", snmpTimeoutMs: 250, snmpCredentialIds: [credential.body.credential.id] });
     expect(await scan(admin, network.body.network.id)).toBe("completed");
     const connect = async (name: string, path: string) =>
-      (await admin.post("/api/nerdgram").send({ name, baseUrl: `${nerdgram}/${path}`, token: NERDGRAM_TOKEN, folder: "NerdPoll", view: "l2" })).body.consumer.id as number;
+      (await admin.post("/api/nerdgram").send({ name, baseUrl: `${nerdgram}/${path}`, allowHttp: true, token: NERDGRAM_TOKEN, folder: "NerdPoll", view: "l2" })).body.consumer.id as number;
     const main = await connect("Main", "good");
     const broken = await connect("Broken", "bad");
 

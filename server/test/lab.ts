@@ -466,12 +466,12 @@ const stopScheduler = startScheduler(ctx);
 // Under /feed/ it is also an HTTP feed receiver (#73): POST /feed/ok… answers 204 and
 // /feed/fail 500; GET /feed/received lists what it got, each body decompressed, with
 // its signature header, so a browser test can check the signature itself.
-// GET /lab/diagrams lists the diagrams it was sent, newest last, so a browser test can read what NerdGram got (#54).
+// GET /lab/diagrams lists the diagrams it was sent, newest last, with their layout (#117), so a browser test can read what NerdGram got (#54).
 // Under /netbox/ it is also a fake NetBox 4.7 (#75, fakeNetbox.ts): its address is http://127.0.0.1:<port>/netbox.
 const nerdgramPort = Number(process.env.LAB_NERDGRAM_PORT ?? 8796);
 const received: { path: string; event: string; signed: boolean; body: unknown }[] = [];
 const feedReceived: { path: string; event: string; delivery: string; signature: string; gzip: boolean; text: string }[] = [];
-const diagrams: { path: string; view: string; text: string }[] = [];
+const diagrams: { path: string; view: string; groupBy?: string; direction?: string; includeDown?: boolean; text: string }[] = [];
 const netbox = createFakeNetbox({ tokens: { [LAB_NETBOX_TOKEN]: "write", [LAB_NETBOX_READONLY_TOKEN]: "read" } });
 const nerdgram = createServer((req, res) => {
   if ((req.url ?? "").startsWith("/netbox/")) {
@@ -581,8 +581,8 @@ const nerdgram = createServer((req, res) => {
     } else if (req.method === "GET" && req.url === "/api/v1/whoami") {
       res.end(JSON.stringify({ name: scope === "read" ? "lab-readonly" : "lab", scope }));
     } else if (req.method === "POST" && req.url === "/api/v1/generate/upsert" && scope === "read-write") {
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { path: string; view: string; text: string };
-      diagrams.push({ path: body.path, view: body.view, text: body.text });
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { path: string; view: string; groupBy?: string; direction?: string; includeDown?: boolean; text: string };
+      diagrams.push({ path: body.path, view: body.view, groupBy: body.groupBy, direction: body.direction, includeDown: body.includeDown, text: body.text });
       if (diagrams.length > 500) diagrams.shift();
       res.end(JSON.stringify({ path: body.path, created: true }));
     } else {

@@ -122,7 +122,7 @@ NerdPoll needs Node.js 24.11.0 or later, the first long-term-support release of 
 
 ### What you should do
 
-- **Use `https://` for the NerdGram address.** With `http://`, the token and the discovered network travel in clear text, and no key exchange protects them. NerdGram's TLS terminator should offer `X25519MLKEM768`; the same proxy advice below applies to it.
+- **Use `https://` for the NerdGram address.** With `http://`, the token and the discovered network travel in clear text, and no key exchange protects them, so an `http://` address is refused unless **Allow plain HTTP for this connection** is ticked, as for HTTP feeds, NetBox, and webhooks. NerdGram's TLS terminator should offer `X25519MLKEM768`; the same proxy advice below applies to it.
 - **Turn on hybrid key exchange at your reverse proxy**, so browser sessions (and the session cookie) get it too. Current Chrome, Edge, and Firefox offer `X25519MLKEM768` by default; recent Safari releases do as well.
   - **Caddy** 2.10 or later offers it by default. Nothing to configure.
   - **nginx** linked against OpenSSL 3.5 or later offers it by default (`ssl_ecdh_curve auto`). To set the order yourself, add `ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;` to the `server` block. Check the OpenSSL version nginx uses with `nginx -V`; a distribution with an older OpenSSL (for example, Ubuntu 24.04 has OpenSSL 3.0) cannot offer it.

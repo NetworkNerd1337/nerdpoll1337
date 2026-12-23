@@ -270,7 +270,7 @@ test("E5 every destructive action asks first in NerdPoll's own dialog, says Dele
   const mib = await client.post("/mibs", { fileName: "E2E-TINY-MIB.mib", source: TINY_MIB });
   expect(mib.status).toBe(201);
   if (!((await client.get("/nerdgram")).body.items as unknown[]).length) {
-    expect((await client.post("/nerdgram", { name: "Spare NerdGram", baseUrl: "http://127.0.0.1:9", token: "placeholder-spare-token" })).status).toBe(201);
+    expect((await client.post("/nerdgram", { name: "Spare NerdGram", baseUrl: "http://127.0.0.1:9", allowHttp: true, token: "placeholder-spare-token" })).status).toBe(201);
   }
   const deletes: string[] = [];
   page.on("request", (request) => {

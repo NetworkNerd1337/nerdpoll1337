@@ -68,15 +68,38 @@ export async function whoami(baseUrl: string, token: string): Promise<NerdGramWh
   return { name: typeof json.name === "string" ? json.name : "", scope: json.scope };
 }
 
+/** How NerdGram lays a diagram out (#117). groupBy '' groups nothing; the layered view takes none. */
+export type DiagramLayout = {
+  view: "l2" | "l3" | "layered";
+  groupBy: GroupBy;
+  direction: Direction;
+  includeDown: boolean;
+};
+
+export type GroupBy = "" | "site" | "role" | "platform" | "vrf";
+export type Direction = "LR" | "TD";
+
+/**
+ * What NerdGram groups by in each view (its network/generate.ts): Layer 2 by site, role, or platform,
+ * Layer 3 by VRF, site, or role. The layered view tags them instead, and refuses groupBy.
+ */
+export const GROUP_BY_FOR_VIEW: Record<DiagramLayout["view"], readonly GroupBy[]> = {
+  l2: ["", "site", "role", "platform"],
+  l3: ["", "vrf", "site", "role"],
+  layered: [""],
+};
+
 /** Create or refresh one generated diagram. A later call to the same path replaces the generated block. */
-export async function upsertNetworkDiagram(
-  baseUrl: string,
-  token: string,
-  path: string,
-  view: "l2" | "l3" | "layered",
-  document: unknown,
-): Promise<unknown> {
-  return call(baseUrl, token, "POST", "/api/v1/generate/upsert", { path, format: "network", view, text: JSON.stringify(document) });
+export async function upsertNetworkDiagram(baseUrl: string, token: string, path: string, layout: DiagramLayout, document: unknown): Promise<unknown> {
+  return call(baseUrl, token, "POST", "/api/v1/generate/upsert", {
+    path,
+    format: "network",
+    view: layout.view,
+    ...(layout.groupBy ? { groupBy: layout.groupBy } : {}),
+    direction: layout.direction,
+    includeDown: layout.includeDown,
+    text: JSON.stringify(document),
+  });
 }
 
 /** A workspace path NerdGram accepts: folder/Network name.mmd, with unsafe characters replaced. */

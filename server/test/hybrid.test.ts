@@ -583,7 +583,7 @@ describe("combined diagrams", () => {
     await scan(networks.aws);
     await scan(networks.gcp);
     const nerdgram = await recordingNerdGram();
-    const body = { name: "Main", baseUrl: nerdgram.url, token: NERDGRAM_TOKEN, folder: "NerdPoll", view: "layered", autoSync: false, combined: { name: "WAN and AWS", networkIds: [networks.wan, networks.aws] } };
+    const body = { name: "Main", baseUrl: nerdgram.url, allowHttp: true, token: NERDGRAM_TOKEN, folder: "NerdPoll", view: "layered", autoSync: false, combined: { name: "WAN and AWS", networkIds: [networks.wan, networks.aws] } };
     const created = await admin.post("/api/nerdgram").send(body);
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     expect(created.body.consumer.combined).toEqual({ name: "WAN and AWS", networkIds: [networks.wan, networks.aws] });
@@ -669,7 +669,7 @@ describe("combined diagrams", () => {
       (await admin.post("/api/networks").send({ name, targets: "192.0.2.1", snmpCredentialIds: [snmp.body.credential.id] })).body.network.id as number;
     const hq = await network("HQ");
     const branch = await network("Branch");
-    const base = { name: "Main", baseUrl: nerdgram.url, token: NERDGRAM_TOKEN, folder: "Sites" };
+    const base = { name: "Main", baseUrl: nerdgram.url, allowHttp: true, token: NERDGRAM_TOKEN, folder: "Sites" };
     const save = (combined: unknown) => admin.post("/api/nerdgram").send({ ...base, combined });
 
     expect((await save({ name: "Both", networkIds: [hq] })).status).toBe(400);
@@ -710,7 +710,7 @@ describe("combined diagrams", () => {
     expect((await admin.get("/api/nerdgram")).body.items[0].combined).toEqual({ name: "Both", networkIds: [] });
 
     // Saving without it removes it.
-    const cleared = await admin.put(`/api/nerdgram/${id}`).send({ name: "Main", baseUrl: nerdgram.url, folder: "Sites", combined: null });
+    const cleared = await admin.put(`/api/nerdgram/${id}`).send({ name: "Main", baseUrl: nerdgram.url, allowHttp: true, folder: "Sites", combined: null });
     expect(cleared.status).toBe(200);
     expect(cleared.body.consumer.combined).toBeNull();
     expect(test.ctx.db.get("SELECT combined_name, combined_network_ids FROM consumers WHERE id = ?", [id])).toEqual({ combined_name: "", combined_network_ids: "[]" });

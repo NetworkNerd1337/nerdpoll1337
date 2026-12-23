@@ -1,0 +1,34 @@
+import { describe, expect, it } from "vitest";
+import { GROUPS_FOR_VIEW, groupForView, layoutSummary, networksSummary } from "../src/lib/nerdgram";
+import type { Network } from "../src/lib/types";
+
+const net = (id: number, name: string) => ({ id, name }) as Network;
+
+describe("NerdGram layout choices (#117)", () => {
+  it("offers what NerdGram groups by in each view", () => {
+    expect(GROUPS_FOR_VIEW.l2).toEqual(["", "site", "role", "platform"]);
+    expect(GROUPS_FOR_VIEW.l3).toEqual(["", "vrf", "site", "role"]);
+    expect(GROUPS_FOR_VIEW.layered).toEqual([""]);
+  });
+
+  it("keeps a grouping the new view takes, and drops one it does not", () => {
+    expect(groupForView("l3", "site")).toBe("site");
+    expect(groupForView("l3", "platform")).toBe("");
+    expect(groupForView("l2", "vrf")).toBe("");
+    expect(groupForView("layered", "role")).toBe("");
+  });
+
+  it("sums up the layout for the connection's row", () => {
+    expect(layoutSummary({ view: "l2", groupBy: "", direction: "LR", includeDown: false })).toBe("Layer 2 (links) · left to right");
+    expect(layoutSummary({ view: "l3", groupBy: "vrf", direction: "TD", includeDown: true })).toBe("Layer 3 (subnets) · grouped by VRF · top to bottom · down links drawn");
+    expect(layoutSummary({ view: "l2", groupBy: "site", direction: "LR", includeDown: false })).toBe("Layer 2 (links) · grouped by site · left to right");
+  });
+
+  it("names the networks a connection sends", () => {
+    const networks = [net(1, "HQ"), net(2, "Lab")];
+    expect(networksSummary({ allNetworks: true, networkIds: [] }, networks)).toBe("Every network");
+    expect(networksSummary({ allNetworks: false, networkIds: [2] }, networks)).toBe("Only Lab");
+    expect(networksSummary({ allNetworks: false, networkIds: [] }, networks)).toBe("None of its networks exist any more");
+    expect(networksSummary({ allNetworks: false, networkIds: [7, 8] }, [])).toBe("Only 2 networks");
+  });
+});

@@ -17,6 +17,9 @@ test("G1 Add NerdGram saves a connection, never shows the token again, and refus
   const modal = page.locator(".modal");
   await modal.getByLabel("Name", { exact: true }).fill("Lab NerdGram");
   await modal.getByLabel("NerdGram address").fill(NERDGRAM_URL);
+  // The lab's NerdGram is on this machine, over plain HTTP: that needs its own tick (#117).
+  await expect(modal.locator(".banner-warn")).toHaveText("This is a plain HTTP address. Use https://, or tick Allow plain HTTP if NerdGram is on this machine or a network you control.");
+  await modal.getByLabel("Allow plain HTTP for this connection").check();
   await modal.getByLabel("API token").fill(NERDGRAM_TOKEN);
   const folder = modal.getByLabel("Folder in NerdGram");
   await folder.fill("Lab*Diagrams");
@@ -26,7 +29,7 @@ test("G1 Add NerdGram saves a connection, never shows the token again, and refus
   expect(await folder.evaluate((input: HTMLInputElement) => input.validity.patternMismatch)).toBe(true);
   expect((await api(page.request).get("/nerdgram")).body.items).toHaveLength(0);
   // The server refuses it too.
-  const refused = await api(page.request).post("/nerdgram", { name: "x", baseUrl: NERDGRAM_URL, token: NERDGRAM_TOKEN, folder: "Lab*Diagrams" });
+  const refused = await api(page.request).post("/nerdgram", { name: "x", baseUrl: NERDGRAM_URL, allowHttp: true, token: NERDGRAM_TOKEN, folder: "Lab*Diagrams" });
   expect(refused.status).toBe(400);
   await folder.fill("Lab/Diagrams_1.0 - test");
   await modal.getByRole("button", { name: "Save connection" }).click();
@@ -47,7 +50,7 @@ test("G1 Add NerdGram saves a connection, never shows the token again, and refus
 
 test("G2 Test reports the token's name and scope; a read-only token is reported as unusable", async ({ page }) => {
   const client = api(page.request);
-  const created = await client.post("/nerdgram", { name: "Read-only NerdGram", baseUrl: NERDGRAM_URL, token: NERDGRAM_READONLY_TOKEN, folder: "NerdPoll" });
+  const created = await client.post("/nerdgram", { name: "Read-only NerdGram", baseUrl: NERDGRAM_URL, allowHttp: true, token: NERDGRAM_READONLY_TOKEN, folder: "NerdPoll" });
   expect(created.status).toBe(201);
   await page.goto("/settings");
   const card = connections(page);

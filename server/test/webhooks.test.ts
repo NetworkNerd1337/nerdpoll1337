@@ -492,6 +492,7 @@ describe("webhook events", () => {
     const consumer = await admin.post("/api/nerdgram").send({
       name: "Main",
       baseUrl: `${hook.url}/hook/fail`,
+      allowHttp: true,
       token: "ngp_placeholder_webhook_token",
       folder: "NerdPoll",
       view: "l2",

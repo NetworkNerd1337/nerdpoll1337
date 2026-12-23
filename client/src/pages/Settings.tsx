@@ -4,11 +4,11 @@ import { FeedsCard } from "../components/FeedsCard";
 import { NetboxCard } from "../components/NetboxCard";
 import { WebhooksCard } from "../components/WebhooksCard";
 import { del, errorText, get, post, put } from "../lib/api";
+import { DIRECTION_LABEL, GROUP_LABEL, GROUPS_FOR_VIEW, VIEW_LABEL, groupForView, layoutSummary, networksSummary } from "../lib/nerdgram";
 import { usePaged } from "../lib/paging";
 import type { Consumer, Network, Settings, SyncResult } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
-const VIEW_LABEL: Record<Consumer["view"], string> = { l2: "Layer 2 (links)", l3: "Layer 3 (subnets)", layered: "Layered (both)" };
 
 export function SettingsPage() {
   return (
@@ -119,7 +119,7 @@ function ConsumersCard() {
             <label className="row small">
               <span className="muted">Sync sends</span>
               <select className="input" value={syncNetwork} onChange={(event) => setSyncNetwork(event.target.value)}>
-                <option value="">every network</option>
+                <option value="">every network it sends</option>
                 {(networks.data?.items ?? []).map((network) => (
                   <option key={network.id} value={network.id}>
                     only {network.name}
@@ -148,12 +148,14 @@ function ConsumersCard() {
                         {consumer.enabled ? null : <span className="pill pill-warn">Off</span>}
                         {consumer.autoSync ? <span className="pill pill-accent">Auto sync after scans</span> : null}
                         {consumer.hasToken ? null : <span className="pill pill-bad">No token</span>}
+                        {consumer.allowHttp ? <span className="pill pill-warn">Plain HTTP</span> : null}
                       </div>
                     </td>
                     <td className="mono small">{consumer.baseUrl}</td>
                     <td className="small">
                       <span className="mono">{consumer.folder || "(top level)"}/</span>
-                      <div className="muted">{VIEW_LABEL[consumer.view]}</div>
+                      <div className="muted">{layoutSummary(consumer)}</div>
+                      <div>{networksSummary(consumer, networks.data?.items ?? [])}</div>
                       {consumer.combined ? (
                         <div>
                           Combined: <strong>{consumer.combined.name}</strong>{" "}
@@ -236,12 +238,20 @@ function ConsumerForm({
   onSaved: (name: string) => void;
 }) {
   const [name, setName] = useState(consumer?.name ?? "NerdGram");
-  const [baseUrl, setBaseUrl] = useState(consumer?.baseUrl ?? "http://127.0.0.1:8787");
+  const [baseUrl, setBaseUrl] = useState(consumer?.baseUrl ?? "https://nerdgram.example.com");
   const [token, setToken] = useState("");
   const [enabled, setEnabled] = useState(consumer?.enabled ?? true);
   const [autoSync, setAutoSync] = useState(consumer?.autoSync ?? true);
   const [folder, setFolder] = useState(consumer?.folder ?? "NerdPoll");
   const [view, setView] = useState<Consumer["view"]>(consumer?.view ?? "l2");
+  const [groupBy, setGroupBy] = useState<Consumer["groupBy"]>(consumer?.groupBy ?? "");
+  const [direction, setDirection] = useState<Consumer["direction"]>(consumer?.direction ?? "LR");
+  const [includeDown, setIncludeDown] = useState(consumer?.includeDown ?? false);
+  const [allNetworks, setAllNetworks] = useState(consumer?.allNetworks ?? true);
+  const [networkIds, setNetworkIds] = useState<number[]>(consumer?.networkIds ?? []);
+  const [allowHttp, setAllowHttp] = useState(consumer?.allowHttp ?? false);
+  const missingNetworks = !allNetworks && networkIds.length === 0;
+  const plainHttp = /^http:/i.test(baseUrl.trim());
   const [combine, setCombine] = useState(Boolean(consumer?.combined));
   const [combinedName, setCombinedName] = useState(consumer?.combined?.name ?? "All networks");
   const [combinedIds, setCombinedIds] = useState<number[]>(consumer?.combined?.networkIds ?? []);
@@ -253,7 +263,22 @@ function ConsumerForm({
     setBusy(true);
     setError("");
     const combined = combine ? { name: combinedName, networkIds: combinedIds } : null;
-    const body = { name, baseUrl, enabled, autoSync, folder, view, combined, ...(token ? { token } : {}) };
+    const body = {
+      name,
+      baseUrl,
+      enabled,
+      autoSync,
+      folder,
+      view,
+      groupBy,
+      direction,
+      includeDown,
+      allNetworks,
+      networkIds: allNetworks ? [] : networkIds,
+      allowHttp,
+      combined,
+      ...(token ? { token } : {}),
+    };
     try {
       if (consumer) await put(`/nerdgram/${consumer.id}`, body);
       else await post("/nerdgram", body);
@@ -273,7 +298,7 @@ function ConsumerForm({
           <Field label="Name">
             <input value={name} onChange={(event) => setName(event.target.value)} required maxLength={80} />
           </Field>
-          <Field label="NerdGram address" hint="The address you open NerdGram at, without /api.">
+          <Field label="NerdGram address" hint="The address you open NerdGram at, without /api. Use https:// unless NerdGram is on this machine or a network you control.">
             <input type="url" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} required maxLength={500} />
           </Field>
           <div className="wide">
@@ -292,7 +317,14 @@ function ConsumerForm({
             <input value={folder} onChange={(event) => setFolder(event.target.value)} maxLength={200} pattern="[A-Za-z0-9 _.\/\-]*" />
           </Field>
           <Field label="Diagram view">
-            <select value={view} onChange={(event) => setView(event.target.value as Consumer["view"])}>
+            <select
+              value={view}
+              onChange={(event) => {
+                const next = event.target.value as Consumer["view"];
+                setView(next);
+                setGroupBy((current) => groupForView(next, current));
+              }}
+            >
               {(Object.keys(VIEW_LABEL) as Consumer["view"][]).map((value) => (
                 <option key={value} value={value}>
                   {VIEW_LABEL[value]}
@@ -300,6 +332,72 @@ function ConsumerForm({
               ))}
             </select>
           </Field>
+          <Field
+            label="Group devices by"
+            hint={view === "layered" ? "The layered view tags site, VRF, and VLAN instead, so it groups nothing." : "NerdGram draws a box around each group."}
+          >
+            <select value={groupBy} onChange={(event) => setGroupBy(event.target.value as Consumer["groupBy"])} disabled={view === "layered"}>
+              {GROUPS_FOR_VIEW[view].map((value) => (
+                <option key={value} value={value}>
+                  {GROUP_LABEL[value]}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Direction">
+            <select value={direction} onChange={(event) => setDirection(event.target.value as Consumer["direction"])}>
+              {(Object.keys(DIRECTION_LABEL) as Consumer["direction"][]).map((value) => (
+                <option key={value} value={value}>
+                  {DIRECTION_LABEL[value]}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <label className="check">
+            <input type="checkbox" checked={includeDown} onChange={(event) => setIncludeDown(event.target.checked)} />
+            <span>Draw links that are down</span>
+          </label>
+          <fieldset className="wide">
+            <legend>Networks to send</legend>
+            <label className="check">
+              <input type="radio" name="nerdgram-networks" checked={allNetworks} onChange={() => setAllNetworks(true)} />
+              <span>Every network, including ones added later</span>
+            </label>
+            <label className="check">
+              <input type="radio" name="nerdgram-networks" checked={!allNetworks} onChange={() => setAllNetworks(false)} />
+              <span>Only the networks I choose</span>
+            </label>
+            {allNetworks ? null : (
+              <>
+                <div className="check-grid">
+                  {networks.map((network) => (
+                    <label key={network.id} className="check">
+                      <input
+                        type="checkbox"
+                        checked={networkIds.includes(network.id)}
+                        onChange={(event) => setNetworkIds((ids) => (event.target.checked ? [...ids, network.id] : ids.filter((id) => id !== network.id)))}
+                      />
+                      <span>{network.name}</span>
+                    </label>
+                  ))}
+                </div>
+                {missingNetworks ? <p className="small muted">Choose at least one network.</p> : null}
+              </>
+            )}
+          </fieldset>
+          <label className="check wide">
+            <input type="checkbox" checked={allowHttp} onChange={(event) => setAllowHttp(event.target.checked)} />
+            <span>Allow plain HTTP for this connection</span>
+          </label>
+          {allowHttp || plainHttp ? (
+            <div className="wide">
+              <Banner kind="warn">
+                {allowHttp
+                  ? "Over plain HTTP, the read-write token and every device name, address, and interface cross the network unencrypted, and anyone on the path can read them or write diagrams with the token. Use it only when NerdGram is on this machine or a network you control."
+                  : "This is a plain HTTP address. Use https://, or tick Allow plain HTTP if NerdGram is on this machine or a network you control."}
+              </Banner>
+            </div>
+          ) : null}
           <label className="check">
             <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
             <span>Enabled</span>
@@ -346,7 +444,7 @@ function ConsumerForm({
           <button type="button" className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="btn btn-primary" disabled={busy || (combine && combinedIds.length < 2)}>
+          <button type="submit" className="btn btn-primary" disabled={busy || missingNetworks || (combine && combinedIds.length < 2)}>
             {busy ? "Saving…" : "Save connection"}
           </button>
         </div>

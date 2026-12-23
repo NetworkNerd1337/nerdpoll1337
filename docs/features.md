@@ -341,8 +341,9 @@ See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-
 **NerdGram connections**: where NerdPoll sends diagrams.
 
 - **Add NerdGram**, then **Test**, **Sync now**, **Edit**, and **Delete** on each connection. **Delete** asks first; diagrams already in NerdGram stay.
-- **Sync sends** chooses whether **Sync now** sends every network or one.
-- Pills show when a connection is **Off**, sends **Auto sync after scans**, or has **No token**.
+- **Sync sends** chooses whether **Sync now** sends every network the connection sends, or one.
+- Pills show when a connection is **Off**, sends **Auto sync after scans**, has **No token**, or uses **Plain HTTP**.
+- Each row sums up the diagrams' layout (`Layer 3 (subnets) · grouped by VRF · top to bottom`) and the networks it sends (`Every network`, or `Only HQ, Branch`). See [Layout](nerdgram.md#layout) and [Which networks a connection sends](nerdgram.md#which-networks-a-connection-sends).
 - After a sync, each network's result is listed with the path it was written to in NerdGram.
 - A connection can also send a **combined diagram** of networks you choose, drawn once with the links between them; the table shows its name and networks. See [Combined diagrams](nerdgram.md#combined-diagrams).
 - **Connecting to a NerdGram on another machine** explains NerdGram's host check.

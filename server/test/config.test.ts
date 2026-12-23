@@ -236,12 +236,12 @@ describe("NerdGram connections", () => {
     test = await makeTestApp({ snmpFactory: fakeSnmpFactory({ "192.0.2.1": device }) });
     const admin = await adminAgent(test);
 
-    const created = await admin.post("/api/nerdgram").send({ name: "Main", baseUrl: `${nerdgram.url}/`, token: TOKEN, folder: "NerdPoll", view: "l2", autoSync: true });
+    const created = await admin.post("/api/nerdgram").send({ name: "Main", baseUrl: `${nerdgram.url}/`, token: TOKEN, folder: "NerdPoll", view: "l2", autoSync: true, allowHttp: true });
     expect(created.status).toBe(201);
     expect(created.body.consumer).toMatchObject({ baseUrl: nerdgram.url, hasToken: true });
     expect(JSON.stringify(created.body)).not.toContain(TOKEN);
     expect((await admin.post("/api/nerdgram").send({ name: "Bad", baseUrl: "javascript:alert(1)", token: TOKEN })).status).toBe(400);
-    expect((await admin.post("/api/nerdgram").send({ name: "Bad2", baseUrl: nerdgram.url, token: TOKEN, folder: "../escape" })).status).toBe(400);
+    expect((await admin.post("/api/nerdgram").send({ name: "Bad2", baseUrl: nerdgram.url, token: TOKEN, folder: "../escape", allowHttp: true })).status).toBe(400);
     const id = created.body.consumer.id as number;
 
     const check = await admin.post(`/api/nerdgram/${id}/test`).send();
@@ -268,7 +268,7 @@ describe("NerdGram connections", () => {
     expect(sync.body.consumer).toMatchObject({ lastSyncStatus: "ok" });
 
     // A wrong token reports a hint, not the token.
-    await admin.put(`/api/nerdgram/${id}`).send({ name: "Main", baseUrl: nerdgram.url, token: "ngp_wrong_placeholder" });
+    await admin.put(`/api/nerdgram/${id}`).send({ name: "Main", baseUrl: nerdgram.url, token: "ngp_wrong_placeholder", allowHttp: true });
     const failed = await admin.post(`/api/nerdgram/${id}/test`).send();
     expect(failed.body.ok).toBe(false);
     expect(failed.body.message).toMatch(/401.*Check the API token/);
@@ -279,9 +279,136 @@ describe("NerdGram connections", () => {
     const nerdgram = await fakeNerdGram("read");
     test = await makeTestApp();
     const admin = await adminAgent(test);
-    const created = await admin.post("/api/nerdgram").send({ name: "RO", baseUrl: nerdgram.url, token: TOKEN });
+    const created = await admin.post("/api/nerdgram").send({ name: "RO", baseUrl: nerdgram.url, token: TOKEN, allowHttp: true });
     const check = await admin.post(`/api/nerdgram/${created.body.consumer.id}/test`).send();
     expect(check.body).toMatchObject({ ok: false, scope: "read" });
+  });
+});
+
+describe("NerdGram connections choose their networks and layout (#117)", () => {
+  const twoNetworks = async () => {
+    const hqDevice = syntheticDevice({ sysName: "core1.example.com", sysObjectId: "1.3.6.1.4.1.9.1.1", sysDescr: "Cisco IOS Software, Version 15.2", interfaces: [{ ifIndex: 1, name: "Gi0/1", ip: "192.0.2.1" }] });
+    const labDevice = syntheticDevice({ sysName: "lab1.example.com", sysObjectId: "1.3.6.1.4.1.9.1.1", sysDescr: "Cisco IOS Software, Version 15.2", interfaces: [{ ifIndex: 1, name: "Gi0/1", ip: "192.0.2.2" }] });
+    test = await makeTestApp({ snmpFactory: fakeSnmpFactory({ "192.0.2.1": hqDevice, "192.0.2.2": labDevice }) });
+    const admin = await adminAgent(test);
+    const cred = await admin.post("/api/credentials").send({ kind: "snmp_v2c", name: "Lab", secrets: { secret: hqDevice.community } });
+    const make = async (name: string, targets: string) =>
+      (await admin.post("/api/networks").send({ name, targets, snmpCredentialIds: [cred.body.credential.id] })).body.network.id as number;
+    const hq = await make("HQ", "192.0.2.1");
+    const lab = await make("Lab", "192.0.2.2");
+    const scan = async (id: number) => {
+      await admin.post(`/api/networks/${id}/scan`).send();
+      await test!.ctx.discovery.idle();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    };
+    return { admin, hq, lab, scan };
+  };
+  const upserts = (received: Received[]) => received.filter((item) => item.url === "/api/v1/generate/upsert").map((item) => item.body as Record<string, unknown>);
+
+  it("refuses an http:// address unless plain HTTP is allowed, and the migration allows it for connections that had one", async () => {
+    test = await makeTestApp();
+    const admin = await adminAgent(test);
+    const refused = await admin.post("/api/nerdgram").send({ name: "Plain", baseUrl: "http://nerdgram.example.com:8787", token: TOKEN });
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toBe("baseUrl: Use an https:// address, or turn on Allow plain HTTP for this connection.");
+    const taken = await admin.post("/api/nerdgram").send({ name: "Plain", baseUrl: "http://nerdgram.example.com:8787", token: TOKEN, allowHttp: true });
+    expect(taken.status).toBe(201);
+    expect(taken.body.consumer).toMatchObject({ allowHttp: true, allNetworks: true, networkIds: [], groupBy: "", direction: "LR", includeDown: false });
+    const secure = await admin.post("/api/nerdgram").send({ name: "Secure", baseUrl: "https://nerdgram.example.com", token: TOKEN });
+    expect(secure.body.consumer.allowHttp).toBe(false);
+    // Turning the opt-in off again is refused while the address is still http://.
+    const id = taken.body.consumer.id as number;
+    expect((await admin.put(`/api/nerdgram/${id}`).send({ name: "Plain", baseUrl: "http://nerdgram.example.com:8787" })).status).toBe(400);
+
+    // Migration 30 sets allow_http on a connection saved with an http:// address before it.
+    const migration = (await import("../src/db/migrations.js")).MIGRATIONS.find((item) => item.id === 30)!;
+    test.ctx.db.run("UPDATE consumers SET allow_http = 0");
+    const update = migration.sql.split("\n").find((line) => line.startsWith("UPDATE consumers"))!;
+    test.ctx.db.run(update.replace(/;$/, ""));
+    const rows = test.ctx.db.all<{ name: string; allow_http: number }>("SELECT name, allow_http FROM consumers ORDER BY name");
+    expect(rows).toEqual([
+      { name: "Plain", allow_http: 1 },
+      { name: "Secure", allow_http: 0 },
+    ]);
+  });
+
+  it("sends groupBy, direction, and includeDown, and refuses a grouping the view does not take", async () => {
+    const nerdgram = await fakeNerdGram("read-write");
+    const { admin, hq, scan } = await twoNetworks();
+    const base = { name: "Main", baseUrl: nerdgram.url, allowHttp: true, token: TOKEN, folder: "NerdPoll" };
+    const layered = await admin.post("/api/nerdgram").send({ ...base, view: "layered", groupBy: "site" });
+    expect(layered.status).toBe(400);
+    expect(layered.body.error).toBe("groupBy: The layered view tags site, VRF, and VLAN instead of grouping. Choose no grouping, or another view.");
+    const vrfOnL2 = await admin.post("/api/nerdgram").send({ ...base, view: "l2", groupBy: "vrf" });
+    expect(vrfOnL2.body.error).toBe("groupBy: The Layer 2 view groups by site, role, platform.");
+    expect((await admin.post("/api/nerdgram").send({ ...base, view: "l3", groupBy: "platform" })).status).toBe(400);
+    expect((await admin.post("/api/nerdgram").send({ ...base, direction: "RL" })).status).toBe(400);
+
+    const created = await admin.post("/api/nerdgram").send({ ...base, view: "l3", groupBy: "vrf", direction: "TD", includeDown: true, autoSync: true });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    expect(created.body.consumer).toMatchObject({ view: "l3", groupBy: "vrf", direction: "TD", includeDown: true });
+    await scan(hq);
+    expect(upserts(nerdgram.received)).toEqual([expect.objectContaining({ path: "NerdPoll/HQ.mmd", view: "l3", groupBy: "vrf", direction: "TD", includeDown: true })]);
+
+    // No grouping sends no groupBy; NerdGram's own default applies.
+    await admin.put(`/api/nerdgram/${created.body.consumer.id}`).send({ ...base, token: undefined, view: "layered" });
+    await admin.post(`/api/nerdgram/${created.body.consumer.id}/sync`).send({ networkId: hq });
+    const last = upserts(nerdgram.received).at(-1)!;
+    expect(last).toMatchObject({ view: "layered", direction: "LR", includeDown: false });
+    expect(last).not.toHaveProperty("groupBy");
+  });
+
+  it("sends only the networks it was given: by hand, one by one, and after a scan", async () => {
+    const nerdgram = await fakeNerdGram("read-write");
+    const { admin, hq, lab, scan } = await twoNetworks();
+    const base = { name: "Prod", baseUrl: nerdgram.url, allowHttp: true, token: TOKEN, folder: "NerdPoll", autoSync: true };
+    expect((await admin.post("/api/nerdgram").send({ ...base, allNetworks: false, networkIds: [] })).body.error).toBe(
+      "networkIds: Choose at least one network, or send every network.",
+    );
+    expect((await admin.post("/api/nerdgram").send({ ...base, allNetworks: false, networkIds: [999] })).status).toBe(400);
+    const created = await admin.post("/api/nerdgram").send({ ...base, allNetworks: false, networkIds: [hq] });
+    expect(created.body.consumer).toMatchObject({ allNetworks: false, networkIds: [hq] });
+    const id = created.body.consumer.id as number;
+
+    // A scan of a network the connection does not send sends nothing, and leaves its last sync alone.
+    await scan(lab);
+    expect(upserts(nerdgram.received)).toEqual([]);
+    expect((await admin.get("/api/nerdgram")).body.items[0].lastSyncAt).toBeNull();
+    await scan(hq);
+    expect(upserts(nerdgram.received).map((body) => body.path)).toEqual(["NerdPoll/HQ.mmd"]);
+
+    const all = await admin.post(`/api/nerdgram/${id}/sync`).send({});
+    expect(all.body.results.map((result: { networkName: string }) => result.networkName)).toEqual(["HQ"]);
+    const refused = await admin.post(`/api/nerdgram/${id}/sync`).send({ networkId: lab });
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toBe("networkId: This connection does not send Lab. Edit it to add the network.");
+
+    // Once its only network is deleted, the connection has nothing to send.
+    await admin.delete(`/api/networks/${hq}`);
+    expect((await admin.get("/api/nerdgram")).body.items[0].networkIds).toEqual([]);
+    expect((await admin.post(`/api/nerdgram/${id}/sync`).send({})).body.error).toBe("This connection has no network to send. Edit it and choose one.");
+  });
+
+  it("sends the first of two networks whose diagrams share a path, and fails the other", async () => {
+    const nerdgram = await fakeNerdGram("read-write");
+    test = await makeTestApp();
+    const admin = await adminAgent(test);
+    const cred = await admin.post("/api/credentials").send({ kind: "snmp_v2c", name: "Lab", secrets: { secret: "placeholder-community" } });
+    const make = async (name: string) =>
+      (await admin.post("/api/networks").send({ name, targets: "192.0.2.1", snmpCredentialIds: [cred.body.credential.id] })).body.network.id as number;
+    await make("HQ/East");
+    const dash = await make("HQ-East");
+    const slash = (await admin.get("/api/networks")).body.items.find((network: { name: string }) => network.name === "HQ/East").id as number;
+    const created = await admin.post("/api/nerdgram").send({ name: "Main", baseUrl: nerdgram.url, allowHttp: true, token: TOKEN, folder: "NerdPoll" });
+    const id = created.body.consumer.id as number;
+    const sync = await admin.post(`/api/nerdgram/${id}/sync`).send({});
+    expect(sync.body.results).toEqual([
+      expect.objectContaining({ networkId: dash, path: "NerdPoll/HQ-East.mmd", ok: true }),
+      expect.objectContaining({ networkId: slash, path: "NerdPoll/HQ-East.mmd", ok: false, message: "The network HQ-East has the same diagram, NerdPoll/HQ-East.mmd. Rename one of them." }),
+    ]);
+    // Sending the second alone is refused the same way; the first alone is sent.
+    expect((await admin.post(`/api/nerdgram/${id}/sync`).send({ networkId: slash })).body.results[0].ok).toBe(false);
+    expect((await admin.post(`/api/nerdgram/${id}/sync`).send({ networkId: dash })).body.results[0].ok).toBe(true);
   });
 });
 
