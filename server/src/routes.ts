@@ -889,6 +889,11 @@ const ConsumerBody = z
   .strict();
 
 const SyncBody = z.object({ networkId: z.number().int().positive().optional() }).strict();
+/** One network's diagram, or the combined one (#118). */
+const PreviewQuery = z
+  .object({ networkId: z.coerce.number().int().positive().optional(), combined: z.literal("true").optional() })
+  .strict()
+  .refine((query) => (query.networkId === undefined) !== (query.combined === undefined), { message: "Give networkId or combined=true." });
 
 export function consumerRoutes(ctx: AppContext): Router {
   const router = Router();
@@ -911,6 +916,25 @@ export function consumerRoutes(ctx: AppContext): Router {
     "/",
     route((_req, res) => {
       res.json({ items: ctx.consumers.list().map((row) => ctx.consumers.toPublic(row)) });
+    }),
+  );
+
+  // Every diagram the connections have sent, or tried to (#118).
+  router.get(
+    "/diagrams",
+    route((_req, res) => {
+      res.json({ items: ctx.consumers.diagrams() });
+    }),
+  );
+
+  // Exactly the network JSON a sync would send, as a file. Nothing is sent (#118).
+  router.get(
+    "/:id/preview",
+    route((req, res) => {
+      const id = parseWith(IdParam, req.params.id);
+      const query = parseWith(PreviewQuery, req.query);
+      const { filename, document } = ctx.consumers.preview(id, query.combined ? { combined: true } : { networkId: query.networkId! });
+      sendJsonFile(res, filename, document);
     }),
   );
 

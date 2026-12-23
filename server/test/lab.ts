@@ -466,12 +466,16 @@ const stopScheduler = startScheduler(ctx);
 // Under /feed/ it is also an HTTP feed receiver (#73): POST /feed/ok… answers 204 and
 // /feed/fail 500; GET /feed/received lists what it got, each body decompressed, with
 // its signature header, so a browser test can check the signature itself.
-// GET /lab/diagrams lists the diagrams it was sent, newest last, with their layout (#117), so a browser test can read what NerdGram got (#54).
+// GET /lab/diagrams lists the diagrams it was sent, newest last, with their layout (#117), so a browser test can read what NerdGram got (#54);
+// files, the paths it holds now; and renamed, each POST /api/v1/diagrams/rename it took (#118), which answers as NerdGram does:
+// 404 not_found for a path it does not hold, 409 collision for one it does.
 // Under /netbox/ it is also a fake NetBox 4.7 (#75, fakeNetbox.ts): its address is http://127.0.0.1:<port>/netbox.
 const nerdgramPort = Number(process.env.LAB_NERDGRAM_PORT ?? 8796);
 const received: { path: string; event: string; signed: boolean; body: unknown }[] = [];
 const feedReceived: { path: string; event: string; delivery: string; signature: string; gzip: boolean; text: string }[] = [];
 const diagrams: { path: string; view: string; groupBy?: string; direction?: string; includeDown?: boolean; text: string }[] = [];
+const files = new Set<string>();
+const renamed: { from: string; to: string; updateLinks: boolean }[] = [];
 const netbox = createFakeNetbox({ tokens: { [LAB_NETBOX_TOKEN]: "write", [LAB_NETBOX_READONLY_TOKEN]: "read" } });
 const nerdgram = createServer((req, res) => {
   if ((req.url ?? "").startsWith("/netbox/")) {
@@ -485,7 +489,7 @@ const nerdgram = createServer((req, res) => {
     res.setHeader("Content-Type", "application/json");
     const url = req.url ?? "";
     if (req.method === "GET" && url === "/lab/diagrams") {
-      res.end(JSON.stringify({ items: diagrams }));
+      res.end(JSON.stringify({ items: diagrams, files: [...files].sort(), renamed }));
       return;
     }
     // Crypto scans (#92): app1 changes between two crypto scans, and a network's crypto scan schedule comes due now,
@@ -584,7 +588,23 @@ const nerdgram = createServer((req, res) => {
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { path: string; view: string; groupBy?: string; direction?: string; includeDown?: boolean; text: string };
       diagrams.push({ path: body.path, view: body.view, groupBy: body.groupBy, direction: body.direction, includeDown: body.includeDown, text: body.text });
       if (diagrams.length > 500) diagrams.shift();
-      res.end(JSON.stringify({ path: body.path, created: true }));
+      const created = !files.has(body.path);
+      files.add(body.path);
+      res.end(JSON.stringify({ path: body.path, created }));
+    } else if (req.method === "POST" && req.url === "/api/v1/diagrams/rename" && scope === "read-write") {
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { from: string; to: string; updateLinks?: boolean };
+      if (!files.has(body.from)) {
+        res.statusCode = 404;
+        res.end(JSON.stringify({ error: "Not found", code: "not_found" }));
+      } else if (files.has(body.to)) {
+        res.statusCode = 409;
+        res.end(JSON.stringify({ error: "Something already exists at that path.", code: "collision", path: body.to }));
+      } else {
+        files.delete(body.from);
+        files.add(body.to);
+        renamed.push({ from: body.from, to: body.to, updateLinks: body.updateLinks === true });
+        res.end(JSON.stringify({ path: body.to, updated: [], skippedLocked: [], dataFiles: [] }));
+      }
     } else {
       res.statusCode = scope === "read" ? 403 : 404;
       res.end(JSON.stringify({ error: scope === "read" ? "This token cannot write." : "Not found" }));

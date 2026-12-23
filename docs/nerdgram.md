@@ -18,6 +18,8 @@ NerdPoll sends to [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337
 - [Hybrid links](#hybrid-links)
 - [Combined diagrams](#combined-diagrams)
 - [Where diagrams go](#where-diagrams-go)
+- [What NerdPoll has sent](#what-nerdpoll-has-sent)
+- [From one diagram to another](#from-one-diagram-to-another)
 - [NerdGram on another machine or in Docker](#nerdgram-on-another-machine-or-in-docker)
 - [When a sync fails](#when-a-sync-fails)
 
@@ -140,9 +142,30 @@ Each network becomes `Folder/Network name.mmd`. With the default folder, the net
 
 - Characters other than letters, digits, spaces, `_`, `.`, and `-` in the folder or the network name become `-`. A folder can have subfolders: `Sites/East`.
 - Two networks whose names give one path, such as `HQ/East` and `HQ-East` (both `NerdPoll/HQ-East.mmd`), would overwrite each other's diagram. NerdPoll sends the first by name and fails the other with `The network HQ-East has the same diagram, NerdPoll/HQ-East.mmd. Rename one of them.`
-- Renaming a network in NerdPoll writes a new diagram under the new name. The old one stays in NerdGram until you delete it there.
+- Renaming a network in NerdPoll, a combined diagram, or the connection's **Folder in NerdGram** moves the diagram in NerdGram at the next sync, before it is sent, with NerdGram's own rename: the notes you keep outside the generated block, its history, its data file, and the links other diagrams have to it come along. The result says `Renamed NerdPoll/HQ.mmd to NerdPoll/HQ campus.mmd in NerdGram. Sent 7 devices.`
+  - The old diagram deleted in NerdGram: the new one is sent, and the result says `NerdPoll/HQ.mmd was no longer in NerdGram.`
+  - The new path already taken in NerdGram: the old diagram is left as it is, and the result says so. The diagram is sent to the new path.
+  - The diagram open for editing in NerdGram: nothing is renamed or sent, and the network fails with `Could not rename … NerdGram answered 423: …`. The next sync tries again.
 - A [combined diagram](#combined-diagrams) goes to `Folder/Name.mmd` the same way, under the name you gave it.
 - Two NerdPoll installs that send to one NerdGram should use different folders.
+
+## What NerdPoll has sent
+
+NerdPoll remembers each diagram a connection sends: where it is in NerdGram, when it was last sent, its device count, and how the last send went.
+
+- **Sync now** lists each result with **Open in NerdGram**, which opens the diagram in NerdGram's editor in a new tab (`<address>/edit/<path>`).
+- **Diagrams** on a connection lists every diagram it has sent, or tried to: path, network (or **Combined**), when it was last sent, how many devices, and the last result. Networks the connection sends that have never been sent are named below the list.
+- **Download JSON** on each saves exactly the network JSON a sync would send now (`HQ-campus.network.json`). Nothing is sent. Use it when a diagram looks wrong, to see what NerdGram was given, or to load it into NerdGram by hand.
+- **Networks** shows a **NerdGram** column to administrators: for each connection that sends the network, `Sent 5 min ago` with a link to the diagram, `Failed` (the reason on hover), `Nothing to send yet`, or `Not sent yet`. With more than one connection, each connection's name stands above its line.
+- Deleting a network deletes its record; its diagram stays in NerdGram. Deleting a connection deletes all of its records.
+
+## From one diagram to another
+
+A diagram leads to the others NerdPoll sends with the same connection. NerdGram turns a device's `diagram` into a click through to that diagram.
+
+- In a network's own diagram, a device at the edge that NerdPoll holds in another network, such as the router at the far end of a cloud VPN in the AWS account's diagram, opens that network's diagram.
+- In a [combined diagram](#combined-diagrams), every device opens its own network's diagram.
+- Only networks the connection sends are linked, under their path now. A network whose name gives the same path as another's is not linked.
 
 ## NerdGram on another machine or in Docker
 

@@ -1052,4 +1052,26 @@ ALTER TABLE consumers ADD COLUMN allow_http INTEGER NOT NULL DEFAULT 0;
 UPDATE consumers SET allow_http = 1 WHERE base_url LIKE 'http:%';
 `,
   },
+  {
+    id: 31,
+    name: "Diagrams sent to NerdGram are recorded",
+    sql: `
+-- One row per diagram a NerdGram connection sends: a network's own (network_id), or its combined diagram (network_id NULL) (#118).
+-- path is where NerdGram holds it, so a renamed network or folder renames the diagram there at the next sync.
+-- sent_at is when NerdGram last took it; status is ok, failed, or skipped, for the last attempt.
+CREATE TABLE nerdgram_diagrams (
+  id INTEGER PRIMARY KEY,
+  consumer_id INTEGER NOT NULL REFERENCES consumers (id) ON DELETE CASCADE,
+  network_id INTEGER REFERENCES networks (id) ON DELETE CASCADE,
+  path TEXT NOT NULL,
+  devices INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL,
+  message TEXT NOT NULL DEFAULT '',
+  sent_at TEXT,
+  attempted_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX nerdgram_diagrams_one ON nerdgram_diagrams (consumer_id, IFNULL(network_id, 0));
+CREATE INDEX nerdgram_diagrams_network ON nerdgram_diagrams (network_id);
+`,
+  },
 ];

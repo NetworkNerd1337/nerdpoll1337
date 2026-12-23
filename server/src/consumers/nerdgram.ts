@@ -10,6 +10,8 @@ export class NerdGramError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** NerdGram's own error code, such as not_found or collision, when it sent one. */
+    readonly code = "",
   ) {
     super(message);
     this.name = "NerdGramError";
@@ -46,7 +48,7 @@ async function call(baseUrl: string, token: string, method: "GET" | "POST", path
     const reason = error instanceof Error ? (error.name === "TimeoutError" ? "the request timed out" : error.message) : String(error);
     throw new NerdGramError(`Could not reach NerdGram at ${baseUrl}: ${reason}.`, 0);
   }
-  const json = (await response.json().catch(() => undefined)) as { error?: unknown } | undefined;
+  const json = (await response.json().catch(() => undefined)) as { error?: unknown; code?: unknown } | undefined;
   if (!response.ok) {
     const detail = typeof json?.error === "string" ? json.error : `HTTP ${response.status}`;
     const hint =
@@ -57,7 +59,7 @@ async function call(baseUrl: string, token: string, method: "GET" | "POST", path
           : response.status === 403
             ? " The token needs the read-write scope."
             : "";
-    throw new NerdGramError(`NerdGram answered ${response.status}: ${detail}.${hint}`, response.status);
+    throw new NerdGramError(`NerdGram answered ${response.status}: ${detail.replace(/\.$/, "")}.${hint}`, response.status, typeof json?.code === "string" ? json.code : "");
   }
   return json;
 }
@@ -100,6 +102,21 @@ export async function upsertNetworkDiagram(baseUrl: string, token: string, path:
     includeDown: layout.includeDown,
     text: JSON.stringify(document),
   });
+}
+
+/**
+ * Move a diagram, with its data file, history, and the click links other
+ * diagrams have to it (updateLinks), as NerdGram's own rename does (#118).
+ * NerdGram answers 404 not_found when the diagram is gone, 409 collision when
+ * the new path is taken, and 423 while someone has the diagram open.
+ */
+export async function renameDiagram(baseUrl: string, token: string, from: string, to: string): Promise<void> {
+  await call(baseUrl, token, "POST", "/api/v1/diagrams/rename", { from, to, updateLinks: true });
+}
+
+/** Where NerdGram opens a diagram: its editor, at the diagram's workspace path. */
+export function diagramUrl(baseUrl: string, path: string): string {
+  return `${baseUrl}/edit/${path.split("/").filter(Boolean).map(encodeURIComponent).join("/")}`;
 }
 
 /** A workspace path NerdGram accepts: folder/Network name.mmd, with unsafe characters replaced. */

@@ -1,12 +1,13 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { NerdGramCell } from "../components/NerdGramLinks";
 import { Banner, ExportLink, ConfirmButton, ConfirmDialog, Empty, Field, Modal, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
 import { del, errorText, get, post, put, query } from "../lib/api";
 import { scanEstimate, tierTitle } from "../lib/crypto";
 import { every, KIND_LABEL } from "../lib/format";
 import { useSession } from "../lib/session";
 import { usePaged } from "../lib/paging";
-import type { Credential, CryptoEstimate, CryptoPlan, CryptoPortTier, CryptoScan, CryptoScope, Network, NetworkInput, ScanRun, Settings } from "../lib/types";
+import type { Consumer, Credential, CryptoEstimate, CryptoPlan, CryptoPortTier, CryptoScan, CryptoScope, NerdGramDiagram, Network, NetworkInput, ScanRun, Settings } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 const BLANK: NetworkInput = {
@@ -78,6 +79,16 @@ export function NetworksPage() {
   const navigate = useNavigate();
   const { data, error, reload } = useLoad(() => get<{ items: Network[] }>("/networks"), [], 10000);
   const settings = useLoad(() => get<{ settings: Settings }>("/settings"), []);
+  // Where each network stands in NerdGram (#118): administrators only, as the diagrams' links hold NerdGram's address.
+  const nerdgram = useLoad(
+    () =>
+      isAdmin
+        ? Promise.all([get<{ items: Consumer[] }>("/nerdgram"), get<{ items: NerdGramDiagram[] }>("/nerdgram/diagrams")]).then(([consumers, diagrams]) => ({ consumers: consumers.items, diagrams: diagrams.items }))
+        : Promise.resolve(null),
+    [isAdmin],
+    30000,
+  );
+  const consumers = nerdgram.data?.consumers ?? [];
   const paged = usePaged(data?.items, "");
   const [editing, setEditing] = useState<Network | "new" | null>(null);
   const [cryptoFor, setCryptoFor] = useState<Network | null>(null);
@@ -138,6 +149,7 @@ export function NetworksPage() {
                   <th>Schedule</th>
                   <th>Devices</th>
                   <th>Last scan</th>
+                  {consumers.length > 0 ? <th>NerdGram</th> : null}
                   <th />
                 </tr>
               </thead>
@@ -200,6 +212,11 @@ export function NetworksPage() {
                           <When at={network.lastRun.finishedAt} />
                         </div> : null}
                     </td>
+                    {consumers.length > 0 ? (
+                      <td>
+                        <NerdGramCell networkId={network.id} networkName={network.name} consumers={consumers} diagrams={nerdgram.data?.diagrams ?? []} />
+                      </td>
+                    ) : null}
                     <td className="actions wrap">
                       {canScan ? (
                         <button

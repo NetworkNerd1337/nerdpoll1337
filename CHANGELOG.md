@@ -6,6 +6,10 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
+- **Added:** NerdPoll remembers each diagram it sends to NerdGram. **Sync now** results link to each diagram (**Open in NerdGram**); **Diagrams** on a connection lists what it sent, when, and how it went, with **Download JSON** of exactly what a sync would send; and **Networks** shows administrators a **NerdGram** column with each network's last send and a link. `GET /api/nerdgram/diagrams` and `GET /api/nerdgram/:id/preview` (#118).
+- **Changed:** renaming a network, a combined diagram, or a connection's folder moves the diagram in NerdGram at the next sync, with the notes outside its generated block, its history, and the links to it, instead of leaving it behind and writing a new one (#118).
+- **Added:** diagrams lead to each other in NerdGram: a device at a diagram's edge that belongs to another network the connection sends opens that network's diagram, and each device of a combined diagram opens its own network's (#118).
+- **Fixed:** a NerdGram error message that ends in a full stop no longer shows two (#118).
 - **Added:** a NerdGram connection chooses the networks it sends (every network, or only the ones you tick) and how NerdGram lays its diagrams out: **Group devices by** (Layer 2 by site, role, or platform; Layer 3 by VRF, site, or role), **Direction** (left to right or top to bottom), and **Draw links that are down**. Sync now, the Sync sends picker, and syncs after scans follow the network choice (#117).
 - **Changed:** a NerdGram connection to an `http://` address needs **Allow plain HTTP for this connection**, as HTTP feeds, NetBox, and webhooks do, and the form suggests an `https://` address. Connections saved with an `http://` address keep working: the upgrade ticks it for them. A script that creates one over the API must send `allowHttp: true` (#117).
 - **Fixed:** two networks whose names give one NerdGram diagram path (`HQ/East` and `HQ-East`) no longer overwrite each other's diagram: the first by name is sent, and the other fails with the clash named (#117).

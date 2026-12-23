@@ -94,7 +94,7 @@ It prints, for example:
 ```text
 Wrote backups/nerdpoll-2026-12-19T151200Z.db in the data folder, and checked it:
 Integrity check: ok.
-Schema: migration 30, the current one.
+Schema: migration 31, the current one.
 Secrets: 12 stored secrets decrypt with the current key.
 It holds 3 users, 4 networks, 41 devices, and 5 credential sets. Its newest audit entry is from 2026-12-19 15:11 UTC.
 It holds every stored secret, encrypted: keep it where only you can read it. Restoring it needs the current key, which is not in it: store the key apart from it.
@@ -163,7 +163,7 @@ A good backup prints, for example:
 ```text
 The backup is good.
 Integrity check: ok.
-Schema: migration 30, the current one.
+Schema: migration 31, the current one.
 Secrets: 12 stored secrets decrypt with the current key.
 It holds 3 users, 4 networks, 41 devices, and 5 credential sets. Its newest audit entry is from 2026-12-19 15:11 UTC.
 ```
@@ -394,6 +394,7 @@ The data folder is the same for a Node.js install and Docker, so moving between 
 | Change history (what each scan found had changed) | **Change history** days (90 by default, 1 to 3,650). Older changes are deleted after each scan. Deleting a device or a network keeps its changes, with the device's name. See [Change history](discovery.md#change-history). |
 | Webhook deliveries (what was sent to each endpoint, with device names and addresses) | **Delivery log (days)** (30 by default, 1 to 365) once delivered or failed; checked every 30 seconds. Deleting an endpoint deletes its deliveries. See [The delivery log](webhooks.md#the-delivery-log). |
 | HTTP feed deliveries (when each network was sent, how it went, and the body's size and device count, not the body) | **Delivery log (days)** once delivered, failed, or replaced; checked every 30 seconds. Deleting a feed deletes its deliveries. See [Retries and the delivery log](integrations.md#retries-and-the-delivery-log). |
+| What each NerdGram connection sent (each diagram's path in NerdGram, when it was last sent, its device count, and how the last send went) | One row per diagram, replaced at each send. Deleting the network, or the connection, deletes its rows; the diagrams stay in NerdGram. |
 | Audit log | Forever. NerdPoll never prunes it. |
 | Sessions | Until they expire (idle and maximum age), the user signs out, or they are revoked. |
 | Users, credentials, networks, MIBs, NerdGram connections, HTTP feeds, NetBox connections, webhook endpoints, API tokens | Until an administrator deletes them. Deleted rows are overwritten in the database (`secure_delete`). |

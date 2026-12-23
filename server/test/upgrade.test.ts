@@ -257,7 +257,7 @@ describe("upgrade path", () => {
       include_down: 0,
       allow_http: 0,
     });
-    for (const table of ["routing_peers", "declared_links", "vlans", "endpoints", "change_events", "webhooks", "webhook_deliveries", "api_tokens", "key_material", "server_presence", "netbox_connections", "aged_out_devices"]) {
+    for (const table of ["routing_peers", "declared_links", "vlans", "endpoints", "change_events", "webhooks", "webhook_deliveries", "api_tokens", "key_material", "server_presence", "netbox_connections", "aged_out_devices", "nerdgram_diagrams"]) {
       expect(db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)?.n, table).toBe(0);
     }
 
