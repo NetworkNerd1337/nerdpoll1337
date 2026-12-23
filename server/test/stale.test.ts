@@ -330,7 +330,7 @@ describe("leaving stale devices out of NerdGram", () => {
     const agents: Record<string, FakeAgent> = { [SW1]: sw(1), [SW2]: sw(2) };
     const { admin, credentialId } = await setup(agents);
     const networkId = (await admin.post("/api/networks").send(networkBody(credentialId, { omitStale: true }))).body.network.id as number;
-    const consumer = await admin.post("/api/nerdgram").send({ name: "Main", baseUrl: nerdgram.url, allowHttp: true, token: TOKEN, folder: "NerdPoll", view: "l2", baselineKeep: 0 });
+    const consumer = await admin.post("/api/nerdgram").send({ name: "Main", baseUrl: nerdgram.url, allowHttp: true, token: TOKEN, folder: "NerdPoll", view: "l2", baselineKeep: 0, tagFacts: [] });
     const consumerId = consumer.body.consumer.id as number;
     await scan(admin, networkId);
     const sync = async () => (await admin.post(`/api/nerdgram/${consumerId}/sync`).send({ networkId })).body.results[0].message as string;

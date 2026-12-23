@@ -179,6 +179,12 @@ add("203.0.113.51", {
   ],
 });
 
+// Tag site (#127): one router whose facts a browser test sets as nerdpoll: tags on its diagram. No other test scans it.
+add("203.0.113.53", {
+  sysName: "tg-rtr1.example.com", sysObjectId: "1.3.6.1.4.1.2636.1.1.1.2.135", sysDescr: "Juniper Networks, Inc. srx345 internet router, kernel JUNOS 22.4R2-S2", model: "SRX345", serial: "LAB0000T001",
+  interfaces: [{ ifIndex: 502, name: "ge-0/0/1", ip: "203.0.113.53" }],
+});
+
 // Branch: a router, a switch, and an access point that stops answering.
 add("198.51.100.1", {
   sysName: "br-rtr1.example.com", sysObjectId: "1.3.6.1.4.1.2636.1.1.1.2.135", sysDescr: "Juniper Networks, Inc. srx345 internet router, kernel JUNOS 22.4R2-S2", model: "SRX345", serial: "LAB0000E001",
@@ -491,7 +497,8 @@ const stopScheduler = startScheduler(ctx);
 // its signature header, so a browser test can check the signature itself.
 // GET /lab/diagrams lists the diagrams it was sent, newest last, with their layout (#117), so a browser test can read what NerdGram got (#54);
 // files, the paths it holds now; and renamed, each POST /api/v1/diagrams/rename it took (#118), which answers as NerdGram does:
-// 404 not_found for a path it does not hold, 409 collision for one it does; and baselines, the names of each file's NerdGram baselines (#126).
+// 404 not_found for a path it does not hold, 409 collision for one it does; baselines, the names of each file's NerdGram baselines (#126);
+// and tags, each file's tags by ref, from its `%% nerdgram:tag` lines (#127).
 // Under /netbox/ it is also a fake NetBox 4.7 (#75, fakeNetbox.ts): its address is http://127.0.0.1:<port>/netbox.
 const nerdgramPort = Number(process.env.LAB_NERDGRAM_PORT ?? 8796);
 const received: { path: string; event: string; signed: boolean; body: unknown }[] = [];
@@ -511,9 +518,17 @@ const nerdgram = createServer((req, res) => {
     res.setHeader("Content-Type", "application/json");
     const url = req.url ?? "";
     if (req.method === "GET" && url === "/lab/diagrams") {
-      const { uploads, files, renamed, baselines } = fakeNerdgram.state;
+      const { uploads, files, renamed, baselines, tags } = fakeNerdgram.state;
       const paths = [...files.keys()].sort();
-      res.end(JSON.stringify({ items: uploads, files: paths, renamed, baselines: Object.fromEntries(paths.map((path) => [path, baselines(path)])) }));
+      res.end(
+        JSON.stringify({
+          items: uploads,
+          files: paths,
+          renamed,
+          baselines: Object.fromEntries(paths.map((path) => [path, baselines(path)])),
+          tags: Object.fromEntries(paths.map((path) => [path, Object.fromEntries(tags(path))])),
+        }),
+      );
       return;
     }
     // Crypto scans (#92): app1 changes between two crypto scans, and a network's crypto scan schedule comes due now,

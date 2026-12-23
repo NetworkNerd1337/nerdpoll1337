@@ -20,6 +20,7 @@ NerdPoll sends to [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337
 - [Where diagrams go](#where-diagrams-go)
 - [What NerdPoll has sent](#what-nerdpoll-has-sent)
 - [Baselines in NerdGram's history](#baselines-in-nerdgrams-history)
+- [NerdPoll facts as tags](#nerdpoll-facts-as-tags)
 - [From one diagram to another](#from-one-diagram-to-another)
 - [NerdGram on another machine or in Docker](#nerdgram-on-another-machine-or-in-docker)
 - [When a sync fails](#when-a-sync-fails)
@@ -53,6 +54,7 @@ As an administrator, open **Settings & outputs**, then **Add NerdGram**.
 | **Group devices by** | **No grouping** (the default), or what NerdGram groups the view by: Layer 2 by **Site**, **Role**, or **Platform**; Layer 3 by **VRF**, **Site**, or **Role**. The layered view groups nothing. See [Layout](#layout). |
 | **Direction** | **Left to right** (the default) or **Top to bottom**. |
 | **Draw links that are down** | Off by default: NerdGram leaves out a link whose interface is down. On: it draws it. |
+| **Tag diagrams with NerdPoll facts** | On to start, with every fact ticked. After each sync, NerdPoll sets `nerdpoll:` tags on each device it drew. Untick a fact to stop setting it, or untick the box to set none; the next sync takes NerdPoll's tags off. See [NerdPoll facts as tags](#nerdpoll-facts-as-tags). |
 | **Baselines to keep** | `30` to start, `0` to `100`. After a send that changes a diagram, NerdPoll names that version a baseline in NerdGram's history and keeps this many of its own per diagram; `0` names none. See [Baselines in NerdGram's history](#baselines-in-nerdgrams-history). |
 | **Networks to send** | **Every network, including ones added later** (the default), or **Only the networks I choose**, with at least one ticked. See [Which networks a connection sends](#which-networks-a-connection-sends). |
 | **Allow plain HTTP for this connection** | Off by default, and needed for an `http://` address. Over plain HTTP the read-write token and the whole network cross the network unencrypted, so tick it only for a NerdGram on this machine or a network you control. The row shows **Plain HTTP**. Connections saved with an `http://` address before this option existed have it on, so they keep working. |
@@ -173,6 +175,29 @@ NerdGram keeps the earlier versions of each diagram in its history, and a versio
 - NerdGram allows 100 baselines per diagram, yours and NerdPoll's together. At that limit the send still succeeds, and its result says that no baseline was named: remove some in NerdGram, or lower **Baselines to keep**.
 - A scan's page shows administrators **In NerdGram**: for each diagram the sync after the scan changed, the scan's baseline, the one before it, and NerdGram's comparison of the two: nodes and links added, removed, and changed, with NerdGram's summary lines (`1 node added: access1`), and **Open in NerdGram**. NerdGram does the comparison, so it shows what NerdGram drew, layout included. A scan whose sync changed nothing in NerdGram has no such card.
 - In NerdGram, **History** on the diagram lists the baselines, and its compare view shows the same comparison drawn on the diagram.
+
+## NerdPoll facts as tags
+
+NerdGram keeps tags on each node and link of a diagram, as `%% nerdgram:tag <node> <tag> …` lines in its text. After each sync, NerdPoll sets tags on each device it drew from what it knows of that device, so the facts travel with the diagram:
+
+| Fact | Tag | When |
+| --- | --- | --- |
+| Role | `nerdpoll:role=switch` | The device has a role, found by discovery or set by hand. |
+| Vendor | `nerdpoll:vendor=Juniper%20Networks` | Discovery named the vendor. |
+| Stale devices | `nerdpoll:stale` | The device is [stale](discovery.md#stale-devices): recent scans did not find it. A network that leaves stale devices out of diagrams draws none, so none is tagged. |
+| Worst crypto finding | `nerdpoll:crypto=high` | The [crypto inventory](crypto.md) holds something of the device: the worst severity of its findings (`critical`, `high`, `medium`, `low`), or `ok` with none. A certificate's finding counts for each device that sends it. |
+| Post-quantum key exchange | `nerdpoll:pq-ready` | Every endpoint of the device whose key exchange NerdPoll read (TLS, SSH, or IKEv2) offers a post-quantum one. Set with the crypto fact. |
+| Changed in the last scan | `nerdpoll:changed` | Its network's last scan recorded a [change](features.md#changes) on the device or one of its links. The next scan that changes nothing on it takes the tag off. |
+
+- A value with a space or `%` in it is written as NerdGram writes one, with `%20` and `%25`, because a tag cannot hold a space.
+- NerdPoll changes only tags that start with `nerdpoll:`. Tags you or NerdGram set on the same device stay as they are, and so does every other line of the diagram.
+- When a fact stops being true, NerdPoll takes its tag off at the next sync, including from a device the diagram no longer draws. Unticking a fact, or **Tag diagrams with NerdPoll facts**, takes those tags off at the next sync too, and the result says `Took <n> NerdPoll tags off.`
+- The result of each send says how many devices it tagged: `Sent 12 devices. Tagged 12 devices with NerdPoll facts.` A device is tagged only when NerdPoll can tell which node it is: two device names that give NerdGram the same node id (`core-1` and `Core 1`) are left untagged.
+- NerdPoll reads the diagram's tags, then changes them in one request with the version it read. If someone saves the diagram in between, NerdGram refuses the change and NerdPoll reads it again, once. If NerdGram still refuses, or someone has the diagram open (`423`), the send still counts as sent and its result says `Could not set NerdPoll tags:` and why; the next sync tries again.
+- The tags alone never make a diagram changed: a sync whose only change in NerdGram is to NerdPoll's tags names no [baseline](#baselines-in-nerdgrams-history) and says `Unchanged in NerdGram.`
+- With the **Layer 2** and **Layer 3** views, NerdPoll's tag lines sit after the diagram's generated block, so NerdGram keeps them when the diagram is sent again. The **Layered** view writes a tag line for every node inside the block, so NerdPoll's tags join those lines; each send writes the block anew and NerdPoll sets them again straight after.
+
+In NerdGram, the tags show in the diagram's code as `%% nerdgram:tag` lines, and in the **inspector** when the diagram has layers on (the Layered view turns them on): click a device to see its tags as chips. Scripts and agents read them with NerdGram's `GET /api/v1/diagrams/tags`, the `nerdgram tags` command, or the `nerdgram_tags` MCP tool, for example to list every device tagged `nerdpoll:stale` in a diagram.
 
 ## From one diagram to another
 

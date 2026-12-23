@@ -94,7 +94,7 @@ describe("diagrams sent to NerdGram (#118)", () => {
   it("records each diagram, links it, and renames it in NerdGram when its network or folder is renamed", async () => {
     const nerdgram = await workspaceNerdGram();
     const { admin, hq, lab, empty } = await twoNetworks();
-    const body = { name: "Main", baseUrl: nerdgram.url, allowHttp: true, token: TOKEN, folder: "NerdPoll", baselineKeep: 0, combined: { name: "Everything", networkIds: [hq, lab] } };
+    const body = { name: "Main", baseUrl: nerdgram.url, allowHttp: true, token: TOKEN, folder: "NerdPoll", baselineKeep: 0, tagFacts: [], combined: { name: "Everything", networkIds: [hq, lab] } };
     const created = await admin.post("/api/nerdgram").send(body);
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     const id = created.body.consumer.id as number;
@@ -204,7 +204,7 @@ describe("diagrams sent to NerdGram (#118)", () => {
   it("previews a network with nothing to send as a refusal, and a missing combined diagram as not found", async () => {
     const nerdgram = await workspaceNerdGram();
     const { admin, empty } = await twoNetworks();
-    const created = await admin.post("/api/nerdgram").send({ name: "Main", baseUrl: nerdgram.url, allowHttp: true, token: TOKEN, baselineKeep: 0 });
+    const created = await admin.post("/api/nerdgram").send({ name: "Main", baseUrl: nerdgram.url, allowHttp: true, token: TOKEN, baselineKeep: 0, tagFacts: [] });
     const id = created.body.consumer.id as number;
     const nothing = await admin.get(`/api/nerdgram/${id}/preview?networkId=${empty}`);
     expect(nothing.status).toBe(409);

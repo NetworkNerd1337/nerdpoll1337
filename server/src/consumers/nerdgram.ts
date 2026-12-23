@@ -153,6 +153,51 @@ export async function diagramDiff(baseUrl: string, token: string, path: string, 
   };
 }
 
+/** One node or link of a diagram, with its tags, as NerdGram reads them from the tag lines. found: the diagram draws it. */
+export type TagElement = { ref: string; kind: "node" | "link"; label: string | null; tags: string[]; found: boolean };
+
+/** A diagram's tags (GET /api/v1/diagrams/tags): hash is a SHA-256 of the file as it is now. */
+export async function readTags(baseUrl: string, token: string, path: string): Promise<{ hash: string; elements: TagElement[] }> {
+  const json = (await call(baseUrl, token, "GET", `/api/v1/diagrams/tags?${new URLSearchParams({ path }).toString()}`)) as { hash?: unknown; elements?: unknown } | undefined;
+  const elements = Array.isArray(json?.elements) ? json.elements : [];
+  return {
+    hash: typeof json?.hash === "string" ? json.hash : "",
+    elements: elements
+      .filter((item): item is Record<string, unknown> => typeof item === "object" && item !== null && typeof (item as { ref?: unknown }).ref === "string")
+      .map((item) => ({
+        ref: item.ref as string,
+        kind: item.kind === "link" ? "link" : "node",
+        label: typeof item.label === "string" ? item.label : null,
+        tags: Array.isArray(item.tags) ? item.tags.filter((tag): tag is string => typeof tag === "string") : [],
+        found: item.found !== false,
+      })),
+  };
+}
+
+export type TagChange = { ref: string; add?: string[]; remove?: string[] };
+
+/**
+ * Change tags (PATCH /api/v1/diagrams/tags), at most 500 changes a call. With expectedHash, NerdGram
+ * answers 409 conflict when the file changed since. 400 unknown_ref for a ref the diagram neither draws
+ * nor tags, 423 while someone has it open.
+ */
+export async function patchTags(
+  baseUrl: string,
+  token: string,
+  path: string,
+  changes: TagChange[],
+  expectedHash: string,
+): Promise<{ hash: string; added: number; removed: number }> {
+  const json = (await call(baseUrl, token, "PATCH", "/api/v1/diagrams/tags", { path, changes, ...(expectedHash ? { expectedHash } : {}) })) as
+    | { hash?: unknown; added?: unknown; removed?: unknown }
+    | undefined;
+  return {
+    hash: typeof json?.hash === "string" ? json.hash : "",
+    added: typeof json?.added === "number" ? json.added : 0,
+    removed: typeof json?.removed === "number" ? json.removed : 0,
+  };
+}
+
 /**
  * Move a diagram, with its data file, history, and the click links other
  * diagrams have to it (updateLinks), as NerdGram's own rename does (#118).

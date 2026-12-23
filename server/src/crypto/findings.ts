@@ -519,3 +519,56 @@ export function cryptoFindings(
   }
   return { items: scoped.filter((finding) => matches(finding, filter)).sort(order), counts, byRule };
 }
+
+/**
+ * Each device's crypto in a few words (#127), for tags on NerdGram diagrams: the worst severity of the
+ * findings about it (ok: NerdPoll holds crypto for it and found nothing), and pqReady: every endpoint
+ * of it whose key exchange NerdPoll read offers a post-quantum one. A certificate finding counts for
+ * each device that sends the certificate. Devices NerdPoll holds no crypto for are left out.
+ */
+export function deviceCrypto(
+  db: Database,
+  store: CryptoStore,
+  networkIds: number[],
+  options: { now?: number; expiringDays: number },
+): Map<number, { worst: FindingSeverity | "ok"; pqReady: boolean }> {
+  const out = new Map<number, { worst: FindingSeverity | "ok"; pqReady: boolean; read: number; pq: number }>();
+  const entry = (id: number) => {
+    let found = out.get(id);
+    if (!found) out.set(id, (found = { worst: "ok", pqReady: false, read: 0, pq: 0 }));
+    return found;
+  };
+  const rank = (severity: FindingSeverity | "ok") => (severity === "ok" ? SEVERITIES.length : SEVERITIES.indexOf(severity));
+  const bump = (id: number, severity: FindingSeverity) => {
+    const found = entry(id);
+    if (rank(severity) < rank(found.worst)) found.worst = severity;
+  };
+  for (const networkId of networkIds) {
+    for (const endpoint of store.endpoints({ networkId }, 0, 1_000_000).items) {
+      if (!endpoint.device) continue;
+      const found = entry(endpoint.device.id);
+      const tlsRead = endpoint.tls && endpoint.negotiated !== null;
+      const sshRead = endpoint.ssh && endpoint.sshAlgorithms !== null;
+      const ikeRead = endpoint.ike !== null && endpoint.ike.chosen !== null;
+      if (!tlsRead && !sshRead && !ikeRead) continue;
+      found.read += 1;
+      const pq = (tlsRead && endpoint.groups.some((group) => group.postQuantum)) || (sshRead && endpoint.sshPostQuantum) || (ikeRead && endpoint.ike!.postQuantum);
+      if (pq) found.pq += 1;
+    }
+    const senders = new Map<number, number[]>();
+    for (const item of db.all<{ certificate_id: number; device_id: number }>(
+      `SELECT DISTINCT ec.certificate_id, d.id AS device_id FROM crypto_endpoint_certificates ec
+         JOIN crypto_endpoints e ON e.id = ec.endpoint_id
+         JOIN devices d ON d.management_ip = e.address AND d.network_id = e.network_id
+        WHERE e.network_id = ?`,
+      [networkId],
+    )) {
+      senders.set(item.certificate_id, [...(senders.get(item.certificate_id) ?? []), item.device_id]);
+    }
+    for (const finding of cryptoFindings(db, store, { networkId }, options).items) {
+      if (finding.device) bump(finding.device.id, finding.severity);
+      else if (finding.target.kind === "certificate") for (const id of senders.get(finding.target.certificateId) ?? []) bump(id, finding.severity);
+    }
+  }
+  return new Map([...out].map(([id, found]) => [id, { worst: found.worst, pqReady: found.read > 0 && found.pq === found.read }]));
+}

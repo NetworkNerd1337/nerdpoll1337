@@ -68,6 +68,8 @@ function upDown(value: string): "up" | "down" | undefined {
 export function buildNetworkJson(
   data: Omit<NetworkData, "routingPeers" | "declaredLinks"> & { routingPeers?: NetworkData["routingPeers"]; declaredLinks?: NetworkData["declaredLinks"] },
   links?: DiagramLinks,
+  /** Filled with each polled device's name in the JSON, by device id (#127). */
+  names?: Map<number, string>,
 ): NetworkJson {
   const full: NetworkData = { ...data, routingPeers: data.routingPeers ?? [], declaredLinks: data.declaredLinks ?? [] };
   const usedNames = new Set<string>();
@@ -85,6 +87,7 @@ export function buildNetworkJson(
     // A cloud resource keeps its whole name: its dots are not a domain.
     const name = unique((row.cloud_resource_id ? row.sys_name : shortName(row.sys_name)) || row.management_ip || row.cloud_resource_id);
     nameById.set(row.id, name);
+    names?.set(row.id, name);
     const device: NetworkDevice = { name };
     if (row.management_ip) device.managementIp = row.management_ip;
     if (row.platform) device.platform = row.platform;

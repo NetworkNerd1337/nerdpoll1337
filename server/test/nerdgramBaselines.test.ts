@@ -39,7 +39,7 @@ async function setup(baselineKeep: number) {
   const admin = await adminAgent(test);
   const cred = await admin.post("/api/credentials").send({ kind: "snmp_v2c", name: "Lab", secrets: { secret: agents["192.0.2.1"]!.community } });
   const network = (await admin.post("/api/networks").send({ name: "HQ", targets: "192.0.2.1, 192.0.2.2, 192.0.2.3", snmpCredentialIds: [cred.body.credential.id] })).body.network.id as number;
-  const created = await admin.post("/api/nerdgram").send({ name: "Main", baseUrl: nerdgram.url, allowHttp: true, token: TOKEN, autoSync: true, baselineKeep });
+  const created = await admin.post("/api/nerdgram").send({ name: "Main", baseUrl: nerdgram.url, allowHttp: true, token: TOKEN, autoSync: true, baselineKeep, tagFacts: [] });
   expect(created.status, JSON.stringify(created.body)).toBe(201);
   expect(created.body.consumer.baselineKeep).toBe(baselineKeep);
   /** Scan HQ, and wait for the sync that follows it. */
@@ -107,7 +107,7 @@ describe("NerdGram baselines (#126)", () => {
     // At NerdGram's cap a sync still succeeds, and says why it named nothing.
     nerdgram!.state.baselineCap = names().length;
     // Drawn top-down instead, so NerdGram's text changes.
-    expect((await admin.put(`/api/nerdgram/${id}`).send({ name: "Main", baseUrl: nerdgram!.url, allowHttp: true, autoSync: true, baselineKeep: 2, direction: "TD" })).status).toBe(200);
+    expect((await admin.put(`/api/nerdgram/${id}`).send({ name: "Main", baseUrl: nerdgram!.url, allowHttp: true, autoSync: true, baselineKeep: 2, tagFacts: [], direction: "TD" })).status).toBe(200);
     const capped = (await admin.post(`/api/nerdgram/${id}/sync`).send({})).body.results as Result[];
     expect(capped[0]!.ok).toBe(true);
     expect(capped[0]!.message).toBe(

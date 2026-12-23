@@ -367,6 +367,32 @@ legend {
   gap: 0.45rem 1rem;
 }
 
+/* The facts a NerdGram connection tags (#127): each label with the tag it sets beneath it. */
+.tag-facts .check-grid {
+  margin-top: 0.35rem;
+}
+
+.tag-fact > span {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.tag-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.tag-example {
+  padding: 0.1rem 0.45rem;
+  border-radius: 6px;
+  background: var(--bg-muted);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  white-space: nowrap;
+}
+
 td.nowrap {
   white-space: nowrap;
 }

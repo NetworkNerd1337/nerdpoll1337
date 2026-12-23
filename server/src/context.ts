@@ -17,6 +17,7 @@ import { netCryptoProbe, type CryptoProbe } from "./crypto/probe.js";
 import { CertificateExpiry } from "./crypto/expiry.js";
 import { CryptoScanService } from "./crypto/service.js";
 import { CryptoStore } from "./crypto/store.js";
+import { deviceCrypto } from "./crypto/findings.js";
 import type { Database } from "./db/database.js";
 import { DeviceStore } from "./devices/store.js";
 import { systemResolver, type Resolver } from "./discovery/resolve.js";
@@ -136,6 +137,7 @@ export function createContext(
     },
   });
   const crypto = new CryptoStore(db);
+  consumers.cryptoFacts = (networkIds) => deviceCrypto(db, crypto, networkIds, { expiringDays: settings.get().cryptoExpiryWarningDays });
   const certificateExpiry = new CertificateExpiry({ db, settings, notify: (batch) => webhooks.notify(batch) });
   const cryptoScans = new CryptoScanService({
     db,
