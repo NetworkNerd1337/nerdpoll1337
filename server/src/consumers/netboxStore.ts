@@ -79,9 +79,16 @@ export type NetboxInput = {
 
 export type NetboxTestResult = { ok: boolean; message: string; version: string };
 
+/** The network whose scan started a sync; null for Sync now. */
+export type NetboxSyncSource = { id: number; name: string } | null;
+
 export class NetboxStore {
   /** How long one request to NetBox may take. */
   timeoutMs = 30_000;
+  /** A sync that wrote, or tried to write, ended (#119): ok, partial (NetBox refused objects), or failed. Dry runs are not told. */
+  onFinished?: (row: NetboxRow, status: SyncReport["status"]) => void;
+  /** A sync that ended partial or failed (#119), with what went wrong. */
+  onFailed?: (row: NetboxRow, source: NetboxSyncSource, message: string) => void;
   readonly #running = new Map<number, Promise<unknown>>();
   readonly #background = new Set<Promise<unknown>>();
 
@@ -254,11 +261,11 @@ export class NetboxStore {
    * them are made. A network that leaves stale devices out of outputs has its
    * stale devices left alone in NetBox.
    */
-  async run(id: number, dryRun: boolean): Promise<SyncReport> {
+  async run(id: number, dryRun: boolean, source: NetboxSyncSource = null): Promise<SyncReport> {
     const before = this.#running.get(id);
     const job = (async () => {
       await before?.catch(() => undefined);
-      return this.runNow(id, dryRun);
+      return this.runNow(id, dryRun, source);
     })();
     this.#running.set(id, job);
     try {
@@ -268,10 +275,17 @@ export class NetboxStore {
     }
   }
 
-  private async runNow(id: number, dryRun: boolean): Promise<SyncReport> {
+  private async runNow(id: number, dryRun: boolean, source: NetboxSyncSource): Promise<SyncReport> {
     const row = this.byId(id) ?? httpFail("not_found", "NetBox connection not found.");
     if (!dryRun && !row.enabled) httpFail("conflict", "This NetBox connection is turned off.");
-    const client = this.client(row);
+    let client: NetboxClient;
+    try {
+      client = this.client(row);
+    } catch (error) {
+      // A token that is missing or cannot be read stops every sync until it is entered again: say so.
+      if (!dryRun) this.finished(row, source, "failed", error instanceof Error ? error.message : String(error), null);
+      throw error;
+    }
     const networks = this.networksOf(row);
     const topology = buildTopology(this.devices, networks);
     const omitting = new Set(networks.filter((network) => network.omit_stale === 1).map((network) => network.id));
@@ -287,22 +301,28 @@ export class NetboxStore {
       agedOut: (deviceId) => this.devices.agedOut(deviceId),
     });
     if (report.version) this.db.run("UPDATE netbox_connections SET netbox_version = ? WHERE id = ?", [report.version, id]);
-    if (!dryRun) {
-      this.db.run("UPDATE netbox_connections SET last_sync_at = ?, last_sync_status = ?, last_sync_message = ?, last_sync_counts = ? WHERE id = ?", [
-        nowIso(),
-        report.status,
-        report.message.slice(0, 1000),
-        JSON.stringify(report.counts),
-        id,
-      ]);
-    }
+    if (!dryRun) this.finished(row, source, report.status, report.message, report.counts);
     return report;
+  }
+
+  /** Record how a sync that was not a dry run ended, and tell the metrics and webhooks. */
+  private finished(row: NetboxRow, source: NetboxSyncSource, status: SyncReport["status"], message: string, counts: SyncReport["counts"] | null): void {
+    this.db.run("UPDATE netbox_connections SET last_sync_at = ?, last_sync_status = ?, last_sync_message = ?, last_sync_counts = ? WHERE id = ?", [
+      nowIso(),
+      status,
+      message.slice(0, 1000),
+      counts ? JSON.stringify(counts) : "{}",
+      row.id,
+    ]);
+    this.onFinished?.(row, status);
+    if (status !== "ok") this.onFailed?.(row, source, message);
   }
 
   /** After a completed scan: sync every enabled connection that syncs after scans and takes the network. */
   afterScan(networkId: number): void {
     for (const row of this.list().filter((item) => item.enabled === 1 && item.sync_after_scans === 1 && this.covers(item, networkId))) {
-      const job = this.run(row.id, false)
+      const network = this.networks.byId(networkId);
+      const job = this.run(row.id, false, network ? { id: network.id, name: network.name } : null)
         .then((report) => {
           if (report.status !== "ok") logger.warn("NetBox sync after a scan did not finish cleanly", { connection: row.name, status: report.status });
         })

@@ -1,6 +1,6 @@
 # Monitoring
 
-How to watch NerdPoll itself with Prometheus: scans that fail or stop running, devices that stop answering, NerdGram syncs that fail, and cloud accounts that cannot be read.
+How to watch NerdPoll itself with Prometheus: scans that fail or stop running, devices that stop answering, NerdGram and NetBox syncs that fail, feed deliveries that give up, and cloud accounts that cannot be read.
 
 [Back to the documentation index](README.md)
 
@@ -108,6 +108,9 @@ A signed-in user can also open `/api/metrics` in the browser.
 | `nerdpoll_consumer_syncs_total` | counter | `consumer`, `result` | Syncs to each NerdGram connection, after a scan or from **Sync now**, by `ok` (every network was sent, or skipped because it has no devices), `partial` (some networks failed), or `failed` (every network failed). |
 | `nerdpoll_consumer_last_sync_success` | gauge | `consumer` | 1 if the connection's last sync sent every network, 0 if any failed. Not there before the first sync. |
 | `nerdpoll_consumer_last_sync_timestamp_seconds` | gauge | `consumer` | When the connection last synced, in seconds since 1970. |
+| `nerdpoll_netbox_syncs_total` | counter | `connection`, `result` | Syncs to each [NetBox connection](integrations.md#netbox), after a scan or from **Sync now**, by `ok` (everything written), `partial` (NetBox refused some objects), or `failed` (the sync could not run: NetBox out of reach, a refused or missing token). Dry runs are not counted. |
+| `nerdpoll_netbox_last_sync_success` | gauge | `connection` | 1 if the connection's last sync wrote everything, 0 if NetBox refused objects or the sync could not run. Not there before the first sync. |
+| `nerdpoll_netbox_last_sync_timestamp_seconds` | gauge | `connection` | When the connection last synced, in seconds since 1970. |
 | `nerdpoll_feed_deliveries_total` | counter | `feed`, `result` | Deliveries to each [HTTP feed](integrations.md#push-the-topology-after-each-scan) that ended, after a scan or from **Send now**, by `delivered` or `failed` (after its last retry, or at once). A delivery still retrying, a replaced one, and a test are not counted. |
 | `nerdpoll_feed_last_delivery_success` | gauge | `feed` | 1 if the feed's last delivery that ended was delivered, 0 if it failed. Tests are skipped. Not there before the first. |
 | `nerdpoll_feed_last_delivery_timestamp_seconds` | gauge | `feed` | When the feed's last delivery that ended was delivered or gave up, in seconds since 1970. |
@@ -158,6 +161,10 @@ groups:
         expr: nerdpoll_consumer_last_sync_success == 0
         annotations:
           summary: "The last sync to {{ $labels.consumer }} did not send every network."
+      - alert: NerdPollNetboxSyncFailing
+        expr: nerdpoll_netbox_last_sync_success == 0
+        annotations:
+          summary: "The last sync to the NetBox connection {{ $labels.connection }} did not write everything. See its card on Settings & outputs."
       - alert: NerdPollCertificateExpiring
         expr: nerdpoll_crypto_certificate_expiry_timestamp_seconds{chain_position="0"} - time() < 14 * 86400
         annotations:

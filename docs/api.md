@@ -329,7 +329,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | --- | --- | --- |
 | `GET /api/health` | anyone | `{"ok":true,"name":"NerdPoll1337","version":...,"install":...}` |
 | `GET /api/about` | user | Version, git commit, and install type. |
-| `GET /api/metrics` | user | Prometheus metrics in the text format 0.0.4, not JSON: scans, devices, NerdGram syncs, cloud reads, and the process. See [Monitoring](monitoring.md). |
+| `GET /api/metrics` | user | Prometheus metrics in the text format 0.0.4, not JSON: scans, devices, NerdGram and NetBox syncs, feed deliveries, cloud reads, crypto, and the process. See [Monitoring](monitoring.md). |
 | `POST /api/auth/login` | anyone | `{username, password}`. Starts a session, or asks for a code. |
 | `POST /api/auth/mfa` | anyone | `{code}`: a six-digit code or a recovery code, after `login`. Answers `{user, recoveryCodesLeft}`. |
 | `POST /api/auth/logout` | anyone | Ends this session, if there is one, and any half-finished two-factor sign-in. |

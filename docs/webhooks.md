@@ -27,7 +27,7 @@ As an administrator, open **Settings & outputs**, then **Webhooks**, **Add webho
 | **Format** | **Slack**, **Microsoft Teams**, or **JSON (NerdPoll)**. See [Formats](#formats). |
 | **Endpoint address** | The full address the service gave you, such as `https://hooks.slack.com/services/...`. It must start with `https://`, unless you tick **Allow plain HTTP for this endpoint**, and holds no user name or password. A chat service's webhook address is itself a secret: NerdPoll encrypts it and shows only its origin (scheme, host, and port) again. On edit, leave it empty to keep the stored address. |
 | **Signing secret (optional)** | A secret NerdPoll signs each delivery with, for your own endpoint to check. See [Check the signature](#check-the-signature). Slack and Teams do not use one. On edit, leave it empty to keep it, or tick **Remove the stored secret**. |
-| **Send when** | The [events](#events) this endpoint gets. A new endpoint starts with the ones that need someone's attention: a device stops answering or answers again, a changed SSH host key, a failed scan, sync, or feed delivery, a cloud scope that cannot be read, and a certificate about to expire. |
+| **Send when** | The [events](#events) this endpoint gets. A new endpoint starts with the ones that need someone's attention: a device stops answering or answers again, a changed SSH host key, a failed scan, NerdGram or NetBox sync, or feed delivery, a cloud scope that cannot be read, and a certificate about to expire. An endpoint saved before an event existed does not get it until you tick it in **Edit**. |
 | **Allow plain HTTP for this endpoint** | Off by default. Over plain HTTP, device names and addresses cross the network unencrypted. Use it only on a network you control. |
 | **Enabled** | Off keeps the endpoint without sending it anything. **Send test** still works. |
 
@@ -57,6 +57,7 @@ In the Teams channel, add a workflow that posts to the channel when a webhook re
 | `scan.failed` | A scan failed. | `Scan failed: No region could be read. See the log for each region's error.` |
 | `sync.failed` | A NerdGram sync, after a scan or by hand, could not send a network. | `<connection>: <network>: <the sync's error>` |
 | `feed.failed` | A delivery to an [HTTP feed](integrations.md#push-the-topology-after-each-scan) failed for good, after its retries or at once. A test does not raise it. | `<feed>: <network>: HTTP 500. Gave up after 5 attempts.` |
+| `netbox.failed` | A [NetBox](integrations.md#netbox) sync, after a scan or from **Sync now**, could not run (NetBox out of reach, a refused token, no token), or NetBox refused some objects. A dry run does not raise it. | `<connection>: <network>: Could not reach NetBox at https://netbox.example.com: ECONNREFUSED.` or `<connection>: Created 0, changed 2, 40 unchanged. 2 refused by NetBox.` |
 | `cloud.failing` | A cloud scan could not read a region, subscription, or project, or could not read the account at all. | `AWS prod: could not read eu-west-1. See the scan's log.` |
 | `crypto.certificate_expiring` | A certificate an endpoint sends came within the [certificate expiry warning](crypto.md#certificate-expiry-alerts-and-metrics) (30 days unless you change it), or expired. Once for each, per certificate and network. | `Certificate www.example.com: expires 2027-01-31, in 12 days. Sent by 192.0.2.10:443 (edge1.example.com).` |
 
@@ -97,7 +98,7 @@ The **JSON (NerdPoll)** format, for your own systems:
 }
 ```
 
-- `network` and `run` are `null` for a test. A `sync.failed` delivery has the network and no run; for a connection's [combined diagram](nerdgram.md#combined-diagrams), `network` is `null` too and the text names the combined diagram.
+- `network` and `run` are `null` for a test. A `sync.failed` delivery has the network and no run; for a connection's [combined diagram](nerdgram.md#combined-diagrams), `network` is `null` too and the text names the combined diagram. A `netbox.failed` delivery has the network whose scan started the sync, and `null` for **Sync now**, which syncs every network the connection takes; its `subject` is the connection.
 - `run.status` is `completed`, `cancelled`, or `failed`.
 - `events` lists at most 50 events; `more` counts the rest. `device`, `subject`, `before`, and `after` are there when they apply. A `crypto.certificate_expiring` delivery has the network and no run; its `subject` is the certificate's name and `after` its expiry date.
 - An event never holds a credential, an SNMP community, or an SSH host key.

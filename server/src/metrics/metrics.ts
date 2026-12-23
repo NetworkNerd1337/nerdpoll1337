@@ -2,10 +2,10 @@
 //
 // Two kinds of numbers:
 // - counters this process keeps from the events it sees (scans that finished,
-//   NerdGram syncs, feed deliveries, cloud collection errors). They start at zero when NerdPoll
+//   NerdGram and NetBox syncs, feed deliveries, cloud collection errors). They start at zero when NerdPoll
 //   starts; Prometheus's rate() and increase() allow for that.
 // - gauges read from the database at each scrape (devices by status, the last
-//   scan of each network, the last sync of each connection, the last delivery
+//   scan of each network, the last sync of each NerdGram or NetBox connection, the last delivery
 //   of each feed), so they hold
 //   across restarts.
 // Counters are kept by network or connection id and creation time, and named at
@@ -55,6 +55,7 @@ export class Metrics {
   readonly #scans = new Map<string, ScanCounts>();
   readonly #syncs = new Map<string, Record<SyncResult, number>>();
   readonly #feeds = new Map<string, Record<FeedResult, number>>();
+  readonly #netbox = new Map<string, Record<SyncResult, number>>();
   readonly #cloudErrors = new Map<string, number>();
   readonly #scopesUnread = new Map<string, number>();
 
@@ -96,11 +97,20 @@ export class Metrics {
     this.#feeds.set(key, counts);
   }
 
+  /** A NetBox sync (#119) that wrote, or tried to: ok, partial (NetBox refused objects), or failed. Dry runs are not counted. */
+  netboxFinished(connectionId: number, connectionCreatedAt: string, result: SyncResult): void {
+    const key = rowKey(connectionId, connectionCreatedAt);
+    const counts = this.#netbox.get(key) ?? { ok: 0, partial: 0, failed: 0 };
+    counts[result] += 1;
+    this.#netbox.set(key, counts);
+  }
+
   /** Forget the counts of networks, connections, and feeds that no longer exist. */
-  #prune(networks: Set<string>, consumers: Set<string>, feeds: Set<string>): void {
+  #prune(networks: Set<string>, consumers: Set<string>, feeds: Set<string>, netbox: Set<string>): void {
     for (const map of [this.#scans, this.#cloudErrors, this.#scopesUnread]) for (const key of map.keys()) if (!networks.has(key)) map.delete(key);
     for (const key of this.#syncs.keys()) if (!consumers.has(key)) this.#syncs.delete(key);
     for (const key of this.#feeds.keys()) if (!feeds.has(key)) this.#feeds.delete(key);
+    for (const key of this.#netbox.keys()) if (!netbox.has(key)) this.#netbox.delete(key);
   }
 
   /** The whole exposition, for one scrape. */
@@ -203,7 +213,17 @@ export class Metrics {
     const feeds = db
       .all<{ id: number; name: string; created_at: string }>("SELECT id, name, created_at FROM feeds ORDER BY name COLLATE NOCASE, id")
       .map((feed) => ({ ...feed, key: rowKey(feed.id, feed.created_at) }));
-    this.#prune(new Set(networks.map((network) => network.key)), new Set(consumers.map((consumer) => consumer.key)), new Set(feeds.map((feed) => feed.key)));
+    const netbox = db
+      .all<{ id: number; name: string; created_at: string; last_sync_at: string | null; last_sync_status: string }>(
+        "SELECT id, name, created_at, last_sync_at, last_sync_status FROM netbox_connections ORDER BY name COLLATE NOCASE, id",
+      )
+      .map((connection) => ({ ...connection, key: rowKey(connection.id, connection.created_at) }));
+    this.#prune(
+      new Set(networks.map((network) => network.key)),
+      new Set(consumers.map((consumer) => consumer.key)),
+      new Set(feeds.map((feed) => feed.key)),
+      new Set(netbox.map((connection) => connection.key)),
+    );
     out.family("nerdpoll_consumer_syncs_total", "counter", "Syncs to each NerdGram connection since NerdPoll started, by result: ok, partial (some networks failed), or failed (every network failed). A network skipped for having no devices counts as sent.");
     for (const consumer of consumers) {
       const counts = this.#syncs.get(consumer.key);
@@ -240,6 +260,21 @@ export class Metrics {
       if (!row || at === null) continue;
       out.sample("nerdpoll_feed_last_delivery_success", { feed: feed.name }, row.status === "delivered" ? 1 : 0);
       out.sample("nerdpoll_feed_last_delivery_timestamp_seconds", { feed: feed.name }, at);
+    }
+
+    // NetBox connections (#119). Dry runs are neither counted nor the last sync.
+    out.family("nerdpoll_netbox_syncs_total", "counter", "Syncs to each NetBox connection since NerdPoll started, by result: ok, partial (NetBox refused some objects), or failed (the sync could not run). Dry runs are not counted.");
+    for (const connection of netbox) {
+      const counts = this.#netbox.get(connection.key);
+      for (const result of SYNC_RESULTS) out.sample("nerdpoll_netbox_syncs_total", { connection: connection.name, result }, counts?.[result] ?? 0);
+    }
+    out.family("nerdpoll_netbox_last_sync_success", "gauge", "1 if the connection's last sync wrote everything, 0 if NetBox refused objects or the sync could not run. Absent before its first sync.");
+    out.family("nerdpoll_netbox_last_sync_timestamp_seconds", "gauge", "When the connection last synced, in seconds since the Unix epoch.");
+    for (const connection of netbox) {
+      const at = epochSeconds(connection.last_sync_at);
+      if (at === null || !connection.last_sync_status) continue;
+      out.sample("nerdpoll_netbox_last_sync_success", { connection: connection.name }, connection.last_sync_status === "ok" ? 1 : 0);
+      out.sample("nerdpoll_netbox_last_sync_timestamp_seconds", { connection: connection.name }, at);
     }
 
     // The crypto inventory (#91): every certificate each endpoint sends, and findings by severity.
