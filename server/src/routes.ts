@@ -1,4 +1,5 @@
 import { Router, type Request } from "express";
+import { LogQuery, logPage, sendLogText } from "./scans/logHttp.js";
 import { z } from "zod";
 import { requireAdmin } from "./auth/middleware.js";
 import { normalizeBaseUrl } from "./consumers/nerdgram.js";
@@ -511,7 +512,25 @@ export function scanRoutes(ctx: AppContext): Router {
     "/:id",
     route((req, res) => {
       const row = ctx.scans.byId(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "Scan not found.");
-      res.json({ run: ctx.scans.toPublic(row), log: row.log });
+      // log: the newest lines, as before (#109); the whole log is paged at /:id/log.
+      res.json({ run: ctx.scans.toPublic(row), log: ctx.scans.log.tail(row.id) });
+    }),
+  );
+
+  /** A run's log, line by line (#109): paged, searchable, problems only, or the newest page. */
+  router.get(
+    "/:id/log",
+    route((req, res) => {
+      const row = ctx.scans.byId(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "Scan not found.");
+      res.json(logPage(ctx.scans.log, row.id, parseWith(LogQuery, req.query)));
+    }),
+  );
+
+  router.get(
+    "/:id/log.txt",
+    route((req, res) => {
+      const row = ctx.scans.byId(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "Scan not found.");
+      sendLogText(res, `nerdpoll-scan-${row.id}.log`, ctx.scans.log.text(row.id));
     }),
   );
 

@@ -352,6 +352,12 @@ describe("upgrade path", () => {
     expect(core.body.interfaces.map((item: { name: string }) => item.name)).toEqual(["Gi0/1", "Gi0/2"]);
     expect(core.body.neighbors.map((item: { remoteName: string }) => item.remoteName)).toEqual(["dist1"]);
 
+    // The first build's scan log reads line by line (#109), from its text column.
+    const oldLog = await admin.get("/api/scans/1/log");
+    expect(oldLog.status, JSON.stringify(oldLog.body)).toBe(200);
+    expect(oldLog.body).toMatchObject({ total: 1, lines: 1, dropped: 0, items: [{ n: 1, text: "Found core1 and dist1.", problem: false }] });
+    expect((await admin.get("/api/scans/1")).body.log).toContain("Found core1 and dist1.");
+
     // A scan of the old network runs with the old credential, and updates the old device in place.
     const started = await admin.post("/api/networks/1/scan").send();
     expect(started.status, JSON.stringify(started.body)).toBe(202);

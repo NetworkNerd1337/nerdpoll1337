@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { FindingsOverview, FindingsPanel, Readiness } from "../components/CryptoFindings";
+import { LogView } from "../components/LogView";
 import { CertificateCell, CertificateDetail, CsvLink, EndpointDetail, HostKeysCell, IkeCell, IkeVersionChips, NegotiatedCell, SshCell, StartTlsPill, UdpPill, VersionChips, withoutPaging } from "../components/CryptoBits";
 import { Banner, ConfirmButton, Empty, Modal, PageHead, Pager, StatusPill, When } from "../components/ui";
 import { errorText, get, post, query } from "../lib/api";
@@ -1236,7 +1237,7 @@ function ScanLog({ scanId, onClose }: { scanId: number; onClose: () => void }) {
   const [poll, setPoll] = useState(true);
   const { data, error } = useLoad(
     async () => {
-      const result = await get<{ scan: CryptoScan; log: string; changes: CryptoScanChange[] }>(`/crypto/scans/${scanId}`);
+      const result = await get<{ scan: CryptoScan; changes: CryptoScanChange[] }>(`/crypto/scans/${scanId}`);
       if (result.scan.status !== "running" && result.scan.status !== "queued") setPoll(false);
       return result;
     },
@@ -1244,7 +1245,6 @@ function ScanLog({ scanId, onClose }: { scanId: number; onClose: () => void }) {
     poll ? 2000 : undefined,
   );
   const scan = data?.scan;
-  const lines = useMemo(() => (data?.log ?? "").split("\n").filter(Boolean), [data?.log]);
   return (
     <Modal title={scan ? `Crypto scan ${scan.id} · ${scan.networkName}` : "Crypto scan"} onClose={onClose} wide>
       <Banner>{error}</Banner>
@@ -1312,9 +1312,13 @@ function ScanLog({ scanId, onClose }: { scanId: number; onClose: () => void }) {
               <p className="muted small">The first 500 are listed; the counts above take in every change.</p>
             ) : null}
           </section>
-          <pre className="log crypto-log" aria-label="Crypto scan log">
-            {lines.length ? lines.join("\n") : "No lines yet."}
-          </pre>
+          <LogView
+            kind="crypto"
+            id={scan.id}
+            running={scan.status === "running" || scan.status === "queued"}
+            label="Crypto scan log"
+            filename={`nerdpoll-crypto-scan-${scan.id}.log`}
+          />
         </div>
       ) : error ? null : (
         <Empty>Loading the overview…</Empty>

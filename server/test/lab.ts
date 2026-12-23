@@ -505,6 +505,20 @@ const nerdgram = createServer((req, res) => {
       res.end(JSON.stringify({ started: startDueCryptoScans(ctx) }));
       return;
     }
+    // Scan logs (#109): a long log, as a large scan writes, through the product's own appendLog: `lines` lines
+    // naming the addresses of 198.51.100.0/24 in turn, every 25th one a refused credential.
+    if (req.method === "POST" && url.startsWith("/lab/scan-log?")) {
+      const ask = new URLSearchParams(url.slice(url.indexOf("?") + 1));
+      const run = Number(ask.get("run"));
+      const count = Math.min(5000, Number(ask.get("lines") ?? 0));
+      const lines = Array.from({ length: count }, (_, index) => {
+        const address = `198.51.100.${(index % 254) + 1}`;
+        return index % 25 === 24 ? `${address}: Lab v2c: authentication failed.` : `${address}: no SNMP answer; nothing on port 22.`;
+      });
+      ctx.scans.appendLog(run, lines);
+      res.end(JSON.stringify({ added: count }));
+      return;
+    }
     if (url.startsWith("/feed/")) {
       if (req.method === "GET" && url === "/feed/received") {
         res.end(JSON.stringify({ items: feedReceived }));

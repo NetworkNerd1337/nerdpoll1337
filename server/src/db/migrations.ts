@@ -992,4 +992,34 @@ ALTER TABLE crypto_scans ADD COLUMN ike_endpoints INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE crypto_scans ADD COLUMN dtls_endpoints INTEGER NOT NULL DEFAULT 0;
 `,
   },
+  {
+    id: 28,
+    name: "Scan logs line by line",
+    sql: `
+-- A scan's log, one row a line (#109), for discovery and crypto scans: up to 50,000 lines a scan, its first
+-- 45,000 and its newest 5,000. n numbers a scan's lines from 1; problem: 1 for a line that reports a
+-- failure, a timeout, or something not read. Scans from before keep their log in the old text column.
+CREATE TABLE scan_log_lines (
+  run_id INTEGER NOT NULL REFERENCES scan_runs (id) ON DELETE CASCADE,
+  n INTEGER NOT NULL,
+  at TEXT NOT NULL,
+  text TEXT NOT NULL,
+  problem INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (run_id, n)
+) WITHOUT ROWID;
+CREATE TABLE crypto_scan_log_lines (
+  scan_id INTEGER NOT NULL REFERENCES crypto_scans (id) ON DELETE CASCADE,
+  n INTEGER NOT NULL,
+  at TEXT NOT NULL,
+  text TEXT NOT NULL,
+  problem INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (scan_id, n)
+) WITHOUT ROWID;
+-- Lines between a scan's first 45,000 and its newest 5,000: counted, not kept.
+ALTER TABLE scan_runs ADD COLUMN log_lines_dropped INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE crypto_scans ADD COLUMN log_lines_dropped INTEGER NOT NULL DEFAULT 0;
+-- Matching a device by serial number reads every device without it (#108).
+CREATE INDEX devices_serial ON devices (serial);
+`,
+  },
 ];

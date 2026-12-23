@@ -1,4 +1,5 @@
 import { Router, type Response } from "express";
+import { LogQuery, logPage, sendLogText } from "../scans/logHttp.js";
 import { z } from "zod";
 import { requireAdmin } from "../auth/middleware.js";
 import type { AppContext } from "../context.js";
@@ -270,7 +271,25 @@ export function cryptoRoutes(ctx: AppContext): Router {
     "/scans/:id",
     route((req, res) => {
       const row = ctx.crypto.scan(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "Crypto scan not found.");
-      res.json({ scan: ctx.crypto.scanToPublic(row), log: row.log, changes: ctx.crypto.scanChanges(row.id) });
+      // log: the newest lines, as before (#109); the whole log is paged at /scans/:id/log.
+      res.json({ scan: ctx.crypto.scanToPublic(row), log: ctx.crypto.log.tail(row.id), changes: ctx.crypto.scanChanges(row.id) });
+    }),
+  );
+
+  /** A crypto scan's log, line by line (#109): paged, searchable, problems only, or the newest page. */
+  router.get(
+    "/scans/:id/log",
+    route((req, res) => {
+      const row = ctx.crypto.scan(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "Crypto scan not found.");
+      res.json(logPage(ctx.crypto.log, row.id, parseWith(LogQuery, req.query)));
+    }),
+  );
+
+  router.get(
+    "/scans/:id/log.txt",
+    route((req, res) => {
+      const row = ctx.crypto.scan(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "Crypto scan not found.");
+      sendLogText(res, `nerdpoll-crypto-scan-${row.id}.log`, ctx.crypto.log.text(row.id));
     }),
   );
 

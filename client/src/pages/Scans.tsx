@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ChangeTable } from "../components/ChangeTable";
+import { LogView } from "../components/LogView";
 import { Banner, ExportLink, ConfirmButton, Empty, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
 import { errorText, get, post, query } from "../lib/api";
 import { useSession } from "../lib/session";
@@ -149,13 +150,13 @@ export function ScanDetailPage() {
   const navigate = useNavigate();
   const { isAdmin } = useSession();
   const settings = useLoad(() => get<{ settings: Settings }>("/settings"), []);
-  const { data, error, reload } = useLoad(() => get<{ run: ScanRun; log: string }>(`/scans/${id}`), [id], 2000);
+  const { data, error, reload } = useLoad(() => get<{ run: ScanRun }>(`/scans/${id}`), [id], 2000);
   const [actionError, setActionError] = useState("");
   const { busy, run: once } = useBusy();
   const canControl = isAdmin || settings.data?.settings.allowUserScans === true;
   if (error && !data) return <Banner>{error}</Banner>;
   if (!data) return <Empty>Loading scan…</Empty>;
-  const { run, log } = data;
+  const { run } = data;
   const active = run.status === "running" || run.status === "queued";
   const cloud = run.networkKind !== undefined && run.networkKind !== "devices";
   const left = run.status === "running" ? timeLeft(run.hostsDone, run.hostsTotal, run.startedAt) : null;
@@ -232,7 +233,7 @@ export function ScanDetailPage() {
           <h2>Log</h2>
           {active ? <span className="muted small">Updates every 2 seconds</span> : null}
         </div>
-        <pre aria-live="polite">{log || "No output yet."}</pre>
+        <LogView kind="discovery" id={run.id} running={active} label="Scan log" filename={`nerdpoll-scan-${run.id}.log`} />
       </section>
       <p className="gap-top">
         <Link to="/devices">See the device inventory</Link>
