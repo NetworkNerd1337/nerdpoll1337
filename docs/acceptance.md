@@ -36,6 +36,7 @@ Every feature NerdPoll has today, how to check it in the web app, and which auto
 - [Prometheus targets](#prometheus-targets)
 - [NetBox](#netbox)
 - [Ansible inventory](#ansible-inventory)
+- [Exports](#exports)
 - [Encryption key rotation](#encryption-key-rotation)
 - [Backups](#backups)
 - [Upgrades](#upgrades)
@@ -122,7 +123,7 @@ Open `http://127.0.0.1:8795`. Set `LAB_PORT` for another port, `LAB_NERDGRAM_POR
 | D1 | With nothing scanned, the dashboard says what to do first and links to **Networks**. Its **Outputs** card says `No output yet. Add a NerdGram connection to draw each network as a diagram, an HTTP feed to send each network's topology to another app, or a NetBox to keep its inventory, under Settings & outputs.`, and the link opens **Settings & outputs**, marked current in the sidebar. | — |
 | D2 | After scans, the seven tiles show devices, answering, no management access, unreachable, new in 24 hours, networks, and scans running, on one row at 1280 pixels. | — |
 | D3 | The device table searches, filters by status, vendor, and network, sorts by each column, and pages. | discovery › discover devices, crawl neighbors in scope, and list them with pagination |
-| D4 | **Export CSV** downloads the filtered list. | discovery › discover devices, crawl neighbors in scope, and list them with pagination |
+| D4 | **Export**, then **Devices** as CSV, downloads the filtered list. | discovery › discover devices, crawl neighbors in scope, and list them with pagination |
 | D5 | A device's page shows its details, interfaces with status pills, addresses, and neighbors; a neighbor NerdPoll knows links to its page. | discovery › discover devices, crawl neighbors in scope, and list them with pagination |
 | D6 | **Edit** on a device saves role and site; a later scan keeps them. | routes › PATCH and DELETE /api/devices/:id |
 | D7 | **Delete** on a device asks first, then returns to **Devices** without an error. A device that still answers comes back on the next scan. | routes › PATCH and DELETE /api/devices/:id |
@@ -444,6 +445,18 @@ Bearer tokens for scripts: see [API tokens](api.md#api-tokens). The rows sign in
 | ID | Check | Server test |
 | --- | --- | --- |
 | K27 | After a scan of `HQ devices`, a viewer API token reads `GET /api/integrations/ansible`: `_meta.hostvars` has one host per device the **Devices** list shows as read over SNMP or SSH with an address, across every network, and none from a cloud; each host's `ansible_host` is its management address and `nerdpoll_device_id` its ID. Every group is `{hosts}` with a name of lower case letters, digits, and underscores, and every host is in its network's group (none when its network was deleted) and in its vendor's group; no credential's name is in the answer. `?networkId=<id>` gives `HQ devices`' hosts. Without the token, it answers `401`. | `integrations.test.ts` lists every device polled at an address in the format of an inventory script's `--list`, grouped by network, site, role, vendor, and platform, and leaves out cloud resources; filters by network, status, and stale devices; keeps a device whose network was deleted, with no network group; gives two devices with one name each its own host; answers an empty inventory, `404` for an unknown network, and `400` for a bad query; is for any signed-in user and a viewer API token; makes names safe for Ansible groups; `routes.test.ts` refuses it to an anonymous caller |
+
+## Exports
+
+[Exports](features.md#exports). The rows download through the page, as a person does, and read the file the browser saved. `HQ devices` is scanned first.
+
+| ID | Check | Server test |
+| --- | --- | --- |
+| K52 | On **Devices** filtered to `HQ devices`, **Export** opens four choices, **Devices** CSV, **Devices** JSON, **Interfaces** CSV, and **Endpoints** CSV, inside the page; Escape closes it, back on the button, and a choice closes it. `nerdpoll-devices.csv` and `nerdpoll-devices.json` (`format` `nerdpoll-devices`, `schemaVersion` 1, `count`) hold the network's devices, every page of them, and no community; `nerdpoll-interfaces.csv` has one row for each interface of those devices, as their pages list them; `nerdpoll-endpoints.csv` has its header. | `exports.test.ts` exports the device list as JSON with the list's filters, and is audited; exports every interface of the devices a filter matches, neutralizing formulas; exports the endpoints learned at the edge of the devices a filter matches |
+| K53 | On `core1.example.com`'s page, **Export CSV** on Interfaces, Neighbors, Routing peers, and Links saves `nerdpoll-core1.example.com-<table>.csv` with a row for each row the device's API answer has, with **Only up or addressed** on; at 390 pixels the button stays inside its card. | `exports.test.ts` exports each table of a device's page |
+| K54 | **Networks**' **Export CSV** saves `nerdpoll-networks.csv`, a row for each network, `HQ devices` with its credential by name and no community. **Scans** filtered to `HQ devices` saves `nerdpoll-scans.csv` with every run of that network, newest first. | `exports.test.ts` exports networks with their credentials by name, never a credential; exports scan runs, newest first, with the network filter |
+| K55 | An administrator saves `nerdpoll-credentials.csv` (`Lab v2c` with `secretSet` `yes`, used by `HQ devices`, and no secret), `nerdpoll-users.csv` (no password or hash), and, with the audit log searched for `credential.export`, `nerdpoll-audit.csv` of those entries alone. A viewer's **Credentials** has no **Export CSV**, and the three exports answer them `403`; **Networks**' answers `200`. | `exports.test.ts` exports the audit log, users, and credentials to an administrator only, with no secret; `routes.test.ts` refuses them to a viewer |
+| K56 | The **Map** of `HQ devices` saves `nerdpoll-topology-hq-devices.json` with **Download JSON**: `format` `nerdpoll.topology`, the same devices and links as `GET /api/networks/<id>/topology`. | `topology.test.ts` gives one network's devices, every interface, and its links |
 
 ## Encryption key rotation
 

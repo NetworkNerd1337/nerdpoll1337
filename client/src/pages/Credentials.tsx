@@ -1,5 +1,5 @@
 import { Fragment, useId, useState, type FormEvent } from "react";
-import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, Pager, When } from "../components/ui";
+import { Banner, ExportLink, ConfirmButton, Empty, Field, Modal, PageHead, Pager, When } from "../components/ui";
 import { del, errorText, get, post, put } from "../lib/api";
 import { KIND_LABEL } from "../lib/format";
 import { useSession } from "../lib/session";
@@ -45,6 +45,7 @@ export function CredentialsPage() {
       >
         {isAdmin ? (
           <>
+            <ExportLink href="/api/credentials/export.csv" title="Names, kinds, and where each is used. Whether a secret is set, never the secret." />
             <button type="button" className="btn" onClick={() => setEditing("snmp_v2c")}>
               Add SNMP v2c
             </button>

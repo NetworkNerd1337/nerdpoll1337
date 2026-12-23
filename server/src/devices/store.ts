@@ -951,6 +951,18 @@ export class DeviceStore {
   }
 
   /** Every endpoint these devices hold, in port order within each device. */
+  /** The interfaces of several devices, by device and then by ifIndex. */
+  interfacesOf(deviceIds: number[]): InterfaceRow[] {
+    if (deviceIds.length === 0) return [];
+    const rows: InterfaceRow[] = [];
+    // SQLite allows 32766 parameters; a whole-inventory export can name more devices than that.
+    for (let at = 0; at < deviceIds.length; at += 10_000) {
+      const part = deviceIds.slice(at, at + 10_000);
+      rows.push(...this.db.all<InterfaceRow>(`SELECT * FROM interfaces WHERE device_id IN (${part.map(() => "?").join(",")}) ORDER BY device_id, if_index`, part));
+    }
+    return rows;
+  }
+
   endpointsOf(deviceIds: number[]): (PublicEndpoint & { deviceId: number })[] {
     if (deviceIds.length === 0) return [];
     const rows = this.db.all<EndpointRow>(`SELECT * FROM endpoints WHERE device_id IN (${deviceIds.map(() => "?").join(",")})`, deviceIds);

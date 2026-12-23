@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { ProfileFields, type ProfileForm } from "../components/ProfileFields";
-import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, Pager, When } from "../components/ui";
+import { Banner, ExportLink, ConfirmButton, Empty, Field, Modal, PageHead, Pager, When } from "../components/ui";
 import { del, errorText, get, post, put } from "../lib/api";
 import { useSession } from "../lib/session";
 import { usePaged } from "../lib/paging";
@@ -37,6 +37,7 @@ export function UsersPage() {
   return (
     <>
       <PageHead title="Users" lead="Administrators can change everything. Viewers can see data, and can run scans only if Settings allows it.">
+        <ExportLink href="/api/users/export.csv" title="Each user's name, contact, role, and state. No password or MFA secret." />
         <button type="button" className="btn btn-primary" onClick={() => setEditing("new")}>
           Add user
         </button>

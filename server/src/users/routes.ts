@@ -7,6 +7,7 @@ import { httpFail, parseWith, route } from "../http.js";
 import { generatePassword, PASSWORD_MAX, verifyPassword } from "../security/passwords.js";
 import { readCookie, SESSION_COOKIE } from "../security/sessions.js";
 import { generateTotpSecret, otpauthUri, verifyTotp } from "../security/totp.js";
+import { sendCsv, usersTable } from "../exports.js";
 import { removeInitialAdminPasswordFile, toPublicUser } from "./store.js";
 
 const username = z
@@ -187,6 +188,17 @@ export function userAdminRoutes(ctx: AppContext): Router {
     "/",
     route((_req, res) => {
       res.json({ items: ctx.users.list().map(toPublicUser) });
+    }),
+  );
+
+  /** Users, their roles, and their state, as CSV (#104). No password, MFA secret, or recovery code. */
+  router.get(
+    "/export.csv",
+    route((req, res) => {
+      parseWith(z.object({}).strict(), req.query);
+      const items = ctx.users.list().map(toPublicUser);
+      ctx.audit.record(req, "user.export", "", `${items.length} rows`);
+      sendCsv(res, "nerdpoll-users.csv", usersTable(items));
     }),
   );
 

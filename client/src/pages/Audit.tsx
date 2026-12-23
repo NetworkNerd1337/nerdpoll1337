@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Banner, Empty, PageHead, Pager } from "../components/ui";
+import { Banner, ExportLink, Empty, PageHead, Pager } from "../components/ui";
 import { get, query } from "../lib/api";
 import { dateTime } from "../lib/format";
 import { useKeepPage, usePageState } from "../lib/paging";
@@ -34,6 +34,7 @@ export function AuditPage() {
             placeholder="Search action, user, target"
             aria-label="Search the audit log"
           />
+          <ExportLink href={`/api/audit/export.csv${query({ search: debounced })}`} title="Every entry the search matches, not only this page" />
         </div>
         <div className="table-wrap">
           <table>

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Banner, ConfirmButton, ConfirmDialog, Empty, Field, Modal, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
+import { Banner, ExportLink, ConfirmButton, ConfirmDialog, Empty, Field, Modal, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
 import { del, errorText, get, post, put, query } from "../lib/api";
 import { scanEstimate, tierTitle } from "../lib/crypto";
 import { every, KIND_LABEL } from "../lib/format";
@@ -112,6 +112,7 @@ export function NetworksPage() {
   return (
     <>
       <PageHead title="Networks" lead="Address ranges and cloud accounts NerdPoll scans, with the credentials and schedule for each.">
+        <ExportLink href="/api/networks/export.csv" title="Every network's targets, credentials by name, schedule, and last scan" />
         {isAdmin ? (
           <button type="button" className="btn btn-primary" onClick={() => setEditing("new")}>
             Add network

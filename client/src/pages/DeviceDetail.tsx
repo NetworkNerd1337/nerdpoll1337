@@ -2,7 +2,7 @@ import { Fragment, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ChangeTable } from "../components/ChangeTable";
 import { CertificateCell, EndpointDetail, HostKeysCell, NegotiatedCell, VersionChips } from "../components/CryptoBits";
-import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
+import { Banner, ExportLink, ConfirmButton, Empty, Field, Modal, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
 import { del, errorText, get, patch, post, query } from "../lib/api";
 import { pillClass, place } from "../lib/crypto";
 import { carriesVlan, dateTime, duration, isLinkLocal, peerProtocol, relativeTime, speed, switchportText } from "../lib/format";
@@ -238,6 +238,7 @@ export function DeviceDetailPage() {
       <section className="card">
         <div className="card-head">
           <h2>Neighbors ({neighbors.length})</h2>
+          <ExportLink href={`/api/devices/${device.id}/export.csv?table=neighbors`} name="Export the neighbors as CSV" small />
         </div>
         {neighbors.length === 0 ? (
           <Empty>No CDP or LLDP neighbors were reported.</Empty>
@@ -288,6 +289,7 @@ export function DeviceDetailPage() {
       <section className="card">
         <div className="card-head">
           <h2>Routing peers ({routingPeers.length})</h2>
+          <ExportLink href={`/api/devices/${device.id}/export.csv?table=routingPeers`} name="Export the routing peers as CSV" small />
         </div>
         {routingPeers.length === 0 ? (
           <Empty>No OSPF or BGP neighbors were reported.</Empty>
@@ -338,6 +340,7 @@ export function DeviceDetailPage() {
       <section className="card">
         <div className="card-head">
           <h2>Links ({links.length})</h2>
+          <ExportLink href={`/api/devices/${device.id}/export.csv?table=links`} name="Export the links as CSV" small />
         </div>
         <p className="muted small">
           The links NerdGram draws for this device. Cloud, CDP, and LLDP links are solid. OSPF, BGP, and shared-subnet links are inferred and drawn dashed: a
@@ -391,6 +394,7 @@ export function DeviceDetailPage() {
         <section className="card">
           <div className="card-head">
             <h2>VLANs ({vlans.length})</h2>
+            <ExportLink href={`/api/devices/${device.id}/export.csv?table=vlans`} name="Export the VLANs as CSV" small />
           </div>
           <p className="muted small">The VLANs this switch has, the access ports in each, and the trunks that carry it. NerdGram writes the VLANs a link carries on its label.</p>
           <div className="table-wrap">
@@ -432,10 +436,13 @@ export function DeviceDetailPage() {
       <section className="card">
         <div className="card-head">
           <h2>Interfaces ({interfaces.length})</h2>
-          <label className="check small">
-            <input type="checkbox" checked={onlyActive} onChange={(event) => setOnlyActive(event.target.checked)} />
-            Only up or addressed
-          </label>
+          <div className="toolbar">
+            <label className="check small">
+              <input type="checkbox" checked={onlyActive} onChange={(event) => setOnlyActive(event.target.checked)} />
+              Only up or addressed
+            </label>
+            <ExportLink href={`/api/devices/${device.id}/export.csv?table=interfaces`} name="Export the interfaces as CSV" title="Every interface, whatever the filter" small />
+          </div>
         </div>
         <div className="table-wrap">
           <table>
@@ -543,14 +550,17 @@ function EndpointsCard({ deviceId, count }: { deviceId: number; count: number })
     <section className="card">
       <div className="card-head">
         <h2>Endpoints ({count})</h2>
-        <input
-          className="input"
-          type="search"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-          placeholder="Port, VLAN, MAC, or IP"
-          aria-label="Filter endpoints"
-        />
+        <div className="toolbar">
+          <input
+            className="input"
+            type="search"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+            placeholder="Port, VLAN, MAC, or IP"
+            aria-label="Filter endpoints"
+          />
+          <ExportLink href={`/api/devices/${deviceId}/export.csv?table=endpoints`} name="Export the endpoints as CSV" title="Every endpoint, whatever the filter" small />
+        </div>
       </div>
       <p className="muted small">
         Hosts this switch learned on its access ports, with the IP addresses the ARP tables of the network&apos;s routers gave them. Uplinks, trunks, and

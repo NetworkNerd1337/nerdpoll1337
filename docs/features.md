@@ -16,11 +16,12 @@ A tour of every screen in NerdPoll, what it shows, and who can use it.
 - [Dashboard](#dashboard)
 - [Devices](#devices)
   - [Search, filters, and sorting](#search-filters-and-sorting)
-  - [Export CSV](#export-csv)
+  - [Export](#export)
 - [Device details](#device-details)
 - [Map](#map)
   - [Moving around](#moving-around)
   - [Download SVG](#download-svg)
+  - [Download JSON](#download-json)
   - [Large networks](#large-networks)
 - [Crypto inventory](#crypto-inventory)
 - [Networks](#networks)
@@ -34,6 +35,7 @@ A tour of every screen in NerdPoll, what it shows, and who can use it.
 - [API tokens](#api-tokens)
 - [Audit log](#audit-log)
 - [Your profile](#your-profile)
+- [Exports](#exports)
 - [Who can use what](#who-can-use-what)
 
 ## Landing page and sign-in
@@ -131,11 +133,18 @@ The table refreshes every 15 seconds, so a running scan fills it as you watch.
 - The pager under the table moves between pages and sets how many rows a page shows (see [Long lists](#long-lists)).
 - The address keeps the search, the filters, the page, and its size, so a link such as `/devices?search=core1&status=up` opens the list that way.
 
-### Export CSV
+### Export
 
-**Export CSV** downloads `nerdpoll-devices.csv` with every device that matches the current search and filters, not just the page on screen. The columns are `name`, `managementIp`, `status`, `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site`, `networkName`, `sysLocation`, `lastSeenAt`, and `staleSince` (empty when the device is not stale).
+**Export** opens four downloads of the devices the search and filters match, every page of them, not just the page on screen:
 
-A cell that starts with `=`, `+`, `-`, or `@` gets a leading `'`, so a spreadsheet does not run it as a formula. Each export is recorded in the audit log.
+| Choice | File | What it holds |
+| --- | --- | --- |
+| **Devices**, CSV | `nerdpoll-devices.csv` | One row a device: `name`, `managementIp`, `status`, `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site`, `networkName`, `sysLocation`, `lastSeenAt`, and `staleSince` (empty when the device is not stale). |
+| **Devices**, JSON | `nerdpoll-devices.json` | Every field of each device, as `GET /api/devices` gives it, for a script: `{format, schemaVersion, exportedAt, count, devices}`. |
+| **Interfaces**, CSV | `nerdpoll-interfaces.csv` | One row an interface of those devices: the device, its address and network, then the interface's index, name, description, alias, states, speed, MTU, MAC, IPv4 and IPv6 addresses, VRF, port-channel, and switch port. |
+| **Endpoints**, CSV | `nerdpoll-endpoints.csv` | The hosts learned on those devices' access ports: the device, then the port, VLAN, MAC, IP addresses, and when each was first and last seen. |
+
+See [Exports](#exports) for every other list.
 
 ## Device details
 
@@ -195,6 +204,10 @@ The summary above the drawing counts the devices, the neighbors at the edge, and
 
 **Download SVG** saves the whole drawing, whatever part is on screen, as `nerdpoll-map-<network>.svg`. The file stands alone: it carries its own light colours and dashed lines, and has no script or link, so it opens in a browser or a drawing app and can go into a document.
 
+### Download JSON
+
+**Download JSON** saves the [topology document](integrations.md#read-the-topology) the map is drawn from, as `nerdpoll-topology-<network>.json`: every device, interface, and link of the network chosen, or of every network, whatever site is chosen. With **Show stale devices** off, it leaves them out too.
+
 ### Large networks
 
 The map draws up to 500 devices at once. Over that it draws nothing and asks you to choose one network or a site; **Devices** lists every device whatever the count. A layer with many devices wraps onto several rows.
@@ -222,6 +235,7 @@ The map draws up to 500 devices at once. Over that it draws nothing and asks you
 
 ![The Networks page with four networks, one of them in AWS, with their schedules, device counts, and last scans.](images/networks.png)
 
+- **Export CSV** downloads every network as `nerdpoll-networks.csv`, credentials by name (see [Exports](#exports)).
 - **Scan now** starts a scan and opens it. If that network is already scanning, you go to the running scan instead.
 - **Add network**, **Edit**, and **Delete** are for administrators. Deleting a network stops its scan if one is running. Its devices stay in the inventory, without a network.
 
@@ -239,7 +253,7 @@ Once an administrator allows crypto scans of a network, its form's **Crypto inve
 
 ## Scans
 
-**Scans** lists every scan, newest first: the network, the status, progress, how many devices answered and how many were new, what changed since the scan before (such as `1 device found, 1 link lost`, or **None**; a dash while it runs, and for scans from before change history), when it started, and who or what started it (a user name, or **Schedule**). Filter by network above the list. It refreshes every 4 seconds.
+**Scans** lists every scan, newest first: the network, the status, progress, how many devices answered and how many were new, what changed since the scan before (such as `1 device found, 1 link lost`, or **None**; a dash while it runs, and for scans from before change history), when it started, and who or what started it (a user name, or **Schedule**). Filter by network above the list; **Export CSV** downloads every run the filter matches. It refreshes every 4 seconds.
 
 ![The Scans page: each run's status, progress, devices found, start time, and trigger.](images/scans.png)
 
@@ -283,6 +297,7 @@ Administrators can always start and cancel scans. Viewers can when **Settings & 
 ![The Credentials page: an AWS, an SNMPv2c, an SNMPv3, and an SSH credential, with what is stored and which networks use each.](images/credentials.png)
 
 - **Add SNMP v2c**, **Add SNMP v3**, **Add SSH**, **Add AWS**, **Add Azure**, and **Add GCP** open the form for that kind. A credential's kind cannot change later.
+- **Export CSV** (administrators) downloads every credential's name, kind, and where it is used, with whether a secret is set, never the secret (see [Exports](#exports)).
 - Each row shows the kind, what is stored (for example `Community stored`), and which networks use it.
 - **Test** tries the credential against one device you name, now. For an AWS credential it signs in to AWS and shows the account and identity; for an Azure credential it signs in to Azure and lists the subscriptions it can read; for a GCP credential it signs in as the service account and counts the VPC networks in its key's project. **Edit** changes it. **Delete** removes it, once no network uses it.
 
@@ -375,6 +390,7 @@ Choose **Save settings**. The settings take effect at once and are kept in the d
 ![The Users page: the built-in admin, another administrator, and two viewers, one of whom must change their password, with their 2FA and password states.](images/users.png)
 
 - **Add user** creates an account. **Edit** changes details, role, and **Disabled**.
+- **Export CSV** downloads every account's name, contact, role, and state, with no password or MFA secret.
 - **Unlock** appears for a locked account.
 - **Reset password** makes a one-time password, shown once in a banner, and signs the user out everywhere.
 - **Reset 2FA** turns off two-factor sign-in for a user who lost their phone.
@@ -401,7 +417,7 @@ A **Viewer** token is enough to read a whole network's devices, interfaces, and 
 
 ![The audit log: time, user, action, target, detail, and client address.](images/audit.png)
 
-Each entry has **When**, **User**, **Action** (such as `auth.login`, `network.update`, `scan.start`), **Target**, **Detail**, and the client **Address**. Search by action, user, or target. Secret values are never recorded. The list of what is recorded is in [Audit log](users.md#audit-log).
+Each entry has **When**, **User**, **Action** (such as `auth.login`, `network.update`, `scan.start`), **Target**, **Detail**, and the client **Address**. Search by action, user, or target; **Export CSV** downloads every entry the search matches. Secret values are never recorded. The list of what is recorded is in [Audit log](users.md#audit-log).
 
 ## Your profile
 
@@ -412,11 +428,32 @@ Open **Profile** from your name at the bottom of the menu.
 - **Two-factor sign-in**: set it up or turn it off. The built-in admin's is always on. See [Two-factor sign-in](users.md#two-factor-sign-in).
 - **Sessions**: every browser where you are signed in, with its address and times. **Sign out other sessions** ends all but this one.
 
+## Exports
+
+Every inventory list downloads as a file, with the list's search and filters and every page of it. A CSV file opens in a spreadsheet; a JSON file is for a script. The [API](api.md#routes) serves the same files, so a script with an [API token](#api-tokens) can fetch them too.
+
+| Where | Button | File |
+| --- | --- | --- |
+| **Devices** | **Export**: devices (CSV or JSON), interfaces, endpoints | `nerdpoll-devices.csv`, `.json`, `nerdpoll-interfaces.csv`, `nerdpoll-endpoints.csv` |
+| A device's page | **Export CSV** on Neighbors, Routing peers, Links, VLANs, Interfaces, and Endpoints | `nerdpoll-<device>-<table>.csv`: every row of that table, whatever its filter |
+| **Map** | **Download SVG**, **Download JSON** | The drawing, and the topology it is drawn from |
+| **Networks** | **Export CSV** | `nerdpoll-networks.csv`: each network's kind, site, targets, exclusions, credentials by name, schedule, last scan, device count, and crypto settings |
+| **Scans** | **Export CSV** | `nerdpoll-scans.csv`: every run the network filter matches, newest first |
+| **Changes** | **Export CSV** | `nerdpoll-changes.csv` |
+| **Crypto inventory** | **Download CSV** on each list, **Download CBOM** | See [CBOM and CSV exports](crypto.md#cbom-and-csv-exports) |
+| **Credentials** (administrators) | **Export CSV** | `nerdpoll-credentials.csv`: names, kinds, an SNMPv3 or SSH user name, SNMPv3 protocols, whether a secret is set, and the networks that use each |
+| **Users** (administrators) | **Export CSV** | `nerdpoll-users.csv`: names, contact, role, and state |
+| **Audit log** (administrators) | **Export CSV** | `nerdpoll-audit.csv`: every entry the search matches |
+
+No export holds a secret. The credentials file says only whether a secret is set, never the secret, a cloud key, account, or tenant; the users file holds no password, MFA secret, or recovery code.
+
+A cell that starts with `=`, `+`, `-`, `@`, a tab, or a carriage return gets a leading `'`, so a spreadsheet does not run what a device sent as a formula. A file holds at most 100,000 rows. The audit log records each export, with how many rows it held.
+
 ## Who can use what
 
 | | Administrator | Viewer |
 | --- | --- | --- |
-| Dashboard, devices, device details, the map, changes, CSV export | Yes | Yes |
+| Dashboard, devices, device details, the map, changes, and their exports | Yes | Yes |
 | Crypto inventory: endpoints, SSH servers, certificates, what discovery knows, crypto scans and their logs | Yes | Yes |
 | Allow, start, and cancel crypto scans | Yes | No |
 | Networks and scans, with their logs | Yes | View |
