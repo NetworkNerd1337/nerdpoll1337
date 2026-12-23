@@ -537,6 +537,17 @@ export function scanRoutes(ctx: AppContext): Router {
     }),
   );
 
+  /** The NerdGram baselines the syncs after this scan named, each with NerdGram's comparison to the one before (#126). */
+  router.get(
+    "/:id/nerdgram",
+    // Admin only, as every NerdGram route: it calls NerdGram with the connection's token and names its address.
+    requireAdmin,
+    route(async (req, res) => {
+      const row = ctx.scans.byId(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "Scan not found.");
+      res.json({ items: await ctx.consumers.scanBaselines(row.id) });
+    }),
+  );
+
   router.post(
     "/:id/cancel",
     route((req, res) => {
@@ -885,6 +896,8 @@ const ConsumerBody = z
     includeDown: z.boolean().default(false),
     /** An http:// address sends the token in clear text, so it must be chosen. */
     allowHttp: z.boolean().default(false),
+    /** NerdGram baselines NerdPoll keeps per diagram, its own only; 0 names none (#126). */
+    baselineKeep: z.number().int().min(0).max(100).default(30),
   })
   .strict();
 

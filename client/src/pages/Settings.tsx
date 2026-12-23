@@ -266,6 +266,7 @@ function DiagramsDialog({ consumer, networks, onClose }: { consumer: Consumer; n
                 <th>Diagram</th>
                 <th>Last sent</th>
                 <th>Last sync</th>
+                <th>Baseline</th>
                 <th />
               </tr>
             </thead>
@@ -290,6 +291,18 @@ function DiagramsDialog({ consumer, networks, onClose }: { consumer: Consumer; n
                   <td className="small">
                     <StatusPill status={item.status} />
                     {item.status !== "ok" && item.message ? <div className="muted">{item.message}</div> : null}
+                  </td>
+                  <td className="small">
+                    {item.baseline ? (
+                      <>
+                        <div className="baseline-name">{item.baseline.name}</div>
+                        <div className="muted">
+                          Named <When at={item.baseline.createdAt} />
+                        </div>
+                      </>
+                    ) : (
+                      <span className="muted">None</span>
+                    )}
                   </td>
                   <td className="actions">
                     {item.url ? <OpenInNerdGram url={item.url} name={item.networkName} /> : null}
@@ -345,6 +358,7 @@ function ConsumerForm({
   const [allNetworks, setAllNetworks] = useState(consumer?.allNetworks ?? true);
   const [networkIds, setNetworkIds] = useState<number[]>(consumer?.networkIds ?? []);
   const [allowHttp, setAllowHttp] = useState(consumer?.allowHttp ?? false);
+  const [baselineKeep, setBaselineKeep] = useState(consumer?.baselineKeep ?? 30);
   const missingNetworks = !allNetworks && networkIds.length === 0;
   const plainHttp = /^http:/i.test(baseUrl.trim());
   const [combine, setCombine] = useState(Boolean(consumer?.combined));
@@ -371,6 +385,7 @@ function ConsumerForm({
       allNetworks,
       networkIds: allNetworks ? [] : networkIds,
       allowHttp,
+      baselineKeep,
       combined,
       ...(token ? { token } : {}),
     };
@@ -452,6 +467,12 @@ function ConsumerForm({
             <input type="checkbox" checked={includeDown} onChange={(event) => setIncludeDown(event.target.checked)} />
             <span>Draw links that are down</span>
           </label>
+          <Field
+            label="Baselines to keep"
+            hint="After each sync that changes a diagram, NerdPoll names that version a baseline in NerdGram's history, so you can compare scans there. It keeps this many of its own per diagram and never touches baselines you name. 0 names none."
+          >
+            <input type="number" min={0} max={100} value={baselineKeep} onChange={(event) => setBaselineKeep(Number(event.target.value))} required />
+          </Field>
           <fieldset className="wide">
             <legend>Networks to send</legend>
             <label className="check">

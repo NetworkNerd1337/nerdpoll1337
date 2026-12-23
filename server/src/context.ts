@@ -132,7 +132,7 @@ export function createContext(
       if (run.status !== "completed") return undefined;
       feeds.afterScan(run.network_id);
       netbox.afterScan(run.network_id);
-      return consumers.afterScan(run.network_id);
+      return consumers.afterScan(run.network_id, run.id);
     },
   });
   const crypto = new CryptoStore(db);

@@ -1074,4 +1074,26 @@ CREATE UNIQUE INDEX nerdgram_diagrams_one ON nerdgram_diagrams (consumer_id, IFN
 CREATE INDEX nerdgram_diagrams_network ON nerdgram_diagrams (network_id);
 `,
   },
+  {
+    id: 32,
+    name: "NerdGram baselines named after each sync",
+    sql: `
+-- After a sync that changed a diagram, NerdPoll names the revision it wrote as a NerdGram baseline (#126).
+-- baseline_keep: how many of its own baselines a connection keeps per diagram; 0 names none.
+-- mermaid_hash: a SHA-256 of the Mermaid text NerdGram last answered, to tell whether a sync changed the diagram.
+ALTER TABLE consumers ADD COLUMN baseline_keep INTEGER NOT NULL DEFAULT 30;
+ALTER TABLE nerdgram_diagrams ADD COLUMN mermaid_hash TEXT;
+-- Each baseline NerdPoll named: revision_id is NerdGram's, scan_id the scan whose sync named it (NULL for Sync now).
+CREATE TABLE nerdgram_baselines (
+  id INTEGER PRIMARY KEY,
+  diagram_id INTEGER NOT NULL REFERENCES nerdgram_diagrams (id) ON DELETE CASCADE,
+  revision_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  scan_id INTEGER REFERENCES scan_runs (id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX nerdgram_baselines_diagram ON nerdgram_baselines (diagram_id, id);
+CREATE INDEX nerdgram_baselines_scan ON nerdgram_baselines (scan_id);
+`,
+  },
 ];

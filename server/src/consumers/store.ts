@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
 import { withoutStale, type DeviceStore } from "../devices/store.js";
@@ -8,13 +9,17 @@ import type { NetworkRow, NetworkStore } from "../networks/store.js";
 import type { SecretBox } from "../security/secretBox.js";
 import { buildNetworkJson, type DiagramLinks, type NetworkJson } from "./networkJson.js";
 import {
+  diagramDiff,
   diagramPath,
   diagramUrl,
   GROUP_BY_FOR_VIEW,
+  nameBaseline,
   NerdGramError,
+  removeBaseline,
   renameDiagram,
   upsertNetworkDiagram,
   whoami,
+  type DiagramDiff,
   type DiagramLayout,
   type Direction,
   type GroupBy,
@@ -46,6 +51,8 @@ export type ConsumerRow = {
   direction: Direction;
   include_down: number;
   allow_http: number;
+  /** How many of its own NerdGram baselines it keeps per diagram; 0 names none (#126). */
+  baseline_keep: number;
   created_at: string;
   updated_at: string;
 };
@@ -75,6 +82,7 @@ export type PublicConsumer = {
   direction: Direction;
   includeDown: boolean;
   allowHttp: boolean;
+  baselineKeep: number;
   createdAt: string;
   updatedAt: string;
 };
@@ -94,13 +102,24 @@ export type ConsumerInput = {
   direction: Direction;
   includeDown: boolean;
   allowHttp: boolean;
+  baselineKeep?: number;
 };
 
 /**
  * One diagram sent. For the combined diagram networkId is null, networkName is its name, and combined is true.
  * url opens the diagram in NerdGram, when NerdGram holds it (#118).
  */
-export type SyncResult = { networkId: number | null; networkName: string; path: string; ok: boolean; message: string; combined?: boolean; url?: string };
+export type SyncResult = {
+  networkId: number | null;
+  networkName: string;
+  path: string;
+  ok: boolean;
+  message: string;
+  combined?: boolean;
+  url?: string;
+  /** The NerdGram baseline this send named (#126). */
+  baseline?: { id: string; name: string };
+};
 
 /** What NerdPoll last did with one diagram of a connection (#118). network_id is null for the combined diagram. */
 type DiagramRow = {
@@ -113,6 +132,26 @@ type DiagramRow = {
   message: string;
   sent_at: string | null;
   attempted_at: string;
+  mermaid_hash: string | null;
+};
+
+/** A baseline NerdPoll named in NerdGram (#126). */
+type BaselineRow = { id: number; diagram_id: number; revision_id: string; name: string; scan_id: number | null; created_at: string };
+
+/** What one scan's syncs named in NerdGram, and how each diagram changed since the baseline before (#126). */
+export type ScanBaseline = {
+  consumerId: number;
+  consumerName: string;
+  networkName: string;
+  combined: boolean;
+  path: string;
+  url: string;
+  baseline: { name: string; createdAt: string };
+  /** The baseline it is compared with; null when this is the first NerdPoll named. */
+  previous: { name: string; createdAt: string } | null;
+  diff: DiagramDiff | null;
+  /** Why NerdGram's comparison could not be read. */
+  error: string;
 };
 
 export type PublicDiagram = {
@@ -130,6 +169,8 @@ export type PublicDiagram = {
   message: string;
   sentAt: string | null;
   attemptedAt: string;
+  /** The last baseline NerdPoll named for it in NerdGram (#126). */
+  baseline: { name: string; createdAt: string } | null;
 };
 
 /** A document ready to send, or why there is none. */
@@ -190,6 +231,7 @@ export class ConsumerStore {
       direction: row.direction,
       includeDown: row.include_down === 1,
       allowHttp: row.allow_http === 1,
+      baselineKeep: row.baseline_keep,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -255,8 +297,8 @@ export class ConsumerStore {
       const now = nowIso();
       const { lastInsertRowid: id } = this.db.run(
         `INSERT INTO consumers (kind, name, base_url, enabled, auto_sync, folder, view, combined_name, combined_network_ids,
-           all_networks, network_ids, group_by, direction, include_down, allow_http, created_at, updated_at)
-         VALUES ('nerdgram', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           all_networks, network_ids, group_by, direction, include_down, allow_http, baseline_keep, created_at, updated_at)
+         VALUES ('nerdgram', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           input.name,
           input.baseUrl,
@@ -272,6 +314,7 @@ export class ConsumerStore {
           input.direction,
           input.includeDown ? 1 : 0,
           input.allowHttp ? 1 : 0,
+          input.baselineKeep ?? 30,
           now,
           now,
         ],
@@ -290,7 +333,7 @@ export class ConsumerStore {
     const [combinedName, combinedIds] = this.combinedColumns(input);
     this.db.run(
       `UPDATE consumers SET name = ?, base_url = ?, enabled = ?, auto_sync = ?, folder = ?, view = ?, combined_name = ?, combined_network_ids = ?,
-         all_networks = ?, network_ids = ?, group_by = ?, direction = ?, include_down = ?, allow_http = ?, updated_at = ? WHERE id = ?`,
+         all_networks = ?, network_ids = ?, group_by = ?, direction = ?, include_down = ?, allow_http = ?, baseline_keep = ?, updated_at = ? WHERE id = ?`,
       [
         input.name,
         input.baseUrl,
@@ -306,6 +349,7 @@ export class ConsumerStore {
         input.direction,
         input.includeDown ? 1 : 0,
         input.allowHttp ? 1 : 0,
+        input.baselineKeep ?? 30,
         nowIso(),
         id,
       ],
@@ -497,6 +541,10 @@ export class ConsumerStore {
       message: row.message,
       sentAt: row.sent_at,
       attemptedAt: row.attempted_at,
+      baseline: (() => {
+        const last = this.db.get<BaselineRow>("SELECT * FROM nerdgram_baselines WHERE diagram_id = ? ORDER BY id DESC LIMIT 1", [row.id]);
+        return last ? { name: last.name, createdAt: last.created_at } : null;
+      })(),
     }));
   }
 
@@ -506,7 +554,7 @@ export class ConsumerStore {
    * After a scan (fromScan), a network the connection does not send is skipped
    * quietly, and only the combined diagram goes; sent by hand, it is refused.
    */
-  async sync(id: number, networkId?: number, fromScan = false): Promise<SyncResult[]> {
+  async sync(id: number, networkId?: number, fromScan = false, scanId: number | null = null): Promise<SyncResult[]> {
     const row = this.byId(id) ?? httpFail("not_found", "NerdGram connection not found.");
     if (!row.enabled) httpFail("conflict", "This NerdGram connection is turned off.");
     const token = this.token(row);
@@ -526,12 +574,12 @@ export class ConsumerStore {
     for (const network of networks) {
       const path = diagramPath(row.folder, network.name);
       const first = owner.get(path.toLowerCase());
-      const result = await this.send(row, token, network.id, network.name, path, () =>
+      const result = await this.send(row, token, network.id, network.name, path, scanId, () =>
         first !== undefined && first !== network.name ? { error: `The network ${first} has the same diagram, ${path}. Rename one of them.` } : this.prepareNetwork(row, network),
       );
       results.push(result);
     }
-    if (withCombined) results.push(await this.sendCombined(row, token, combined));
+    if (withCombined) results.push(await this.sendCombined(row, token, combined, scanId));
     if (results.length === 0) return results;
     const failed = results.filter((result) => !result.ok);
     const status = failed.length === 0 ? "ok" : failed.length === results.length ? "failed" : "partial";
@@ -565,11 +613,11 @@ export class ConsumerStore {
    * The combined diagram: the chosen networks' devices as one network, so a
    * device is drawn once and links between the networks end on real devices.
    */
-  private async sendCombined(row: ConsumerRow, token: string, combined: Combined): Promise<SyncResult> {
+  private async sendCombined(row: ConsumerRow, token: string, combined: Combined, scanId: number | null): Promise<SyncResult> {
     const path = diagramPath(row.folder, combined.name);
     const clash = this.networks.list().find((network) => sameDiagram(diagramPath(row.folder, network.name), path));
     let from = 0;
-    const result = await this.send(row, token, null, combined.name, path, () => {
+    const result = await this.send(row, token, null, combined.name, path, scanId, () => {
       if (clash) return { error: `The network ${clash.name} has the same diagram, so the combined diagram was not sent. Give it another name.` };
       const prepared = this.prepareCombined(row, combined);
       from = prepared.from ?? 0;
@@ -588,6 +636,7 @@ export class ConsumerStore {
     networkId: number | null,
     name: string,
     path: string,
+    scanId: number | null,
     prepare: () => Prepared | { error: string },
     from: () => string = () => "",
   ): Promise<SyncResult> {
@@ -609,26 +658,123 @@ export class ConsumerStore {
       this.remember(row.id, networkId, this.heldAt(record, path), "failed", moved.error, null);
       return result(false, moved.error);
     }
+    let written: { mermaid: string | null };
     try {
-      await upsertNetworkDiagram(row.base_url, token, path, this.layout(row), prepared.document);
-      const message = `${moved.note}Sent ${prepared.devices} devices${from()}.${prepared.left > 0 ? ` Left out ${prepared.left} stale.` : ""}`;
-      this.remember(row.id, networkId, path, "ok", message, prepared.devices);
-      return result(true, message, diagramUrl(row.base_url, path));
+      written = await upsertNetworkDiagram(row.base_url, token, path, this.layout(row), prepared.document);
     } catch (error) {
       const message = `${moved.note}${failure(error)}`;
       // A rename that went through moved the diagram, even when the send then failed.
       this.remember(row.id, networkId, moved.note.startsWith("Renamed") ? path : this.heldAt(record, path), "failed", message, null);
       return result(false, message);
     }
+    const sent = `${moved.note}Sent ${prepared.devices} devices${from()}.${prepared.left > 0 ? ` Left out ${prepared.left} stale.` : ""}`;
+    this.remember(row.id, networkId, path, "ok", sent, prepared.devices);
+    const named = await this.baseline(row, token, this.diagramRow(row.id, networkId)!, path, written.mermaid, scanId, `${prepared.devices} devices`);
+    const message = `${sent}${named.note}`;
+    if (named.note) this.db.run("UPDATE nerdgram_diagrams SET message = ? WHERE consumer_id = ? AND IFNULL(network_id, 0) = ?", [message.slice(0, 1000), row.id, networkId ?? 0]);
+    return { ...result(true, message, diagramUrl(row.base_url, path)), ...(named.baseline ? { baseline: named.baseline } : {}) };
+  }
+
+  /**
+   * After a send that changed the diagram, name what NerdGram holds now as a baseline,
+   * then take the name off NerdPoll's oldest ones past the connection's limit (#126).
+   * Never touches a baseline NerdPoll did not name. A failure here leaves the send a success.
+   */
+  private async baseline(
+    row: ConsumerRow,
+    token: string,
+    diagram: DiagramRow,
+    path: string,
+    mermaid: string | null,
+    scanId: number | null,
+    what: string,
+  ): Promise<{ note: string; baseline?: { id: string; name: string } }> {
+    const hash = mermaid === null ? null : createHash("sha256").update(mermaid).digest("hex");
+    const unchanged = hash !== null && hash === diagram.mermaid_hash;
+    this.db.run("UPDATE nerdgram_diagrams SET mermaid_hash = ? WHERE id = ?", [hash, diagram.id]);
+    if (unchanged) return { note: " Unchanged in NerdGram." };
+    if (row.baseline_keep <= 0) return { note: "" };
+    const stamp = new Date().toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC");
+    const name = scanId === null ? `NerdPoll sync · ${stamp}` : `NerdPoll scan ${scanId} · ${stamp}`;
+    let named: { id: string; name: string; createdAt: string };
+    try {
+      named = await nameBaseline(row.base_url, token, path, name, `Sent by NerdPoll: ${what}.`);
+    } catch (error) {
+      if (error instanceof NerdGramError && error.code === "baseline_limit") {
+        return { note: " NerdGram holds as many baselines of this diagram as it allows, so none was named. Remove some in NerdGram, or lower Baselines to keep." };
+      }
+      return { note: ` Could not name a NerdGram baseline: ${failure(error)}` };
+    }
+    this.db.run("INSERT INTO nerdgram_baselines (diagram_id, revision_id, name, scan_id, created_at) VALUES (?, ?, ?, ?, ?)", [
+      diagram.id,
+      named.id,
+      named.name,
+      scanId,
+      named.createdAt || nowIso(),
+    ]);
+    const extra = this.db.all<BaselineRow>("SELECT * FROM nerdgram_baselines WHERE diagram_id = ? ORDER BY id DESC LIMIT -1 OFFSET ?", [diagram.id, row.baseline_keep]);
+    let pruned = "";
+    for (const old of extra.reverse()) {
+      try {
+        await removeBaseline(row.base_url, token, path, old.revision_id);
+      } catch (error) {
+        if (!(error instanceof NerdGramError && error.status === 404)) {
+          pruned = ` Could not take the name off an older baseline: ${failure(error)}`;
+          break;
+        }
+      }
+      this.db.run("DELETE FROM nerdgram_baselines WHERE id = ?", [old.id]);
+    }
+    return { note: ` Named NerdGram baseline "${named.name}".${pruned}`, baseline: { id: named.id, name: named.name } };
+  }
+
+  /**
+   * What the syncs after one scan named in NerdGram, each compared by NerdGram with the
+   * baseline NerdPoll named before it for the same diagram (#126). Read when asked, not stored.
+   */
+  async scanBaselines(scanId: number): Promise<ScanBaseline[]> {
+    const rows = this.db.all<BaselineRow & { consumer_id: number; network_id: number | null; path: string }>(
+      `SELECT b.*, d.consumer_id, d.network_id, d.path FROM nerdgram_baselines b JOIN nerdgram_diagrams d ON d.id = b.diagram_id
+        WHERE b.scan_id = ? ORDER BY b.id`,
+      [scanId],
+    );
+    const out: ScanBaseline[] = [];
+    for (const item of rows) {
+      const row = this.byId(item.consumer_id);
+      if (!row) continue;
+      const previous = this.db.get<BaselineRow>("SELECT * FROM nerdgram_baselines WHERE diagram_id = ? AND id < ? ORDER BY id DESC LIMIT 1", [item.diagram_id, item.id]);
+      let diff: DiagramDiff | null = null;
+      let error = "";
+      if (previous) {
+        try {
+          diff = await diagramDiff(row.base_url, this.token(row), item.path, previous.revision_id, item.revision_id);
+        } catch (failed) {
+          error = failure(failed);
+        }
+      }
+      out.push({
+        consumerId: row.id,
+        consumerName: row.name,
+        networkName: item.network_id === null ? row.combined_name || "Combined diagram" : (this.networks.byId(item.network_id)?.name ?? ""),
+        combined: item.network_id === null,
+        path: item.path,
+        url: diagramUrl(row.base_url, item.path),
+        baseline: { name: item.name, createdAt: item.created_at },
+        previous: previous ? { name: previous.name, createdAt: previous.created_at } : null,
+        diff,
+        error,
+      });
+    }
+    return out;
   }
 
   /**
    * After a scan: send that network to every enabled consumer with auto sync on that sends it,
    * and each combined diagram that includes it.
    */
-  async afterScan(networkId: number): Promise<void> {
+  async afterScan(networkId: number, scanId: number | null = null): Promise<void> {
     for (const row of this.list().filter((consumer) => consumer.enabled && consumer.auto_sync)) {
-      const results = await this.sync(row.id, networkId, true);
+      const results = await this.sync(row.id, networkId, true, scanId);
       for (const result of results) {
         if (!result.ok) logger.warn("Auto sync to NerdGram failed", { consumer: row.name, network: result.networkName, message: result.message });
       }
