@@ -107,7 +107,7 @@ export async function ensureNetwork(client: Api, name: string, fields: Record<st
 }
 
 /** Wait until a scan run is no longer queued or running, and return it. */
-export async function waitForRun(client: Api, runId: number, timeoutMs = 60_000): Promise<{ status: string; devicesFound: number }> {
+export async function waitForRun(client: Api, runId: number, timeoutMs = 60_000): Promise<{ id: number; status: string; devicesFound: number }> {
   const end = Date.now() + timeoutMs;
   for (;;) {
     const { body } = await client.get(`/scans/${runId}`);

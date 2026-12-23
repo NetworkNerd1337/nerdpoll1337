@@ -1,4 +1,5 @@
 import type { IkeFound } from "./ike.js";
+import { CRYPTO_LOG, ScanLog } from "../scans/logLines.js";
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
 import { softwareOf, type SshAlgorithms, type SshHostKeyFound } from "./ssh.js";
@@ -381,7 +382,6 @@ export type EndpointRecord = {
   starttls?: { protocol: StartTlsProtocol; status: "upgraded" | "notOffered" | "refused"; detail: string; sent: string[] };
 };
 
-const MAX_LOG = 64 * 1024;
 const DAY = 86_400_000;
 
 function json<T>(text: string, fallback: T): T {
@@ -397,7 +397,12 @@ function like(text: string): string {
 }
 
 export class CryptoStore {
-  constructor(private readonly db: Database) {}
+  /** Each crypto scan's log, line by line (#109). */
+  readonly log: ScanLog;
+
+  constructor(private readonly db: Database) {
+    this.log = new ScanLog(db, CRYPTO_LOG);
+  }
 
   // --- scans -----------------------------------------------------------------
 
@@ -508,12 +513,7 @@ export class CryptoStore {
   }
 
   appendLog(id: number, lines: string[]): void {
-    if (lines.length === 0) return;
-    const row = this.db.get<{ log: string }>("SELECT log FROM crypto_scans WHERE id = ?", [id]);
-    if (!row) return;
-    let log = row.log + lines.map((line) => `${new Date().toISOString().slice(11, 19)} ${line}\n`).join("");
-    if (log.length > MAX_LOG) log = `[earlier lines trimmed]\n${log.slice(log.length - MAX_LOG)}`;
-    this.db.run("UPDATE crypto_scans SET log = ? WHERE id = ?", [log, id]);
+    this.log.append(id, lines);
   }
 
   /** Whether an earlier crypto scan of the network finished, so this one has something to compare with. */

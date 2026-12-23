@@ -377,7 +377,9 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `POST /api/networks/:id/crypto-scan` | admin | Start a crypto scan: `{"scope": "all"}` or `{"scope": "devices"}`. Answers `202`, or `200` with the crypto scan already queued or running. Needs **Allow crypto scans** on the network. |
 | `GET /api/scans` | user | Scan runs, newest first. `?networkId=` filters. |
 | `GET /api/scans/export.csv` | user | Scan runs as a [CSV file](features.md#exports), newest first, at most 100,000. `?networkId=` filters. |
-| `GET /api/scans/:id` | user | One run, with `changeCount` and `changeSummary`, and its log. |
+| `GET /api/scans/:id` | user | One run, with `changeCount` and `changeSummary`, and `log`: its newest 500 lines, as text. |
+| `GET /api/scans/:id/log` | user | A run's [log](features.md#scan-logs), line by line: `items` (`n`, the line's number; `at`; `text`; `problem`, true for a line that reports a failure, a timeout, or something not read), `total` (lines that match), `lines` (lines kept), and `dropped` (lines not kept). `q` searches the text, `problems=true` keeps the problems, `page` and `pageSize` (100 by default, 10 to 500) page it, and `last=true` gives the newest page. |
+| `GET /api/scans/:id/log.txt` | user | A run's whole log as a text file, `nerdpoll-scan-<id>.log`, one line each with its UTC time. |
 | `POST /api/scans/:id/cancel` | scan | Cancel a queued or running scan. |
 | `GET /api/crypto/summary` | user | The [crypto inventory](crypto.md#read-the-inventory)'s counts, findings by severity, [post-quantum readiness](crypto.md#findings-and-post-quantum-readiness), and the last crypto scan. `?networkId=` filters. |
 | `GET /api/crypto/findings` | user | [Crypto findings](crypto.md#findings-and-post-quantum-readiness): each rule an endpoint, certificate, or device breaks, with its severity and source, most severe first, and counts by severity and rule. Filters: `networkId`, `deviceId`, `severity`, `rule`, `q`; paged. |
@@ -393,7 +395,9 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/crypto/certificates.csv` | user | The certificates as a CSV file, with days left. The filters of `GET /api/crypto/certificates`, without paging. |
 | `GET /api/crypto/findings.csv` | user | The findings as a CSV file, with each rule's fix and source. The filters of `GET /api/crypto/findings`, without paging. |
 | `GET /api/crypto/scans` | user | Crypto scans, newest first. `?networkId=` filters. |
-| `GET /api/crypto/scans/:id` | user | One crypto scan, with its log and [what changed](crypto.md#what-changed) since the scan before. |
+| `GET /api/crypto/scans/:id` | user | One crypto scan, with `log` (its newest 500 lines) and [what changed](crypto.md#what-changed) since the scan before. |
+| `GET /api/crypto/scans/:id/log` | user | A crypto scan's log, line by line, as `GET /api/scans/:id/log` gives a run's. |
+| `GET /api/crypto/scans/:id/log.txt` | user | A crypto scan's whole log as a text file, `nerdpoll-crypto-scan-<id>.log`. |
 | `POST /api/crypto/scans/:id/cancel` | admin | Cancel a queued or running crypto scan. What it found so far is kept. |
 | `GET /api/devices` | user | The inventory. `?search=` (also matches an endpoint's MAC, in any common form, or IP address), `status=up\|reachable\|unreachable`, `stale=true\|false`, `networkId=`, `vendor=`, `sort=name\|ip\|vendor\|platform\|model\|status\|lastSeen\|network`, `dir=asc\|desc`. |
 | `GET /api/devices/export.csv` | user | The same filters, as CSV. The last column is `staleSince`. |

@@ -1,6 +1,7 @@
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
 import type { NetworkKind } from "../networks/store.js";
+import { DISCOVERY_LOG, ScanLog } from "./logLines.js";
 
 export type ScanStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
 
@@ -47,10 +48,13 @@ export type PublicScanRun = {
   createdAt: string;
 };
 
-const MAX_LOG = 64 * 1024;
-
 export class ScanRunStore {
-  constructor(private readonly db: Database) {}
+  /** Each run's log, line by line (#109). */
+  readonly log: ScanLog;
+
+  constructor(private readonly db: Database) {
+    this.log = new ScanLog(db, DISCOVERY_LOG);
+  }
 
   create(networkId: number, trigger: "manual" | "schedule", requestedBy: string): ScanRunRow {
     const { lastInsertRowid } = this.db.run(
@@ -117,12 +121,7 @@ export class ScanRunStore {
   }
 
   appendLog(id: number, lines: string[]): void {
-    if (lines.length === 0) return;
-    const row = this.db.get<{ log: string }>("SELECT log FROM scan_runs WHERE id = ?", [id]);
-    if (!row) return;
-    let log = row.log + lines.map((line) => `${new Date().toISOString().slice(11, 19)} ${line}\n`).join("");
-    if (log.length > MAX_LOG) log = `[earlier lines trimmed]\n${log.slice(log.length - MAX_LOG)}`;
-    this.db.run("UPDATE scan_runs SET log = ? WHERE id = ?", [log, id]);
+    this.log.append(id, lines);
   }
 
   /** What the scan found had changed: how many, and the summary line. */

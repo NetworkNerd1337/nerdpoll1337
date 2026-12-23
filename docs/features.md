@@ -27,6 +27,7 @@ A tour of every screen in NerdPoll, what it shows, and who can use it.
 - [Networks](#networks)
 - [Scans](#scans)
   - [Scan details](#scan-details)
+  - [Scan logs](#scan-logs)
 - [Changes](#changes)
 - [Credentials](#credentials)
 - [MIBs and vendors](#mibs-and-vendors)
@@ -269,11 +270,22 @@ A scan's status is one of:
 
 ### Scan details
 
-Open a scan for its counters (**Addresses probed**, **Devices answered**, **New devices**; for an AWS network, **Regions read**, **Resources found**, **New resources**; for an Azure network, **Subscriptions read** instead of **Regions read**; for a GCP network, **Projects read**) and its log. While it runs, the log updates every 2 seconds, and **Cancel scan** stops it after you confirm. Devices it already found are kept. When it is done, **Scan again** starts a new scan of the same network and opens its page.
+Open a scan for its counters (**Addresses probed**, **Devices answered**, **New devices**; for an AWS network, **Regions read**, **Resources found**, **New resources**; for an Azure network, **Subscriptions read** instead of **Regions read**; for a GCP network, **Projects read**) and its [log](#scan-logs). While it runs, the log updates every 2 seconds and follows the newest lines, and **Cancel scan** stops it after you confirm. Devices it already found are kept. When it is done, **Scan again** starts a new scan of the same network and opens its page.
 
 ![A finished scan's page: counters and the log.](images/scan-detail.png)
 
 The log names each device that answered, with its platform and how many interfaces and neighbors it has. It also lists names that did not resolve (and the addresses tried for names with several), devices read over SSH alone and the command set used, neighbor addresses found by ARP or DNS, credentials that failed for a reason other than silence, SSH results, neighbors followed by the crawl, neighbors the crawl did not follow because they are outside its scope or excluded, and devices marked unreachable. It never contains a secret.
+
+### Scan logs
+
+A scan's log is kept line by line, for discovery and crypto scans alike, so a scan of a /16 keeps every line it writes, up to 50,000: its first 45,000 and its newest 5,000. A longer log says how many lines from the middle were not kept; the start (what was scanned, with which credentials) and the end (the summary) always are.
+
+- **Paged**: 100 lines a page with the shared pager, each with its number and time. While the scan runs, **Follow newest lines** keeps the last page in view; paging back turns it off.
+- **Search** finds the lines that contain the text, case ignored, such as an address or a credential's name. The count says how many match: `5 of 1,207 lines match.`
+- **Problems only** keeps the lines that report a failure, a timeout, a refusal, or something not read. Problems are marked in red in every view.
+- **Download log** saves every line kept, each with its UTC time: `nerdpoll-scan-<id>.log`, or `nerdpoll-crypto-scan-<id>.log` from a crypto scan's dialog.
+
+The API gives the lines at `GET /api/scans/:id/log` and `GET /api/crypto/scans/:id/log`; `log` in a scan's own answer is still its newest 500 lines. Scans from before line-by-line logs keep their log as it was, at most 64 KB, and are read the same way. A log goes with its scan when scan history drops it.
 
 A finished scan's page also has **Changes (<n>)**: the summary and the first 50 changes the scan found, or `No changes since the last scan.` **Open on Changes** shows them all on the [Changes](#changes) page.
 

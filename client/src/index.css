@@ -2368,6 +2368,88 @@ svg.map text {
   line-height: 1.55;
 }
 
+/* A scan's log, line by line (#109): line numbers in a gutter, problems marked, paged below. */
+.log-view {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.log-tools {
+  margin-bottom: 0;
+}
+
+.log-check {
+  align-items: center;
+  white-space: nowrap;
+  padding: 0.35rem 0.1rem;
+}
+
+.log-check input {
+  margin-top: 0;
+}
+
+.log-count {
+  margin: 0;
+}
+
+.scan-log {
+  max-height: 34rem;
+  font-size: 0.8rem;
+  line-height: 1.55;
+  padding: 0.6rem 0.75rem 0.6rem 0;
+}
+
+.scan-log .log-line {
+  display: block;
+  position: relative;
+  padding-left: 4.6rem;
+  border-left: 3px solid transparent;
+}
+
+.scan-log .log-line::before {
+  content: attr(data-n);
+  position: absolute;
+  left: 0;
+  width: 3.6rem;
+  text-align: right;
+  color: var(--ink-soft);
+  opacity: 0.75;
+  user-select: none;
+}
+
+.scan-log .log-time {
+  color: var(--ink-soft);
+}
+
+.scan-log .log-problem {
+  border-left-color: var(--danger);
+  background: color-mix(in srgb, var(--danger-soft) 70%, transparent);
+  color: var(--danger);
+}
+
+.scan-log .log-problem .log-time {
+  color: inherit;
+  opacity: 0.8;
+}
+
+.scan-log .log-gap {
+  display: block;
+  margin: 0.25rem 0;
+  color: var(--ink-soft);
+  font-style: italic;
+}
+
+@media (max-width: 640px) {
+  .scan-log .log-line {
+    padding-left: 3.4rem;
+  }
+
+  .scan-log .log-line::before {
+    width: 2.6rem;
+  }
+}
+
 /* Networks: the authorization fieldset and the scan dialog. */
 .crypto-fieldset p {
   margin: 0.6rem 0 0;
