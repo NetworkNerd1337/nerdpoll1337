@@ -158,6 +158,17 @@ export function StatusPill({ status }: { status: ScanStatus | "up" | "reachable"
   );
 }
 
+/** A scan that NerdPoll resumed after it restarted (#110): how many times, with what that means on hover. Nothing for one never resumed. */
+export function ResumedTag({ resumes }: { resumes: number | undefined }) {
+  if (!resumes) return null;
+  const times = resumes === 1 ? "once" : `${resumes} times`;
+  return (
+    <span className="tag-resumed" title={`NerdPoll restarted while this scan ran, and the scan carried on where it stopped (${times}).`}>
+      <span aria-hidden="true">↻</span> Resumed{resumes > 1 ? ` ×${resumes}` : ""}
+    </span>
+  );
+}
+
 function DownloadIcon() {
   return (
     <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">

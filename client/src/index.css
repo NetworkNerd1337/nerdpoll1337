@@ -441,6 +441,28 @@ td.nowrap {
   border-color: transparent;
 }
 
+/* A scan resumed after NerdPoll restarted (#110). Not a .pill, so it never counts as the scan's status. */
+.tag-resumed {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.05rem 0.55rem;
+  border-radius: 999px;
+  border: 1px dashed color-mix(in srgb, var(--accent) 55%, var(--line));
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.78rem;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.status-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
 .dot {
   width: 0.55rem;
   height: 0.55rem;

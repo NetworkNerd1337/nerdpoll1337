@@ -21,6 +21,7 @@ Administrators set up credentials and networks. Everyone can browse the results.
   - [Schedule](#schedule)
 - [3. Scan](#3-scan)
 - [How a scan works](#how-a-scan-works)
+  - [When NerdPoll restarts during a scan](#when-nerdpoll-restarts-during-a-scan)
 - [How long a scan takes](#how-long-a-scan-takes)
 - [Reachability](#reachability)
 - [Endpoints](#endpoints)
@@ -210,7 +211,17 @@ NerdPoll checks for due networks every 30 seconds. A due network that is already
 7. When every address is done, each known device of this network whose address was probed and that did not answer is marked **no management access** if it answered the TCP probe, else **unreachable**. It keeps its last data. A device whose address is no longer in the targets is left as it was. The log names each address that answered only TCP.
 8. If a NerdGram connection sends after each scan, the network's diagram is sent. See [Sending diagrams to NerdGram](nerdgram.md).
 
-If NerdPoll stops during a scan, that scan is marked failed at the next start. Start it again.
+### When NerdPoll restarts during a scan
+
+A scan of a large range can run for hours, so a restart (an upgrade, a host reboot, `docker compose up` with a new image) does not lose it. While it runs, a scan saves a checkpoint every 10 seconds: how far through its addresses it has gone (every address before that point is done), the neighbors the crawl added, the devices that answered, the addresses that answered TCP only, and the ARP tables read so far. It also keeps the network as it was when the scan began, for change history.
+
+- **On stop.** When NerdPoll stops (`SIGTERM`, as `docker compose down` and `docker stop` send), a running scan saves its checkpoint and stops; a queued scan stays queued. The log says `NerdPoll is stopping: this scan stops here, and resumes where it left off when NerdPoll starts again.`
+- **On start.** The scan resumes from its checkpoint, and queued scans run in order. The log says `NerdPoll stopped while this scan ran, and started again: the scan resumes.`, then how many addresses were done and the address it carries on from. Addresses that were in flight at the stop are probed again; no address before the checkpoint is.
+- **After a crash.** A scan that stopped without saving (a killed process, a power cut) resumes from its last checkpoint, at most 10 seconds old. One that had saved none starts again from the first address.
+- **Targets changed.** If the network's targets, exclusions, crawl scope, or crawl settings changed while NerdPoll was stopped, the checkpoint no longer fits: the scan starts again from the first address and says so.
+- **When it completes.** A resumed scan marks silent devices, ages devices, and records changes as any scan does, against the network as it was when the scan first began.
+
+A cloud scan reads its account again from the start: it is short, and its regions, subscriptions, or projects are read whole. A resumed scan is marked **Resumed** beside its status on **Scans** and on its page (`Resumed ×2` for a second resume), and the API gives `resumes`. A crypto scan resumes the same way: see [Run a crypto scan](crypto.md#run-a-crypto-scan).
 
 ## How long a scan takes
 

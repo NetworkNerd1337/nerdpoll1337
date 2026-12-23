@@ -377,7 +377,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `POST /api/networks/:id/crypto-scan` | admin | Start a crypto scan: `{"scope": "all"}` or `{"scope": "devices"}`. Answers `202`, or `200` with the crypto scan already queued or running. Needs **Allow crypto scans** on the network. |
 | `GET /api/scans` | user | Scan runs, newest first. `?networkId=` filters. |
 | `GET /api/scans/export.csv` | user | Scan runs as a [CSV file](features.md#exports), newest first, at most 100,000. `?networkId=` filters. |
-| `GET /api/scans/:id` | user | One run, with `changeCount` and `changeSummary`, and `log`: its newest 500 lines, as text. |
+| `GET /api/scans/:id` | user | One run, with `changeCount` and `changeSummary`, `resumes` (how many times it resumed after NerdPoll restarted), and `log`: its newest 500 lines, as text. |
 | `GET /api/scans/:id/log` | user | A run's [log](features.md#scan-logs), line by line: `items` (`n`, the line's number; `at`; `text`; `problem`, true for a line that reports a failure, a timeout, or something not read), `total` (lines that match), `lines` (lines kept), and `dropped` (lines not kept). `q` searches the text, `problems=true` keeps the problems, `page` and `pageSize` (100 by default, 10 to 500) page it, and `last=true` gives the newest page. |
 | `GET /api/scans/:id/log.txt` | user | A run's whole log as a text file, `nerdpoll-scan-<id>.log`, one line each with its UTC time. |
 | `POST /api/scans/:id/cancel` | scan | Cancel a queued or running scan. |

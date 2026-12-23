@@ -6,6 +6,7 @@ import { errorSummary } from "../http.js";
 import { logger } from "../logger.js";
 import type { NetworkRow, NetworkStore } from "../networks/store.js";
 import type { SettingsStore } from "../settings/store.js";
+import { CHECKPOINT_INTERVAL_MS, fingerprint, LowWater, readStored, type CryptoCheckpoint } from "../scans/resume.js";
 import { ConnectionPacer, eachLimited } from "./limiter.js";
 import { CRYPTO_PORTS, portsFor, portCount, UDP_PORTS, type CryptoPort, type PortTier, type UdpPort } from "./ports.js";
 import { inventoryDtls } from "./dtls.js";
@@ -64,7 +65,8 @@ export type CryptoDeps = {
   onFinished?: (scan: CryptoScanRow) => void;
 };
 
-type ActiveCryptoScan = { scanId: number; cancelled: boolean; promise: Promise<void> };
+/** A crypto scan in progress: `byUser` when a user cancelled it, `stopping` when NerdPoll is stopping, so it halts at a checkpoint (#110). */
+type ActiveCryptoScan = { scanId: number; cancelled: boolean; byUser: boolean; stopping: boolean; promise: Promise<void> };
 
 export function versionLabel(version: string): string {
   return versionText(version);
@@ -158,6 +160,7 @@ export class CryptoScanService {
   cancel(scanId: number): boolean {
     if (this.#active?.scanId === scanId) {
       this.#active.cancelled = true;
+      this.#active.byUser = true;
       return true;
     }
     const index = this.#queue.indexOf(scanId);
@@ -182,26 +185,39 @@ export class CryptoScanService {
     }
   }
 
+  /** Stop for shutdown (#110): a queued crypto scan stays queued, and a running one halts at a checkpoint; both go on when NerdPoll starts again. */
   async stop(): Promise<void> {
     this.#stopped = true;
-    for (const scanId of this.#queue.splice(0)) this.deps.store.finishScan(scanId, "cancelled", "NerdPoll is shutting down.");
+    this.#queue.splice(0);
     if (this.#active) {
+      this.#active.stopping = true;
       this.#active.cancelled = true;
       await this.#active.promise;
     }
   }
 
+  /** On start: run the crypto scans a stopped NerdPoll left queued, and resume the one it left running (#110). Returns how many. */
+  resumeInterrupted(): number {
+    const scans = this.deps.store.interruptedScans();
+    for (const scan of scans) {
+      if (!this.#queue.includes(scan.id) && this.#active?.scanId !== scan.id) this.#queue.push(scan.id);
+    }
+    this.pump();
+    return scans.length;
+  }
+
   private pump(): void {
     if (this.#stopped || this.#active || this.#queue.length === 0) return;
     const scanId = this.#queue.shift()!;
-    const active: ActiveCryptoScan = { scanId, cancelled: false, promise: Promise.resolve() };
+    const active: ActiveCryptoScan = { scanId, cancelled: false, byUser: false, stopping: false, promise: Promise.resolve() };
     this.#active = active;
     active.promise = this.execute(active)
       .catch((error) => logger.error("Crypto scan crashed", { scanId, error: errorSummary(error) }))
       .finally(() => {
         this.#active = null;
         const finished = this.deps.store.scan(scanId);
-        if (finished) {
+        // A crypto scan halted for shutdown is still running: it resumes on the next start (#110).
+        if (finished && finished.status !== "queued" && finished.status !== "running") {
           this.deps.store.pruneScans(finished.network_id, this.deps.settings.get().scanHistoryPerNetwork);
           try {
             this.deps.onFinished?.(finished);
@@ -378,14 +394,56 @@ export class CryptoScanService {
       const now = Date.now();
       if (!force && now - lastProgress < PROGRESS_INTERVAL_MS) return;
       lastProgress = now;
-      store.progress(scan.id, { ...counts, connections: pacer.count - counts.datagrams, certificates: store.certificateCount(scan.id) });
+      store.progress(scan.id, { ...counts, connections: connectionsBefore + pacer.count - counts.datagrams, certificates: store.certificateCount(scan.id) });
       store.changeCounts(scan.id, compared, changes);
       flush();
+      checkpoint();
+    };
+
+    // A crypto scan still marked running was halted when NerdPoll stopped: it resumes (#110).
+    const resuming = scan.status === "running";
+    let connectionsBefore = 0;
+    let water = new LowWater(0);
+    let lastCheckpoint = Date.now();
+    let targetsPrint = "";
+    const checkpoint = (force = false) => {
+      const now = Date.now();
+      if (!targetsPrint || (!force && now - lastCheckpoint < CHECKPOINT_INTERVAL_MS)) return;
+      lastCheckpoint = now;
+      const data: CryptoCheckpoint = { v: 1, fingerprint: targetsPrint, done: water.done, counts: { ...counts }, changes: { ...changes }, connections: connectionsBefore + pacer.count - counts.datagrams };
+      store.saveCheckpoint(scan.id, JSON.stringify(data));
     };
 
     try {
+      if (resuming) {
+        const times = store.markResumed(scan.id);
+        log(`NerdPoll stopped while this crypto scan ran, and started again: the scan resumes${times > 1 ? ` (resume ${times})` : ""}.`);
+      }
       const targets = await this.targets(network, scan.scope, log);
-      store.startScan(scan.id, targets.length, ports.length, udpPorts.length);
+      targetsPrint = fingerprint([targets.map((target) => [target.address, target.servername ?? ""]), work.map((entry) => `${entry.transport}/${entry.port}`)]);
+      const saved = resuming ? readStored<CryptoCheckpoint>(scan.checkpoint, 1) : null;
+      if (saved && saved.fingerprint === targetsPrint && saved.done <= targets.length) {
+        Object.assign(counts, saved.counts);
+        Object.assign(changes, saved.changes);
+        connectionsBefore = saved.connections;
+        counts.hostsDone = saved.done;
+        water = new LowWater(saved.done);
+        const next = targets[saved.done];
+        log(
+          `${saved.done} address${saved.done === 1 ? "" : "es"} of ${targets.length} ${saved.done === 1 ? "was" : "were"} done before the restart; ${next ? `carrying on from ${next.address}` : "every address is done"}.`,
+        );
+      } else {
+        if (resuming) {
+          log(
+            saved
+              ? "The addresses or ports to scan changed while NerdPoll was stopped, so the crypto scan starts again from the first address."
+              : "The crypto scan had saved no checkpoint yet, so it starts again from the first address.",
+          );
+          // What it had listed as changed is counted again from the start.
+          store.clearChanges(scan.id);
+        }
+        store.startScan(scan.id, targets.length, ports.length, udpPorts.length);
+      }
       log(
         `${scan.trigger === "schedule" ? "Scheduled crypto scan" : "Crypto scan"} of ${targets.length} address${targets.length === 1 ? "" : "es"} on ${ports.length.toLocaleString("en-US")} TCP ports${tierText(network.crypto_port_tier, ports.length)}${udpPorts.length ? ` and ${udpPorts.length} UDP ports (IKE and DTLS)` : ""} (${scan.scope === "devices" ? "discovered devices" : "the network's targets and devices"}).`,
       );
@@ -394,10 +452,11 @@ export class CryptoScanService {
       );
       progress(true);
 
+      const start = water.done;
       await eachLimited(
-        targets,
+        targets.slice(start).map((target, offset) => ({ target, index: start + offset })),
         hostsAtOnce,
-        async (target) => {
+        async ({ target, index }) => {
           await eachLimited(
             work,
             perHost,
@@ -493,12 +552,22 @@ export class CryptoScanService {
             change("gone", gone.address, gone.port, gone.service, gone.what, gone.transport);
           }
           counts.hostsDone += 1;
+          water.finish(index);
           progress();
         },
         () => active.cancelled,
       );
 
       store.pruneCertificates();
+      if (active.stopping && !active.byUser) {
+        // An address cut short by the stop is not done: the resumed scan scans it again.
+        counts.hostsDone = water.done;
+        progress(true);
+        checkpoint(true);
+        log("NerdPoll is stopping: this crypto scan stops here, and resumes where it left off when NerdPoll starts again.");
+        flush();
+        return;
+      }
       progress(true);
       if (active.cancelled) {
         log("Cancelled. What was found before the cancel is kept.");

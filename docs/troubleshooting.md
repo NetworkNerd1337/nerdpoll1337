@@ -51,7 +51,7 @@ Building the image with `docker compose up -d --build` stops with `the --mount o
 Other things you may see at start:
 
 - `ExperimentalWarning: SQLite is an experimental feature`. It is Node's notice about the built-in `node:sqlite` module, not an error.
-- `Marked scans interrupted by the last shutdown as failed`. NerdPoll stopped while scans ran. Those runs show as failed with `NerdPoll stopped while this scan was running.` Start them again.
+- `Resuming scans left by the last shutdown` (and `Resuming crypto scans left by the last shutdown`). NerdPoll stopped while scans ran or waited; they go on where they left off. See [When NerdPoll restarts during a scan](discovery.md#when-nerdpoll-restarts-during-a-scan).
 - `Created a new secret key.` on a machine that already had data. NerdPoll did not find `secret.key` and `NERDPOLL_SECRET_KEY` is not set, so stored secrets will not decrypt. Stop NerdPoll and restore the key before going further. See [Restore](data-and-backups.md#restore).
 
 ### I cannot find the admin password
@@ -115,8 +115,8 @@ The scan completes and its log ends with `Done: 0 devices answered, 0 new.` Addr
 | `Scan failed: ... A stored secret cannot be decrypted with the current secret key. ...` | The encryption key changed. See [The encryption key](data-and-backups.md#the-encryption-key). |
 | `<address>: not following <n> neighbors outside the crawl scope: ...` | The device reported neighbors whose addresses are outside **Crawl scope**. Add their block to the scope to follow them. |
 | `<address>: not following <n> excluded neighbors: ...` | The neighbors' addresses are in the network's exclusions. Exclusions always win. |
-| `NerdPoll stopped while this scan was running.` | NerdPoll was stopped or restarted during the scan. Run it again. |
-| `NerdPoll is shutting down.` | A queued scan was cancelled because NerdPoll stopped. |
+| `NerdPoll stopped while this scan was running.` | Shown by scans from before NerdPoll resumed scans after a restart. Run it again. |
+| `The network's targets, exclusions, or crawl settings changed while NerdPoll was stopped, so the scan starts again from the first address.` | The scan resumed after a restart, but its checkpoint was for other targets. Nothing to do: it scans the new targets in full. |
 | `The network was deleted.` | The network was deleted before its queued scan started. |
 
 ### SSH neighbor collection

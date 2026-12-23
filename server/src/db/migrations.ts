@@ -1022,4 +1022,18 @@ ALTER TABLE crypto_scans ADD COLUMN log_lines_dropped INTEGER NOT NULL DEFAULT 0
 CREATE INDEX devices_serial ON devices (serial);
 `,
   },
+  {
+    id: 29,
+    name: "Scans resume after a restart",
+    sql: `
+-- A scan left running when NerdPoll stops resumes when it starts again (#110). resume_state: what the scan
+-- began from (the network as it was, for change history, and a fingerprint of its targets), written once;
+-- checkpoint: how far it has gone, written as it runs. Both are cleared when the scan finishes.
+ALTER TABLE scan_runs ADD COLUMN resume_state TEXT NOT NULL DEFAULT '';
+ALTER TABLE scan_runs ADD COLUMN checkpoint TEXT NOT NULL DEFAULT '';
+ALTER TABLE scan_runs ADD COLUMN resumes INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE crypto_scans ADD COLUMN checkpoint TEXT NOT NULL DEFAULT '';
+ALTER TABLE crypto_scans ADD COLUMN resumes INTEGER NOT NULL DEFAULT 0;
+`,
+  },
 ];
