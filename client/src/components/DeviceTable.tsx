@@ -77,7 +77,7 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
         <input
           className="input grow"
           type="search"
-          placeholder="Search name, IP, vendor, platform, model, serial…"
+          placeholder="Search name, IP, vendor, platform, model, serial, part serial…"
           aria-label="Search devices"
           value={search}
           onChange={(event) => setSearch(event.target.value)}

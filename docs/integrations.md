@@ -60,7 +60,7 @@ Each way to read takes an [API token](api.md#api-tokens); reading needs only a *
 
 ## Read the topology
 
-`GET /api/networks/:id/topology` answers with one network's devices, every interface, the links between them, routing peers, and VLANs, in one JSON document. It is the same data the device pages and NerdGram's diagrams come from, with the same rules for what a link is: CDP, LLDP, and cloud links, and the inferred OSPF, BGP, and shared-subnet links, each listed once, a port-channel as one link with its member ports. The format is NerdPoll's own, `nerdpoll.topology`, and is described field by field in [Topology](api.md#topology).
+`GET /api/networks/:id/topology` answers with one network's devices, every interface, the links between them, routing peers, VLANs, and each device's hardware (`components`), in one JSON document. It is the same data the device pages and NerdGram's diagrams come from, with the same rules for what a link is: CDP, LLDP, and cloud links, and the inferred OSPF, BGP, and shared-subnet links, each listed once, a port-channel as one link with its member ports. The format is NerdPoll's own, `nerdpoll.topology`, and is described field by field in [Topology](api.md#topology).
 
 ### A token for the tool
 
@@ -156,7 +156,7 @@ One `POST` per network, with these headers:
 | `X-NerdPoll-Signature` | Only with a signing secret: `t=<unix seconds>,v1=<hex>`, where `<hex>` is the HMAC-SHA256 of `<t>.<body>` with the secret. |
 | `Content-Encoding` | `gzip`, when the body is over 64 KiB. Smaller bodies are sent as they are. |
 
-The body of a `topology` delivery is one network's [topology document](api.md#topology-fields): `format` is `nerdpoll.topology`, `networks` holds that one network, and `devices`, `interfaces`, `links`, `routingPeers`, and `vlans` are as the export gives them, without endpoints. A network with no devices yet is sent with empty lists. Each attempt builds the document as the network is at that moment, so a retry sends the newest inventory.
+The body of a `topology` delivery is one network's [topology document](api.md#topology-fields): `format` is `nerdpoll.topology`, `networks` holds that one network, and `devices`, `interfaces`, `links`, `routingPeers`, `vlans`, and `components` are as the export gives them, without endpoints. A network with no devices yet is sent with empty lists. Each attempt builds the document as the network is at that moment, so a retry sends the newest inventory.
 
 The body of a `test` delivery is not a topology. Accept it and change nothing:
 
@@ -410,7 +410,8 @@ NerdPoll uses a NetBox API token. Give it a NetBox user of its own, so you can s
    | DCIM › Device, Interface | View, Add, Change | NerdPoll's devices and their interfaces. |
    | IPAM › IP address, VLAN | View, Add, Change | Addresses on NerdPoll's interfaces, and the VLANs they carry. |
    | DCIM › Cable | View, Add | Cables from CDP and LLDP. |
-   | DCIM › Device | Delete | Only if you turn on **Delete removed devices**. |
+   | DCIM › Inventory item | View, Add, Change | Each device's modules, power supplies, and optics. |
+   | DCIM › Device, Inventory item | Delete | Only if you turn on **Delete removed devices**. |
 
    NetBox's own permissions cannot say "only objects tagged `nerdpoll`" for an add, so NerdPoll's own rules, below, are what keep it to its objects. If you would rather make the tag and the custom field yourself, leave out the second row: make a tag with slug `nerdpoll`, and an integer custom field named `nerdpoll_device_id` on **DCIM › Device**.
 3. Under **Admin**, then **Authentication**, then **API tokens**, add a token for `nerdpoll` with **Write enabled** ticked. NetBox 4.5 and later make v2 tokens, which start `nbt_`; NerdPoll sends those as `Bearer`, and older tokens as `Token`.
@@ -444,6 +445,7 @@ Each sync looks at every device NerdPoll read over SNMP or SSH in the connection
 | Interface | Every interface: name, enabled or disabled, description, its port-channel, and its VLAN mode with its untagged and tagged VLANs. Type from its name and speed: `lag` for a port-channel, `virtual` for a VLAN, loopback, or tunnel interface, else by speed, or `other`. | Name, on the device | All but the type, which you can refine in NetBox. |
 | IP address | Each interface address, with its prefix length. Link-local IPv6 addresses are left out. The management address becomes the device's primary IPv4 or IPv6 address. | The address, with its mask, in the global table | Its interface stays as NerdPoll found it. |
 | VLAN | Each VLAN a switch reports: ID and name, at the device's site | Site and VLAN ID | Name. |
+| Inventory item | Each part of the device's [hardware](discovery.md#hardware) that has a serial number, but for the chassis whose serial is the device's own: name (with the serial added when two parts share a name), part ID (the model), serial number, description, manufacturer (the part's maker, else the device's vendor), and `discovered` ticked | Serial number, on the device | Name, part ID, description, and manufacturer. A part no longer in the device is left in NetBox, or deleted when **Delete removed devices** is on. An item with the same serial that NerdPoll did not create is a **Conflict**, left alone. |
 | Cable | One per CDP or LLDP neighbor between two of NerdPoll's devices; one per member port of a port-channel, never on the port-channel itself; status `connected` | Its two ends | Never changed. |
 
 Links that NerdPoll only infers (from subnets, routing peers, or the cloud) never become cables. Neither does a neighbor NerdPoll has not polled.
@@ -452,8 +454,8 @@ Links that NerdPoll only infers (from subnets, routing peers, or the cloud) neve
 
 - An object NerdPoll did not create. A device, interface, address, or VLAN without the tag `nerdpoll` is read and left as it is; NerdPoll uses an existing site, manufacturer, device type, role, or platform as it is, and never changes one.
 - Fields NerdPoll does not map, on its own objects too: a device's rack, position, tenant, comments, asset tag, config context, and custom fields other than `nerdpoll_device_id`; an interface's type once created, its MTU, and MAC address.
-- Anything outside DCIM and IPAM's devices, interfaces, IP addresses, VLANs, and cables: prefixes, aggregates, circuits, power, virtualization, and so on.
-- Deletions. NerdPoll deletes nothing, with one exception: when **Delete removed devices** is on and a network's [**Remove after**](discovery.md#stale-devices) removed a device from NerdPoll, the next sync deletes that device from NetBox. NetBox then deletes its interfaces, their IP addresses, and its cables with it. A device an administrator deleted from NerdPoll, or one whose network was deleted, is left in NetBox, as is every device while the option is off. The dry run lists each as **Leave** with the reason.
+- Anything outside DCIM and IPAM's devices, interfaces, inventory items, IP addresses, VLANs, and cables: prefixes, aggregates, circuits, power, virtualization, and so on.
+- Deletions. NerdPoll deletes nothing but its own inventory items (a part no longer in the device) and devices, and only when **Delete removed devices** is on. For devices, when **Delete removed devices** is on and a network's [**Remove after**](discovery.md#stale-devices) removed a device from NerdPoll, the next sync deletes that device from NetBox. NetBox then deletes its interfaces, their IP addresses, and its cables with it. A device an administrator deleted from NerdPoll, or one whose network was deleted, is left in NetBox, as is every device while the option is off. The dry run lists each as **Leave** with the reason.
 - A stale device in a network that has **Leave stale devices out of outputs** on: a sync leaves it as NetBox has it.
 
 ### Dry run

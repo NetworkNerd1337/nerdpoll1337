@@ -1179,4 +1179,35 @@ CREATE TABLE nerdgram_plan_checks (
 CREATE UNIQUE INDEX nerdgram_plan_checks_one ON nerdgram_plan_checks (diagram_id, plan_path);
 `,
   },
+  {
+    id: 37,
+    name: "Hardware inventory from ENTITY-MIB",
+    sql: `
+-- Each device's hardware from ENTITY-MIB (#132): chassis, modules, power supplies, fans, and optics.
+-- ent_index is entPhysicalIndex; parent_index is the nearest stored component above it (0 for none).
+-- fru is 1, 0, or NULL when the agent does not say. The rows are replaced at each complete poll
+-- that lists any; first_seen_at survives while the component stays.
+CREATE TABLE device_components (
+  id INTEGER PRIMARY KEY,
+  device_id INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+  ent_index INTEGER NOT NULL,
+  parent_index INTEGER NOT NULL DEFAULT 0,
+  class TEXT NOT NULL,
+  position INTEGER,
+  name TEXT NOT NULL DEFAULT '',
+  descr TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  serial TEXT NOT NULL DEFAULT '',
+  hardware_rev TEXT NOT NULL DEFAULT '',
+  firmware_rev TEXT NOT NULL DEFAULT '',
+  software_rev TEXT NOT NULL DEFAULT '',
+  manufacturer TEXT NOT NULL DEFAULT '',
+  fru INTEGER,
+  first_seen_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL,
+  UNIQUE (device_id, ent_index)
+);
+CREATE INDEX device_components_serial ON device_components (serial) WHERE serial <> '';
+`,
+  },
 ];

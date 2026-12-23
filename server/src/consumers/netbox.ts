@@ -51,6 +51,8 @@ export type NbInterface = {
 export type NbIp = { id: number; address: string; assigned_object_type?: string | null; assigned_object_id?: number | null; vrf?: NbRef | null; tags?: { slug: string }[] };
 export type NbVlan = { id: number; vid: number; name: string; tags?: { slug: string }[] };
 export type NbCable = { id: number };
+/** A NetBox inventory item (#132): a part inside a device. */
+export type NbInventoryItem = { id: number; name: string; part_id?: string; serial?: string; description?: string; manufacturer?: NbRef | null; tags?: { slug: string }[] };
 
 /** What the sync needs from NetBox: reads, and writes to objects by id. */
 export interface NetboxApi {

@@ -738,6 +738,8 @@ export function deviceRoutes(ctx: AppContext): Router {
         cloud: detail.cloud,
         // How many NerdGram connections draw the device's network: the page offers to look it up in them (#131).
         nerdgramConnections: ctx.consumers.drawing(detail.device.networkId).length,
+        // How many hardware components ENTITY-MIB listed (#132): the page has a Hardware card when any.
+        componentCount: ctx.devices.componentCount(id),
         ...deviceTables(ctx, id, detail),
       });
     }),
@@ -749,7 +751,11 @@ export function deviceRoutes(ctx: AppContext): Router {
       const id = parseWith(IdParam, req.params.id);
       const { table } = parseWith(DeviceTableQuery, req.query);
       const detail = ctx.devices.detail(id);
-      const rows = deviceTable(table, { ...deviceTables(ctx, id, detail), endpoints: table === "endpoints" ? ctx.devices.endpoints(id) : [] });
+      const rows = deviceTable(table, {
+        ...deviceTables(ctx, id, detail),
+        endpoints: table === "endpoints" ? ctx.devices.endpoints(id) : [],
+        components: table === "components" ? ctx.devices.components(id) : [],
+      });
       ctx.audit.record(req, "device.table_export", detail.device.name, `${table}: ${rows.rows.length} rows`);
       sendCsv(res, `nerdpoll-${fileStem(detail.device.name, `device-${id}`)}-${TABLE_FILE[table]}.csv`, rows);
     }),
@@ -768,6 +774,14 @@ export function deviceRoutes(ctx: AppContext): Router {
         req.auth!.user.role === "admin",
       );
       res.json({ items });
+    }),
+  );
+
+  /** The device's hardware from ENTITY-MIB (#132), in ENTITY-MIB order: chassis, modules, power supplies, fans, optics. */
+  router.get(
+    "/:id/components",
+    route((req, res) => {
+      res.json({ items: ctx.devices.components(parseWith(IdParam, req.params.id)) });
     }),
   );
 
@@ -843,6 +857,7 @@ const TABLE_FILE: Record<(typeof DEVICE_TABLES)[number], string> = {
   links: "links",
   vlans: "vlans",
   endpoints: "endpoints",
+  components: "hardware",
 };
 
 /** The tables of a device's page: interfaces, VLANs, neighbors, routing peers, and links. */

@@ -82,6 +82,25 @@ export function syntheticDevice(spec: {
   routerIds?: { ospf?: string; ospfv3?: string; bgp?: string };
   model?: string;
   serial?: string;
+  /**
+   * More ENTITY-MIB entries (#132), after the chassis at index 1 that model and serial make. class is
+   * entPhysicalClass (6 power supply, 9 module, 10 port, 5 container, 8 sensor); parent is the index it is in.
+   */
+  components?: {
+    index: number;
+    parent: number;
+    class: number;
+    name: string;
+    descr?: string;
+    model?: string;
+    serial?: string;
+    hardwareRev?: string;
+    firmwareRev?: string;
+    softwareRev?: string;
+    manufacturer?: string;
+    fru?: boolean;
+    position?: number;
+  }[];
   /** VLANs and switch ports, reported in Q-BRIDGE-MIB (the default) or in CISCO-VTP-MIB and CISCO-VLAN-MEMBERSHIP-MIB ("cisco"). trunk undefined is every VLAN. */
   vlans?: {
     mib?: "qbridge" | "cisco";
@@ -217,6 +236,21 @@ export function syntheticDevice(spec: {
     values.set(`${OID.entPhysicalClass}.1`, 3);
     values.set(`${OID.entPhysicalModelName}.1`, Buffer.from(spec.model));
     values.set(`${OID.entPhysicalSerialNum}.1`, Buffer.from(spec.serial ?? ""));
+  }
+  for (const part of spec.components ?? []) {
+    const at = (oid: string) => `${oid}.${part.index}`;
+    values.set(at(OID.entPhysicalClass), part.class);
+    values.set(at(OID.entPhysicalContainedIn), part.parent);
+    values.set(at(OID.entPhysicalName), Buffer.from(part.name));
+    values.set(at(OID.entPhysicalDescr), Buffer.from(part.descr ?? part.name));
+    values.set(at(OID.entPhysicalModelName), Buffer.from(part.model ?? ""));
+    values.set(at(OID.entPhysicalSerialNum), Buffer.from(part.serial ?? ""));
+    values.set(at(OID.entPhysicalHardwareRev), Buffer.from(part.hardwareRev ?? ""));
+    values.set(at(OID.entPhysicalFirmwareRev), Buffer.from(part.firmwareRev ?? ""));
+    values.set(at(OID.entPhysicalSoftwareRev), Buffer.from(part.softwareRev ?? ""));
+    values.set(at(OID.entPhysicalMfgName), Buffer.from(part.manufacturer ?? ""));
+    values.set(at(OID.entPhysicalParentRelPos), part.position ?? -1);
+    if (part.fru !== undefined) values.set(at(OID.entPhysicalIsFRU), part.fru ? 1 : 2);
   }
   const vlanViews = spec.fdb ? setFdb(values, spec.fdb) : undefined;
   return { community: spec.community ?? "placeholder-community", values, ...(vlanViews ? { vlanViews } : {}) };

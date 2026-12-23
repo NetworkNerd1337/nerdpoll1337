@@ -26,12 +26,26 @@ import {
   type NbCable,
   type NbDevice,
   type NbInterface,
+  type NbInventoryItem,
   type NbIp,
   type NbRef,
   type NbVlan,
 } from "./netbox.js";
 
-export type ObjectKind = "tag" | "custom field" | "site" | "manufacturer" | "device type" | "device role" | "platform" | "device" | "interface" | "IP address" | "VLAN" | "cable";
+export type ObjectKind =
+  | "tag"
+  | "custom field"
+  | "site"
+  | "manufacturer"
+  | "device type"
+  | "device role"
+  | "platform"
+  | "device"
+  | "interface"
+  | "IP address"
+  | "VLAN"
+  | "cable"
+  | "inventory item";
 
 export type SyncAction = "create" | "change" | "conflict" | "delete" | "leave" | "error";
 
@@ -297,6 +311,7 @@ async function run(plan: Plan, topology: Topology, options: SyncOptions): Promis
     const named = await syncInterfaces(plan, item, topology, vlans);
     interfaces.set(deviceId, named);
     await syncAddresses(plan, item, topology, named);
+    await syncInventory(plan, refs, item, topology, options);
   }
 
   await syncCables(plan, topology, owned, interfaces);
@@ -577,6 +592,60 @@ async function syncCables(plan: Plan, topology: Topology, owned: Map<number, Own
         ib.cable = made.id;
       }
     }
+  }
+}
+
+/**
+ * Each component with a serial number as an inventory item under the device
+ * (#132), found again by its serial. An item someone else made with the same
+ * serial is left alone; one of NerdPoll's whose part the device no longer
+ * lists is deleted only when the connection deletes what was removed.
+ */
+async function syncInventory(plan: Plan, refs: Refs, item: Owned, topology: Topology, options: SyncOptions): Promise<void> {
+  const deviceName = item.nb.name ?? item.device.name;
+  // The chassis that carries the device's own serial is the device itself in NetBox, not an item in it.
+  const parts = topology.components.filter((row) => row.deviceId === item.device.id && row.serial && !(row.class === "chassis" && row.serial === item.device.serial));
+  const existing = item.nb.id > 0 ? await plan.api.list<NbInventoryItem>("/api/dcim/inventory-items/", { device_id: String(item.nb.id) }) : [];
+  const bySerial = new Map(existing.filter((nb) => nb.serial).map((nb) => [nb.serial!, nb]));
+  const names = new Set<string>();
+  const kept = new Set<number>();
+  for (const part of parts) {
+    const serial = clip(part.serial, 50);
+    let name = clip(part.name || part.descr || part.model || `${part.class} ${part.index}`, 64);
+    // NetBox wants a name unique per device: a second part of the same name takes its serial number.
+    if (names.has(name)) name = clip(`${name} (${serial})`, 64);
+    names.add(name);
+    const label = `${deviceName} ${name}`;
+    const maker = part.manufacturer || item.device.vendor;
+    const manufacturer = maker ? await refs.get("manufacturer", "/api/dcim/manufacturers/", maker, slugify(maker)) : null;
+    const desired = { name, part_id: clip(part.model, 50), serial, description: clip(part.descr, 200), manufacturer: manufacturer?.id ?? null, discovered: true };
+    const found = bySerial.get(serial);
+    if (found && !hasTag(found)) {
+      plan.line("conflict", "inventory item", label, `NetBox already has serial ${serial} on this device, not made by NerdPoll. Left alone.`);
+      continue;
+    }
+    if (found) {
+      kept.add(found.id);
+      const patch: Record<string, unknown> = {};
+      const changed: string[] = [];
+      const set = (field: string, value: unknown, what: string) => {
+        patch[field] = value;
+        changed.push(what);
+      };
+      if (found.name !== desired.name) set("name", desired.name, "name");
+      if ((found.part_id ?? "") !== desired.part_id) set("part_id", desired.part_id, "part ID");
+      if ((found.description ?? "") !== desired.description) set("description", desired.description, "description");
+      if (refId(found.manufacturer) !== desired.manufacturer) set("manufacturer", desired.manufacturer, "manufacturer");
+      await plan.change("inventory item", "/api/dcim/inventory-items/", found.id, label, patch, changed.join(", "));
+      continue;
+    }
+    await plan.create<NbInventoryItem>("inventory item", "/api/dcim/inventory-items/", label, { device: item.nb.id, ...desired }, [part.model, `serial ${serial}`].filter(Boolean).join(", "));
+  }
+  for (const nb of existing) {
+    if (!hasTag(nb) || kept.has(nb.id)) continue;
+    const label = `${deviceName} ${nb.name}`;
+    if (!options.deleteRemoved) plan.line("leave", "inventory item", label, "No longer in the device. Left in NetBox: Delete removed devices is off.");
+    else await plan.remove("inventory item", "/api/dcim/inventory-items/", nb.id, label, "No longer in the device.");
   }
 }
 

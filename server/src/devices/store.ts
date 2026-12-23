@@ -1,7 +1,7 @@
 import type { CloudDetails, CloudProvider, CloudResource } from "../cloud/model.js";
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
-import type { DeviceSnapshot, FdbEntry } from "../discovery/collect.js";
+import type { ComponentClass, ComponentSnapshot, DeviceSnapshot, FdbEntry } from "../discovery/collect.js";
 import { ipFamily, isLocalOnly } from "../discovery/ip.js";
 import { compressVlans, mergeVlans } from "../discovery/vlans.js";
 import { httpFail } from "../http.js";
@@ -108,6 +108,78 @@ export type InterfaceRow = {
 };
 
 export type VlanRow = { id: number; device_id: number; vlan_id: number; name: string };
+
+/** One piece of a device's hardware, from ENTITY-MIB (#132). */
+export type ComponentRow = {
+  id: number;
+  device_id: number;
+  ent_index: number;
+  parent_index: number;
+  class: ComponentClass;
+  position: number | null;
+  name: string;
+  descr: string;
+  model: string;
+  serial: string;
+  hardware_rev: string;
+  firmware_rev: string;
+  software_rev: string;
+  manufacturer: string;
+  fru: number | null;
+  first_seen_at: string;
+  last_seen_at: string;
+};
+
+export type PublicComponent = {
+  index: number;
+  parent: number;
+  class: ComponentClass;
+  position: number | null;
+  name: string;
+  descr: string;
+  model: string;
+  serial: string;
+  hardwareRev: string;
+  firmwareRev: string;
+  softwareRev: string;
+  manufacturer: string;
+  fru: boolean | null;
+  firstSeenAt: string;
+  lastSeenAt: string;
+};
+
+export const publicComponent = (row: ComponentRow): PublicComponent => ({
+  index: row.ent_index,
+  parent: row.parent_index,
+  class: row.class,
+  position: row.position,
+  name: row.name,
+  descr: row.descr,
+  model: row.model,
+  serial: row.serial,
+  hardwareRev: row.hardware_rev,
+  firmwareRev: row.firmware_rev,
+  softwareRev: row.software_rev,
+  manufacturer: row.manufacturer,
+  fru: row.fru === null ? null : row.fru === 1,
+  firstSeenAt: row.first_seen_at,
+  lastSeenAt: row.last_seen_at,
+});
+
+/**
+ * A component's identity across polls (#132): its class and name (its
+ * description or model when it has no name), and how many before it share
+ * that. ENTITY-MIB indexes can renumber after a reload; names do not.
+ */
+export function componentKeys(items: { class: string; name: string; descr: string; model: string }[]): string[] {
+  const seen = new Map<string, number>();
+  return items.map((item) => {
+    const base = `${item.class}|${(item.name || item.descr || item.model).toLowerCase()}`;
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    return n === 0 ? base : `${base}#${n}`;
+  });
+}
 
 export type NeighborRow = {
   id: number;
@@ -487,8 +559,70 @@ export class DeviceStore {
           [id, peer.protocol, peer.source, peer.localInterface, peer.localAddress, peer.remoteAddress, peer.remoteId, peer.localId ?? "", peer.remoteAs, peer.state.slice(0, 40), peer.up ? 1 : 0, peer.vrf ?? ""],
         );
       }
+      this.storeComponents(id, snapshot.components ?? [], now);
       return { id, isNew: !existing };
     });
+  }
+
+  /**
+   * Replace a device's hardware with what a poll read (#132). A poll that
+   * lists none keeps what is stored: an agent that stops answering ENTITY-MIB
+   * does not empty the inventory. A component keeps its first_seen_at while
+   * its class, name, and serial stay the same.
+   */
+  private storeComponents(deviceId: number, components: ComponentSnapshot[], now: string): void {
+    if (components.length === 0) return;
+    const before = this.db.all<ComponentRow>("SELECT * FROM device_components WHERE device_id = ? ORDER BY ent_index", [deviceId]);
+    const firstSeen = new Map<string, string>();
+    componentKeys(before).forEach((key, i) => firstSeen.set(`${key}|${before[i]!.serial}`, before[i]!.first_seen_at));
+    this.db.run("DELETE FROM device_components WHERE device_id = ?", [deviceId]);
+    const keys = componentKeys(components);
+    components.forEach((item, i) => {
+      this.db.run(
+        `INSERT OR REPLACE INTO device_components (device_id, ent_index, parent_index, class, position, name, descr, model, serial, hardware_rev, firmware_rev,
+           software_rev, manufacturer, fru, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          deviceId,
+          item.index,
+          item.parent,
+          item.class,
+          item.position,
+          item.name,
+          item.descr,
+          item.model,
+          item.serial,
+          item.hardwareRev,
+          item.firmwareRev,
+          item.softwareRev,
+          item.manufacturer,
+          item.fru === null ? null : item.fru ? 1 : 0,
+          firstSeen.get(`${keys[i]}|${item.serial}`) ?? now,
+          now,
+        ],
+      );
+    });
+  }
+
+  /** A device's hardware, in ENTITY-MIB order (#132). */
+  components(deviceId: number): PublicComponent[] {
+    if (!this.byId(deviceId)) httpFail("not_found", "Device not found.");
+    return this.db.all<ComponentRow>("SELECT * FROM device_components WHERE device_id = ? ORDER BY ent_index", [deviceId]).map(publicComponent);
+  }
+
+  /** How many components a device has (#132). */
+  componentCount(deviceId: number): number {
+    return this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM device_components WHERE device_id = ?", [deviceId])?.n ?? 0;
+  }
+
+  /** The hardware of several devices, for the topology export (#132). */
+  componentsOf(deviceIds: number[]): ComponentRow[] {
+    if (deviceIds.length === 0) return [];
+    const out: ComponentRow[] = [];
+    for (let at = 0; at < deviceIds.length; at += 500) {
+      const ids = deviceIds.slice(at, at + 500);
+      out.push(...this.db.all<ComponentRow>(`SELECT * FROM device_components WHERE device_id IN (${ids.map(() => "?").join(", ")}) ORDER BY device_id, ent_index`, ids));
+    }
+    return out;
   }
 
   /**
@@ -860,11 +994,12 @@ export class DeviceStore {
       where.push(
         `(d.sys_name LIKE ? ESCAPE '\\' OR d.management_ip LIKE ? ESCAPE '\\' OR d.vendor LIKE ? ESCAPE '\\' OR d.platform LIKE ? ESCAPE '\\'
           OR d.model LIKE ? ESCAPE '\\' OR d.serial LIKE ? ESCAPE '\\' OR d.sys_location LIKE ? ESCAPE '\\' OR d.site LIKE ? ESCAPE '\\'
-          OR d.id IN (SELECT e.device_id FROM endpoints e WHERE e.mac LIKE ? ESCAPE '\\' OR e.ips LIKE ? ESCAPE '\\'))`,
+          OR d.id IN (SELECT e.device_id FROM endpoints e WHERE e.mac LIKE ? ESCAPE '\\' OR e.ips LIKE ? ESCAPE '\\')
+          OR d.id IN (SELECT dc.device_id FROM device_components dc WHERE dc.serial LIKE ? ESCAPE '\\'))`,
       );
-      // An endpoint's MAC matches in any common form: aa:bb:cc, aa-bb-cc, aabb.cc.
+      // An endpoint's MAC matches in any common form: aa:bb:cc, aa-bb-cc, aabb.cc. A component's serial number finds its device (#132).
       const mac = macSearch(query.search);
-      params.push(like, like, like, like, like, like, like, like, mac ? `%${likeEscape(mac)}%` : like, like);
+      params.push(like, like, like, like, like, like, like, like, mac ? `%${likeEscape(mac)}%` : like, like, like);
     }
     if (query.status) {
       where.push("d.status = ?");
@@ -1068,7 +1203,7 @@ export class DeviceStore {
   networkState(networkId: number): NetworkState {
     const data = this.forNetwork(networkId);
     const names = new Map(data.devices.map((row) => [row.id, row.sys_name || row.management_ip || row.cloud_resource_id || `device ${row.id}`]));
-    const state: NetworkState = { devices: new Map(), interfaces: new Map(), links: new Map(), peers: new Map() };
+    const state: NetworkState = { devices: new Map(), interfaces: new Map(), links: new Map(), peers: new Map(), components: new Map() };
     for (const row of data.devices) {
       state.devices.set(row.id, {
         name: names.get(row.id)!,
@@ -1085,6 +1220,25 @@ export class DeviceStore {
         .sort()
         .join(", ");
       state.interfaces.set(`${item.device_id}|${item.name}`, { deviceId: item.device_id, name: item.name, oper: item.oper_status, addresses });
+    }
+    // Hardware (#132), keyed as componentKeys names it within each device.
+    const byDevice = new Map<number, ComponentRow[]>();
+    for (const row of this.componentsOf(data.devices.map((device) => device.id))) {
+      const list = byDevice.get(row.device_id) ?? [];
+      list.push(row);
+      byDevice.set(row.device_id, list);
+    }
+    for (const [deviceId, rows] of byDevice) {
+      componentKeys(rows).forEach((key, i) => {
+        const row = rows[i]!;
+        state.components!.set(`${deviceId}|${key}`, {
+          deviceId,
+          label: row.name || row.descr || row.model || `${row.class} ${row.ent_index}`,
+          model: row.model,
+          serial: row.serial,
+          chassis: row.class === "chassis",
+        });
+      });
     }
     for (const peer of data.routingPeers) {
       const remote = peer.protocol === "ospf" ? peer.remote_id || peer.remote_address : peer.remote_address || peer.remote_id;

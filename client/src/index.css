@@ -3739,3 +3739,38 @@ td.actions .open-nerdgram + .btn {
 .ng-where > div + div {
   margin-top: 0.2rem;
 }
+
+/* Hardware on a device page (#132): the components as a tree, each kind a quiet pill. */
+.hardware-table td {
+  vertical-align: top;
+}
+
+.hw-name {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-weight: 500;
+}
+
+.hw-descr {
+  margin-top: 0.2rem;
+}
+
+.hw-kind {
+  min-width: 6.5rem;
+  justify-content: center;
+  background: var(--bg-muted);
+  border: 1px solid var(--line);
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+.hw-chassis .hw-name,
+.hw-stack .hw-name {
+  font-weight: 650;
+}
+
+.hw-chassis .hw-kind,
+.hw-stack .hw-kind {
+  color: var(--ink);
+}
