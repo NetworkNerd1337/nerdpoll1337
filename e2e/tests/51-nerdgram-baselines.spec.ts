@@ -34,6 +34,8 @@ test.beforeAll(async ({ browser }) => {
     networkIds: [networkId],
     autoSync: true,
     baselineKeep: 2,
+    // Tags have their own test (G14); here the messages say only what baselines do.
+    tagFacts: [],
   });
   expect(created.status, JSON.stringify(created.body)).toBe(201);
   await context.close();

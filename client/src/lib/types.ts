@@ -290,6 +290,8 @@ export type Consumer = {
   allowHttp: boolean;
   /** NerdGram baselines NerdPoll keeps per diagram, its own only; 0 names none (#126). */
   baselineKeep: number;
+  /** The facts NerdPoll sets as nerdpoll: tags on each device of a diagram after a sync; none: no tags (#127). */
+  tagFacts: TagFact[];
   lastSyncAt: string | null;
   lastSyncStatus: string;
   lastSyncMessage: string;
@@ -297,10 +299,14 @@ export type Consumer = {
   updatedAt: string;
 };
 
+/** A fact NerdPoll can set as a nerdpoll: tag on a NerdGram diagram (#127). */
+export type TagFact = "role" | "vendor" | "stale" | "crypto" | "changed";
+export const TAG_FACTS: TagFact[] = ["role", "vendor", "stale", "crypto", "changed"];
+
 /** One diagram a sync sent. The combined diagram has no network of its own: networkId is null and combined is true. */
 /** url opens the diagram in NerdGram, when NerdGram holds it (#118). */
 /** baseline is the NerdGram baseline the send named, when it changed the diagram (#126). */
-export type SyncResult = { networkId: number | null; networkName: string; path: string; ok: boolean; message: string; combined?: boolean; url?: string; baseline?: { id: string; name: string } };
+export type SyncResult = { networkId: number | null; networkName: string; path: string; ok: boolean; message: string; combined?: boolean; url?: string; baseline?: { id: string; name: string }; tags?: { devices: number; added: number; removed: number } };
 
 /** A diagram a NerdGram connection sent, or tried to (#118). networkId is null for its combined diagram. */
 export type NerdGramDiagram = {

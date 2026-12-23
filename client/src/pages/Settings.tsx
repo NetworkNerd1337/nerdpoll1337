@@ -5,9 +5,9 @@ import { OpenInNerdGram } from "../components/NerdGramLinks";
 import { NetboxCard } from "../components/NetboxCard";
 import { WebhooksCard } from "../components/WebhooksCard";
 import { del, errorText, get, post, put } from "../lib/api";
-import { DIRECTION_LABEL, GROUP_LABEL, GROUPS_FOR_VIEW, VIEW_LABEL, groupForView, layoutSummary, networksSummary } from "../lib/nerdgram";
+import { DIRECTION_LABEL, GROUP_LABEL, GROUPS_FOR_VIEW, TAG_FACT_LABEL, VIEW_LABEL, groupForView, layoutSummary, networksSummary, tagsSummary } from "../lib/nerdgram";
 import { usePaged } from "../lib/paging";
-import type { Consumer, NerdGramDiagram, Network, Settings, SyncResult } from "../lib/types";
+import { TAG_FACTS, type Consumer, type NerdGramDiagram, type Network, type Settings, type SyncResult, type TagFact } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 
@@ -164,6 +164,7 @@ function ConsumersCard() {
                       <span className="mono">{consumer.folder || "(top level)"}/</span>
                       <div className="muted">{layoutSummary(consumer)}</div>
                       <div>{networksSummary(consumer, networks.data?.items ?? [])}</div>
+                      <div className="muted">{tagsSummary(consumer)}</div>
                       {consumer.combined ? (
                         <div>
                           Combined: <strong>{consumer.combined.name}</strong>{" "}
@@ -359,6 +360,8 @@ function ConsumerForm({
   const [networkIds, setNetworkIds] = useState<number[]>(consumer?.networkIds ?? []);
   const [allowHttp, setAllowHttp] = useState(consumer?.allowHttp ?? false);
   const [baselineKeep, setBaselineKeep] = useState(consumer?.baselineKeep ?? 30);
+  const [tagging, setTagging] = useState(consumer ? consumer.tagFacts.length > 0 : true);
+  const [tagFacts, setTagFacts] = useState<TagFact[]>(consumer && consumer.tagFacts.length > 0 ? consumer.tagFacts : TAG_FACTS);
   const missingNetworks = !allNetworks && networkIds.length === 0;
   const plainHttp = /^http:/i.test(baseUrl.trim());
   const [combine, setCombine] = useState(Boolean(consumer?.combined));
@@ -386,6 +389,7 @@ function ConsumerForm({
       networkIds: allNetworks ? [] : networkIds,
       allowHttp,
       baselineKeep,
+      tagFacts: tagging ? TAG_FACTS.filter((fact) => tagFacts.includes(fact)) : [],
       combined,
       ...(token ? { token } : {}),
     };
@@ -473,6 +477,45 @@ function ConsumerForm({
           >
             <input type="number" min={0} max={100} value={baselineKeep} onChange={(event) => setBaselineKeep(Number(event.target.value))} required />
           </Field>
+          <fieldset className="wide tag-facts">
+            <legend>Tags in NerdGram</legend>
+            <label className="check">
+              <input type="checkbox" checked={tagging} onChange={(event) => setTagging(event.target.checked)} />
+              <span>Tag diagrams with NerdPoll facts</span>
+            </label>
+            <p className="small muted">
+              After each sync, NerdPoll sets <code>nerdpoll:</code> tags on each device it drew, and takes its own off once they are no longer true. NerdGram shows them in the diagram&rsquo;s tag
+              lines and its inspector. Tags you set yourself are never touched.
+            </p>
+            {tagging ? (
+              <>
+                <div className="check-grid">
+                  {TAG_FACTS.map((fact) => (
+                    <label key={fact} className="check tag-fact">
+                      <input
+                        type="checkbox"
+                        checked={tagFacts.includes(fact)}
+                        onChange={(event) => setTagFacts((facts) => (event.target.checked ? [...facts, fact] : facts.filter((item) => item !== fact)))}
+                      />
+                      <span>
+                        {TAG_FACT_LABEL[fact].label}
+                        <span className="tag-examples">
+                          {TAG_FACT_LABEL[fact].example.split(" ").map((tag) => (
+                            <code key={tag} className="tag-example">
+                              {tag}
+                            </code>
+                          ))}
+                        </span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+                {tagFacts.length === 0 ? <p className="small muted">With no fact chosen, NerdPoll sets no tags.</p> : null}
+              </>
+            ) : consumer && consumer.tagFacts.length > 0 ? (
+              <p className="small muted">The next sync takes NerdPoll&rsquo;s tags off its diagrams.</p>
+            ) : null}
+          </fieldset>
           <fieldset className="wide">
             <legend>Networks to send</legend>
             <label className="check">

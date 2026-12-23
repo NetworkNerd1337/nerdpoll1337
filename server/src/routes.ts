@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireAdmin } from "./auth/middleware.js";
 import { normalizeBaseUrl } from "./consumers/nerdgram.js";
 import { buildTopology } from "./consumers/topology.js";
+import { TAG_FACTS } from "./consumers/nerdgramTags.js";
 import type { AppContext } from "./context.js";
 import { regionErrors } from "./cloud/aws/regions.js";
 import { subscriptionErrors } from "./cloud/azure/subscriptions.js";
@@ -898,6 +899,7 @@ const ConsumerBody = z
     allowHttp: z.boolean().default(false),
     /** NerdGram baselines NerdPoll keeps per diagram, its own only; 0 names none (#126). */
     baselineKeep: z.number().int().min(0).max(100).default(30),
+    tagFacts: z.array(z.enum(TAG_FACTS)).max(TAG_FACTS.length).default([...TAG_FACTS]),
   })
   .strict();
 

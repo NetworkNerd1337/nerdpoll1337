@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { GROUPS_FOR_VIEW, groupForView, layoutSummary, networksSummary } from "../src/lib/nerdgram";
-import type { Network } from "../src/lib/types";
+import { GROUPS_FOR_VIEW, TAG_FACT_LABEL, groupForView, layoutSummary, networksSummary, tagsSummary } from "../src/lib/nerdgram";
+import { TAG_FACTS, type Network } from "../src/lib/types";
 
 const net = (id: number, name: string) => ({ id, name }) as Network;
 
@@ -30,5 +30,19 @@ describe("NerdGram layout choices (#117)", () => {
     expect(networksSummary({ allNetworks: false, networkIds: [2] }, networks)).toBe("Only Lab");
     expect(networksSummary({ allNetworks: false, networkIds: [] }, networks)).toBe("None of its networks exist any more");
     expect(networksSummary({ allNetworks: false, networkIds: [7, 8] }, [])).toBe("Only 2 networks");
+  });
+});
+
+describe("NerdPoll tags on NerdGram diagrams (#127)", () => {
+  it("names the facts a connection tags, in a fixed order, or none", () => {
+    expect(tagsSummary({ tagFacts: ["vendor", "role"] })).toBe("nerdpoll: tags: role, vendor");
+    expect(tagsSummary({ tagFacts: [...TAG_FACTS] })).toBe("nerdpoll: tags: role, vendor, stale, crypto, changed");
+    expect(tagsSummary({ tagFacts: [] })).toBe("No NerdPoll tags");
+  });
+
+  it("shows a tag for each fact that NerdGram takes: no whitespace inside one", () => {
+    for (const fact of TAG_FACTS) {
+      for (const tag of TAG_FACT_LABEL[fact].example.split(" ")) expect(tag).toMatch(/^nerdpoll:[^\s]{1,190}$/);
+    }
   });
 });

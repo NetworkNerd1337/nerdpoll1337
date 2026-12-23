@@ -8,6 +8,7 @@ import { logger } from "../logger.js";
 import type { NetworkRow, NetworkStore } from "../networks/store.js";
 import type { SecretBox } from "../security/secretBox.js";
 import { buildNetworkJson, type DiagramLinks, type NetworkJson } from "./networkJson.js";
+import { DEFAULT_TAG_FACTS, deviceRefs, deviceTags, parseTagFacts, planTagChanges, TAG_BATCH, withoutOwnTags, type CryptoFacts, type TagFact } from "./nerdgramTags.js";
 import {
   diagramDiff,
   diagramPath,
@@ -15,6 +16,8 @@ import {
   GROUP_BY_FOR_VIEW,
   nameBaseline,
   NerdGramError,
+  patchTags,
+  readTags,
   removeBaseline,
   renameDiagram,
   upsertNetworkDiagram,
@@ -53,6 +56,8 @@ export type ConsumerRow = {
   allow_http: number;
   /** How many of its own NerdGram baselines it keeps per diagram; 0 names none (#126). */
   baseline_keep: number;
+  /** The facts it sets as nerdpoll: tags on diagrams, comma separated; empty sets none (#127). */
+  tag_facts: string;
   created_at: string;
   updated_at: string;
 };
@@ -83,6 +88,7 @@ export type PublicConsumer = {
   includeDown: boolean;
   allowHttp: boolean;
   baselineKeep: number;
+  tagFacts: TagFact[];
   createdAt: string;
   updatedAt: string;
 };
@@ -103,6 +109,7 @@ export type ConsumerInput = {
   includeDown: boolean;
   allowHttp: boolean;
   baselineKeep?: number;
+  tagFacts?: TagFact[];
 };
 
 /**
@@ -119,6 +126,8 @@ export type SyncResult = {
   url?: string;
   /** The NerdGram baseline this send named (#126). */
   baseline?: { id: string; name: string };
+  /** The nerdpoll: tags this send set (#127): on how many devices, and how many tags it added and took off. */
+  tags?: { devices: number; added: number; removed: number };
 };
 
 /** What NerdPoll last did with one diagram of a connection (#118). network_id is null for the combined diagram. */
@@ -133,6 +142,7 @@ type DiagramRow = {
   sent_at: string | null;
   attempted_at: string;
   mermaid_hash: string | null;
+  tagged: number;
 };
 
 /** A baseline NerdPoll named in NerdGram (#126). */
@@ -174,7 +184,10 @@ export type PublicDiagram = {
 };
 
 /** A document ready to send, or why there is none. */
-type Prepared = { document: NetworkJson; devices: number; left: number } | { skip: string };
+type Prepared = { document: NetworkJson; devices: number; left: number; facts: FactsInput } | { skip: string };
+
+/** What tags need of the devices sent: each one's stored row, and its name in the network JSON. */
+type FactsInput = { rows: Parameters<typeof deviceTags>[1]; names: Map<number, string> };
 
 const sameDiagram = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -188,6 +201,8 @@ const failure = (error: unknown): string => errorSummary(error).replace(/^NerdGr
 export class ConsumerStore {
   /** Told of each network a sync could not send, for webhooks (#42). */
   onSyncFailed?: (consumer: string, failed: SyncResult[]) => void;
+  /** Each device's crypto, for the crypto and pq-ready tags (#127); set once the crypto store exists. */
+  cryptoFacts?: CryptoFacts;
   /** Told how each sync went, for the metrics (#50). */
   onSyncFinished?: (consumer: { id: number; created_at: string }, status: "ok" | "partial" | "failed") => void;
 
@@ -232,6 +247,7 @@ export class ConsumerStore {
       includeDown: row.include_down === 1,
       allowHttp: row.allow_http === 1,
       baselineKeep: row.baseline_keep,
+      tagFacts: parseTagFacts(row.tag_facts),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -297,8 +313,8 @@ export class ConsumerStore {
       const now = nowIso();
       const { lastInsertRowid: id } = this.db.run(
         `INSERT INTO consumers (kind, name, base_url, enabled, auto_sync, folder, view, combined_name, combined_network_ids,
-           all_networks, network_ids, group_by, direction, include_down, allow_http, baseline_keep, created_at, updated_at)
-         VALUES ('nerdgram', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           all_networks, network_ids, group_by, direction, include_down, allow_http, baseline_keep, tag_facts, created_at, updated_at)
+         VALUES ('nerdgram', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           input.name,
           input.baseUrl,
@@ -315,6 +331,7 @@ export class ConsumerStore {
           input.includeDown ? 1 : 0,
           input.allowHttp ? 1 : 0,
           input.baselineKeep ?? 30,
+          (input.tagFacts ?? DEFAULT_TAG_FACTS).join(","),
           now,
           now,
         ],
@@ -333,7 +350,7 @@ export class ConsumerStore {
     const [combinedName, combinedIds] = this.combinedColumns(input);
     this.db.run(
       `UPDATE consumers SET name = ?, base_url = ?, enabled = ?, auto_sync = ?, folder = ?, view = ?, combined_name = ?, combined_network_ids = ?,
-         all_networks = ?, network_ids = ?, group_by = ?, direction = ?, include_down = ?, allow_http = ?, baseline_keep = ?, updated_at = ? WHERE id = ?`,
+         all_networks = ?, network_ids = ?, group_by = ?, direction = ?, include_down = ?, allow_http = ?, baseline_keep = ?, tag_facts = ?, updated_at = ? WHERE id = ?`,
       [
         input.name,
         input.baseUrl,
@@ -350,6 +367,7 @@ export class ConsumerStore {
         input.includeDown ? 1 : 0,
         input.allowHttp ? 1 : 0,
         input.baselineKeep ?? 30,
+        (input.tagFacts ?? DEFAULT_TAG_FACTS).join(","),
         nowIso(),
         id,
       ],
@@ -484,7 +502,8 @@ export class ConsumerStore {
     // The network may leave its stale devices out of diagrams (#40).
     const { data, left } = network.omit_stale === 1 ? withoutStale(all) : { data: all, left: 0 };
     if (data.devices.length === 0) return { skip: "Skipped: every device is stale." };
-    return { document: buildNetworkJson(data, this.links(row, network.id)), devices: data.devices.length, left };
+    const names = new Map<number, string>();
+    return { document: buildNetworkJson(data, this.links(row, network.id), names), devices: data.devices.length, left, facts: { rows: data.devices, names } };
   }
 
   /** The network JSON for the combined diagram. A stale device is left out when its own network leaves stale devices out. */
@@ -496,7 +515,8 @@ export class ConsumerStore {
     const { data, left } = withoutStale(all, (device) => device.stale_since !== null && device.network_id !== null && omitting.has(device.network_id));
     if (data.devices.length === 0) return { skip: "Skipped: every device is stale." };
     const from = new Set(data.devices.map((device) => device.network_id)).size;
-    return { document: buildNetworkJson(data, this.links(row, null)), devices: data.devices.length, left, from };
+    const names = new Map<number, string>();
+    return { document: buildNetworkJson(data, this.links(row, null), names), devices: data.devices.length, left, from, facts: { rows: data.devices, names } };
   }
 
   /**
@@ -669,10 +689,80 @@ export class ConsumerStore {
     }
     const sent = `${moved.note}Sent ${prepared.devices} devices${from()}.${prepared.left > 0 ? ` Left out ${prepared.left} stale.` : ""}`;
     this.remember(row.id, networkId, path, "ok", sent, prepared.devices);
-    const named = await this.baseline(row, token, this.diagramRow(row.id, networkId)!, path, written.mermaid, scanId, `${prepared.devices} devices`);
-    const message = `${sent}${named.note}`;
-    if (named.note) this.db.run("UPDATE nerdgram_diagrams SET message = ? WHERE consumer_id = ? AND IFNULL(network_id, 0) = ?", [message.slice(0, 1000), row.id, networkId ?? 0]);
-    return { ...result(true, message, diagramUrl(row.base_url, path)), ...(named.baseline ? { baseline: named.baseline } : {}) };
+    const diagram = this.diagramRow(row.id, networkId)!;
+    const tagged = await this.tag(row, token, diagram, path, prepared.facts);
+    // NerdPoll's own tags are left out: they alone never make a diagram changed (#127).
+    const hash = written.mermaid === null ? null : createHash("sha256").update(withoutOwnTags(written.mermaid)).digest("hex");
+    const named = await this.baseline(row, token, diagram, path, hash, scanId, `${prepared.devices} devices`);
+    const message = `${sent}${tagged.note}${named.note}`;
+    if (tagged.note || named.note) this.db.run("UPDATE nerdgram_diagrams SET message = ? WHERE consumer_id = ? AND IFNULL(network_id, 0) = ?", [message.slice(0, 1000), row.id, networkId ?? 0]);
+    return {
+      ...result(true, message, diagramUrl(row.base_url, path)),
+      ...(named.baseline ? { baseline: named.baseline } : {}),
+      ...(tagged.tags ? { tags: tagged.tags } : {}),
+    };
+  }
+
+  /**
+   * Set the nerdpoll: tags the connection's facts call for on the devices of a diagram just sent,
+   * and take off NerdPoll's own tags that are no longer true (#127). Tags anyone else set are left.
+   * Each change carries the hash NerdGram last gave, so an edit made in between is never overwritten. A failure here leaves the send a success.
+   */
+  private async tag(
+    row: ConsumerRow,
+    token: string,
+    diagram: DiagramRow,
+    path: string,
+    facts: FactsInput,
+  ): Promise<{ note: string; tags?: { devices: number; added: number; removed: number } }> {
+    const on = parseTagFacts(row.tag_facts);
+    if (on.length === 0 && diagram.tagged === 0) return { note: "" };
+    const tags = on.length === 0 ? new Map<number, string[]>() : deviceTags(this.db, facts.rows, on, this.cryptoFacts);
+    let added = 0;
+    let removed = 0;
+    let devices = 0;
+    let expected: string;
+    // Marked before any change, so a change that went through before a failure is still taken off later.
+    if (on.length > 0) this.db.run("UPDATE nerdgram_diagrams SET tagged = 1 WHERE id = ?", [diagram.id]);
+    try {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          added = 0;
+          removed = 0;
+          const current = await readTags(row.base_url, token, path);
+          const refs = deviceRefs(facts.names, current.elements);
+          const wanted = new Map<string, string[]>();
+          devices = 0;
+          for (const [id, ref] of refs) {
+            const list = tags.get(id) ?? [];
+            if (list.length === 0) continue;
+            wanted.set(ref, list);
+            devices += 1;
+          }
+          const changes = planTagChanges(current.elements, wanted);
+          expected = current.hash;
+          for (let start = 0; start < changes.length; start += TAG_BATCH) {
+            const batch = changes.slice(start, start + TAG_BATCH);
+            const patched = await patchTags(row.base_url, token, path, batch, expected);
+            expected = patched.hash || expected;
+            added += patched.added;
+            removed += patched.removed;
+          }
+          break;
+        } catch (error) {
+          // Someone saved the diagram between the read and the change: read it again, once.
+          if (attempt === 0 && error instanceof NerdGramError && error.status === 409 && error.code === "conflict") continue;
+          throw error;
+        }
+      }
+    } catch (error) {
+      return { note: ` Could not set NerdPoll tags: ${failure(error)}` };
+    }
+    if (on.length === 0) this.db.run("UPDATE nerdgram_diagrams SET tagged = 0 WHERE id = ?", [diagram.id]);
+    const counts = { devices, added, removed };
+    if (on.length === 0) return { note: removed > 0 ? ` Took ${removed} NerdPoll tag${removed === 1 ? "" : "s"} off.` : "", tags: counts };
+    if (devices === 0 && removed === 0) return { note: "", tags: counts };
+    return { note: ` Tagged ${devices} device${devices === 1 ? "" : "s"} with NerdPoll facts.`, tags: counts };
   }
 
   /**
@@ -685,11 +775,10 @@ export class ConsumerStore {
     token: string,
     diagram: DiagramRow,
     path: string,
-    mermaid: string | null,
+    hash: string | null,
     scanId: number | null,
     what: string,
   ): Promise<{ note: string; baseline?: { id: string; name: string } }> {
-    const hash = mermaid === null ? null : createHash("sha256").update(mermaid).digest("hex");
     const unchanged = hash !== null && hash === diagram.mermaid_hash;
     this.db.run("UPDATE nerdgram_diagrams SET mermaid_hash = ? WHERE id = ?", [hash, diagram.id]);
     if (unchanged) return { note: " Unchanged in NerdGram." };

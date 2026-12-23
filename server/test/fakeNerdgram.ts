@@ -4,7 +4,11 @@
 //   the text it replaced as a revision when the bytes changed (none for a first write);
 // - history/baseline names the current file as a new revision (409 baseline_exists, 409 baseline_limit);
 //   DELETE takes the name off (the revision stays, unnamed); history/diff compares nodes and links;
-// - diagrams/rename moves a file with its history: 404 not_found, 409 collision, 423 locked.
+// - diagrams/rename moves a file with its history: 404 not_found, 409 collision, 423 locked;
+// - diagrams/tags reads and changes `%% nerdgram:tag <ref> <tags>` lines (#127): PATCH appends to the
+//   ref's first line, else after the last tag line, else at the end; upsert regenerates the block, so
+//   only tag lines after `%% nerdgram:generated end` survive it, and the layered view writes its own
+//   tag line for each node inside the block, as NerdGram does.
 // Nothing here talks to a real NerdGram. Node ids follow NerdGram's rule for network JSON:
 // the device name lowercased, characters outside [A-Za-z0-9_-] turned into _, n_ before one that
 // does not start with a letter or _, and _2, _3 for collisions.
@@ -30,6 +34,10 @@ export type FakeNerdgramState = {
   baselineCap: number;
   /** The names of a file's baselines, oldest first. */
   baselines: (path: string) => string[];
+  /** Each ref's tags in a file, from its tag lines. */
+  tags: (path: string) => Map<string, string[]>;
+  /** How many PATCH /diagrams/tags calls to answer 409 conflict, as if someone saved in between. */
+  conflicts: number;
 };
 
 const BEGIN = "%% nerdgram:generated";
@@ -45,7 +53,8 @@ export function nerdgramNodeId(name: string, taken: Set<string>): string {
     .replace(/_{2,}/g, "_")
     .replace(/^_+|_+$/g, "")
     .slice(0, 72);
-  if (!id || !/^[A-Za-z_]/.test(id) || RESERVED.has(id)) id = `n_${id}`;
+  if (!id) id = "n_node";
+  else if (!/^[A-Za-z_]/.test(id) || RESERVED.has(id)) id = `n_${id}`;
   id = id.slice(0, 64);
   let unique = id;
   for (let n = 2; taken.has(unique.toLowerCase()); n++) unique = `${id.slice(0, 56)}_${n}`;
@@ -53,8 +62,8 @@ export function nerdgramNodeId(name: string, taken: Set<string>): string {
   return unique;
 }
 
-/** The Mermaid text the fake writes for network JSON: one node per device, one line per link. */
-export function mermaidOf(text: string, direction = "LR"): string {
+/** The Mermaid text the fake writes for network JSON: one node per device, one line per link; the layered view tags each node l2 inside the block. */
+export function mermaidOf(text: string, direction = "LR", view = "l2"): string {
   const doc = JSON.parse(text) as { devices?: { name: string }[]; links?: { a: { device: string }; b: { device: string }; inferred?: boolean }[] };
   const taken = new Set<string>();
   const ids = new Map<string, string>();
@@ -69,12 +78,64 @@ export function mermaidOf(text: string, direction = "LR"): string {
     const b = ids.get(link.b.device.toLowerCase());
     if (a && b) lines.push(`  ${a} ${link.inferred ? "-.-" : "---"} ${b}`);
   }
+  if (view === "layered") for (const id of ids.values()) lines.push(`%% nerdgram:tag ${id} l2`);
   lines.push(END);
   return `${lines.join("\n")}\n`;
 }
 
 const nodesOf = (text: string) => new Set([...text.matchAll(/^ {2}([A-Za-z_][\w-]*)\["/gm)].map((match) => match[1]!));
 const edgesOf = (text: string) => new Set([...text.matchAll(/^ {2}([A-Za-z_][\w-]*) (?:---|-\.-) ([A-Za-z_][\w-]*)$/gm)].map((match) => `${match[1]}>${match[2]}`));
+
+const TAG_LINE = /^%% nerdgram:tag (\S+)((?: \S+)*)\s*$/;
+const tagLines = (text: string) => text.split("\n").map((line) => TAG_LINE.exec(line)).map((match) => (match ? { ref: match[1]!, tags: match[2]!.trim().split(" ").filter(Boolean) } : null));
+const tagsIn = (text: string) => {
+  const out = new Map<string, string[]>();
+  for (const line of tagLines(text)) if (line) out.set(line.ref, [...new Set([...(out.get(line.ref) ?? []), ...line.tags])]);
+  return out;
+};
+const labelsOf = (text: string) => new Map([...text.matchAll(/^ {2}([A-Za-z_][\w-]*)\["([^"]*)"\]/gm)].map((match) => [match[1]!, match[2]!.replace(/#quot;/g, '"')]));
+/** Links in source order as NerdGram refs them: from>to#n, n counting links of that pair from 0. */
+const linkRefsOf = (text: string) => {
+  const seen = new Map<string, number>();
+  return [...text.matchAll(/^ {2}([A-Za-z_][\w-]*) (?:---|-\.-) ([A-Za-z_][\w-]*)$/gm)].map((match) => {
+    const pair = `${match[1]}>${match[2]}`;
+    const n = seen.get(pair) ?? 0;
+    seen.set(pair, n + 1);
+    return `${pair}#${n}`;
+  });
+};
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+
+/** NerdGram's tag edit: remove before add, an emptied line goes, a new tag joins the ref's first line, else a new line after the last tag line, else at the end. */
+function editTags(text: string, changes: { ref: string; add: string[]; remove: string[] }[]): { text: string; added: number; removed: number } {
+  let lines = text.replace(/\n$/, "").split("\n");
+  let added = 0;
+  let removed = 0;
+  for (const change of changes) {
+    const drop = new Set(change.remove);
+    lines = lines.flatMap((line) => {
+      const match = TAG_LINE.exec(line);
+      if (!match || match[1] !== change.ref) return [line];
+      const tags = match[2]!.trim().split(" ").filter(Boolean);
+      const kept = tags.filter((item) => !drop.has(item));
+      removed += tags.length - kept.length;
+      return kept.length ? [`%% nerdgram:tag ${change.ref} ${kept.join(" ")}`] : [];
+    });
+    const have = new Set(tagsIn(lines.join("\n")).get(change.ref) ?? []);
+    const fresh = [...new Set(change.add)].filter((item) => !have.has(item));
+    if (fresh.length === 0) continue;
+    added += fresh.length;
+    const first = lines.findIndex((line) => TAG_LINE.exec(line)?.[1] === change.ref);
+    if (first >= 0) lines[first] = `${lines[first]} ${fresh.join(" ")}`;
+    else {
+      const last = lines.reduce((at, line, index) => (TAG_LINE.test(line) ? index : at), -1);
+      const line = `%% nerdgram:tag ${change.ref} ${fresh.join(" ")}`;
+      if (last >= 0) lines.splice(last + 1, 0, line);
+      else lines.push(line);
+    }
+  }
+  return { text: `${lines.join("\n")}\n`, added, removed };
+}
 
 const revisionId = () => `${Date.now().toString(36)}-${randomBytes(6).toString("hex")}`;
 const publicRevision = (revision: Revision) => ({
@@ -103,6 +164,8 @@ export function createFakeNerdgram(options: { tokens: Record<string, NerdGramSco
     locked: new Set(),
     baselineCap: 100,
     baselines: (path) => (files.get(path)?.revisions ?? []).filter((revision) => revision.name !== null).map((revision) => revision.name!),
+    tags: (path) => tagsIn(files.get(path)?.text ?? ""),
+    conflicts: 0,
   };
 
   const send = (res: ServerResponse, status: number, body: unknown) => {
@@ -163,7 +226,9 @@ export function createFakeNerdgram(options: { tokens: Record<string, NerdGramSco
         text,
       });
       if (state.uploads.length > 500) state.uploads.shift();
-      const mermaid = mermaidOf(text, String(body.direction ?? "LR"));
+      // The generated block is written anew; what follows its end marker stays.
+      const tail = file ? (file.text.split(`${END}\n`)[1] ?? "") : "";
+      const mermaid = mermaidOf(text, String(body.direction ?? "LR"), String(body.view ?? "l2")) + tail;
       const created = !file;
       if (file && file.text !== mermaid) file.revisions.push({ id: revisionId(), createdAt: new Date().toISOString(), text: file.text, name: null, note: null });
       if (file) file.text = mermaid;
@@ -186,6 +251,58 @@ export function createFakeNerdgram(options: { tokens: Record<string, NerdGramSco
       fail(res, 400, "path is required", "invalid");
     } else if (!file) {
       fail(res, 404, "Not found", "not_found");
+    } else if (method === "GET" && route === "/diagrams/tags") {
+      const tags = tagsIn(file.text);
+      const labels = labelsOf(file.text);
+      const nodes = [...nodesOf(file.text)];
+      const links = linkRefsOf(file.text);
+      const drawn = new Set([...nodes, ...links]);
+      send(res, 200, {
+        path,
+        hash: sha256(file.text),
+        mtimeMs: Date.now(),
+        layers: false,
+        linked: { ipPlans: [], cableMaps: [], circuitInventories: [], rackElevations: [] },
+        elements: [
+          ...nodes.map((ref) => ({ ref, kind: "node", label: labels.get(ref) ?? null, tags: tags.get(ref) ?? [], found: true })),
+          ...links.map((ref) => ({ ref, kind: "link", label: null, tags: tags.get(ref) ?? tags.get(ref.replace(/#0$/, "")) ?? [], found: true })),
+          ...[...tags.keys()].filter((ref) => !drawn.has(ref) && !drawn.has(`${ref}#0`)).map((ref) => ({ ref, kind: ref.includes(">") ? "link" : "node", label: null, tags: tags.get(ref)!, found: false })),
+        ],
+      });
+    } else if (method === "PATCH" && route === "/diagrams/tags") {
+      const changes = Array.isArray(body.changes) ? (body.changes as { ref?: unknown; add?: unknown; remove?: unknown }[]) : [];
+      const list = (value: unknown) => (Array.isArray(value) ? value.map(String) : []);
+      const bad = changes.find((change) => [...list(change.add), ...list(change.remove)].some((item) => !item || item.length > 200 || /\s/.test(item)));
+      const tags = tagsIn(file.text);
+      const drawn = new Set([...nodesOf(file.text), ...linkRefsOf(file.text)]);
+      const unknown = changes.find((change) => !drawn.has(String(change.ref)) && !tags.has(String(change.ref)));
+      if (changes.length === 0 || changes.length > 500) fail(res, 400, "changes can hold at most 500 entries", "invalid");
+      else if (bad) fail(res, 400, "changes[0].add holds a tag that is empty, has a space, or is longer than 200 characters", "invalid");
+      else if (unknown) fail(res, 400, `The diagram has no element ${String(unknown.ref)}.`, "unknown_ref", { ref: String(unknown.ref) });
+      else if (state.locked.has(path)) fail(res, 423, "Alex is editing this diagram.", "locked");
+      else if (state.conflicts > 0 || (typeof body.expectedHash === "string" && body.expectedHash !== sha256(file.text))) {
+        if (state.conflicts > 0) state.conflicts -= 1;
+        fail(res, 409, "The diagram changed since it was read.", "conflict", { current: { hash: sha256(file.text) } });
+      } else {
+        const edited = editTags(file.text, changes.map((change) => ({ ref: String(change.ref), add: list(change.add), remove: list(change.remove) })));
+        const unchanged = edited.text === file.text;
+        let revision: string | undefined;
+        if (!unchanged) {
+          revision = revisionId();
+          file.revisions.push({ id: revision, createdAt: new Date().toISOString(), text: file.text, name: null, note: null });
+          file.text = edited.text;
+        }
+        const after = tagsIn(file.text);
+        send(res, 200, {
+          path,
+          hash: sha256(file.text),
+          mtimeMs: Date.now(),
+          ...(unchanged ? { unchanged: true } : { revisionId: revision }),
+          added: edited.added,
+          removed: edited.removed,
+          elements: changes.map((change) => ({ ref: String(change.ref), tags: after.get(String(change.ref)) ?? [] })),
+        });
+      }
     } else if (method === "GET" && route === "/history") {
       send(res, 200, { path, retention: 100, baselineCap: state.baselineCap, baselineCount: state.baselines(path).length, revisions: [...file.revisions].reverse().map(publicRevision) });
     } else if (method === "POST" && route === "/history/baseline") {

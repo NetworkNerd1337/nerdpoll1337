@@ -1096,4 +1096,15 @@ CREATE INDEX nerdgram_baselines_diagram ON nerdgram_baselines (diagram_id, id);
 CREATE INDEX nerdgram_baselines_scan ON nerdgram_baselines (scan_id);
 `,
   },
+  {
+    id: 33,
+    name: "NerdPoll facts as tags on NerdGram diagrams",
+    sql: `
+-- After each sync NerdPoll sets nerdpoll: tags on the devices of each diagram (#127).
+-- tag_facts: the facts a connection tags, comma separated, from role, vendor, stale, crypto, changed; empty tags none.
+ALTER TABLE consumers ADD COLUMN tag_facts TEXT NOT NULL DEFAULT 'role,vendor,stale,crypto,changed';
+-- tagged: the diagram has, or may have, nerdpoll: tags, so turning facts off still takes them away.
+ALTER TABLE nerdgram_diagrams ADD COLUMN tagged INTEGER NOT NULL DEFAULT 0;
+`,
+  },
 ];

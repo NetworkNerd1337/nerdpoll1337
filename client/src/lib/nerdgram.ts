@@ -1,4 +1,4 @@
-import type { Consumer, ConsumerGroupBy, Network } from "./types";
+import { TAG_FACTS, type Consumer, type ConsumerGroupBy, type Network, type TagFact } from "./types";
 
 export const VIEW_LABEL: Record<Consumer["view"], string> = { l2: "Layer 2 (links)", l3: "Layer 3 (subnets)", layered: "Layered (both)" };
 
@@ -29,6 +29,21 @@ export function layoutSummary(consumer: Pick<Consumer, "view" | "groupBy" | "dir
   parts.push(DIRECTION_LABEL[consumer.direction].toLowerCase());
   if (consumer.includeDown) parts.push("down links drawn");
   return parts.join(" · ");
+}
+
+/** Each fact NerdPoll can tag a diagram's devices with (#127), and a tag it sets. */
+export const TAG_FACT_LABEL: Record<TagFact, { label: string; example: string }> = {
+  role: { label: "Role", example: "nerdpoll:role=switch" },
+  vendor: { label: "Vendor", example: "nerdpoll:vendor=Cisco" },
+  stale: { label: "Stale devices", example: "nerdpoll:stale" },
+  crypto: { label: "Worst crypto finding and post-quantum key exchange", example: "nerdpoll:crypto=high nerdpoll:pq-ready" },
+  changed: { label: "Changed in the last scan", example: "nerdpoll:changed" },
+};
+
+/** The tags a connection sets, for its row. */
+export function tagsSummary(consumer: Pick<Consumer, "tagFacts">): string {
+  if (consumer.tagFacts.length === 0) return "No NerdPoll tags";
+  return `nerdpoll: tags: ${TAG_FACTS.filter((fact) => consumer.tagFacts.includes(fact)).join(", ")}`;
 }
 
 /** Which networks a connection sends, for its row. */
