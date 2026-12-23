@@ -39,6 +39,7 @@ test("G6 A connection's combined diagram of WAN and AWS prod is sent by Sync now
   const modal = page.locator(".modal");
   await modal.getByLabel("Name", { exact: true }).fill(CONNECTION);
   await modal.getByLabel("NerdGram address").fill(NERDGRAM_URL);
+  await modal.getByLabel("Allow plain HTTP for this connection").check();
   await modal.getByLabel("API token").fill(NERDGRAM_TOKEN);
   await modal.getByLabel("Folder in NerdGram").fill(FOLDER);
   await modal.getByLabel("Diagram view").selectOption("layered");
@@ -101,7 +102,7 @@ test("G6 A connection's combined diagram of WAN and AWS prod is sent by Sync now
   await row.getByRole("button", { name: "Sync now" }).click();
   await expect(card.locator(".banner-ok")).toHaveText(`Sent 1 network to ${CONNECTION}.`);
   await expect(results).toHaveCount(1);
-  await card.getByRole("combobox").selectOption({ label: "every network" });
+  await card.getByRole("combobox").selectOption({ label: "every network it sends" });
 });
 
 test("G7 A combined diagram named like a network is refused, and turning it off removes it", async ({ page }) => {

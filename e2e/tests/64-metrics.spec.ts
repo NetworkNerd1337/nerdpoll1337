@@ -107,10 +107,10 @@ test("K14 Sync now shows in the NerdGram metrics, a sync that works as ok and on
   const client = api(page.request);
   await ensureHqDevices(client);
   if (!(await client.get("/nerdgram")).body.items.some((item: { name: string }) => item.name === "Lab NerdGram")) {
-    expect((await client.post("/nerdgram", { name: "Lab NerdGram", baseUrl: NERDGRAM_URL, token: NERDGRAM_TOKEN, folder: "Lab Diagrams" })).status).toBe(201);
+    expect((await client.post("/nerdgram", { name: "Lab NerdGram", baseUrl: NERDGRAM_URL, allowHttp: true, token: NERDGRAM_TOKEN, folder: "Lab Diagrams" })).status).toBe(201);
   }
   // Nothing listens on port 9.
-  const dead = await client.post("/nerdgram", { name: "Unreachable NerdGram", baseUrl: "http://127.0.0.1:9", token: "placeholder-unreachable-token", folder: "NerdPoll" });
+  const dead = await client.post("/nerdgram", { name: "Unreachable NerdGram", baseUrl: "http://127.0.0.1:9", allowHttp: true, token: "placeholder-unreachable-token", folder: "NerdPoll" });
   expect(dead.status, JSON.stringify(dead.body)).toBe(201);
   // Every network with devices fails there. A network with no devices is skipped, which counts as sent, so the sync is
   // partial when there is one, and failed when there is none.

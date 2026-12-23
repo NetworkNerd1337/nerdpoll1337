@@ -266,6 +266,8 @@ export type Mib = {
   error: string;
 };
 
+export type ConsumerGroupBy = "" | "site" | "role" | "platform" | "vrf";
+
 export type Consumer = {
   id: number;
   kind: "nerdgram";
@@ -278,6 +280,14 @@ export type Consumer = {
   view: "l2" | "l3" | "layered";
   /** One diagram of several networks, sent besides each network's own. */
   combined: { name: string; networkIds: number[] } | null;
+  /** Every network, or only networkIds (#117). */
+  allNetworks: boolean;
+  networkIds: number[];
+  /** NerdGram's layout of each diagram. '' groups nothing. */
+  groupBy: ConsumerGroupBy;
+  direction: "LR" | "TD";
+  includeDown: boolean;
+  allowHttp: boolean;
   lastSyncAt: string | null;
   lastSyncStatus: string;
   lastSyncMessage: string;

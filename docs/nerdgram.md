@@ -12,6 +12,8 @@ NerdPoll sends to [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337
 - [2. Add the connection in NerdPoll](#2-add-the-connection-in-nerdpoll)
 - [3. Test and send](#3-test-and-send)
 - [Diagram views](#diagram-views)
+- [Layout](#layout)
+- [Which networks a connection sends](#which-networks-a-connection-sends)
 - [What is sent](#what-is-sent)
 - [Hybrid links](#hybrid-links)
 - [Combined diagrams](#combined-diagrams)
@@ -41,10 +43,15 @@ As an administrator, open **Settings & outputs**, then **Add NerdGram**.
 | Field | What to enter |
 | --- | --- |
 | **Name** | A unique label, such as `NerdGram`. |
-| **NerdGram address** | The address you open NerdGram at, without `/api`, such as `http://127.0.0.1:8787` or `https://nerdgram.example.com`. Only `http://` and `https://` are accepted, and the address must not contain a user name or password. A `?query` or `#fragment` is dropped, as is a trailing `/`. |
+| **NerdGram address** | The address you open NerdGram at, without `/api`, such as `https://nerdgram.example.com`, or `http://127.0.0.1:8787` for a NerdGram on the same machine. Only `http://` and `https://` are accepted, and the address must not contain a user name or password. A `?query` or `#fragment` is dropped, as is a trailing `/`. An `http://` address needs **Allow plain HTTP for this connection**. |
 | **API token** | The token from step 1. It is encrypted at once and never shown again. To replace it, edit the connection and enter a new one. On edit, the field says `A token is stored. Leave empty to keep it.` |
 | **Folder in NerdGram** | Where diagrams go. Default `NerdPoll`. Letters, digits, spaces, and `_ . - /` only, and no `..` folder. See [Where diagrams go](#where-diagrams-go). |
 | **Diagram view** | **Layer 2 (links)**, **Layer 3 (subnets)**, or **Layered (both)**. See [Diagram views](#diagram-views). |
+| **Group devices by** | **No grouping** (the default), or what NerdGram groups the view by: Layer 2 by **Site**, **Role**, or **Platform**; Layer 3 by **VRF**, **Site**, or **Role**. The layered view groups nothing. See [Layout](#layout). |
+| **Direction** | **Left to right** (the default) or **Top to bottom**. |
+| **Draw links that are down** | Off by default: NerdGram leaves out a link whose interface is down. On: it draws it. |
+| **Networks to send** | **Every network, including ones added later** (the default), or **Only the networks I choose**, with at least one ticked. See [Which networks a connection sends](#which-networks-a-connection-sends). |
+| **Allow plain HTTP for this connection** | Off by default, and needed for an `http://` address. Over plain HTTP the read-write token and the whole network cross the network unencrypted, so tick it only for a NerdGram on this machine or a network you control. The row shows **Plain HTTP**. Connections saved with an `http://` address before this option existed have it on, so they keep working. |
 | **Enabled** | Off keeps the connection without sending anything, by hand or after scans. |
 | **Send a network's diagram after each completed scan** | On: every completed scan sends that network. Off: send with **Sync now** only. |
 | **Also send a combined diagram of several networks** | Off by default. On: give the diagram a name and choose two or more networks. See [Combined diagrams](#combined-diagrams). |
@@ -56,11 +63,11 @@ You can add more than one connection, for example a production NerdGram and a te
 ![The Settings page: a NerdGram connection with Test, Sync now, Edit, and Delete, and below it the HTTP feeds card.](images/settings.png)
 
 - **Test** calls NerdGram's `whoami` with the token and reports the token's name and scope, for example `Connected as token "nerdpoll" with read-write scope.` A read-only token is reported as such and cannot send.
-- **Sync now** sends every network, or the one network chosen in **Sync sends**. Each network's result is listed with its path in NerdGram: `Sent 9 devices.`, `Skipped: no devices discovered yet.`, or the error. A network set to leave [stale devices](discovery.md#stale-devices) out sends the rest and says `Sent 8 devices. Left out 1 stale.`, or `Skipped: every device is stale.` A connection's [combined diagram](#combined-diagrams) is sent after the networks, as the last line.
+- **Sync now** sends every network the connection sends, or the one network chosen in **Sync sends**; a network the connection does not send is refused with `networkId: This connection does not send Lab. Edit it to add the network.` Each network's result is listed with its path in NerdGram: `Sent 9 devices.`, `Skipped: no devices discovered yet.`, or the error. A network set to leave [stale devices](discovery.md#stale-devices) out sends the rest and says `Sent 8 devices. Left out 1 stale.`, or `Skipped: every device is stale.` A connection's [combined diagram](#combined-diagrams) is sent after the networks, as the last line.
 - The connection shows when it last sent and whether that was `ok`, `partial` (some networks failed), or `failed`. The dashboard shows the same.
 - **Delete** deletes the connection after you confirm. Diagrams already in NerdGram stay.
 
-With **Send a network's diagram after each completed scan** on, a scan that finishes as `completed` sends its network to every enabled connection. A failed or cancelled scan sends nothing. A failed send is logged and shown on the connection. It never fails the scan.
+With **Send a network's diagram after each completed scan** on, a scan that finishes as `completed` sends its network to every enabled connection that sends it. A failed or cancelled scan sends nothing. A failed send is logged and shown on the connection. It never fails the scan.
 
 ## Diagram views
 
@@ -70,7 +77,26 @@ With **Send a network's diagram after each completed scan** on, a scan that fini
 | **Layer 3 (subnets)** | Devices joined by their IPv4 and IPv6 subnets. Two interfaces in one `/30` or `/31` are a link. A larger subnet shared by several devices is drawn as a segment. |
 | **Layered (both)** | One diagram with the Layer 2 links and the Layer 3 edges, tagged so you can switch layers in NerdGram. |
 
-NerdGram does the drawing. NerdPoll only chooses the view. See NerdGram's own documentation for how each view looks and how layers work.
+NerdGram does the drawing. NerdPoll chooses the view and the [layout](#layout). See NerdGram's own documentation for how each view looks and how layers work.
+
+## Layout
+
+Each diagram is sent with the connection's layout, which NerdGram applies when it draws:
+
+- **Group devices by** puts a box around the devices that share a value. Layer 2 groups by **Site**, **Role**, or **Platform**; Layer 3 by **VRF** (each device in the group of its VRFs), **Site**, or **Role**. The layered view tags site, VRF, and VLAN on each element instead, so it groups nothing: NerdGram refuses a grouping there, and so does NerdPoll (`groupBy: The layered view tags site, VRF, and VLAN instead of grouping. Choose no grouping, or another view.`). Changing the view on the form drops a grouping the new view does not take.
+- **Direction**: left to right, as NerdGram draws network diagrams by default, or top to bottom, which suits a tall core-distribution-access tree.
+- **Draw links that are down**: NerdGram leaves out links whose interfaces are administratively or operationally down, so a link that went down simply disappears. Turn this on to keep it in the picture.
+
+The row of a connection sums its layout up, such as `Layer 3 (subnets) · grouped by VRF · top to bottom · down links drawn`. The [combined diagram](#combined-diagrams) uses the same layout.
+
+## Which networks a connection sends
+
+A connection sends every network, including ones added later, unless you choose **Only the networks I choose** and tick the ones it should send. Use it to keep a lab or a test range out of a production NerdGram, or to give each team's NerdGram only its own networks.
+
+- **Sync now**, the **Sync sends** picker, and syncs after scans all follow it. A scan of a network the connection does not send sends it nothing, and leaves its last sync as it was.
+- The row says `Every network` or `Only HQ, Branch`.
+- A network you delete drops out of the list. With none left, **Sync now** says `This connection has no network to send. Edit it and choose one.`
+- The [combined diagram](#combined-diagrams) chooses its own networks: it is sent, after a scan of any of them, even when the connection does not send that network's own diagram.
 
 ## What is sent
 
@@ -113,6 +139,7 @@ A connection can also send one diagram of several networks you choose, such as y
 Each network becomes `Folder/Network name.mmd`. With the default folder, the network `HQ campus` becomes `NerdPoll/HQ campus.mmd`.
 
 - Characters other than letters, digits, spaces, `_`, `.`, and `-` in the folder or the network name become `-`. A folder can have subfolders: `Sites/East`.
+- Two networks whose names give one path, such as `HQ/East` and `HQ-East` (both `NerdPoll/HQ-East.mmd`), would overwrite each other's diagram. NerdPoll sends the first by name and fails the other with `The network HQ-East has the same diagram, NerdPoll/HQ-East.mmd. Rename one of them.`
 - Renaming a network in NerdPoll writes a new diagram under the new name. The old one stays in NerdGram until you delete it there.
 - A [combined diagram](#combined-diagrams) goes to `Folder/Name.mmd` the same way, under the name you gave it.
 - Two NerdPoll installs that send to one NerdGram should use different folders.
@@ -121,7 +148,7 @@ Each network becomes `Folder/Network name.mmd`. With the default folder, the net
 
 NerdGram checks the `Host` header of every API request.
 
-- **Same machine, both on Node.js**: use `http://127.0.0.1:8787`. Nothing else to set.
+- **Same machine, both on Node.js**: use `http://127.0.0.1:8787` and tick **Allow plain HTTP for this connection**: the traffic never leaves the machine.
 - **Another machine**: set NerdGram's **Host** setting (or `HOST`) so it listens on an address NerdPoll can reach. If NerdPoll uses a DNS name, add that name, without the port, to `NERDGRAM_ALLOWED_HOSTS` on the NerdGram server. Use HTTPS, through a reverse proxy, when the traffic crosses a network you do not control.
 - **Both in Docker on one host**: a container cannot reach the other's `127.0.0.1`. Put both on one Docker network and use the container name:
 
@@ -137,7 +164,7 @@ docker network connect nerdnet nerdgram1337
 docker network connect nerdnet nerdpoll1337
 ```
 
-Then use `http://nerdgram1337:8787` as the NerdGram address, and set `NERDGRAM_ALLOWED_HOSTS=nerdgram1337` on NerdGram.
+Then use `http://nerdgram1337:8787` as the NerdGram address, tick **Allow plain HTTP for this connection** (the traffic stays on the Docker host), and set `NERDGRAM_ALLOWED_HOSTS=nerdgram1337` on NerdGram.
 
 ## When a sync fails
 
@@ -153,6 +180,9 @@ The connection's status and the **Test** result say what went wrong. To hear abo
 | `NerdGram answered 404 ...` | The address ends in `/api`, points at another app, or NerdGram is older than the automation API (`/api/v1`). Use the address you open NerdGram at, without `/api`, and update NerdGram if it is old. |
 | `NerdGram did not return a token scope.` | The address answers, but not as NerdGram does: it is another app, or a proxy in front of NerdGram changed the answer. Check the address. |
 | `This NerdGram connection is turned off.` | Turn on **Enabled** on the connection. |
+| `baseUrl: Use an https:// address, or turn on Allow plain HTTP for this connection.` | Use NerdGram's `https://` address, or tick **Allow plain HTTP for this connection** for a NerdGram on this machine or a network you control. |
+| `The network ... has the same diagram, ... Rename one of them.` | Two networks' names give one diagram path. Rename one network. See [Where diagrams go](#where-diagrams-go). |
+| `networkId: This connection does not send ...` | The connection sends only the networks it was given. Edit it and tick the network, or choose another under **Sync sends**. |
 | `This connection has no API token.` | Edit the connection and enter a token. |
 | `The network ... has the same diagram, so the combined diagram was not sent.` | A network has the combined diagram's name. Rename one of them. See [Combined diagrams](#combined-diagrams). |
 | `A stored secret cannot be decrypted with the current secret key.` | The encryption key changed. Enter the token again. See [Data and backups](data-and-backups.md#the-encryption-key). |

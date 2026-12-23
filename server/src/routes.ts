@@ -876,6 +876,15 @@ const ConsumerBody = z
       .strict()
       .nullable()
       .default(null),
+    /** Every network, including ones added later; otherwise networkIds (#117). */
+    allNetworks: z.boolean().default(true),
+    networkIds: z.array(z.number().int().positive()).max(200).default([]),
+    /** NerdGram's layout of each diagram; which groupBy a view takes is checked by the store. */
+    groupBy: z.enum(["", "site", "role", "platform", "vrf"]).default(""),
+    direction: z.enum(["LR", "TD"]).default("LR"),
+    includeDown: z.boolean().default(false),
+    /** An http:// address sends the token in clear text, so it must be chosen. */
+    allowHttp: z.boolean().default(false),
   })
   .strict();
 
@@ -891,6 +900,9 @@ export function consumerRoutes(ctx: AppContext): Router {
       baseUrl = normalizeBaseUrl(body.baseUrl);
     } catch (error) {
       httpFail("invalid", `baseUrl: ${error instanceof Error ? error.message : "Enter a valid address."}`);
+    }
+    if (baseUrl.startsWith("http:") && !body.allowHttp) {
+      httpFail("invalid", "baseUrl: Use an https:// address, or turn on Allow plain HTTP for this connection.");
     }
     return { ...body, baseUrl };
   };

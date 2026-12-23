@@ -117,7 +117,7 @@ export class OwnServer {
       const enabled = await call("POST", "/profile/mfa/enable", { code: await this.nextCode() });
       expect(enabled.status, JSON.stringify(enabled.body)).toBe(200);
       this.recoveryCodes = enabled.body.recoveryCodes as string[];
-      const nerdgram = await call("POST", "/nerdgram", { name: "Own NerdGram", baseUrl: NERDGRAM_URL, token: NERDGRAM_TOKEN, folder: "NerdPoll" });
+      const nerdgram = await call("POST", "/nerdgram", { name: "Own NerdGram", baseUrl: NERDGRAM_URL, allowHttp: true, token: NERDGRAM_TOKEN, folder: "NerdPoll" });
       expect(nerdgram.status, JSON.stringify(nerdgram.body)).toBe(201);
       const hook = await call("POST", "/webhooks", { name: webhook.name, url: `${NERDGRAM_URL}${webhook.path}`, events: ["cloud.failing"], secret: webhook.secret, allowHttp: true });
       expect(hook.status, JSON.stringify(hook.body)).toBe(201);

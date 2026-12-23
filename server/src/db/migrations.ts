@@ -1036,4 +1036,20 @@ ALTER TABLE crypto_scans ADD COLUMN checkpoint TEXT NOT NULL DEFAULT '';
 ALTER TABLE crypto_scans ADD COLUMN resumes INTEGER NOT NULL DEFAULT 0;
 `,
   },
+  {
+    id: 30,
+    name: "NerdGram connections choose their networks and layout",
+    sql: `
+-- A NerdGram connection sends every network (all_networks), or the ones in network_ids, a JSON array (#117).
+-- group_by, direction, and include_down are sent with each diagram: '' groups nothing.
+-- allow_http: an http:// address needs it. A connection that already uses one keeps working.
+ALTER TABLE consumers ADD COLUMN all_networks INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE consumers ADD COLUMN network_ids TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE consumers ADD COLUMN group_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE consumers ADD COLUMN direction TEXT NOT NULL DEFAULT 'LR';
+ALTER TABLE consumers ADD COLUMN include_down INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE consumers ADD COLUMN allow_http INTEGER NOT NULL DEFAULT 0;
+UPDATE consumers SET allow_http = 1 WHERE base_url LIKE 'http:%';
+`,
+  },
 ];
