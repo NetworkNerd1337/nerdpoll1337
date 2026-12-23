@@ -10,7 +10,7 @@ import { openDataDatabase } from "../src/db/database.js";
 import { OID } from "../src/discovery/collect.js";
 import { ipv4ToInt, ipv6ToBigInt } from "../src/discovery/ip.js";
 import type { SnmpClient, SnmpClientFactory, SnmpValue, SnmpVarbind } from "../src/discovery/snmp.js";
-import { SnmpTimeoutError } from "../src/discovery/snmp.js";
+import { SnmpIncompleteError, SnmpTimeoutError } from "../src/discovery/snmp.js";
 import { tableResolver, type Resolver } from "../src/discovery/resolve.js";
 import { tableTcpProbe, type TcpProbe } from "../src/discovery/tcp.js";
 import type { SshRunner } from "../src/discovery/ssh.js";
@@ -44,7 +44,15 @@ export function compareOids(a: string, b: string): number {
 }
 
 /** vlanViews: what a Cisco switch answers for community@vlan, or the SNMPv3 context vlan-N. */
-export type FakeAgent = { community: string; values: Map<string, SnmpValue>; vlanViews?: Map<number, Map<string, SnmpValue>> };
+export type FakeAgent = {
+  community: string;
+  values: Map<string, SnmpValue>;
+  vlanViews?: Map<number, Map<string, SnmpValue>>;
+  /** A busy device (#107): after `rows` rows of the table under `oid`, it stops answering anything for the rest of that poll. */
+  quietAfter?: { oid: string; rows: number };
+  /** Tables the agent never answers for, while it still answers the rest (an agent that lacks them and drops the request). */
+  silentTables?: string[];
+};
 
 /** A synthetic device: system group, interfaces with IPv4, optional LLDP and CDP neighbors. */
 export function syntheticDevice(spec: {
@@ -319,17 +327,25 @@ export function fakeSnmpFactory(agents: Record<string, FakeAgent>, calls: string
     const allowed = found !== undefined && values !== undefined && (credential.kind === "snmp_v3" || vlanName !== undefined || credential.community === found.community);
     const agent = { values: values ?? new Map<string, SnmpValue>() };
     const sorted = [...agent.values.keys()].sort(compareOids);
+    let quiet = false;
     const client: SnmpClient = {
       async get(oids) {
-        if (!allowed) throw new SnmpTimeoutError();
+        if (!allowed || quiet) throw new SnmpTimeoutError();
         return oids.map((oid) => agent.values.get(oid) ?? null);
       },
       async walk(oid, maxRows = 5000) {
-        if (!allowed) throw new SnmpTimeoutError();
+        if (!allowed || quiet) throw new SnmpTimeoutError();
+        if (found?.silentTables?.includes(oid)) throw new SnmpTimeoutError();
         const rows: SnmpVarbind[] = [];
         for (const key of sorted) {
           if (key.startsWith(`${oid}.`)) rows.push({ oid: key, value: agent.values.get(key) ?? null });
           if (rows.length >= maxRows) break;
+        }
+        const stall = found?.quietAfter;
+        if (stall && stall.oid === oid && rows.length > stall.rows) {
+          quiet = true;
+          if (stall.rows === 0) throw new SnmpTimeoutError();
+          throw new SnmpIncompleteError(oid, rows.slice(0, stall.rows));
         }
         return rows;
       },

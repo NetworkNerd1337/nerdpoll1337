@@ -577,6 +577,18 @@ export class DeviceStore {
   }
 
   /**
+   * A device that answered SNMP but could not be read in full (#107): it is up
+   * and was seen in this run, and everything stored about it stays as it was.
+   */
+  markAnswered(id: number, runId: number): void {
+    const now = nowIso();
+    this.db.run(
+      "UPDATE devices SET status = 'up', tcp_answer = '', stale_since = NULL, last_seen_at = ?, last_polled_at = ?, last_scan_run_id = ? WHERE id = ?",
+      [now, now, runId, id],
+    );
+  }
+
+  /**
    * Set the status of this network's polled devices that were probed in this
    * run and answered neither SNMP nor SSH: `reachable` (no management access)
    * when they answer TCP (tcpAnswers, by address), else `unreachable`.

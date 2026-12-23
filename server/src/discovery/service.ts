@@ -32,6 +32,7 @@ import { addressesByMac, edgeEndpoints } from "./endpoints.js";
 import { SnmpTimeoutError, type SnmpClientFactory, type SnmpCredential } from "./snmp.js";
 import { HostKeyMismatchError, isUnreachable, type SshCredential, type SshRunner } from "./ssh.js";
 import { neighborCommands, parseNeighbors, pollCommands, profileFor, snapshotFromSsh, VERSION_PROBES, type SshProfile } from "./sshProfiles.js";
+import { ReadTracker } from "./reads.js";
 import { AddressSet, expandTargets, isHostName, parseTargets, PRIVATE_SCOPE } from "./targets.js";
 
 export const SSH_COMMANDS = { cdp: "show cdp neighbors detail", lldp: "show lldp neighbors detail" } as const;
@@ -81,6 +82,13 @@ type PollResult = {
   sshCredentialId: number | null;
   sshHostKey: string;
 };
+
+/**
+ * A device that answered SNMP, then stopped answering partway through its
+ * tables (#107): what was not read, and the snapshot when one was built
+ * (with those tables empty or cut short).
+ */
+type IncompletePoll = { incomplete: string[]; snapshot: DeviceSnapshot | null; snmpCredential: SnmpCredential };
 
 export type CredentialTestResult = { ok: boolean; message: string; details?: Record<string, string> };
 
@@ -408,7 +416,7 @@ export class DiscoveryService {
       }
       for (const address of addresses) {
         probed.add(address);
-        const found = await this.pollHost(address, network, snmpCredentials, sshDiscovery ? sshCredentials : [], sshCredentials, options, reads, log, scan);
+        let found = await this.pollHost(address, network, snmpCredentials, sshDiscovery ? sshCredentials : [], sshCredentials, options, reads, log, scan);
         if (!found) {
           // Down, or up with SNMP and SSH blocked? A TCP answer on a management port says up.
           if (!scan.cancelled && !this.#stopped) {
@@ -416,6 +424,31 @@ export class DiscoveryService {
             if (answer) tcpAnswers.set(address, answer);
           }
           continue;
+        }
+        if ("incomplete" in found) {
+          const partial = found.snapshot;
+          const known = (partial ? this.deps.devices.match(partial) : undefined) ?? this.deps.devices.byIp(address);
+          const what = found.incomplete.join(", ");
+          if (known) {
+            // What NerdPoll stored before stands: a partial read would look like interfaces, neighbors, and links removed.
+            if (!answered.has(known.id)) {
+              answered.add(known.id);
+              devicesFound += 1;
+              this.deps.devices.markAnswered(known.id, run.id);
+            }
+            log(
+              `${address}: ${known.sys_name || "(no name)"} answered SNMP, then stopped answering while NerdPoll read ${what}. ` +
+                "Kept what NerdPoll stored before; it is read again on the next scan.",
+            );
+            if (partial && crawl && item.depth < network.crawl_depth) follow(address, item, partial);
+            return;
+          }
+          if (!partial) {
+            log(`${address}: answered SNMP, then stopped answering before NerdPoll could read it.`);
+            return;
+          }
+          log(`${address}: answered SNMP, then stopped answering while NerdPoll read ${what}. Stored what was read; the next scan reads it in full.`);
+          found = { snapshot: partial, identity: identify(partial.sysObjectId, partial.sysDescr, partial.sysServices), snmpCredential: found.snmpCredential, sshCredentialId: null, sshHostKey: "" };
         }
         const { snapshot, identity } = found;
         if (crawl) await recoverAddresses(address, snapshot);
@@ -785,14 +818,24 @@ export class DiscoveryService {
     reads: { arp: boolean; fdb: boolean },
     log: (line: string) => void,
     scan: ActiveScan,
-  ): Promise<PollResult | null> {
+  ): Promise<PollResult | IncompletePoll | null> {
     for (const credential of snmpCredentials) {
       const client = this.deps.snmpFactory(address, credential, options);
       try {
         const system = await collectSystem(client);
+        // The credential answered. From here a timeout is the device going quiet partway through (#107), not a wrong credential.
+        const tracker = new ReadTracker(client);
         // A switch that indexes BRIDGE-MIB per VLAN (Cisco) answers community@vlan, or SNMPv3 context vlan-N.
-        const vlanClient = (vlan: number) => this.deps.snmpFactory(address, perVlanCredential(credential, vlan), options);
-        const snapshot = await collectDevice(client, address, system, { arp: reads.arp, fdb: reads.fdb, vlanClient });
+        const vlanClient = (vlan: number) => tracker.wrap(this.deps.snmpFactory(address, perVlanCredential(credential, vlan), options));
+        let snapshot: DeviceSnapshot | null = null;
+        try {
+          snapshot = await collectDevice(tracker.wrap(), address, system, { arp: reads.arp, fdb: reads.fdb, vlanClient });
+        } catch (error) {
+          if (!(error instanceof SnmpTimeoutError)) throw error;
+          tracker.note("the device");
+        }
+        if (tracker.incomplete.length > 0) return { incomplete: tracker.incomplete, snapshot, snmpCredential: credential };
+        if (!snapshot) continue;
         const identity = identify(snapshot.sysObjectId, snapshot.sysDescr, snapshot.sysServices);
         let sshCredentialId: number | null = null;
         let sshHostKey = "";

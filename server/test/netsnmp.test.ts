@@ -1,9 +1,9 @@
-import { createSocket } from "node:dgram";
+import { createSocket, type RemoteInfo } from "node:dgram";
 import snmp from "net-snmp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { collectSystem } from "../src/discovery/collect.js";
 import { createCipheriv } from "node:crypto";
-import { DES_UNAVAILABLE, netSnmpFactory, SnmpTimeoutError } from "../src/discovery/snmp.js";
+import { DES_UNAVAILABLE, netSnmpFactory, SnmpIncompleteError, SnmpTimeoutError } from "../src/discovery/snmp.js";
 
 /**
  * The real net-snmp client against net-snmp's own agent on the loopback
@@ -131,6 +131,62 @@ describe("net-snmp client on loopback", () => {
       await expect(collectSystem(client)).rejects.toBeInstanceOf(SnmpTimeoutError);
     } finally {
       client.close();
+    }
+  });
+
+  /**
+   * A relay on loopback in front of the agent that drops the requests `drop`
+   * names (1 is the first): a busy device that loses a reply partway through a walk (#107).
+   */
+  async function lossyRelay(drop: Set<number>): Promise<{ port: number; close(): void }> {
+    const front = createSocket("udp4");
+    const back = createSocket("udp4");
+    await new Promise<void>((resolve) => front.bind(0, "127.0.0.1", resolve));
+    await new Promise<void>((resolve) => back.bind(0, "127.0.0.1", resolve));
+    let client: RemoteInfo | null = null;
+    let seen = 0;
+    front.on("message", (message, from) => {
+      client = from;
+      seen += 1;
+      if (!drop.has(seen)) back.send(message, port, "127.0.0.1");
+    });
+    back.on("message", (message) => {
+      if (client) front.send(message, client.port, client.address);
+    });
+    return {
+      port: front.address().port,
+      close() {
+        front.close();
+        back.close();
+      },
+    };
+  }
+
+  it("resumes a walk once from the last row read when a reply is lost partway through", async () => {
+    // 45 rows at 20 a page: the second request is lost, and asked again from row 20.
+    const relay = await lossyRelay(new Set([2]));
+    const client = netSnmpFactory("127.0.0.1", { kind: "snmp_v2c", id: 1, name: "loopback", community: COMMUNITY }, { port: relay.port, timeoutMs: 300, retries: 0 });
+    try {
+      const rows = await client.walk("1.3.6.1.3.4242");
+      expect(rows).toHaveLength(45);
+      expect(rows.map((row) => row.value)).toEqual(Array.from({ length: 45 }, (_, index) => index + 1));
+    } finally {
+      client.close();
+      relay.close();
+    }
+  });
+
+  it("reports a walk that stops answering partway as incomplete, not as a shorter table", async () => {
+    const relay = await lossyRelay(new Set([2, 3]));
+    const client = netSnmpFactory("127.0.0.1", { kind: "snmp_v2c", id: 1, name: "loopback", community: COMMUNITY }, { port: relay.port, timeoutMs: 300, retries: 0 });
+    try {
+      const error = await client.walk("1.3.6.1.3.4242").catch((problem: unknown) => problem);
+      expect(error).toBeInstanceOf(SnmpIncompleteError);
+      expect((error as SnmpIncompleteError).read).toHaveLength(20);
+      expect((error as SnmpIncompleteError).oid).toBe("1.3.6.1.3.4242");
+    } finally {
+      client.close();
+      relay.close();
     }
   });
 });

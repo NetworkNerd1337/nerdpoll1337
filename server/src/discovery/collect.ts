@@ -1,5 +1,5 @@
 import { bytesToIpv6, inSubnet, ipFamily, isLocalOnly } from "./ip.js";
-import { asIp, asMac, asNumber, asText, indexOf, SnmpTimeoutError, type SnmpClient, type SnmpVarbind } from "./snmp.js";
+import { asIp, asMac, asNumber, asText, indexOf, SnmpIncompleteError, SnmpTimeoutError, type SnmpClient, type SnmpVarbind } from "./snmp.js";
 import { isVlanId, mergeVlans, normalizeVlanList, setBits, type Switchport, type VlanSnapshot } from "./vlans.js";
 
 /**
@@ -233,6 +233,8 @@ async function walkColumn(client: SnmpClient, oid: string, maxRows = 5000): Prom
   try {
     return column(await client.walk(oid, maxRows), oid);
   } catch (error) {
+    // Cut short (#107): the rows read so far. The poll is marked incomplete, so they replace nothing stored.
+    if (error instanceof SnmpIncompleteError) return column(error.read, oid);
     // A device that answered the system group but times out on one table still gives the rest.
     if (error instanceof SnmpTimeoutError) return new Map();
     throw error;
