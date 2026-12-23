@@ -28,13 +28,13 @@ Problems you may meet when starting NerdPoll, signing in, scanning, or sending d
 ## Where to look first
 
 - **The scan log.** Open **Scans** and choose the run. Every address that answered, every credential that failed, and every SSH attempt is there. See [Scan details](features.md#scan-details).
-- **The server log.** NerdPoll writes one JSON line per event to standard output (info) and standard error (warnings and errors). With systemd, `journalctl -u nerdpoll`; with Docker, `docker compose logs nerdpoll`. Set `NERDPOLL_LOG_LEVEL=debug` for more detail. See [Logging](configuration.md#logging).
+- **The server log.** NerdPoll writes one JSON line per event to standard output (info) and standard error (warnings and errors). With systemd, `journalctl -u nerdpoll`; with Docker, `docker compose logs nerdpoll`. The server log is short by design: the detail of a scan is in its own log. See [Logging](configuration.md#logging).
 - **The audit log.** Administrators see who signed in, failed to sign in, changed what, and started which scan. See [Audit log](users.md#audit-log).
 - **The health check.** `curl http://127.0.0.1:8790/api/health` answers `{"ok":true,...}` when the server is up.
 
 ## Starting NerdPoll
 
-When NerdPoll cannot start it logs `NerdPoll1337 could not start` with the reason, and exits with status 1.
+When NerdPoll cannot start it logs `NerdPoll1337 could not start` with the reason, and exits with status 1. When the HTTP port cannot be opened, the line is `The HTTP server failed` instead.
 
 | Message | What to do |
 | --- | --- |
@@ -44,7 +44,7 @@ When NerdPoll cannot start it logs `NerdPoll1337 could not start` with the reaso
 | `NERDPOLL_ADMIN_PASSWORD is not allowed: ...` | The password you set for the built-in admin does not meet the [password rules](users.md#passwords). The message says which rule. Choose another, or unset the variable to get a random one. |
 | `Configuration value ... must be a whole number from ... to ...` | A numeric variable such as `PORT` or `NERDPOLL_SESSION_IDLE_MINUTES` is out of range. See [Environment variables](configuration.md#environment-variables). |
 | `This database was changed by a newer NerdPoll (migration <n>; this version knows up to <m>) ...` | A newer NerdPoll has run on this data folder, and this one is older: a rollback, or an old image or checkout. Start the newer version again, or [roll back](upgrading.md#roll-back) by restoring the backup made before the upgrade. NerdPoll changed nothing. |
-| `The secret key must be 32 bytes.` | `NERDPOLL_SECRET_KEY` or `secret.key` is not 64 hex characters or base64 of 32 bytes. Check for a missing character or stray quotes. Do not generate a new key unless you accept losing stored secrets; see [The encryption key](data-and-backups.md#the-encryption-key). |
+| `NERDPOLL_SECRET_KEY must be 32 bytes, written as 64 hex characters or base64. ...` or `secret.key in the data folder must be 32 bytes, ...` | The key the message names is not 64 hex characters or base64 of 32 bytes. Check for a missing character or stray quotes. Do not generate a new key unless you accept losing stored secrets; see [The encryption key](data-and-backups.md#the-encryption-key). |
 
 Building the image with `docker compose up -d --build` stops with `the --mount option requires BuildKit` (after `buildx Docker CLI plugin not found: falling back to the classic builder`) when the `docker buildx` plugin is missing. Run the [published image](install.md#the-published-image) instead, which needs no build, or install the plugin: it comes with Docker Desktop, and on Ubuntu and Debian it is the `docker-buildx-plugin` package.
 

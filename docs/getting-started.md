@@ -21,7 +21,7 @@ From a fresh install to a scanned network and a diagram in NerdGram, step by ste
 
 You need:
 
-- A machine that can reach your devices on UDP 161 (SNMP), and on TCP 22 if you want neighbors over SSH or devices that answer only SSH. NerdPoll only sends requests out. Devices never connect to it.
+- A machine that can reach your devices on UDP 161 (SNMP), and on TCP 22 if you want neighbors over SSH or devices that answer only SSH. NerdPoll also tries TCP 22, 443, and 830 on a device that does not answer, to tell one with no management access from one that is down. NerdPoll only sends requests out. Devices never connect to it.
 - Docker with Compose, or Node.js 24 LTS (24.11.0 or later). See [Install](install.md).
 - A read-only SNMP account on your devices: an SNMPv3 user (preferred) or an SNMPv2c community. See [Prepare your devices](discovery.md#prepare-your-devices).
 - Optional: a running [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337) 3.2 or later, if you want diagrams.

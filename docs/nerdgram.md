@@ -41,9 +41,9 @@ As an administrator, open **Settings & outputs**, then **Add NerdGram**.
 | Field | What to enter |
 | --- | --- |
 | **Name** | A unique label, such as `NerdGram`. |
-| **NerdGram address** | The address you open NerdGram at, without `/api`, such as `http://127.0.0.1:8787` or `https://nerdgram.example.com`. Only `http://` and `https://` are accepted, and the address must not contain a user name or password. |
+| **NerdGram address** | The address you open NerdGram at, without `/api`, such as `http://127.0.0.1:8787` or `https://nerdgram.example.com`. Only `http://` and `https://` are accepted, and the address must not contain a user name or password. A `?query` or `#fragment` is dropped, as is a trailing `/`. |
 | **API token** | The token from step 1. It is encrypted at once and never shown again. To replace it, edit the connection and enter a new one. On edit, the field says `A token is stored. Leave empty to keep it.` |
-| **Folder in NerdGram** | Where diagrams go. Default `NerdPoll`. Letters, digits, spaces, and `_ . - /` only. See [Where diagrams go](#where-diagrams-go). |
+| **Folder in NerdGram** | Where diagrams go. Default `NerdPoll`. Letters, digits, spaces, and `_ . - /` only, and no `..` folder. See [Where diagrams go](#where-diagrams-go). |
 | **Diagram view** | **Layer 2 (links)**, **Layer 3 (subnets)**, or **Layered (both)**. See [Diagram views](#diagram-views). |
 | **Enabled** | Off keeps the connection without sending anything, by hand or after scans. |
 | **Send a network's diagram after each completed scan** | On: every completed scan sends that network. Off: send with **Sync now** only. |
@@ -150,6 +150,8 @@ The connection's status and the **Test** result say what went wrong. To hear abo
 | `NerdGram answered 403 ... The token needs the read-write scope.` | Create a read-write token. |
 | `NerdGram answered 403 ... Add this address to NERDGRAM_ALLOWED_HOSTS on the NerdGram server.` | NerdGram does not accept the host name NerdPoll used. See above. |
 | `NerdGram answered 409 ...` | A diagram that was not generated from data already exists at that path in NerdGram. Rename or move it in NerdGram, or choose another **Folder in NerdGram**. |
+| `NerdGram answered 404 ...` | The address ends in `/api`, points at another app, or NerdGram is older than the automation API (`/api/v1`). Use the address you open NerdGram at, without `/api`, and update NerdGram if it is old. |
+| `NerdGram did not return a token scope.` | The address answers, but not as NerdGram does: it is another app, or a proxy in front of NerdGram changed the answer. Check the address. |
 | `This NerdGram connection is turned off.` | Turn on **Enabled** on the connection. |
 | `This connection has no API token.` | Edit the connection and enter a token. |
 | `The network ... has the same diagram, so the combined diagram was not sent.` | A network has the combined diagram's name. Rename one of them. See [Combined diagrams](#combined-diagrams). |

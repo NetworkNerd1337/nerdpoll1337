@@ -27,7 +27,7 @@ Run NerdPoll with Docker, or with Node.js on the machine, then sign in for the f
 | Software | Docker Engine with the Compose plugin | Node.js 24 LTS (24.11.0 or later) and npm 11 or later. The image uses Node 24 too. |
 | Operating system | Any that runs Linux containers | Linux, macOS, or Windows. The examples use Ubuntu or Debian. |
 | Resources | One Node.js process. The database grows with the inventory and the scan history. | Same |
-| Network | Outbound UDP 161 to your devices for SNMP, outbound TCP 22 for SSH, and outbound HTTP or HTTPS to NerdGram. Inbound only to the web port (8790 by default). | Same |
+| Network | Outbound UDP 161 to your devices for SNMP, outbound TCP 22 for SSH, and TCP 22, 443, and 830 to tell a device with no management access from one that is down. HTTPS to the cloud providers' APIs for cloud networks, and to the outputs you add (NerdGram, HTTP feeds, NetBox, webhooks). A [crypto scan](crypto.md), when you allow one, connects to the TCP ports of its port list, and with UDP to UDP 500, 4500, and the DTLS ports. Inbound only to the web port (8790 by default). | Same |
 
 NerdPoll needs no internet access to run. Building it downloads npm packages, and the Docker build downloads the base image.
 

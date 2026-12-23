@@ -4,7 +4,7 @@ How NerdPoll tells a chat channel or another system when something changes: a de
 
 [Back to the documentation index](README.md)
 
-A webhook endpoint is an address NerdPoll sends an HTTP `POST` to. After each scan, NerdPoll sends each endpoint one message with every event that endpoint chose. It can send Slack and Microsoft Teams messages, or its own JSON for your scripts and monitoring.
+A webhook endpoint is an address NerdPoll sends an HTTP `POST` to. After each scan, NerdPoll sends each endpoint one message with every event of that scan the endpoint chose. A failed NerdGram sync or feed delivery, and a certificate coming within its expiry warning, are sent as messages of their own when they happen, one for each network. It can send Slack and Microsoft Teams messages, or its own JSON for your scripts and monitoring.
 
 ## Contents
 
@@ -27,7 +27,7 @@ As an administrator, open **Settings & outputs**, then **Webhooks**, **Add webho
 | **Format** | **Slack**, **Microsoft Teams**, or **JSON (NerdPoll)**. See [Formats](#formats). |
 | **Endpoint address** | The full address the service gave you, such as `https://hooks.slack.com/services/...`. It must start with `https://`, unless you tick **Allow plain HTTP for this endpoint**, and holds no user name or password. A chat service's webhook address is itself a secret: NerdPoll encrypts it and shows only its origin (scheme, host, and port) again. On edit, leave it empty to keep the stored address. |
 | **Signing secret (optional)** | A secret NerdPoll signs each delivery with, for your own endpoint to check. See [Check the signature](#check-the-signature). Slack and Teams do not use one. On edit, leave it empty to keep it, or tick **Remove the stored secret**. |
-| **Send when** | The [events](#events) this endpoint gets. A new endpoint starts with the ones that need someone's attention: a device stops answering or answers again, a changed SSH host key, a failed scan, sync, or feed delivery, and a cloud scope that cannot be read. |
+| **Send when** | The [events](#events) this endpoint gets. A new endpoint starts with the ones that need someone's attention: a device stops answering or answers again, a changed SSH host key, a failed scan, sync, or feed delivery, a cloud scope that cannot be read, and a certificate about to expire. |
 | **Allow plain HTTP for this endpoint** | Off by default. Over plain HTTP, device names and addresses cross the network unencrypted. Use it only on a network you control. |
 | **Enabled** | Off keeps the endpoint without sending it anything. **Send test** still works. |
 
@@ -114,7 +114,7 @@ NerdPoll1337 · HQ: 1 device unreachable, 1 link lost
 
 ## Check the signature
 
-With a signing secret, every delivery has these headers:
+Every delivery has these headers; `X-NerdPoll-Signature` only when the endpoint has a signing secret:
 
 | Header | Value |
 | --- | --- |
@@ -169,7 +169,7 @@ def verify(secret: str, raw_body: bytes, header: str) -> bool:
 - Any other answer fails at once: `401` and `403` say `Check the address and the secret.`, `404` says `Check the address.`
 - NerdPoll does not follow redirects. A `3xx` answer fails with `the endpoint redirects, and NerdPoll does not follow redirects. Use the final address.`
 - Retries run with the scheduler, every 30 seconds. A delivery waiting when NerdPoll stops is sent after it starts again.
-- Turning an endpoint off stops its retries; deleting it deletes its waiting deliveries.
+- Turning an endpoint off stops its retries: a waiting delivery fails with `The endpoint is turned off.`; deleting it deletes its waiting deliveries.
 
 ## The delivery log
 

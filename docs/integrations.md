@@ -229,7 +229,7 @@ Put it behind your TLS reverse proxy, and give the feed the proxy's `https://` a
 - Any `2xx` answer is delivered. A network error, no answer within 30 seconds, `408`, `429`, or `5xx` is tried again after 1, 5, 30, and 120 minutes: five attempts in all. Then the delivery is `failed`. Any other answer fails at once, and NerdPoll does not follow redirects. These are the same rules as for [webhooks](webhooks.md#delivery-and-retries).
 - A newer delivery of the same network to the same feed replaces one still waiting: the waiting one becomes `replaced`, since the newer one sends the newer topology.
 - A delivery that fails for good raises the [`feed.failed`](webhooks.md#events) webhook event, and counts in the [metrics](monitoring.md#metrics). A test does neither.
-- Retries run with the scheduler, every 30 seconds. A delivery waiting when NerdPoll stops is sent after it starts again. Turning a feed off stops its retries; deleting it deletes its deliveries.
+- Retries run with the scheduler, every 30 seconds. A delivery waiting when NerdPoll stops is sent after it starts again. Turning a feed off stops its retries: a waiting delivery fails with `The feed is turned off.`; deleting it deletes its deliveries.
 
 **Deliveries** on a feed lists its 50 newest deliveries: when each was queued, its network and whether it came after a scan or from **Send now**, its status (`pending`, `retrying`, `delivered`, `failed`, or `replaced`), its attempts, the answer or the error, and the devices and size of the body it sent, with `gzip` when it was compressed. A retrying delivery shows its next try.
 
@@ -486,7 +486,7 @@ NerdPoll stops rather than take over an object it did not create. Each conflict 
 | `The stored token cannot be read with this encryption key. Enter it again in Edit.` | NerdPoll runs with another encryption key than the one the token was saved with. | Enter the token again, or start NerdPoll with its old key. |
 | `This NetBox connection is turned off.` | **Sync now** on a connection that is off. | Tick **Enabled** in **Edit**; **Dry run** works either way. |
 
-Each sync, and each change to a connection, is in the audit log, with the address and never the token.
+Each sync started by hand (**Sync now**), and each change to a connection, is in the audit log, with the address and never the token. A sync after a scan is in that scan's log instead.
 
 ## Ansible
 

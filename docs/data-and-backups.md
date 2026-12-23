@@ -39,7 +39,7 @@ A backup is the database plus the key. With only the database you keep your netw
 
 ### Offline backup
 
-The simplest backup that is always consistent: stop NerdPoll, copy the folder, start it again. A scan that is running when you stop it is marked as failed at the next start.
+The simplest backup that is always consistent: stop NerdPoll, copy the folder, start it again. A scan that is running when you stop it [resumes](troubleshooting.md#scans) where it left off when NerdPoll starts again.
 
 Node.js install, with the systemd unit from [Install](install.md#run-it-as-a-service):
 
@@ -57,7 +57,7 @@ sudo systemctl start nerdpoll
 
 If you run it from the repository instead, stop it and archive `data/`.
 
-Docker, with the `nerdpoll-data` volume. This uses the NerdPoll image itself to read the volume, so nothing else is downloaded:
+Docker, with the `nerdpoll-data` volume. This uses the NerdPoll image itself to read the volume, so nothing else is downloaded. The commands name `nerdpoll1337:local`, the image `docker compose build` makes; if you run the [published image](install.md#the-published-image), put `ghcr.io/networknerd1337/nerdpoll1337:latest` (or the version you run) in its place. `docker compose config --images` prints the one you run.
 
 ```bash
 docker compose stop
@@ -128,7 +128,7 @@ To back up every night, run the same command from cron or a systemd timer, and d
 17 2 * * * cd /opt/nerdpoll && docker compose run --rm -T nerdpoll backup >/dev/null && docker compose exec -T nerdpoll find /data/backups -name 'nerdpoll-*.db' -mtime +14 -delete
 ```
 
-The command exits 1 and prints why when it makes no backup, so cron can tell you.
+The command exits 1 and prints why when it makes no backup, so cron can tell you. A mistyped command line exits 2: an unknown command, or `backup` or `verify-backup` with the wrong arguments, which prints the usage.
 
 The key changes only when you [rotate it](#rotate-the-key), so back up `secret.key` once after each rotation (or keep `NERDPOLL_SECRET_KEY` in your secret store) and store it apart from the database copies. A database backup opens only with the key that was in use when it was made. Node.js may print an `ExperimentalWarning` for `node:sqlite`; the backup is still complete.
 
@@ -138,7 +138,7 @@ Do not copy `nerdpoll.db` with `cp` or a file-level snapshot while NerdPoll runs
 
 ## Verify a backup
 
-`verify-backup` checks a backup before you need it. It never changes the file: it works on a private copy in the system's temporary folder, and removes it.
+`verify-backup` checks a backup before you need it. It never changes the file: it works on a private copy in the system's temporary folder (`nerdpoll-verify-*` under `$TMPDIR`, or `/tmp`), and removes it. That folder needs room for a copy of the database.
 
 - **Integrity:** SQLite's `integrity_check` finds no damage.
 - **Schema:** it is a NerdPoll database, and not one from a newer NerdPoll. If it is from an older one, the migrations NerdPoll would apply when it starts on it apply cleanly.
@@ -213,14 +213,14 @@ docker compose run --rm -T --entrypoint sh nerdpoll -c 'umask 077 && rm -f /data
 docker compose start
 ```
 
-Docker, from an offline backup archive:
+Docker, from an offline backup archive, with the image named as in [Offline backup](#offline-backup). Folders get mode 0700 and files 0600, so `backups/` stays usable for the next `backup`:
 
 ```bash
 docker compose stop
 ```
 
 ```bash
-docker run --rm --user 0 --entrypoint sh -v nerdpoll-data:/data -v "$PWD":/backup nerdpoll1337:local -c 'rm -rf /data/* && tar -xzf /backup/nerdpoll-backup-2026-12-18.tar.gz -C /data && chown -R 1001:1001 /data && chmod 700 /data && chmod 600 /data/*'
+docker run --rm --user 0 --entrypoint sh -v nerdpoll-data:/data -v "$PWD":/backup nerdpoll1337:local -c 'rm -rf /data/* && tar -xzf /backup/nerdpoll-backup-2026-12-18.tar.gz -C /data && chown -R 1001:1001 /data && find /data -type d -exec chmod 700 {} + && find /data -type f -exec chmod 600 {} +'
 ```
 
 ```bash
@@ -231,7 +231,7 @@ Sessions in the restored database are those of the backup, so people may need to
 
 ## The encryption key
 
-Every stored secret (SNMP communities, SNMPv3 passphrases, SSH passwords and keys, cloud keys, NerdGram tokens, webhook addresses and signing secrets, and authenticator secrets for two-factor sign-in) is encrypted with one 256-bit key. NerdPoll takes it from `NERDPOLL_SECRET_KEY` when that is set, and otherwise from `secret.key` in the data folder, which it creates at first start. See [Security](security.md#stored-credentials) for how the encryption works.
+Every stored secret (SNMP communities, SNMPv3 passphrases, SSH passwords and keys, cloud keys, NerdGram and NetBox tokens and NetBox addresses, webhook and HTTP feed addresses and signing secrets, and authenticator secrets for two-factor sign-in) is encrypted with one 256-bit key. NerdPoll takes it from `NERDPOLL_SECRET_KEY` when that is set, and otherwise from `secret.key` in the data folder, which it creates at first start. See [Security](security.md#stored-credentials) for how the encryption works.
 
 ### Keep the key outside the data folder
 
@@ -270,6 +270,8 @@ To recover without the old key:
 - Open each credential set, enter its secrets again, and save.
 - Open each NerdGram connection, enter the token again, and save.
 - Open each webhook endpoint, enter its address (and its signing secret, if it had one) again, and save. Until then its deliveries fail with `The stored address or secret cannot be read with this encryption key. Enter them again in Edit.`
+- Open each HTTP feed and do the same; its deliveries fail with the same message until then.
+- Open each NetBox connection, enter its address and token again, and save. Until then **Test** and syncs say `The stored token cannot be read with this encryption key. Enter it again in Edit.`
 - Users with two-factor sign-in cannot finish signing in. An administrator chooses **Reset 2FA** for each of them on the Users page. If the built-in admin is one of them, use [`NERDPOLL_RESET_ADMIN`](install.md#locked-out-of-the-admin-account).
 
 To change the key on purpose, [rotate it](#rotate-the-key) instead: nothing has to be entered again.
@@ -394,9 +396,9 @@ The data folder is the same for a Node.js install and Docker, so moving between 
 | HTTP feed deliveries (when each network was sent, how it went, and the body's size and device count, not the body) | **Delivery log (days)** once delivered, failed, or replaced; checked every 30 seconds. Deleting a feed deletes its deliveries. See [Retries and the delivery log](integrations.md#retries-and-the-delivery-log). |
 | Audit log | Forever. NerdPoll never prunes it. |
 | Sessions | Until they expire (idle and maximum age), the user signs out, or they are revoked. |
-| Users, credentials, networks, MIBs, NerdGram connections, HTTP feeds, webhook endpoints | Until an administrator deletes them. Deleted rows are overwritten in the database (`secure_delete`). |
+| Users, credentials, networks, MIBs, NerdGram connections, HTTP feeds, NetBox connections, webhook endpoints, API tokens | Until an administrator deletes them. Deleted rows are overwritten in the database (`secure_delete`). |
 
-NerdPoll writes nothing to disk outside the data folder, apart from short-lived temporary files while a MIB is imported. Logs go to standard output and standard error; how long they are kept is up to systemd's journal or Docker's log driver.
+NerdPoll writes nothing to disk outside the data folder, apart from short-lived temporary files while a MIB is imported or `verify-backup` checks a backup. Logs go to standard output and standard error; how long they are kept is up to systemd's journal or Docker's log driver.
 
 ## Remove all data
 
@@ -410,7 +412,7 @@ docker compose down
 docker volume rm nerdpoll-data
 ```
 
-The next start creates a new database, a new key, and a new admin password. Revoke the NerdGram tokens NerdPoll used in NerdGram, and remove NerdPoll's device accounts and SNMP users if you no longer need them. Destroy old backups the same way you would old password vault exports.
+The next start creates a new database, a new key, and a new admin password. Revoke the NerdGram and NetBox tokens NerdPoll used in those apps, and remove NerdPoll's device accounts and SNMP users if you no longer need them. Destroy old backups the same way you would old password vault exports.
 
 ## See also
 

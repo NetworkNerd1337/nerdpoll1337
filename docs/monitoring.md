@@ -185,7 +185,7 @@ For a message when something happens, rather than a number to graph, NerdPoll's 
 
 - `/api/metrics` needs a sign-in or an API token. It holds network and NerdGram connection names, device counts, the version, and, once crypto scans have run, the address, port, name, and fingerprint of each certificate endpoints send: what any viewer can see on Crypto inventory. It holds no credential, private key, or token.
 - Give Prometheus a **Viewer** token. It cannot change anything, start a scan, or reach users and tokens.
-- A read is not written to the [audit log](users.md#audit-log), as no read is. The token's row on **API tokens** shows when it was last used, from which address, and how many calls it has made.
+- A read is not written to the [audit log](users.md#audit-log): reads are not, except exports. The token's row on **API tokens** shows when it was last used, from which address, and how many calls it has made.
 - Keep the token file readable only by Prometheus, and send it over HTTPS when it leaves the machine.
 
 ## See also

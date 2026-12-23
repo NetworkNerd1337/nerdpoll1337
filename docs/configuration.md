@@ -39,8 +39,8 @@ Every environment variable, the settings an administrator changes in the app, lo
 | `NERDPOLL_TRUST_PROXY` | `false` | Trust `X-Forwarded-*` headers. A number is how many proxy hops to trust (`1` for one reverse proxy). `true` trusts every hop. Other values are passed to Express as its `trust proxy` setting, such as `loopback` or a comma-separated list of proxy addresses. |
 | `NERDPOLL_SESSION_IDLE_MINUTES` | `30` | Sign out after this long without activity, 5 to 1440. |
 | `NERDPOLL_SESSION_MAX_HOURS` | `12` | Sign out after this long in any case, 1 to 720. |
-| `NERDPOLL_SCHEDULER` | on | `off` stops scheduled scans. On-demand scans still run. |
-| `NERDPOLL_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error`. See [Logging](#logging). |
+| `NERDPOLL_SCHEDULER` | on | `off` stops the 30-second background check, and with it everything it does: scheduled discovery and crypto scans, ending expired sessions, certificate expiry warnings, retries of webhook and HTTP feed deliveries, and pruning their delivery logs. Scans started by hand still run. Use it to keep a second copy of a data folder quiet, not on the NerdPoll that does the work. |
+| `NERDPOLL_LOG_LEVEL` | `info` | `info`, `warn`, or `error`, in lower case; any other value is taken as `info`. `debug` is accepted and is the same as `info`, as NerdPoll writes no debug lines. See [Logging](#logging). |
 | `NODE_OPTIONS` | unset | Set `--openssl-legacy-provider` only if a device needs SNMPv3 DES privacy. Prefer AES. |
 
 An empty value counts as unset. A number outside its range stops NerdPoll at start with a message that names the value and the range.
@@ -133,7 +133,7 @@ Use `$http_host`, not `$host`: `$host` drops the port, and a site on a port othe
 
 ## Logging
 
-NerdPoll writes one JSON object per line: `time`, `level`, `msg`, and fields. `info` and `debug` go to standard output, `warn` and `error` to standard error.
+NerdPoll writes one JSON object per line: `time`, `level`, `msg`, and fields. `info` goes to standard output, `warn` and `error` to standard error.
 
 ```json
 {"time":"2026-12-18T09:59:50.120Z","level":"info","msg":"NerdPoll1337 is listening","host":"127.0.0.1","port":8790,"version":"1.0.5","install":"node"}

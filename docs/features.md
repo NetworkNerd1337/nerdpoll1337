@@ -112,13 +112,13 @@ The dashboard greets you by first name and answers "what has NerdPoll found, and
 - **Discovered devices**: the same table as [Devices](#devices), 10 rows to a page. **Open device inventory** goes to the full page.
 - **Recent scans**: the last eight runs, with their status, how many devices answered, and when. Select one to open it.
 - **Vendors** and **Platforms**: how many devices of each.
-- **Outputs**: each NerdGram connection, then each HTTP feed, whether it is on, and when it last synced or sent and how that went. Administrators get **Manage outputs**. With no output yet, it says so and links to **Settings & outputs**.
+- **Outputs**: each NerdGram connection, then each HTTP feed, then each NetBox connection, whether it is on, and when it last synced or sent and how that went. Administrators get **Manage outputs**. With no output yet, it says so and links to **Settings & outputs**.
 
-Before any network exists, a banner says what to do first: add a credential, define a network, then scan.
+Before any network exists, a banner says what to do first: add a credential, define a network, then scan. A viewer sees `No networks are defined yet. An administrator sets them up.` instead.
 
 ## Devices
 
-**Devices** is the whole inventory: every device NerdPoll has discovered on any network, 25 to a page by default.
+**Devices** is the whole inventory: every device NerdPoll has discovered on any network, 10 to a page by default.
 
 ![The Devices page: search, status, vendor, and network filters, Export CSV, and the sortable table.](images/devices.png)
 
@@ -180,7 +180,7 @@ Administrators can also:
 
 ![The Map with every network together: AWS, Azure, and GCP gateways in the top layer, the WAN routers below them joined to the transit gateway by IPsec tunnels, dashed OSPF and BGP links between the routers, and switches and load balancers in the layers underneath.](images/map.png)
 
-Choose a network, or **All networks** to draw every network in one picture with the [hybrid links](cloud.md#hybrid-links) between them. **Site** narrows it to one site's devices. The address keeps what you chose, so a link to the map opens the same view.
+Choose a network, or **All networks** to draw every network in one picture (the first 200 networks, by name) with the [hybrid links](cloud.md#hybrid-links) between them. **Site** narrows it to one site's devices. The address keeps what you chose, so a link to the map opens the same view.
 
 - **Devices** are drawn in layers by role: **Cloud and WAN** (cloud gateways and routers), **Core** (routers and firewalls), **Distribution** (switches linked to the core), **Access** (other switches and wireless), and **Endpoints** (servers, load balancers, and UPSes and PDUs, drawn with a bolt). A role you set yourself to `wan`, `core`, `distribution`, or `access` puts the device in that layer. A device with no role sits under the device it links to, or in **Access** when it links to nothing. Each group of linked devices is laid out on its own, side by side, so a lab, a branch, and a cloud account do not tangle. The layout comes only from the devices and links: the same network looks the same every time.
 - **Each device** has an icon for its role (router, switch, firewall, wireless, server, power, cloud gateway, or unknown), its name, and its status: **up** (a tick), **no management access** (`!`, and `no access` under its name), or **unreachable** (a cross). The badge's shape says it as well as its colour. A [stale](discovery.md#stale-devices) device has a dashed outline and `stale` under its name. A neighbor NerdPoll did not poll is grey, with `not polled`; a device of a network not drawn, such as a cloud gateway at the end of a tunnel, says `other network`. Hover for its role and full status.
@@ -203,11 +203,11 @@ The summary above the drawing counts the devices, the neighbors at the edge, and
 
 ### Download SVG
 
-**Download SVG** saves the whole drawing, whatever part is on screen, as `nerdpoll-map-<network>.svg`. The file stands alone: it carries its own light colours and dashed lines, and has no script or link, so it opens in a browser or a drawing app and can go into a document.
+**Download SVG**, in the map view (not in **Tables**), saves the whole drawing, whatever part is on screen, as `nerdpoll-map-<network>.svg`, or `nerdpoll-map-<network>-<site>.svg` with a site chosen (`nerdpoll-map-all-networks.svg` for every network). The file stands alone: it carries its own light colours and dashed lines, and has no script or link, so it opens in a browser or a drawing app and can go into a document.
 
 ### Download JSON
 
-**Download JSON** saves the [topology document](integrations.md#read-the-topology) the map is drawn from, as `nerdpoll-topology-<network>.json`: every device, interface, and link of the network chosen, or of every network, whatever site is chosen. With **Show stale devices** off, it leaves them out too.
+**Download JSON**, shown once there is a device to draw, saves the [topology document](integrations.md#read-the-topology) the map is drawn from, as `nerdpoll-topology-<network>.json`: every device, interface, and link of the network chosen, or of every network, whatever site is chosen. With **Show stale devices** off, it leaves them out too.
 
 ### Large networks
 
@@ -278,10 +278,10 @@ The log names each device that answered, with its platform and how many interfac
 
 ### Scan logs
 
-A scan's log is kept line by line, for discovery and crypto scans alike, so a scan of a /16 keeps every line it writes, up to 50,000: its first 45,000 and its newest 5,000. A longer log says how many lines from the middle were not kept; the start (what was scanned, with which credentials) and the end (the summary) always are.
+A scan's log is kept line by line, for discovery and crypto scans alike, so a scan of a /16 keeps every line it writes, up to 50,000: its first 45,000 and its newest 5,000. A longer log says how many lines from the middle were not kept; the start (what was scanned, with which credentials) and the end (the summary) always are. A single line longer than 2,000 characters is cut there, ending in `…`.
 
 - **Paged**: 100 lines a page with the shared pager, each with its number and time. While the scan runs, **Follow newest lines** keeps the last page in view; paging back turns it off.
-- **Search** finds the lines that contain the text, case ignored, such as an address or a credential's name. The count says how many match: `5 of 1,207 lines match.`
+- **Search** (on Enter, or when you leave the box) finds the lines that contain the text, case ignored, such as an address or a credential's name. The count says how many match: `5 of 1,207 lines match.`
 - **Problems only** keeps the lines that report a failure, a timeout, a refusal, or something not read. Problems are marked in red in every view.
 - **Download log** saves every line kept, each with its UTC time: `nerdpoll-scan-<id>.log`, or `nerdpoll-crypto-scan-<id>.log` from a crypto scan's dialog.
 
@@ -401,12 +401,13 @@ Choose **Save settings**. The settings take effect at once and are kept in the d
 
 ![The Users page: the built-in admin, another administrator, and two viewers, one of whom must change their password, with their 2FA and password states.](images/users.png)
 
-- **Add user** creates an account. **Edit** changes details, role, and **Disabled**.
+- **Add user** creates an account. **Edit** changes details, role, and **Disabled**; your own role and Disabled, and the built-in admin's, cannot be changed here.
 - **Export CSV** downloads every account's name, contact, role, and state, with no password or MFA secret.
 - **Unlock** appears for a locked account.
-- **Reset password** makes a one-time password, shown once in a banner, and signs the user out everywhere.
-- **Reset 2FA** turns off two-factor sign-in for a user who lost their phone.
-- **Delete** removes the account. It is not offered for the built-in admin or for yourself.
+- **Reset password** makes a one-time password, shown once in a banner, signs the user out everywhere, and ends a lockout.
+- **Reset 2FA** turns off two-factor sign-in for a user who lost their phone, and signs them out everywhere.
+- **Reset password** and **Reset 2FA** are not offered for yourself: use your [profile](#your-profile).
+- **Delete** removes the account, and the API tokens it made. It is not offered for the built-in admin or for yourself.
 
 Pills show **Built-in**, **Disabled**, **Locked**, **2FA on** or **2FA off**, and **Must change password**. See [Users, roles, and sign-in](users.md#managing-users).
 
