@@ -22,7 +22,16 @@ export type NetworkJson = {
 };
 
 type Address = { address: string; prefix: number };
-type NetworkDevice = { name: string; platform?: string; model?: string; role?: string; site?: string; managementIp?: string };
+/** diagram: another diagram's workspace .mmd path, which NerdGram turns into a click through to it (#118). */
+type NetworkDevice = { name: string; platform?: string; model?: string; role?: string; site?: string; managementIp?: string; diagram?: string };
+
+/**
+ * Click-through to other diagrams (#118): given a device NerdPoll holds, the
+ * path of the diagram that device belongs in, or undefined for none. For a
+ * network's own diagram it is asked about the devices at its edge that belong
+ * to another network; for a combined diagram, about every device.
+ */
+export type DiagramLinks = { of: (deviceId: number) => string | undefined; own: boolean };
 type NetworkInterface = {
   device: string;
   name: string;
@@ -58,6 +67,7 @@ function upDown(value: string): "up" | "down" | undefined {
 
 export function buildNetworkJson(
   data: Omit<NetworkData, "routingPeers" | "declaredLinks"> & { routingPeers?: NetworkData["routingPeers"]; declaredLinks?: NetworkData["declaredLinks"] },
+  links?: DiagramLinks,
 ): NetworkJson {
   const full: NetworkData = { ...data, routingPeers: data.routingPeers ?? [], declaredLinks: data.declaredLinks ?? [] };
   const usedNames = new Set<string>();
@@ -81,12 +91,14 @@ export function buildNetworkJson(
     if (row.model) device.model = row.model;
     if (row.role) device.role = row.role;
     if (row.site) device.site = row.site;
+    const diagram = links?.own ? links.of(row.id) : undefined;
+    if (diagram) device.diagram = diagram;
     devices.push(device);
   }
 
   // Ends that are not polled devices become devices too, so the diagram shows the edge of what was scanned.
   const external = new Map<string, string>();
-  const links: NetworkLink[] = [];
+  const edges: NetworkLink[] = [];
   const linkedInterfaces = new Map<number, Set<string>>();
   for (const link of deriveLinks(full)) {
     const localName = nameById.get(link.a.deviceId);
@@ -104,6 +116,9 @@ export function buildNetworkJson(
         if (end.platform) device.platform = end.platform;
         if (end.role) device.role = end.role;
         if (end.ip) device.managementIp = end.ip;
+        // A device of another network that NerdPoll holds opens that network's diagram.
+        const diagram = end.deviceId !== undefined ? links?.of(end.deviceId) : undefined;
+        if (diagram) device.diagram = diagram;
         devices.push(device);
       }
       remoteName = external.get(end.key)!;
@@ -112,7 +127,7 @@ export function buildNetworkJson(
     const entry: NetworkLink = { a: { device: localName, interface: link.a.interface }, b: { device: remoteName, interface: link.b.interface } };
     if (link.label) entry.label = link.label;
     if (link.inferred) entry.inferred = true;
-    links.push(entry);
+    edges.push(entry);
   }
 
   // Interfaces with an address or a link. Every other port would only add noise to a diagram.
@@ -146,7 +161,7 @@ export function buildNetworkJson(
     interfaces.push(entry);
   }
 
-  const json: NetworkJson = { schemaVersion: 1, format: "network", devices, interfaces, links };
+  const json: NetworkJson = { schemaVersion: 1, format: "network", devices, interfaces, links: edges };
   // Devices in the order they are listed (by name): where two switches name one VLAN id differently, the first one's name is sent.
   const order = new Map(full.devices.map((row, index) => [row.id, index]));
   const rows = (full.vlans ?? []).filter((row) => order.has(row.device_id)).sort((a, b) => order.get(a.device_id)! - order.get(b.device_id)! || a.vlan_id - b.vlan_id);

@@ -1,12 +1,13 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
+import { Banner, ConfirmButton, Empty, ExportLink, Field, Modal, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
 import { FeedsCard } from "../components/FeedsCard";
+import { OpenInNerdGram } from "../components/NerdGramLinks";
 import { NetboxCard } from "../components/NetboxCard";
 import { WebhooksCard } from "../components/WebhooksCard";
 import { del, errorText, get, post, put } from "../lib/api";
 import { DIRECTION_LABEL, GROUP_LABEL, GROUPS_FOR_VIEW, VIEW_LABEL, groupForView, layoutSummary, networksSummary } from "../lib/nerdgram";
 import { usePaged } from "../lib/paging";
-import type { Consumer, Network, Settings, SyncResult } from "../lib/types";
+import type { Consumer, NerdGramDiagram, Network, Settings, SyncResult } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 
@@ -33,6 +34,7 @@ function ConsumersCard() {
   const [results, setResults] = useState<SyncResult[]>([]);
   const [busy, setBusy] = useState<number | null>(null);
   const [syncNetwork, setSyncNetwork] = useState("");
+  const [showing, setShowing] = useState<Consumer | null>(null);
 
   const test = async (consumer: Consumer) => {
     setBusy(consumer.id);
@@ -105,6 +107,12 @@ function ConsumersCard() {
           {results.map((result) => (
             <li key={result.path}>
               <StatusPill status={result.ok ? "ok" : "failed"} /> {result.networkName} → <span className="mono">{result.path}</span>: {result.message}
+              {result.url ? (
+                <>
+                  {" "}
+                  <OpenInNerdGram url={result.url} name={result.networkName} />
+                </>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -175,12 +183,15 @@ function ConsumersCard() {
                         <span className="muted">Never</span>
                       )}
                     </td>
-                    <td className="actions">
+                    <td className="actions wrap">
                       <button type="button" className="btn btn-small" disabled={busy === consumer.id} onClick={() => void test(consumer)}>
                         Test
                       </button>
                       <button type="button" className="btn btn-small btn-primary" disabled={busy === consumer.id || !consumer.enabled} onClick={() => void sync(consumer)}>
                         {busy === consumer.id ? "Working…" : "Sync now"}
+                      </button>
+                      <button type="button" className="btn btn-small" onClick={() => setShowing(consumer)}>
+                        Diagrams
                       </button>
                       <button type="button" className="btn btn-small" onClick={() => setEditing(consumer)}>
                         Edit
@@ -203,6 +214,7 @@ function ConsumersCard() {
           <span className="mono">NERDGRAM_ALLOWED_HOSTS</span> on the NerdGram server. Use HTTPS when the traffic crosses a network you do not control.
         </p>
       </details>
+      {showing ? <DiagramsDialog consumer={showing} networks={networks.data?.items ?? []} onClose={() => setShowing(null)} /> : null}
       {editing ? (
         <ConsumerForm
           consumer={editing === "new" ? null : editing}
@@ -224,6 +236,89 @@ function combinedNames(ids: number[], networks: Network[]): string {
   if (ids.length === 0) return "none of its networks exist any more";
   const names = ids.map((id) => networks.find((network) => network.id === id)?.name).filter((name): name is string => Boolean(name));
   return names.length ? names.join(", ") : `${ids.length} networks`;
+}
+
+/**
+ * The diagrams a connection has sent, or tried to (#118): where each is in NerdGram, when it
+ * was last sent, and how the last send went, with the network JSON a sync would send now.
+ */
+function DiagramsDialog({ consumer, networks, onClose }: { consumer: Consumer; networks: Network[]; onClose: () => void }) {
+  const { data, error } = useLoad(() => get<{ items: NerdGramDiagram[] }>("/nerdgram/diagrams"), []);
+  const items = (data?.items ?? []).filter((item) => item.consumerId === consumer.id);
+  const sent = new Set(items.map((item) => item.networkId));
+  const notYet = networks.filter((network) => (consumer.allNetworks || consumer.networkIds.includes(network.id)) && !sent.has(network.id));
+  return (
+    <Modal title={`Diagrams of ${consumer.name}`} onClose={onClose} wide>
+      <p className="muted small">
+        Where each diagram is in NerdGram, when NerdPoll last sent it, and how that went. A network or folder renamed in NerdPoll renames its diagram in NerdGram at the next sync.
+        <strong> Download JSON</strong> saves exactly what a sync would send now.
+      </p>
+      <Banner>{error}</Banner>
+      {!data ? (
+        error ? null : <Empty>Loading diagrams…</Empty>
+      ) : items.length === 0 ? (
+        <Empty>Nothing sent yet. Use Sync now, or turn on sync after scans.</Empty>
+      ) : (
+        <div className="table-wrap">
+          <table className="diagrams-table">
+            <thead>
+              <tr>
+                <th>Diagram</th>
+                <th>Last sent</th>
+                <th>Last sync</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={`${item.networkId ?? "combined"}`}>
+                  <td>
+                    <strong>{item.networkName}</strong>
+                    {item.combined ? <span className="pill pill-accent">Combined</span> : null}
+                    <div className="mono small">{item.path}</div>
+                  </td>
+                  <td className="small">
+                    {item.sentAt ? (
+                      <>
+                        <When at={item.sentAt} />
+                        <div className="muted">{item.devices} devices</div>
+                      </>
+                    ) : (
+                      <span className="muted">Never</span>
+                    )}
+                  </td>
+                  <td className="small">
+                    <StatusPill status={item.status} />
+                    {item.status !== "ok" && item.message ? <div className="muted">{item.message}</div> : null}
+                  </td>
+                  <td className="actions">
+                    {item.url ? <OpenInNerdGram url={item.url} name={item.networkName} /> : null}
+                    <ExportLink
+                      small
+                      href={`/api/nerdgram/${consumer.id}/preview${item.combined ? "?combined=true" : `?networkId=${item.networkId}`}`}
+                      label="Download JSON"
+                      name={`Download the network JSON of ${item.networkName}`}
+                      title="Exactly the network JSON a sync would send now"
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {data && notYet.length > 0 ? (
+        <p className="muted small gap-top">
+          Not sent yet: {notYet.map((network) => network.name).join(", ")}.
+        </p>
+      ) : null}
+      <div className="form-actions">
+        <button type="button" className="btn" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </Modal>
+  );
 }
 
 function ConsumerForm({

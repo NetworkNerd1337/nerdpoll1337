@@ -296,7 +296,24 @@ export type Consumer = {
 };
 
 /** One diagram a sync sent. The combined diagram has no network of its own: networkId is null and combined is true. */
-export type SyncResult = { networkId: number | null; networkName: string; path: string; ok: boolean; message: string; combined?: boolean };
+/** url opens the diagram in NerdGram, when NerdGram holds it (#118). */
+export type SyncResult = { networkId: number | null; networkName: string; path: string; ok: boolean; message: string; combined?: boolean; url?: string };
+
+/** A diagram a NerdGram connection sent, or tried to (#118). networkId is null for its combined diagram. */
+export type NerdGramDiagram = {
+  consumerId: number;
+  consumerName: string;
+  networkId: number | null;
+  networkName: string;
+  combined: boolean;
+  path: string;
+  url: string | null;
+  devices: number;
+  status: "ok" | "failed" | "skipped";
+  message: string;
+  sentAt: string | null;
+  attemptedAt: string;
+};
 
 export type Settings = {
   allowUserScans: boolean;

@@ -603,6 +603,7 @@ describe("combined diagrams", () => {
       ok: true,
       message: `Sent ${wanDevices.length + awsDevices.length} devices from 2 networks.`,
       combined: true,
+      url: `${nerdgram.url}/edit/NerdPoll/WAN%20and%20AWS.mmd`,
     });
     expect(sync.body.consumer).toMatchObject({ lastSyncStatus: "ok", lastSyncMessage: "Sent 4 networks and the combined diagram WAN and AWS." });
 
@@ -714,5 +715,66 @@ describe("combined diagrams", () => {
     expect(cleared.status).toBe(200);
     expect(cleared.body.consumer.combined).toBeNull();
     expect(test.ctx.db.get("SELECT combined_name, combined_network_ids FROM consumers WHERE id = ?", [id])).toEqual({ combined_name: "", combined_network_ids: "[]" });
+  });
+});
+
+describe("click-through between diagrams (#118)", () => {
+  it("links a device at a diagram's edge, and each device of a combined diagram, to its own network's diagram when the connection sends it", async () => {
+    const { admin, networks, scan } = await setup();
+    await scan(networks.wan);
+    await scan(networks.aws);
+    await scan(networks.gcp);
+    const nerdgram = await recordingNerdGram();
+    const created = await admin.post("/api/nerdgram").send({
+      name: "Main",
+      baseUrl: nerdgram.url,
+      allowHttp: true,
+      token: NERDGRAM_TOKEN,
+      folder: "NerdPoll",
+      view: "layered",
+      allNetworks: false,
+      networkIds: [networks.wan, networks.aws],
+      combined: { name: "WAN and AWS", networkIds: [networks.wan, networks.aws] },
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const id = created.body.consumer.id as number;
+    const sync = await admin.post(`/api/nerdgram/${id}/sync`).send({});
+    expect(sync.body.results.map((result: { networkName: string; ok: boolean }) => `${result.networkName} ${result.ok}`)).toEqual(["AWS true", "WAN true", "WAN and AWS true"]);
+    type Linked = { name: string; diagram?: string };
+    const doc = (path: string) => nerdgram.diagrams.find((diagram) => diagram.path === path)!.doc as unknown as { devices: Linked[] };
+    const linkOf = (path: string, name: string) => doc(path).devices.find((device) => device.name === name)?.diagram;
+
+    // WAN's own diagram: core-tgw at its edge opens AWS's diagram. GCP's gateway does not: this connection does not send GCP.
+    expect(linkOf("NerdPoll/WAN.mmd", "core-tgw")).toBe("NerdPoll/AWS.mmd");
+    expect(doc("NerdPoll/WAN.mmd").devices.map((device) => device.name)).toContain("ha-vpn-central");
+    expect(linkOf("NerdPoll/WAN.mmd", "ha-vpn-central")).toBeUndefined();
+    // WAN's own devices link nowhere in their own diagram.
+    expect(linkOf("NerdPoll/WAN.mmd", "wan-rtr1")).toBeUndefined();
+    // AWS's diagram: wan-rtr1 at its edge opens WAN's.
+    expect(linkOf("NerdPoll/AWS.mmd", "wan-rtr1")).toBe("NerdPoll/WAN.mmd");
+    expect(linkOf("NerdPoll/AWS.mmd", "core-tgw")).toBeUndefined();
+    // The combined diagram: each device opens its own network's diagram.
+    expect(linkOf("NerdPoll/WAN and AWS.mmd", "wan-rtr1")).toBe("NerdPoll/WAN.mmd");
+    expect(linkOf("NerdPoll/WAN and AWS.mmd", "br-rtr1")).toBe("NerdPoll/WAN.mmd");
+    expect(linkOf("NerdPoll/WAN and AWS.mmd", "core-tgw")).toBe("NerdPoll/AWS.mmd");
+    expect(linkOf("NerdPoll/WAN and AWS.mmd", "ha-vpn-central")).toBeUndefined();
+
+    // The preview is exactly what the sync sent, as a file; nothing is sent.
+    const sent = nerdgram.diagrams.length;
+    const preview = await admin.get(`/api/nerdgram/${id}/preview?networkId=${networks.wan}`);
+    expect(preview.status).toBe(200);
+    expect(preview.headers["content-disposition"]).toBe('attachment; filename="WAN.network.json"');
+    expect(preview.body).toEqual(doc("NerdPoll/WAN.mmd"));
+    const combinedPreview = await admin.get(`/api/nerdgram/${id}/preview?combined=true`);
+    expect(combinedPreview.headers["content-disposition"]).toBe('attachment; filename="WAN-and-AWS.network.json"');
+    expect(combinedPreview.body).toEqual(doc("NerdPoll/WAN and AWS.mmd"));
+    expect(nerdgram.diagrams.length).toBe(sent);
+    // A network the connection does not send, and a query that names neither or both, are refused.
+    const notSent = await admin.get(`/api/nerdgram/${id}/preview?networkId=${networks.gcp}`);
+    expect(notSent.status).toBe(400);
+    expect(notSent.body.error).toBe("networkId: This connection does not send GCP. Edit it to add the network.");
+    expect((await admin.get(`/api/nerdgram/${id}/preview`)).status).toBe(400);
+    expect((await admin.get(`/api/nerdgram/${id}/preview?networkId=${networks.wan}&combined=true`)).status).toBe(400);
+    expect((await admin.get(`/api/nerdgram/${id}/preview?networkId=${networks.wan}&extra=1`)).status).toBe(400);
   });
 });
