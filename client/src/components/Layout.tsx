@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { initials } from "../lib/format";
 import { useSession } from "../lib/session";
+import { takeSignInNotice } from "../lib/signIn";
 import { AppearanceToggle } from "./AppearanceToggle";
 import { Brand } from "./Brand";
 
@@ -29,6 +30,8 @@ const CONFIG: Item[] = [
 export function Layout() {
   const { user, isAdmin, signOut } = useSession();
   const [open, setOpen] = useState(false);
+  // A warning the sign-in page kept for the first page after it (few recovery codes left).
+  const [notice, setNotice] = useState(() => takeSignInNotice());
   const location = useLocation();
   useEffect(() => setOpen(false), [location.pathname]);
   useEffect(() => {
@@ -90,6 +93,16 @@ export function Layout() {
         </div>
       </aside>
       <main className="main" id="main">
+        {notice ? (
+          <div className="banner banner-warn sign-in-notice" role="status">
+            <span>
+              {notice} <Link to="/profile" onClick={() => setNotice("")}>Open your profile</Link>
+            </span>
+            <button type="button" className="btn btn-small btn-ghost" onClick={() => setNotice("")}>
+              Dismiss
+            </button>
+          </div>
+        ) : null}
         <Outlet />
       </main>
     </div>

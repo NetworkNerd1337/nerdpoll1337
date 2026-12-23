@@ -86,6 +86,29 @@ describe("vendor identification", () => {
     expect(identity.osVersion).toBe(version);
   });
 
+  it("names power and edge vendors, and calls a UPS or PDU power, not a router (#115)", () => {
+    // An APC card answers sysServices 72 (layers 4 and 7) or 6 on some firmware: that is no router.
+    const ups = identify("1.3.6.1.4.1.318.1.3.27", "APC Web/SNMP Management Card (MB:v4.1.0 PF:v6.9.6 PN:apc_hw05_aos_696.bin)", 6);
+    expect(ups).toMatchObject({ vendor: "APC (Schneider Electric)", platform: "APC NMC", osVersion: "6.9.6", role: "power" });
+    expect(identify("1.3.6.1.4.1.534.6.6.7", "Eaton 5PX Network Management Card", 6)).toMatchObject({ vendor: "Eaton", role: "power" });
+    expect(identify("1.3.6.1.4.1.476.1.42", "Liebert GXT5 UPS", 6)).toMatchObject({ vendor: "Vertiv (Liebert)", role: "power" });
+    expect(identify("1.3.6.1.4.1.3808.1.1.1", "CyberPower Systems PDU", 6)).toMatchObject({ vendor: "CyberPower", role: "power" });
+    expect(identify("1.3.6.1.4.1.13742.6", "Raritan PX3 PDU", 6)).toMatchObject({ vendor: "Raritan", role: "power" });
+    expect(identify("1.3.6.1.4.1.1718.4", "Sentry Switched CDU", 6)).toMatchObject({ vendor: "Server Technology", role: "power" });
+    for (const [enterprise, vendor] of [
+      [6574, "Synology"],
+      [24681, "QNAP"],
+      [29671, "Cisco Meraki"],
+      [11863, "TP-Link"],
+      [368, "Axis Communications"],
+      [39165, "Hikvision"],
+      [3097, "WatchGuard"],
+      [7779, "Infoblox"],
+    ] as const) {
+      expect(identify(`1.3.6.1.4.1.${enterprise}.1`, "").vendor).toBe(vendor);
+    }
+  });
+
   it("falls back to sysServices for the role", () => {
     expect(identify("1.3.6.1.4.1.99999.1", "Unknown box", 6).role).toBe("router");
     expect(identify("1.3.6.1.4.1.99999.1", "Unknown box", 2).role).toBe("switch");

@@ -415,11 +415,11 @@ FortiOS, PAN-OS, and MikroTik RouterOS have command sets of their own, and Huawe
 
 ## Vendor and platform
 
-NerdPoll names the vendor from the IANA enterprise number in sysObjectID (`1.3.6.1.4.1.<number>`), and the platform and OS version from sysDescr. It knows the common network vendors: Cisco, Juniper, Arista, HPE and Aruba, Extreme, Fortinet, Palo Alto Networks, Check Point, F5, Huawei, MikroTik, Ubiquiti, Dell, Nokia, and more. **MIBs & vendors** lists every enterprise number it knows.
+NerdPoll names the vendor from the IANA enterprise number in sysObjectID (`1.3.6.1.4.1.<number>`), and the platform and OS version from sysDescr. It knows the common network vendors: Cisco, Juniper, Arista, HPE and Aruba, Extreme, Fortinet, Palo Alto Networks, Check Point, F5, Huawei, MikroTik, Ubiquiti, Dell, Nokia, and more, and the power and edge gear found beside them: APC, Eaton, Vertiv, CyberPower, Raritan, Server Technology, Synology, QNAP, Cisco Meraki, TP-Link, Axis, and Hikvision. **MIBs & vendors** lists every enterprise number it knows.
 
 Platforms recognized from sysDescr include Cisco IOS, IOS-XE, IOS-XR, NX-OS, ASA, and AireOS, Junos, Arista EOS, FortiOS, PAN-OS, MikroTik RouterOS, ArubaOS and ArubaOS-CX, HPE ProCurve, Huawei VRP, ExtremeXOS, SonicOS, pfSense, OPNsense, VMware ESXi, Windows, FreeBSD, and Linux.
 
-The role (router, switch, firewall, wireless, server) comes from the platform when it implies one, and otherwise from the SNMP sysServices value. An administrator can change it on the device's page.
+The role (router, switch, firewall, wireless, server, power) comes from the platform when it implies one, and otherwise from the SNMP sysServices value. A UPS or PDU management card from APC, Eaton, Vertiv, CyberPower, Raritan, or Server Technology is `power`: its sysServices would otherwise call it a router. An administrator can change it on the device's page.
 
 ## MIBs
 

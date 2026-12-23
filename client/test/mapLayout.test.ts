@@ -169,7 +169,7 @@ describe("the map model", () => {
   });
 
   it("gives each role its icon", () => {
-    expect(["gateway", "router", "Switch", "firewall", "wireless", "server", "load balancer", "endpoint", "", "phone"].map(iconFor)).toEqual([
+    expect(["gateway", "router", "Switch", "firewall", "wireless", "server", "load balancer", "endpoint", "power", "", "phone"].map(iconFor)).toEqual([
       "cloud",
       "router",
       "switch",
@@ -178,6 +178,7 @@ describe("the map model", () => {
       "server",
       "server",
       "server",
+      "power",
       "unknown",
       "unknown",
     ]);
@@ -215,6 +216,14 @@ describe("the map layout", () => {
     expect(result.positions.get("d20")!.y).toBeLessThan(result.positions.get("d1")!.y);
     expect(result.positions.get("d1")!.y).toBeLessThan(result.positions.get("d4")!.y);
     expect(result.layers.map((band) => band.name)).toEqual(["Cloud and WAN", "Core", "Distribution", "Access", "Endpoints"]);
+  });
+
+  it("puts a UPS or PDU (role power) with the endpoints, not with the routers", () => {
+    const node = (id: string, role: string): MapNode => ({ id, deviceId: Number(id.slice(1)), name: `${id}.example.com`, role, icon: iconFor(role), status: "up", stale: false, networkId: 1, site: "", cloud: false, elsewhere: false });
+    const linked = layout([node("d1", "firewall"), node("d2", "power")], [{ a: "d1", b: "d2" }]);
+    expect(linked.positions.get("d2")!.layer).toBe(4);
+    // On its own too: a role that says what it is does not fall back to the access layer.
+    expect(layout([node("d3", "power")], []).positions.get("d3")!.layer).toBe(4);
   });
 
   it("gives the same network the same layout, in whatever order its devices and links come", () => {
