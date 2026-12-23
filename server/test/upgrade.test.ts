@@ -357,6 +357,9 @@ describe("upgrade path", () => {
     expect(oldLog.status, JSON.stringify(oldLog.body)).toBe(200);
     expect(oldLog.body).toMatchObject({ total: 1, lines: 1, dropped: 0, items: [{ n: 1, text: "Found core1 and dist1.", problem: false }] });
     expect((await admin.get("/api/scans/1")).body.log).toContain("Found core1 and dist1.");
+    // A run from the first build was never resumed (#110), and holds nothing to resume from.
+    expect((await admin.get("/api/scans/1")).body.run).toMatchObject({ status: "completed", resumes: 0 });
+    expect(db.get("SELECT resume_state, checkpoint, resumes FROM scan_runs WHERE id = 1")).toEqual({ resume_state: "", checkpoint: "", resumes: 0 });
 
     // A scan of the old network runs with the old credential, and updates the old device in place.
     const started = await admin.post("/api/networks/1/scan").send();

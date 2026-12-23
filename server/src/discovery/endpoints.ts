@@ -67,6 +67,17 @@ export class ArpAddresses {
     }
   }
 
+  /** What it holds, for a scan's checkpoint (#110). */
+  entries(): [string, string[]][] {
+    return [...this.#found].map(([mac, ips]) => [mac, [...ips]]);
+  }
+
+  static from(entries: [string, string[]][]): ArpAddresses {
+    const merged = new ArpAddresses();
+    for (const [mac, ips] of entries) merged.#found.set(mac, new Set(ips));
+    return merged;
+  }
+
   result(): Map<string, string[]> {
     const out = new Map<string, string[]>();
     for (const [mac, ips] of this.#found) {

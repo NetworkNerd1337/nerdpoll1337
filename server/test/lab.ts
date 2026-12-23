@@ -19,9 +19,10 @@ import { gunzipSync } from "node:zlib";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { createContext } from "../src/context.js";
+import { CryptoScanService } from "../src/crypto/service.js";
 import { openDataDatabase } from "../src/db/database.js";
 import { startDueCryptoScans, startScheduler } from "../src/scheduler.js";
-import { SSH_COMMANDS } from "../src/discovery/service.js";
+import { DiscoveryService, SSH_COMMANDS } from "../src/discovery/service.js";
 import { tableResolver } from "../src/discovery/resolve.js";
 import { tableTcpProbe, type TcpProbe } from "../src/discovery/tcp.js";
 import { SnmpTimeoutError, type SnmpClientFactory } from "../src/discovery/snmp.js";
@@ -503,6 +504,22 @@ const nerdgram = createServer((req, res) => {
       const name = decodeURIComponent(url.slice("/lab/crypto/due?network=".length));
       ctx.db.run("UPDATE networks SET crypto_next_run_at = ? WHERE name = ? AND crypto_schedule_enabled = 1", [new Date(Date.now() - 1000).toISOString(), name]);
       res.end(JSON.stringify({ started: startDueCryptoScans(ctx) }));
+      return;
+    }
+    // Restarts (#110): stop the scan services as NerdPoll stops on SIGTERM, then start new ones, as NerdPoll
+    // does on its next start: a scan left running resumes from its checkpoint. The lab itself keeps running.
+    if (req.method === "POST" && url === "/lab/restart-scans") {
+      void (async () => {
+        const discoveryDeps = Reflect.get(ctx.discovery, "deps") as ConstructorParameters<typeof DiscoveryService>[0];
+        const cryptoDeps = Reflect.get(ctx.cryptoScans, "deps") as ConstructorParameters<typeof CryptoScanService>[0];
+        await ctx.discovery.stop();
+        await ctx.cryptoScans.stop();
+        ctx.discovery = new DiscoveryService(discoveryDeps);
+        ctx.cryptoScans = new CryptoScanService(cryptoDeps);
+        const resumed = ctx.discovery.resumeInterrupted() + ctx.cryptoScans.resumeInterrupted();
+        console.log(`lab: scan services restarted; ${resumed} scan(s) resumed.`);
+        res.end(JSON.stringify({ resumed }));
+      })();
       return;
     }
     // Scan logs (#109): a long log, as a large scan writes, through the product's own appendLog: `lines` lines

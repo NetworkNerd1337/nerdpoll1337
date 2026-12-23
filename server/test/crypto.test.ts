@@ -696,19 +696,23 @@ describe("crypto scans", () => {
     expect((await finished(admin, second.body.scan.id)).scan.status).toBe("cancelled");
   });
 
-  it("marks a crypto scan that was running when NerdPoll stopped as failed, and says why", async () => {
-    const { admin, networkId } = await setup();
+  it("resumes a crypto scan that was running when NerdPoll stopped, and runs one it left queued (#110)", async () => {
+    const { admin, networkId, body } = await setup();
+    await admin.put(`/api/networks/${networkId}`).send({ ...body, cryptoAllowed: true });
     const store = test!.ctx.crypto;
     const running = store.createScan(networkId, "all", "admin");
     store.startScan(running.id, 32, 60);
     const queued = store.createScan(networkId, "devices", "admin");
-    expect(store.failInterrupted()).toBe(2);
-    for (const id of [running.id, queued.id]) {
-      const { scan } = (await admin.get(`/api/crypto/scans/${id}`)).body;
-      expect(scan).toMatchObject({ status: "failed", error: "NerdPoll stopped while this scan was running." });
-      expect(scan.finishedAt).not.toBeNull();
-    }
-    expect(store.failInterrupted()).toBe(0);
+    expect(test!.ctx.cryptoScans.resumeInterrupted()).toBe(2);
+    await test!.ctx.cryptoScans.idle();
+    const first = (await admin.get(`/api/crypto/scans/${running.id}`)).body;
+    expect(first.scan).toMatchObject({ status: "completed", resumes: 1, error: "" });
+    expect(first.log).toContain("NerdPoll stopped while this crypto scan ran, and started again: the scan resumes.");
+    expect(first.log).toContain("The crypto scan had saved no checkpoint yet, so it starts again from the first address.");
+    const second = (await admin.get(`/api/crypto/scans/${queued.id}`)).body;
+    expect(second.scan).toMatchObject({ status: "completed", resumes: 0 });
+    expect(second.log).not.toContain("resumes");
+    expect(test!.ctx.cryptoScans.resumeInterrupted()).toBe(0);
   });
 
   it("lets a viewer read the inventory, never start or cancel a crypto scan, and checks the scan's settings", async () => {

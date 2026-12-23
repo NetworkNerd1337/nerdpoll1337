@@ -262,11 +262,11 @@ A scan's status is one of:
 
 | Status | Meaning |
 | --- | --- |
-| `queued` | Waiting for a free slot. See **Scans at the same time** in [Settings](#settings-and-outputs). |
-| `running` | Probing addresses now. |
+| `queued` | Waiting for a free slot. See **Scans at the same time** in [Settings](#settings-and-outputs). A queued scan stays queued across a restart. |
+| `running` | Probing addresses now. A scan running when NerdPoll stops stays `running` and resumes from its checkpoint when NerdPoll starts again; it is then marked **Resumed** beside its status. See [When NerdPoll restarts during a scan](discovery.md#when-nerdpoll-restarts-during-a-scan). |
 | `completed` | Finished. Devices that did not answer are marked unreachable, or no management access when they answer TCP. |
-| `failed` | Stopped by an error, such as a network with no usable credential, or NerdPoll restarting mid-scan. The scan's page says why. |
-| `cancelled` | Stopped by a user, or by NerdPoll shutting down before it started. |
+| `failed` | Stopped by an error, such as a network with no usable credential. The scan's page says why. |
+| `cancelled` | Stopped by a user. |
 
 ### Scan details
 

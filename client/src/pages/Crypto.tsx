@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { FindingsOverview, FindingsPanel, Readiness } from "../components/CryptoFindings";
 import { LogView } from "../components/LogView";
 import { CertificateCell, CertificateDetail, CsvLink, EndpointDetail, HostKeysCell, IkeCell, IkeVersionChips, NegotiatedCell, SshCell, StartTlsPill, UdpPill, VersionChips, withoutPaging } from "../components/CryptoBits";
-import { Banner, ConfirmButton, Empty, Modal, PageHead, Pager, StatusPill, When } from "../components/ui";
+import { Banner, ConfirmButton, Empty, Modal, PageHead, Pager, ResumedTag, StatusPill, When } from "../components/ui";
 import { errorText, get, post, query } from "../lib/api";
 import { expiryText, expiryTone, keyText, keyTone, pillClass, place, sanText, signatureText, signatureTone, tierTitle, v1Text, v1Tone, ALL_VERSIONS, DTLS_VERSIONS, versionLabel } from "../lib/crypto";
 import { dateTime, timeLeft } from "../lib/format";
@@ -1163,7 +1163,10 @@ function ScansPanel({ params, update, onChanged }: PanelProps & { onChanged: () 
                     </div>
                   </td>
                   <td>
-                    <StatusPill status={scan.status} />
+                    <div className="status-cell">
+                      <StatusPill status={scan.status} />
+                      <ResumedTag resumes={scan.resumes} />
+                    </div>
                     {scan.error && scan.status === "failed" ? <div className="small text-bad">{scan.error}</div> : null}
                   </td>
                   <td>
@@ -1252,6 +1255,7 @@ function ScanLog({ scanId, onClose }: { scanId: number; onClose: () => void }) {
         <div className="stack">
           <div className="crypto-scan-facts">
             <StatusPill status={scan.status} />
+            <ResumedTag resumes={scan.resumes} />
             <ScanProgress scan={scan} />
             <span className="small">
               <strong>{scan.openPorts}</strong> open ports · <strong>{scan.tlsEndpoints}</strong> TLS · <strong>{scan.sshEndpoints}</strong> SSH · <strong>{scan.starttlsEndpoints}</strong> STARTTLS ·{" "}

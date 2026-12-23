@@ -374,6 +374,12 @@ export type TestApp = {
   adminRecoveryCodes: string[];
   /** The built-in admin's authenticator secret, once adminAgent has set it up. */
   adminTotpSecret: string;
+  /**
+   * Stop as NerdPoll stops on SIGTERM, then start again on the same database
+   * (#110): a new context and app, and the scans left queued or running go on.
+   * Agents made before keep the old app; its stores read the same database.
+   */
+  restart: () => Promise<void>;
   close: () => Promise<void>;
 };
 
@@ -390,27 +396,41 @@ export async function makeTestApp(
   config.clientDist = join(dataDir, "no-client");
   const box = new SecretBox(Buffer.alloc(32, 7));
   const db = openDataDatabase(dataDir);
-  const ctx = createContext(config, db, box, { snmpFactory: seams.snmpFactory ?? fakeSnmpFactory({}), sshRunner: seams.sshRunner ?? noSsh, resolver: seams.resolver ?? tableResolver({}), tcpProbe: seams.tcpProbe ?? tableTcpProbe({}), cryptoProbe: seams.cryptoProbe ?? redirectCryptoProbe({}), awsApi: seams.awsApi ?? fakeAwsFactory([]), azureApi: seams.azureApi ?? fakeAzureFactory([]), gcpApi: seams.gcpApi ?? fakeGcpFactory([]) });
+  const all = { snmpFactory: seams.snmpFactory ?? fakeSnmpFactory({}), sshRunner: seams.sshRunner ?? noSsh, resolver: seams.resolver ?? tableResolver({}), tcpProbe: seams.tcpProbe ?? tableTcpProbe({}), cryptoProbe: seams.cryptoProbe ?? redirectCryptoProbe({}), awsApi: seams.awsApi ?? fakeAwsFactory([]), azureApi: seams.azureApi ?? fakeAzureFactory([]), gcpApi: seams.gcpApi ?? fakeGcpFactory([]) };
+  const ctx = createContext(config, db, box, all);
   await ctx.users.ensureBuiltinAdmin(dataDir, ADMIN_PASSWORD);
   const app = createApp(ctx);
-  return {
+  const contexts = [ctx];
+  const stop = async (each: AppContext) => {
+    await each.discovery.stop();
+    await each.cryptoScans.stop();
+    each.feeds.stop();
+    await each.feeds.idle();
+    each.webhooks.stop();
+    await each.webhooks.idle();
+    await each.netbox.idle();
+  };
+  const harness: TestApp = {
     ctx,
     app,
     dataDir,
     adminRecoveryCodes: [],
     adminTotpSecret: "",
+    async restart() {
+      await stop(harness.ctx);
+      harness.ctx = createContext(config, db, box, all);
+      harness.app = createApp(harness.ctx);
+      contexts.push(harness.ctx);
+      harness.ctx.discovery.resumeInterrupted();
+      harness.ctx.cryptoScans.resumeInterrupted();
+    },
     async close() {
-      await ctx.discovery.stop();
-      await ctx.cryptoScans.stop();
-      ctx.feeds.stop();
-      await ctx.feeds.idle();
-      ctx.webhooks.stop();
-      await ctx.webhooks.idle();
-      await ctx.netbox.idle();
+      for (const each of contexts) await stop(each);
       db.close();
       rmSync(dataDir, { recursive: true, force: true });
     },
   };
+  return harness;
 }
 
 /** Sign in and return a cookie-keeping agent. */

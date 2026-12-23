@@ -23,6 +23,11 @@ export type ScanRunRow = {
   /** NULL for a run from before change history, or one still running. */
   change_count: number | null;
   change_summary: string;
+  /** What the scan began from, and how far it has gone (#110): JSON, empty once it finishes. */
+  resume_state: string;
+  checkpoint: string;
+  /** How many times it resumed after NerdPoll restarted. */
+  resumes: number;
 };
 
 export type PublicScanRun = {
@@ -46,6 +51,8 @@ export type PublicScanRun = {
   changeSummary: string;
   error: string;
   createdAt: string;
+  /** How many times the scan resumed after NerdPoll restarted (#110). */
+  resumes: number;
 };
 
 export class ScanRunStore {
@@ -94,6 +101,7 @@ export class ScanRunStore {
       changeSummary: row.change_summary,
       error: row.error,
       createdAt: row.created_at,
+      resumes: row.resumes,
     };
   }
 
@@ -110,7 +118,8 @@ export class ScanRunStore {
   }
 
   start(id: number, hostsTotal: number): void {
-    this.db.run("UPDATE scan_runs SET status = 'running', started_at = ?, hosts_total = ? WHERE id = ?", [nowIso(), hostsTotal, id]);
+    // A scan that starts again from the first address after a restart (#110) keeps when it first started.
+    this.db.run("UPDATE scan_runs SET status = 'running', started_at = COALESCE(started_at, ?), hosts_total = ? WHERE id = ?", [nowIso(), hostsTotal, id]);
   }
 
   progress(id: number, fields: { hostsTotal?: number; hostsDone: number; devicesFound: number; devicesNew: number }): void {
@@ -130,15 +139,33 @@ export class ScanRunStore {
   }
 
   finish(id: number, status: Exclude<ScanStatus, "queued" | "running">, error = ""): void {
-    this.db.run("UPDATE scan_runs SET status = ?, finished_at = ?, error = ? WHERE id = ?", [status, nowIso(), error.slice(0, 1000), id]);
+    this.db.run("UPDATE scan_runs SET status = ?, finished_at = ?, error = ?, resume_state = '', checkpoint = '' WHERE id = ?", [
+      status,
+      nowIso(),
+      error.slice(0, 1000),
+      id,
+    ]);
   }
 
-  /** On start: a run left queued or running by a stopped process is marked failed. */
-  failInterrupted(): number {
-    return this.db.run(
-      "UPDATE scan_runs SET status = 'failed', finished_at = ?, error = 'NerdPoll stopped while this scan was running.' WHERE status IN ('queued', 'running')",
-      [nowIso()],
-    ).changes;
+  /** What a scan began from (#110): stored once, when it starts. */
+  saveResumeState(id: number, state: string): void {
+    this.db.run("UPDATE scan_runs SET resume_state = ? WHERE id = ?", [state, id]);
+  }
+
+  /** How far a running scan has gone (#110). */
+  saveCheckpoint(id: number, checkpoint: string): void {
+    this.db.run("UPDATE scan_runs SET checkpoint = ? WHERE id = ? AND status = 'running'", [checkpoint, id]);
+  }
+
+  /** On start: the runs a stopped process left queued or running, oldest first, to run or resume (#110). */
+  interrupted(): ScanRunRow[] {
+    return this.db.all<ScanRunRow>("SELECT * FROM scan_runs WHERE status IN ('queued', 'running') ORDER BY id");
+  }
+
+  /** Count a resume; returns how many there have been. */
+  markResumed(id: number): number {
+    this.db.run("UPDATE scan_runs SET resumes = resumes + 1 WHERE id = ?", [id]);
+    return this.byId(id)?.resumes ?? 0;
   }
 
   /** Keep the newest `keep` runs per network. */

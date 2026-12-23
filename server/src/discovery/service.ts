@@ -18,6 +18,7 @@ import type { FinishedScan } from "../metrics/metrics.js";
 import type { MibService } from "../mibs/store.js";
 import { identify } from "../mibs/vendors.js";
 import type { NetworkRow, NetworkStore } from "../networks/store.js";
+import { CHECKPOINT_INTERVAL_MS, fingerprint, LowWater, readStored, stateFromJson, stateToJson, type DiscoveryCheckpoint, type DiscoveryResumeState } from "../scans/resume.js";
 import type { ScanRunRow, ScanRunStore } from "../scans/store.js";
 import type { SettingsStore } from "../settings/store.js";
 import { eventsFromChanges, type WebhookBatch } from "../webhooks/events.js";
@@ -70,9 +71,11 @@ export type DiscoveryDeps = {
 /**
  * A scan in progress. `hostKeys` and `unread` collect what webhooks report
  * (#42): addresses whose SSH host key changed, and cloud scopes (regions,
- * subscriptions, projects) that could not be read.
+ * subscriptions, projects) that could not be read. `cancelled` stops it;
+ * `byUser` says a user cancelled it, `stopping` that NerdPoll is stopping, so
+ * it halts at a checkpoint and resumes when NerdPoll starts again (#110).
  */
-type ActiveScan = { runId: number; cancelled: boolean; promise: Promise<void>; hostKeys: string[]; unread: string[] };
+type ActiveScan = { runId: number; cancelled: boolean; byUser: boolean; stopping: boolean; promise: Promise<void>; hostKeys: string[]; unread: string[] };
 
 type PollResult = {
   snapshot: DeviceSnapshot;
@@ -119,6 +122,7 @@ export class DiscoveryService {
     const active = [...this.#active.values()].find((scan) => scan.runId === runId);
     if (active) {
       active.cancelled = true;
+      active.byUser = true;
       return true;
     }
     const index = this.#queue.indexOf(runId);
@@ -140,11 +144,28 @@ export class DiscoveryService {
     }
   }
 
+  /**
+   * Stop for shutdown (#110): a queued scan stays queued, and a running one
+   * halts at a checkpoint; both go on when NerdPoll starts again.
+   */
   async stop(): Promise<void> {
     this.#stopped = true;
-    for (const runId of this.#queue.splice(0)) this.deps.scans.finish(runId, "cancelled", "NerdPoll is shutting down.");
-    for (const scan of this.#active.values()) scan.cancelled = true;
+    this.#queue.splice(0);
+    for (const scan of this.#active.values()) {
+      scan.stopping = true;
+      scan.cancelled = true;
+    }
     await Promise.all([...this.#active.values()].map((scan) => scan.promise));
+  }
+
+  /** On start: run the scans a stopped NerdPoll left queued, and resume the ones it left running (#110). Returns how many. */
+  resumeInterrupted(): number {
+    const runs = this.deps.scans.interrupted();
+    for (const run of runs) {
+      if (!this.#queue.includes(run.id) && !this.#active.has(run.id)) this.#queue.push(run.id);
+    }
+    this.pump();
+    return runs.length;
   }
 
   private pump(): void {
@@ -152,14 +173,15 @@ export class DiscoveryService {
     const limit = this.deps.settings.get().maxConcurrentScans;
     while (this.#active.size < limit && this.#queue.length > 0) {
       const runId = this.#queue.shift()!;
-      const scan: ActiveScan = { runId, cancelled: false, promise: Promise.resolve(), hostKeys: [], unread: [] };
+      const scan: ActiveScan = { runId, cancelled: false, byUser: false, stopping: false, promise: Promise.resolve(), hostKeys: [], unread: [] };
       this.#active.set(runId, scan);
       scan.promise = this.execute(scan)
         .catch((error) => logger.error("Scan crashed", { runId, error: errorSummary(error) }))
         .finally(() => {
           this.#active.delete(runId);
           const finished = this.deps.scans.byId(runId);
-          if (finished) {
+          // A scan halted for shutdown is still running: it resumes on the next start (#110).
+          if (finished && finished.status !== "queued" && finished.status !== "running") {
             this.deps.scans.prune(finished.network_id, this.deps.settings.get().scanHistoryPerNetwork);
             void Promise.resolve(this.deps.onScanFinished?.(finished)).catch((error) =>
               logger.warn("After-scan hook failed", { runId, error: errorSummary(error) }),
@@ -187,16 +209,40 @@ export class DiscoveryService {
     const pendingLog: string[] = [];
     const log = (line: string) => pendingLog.push(line);
     const flush = () => this.deps.scans.appendLog(run.id, pendingLog.splice(0));
-    // Change history: the network as it was before this scan, compared with it afterwards.
-    const since = nowIso();
-    const before = this.deps.devices.networkState(network.id);
+    // A run still marked running was halted when NerdPoll stopped: it resumes (#110).
+    const resuming = run.status === "running";
+    const stored = resuming ? readStored<DiscoveryResumeState>(run.resume_state, 1) : null;
+    // Change history: the network as it was before this scan, compared with it afterwards. A resumed scan
+    // compares with the network as it was when the scan first began.
+    let since = nowIso();
+    let before: NetworkState;
+    if (stored) {
+      since = stored.since;
+      before = stateFromJson(stored.before);
+    } else {
+      before = this.deps.devices.networkState(network.id);
+      const state: DiscoveryResumeState = { v: 1, since, before: stateToJson(before) };
+      this.deps.scans.saveResumeState(run.id, JSON.stringify(state));
+    }
+    if (resuming) {
+      const times = this.deps.scans.markResumed(run.id);
+      log(`NerdPoll stopped while this scan ran, and started again: the scan resumes${times > 1 ? ` (resume ${times})` : ""}.`);
+    }
     let changes: ChangeEvent[] = [];
     let failure = "";
     try {
-      if (network.kind === "devices") await this.scanNetwork(scan, run, network, log, flush);
-      else if (network.kind === "azure") await this.scanAzure(scan, run, network, log, flush);
-      else if (network.kind === "gcp") await this.scanGcp(scan, run, network, log, flush);
-      else await this.scanAws(scan, run, network, log, flush);
+      if (network.kind === "devices") await this.scanNetwork(scan, run, network, log, flush, resuming);
+      else {
+        if (resuming) log("A cloud scan reads the account again from the start.");
+        if (network.kind === "azure") await this.scanAzure(scan, run, network, log, flush);
+        else if (network.kind === "gcp") await this.scanGcp(scan, run, network, log, flush);
+        else await this.scanAws(scan, run, network, log, flush);
+      }
+      if (scan.stopping && !scan.byUser) {
+        log("NerdPoll is stopping: this scan stops here, and resumes where it left off when NerdPoll starts again.");
+        flush();
+        return;
+      }
       // Where this network meets another: cloud links and BGP sessions that end on a polled device.
       if (!scan.cancelled) for (const line of this.deps.devices.hybridLog(network.id)) log(line);
       changes = this.recordChanges(network.id, run.id, before, since, log, !scan.cancelled);
@@ -292,7 +338,7 @@ export class DiscoveryService {
     return found;
   }
 
-  private async scanNetwork(scan: ActiveScan, run: ScanRunRow, network: NetworkRow, log: (line: string) => void, flush: () => void): Promise<void> {
+  private async scanNetwork(scan: ActiveScan, run: ScanRunRow, network: NetworkRow, log: (line: string) => void, flush: () => void, resuming = false): Promise<void> {
     const parsed = parseTargets(network.targets);
     if (parsed.errors.length > 0) throw new Error(parsed.errors.join(" "));
     const exclusions = AddressSet.fromText(network.exclusions);
@@ -309,7 +355,7 @@ export class DiscoveryService {
     const reads = { arp: crawl || collectEndpoints, fdb: collectEndpoints };
     const settings = this.deps.settings.get();
     // Each device's ARP table is merged as it is read (#108), not kept whole until the end.
-    const arpAddresses = new ArpAddresses();
+    let arpAddresses = new ArpAddresses();
     const endpointDevices = new Set<number>();
 
     const queue: { host: string; depth: number }[] = [...expandTargets(parsed.specs, exclusions)].map((host) => ({ host, depth: 0 }));
@@ -329,12 +375,76 @@ export class DiscoveryService {
     let devicesNew = 0;
     let lastProgress = 0;
 
-    this.deps.scans.start(run.id, queue.length);
-    const methods = [
-      ...(snmpCredentials.length > 0 ? [count(snmpCredentials.length, "SNMP credential")] : []),
-      ...(sshDiscovery ? [`SSH discovery (${count(sshCredentials.length, "SSH credential")})`] : []),
-    ];
-    log(`Scanning ${count(queue.length, "address", "addresses")} with ${methods.join(" and ")}.`);
+    // Resume (#110): the queue as the targets give it, then the neighbors the crawl had added; the items
+    // before the checkpoint's mark are done. A checkpoint is used only for the same targets and crawl.
+    const initial = queue.length;
+    const targetsPrint = fingerprint([network.targets, network.exclusions, network.crawl_scope, network.crawl_neighbors, network.crawl_depth, initial]);
+    const saved = resuming ? readStored<DiscoveryCheckpoint>(run.checkpoint, 1) : null;
+    const fits = saved !== null && saved.fingerprint === targetsPrint && saved.initial === initial && saved.done <= initial + saved.crawled.length;
+    let water = new LowWater(0);
+    if (fits) {
+      for (const item of saved.crawled) {
+        if (queued.has(item.host)) continue;
+        queued.add(item.host);
+        queue.push(item);
+      }
+      for (const id of saved.answered) answered.add(id);
+      for (const [ip, answer] of saved.tcp) tcpAnswers.set(ip, answer);
+      for (const id of saved.endpointDevices) endpointDevices.add(id);
+      arpAddresses = ArpAddresses.from(saved.arp);
+      scan.hostKeys.push(...saved.hostKeys);
+      devicesFound = saved.devicesFound;
+      devicesNew = saved.devicesNew;
+      hostsDone = saved.done;
+      water = new LowWater(saved.done);
+      // What was probed before the restart, for marking silent devices at the end.
+      for (const item of queue.slice(0, saved.done)) {
+        if (isIP(item.host)) probed.add(canonicalIp(item.host));
+        else for (const address of await resolve(item.host)) if (!exclusions.has(address)) probed.add(address);
+      }
+      const next = queue[saved.done];
+      log(
+        `${count(saved.done, "address", "addresses")} of ${queue.length.toLocaleString("en-US")} ${saved.done === 1 ? "was" : "were"} done before the restart, ` +
+          `with ${count(devicesFound, "device")} found; ${next ? `carrying on from ${next.host}` : "every address is done"}.`,
+      );
+      this.deps.scans.progress(run.id, { hostsTotal: queued.size, hostsDone, devicesFound, devicesNew });
+    } else {
+      if (resuming) {
+        log(
+          saved
+            ? "The network's targets, exclusions, or crawl settings changed while NerdPoll was stopped, so the scan starts again from the first address."
+            : "The scan had saved no checkpoint yet, so it starts again from the first address.",
+        );
+      }
+      this.deps.scans.start(run.id, queue.length);
+      const methods = [
+        ...(snmpCredentials.length > 0 ? [count(snmpCredentials.length, "SNMP credential")] : []),
+        ...(sshDiscovery ? [`SSH discovery (${count(sshCredentials.length, "SSH credential")})`] : []),
+      ];
+      log(`Scanning ${count(queue.length, "address", "addresses")} with ${methods.join(" and ")}.`);
+    }
+
+    let lastCheckpoint = Date.now();
+    const checkpoint = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastCheckpoint < CHECKPOINT_INTERVAL_MS) return;
+      lastCheckpoint = now;
+      const data: DiscoveryCheckpoint = {
+        v: 1,
+        fingerprint: targetsPrint,
+        done: water.done,
+        initial,
+        crawled: queue.slice(initial),
+        answered: [...answered],
+        tcp: [...tcpAnswers],
+        devicesFound,
+        devicesNew,
+        endpointDevices: [...endpointDevices],
+        arp: arpAddresses.entries(),
+        hostKeys: [...new Set(scan.hostKeys)],
+      };
+      this.deps.scans.saveCheckpoint(run.id, JSON.stringify(data));
+    };
 
     const progress = (force = false) => {
       const now = Date.now();
@@ -342,6 +452,7 @@ export class DiscoveryService {
       lastProgress = now;
       this.deps.scans.progress(run.id, { hostsTotal: queued.size, hostsDone, devicesFound, devicesNew });
       flush();
+      checkpoint();
     };
 
     const options = { port: network.snmp_port, timeoutMs: network.snmp_timeout_ms, retries: network.snmp_retries };
@@ -505,10 +616,11 @@ export class DiscoveryService {
     };
 
     const workers = Math.max(1, Math.min(network.concurrency, 256));
-    let cursor = 0;
+    let cursor = water.done;
     const worker = async () => {
       while (!scan.cancelled && !this.#stopped) {
-        const item = queue[cursor];
+        const index = cursor;
+        const item = queue[index];
         if (!item) return;
         cursor += 1;
         try {
@@ -516,6 +628,8 @@ export class DiscoveryService {
         } catch (error) {
           log(`${item.host}: ${errorSummary(error)}`);
         }
+        // An address cut short by a stop is not done: a resumed scan probes it again.
+        if (!scan.cancelled) water.finish(index);
         hostsDone += 1;
         progress();
       }
@@ -524,6 +638,12 @@ export class DiscoveryService {
     // some have exited. Loop until a pass adds nothing.
     while (cursor < queue.length && !scan.cancelled && !this.#stopped) {
       await Promise.all(Array.from({ length: Math.min(workers, queue.length - cursor) }, worker));
+    }
+    if (scan.stopping && !scan.byUser) {
+      hostsDone = water.done;
+      progress(true);
+      checkpoint(true);
+      return;
     }
 
     // Endpoint collection turned off while the scan ran: delete what it stored.

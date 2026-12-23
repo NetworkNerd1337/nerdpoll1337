@@ -73,10 +73,11 @@ async function main(): Promise<void> {
   const stopPresence = startPresence(db);
   const ctx = createContext(config, db, box);
 
-  const interrupted = ctx.scans.failInterrupted();
-  if (interrupted > 0) logger.warn("Marked scans interrupted by the last shutdown as failed", { count: interrupted });
-  const cryptoInterrupted = ctx.crypto.failInterrupted();
-  if (cryptoInterrupted > 0) logger.warn("Marked crypto scans interrupted by the last shutdown as failed", { count: cryptoInterrupted });
+  // Scans the last process left queued or running go on where they left off (#110).
+  const interrupted = ctx.discovery.resumeInterrupted();
+  if (interrupted > 0) logger.info("Resuming scans left by the last shutdown", { count: interrupted });
+  const cryptoInterrupted = ctx.cryptoScans.resumeInterrupted();
+  if (cryptoInterrupted > 0) logger.info("Resuming crypto scans left by the last shutdown", { count: cryptoInterrupted });
   await ctx.users.ensureBuiltinAdmin(config.dataDir, config.initialAdminPassword);
   await resetAdminIfRequested(ctx, process.env.NERDPOLL_RESET_ADMIN);
 

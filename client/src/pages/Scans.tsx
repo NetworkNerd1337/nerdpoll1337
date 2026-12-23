@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ChangeTable } from "../components/ChangeTable";
 import { LogView } from "../components/LogView";
-import { Banner, ExportLink, ConfirmButton, Empty, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
+import { Banner, ExportLink, ConfirmButton, Empty, PageHead, Pager, ResumedTag, StatusPill, When, useBusy } from "../components/ui";
 import { errorText, get, post, query } from "../lib/api";
 import { useSession } from "../lib/session";
 import { useKeepPage, usePageState } from "../lib/paging";
@@ -119,7 +119,10 @@ export function ScansPage() {
                       <div className="muted small">Run {run.id}</div>
                     </td>
                     <td>
-                      <StatusPill status={run.status} />
+                      <div className="status-cell">
+                        <StatusPill status={run.status} />
+                        <ResumedTag resumes={run.resumes} />
+                      </div>
                     </td>
                     <td>{run.status === "queued" ? <span className="muted small">Waiting</span> : <Progress run={run} />}</td>
                     <td>
@@ -188,6 +191,7 @@ export function ScanDetailPage() {
     <>
       <PageHead title={`Scan of ${run.networkName}`} lead={`Run ${run.id} · ${run.trigger === "schedule" ? "scheduled" : `started by ${run.requestedBy}`}`}>
         <StatusPill status={run.status} />
+        <ResumedTag resumes={run.resumes} />
         {canControl && active ? (
           <ConfirmButton label="Cancel scan" cancelLabel="Keep scanning" className="btn btn-danger" question={`Cancel this scan of ${run.networkName}? Devices it already found are kept.`} onConfirm={cancel} />
         ) : null}

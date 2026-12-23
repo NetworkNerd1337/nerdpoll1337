@@ -49,6 +49,10 @@ export type CryptoScanRow = {
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
+  /** How far it has gone (#110): JSON, empty once it finishes. */
+  checkpoint: string;
+  /** How many times it resumed after NerdPoll restarted. */
+  resumes: number;
 };
 
 export type PublicCryptoScan = {
@@ -82,6 +86,8 @@ export type PublicCryptoScan = {
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
+  /** How many times it resumed after NerdPoll restarted (#110). */
+  resumes: number;
 };
 
 type EndpointRow = {
@@ -453,6 +459,7 @@ export class CryptoStore {
       createdAt: row.created_at,
       startedAt: row.started_at,
       finishedAt: row.finished_at,
+      resumes: row.resumes ?? 0,
     };
   }
 
@@ -469,7 +476,8 @@ export class CryptoStore {
   }
 
   startScan(id: number, hostsTotal: number, portsPerHost: number, udpPorts = 0): void {
-    this.db.run("UPDATE crypto_scans SET status = 'running', started_at = ?, hosts_total = ?, ports_per_host = ?, udp_ports = ? WHERE id = ?", [
+    // A scan that starts again from the first address after a restart (#110) keeps when it first started.
+    this.db.run("UPDATE crypto_scans SET status = 'running', started_at = COALESCE(started_at, ?), hosts_total = ?, ports_per_host = ?, udp_ports = ? WHERE id = ?", [
       nowIso(),
       hostsTotal,
       portsPerHost,
@@ -549,15 +557,28 @@ export class CryptoStore {
   }
 
   finishScan(id: number, status: Exclude<CryptoScanStatus, "queued" | "running">, error = ""): void {
-    this.db.run("UPDATE crypto_scans SET status = ?, finished_at = ?, error = ? WHERE id = ?", [status, nowIso(), error.slice(0, 1000), id]);
+    this.db.run("UPDATE crypto_scans SET status = ?, finished_at = ?, error = ?, checkpoint = '' WHERE id = ?", [status, nowIso(), error.slice(0, 1000), id]);
   }
 
-  /** On start: a crypto scan left queued or running by a stopped process is marked failed. */
-  failInterrupted(): number {
-    return this.db.run(
-      "UPDATE crypto_scans SET status = 'failed', finished_at = ?, error = 'NerdPoll stopped while this scan was running.' WHERE status IN ('queued', 'running')",
-      [nowIso()],
-    ).changes;
+  /** How far a running crypto scan has gone (#110). */
+  saveCheckpoint(id: number, checkpoint: string): void {
+    this.db.run("UPDATE crypto_scans SET checkpoint = ? WHERE id = ? AND status = 'running'", [checkpoint, id]);
+  }
+
+  /** On start: the crypto scans a stopped process left queued or running, oldest first, to run or resume (#110). */
+  interruptedScans(): CryptoScanRow[] {
+    return this.db.all<CryptoScanRow>("SELECT * FROM crypto_scans WHERE status IN ('queued', 'running') ORDER BY id");
+  }
+
+  /** Count a resume; returns how many there have been. */
+  markResumed(id: number): number {
+    this.db.run("UPDATE crypto_scans SET resumes = resumes + 1 WHERE id = ?", [id]);
+    return this.scan(id)?.resumes ?? 0;
+  }
+
+  /** Forget what a scan listed as changed, when it starts again from the first address (#110). */
+  clearChanges(scanId: number): void {
+    this.db.run("DELETE FROM crypto_scan_changes WHERE scan_id = ?", [scanId]);
   }
 
   /** Keep the newest `keep` crypto scans per network. */

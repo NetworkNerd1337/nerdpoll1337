@@ -135,6 +135,8 @@ export type ScanRun = {
   changeSummary: string;
   error: string;
   createdAt: string;
+  /** How many times the scan resumed after NerdPoll restarted (#110). */
+  resumes: number;
 };
 
 export type Device = {
@@ -556,6 +558,8 @@ export type CryptoScan = {
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
+  /** How many times it resumed after NerdPoll restarted (#110). */
+  resumes: number;
 };
 
 /** An endpoint that sends a certificate (#101): `position` 0 is its own certificate, 1 the CA that signed it. */
