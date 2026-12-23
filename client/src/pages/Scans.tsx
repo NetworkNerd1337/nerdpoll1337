@@ -2,11 +2,12 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ChangeTable } from "../components/ChangeTable";
 import { LogView } from "../components/LogView";
+import { OpenInNerdGram } from "../components/NerdGramLinks";
 import { Banner, ExportLink, ConfirmButton, Empty, PageHead, Pager, ResumedTag, StatusPill, When, useBusy } from "../components/ui";
 import { errorText, get, post, query } from "../lib/api";
 import { useSession } from "../lib/session";
 import { useKeepPage, usePageState } from "../lib/paging";
-import type { ChangeList, Network, ScanRun, Settings } from "../lib/types";
+import type { ChangeList, Network, ScanBaseline, ScanRun, Settings } from "../lib/types";
 import { timeLeft } from "../lib/format";
 import { useLoad } from "../lib/useLoad";
 
@@ -60,6 +61,90 @@ function RunChanges({ run }: { run: ScanRun }) {
           The first {data.items.length} of {data.total}. <Link to={`/changes${query({ runId: run.id, range: "all" })}`}>See them all</Link>.
         </p>
       ) : null}
+    </section>
+  );
+}
+
+const DIFF_PARTS: { key: keyof NonNullable<ScanBaseline["diff"]>["counts"]; one: string; many: string; tone: string }[] = [
+  { key: "nodesAdded", one: "node added", many: "nodes added", tone: "added" },
+  { key: "nodesRemoved", one: "node removed", many: "nodes removed", tone: "removed" },
+  { key: "nodesChanged", one: "node changed", many: "nodes changed", tone: "changed" },
+  { key: "edgesAdded", one: "link added", many: "links added", tone: "added" },
+  { key: "edgesRemoved", one: "link removed", many: "links removed", tone: "removed" },
+  { key: "edgesChanged", one: "link changed", many: "links changed", tone: "changed" },
+];
+
+/**
+ * In NerdGram (#126): the baselines the syncs after this scan named in NerdGram's
+ * history, each with NerdGram's comparison to the one before. Admins only, as every
+ * NerdGram view. A sync runs just after the scan, so it looks again for a minute.
+ */
+function InNerdGram({ run }: { run: ScanRun }) {
+  const finished = run.status === "completed";
+  const recent = run.finishedAt !== null && Date.now() - Date.parse(run.finishedAt) < 60_000;
+  const { data, error } = useLoad(
+    () => (finished ? get<{ items: ScanBaseline[] }>(`/scans/${run.id}/nerdgram`) : Promise.resolve(undefined)),
+    [run.id, finished],
+    finished && recent ? 4000 : undefined,
+  );
+  if (!finished || (!error && (!data || data.items.length === 0))) return null;
+  return (
+    <section className="card in-nerdgram">
+      <div className="card-head">
+        <h2>In NerdGram</h2>
+        <span className="muted small">Baselines named in NerdGram's history after this scan</span>
+      </div>
+      <Banner>{error}</Banner>
+      <ul className="baseline-list">
+        {(data?.items ?? []).map((item) => {
+          const parts = item.diff ? DIFF_PARTS.filter((part) => item.diff!.counts[part.key] > 0) : [];
+          return (
+            <li key={`${item.consumerId}:${item.path}`} className="baseline-item" data-connection={item.consumerName}>
+              <div className="baseline-head">
+                <div>
+                  <strong>{item.networkName}</strong>
+                  {item.combined ? <span className="pill pill-accent">Combined</span> : null}
+                  <span className="muted small"> · {item.consumerName}</span>
+                  <div className="mono small">{item.path}</div>
+                </div>
+                <OpenInNerdGram url={item.url} name={item.networkName} />
+              </div>
+              <p className="small baseline-names">
+                Baseline <span className="baseline-name">{item.baseline.name}</span>
+                {item.previous ? (
+                  <>
+                    {" "}
+                    compared with <span className="baseline-name">{item.previous.name}</span>
+                  </>
+                ) : (
+                  " · the first NerdPoll named for this diagram"
+                )}
+              </p>
+              {item.error ? <p className="small muted">{item.error}</p> : null}
+              {item.diff ? (
+                parts.length === 0 ? (
+                  <p className="small muted">No nodes or links differ; only text or layout changed.</p>
+                ) : (
+                  <div className="diff-counts" aria-label={`What changed in ${item.networkName}`}>
+                    {parts.map((part) => (
+                      <span key={part.key} className={`diff-count diff-${part.tone}`}>
+                        <strong>{item.diff!.counts[part.key]}</strong> {item.diff!.counts[part.key] === 1 ? part.one : part.many}
+                      </span>
+                    ))}
+                  </div>
+                )
+              ) : null}
+              {item.diff && item.diff.summary.length > 0 ? (
+                <ul className="diff-summary small">
+                  {item.diff.summary.map((line, index) => (
+                    <li key={index}>{line}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }
@@ -232,6 +317,7 @@ export function ScanDetailPage() {
         </section>
       ) : null}
       <RunChanges run={run} />
+      {isAdmin ? <InNerdGram run={run} /> : null}
       <section className="card">
         <div className="card-head">
           <h2>Log</h2>

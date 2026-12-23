@@ -208,7 +208,8 @@ describe("verify-backup", () => {
   it("applies the migrations an older backup still needs, on its own copy", async () => {
     const { t, file } = await made();
     const older = variant(t, file, "older.db", (db) => {
-      // Undo migrations 31 (NerdGram diagram records), 30 (NerdGram networks and layout), 29 (scans resume after a restart), 28 (scan logs line by line), 27 (IKE and DTLS over UDP), 26 (crypto port tiers and schedules), 25 (certificate expiry warnings), 24 (STARTTLS), 23 (SSH in the crypto inventory), 22 (the crypto inventory), 21 (NetBox outputs), 20 (HTTP feeds), 19 (the combined diagram's columns), and 18 (the key check), as a backup made before them has it.
+      // Undo migrations 32 (NerdGram baselines), 31 (NerdGram diagram records), 30 (NerdGram networks and layout), 29 (scans resume after a restart), 28 (scan logs line by line), 27 (IKE and DTLS over UDP), 26 (crypto port tiers and schedules), 25 (certificate expiry warnings), 24 (STARTTLS), 23 (SSH in the crypto inventory), 22 (the crypto inventory), 21 (NetBox outputs), 20 (HTTP feeds), 19 (the combined diagram's columns), and 18 (the key check), as a backup made before them has it.
+      db.exec("DROP TABLE nerdgram_baselines; ALTER TABLE consumers DROP COLUMN baseline_keep");
       db.exec("DROP TABLE nerdgram_diagrams");
       for (const column of ["all_networks", "network_ids", "group_by", "direction", "include_down", "allow_http"]) db.exec(`ALTER TABLE consumers DROP COLUMN ${column}`);
       db.exec("ALTER TABLE scan_runs DROP COLUMN resume_state; ALTER TABLE scan_runs DROP COLUMN checkpoint; ALTER TABLE scan_runs DROP COLUMN resumes");
@@ -229,13 +230,13 @@ describe("verify-backup", () => {
       db.exec("DROP TRIGGER devices_id_high_water; DROP TABLE id_high_water; DROP TABLE aged_out_devices; DROP TABLE netbox_connections");
       db.exec("DROP TABLE feed_deliveries; DROP TABLE feeds");
       db.exec("ALTER TABLE consumers DROP COLUMN combined_name; ALTER TABLE consumers DROP COLUMN combined_network_ids");
-      db.exec(`DROP TABLE key_material; DROP TABLE server_presence; DELETE FROM schema_migrations WHERE id >= ${LATEST - 13}`);
+      db.exec(`DROP TABLE key_material; DROP TABLE server_presence; DELETE FROM schema_migrations WHERE id >= ${LATEST - 14}`);
     });
-    expect(LATEST).toBe(31);
+    expect(LATEST).toBe(32);
     const before = sha256(older);
     const result = await verify(t, older);
     expect(result.code, result.text()).toBe(0);
-    expect(result.lines[2]).toBe(`Schema: migration ${LATEST - 14}, from an older NerdPoll. The 14 newer migrations NerdPoll applies when it starts on it apply cleanly.`);
+    expect(result.lines[2]).toBe(`Schema: migration ${LATEST - 15}, from an older NerdPoll. The 15 newer migrations NerdPoll applies when it starts on it apply cleanly.`);
     // With no key check, every secret is tried.
     expect(result.lines[3]).toMatch(/^Secrets: \d+ stored secrets decrypt with the current key\.$/);
     expect(sha256(older)).toBe(before);

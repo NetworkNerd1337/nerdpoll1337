@@ -288,6 +288,8 @@ export type Consumer = {
   direction: "LR" | "TD";
   includeDown: boolean;
   allowHttp: boolean;
+  /** NerdGram baselines NerdPoll keeps per diagram, its own only; 0 names none (#126). */
+  baselineKeep: number;
   lastSyncAt: string | null;
   lastSyncStatus: string;
   lastSyncMessage: string;
@@ -297,7 +299,8 @@ export type Consumer = {
 
 /** One diagram a sync sent. The combined diagram has no network of its own: networkId is null and combined is true. */
 /** url opens the diagram in NerdGram, when NerdGram holds it (#118). */
-export type SyncResult = { networkId: number | null; networkName: string; path: string; ok: boolean; message: string; combined?: boolean; url?: string };
+/** baseline is the NerdGram baseline the send named, when it changed the diagram (#126). */
+export type SyncResult = { networkId: number | null; networkName: string; path: string; ok: boolean; message: string; combined?: boolean; url?: string; baseline?: { id: string; name: string } };
 
 /** A diagram a NerdGram connection sent, or tried to (#118). networkId is null for its combined diagram. */
 export type NerdGramDiagram = {
@@ -313,6 +316,28 @@ export type NerdGramDiagram = {
   message: string;
   sentAt: string | null;
   attemptedAt: string;
+  /** The last NerdGram baseline NerdPoll named for it (#126). */
+  baseline: { name: string; createdAt: string } | null;
+};
+
+/** NerdGram's comparison of two versions of a diagram (#126). */
+export type NerdGramDiff = {
+  counts: { nodesAdded: number; nodesRemoved: number; nodesChanged: number; edgesAdded: number; edgesRemoved: number; edgesChanged: number };
+  summary: string[];
+};
+
+/** A NerdGram baseline a sync after a scan named, with how it differs from the one before (#126). */
+export type ScanBaseline = {
+  consumerId: number;
+  consumerName: string;
+  networkName: string;
+  combined: boolean;
+  path: string;
+  url: string;
+  baseline: { name: string; createdAt: string };
+  previous: { name: string; createdAt: string } | null;
+  diff: NerdGramDiff | null;
+  error: string;
 };
 
 export type Settings = {

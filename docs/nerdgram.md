@@ -19,6 +19,7 @@ NerdPoll sends to [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337
 - [Combined diagrams](#combined-diagrams)
 - [Where diagrams go](#where-diagrams-go)
 - [What NerdPoll has sent](#what-nerdpoll-has-sent)
+- [Baselines in NerdGram's history](#baselines-in-nerdgrams-history)
 - [From one diagram to another](#from-one-diagram-to-another)
 - [NerdGram on another machine or in Docker](#nerdgram-on-another-machine-or-in-docker)
 - [When a sync fails](#when-a-sync-fails)
@@ -52,6 +53,7 @@ As an administrator, open **Settings & outputs**, then **Add NerdGram**.
 | **Group devices by** | **No grouping** (the default), or what NerdGram groups the view by: Layer 2 by **Site**, **Role**, or **Platform**; Layer 3 by **VRF**, **Site**, or **Role**. The layered view groups nothing. See [Layout](#layout). |
 | **Direction** | **Left to right** (the default) or **Top to bottom**. |
 | **Draw links that are down** | Off by default: NerdGram leaves out a link whose interface is down. On: it draws it. |
+| **Baselines to keep** | `30` to start, `0` to `100`. After a send that changes a diagram, NerdPoll names that version a baseline in NerdGram's history and keeps this many of its own per diagram; `0` names none. See [Baselines in NerdGram's history](#baselines-in-nerdgrams-history). |
 | **Networks to send** | **Every network, including ones added later** (the default), or **Only the networks I choose**, with at least one ticked. See [Which networks a connection sends](#which-networks-a-connection-sends). |
 | **Allow plain HTTP for this connection** | Off by default, and needed for an `http://` address. Over plain HTTP the read-write token and the whole network cross the network unencrypted, so tick it only for a NerdGram on this machine or a network you control. The row shows **Plain HTTP**. Connections saved with an `http://` address before this option existed have it on, so they keep working. |
 | **Enabled** | Off keeps the connection without sending anything, by hand or after scans. |
@@ -158,6 +160,19 @@ NerdPoll remembers each diagram a connection sends: where it is in NerdGram, whe
 - **Download JSON** on each saves exactly the network JSON a sync would send now (`HQ-campus.network.json`). Nothing is sent. Use it when a diagram looks wrong, to see what NerdGram was given, or to load it into NerdGram by hand.
 - **Networks** shows a **NerdGram** column to administrators: for each connection that sends the network, `Sent 5 min ago` with a link to the diagram, `Failed` (the reason on hover), `Nothing to send yet`, or `Not sent yet`. With more than one connection, each connection's name stands above its line.
 - Deleting a network deletes its record; its diagram stays in NerdGram. Deleting a connection deletes all of its records.
+- **Diagrams** also has a **Baseline** column: the last [baseline](#baselines-in-nerdgrams-history) NerdPoll named for each diagram, and when.
+
+## Baselines in NerdGram's history
+
+NerdGram keeps the earlier versions of each diagram in its history, and a version given a name is a **baseline**, which NerdGram keeps until the name is taken off. After a send that changed a diagram, NerdPoll names that version a baseline, so the network as each scan found it stays in NerdGram, and NerdGram can compare any two.
+
+- The name says where it came from: `NerdPoll scan 42 · 2026-05-04 09:30:12 UTC` after a scan, `NerdPoll sync · 2026-05-04 09:31:40 UTC` after **Sync now**. Its note says how many devices were sent.
+- A send that left NerdGram's diagram as it was names nothing, and its result says `Unchanged in NerdGram.`
+- **Baselines to keep** on the connection (30 to start, up to 100) is how many of its own baselines NerdPoll keeps per diagram. When a new one goes past it, NerdPoll takes the name off its oldest; NerdGram keeps that version as an ordinary revision until its own history limit drops it. **0** names none.
+- NerdPoll only ever touches the baselines it named. Name your own in NerdGram (`Before the core swap`); NerdPoll leaves them, and NerdGram compares them with NerdPoll's like any other.
+- NerdGram allows 100 baselines per diagram, yours and NerdPoll's together. At that limit the send still succeeds, and its result says that no baseline was named: remove some in NerdGram, or lower **Baselines to keep**.
+- A scan's page shows administrators **In NerdGram**: for each diagram the sync after the scan changed, the scan's baseline, the one before it, and NerdGram's comparison of the two: nodes and links added, removed, and changed, with NerdGram's summary lines (`1 node added: access1`), and **Open in NerdGram**. NerdGram does the comparison, so it shows what NerdGram drew, layout included. A scan whose sync changed nothing in NerdGram has no such card.
+- In NerdGram, **History** on the diagram lists the baselines, and its compare view shows the same comparison drawn on the diagram.
 
 ## From one diagram to another
 

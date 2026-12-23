@@ -289,6 +289,8 @@ The API gives the lines at `GET /api/scans/:id/log` and `GET /api/crypto/scans/:
 
 A finished scan's page also has **Changes (<n>)**: the summary and the first 50 changes the scan found, or `No changes since the last scan.` **Open on Changes** shows them all on the [Changes](#changes) page.
 
+When the NerdGram sync after a scan changed a diagram, administrators also get **In NerdGram**: the [baseline](nerdgram.md#baselines-in-nerdgrams-history) NerdPoll named for it in NerdGram's history, the one before, what NerdGram found added, removed, and changed between them, and **Open in NerdGram**.
+
 Administrators can always start and cancel scans. Viewers can when **Settings & outputs** allows it.
 
 ## Changes
@@ -347,6 +349,7 @@ See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-
 - After a sync, each network's result is listed with the path it was written to in NerdGram, and **Open in NerdGram** for each diagram NerdGram holds.
 - **Diagrams** lists what the connection has sent: each diagram's path, when it was last sent, its device count, the last result, **Open in NerdGram**, and **Download JSON** of what a sync would send now. See [What NerdPoll has sent](nerdgram.md#what-nerdpoll-has-sent).
 - A renamed network or folder moves its diagram in NerdGram at the next sync.
+- **Baselines to keep** (30 to start; 0 turns it off): after a send that changes a diagram, NerdPoll names that version a baseline in NerdGram's history, and keeps this many of its own per diagram. **Diagrams** shows each diagram's last one. See [Baselines in NerdGram's history](nerdgram.md#baselines-in-nerdgrams-history).
 - A connection can also send a **combined diagram** of networks you choose, drawn once with the links between them; the table shows its name and networks. See [Combined diagrams](nerdgram.md#combined-diagrams).
 - **Connecting to a NerdGram on another machine** explains NerdGram's host check.
 

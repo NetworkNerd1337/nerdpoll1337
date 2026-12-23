@@ -29,7 +29,7 @@ export function normalizeBaseUrl(raw: string): string {
   return url.toString().replace(/\/+$/, "");
 }
 
-async function call(baseUrl: string, token: string, method: "GET" | "POST", path: string, body?: unknown): Promise<unknown> {
+async function call(baseUrl: string, token: string, method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<unknown> {
   let response: Response;
   try {
     response = await fetch(`${baseUrl}${path}`, {
@@ -91,9 +91,15 @@ export const GROUP_BY_FOR_VIEW: Record<DiagramLayout["view"], readonly GroupBy[]
   layered: [""],
 };
 
-/** Create or refresh one generated diagram. A later call to the same path replaces the generated block. */
-export async function upsertNetworkDiagram(baseUrl: string, token: string, path: string, layout: DiagramLayout, document: unknown): Promise<unknown> {
-  return call(baseUrl, token, "POST", "/api/v1/generate/upsert", {
+/** What upsert answers that NerdPoll uses: the Mermaid text it wrote, when NerdGram sent it. */
+export type UpsertResult = { mermaid: string | null };
+
+/**
+ * Create or refresh one generated diagram. A later call to the same path replaces the generated block.
+ * NerdGram keeps the text it replaced as a revision when the bytes changed, but does not say which (#126).
+ */
+export async function upsertNetworkDiagram(baseUrl: string, token: string, path: string, layout: DiagramLayout, document: unknown): Promise<UpsertResult> {
+  const json = (await call(baseUrl, token, "POST", "/api/v1/generate/upsert", {
     path,
     format: "network",
     view: layout.view,
@@ -101,7 +107,50 @@ export async function upsertNetworkDiagram(baseUrl: string, token: string, path:
     direction: layout.direction,
     includeDown: layout.includeDown,
     text: JSON.stringify(document),
-  });
+  })) as { mermaid?: unknown } | undefined;
+  return { mermaid: typeof json?.mermaid === "string" ? json.mermaid : null };
+}
+
+/** A named revision in NerdGram's history of one diagram (#126). */
+export type NerdGramBaseline = { id: string; name: string; createdAt: string };
+
+/**
+ * Name the diagram as NerdGram holds it now: NerdGram copies the current file into a named revision.
+ * Names are unique per diagram: 409 baseline_exists, and 409 baseline_limit past NerdGram's cap.
+ */
+export async function nameBaseline(baseUrl: string, token: string, path: string, name: string, note: string): Promise<NerdGramBaseline> {
+  const json = (await call(baseUrl, token, "POST", "/api/v1/history/baseline", { path, name, ...(note ? { note } : {}) })) as Record<string, unknown> | undefined;
+  if (typeof json?.id !== "string") throw new NerdGramError("NerdGram did not return the baseline it named.", 502);
+  return { id: json.id, name: typeof json.name === "string" ? json.name : name, createdAt: typeof json.createdAt === "string" ? json.createdAt : "" };
+}
+
+/** Take the name off a baseline. NerdGram keeps the revision, as one of its unnamed ones. 404 when it is gone. */
+export async function removeBaseline(baseUrl: string, token: string, path: string, id: string): Promise<void> {
+  await call(baseUrl, token, "DELETE", "/api/v1/history/baseline", { path, id });
+}
+
+/** What changed in a diagram between two revisions, as NerdGram's history compares them. */
+export type DiagramDiff = {
+  counts: { nodesAdded: number; nodesRemoved: number; nodesChanged: number; edgesAdded: number; edgesRemoved: number; edgesChanged: number };
+  summary: string[];
+};
+
+/** Compare two revisions of a diagram: from and to are revision ids or baseline names, or "current". */
+export async function diagramDiff(baseUrl: string, token: string, path: string, from: string, to: string): Promise<DiagramDiff> {
+  const query = new URLSearchParams({ path, from, to });
+  const json = (await call(baseUrl, token, "GET", `/api/v1/history/diff?${query.toString()}`)) as { counts?: Record<string, unknown>; summary?: unknown } | undefined;
+  const count = (key: string) => (typeof json?.counts?.[key] === "number" ? (json.counts[key] as number) : 0);
+  return {
+    counts: {
+      nodesAdded: count("nodesAdded"),
+      nodesRemoved: count("nodesRemoved"),
+      nodesChanged: count("nodesChanged"),
+      edgesAdded: count("edgesAdded"),
+      edgesRemoved: count("edgesRemoved"),
+      edgesChanged: count("edgesChanged"),
+    },
+    summary: Array.isArray(json?.summary) ? json.summary.filter((line): line is string => typeof line === "string").slice(0, 50) : [],
+  };
 }
 
 /**

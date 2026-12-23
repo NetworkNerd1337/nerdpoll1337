@@ -32,6 +32,7 @@ import { fakeAwsFactory, labAwsAccount } from "./fakeAws.js";
 import { fakeAzureFactory, labAzureTenant } from "./fakeAzure.js";
 import { fakeGcpFactory, labGcpAccount } from "./fakeGcp.js";
 import { startCryptoLab } from "./cryptoLab.js";
+import { createFakeNerdgram } from "./fakeNerdgram.js";
 import { createFakeNetbox } from "./fakeNetbox.js";
 import { fakeSnmpFactory, syntheticDevice, type FakeAgent } from "./helpers.js";
 import { PLATFORM_DEVICES } from "./platformLab.js";
@@ -154,6 +155,28 @@ add("192.0.2.254", {
 add("192.0.2.250", {
   sysName: "ups1.example.com", sysObjectId: "1.3.6.1.4.1.318.1.3.27", sysDescr: "APC Web/SNMP Management Card (MB:v4.1.0 PF:v6.9.6 PN:apc_hw05_aos_696.bin)", model: "SMT3000RMI2U", serial: "LAB0000D002",
   interfaces: [{ ifIndex: 1, name: "eth0", ip: "192.0.2.250" }],
+});
+
+// Baseline site (#126): a router, and a switch that a browser test adds to the network's
+// targets, so the scan after it finds an access point and changes the network's NerdGram diagram.
+// No other test scans them.
+add("203.0.113.50", {
+  sysName: "bl-rtr1.example.com", sysObjectId: "1.3.6.1.4.1.2636.1.1.1.2.135", sysDescr: "Juniper Networks, Inc. srx345 internet router, kernel JUNOS 22.4R2-S2", model: "SRX345", serial: "LAB0000Q001",
+  interfaces: [{ ifIndex: 502, name: "ge-0/0/1", ip: "203.0.113.50" }],
+  lldp: [{ localPort: 502, remoteName: "bl-sw1.example.com", remotePort: "ge-0/0/47", remoteIp: "203.0.113.51" }],
+});
+add("203.0.113.51", {
+  sysName: "bl-sw1.example.com", sysObjectId: "1.3.6.1.4.1.2636.1.1.1.2.29", sysDescr: "Juniper Networks, Inc. ex4300-48p Ethernet Switch, kernel JUNOS 21.4R3-S5", model: "EX4300-48P", serial: "LAB0000Q002",
+  interfaces: [
+    { ifIndex: 547, name: "ge-0/0/47" },
+    { ifIndex: 548, name: "ge-0/0/46" },
+    { ifIndex: 600, name: "irb.0", ip: "203.0.113.51" },
+  ],
+  lldp: [
+    { localPort: 547, remoteName: "bl-rtr1.example.com", remotePort: "ge-0/0/1", remoteIp: "203.0.113.50" },
+    // An access point only bl-sw1 sees: it joins the diagram when bl-sw1 is scanned.
+    { localPort: 548, remoteName: "bl-ap1.example.com", remotePort: "eth0", remoteIp: "203.0.113.52" },
+  ],
 });
 
 // Branch: a router, a switch, and an access point that stops answering.
@@ -468,14 +491,13 @@ const stopScheduler = startScheduler(ctx);
 // its signature header, so a browser test can check the signature itself.
 // GET /lab/diagrams lists the diagrams it was sent, newest last, with their layout (#117), so a browser test can read what NerdGram got (#54);
 // files, the paths it holds now; and renamed, each POST /api/v1/diagrams/rename it took (#118), which answers as NerdGram does:
-// 404 not_found for a path it does not hold, 409 collision for one it does.
+// 404 not_found for a path it does not hold, 409 collision for one it does; and baselines, the names of each file's NerdGram baselines (#126).
 // Under /netbox/ it is also a fake NetBox 4.7 (#75, fakeNetbox.ts): its address is http://127.0.0.1:<port>/netbox.
 const nerdgramPort = Number(process.env.LAB_NERDGRAM_PORT ?? 8796);
 const received: { path: string; event: string; signed: boolean; body: unknown }[] = [];
 const feedReceived: { path: string; event: string; delivery: string; signature: string; gzip: boolean; text: string }[] = [];
-const diagrams: { path: string; view: string; groupBy?: string; direction?: string; includeDown?: boolean; text: string }[] = [];
-const files = new Set<string>();
-const renamed: { from: string; to: string; updateLinks: boolean }[] = [];
+// NerdGram's automation API is fakeNerdgram.ts, shared with the server tests: it keeps each diagram's text, revisions, and baselines (#126).
+const fakeNerdgram = createFakeNerdgram({ tokens: { [LAB_NERDGRAM_TOKEN]: "read-write", [LAB_NERDGRAM_READONLY_TOKEN]: "read" } });
 const netbox = createFakeNetbox({ tokens: { [LAB_NETBOX_TOKEN]: "write", [LAB_NETBOX_READONLY_TOKEN]: "read" } });
 const nerdgram = createServer((req, res) => {
   if ((req.url ?? "").startsWith("/netbox/")) {
@@ -489,7 +511,9 @@ const nerdgram = createServer((req, res) => {
     res.setHeader("Content-Type", "application/json");
     const url = req.url ?? "";
     if (req.method === "GET" && url === "/lab/diagrams") {
-      res.end(JSON.stringify({ items: diagrams, files: [...files].sort(), renamed }));
+      const { uploads, files, renamed, baselines } = fakeNerdgram.state;
+      const paths = [...files.keys()].sort();
+      res.end(JSON.stringify({ items: uploads, files: paths, renamed, baselines: Object.fromEntries(paths.map((path) => [path, baselines(path)])) }));
       return;
     }
     // Crypto scans (#92): app1 changes between two crypto scans, and a network's crypto scan schedule comes due now,
@@ -577,37 +601,9 @@ const nerdgram = createServer((req, res) => {
       else res.writeHead(500).end(JSON.stringify({ error: "The lab's endpoint fails on purpose." }));
       return;
     }
-    const auth = String(req.headers.authorization ?? "");
-    const scope = auth === `Bearer ${LAB_NERDGRAM_TOKEN}` ? "read-write" : auth === `Bearer ${LAB_NERDGRAM_READONLY_TOKEN}` ? "read" : null;
-    if (!scope) {
-      res.statusCode = 401;
-      res.end(JSON.stringify({ error: "Invalid token" }));
-    } else if (req.method === "GET" && req.url === "/api/v1/whoami") {
-      res.end(JSON.stringify({ name: scope === "read" ? "lab-readonly" : "lab", scope }));
-    } else if (req.method === "POST" && req.url === "/api/v1/generate/upsert" && scope === "read-write") {
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { path: string; view: string; groupBy?: string; direction?: string; includeDown?: boolean; text: string };
-      diagrams.push({ path: body.path, view: body.view, groupBy: body.groupBy, direction: body.direction, includeDown: body.includeDown, text: body.text });
-      if (diagrams.length > 500) diagrams.shift();
-      const created = !files.has(body.path);
-      files.add(body.path);
-      res.end(JSON.stringify({ path: body.path, created }));
-    } else if (req.method === "POST" && req.url === "/api/v1/diagrams/rename" && scope === "read-write") {
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { from: string; to: string; updateLinks?: boolean };
-      if (!files.has(body.from)) {
-        res.statusCode = 404;
-        res.end(JSON.stringify({ error: "Not found", code: "not_found" }));
-      } else if (files.has(body.to)) {
-        res.statusCode = 409;
-        res.end(JSON.stringify({ error: "Something already exists at that path.", code: "collision", path: body.to }));
-      } else {
-        files.delete(body.from);
-        files.add(body.to);
-        renamed.push({ from: body.from, to: body.to, updateLinks: body.updateLinks === true });
-        res.end(JSON.stringify({ path: body.to, updated: [], skippedLocked: [], dataFiles: [] }));
-      }
-    } else {
-      res.statusCode = scope === "read" ? 403 : 404;
-      res.end(JSON.stringify({ error: scope === "read" ? "This token cannot write." : "Not found" }));
+    if (!fakeNerdgram.handle(req, res, Buffer.concat(chunks))) {
+      res.statusCode = 404;
+      res.end(JSON.stringify({ error: "Not found" }));
     }
   });
 });
