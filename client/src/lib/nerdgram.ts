@@ -1,4 +1,4 @@
-import { TAG_FACTS, type Consumer, type ConsumerGroupBy, type DiagramLint, type Network, type TagFact } from "./types";
+import { TAG_FACTS, type CableCheck, type CableFindingKind, type Consumer, type ConsumerGroupBy, type DiagramLint, type Network, type TagFact } from "./types";
 
 export const VIEW_LABEL: Record<Consumer["view"], string> = { l2: "Layer 2 (links)", l3: "Layer 3 (subnets)", layered: "Layered (both)" };
 
@@ -54,6 +54,35 @@ export function lintSummary(lint: DiagramLint | null): string {
   if (lint.errors) parts.push(`${lint.errors} error${lint.errors === 1 ? "" : "s"}`);
   if (lint.warnings) parts.push(`${lint.warnings} warning${lint.warnings === 1 ? "" : "s"}`);
   return parts.join(" · ");
+}
+
+/** What each kind of cabling finding means, in the order NerdGram lists them (#129). */
+export const CABLE_KIND_LABEL: Record<CableFindingKind, { title: string; tone: "bad" | "warn" }> = {
+  different: { title: "Another device than the map records", tone: "bad" },
+  port: { title: "The right device, another port", tone: "bad" },
+  missing: { title: "No cable recorded", tone: "bad" },
+  "no-port": { title: "A cable recorded without its port", tone: "bad" },
+  incomplete: { title: "A cable that leads nowhere", tone: "bad" },
+  unnamed: { title: "A neighbor without a name", tone: "warn" },
+  unseen: { title: "Recorded, but no neighbor seen", tone: "warn" },
+};
+
+export const CABLE_KINDS = Object.keys(CABLE_KIND_LABEL) as CableFindingKind[];
+
+/** How a diagram's neighbors compared with its cable maps, summed over the maps, in a few words (#129). */
+export function cablingSummary(checks: Pick<CableCheck, "checkedAt" | "matched" | "differences" | "unseen">[]): string {
+  const done = checks.filter((check) => check.checkedAt !== null);
+  if (done.length === 0) return checks.length === 0 ? "Not checked" : "Not checked yet";
+  const sum = (key: "matched" | "differences" | "unseen") => done.reduce((total, check) => total + check[key], 0);
+  const parts = [`${sum("matched")} matched`];
+  parts.push(sum("differences") === 0 ? "no differences" : `${sum("differences")} difference${sum("differences") === 1 ? "" : "s"}`);
+  if (sum("unseen") > 0) parts.push(`${sum("unseen")} not seen`);
+  return parts.join(" · ");
+}
+
+/** The cable maps a connection names, one per line in the form, as the API takes them. */
+export function cableMapList(text: string): string[] {
+  return [...new Set(text.split("\n").map((line) => line.trim()).filter(Boolean))];
 }
 
 /** Which networks a connection sends, for its row. */

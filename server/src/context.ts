@@ -96,6 +96,25 @@ export function createContext(
       });
     }
   };
+  // A cabling check found differences the check before did not have (#129): one event each.
+  consumers.onCablingDiffers = (consumer, network, map, found) => {
+    webhooks.notify({
+      network,
+      run: null,
+      events: found.map((finding) => ({
+        event: "cabling.differs" as const,
+        text: `${consumer}: ${map}: ${finding.message}`,
+        device: {
+          id: finding.deviceId,
+          name: finding.device,
+          address: finding.deviceId === null ? "" : (devices.byId(finding.deviceId)?.management_ip ?? ""),
+        },
+        subject: finding.interface || finding.port,
+        before: finding.cable,
+        after: finding.neighbor ? `${finding.neighbor} ${finding.neighborPort}`.trim() : "",
+      })),
+    });
+  };
   feeds.onFinished = (feed, status) => metrics.feedFinished(feed.id, feed.created_at, status);
   feeds.onFailed = (feed, network, message) => {
     webhooks.notify({

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GROUPS_FOR_VIEW, TAG_FACT_LABEL, groupForView, layoutSummary, lintSummary, networksSummary, tagsSummary } from "../src/lib/nerdgram";
+import { CABLE_KINDS, GROUPS_FOR_VIEW, TAG_FACT_LABEL, cableMapList, cablingSummary, groupForView, layoutSummary, lintSummary, networksSummary, tagsSummary } from "../src/lib/nerdgram";
 import { TAG_FACTS, type Network } from "../src/lib/types";
 
 const net = (id: number, name: string) => ({ id, name }) as Network;
@@ -54,5 +54,24 @@ describe("NerdGram's checks of a diagram (#128)", () => {
     expect(lintSummary({ errors: 1, warnings: 0, messages: [] })).toBe("1 error");
     expect(lintSummary({ errors: 0, warnings: 2, messages: [] })).toBe("2 warnings");
     expect(lintSummary({ errors: 3, warnings: 1, messages: [] })).toBe("3 errors · 1 warning");
+  });
+});
+
+describe("cabling against NerdGram's cable maps (#129)", () => {
+  it("sums a diagram's checks in a few words", () => {
+    const check = (checkedAt: string | null, matched: number, differences: number, unseen: number) => ({ checkedAt, matched, differences, unseen });
+    expect(cablingSummary([])).toBe("Not checked");
+    expect(cablingSummary([check(null, 0, 0, 0)])).toBe("Not checked yet");
+    expect(cablingSummary([check("2026-01-01T00:00:00Z", 12, 0, 0)])).toBe("12 matched · no differences");
+    expect(cablingSummary([check("2026-01-01T00:00:00Z", 12, 2, 1), check("2026-01-01T00:00:00Z", 3, 1, 0), check(null, 9, 9, 9)])).toBe("15 matched · 3 differences · 1 not seen");
+  });
+
+  it("reads the connection's cable maps one per line, each once", () => {
+    expect(cableMapList(" Sites/HQ.cablemap.json\n\nSites/HQ.cablemap.json\nSites/Lab.cablemap.json \n")).toEqual(["Sites/HQ.cablemap.json", "Sites/Lab.cablemap.json"]);
+    expect(cableMapList("")).toEqual([]);
+  });
+
+  it("lists the kinds in NerdGram's order", () => {
+    expect(CABLE_KINDS).toEqual(["different", "port", "missing", "no-port", "incomplete", "unnamed", "unseen"]);
   });
 });

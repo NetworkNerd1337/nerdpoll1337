@@ -3399,3 +3399,170 @@ td.actions .open-nerdgram + .btn {
 .diagrams-table td.actions > *:last-child {
   margin-bottom: 0;
 }
+
+/* Cabling checked against NerdGram's cable maps (#129): a cell in the Diagrams table, a section of checks
+   below it, and a column on a device's interfaces. Theme colors only, so both themes keep their contrast. */
+.cabling-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.4rem;
+  min-width: 9rem;
+}
+
+.cabling-section {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 0.75rem;
+}
+
+.cabling-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.cabling-section-head h3 {
+  margin: 0 0 0.25rem;
+}
+
+.cabling-section-head p {
+  margin: 0;
+  max-width: 46rem;
+}
+
+.cabling-checks {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.cabling-check {
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  display: grid;
+  gap: 0.6rem;
+}
+
+.cabling-check-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem 1rem;
+}
+
+.cabling-check-head h4 {
+  margin: 0 0 0.15rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.cabling-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.cabling-count {
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  background: var(--bg-muted);
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.cabling-count strong {
+  color: var(--ink);
+}
+
+.cabling-count.bad {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.cabling-count.warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.cabling-count.bad strong,
+.cabling-count.warn strong {
+  color: inherit;
+}
+
+.cabling-notes {
+  margin: 0;
+  padding: 0.5rem 0.75rem 0.5rem 1.5rem;
+  border-radius: 8px;
+  background: var(--bg-muted);
+  color: var(--ink-soft);
+  display: grid;
+  gap: 0.2rem;
+}
+
+.cabling-clean {
+  margin: 0;
+  color: var(--ok);
+}
+
+.cabling-table th,
+.cabling-table td {
+  vertical-align: top;
+}
+
+.cabling-table tr.cabling-kind th {
+  padding-top: 0.75rem;
+  background: var(--bg-muted);
+  color: var(--ink);
+  font-weight: 600;
+  text-align: left;
+}
+
+.cabling-table tr.cabling-kind .pill {
+  margin-right: 0.35rem;
+}
+
+.cabling-table tr.cabling-finding td:first-child {
+  border-left: 3px solid var(--danger);
+}
+
+.cabling-table tr.cabling-warn td:first-child {
+  border-left-color: var(--warn);
+}
+
+.cabling-message {
+  min-width: 16rem;
+  max-width: 30rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.cabling-settings textarea {
+  width: 100%;
+  min-height: 4.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+
+.cabling-note {
+  margin: 0 0 0.6rem;
+}
+
+.port-cabling {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.cabling-cable {
+  white-space: nowrap;
+}

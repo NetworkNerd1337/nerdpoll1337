@@ -292,6 +292,10 @@ export type Consumer = {
   baselineKeep: number;
   /** The facts NerdPoll sets as nerdpoll: tags on each device of a diagram after a sync; none: no tags (#127). */
   tagFacts: TagFact[];
+  /** Check cabling against NerdGram's cable maps after each sync (#129). */
+  cableCheck: boolean;
+  /** Cable maps for a diagram that links none. */
+  cableMaps: string[];
   lastSyncAt: string | null;
   lastSyncStatus: string;
   lastSyncMessage: string;
@@ -306,7 +310,53 @@ export const TAG_FACTS: TagFact[] = ["role", "vendor", "stale", "crypto", "chang
 /** One diagram a sync sent. The combined diagram has no network of its own: networkId is null and combined is true. */
 /** url opens the diagram in NerdGram, when NerdGram holds it (#118). */
 /** baseline is the NerdGram baseline the send named, when it changed the diagram (#126). */
-export type SyncResult = { networkId: number | null; networkName: string; path: string; ok: boolean; message: string; combined?: boolean; url?: string; baseline?: { id: string; name: string }; tags?: { devices: number; added: number; removed: number }; lint?: DiagramLint };
+export type SyncResult = { networkId: number | null; networkName: string; path: string; ok: boolean; message: string; combined?: boolean; url?: string; baseline?: { id: string; name: string }; tags?: { devices: number; added: number; removed: number }; lint?: DiagramLint; cabling?: CablingCounts };
+
+/** A cabling check summed over the maps a diagram was checked against (#129). */
+export type CablingCounts = { maps: number; neighbors: number; matched: number; differences: number; unseen: number; leftOut: number };
+
+export type CableFindingKind = "different" | "port" | "missing" | "no-port" | "incomplete" | "unnamed" | "unseen";
+
+/** One thing NerdGram found comparing a cable map with neighbors. */
+export type CableFinding = {
+  kind: CableFindingKind;
+  protocol: "cdp" | "lldp";
+  device: string;
+  port: string;
+  neighbor: string;
+  neighborPort: string;
+  cable: string;
+  message: string;
+  deviceId: number | null;
+  interface: string;
+};
+
+/** What Check cabling now did with one diagram. */
+export type CablingResult = { diagramId: number; networkName: string; path: string; ok: boolean; message: string; cabling?: CablingCounts };
+
+/** One diagram's last check against one cable map (GET /api/nerdgram/cabling). */
+export type CableCheck = {
+  id: number;
+  diagramId: number;
+  consumerId: number;
+  consumerName: string;
+  networkId: number | null;
+  networkName: string;
+  combined: boolean;
+  diagramPath: string;
+  mapPath: string;
+  checkedAt: string | null;
+  attemptedAt: string;
+  neighbors: number;
+  matched: number;
+  differences: number;
+  unseen: number;
+  leftOut: number;
+  more: number;
+  findings: CableFinding[];
+  notes: string[];
+  error: string;
+};
 
 /** One problem NerdGram's checks found in a diagram (#128). */
 export type LintMessage = { ruleId: string; severity: "error" | "warning"; message: string; line: number };
@@ -384,7 +434,8 @@ export type WebhookEventName =
   | "feed.failed"
   | "netbox.failed"
   | "cloud.failing"
-  | "crypto.certificate_expiring";
+  | "crypto.certificate_expiring"
+  | "cabling.differs";
 
 export type WebhookFormat = "json" | "slack" | "teams";
 

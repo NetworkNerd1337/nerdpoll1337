@@ -12,7 +12,12 @@
 // - lint answers {path, diagnostics}: a click link to a diagram it does not hold is broken-click, as
 //   NerdGram's own rule says, plus any diagnostics a test sets for the path (#128);
 // - render answers the diagram as SVG or PNG; its SVG carries a script, so a test can show it never runs,
-//   and renderBusy answers 429 rate_limited with Retry-After, as NerdGram does past 30 renders a minute.
+//   and renderBusy answers 429 rate_limited with Retry-After, as NerdGram does past 30 renders a minute;
+// - cablemaps/check-neighbors compares a cable map with CDP or LLDP detail text (#129): a prompt line
+//   names the device, each neighbor is looked up by its port, and the cable's other end is compared:
+//   match, port (right device, other port), different (another device), missing (no cable), and unseen
+//   (a recorded cable on a device in the output whose port reports nothing), as NerdGram's own check;
+//   diagrams/tags lists the cable maps a test links to a diagram.
 // Nothing here talks to a real NerdGram. Node ids follow NerdGram's rule for network JSON:
 // the device name lowercased, characters outside [A-Za-z0-9_-] turned into _, n_ before one that
 // does not start with a letter or _, and _2, _3 for collisions.
@@ -50,7 +55,20 @@ export type FakeNerdgramState = {
   lintFails: number;
   /** How many pictures it drew. */
   renders: number;
+  /** Cable maps by path, each a list of cables (#129). */
+  cableMaps: Map<string, FakeCable[]>;
+  /** The cable maps each diagram links, by the diagram's path. */
+  linkedMaps: Map<string, string[]>;
+  /** Every neighbor check asked for: the map, the protocol, and the text. */
+  neighborChecks: { path: string; protocol: "cdp" | "lldp"; output: string }[];
+  /** False for a NerdGram from before POST /api/v1/cablemaps/check-neighbors, which answers it as an unknown route. */
+  checksNeighbors: boolean;
+  /** False for a NerdGram from before GET /api/v1/diagrams/tags, which answers it as an unknown route. */
+  readsTags: boolean;
 };
+
+/** One cable of a cable map: its ID and the device and port at each end. */
+export type FakeCable = { id: string; a: { device: string; port: string }; b: { device: string; port: string } };
 
 export type FakeDiagnostic = { ruleId: string; severity: "error" | "warning"; message: string; line: number; column?: number };
 
@@ -187,6 +205,11 @@ export function createFakeNerdgram(options: { tokens: Record<string, NerdGramSco
     renderBusy: 0,
     lintFails: 0,
     renders: 0,
+    cableMaps: new Map(),
+    linkedMaps: new Map(),
+    neighborChecks: [],
+    checksNeighbors: true,
+    readsTags: true,
   };
 
   const send = (res: ServerResponse, status: number, body: unknown) => {
@@ -268,6 +291,23 @@ export function createFakeNerdgram(options: { tokens: Record<string, NerdGramSco
         state.renamed.push({ from, to, updateLinks: body.updateLinks === true });
         send(res, 200, { path: to, updated: [], skippedLocked: [], dataFiles: [] });
       }
+    } else if (method === "POST" && route === "/cablemaps/check-neighbors" && !state.checksNeighbors) {
+      fail(res, 404, "Not found", "not_found");
+    } else if (method === "POST" && route === "/cablemaps/check-neighbors") {
+      const output = typeof body.output === "string" ? body.output : "";
+      const map = state.cableMaps.get(path);
+      if (!path.endsWith(".cablemap.json")) fail(res, 400, "path must be a cable map.", "invalid");
+      else if (!output.trim()) fail(res, 400, "output is required: CDP or LLDP neighbor detail as text.", "invalid");
+      else if (Buffer.byteLength(output) > 5 * 1024 * 1024) fail(res, 413, "That output is larger than 5 MB.", "too_large");
+      else if (!map) fail(res, 404, "Cable map not found", "not_found");
+      else {
+        const protocol = /port id \(outgoing port\)/i.test(output) ? "cdp" : /local intf\s*:/i.test(output) ? "lldp" : null;
+        if (!protocol) fail(res, 400, "That text is not CDP or LLDP detail. Use show cdp neighbors detail or show lldp neighbors detail.", "unsupported");
+        else {
+          state.neighborChecks.push({ path, protocol, output });
+          send(res, 200, { path, protocol, ...checkNeighborText(map, protocol, output) });
+        }
+      }
     } else if (!path) {
       fail(res, 400, "path is required", "invalid");
     } else if (!file) {
@@ -315,6 +355,8 @@ export function createFakeNerdgram(options: { tokens: Record<string, NerdGramSco
           );
         }
       }
+    } else if (method === "GET" && route === "/diagrams/tags" && !state.readsTags) {
+      fail(res, 404, "Not found", "not_found");
     } else if (method === "GET" && route === "/diagrams/tags") {
       const tags = tagsIn(file.text);
       const labels = labelsOf(file.text);
@@ -326,7 +368,7 @@ export function createFakeNerdgram(options: { tokens: Record<string, NerdGramSco
         hash: sha256(file.text),
         mtimeMs: Date.now(),
         layers: false,
-        linked: { ipPlans: [], cableMaps: [], circuitInventories: [], rackElevations: [] },
+        linked: { ipPlans: [], cableMaps: state.linkedMaps.get(path) ?? [], circuitInventories: [], rackElevations: [] },
         elements: [
           ...nodes.map((ref) => ({ ref, kind: "node", label: labels.get(ref) ?? null, tags: tags.get(ref) ?? [], found: true })),
           ...links.map((ref) => ({ ref, kind: "link", label: null, tags: tags.get(ref) ?? tags.get(ref.replace(/#0$/, "")) ?? [], found: true })),
@@ -454,5 +496,155 @@ export async function listenFakeNerdgram(tokens: Record<string, NerdGramScope>):
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     state: fake.state,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
+
+// --- cable maps checked against neighbors (#129) ------------------------------------------------
+
+/** The part two spellings of a host share, as NerdGram compares names. */
+function sameHost(left: string, right: string): boolean {
+  const a = left.trim().toLowerCase();
+  const b = right.trim().toLowerCase();
+  if (a === b) return a !== "";
+  if (a.includes(".") && b.includes(".")) return false;
+  return a.split(".")[0] === b.split(".")[0];
+}
+
+/** A port as NerdGram compares it: long and short names alike. */
+function fakePort(name: string): string {
+  const compact = name.toLowerCase().replace(/\s+/g, "");
+  for (const [pattern, key] of [
+    [/^(?:tengigabitethernet|te)(?=\d)/, "te"],
+    [/^(?:gigabitethernet|gi)(?=\d)/, "gi"],
+    [/^(?:fastethernet|fa)(?=\d)/, "fa"],
+    [/^(?:ethernet|eth|et)(?=\d)/, "et"],
+  ] as const) {
+    if (pattern.test(compact)) return compact.replace(pattern, key);
+  }
+  return compact;
+}
+
+type FakeNeighbor = { line: number; local: string; localPort: string; remote: string; remotePort: string };
+
+/** The neighbors in CDP or LLDP detail text, each under the device its prompt line names. */
+export function readNeighbors(protocol: "cdp" | "lldp", output: string): { links: FakeNeighbor[]; reporters: string[] } {
+  const links: FakeNeighbor[] = [];
+  const reporters: string[] = [];
+  let device = "";
+  let bag: { line: number; remote: string; localPort: string; remotePort: string } | null = null;
+  const flush = () => {
+    if (bag && device && bag.remote && bag.localPort && bag.remotePort) {
+      links.push({ line: bag.line, local: device, localPort: bag.localPort, remote: bag.remote, remotePort: bag.remotePort });
+      if (!reporters.includes(device)) reporters.push(device);
+    }
+    bag = null;
+  };
+  output.split("\n").forEach((raw, index) => {
+    const line = raw.trim();
+    const prompt = /^([A-Za-z][\w.-]{0,63})\s*[>#]\s*show\b/i.exec(line);
+    if (prompt) {
+      flush();
+      device = prompt[1]!;
+      return;
+    }
+    if (/^-{5,}$/.test(line)) {
+      flush();
+      return;
+    }
+    bag ??= { line: index + 1, remote: "", localPort: "", remotePort: "" };
+    if (protocol === "cdp") {
+      const id = /^Device ID:\s*(.+)$/i.exec(line);
+      const ports = /^Interface:\s*(.*?)\s*,\s*Port ID \(outgoing port\):\s*(.+)$/i.exec(line);
+      if (id) bag.remote = id[1]!.trim();
+      if (ports) {
+        bag.localPort = ports[1]!.trim();
+        bag.remotePort = ports[2]!.trim();
+      }
+    } else {
+      const local = /^Local Intf:\s*(.+)$/i.exec(line);
+      const name = /^System Name:\s*(.+)$/i.exec(line);
+      const port = /^Port id:\s*(.+)$/i.exec(line);
+      if (local) bag.localPort = local[1]!.trim();
+      if (name) bag.remote = name[1]!.trim();
+      if (port) bag.remotePort = port[1]!.trim();
+    }
+  });
+  flush();
+  return { links, reporters };
+}
+
+const KINDS = ["different", "port", "missing", "no-port", "incomplete", "unnamed", "unseen"];
+
+/** NerdGram's comparison of one cable map with the neighbors in the text (cableMap/neighborCheck.ts). */
+function checkNeighborText(map: FakeCable[], protocol: "cdp" | "lldp", output: string) {
+  const { links, reporters } = readNeighbors(protocol, output);
+  const at = (device: string, port: string) =>
+    map.flatMap((cable) =>
+      [
+        { near: cable.a, far: cable.b },
+        { near: cable.b, far: cable.a },
+      ]
+        .filter((end) => sameHost(end.near.device, device) && fakePort(end.near.port) === fakePort(port))
+        .map((end) => ({ cable, ...end })),
+    );
+  const place = (device: string, port: string) => `${device} ${port}`;
+  const findings: Record<string, unknown>[] = [];
+  const seen = new Set<string>();
+  const compared = new Set<string>();
+  let matched = 0;
+  for (const link of links) {
+    seen.add(`${link.local.toLowerCase().split(".")[0]}\n${fakePort(link.localPort)}`);
+    seen.add(`${link.remote.toLowerCase().split(".")[0]}\n${fakePort(link.remotePort)}`);
+    const sees = `${place(link.local, link.localPort)} sees ${place(link.remote, link.remotePort)}.`;
+    const base = { line: link.line, device: link.local, port: link.localPort, neighbor: link.remote, neighborPort: link.remotePort };
+    const local = at(link.local, link.localPort)[0];
+    const remote = local ? undefined : at(link.remote, link.remotePort)[0];
+    const hit = local ?? remote;
+    if (!hit) {
+      findings.push({ ...base, kind: "missing", cable: "", path: "", message: `${sees} No cable in use is recorded on either port.` });
+      continue;
+    }
+    compared.add(hit.cable.id);
+    const other = local ? { device: link.remote, port: link.remotePort } : { device: link.local, port: link.localPort };
+    const kind = !sameHost(hit.far.device, other.device) ? "different" : fakePort(hit.far.port) === fakePort(other.port) ? "match" : "port";
+    if (kind === "match") {
+      matched += 1;
+      continue;
+    }
+    findings.push({ ...base, kind, cable: hit.cable.id, path: "", message: `${sees} ${hit.cable.id} records ${place(hit.near.device, hit.near.port)} to ${place(hit.far.device, hit.far.port)}.` });
+  }
+  const notes: string[] = [];
+  for (const device of reporters) {
+    const cables = map.flatMap((cable) => [{ cable, near: cable.a, far: cable.b }, { cable, near: cable.b, far: cable.a }].filter((end) => sameHost(end.near.device, device)));
+    if (cables.length === 0) notes.push(`This map has no cable in use on ${device}. Check that the name is spelled the same in the map.`);
+    for (const { cable, near, far } of cables) {
+      if (compared.has(cable.id) || seen.has(`${device.toLowerCase().split(".")[0]}\n${fakePort(near.port)}`)) continue;
+      compared.add(cable.id);
+      findings.push({
+        kind: "unseen",
+        line: 0,
+        device,
+        port: near.port,
+        neighbor: "",
+        neighborPort: "",
+        cable: cable.id,
+        path: "",
+        message: `${cable.id} records ${place(near.device, near.port)} to ${place(far.device, far.port)}. ${device} reports no neighbor on that port.`,
+      });
+    }
+  }
+  findings.sort((a, b) => KINDS.indexOf(String(a.kind)) - KINDS.indexOf(String(b.kind)) || Number(a.line) - Number(b.line));
+  const differences = findings.filter((item) => item.kind !== "unseen" && item.kind !== "unnamed").length;
+  const unseen = findings.filter((item) => item.kind === "unseen").length;
+  return {
+    devices: reporters,
+    neighbors: links.length,
+    matched,
+    differences,
+    unseen,
+    findings: findings.slice(0, 500),
+    more: Math.max(0, findings.length - 500),
+    notes,
+    summary: `Read ${links.length} neighbors. ${matched} match the map. ${differences === 0 ? "No differences." : `${differences} differences.`}`,
   };
 }
