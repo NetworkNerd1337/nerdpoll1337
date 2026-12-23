@@ -5,6 +5,7 @@ import { requireAdmin } from "./auth/middleware.js";
 import { normalizeBaseUrl } from "./consumers/nerdgram.js";
 import { buildTopology } from "./consumers/topology.js";
 import { TAG_FACTS } from "./consumers/nerdgramTags.js";
+import { isControl } from "./consumers/nerdgramCabling.js";
 import type { AppContext } from "./context.js";
 import { regionErrors } from "./cloud/aws/regions.js";
 import { subscriptionErrors } from "./cloud/azure/subscriptions.js";
@@ -900,8 +901,28 @@ const ConsumerBody = z
     /** NerdGram baselines NerdPoll keeps per diagram, its own only; 0 names none (#126). */
     baselineKeep: z.number().int().min(0).max(100).default(30),
     tagFacts: z.array(z.enum(TAG_FACTS)).max(TAG_FACTS.length).default([...TAG_FACTS]),
+    /** Compare the cable maps each diagram links with its neighbors after a sync (#129). */
+    cableCheck: z.boolean().default(true),
+    /** Cable maps for a diagram that links none: NerdGram workspace paths. */
+    cableMaps: z
+      .array(
+        z
+          .string()
+          .trim()
+          .min(1)
+          .max(300)
+          .regex(/\.cablemap\.json$/, "Give the path of a cable map, ending in .cablemap.json.")
+          .refine((value) => ![...value].some(isControl), "A cable map path cannot contain control characters.")
+          .refine((value) => !value.split("/").includes(".."), "A cable map path cannot contain .."),
+      )
+      .max(20)
+      .default([])
+      .transform((list) => [...new Set(list)]),
   })
   .strict();
+
+/** The cabling checks of one device's diagrams, or every one (#129). */
+const CablingQuery = z.object({ deviceId: z.coerce.number().int().positive().optional() }).strict();
 
 const SyncBody = z.object({ networkId: z.number().int().positive().optional() }).strict();
 /** One network's diagram, or the combined one (#118). */
@@ -1014,6 +1035,17 @@ export function consumerRoutes(ctx: AppContext): Router {
     }),
   );
 
+  // Check cabling now: each diagram NerdGram holds against its cable maps, from the neighbors stored now (#129).
+  router.post(
+    "/:id/cabling/check",
+    route(async (req, res) => {
+      const id = parseWith(IdParam, req.params.id);
+      const results = await ctx.consumers.checkCabling(id);
+      ctx.audit.record(req, "nerdgram.cabling", ctx.consumers.byId(id)?.name ?? String(id), `${results.filter((r) => r.cabling).length}/${results.length} diagrams checked`);
+      res.json({ results, items: ctx.consumers.cablingChecks() });
+    }),
+  );
+
   router.post(
     "/:id/sync",
     route(async (req, res) => {
@@ -1025,6 +1057,22 @@ export function consumerRoutes(ctx: AppContext): Router {
     }),
   );
 
+  return router;
+}
+
+/**
+ * The last cabling checks (#129), for anyone signed in: counts and findings, with no NerdGram
+ * address or token. Mounted ahead of the NerdGram routes, which are for administrators.
+ */
+export function cablingRoutes(ctx: AppContext): Router {
+  const router = Router();
+  router.get(
+    "/",
+    route((req, res) => {
+      const query = parseWith(CablingQuery, req.query);
+      res.json({ items: ctx.consumers.cablingChecks(query.deviceId) });
+    }),
+  );
   return router;
 }
 

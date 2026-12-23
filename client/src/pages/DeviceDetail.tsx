@@ -1,5 +1,6 @@
 import { Fragment, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { PortCabling } from "../components/Cabling";
 import { ChangeTable } from "../components/ChangeTable";
 import { CertificateCell, EndpointDetail, HostKeysCell, NegotiatedCell, VersionChips } from "../components/CryptoBits";
 import { Banner, ExportLink, ConfirmButton, Empty, Field, Modal, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
@@ -8,7 +9,7 @@ import { pillClass, place } from "../lib/crypto";
 import { carriesVlan, dateTime, duration, isLinkLocal, peerProtocol, relativeTime, speed, switchportText } from "../lib/format";
 import { useSession } from "../lib/session";
 import { usePaged } from "../lib/paging";
-import type { ChangeList, CloudDetails, CryptoEndpoint, KnownCrypto, Device, DeviceInterface, DeviceLink, DeviceNeighbor, Endpoint, RoutingPeer, Vlan } from "../lib/types";
+import type { CableCheck, CableFinding, ChangeList, CloudDetails, CryptoEndpoint, KnownCrypto, Device, DeviceInterface, DeviceLink, DeviceNeighbor, Endpoint, RoutingPeer, Vlan } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 type Detail = {
@@ -33,6 +34,8 @@ export function DeviceDetailPage() {
   const navigate = useNavigate();
   const { isAdmin } = useSession();
   const { data, error, reload } = useLoad(() => get<Detail>(`/devices/${id}`), [id]);
+  // Cabling (#129): the device's ports whose neighbor differs from a NerdGram cable map. A failure only hides the column.
+  const cabling = useLoad(() => get<{ items: CableCheck[] }>(`/nerdgram/cabling?deviceId=${id}`), [id]);
   const [editing, setEditing] = useState(false);
   const [message, setMessage] = useState("");
   const [actionError, setActionError] = useState("");
@@ -58,6 +61,17 @@ export function DeviceDetailPage() {
   const hasSwitchports = interfaces.some((item) => item.switchport);
   const vlanNames = new Map(vlans.map((item) => [item.id, item.name]));
   const shown = onlyActive ? interfaces.filter(isActive) : interfaces;
+  const cableChecks = (cabling.data?.items ?? []).filter((check) => check.checkedAt !== null);
+  const hasCabling = cableChecks.length > 0;
+  const portFindings = new Map<string, CableFinding[]>();
+  for (const check of cableChecks) {
+    for (const finding of check.findings) {
+      const key = (finding.interface || finding.port).toLowerCase();
+      portFindings.set(key, [...(portFindings.get(key) ?? []), finding]);
+    }
+  }
+  const cablingDifferences = cableChecks.reduce((total, check) => total + check.findings.filter((finding) => finding.kind !== "unseen" && finding.kind !== "unnamed").length, 0);
+  const cablingUnseen = cableChecks.reduce((total, check) => total + check.findings.filter((finding) => finding.kind === "unseen").length, 0);
 
   const run = async (action: () => Promise<unknown>, done: string) => {
     setActionError("");
@@ -444,6 +458,13 @@ export function DeviceDetailPage() {
             <ExportLink href={`/api/devices/${device.id}/export.csv?table=interfaces`} name="Export the interfaces as CSV" title="Every interface, whatever the filter" small />
           </div>
         </div>
+        {hasCabling ? (
+          <p className="small muted cabling-note">
+            {`Cabling checked against ${cableChecks.map((check) => check.mapPath).filter((path, index, all) => all.indexOf(path) === index).join(", ")} `}
+            <When at={cableChecks.map((check) => check.checkedAt!).sort().at(-1)} prefix="" />
+            {`: ${cablingDifferences === 0 ? "no port differs from the map" : `${cablingDifferences} port${cablingDifferences === 1 ? " differs" : "s differ"} from the map`}${cablingUnseen ? `, ${cablingUnseen} recorded cable${cablingUnseen === 1 ? "" : "s"} not seen` : ""}.`}
+          </p>
+        ) : null}
         <div className="table-wrap">
           <table>
             <thead>
@@ -458,6 +479,7 @@ export function DeviceDetailPage() {
                 {hasBundles ? <th>Port-channel</th> : null}
                 {hasSwitchports ? <th>VLANs</th> : null}
                 <th>MAC</th>
+                {hasCabling ? <th>Cabling</th> : null}
               </tr>
             </thead>
             <tbody>
@@ -483,6 +505,11 @@ export function DeviceDetailPage() {
                   ) : null}
                   {hasSwitchports ? <td className="small">{switchportText(item.switchport, vlanNames)}</td> : null}
                   <td className="mono small">{item.mac || "—"}</td>
+                  {hasCabling ? (
+                    <td className="small">
+                      <PortCabling findings={portFindings.get(item.name.toLowerCase()) ?? []} />
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>

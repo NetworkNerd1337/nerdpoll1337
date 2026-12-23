@@ -32,7 +32,7 @@ import { fakeAwsFactory, labAwsAccount } from "./fakeAws.js";
 import { fakeAzureFactory, labAzureTenant } from "./fakeAzure.js";
 import { fakeGcpFactory, labGcpAccount } from "./fakeGcp.js";
 import { startCryptoLab } from "./cryptoLab.js";
-import { createFakeNerdgram, type FakeDiagnostic } from "./fakeNerdgram.js";
+import { createFakeNerdgram, type FakeCable, type FakeDiagnostic } from "./fakeNerdgram.js";
 import { createFakeNetbox } from "./fakeNetbox.js";
 import { fakeSnmpFactory, syntheticDevice, type FakeAgent } from "./helpers.js";
 import { PLATFORM_DEVICES } from "./platformLab.js";
@@ -183,6 +183,25 @@ add("203.0.113.51", {
 add("203.0.113.53", {
   sysName: "tg-rtr1.example.com", sysObjectId: "1.3.6.1.4.1.2636.1.1.1.2.135", sysDescr: "Juniper Networks, Inc. srx345 internet router, kernel JUNOS 22.4R2-S2", model: "SRX345", serial: "LAB0000T001",
   interfaces: [{ ifIndex: 502, name: "ge-0/0/1", ip: "203.0.113.53" }],
+});
+
+// Cabling (#129): a switch whose CDP neighbors the e2e test compares with a NerdGram cable map. Gi1/0/1 matches the
+// map, Gi1/0/2 sees another switch than the map records, Gi1/0/3 an access point the map does not record, and
+// Gi1/0/4, cabled in the map, sees nothing. Its neighbors are outside every scan.
+add("203.0.113.54", {
+  sysName: "cb-sw1.example.com", sysObjectId: "1.3.6.1.4.1.9.1.2588", sysDescr: IOSXE("17.9.4a"), model: "C9300-48P", serial: "LAB0000U001",
+  interfaces: [
+    { ifIndex: 1, name: "GigabitEthernet1/0/1" },
+    { ifIndex: 2, name: "GigabitEthernet1/0/2" },
+    { ifIndex: 3, name: "GigabitEthernet1/0/3" },
+    { ifIndex: 4, name: "GigabitEthernet1/0/4" },
+    { ifIndex: 100, name: "Vlan100", ip: "203.0.113.54" },
+  ],
+  cdp: [
+    { ifIndex: 1, remoteName: "cb-sw2.example.com", remotePort: "GigabitEthernet0/1", platform: "cisco C9200L-24P-4G" },
+    { ifIndex: 2, remoteName: "cb-sw3.example.com", remotePort: "GigabitEthernet0/1", platform: "cisco C9200L-24P-4G" },
+    { ifIndex: 3, remoteName: "cb-ap1.example.com", remotePort: "GigabitEthernet0", platform: "cisco C9120AXI-B" },
+  ],
 });
 
 // Branch: a router, a switch, and an access point that stops answering.
@@ -498,7 +517,7 @@ const stopScheduler = startScheduler(ctx);
 // GET /lab/diagrams lists the diagrams it was sent, newest last, with their layout (#117), so a browser test can read what NerdGram got (#54);
 // files, the paths it holds now; and renamed, each POST /api/v1/diagrams/rename it took (#118), which answers as NerdGram does:
 // 404 not_found for a path it does not hold, 409 collision for one it does; baselines, the names of each file's NerdGram baselines (#126);
-// and tags, each file's tags by ref, from its `%% nerdgram:tag` lines (#127). POST /lab/nerdgram/lint {path, diagnostics}
+// and tags, each file's tags by ref, from its `%% nerdgram:tag` lines (#127). POST /lab/nerdgram/lint {path, diagnostics}, POST /lab/nerdgram/cablemap {path, cables, linkedFrom} (#129)
 // gives a diagram diagnostics that NerdGram's checks then report, as if someone had edited it there (#128).
 // Under /netbox/ it is also a fake NetBox 4.7 (#75, fakeNetbox.ts): its address is http://127.0.0.1:<port>/netbox.
 const nerdgramPort = Number(process.env.LAB_NERDGRAM_PORT ?? 8796);
@@ -533,6 +552,19 @@ const nerdgram = createServer((req, res) => {
       return;
     }
     // NerdGram's checks (#128): diagnostics lint adds for a diagram, as if someone edited it in NerdGram.
+    // Cabling (#129): a cable map, and the diagrams that link it.
+    if (req.method === "POST" && url === "/lab/nerdgram/cablemap") {
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { path?: string; cables?: FakeCable[]; linkedFrom?: string[] };
+      if (body.path) {
+        fakeNerdgram.state.cableMaps.set(body.path, body.cables ?? []);
+        for (const diagram of body.linkedFrom ?? []) {
+          const linked = fakeNerdgram.state.linkedMaps.get(diagram) ?? [];
+          if (!linked.includes(body.path)) fakeNerdgram.state.linkedMaps.set(diagram, [...linked, body.path]);
+        }
+      }
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
     if (req.method === "POST" && url === "/lab/nerdgram/lint") {
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { path?: string; diagnostics?: FakeDiagnostic[] };
       if (body.path) fakeNerdgram.state.lint.set(body.path, body.diagnostics ?? []);

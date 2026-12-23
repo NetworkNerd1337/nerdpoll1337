@@ -21,11 +21,12 @@ export const WEBHOOK_EVENT_LABEL: Record<WebhookEventName, string> = {
   "netbox.failed": "A NetBox sync fails, or NetBox refuses objects",
   "cloud.failing": "A cloud region, subscription, or project cannot be read",
   "crypto.certificate_expiring": "A certificate an endpoint sends comes within the expiry warning, or expires",
+  "cabling.differs": "A cabling check finds a port whose neighbor differs from the NerdGram cable map, and the check before did not",
 };
 
 const EVENTS = Object.keys(WEBHOOK_EVENT_LABEL) as WebhookEventName[];
 /** A new endpoint starts with the events that need someone's attention. */
-const DEFAULT_EVENTS: WebhookEventName[] = ["device.unreachable", "device.back", "host_key.changed", "scan.failed", "sync.failed", "feed.failed", "netbox.failed", "cloud.failing", "crypto.certificate_expiring"];
+const DEFAULT_EVENTS: WebhookEventName[] = ["device.unreachable", "device.back", "host_key.changed", "scan.failed", "sync.failed", "feed.failed", "netbox.failed", "cloud.failing", "crypto.certificate_expiring", "cabling.differs"];
 
 const FORMAT_LABEL: Record<WebhookFormat, string> = { json: "JSON (NerdPoll)", slack: "Slack", teams: "Microsoft Teams" };
 

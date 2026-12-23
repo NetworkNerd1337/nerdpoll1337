@@ -4,6 +4,8 @@
  * another host. Error messages never include the token.
  */
 
+import { CABLE_FINDING_KINDS, type CableFindingKind, type NeighborCheck } from "./nerdgramCabling.js";
+
 export type NerdGramWhoami = { name: string; scope: "read" | "read-write" };
 
 export class NerdGramError extends Error {
@@ -171,11 +173,16 @@ export async function diagramDiff(baseUrl: string, token: string, path: string, 
 export type TagElement = { ref: string; kind: "node" | "link"; label: string | null; tags: string[]; found: boolean };
 
 /** A diagram's tags (GET /api/v1/diagrams/tags): hash is a SHA-256 of the file as it is now. */
-export async function readTags(baseUrl: string, token: string, path: string): Promise<{ hash: string; elements: TagElement[] }> {
-  const json = (await call(baseUrl, token, "GET", `/api/v1/diagrams/tags?${new URLSearchParams({ path }).toString()}`)) as { hash?: unknown; elements?: unknown } | undefined;
+export async function readTags(baseUrl: string, token: string, path: string): Promise<{ hash: string; elements: TagElement[]; cableMaps: string[] }> {
+  const json = (await call(baseUrl, token, "GET", `/api/v1/diagrams/tags?${new URLSearchParams({ path }).toString()}`)) as
+    | { hash?: unknown; elements?: unknown; linked?: { cableMaps?: unknown } }
+    | undefined;
   const elements = Array.isArray(json?.elements) ? json.elements : [];
+  const linked = Array.isArray(json?.linked?.cableMaps) ? json.linked.cableMaps : [];
   return {
     hash: typeof json?.hash === "string" ? json.hash : "",
+    // The cable maps the diagram links (#129), from its front matter.
+    cableMaps: linked.filter((item): item is string => typeof item === "string" && item.endsWith(".cablemap.json")).slice(0, 20),
     elements: elements
       .filter((item): item is Record<string, unknown> => typeof item === "object" && item !== null && typeof (item as { ref?: unknown }).ref === "string")
       .map((item) => ({
@@ -241,6 +248,55 @@ export async function lintDiagram(baseUrl: string, token: string, path: string):
       } satisfies LintMessage,
     ];
   });
+}
+
+const FINDING_KINDS = new Set<string>(CABLE_FINDING_KINDS);
+const text = (value: unknown, max: number) => (typeof value === "string" ? value.slice(0, max) : "");
+const whole = (value: unknown) => (typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0);
+
+/**
+ * Compare a cable map with CDP or LLDP detail text (POST /api/v1/cablemaps/check-neighbors, #129),
+ * one protocol a call. Needs only a read token; NerdGram neither saves nor logs the text.
+ */
+export async function checkNeighbors(baseUrl: string, token: string, path: string, output: string): Promise<NeighborCheck> {
+  let json: Record<string, unknown> | undefined;
+  try {
+    json = (await call(baseUrl, token, "POST", "/api/v1/cablemaps/check-neighbors", { path, output })) as Record<string, unknown> | undefined;
+  } catch (error) {
+    // NerdGram answers a missing map and a route it does not have both with 404: only its message tells them apart.
+    if (error instanceof NerdGramError && error.status === 404) {
+      throw new NerdGramError(
+        /cable map/i.test(error.message) ? `NerdGram has no cable map ${path}.` : "This NerdGram cannot check cable maps against neighbors. Update it to a release after 3.5.2.",
+        404,
+        error.code,
+      );
+    }
+    throw error;
+  }
+  if (!json || !Array.isArray(json.findings)) throw new NerdGramError("NerdGram answered without a list of findings.", 502);
+  return {
+    neighbors: whole(json.neighbors),
+    matched: whole(json.matched),
+    differences: whole(json.differences),
+    unseen: whole(json.unseen),
+    more: whole(json.more),
+    findings: json.findings.flatMap((item: unknown) => {
+      const entry = (item ?? {}) as Record<string, unknown>;
+      if (typeof entry.kind !== "string" || !FINDING_KINDS.has(entry.kind)) return [];
+      return [
+        {
+          kind: entry.kind as CableFindingKind,
+          device: text(entry.device, 255),
+          port: text(entry.port, 200),
+          neighbor: text(entry.neighbor, 255),
+          neighborPort: text(entry.neighborPort, 200),
+          cable: text(entry.cable, 200),
+          message: text(entry.message, 500),
+        },
+      ];
+    }),
+    notes: Array.isArray(json.notes) ? json.notes.filter((note): note is string => typeof note === "string").map((note) => note.slice(0, 300)).slice(0, 10) : [],
+  };
 }
 
 export type PictureFormat = "svg" | "png";

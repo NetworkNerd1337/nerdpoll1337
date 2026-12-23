@@ -1119,4 +1119,34 @@ ALTER TABLE nerdgram_diagrams ADD COLUMN lint_messages TEXT NOT NULL DEFAULT '[]
 ALTER TABLE nerdgram_diagrams ADD COLUMN linted_at TEXT;
 `,
   },
+  {
+    id: 35,
+    name: "Cable maps checked against neighbors",
+    sql: `
+-- After each sync NerdPoll asks NerdGram to compare the cable maps a diagram links with the
+-- diagram's CDP and LLDP neighbors (#129). cable_check: on or off; cable_maps: the maps to use,
+-- as a JSON array of paths, for a diagram that links none.
+ALTER TABLE consumers ADD COLUMN cable_check INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE consumers ADD COLUMN cable_maps TEXT NOT NULL DEFAULT '[]';
+-- The last check of each diagram against each map. findings and notes are JSON; error is why the last
+-- attempt failed, with the counts and findings of the last check that worked kept.
+CREATE TABLE nerdgram_cable_checks (
+  id INTEGER PRIMARY KEY,
+  diagram_id INTEGER NOT NULL REFERENCES nerdgram_diagrams (id) ON DELETE CASCADE,
+  map_path TEXT NOT NULL,
+  checked_at TEXT,
+  attempted_at TEXT NOT NULL,
+  neighbors INTEGER NOT NULL DEFAULT 0,
+  matched INTEGER NOT NULL DEFAULT 0,
+  differences INTEGER NOT NULL DEFAULT 0,
+  unseen INTEGER NOT NULL DEFAULT 0,
+  left_out INTEGER NOT NULL DEFAULT 0,
+  more INTEGER NOT NULL DEFAULT 0,
+  findings TEXT NOT NULL DEFAULT '[]',
+  notes TEXT NOT NULL DEFAULT '[]',
+  error TEXT NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX nerdgram_cable_checks_one ON nerdgram_cable_checks (diagram_id, map_path);
+`,
+  },
 ];

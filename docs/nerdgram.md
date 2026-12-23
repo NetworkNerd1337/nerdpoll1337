@@ -22,6 +22,7 @@ NerdPoll sends to [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337
 - [Baselines in NerdGram's history](#baselines-in-nerdgrams-history)
 - [NerdPoll facts as tags](#nerdpoll-facts-as-tags)
 - [NerdGram's checks and pictures](#nerdgrams-checks-and-pictures)
+- [Cabling checked against neighbors](#cabling-checked-against-neighbors)
 - [From one diagram to another](#from-one-diagram-to-another)
 - [NerdGram on another machine or in Docker](#nerdgram-on-another-machine-or-in-docker)
 - [When a sync fails](#when-a-sync-fails)
@@ -56,6 +57,7 @@ As an administrator, open **Settings & outputs**, then **Add NerdGram**.
 | **Direction** | **Left to right** (the default) or **Top to bottom**. |
 | **Draw links that are down** | Off by default: NerdGram leaves out a link whose interface is down. On: it draws it. |
 | **Tag diagrams with NerdPoll facts** | On to start, with every fact ticked. After each sync, NerdPoll sets `nerdpoll:` tags on each device it drew. Untick a fact to stop setting it, or untick the box to set none; the next sync takes NerdPoll's tags off. See [NerdPoll facts as tags](#nerdpoll-facts-as-tags). |
+| **Check cabling against NerdGram's cable maps** | On to start. After each sync, NerdGram compares the cable maps each diagram links with the CDP and LLDP neighbors NerdPoll found. **Cable maps** names maps, one NerdGram path per line (up to 20, each ending in `.cablemap.json`), for a diagram that links none. See [Cabling checked against neighbors](#cabling-checked-against-neighbors). |
 | **Baselines to keep** | `30` to start, `0` to `100`. After a send that changes a diagram, NerdPoll names that version a baseline in NerdGram's history and keeps this many of its own per diagram; `0` names none. See [Baselines in NerdGram's history](#baselines-in-nerdgrams-history). |
 | **Networks to send** | **Every network, including ones added later** (the default), or **Only the networks I choose**, with at least one ticked. See [Which networks a connection sends](#which-networks-a-connection-sends). |
 | **Allow plain HTTP for this connection** | Off by default, and needed for an `http://` address. Over plain HTTP the read-write token and the whole network cross the network unencrypted, so tick it only for a NerdGram on this machine or a network you control. The row shows **Plain HTTP**. Connections saved with an `http://` address before this option existed have it on, so they keep working. |
@@ -216,6 +218,29 @@ A sync can work while the diagram it wrote still has problems: a click link to a
 - The picture comes from NerdGram, so NerdPoll does not trust it. It is shown only as an image, never put into the page, so a script in an SVG cannot run, and the API serves it with a sandboxing `Content-Security-Policy` and `X-Content-Type-Options: nosniff`. NerdPoll refuses anything NerdGram sends that is not the picture asked for.
 - The picture sits on white in both themes, since it brings its own colors.
 
+## Cabling checked against neighbors
+
+A NerdGram cable map records which port is cabled to which. The neighbors NerdPoll discovers say what each port actually sees. After each sync, NerdPoll sends NerdGram the neighbors of the devices it drew (`POST /api/v1/cablemaps/check-neighbors`), and NerdGram compares them with the cable map. NerdGram follows patch panels in the map to the device at the far end. This needs a NerdGram release after 3.5.2, and a token with the read scope or more.
+
+- **Which maps.** The cable maps the diagram links in NerdGram (**Link a document** in its editor). For a diagram that links none, the maps named in the connection's **Cable maps** are used. With neither, nothing is checked.
+- **What is sent.** Only `show cdp neighbors detail` and `show lldp neighbors detail` text, written from the neighbors NerdPoll holds: each device's name and port, and each neighbor's name, port, address, and platform. NerdGram neither saves nor logs it. CDP is sent first. An LLDP neighbor on a port CDP already reports is left out, so a port is never counted twice. A neighbor without a local port, a name, or a port of its own cannot be compared, and is left out and counted (`Left out 2 neighbors without a port or a name.`). Large networks are sent in parts of at most 4 MiB and 40,000 neighbors each.
+- **The result of the send** says what NerdGram found: `Cabling against Sites/HQ.cablemap.json: 12 matched, 2 differences, 1 recorded cable not seen.` A map NerdGram does not have, or a check that fails, says `Could not check cabling against <map>:` and why. The send still counts as sent, and the last check that worked is kept.
+- **Diagrams** has a **Cabling** column with a pill for the differences and one for the cables not seen (`All 12 matched` when there are none). Below the table, **Cabling** lists each diagram's last check against each map: how many neighbors were compared, matched, differed, and were not seen; when it was checked; NerdGram's notes; and each finding by kind, with the device and port, the neighbor seen, the cable's ID in the map, and what NerdGram says. A device NerdPoll holds links to its page. NerdGram keeps the first 500 findings of each check; the rest are counted.
+- **Check cabling now**, in **Cabling**, checks again from the neighbors stored now, without a sync. Use it after you fix a map in NerdGram.
+- **A device's page** has a **Cabling** column on **Interfaces** when a diagram that draws its network was checked: `Other device`, `Other port`, `Not in map`, or `Not seen` on each port with a finding, with NerdGram's message on hover, and a line above the table with the maps, when, and the counts.
+- **Webhooks.** A port whose neighbor differs from the map, when the check before did not find that, sends the `cabling.differs` event, once for each new finding. See [Webhooks](webhooks.md#events).
+
+| Kind | Meaning |
+| --- | --- |
+| **Another device than the map records** (`different`) | The port sees a device the map does not cable it to. |
+| **The right device, another port** (`port`) | The port sees the device the map records, on another of its ports. |
+| **No cable recorded** (`missing`) | Neither port has a cable in use in the map. |
+| **A cable recorded without its port** (`no-port`), **A cable that leads nowhere** (`incomplete`) | The map's record of the cable is not complete. |
+| **A neighbor without a name** (`unnamed`) | The device reported a neighbor NerdGram could not name. Not a difference. |
+| **Recorded, but no neighbor seen** (`unseen`) | The map cables a port of a device NerdPoll reported, but the device sees nothing there. Not a difference: the far end may not speak CDP or LLDP. |
+
+Turn **Check cabling against NerdGram's cable maps** off on the connection to stop checking. NerdPoll then sends no neighbor text, and **Check cabling now** says it is off.
+
 ## From one diagram to another
 
 A diagram leads to the others NerdPoll sends with the same connection. NerdGram turns a device's `diagram` into a click through to that diagram.
@@ -265,6 +290,8 @@ The connection's status and the **Test** result say what went wrong. To hear abo
 | `networkId: This connection does not send ...` | The connection sends only the networks it was given. Edit it and tick the network, or choose another under **Sync sends**. |
 | `This connection has no API token.` | Edit the connection and enter a token. |
 | `The network ... has the same diagram, so the combined diagram was not sent.` | A network has the combined diagram's name. Rename one of them. See [Combined diagrams](#combined-diagrams). |
+| `Could not check cabling against <map>: NerdGram has no cable map <map>.` | The map's path is wrong, or it was moved. Fix **Cable maps** on the connection, or the link in the diagram. The send itself worked. |
+| `Could not check cabling against <map>: This NerdGram cannot check cable maps against neighbors.` | NerdGram is older than the neighbor check. Update NerdGram, or turn off **Check cabling against NerdGram's cable maps**. |
 | `A stored secret cannot be decrypted with the current secret key.` | The encryption key changed. Enter the token again. See [Data and backups](data-and-backups.md#the-encryption-key). |
 
 A failed sync never fails the scan. The scan's devices are kept, and the next sync sends them.
