@@ -88,7 +88,7 @@ test("G16 A connection names its cable maps; a sync says how the neighbors compa
   // Diagrams: a Cabling column, then a Cabling section with each finding, by kind.
   await row.getByRole("button", { name: "Diagrams" }).click();
   const diagram = modal.locator("tbody tr", { hasText: NETWORK }).first();
-  await expect(modal.locator(".diagrams-table > thead th")).toHaveText(["Diagram", "Last sent", "Last sync", "Baseline", "Checks", "Cabling", ""]);
+  await expect(modal.locator(".diagrams-table > thead th")).toHaveText(["Diagram", "Last sent", "Last sync", "Baseline", "Checks", "Cabling", "IP plans", ""]);
   await expect(diagram.locator(".cabling-cell .pill")).toHaveText(["2 differences", "1 not seen"]);
   const section = modal.locator(".cabling-section");
   await expect(section.getByRole("heading", { name: "Cabling", exact: true })).toBeVisible();

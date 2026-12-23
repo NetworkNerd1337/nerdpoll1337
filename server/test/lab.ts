@@ -204,6 +204,28 @@ add("203.0.113.54", {
   ],
 });
 
+// IP and VLAN plans (#130): a switch whose addresses and VLANs the e2e test compares with a NerdGram IP and VLAN plan.
+// Vlan200 and its IPv6 address are as planned; Vlan100 is in the planned management subnet but is not its gateway;
+// Gi1/0/48's transit address is in no planned subnet; VLAN 200 is named otherwise than planned, and VLAN 999 is not planned.
+add("203.0.113.55", {
+  sysName: "pl-sw1.example.com", sysObjectId: "1.3.6.1.4.1.9.1.2588", sysDescr: IOSXE("17.9.4a"), model: "C9300-24T", serial: "LAB0000U002",
+  interfaces: [
+    { ifIndex: 1, name: "GigabitEthernet1/0/1" },
+    { ifIndex: 48, name: "GigabitEthernet1/0/48", ip: "198.51.100.249", mask: "255.255.255.252" },
+    { ifIndex: 100, name: "Vlan100", ip: "203.0.113.55", mask: "255.255.255.240" },
+    { ifIndex: 200, name: "Vlan200", ip: "192.0.2.193", mask: "255.255.255.192", ipv6: "2001:db8:200::1/64" },
+  ],
+  vlans: {
+    list: [
+      { id: 1, name: "default" },
+      { id: 100, name: "MGMT" },
+      { id: 200, name: "STAFF" },
+      { id: 999, name: "PARKING" },
+    ],
+    ports: [{ ifIndex: 1, access: 200 }],
+  },
+});
+
 // Branch: a router, a switch, and an access point that stops answering.
 add("198.51.100.1", {
   sysName: "br-rtr1.example.com", sysObjectId: "1.3.6.1.4.1.2636.1.1.1.2.135", sysDescr: "Juniper Networks, Inc. srx345 internet router, kernel JUNOS 22.4R2-S2", model: "SRX345", serial: "LAB0000E001",
@@ -517,7 +539,8 @@ const stopScheduler = startScheduler(ctx);
 // GET /lab/diagrams lists the diagrams it was sent, newest last, with their layout (#117), so a browser test can read what NerdGram got (#54);
 // files, the paths it holds now; and renamed, each POST /api/v1/diagrams/rename it took (#118), which answers as NerdGram does:
 // 404 not_found for a path it does not hold, 409 collision for one it does; baselines, the names of each file's NerdGram baselines (#126);
-// and tags, each file's tags by ref, from its `%% nerdgram:tag` lines (#127). POST /lab/nerdgram/lint {path, diagnostics}, POST /lab/nerdgram/cablemap {path, cables, linkedFrom} (#129)
+// and tags, each file's tags by ref, from its `%% nerdgram:tag` lines (#127). POST /lab/nerdgram/lint {path, diagnostics}, POST /lab/nerdgram/cablemap {path, cables, linkedFrom} (#129),
+// POST /lab/nerdgram/ipplan {path, plan, linkedFrom} (#130)
 // gives a diagram diagnostics that NerdGram's checks then report, as if someone had edited it there (#128).
 // Under /netbox/ it is also a fake NetBox 4.7 (#75, fakeNetbox.ts): its address is http://127.0.0.1:<port>/netbox.
 const nerdgramPort = Number(process.env.LAB_NERDGRAM_PORT ?? 8796);
@@ -560,6 +583,20 @@ const nerdgram = createServer((req, res) => {
         for (const diagram of body.linkedFrom ?? []) {
           const linked = fakeNerdgram.state.linkedMaps.get(diagram) ?? [];
           if (!linked.includes(body.path)) fakeNerdgram.state.linkedMaps.set(diagram, [...linked, body.path]);
+        }
+      }
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    // IP and VLAN plans (#130): a plan, and the diagrams that link it.
+    if (req.method === "POST" && url === "/lab/nerdgram/ipplan") {
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { path?: string; plan?: Record<string, unknown>; linkedFrom?: string[] };
+      if (body.path) {
+        if (body.plan) fakeNerdgram.state.ipPlans.set(body.path, body.plan);
+        else fakeNerdgram.state.ipPlans.delete(body.path);
+        for (const diagram of body.linkedFrom ?? []) {
+          const linked = fakeNerdgram.state.linkedPlans.get(diagram) ?? [];
+          if (!linked.includes(body.path)) fakeNerdgram.state.linkedPlans.set(diagram, [...linked, body.path]);
         }
       }
       res.end(JSON.stringify({ ok: true }));

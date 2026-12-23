@@ -1,15 +1,16 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Banner, ConfirmButton, Empty, ExportLink, Field, Modal, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
 import { CablingCell, CablingSection } from "../components/Cabling";
+import { PlansCell, PlansSection } from "../components/IpPlans";
 import { DiagramPicture, LintCell } from "../components/DiagramPicture";
 import { FeedsCard } from "../components/FeedsCard";
 import { OpenInNerdGram } from "../components/NerdGramLinks";
 import { NetboxCard } from "../components/NetboxCard";
 import { WebhooksCard } from "../components/WebhooksCard";
 import { del, errorText, get, post, put } from "../lib/api";
-import { DIRECTION_LABEL, GROUP_LABEL, GROUPS_FOR_VIEW, TAG_FACT_LABEL, VIEW_LABEL, cableMapList, groupForView, layoutSummary, networksSummary, tagsSummary } from "../lib/nerdgram";
+import { DIRECTION_LABEL, GROUP_LABEL, GROUPS_FOR_VIEW, TAG_FACT_LABEL, VIEW_LABEL, cableMapList, planListFrom, groupForView, layoutSummary, networksSummary, tagsSummary } from "../lib/nerdgram";
 import { usePaged } from "../lib/paging";
-import { TAG_FACTS, type CableCheck, type Consumer, type NerdGramDiagram, type Network, type Settings, type SyncResult, type TagFact } from "../lib/types";
+import { TAG_FACTS, type CableCheck, type Consumer, type PlanCheck, type NerdGramDiagram, type Network, type Settings, type SyncResult, type TagFact } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 
@@ -250,6 +251,9 @@ function DiagramsDialog({ consumer, networks, onClose }: { consumer: Consumer; n
   const cabling = useLoad(() => get<{ items: CableCheck[] }>("/nerdgram/cabling"), []);
   const [checked, setChecked] = useState<CableCheck[] | null>(null);
   const checks = (checked ?? cabling.data?.items ?? []).filter((item) => item.consumerId === consumer.id);
+  const planned = useLoad(() => get<{ items: PlanCheck[] }>("/nerdgram/ipplans"), []);
+  const [planChecked, setPlanChecked] = useState<PlanCheck[] | null>(null);
+  const planChecks = (planChecked ?? planned.data?.items ?? []).filter((item) => item.consumerId === consumer.id);
   const items = (data?.items ?? []).filter((item) => item.consumerId === consumer.id);
   const sent = new Set(items.map((item) => item.networkId));
   const notYet = networks.filter((network) => (consumer.allNetworks || consumer.networkIds.includes(network.id)) && !sent.has(network.id));
@@ -257,7 +261,7 @@ function DiagramsDialog({ consumer, networks, onClose }: { consumer: Consumer; n
   return (
     <Modal title={`Diagrams of ${consumer.name}`} onClose={onClose} wide>
       <p className="muted small">
-        Where each diagram is in NerdGram, when NerdPoll last sent it, how that went, what NerdGram&rsquo;s checks found in it, and how its neighbors compare with its cable maps. A network or folder renamed in NerdPoll renames its
+        Where each diagram is in NerdGram, when NerdPoll last sent it, how that went, what NerdGram&rsquo;s checks found in it, how its neighbors compare with its cable maps, and how what is in use compares with its IP and VLAN plans. A network or folder renamed in NerdPoll renames its
         diagram in NerdGram at the next sync. <strong>Show</strong> draws it as NerdGram does; <strong>Download JSON</strong> saves exactly what a sync would send now.
       </p>
       <Banner>{error}</Banner>
@@ -276,6 +280,7 @@ function DiagramsDialog({ consumer, networks, onClose }: { consumer: Consumer; n
                 <th>Baseline</th>
                 <th>Checks</th>
                 <th>Cabling</th>
+                <th>IP plans</th>
                 <th />
               </tr>
             </thead>
@@ -319,6 +324,9 @@ function DiagramsDialog({ consumer, networks, onClose }: { consumer: Consumer; n
                   <td className="small">
                     <CablingCell checks={checks.filter((check) => check.diagramId === item.id)} />
                   </td>
+                  <td className="small">
+                    <PlansCell checks={planChecks.filter((check) => check.diagramId === item.id)} />
+                  </td>
                   <td className="actions">
                     {item.sentAt ? (
                       <button
@@ -351,6 +359,8 @@ function DiagramsDialog({ consumer, networks, onClose }: { consumer: Consumer; n
         <>
           <Banner>{cabling.error}</Banner>
           <CablingSection consumer={consumer} checks={checks} canCheck onChecked={setChecked} />
+          <Banner>{planned.error}</Banner>
+          <PlansSection consumer={consumer} checks={planChecks} canCheck onChecked={setPlanChecked} />
         </>
       ) : null}
       {data && notYet.length > 0 ? (
@@ -396,6 +406,8 @@ function ConsumerForm({
   const [tagFacts, setTagFacts] = useState<TagFact[]>(consumer && consumer.tagFacts.length > 0 ? consumer.tagFacts : TAG_FACTS);
   const [cableCheck, setCableCheck] = useState(consumer?.cableCheck ?? true);
   const [cableMaps, setCableMaps] = useState((consumer?.cableMaps ?? []).join("\n"));
+  const [planCheck, setPlanCheck] = useState(consumer?.planCheck ?? true);
+  const [ipPlans, setIpPlans] = useState((consumer?.ipPlans ?? []).join("\n"));
   const missingNetworks = !allNetworks && networkIds.length === 0;
   const plainHttp = /^http:/i.test(baseUrl.trim());
   const [combine, setCombine] = useState(Boolean(consumer?.combined));
@@ -426,6 +438,8 @@ function ConsumerForm({
       tagFacts: tagging ? TAG_FACTS.filter((fact) => tagFacts.includes(fact)) : [],
       cableCheck,
       cableMaps: cableMapList(cableMaps),
+      planCheck,
+      ipPlans: planListFrom(ipPlans),
       combined,
       ...(token ? { token } : {}),
     };
@@ -565,6 +579,22 @@ function ConsumerForm({
             {cableCheck ? (
               <Field label="Cable maps" hint="For a diagram that links no cable map in NerdGram: one NerdGram path per line, such as Sites/HQ.cablemap.json. Up to 20.">
                 <textarea value={cableMaps} onChange={(event) => setCableMaps(event.target.value)} rows={3} spellCheck={false} placeholder="Sites/HQ.cablemap.json" />
+              </Field>
+            ) : null}
+          </fieldset>
+          <fieldset className="wide plan-settings">
+            <legend>IP and VLAN plans in NerdGram</legend>
+            <label className="check">
+              <input type="checkbox" checked={planCheck} onChange={(event) => setPlanCheck(event.target.checked)} />
+              <span>Check what is in use against NerdGram&rsquo;s IP and VLAN plans</span>
+            </label>
+            <p className="small muted">
+              After each sync, NerdPoll reads the IP and VLAN plans a diagram links and compares them with the addresses, VRFs, VLANs, and hosts it found, and the Diagrams dialog and
+              each device page show where they differ. NerdPoll only reads the plans: nothing is written to NerdGram.
+            </p>
+            {planCheck ? (
+              <Field label="IP plans" hint="For a diagram that links no IP and VLAN plan in NerdGram: one NerdGram path per line, such as Plans/HQ.ipplan.json. Up to 20.">
+                <textarea value={ipPlans} onChange={(event) => setIpPlans(event.target.value)} rows={3} spellCheck={false} placeholder="Plans/HQ.ipplan.json" />
               </Field>
             ) : null}
           </fieldset>

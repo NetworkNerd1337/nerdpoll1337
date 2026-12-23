@@ -23,6 +23,7 @@ NerdPoll sends to [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337
 - [NerdPoll facts as tags](#nerdpoll-facts-as-tags)
 - [NerdGram's checks and pictures](#nerdgrams-checks-and-pictures)
 - [Cabling checked against neighbors](#cabling-checked-against-neighbors)
+- [IP and VLAN plans checked against what is in use](#ip-and-vlan-plans-checked-against-what-is-in-use)
 - [From one diagram to another](#from-one-diagram-to-another)
 - [NerdGram on another machine or in Docker](#nerdgram-on-another-machine-or-in-docker)
 - [When a sync fails](#when-a-sync-fails)
@@ -58,6 +59,7 @@ As an administrator, open **Settings & outputs**, then **Add NerdGram**.
 | **Draw links that are down** | Off by default: NerdGram leaves out a link whose interface is down. On: it draws it. |
 | **Tag diagrams with NerdPoll facts** | On to start, with every fact ticked. After each sync, NerdPoll sets `nerdpoll:` tags on each device it drew. Untick a fact to stop setting it, or untick the box to set none; the next sync takes NerdPoll's tags off. See [NerdPoll facts as tags](#nerdpoll-facts-as-tags). |
 | **Check cabling against NerdGram's cable maps** | On to start. After each sync, NerdGram compares the cable maps each diagram links with the CDP and LLDP neighbors NerdPoll found. **Cable maps** names maps, one NerdGram path per line (up to 20, each ending in `.cablemap.json`), for a diagram that links none. See [Cabling checked against neighbors](#cabling-checked-against-neighbors). |
+| **Check what is in use against NerdGram's IP and VLAN plans** | On to start. After each sync, NerdPoll reads the IP and VLAN plans each diagram links and compares them with the addresses, VRFs, VLANs, and hosts it found. **IP plans** names plans, one NerdGram path per line (up to 20, each ending in `.ipplan.json`), for a diagram that links none. Nothing is written to NerdGram. See [IP and VLAN plans checked against what is in use](#ip-and-vlan-plans-checked-against-what-is-in-use). |
 | **Baselines to keep** | `30` to start, `0` to `100`. After a send that changes a diagram, NerdPoll names that version a baseline in NerdGram's history and keeps this many of its own per diagram; `0` names none. See [Baselines in NerdGram's history](#baselines-in-nerdgrams-history). |
 | **Networks to send** | **Every network, including ones added later** (the default), or **Only the networks I choose**, with at least one ticked. See [Which networks a connection sends](#which-networks-a-connection-sends). |
 | **Allow plain HTTP for this connection** | Off by default, and needed for an `http://` address. Over plain HTTP the read-write token and the whole network cross the network unencrypted, so tick it only for a NerdGram on this machine or a network you control. The row shows **Plain HTTP**. Connections saved with an `http://` address before this option existed have it on, so they keep working. |
@@ -241,6 +243,32 @@ A NerdGram cable map records which port is cabled to which. The neighbors NerdPo
 
 Turn **Check cabling against NerdGram's cable maps** off on the connection to stop checking. NerdPoll then sends no neighbor text, and **Check cabling now** says it is off.
 
+## IP and VLAN plans checked against what is in use
+
+A NerdGram IP and VLAN plan says which subnets, gateways, VLANs, and host addresses are meant to exist. NerdPoll knows what is in use: the addresses and VRFs on each interface, each switch's VLANs, and, with [endpoint collection](discovery.md#endpoints), the hosts seen on access ports. After each sync, NerdPoll reads each plan (`GET /api/v1/ipplans/content`) and compares the two itself. It writes nothing to NerdGram. This needs NerdGram 3.2.10 or later, and a token with the read scope or more.
+
+- **Which plans.** The IP and VLAN plans the diagram links in NerdGram (**Link a document** in its editor). For a diagram that links none, the plans named in the connection's **IP plans** are used. With neither, nothing is checked.
+- **How it compares.** As NerdGram's own configuration check does. An address belongs to the longest planned subnet that holds it, in its own VRF; a VRF named `default` or `global` is the global table. Link-local, loopback, and unspecified addresses are never compared. A `/32` or `/128`, and an address inside a subnet whose purpose is `Loopbacks`, `Point-to-point`, or `Transit`, may be longer than its subnet: such pools are carved into smaller prefixes. VLAN 1 and 1002 to 1005 need not be planned. VLAN names compare without case, and a blank name on either side is no difference.
+- **The result of the send** says what NerdPoll found, for each plan: `IP plan Plans/HQ.ipplan.json: 120 addresses and 14 VLANs compared, 3 differences, 2 planned but not seen.` A plan NerdGram does not have, or a read that fails, says `Could not check IP plan <plan>:` and why. The send still counts as sent, and the last check that worked is kept.
+- **Diagrams** has an **IP plans** column with a pill for the differences and one for the rows not seen (`All 120 as planned` when there are none). Below the table, **IP and VLAN plans** lists each diagram's last check against each plan: the plan's name and path, how many addresses and VLANs were compared, how many were as planned, differed, or were not seen, when it was checked, and each finding by kind, with the device and interface, the address or VLAN, the plan's table and row id, and what differs. A device NerdPoll holds links to its page. An administrator also gets **Open the plan in NerdGram**. The first 500 findings of each check are kept; the rest are counted.
+- **Check IP plans now**, in **IP and VLAN plans**, checks again from what NerdPoll holds now, without a sync. Use it after you fix a plan in NerdGram.
+- **A device's page** lists, above **Interfaces**, the plans it was checked against, when, and each finding about the device, when a diagram that draws its network was checked.
+- **Webhooks.** A difference the check before did not find sends the `ipplan.differs` event, once for each new finding. A row planned but not seen sends nothing. See [Webhooks](webhooks.md#events).
+
+| Kind | Meaning |
+| --- | --- |
+| **An address in no planned subnet** (`no-subnet`) | No subnet of the plan holds the address, in any VRF. |
+| **An address in another VRF than planned** (`vrf`) | A subnet holds the address, but in another VRF than the interface's. |
+| **Another prefix length than planned** (`prefix-length`) | The interface's prefix length is not its subnet's (see the exceptions above). |
+| **A gateway that differs from the plan** (`gateway`) | An SVI or IRB interface (`Vlan100`, `irb.100`, `BVI1`, `ve10`) holds another address than its subnet's gateway, or no interface holds the gateway of a subnet that is in use. |
+| **One address on two devices** (`duplicate`) | Two devices hold the same address in one VRF. |
+| **A planned host somewhere else** (`host`) | A planned host's address is on another device or port than the plan says, or was seen with another MAC address. |
+| **A VLAN the plan does not have** (`vlan-missing`) | A switch has a VLAN the plan does not list. Once per VLAN. |
+| **A VLAN named otherwise than planned** (`vlan-name`) | A switch names a planned VLAN otherwise. |
+| **Active in the plan, but not seen** (`unseen`) | A subnet with no address in use, a VLAN no switch has (only when NerdPoll reads VLANs), or a host NerdPoll did not see (only for a host on a device it polls, or with endpoint collection). Only rows whose status is `Active`: `Planned`, `Reserved`, and `Deprecated` rows are never findings. Not a difference. |
+
+Turn **Check what is in use against NerdGram's IP and VLAN plans** off on the connection to stop checking. NerdPoll then reads no plan, and **Check IP plans now** says it is off.
+
 ## From one diagram to another
 
 A diagram leads to the others NerdPoll sends with the same connection. NerdGram turns a device's `diagram` into a click through to that diagram.
@@ -292,6 +320,8 @@ The connection's status and the **Test** result say what went wrong. To hear abo
 | `The network ... has the same diagram, so the combined diagram was not sent.` | A network has the combined diagram's name. Rename one of them. See [Combined diagrams](#combined-diagrams). |
 | `Could not check cabling against <map>: NerdGram has no cable map <map>.` | The map's path is wrong, or it was moved. Fix **Cable maps** on the connection, or the link in the diagram. The send itself worked. |
 | `Could not check cabling against <map>: This NerdGram cannot check cable maps against neighbors.` | NerdGram is older than the neighbor check. Update NerdGram, or turn off **Check cabling against NerdGram's cable maps**. |
+| `Could not check IP plan <plan>: NerdGram has no IP and VLAN plan <plan>.` | The plan's path is wrong, or it was moved. Fix **IP plans** on the connection, or the link in the diagram. The send itself worked. |
+| `Could not check IP plan <plan>: This NerdGram cannot read IP and VLAN plans.` | NerdGram is older than 3.2.10. Update NerdGram, or turn off **Check what is in use against NerdGram's IP and VLAN plans**. |
 | `A stored secret cannot be decrypted with the current secret key.` | The encryption key changed. Enter the token again. See [Data and backups](data-and-backups.md#the-encryption-key). |
 
 A failed sync never fails the scan. The scan's devices are kept, and the next sync sends them.

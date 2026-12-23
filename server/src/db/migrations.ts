@@ -1149,4 +1149,34 @@ CREATE TABLE nerdgram_cable_checks (
 CREATE UNIQUE INDEX nerdgram_cable_checks_one ON nerdgram_cable_checks (diagram_id, map_path);
 `,
   },
+  {
+    id: 36,
+    name: "IP and VLAN plans checked against what is in use",
+    sql: `
+-- After each sync NerdPoll reads the IP and VLAN plans a diagram links in NerdGram and compares
+-- them with the addresses, VRFs, VLANs, and hosts it found (#130). plan_check: on or off;
+-- ip_plans: the plans to use, as a JSON array of paths, for a diagram that links none.
+ALTER TABLE consumers ADD COLUMN plan_check INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE consumers ADD COLUMN ip_plans TEXT NOT NULL DEFAULT '[]';
+-- The last check of each diagram against each plan. findings is JSON; error is why the last
+-- attempt failed, with the counts and findings of the last check that worked kept.
+CREATE TABLE nerdgram_plan_checks (
+  id INTEGER PRIMARY KEY,
+  diagram_id INTEGER NOT NULL REFERENCES nerdgram_diagrams (id) ON DELETE CASCADE,
+  plan_path TEXT NOT NULL,
+  plan_name TEXT NOT NULL DEFAULT '',
+  checked_at TEXT,
+  attempted_at TEXT NOT NULL,
+  addresses INTEGER NOT NULL DEFAULT 0,
+  vlans INTEGER NOT NULL DEFAULT 0,
+  matched INTEGER NOT NULL DEFAULT 0,
+  differences INTEGER NOT NULL DEFAULT 0,
+  unseen INTEGER NOT NULL DEFAULT 0,
+  more INTEGER NOT NULL DEFAULT 0,
+  findings TEXT NOT NULL DEFAULT '[]',
+  error TEXT NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX nerdgram_plan_checks_one ON nerdgram_plan_checks (diagram_id, plan_path);
+`,
+  },
 ];

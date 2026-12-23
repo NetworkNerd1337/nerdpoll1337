@@ -115,6 +115,23 @@ export function createContext(
       })),
     });
   };
+  // A plan check found differences the check before did not have (#130): one event each.
+  consumers.onPlanDiffers = (consumer, network, plan, found) => {
+    webhooks.notify({
+      network,
+      run: null,
+      events: found.map((finding) => ({
+        event: "ipplan.differs" as const,
+        text: `${consumer}: ${plan.name || plan.path}: ${finding.message}`,
+        device: {
+          id: finding.deviceId,
+          name: finding.device,
+          address: finding.deviceId === null ? "" : (devices.byId(finding.deviceId)?.management_ip ?? ""),
+        },
+        subject: finding.address || (finding.vlan === null ? "" : `VLAN ${finding.vlan}`),
+      })),
+    });
+  };
   feeds.onFinished = (feed, status) => metrics.feedFinished(feed.id, feed.created_at, status);
   feeds.onFailed = (feed, network, message) => {
     webhooks.notify({

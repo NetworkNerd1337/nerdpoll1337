@@ -14,7 +14,7 @@ import { metricsRoutes } from "./metrics/routes.js";
 import { mibRoutes } from "./mibs/routes.js";
 import { tokenRoutes } from "./tokens/routes.js";
 import { webhookRoutes } from "./webhooks/routes.js";
-import { auditRoutes, cablingRoutes, changeRoutes, consumerRoutes, dashboardRoutes, deviceRoutes, networkRoutes, scanRoutes, settingsRoutes, topologyRoutes } from "./routes.js";
+import { auditRoutes, cablingRoutes, changeRoutes, consumerRoutes, dashboardRoutes, deviceRoutes, networkRoutes, planRoutes, scanRoutes, settingsRoutes, topologyRoutes } from "./routes.js";
 import { profileRoutes, userAdminRoutes } from "./users/routes.js";
 
 const CSP = [
@@ -81,6 +81,8 @@ export function createApp(ctx: AppContext): Express {
   api.use("/crypto", requireAuth, cryptoRoutes(ctx));
   // Before /nerdgram: its routes are for administrators, the cabling checks for anyone signed in (#129).
   api.use("/nerdgram/cabling", requireAuth, cablingRoutes(ctx));
+  // The plan checks too (#130).
+  api.use("/nerdgram/ipplans", requireAuth, planRoutes(ctx));
   api.use("/nerdgram", requireAuth, consumerRoutes(ctx));
   api.use("/webhooks", requireAuth, webhookRoutes(ctx));
   api.use("/feeds", requireAuth, feedRoutes(ctx));

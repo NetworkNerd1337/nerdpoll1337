@@ -296,6 +296,10 @@ export type Consumer = {
   cableCheck: boolean;
   /** Cable maps for a diagram that links none. */
   cableMaps: string[];
+  /** Compare the IP and VLAN plans each diagram links with what is in use after a sync (#130). */
+  planCheck: boolean;
+  /** IP and VLAN plans for a diagram that links none. */
+  ipPlans: string[];
   lastSyncAt: string | null;
   lastSyncStatus: string;
   lastSyncMessage: string;
@@ -310,7 +314,7 @@ export const TAG_FACTS: TagFact[] = ["role", "vendor", "stale", "crypto", "chang
 /** One diagram a sync sent. The combined diagram has no network of its own: networkId is null and combined is true. */
 /** url opens the diagram in NerdGram, when NerdGram holds it (#118). */
 /** baseline is the NerdGram baseline the send named, when it changed the diagram (#126). */
-export type SyncResult = { networkId: number | null; networkName: string; path: string; ok: boolean; message: string; combined?: boolean; url?: string; baseline?: { id: string; name: string }; tags?: { devices: number; added: number; removed: number }; lint?: DiagramLint; cabling?: CablingCounts };
+export type SyncResult = { networkId: number | null; networkName: string; path: string; ok: boolean; message: string; combined?: boolean; url?: string; baseline?: { id: string; name: string }; tags?: { devices: number; added: number; removed: number }; lint?: DiagramLint; cabling?: CablingCounts; plans?: PlanTotals };
 
 /** A cabling check summed over the maps a diagram was checked against (#129). */
 export type CablingCounts = { maps: number; neighbors: number; matched: number; differences: number; unseen: number; leftOut: number };
@@ -355,6 +359,54 @@ export type CableCheck = {
   more: number;
   findings: CableFinding[];
   notes: string[];
+  error: string;
+};
+
+/** A plan check summed over the plans a diagram was checked against (#130). */
+export type PlanTotals = { plans: number; addresses: number; vlans: number; matched: number; differences: number; unseen: number };
+
+/** The kinds of IP and VLAN plan finding, in the order they are listed. Only unseen is not a difference. */
+export type PlanFindingKind = "no-subnet" | "vrf" | "prefix-length" | "gateway" | "duplicate" | "host" | "vlan-missing" | "vlan-name" | "unseen";
+
+/** One way what is in use differs from an IP and VLAN plan (#130). rowId names the plan row, table its table. */
+export type PlanFinding = {
+  kind: PlanFindingKind;
+  message: string;
+  deviceId: number | null;
+  device: string;
+  interface: string;
+  address: string;
+  vrf: string;
+  vlan: number | null;
+  table: "subnets" | "vlans" | "hosts";
+  rowId: string | null;
+};
+
+/** What Check IP plans now did with one diagram (#130). */
+export type PlanCheckResult = { diagramId: number; networkName: string; path: string; ok: boolean; message: string; plans?: PlanTotals };
+
+/** One diagram's last check against one IP and VLAN plan (#130). planUrl is only given to an administrator. */
+export type PlanCheck = {
+  id: number;
+  diagramId: number;
+  consumerId: number;
+  consumerName: string;
+  networkId: number | null;
+  networkName: string;
+  combined: boolean;
+  diagramPath: string;
+  planPath: string;
+  planName: string;
+  planUrl: string | null;
+  checkedAt: string | null;
+  attemptedAt: string;
+  addresses: number;
+  vlans: number;
+  matched: number;
+  differences: number;
+  unseen: number;
+  more: number;
+  findings: PlanFinding[];
   error: string;
 };
 
@@ -435,7 +487,8 @@ export type WebhookEventName =
   | "netbox.failed"
   | "cloud.failing"
   | "crypto.certificate_expiring"
-  | "cabling.differs";
+  | "cabling.differs"
+  | "ipplan.differs";
 
 export type WebhookFormat = "json" | "slack" | "teams";
 

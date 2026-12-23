@@ -3546,7 +3546,8 @@ td.actions .open-nerdgram + .btn {
   overflow-wrap: anywhere;
 }
 
-.cabling-settings textarea {
+.cabling-settings textarea,
+.plan-settings textarea {
   width: 100%;
   min-height: 4.5rem;
   font-family: var(--font-mono);
@@ -3565,4 +3566,58 @@ td.actions .open-nerdgram + .btn {
 
 .cabling-cable {
   white-space: nowrap;
+}
+
+/* IP and VLAN plans checked against what is in use (#130): the same cards as cabling, plus a device's findings. */
+.plan-name {
+  color: var(--ink-soft);
+}
+
+.plan-open {
+  display: inline-block;
+  margin-top: 0.3rem;
+}
+
+.plans-table td:nth-child(2) {
+  min-width: 9rem;
+}
+
+.device-plans {
+  margin: 0 0 0.75rem;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.plans-note {
+  margin: 0;
+}
+
+.plan-findings {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.plan-finding {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.6rem;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--danger);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--ink);
+  line-height: 1.4;
+}
+
+.plan-finding.cabling-warn {
+  border-left-color: var(--warn);
+}
+
+.plan-finding .small {
+  overflow-wrap: anywhere;
 }

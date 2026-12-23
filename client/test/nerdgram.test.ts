@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CABLE_KINDS, GROUPS_FOR_VIEW, TAG_FACT_LABEL, cableMapList, cablingSummary, groupForView, layoutSummary, lintSummary, networksSummary, tagsSummary } from "../src/lib/nerdgram";
+import { CABLE_KINDS, GROUPS_FOR_VIEW, PLAN_KIND_LABEL, PLAN_KINDS, TAG_FACT_LABEL, cableMapList, cablingSummary, groupForView, layoutSummary, lintSummary, networksSummary, planListFrom, planSummary, tagsSummary } from "../src/lib/nerdgram";
 import { TAG_FACTS, type Network } from "../src/lib/types";
 
 const net = (id: number, name: string) => ({ id, name }) as Network;
@@ -73,5 +73,24 @@ describe("cabling against NerdGram's cable maps (#129)", () => {
 
   it("lists the kinds in NerdGram's order", () => {
     expect(CABLE_KINDS).toEqual(["different", "port", "missing", "no-port", "incomplete", "unnamed", "unseen"]);
+  });
+});
+
+describe("IP and VLAN plans checked against what is in use (#130)", () => {
+  it("sums a diagram's plan checks in a few words, leaving out checks that never worked", () => {
+    const check = (checkedAt: string | null, matched: number, differences: number, unseen: number) => ({ checkedAt, matched, differences, unseen });
+    expect(planSummary([])).toBe("Not checked");
+    expect(planSummary([check(null, 0, 0, 0)])).toBe("Not checked yet");
+    expect(planSummary([check("2026-01-01T00:00:00Z", 9, 0, 0)])).toBe("9 as planned · no differences");
+    expect(planSummary([check("2026-01-01T00:00:00Z", 5, 6, 1), check("2026-01-01T00:00:00Z", 2, 0, 0), check(null, 9, 9, 9)])).toBe("7 as planned · 6 differences · 1 not seen");
+  });
+
+  it("reads the connection's plans one per line, each once", () => {
+    expect(planListFrom("Plans/HQ.ipplan.json\n Plans/HQ.ipplan.json \n\nPlans/Lab.ipplan.json")).toEqual(["Plans/HQ.ipplan.json", "Plans/Lab.ipplan.json"]);
+  });
+
+  it("lists the kinds in the server's order, with only planned-but-unseen rows as a warning", () => {
+    expect(PLAN_KINDS).toEqual(["no-subnet", "vrf", "prefix-length", "gateway", "duplicate", "host", "vlan-missing", "vlan-name", "unseen"]);
+    expect(PLAN_KINDS.filter((kind) => PLAN_KIND_LABEL[kind].tone === "warn")).toEqual(["unseen"]);
   });
 });

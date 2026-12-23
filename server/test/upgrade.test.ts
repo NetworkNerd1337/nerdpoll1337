@@ -259,7 +259,9 @@ describe("upgrade path", () => {
     });
     // It checks cabling after a sync, against the cable maps its diagrams link (#129); it names none of its own.
     expect(db.get("SELECT cable_check, cable_maps FROM consumers WHERE id = 1")).toEqual({ cable_check: 1, cable_maps: "[]" });
-    for (const table of ["routing_peers", "declared_links", "vlans", "endpoints", "change_events", "webhooks", "webhook_deliveries", "api_tokens", "key_material", "server_presence", "netbox_connections", "aged_out_devices", "nerdgram_diagrams", "nerdgram_cable_checks"]) {
+    // It checks IP and VLAN plans after a sync, against the plans its diagrams link (#130); it names none of its own.
+    expect(db.get("SELECT plan_check, ip_plans FROM consumers WHERE id = 1")).toEqual({ plan_check: 1, ip_plans: "[]" });
+    for (const table of ["routing_peers", "declared_links", "vlans", "endpoints", "change_events", "webhooks", "webhook_deliveries", "api_tokens", "key_material", "server_presence", "netbox_connections", "aged_out_devices", "nerdgram_diagrams", "nerdgram_cable_checks", "nerdgram_plan_checks"]) {
       expect(db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)?.n, table).toBe(0);
     }
 

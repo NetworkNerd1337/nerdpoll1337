@@ -17,7 +17,9 @@
 //   names the device, each neighbor is looked up by its port, and the cable's other end is compared:
 //   match, port (right device, other port), different (another device), missing (no cable), and unseen
 //   (a recorded cable on a device in the output whose port reports nothing), as NerdGram's own check;
-//   diagrams/tags lists the cable maps a test links to a diagram.
+//   diagrams/tags lists the cable maps a test links to a diagram;
+// - ipplans/content answers an IP and VLAN plan a test sets, as {kind, path, hash, document}, and a
+//   missing one with 404 "IP and VLAN plan not found" (#130); diagrams/tags lists the plans a test links.
 // Nothing here talks to a real NerdGram. Node ids follow NerdGram's rule for network JSON:
 // the device name lowercased, characters outside [A-Za-z0-9_-] turned into _, n_ before one that
 // does not start with a letter or _, and _2, _3 for collisions.
@@ -65,6 +67,12 @@ export type FakeNerdgramState = {
   checksNeighbors: boolean;
   /** False for a NerdGram from before GET /api/v1/diagrams/tags, which answers it as an unknown route. */
   readsTags: boolean;
+  /** IP and VLAN plan documents by path (#130), as NerdGram stores them. */
+  ipPlans: Map<string, Record<string, unknown>>;
+  /** The IP and VLAN plans each diagram links, by the diagram's path. */
+  linkedPlans: Map<string, string[]>;
+  /** False for a NerdGram from before GET /api/v1/ipplans/content (3.2.10), which answers it as an unknown route. */
+  readsPlans: boolean;
 };
 
 /** One cable of a cable map: its ID and the device and port at each end. */
@@ -210,6 +218,9 @@ export function createFakeNerdgram(options: { tokens: Record<string, NerdGramSco
     neighborChecks: [],
     checksNeighbors: true,
     readsTags: true,
+    ipPlans: new Map(),
+    linkedPlans: new Map(),
+    readsPlans: true,
   };
 
   const send = (res: ServerResponse, status: number, body: unknown) => {
@@ -308,6 +319,15 @@ export function createFakeNerdgram(options: { tokens: Record<string, NerdGramSco
           send(res, 200, { path, protocol, ...checkNeighborText(map, protocol, output) });
         }
       }
+    } else if (method === "GET" && route === "/ipplans/content" && !state.readsPlans) {
+      fail(res, 404, "Not found", "not_found");
+    } else if (method === "GET" && route === "/ipplans/content") {
+      const plan = state.ipPlans.get(path);
+      if (!plan) fail(res, 404, "IP and VLAN plan not found", "not_found");
+      else {
+        const document = { kind: "nerdgram.ipplan", version: 1, fields: [], hiddenColumns: [], rackElevations: [], overlapApprovals: [], ...plan };
+        send(res, 200, { kind: "ipplans", path, hash: sha256(JSON.stringify(document)), document });
+      }
     } else if (!path) {
       fail(res, 400, "path is required", "invalid");
     } else if (!file) {
@@ -368,7 +388,7 @@ export function createFakeNerdgram(options: { tokens: Record<string, NerdGramSco
         hash: sha256(file.text),
         mtimeMs: Date.now(),
         layers: false,
-        linked: { ipPlans: [], cableMaps: state.linkedMaps.get(path) ?? [], circuitInventories: [], rackElevations: [] },
+        linked: { ipPlans: state.linkedPlans.get(path) ?? [], cableMaps: state.linkedMaps.get(path) ?? [], circuitInventories: [], rackElevations: [] },
         elements: [
           ...nodes.map((ref) => ({ ref, kind: "node", label: labels.get(ref) ?? null, tags: tags.get(ref) ?? [], found: true })),
           ...links.map((ref) => ({ ref, kind: "link", label: null, tags: tags.get(ref) ?? tags.get(ref.replace(/#0$/, "")) ?? [], found: true })),
