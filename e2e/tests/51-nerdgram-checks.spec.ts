@@ -60,7 +60,7 @@ test("G15 A sync says what NerdGram's checks found, and Diagrams lists them and 
   await row.getByRole("button", { name: "Diagrams" }).click();
   const modal = page.locator(".modal");
   const diagram = modal.locator("tbody tr", { hasText: NETWORK });
-  await expect(modal.locator("thead th")).toHaveText(["Diagram", "Last sent", "Last sync", "Baseline", "Checks", "Cabling", ""]);
+  await expect(modal.locator("thead th")).toHaveText(["Diagram", "Last sent", "Last sync", "Baseline", "Checks", "Cabling", "IP plans", ""]);
   const checks = diagram.locator(".lint-cell");
   await expect(checks.locator(".pill")).toHaveText(["1 error", "2 warnings"]);
   await expect(checks.locator(".lint-list li")).toHaveText([

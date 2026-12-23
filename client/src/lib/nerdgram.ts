@@ -1,4 +1,4 @@
-import { TAG_FACTS, type CableCheck, type CableFindingKind, type Consumer, type ConsumerGroupBy, type DiagramLint, type Network, type TagFact } from "./types";
+import { TAG_FACTS, type CableCheck, type CableFindingKind, type PlanCheck, type PlanFindingKind, type Consumer, type ConsumerGroupBy, type DiagramLint, type Network, type TagFact } from "./types";
 
 export const VIEW_LABEL: Record<Consumer["view"], string> = { l2: "Layer 2 (links)", l3: "Layer 3 (subnets)", layered: "Layered (both)" };
 
@@ -80,10 +80,39 @@ export function cablingSummary(checks: Pick<CableCheck, "checkedAt" | "matched" 
   return parts.join(" · ");
 }
 
+/** What each kind of IP and VLAN plan finding means, in the order they are listed (#130). */
+export const PLAN_KIND_LABEL: Record<PlanFindingKind, { title: string; short: string; tone: "bad" | "warn" }> = {
+  "no-subnet": { title: "An address in no planned subnet", short: "Not planned", tone: "bad" },
+  vrf: { title: "An address in another VRF than planned", short: "Other VRF", tone: "bad" },
+  "prefix-length": { title: "Another prefix length than planned", short: "Prefix length", tone: "bad" },
+  gateway: { title: "A gateway that differs from the plan", short: "Gateway", tone: "bad" },
+  duplicate: { title: "One address on two devices", short: "Duplicate", tone: "bad" },
+  host: { title: "A planned host somewhere else", short: "Host moved", tone: "bad" },
+  "vlan-missing": { title: "A VLAN the plan does not have", short: "VLAN not planned", tone: "bad" },
+  "vlan-name": { title: "A VLAN named otherwise than planned", short: "VLAN name", tone: "bad" },
+  unseen: { title: "Active in the plan, but not seen", short: "Not seen", tone: "warn" },
+};
+
+export const PLAN_KINDS = Object.keys(PLAN_KIND_LABEL) as PlanFindingKind[];
+
+/** How what is in use compared with a diagram's IP and VLAN plans, summed over the plans, in a few words (#130). */
+export function planSummary(checks: Pick<PlanCheck, "checkedAt" | "matched" | "differences" | "unseen">[]): string {
+  const done = checks.filter((check) => check.checkedAt !== null);
+  if (done.length === 0) return checks.length === 0 ? "Not checked" : "Not checked yet";
+  const sum = (key: "matched" | "differences" | "unseen") => done.reduce((total, check) => total + check[key], 0);
+  const parts = [`${sum("matched")} as planned`];
+  parts.push(sum("differences") === 0 ? "no differences" : `${sum("differences")} difference${sum("differences") === 1 ? "" : "s"}`);
+  if (sum("unseen") > 0) parts.push(`${sum("unseen")} not seen`);
+  return parts.join(" · ");
+}
+
 /** The cable maps a connection names, one per line in the form, as the API takes them. */
 export function cableMapList(text: string): string[] {
   return [...new Set(text.split("\n").map((line) => line.trim()).filter(Boolean))];
 }
+
+/** The IP and VLAN plans a connection names, one per line in the form, as the API takes them. */
+export const planListFrom = cableMapList;
 
 /** Which networks a connection sends, for its row. */
 export function networksSummary(consumer: Pick<Consumer, "allNetworks" | "networkIds">, networks: Network[]): string {

@@ -5,6 +5,7 @@
  */
 
 import { CABLE_FINDING_KINDS, type CableFindingKind, type NeighborCheck } from "./nerdgramCabling.js";
+import { readPlanDocument, type PlanDocument } from "./nerdgramPlans.js";
 
 export type NerdGramWhoami = { name: string; scope: "read" | "read-write" };
 
@@ -169,20 +170,54 @@ export async function diagramDiff(baseUrl: string, token: string, path: string, 
   };
 }
 
+/** The documents a diagram links in NerdGram that NerdPoll checks against: cable maps (#129) and IP and VLAN plans (#130). */
+export type LinkedDocuments = { cableMaps: string[]; ipPlans: string[] };
+
+/**
+ * One IP and VLAN plan (GET /api/v1/ipplans/content, NerdGram 3.2.10 and later): its subnets, VLANs,
+ * and hosts, every cell text (#130). NerdGram answers a missing plan and a route it does not have
+ * both with 404; only its message tells them apart.
+ */
+export async function readIpPlan(baseUrl: string, token: string, path: string): Promise<PlanDocument> {
+  let json: { document?: unknown } | undefined;
+  try {
+    json = (await call(baseUrl, token, "GET", `/api/v1/ipplans/content?${new URLSearchParams({ path }).toString()}`)) as { document?: unknown } | undefined;
+  } catch (error) {
+    if (error instanceof NerdGramError && error.status === 404) {
+      throw new NerdGramError(
+        /plan/i.test(error.message) ? `NerdGram has no IP and VLAN plan ${path}.` : "This NerdGram cannot read IP and VLAN plans. Update it to 3.2.10 or later.",
+        404,
+        error.code,
+      );
+    }
+    throw error;
+  }
+  return readPlanDocument(json?.document) ?? (() => {
+    throw new NerdGramError("NerdGram answered without an IP and VLAN plan.", 502);
+  })();
+}
+
+/** Where a person opens an IP and VLAN plan in NerdGram. */
+export function ipPlanUrl(baseUrl: string, path: string): string {
+  return `${baseUrl}/tools/ipplans/edit/${path.split("/").filter(Boolean).map(encodeURIComponent).join("/")}`;
+}
+
 /** One node or link of a diagram, with its tags, as NerdGram reads them from the tag lines. found: the diagram draws it. */
 export type TagElement = { ref: string; kind: "node" | "link"; label: string | null; tags: string[]; found: boolean };
 
 /** A diagram's tags (GET /api/v1/diagrams/tags): hash is a SHA-256 of the file as it is now. */
-export async function readTags(baseUrl: string, token: string, path: string): Promise<{ hash: string; elements: TagElement[]; cableMaps: string[] }> {
+export async function readTags(baseUrl: string, token: string, path: string): Promise<{ hash: string; elements: TagElement[] } & LinkedDocuments> {
   const json = (await call(baseUrl, token, "GET", `/api/v1/diagrams/tags?${new URLSearchParams({ path }).toString()}`)) as
-    | { hash?: unknown; elements?: unknown; linked?: { cableMaps?: unknown } }
+    | { hash?: unknown; elements?: unknown; linked?: { cableMaps?: unknown; ipPlans?: unknown } }
     | undefined;
   const elements = Array.isArray(json?.elements) ? json.elements : [];
-  const linked = Array.isArray(json?.linked?.cableMaps) ? json.linked.cableMaps : [];
+  const paths = (list: unknown, ext: string) =>
+    (Array.isArray(list) ? list : []).filter((item): item is string => typeof item === "string" && item.endsWith(ext) && item.length <= 300).slice(0, 20);
   return {
     hash: typeof json?.hash === "string" ? json.hash : "",
-    // The cable maps the diagram links (#129), from its front matter.
-    cableMaps: linked.filter((item): item is string => typeof item === "string" && item.endsWith(".cablemap.json")).slice(0, 20),
+    // The cable maps (#129) and IP and VLAN plans (#130) the diagram links, from its front matter.
+    cableMaps: paths(json?.linked?.cableMaps, ".cablemap.json"),
+    ipPlans: paths(json?.linked?.ipPlans, ".ipplan.json"),
     elements: elements
       .filter((item): item is Record<string, unknown> => typeof item === "object" && item !== null && typeof (item as { ref?: unknown }).ref === "string")
       .map((item) => ({

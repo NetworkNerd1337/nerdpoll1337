@@ -122,7 +122,7 @@ describe("NerdPoll facts as NerdGram tags (#127)", () => {
 
     // No facts: every nerdpoll: tag goes, and the next sync does not read the tags at all. (Checking cabling reads a
     // diagram's linked cable maps from the same call (#129), so it is off here.)
-    expect((await admin.put(`/api/nerdgram/${id}`).send({ ...body, token: undefined, tagFacts: [], cableCheck: false })).status).toBe(200);
+    expect((await admin.put(`/api/nerdgram/${id}`).send({ ...body, token: undefined, tagFacts: [], cableCheck: false, planCheck: false })).status).toBe(200);
     results = await sync();
     expect(results[0]!.message).toContain("Took 2 NerdPoll tags off.");
     expect(ours("core1")).toEqual([]);

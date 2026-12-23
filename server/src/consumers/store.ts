@@ -9,6 +9,7 @@ import type { NetworkRow, NetworkStore } from "../networks/store.js";
 import type { SecretBox } from "../security/secretBox.js";
 import { buildNetworkJson, type DiagramLinks, type NetworkJson } from "./networkJson.js";
 import { cablingSummary, findingKey, isDifference, mergeChecks, neighborOutputs, type CableFinding, type CableProtocol, type NeighborCheck } from "./nerdgramCabling.js";
+import { comparePlan, planFindingKey, planSummary, type PlanFacts, type PlanFinding } from "./nerdgramPlans.js";
 import { DEFAULT_TAG_FACTS, deviceRefs, deviceTags, parseTagFacts, planTagChanges, TAG_BATCH, withoutOwnTags, type CryptoFacts, type TagFact } from "./nerdgramTags.js";
 import {
   checkNeighbors,
@@ -16,10 +17,12 @@ import {
   diagramPath,
   diagramUrl,
   GROUP_BY_FOR_VIEW,
+  ipPlanUrl,
   lintDiagram,
   nameBaseline,
   NerdGramError,
   patchTags,
+  readIpPlan,
   readTags,
   removeBaseline,
   renameDiagram,
@@ -28,6 +31,7 @@ import {
   whoami,
   type DiagramDiff,
   type DiagramLayout,
+  type LinkedDocuments,
   type Direction,
   type GroupBy,
   type LintMessage,
@@ -68,6 +72,10 @@ export type ConsumerRow = {
   cable_check: number;
   /** Cable maps to use for a diagram that links none, a JSON array of paths. */
   cable_maps: string;
+  /** 1: compare the IP and VLAN plans each diagram links with what is in use after a sync (#130). */
+  plan_check: number;
+  /** IP and VLAN plans to use for a diagram that links none, a JSON array of paths. */
+  ip_plans: string;
   created_at: string;
   updated_at: string;
 };
@@ -101,6 +109,8 @@ export type PublicConsumer = {
   tagFacts: TagFact[];
   cableCheck: boolean;
   cableMaps: string[];
+  planCheck: boolean;
+  ipPlans: string[];
   createdAt: string;
   updatedAt: string;
 };
@@ -124,6 +134,8 @@ export type ConsumerInput = {
   tagFacts?: TagFact[];
   cableCheck?: boolean;
   cableMaps?: string[];
+  planCheck?: boolean;
+  ipPlans?: string[];
 };
 
 /**
@@ -146,7 +158,42 @@ export type SyncResult = {
   lint?: DiagramLint;
   /** How the diagram's neighbors compared with the cable maps it was checked against (#129). */
   cabling?: CablingCounts;
+  /** How what is in use compared with the IP and VLAN plans the diagram was checked against (#130). */
+  plans?: PlanTotals;
 };
+
+/** A plan check summed over the plans a diagram was checked against (#130). */
+export type PlanTotals = { plans: number; addresses: number; vlans: number; matched: number; differences: number; unseen: number };
+
+/** One diagram's last check against one IP and VLAN plan (#130), as GET /api/nerdgram/ipplans lists it. */
+export type PublicPlanCheck = {
+  id: number;
+  diagramId: number;
+  consumerId: number;
+  consumerName: string;
+  networkId: number | null;
+  networkName: string;
+  combined: boolean;
+  diagramPath: string;
+  planPath: string;
+  /** The plan's own name, from the last read that worked. */
+  planName: string;
+  /** Opens the plan in NerdGram; only for an administrator, as it names NerdGram's address. */
+  planUrl: string | null;
+  checkedAt: string | null;
+  attemptedAt: string;
+  addresses: number;
+  vlans: number;
+  matched: number;
+  differences: number;
+  unseen: number;
+  more: number;
+  findings: PlanFinding[];
+  error: string;
+};
+
+/** What Check IP plans now did with one diagram (#130). */
+export type PlanCheckResult = { diagramId: number; networkName: string; path: string; ok: boolean; message: string; plans?: PlanTotals };
 
 /** A cabling check summed over the maps a diagram was checked against (#129). */
 export type CablingCounts = { maps: number; neighbors: number; matched: number; differences: number; unseen: number; leftOut: number };
@@ -271,6 +318,26 @@ type CableCheckRow = {
   error: string;
 };
 
+type PlanCheckRow = {
+  id: number;
+  diagram_id: number;
+  plan_path: string;
+  plan_name: string;
+  checked_at: string | null;
+  attempted_at: string;
+  addresses: number;
+  vlans: number;
+  matched: number;
+  differences: number;
+  unseen: number;
+  more: number;
+  findings: string;
+  error: string;
+};
+
+/** The documents a diagram links in NerdGram, or why they could not be read. */
+type Linked = LinkedDocuments | { error: string };
+
 /** The cable maps a connection uses for a diagram that links none; anything unreadable reads as none. */
 export function parseCableMaps(text: string): string[] {
   try {
@@ -319,6 +386,8 @@ export class ConsumerStore {
   cryptoFacts?: CryptoFacts;
   /** Told of differences a cabling check found that the check before did not have (#129). */
   onCablingDiffers?: (consumer: string, network: { id: number; name: string } | null, map: string, found: CableFinding[]) => void;
+  /** Told of differences a plan check found that the check before did not have (#130). */
+  onPlanDiffers?: (consumer: string, network: { id: number; name: string } | null, plan: { path: string; name: string; url: string }, found: PlanFinding[]) => void;
   /** Told how each sync went, for the metrics (#50). */
   onSyncFinished?: (consumer: { id: number; created_at: string }, status: "ok" | "partial" | "failed") => void;
 
@@ -369,6 +438,8 @@ export class ConsumerStore {
       tagFacts: parseTagFacts(row.tag_facts),
       cableCheck: row.cable_check === 1,
       cableMaps: parseCableMaps(row.cable_maps),
+      planCheck: row.plan_check === 1,
+      ipPlans: parseCableMaps(row.ip_plans),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -434,8 +505,8 @@ export class ConsumerStore {
       const now = nowIso();
       const { lastInsertRowid: id } = this.db.run(
         `INSERT INTO consumers (kind, name, base_url, enabled, auto_sync, folder, view, combined_name, combined_network_ids,
-           all_networks, network_ids, group_by, direction, include_down, allow_http, baseline_keep, tag_facts, cable_check, cable_maps, created_at, updated_at)
-         VALUES ('nerdgram', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           all_networks, network_ids, group_by, direction, include_down, allow_http, baseline_keep, tag_facts, cable_check, cable_maps, plan_check, ip_plans, created_at, updated_at)
+         VALUES ('nerdgram', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           input.name,
           input.baseUrl,
@@ -455,6 +526,8 @@ export class ConsumerStore {
           (input.tagFacts ?? DEFAULT_TAG_FACTS).join(","),
           input.cableCheck === false ? 0 : 1,
           JSON.stringify(input.cableMaps ?? []),
+          input.planCheck === false ? 0 : 1,
+          JSON.stringify(input.ipPlans ?? []),
           now,
           now,
         ],
@@ -473,7 +546,7 @@ export class ConsumerStore {
     const [combinedName, combinedIds] = this.combinedColumns(input);
     this.db.run(
       `UPDATE consumers SET name = ?, base_url = ?, enabled = ?, auto_sync = ?, folder = ?, view = ?, combined_name = ?, combined_network_ids = ?,
-         all_networks = ?, network_ids = ?, group_by = ?, direction = ?, include_down = ?, allow_http = ?, baseline_keep = ?, tag_facts = ?, cable_check = ?, cable_maps = ?, updated_at = ? WHERE id = ?`,
+         all_networks = ?, network_ids = ?, group_by = ?, direction = ?, include_down = ?, allow_http = ?, baseline_keep = ?, tag_facts = ?, cable_check = ?, cable_maps = ?, plan_check = ?, ip_plans = ?, updated_at = ? WHERE id = ?`,
       [
         input.name,
         input.baseUrl,
@@ -493,6 +566,8 @@ export class ConsumerStore {
         (input.tagFacts ?? DEFAULT_TAG_FACTS).join(","),
         input.cableCheck === false ? 0 : 1,
         JSON.stringify(input.cableMaps ?? []),
+        input.planCheck === false ? 0 : 1,
+        JSON.stringify(input.ipPlans ?? []),
         nowIso(),
         id,
       ],
@@ -858,16 +933,32 @@ export class ConsumerStore {
     const hash = written.mermaid === null ? null : createHash("sha256").update(withoutOwnTags(written.mermaid)).digest("hex");
     const named = await this.baseline(row, token, diagram, path, hash, scanId, `${prepared.devices} devices`);
     const checked = await this.lint(row, token, diagram, path);
-    const cabled = await this.cabling(row, token, diagram, path, prepared, networkId === null ? null : { id: networkId, name }, tagged.cableMaps);
-    const message = `${sent}${tagged.note}${named.note}${checked.note}${cabled.note}`;
-    if (tagged.note || named.note || checked.note || cabled.note) this.db.run("UPDATE nerdgram_diagrams SET message = ? WHERE consumer_id = ? AND IFNULL(network_id, 0) = ?", [message.slice(0, 1000), row.id, networkId ?? 0]);
+    // Both checks use the documents the diagram links: read once, from the tags just read when there were.
+    const linked = tagged.linked ?? (row.cable_check === 1 || row.plan_check === 1 ? await this.linkedDocuments(row, token, path) : undefined);
+    const where = networkId === null ? null : { id: networkId, name };
+    const cabled = await this.cabling(row, token, diagram, path, prepared, where, linked);
+    const planned = await this.planCheck(row, token, diagram, path, prepared, where, linked);
+    const message = `${sent}${tagged.note}${named.note}${checked.note}${cabled.note}${planned.note}`;
+    if (tagged.note || named.note || checked.note || cabled.note || planned.note) this.db.run("UPDATE nerdgram_diagrams SET message = ? WHERE consumer_id = ? AND IFNULL(network_id, 0) = ?", [message.slice(0, 1000), row.id, networkId ?? 0]);
     return {
       ...result(true, message, diagramUrl(row.base_url, path)),
       ...(named.baseline ? { baseline: named.baseline } : {}),
       ...(tagged.tags ? { tags: tagged.tags } : {}),
       ...(checked.lint ? { lint: checked.lint } : {}),
       ...(cabled.cabling ? { cabling: cabled.cabling } : {}),
+      ...(planned.plans ? { plans: planned.plans } : {}),
     };
+  }
+
+  /** The cable maps and IP and VLAN plans a diagram links in NerdGram. A NerdGram without the tags route links none. */
+  private async linkedDocuments(row: ConsumerRow, token: string, path: string): Promise<Linked> {
+    try {
+      const { cableMaps, ipPlans } = await readTags(row.base_url, token, path);
+      return { cableMaps, ipPlans };
+    } catch (error) {
+      if (error instanceof NerdGramError && error.status === 404) return { cableMaps: [], ipPlans: [] };
+      return { error: failure(error) };
+    }
   }
 
   /**
@@ -883,18 +974,13 @@ export class ConsumerStore {
     path: string,
     prepared: { data: NetworkData; facts: FactsInput },
     network: { id: number; name: string } | null,
-    linked?: string[],
+    linked?: Linked,
   ): Promise<{ note: string; cabling?: CablingCounts }> {
     if (row.cable_check !== 1) return { note: "" };
-    let maps: string[];
-    try {
-      // The tags just read list them, when tags were read: tags never change a diagram's linked documents.
-      maps = linked ?? (await readTags(row.base_url, token, path)).cableMaps;
-    } catch (error) {
-      // A NerdGram without the tags route links no map: the connection's own maps are still checked.
-      if (!(error instanceof NerdGramError && error.status === 404)) return { note: ` Could not check cabling: ${failure(error)}` };
-      maps = [];
-    }
+    // A NerdGram without the tags route links no map: the connection's own maps are still checked.
+    const docs = linked ?? (await this.linkedDocuments(row, token, path));
+    if ("error" in docs) return { note: ` Could not check cabling: ${docs.error}` };
+    let maps = docs.cableMaps;
     if (maps.length === 0) maps = parseCableMaps(row.cable_maps);
     // A map the diagram no longer uses keeps no result.
     const kept = this.db.all<{ id: number; map_path: string }>("SELECT id, map_path FROM nerdgram_cable_checks WHERE diagram_id = ?", [diagram.id]);
@@ -1052,6 +1138,190 @@ export class ConsumerStore {
   }
 
   /**
+   * Compare the IP and VLAN plans a diagram links in NerdGram, or the connection's own plans when it
+   * links none, with the addresses, VRFs, VLANs, and hosts NerdPoll found in the diagram's devices
+   * (#130). NerdPoll only reads each plan; the comparison is its own and nothing is written to
+   * NerdGram. Keeps the last check per plan; a failure keeps the one before and leaves the send a
+   * success. Differences the check before did not have are told.
+   */
+  private async planCheck(
+    row: ConsumerRow,
+    token: string,
+    diagram: DiagramRow,
+    path: string,
+    prepared: { data: NetworkData; facts: FactsInput },
+    network: { id: number; name: string } | null,
+    linked?: Linked,
+  ): Promise<{ note: string; plans?: PlanTotals }> {
+    if (row.plan_check !== 1) return { note: "" };
+    const docs = linked ?? (await this.linkedDocuments(row, token, path));
+    if ("error" in docs) return { note: ` Could not check IP plans: ${docs.error}` };
+    let plans = docs.ipPlans;
+    if (plans.length === 0) plans = parseCableMaps(row.ip_plans);
+    // A plan the diagram no longer uses keeps no result.
+    const kept = this.db.all<{ id: number; plan_path: string }>("SELECT id, plan_path FROM nerdgram_plan_checks WHERE diagram_id = ?", [diagram.id]);
+    for (const old of kept) if (!plans.includes(old.plan_path)) this.db.run("DELETE FROM nerdgram_plan_checks WHERE id = ?", [old.id]);
+    if (plans.length === 0) return { note: "" };
+
+    const facts = this.planFacts(prepared);
+    const totals: PlanTotals = { plans: 0, addresses: 0, vlans: 0, matched: 0, differences: 0, unseen: 0 };
+    const failures: string[] = [];
+    const notes: string[] = [];
+    const now = nowIso();
+    const record = (plan: string, fields: Partial<Omit<PlanCheckRow, "id" | "diagram_id" | "plan_path">>) => {
+      const existing = this.db.get<PlanCheckRow>("SELECT * FROM nerdgram_plan_checks WHERE diagram_id = ? AND plan_path = ?", [diagram.id, plan]);
+      const merged = { ...existing, attempted_at: now, ...fields };
+      const columns = ["plan_name", "checked_at", "attempted_at", "addresses", "vlans", "matched", "differences", "unseen", "more", "findings", "error"] as const;
+      const values = columns.map(
+        (column) => (merged as Record<string, unknown>)[column] ?? (column === "findings" ? "[]" : column === "error" || column === "plan_name" ? "" : column === "checked_at" ? null : 0),
+      ) as (string | number | null)[];
+      if (existing) this.db.run(`UPDATE nerdgram_plan_checks SET ${columns.map((column) => `${column} = ?`).join(", ")} WHERE id = ?`, [...values, existing.id]);
+      else this.db.run(`INSERT INTO nerdgram_plan_checks (diagram_id, plan_path, ${columns.join(", ")}) VALUES (?, ?, ${columns.map(() => "?").join(", ")})`, [diagram.id, plan, ...values]);
+      return existing;
+    };
+    for (const plan of plans) {
+      let compared: ReturnType<typeof comparePlan>;
+      let name: string;
+      try {
+        const document = await readIpPlan(row.base_url, token, plan);
+        name = document.name;
+        compared = comparePlan(document, facts);
+      } catch (error) {
+        const why = failure(error);
+        record(plan, { error: why });
+        failures.push(` Could not check IP plan ${plan}: ${why}`);
+        continue;
+      }
+      const before = this.db.get<PlanCheckRow>("SELECT * FROM nerdgram_plan_checks WHERE diagram_id = ? AND plan_path = ?", [diagram.id, plan]);
+      const known = new Set(parseJsonList<PlanFinding>(before?.findings ?? "[]").map(planFindingKey));
+      const fresh = compared.findings.filter((finding) => finding.kind !== "unseen" && !known.has(planFindingKey(finding)));
+      record(plan, {
+        plan_name: name,
+        checked_at: now,
+        addresses: compared.addresses,
+        vlans: compared.vlans,
+        matched: compared.matched,
+        differences: compared.differences,
+        unseen: compared.unseen,
+        more: compared.more,
+        findings: JSON.stringify(compared.findings),
+        error: "",
+      });
+      totals.plans += 1;
+      notes.push(` IP plan ${plan}: ${planSummary(compared)}.`);
+      totals.addresses = compared.addresses;
+      totals.vlans = compared.vlans;
+      totals.matched += compared.matched;
+      totals.differences += compared.differences;
+      totals.unseen += compared.unseen;
+      if (fresh.length > 0) {
+        try {
+          this.onPlanDiffers?.(row.name, network, { path: plan, name, url: ipPlanUrl(row.base_url, plan) }, fresh);
+        } catch (error) {
+          logger.warn("webhook events not queued", { error: errorSummary(error) });
+        }
+      }
+    }
+    return { note: `${notes.join("")}${failures.join("")}`, ...(totals.plans > 0 ? { plans: totals } : {}) };
+  }
+
+  /** What a plan is compared with: the diagram's devices, their interface addresses and VLANs, and the hosts seen at their edge. */
+  private planFacts(prepared: { data: NetworkData; facts: FactsInput }): PlanFacts {
+    const { data } = prepared;
+    const addresses = (text: string): { address: string; prefix: number }[] => {
+      const list = parseJsonList<{ address?: unknown; prefix?: unknown }>(text || "[]");
+      return list.flatMap((item) => (typeof item.address === "string" && typeof item.prefix === "number" ? [{ address: item.address, prefix: item.prefix }] : []));
+    };
+    return {
+      devices: data.devices.map((device) => ({ id: device.id, name: prepared.facts.names.get(device.id) ?? (device.sys_name || device.hostname || device.management_ip) })),
+      interfaces: data.interfaces.map((item) => ({ deviceId: item.device_id, name: item.name, vrf: item.vrf ?? "", addresses: [...addresses(item.ipv4), ...addresses(item.ipv6)] })),
+      vlans: (data.vlans ?? []).map((vlan) => ({ deviceId: vlan.device_id, id: vlan.vlan_id, name: vlan.name ?? "" })),
+      endpoints: this.devices.endpointsOf(data.devices.map((device) => device.id)).map((item) => ({ deviceId: item.deviceId, interface: item.interface, mac: item.mac, ips: item.ips })),
+    };
+  }
+
+  /**
+   * Check IP plans now (#130): every diagram of a connection that NerdGram holds, against its plans,
+   * from what NerdPoll holds now. Nothing is sent to NerdGram; each plan is only read.
+   */
+  async checkPlans(id: number): Promise<PlanCheckResult[]> {
+    const row = this.byId(id) ?? httpFail("not_found", "NerdGram connection not found.");
+    if (!row.enabled) httpFail("conflict", "This NerdGram connection is turned off.");
+    if (row.plan_check !== 1) httpFail("conflict", "Check IP plans is turned off for this connection. Edit it to turn it on.");
+    const token = this.token(row);
+    const diagrams = this.db.all<DiagramRow>("SELECT * FROM nerdgram_diagrams WHERE consumer_id = ? AND sent_at IS NOT NULL ORDER BY network_id IS NULL, id", [row.id]);
+    if (diagrams.length === 0) httpFail("conflict", "NerdGram has no diagram from this connection yet. Sync it first.");
+    const results: PlanCheckResult[] = [];
+    for (const diagram of diagrams) {
+      const network = diagram.network_id === null ? null : this.networks.byId(diagram.network_id);
+      const combined = diagram.network_id === null ? this.combinedOf(row) : null;
+      const name = network?.name ?? combined?.name ?? (row.combined_name || "Combined diagram");
+      const base = { diagramId: diagram.id, networkName: name, path: diagram.path };
+      const prepared = network ? this.prepareNetwork(row, network) : combined ? this.prepareCombined(row, combined) : { skip: "Skipped: the combined diagram is no longer sent." };
+      if ("skip" in prepared) {
+        results.push({ ...base, ok: true, message: prepared.skip });
+        continue;
+      }
+      const planned = await this.planCheck(row, token, diagram, diagram.path, prepared, network ? { id: network.id, name: network.name } : null);
+      const message = planned.note.trim() || "No IP plan: the diagram links none in NerdGram, and the connection names none.";
+      results.push({ ...base, ok: !/Could not check IP plan/.test(planned.note), message, ...(planned.plans ? { plans: planned.plans } : {}) });
+    }
+    return results;
+  }
+
+  /**
+   * The last plan checks (#130): every one, or, with deviceId, those of diagrams that draw the
+   * device's network, with only the findings about that device. Names no token, and NerdGram's
+   * address only with withUrls, for an administrator.
+   */
+  planChecks(deviceId?: number, withUrls = false): PublicPlanCheck[] {
+    let networkId: number | null | undefined;
+    if (deviceId !== undefined) {
+      const device = this.db.get<{ network_id: number | null }>("SELECT network_id FROM devices WHERE id = ?", [deviceId]) ?? httpFail("not_found", "Device not found.");
+      networkId = device.network_id;
+    }
+    const rows = this.db.all<PlanCheckRow & { consumer_id: number; network_id: number | null; path: string; base_url: string; consumer_name: string; combined_name: string; combined_network_ids: string; network_name: string | null }>(
+      `SELECT k.*, d.consumer_id, d.network_id, d.path, c.base_url, c.name AS consumer_name, c.combined_name, c.combined_network_ids, n.name AS network_name
+         FROM nerdgram_plan_checks k JOIN nerdgram_diagrams d ON d.id = k.diagram_id JOIN consumers c ON c.id = d.consumer_id
+         LEFT JOIN networks n ON n.id = d.network_id
+        ORDER BY c.name COLLATE NOCASE, d.network_id IS NULL, n.name COLLATE NOCASE, k.plan_path`,
+    );
+    const out: PublicPlanCheck[] = [];
+    for (const item of rows) {
+      if (deviceId !== undefined) {
+        if (networkId === null || networkId === undefined) continue;
+        const draws = item.network_id === null ? parseJsonList<number>(item.combined_network_ids).includes(networkId) : item.network_id === networkId;
+        if (!draws) continue;
+      }
+      const findings = parseJsonList<PlanFinding>(item.findings);
+      out.push({
+        id: item.id,
+        diagramId: item.diagram_id,
+        consumerId: item.consumer_id,
+        consumerName: item.consumer_name,
+        networkId: item.network_id,
+        networkName: item.network_name ?? (item.combined_name || "Combined diagram"),
+        combined: item.network_id === null,
+        diagramPath: item.path,
+        planPath: item.plan_path,
+        planName: item.plan_name,
+        planUrl: withUrls ? ipPlanUrl(item.base_url, item.plan_path) : null,
+        checkedAt: item.checked_at,
+        attemptedAt: item.attempted_at,
+        addresses: item.addresses,
+        vlans: item.vlans,
+        matched: item.matched,
+        differences: item.differences,
+        unseen: item.unseen,
+        more: item.more,
+        findings: deviceId === undefined ? findings : findings.filter((finding) => finding.deviceId === deviceId),
+        error: item.error,
+      });
+    }
+    return out;
+  }
+
+  /**
    * Ask NerdGram to check the diagram just sent (#128), the same checks as its editor's, and keep
    * how many errors and warnings it found with the first few. A failure leaves the send a success.
    */
@@ -1090,7 +1360,7 @@ export class ConsumerStore {
     diagram: DiagramRow,
     path: string,
     facts: FactsInput,
-  ): Promise<{ note: string; tags?: { devices: number; added: number; removed: number }; cableMaps?: string[] }> {
+  ): Promise<{ note: string; tags?: { devices: number; added: number; removed: number }; linked?: LinkedDocuments }> {
     const on = parseTagFacts(row.tag_facts);
     if (on.length === 0 && diagram.tagged === 0) return { note: "" };
     const tags = on.length === 0 ? new Map<number, string[]>() : deviceTags(this.db, facts.rows, on, this.cryptoFacts);
@@ -1098,7 +1368,7 @@ export class ConsumerStore {
     let removed = 0;
     let devices = 0;
     let expected: string;
-    let cableMaps: string[] | undefined;
+    let linked: LinkedDocuments | undefined;
     // Marked before any change, so a change that went through before a failure is still taken off later.
     if (on.length > 0) this.db.run("UPDATE nerdgram_diagrams SET tagged = 1 WHERE id = ?", [diagram.id]);
     try {
@@ -1107,7 +1377,7 @@ export class ConsumerStore {
           added = 0;
           removed = 0;
           const current = await readTags(row.base_url, token, path);
-          cableMaps = current.cableMaps;
+          linked = { cableMaps: current.cableMaps, ipPlans: current.ipPlans };
           const refs = deviceRefs(facts.names, current.elements);
           const wanted = new Map<string, string[]>();
           devices = 0;
@@ -1138,9 +1408,9 @@ export class ConsumerStore {
     }
     if (on.length === 0) this.db.run("UPDATE nerdgram_diagrams SET tagged = 0 WHERE id = ?", [diagram.id]);
     const counts = { devices, added, removed };
-    if (on.length === 0) return { note: removed > 0 ? ` Took ${removed} NerdPoll tag${removed === 1 ? "" : "s"} off.` : "", tags: counts, cableMaps };
-    if (devices === 0 && removed === 0) return { note: "", tags: counts, cableMaps };
-    return { note: ` Tagged ${devices} device${devices === 1 ? "" : "s"} with NerdPoll facts.`, tags: counts, cableMaps };
+    if (on.length === 0) return { note: removed > 0 ? ` Took ${removed} NerdPoll tag${removed === 1 ? "" : "s"} off.` : "", tags: counts, linked };
+    if (devices === 0 && removed === 0) return { note: "", tags: counts, linked };
+    return { note: ` Tagged ${devices} device${devices === 1 ? "" : "s"} with NerdPoll facts.`, tags: counts, linked };
   }
 
   /**

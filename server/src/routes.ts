@@ -918,6 +918,24 @@ const ConsumerBody = z
       .max(20)
       .default([])
       .transform((list) => [...new Set(list)]),
+
+    /** Compare the IP and VLAN plans each diagram links with what is in use after a sync (#130). */
+    planCheck: z.boolean().default(true),
+    /** IP and VLAN plans for a diagram that links none: NerdGram workspace paths. */
+    ipPlans: z
+      .array(
+        z
+          .string()
+          .trim()
+          .min(1)
+          .max(300)
+          .regex(/\.ipplan\.json$/, "Give the path of an IP and VLAN plan, ending in .ipplan.json.")
+          .refine((value) => ![...value].some(isControl), "An IP plan path cannot contain control characters.")
+          .refine((value) => !value.split("/").includes(".."), "An IP plan path cannot contain .."),
+      )
+      .max(20)
+      .default([])
+      .transform((list) => [...new Set(list)]),
   })
   .strict();
 
@@ -1046,6 +1064,17 @@ export function consumerRoutes(ctx: AppContext): Router {
     }),
   );
 
+  // Check IP plans now: each diagram NerdGram holds against its IP and VLAN plans, from what is stored now (#130).
+  router.post(
+    "/:id/ipplans/check",
+    route(async (req, res) => {
+      const id = parseWith(IdParam, req.params.id);
+      const results = await ctx.consumers.checkPlans(id);
+      ctx.audit.record(req, "nerdgram.ipplans", ctx.consumers.byId(id)?.name ?? String(id), `${results.filter((r) => r.plans).length}/${results.length} diagrams checked`);
+      res.json({ results, items: ctx.consumers.planChecks(undefined, true) });
+    }),
+  );
+
   router.post(
     "/:id/sync",
     route(async (req, res) => {
@@ -1071,6 +1100,23 @@ export function cablingRoutes(ctx: AppContext): Router {
     route((req, res) => {
       const query = parseWith(CablingQuery, req.query);
       res.json({ items: ctx.consumers.cablingChecks(query.deviceId) });
+    }),
+  );
+  return router;
+}
+
+/**
+ * The last IP and VLAN plan checks (#130), for anyone signed in: counts and findings. Only an
+ * administrator gets the link to each plan, as it names NerdGram's address. Mounted ahead of the
+ * NerdGram routes, which are for administrators.
+ */
+export function planRoutes(ctx: AppContext): Router {
+  const router = Router();
+  router.get(
+    "/",
+    route((req, res) => {
+      const query = parseWith(CablingQuery, req.query);
+      res.json({ items: ctx.consumers.planChecks(query.deviceId, req.auth!.user.role === "admin") });
     }),
   );
   return router;

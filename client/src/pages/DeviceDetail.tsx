@@ -1,6 +1,7 @@
 import { Fragment, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { PortCabling } from "../components/Cabling";
+import { DevicePlanFindings } from "../components/IpPlans";
 import { ChangeTable } from "../components/ChangeTable";
 import { CertificateCell, EndpointDetail, HostKeysCell, NegotiatedCell, VersionChips } from "../components/CryptoBits";
 import { Banner, ExportLink, ConfirmButton, Empty, Field, Modal, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
@@ -9,7 +10,7 @@ import { pillClass, place } from "../lib/crypto";
 import { carriesVlan, dateTime, duration, isLinkLocal, peerProtocol, relativeTime, speed, switchportText } from "../lib/format";
 import { useSession } from "../lib/session";
 import { usePaged } from "../lib/paging";
-import type { CableCheck, CableFinding, ChangeList, CloudDetails, CryptoEndpoint, KnownCrypto, Device, DeviceInterface, DeviceLink, DeviceNeighbor, Endpoint, RoutingPeer, Vlan } from "../lib/types";
+import type { CableCheck, CableFinding, PlanCheck, ChangeList, CloudDetails, CryptoEndpoint, KnownCrypto, Device, DeviceInterface, DeviceLink, DeviceNeighbor, Endpoint, RoutingPeer, Vlan } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 type Detail = {
@@ -36,6 +37,8 @@ export function DeviceDetailPage() {
   const { data, error, reload } = useLoad(() => get<Detail>(`/devices/${id}`), [id]);
   // Cabling (#129): the device's ports whose neighbor differs from a NerdGram cable map. A failure only hides the column.
   const cabling = useLoad(() => get<{ items: CableCheck[] }>(`/nerdgram/cabling?deviceId=${id}`), [id]);
+  // IP and VLAN plans (#130): how this device's addresses and VLANs compare with NerdGram's plans. A failure only hides them.
+  const plans = useLoad(() => get<{ items: PlanCheck[] }>(`/nerdgram/ipplans?deviceId=${id}`), [id]);
   const [editing, setEditing] = useState(false);
   const [message, setMessage] = useState("");
   const [actionError, setActionError] = useState("");
@@ -465,6 +468,7 @@ export function DeviceDetailPage() {
             {`: ${cablingDifferences === 0 ? "no port differs from the map" : `${cablingDifferences} port${cablingDifferences === 1 ? " differs" : "s differ"} from the map`}${cablingUnseen ? `, ${cablingUnseen} recorded cable${cablingUnseen === 1 ? "" : "s"} not seen` : ""}.`}
           </p>
         ) : null}
+        <DevicePlanFindings checks={plans.data?.items ?? []} />
         <div className="table-wrap">
           <table>
             <thead>

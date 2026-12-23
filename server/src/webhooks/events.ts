@@ -21,6 +21,7 @@ export const WEBHOOK_EVENTS = [
   "cloud.failing",
   "crypto.certificate_expiring",
   "cabling.differs",
+  "ipplan.differs",
 ] as const;
 
 export type WebhookEventName = (typeof WEBHOOK_EVENTS)[number];
@@ -60,6 +61,7 @@ const NOUNS: Record<WebhookEventName | "test", [string, string]> = {
   "cloud.failing": ["cloud read failing", "cloud reads failing"],
   "crypto.certificate_expiring": ["certificate expiring", "certificates expiring"],
   "cabling.differs": ["cabling difference", "cabling differences"],
+  "ipplan.differs": ["IP plan difference", "IP plan differences"],
   test: ["test event", "test events"],
 };
 
