@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GROUPS_FOR_VIEW, TAG_FACT_LABEL, groupForView, layoutSummary, networksSummary, tagsSummary } from "../src/lib/nerdgram";
+import { GROUPS_FOR_VIEW, TAG_FACT_LABEL, groupForView, layoutSummary, lintSummary, networksSummary, tagsSummary } from "../src/lib/nerdgram";
 import { TAG_FACTS, type Network } from "../src/lib/types";
 
 const net = (id: number, name: string) => ({ id, name }) as Network;
@@ -44,5 +44,15 @@ describe("NerdPoll tags on NerdGram diagrams (#127)", () => {
     for (const fact of TAG_FACTS) {
       for (const tag of TAG_FACT_LABEL[fact].example.split(" ")) expect(tag).toMatch(/^nerdpoll:[^\s]{1,190}$/);
     }
+  });
+});
+
+describe("NerdGram's checks of a diagram (#128)", () => {
+  it("says what was found in a few words, or that nothing has been checked", () => {
+    expect(lintSummary(null)).toBe("Not checked yet");
+    expect(lintSummary({ errors: 0, warnings: 0, messages: [] })).toBe("No problems");
+    expect(lintSummary({ errors: 1, warnings: 0, messages: [] })).toBe("1 error");
+    expect(lintSummary({ errors: 0, warnings: 2, messages: [] })).toBe("2 warnings");
+    expect(lintSummary({ errors: 3, warnings: 1, messages: [] })).toBe("3 errors · 1 warning");
   });
 });

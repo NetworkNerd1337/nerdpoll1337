@@ -315,6 +315,9 @@ async function fakeNerdGram(): Promise<{ url: string; documents: { path: string;
         const document = JSON.parse(body.text) as { devices: { name: string }[]; links: unknown[] };
         documents.push({ path: body.path, devices: document.devices.map((item) => item.name).sort(), links: document.links.length });
         res.end(JSON.stringify({ path: body.path, created: true }));
+      } else if ((req.url ?? "").startsWith("/api/v1/lint?")) {
+        // NerdGram's checks after each sync (#128): every diagram here is clean.
+        res.end(JSON.stringify({ diagnostics: [] }));
       } else {
         res.end(JSON.stringify({ name: "nerdpoll", scope: "read-write" }));
       }

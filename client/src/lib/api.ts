@@ -43,6 +43,28 @@ export async function api<T>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
   return json as T;
 }
 
+/**
+ * A GET whose answer is a file, such as a picture NerdGram drew (#128), as a Blob. A failure is an
+ * ApiError with the server's message, as for any other call.
+ */
+export async function getBlob(path: string): Promise<Blob> {
+  let response: Response;
+  try {
+    response = await fetch(`/api${path}`, { method: "GET", credentials: "same-origin" });
+  } catch {
+    throw new ApiError("NerdPoll did not answer. Check that the server is running.", 0, "network");
+  }
+  if (!response.ok) {
+    const json = (await response.json().catch(() => ({}))) as { error?: string; code?: string; details?: unknown };
+    const error = new ApiError(json.error ?? `The request failed (HTTP ${response.status}).`, response.status, json.code ?? "error", json.details);
+    if (error.code === "unauthorized" || error.code === "password_change_required" || error.code === "mfa_setup_required") {
+      for (const listener of listeners) listener(error);
+    }
+    throw error;
+  }
+  return response.blob();
+}
+
 export const get = <T>(path: string) => api<T>("GET", path);
 export const post = <T>(path: string, body: unknown = {}) => api<T>("POST", path, body);
 export const put = <T>(path: string, body: unknown) => api<T>("PUT", path, body);

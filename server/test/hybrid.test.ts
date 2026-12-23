@@ -507,6 +507,11 @@ async function recordingNerdGram(): Promise<{ url: string; diagrams: Diagram[] }
         res.end(JSON.stringify({ error: "Invalid token" }));
         return;
       }
+      // NerdGram's checks after each sync (#128): every diagram here is clean.
+      if (req.method === "GET" && (req.url ?? "").startsWith("/api/v1/lint?")) {
+        res.end(JSON.stringify({ path: new URL(req.url!, "http://nerdgram.invalid").searchParams.get("path"), diagnostics: [] }));
+        return;
+      }
       const body = JSON.parse(raw) as { path: string; view: string; text: string };
       diagrams.push({ path: body.path, view: body.view, doc: JSON.parse(body.text) as Diagram["doc"] });
       res.end(JSON.stringify({ path: body.path, created: true }));
@@ -604,6 +609,7 @@ describe("combined diagrams", () => {
       message: `Sent ${wanDevices.length + awsDevices.length} devices from 2 networks.`,
       combined: true,
       url: `${nerdgram.url}/edit/NerdPoll/WAN%20and%20AWS.mmd`,
+      lint: { errors: 0, warnings: 0, messages: [] },
     });
     expect(sync.body.consumer).toMatchObject({ lastSyncStatus: "ok", lastSyncMessage: "Sent 4 networks and the combined diagram WAN and AWS." });
 

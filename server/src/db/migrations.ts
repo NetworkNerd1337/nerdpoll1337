@@ -1107,4 +1107,16 @@ ALTER TABLE consumers ADD COLUMN tag_facts TEXT NOT NULL DEFAULT 'role,vendor,st
 ALTER TABLE nerdgram_diagrams ADD COLUMN tagged INTEGER NOT NULL DEFAULT 0;
 `,
   },
+  {
+    id: 34,
+    name: "NerdGram's checks of each diagram",
+    sql: `
+-- After each sync NerdPoll asks NerdGram to check (lint) the diagram it wrote (#128).
+-- lint_errors and lint_warnings: NULL until it has been checked once; lint_messages: the first problems, as JSON.
+ALTER TABLE nerdgram_diagrams ADD COLUMN lint_errors INTEGER;
+ALTER TABLE nerdgram_diagrams ADD COLUMN lint_warnings INTEGER;
+ALTER TABLE nerdgram_diagrams ADD COLUMN lint_messages TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE nerdgram_diagrams ADD COLUMN linted_at TEXT;
+`,
+  },
 ];

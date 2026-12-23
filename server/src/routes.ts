@@ -905,6 +905,14 @@ const ConsumerBody = z
 
 const SyncBody = z.object({ networkId: z.number().int().positive().optional() }).strict();
 /** One network's diagram, or the combined one (#118). */
+const PictureQuery = z.object({ format: z.enum(["svg", "png"]).default("svg") }).strict();
+
+/**
+ * A picture NerdGram drew is not trusted: opened on its own, it runs in a sandbox with nothing
+ * allowed but its own inline styles and data: images, so a script in an SVG never runs.
+ */
+const PICTURE_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox";
+
 const PreviewQuery = z
   .object({ networkId: z.coerce.number().int().positive().optional(), combined: z.literal("true").optional() })
   .strict()
@@ -939,6 +947,22 @@ export function consumerRoutes(ctx: AppContext): Router {
     "/diagrams",
     route((_req, res) => {
       res.json({ items: ctx.consumers.diagrams() });
+    }),
+  );
+
+  // A diagram as NerdGram draws it, SVG or PNG, fetched with its connection's token (#128).
+  router.get(
+    "/diagrams/:id/picture",
+    route(async (req, res) => {
+      const diagramId = parseWith(IdParam, req.params.id);
+      const query = parseWith(PictureQuery, req.query);
+      const picture = await ctx.consumers.picture(diagramId, query.format);
+      res.setHeader("Content-Type", picture.contentType);
+      res.setHeader("Content-Security-Policy", PICTURE_CSP);
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "private, no-store");
+      res.setHeader("Content-Disposition", `inline; filename="${picture.filename.replace(/[^A-Za-z0-9 ._-]/g, "_")}"`);
+      res.send(picture.body);
     }),
   );
 

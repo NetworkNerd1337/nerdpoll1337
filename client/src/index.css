@@ -3283,3 +3283,119 @@ td.actions .open-nerdgram + .btn {
   display: inline-block;
   margin-bottom: 0.2rem;
 }
+
+/* NerdGram's checks of a diagram (#128): a pill per kind, then the first messages with their lines. */
+.lint-cell {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 12rem;
+  max-width: 22rem;
+}
+
+.lint-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.lint-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.3rem;
+}
+
+.lint-list li {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.3rem 0.5rem;
+  border-left: 3px solid var(--warn);
+  border-radius: 0 6px 6px 0;
+  background: var(--bg-muted);
+  color: var(--ink);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.lint-list li.lint-error {
+  border-left-color: var(--danger);
+}
+
+.lint-line {
+  font-size: 0.72rem;
+  color: var(--ink-soft);
+}
+
+/* A diagram as NerdGram draws it (#128), on white paper in both themes, since the picture brings its own colors. */
+.diagram-picture {
+  margin-top: 1.1rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  display: grid;
+  gap: 0.75rem;
+}
+
+.diagram-picture-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.diagram-picture-head h3 {
+  margin: 0 0 0.2rem;
+  font-size: 1rem;
+}
+
+.diagram-picture-head .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.diagram-picture-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 8rem;
+  max-height: 60vh;
+  overflow: auto;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.diagram-picture-frame img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.diagram-picture-frame .muted {
+  color: #5a675f;
+}
+
+.diagram-picture p {
+  margin: 0;
+}
+
+/* The Diagrams dialog's actions one above the other (#128), so Show, Open in NerdGram, and Download JSON stay in view. */
+.diagrams-table td.actions {
+  vertical-align: top;
+}
+
+.diagrams-table td.actions > * {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 0.35rem auto;
+  width: max-content;
+}
+
+.diagrams-table td.actions > *:last-child {
+  margin-bottom: 0;
+}
