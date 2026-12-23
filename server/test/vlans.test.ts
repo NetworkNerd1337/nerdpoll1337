@@ -17,7 +17,7 @@ import type { SshRunner } from "../src/discovery/ssh.js";
 import { applyPortVlans, PROFILES, pollCommands, snapshotFromSsh, VERSION_COMMANDS } from "../src/discovery/sshProfiles.js";
 import { parseCiscoStyleVlans, parseDisplayVlan, parseJunosVlans, parseShowInterfacesTrunk, parseShowVlanBrief } from "../src/discovery/vlanText.js";
 import { compressVlans, mergeVlans, parseVlanList, setBits, storedSwitchport } from "../src/discovery/vlans.js";
-import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, type FakeAgent, type TestApp } from "./helpers.js";
+import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, type FakeAgent, type TestApp, sshPortProbe } from "./helpers.js";
 
 let test: TestApp | undefined;
 afterEach(async () => {
@@ -567,7 +567,7 @@ describe("VLANs through a scan", () => {
         return { hostKey: "SHA256:placeholder-access62", outputs: Object.fromEntries(commands.map((command) => [command, outputs[command] ?? "% Invalid input detected at '^' marker."])) };
       },
     };
-    test = await makeTestApp({ snmpFactory: fakeSnmpFactory({ "192.0.2.61": dist }), sshRunner });
+    test = await makeTestApp({ snmpFactory: fakeSnmpFactory({ "192.0.2.61": dist }), sshRunner, tcpProbe: sshPortProbe });
     const admin = await adminAgent(test);
     const snmp = await admin.post("/api/credentials").send({ kind: "snmp_v2c", name: "Lab", secrets: { secret: COMMUNITY } });
     const ssh = await admin.post("/api/credentials").send({ kind: "ssh", name: "Lab SSH", username: "netops", secrets: { secret: "placeholder-ssh-pass" } });

@@ -40,16 +40,42 @@ export const IPS_PER_MAC = 4;
 
 /** MAC → its IP addresses, from ARP tables. The addresses are in numeric order, at most IPS_PER_MAC. */
 export function addressesByMac(tables: ArpEntry[][]): Map<string, string[]> {
-  const found = new Map<string, Set<string>>();
-  for (const table of tables) {
+  const found = new ArpAddresses();
+  for (const table of tables) found.add(table);
+  return found.result();
+}
+
+/**
+ * The same, built one ARP table at a time (#108): a scan merges each
+ * device's table as it is read, so it holds each MAC's addresses once
+ * instead of every row of every device until the end.
+ */
+export class ArpAddresses {
+  readonly #found = new Map<string, Set<string>>();
+
+  add(table: ArpEntry[]): void {
     for (const entry of table) {
       if (!entry.mac || !entry.ip) continue;
-      found.set(entry.mac, (found.get(entry.mac) ?? new Set()).add(entry.ip));
+      const ips = this.#found.get(entry.mac);
+      if (!ips) {
+        this.#found.set(entry.mac, new Set([entry.ip]));
+        continue;
+      }
+      ips.add(entry.ip);
+      // A proxy-ARP router can answer for thousands: keep only the lowest, which are all that is kept in the end.
+      if (ips.size > IPS_PER_MAC * 4) this.#found.set(entry.mac, new Set(numeric([...ips]).slice(0, IPS_PER_MAC)));
     }
   }
-  const out = new Map<string, string[]>();
-  for (const [mac, ips] of found) {
-    out.set(mac, [...ips].sort((a, b) => a.localeCompare(b, "en", { numeric: true })).slice(0, IPS_PER_MAC));
+
+  result(): Map<string, string[]> {
+    const out = new Map<string, string[]>();
+    for (const [mac, ips] of this.#found) {
+      out.set(mac, numeric([...ips]).slice(0, IPS_PER_MAC));
+    }
+    return out;
   }
-  return out;
+}
+
+function numeric(ips: string[]): string[] {
+  return ips.sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
 }

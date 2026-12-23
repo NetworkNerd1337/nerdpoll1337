@@ -355,6 +355,9 @@ export function fakeSnmpFactory(agents: Record<string, FakeAgent>, calls: string
   };
 }
 
+/** A TCP probe where every address listens on port 22 and nothing else answers: SSH discovery tries SSH only where port 22 answers (#108). */
+export const sshPortProbe: TcpProbe = async (_address, port) => (port === 22 ? "open" : "silent");
+
 export const noSsh: SshRunner = {
   async run() {
     throw new Error("SSH is not used in this test.");

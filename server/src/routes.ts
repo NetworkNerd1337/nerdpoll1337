@@ -7,7 +7,8 @@ import type { AppContext } from "./context.js";
 import { regionErrors } from "./cloud/aws/regions.js";
 import { subscriptionErrors } from "./cloud/azure/subscriptions.js";
 import { projectErrors } from "./cloud/gcp/projects.js";
-import { addressListErrors, parseTargets } from "./discovery/targets.js";
+import { addressListErrors, AddressSet, countAddresses, parseTargets } from "./discovery/targets.js";
+import { discoveryEstimate, MAX_CONCURRENCY } from "./discovery/estimate.js";
 import { storedSwitchport } from "./discovery/vlans.js";
 import { CHANGE_KINDS, type ChangeKind } from "./devices/changes.js";
 import { parseCustomPorts, portCount, PORT_TIERS, tierLabel, UDP_DATAGRAMS_PER_ADDRESS, UDP_PORTS, type PortTier } from "./crypto/ports.js";
@@ -289,9 +290,28 @@ export function networkRoutes(ctx: AppContext): Router {
   router.post(
     "/validate-targets",
     route((req, res) => {
-      const body = parseWith(z.object({ targets: z.string().max(20000) }).strict(), req.body);
+      const body = parseWith(
+        z
+          .object({
+            targets: z.string().max(20000),
+            // For the estimate (#108): the form's values as they are, before it is saved.
+            exclusions: z.string().max(20000).default(""),
+            snmpCredentials: z.number().int().min(0).max(64).default(1),
+            snmpTimeoutMs: z.number().int().min(250).max(30000).default(2000),
+            snmpRetries: z.number().int().min(0).max(5).default(1),
+            concurrency: z.number().int().min(1).max(MAX_CONCURRENCY).default(32),
+          })
+          .strict(),
+        req.body,
+      );
       const parsed = parseTargets(body.targets);
-      res.json({ hostCount: parsed.hostCount, errors: parsed.errors });
+      if (parsed.errors.length > 0) {
+        res.json({ hostCount: parsed.hostCount, errors: parsed.errors, estimate: null });
+        return;
+      }
+      const addresses = countAddresses(parsed.specs, AddressSet.fromText(body.exclusions));
+      const estimate = discoveryEstimate({ addresses, snmpCredentials: body.snmpCredentials, timeoutMs: body.snmpTimeoutMs, retries: body.snmpRetries, concurrency: body.concurrency });
+      res.json({ hostCount: parsed.hostCount, errors: parsed.errors, estimate });
     }),
   );
 

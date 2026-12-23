@@ -1147,6 +1147,24 @@ td.actions.wrap .btn {
   transition: width 0.3s ease;
 }
 
+/* A running scan's time left (#108), beside its count; it wraps under the bar on a narrow cell. */
+.progress-row {
+  flex-wrap: wrap;
+  row-gap: 0.2rem;
+}
+
+.time-left {
+  white-space: nowrap;
+}
+
+.stat .time-left {
+  display: block;
+  margin-top: 0.3rem;
+  color: var(--accent);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
 dl.facts {
   display: grid;
   grid-template-columns: minmax(8rem, max-content) 1fr;

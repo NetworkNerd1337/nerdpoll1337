@@ -21,6 +21,7 @@ Administrators set up credentials and networks. Everyone can browse the results.
   - [Schedule](#schedule)
 - [3. Scan](#3-scan)
 - [How a scan works](#how-a-scan-works)
+- [How long a scan takes](#how-long-a-scan-takes)
 - [Reachability](#reachability)
 - [Endpoints](#endpoints)
 - [Change history](#change-history)
@@ -109,7 +110,7 @@ One network covers at most 65,536 addresses. The form shows how many addresses t
 
 ### SNMP
 
-Tick the credentials to try, in order. For each address NerdPoll tries them one at a time and polls with the first that answers. A network needs at least one SNMP credential unless [SSH discovery](#ssh-discovery) is on. Put the credential most of your devices use first: every wrong one costs a timeout on each address that does not accept it.
+Tick the credentials to try, in order. For each address NerdPoll tries them one at a time and polls with the first that answers. A device NerdPoll already knows is asked first with the credential that answered it last time, so a later scan of it costs no wrong-credential timeouts. A network needs at least one SNMP credential unless [SSH discovery](#ssh-discovery) is on. Put the credential most of your devices use first: every wrong one costs a timeout on each new address that does not accept it.
 
 | Field | Default | Range | What it does |
 | --- | --- | --- | --- |
@@ -118,7 +119,7 @@ Tick the credentials to try, in order. For each address NerdPoll tries them one 
 | **Retries** | 1 | 0 to 5 | How many times to resend a request that got no answer. |
 | **Hosts at once** | 32 | 1 to 256 | How many addresses are probed in parallel. |
 
-An address that does not answer costs about **Timeout** × (**Retries** + 1) for each credential tried. With the defaults and one credential, that is 4 seconds, so a /24 with 32 hosts at once takes about half a minute even when nothing answers. Raise **Hosts at once** for large, sparse ranges. Lower it for slow links, or for devices that rate-limit SNMP.
+An address that does not answer costs about **Timeout** × (**Retries** + 1) for each credential tried, then 1.5 seconds of [TCP probe](#reachability). With the defaults and one credential, that is 5.5 seconds, so a /24 with 32 hosts at once takes under a minute even when nothing answers. The form shows the estimate for its targets as you type: see [How long a scan takes](#how-long-a-scan-takes). Raise **Hosts at once** for large, sparse ranges. Lower it for slow links, or for devices that rate-limit SNMP.
 
 ### SSH neighbor collection
 
@@ -134,10 +135,10 @@ The first SSH connection to a device, for neighbors or for SSH discovery, record
 
 ### SSH discovery
 
-**Poll devices that do not answer SNMP over SSH**: an address that no SNMP credential answers gets the SSH credentials instead, in order, each with 8 seconds to sign in. NerdPoll signs in and asks for the version, trying these commands in turn until one output names an operating system it knows: `show version` (Cisco, Arista, Juniper), `display version` (Huawei, H3C), `show system info` (PAN-OS), `get system status` (FortiOS), and `/system resource print` (MikroTik RouterOS). Each is a read-only command, and a device answers the others with an error. NerdPoll then runs that platform's [command set](#command-sets) to read the host name, model, serial number, interfaces and their addresses, port-channel members, VRFs, neighbors, the ARP table (when the crawl is on), and OSPF and BGP neighbors.
+**Poll devices that do not answer SNMP over SSH**: an address that no SNMP credential answers, and whose port 22 answers the [TCP probe](#reachability), gets the SSH credentials instead, in order, each with 8 seconds to sign in. An address with nothing on port 22 is not kept waiting for SSH, so SSH discovery costs a large, sparse range almost nothing. NerdPoll signs in and asks for the version, trying these commands in turn until one output names an operating system it knows: `show version` (Cisco, Arista, Juniper), `display version` (Huawei, H3C), `show system info` (PAN-OS), `get system status` (FortiOS), and `/system resource print` (MikroTik RouterOS). Each is a read-only command, and a device answers the others with an error. NerdPoll then runs that platform's [command set](#command-sets) to read the host name, model, serial number, interfaces and their addresses, port-channel members, VRFs, neighbors, the ARP table (when the crawl is on), and OSPF and BGP neighbors.
 
 - A device found this way shows **Read by** `SSH only (no SNMP answer)` on its page. It has no sysObjectID, so its vendor and platform come from the version output.
-- An address that refuses or does not answer on port 22 is skipped quietly, the same as an address that does not answer SNMP.
+- An address that refuses or does not answer on port 22 is skipped quietly, the same as an address that does not answer SNMP. The TCP probe waits 1.5 seconds: a device whose port 22 takes longer to answer, over a slow or lossy link, is not tried. Add its address to another network's targets with a direct scan, or check it with [Test a credential](#test-a-credential).
 - A device whose version output names no operating system NerdPoll knows is logged and skipped: `<address>: signed in over SSH with <credential>, but no version command (show version, display version, show system info, get system status, /system resource print) names a network operating system NerdPoll knows. Skipped.`
 - FortiOS and PAN-OS devices found this way get the role `firewall`, and RouterOS devices `router`. Other platforms get `router` when they list routing peers.
 - With SSH discovery on, a network may have no SNMP credentials at all, for a network polled over SSH alone.
@@ -200,7 +201,7 @@ NerdPoll checks for due networks every 30 seconds. A due network that is already
 ## How a scan works
 
 1. NerdPoll expands the targets into addresses, removes the exclusions, and logs how many addresses it will probe.
-2. Up to **Hosts at once** addresses are probed in parallel. For each, the SNMP credentials are tried in order. An address where none answers is quiet in the log. A credential that fails for another reason, such as an authentication error, is logged by name. An address that answers neither SNMP nor SSH gets a [TCP probe](#reachability).
+2. Up to **Hosts at once** addresses are probed in parallel. For each, the SNMP credentials are tried in order. An address where none answers is quiet in the log. A credential that fails for another reason, such as an authentication error, is logged by name. An address where none answers gets a [TCP probe](#reachability); with [SSH discovery](#ssh-discovery) on, an address whose port 22 answers it is then tried over SSH.
 3. With the first credential that answers, NerdPoll reads the system group, the interface, address, and ENTITY tables, the LLDP and CDP neighbor tables, and the OSPF and BGP neighbor tables (and the ARP table when the crawl is on). A table the agent does not answer for, while it still answers the rest, is read as empty. When no SNMP credential answers and [SSH discovery](#ssh-discovery) is on, NerdPoll tries SSH instead.
    A device that answers, then stops answering partway through its tables (a busy agent, a lost reply), is not stored as if those rows were gone. NerdPoll first asks once more from the last row it read, since one lost reply is common. If the device still does not answer, the poll is incomplete: a device NerdPoll already knows keeps everything stored before, is not marked unreachable, and records no change, and the log names the table it stopped on (`stopped answering while NerdPoll read ifDescr`). A device seen for the first time is stored from what was read, and the next scan reads it in full.
 4. If the network asks for it, SSH adds CDP and LLDP neighbors.
@@ -210,6 +211,20 @@ NerdPoll checks for due networks every 30 seconds. A due network that is already
 8. If a NerdGram connection sends after each scan, the network's diagram is sent. See [Sending diagrams to NerdGram](nerdgram.md).
 
 If NerdPoll stops during a scan, that scan is marked failed at the next start. Start it again.
+
+## How long a scan takes
+
+What a scan costs is set by the addresses that answer nothing: NerdPoll waits out every SNMP credential's timeouts on each, then the TCP probe. A device that answers is read in a second or two. So the network form shows, under **Hosts at once**, what a scan of its targets takes when nothing answers: the addresses to probe (the targets less the exclusions), the seconds each silent one costs with the ticked credentials, **Timeout**, and **Retries**, and the scan at this many hosts at once. When that is more than half an hour, it also says how long it would take at 256 at once. Neighbors the crawl follows add to it.
+
+| Targets | Silent addresses | One credential, defaults, 32 at once | Same, 256 at once |
+| --- | --- | --- | --- |
+| /24 | 254 | under a minute | under a minute |
+| /20 | 4,094 | about 12 minutes | about 1.5 minutes |
+| /16 | 65,534 | about 3.1 hours | about 23 minutes |
+
+While a scan runs, its row on **Scans** and its page show the time left, from its rate so far (`about 12 min left`). Crypto scans show the same on their tab.
+
+A large range scans best with the credential most devices use ticked first, **Hosts at once** raised as far as the network and the devices' SNMP agents allow, and **Timeout** left at 2 seconds or less. Split a very large estate into several networks to scan them on different schedules; **Scans at the same time** on **Settings & outputs** runs that many at once.
 
 ## Reachability
 

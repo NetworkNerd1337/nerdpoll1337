@@ -181,7 +181,9 @@ describe("network crypto settings", () => {
       error: "",
     });
     expect(await estimate({ targets: "192.0.2.10\napp.example.com", portTier: "extended" })).toMatchObject({ addresses: 2, ports: 61 + EXTENDED_PORTS.length });
-    expect(await estimate({ targets: "2001:db8::/115", portTier: "default" })).toMatchObject({ addresses: 4096, tooMany: true });
+    // A crypto scan takes as many addresses as discovery does (#108): a /112 is 65,535 of them.
+    expect(await estimate({ targets: "2001:db8::/115", portTier: "default" })).toMatchObject({ addresses: 8191, tooMany: false });
+    expect(await estimate({ targets: "2001:db8::/112", portTier: "default" })).toMatchObject({ addresses: 65535, connections: 65535 * 61, tooMany: false });
     expect(await estimate({ targets: "192.0.2.10", portTier: "custom", customPorts: "9000-8000" })).toMatchObject({
       connections: 0,
       error: "9000-8000: a range runs from the lower port to the higher.",

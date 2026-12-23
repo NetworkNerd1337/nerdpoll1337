@@ -36,5 +36,10 @@ describe("known crypto from discovery", () => {
     // Cloud resources answer no SNMP and have no pinned SSH key.
     expect((await viewer.get(`/api/crypto/known?networkId=${networkId}`)).body.total).toBe(3);
     expect((await viewer.get(`/api/crypto/known?deviceId=${classic.device.id}`)).body.items).toHaveLength(1);
+    // Paged by the server (#108): a page past the last is empty, and total still counts every row.
+    expect((await viewer.get(`/api/crypto/known?networkId=${networkId}&pageSize=5`)).body).toMatchObject({ total: 3, page: 1, pageSize: 5 });
+    const past = (await viewer.get(`/api/crypto/known?networkId=${networkId}&page=2&pageSize=5`)).body;
+    expect(past).toMatchObject({ total: 3, page: 2, items: [] });
+    expect((await viewer.get(`/api/crypto/known?networkId=${networkId}&pageSize=999`)).status).toBe(400);
   });
 });

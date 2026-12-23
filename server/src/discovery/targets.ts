@@ -199,6 +199,13 @@ export function* expandTargets(specs: TargetSpec[], exclusions: AddressSet): Gen
   }
 }
 
+/** How many addresses a scan of the specs probes: each once, exclusions left out (#108). */
+export function countAddresses(specs: TargetSpec[], exclusions: AddressSet): number {
+  let count = 0;
+  for (const address of expandTargets(specs, exclusions)) if (address) count += 1;
+  return count;
+}
+
 /** Validate exclusion or scope text: same syntax, any prefix length. Returns error lines. */
 export function addressListErrors(text: string): string[] {
   const errors: string[] = [];

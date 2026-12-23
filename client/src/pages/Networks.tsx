@@ -292,7 +292,7 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
   const [busy, setBusy] = useState(false);
   const [cryptoAllowed, setCryptoAllowed] = useState(network?.cryptoAllowed ?? false);
   const [confirmCrypto, setConfirmCrypto] = useState(false);
-  const [preview, setPreview] = useState<{ hostCount: number; errors: string[] } | null>(null);
+  const [preview, setPreview] = useState<TargetPreview | null>(null);
   const credentials = useLoad(() => get<{ items: Credential[] }>("/credentials"), []);
   const snmp = (credentials.data?.items ?? []).filter((item) => item.kind === "snmp_v2c" || item.kind === "snmp_v3");
   const ssh = (credentials.data?.items ?? []).filter((item) => item.kind === "ssh");
@@ -307,12 +307,21 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
       return undefined;
     }
     const timer = window.setTimeout(() => {
-      post<{ hostCount: number; errors: string[] }>("/networks/validate-targets", { targets: form.targets })
+      // The estimate (#108) uses the form as it is; a number being typed that is out of range falls back to the default.
+      const within = (value: number, min: number, max: number) => (Number.isInteger(value) && value >= min && value <= max ? value : undefined);
+      post<TargetPreview>("/networks/validate-targets", {
+        targets: form.targets,
+        exclusions: form.exclusions,
+        snmpCredentials: Math.min(form.snmpCredentialIds.length, 64),
+        snmpTimeoutMs: within(form.snmpTimeoutMs, 250, 30000),
+        snmpRetries: within(form.snmpRetries, 0, 5),
+        concurrency: within(form.concurrency, 1, 256),
+      })
         .then(setPreview)
         .catch(() => setPreview(null));
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [form.targets, isCloud]);
+  }, [form.targets, form.exclusions, form.snmpCredentialIds.length, form.snmpTimeoutMs, form.snmpRetries, form.concurrency, isCloud]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -490,6 +499,7 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
                   <input type="number" min={1} max={256} value={form.concurrency} onChange={(event) => set("concurrency", Number(event.target.value))} />
                 </Field>
               </div>
+              <ScanEstimate preview={preview} concurrency={form.concurrency} />
             </fieldset>
 
             <fieldset>
@@ -708,6 +718,49 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
 
 type SetField = <K extends keyof NetworkInput>(key: K, value: NetworkInput[K]) => void;
 
+type TargetPreview = {
+  hostCount: number;
+  errors: string[];
+  estimate: { addresses: number; perAddressSeconds: number; seconds: number; secondsAtMax: number } | null;
+};
+
+/** A scan that would take longer than this when nothing answers gets the hint to raise Hosts at once. */
+const LONG_SCAN_SECONDS = 30 * 60;
+
+/**
+ * How long a discovery scan of the targets takes at most (#108): what an address that answers nothing costs
+ * (each SNMP credential's timeouts, then the TCP probe), and the scan at this many hosts at once.
+ */
+function ScanEstimate({ preview, concurrency }: { preview: TargetPreview | null; concurrency: number }) {
+  const estimate = preview?.estimate;
+  if (!estimate) return null;
+  const long = estimate.seconds > LONG_SCAN_SECONDS && concurrency < 256 && estimate.secondsAtMax < estimate.seconds;
+  return (
+    <div className="crypto-plan crypto-estimate scan-estimate" aria-live="polite" aria-label="Discovery scan estimate">
+      <p className="small crypto-estimate-lead">A discovery scan of these targets, when nothing answers:</p>
+      <div className="crypto-plan-numbers">
+        <div>
+          <strong>{estimate.addresses.toLocaleString()}</strong>
+          <span>address{estimate.addresses === 1 ? "" : "es"}</span>
+        </div>
+        <div>
+          <strong>{estimate.perAddressSeconds.toLocaleString()} s</strong>
+          <span>for each that answers nothing</span>
+        </div>
+        <div>
+          <strong>{scanEstimate(estimate.seconds, 1)}</strong>
+          <span>at most, {Number.isInteger(concurrency) ? concurrency : 32} at once</span>
+        </div>
+      </div>
+      {long ? (
+        <p className="muted small">
+          Raise <strong>Hosts at once</strong> for a range this large: at 256 it takes {scanEstimate(estimate.secondsAtMax, 1)}. Addresses that answer are read as they are found; neighbors the crawl follows add to it.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * The ports a crypto scan tries, what a scan of every target address would send on them, and the crypto scan
  * schedule (#92). The estimate is counted by the server from the form as it is, before it is saved.
@@ -792,7 +845,7 @@ function CryptoPortsFields({ form, set }: { form: NetworkInput; set: SetField })
                 <span>at {estimate.perSecond} a second</span>
               </div>
             </div>
-            {estimate.tooMany ? <Banner kind="warn">That is more than 4,096 addresses, the most one crypto scan takes. Scan the discovered devices only, or split the targets.</Banner> : null}
+            {estimate.tooMany ? <Banner kind="warn">That is more than 65,536 addresses, the most one crypto scan takes. Scan the discovered devices only, or split the targets.</Banner> : null}
             {wide ? (
               <Banner kind="warn">
                 {form.cryptoPortTier === "all" ? "All ports tries every TCP port" : `This range tries ${estimate.ports.toLocaleString()} ports`} on each address: about {compactCount(estimate.connections)} connections,{" "}

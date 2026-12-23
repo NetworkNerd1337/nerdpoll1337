@@ -23,7 +23,7 @@ import { openDataDatabase } from "../src/db/database.js";
 import { startDueCryptoScans, startScheduler } from "../src/scheduler.js";
 import { SSH_COMMANDS } from "../src/discovery/service.js";
 import { tableResolver } from "../src/discovery/resolve.js";
-import { tableTcpProbe } from "../src/discovery/tcp.js";
+import { tableTcpProbe, type TcpProbe } from "../src/discovery/tcp.js";
 import { SnmpTimeoutError, type SnmpClientFactory } from "../src/discovery/snmp.js";
 import type { SshRunner } from "../src/discovery/ssh.js";
 import { SecretBox } from "../src/security/secretBox.js";
@@ -231,10 +231,15 @@ function ageAgeing(): void {
   db.run("UPDATE devices SET last_seen_at = ? WHERE management_ip = ?", [new Date(Date.now() - scans * 45 * 86_400_000).toISOString(), AGEING]);
 }
 
-const tcpProbe = tableTcpProbe({
+// Port 22 answers on the devices discovery reaches over SSH alone: SSH discovery tries only those (#108). The
+// table is read when a probe runs, so the SSH devices declared below are in it by then.
+const tcpTable: Record<string, Record<number, "open" | "refused">> = {
   [LOCKED]: { 22: "open", 830: "open" },
   "198.51.100.202": { 22: "refused" },
-});
+};
+const tableProbe = tableTcpProbe(tcpTable);
+const tcpProbe: TcpProbe = (address, port, timeoutMs) =>
+  port === 22 && !tcpTable[address] && (SSH_DEVICES[address] || PLATFORM_DEVICES[address]) ? Promise.resolve("open") : tableProbe(address, port, timeoutMs);
 
 // WAN: two routers with OSPF between them and BGP to an ISP, a third reached
 // by IPv6 BGP and OSPFv3 over link-local addresses, a firewall on a

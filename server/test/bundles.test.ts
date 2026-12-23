@@ -16,7 +16,7 @@ import { parseEosPortChannel, parseEtherchannelSummary, parseEthTrunk, parseJuno
 import { collectInterfaces, isAggregate } from "../src/discovery/collect.js";
 import type { SshRunner } from "../src/discovery/ssh.js";
 import { pollCommands, PROFILES, READ_ONLY, snapshotFromSsh, VERSION_COMMANDS } from "../src/discovery/sshProfiles.js";
-import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, type FakeAgent, type TestApp } from "./helpers.js";
+import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, type FakeAgent, type TestApp, sshPortProbe } from "./helpers.js";
 
 let test: TestApp | undefined;
 afterEach(async () => {
@@ -514,7 +514,7 @@ describe("bundles through a scan", () => {
         return { hostKey: "SHA256:placeholder-access60", outputs: Object.fromEntries(commands.map((command) => [command, outputs[command] ?? "% Invalid input detected at '^' marker."])) };
       },
     };
-    test = await makeTestApp({ snmpFactory: fakeSnmpFactory({}), sshRunner });
+    test = await makeTestApp({ snmpFactory: fakeSnmpFactory({}), sshRunner, tcpProbe: sshPortProbe });
     const admin = await adminAgent(test);
     const ssh = await admin.post("/api/credentials").send({ kind: "ssh", name: "Lab SSH", username: "netops", secrets: { secret: "placeholder-ssh-pass" } });
     const created = await admin.post("/api/networks").send({ name: "Access", targets: "192.0.2.60", sshCredentialIds: [ssh.body.credential.id], sshDiscovery: true, snmpTimeoutMs: 250 });

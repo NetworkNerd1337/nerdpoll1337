@@ -370,6 +370,6 @@ describe("scans", () => {
     expect(await bad({ sshMode: "always" })).toMatch(/Choose an SSH credential/);
     expect(await bad({ scheduleMinutes: 1 })).toMatch(/^scheduleMinutes:/);
     const preview = await admin.post("/api/networks/validate-targets").send({ targets: "192.0.2.0/30\n198.51.100.1" });
-    expect(preview.body).toEqual({ hostCount: 3, errors: [] });
+    expect(preview.body).toMatchObject({ hostCount: 3, errors: [], estimate: { addresses: 3 } });
   });
 });

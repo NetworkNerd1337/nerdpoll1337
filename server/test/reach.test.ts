@@ -10,9 +10,10 @@ import { bigIntToIpv6, canonicalIp, inSubnet, ipv6ToBigInt, isLocalOnly, normali
 import { parseCdpDetail, parseDisplayLldp, parseJunosLldp, parseLldpDetail } from "../src/discovery/neighborText.js";
 import { tableResolver } from "../src/discovery/resolve.js";
 import type { SshRunner } from "../src/discovery/ssh.js";
+import { tableTcpProbe, type TcpProbe } from "../src/discovery/tcp.js";
 import { profileFor, READ_ONLY, VERSION_COMMANDS } from "../src/discovery/sshProfiles.js";
 import { addressListErrors, AddressSet, expandTargets, parseTargets } from "../src/discovery/targets.js";
-import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, type FakeAgent, type TestApp } from "./helpers.js";
+import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, type FakeAgent, type TestApp, sshPortProbe } from "./helpers.js";
 
 let test: TestApp | undefined;
 afterEach(async () => {
@@ -22,11 +23,11 @@ afterEach(async () => {
 
 const COMMUNITY = "placeholder-community";
 
-async function setup(agents: Record<string, FakeAgent>, seams: { sshRunner?: SshRunner; resolver?: Record<string, string[]> } = {}) {
+async function setup(agents: Record<string, FakeAgent>, seams: { sshRunner?: SshRunner; resolver?: Record<string, string[]>; tcpProbe?: TcpProbe } = {}) {
   const calls: string[] = [];
   test = await makeTestApp({
     snmpFactory: fakeSnmpFactory(agents, calls),
-    ...(seams.sshRunner ? { sshRunner: seams.sshRunner } : {}),
+    ...(seams.sshRunner ? { sshRunner: seams.sshRunner, tcpProbe: seams.tcpProbe ?? sshPortProbe } : {}),
     resolver: tableResolver(seams.resolver ?? {}),
   });
   const admin = await adminAgent(test);
@@ -335,7 +336,9 @@ const SSH_ONLY_JUNOS: Record<string, string> = {
 describe("SSH discovery", () => {
   it("polls a device that answers only SSH, picking the command set from its version output", async () => {
     const seen: { host: string; commands: string[]; connectTimeoutMs?: number }[] = [];
-    const { admin, sshId } = await setup({}, { sshRunner: sshLab({ "192.0.2.90": SSH_ONLY_IOS, "198.51.100.91": SSH_ONLY_JUNOS }, seen) });
+    // Port 22 answers on the two SSH devices only (#108): the third address is never kept waiting for SSH.
+    const tcpProbe = tableTcpProbe({ "192.0.2.90": { 22: "open" }, "198.51.100.91": { 22: "open" } });
+    const { admin, sshId } = await setup({}, { sshRunner: sshLab({ "192.0.2.90": SSH_ONLY_IOS, "198.51.100.91": SSH_ONLY_JUNOS }, seen), tcpProbe });
     const { run, log, networkId } = await scan(admin, { targets: "192.0.2.90\n198.51.100.91\n198.51.100.92", sshCredentialIds: [sshId], sshDiscovery: true });
     expect(run).toMatchObject({ status: "completed", devicesFound: 2 });
     expect(log).toMatch(/Scanning 3 addresses with SSH discovery \(1 SSH credential\)/);
@@ -343,7 +346,8 @@ describe("SSH discovery", () => {
     expect(log).toMatch(/198\.51\.100\.91: access9|198\.51\.100\.91: br-sw9, Junos, over SSH/);
     // An address with nothing on port 22 gets no log line of its own.
     expect(log).not.toMatch(/198\.51\.100\.92/);
-    expect(seen.find((call) => call.host === "198.51.100.92")?.connectTimeoutMs).toBeLessThanOrEqual(10000);
+    expect(seen.find((call) => call.host === "198.51.100.92")).toBeUndefined();
+    expect(seen.find((call) => call.host === "192.0.2.90")?.connectTimeoutMs).toBeLessThanOrEqual(10000);
 
     const ios = await deviceByName(admin, "access9");
     expect(ios.device).toMatchObject({ polledVia: "ssh", platform: "Cisco IOS-XE", vendor: "Cisco", osVersion: "17.09.04a", model: "C9300-48P", serial: "LAB0000S001", snmpVersion: "" });

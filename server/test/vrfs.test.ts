@@ -16,7 +16,7 @@ import { parseBgpSummary, parseIosVrfInterfaces, parseJunosInstances, parseNxosV
 import { collectInterfaces, collectRoutingPeers, vrfName } from "../src/discovery/collect.js";
 import type { SshRunner } from "../src/discovery/ssh.js";
 import { pollCommands, PROFILES, READ_ONLY, snapshotFromSsh, VERSION_COMMANDS } from "../src/discovery/sshProfiles.js";
-import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, type FakeAgent, type TestApp } from "./helpers.js";
+import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, type FakeAgent, type TestApp, sshPortProbe } from "./helpers.js";
 
 let test: TestApp | undefined;
 afterEach(async () => {
@@ -507,7 +507,7 @@ describe("VRFs through a scan", () => {
         return { hostKey: "SHA256:placeholder-ce72", outputs: Object.fromEntries(commands.map((command) => [command, outputs[command] ?? "% Invalid input detected at '^' marker."])) };
       },
     };
-    test = await makeTestApp({ snmpFactory: fakeSnmpFactory({ "192.0.2.71": pe }), sshRunner });
+    test = await makeTestApp({ snmpFactory: fakeSnmpFactory({ "192.0.2.71": pe }), sshRunner, tcpProbe: sshPortProbe });
     const admin = await adminAgent(test);
     const snmp = await admin.post("/api/credentials").send({ kind: "snmp_v2c", name: "Lab", secrets: { secret: COMMUNITY } });
     const ssh = await admin.post("/api/credentials").send({ kind: "ssh", name: "Lab SSH", username: "netops", secrets: { secret: "placeholder-ssh-pass" } });

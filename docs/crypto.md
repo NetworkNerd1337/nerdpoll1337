@@ -174,13 +174,13 @@ With **Also probe UDP** ticked, it adds the UDP ports and about how many datagra
 On **Networks**, an administrator sees **Crypto scan** on each network that allows crypto scans. Choose what to scan:
 
 - **Discovered devices**: the management address of each device the network's scans polled over SNMP or SSH. Its name is sent as the TLS server name (SNI).
-- **Every target address**: the network's targets (names resolved when the scan runs), less its exclusions, and its devices. At most 4,096 addresses; scan the devices only, or split the targets, for more.
+- **Every target address**: the network's targets (names resolved when the scan runs), less its exclusions, and its devices. At most 65,536 addresses, as many as one network's targets; the estimate on the network's form says how long they take at its rate.
 
 The dialog counts the addresses, the ports each (from the network's [port choice](#choose-the-ports), which it names), the connections the scan starts with, and how long that takes at the rate in [Limits and settings](#limits-and-settings). **Start crypto scan** queues it and opens its log on **Crypto inventory**. One crypto scan runs at a time, apart from discovery scans; others wait in order.
 
 ![The Crypto scan dialog for HQ devices: Discovered devices chosen, 7 addresses, 61 TCP ports each, 427 connections at least, about 1 s at 500 a second, Ports: Default as the network's settings choose, and a note that only TCP connects, TLS handshakes (after STARTTLS where a service needs it), and SSH openings that name NerdPoll and end before login are sent.](images/crypto-scan.png)
 
-The **Crypto scans** tab of **Crypto inventory** lists every crypto scan with its ports, its progress, what changed, and who started it (**Scheduled** for one that started on its schedule); **Log** shows what each found, one line per open port, and what changed, and an administrator can **Cancel scan** one that is queued or running. A cancelled scan keeps what it found. A scan that was running when NerdPoll stopped is marked failed when it starts again.
+The **Crypto scans** tab of **Crypto inventory** lists every crypto scan with its ports, its progress (with the time left while it runs, from its rate so far), what changed, and who started it (**Scheduled** for one that started on its schedule); **Log** shows what each found, one line per open port, and what changed, and an administrator can **Cancel scan** one that is queued or running. A cancelled scan keeps what it found. A scan that was running when NerdPoll stopped is marked failed when it starts again.
 
 A new scan of an address replaces what the last one found there on the ports it tried. A port it tried that answered before and does not now is removed from the inventory, and so is a certificate no endpoint sends any more. A port it did not try is kept as the last scan that tried it found it: a custom scan of `8000-8100` does not forget what an extended scan found on 15671. Deleting a network deletes its crypto inventory.
 
@@ -246,7 +246,7 @@ Before any crypto scan, NerdPoll already knows some of your crypto from discover
 | **SSH host key**: the key discovery pinned when it signed in over SSH. | **Noted** when a crypto scan saw the same key, or has read none yet; **Weak** when the last scan saw other keys at the address. |
 | **IPsec tunnel**: the IKE version the cloud provider reports for a VPN tunnel (Google Cloud VPN). | IKEv1 is **Weak**; IKEv2 is **Current**. |
 
-Filter by kind. The community string, passphrases, and keys stay encrypted where they are; this lists only how they protect.
+Filter by kind. It is paged, like the other tabs. The community string, passphrases, and keys stay encrypted where they are; this lists only how they protect.
 
 ### On a device's page
 
@@ -366,7 +366,7 @@ The [metrics](monitoring.md#metrics) have `nerdpoll_crypto_certificate_expiry_ti
 | Time to answer (ms) | 3000 | 500 to 15000 | How long NerdPoll waits for a connection or a handshake, and for an answer to a UDP datagram. |
 | Certificate expiry warning (days) | 30 | 1 to 365 | Not a limit: when a certificate counts as expiring, for the Overview, findings, and the expiry alert. |
 
-At the defaults, an address that answers nothing takes 61 connections, three seconds at 20 a second; a TLS server takes 20 to 40 more. 254 addresses with five TLS servers take about 13 minutes. With UDP, an address that answers nothing takes 18 datagrams more (each first message sent twice: IKEv2 and IKEv1 on 500, DTLS 1.2 and 1.3 on each DTLS port), and waits for each answer, two ports at a time. A cancel takes effect within a tenth of a second, even at the slowest rate.
+At the defaults, an address that answers nothing takes 61 connections, three seconds at 20 a second; a TLS server takes 20 to 40 more. 254 addresses with five TLS servers take about 13 minutes. Every target address of a /20 (4,094) takes about 3.5 hours at 20 a second and 8 minutes at 500; scan the discovered devices only, or raise the rate where your network and its intrusion detection allow, for large ranges. With UDP, an address that answers nothing takes 18 datagrams more (each first message sent twice: IKEv2 and IKEv1 on 500, DTLS 1.2 and 1.3 on each DTLS port), and waits for each answer, two ports at a time. A cancel takes effect within a tenth of a second, even at the slowest rate.
 
 ## For your security team
 

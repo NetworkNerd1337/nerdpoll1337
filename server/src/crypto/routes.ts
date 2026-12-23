@@ -74,6 +74,7 @@ const SshQuery = z
 
 const KnownQuery = z
   .object({
+    ...Page,
     networkId: z.coerce.number().int().positive().optional(),
     deviceId: z.coerce.number().int().positive().optional(),
     kind: z.enum(["snmp", "sshHostKey", "ipsec"]).optional(),
@@ -167,8 +168,10 @@ export function cryptoRoutes(ctx: AppContext): Router {
   router.get(
     "/known",
     route((req, res) => {
-      const items = knownCrypto(ctx.db, parseWith(KnownQuery, req.query));
-      res.json({ items, total: items.length });
+      // Paged here (#108): the whole list of a large network is tens of thousands of rows, and the tab polls it.
+      const { page, pageSize, ...filter } = parseWith(KnownQuery, req.query);
+      const items = knownCrypto(ctx.db, filter);
+      res.json({ items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length, page, pageSize });
     }),
   );
 

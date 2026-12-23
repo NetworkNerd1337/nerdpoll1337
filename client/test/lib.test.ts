@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { query } from "../src/lib/api";
 import { resolveTheme } from "../src/lib/appearance";
-import { carriesVlan, every, initials, isLinkLocal, peerProtocol, relativeTime, speed, switchportText, vlanList } from "../src/lib/format";
+import { carriesVlan, every, initials, isLinkLocal, peerProtocol, relativeTime, speed, switchportText, timeLeft, vlanList } from "../src/lib/format";
 import { qrDataUrl } from "../src/lib/qr";
 
 describe("format helpers", () => {
@@ -82,5 +82,23 @@ describe("appearance", () => {
 describe("QR codes", () => {
   it("draws an otpauth URI as an inline GIF", () => {
     expect(qrDataUrl("otpauth://totp/NerdPoll1337:admin?secret=JBSWY3DPEHPK3PXP")).toMatch(/^data:image\/gif;base64,/);
+  });
+});
+
+describe("timeLeft", () => {
+  const start = "2026-01-01T00:00:00.000Z";
+  const at = (seconds: number) => Date.parse(start) + seconds * 1000;
+  it("projects the rate so far over what is left", () => {
+    // 100 of 4,094 addresses in 60 s: 3,994 more at that rate is about 40 minutes.
+    expect(timeLeft(100, 4094, start, at(60))).toBe("about 40 min left");
+    expect(timeLeft(1000, 65534, start, at(600))).toBe("about 10.8 h left");
+    expect(timeLeft(10, 100000, start, at(600))).toBe("about 69.4 days left");
+    expect(timeLeft(99, 100, start, at(60))).toBe("under a minute left");
+  });
+  it("says nothing before there is a rate, or once every address is done", () => {
+    expect(timeLeft(0, 100, start, at(60))).toBeNull();
+    expect(timeLeft(5, 100, start, at(2))).toBeNull();
+    expect(timeLeft(100, 100, start, at(60))).toBeNull();
+    expect(timeLeft(5, 100, null, at(60))).toBeNull();
   });
 });
