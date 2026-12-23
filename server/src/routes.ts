@@ -736,6 +736,8 @@ export function deviceRoutes(ctx: AppContext): Router {
       res.json({
         device: detail.device,
         cloud: detail.cloud,
+        // How many NerdGram connections draw the device's network: the page offers to look it up in them (#131).
+        nerdgramConnections: ctx.consumers.drawing(detail.device.networkId).length,
         ...deviceTables(ctx, id, detail),
       });
     }),
@@ -750,6 +752,22 @@ export function deviceRoutes(ctx: AppContext): Router {
       const rows = deviceTable(table, { ...deviceTables(ctx, id, detail), endpoints: table === "endpoints" ? ctx.devices.endpoints(id) : [] });
       ctx.audit.record(req, "device.table_export", detail.device.name, `${table}: ${rows.rows.length} rows`);
       sendCsv(res, `nerdpoll-${fileStem(detail.device.name, `device-${id}`)}-${TABLE_FILE[table]}.csv`, rows);
+    }),
+  );
+
+  /** What each NerdGram that draws the device's network knows about it (#131): rack, impact, documents. */
+  router.get(
+    "/:id/nerdgram",
+    route(async (req, res) => {
+      const id = parseWith(IdParam, req.params.id);
+      const { refresh } = parseWith(z.object({ refresh: z.enum(["true", "false"]).optional() }).strict(), req.query);
+      const { device } = ctx.devices.detail(id);
+      const items = await ctx.consumers.deviceFacts(
+        { id: device.id, networkId: device.networkId, name: device.name, managementIp: device.managementIp },
+        refresh === "true",
+        req.auth!.user.role === "admin",
+      );
+      res.json({ items });
     }),
   );
 

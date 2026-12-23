@@ -410,6 +410,70 @@ export type PlanCheck = {
   error: string;
 };
 
+/** NerdGram's library document kinds, as its find names them (#131). */
+export type FactDocumentKind = "diagram" | "cablemap" | "circuits" | "runbook" | "racks" | "ipplan";
+
+/** What NerdGram's impact report says depends on a device (#131): its totals and the first rows of each list. */
+export type ImpactFacts = {
+  totals: { power: number; powerDown: number; devices: number; circuits: number; cabling: number; addresses: number; documents: number };
+  devices: { name: string; rack: string; lost: number }[];
+  circuits: { id: string; carrier: string; status: string; a: string; z: string; why: string }[];
+  cabling: { where: string; from: string; to: string; status: string; direct: boolean }[];
+  notes: string[];
+};
+
+/** A rack elevation row that names the device or holds its address (#131). */
+export type FactRow = {
+  id: string;
+  name: string;
+  rack: string;
+  position: string;
+  heightU: string;
+  face: string;
+  role: string;
+  manufacturer: string;
+  model: string;
+  serial: string;
+  assetTag: string;
+  status: string;
+  mgmtAddress: string;
+  power: { psu: number; pdu: string; outlet: string }[];
+  impactUrl: string | null;
+};
+
+export type FactRack = {
+  path: string;
+  name: string;
+  url: string | null;
+  rows: FactRow[];
+  ambiguous: boolean;
+  impact: ImpactFacts | null;
+  impactUrl: string | null;
+  error: string;
+};
+
+export type FactDocument = {
+  kind: FactDocumentKind;
+  path: string;
+  name: string;
+  url: string | null;
+  by: ("name" | "address")[];
+  matches: { where: string; field: string; value: string; row: string }[];
+  more: number;
+};
+
+/** What one NerdGram connection knows about a device (#131). Links are null for anyone but an administrator. */
+export type DeviceFacts = {
+  consumerId: number;
+  consumerName: string;
+  checkedAt: string;
+  cached: boolean;
+  error: string;
+  racks: FactRack[];
+  documents: FactDocument[];
+  more: number;
+};
+
 /** One problem NerdGram's checks found in a diagram (#128). */
 export type LintMessage = { ruleId: string; severity: "error" | "warning"; message: string; line: number };
 

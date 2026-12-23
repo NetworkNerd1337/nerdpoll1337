@@ -226,6 +226,16 @@ add("203.0.113.55", {
   },
 });
 
+// NerdGram facts on device pages (#131): a core switch that a NerdGram rack elevation, cable map, and plan name.
+// Its serial differs from the one the rack elevation records, so the device page flags it.
+add("203.0.113.56", {
+  sysName: "rk-core1.example.com", sysObjectId: "1.3.6.1.4.1.9.1.2588", sysDescr: IOSXE("17.9.4a"), model: "C9500-24Y4C", serial: "LAB0000R001",
+  interfaces: [
+    { ifIndex: 1, name: "GigabitEthernet1/0/1" },
+    { ifIndex: 100, name: "Vlan100", ip: "203.0.113.56", mask: "255.255.255.240" },
+  ],
+});
+
 // Branch: a router, a switch, and an access point that stops answering.
 add("198.51.100.1", {
   sysName: "br-rtr1.example.com", sysObjectId: "1.3.6.1.4.1.2636.1.1.1.2.135", sysDescr: "Juniper Networks, Inc. srx345 internet router, kernel JUNOS 22.4R2-S2", model: "SRX345", serial: "LAB0000E001",
@@ -540,7 +550,7 @@ const stopScheduler = startScheduler(ctx);
 // files, the paths it holds now; and renamed, each POST /api/v1/diagrams/rename it took (#118), which answers as NerdGram does:
 // 404 not_found for a path it does not hold, 409 collision for one it does; baselines, the names of each file's NerdGram baselines (#126);
 // and tags, each file's tags by ref, from its `%% nerdgram:tag` lines (#127). POST /lab/nerdgram/lint {path, diagnostics}, POST /lab/nerdgram/cablemap {path, cables, linkedFrom} (#129),
-// POST /lab/nerdgram/ipplan {path, plan, linkedFrom} (#130)
+// POST /lab/nerdgram/ipplan {path, plan, linkedFrom} (#130), POST /lab/nerdgram/racks {path, document, impacts} (#131)
 // gives a diagram diagnostics that NerdGram's checks then report, as if someone had edited it there (#128).
 // Under /netbox/ it is also a fake NetBox 4.7 (#75, fakeNetbox.ts): its address is http://127.0.0.1:<port>/netbox.
 const nerdgramPort = Number(process.env.LAB_NERDGRAM_PORT ?? 8796);
@@ -598,6 +608,18 @@ const nerdgram = createServer((req, res) => {
           const linked = fakeNerdgram.state.linkedPlans.get(diagram) ?? [];
           if (!linked.includes(body.path)) fakeNerdgram.state.linkedPlans.set(diagram, [...linked, body.path]);
         }
+      }
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    // Rack elevations (#131): a document, and the impact report NerdGram gives for each of its device rows.
+    if (req.method === "POST" && url === "/lab/nerdgram/racks") {
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { path?: string; document?: Record<string, unknown>; impacts?: Record<string, Record<string, unknown>> };
+      if (body.path) {
+        if (body.document) fakeNerdgram.state.racks.set(body.path, body.document);
+        else fakeNerdgram.state.racks.delete(body.path);
+        for (const key of fakeNerdgram.state.impacts.keys()) if (key.startsWith(`${body.path}#`)) fakeNerdgram.state.impacts.delete(key);
+        for (const [row, report] of Object.entries(body.impacts ?? {})) fakeNerdgram.state.impacts.set(`${body.path}#${row}`, report);
       }
       res.end(JSON.stringify({ ok: true }));
       return;

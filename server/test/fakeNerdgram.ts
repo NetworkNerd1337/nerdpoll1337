@@ -19,7 +19,11 @@
 //   (a recorded cable on a device in the output whose port reports nothing), as NerdGram's own check;
 //   diagrams/tags lists the cable maps a test links to a diagram;
 // - ipplans/content answers an IP and VLAN plan a test sets, as {kind, path, hash, document}, and a
-//   missing one with 404 "IP and VLAN plan not found" (#130); diagrams/tags lists the plans a test links.
+//   missing one with 404 "IP and VLAN plan not found" (#130); diagrams/tags lists the plans a test links;
+// - find answers the documents that hold a value (#131), as NerdGram's findValue: an address matches a field
+//   that is that address (equal) or a plan subnet that holds it (contains), any other text a field that holds
+//   it without case (text), at most 20 matches a document; racks/content answers a rack elevation a test sets,
+//   and impact?kind=device a test's report for a row (by row id or name: 404 for none, 400 ambiguous for two).
 // Nothing here talks to a real NerdGram. Node ids follow NerdGram's rule for network JSON:
 // the device name lowercased, characters outside [A-Za-z0-9_-] turned into _, n_ before one that
 // does not start with a letter or _, and _2, _3 for collisions.
@@ -73,6 +77,12 @@ export type FakeNerdgramState = {
   linkedPlans: Map<string, string[]>;
   /** False for a NerdGram from before GET /api/v1/ipplans/content (3.2.10), which answers it as an unknown route. */
   readsPlans: boolean;
+  /** Rack elevation documents by path (#131), as NerdGram stores them: {name, racks, devices, ports, pdus}. */
+  racks: Map<string, Record<string, unknown>>;
+  /** Impact reports a test sets, by `${path}#${device row id}`; any other device gets an empty report. */
+  impacts: Map<string, Record<string, unknown>>;
+  /** False for a NerdGram from before GET /api/v1/find and /api/v1/impact (3.5.1), which answers them as unknown routes. */
+  findsValues: boolean;
 };
 
 /** One cable of a cable map: its ID and the device and port at each end. */
@@ -221,6 +231,9 @@ export function createFakeNerdgram(options: { tokens: Record<string, NerdGramSco
     ipPlans: new Map(),
     linkedPlans: new Map(),
     readsPlans: true,
+    racks: new Map(),
+    impacts: new Map(),
+    findsValues: true,
   };
 
   const send = (res: ServerResponse, status: number, body: unknown) => {
@@ -327,6 +340,40 @@ export function createFakeNerdgram(options: { tokens: Record<string, NerdGramSco
       else {
         const document = { kind: "nerdgram.ipplan", version: 1, fields: [], hiddenColumns: [], rackElevations: [], overlapApprovals: [], ...plan };
         send(res, 200, { kind: "ipplans", path, hash: sha256(JSON.stringify(document)), document });
+      }
+    } else if (method === "GET" && (route === "/find" || route === "/impact" || route === "/racks/content") && !state.findsValues) {
+      fail(res, 404, "Not found", "not_found");
+    } else if (method === "GET" && route === "/find") {
+      const q = (url.searchParams.get("q") ?? "").trim();
+      const kinds = (url.searchParams.get("kinds") ?? "")
+        .split(",")
+        .map((kind) => kind.trim())
+        .filter(Boolean);
+      if (!q) fail(res, 400, "q is required", "invalid");
+      else if (q.length > 200) fail(res, 400, "q is at most 200 characters.", "invalid");
+      else if (q.length < 2) fail(res, 400, "q needs at least two characters.", "invalid");
+      else if (kinds.some((kind) => !FIND_KINDS.includes(kind))) fail(res, 400, "kinds must list diagram, cablemap, circuits, runbook, racks, or ipplan.", "invalid");
+      else send(res, 200, findIn(state, files, q, kinds.length ? kinds : FIND_KINDS));
+    } else if (method === "GET" && route === "/racks/content") {
+      const doc = state.racks.get(path);
+      if (!path.endsWith(".racks.json")) fail(res, 400, "path must be a rack elevation.", "invalid");
+      else if (!doc) fail(res, 404, "Rack elevation not found", "not_found");
+      else {
+        const document = rackDocument(doc);
+        send(res, 200, { kind: "racks", path, hash: sha256(JSON.stringify(document)), document });
+      }
+    } else if (method === "GET" && route === "/impact") {
+      const id = (url.searchParams.get("id") ?? "").trim();
+      const doc = state.racks.get(path);
+      if (url.searchParams.get("kind") !== "device") fail(res, 400, "kind must be one of device, cable, fiber, circuit, pdu.", "invalid");
+      else if (!path.endsWith(".racks.json")) fail(res, 400, "path must be a rack elevation.", "invalid");
+      else if (!doc) fail(res, 404, "Rack elevation not found", "not_found");
+      else if (!id) fail(res, 400, "id is required: a row id or a name.", "invalid");
+      else {
+        const rows = rackDocument(doc).devices.filter((row) => row.id === id || row.name.trim().toLowerCase() === id.toLowerCase());
+        if (rows.length === 0) fail(res, 404, `${path} has no device named ${id}.`, "not_found");
+        else if (rows.length > 1) fail(res, 400, `${path} has more than one device named ${id}. Send its row id.`, "ambiguous");
+        else send(res, 200, impactReport(state, path, String(doc.name ?? ""), rows[0]!));
       }
     } else if (!path) {
       fail(res, 400, "path is required", "invalid");
@@ -666,5 +713,132 @@ function checkNeighborText(map: FakeCable[], protocol: "cdp" | "lldp", output: s
     more: Math.max(0, findings.length - 500),
     notes,
     summary: `Read ${links.length} neighbors. ${matched} match the map. ${differences === 0 ? "No differences." : `${differences} differences.`}`,
+  };
+}
+
+const FIND_KINDS = ["diagram", "cablemap", "circuits", "runbook", "racks", "ipplan"];
+const DEVICE_FIELDS: [string, string][] = [
+  ["rack", "Rack"],
+  ["position", "Position (U)"],
+  ["name", "Name"],
+  ["model", "Model"],
+  ["serial", "Serial"],
+  ["mgmtAddress", "Management address"],
+  ["notes", "Notes"],
+];
+type RackDeviceRow = Record<string, string> & { id: string; name: string };
+
+/** A rack elevation document as NerdGram normalizes it: every table there, every device field a string. */
+function rackDocument(doc: Record<string, unknown>): { kind: string; version: 1; name: string; fields: Record<string, string>; racks: unknown[]; devices: RackDeviceRow[]; ports: unknown[]; pdus: unknown[] } {
+  const devices = ((doc.devices as Record<string, unknown>[] | undefined) ?? []).map((row) => {
+    const out: Record<string, string> = {};
+    for (const [key, value] of Object.entries(row)) out[key] = String(value ?? "");
+    return { ...out, id: out.id ?? "", name: out.name ?? "" };
+  });
+  return { kind: "nerdgram.racks", version: 1, name: String(doc.name ?? ""), fields: {}, racks: (doc.racks as unknown[]) ?? [], devices, ports: [], pdus: [] };
+}
+
+/** An IPv4 address as a number, or null. Enough for the fake's address matches. */
+function v4(text: string): number | null {
+  const parts = text.trim().split(".");
+  if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}$/.test(part) || Number(part) > 255)) return null;
+  return parts.reduce((sum, part) => sum * 256 + Number(part), 0);
+}
+
+function holds(prefix: string, address: number): boolean {
+  const [net, bits] = prefix.trim().split("/");
+  const base = v4(net ?? "");
+  const length = Number(bits);
+  if (base === null || !Number.isInteger(length) || length < 0 || length > 32) return false;
+  const size = 2 ** (32 - length);
+  return Math.floor(base / size) === Math.floor(address / size);
+}
+
+/** GET /api/v1/find, as NerdGram's findValue answers it, over what the fake holds. */
+function findIn(state: FakeNerdgramState, files: Map<string, { text: string }>, q: string, kinds: string[]) {
+  const address = v4(q);
+  const needle = q.toLowerCase();
+  type Field = { where: string; field: string; value: string; target?: Record<string, unknown>; prefix?: boolean };
+  const documents: { kind: string; path: string; name: string; matches: unknown[]; more: number }[] = [];
+  const look = (kind: string, path: string, name: string, fields: Field[]) => {
+    const matches: unknown[] = [];
+    for (const field of fields) {
+      const value = field.value.trim();
+      if (!value) continue;
+      let relation = "";
+      if (address !== null) {
+        if (v4(value.split("/")[0] ?? "") === address && !value.includes("/")) relation = "equal";
+        else if (field.prefix && holds(value, address)) relation = "contains";
+      } else if (value.toLowerCase().includes(needle)) relation = "text";
+      if (relation) matches.push({ where: field.where, field: field.field, value: value.slice(0, 160), relation, ...(field.target ? { target: field.target } : {}) });
+    }
+    if (matches.length > 0) documents.push({ kind, path, name, matches: matches.slice(0, 20), more: Math.max(0, matches.length - 20) });
+  };
+  if (kinds.includes("diagram")) {
+    for (const [path, file] of files) {
+      look(
+        "diagram",
+        path,
+        path.split("/").pop()!.replace(/\.mmd$/, ""),
+        file.text.split("\n").map((value, index) => ({ where: `Line ${index + 1}`, field: "", value, target: { line: index + 1 } })),
+      );
+    }
+  }
+  if (kinds.includes("cablemap")) {
+    for (const [path, cables] of state.cableMaps) {
+      look(
+        "cablemap",
+        path,
+        path.split("/").pop()!.replace(/\.cablemap\.json$/, ""),
+        cables.flatMap((cable) => [
+          { where: `Cable ${cable.id}`, field: "A device", value: cable.a.device, target: { cable: cable.id } },
+          { where: `Cable ${cable.id}`, field: "B device", value: cable.b.device, target: { cable: cable.id } },
+        ]),
+      );
+    }
+  }
+  if (kinds.includes("racks")) {
+    for (const [path, doc] of state.racks) {
+      const document = rackDocument(doc);
+      look(
+        "racks",
+        path,
+        document.name,
+        document.devices.flatMap((row) =>
+          DEVICE_FIELDS.map(([id, label]) => ({ where: `Device ${row.name || row.id}`, field: label, value: row[id] ?? "", target: { view: "devices", row: row.id, field: id } })),
+        ),
+      );
+    }
+  }
+  if (kinds.includes("ipplan")) {
+    for (const [path, plan] of state.ipPlans) {
+      const subnets = (plan.subnets as Record<string, string>[] | undefined) ?? [];
+      const hosts = (plan.hosts as Record<string, string>[] | undefined) ?? [];
+      look("ipplan", path, String(plan.name ?? path), [
+        ...subnets.map((row) => ({ where: `Subnet ${row.prefix}`, field: "Prefix", value: row.prefix ?? "", prefix: true, target: { view: "subnets", row: row.id, field: "prefix" } })),
+        ...subnets.map((row) => ({ where: `Subnet ${row.prefix}`, field: "Gateway", value: row.gateway ?? "", target: { view: "subnets", row: row.id, field: "gateway" } })),
+        ...hosts.map((row) => ({ where: `Host ${row.address}`, field: "Address", value: row.address ?? "", target: { view: "hosts", row: row.id, field: "address" } })),
+        ...hosts.map((row) => ({ where: `Host ${row.address}`, field: "Device", value: row.device ?? "", target: { view: "hosts", row: row.id, field: "device" } })),
+      ]);
+    }
+  }
+  return { query: q, as: address !== null ? "address" : "text", documents: documents.slice(0, 200), truncated: documents.length > 200 };
+}
+
+/** GET /api/v1/impact?kind=device: the report a test set for the row, or an empty one. */
+function impactReport(state: FakeNerdgramState, path: string, documentName: string, row: RackDeviceRow) {
+  const set = state.impacts.get(`${path}#${row.id}`) ?? {};
+  const empty = { power: 0, powerDown: 0, devices: 0, circuits: 0, cabling: 0, addresses: 0, documents: 0 };
+  return {
+    subject: { kind: "device", path, document: documentName, id: row.id, name: row.name, detail: row.rack ? `Rack ${row.rack}` : "" },
+    power: [],
+    devices: [],
+    circuits: [],
+    cabling: [],
+    addresses: [],
+    documents: [],
+    notes: [],
+    ...set,
+    totals: { ...empty, ...(set.totals as Record<string, number> | undefined) },
   };
 }

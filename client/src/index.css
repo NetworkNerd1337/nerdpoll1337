@@ -3621,3 +3621,121 @@ td.actions .open-nerdgram + .btn {
 .plan-finding .small {
   overflow-wrap: anywhere;
 }
+
+/* In NerdGram on a device page (#131): the rack row, what depends on it, and the documents that name it. */
+.ng-ask {
+  padding: 0.4rem 0 0.2rem;
+}
+
+.ng-connection + .ng-connection {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.ng-asked {
+  margin: 0 0 0.75rem;
+}
+
+.ng-connection-name {
+  color: var(--ink);
+}
+
+.ng-rack,
+.ng-documents {
+  margin-top: 0.9rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-muted);
+}
+
+.ng-subhead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.6rem;
+}
+
+.ng-rack h4,
+.ng-impact h4,
+.ng-documents h4 {
+  margin: 0 0 0.15rem;
+  font-size: 0.95rem;
+}
+
+.ng-documents h4 {
+  margin-bottom: 0.6rem;
+}
+
+.ng-link {
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ng-row-facts {
+  margin: 0;
+}
+
+.ng-differs {
+  margin-left: 0.5rem;
+}
+
+.ng-impact {
+  margin-top: 0.9rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--line);
+}
+
+.ng-impact .table-wrap {
+  margin-top: 0.75rem;
+}
+
+.ng-table caption {
+  caption-side: top;
+  text-align: left;
+  padding: 0.55rem 0.75rem 0.15rem;
+  font-weight: 600;
+}
+
+/* The counts sit on the block's muted ground, so they take the card's own. */
+.ng-impact .cabling-count {
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+}
+
+.ng-cabling {
+  margin: 0.75rem 0 0;
+  padding-left: 1.1rem;
+  line-height: 1.6;
+}
+
+.ng-candidates {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.ng-candidates li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+}
+
+.ng-error {
+  color: var(--danger);
+}
+
+.ng-where > div + div {
+  margin-top: 0.2rem;
+}
