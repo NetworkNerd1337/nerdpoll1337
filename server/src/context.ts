@@ -103,6 +103,14 @@ export function createContext(
       events: [{ event: "feed.failed", text: `${feed}: ${network.name ? `${network.name}: ` : ""}${message}`, subject: feed }],
     });
   };
+  netbox.onFinished = (connection, status) => metrics.netboxFinished(connection.id, connection.created_at, status);
+  netbox.onFailed = (connection, source, message) => {
+    webhooks.notify({
+      network: source,
+      run: null,
+      events: [{ event: "netbox.failed", text: `${connection.name}: ${source ? `${source.name}: ` : ""}${message}`, subject: connection.name }],
+    });
+  };
   const discovery = new DiscoveryService({
     networks,
     scans,

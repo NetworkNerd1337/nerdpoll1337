@@ -17,6 +17,7 @@ export const WEBHOOK_EVENTS = [
   "scan.failed",
   "sync.failed",
   "feed.failed",
+  "netbox.failed",
   "cloud.failing",
   "crypto.certificate_expiring",
 ] as const;
@@ -33,7 +34,7 @@ export type WebhookEvent = {
   after?: string;
 };
 
-/** Events from one source at one time: a scan, a NerdGram sync, a feed delivery, or a test. */
+/** Events from one source at one time: a scan, a NerdGram or NetBox sync, a feed delivery, or a test. */
 export type WebhookBatch = {
   network: { id: number; name: string } | null;
   run: { id: number; status: string } | null;
@@ -54,6 +55,7 @@ const NOUNS: Record<WebhookEventName | "test", [string, string]> = {
   "scan.failed": ["scan failed", "scans failed"],
   "sync.failed": ["NerdGram sync failed", "NerdGram syncs failed"],
   "feed.failed": ["feed delivery failed", "feed deliveries failed"],
+  "netbox.failed": ["NetBox sync failed", "NetBox syncs failed"],
   "cloud.failing": ["cloud read failing", "cloud reads failing"],
   "crypto.certificate_expiring": ["certificate expiring", "certificates expiring"],
   test: ["test event", "test events"],

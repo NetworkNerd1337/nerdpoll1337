@@ -6,6 +6,7 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
+- **Added:** a NetBox sync that cannot run, or that NetBox refuses objects in, raises the new webhook event `netbox.failed` (in the default set for new endpoints) and counts in `/api/metrics` as `nerdpoll_netbox_syncs_total`, `nerdpoll_netbox_last_sync_success`, and `nerdpoll_netbox_last_sync_timestamp_seconds`. A dry run does neither. A missing or unreadable token now shows on the connection as a failed sync (#119).
 - **Added:** NerdPoll remembers each diagram it sends to NerdGram. **Sync now** results link to each diagram (**Open in NerdGram**); **Diagrams** on a connection lists what it sent, when, and how it went, with **Download JSON** of exactly what a sync would send; and **Networks** shows administrators a **NerdGram** column with each network's last send and a link. `GET /api/nerdgram/diagrams` and `GET /api/nerdgram/:id/preview` (#118).
 - **Changed:** renaming a network, a combined diagram, or a connection's folder moves the diagram in NerdGram at the next sync, with the notes outside its generated block, its history, and the links to it, instead of leaving it behind and writing a new one (#118).
 - **Added:** diagrams lead to each other in NerdGram: a device at a diagram's edge that belongs to another network the connection sends opens that network's diagram, and each device of a combined diagram opens its own network's (#118).

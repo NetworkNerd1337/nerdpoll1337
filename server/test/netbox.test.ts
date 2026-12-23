@@ -3,6 +3,8 @@
 // (fakeNetbox.ts), which enforces the NetBox rules a sync depends on. They
 // check the mapping table by table, that a sync changes only what NerdPoll
 // created, the dry run, the delete rule, and that the API never shows the token.
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import request from "supertest";
 import { afterEach, describe, expect, it } from "vitest";
 import { slugify } from "../src/consumers/netboxSync.js";
@@ -11,11 +13,13 @@ import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, userAgent, t
 
 let test: TestApp | undefined;
 let netbox: FakeNetbox | undefined;
+const hooks: Server[] = [];
 afterEach(async () => {
   await test?.close();
   test = undefined;
   await netbox?.close();
   netbox = undefined;
+  await Promise.all(hooks.splice(0).map((server) => new Promise((resolve) => server.close(resolve))));
 });
 
 const COMMUNITY = "placeholder-community";
@@ -421,6 +425,117 @@ describe("NetBox outputs: the sync", () => {
     await made.admin.put(`/api/netbox/${made.id}`).send({ name: "Lab NetBox", allowHttp: true, enabled: false, allNetworks: false, networkIds: [made.leaves] });
     expect((await made.admin.post(`/api/netbox/${made.id}/sync`).send({})).status).toBe(409);
     expect((await made.admin.post(`/api/netbox/${made.id}/dry-run`).send({})).status).toBe(200);
+  });
+});
+
+type Hooked = { path: string; body: { network: { id: number; name: string } | null; summary: string; events: { event: string; subject?: string; text: string }[] } };
+
+/** A local webhook endpoint that answers 204 and keeps what it is sent. */
+async function hookReceiver(): Promise<{ url: string; received: Hooked[] }> {
+  const received: Hooked[] = [];
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      received.push({ path: req.url ?? "", body: JSON.parse(Buffer.concat(chunks).toString("utf8")) as Hooked["body"] });
+      res.writeHead(204).end();
+    });
+  });
+  hooks.push(server);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, received };
+}
+
+/** The NetBox samples of GET /api/metrics, as `name{labels}` to value. */
+async function netboxSamples(admin: Admin): Promise<Map<string, number>> {
+  const text = (await admin.get("/api/metrics")).text;
+  return new Map(
+    text
+      .split("\n")
+      .filter((line) => line.startsWith("nerdpoll_netbox_"))
+      .map((line) => {
+        const at = line.lastIndexOf(" ");
+        return [line.slice(0, at), Number(line.slice(at + 1))] as const;
+      }),
+  );
+}
+
+describe("NetBox outputs: alerts (#119)", () => {
+  it("raises netbox.failed for a sync that NetBox refuses or that cannot run, never for a dry run, and counts each sync in the metrics", async () => {
+    const { admin, leaves, id } = await setup();
+    const hook = await hookReceiver();
+    for (const [name, events] of [
+      ["NetBox alerts", ["netbox.failed"]],
+      ["NerdGram alerts", ["sync.failed"]],
+    ] as const) {
+      const made = await admin.post("/api/webhooks").send({ name, url: `${hook.url}/${name.split(" ")[0]}`, format: "json", events, allowHttp: true });
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+    }
+    const told = async () => {
+      await test!.ctx.webhooks.idle();
+      expect(hook.received.filter((item) => item.path !== "/NetBox"), "the endpoint without netbox.failed").toEqual([]);
+      return hook.received.splice(0).map((item) => item.body);
+    };
+    await scan(admin, leaves);
+    // Before the first sync the connection has counts and no last sync.
+    let samples = await netboxSamples(admin);
+    expect(samples.get('nerdpoll_netbox_syncs_total{connection="Lab NetBox",result="ok"}')).toBe(0);
+    expect(samples.has('nerdpoll_netbox_last_sync_success{connection="Lab NetBox"}')).toBe(false);
+
+    // A sync that writes everything: counted, nothing raised.
+    expect((await admin.post(`/api/netbox/${id}/sync`).send({})).body.status).toBe("ok");
+    expect(await told()).toEqual([]);
+    samples = await netboxSamples(admin);
+    expect(samples.get('nerdpoll_netbox_syncs_total{connection="Lab NetBox",result="ok"}')).toBe(1);
+    expect(samples.get('nerdpoll_netbox_last_sync_success{connection="Lab NetBox"}')).toBe(1);
+    expect(samples.get('nerdpoll_netbox_last_sync_timestamp_seconds{connection="Lab NetBox"}')).toBeGreaterThan(1_700_000_000);
+
+    // NetBox refuses the writes: partial, raised with the summary. A dry run first: neither raised nor counted.
+    netbox!.setToken(TOKEN, "read");
+    byName(netbox!.objects("dcim/devices"), "leaf1.example.com").serial = "CHANGED";
+    expect((await admin.post(`/api/netbox/${id}/dry-run`).send({})).status).toBe(200);
+    expect(await told()).toEqual([]);
+    const partial = await admin.post(`/api/netbox/${id}/sync`).send({});
+    expect(partial.body.status).toBe("partial");
+    expect(await told()).toEqual([
+      expect.objectContaining({
+        network: null,
+        summary: "1 NetBox sync failed",
+        events: [expect.objectContaining({ event: "netbox.failed", subject: "Lab NetBox", text: `Lab NetBox: ${partial.body.message as string}` })],
+      }),
+    ]);
+
+    // NetBox out of reach after a scan: failed, raised with the network the scan was of.
+    expect((await admin.put(`/api/netbox/${id}`).send({ name: "Lab NetBox", allowHttp: true, syncAfterScans: true })).status).toBe(200);
+    await netbox!.close();
+    netbox = undefined;
+    await scan(admin, leaves);
+    const [down] = await told();
+    expect(down).toEqual(
+      expect.objectContaining({
+        network: { id: leaves, name: "Leaves" },
+        summary: "1 NetBox sync failed",
+        events: [expect.objectContaining({ event: "netbox.failed", subject: "Lab NetBox", text: expect.stringMatching(/^Lab NetBox: Leaves: Could not reach NetBox at http:\/\/127\.0\.0\.1:\d+: ECONNREFUSED\.$/) })],
+      }),
+    );
+
+    // A token that is gone stops every sync: Sync now says so, and so does the endpoint.
+    test!.ctx.db.run("UPDATE netbox_connections SET token_enc = NULL WHERE id = ?", [id]);
+    const tokenless = await admin.post(`/api/netbox/${id}/sync`).send({});
+    expect(tokenless.status).toBe(400);
+    expect((await told())[0]!.events[0]).toEqual(expect.objectContaining({ event: "netbox.failed", text: "Lab NetBox: This connection has no API token. Enter it in Edit." }));
+    expect((await admin.get("/api/netbox")).body.items[0]).toMatchObject({ lastSyncStatus: "failed", lastSyncMessage: "This connection has no API token. Enter it in Edit." });
+
+    samples = await netboxSamples(admin);
+    expect(samples.get('nerdpoll_netbox_syncs_total{connection="Lab NetBox",result="ok"}')).toBe(1);
+    expect(samples.get('nerdpoll_netbox_syncs_total{connection="Lab NetBox",result="partial"}')).toBe(1);
+    expect(samples.get('nerdpoll_netbox_syncs_total{connection="Lab NetBox",result="failed"}')).toBe(2);
+    expect(samples.get('nerdpoll_netbox_last_sync_success{connection="Lab NetBox"}')).toBe(0);
+    for (const value of [TOKEN, "Authorization"]) expect(JSON.stringify([...samples])).not.toContain(value);
+
+    // A deleted connection drops out of the metrics.
+    expect((await admin.delete(`/api/netbox/${id}`)).status).toBe(200);
+    expect([...(await netboxSamples(admin)).keys()]).toEqual([]);
   });
 });
 

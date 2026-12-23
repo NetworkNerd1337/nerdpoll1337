@@ -488,6 +488,8 @@ NerdPoll stops rather than take over an object it did not create. Each conflict 
 
 Each sync started by hand (**Sync now**), and each change to a connection, is in the audit log, with the address and never the token. A sync after a scan is in that scan's log instead.
 
+To hear about a sync that fails without opening NerdPoll, add a [webhook](webhooks.md) with the event `netbox.failed`: it is raised when a sync cannot run, or when NetBox refuses objects. Each sync is also counted in the [metrics](monitoring.md#metrics) (`nerdpoll_netbox_syncs_total`, `nerdpoll_netbox_last_sync_success`). A dry run does neither.
+
 ## Ansible
 
 NerdPoll can be Ansible's inventory. `GET /api/integrations/ansible` answers with the JSON an Ansible [inventory script](https://docs.ansible.com/ansible/latest/dev_guide/developing_inventory.html#inventory-script-conventions) prints for `--list`, so a short script that reads it makes every device NerdPoll found a host, grouped by network, site, role, vendor, and platform. A device a scan finds is in the next playbook run, with no hosts file to keep up to date.

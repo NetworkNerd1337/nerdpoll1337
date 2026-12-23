@@ -341,6 +341,7 @@ export type WebhookEventName =
   | "scan.failed"
   | "sync.failed"
   | "feed.failed"
+  | "netbox.failed"
   | "cloud.failing"
   | "crypto.certificate_expiring";
 
