@@ -692,8 +692,20 @@ export class DeviceStore {
         for (const entry of resource.links) {
           this.db.run(
             `INSERT INTO declared_links (device_id, local_interface, remote_resource_id, remote_interface, remote_name, remote_platform, remote_role,
-               remote_ip, label, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [id, entry.localInterface, entry.remoteResourceId, entry.remoteInterface, entry.remoteName, entry.remotePlatform.slice(0, 200), entry.remoteRole, entry.remoteIp, entry.label, entry.state],
+               remote_ip, label, state, ike) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              id,
+              entry.localInterface,
+              entry.remoteResourceId,
+              entry.remoteInterface,
+              entry.remoteName,
+              entry.remotePlatform.slice(0, 200),
+              entry.remoteRole,
+              entry.remoteIp,
+              entry.label,
+              entry.state,
+              entry.ike ? JSON.stringify(entry.ike) : "",
+            ],
           );
         }
       }

@@ -1,3 +1,4 @@
+import { CloudTunnelsView } from "../components/CloudTunnels";
 import { Fragment, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { PortCabling } from "../components/Cabling";
@@ -460,6 +461,7 @@ export function DeviceDetailPage() {
       {device.endpointCount > 0 ? <EndpointsCard deviceId={device.id} count={device.endpointCount} /> : null}
 
       <CryptographyCard deviceId={device.id} />
+      <CloudTunnelsView deviceId={device.id} compact />
 
       <HistoryCard deviceId={device.id} lastSeenAt={device.lastSeenAt} />
 

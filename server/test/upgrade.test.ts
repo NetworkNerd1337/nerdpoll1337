@@ -230,6 +230,8 @@ describe("upgrade path", () => {
     // Migration 40 (#135): single sign-on is off, and every user stays a local one.
     expect(db.get("SELECT COUNT(*) AS n FROM oidc_settings")).toEqual({ n: 0 });
     expect(db.get("SELECT COUNT(*) AS n FROM users WHERE oidc_subject IS NOT NULL")).toEqual({ n: 0 });
+    // Migration 41 (#136): no cloud tunnel has IKE settings until its network's next cloud scan.
+    expect(db.get("SELECT COUNT(*) AS n FROM declared_links WHERE ike <> ''")).toEqual({ n: 0 });
     expect(db.get("SELECT kind, cloud_credential_id, cloud_scope, include_instances, ssh_discovery, collect_endpoints, stale_after_days, remove_after_days, omit_stale FROM networks")).toEqual({
       kind: "devices",
       cloud_credential_id: null,

@@ -39,6 +39,7 @@ A cloud network is a network whose devices come from a cloud provider's API inst
   - [How the joins work](#how-the-joins-work)
   - [Ambiguous matches](#ambiguous-matches)
   - [Hybrid links in diagrams](#hybrid-links-in-diagrams)
+  - [IKE settings of VPN tunnels](#ike-settings-of-vpn-tunnels)
 - [Security](#security)
 - [See also](#see-also)
 
@@ -463,10 +464,29 @@ Each network is still one NerdGram diagram:
 
 A scan pushes only its own network's diagram, so the other network's diagram shows a new join at its next push. To see both as one picture, a NerdGram connection can also send a [combined diagram](nerdgram.md#combined-diagrams) of the networks you choose, in which the tunnels and BGP sessions join the real devices on both sides.
 
+### IKE settings of VPN tunnels
+
+Each scan also stores what the cloud side of every IPsec tunnel asks for in IKE (phase 1): the IKE versions, encryption, integrity (the PRF too), Diffie-Hellman groups, and RFC 9370 additional key exchanges. NerdPoll reads them from calls it already makes, so the IAM policy, the Reader role, and the GCP role are unchanged:
+
+- **AWS**: each tunnel's `IkeVersions`, `Phase1EncryptionAlgorithms`, `Phase1IntegrityAlgorithms`, `Phase1DHGroupNumbers`, and `Phase1AdditionalKeyExchanges`, from `DescribeVpnConnections`. The adapter copies them value by value; the tunnel's `PreSharedKey` and the `CustomerGatewayConfiguration` are never copied. A list the tunnel leaves empty takes AWS's default.
+- **Azure**: the connection's `connectionProtocol` (IKEv2 when unset) and the IKE half of its first custom IPsec/IKE policy (`ikeEncryption`, `ikeIntegrity`, `dhGroup`), from Resource Graph. A connection with no custom policy takes Azure's default offers.
+- **GCP**: the tunnel's `ikeVersion`. Google's documented ciphers for that version stand in for the rest.
+
+Where a tunnel sets nothing, the provider's documented defaults are used and marked **provider defaults** on the [Cloud tunnels](crypto.md#vpns-checked-from-both-ends) view. NerdPoll names them as the [crypto inventory](crypto.md) does:
+
+| Defaults | Encryption | Integrity and PRF | Groups | Where they come from |
+| --- | --- | --- | --- | --- |
+| AWS | AES-CBC-128, AES-CBC-256, AES-GCM-16-128, AES-GCM-16-256 | SHA1, SHA2-256, SHA2-384, SHA2-512 | 2, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24 | IKEv2 and IKEv1. The values a tunnel allows, as the EC2 API's `VpnTunnelOptionsSpecification` lists them (AWS also allows group 35, ML-KEM-512, which NerdPoll counts only where a tunnel sets it). [Tunnel options for your Site-to-Site VPN connection](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html) |
+| Azure | AES-CBC-256, AES-CBC-128, 3DES | SHA1, SHA2-256 | 2 | A route-based gateway's main mode offers. [About VPN devices and IPsec/IKE parameters](https://learn.microsoft.com/azure/vpn-gateway/vpn-gateway-about-vpn-devices) |
+| GCP IKEv2 | AES-GCM-16-128, AES-GCM-16-192, AES-GCM-16-256, AES-CBC-128, AES-CBC-192, AES-CBC-256, 3DES | SHA1, MD5, SHA2-256, SHA2-384, SHA2-512 | 14, 23, 24, 5, 15, 16, 18, 2, 22, 19, 20, 21, 31 | [Supported IKE ciphers](https://cloud.google.com/network-connectivity/docs/vpn/concepts/supported-ike-ciphers) |
+| GCP IKEv1 | AES-CBC-128 | SHA1 | 2 | [Supported IKE ciphers](https://cloud.google.com/network-connectivity/docs/vpn/concepts/supported-ike-ciphers) |
+
+A crypto scan with UDP of the tunnel's peer address reads the other end. [VPNs checked from both ends](crypto.md#vpns-checked-from-both-ends) compares the two.
+
 ## Security
 
 - The secret access key and the external ID are encrypted at rest like every NerdPoll secret, with the column as associated data. The API returns only whether each is set. See [Security](security.md).
-- NerdPoll never stores, returns, or logs a VPN pre-shared key. AWS returns the keys in `DescribeVpnConnections`; the adapter copies only the fields it needs (the IDs, the state, and each tunnel's outside address and status), and a test checks that no key reaches the database, the API, or the log.
+- NerdPoll never stores, returns, or logs a VPN pre-shared key. AWS returns the keys in `DescribeVpnConnections`; the adapter copies only the fields it needs (the IDs, the state, each tunnel's outside address and status, and its phase 1 IKE settings), and a test checks that no key reaches the database, the API, or the log.
 - A Direct Connect virtual interface carries its BGP MD5 key (`authKey`), on the interface and on each BGP peer. The adapter copies a virtual interface field by field and leaves the key out, and a test checks it.
 - NerdPoll sets no custom endpoint: the AWS SDK picks each region's public endpoint, over TLS.
 - The Azure client secret is encrypted at rest the same way. The API returns the tenant and application IDs, which are not secrets, and only whether the client secret is set.

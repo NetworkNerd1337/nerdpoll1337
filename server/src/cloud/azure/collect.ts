@@ -1,4 +1,5 @@
 import { inSubnet, ipFamily, isLocalOnly } from "../../discovery/ip.js";
+import { azureIkePolicy } from "../ikePolicy.js";
 import { addressInSubnet, asNumber, ensureLinkedInterfaces, iface, link, parseCidr, routerAddress, upDown } from "../build.js";
 import type { CloudAddress, CloudInterface, CloudResource, CloudRoutingPeer } from "../model.js";
 import type { AzureResource } from "./api.js";
@@ -465,6 +466,7 @@ export function collectAzure(rows: AzureResource[], options: { includeInstances:
           remoteIp: str(lngProperties.gatewayIpAddress),
           label: "IPsec tunnel",
           state: status,
+          ike: azureIkePolicy(properties.connectionProtocol, properties.ipsecPolicies),
         }),
       );
       // BGP over the tunnel: the gateway's addresses to the local network gateway's. A peer on an APIPA

@@ -1,3 +1,4 @@
+import type { AwsTunnelIke } from "../ikePolicy.js";
 import type { BGPPeer, Connection, DirectConnectGateway, VirtualInterface } from "@aws-sdk/client-direct-connect";
 import type {
   CustomerGateway,
@@ -42,7 +43,8 @@ export type AwsVpnConnection = {
   TransitGatewayId?: string;
   Tags?: Tag[];
   VgwTelemetry?: Pick<VgwTelemetry, "OutsideIpAddress" | "Status" | "StatusMessage">[];
-  Options?: { StaticRoutesOnly?: boolean; TunnelOptions?: { OutsideIpAddress?: string; TunnelInsideCidr?: string }[] };
+  /** Each tunnel's address and inside range, and its phase 1 IKE settings (#136): never PreSharedKey. */
+  Options?: { StaticRoutesOnly?: boolean; TunnelOptions?: ({ OutsideIpAddress?: string; TunnelInsideCidr?: string } & AwsTunnelIke)[] };
 };
 
 /**

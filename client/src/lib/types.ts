@@ -1101,11 +1101,51 @@ export type CryptoFinding = {
   target:
     | { kind: "endpoint"; endpointId: number; address: string; port: number; service: string }
     | { kind: "certificate"; certificateId: number; fingerprint: string; commonName: string; endpointCount: number }
-    | { kind: "device" };
+    | { kind: "device" }
+    | { kind: "tunnel"; deviceId: number; interface: string; peerAddress: string; endpointId: number | null; peerDeviceId: number | null };
   device: { id: number; name: string } | null;
   networkId: number | null;
   networkName: string;
 };
+
+/** What the cloud side of an IPsec tunnel asks for in IKE (#136); groups named as the IKE inventory names them. */
+export type CloudIkePolicy = {
+  versions: ("IKEv2" | "IKEv1")[];
+  encryption: string[];
+  integrity: string[];
+  groups: string[];
+  addke: string[];
+  source: "configured" | "default";
+};
+
+/** A cloud IPsec tunnel checked against the gateway at its peer address (#136). */
+export type CloudTunnel = {
+  device: { id: number; name: string; provider: string };
+  networkId: number;
+  networkName: string;
+  interface: string;
+  peerAddress: string;
+  peerName: string;
+  state: string;
+  policy: CloudIkePolicy;
+  status: "matched" | "not_scanned" | "silent";
+  gateway: {
+    endpointId: number;
+    address: string;
+    port: number;
+    networkId: number;
+    networkName: string;
+    versions: ("IKEv2" | "IKEv1")[];
+    complete: boolean;
+    lastSeenAt: string;
+  } | null;
+  peerDevice: { id: number; name: string } | null;
+  common: { version: "IKEv2" | "IKEv1"; encryption: string[]; integrity: string[]; groups: string[] } | null;
+  postQuantum: { cloud: boolean; gateway: boolean };
+  findings: { rule: string; detail: string; severity: FindingSeverity; title: string }[];
+};
+
+export type CloudTunnels = Paged<CloudTunnel> & { counts: { all: number; matched: number; notScanned: number; silent: number; findings: number } };
 
 export type CryptoFindings = Paged<CryptoFinding> & { counts: FindingCounts; byRule: Record<string, number>; rules: FindingRule[] };
 

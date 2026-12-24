@@ -35,6 +35,26 @@ export type CloudLink = {
   remoteIp: string;
   label: string;
   state: string;
+  /** An IPsec tunnel's IKE settings on the cloud side (#136), never its key. Absent for every other link. */
+  ike?: CloudIkePolicy;
+};
+
+/**
+ * What the cloud side of an IPsec tunnel asks for in IKE (phase 1), in the
+ * names NerdPoll's IKE scan uses: encryption as `AES-CBC-256`,
+ * `AES-GCM-16-128`, or `3DES`; integrity (also the PRF) as `SHA1`,
+ * `SHA2-256`, `SHA2-384`, `SHA2-512`, or `MD5`; groups by their IANA number.
+ * source: configured, the tunnel's own settings; default, the provider's
+ * documented defaults, because the tunnel sets none.
+ */
+export type CloudIkePolicy = {
+  versions: ("IKEv2" | "IKEv1")[];
+  encryption: string[];
+  integrity: string[];
+  groups: number[];
+  /** Additional key exchanges (RFC 9370), such as ML-KEM-768 (36). */
+  addke: number[];
+  source: "configured" | "default";
 };
 
 /**

@@ -218,7 +218,16 @@ export function labUsEast1(): RegionData {
         Options: {
           StaticRoutesOnly: false,
           TunnelOptions: [
-            { OutsideIpAddress: "203.0.113.100", TunnelInsideCidr: "169.254.11.0/30", PreSharedKey: LAB_AWS_PSK },
+            // Tunnel 1 is set to IKEv2 with AES-GCM and group 20 (#136); tunnel 2 sets nothing, so AWS's defaults stand.
+            {
+              OutsideIpAddress: "203.0.113.100",
+              TunnelInsideCidr: "169.254.11.0/30",
+              PreSharedKey: LAB_AWS_PSK,
+              IkeVersions: [{ Value: "ikev2" }],
+              Phase1EncryptionAlgorithms: [{ Value: "AES256-GCM-16" }],
+              Phase1IntegrityAlgorithms: [{ Value: "SHA2-384" }],
+              Phase1DHGroupNumbers: [{ Value: 20 }],
+            },
             { OutsideIpAddress: "203.0.113.101", TunnelInsideCidr: "169.254.10.0/30", PreSharedKey: LAB_AWS_PSK },
           ],
         },

@@ -16,7 +16,7 @@ export const SEVERITIES: { id: FindingSeverity; label: string; detail: string }[
   { id: "low", label: "Low", detail: "past its best" },
 ];
 
-type Show = (tab: "findings" | "endpoints" | "ssh" | "certificates", filters?: Record<string, string>) => void;
+type Show = (tab: "findings" | "endpoints" | "ssh" | "ike" | "certificates", filters?: Record<string, string>) => void;
 
 /** The severity pill: a dot and the word, in the severity's colour in either theme. */
 export function SeverityPill({ severity }: { severity: FindingSeverity }) {
@@ -265,6 +265,10 @@ export function FindingsPanel({ params, update, show }: PanelProps) {
                           <button type="button" className="link-button" onClick={() => setEndpoint((item.target as { endpointId: number }).endpointId)}>
                             {item.label}
                           </button>
+                        ) : item.target.kind === "tunnel" ? (
+                          <button type="button" className="link-button" onClick={() => show("ike", { view: "tunnels", q: (item.target as { interface: string }).interface })}>
+                            {item.label}
+                          </button>
                         ) : item.target.kind === "certificate" ? (
                           <button type="button" className="link-button" onClick={() => show("certificates", { q: (item.target as { fingerprint: string }).fingerprint })}>
                             {item.label}
@@ -277,7 +281,9 @@ export function FindingsPanel({ params, update, show }: PanelProps) {
                         <div className="muted small">
                           {item.target.kind === "certificate"
                             ? `Sent by ${item.target.endpointCount} endpoint${item.target.endpointCount === 1 ? "" : "s"}`
-                            : [item.target.kind === "endpoint" ? item.device?.name : "", item.networkName].filter(Boolean).join(" · ")}
+                            : item.target.kind === "tunnel"
+                              ? `Cloud VPN tunnel · ${item.networkName}`
+                              : [item.target.kind === "endpoint" ? item.device?.name : "", item.networkName].filter(Boolean).join(" · ")}
                         </div>
                       </td>
                       <td className="finding-detail">{item.detail}</td>

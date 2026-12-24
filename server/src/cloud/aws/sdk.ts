@@ -65,7 +65,16 @@ export function safeVpnConnection(vpn: VpnConnection): AwsVpnConnection {
     Options: vpn.Options
       ? {
           StaticRoutesOnly: vpn.Options.StaticRoutesOnly,
-          TunnelOptions: vpn.Options.TunnelOptions?.map((tunnel) => ({ OutsideIpAddress: tunnel.OutsideIpAddress, TunnelInsideCidr: tunnel.TunnelInsideCidr })),
+          TunnelOptions: vpn.Options.TunnelOptions?.map((tunnel) => ({
+            OutsideIpAddress: tunnel.OutsideIpAddress,
+            TunnelInsideCidr: tunnel.TunnelInsideCidr,
+            // Phase 1 IKE settings (#136), value by value: the tunnel's PreSharedKey is never copied.
+            IkeVersions: tunnel.IkeVersions?.map((item) => ({ Value: item.Value })),
+            Phase1EncryptionAlgorithms: tunnel.Phase1EncryptionAlgorithms?.map((item) => ({ Value: item.Value })),
+            Phase1IntegrityAlgorithms: tunnel.Phase1IntegrityAlgorithms?.map((item) => ({ Value: item.Value })),
+            Phase1DHGroupNumbers: tunnel.Phase1DHGroupNumbers?.map((item) => ({ Value: item.Value })),
+            Phase1AdditionalKeyExchanges: tunnel.Phase1AdditionalKeyExchanges?.map((round) => ({ KeyExchangeMethods: round.KeyExchangeMethods?.map((item) => ({ Value: item.Value })) })),
+          })),
         }
       : undefined,
   };

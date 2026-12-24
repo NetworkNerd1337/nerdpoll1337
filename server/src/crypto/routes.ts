@@ -9,6 +9,8 @@ import { certificatesCsv, endpointsCsv, findingsCsv } from "./csv.js";
 import { EXPORT_MAX } from "../exports.js";
 import { cryptoFindings, FINDING_RULES, SEVERITIES } from "./findings.js";
 import { knownCrypto } from "./known.js";
+import { cloudTunnels } from "./vpn.js";
+import { keName } from "./ike.js";
 
 const IdParam = z.coerce.number().int().positive();
 const Page = {
@@ -95,6 +97,17 @@ const FindingQuery = z
   })
   .strict();
 
+/** Cloud tunnels checked against their gateways (#136); status narrows to one kind of match. */
+const TunnelQuery = z
+  .object({
+    ...Page,
+    networkId: z.coerce.number().int().positive().optional(),
+    deviceId: z.coerce.number().int().positive().optional(),
+    status: z.enum(["matched", "not_scanned", "silent", "findings"]).optional(),
+    q: z.string().trim().min(1).max(200).optional(),
+  })
+  .strict();
+
 /** A CSV takes a list's filters, without paging: every row that matches. */
 const EndpointCsvQuery = EndpointQuery.omit({ page: true, pageSize: true });
 const CertificateCsvQuery = CertificateQuery.omit({ page: true, pageSize: true });
@@ -168,6 +181,33 @@ export function cryptoRoutes(ctx: AppContext): Router {
   );
 
   router.get(
+    "/tunnels",
+    route((req, res) => {
+      const { page, pageSize, status, ...filter } = parseWith(TunnelQuery, req.query);
+      const all = cloudTunnels(ctx.db, ctx.crypto, filter);
+      const counts = {
+        all: all.length,
+        matched: all.filter((tunnel) => tunnel.status === "matched").length,
+        notScanned: all.filter((tunnel) => tunnel.status === "not_scanned").length,
+        silent: all.filter((tunnel) => tunnel.status === "silent").length,
+        findings: all.filter((tunnel) => tunnel.findings.some((finding) => finding.rule !== "vpn-no-pq")).length,
+      };
+      const items = all.filter((tunnel) =>
+        !status ? true : status === "findings" ? tunnel.findings.some((finding) => finding.rule !== "vpn-no-pq") : tunnel.status === status,
+      );
+      // Groups in the names the IKE inventory uses (`ECP-384 (20)`), and each finding with its rule's severity and title.
+      const rules = new Map(FINDING_RULES.map((rule) => [rule.id, rule]));
+      const view = items.slice((page - 1) * pageSize, page * pageSize).map((tunnel) => ({
+        ...tunnel,
+        policy: { ...tunnel.policy, groups: tunnel.policy.groups.map(keName), addke: tunnel.policy.addke.map(keName) },
+        common: tunnel.common ? { ...tunnel.common, groups: tunnel.common.groups.map(keName) } : null,
+        findings: tunnel.findings.map((finding) => ({ ...finding, severity: rules.get(finding.rule)?.severity ?? "low", title: rules.get(finding.rule)?.title ?? finding.rule })),
+      }));
+      res.json({ items: view, total: items.length, page, pageSize, counts });
+    }),
+  );
+
+  router.get(
     "/known",
     route((req, res) => {
       // Paged here (#108): the whole list of a large network is tens of thousands of rows, and the tab polls it.
@@ -196,7 +236,7 @@ export function cryptoRoutes(ctx: AppContext): Router {
         const ids = [...new Set(query.networkIds.split(",").map(Number))];
         networks = ids.map((id) => devices.find((network) => network.id === id) ?? httpFail("not_found", `Network ${id} not found, or it is not a network of devices.`));
       }
-      const cbom = buildCbom(ctx.crypto, networks, { version: ctx.config.version });
+      const cbom = buildCbom(ctx.crypto, networks, { version: ctx.config.version, tunnels: cloudTunnels(ctx.db, ctx.crypto, {}) });
       ctx.audit.record(req, "crypto.export", networks.length === 1 ? String(networks[0]!.id) : "", `CBOM, ${networks.length} network${networks.length === 1 ? "" : "s"}`);
       const name = networks.length === 1 ? networks[0]!.name.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 60) : "networks";
       res.setHeader("Content-Type", "application/vnd.cyclonedx+json; version=1.6");
