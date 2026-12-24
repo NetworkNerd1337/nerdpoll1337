@@ -5507,7 +5507,7 @@ button.cbom-chip:hover {
 }
 
 .history-table td:first-child {
-  min-width: 12rem;
+  min-width: 11rem;
 }
 
 .toolbar .inline-field > select.input {

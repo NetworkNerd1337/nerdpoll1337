@@ -134,7 +134,7 @@ function NetworkHistory({ networkId, params, update }: { networkId: string; para
               <table className="crypto-table history-table">
                 <thead>
                   <tr>
-                    <th>Taken</th>
+                    <th>Snapshot</th>
                     <th>Endpoints</th>
                     <th>Post-quantum</th>
                     <th>Can meet NIST today</th>
@@ -148,8 +148,8 @@ function NetworkHistory({ networkId, params, update }: { networkId: string; para
                   {items.slice((paging.page - 1) * paging.pageSize, paging.page * paging.pageSize).map((item) => (
                     <tr key={item.id}>
                       <td>
-                        {dateTime(item.takenAt)}
-                        <div className="muted small">{item.takenBy ? `Kept by ${item.takenBy}${item.label ? `: ${item.label}` : ""}` : "After a crypto scan"}</div>
+                        {item.takenBy ? `Kept by ${item.takenBy}${item.label ? `: ${item.label}` : ""}` : "After a crypto scan"}
+                        <div className="muted small nowrap-text">{dateTime(item.takenAt)}</div>
                       </td>
                       <Figures counts={item.counts} />
                       <td className="actions">
@@ -220,7 +220,7 @@ function TakeDialog({ networkId, onClose, onTaken }: { networkId: number; onClos
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy}>
-            Take snapshot
+            Save snapshot
           </button>
         </div>
       </form>

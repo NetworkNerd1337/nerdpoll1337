@@ -118,7 +118,7 @@ test("K78 an administrator keeps the CBOM of a moment under a label, downloads i
   await panel(page).getByRole("button", { name: "Take a snapshot" }).click();
   const dialog = page.getByRole("dialog", { name: "Take a snapshot" });
   await dialog.getByLabel("Label").fill("Before the TLS change");
-  await dialog.getByRole("button", { name: "Take snapshot" }).click();
+  await dialog.getByRole("button", { name: "Save snapshot" }).click();
   await expect(dialog).toHaveCount(0);
   const kept = rows(page, "history-table").filter({ hasText: "Kept by admin: Before the TLS change" });
   await expect(kept).toHaveCount(1);
@@ -171,18 +171,18 @@ test("K79 a CBOM from a source code scanner joins the network's: its assets, mar
   await expect(dialog.locator(".banner-error")).toHaveText("notes.json is not a JSON file.");
   await dialog.getByLabel("CycloneDX file").setInputFiles(asFile("package.json", { name: "payments" }));
   await expect(dialog.getByLabel("Name")).toHaveValue("package");
-  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  await dialog.getByRole("button", { name: "Save CBOM" }).click();
   await expect(dialog.locator(".banner-error")).toHaveText("This is not a CycloneDX file: bomFormat is not CycloneDX.");
   await dialog.getByLabel("Name").fill("");
   await dialog.getByLabel("CycloneDX file").setInputFiles(asFile("payments.cdx.json", payments(true)));
   await expect(dialog.getByLabel("Name")).toHaveValue("payments-api");
   await dialog.getByLabel("Runs on").fill("no such device");
-  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  await dialog.getByRole("button", { name: "Save CBOM" }).click();
   await expect(dialog.locator(".banner-error")).toHaveText("Choose a device NerdPoll knows from the list, or leave the field empty.");
   await dialog.getByLabel("Runs on").fill("core1.example.com");
   await expect(page.locator("#import-devices option")).toHaveAttribute("value", "core1.example.com (192.0.2.1)");
   await dialog.getByLabel("Runs on").fill("core1.example.com (192.0.2.1)");
-  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  await dialog.getByRole("button", { name: "Save CBOM" }).click();
   await expect(panel(page).locator(".banner-ok")).toHaveText("Imported payments-api: 2 assets, 1 broken, 0 quantum-vulnerable.");
   await expect(rows(page, "imports-table")).toHaveCount(1);
   await expect(rows(page, "imports-table")).toContainText("example-scanner 2.0");
@@ -224,7 +224,7 @@ test("K80 the same name replaces an imported CBOM, as a pipeline would; it can b
   const dialog = page.getByRole("dialog", { name: "Import a CBOM" });
   await dialog.getByLabel("CycloneDX file").setInputFiles(asFile("payments.cdx.json", payments(false)));
   await expect(dialog).toContainText("A CBOM of this name is imported already: this file replaces it.");
-  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  await dialog.getByRole("button", { name: "Save CBOM" }).click();
   await expect(panel(page).locator(".banner-ok")).toHaveText("Replaced payments-api: 1 asset, 0 broken, 0 quantum-vulnerable.");
   await expect(rows(page, "imports-table")).toHaveCount(1);
   await expect(rows(page, "imports-table"), "it stays on its device").toContainText("core1.example.com");
@@ -236,7 +236,7 @@ test("K80 the same name replaces an imported CBOM, as a pipeline would; it can b
   const edit = page.getByRole("dialog", { name: "Edit payments-api" });
   await edit.getByLabel("Name").fill("Payments");
   await edit.getByLabel("Runs on").fill("");
-  await edit.getByRole("button", { name: "Save import" }).click();
+  await edit.getByRole("button", { name: "Save CBOM" }).click();
   await expect(panel(page).locator(".banner-ok")).toHaveText("Saved Payments.");
   await expect(rows(page, "imports-table")).toContainText("No device");
   await page.getByRole("combobox", { name: "Network" }).selectOption({ label: "HQ devices" });

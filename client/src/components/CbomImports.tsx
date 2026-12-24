@@ -227,7 +227,7 @@ function ImportDialog({ item, names, onClose, onSaved }: { item: CbomImport | nu
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy}>
-            {item ? "Save import" : busy ? "Importing…" : "Import"}
+            {busy ? "Saving…" : "Save CBOM"}
           </button>
         </div>
       </form>
