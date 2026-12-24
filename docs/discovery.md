@@ -25,6 +25,7 @@ Administrators set up credentials and networks. Everyone can browse the results.
 - [How long a scan takes](#how-long-a-scan-takes)
 - [Reachability](#reachability)
 - [Endpoints](#endpoints)
+- [Configuration backups](#configuration-backups)
 - [Change history](#change-history)
 - [Stale devices](#stale-devices)
 - [What NerdPoll reads](#what-nerdpoll-reads)
@@ -279,6 +280,31 @@ A device that answers neither SNMP nor SSH may be down, or it may be up with SNM
 - **Personal data.** A MAC address and an IP address can identify a person's computer or phone. Where data protection law applies, collect endpoints only where you have a reason to, keep the retention short, and see [Security](security.md#discovery).
 - **NerdGram** does not draw endpoints: they stay in NerdPoll.
 
+## Configuration backups
+
+**Back up each device's configuration over SSH at every scan** on a network's form (off by default, and only with an SSH credential ticked) keeps each device's configuration in NerdPoll: what is in it now, what it was, and what changed between two scans, without another tool.
+
+- **How it is read.** After a device is polled, NerdPoll signs in over SSH with the credential that worked for it before (its SSH neighbors, or SSH discovery), then the network's other SSH credentials in order, checks the host key against the one pinned (pinning it if there was none), and runs one read-only command for the device's platform. It waits up to 60 seconds for the output.
+
+  | Platform | Command |
+  | --- | --- |
+  | Cisco IOS and IOS-XE, NX-OS, Arista EOS | `show running-config` |
+  | Juniper Junos | `show configuration \| display set` |
+  | Huawei VRP, HPE Comware | `display current-configuration` |
+  | Fortinet FortiOS | `show` |
+  | Palo Alto Networks PAN-OS | `show config running` |
+  | MikroTik RouterOS | `/export terse` |
+
+  A device of another platform has no command, and the scan log says so. The SSH user needs the privilege to read the configuration: on IOS, privilege 15, or a view that allows `show running-config`.
+- **What is kept.** The configuration as the device printed it, with line endings made Unix and the lines that change on every read left out: `!Time:`, `! Last configuration change at`, `! NVRAM config last updated at`, Junos `## Last commit:`, FortiOS `#conf_file_ver=`, and the RouterOS export's date line. It is kept only when its masked text (below) differs from the device's newest backup, so a scan that finds nothing new keeps nothing, and a changed secret alone is no change. Output of 2 MB or more, an empty answer, or an answer that is the device refusing the command is not kept, and the log says why.
+- **Encrypted.** Each backup is encrypted with AES-256-GCM like every stored secret, bound to its row, and re-encrypted by [`rotate-key`](data-and-backups.md#rotate-the-key). See [Security](security.md#configuration-backups).
+- **Masked.** Pages, diffs, and the API show each backup with its secrets as `<masked>`: enable, user, and line passwords and secrets, SNMP communities and SNMPv3 keys, TACACS+, RADIUS, BGP, OSPF, NTP, and IKE keys, Wi-Fi passphrases, private keys and certificates' key blocks, and the same on Junos, VRP and Comware, FortiOS, PAN-OS, and RouterOS. The backup says how many it masked.
+- **Unmasked**, as the device printed it, only for an administrator, from **Download** after a confirmation; each download is in the audit log as `config.download`, with the device and the backup, never its text.
+- **How many.** **Configuration backups kept per device** (**Settings › Scanning**, 1 to 1,000, default 50). When a device has more, the oldest go first. Deleting a device deletes its backups; turning backups off on a network keeps those already taken.
+- **Changes.** A new backup after the first is a change in the device's [history](#change-history): `configuration changed: backup 12 → backup 15 (+3 −1 lines)`, under **Configuration** on [Changes](features.md#changes), and the [webhook event](webhooks.md#events) `config.changed`. The first backup is the baseline and records nothing. A change never holds a line of the configuration.
+- **The scan log** says, for each device, `configuration backed up as backup 15 (53 lines, 10 secrets masked, +3 −1 lines since the last)`, `configuration unchanged since backup 12.`, or why it was not backed up.
+- **Where to see them.** The device page's **Configuration** card: the backups, newest first, with how many lines each changed; the selected one with numbered lines; and **Compare**, two backups side by side, each removed line beside the one added in its place. The [API](api.md#routes) has the list, a backup, the diff, and the download.
+
 ## Change history
 
 Every scan, of a network of devices or of a cloud account, compares the network as it was when the scan started with the network when it ends, and records each difference as a change. The scan log lists them under `Changes since the last scan:`, or says `No changes since the last scan.`
@@ -289,6 +315,7 @@ Every scan, of a network of devices or of a cloud account, compares the network 
   - Interfaces: added, removed, up or down (operational status), and their IPv4 and IPv6 addresses.
   - Links, as NerdGram would draw them (CDP, LLDP, routing, subnet, port-channel, and cloud links): gained and lost. Hybrid links to a device in another network are counted apart.
   - Routing peers (OSPF and BGP, in any VRF): up, down, and no longer reported.
+  - Configuration: a new [configuration backup](#configuration-backups), with how many lines were added and removed.
 - **A new device is its own baseline.** A device the network did not have before gets one change, **found** (new to NerdPoll) or **moved** (it was in another network), and nothing for its interfaces, links, or peers. A link counts only when the devices at both its polled ends were in the network before the scan.
 - **What does not count as a change.** A value the scan could not read this time (an empty OS version, serial number, or interface status) is not a change, and a serial number read for the first time is not a replacement. A device that stops answering keeps what was found before, so its interfaces and links do not change: its status does.
 - **Removed and moved.** A device is **removed** when the scan no longer reports it and NerdPoll no longer holds it: a cloud resource that is gone, or a device its network's **Remove after** timer removed (see [Stale devices](#stale-devices)). A device that moved to another network is recorded there, as moved, not here as removed. Each change keeps the device's name, so history stays readable after the device is deleted.

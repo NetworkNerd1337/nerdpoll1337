@@ -137,7 +137,7 @@ export async function ensureHqDevices(client: Api): Promise<number> {
 export function networkBody(network: object): Record<string, unknown> {
   const keys = [
     "name", "kind", "cloudCredentialId", "cloudScope", "includeInstances", "description", "site", "targets", "exclusions", "snmpCredentialIds",
-    "sshCredentialIds", "sshMode", "sshDiscovery", "collectEndpoints", "staleAfterDays", "removeAfterDays", "omitStale", "snmpPort", "snmpTimeoutMs",
+    "sshCredentialIds", "sshMode", "sshDiscovery", "collectEndpoints", "configBackups", "staleAfterDays", "removeAfterDays", "omitStale", "snmpPort", "snmpTimeoutMs",
     "snmpRetries", "concurrency", "crawlNeighbors", "crawlScope", "crawlDepth", "scheduleEnabled", "scheduleMinutes",
   ];
   return Object.fromEntries(keys.map((key) => [key, (network as Record<string, unknown>)[key]]));

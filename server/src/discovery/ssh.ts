@@ -49,7 +49,8 @@ export function fingerprint(key: Buffer): string {
   return `SHA256:${createHash("sha256").update(key).digest("base64").replace(/=+$/, "")}`;
 }
 
-const MAX_OUTPUT = 2 * 1024 * 1024;
+/** The most output kept from one command; a command that prints more is cut off here. */
+export const MAX_OUTPUT = 2 * 1024 * 1024;
 
 function connect(host: string, port: number, credential: SshCredential, knownHostKey: string, timeoutMs: number) {
   return new Promise<{ client: ssh2.Client; hostKey: string }>((resolve, reject) => {

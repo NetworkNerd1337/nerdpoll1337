@@ -751,6 +751,9 @@ function AppSettingsCard() {
           <Field label="Delivery log (days)" hint="Delivered and failed webhook and feed deliveries are kept this long.">
             <input type="number" min={1} max={365} value={form.webhookLogDays} onChange={(event) => setForm({ ...form, webhookLogDays: Number(event.target.value) })} />
           </Field>
+          <Field label="Configuration backups kept per device" hint="For networks that back up configurations. When a device has more, the oldest go first.">
+            <input type="number" min={1} max={1000} value={form.configBackupsPerDevice} onChange={(event) => setForm({ ...form, configBackupsPerDevice: Number(event.target.value) })} />
+          </Field>
           <label className="check wide">
             <input type="checkbox" checked={form.allowUserScans} onChange={(event) => setForm({ ...form, allowUserScans: event.target.checked })} />
             <span>Let viewers (non-admin users) start and cancel scans. Only administrators can change networks and credentials either way.</span>

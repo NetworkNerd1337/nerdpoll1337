@@ -1255,6 +1255,18 @@ export class DeviceStore {
         hybrid: link.b.deviceId === null && link.b.external?.deviceId !== undefined,
       });
     }
+    // Each device's newest configuration backup (#134): a newer one after a scan is a configuration change.
+    state.configs = new Map();
+    const ids = data.devices.map((device) => device.id);
+    for (let i = 0; i < ids.length; i += 500) {
+      const chunk = ids.slice(i, i + 500);
+      const rows = this.db.all<{ device_id: number; id: number; lines_added: number | null; lines_removed: number | null }>(
+        `SELECT device_id, id, lines_added, lines_removed FROM config_backups
+         WHERE id IN (SELECT MAX(id) FROM config_backups WHERE device_id IN (${chunk.map(() => "?").join(", ")}) GROUP BY device_id)`,
+        chunk,
+      );
+      for (const row of rows) state.configs.set(row.device_id, { backupId: row.id, added: row.lines_added, removed: row.lines_removed });
+    }
     return state;
   }
 

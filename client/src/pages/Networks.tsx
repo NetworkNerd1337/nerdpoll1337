@@ -27,6 +27,7 @@ const BLANK: NetworkInput = {
   sshMode: "off",
   sshDiscovery: false,
   collectEndpoints: false,
+  configBackups: false,
   staleAfterDays: 0,
   removeAfterDays: 0,
   omitStale: false,
@@ -549,7 +550,7 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
                   answers on port 22.
                 </p>
               ) : null}
-              {form.sshMode !== "off" || form.sshDiscovery ? (
+              {form.sshMode !== "off" || form.sshDiscovery || form.configBackups ? (
                 <div className="gap-top">
                   <CredentialPicker items={ssh} selected={form.sshCredentialIds} onChange={(ids) => set("sshCredentialIds", ids)} />
                 </div>
@@ -595,6 +596,23 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
               </p>
               {network?.collectEndpoints && !form.collectEndpoints ? (
                 <Banner kind="warn">Saving deletes the endpoints already collected in this network.</Banner>
+              ) : null}
+            </fieldset>
+
+            <fieldset>
+              <legend>Configuration backups</legend>
+              <label className="check">
+                <input type="checkbox" checked={form.configBackups} onChange={(event) => set("configBackups", event.target.checked)} />
+                <span>Back up each device&apos;s configuration over SSH at every scan</span>
+              </label>
+              <p className="muted small">
+                Signs in with the SSH credentials above, in order, and runs the platform&apos;s read-only command, such as <code>show running-config</code>. A
+                configuration is kept, encrypted, only when it changed, and each change is in the device&apos;s history. Pages and diffs show its secrets as{" "}
+                <code>&lt;masked&gt;</code>; only an administrator downloads it as the device printed it. The SSH user needs the privilege to read the
+                configuration.
+              </p>
+              {network?.configBackups && !form.configBackups ? (
+                <p className="muted small">Turning backups off keeps the backups already taken.</p>
               ) : null}
             </fieldset>
           </>

@@ -13,6 +13,7 @@ export const WEBHOOK_EVENTS = [
   "device.stale",
   "device.removed",
   "link.lost",
+  "config.changed",
   "host_key.changed",
   "scan.failed",
   "sync.failed",
@@ -53,6 +54,7 @@ const NOUNS: Record<WebhookEventName | "test", [string, string]> = {
   "device.stale": ["device stale", "devices stale"],
   "device.removed": ["device removed", "devices removed"],
   "link.lost": ["link lost", "links lost"],
+  "config.changed": ["configuration changed", "configurations changed"],
   "host_key.changed": ["SSH host key changed", "SSH host keys changed"],
   "scan.failed": ["scan failed", "scans failed"],
   "sync.failed": ["NerdGram sync failed", "NerdGram syncs failed"],
@@ -94,6 +96,8 @@ function eventFor(change: ChangeEvent): WebhookEventName | null {
     case "link_lost":
     case "hybrid_link_lost":
       return "link.lost";
+    case "config_changed":
+      return "config.changed";
     default:
       return null;
   }

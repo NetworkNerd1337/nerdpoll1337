@@ -14,6 +14,7 @@ export const WEBHOOK_EVENT_LABEL: Record<WebhookEventName, string> = {
   "device.stale": "A device turns stale",
   "device.removed": "A device is removed",
   "link.lost": "A link is lost",
+  "config.changed": "A device's configuration changes (with configuration backups on)",
   "host_key.changed": "A device presents a different SSH host key",
   "scan.failed": "A scan fails",
   "sync.failed": "A NerdGram sync fails",
@@ -27,7 +28,7 @@ export const WEBHOOK_EVENT_LABEL: Record<WebhookEventName, string> = {
 
 const EVENTS = Object.keys(WEBHOOK_EVENT_LABEL) as WebhookEventName[];
 /** A new endpoint starts with the events that need someone's attention. */
-const DEFAULT_EVENTS: WebhookEventName[] = ["device.unreachable", "device.back", "host_key.changed", "scan.failed", "sync.failed", "feed.failed", "netbox.failed", "cloud.failing", "crypto.certificate_expiring", "cabling.differs", "ipplan.differs"];
+const DEFAULT_EVENTS: WebhookEventName[] = ["device.unreachable", "device.back", "config.changed", "host_key.changed", "scan.failed", "sync.failed", "feed.failed", "netbox.failed", "cloud.failing", "crypto.certificate_expiring", "cabling.differs", "ipplan.differs"];
 
 const FORMAT_LABEL: Record<WebhookFormat, string> = { json: "JSON (NerdPoll)", slack: "Slack", teams: "Microsoft Teams" };
 

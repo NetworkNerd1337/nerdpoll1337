@@ -70,6 +70,8 @@ export type NetworkInput = {
   sshDiscovery: boolean;
   /** Read the switches' forwarding tables for the hosts on their access ports. */
   collectEndpoints: boolean;
+  /** Back up each device's configuration over SSH on every scan (#134). */
+  configBackups: boolean;
   /** Days without an answer before a device is marked stale. 0: off. */
   staleAfterDays: number;
   /** Days without an answer before a device is removed. 0: off. */
@@ -555,6 +557,7 @@ export type Settings = {
   cryptoPerHost: number;
   cryptoTimeoutMs: number;
   cryptoExpiryWarningDays: number;
+  configBackupsPerDevice: number;
 };
 
 export type WebhookEventName =
@@ -564,6 +567,7 @@ export type WebhookEventName =
   | "device.stale"
   | "device.removed"
   | "link.lost"
+  | "config.changed"
   | "host_key.changed"
   | "scan.failed"
   | "sync.failed"
@@ -721,6 +725,7 @@ export type ChangeKind =
   | "component_added"
   | "component_removed"
   | "component_replaced"
+  | "config_changed"
   | "interface_added"
   | "interface_removed"
   | "interface_status"
@@ -731,6 +736,27 @@ export type ChangeKind =
   | "hybrid_link_lost"
   | "peer_up"
   | "peer_down";
+
+/** A configuration backup (#134), as GET /api/devices/:id/configs lists it: never its text. */
+export type ConfigBackup = {
+  id: number;
+  deviceId: number;
+  runId: number | null;
+  takenAt: string;
+  command: string;
+  lines: number;
+  bytes: number;
+  /** How many secrets the masked text hides. */
+  masked: number;
+  /** Lines added and removed since the backup before; null for the first, or for two too different to count. */
+  added: number | null;
+  removed: number | null;
+};
+
+export type ConfigDiffLine = { kind: "same" | "removed" | "added"; from: number | null; to: number | null; text: string };
+export type ConfigDiffHunk = { fromStart: number; toStart: number; lines: ConfigDiffLine[] };
+/** GET /api/devices/:id/configs/diff: the changes between two masked backups. */
+export type ConfigDiff = { added: number; removed: number; tooDifferent: boolean; hunks: ConfigDiffHunk[]; from: ConfigBackup; to: ConfigBackup };
 
 /** ENTITY-MIB PhysicalClass, as NerdPoll names it (#132). */
 export type ComponentClass =
