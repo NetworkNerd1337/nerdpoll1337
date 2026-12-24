@@ -254,6 +254,10 @@ describe("upgrade path", () => {
     // Device ids are never used again: the high water starts at the newest old device.
     expect(db.get("SELECT value FROM id_high_water WHERE name = 'devices'")).toEqual({ value: 11 });
     expect(db.all("SELECT DISTINCT cloud_role_arn, external_id_enc, cloud_tenant FROM credentials")).toEqual([{ cloud_role_arn: "", external_id_enc: null, cloud_tenant: "" }]);
+    // gNMI (#155): the rebuild in migration 43 keeps every credential and gives each the gNMI columns, empty and TLS on.
+    expect(db.all("SELECT DISTINCT gnmi_ca, gnmi_client_cert, gnmi_server_name, gnmi_plaintext FROM credentials")).toEqual([
+      { gnmi_ca: "", gnmi_client_cert: "", gnmi_server_name: "", gnmi_plaintext: 0 },
+    ]);
     expect(db.get("SELECT change_count, change_summary FROM scan_runs")).toEqual({ change_count: null, change_summary: "" });
     // The first build's NerdGram connection sends every network as before, with NerdGram's default layout (#117);
     // its address is https://, so plain HTTP stays off.

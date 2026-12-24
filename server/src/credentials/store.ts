@@ -3,7 +3,7 @@ import { nowIso } from "../db/database.js";
 import { httpFail } from "../http.js";
 import type { SecretBox } from "../security/secretBox.js";
 
-export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh" | "aws" | "azure" | "gcp";
+export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh" | "aws" | "azure" | "gcp" | "gnmi";
 export type SnmpLevel = "noAuthNoPriv" | "authNoPriv" | "authPriv";
 export type AuthProtocol = "md5" | "sha" | "sha224" | "sha256" | "sha384" | "sha512";
 export type PrivProtocol = "des" | "aes" | "aes256b" | "aes256r";
@@ -40,6 +40,14 @@ export type CredentialRow = {
   cloud_role_arn: string;
   external_id_enc: string | null;
   cloud_tenant: string;
+  /** gNMI (#155): the CA that signs the devices' certificates (PEM), or '' for the system's trusted roots. Public. */
+  gnmi_ca: string;
+  /** gNMI: the client certificate for mutual TLS (PEM), or ''. Public; its key is private_key_enc. */
+  gnmi_client_cert: string;
+  /** gNMI: the name the devices' certificates must hold, or '' for each device's own address. */
+  gnmi_server_name: string;
+  /** gNMI: 1 to connect without TLS. Off unless an administrator turns it on. */
+  gnmi_plaintext: number;
   created_at: string;
   updated_at: string;
 };
@@ -61,6 +69,8 @@ export type PublicCredential = {
   tenantId: string;
   /** GCP: the project the service account key belongs to. The service account's email is username. */
   projectId: string;
+  /** gNMI: how it connects. The certificates are public; the client key is only reported as set (has.privateKey). */
+  gnmi: { caCertificate: string; clientCertificate: string; tlsServerName: string; plaintext: boolean } | null;
   has: Record<SecretField, boolean>;
   usedBy: { id: number; name: string }[];
   createdAt: string;
@@ -85,7 +95,20 @@ export type ResolvedCredential =
   | { id: number; name: string; kind: "ssh"; username: string; password: string | null; privateKey: string | null; passphrase: string | null }
   | { id: number; name: string; kind: "aws"; accessKeyId: string; secretAccessKey: string; roleArn: string; externalId: string | null }
   | { id: number; name: string; kind: "azure"; tenantId: string; clientId: string; clientSecret: string }
-  | { id: number; name: string; kind: "gcp"; clientEmail: string; projectId: string; privateKey: string };
+  | { id: number; name: string; kind: "gcp"; clientEmail: string; projectId: string; privateKey: string }
+  | {
+      id: number;
+      name: string;
+      kind: "gnmi";
+      username: string;
+      password: string | null;
+      caCertificate: string;
+      clientCertificate: string;
+      clientKey: string | null;
+      passphrase: string | null;
+      tlsServerName: string;
+      plaintext: boolean;
+    };
 
 /** undefined keeps the stored value, null clears it, a string replaces it. */
 export type SecretPatch = Partial<Record<SecretField, string | null>>;
@@ -102,6 +125,8 @@ export type CredentialInput = {
   roleArn?: string;
   /** Azure: the tenant ID. GCP: the key file's project. Stored in cloud_tenant. */
   tenantId?: string;
+  /** gNMI: how it connects. */
+  gnmi?: Partial<{ caCertificate: string; clientCertificate: string; tlsServerName: string; plaintext: boolean }>;
   secrets: SecretPatch;
 };
 
@@ -150,6 +175,10 @@ export class CredentialStore {
       roleArn: row.cloud_role_arn,
       tenantId: row.kind === "azure" ? row.cloud_tenant : "",
       projectId: row.kind === "gcp" ? row.cloud_tenant : "",
+      gnmi:
+        row.kind === "gnmi"
+          ? { caCertificate: row.gnmi_ca, clientCertificate: row.gnmi_client_cert, tlsServerName: row.gnmi_server_name, plaintext: row.gnmi_plaintext === 1 }
+          : null,
       has: {
         secret: row.secret_enc !== null,
         authKey: row.auth_key_enc !== null,
@@ -172,8 +201,8 @@ export class CredentialStore {
       const now = nowIso();
       const { lastInsertRowid: id } = this.db.run(
         `INSERT INTO credentials (name, kind, description, username, snmp_level, auth_protocol, priv_protocol, snmp_context, cloud_role_arn,
-           cloud_tenant, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           cloud_tenant, gnmi_ca, gnmi_client_cert, gnmi_server_name, gnmi_plaintext, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           input.name,
           input.kind,
@@ -185,6 +214,10 @@ export class CredentialStore {
           input.context ?? "",
           input.roleArn ?? "",
           input.tenantId ?? "",
+          input.gnmi?.caCertificate ?? "",
+          input.gnmi?.clientCertificate ?? "",
+          input.gnmi?.tlsServerName ?? "",
+          input.gnmi?.plaintext ? 1 : 0,
           now,
           now,
         ],
@@ -204,7 +237,8 @@ export class CredentialStore {
     return this.db.transaction(() => {
       this.db.run(
         `UPDATE credentials SET name = ?, description = ?, username = ?, snmp_level = ?, auth_protocol = ?, priv_protocol = ?,
-           snmp_context = ?, cloud_role_arn = ?, cloud_tenant = ?, updated_at = ? WHERE id = ?`,
+           snmp_context = ?, cloud_role_arn = ?, cloud_tenant = ?, gnmi_ca = ?, gnmi_client_cert = ?, gnmi_server_name = ?, gnmi_plaintext = ?,
+           updated_at = ? WHERE id = ?`,
         [
           input.name,
           input.description ?? existing.description,
@@ -215,6 +249,10 @@ export class CredentialStore {
           input.context ?? existing.snmp_context,
           input.roleArn ?? existing.cloud_role_arn,
           input.tenantId ?? existing.cloud_tenant,
+          input.gnmi?.caCertificate ?? existing.gnmi_ca,
+          input.gnmi?.clientCertificate ?? existing.gnmi_client_cert,
+          input.gnmi?.tlsServerName ?? existing.gnmi_server_name,
+          input.gnmi?.plaintext === undefined ? existing.gnmi_plaintext : input.gnmi.plaintext ? 1 : 0,
           nowIso(),
           id,
         ],
@@ -289,6 +327,20 @@ export class CredentialStore {
         return { id, name: row.name, kind: "azure", tenantId: row.cloud_tenant, clientId: row.username, clientSecret: read("secret") ?? "" };
       case "gcp":
         return { id, name: row.name, kind: "gcp", clientEmail: row.username, projectId: row.cloud_tenant, privateKey: read("secret") ?? "" };
+      case "gnmi":
+        return {
+          id,
+          name: row.name,
+          kind: "gnmi",
+          username: row.username,
+          password: read("secret"),
+          caCertificate: row.gnmi_ca,
+          clientCertificate: row.gnmi_client_cert,
+          clientKey: read("privateKey"),
+          passphrase: read("passphrase"),
+          tlsServerName: row.gnmi_server_name,
+          plaintext: row.gnmi_plaintext === 1,
+        };
     }
   }
 }
@@ -327,6 +379,19 @@ function validateComplete(row: CredentialRow): void {
   }
   if (row.kind === "gcp") {
     if (!row.secret_enc || !row.username || !row.cloud_tenant) httpFail("invalid", "secrets.secret: Paste the service account's JSON key file.");
+    return;
+  }
+  if (row.kind === "gnmi") {
+    const mutual = row.gnmi_client_cert !== "" || row.private_key_enc !== null;
+    if (!row.username && !mutual) httpFail("invalid", "username: Enter the gNMI user name, or a client certificate and key for mutual TLS.");
+    if (row.username && !row.secret_enc) httpFail("invalid", "secrets.secret: Enter the password for the user name.");
+    if (mutual && (row.gnmi_client_cert === "" || row.private_key_enc === null)) {
+      httpFail("invalid", "gnmi.clientCertificate: Mutual TLS needs both the client certificate and its key.");
+    }
+    if (row.gnmi_plaintext === 1 && (row.gnmi_ca !== "" || mutual)) {
+      httpFail("invalid", "gnmi.plaintext: A credential without TLS has no CA or client certificate. Turn plain text off, or remove them.");
+    }
+    if (row.passphrase_enc !== null && row.private_key_enc === null) httpFail("invalid", "secrets.passphrase: A passphrase is used only with a client key.");
     return;
   }
   if (!row.username) httpFail("invalid", "username: Enter the SSH user name.");

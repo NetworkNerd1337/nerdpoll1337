@@ -4784,3 +4784,14 @@ fieldset textarea {
   display: grid;
   gap: 0.3rem;
 }
+
+/* --- gNMI credentials (#155) ------------------------------------------------- */
+
+.gnmi-plaintext-warning {
+  margin: 0.6rem 0 0;
+}
+
+.gnmi-plaintext {
+  color: var(--warn);
+  font-weight: 600;
+}

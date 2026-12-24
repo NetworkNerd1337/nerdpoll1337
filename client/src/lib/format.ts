@@ -48,7 +48,7 @@ export function initials(first: string, last: string, username: string): string 
   return (text || username.slice(0, 2)).toUpperCase();
 }
 
-export const KIND_LABEL: Record<string, string> = { snmp_v2c: "SNMP v2c", snmp_v3: "SNMP v3", ssh: "SSH", aws: "AWS", azure: "Azure", gcp: "GCP" };
+export const KIND_LABEL: Record<string, string> = { snmp_v2c: "SNMP v2c", snmp_v3: "SNMP v3", ssh: "SSH", aws: "AWS", azure: "Azure", gcp: "GCP", gnmi: "gNMI" };
 
 /** VLAN ids as a switch prints them: 10,20,30-32. */
 export function vlanList(ids: readonly number[]): string {

@@ -32,6 +32,7 @@ import { fakeAwsFactory, labAwsAccount } from "./fakeAws.js";
 import { fakeAzureFactory, labAzureTenant } from "./fakeAzure.js";
 import { fakeGcpFactory, labGcpAccount } from "./fakeGcp.js";
 import { startCryptoLab } from "./cryptoLab.js";
+import { startGnmiLab } from "./gnmiLab.js";
 import { createFakeNerdgram, type FakeCable, type FakeDiagnostic } from "./fakeNerdgram.js";
 import { createFakeNetbox } from "./fakeNetbox.js";
 import { FakeOidc, type FakeOidcMode, type FakeOidcUser } from "./fakeOidc.js";
@@ -623,12 +624,15 @@ const azureApi = fakeAzureFactory([labAzureTenant()]);
 const gcpApi = fakeGcpFactory([labGcpAccount()]);
 // Crypto scans (#88): TLS servers on 127.0.0.1 answer for HQ's devices (see cryptoLab.ts); every other address answers nothing.
 const cryptoLab = await startCryptoLab();
+// gNMI (#155): fake gNMI devices on 127.0.0.1 answer for 198.51.100.231 (TLS) and 198.51.100.232 (plain text); see gnmiLab.ts.
+const gnmiLab = await startGnmiLab();
 const ctx = createContext(config, db, new SecretBox(Buffer.alloc(32, 11)), {
   snmpFactory,
   sshRunner,
   resolver,
   tcpProbe,
   cryptoProbe: cryptoLab.probe,
+  gnmiFactory: gnmiLab.factory,
   awsApi,
   azureApi,
   gcpApi,
@@ -772,6 +776,17 @@ const nerdgram = createServer((req, res) => {
     }
     // Crypto scans (#92): app1 changes between two crypto scans, and a network's crypto scan schedule comes due now,
     // so the browser suite need not wait for the clock. The scan itself starts through the product's scheduler code.
+    // gNMI (#155): the CA that signs the lab's gNMI device certificate, made when the lab started.
+    if (req.method === "GET" && url === "/lab/gnmi/ca") {
+      res.setHeader("content-type", "application/x-pem-file");
+      res.end(gnmiLab.ca);
+      return;
+    }
+    if (req.method === "GET" && url === "/lab/gnmi/other-ca") {
+      res.setHeader("content-type", "application/x-pem-file");
+      res.end(gnmiLab.otherCa);
+      return;
+    }
     if (req.method === "POST" && url === "/lab/crypto/change-app") {
       cryptoLab.changeApp();
       res.end("{}");
@@ -874,6 +889,7 @@ const server = createApp(ctx).listen(port, "127.0.0.1", () => {
   console.log(`Azure: a fake tenant; subscriptions lab-connectivity (reads) and lab-locked (refuses). Service principal: see docs/acceptance.md.`);
   console.log(`GCP: a fake service account; projects lab-network-01 (reads) and lab-locked-01 (refuses). Key file: see docs/acceptance.md.`);
   console.log(`Crypto scans: TLS on HQ's core1, dist1, access1, fw1, and ups1, and on app1 (198.51.100.40) on a default, an extended, and a custom port (local TLS servers; see server/test/cryptoLab.ts).`);
+  console.log(`gNMI: 198.51.100.231:9339 over TLS (its CA at /lab/gnmi/ca on the fake NerdGram) and 198.51.100.232:57400 in plain text (local gNMI servers; see server/test/gnmiLab.ts).`);
   console.log(`Fake NerdGram on http://127.0.0.1:${nerdgramPort}, a webhook endpoint at /hook/ok (204), /hook/fail (500), /hook/redirect (302), a feed receiver at /feed/ok (204), /feed/fail (500), a fake NetBox at /netbox, and an OpenID Connect provider at /oidc.`);
 });
 server.on("error", (error) => {
@@ -887,7 +903,7 @@ function stop() {
   nerdgram.close();
   ctx.feeds.stop();
   ctx.webhooks.stop();
-  void Promise.all([ctx.discovery.stop(), ctx.cryptoScans.stop(), cryptoLab.close()]).finally(() => {
+  void Promise.all([ctx.discovery.stop(), ctx.cryptoScans.stop(), cryptoLab.close(), gnmiLab.close()]).finally(() => {
     db.close();
     if (!keep) rmSync(dataDir, { recursive: true, force: true });
     process.exit(0);

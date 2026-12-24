@@ -22,6 +22,7 @@ import { fakeAwsFactory } from "./fakeAws.js";
 import { fakeAzureFactory } from "./fakeAzure.js";
 import type { GcpApiFactory } from "../src/cloud/gcp/api.js";
 import { fakeGcpFactory } from "./fakeGcp.js";
+import { redirectGnmiFactory, type GnmiClientFactory } from "../src/discovery/gnmi.js";
 
 /** A placeholder admin password. Tests only. */
 export const ADMIN_PASSWORD = "Placeholder-Root-Pass-1";
@@ -421,16 +422,17 @@ export type TestApp = {
  * Tests never ask real DNS: names resolve from a table, empty unless a test gives one.
  * Tests never open a crypto scan's connection to an address: the crypto seam answers nothing unless a test gives it local TLS servers.
  * Tests never reach AWS: the AWS seam is a fake with no account unless a test gives one.
+ * Tests never open a gNMI connection to an address: the gNMI seam refuses every one unless a test gives it a local server.
  */
 export async function makeTestApp(
-  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; tcpProbe?: TcpProbe; cryptoProbe?: CryptoProbe; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory; gcpApi?: GcpApiFactory } = {},
+  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; tcpProbe?: TcpProbe; gnmiFactory?: GnmiClientFactory; cryptoProbe?: CryptoProbe; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory; gcpApi?: GcpApiFactory } = {},
 ): Promise<TestApp> {
   const dataDir = mkdtempSync(join(tmpdir(), "nerdpoll-test-"));
   const config = loadConfig({ NERDPOLL_DATA_DIR: dataDir, NERDPOLL_ADMIN_PASSWORD: ADMIN_PASSWORD, NERDPOLL_SCHEDULER: "off" }, "0.0.0-test");
   config.clientDist = join(dataDir, "no-client");
   const box = new SecretBox(Buffer.alloc(32, 7));
   const db = openDataDatabase(dataDir);
-  const all = { snmpFactory: seams.snmpFactory ?? fakeSnmpFactory({}), sshRunner: seams.sshRunner ?? noSsh, resolver: seams.resolver ?? tableResolver({}), tcpProbe: seams.tcpProbe ?? tableTcpProbe({}), cryptoProbe: seams.cryptoProbe ?? redirectCryptoProbe({}), awsApi: seams.awsApi ?? fakeAwsFactory([]), azureApi: seams.azureApi ?? fakeAzureFactory([]), gcpApi: seams.gcpApi ?? fakeGcpFactory([]) };
+  const all = { snmpFactory: seams.snmpFactory ?? fakeSnmpFactory({}), sshRunner: seams.sshRunner ?? noSsh, resolver: seams.resolver ?? tableResolver({}), tcpProbe: seams.tcpProbe ?? tableTcpProbe({}), gnmiFactory: seams.gnmiFactory ?? redirectGnmiFactory({}), cryptoProbe: seams.cryptoProbe ?? redirectCryptoProbe({}), awsApi: seams.awsApi ?? fakeAwsFactory([]), azureApi: seams.azureApi ?? fakeAzureFactory([]), gcpApi: seams.gcpApi ?? fakeGcpFactory([]) };
   const ctx = createContext(config, db, box, all);
   await ctx.users.ensureBuiltinAdmin(dataDir, ADMIN_PASSWORD);
   const app = createApp(ctx);

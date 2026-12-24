@@ -60,7 +60,7 @@ export type OidcTest = {
   message: string;
 };
 
-export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh" | "aws" | "azure" | "gcp";
+export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh" | "aws" | "azure" | "gcp" | "gnmi";
 export type SnmpLevel = "noAuthNoPriv" | "authNoPriv" | "authPriv";
 export type SecretField = "secret" | "authKey" | "privKey" | "privateKey" | "passphrase" | "externalId";
 
@@ -80,6 +80,8 @@ export type Credential = {
   tenantId?: string;
   /** GCP: the project of the service account's key file. The service account's email is username. */
   projectId?: string;
+  /** gNMI (#155): how it connects. The client key is only reported as set (has.privateKey). */
+  gnmi?: { caCertificate: string; clientCertificate: string; tlsServerName: string; plaintext: boolean } | null;
   has?: Record<SecretField, boolean>;
   usedBy?: { id: number; name: string }[];
   createdAt?: string;

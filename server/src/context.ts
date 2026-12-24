@@ -28,6 +28,7 @@ import { DiscoveryService } from "./discovery/service.js";
 import { netSnmpFactory, type SnmpClientFactory } from "./discovery/snmp.js";
 import { ssh2Runner, type SshRunner } from "./discovery/ssh.js";
 import { netTcpProbe, type TcpProbe } from "./discovery/tcp.js";
+import { grpcGnmiFactory, type GnmiClientFactory } from "./discovery/gnmi.js";
 import { Metrics } from "./metrics/metrics.js";
 import { MibService } from "./mibs/store.js";
 import { NetworkStore } from "./networks/store.js";
@@ -78,7 +79,7 @@ export function createContext(
   config: AppConfig,
   db: Database,
   box: SecretBox,
-  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; tcpProbe?: TcpProbe; cryptoProbe?: CryptoProbe; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory; gcpApi?: GcpApiFactory } = {},
+  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; tcpProbe?: TcpProbe; gnmiFactory?: GnmiClientFactory; cryptoProbe?: CryptoProbe; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory; gcpApi?: GcpApiFactory } = {},
 ): AppContext {
   const users = new UserStore(db, box);
   const oidc = new OidcStore(db, box);
@@ -190,6 +191,7 @@ export function createContext(
     sshRunner: seams.sshRunner ?? ssh2Runner,
     resolver: seams.resolver ?? systemResolver,
     tcpProbe: seams.tcpProbe ?? netTcpProbe,
+    gnmiFactory: seams.gnmiFactory ?? grpcGnmiFactory,
     awsApi: seams.awsApi ?? awsSdkFactory(),
     azureApi: seams.azureApi ?? azureSdkFactory(),
     gcpApi: seams.gcpApi ?? gcpSdkFactory(),
