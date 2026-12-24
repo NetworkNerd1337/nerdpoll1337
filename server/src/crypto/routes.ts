@@ -4,7 +4,8 @@ import { z } from "zod";
 import { requireAdmin } from "../auth/middleware.js";
 import type { AppContext } from "../context.js";
 import { httpFail, parseWith, route } from "../http.js";
-import { buildCbom } from "./cbom.js";
+import { cbomOf } from "./cbomSource.js";
+import { toCycloneDx16 } from "./cbom16.js";
 import { certificatesCsv, endpointsCsv, findingsCsv } from "./csv.js";
 import { EXPORT_MAX } from "../exports.js";
 import { cryptoFindings, FINDING_RULES, SEVERITIES } from "./findings.js";
@@ -121,6 +122,8 @@ const CbomQuery = z
       .trim()
       .regex(/^\d{1,9}(,\d{1,9}){0,99}$/, "networkIds is a comma-separated list of network IDs.")
       .optional(),
+    /** 1.6 for tools that do not read the current version yet (#182). */
+    specVersion: z.enum(["1.6", "1.7"]).default("1.7"),
   })
   .strict();
 
@@ -236,12 +239,12 @@ export function cryptoRoutes(ctx: AppContext): Router {
         const ids = [...new Set(query.networkIds.split(",").map(Number))];
         networks = ids.map((id) => devices.find((network) => network.id === id) ?? httpFail("not_found", `Network ${id} not found, or it is not a network of devices.`));
       }
-      const cbom = buildCbom(ctx.crypto, networks, { version: ctx.config.version, tunnels: cloudTunnels(ctx.db, ctx.crypto, {}) });
-      ctx.audit.record(req, "crypto.export", networks.length === 1 ? String(networks[0]!.id) : "", `CBOM, ${networks.length} network${networks.length === 1 ? "" : "s"}`);
+      const cbom = cbomOf(ctx.db, ctx.crypto, networks, { version: ctx.config.version, expiringDays: ctx.settings.get().cryptoExpiryWarningDays });
+      ctx.audit.record(req, "crypto.export", networks.length === 1 ? String(networks[0]!.id) : "", `CBOM ${query.specVersion}, ${networks.length} network${networks.length === 1 ? "" : "s"}`);
       const name = networks.length === 1 ? networks[0]!.name.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 60) : "networks";
-      res.setHeader("Content-Type", "application/vnd.cyclonedx+json; version=1.6");
+      res.setHeader("Content-Type", `application/vnd.cyclonedx+json; version=${query.specVersion}`);
       res.setHeader("Content-Disposition", `attachment; filename="nerdpoll-cbom-${name}.cdx.json"`);
-      res.send(`${JSON.stringify(cbom, null, 2)}\n`);
+      res.send(`${JSON.stringify(query.specVersion === "1.6" ? toCycloneDx16(cbom) : cbom, null, 2)}\n`);
     }),
   );
 

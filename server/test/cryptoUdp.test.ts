@@ -257,25 +257,43 @@ describe("what UDP adds to findings, the summary, the CBOM, and the CSV", () => 
     const tcpOnly = (await admin.get(`/api/crypto/endpoints?networkId=${networkId}&transport=tcp&pageSize=200`)).body.total as number;
     expect(summary.endpoints).toBe(tcpOnly + 6);
 
-    const bom = JSON.parse((await admin.get(`/api/crypto/cbom?networkIds=${networkId}`)).text) as { components: { name: string; "bom-ref": string; cryptoProperties: { assetType: string; protocolProperties?: Record<string, unknown>; algorithmProperties?: Record<string, unknown> }; properties?: { name: string; value: string }[] }[] };
+    const bom = JSON.parse((await admin.get(`/api/crypto/cbom?networkIds=${networkId}`)).text) as { vulnerabilities: { id: string; affects: { ref: string }[] }[]; components: { name: string; "bom-ref": string; cryptoProperties: { assetType: string; protocolProperties?: Record<string, unknown>; algorithmProperties?: Record<string, unknown> }; properties?: { name: string; value: string }[] }[] };
     expect(cycloneDxProblems(bom)).toEqual([]);
     const protocol = (name: string) => bom.components.find((component) => component.name === name)!;
     expect(protocol("IKEv2 at 192.0.2.254:500/udp").cryptoProperties.protocolProperties).toEqual(expect.objectContaining({
       type: "ike",
       version: "2",
       ikev2TransformTypes: {
-        encr: ["crypto/algorithm/aes-256-gcm", "crypto/algorithm/aes-128-gcm"],
-        prf: ["crypto/algorithm/hmac-sha-512", "crypto/algorithm/hmac-sha-384", "crypto/algorithm/hmac-sha-256"],
-        ke: ["crypto/algorithm/x25519", "crypto/algorithm/ecdh-secp256r1", "crypto/algorithm/ecdh-secp384r1", "crypto/algorithm/ml-kem-768"],
+        encr: [
+          { name: "AES-GCM-16-256", keyLength: 256, algorithm: "crypto/algorithm/aes-256-gcm" },
+          { name: "AES-GCM-16-128", keyLength: 128, algorithm: "crypto/algorithm/aes-128-gcm" },
+        ],
+        prf: ["512", "384", "256"].map((bits) => ({ name: `HMAC-SHA2-${bits}`, algorithm: `crypto/algorithm/hmac-sha-${bits}` })),
+        ke: [
+          { group: 31, algorithm: "crypto/algorithm/x25519" },
+          { group: 19, algorithm: "crypto/algorithm/ecdh-secp256r1" },
+          { group: 20, algorithm: "crypto/algorithm/ecdh-secp384r1" },
+          { group: 36, algorithm: "crypto/algorithm/ml-kem-768" },
+        ],
       },
     }));
+    // The same as CycloneDX 1.6 (#182), whose transforms are lists of algorithms and which has no DTLS type.
+    const old = JSON.parse((await admin.get(`/api/crypto/cbom?networkIds=${networkId}&specVersion=1.6`)).text) as typeof bom;
+    expect(cycloneDxProblems(old)).toEqual([]);
+    const oldProtocol = (name: string) => old.components.find((component) => component.name === name)!.cryptoProperties.protocolProperties;
+    expect(oldProtocol("IKEv2 at 192.0.2.254:500/udp")).toEqual(expect.objectContaining({ ikev2TransformTypes: expect.objectContaining({ encr: ["crypto/algorithm/aes-256-gcm", "crypto/algorithm/aes-128-gcm"] }) }));
+    expect(oldProtocol("DTLS 1.0 at 192.0.2.22:3391/udp")).toEqual(expect.objectContaining({ type: "tls", version: "1.0" }));
+    // A finding about IKE affects the gateway's IKE, in the version it is about.
+    const affects = (id: string) => bom.vulnerabilities.find((item) => item.id === id)!.affects.map((item) => bom.components.find((component) => component["bom-ref"] === item.ref)!.name);
+    expect(affects("ike-v1")).toEqual(["IKEv1 at 192.0.2.11:500/udp"]);
+    expect(affects("tls-3des")).toContain("DTLS 1.2 at 192.0.2.22:3391/udp");
     expect(protocol("IKEv2 at 192.0.2.254:500/udp").properties).toEqual(expect.arrayContaining([
       { name: "nerdpoll:transport", value: "udp" },
       { name: "nerdpoll:chosen", value: "AES-GCM-16-256, HMAC-SHA2-512, Curve25519 (31), ML-KEM-768 (36)" },
       { name: "nerdpoll:postQuantum", value: "true" },
     ]));
     expect(protocol("IKEv1 at 192.0.2.21:500/udp").properties).toEqual(expect.arrayContaining([{ name: "nerdpoll:weakestTaken", value: "DES, MD5, MODP-768 (1), pre-shared key" }]));
-    expect(protocol("DTLS 1.0 at 192.0.2.22:3391/udp").cryptoProperties.protocolProperties).toEqual(expect.objectContaining({ type: "tls", version: "1.0" }));
+    expect(protocol("DTLS 1.0 at 192.0.2.22:3391/udp").cryptoProperties.protocolProperties).toEqual(expect.objectContaining({ type: "dtls", version: "1.0" }));
     const mlKem = bom.components.find((component) => component.name === "ML-KEM-768")!;
     expect(mlKem.cryptoProperties).toEqual(expect.objectContaining({ assetType: "algorithm", oid: "2.16.840.1.101.3.4.4.2", algorithmProperties: expect.objectContaining({ primitive: "kem", nistQuantumSecurityLevel: 3 }) }));
     expect(bom.components.find((component) => component.name === "MODP-768")!.cryptoProperties.algorithmProperties).toEqual(expect.objectContaining({ primitive: "key-agree", nistQuantumSecurityLevel: 0 }));

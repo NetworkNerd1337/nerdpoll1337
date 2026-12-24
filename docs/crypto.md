@@ -305,7 +305,7 @@ The **Overview** counts findings by severity, and has a **Post-quantum readiness
 - **Key exchange**: of the endpoints whose key exchange NerdPoll read (a completed TLS handshake, or an SSH server's offer), how many offer a post-quantum one (ML-KEM, FIPS 203; or `mlkem768x25519-sha256` and `sntrup761x25519-sha512` in SSH). This is the part that protects traffic recorded today from being read later.
 - **Certificate keys** and **SSH host keys**: each key type in use and how many, post-quantum (ML-DSA, FIPS 204; SLH-DSA, FIPS 205) or classical. Authentication can move later than key exchange, but every classical key here is one to replace before a quantum computer can break it.
 
-Each type opens the certificates or SSH servers that use it, and **TLS without it** and **SSH without it** open the endpoints that offer no post-quantum key exchange.
+Each type opens the certificates or SSH servers that use it, and **TLS without it**, **SSH without it**, and, where a scan found VPN gateways, **VPN without it** open the endpoints that offer no post-quantum key exchange.
 
 ![Post-quantum readiness in the dark theme: key exchange 56%, 9 of 16 endpoints offering ML-KEM or another post-quantum key exchange, with a bar and the buttons TLS without it and SSH without it; certificate keys 0 of 8 post-quantum, RSA 5 and EC 3, both Classical; SSH host keys 0 of 3, ECDSA P-384, Ed25519, and ssh-rsa, all Classical.](images/crypto-readiness-dark.png)
 
@@ -358,26 +358,40 @@ Each type opens the certificates or SSH servers that use it, and **TLS without i
 
 ### CBOM
 
-**Download CBOM**, beside the network picker on the Overview, saves a CBOM (cryptographic bill of materials) of the network chosen there, or of every network of devices: a [CycloneDX 1.6](https://cyclonedx.org/docs/1.6/json/) JSON file, `nerdpoll-cbom-<network>.cdx.json`, that tools which read CycloneDX can load, compare, and track. It holds what crypto scans found over TLS and SSH, each as a `cryptographic-asset` component:
+**Download CBOM** › **CycloneDX 1.7**, beside the network picker on the Overview, saves a CBOM (cryptographic bill of materials) of the network chosen there, or of every network of devices: a [CycloneDX 1.7](https://cyclonedx.org/docs/1.7/json/) JSON file, `nerdpoll-cbom-<network>.cdx.json`, that tools which read CycloneDX can load, compare, and track. **CycloneDX 1.6** in the same menu saves the same as [CycloneDX 1.6](https://cyclonedx.org/docs/1.6/json/), for a tool that does not read 1.7 yet: what 1.6 has no field for becomes a `nerdpoll:` property. It holds what crypto scans found, as components:
 
 | Component | What it holds |
 | --- | --- |
-| Protocol | One for each TLS version an endpoint takes (`TLS 1.3 at 192.0.2.10:443`, `SSL 3.0 at 192.0.2.250:992`), with its cipher suites, each with its algorithms and, for the TLS 1.3 suites, the common TLS 1.2 ones, and the legacy ones, its IANA code point (`0x13`, `0x02`), and the key exchange groups and certificates it uses. One for each SSH server (`SSH 2.0 at 192.0.2.10:22`), with every algorithm it offers and its host keys. Its properties give the network, address, port, service, device, the STARTTLS protocol, whether it is the version a modern client gets (`nerdpoll:negotiated`), and whether the chain verifies; an SSH server's give its software and its legacy algorithms. |
-| Certificate | Subject, issuer, validity, format (`X.509`), and links to its signature algorithm and its public key. Its properties give the SHA-256 fingerprint, the serial number, the subject alternative names, and whether it is self-signed or a CA. |
-| Related crypto material | Each public key: a certificate's, or an SSH host key, with its algorithm and size. A CBOM never holds a private key or a secret: NerdPoll has none. |
-| Algorithm | Each algorithm once, however many endpoints use it: its primitive (`kem`, `key-agree`, `signature`, `ae`, `block-cipher`, `mac`, `hash`, …), parameter set, curve, mode, what it does, its classical security level in bits ([NIST SP 800-57](https://csrc.nist.gov/pubs/sp/800/57/pt1/r5/final), table 2), and its NIST quantum security level: 0 for what a quantum computer would break (RSA, ECDH, ECDSA, finite-field Diffie-Hellman), 1, 3, or 5 for AES-128, -192, and -256 and for ML-KEM-512, -768, and -1024. A signature algorithm has its OID. A post-quantum one has `nerdpoll:postQuantum`. |
+| Protocol | One for each TLS or DTLS version an endpoint takes (`TLS 1.3 at 192.0.2.10:443`, `SSL 3.0 at 192.0.2.250:992`), with its cipher suites, each with its algorithms, its key exchange groups, and, for the TLS 1.3 suites, the common TLS 1.2 ones, and the legacy ones, its IANA code point (`0x13`, `0x02`), and the certificates it uses. One for each SSH server (`SSH 2.0 at 192.0.2.10:22`), with every algorithm it offers and its host keys; and one for each version of IKE a gateway answers, with every transform it takes. Its properties give the network, address, port, service, device, when it was first and last seen, the STARTTLS protocol, whether it is the version a modern client gets (`nerdpoll:negotiated`), and whether the chain verifies; an SSH server's give its software and its legacy algorithms. |
+| Certificate | Subject, issuer, serial number, validity and state (`active`, `deactivated` once expired, `pre-activation` before it starts), SHA-256 fingerprint, subject alternative names, and links to its signature algorithm and its public key. Its properties say whether it is self-signed or a CA. |
+| Related crypto material | Each public key: a certificate's, or an SSH host key, with its algorithm, size, and fingerprint. A key that several certificates hold is one component, named `… and 1 more`, so a key reused across certificates shows. A CBOM never holds a private key or a secret: NerdPoll has none. |
+| Algorithm | Each algorithm once, however many endpoints use it: its primitive (`kem`, `key-agree`, `signature`, `pke`, `ae`, `block-cipher`, `mac`, `hash`, …), its family and elliptic curve as the [CycloneDX cryptography registry](https://cyclonedx.org/registry/cryptography/) names them, parameter set, mode, what it does, its classical security level in bits ([NIST SP 800-57](https://csrc.nist.gov/pubs/sp/800/57/pt1/r5/final), tables 2 and 3), and its NIST quantum security level: 0 for what a quantum computer would break (RSA, ECDH, ECDSA, finite-field Diffie-Hellman) or what is already below the lowest category (MD5, SHA-1, DES, 3DES, RC4), and 1 to 5 as NIST IR 8547 gives them for AES, SHA-2, ML-KEM, ML-DSA, and SLH-DSA. A signature algorithm has its OID. A post-quantum one has `nerdpoll:postQuantum`. |
+| Device | Each device NerdPoll polls that runs one of the protocols: vendor, model, software version, serial number, platform, and address. |
 
-Each component lists where it was seen (`occurrences`: the address and port, with the service, network, and device), and `dependencies` say what uses what: a protocol uses its algorithms, groups, and certificates, a certificate its signature algorithm, its key, and its issuer, and a key its algorithm. The references are stable from one download to the next (by fingerprint, endpoint, and name), so two CBOMs can be compared; each download has its own serial number and time.
+A name differs between protocols; the family and the curve do not. `ecdh-sha2-nistp256` in SSH, `P-256` in TLS, and `ECP-256` in IKE are all family `ECDH` on `nist/P-256`.
+
+**How TLS agrees its keys** is read for each version by itself. TLS 1.3 lists the groups the server takes. An older version lists what its suites name: the elliptic curves for ECDHE, and RSA key transport (`RSA-PKCS1-1.5-2048`, by the size of the certificate's key) for `TLS_RSA_WITH_…`, which has no forward secrecy. ML-KEM works only in TLS 1.3, so an older version never lists it, even on a server that takes both. Where a scan did not see the group, the suite's own word stands (`ECDHE`, `DHE`).
+
+Each asset lists where it was seen (`occurrences`: the address and port, with the service, network, and device), and `dependencies` say what uses what: the networks use their devices, a device its protocols, a protocol its algorithms, groups, and certificates, a certificate its signature algorithm, its key, and its issuer, and a key its algorithm. The references come from what a thing is (network, address and port, fingerprint, name), so they stay the same from one download to the next and two CBOMs can be compared; each download has its own serial number and time.
+
+**What is wrong** is in `vulnerabilities`: each [finding rule](#findings-and-post-quantum-readiness) that applies, with its severity, why it matters, what to do, its source (`nerdpoll:basis`), any CVE, the components it affects, and each place with what was seen there (`nerdpoll:seen`). SNMP without encryption, and a service that answers only in plain text, are no protocol component: they affect the device.
+
+**How complete it is** is said too. `metadata` has the lifecycle phase `discovery`, the networks covered with the time their last crypto scan finished (`nerdpoll:lastCryptoScan`), and those never scanned (`nerdpoll:networksNotScanned`). `compositions` marks the whole `incomplete`: a scan sees what answers on the ports it reads, never everything a network's software uses.
 
 A cloud VPN tunnel whose gateway is in the CBOM's networks is a protocol component too (`IKE at core-tgw vpn-0a1b2c3d4e5f60001 tunnel 1 (cloud side)`): its properties give the provider, the cloud network, the tunnel, the peer address, the IKE versions the cloud allows and whether that is `configured` or the `provider defaults`, the gateway's endpoint, the match (`common proposal`, `no common proposal`, `gateway did not answer IKE`, or `gateway not scanned`), the proposal in common, and the [tunnel findings](#vpns-checked-from-both-ends).
 
-A CBOM does not hold a port that answered in plain text, what NerdPoll knows only [from discovery](#from-discovery) (SNMP, and a tunnel whose gateway is in none of its networks), or the certificate of a [legacy-only server](#what-it-cannot-see-yet).
+A CBOM has no protocol for a port that answered in plain text, for what NerdPoll knows only [from discovery](#from-discovery) (SNMP, and a tunnel whose gateway is in none of its networks), or the certificate of a [legacy-only server](#what-it-cannot-see-yet).
 
 From a script, with a Viewer token:
 
 ```bash
 curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" -o hq.cdx.json 'http://127.0.0.1:8790/api/crypto/cbom?networkIds=1'
-jq -r '.components[] | select(.cryptoProperties.algorithmProperties.nistQuantumSecurityLevel == 0) | .name' hq.cdx.json
+```
+
+What a quantum computer would break, and where each is used:
+
+```bash
+jq -r '.components[] | select(.cryptoProperties.algorithmProperties.nistQuantumSecurityLevel == 0) | "\(.name): \([.evidence.occurrences[].location] | join(", "))"' hq.cdx.json
 ```
 
 ### CSV
@@ -608,7 +622,7 @@ Every user may read; an administrator starts and cancels crypto scans. Each rout
 | `GET /api/crypto/certificates` | Certificates, paged, soonest expiry first. Filters: `networkId`, `keyType`, `expiresBefore`, `expiresAfter`, `selfSigned`, `q`. |
 | `GET /api/crypto/certificates/:id` | One certificate, and every endpoint that sends it: its network, device, and `position` in that endpoint's chain (`0` its own certificate, `1` the CA that signed it). |
 | `GET /api/crypto/certificates/:id/pem` | The certificate as a PEM file. |
-| `GET /api/crypto/cbom?networkIds=` | The [CBOM](#cbom), as `application/vnd.cyclonedx+json; version=1.6`. `networkIds` is a comma-separated list of networks of devices; none, all of them. An unknown network is `404`. |
+| `GET /api/crypto/cbom?networkIds=&specVersion=` | The [CBOM](#cbom), as `application/vnd.cyclonedx+json; version=1.7`, or CycloneDX 1.6 with `specVersion=1.6`. `networkIds` is a comma-separated list of networks of devices; none, all of them. An unknown network is `404`. |
 | `GET /api/crypto/endpoints.csv`, `GET /api/crypto/certificates.csv`, `GET /api/crypto/findings.csv` | The [CSV exports](#csv), as `text/csv`: every row the list's filters match, without `page` or `pageSize`. |
 | `GET /api/crypto/scans`, `GET /api/crypto/scans/:id` | Crypto scans, newest first, each with its `trigger` (`manual` or `schedule`), `portTier`, and `changes` (`{endpointsNew, endpointsGone, certificatesChanged}`, or `null` for a network's first), and with UDP `udpPorts`, `datagrams`, `ikeEndpoints`, and `dtlsEndpoints`; one scan with its log and `changes`, each `{kind, address, port, transport, service, detail}`, `kind` being `new`, `gone`, or `certificate`. |
 | `POST /api/crypto/scans/:id/cancel` | Cancel a crypto scan that is queued or running. |
