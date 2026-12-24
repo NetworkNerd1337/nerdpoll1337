@@ -17,37 +17,31 @@ import { logger } from "../logger.js";
 import type { FinishedScan } from "../metrics/metrics.js";
 import type { MibService } from "../mibs/store.js";
 import { identify } from "../mibs/vendors.js";
+import { NodeLostError, type WorkNode } from "../cluster/work.js";
 import type { NetworkRow, NetworkStore } from "../networks/store.js";
 import { CHECKPOINT_INTERVAL_MS, fingerprint, LowWater, readStored, stateFromJson, stateToJson, type DiscoveryCheckpoint, type DiscoveryResumeState } from "../scans/resume.js";
 import type { ScanRunRow, ScanRunStore } from "../scans/store.js";
 import type { SettingsStore } from "../settings/store.js";
 import { eventsFromChanges, type WebhookBatch } from "../webhooks/events.js";
-import type { Identity } from "../mibs/vendors.js";
-import { parseVersion } from "./cli.js";
-import { collectDevice, collectSystem, type DeviceSnapshot, type NeighborSnapshot } from "./collect.js";
+import type { DeviceSnapshot } from "./collect.js";
 import { canonicalIp, ipFamily, isLocalOnly, normalizeMac } from "./ip.js";
-import { parseCdpDetail } from "./neighborText.js";
-import type { Resolver } from "./resolve.js";
-import { probeManagementPorts, sshListens, type TcpProbe } from "./tcp.js";
+import { HostPoller, type CredentialTestResult, type DeviceCredential, type FoundDevice, type PollJob, type PollerDeps } from "./poller.js";
 import { ArpAddresses, edgeEndpoints } from "./endpoints.js";
-import { SnmpTimeoutError, type SnmpClientFactory, type SnmpCredential } from "./snmp.js";
-import { GNMI_DEFAULT_PORT, GnmiError, type GnmiClientFactory, type GnmiCredential, type GnmiEncoding } from "./gnmi.js";
-import { mergeUpdates, OPENCONFIG_PATHS, snapshotFromGnmi } from "./openconfig.js";
-import { HostKeyMismatchError, isUnreachable, MAX_OUTPUT, type SshCredential, type SshRunner } from "./ssh.js";
+import type { SnmpCredential } from "./snmp.js";
+import type { GnmiCredential } from "./gnmi.js";
+import { MAX_OUTPUT, type SshCredential } from "./ssh.js";
 import { configProblem, type ConfigStore } from "../configs/store.js";
-import { neighborCommands, parseNeighbors, pollCommands, profileFor, snapshotFromSsh, VERSION_PROBES, type SshProfile } from "./sshProfiles.js";
-import { ReadTracker } from "./reads.js";
+import { profileFor } from "./sshProfiles.js";
 import { AddressSet, expandTargets, isHostName, parseTargets, PRIVATE_SCOPE } from "./targets.js";
 
-export const SSH_COMMANDS = { cdp: "show cdp neighbors detail", lldp: "show lldp neighbors detail" } as const;
-const SSH_TIMEOUT_MS = 20000;
-/** How long SSH discovery waits for a connection and sign-in at an address that did not answer SNMP. */
-const SSH_CONNECT_TIMEOUT_MS = 8000;
-/** How long a device has to print its configuration (#134): longer than other commands, as a large one takes a while. */
-const SSH_CONFIG_TIMEOUT_MS = 60000;
 const PROGRESS_INTERVAL_MS = 1000;
+/** How long a scan waits when none of its nodes (#163) is online, before it fails. */
+const NODE_WAIT_MS = 60_000;
 
-export type DiscoveryDeps = {
+/** The nodes a network is polled from: those online now, and the names of all that were chosen. `clustered` when others than this one can be. */
+export type Pollers = { online: WorkNode[]; chosen: string[]; clustered: boolean };
+
+export type DiscoveryDeps = PollerDeps & {
   networks: NetworkStore;
   scans: ScanRunStore;
   devices: DeviceStore;
@@ -57,12 +51,10 @@ export type DiscoveryDeps = {
   settings: SettingsStore;
   /** Configuration backups (#134). */
   configs: ConfigStore;
-  snmpFactory: SnmpClientFactory;
-  sshRunner: SshRunner;
-  resolver: Resolver;
-  tcpProbe: TcpProbe;
-  /** Opens a gNMI client to a device (#155): Capabilities and Get only. */
-  gnmiFactory: GnmiClientFactory;
+  /** The nodes that poll a network (#163), for the scan to share its addresses among. Absent: this one does it all. */
+  pollers?: (network: NetworkRow) => Pollers;
+  /** How long a scan waits when none of its nodes is online. */
+  nodeWaitMs?: number;
   /** Opens the AWS API for a credential. */
   awsApi: AwsApiFactory;
   /** Opens Azure Resource Graph for a credential. */
@@ -71,6 +63,8 @@ export type DiscoveryDeps = {
   gcpApi: GcpApiFactory;
   /** Hands a scan's webhook events (#42) to the webhook store. */
   notify?: (batch: WebhookBatch) => void;
+  /** A running scan was told to stop: take back the jobs it gave to other nodes. */
+  onStopped?: () => void;
   /** Called after a scan finishes, completed or not. */
   onScanFinished?: (run: ScanRunRow) => void | Promise<void>;
   /** Counts each finished scan for the metrics (#50). */
@@ -83,28 +77,9 @@ export type DiscoveryDeps = {
  * subscriptions, projects) that could not be read. `cancelled` stops it;
  * `byUser` says a user cancelled it, `stopping` that NerdPoll is stopping, so
  * it halts at a checkpoint and resumes when NerdPoll starts again (#110).
+ * `stopped` is what its jobs watch.
  */
-type ActiveScan = { runId: number; cancelled: boolean; byUser: boolean; stopping: boolean; promise: Promise<void>; hostKeys: string[]; unread: string[] };
-
-type PollResult = {
-  snapshot: DeviceSnapshot;
-  identity: Identity;
-  /** The SNMP credential that answered, or null for a device polled over SSH alone. */
-  snmpCredential: SnmpCredential | null;
-  sshCredentialId: number | null;
-  sshHostKey: string;
-  /** The gNMI credential that answered, for a device read over gNMI (#156). */
-  gnmiCredentialId?: number | null;
-};
-
-/**
- * A device that answered SNMP, then stopped answering partway through its
- * tables (#107): what was not read, and the snapshot when one was built
- * (with those tables empty or cut short).
- */
-type IncompletePoll = { incomplete: string[]; snapshot: DeviceSnapshot | null; snmpCredential: SnmpCredential };
-
-export type CredentialTestResult = { ok: boolean; message: string; details?: Record<string, string> };
+type ActiveScan = { runId: number; cancelled: boolean; readonly stopped: boolean; byUser: boolean; stopping: boolean; promise: Promise<void>; hostKeys: string[]; unread: string[] };
 
 /**
  * Runs scans. A scan walks the network's targets with a bounded number of
@@ -115,8 +90,25 @@ export class DiscoveryService {
   readonly #queue: number[] = [];
   readonly #active = new Map<number, ActiveScan>();
   #stopped = false;
+  /** This node, which reads devices itself. */
+  readonly #here: WorkNode;
+  /** Wakes the scans that wait for a node, when one comes online or goes. */
+  readonly #waiting = new Set<() => void>();
 
-  constructor(private readonly deps: DiscoveryDeps) {}
+  constructor(private readonly deps: DiscoveryDeps) {
+    const poller = new HostPoller(deps);
+    this.#here = { id: "", name: "", available: () => true, run: (job, stop) => poller.run(job, stop) };
+  }
+
+  /** This node as one that takes jobs, for the cluster to name among the others. */
+  get here(): WorkNode {
+    return this.#here;
+  }
+
+  /** A node came online, went offline, or was removed: running scans look at their nodes again. */
+  nodesChanged(): void {
+    for (const wake of this.#waiting) wake();
+  }
 
   /** Queue a scan. Returns the run, or the run already queued or running for this network. */
   request(networkId: number, trigger: "manual" | "schedule", requestedBy: string): { run: ScanRunRow; alreadyRunning: boolean } {
@@ -134,6 +126,9 @@ export class DiscoveryService {
     if (active) {
       active.cancelled = true;
       active.byUser = true;
+      this.deps.onStopped?.();
+      // A scan that waits for a node sees the cancel now, not when the wait is over.
+      this.nodesChanged();
       return true;
     }
     const index = this.#queue.indexOf(runId);
@@ -166,6 +161,8 @@ export class DiscoveryService {
       scan.stopping = true;
       scan.cancelled = true;
     }
+    this.deps.onStopped?.();
+    this.nodesChanged();
     await Promise.all([...this.#active.values()].map((scan) => scan.promise));
   }
 
@@ -184,7 +181,17 @@ export class DiscoveryService {
     const limit = this.deps.settings.get().maxConcurrentScans;
     while (this.#active.size < limit && this.#queue.length > 0) {
       const runId = this.#queue.shift()!;
-      const scan: ActiveScan = { runId, cancelled: false, byUser: false, stopping: false, promise: Promise.resolve(), hostKeys: [], unread: [] };
+      const scan: ActiveScan = {
+        runId,
+        cancelled: false,
+        get stopped() {
+          return this.cancelled;
+        },
+        byUser: false,
+        stopping: false, promise: Promise.resolve(),
+        hostKeys: [],
+        unread: [],
+      };
       this.#active.set(runId, scan);
       scan.promise = this.execute(scan)
         .catch((error) => logger.error("Scan crashed", { runId, error: errorSummary(error) }))
@@ -380,12 +387,23 @@ export class DiscoveryService {
     const answered = new Set<number>();
     // Addresses that answered neither SNMP nor SSH but answer TCP, with what answered ("22 open, 443 refused").
     const tcpAnswers = new Map<string, string>();
+    const pollers = (): Pollers => this.deps.pollers?.(network) ?? { online: [this.#here], chosen: [], clustered: false };
+    // A name is looked up where the device is polled: a branch's own DNS may know what the master's does not.
     const names = new Map<string, Promise<string[]>>();
-    const resolve = (name: string) => {
-      const key = name.toLowerCase();
-      if (!names.has(key)) names.set(key, this.deps.resolver(name).catch(() => []));
-      return names.get(key)!;
+    const resolve = (name: string, node: WorkNode) => {
+      const key = `${node.id} ${name.toLowerCase()}`;
+      let found = names.get(key);
+      if (!found) {
+        found = node.run({ kind: "resolve", name }, scan).then((answer) => answer.addresses);
+        names.set(key, found);
+        // A node that went offline says nothing about the name.
+        found.catch(() => names.delete(key));
+      }
+      return found;
     };
+    // Set anew by each wait of the loop that gives out the work.
+    let wake: () => void = () => {};
+    const { clustered } = pollers();
     let hostsDone = 0;
     let devicesFound = 0;
     let devicesNew = 0;
@@ -416,7 +434,10 @@ export class DiscoveryService {
       // What was probed before the restart, for marking silent devices at the end.
       for (const item of queue.slice(0, saved.done)) {
         if (isIP(item.host)) probed.add(canonicalIp(item.host));
-        else for (const address of await resolve(item.host)) if (!exclusions.has(address)) probed.add(address);
+        else {
+          const node = pollers().online[0] ?? this.#here;
+          for (const address of await resolve(item.host, node).catch(() => [])) if (!exclusions.has(address)) probed.add(address);
+        }
       }
       const next = queue[saved.done];
       log(
@@ -475,7 +496,7 @@ export class DiscoveryService {
     const options = { port: network.snmp_port, timeoutMs: network.snmp_timeout_ms, retries: network.snmp_retries };
 
     /** Fill in the address of a neighbor that reported none: the ARP entry for its chassis MAC, else its name in DNS. */
-    const recoverAddresses = async (address: string, snapshot: DeviceSnapshot) => {
+    const recoverAddresses = async (address: string, snapshot: DeviceSnapshot, node: WorkNode) => {
       const arp = new Map(snapshot.arp.map((entry) => [entry.mac, entry.ip]));
       for (const neighbor of snapshot.neighbors) {
         if (neighbor.remoteIp) continue;
@@ -490,7 +511,7 @@ export class DiscoveryService {
         }
         const name = neighbor.remoteName.replace(/\(.*\)$/, "").trim();
         if (!isHostName(name)) continue;
-        const found = await resolve(name);
+        const found = await resolve(name, node);
         const pick = found.find((candidate) => crawlScope.has(candidate) && !exclusions.has(candidate)) ?? found[0];
         if (pick) {
           neighbor.remoteIp = pick;
@@ -527,16 +548,40 @@ export class DiscoveryService {
         }
         queued.add(ip);
         queue.push({ host: ip, depth: item.depth + 1 });
+        wake();
         log(`${address}: following ${candidate.kind} ${candidate.name || ip}${candidate.name ? ` at ${ip}` : ""}.`);
       }
       if (outside.length > 0) log(`${address}: not following ${count(outside.length, "neighbor")} outside the crawl scope: ${outside.join(", ")}.`);
       if (excluded.length > 0) log(`${address}: not following ${count(excluded.length, "excluded neighbor")}: ${excluded.join(", ")}.`);
     };
 
-    const scanHost = async (item: { host: string; depth: number }) => {
+    /** Read one address from a node, with the credential that answered there last time first. */
+    const poll = (address: string, node: WorkNode) => {
+      // A device NerdPoll knows is asked first with the credential that answered last time (#108): no timeout per
+      // wrong credential on every known device, and fewer authentication failures in its log.
+      const known = this.deps.devices.byIp(address);
+      const job: PollJob = {
+        kind: "poll",
+        address,
+        snmp: lastFirst(snmpCredentials, known?.snmp_credential_id),
+        snmpOptions: options,
+        ssh: sshCredentials,
+        sshMode: network.ssh_mode,
+        sshDiscovery,
+        gnmi: lastFirst(gnmiCredentials, known?.gnmi_credential_id),
+        gnmiMode,
+        gnmiPort: network.gnmi_port,
+        gnmiExpected: gnmiMode === "prefer" || known?.polled_via === "gnmi",
+        hostKey: known?.ssh_host_key ?? "",
+        reads,
+      };
+      return node.run(job, scan);
+    };
+
+    const scanHost = async (item: { host: string; depth: number }, node: WorkNode) => {
       let addresses: string[] = [canonicalIp(item.host)];
       if (!isIP(item.host)) {
-        addresses = (await resolve(item.host)).filter((address) => !exclusions.has(address));
+        addresses = (await resolve(item.host, node)).filter((address) => !exclusions.has(address));
         if (addresses.length === 0) {
           log(`${item.host}: the name did not resolve, or every address it resolves to is excluded.`);
           return;
@@ -544,23 +589,32 @@ export class DiscoveryService {
         if (addresses.length > 1) log(`${item.host}: resolves to ${addresses.join(", ")}; trying each until one answers.`);
       }
       for (const address of addresses) {
-        probed.add(address);
-        let found: PollResult | IncompletePoll | null = null;
-        if (gnmiMode === "prefer") found = await this.gnmiPoll(address, network, gnmiCredentials, options.timeoutMs, log, scan);
-        if (!found && snmpCredentials.length > 0) found = await this.pollHost(address, network, snmpCredentials, sshCredentials, options, reads, log, scan);
-        if (!found && gnmiMode === "fallback" && !scan.cancelled) found = await this.gnmiPoll(address, network, gnmiCredentials, options.timeoutMs, log, scan);
-        if (!found) {
-          if (scan.cancelled || this.#stopped) continue;
-          // Down, or up with SNMP blocked? A TCP answer on a management port says up (#108: before SSH, so a
-          // silent address is not also kept waiting for an SSH connection).
-          const answer = await probeManagementPorts(this.deps.tcpProbe, address);
-          if (sshDiscovery && sshListens(answer)) found = await this.sshPoll(address, sshCredentials, reads.arp, log, scan);
-          if (!found) {
-            if (answer) tcpAnswers.set(address, answer);
-            continue;
+        let reader = node;
+        let answer = await poll(address, reader);
+        // A device NerdPoll knows may be out of this node's reach, not down: the network's other nodes try too.
+        if (!answer.found && !scan.cancelled && this.deps.devices.byIp(address)) {
+          for (const other of pollers().online) {
+            if (other.id === node.id || scan.cancelled) continue;
+            const second = await poll(address, other).catch((error: unknown) => {
+              if (error instanceof NodeLostError) return null;
+              throw error;
+            });
+            if (!second?.found) continue;
+            log(`${address}: ${node.name} got no answer; ${other.name} did.`);
+            answer = second;
+            reader = other;
+            break;
           }
         }
-        if ("incomplete" in found) {
+        for (const line of answer.log) log(line);
+        if (answer.hostKeyChanged) scan.hostKeys.push(address);
+        probed.add(address);
+        let { found } = answer;
+        if (!found) {
+          if (answer.tcp) tcpAnswers.set(address, answer.tcp);
+          continue;
+        }
+        if (found.kind === "incomplete") {
           const partial = found.snapshot;
           const known = (partial ? this.deps.devices.match(partial) : undefined) ?? this.deps.devices.byIp(address);
           const what = found.incomplete.join(", ");
@@ -583,10 +637,19 @@ export class DiscoveryService {
             return;
           }
           log(`${address}: answered SNMP, then stopped answering while NerdPoll read ${what}. Stored what was read; the next scan reads it in full.`);
-          found = { snapshot: partial, identity: identify(partial.sysObjectId, partial.sysDescr, partial.sysServices), snmpCredential: found.snmpCredential, sshCredentialId: null, sshHostKey: "" };
+          found = {
+            kind: "device",
+            snapshot: partial,
+            identity: identify(partial.sysObjectId, partial.sysDescr, partial.sysServices),
+            snmpCredentialId: found.snmpCredentialId,
+            gnmiCredentialId: null,
+            sshCredentialId: null,
+            sshHostKey: "",
+          };
         }
         const { snapshot, identity } = found;
-        if (crawl) await recoverAddresses(address, snapshot);
+        if (crawl) await recoverAddresses(address, snapshot, reader);
+        const snmpCredential = snmpCredentials.find((credential) => credential.id === found.snmpCredentialId);
         const existing = this.deps.devices.match(snapshot);
         if (existing && answered.has(existing.id)) {
           log(`${address}: same device as ${existing.sys_name || existing.management_ip}, already polled at ${existing.management_ip}.`);
@@ -598,10 +661,11 @@ export class DiscoveryService {
             networkId: network.id,
             runId: run.id,
             site: network.site,
-            snmpCredentialId: found.snmpCredential?.id ?? null,
-            snmpVersion: found.snmpCredential ? (found.snmpCredential.kind === "snmp_v2c" ? "v2c" : "v3") : "",
-            polledVia: found.snmpCredential ? "snmp" : found.gnmiCredentialId ? "gnmi" : "ssh",
-            gnmiCredentialId: found.gnmiCredentialId ?? null,
+            snmpCredentialId: snmpCredential?.id ?? null,
+            snmpVersion: snmpCredential ? (snmpCredential.kind === "snmp_v2c" ? "v2c" : "v3") : "",
+            polledVia: snmpCredential ? "snmp" : found.gnmiCredentialId ? "gnmi" : "ssh",
+            gnmiCredentialId: found.gnmiCredentialId,
+            polledNode: reader.name,
             sshCredentialId: found.sshCredentialId,
             sshHostKey: found.sshHostKey,
             identity,
@@ -614,10 +678,10 @@ export class DiscoveryService {
         if (result.isNew) devicesNew += 1;
         const peers = snapshot.routingPeers.length > 0 ? `, ${count(snapshot.routingPeers.length, "routing neighbor")}` : "";
         log(
-          `${address}: ${snapshot.sysName || "(no name)"}${identity.platform ? `, ${identity.platform}` : ""}${found.snmpCredential ? "" : found.gnmiCredentialId ? ", over gNMI" : ", over SSH"}, ` +
+          `${address}: ${snapshot.sysName || "(no name)"}${identity.platform ? `, ${identity.platform}` : ""}${snmpCredential ? "" : found.gnmiCredentialId ? ", over gNMI" : ", over SSH"}${clustered ? `, by ${reader.name}` : ""}, ` +
             `${count(snapshot.interfaces.length, "interface")}, ${count(snapshot.neighbors.length, "neighbor")}${peers}${result.isNew ? " (new)" : ""}.`,
         );
-        if (configBackups && !scan.cancelled) await this.backupConfig(address, result.id, identity.platform, found, sshCredentials, run.id, log, scan);
+        if (configBackups && !scan.cancelled) await this.backupConfig(reader, address, result.id, identity.platform, found, sshCredentials, run.id, log, scan);
         if (collectEndpoints) {
           arpAddresses.add(snapshot.arp);
           if (snapshot.fdb) {
@@ -637,17 +701,24 @@ export class DiscoveryService {
       if (addresses.length > 1) log(`${item.host}: none of its addresses answered.`);
     };
 
-    const workers = Math.max(1, Math.min(network.concurrency, 256));
+    // Each node reads up to `concurrency` addresses at a time, taking the next from the one queue as it finishes: a
+    // fast node does more of them. An address whose node was lost goes back, for the next that is free.
+    const perNode = Math.max(1, Math.min(network.concurrency, 256));
+    const back: number[] = [];
     let cursor = water.done;
-    const worker = async () => {
-      while (!scan.cancelled && !this.#stopped) {
-        const index = cursor;
-        const item = queue[index];
-        if (!item) return;
-        cursor += 1;
+    const next = () => back.shift() ?? (cursor < queue.length ? cursor++ : undefined);
+    const work = async (node: WorkNode) => {
+      while (!scan.cancelled && !this.#stopped && !failure && node.available()) {
+        const index = next();
+        if (index === undefined) return;
+        const item = queue[index]!;
         try {
-          await scanHost(item);
+          await scanHost(item, node);
         } catch (error) {
+          if (error instanceof NodeLostError) {
+            back.push(index);
+            return;
+          }
           log(`${item.host}: ${errorSummary(error)}`);
         }
         // An address cut short by a stop is not done: a resumed scan probes it again.
@@ -656,10 +727,79 @@ export class DiscoveryService {
         progress();
       }
     };
-    // Workers exit when the queue is empty, but crawling can add work after
-    // some have exited. Loop until a pass adds nothing.
-    while (cursor < queue.length && !scan.cancelled && !this.#stopped) {
-      await Promise.all(Array.from({ length: Math.min(workers, queue.length - cursor) }, worker));
+    // What stopped a worker that is not about one address: the network was deleted, or the disk is full. It ends the scan.
+    let failure: { error: unknown } | null = null;
+    const busy = new Map<string, number>();
+    const online = new Map<string, string>();
+    let working = 0;
+    let aloneSince = 0;
+    try {
+      while (!scan.cancelled && !this.#stopped && !failure) {
+        const waiting = back.length + queue.length - cursor;
+        if (waiting === 0 && working === 0) break;
+        const wakeup = new Promise<void>((resolve) => (wake = resolve));
+        this.#waiting.add(wake);
+        const nodes = pollers();
+        // Say who comes and goes, so a slow scan has its reason in its log.
+        for (const [id, name] of online) {
+          if (nodes.online.some((node) => node.id === id)) continue;
+          online.delete(id);
+          log(`${name} went offline. Its addresses go to ${nodes.online.length > 0 ? "the other nodes" : "the next node that comes online"}.`);
+        }
+        for (const node of nodes.online) {
+          if (nodes.clustered && !online.has(node.id)) log(`${node.name} polls this network.`);
+          online.set(node.id, node.name);
+        }
+        let free = waiting;
+        // One worker at a time to each node in turn, so few addresses are spread as well as many.
+        for (let round = 0; round < perNode && free > 0; round++) {
+          for (const node of nodes.online) {
+            const has = busy.get(node.id) ?? 0;
+            if (has >= perNode || free <= 0) continue;
+            busy.set(node.id, has + 1);
+            working += 1;
+            free -= 1;
+            void work(node)
+              .catch((error: unknown) => {
+                failure ??= { error };
+              })
+              .finally(() => {
+                busy.set(node.id, busy.get(node.id)! - 1);
+                working -= 1;
+                wake();
+              });
+          }
+        }
+        let timer: NodeJS.Timeout | undefined;
+        if (working === 0) {
+          // Nobody to give work to. Waiting also covers a restart of the master: its slaves are back in seconds.
+          if (nodes.chosen.length === 0) throw new Error("No node polls this network: the one that did was removed. Choose another on the network's form.");
+          const wait = this.deps.nodeWaitMs ?? NODE_WAIT_MS;
+          const now = Date.now();
+          if (aloneSince === 0) {
+            aloneSince = now;
+            log(`Waiting for ${nodes.chosen.join(" or ")} to come online.`);
+            progress(true);
+          }
+          const left = aloneSince + wait - now;
+          if (left <= 0) {
+            throw new Error(
+              `None of the nodes that poll this network is online (${nodes.chosen.join(", ")}). ${count(waiting, "address", "addresses")} ${waiting === 1 ? "was" : "were"} not read, and no device was marked unreachable.`,
+            );
+          }
+          timer = setTimeout(wake, left);
+        } else aloneSince = 0;
+        await wakeup;
+        clearTimeout(timer);
+        this.#waiting.delete(wake);
+      }
+      // Stopped: the jobs still out come back at once, or finish what they are at.
+      while (working > 0) {
+        await new Promise<void>((resolve) => (wake = resolve));
+      }
+      if (failure) throw (failure as { error: unknown }).error;
+    } finally {
+      this.#waiting.delete(wake);
     }
     if (scan.stopping && !scan.byUser) {
       hostsDone = water.done;
@@ -950,321 +1090,50 @@ export class DiscoveryService {
   }
 
   /**
-   * Try each SNMP credential and poll with the first that answers, adding SSH
-   * neighbors if the network asks for them. When SNMP is silent and the
-   * network has SSH discovery on, poll the device over SSH instead.
+   * Back up a device's configuration over SSH (#134), from the node that read the device: the credential that signed
+   * in to it this scan, or before, goes first, then the network's others. The configuration is kept only if its
+   * masked text changed.
    */
-  private async pollHost(
-    address: string,
-    network: NetworkRow,
-    snmpCredentials: SnmpCredential[],
-    sshCredentials: SshCredential[],
-    options: { port: number; timeoutMs: number; retries: number },
-    reads: { arp: boolean; fdb: boolean },
-    log: (line: string) => void,
-    scan: ActiveScan,
-  ): Promise<PollResult | IncompletePoll | null> {
-    // A device NerdPoll knows is asked first with the credential that answered last time (#108): no timeout per
-    // wrong credential on every known device, and fewer authentication failures in its log.
-    const last = this.deps.devices.byIp(address)?.snmp_credential_id ?? null;
-    const ordered = last === null ? snmpCredentials : [...snmpCredentials.filter((item) => item.id === last), ...snmpCredentials.filter((item) => item.id !== last)];
-    for (const credential of ordered) {
-      const client = this.deps.snmpFactory(address, credential, options);
-      try {
-        const system = await collectSystem(client);
-        // The credential answered. From here a timeout is the device going quiet partway through (#107), not a wrong credential.
-        const tracker = new ReadTracker(client);
-        // A switch that indexes BRIDGE-MIB per VLAN (Cisco) answers community@vlan, or SNMPv3 context vlan-N.
-        const vlanClient = (vlan: number) => tracker.wrap(this.deps.snmpFactory(address, perVlanCredential(credential, vlan), options));
-        let snapshot: DeviceSnapshot | null = null;
-        try {
-          snapshot = await collectDevice(tracker.wrap(), address, system, { arp: reads.arp, fdb: reads.fdb, vlanClient });
-        } catch (error) {
-          if (!(error instanceof SnmpTimeoutError)) throw error;
-          tracker.note("the device");
-        }
-        if (tracker.incomplete.length > 0) return { incomplete: tracker.incomplete, snapshot, snmpCredential: credential };
-        if (!snapshot) continue;
-        const identity = identify(snapshot.sysObjectId, snapshot.sysDescr, snapshot.sysServices);
-        let sshCredentialId: number | null = null;
-        let sshHostKey = "";
-        const wantSsh = network.ssh_mode === "always" || (network.ssh_mode === "fallback" && snapshot.neighbors.length === 0);
-        const profile = profileFor(identity.platform);
-        // FortiOS has no neighbor command NerdPoll runs, so SSH would add nothing.
-        if (wantSsh && sshCredentials.length > 0 && neighborCommands(profile).length > 0) {
-          const ssh = await this.sshNeighbors(address, sshCredentials, this.deps.devices.byIp(address)?.ssh_host_key ?? "", profile, log, scan);
-          if (ssh) {
-            sshCredentialId = ssh.credentialId;
-            sshHostKey = ssh.hostKey;
-            snapshot.neighbors = mergeNeighbors(snapshot.neighbors, ssh.neighbors);
-          }
-        }
-        return { snapshot, identity, snmpCredential: credential, sshCredentialId, sshHostKey };
-      } catch (error) {
-        if (!(error instanceof SnmpTimeoutError)) log(`${address}: SNMP with ${credential.name} failed: ${errorSummary(error)}`);
-      } finally {
-        client.close();
-      }
-    }
-    return null;
-  }
-
-  /**
-   * Read a device over gNMI (#156): Capabilities, then one Get per OpenConfig path (OPENCONFIG_PATHS), so a path the
-   * device does not serve costs only itself. JSON_IETF when the device offers it, else JSON. Only Capabilities and Get
-   * are ever sent: the seam has no other call. Each credential is tried in order, the one that answered last time
-   * first; an address that refuses the connection or does not answer is not asked again with the next credential.
-   */
-  private async gnmiPoll(
-    address: string,
-    network: NetworkRow,
-    credentials: GnmiCredential[],
-    snmpTimeoutMs: number,
-    log: (line: string) => void,
-    scan: ActiveScan,
-  ): Promise<PollResult | null> {
-    const last = this.deps.devices.byIp(address)?.gnmi_credential_id ?? null;
-    const ordered = last === null ? credentials : [...credentials.filter((item) => item.id === last), ...credentials.filter((item) => item.id !== last)];
-    // A gNMI answer is larger than an SNMP one, and a device builds it before it sends anything: at least 5 seconds.
-    const target = { host: address, port: network.gnmi_port, timeoutMs: Math.min(60_000, Math.max(5_000, snmpTimeoutMs * 3)) };
-    for (const credential of ordered) {
-      if (scan.cancelled || this.#stopped) return null;
-      const client = this.deps.gnmiFactory(target, credential);
-      try {
-        const capabilities = await client.capabilities();
-        const encoding: GnmiEncoding | null = capabilities.encodings.includes("JSON_IETF") ? "JSON_IETF" : capabilities.encodings.includes("JSON") ? "JSON" : null;
-        if (!encoding) {
-          log(`${address}: gNMI answered with ${credential.name}, but offers neither JSON_IETF nor JSON (${capabilities.encodings.join(", ") || "no encodings"}), so NerdPoll cannot read it.`);
-          return null;
-        }
-        const updates = [];
-        const missing: string[] = [];
-        for (const path of OPENCONFIG_PATHS) {
-          if (scan.cancelled || this.#stopped) return null;
-          try {
-            updates.push(...(await client.get([path], encoding)));
-          } catch (error) {
-            const kind = error instanceof GnmiError ? error.kind : "failed";
-            if (kind === "invalid" || kind === "unsupported" || kind === "failed") {
-              missing.push(path);
-              continue;
-            }
-            throw error;
-          }
-        }
-        if (missing.length === OPENCONFIG_PATHS.length) {
-          log(`${address}: gNMI answered with ${credential.name}, but none of the OpenConfig paths NerdPoll reads (${missing.join(", ")}).`);
-          return null;
-        }
-        if (missing.length > 0) log(`${address}: over gNMI, no answer for ${missing.join(", ")}; read the rest.`);
-        const { snapshot, identity: read } = snapshotFromGnmi(address, mergeUpdates(updates), capabilities);
-        const identity: Identity = { vendor: read.vendor, platform: read.platform, osVersion: read.osVersion, role: read.role, enterprise: null };
-        return { snapshot, identity, snmpCredential: null, sshCredentialId: null, sshHostKey: "", gnmiCredentialId: credential.id };
-      } catch (error) {
-        const failure = error instanceof GnmiError ? error : new GnmiError(errorSummary(error), "failed");
-        // Nothing listening, or nothing answering: another credential would not change that.
-        if (failure.kind === "refused" || failure.kind === "unreachable" || failure.kind === "timeout") {
-          if (network.gnmi_mode === "prefer" || this.deps.devices.byIp(address)?.polled_via === "gnmi") log(`${address}: ${failure.message}`);
-          return null;
-        }
-        log(`${address}: gNMI with ${credential.name} failed: ${failure.message}`);
-      } finally {
-        client.close();
-      }
-    }
-    return null;
-  }
-
-  /**
-   * Poll a device that answers SSH but not SNMP: the version commands are
-   * tried in turn (VERSION_PROBES) until one names a platform, which picks the
-   * command set; then one pass reads the rest.
-   */
-  private async sshPoll(address: string, credentials: SshCredential[], arp: boolean, log: (line: string) => void, scan: ActiveScan): Promise<PollResult | null> {
-    const known = this.deps.devices.byIp(address)?.ssh_host_key ?? "";
-    const runner = this.deps.sshRunner;
-    for (const credential of credentials) {
-      try {
-        let hostKey = known;
-        let versionText = "";
-        let platform = "";
-        for (const command of VERSION_PROBES) {
-          const probe = await runner.run(address, 22, credential, [command], hostKey, SSH_TIMEOUT_MS, SSH_CONNECT_TIMEOUT_MS);
-          hostKey = probe.hostKey || hostKey;
-          versionText = probe.outputs[command] ?? "";
-          platform = parseVersion(versionText).platform;
-          if (platform) break;
-        }
-        if (!platform) {
-          log(`${address}: signed in over SSH with ${credential.name}, but no version command (${VERSION_PROBES.join(", ")}) names a network operating system NerdPoll knows. Skipped.`);
-          return null;
-        }
-        const profile = profileFor(platform);
-        const rest = await runner.run(address, 22, credential, pollCommands(profile, { arp }), hostKey, SSH_TIMEOUT_MS, SSH_CONNECT_TIMEOUT_MS);
-        const { snapshot, facts } = snapshotFromSsh(address, profile, versionText, rest.outputs);
-        log(`${address}: no SNMP answer; signed in over SSH with ${credential.name} and read it with the ${profile.label} commands.`);
-        const role = facts.role || (snapshot.routingPeers.length > 0 ? "router" : "");
-        return {
-          snapshot,
-          identity: { vendor: facts.vendor, platform: facts.platform, osVersion: facts.osVersion, role, enterprise: null },
-          snmpCredential: null,
-          sshCredentialId: credential.id,
-          sshHostKey: rest.hostKey || hostKey,
-        };
-      } catch (error) {
-        if (error instanceof HostKeyMismatchError) {
-          log(`${address}: ${error.message}`);
-          scan.hostKeys.push(address);
-          return null;
-        }
-        // Nothing listens on port 22: every credential would fail the same way, and a silent address is not worth a log line.
-        if (isUnreachable(error)) return null;
-        log(`${address}: SSH with ${credential.name} failed: ${errorSummary(error)}`);
-      }
-    }
-    return null;
-  }
-
-  private async sshNeighbors(
-    address: string,
-    credentials: SshCredential[],
-    knownHostKey: string,
-    profile: SshProfile,
-    log: (line: string) => void,
-    scan: ActiveScan,
-  ): Promise<{ credentialId: number; hostKey: string; neighbors: NeighborSnapshot[] } | null> {
-    for (const credential of credentials) {
-      try {
-        const result = await this.deps.sshRunner.run(address, 22, credential, neighborCommands(profile), knownHostKey, SSH_TIMEOUT_MS);
-        const neighbors = parseNeighbors(profile, result.outputs);
-        log(`${address}: SSH with ${credential.name} (${profile.label} commands) found ${count(neighbors.length, "neighbor")}.`);
-        return { credentialId: credential.id, hostKey: result.hostKey, neighbors };
-      } catch (error) {
-        if (error instanceof HostKeyMismatchError) {
-          log(`${address}: ${error.message}`);
-          scan.hostKeys.push(address);
-          return null;
-        }
-        log(`${address}: SSH with ${credential.name} failed: ${errorSummary(error)}`);
-      }
-    }
-    return null;
-  }
-
-  /**
-   * Back up a device's configuration over SSH (#134): the credential that signed in to it this scan, or before,
-   * goes first, then the network's others. The configuration is kept only if its masked text changed.
-   */
-  private async backupConfig(
-    address: string,
-    deviceId: number,
-    platform: string,
-    found: PollResult,
-    credentials: SshCredential[],
-    runId: number,
-    log: (line: string) => void,
-    scan: ActiveScan,
-  ): Promise<void> {
-    const command = profileFor(platform).config;
-    if (!command) {
+  private async backupConfig(node: WorkNode, address: string, deviceId: number, platform: string, found: FoundDevice, credentials: SshCredential[], runId: number, log: (line: string) => void, scan: ActiveScan): Promise<void> {
+    if (!profileFor(platform).config) {
       log(`${address}: configuration not backed up: NerdPoll has no configuration command for ${platform || "this platform"}.`);
       return;
     }
     const device = this.deps.devices.byId(deviceId);
-    const preferred = found.sshCredentialId ?? device?.ssh_credential_id ?? null;
-    const ordered = [...credentials.filter((item) => item.id === preferred), ...credentials.filter((item) => item.id !== preferred)];
-    const knownHostKey = found.sshHostKey || device?.ssh_host_key || "";
-    for (const credential of ordered) {
-      try {
-        const result = await this.deps.sshRunner.run(address, 22, credential, [command], knownHostKey, SSH_CONFIG_TIMEOUT_MS, SSH_CONNECT_TIMEOUT_MS);
-        // A device first reached over SSH here keeps the key it presented, as neighbor collection does.
-        if (!knownHostKey && result.hostKey) this.deps.devices.setHostKey(deviceId, result.hostKey);
-        const text = result.outputs[command] ?? "";
-        const problem = configProblem(text, MAX_OUTPUT);
-        if (problem) {
-          log(`${address}: configuration not backed up with ${credential.name} (${command}): ${problem}`);
-          return;
-        }
-        const kept = this.deps.configs.record(deviceId, runId, command, text, this.deps.settings.get().configBackupsPerDevice);
-        if (!kept.stored) log(`${address}: configuration unchanged since backup ${kept.latestId}.`);
-        else {
-          const { backup } = kept;
-          const change = backup.added === null || backup.removed === null ? "" : `, +${backup.added} −${backup.removed} lines since the last`;
-          log(`${address}: configuration backed up as backup ${backup.id} (${count(backup.lines, "line")}, ${count(backup.masked, "secret")} masked${change}).`);
-        }
-        return;
-      } catch (error) {
-        if (error instanceof HostKeyMismatchError) {
-          log(`${address}: configuration not backed up: ${error.message}`);
-          scan.hostKeys.push(address);
-          return;
-        }
-        if (isUnreachable(error)) {
-          log(`${address}: configuration not backed up: nothing answers SSH on port 22.`);
-          return;
-        }
-        log(`${address}: configuration backup with ${credential.name} failed: ${errorSummary(error)}`);
-      }
+    const hostKey = found.sshHostKey || device?.ssh_host_key || "";
+    const answer = await node.run({ kind: "config", address, platform, ssh: lastFirst(credentials, found.sshCredentialId ?? device?.ssh_credential_id), hostKey }, scan).catch((error: unknown) => {
+      // The device is stored; only its configuration waits for the next scan.
+      if (error instanceof NodeLostError && !scan.cancelled) return null;
+      throw error;
+    });
+    if (!answer) {
+      log(`${address}: configuration not backed up: ${node.name} went offline while it read it.`);
+      return;
+    }
+    for (const line of answer.log) log(line);
+    if (answer.hostKeyChanged) scan.hostKeys.push(address);
+    if (!answer.read) return;
+    // A device first reached over SSH here keeps the key it presented, as neighbor collection does.
+    if (!hostKey && answer.hostKey) this.deps.devices.setHostKey(deviceId, answer.hostKey);
+    const { text, command, credential } = answer.read;
+    const problem = configProblem(text, MAX_OUTPUT);
+    if (problem) {
+      log(`${address}: configuration not backed up with ${credential} (${command}): ${problem}`);
+      return;
+    }
+    const kept = this.deps.configs.record(deviceId, runId, command, text, this.deps.settings.get().configBackupsPerDevice);
+    if (!kept.stored) log(`${address}: configuration unchanged since backup ${kept.latestId}.`);
+    else {
+      const { backup } = kept;
+      const change = backup.added === null || backup.removed === null ? "" : `, +${backup.added} −${backup.removed} lines since the last`;
+      log(`${address}: configuration backed up as backup ${backup.id} (${count(backup.lines, "line")}, ${count(backup.masked, "secret")} masked${change}).`);
     }
   }
 
   /** Check one credential against one host, for the Credentials page. */
-  async testCredential(credential: Exclude<ResolvedCredential, { kind: "aws" | "azure" | "gcp" }>, host: string, port?: number): Promise<CredentialTestResult> {
-    if (credential.kind === "gnmi") {
-      const target = { host, port: port ?? GNMI_DEFAULT_PORT, timeoutMs: 10000 };
-      const client = this.deps.gnmiFactory(target, credential);
-      try {
-        const answer = await client.capabilities();
-        const openconfig = answer.models.filter((model) => model.name.startsWith("openconfig-")).length;
-        return {
-          ok: true,
-          message: `gNMI answered${answer.version ? `: version ${answer.version}` : ""}, ${count(answer.models.length, "model")} (${openconfig} OpenConfig).`,
-          details: {
-            transport: answer.tls ? (credential.caCertificate ? "TLS, the certificate checked against the credential's CA" : "TLS, the certificate checked against the system's trusted roots") : "Plain text, without TLS",
-            "gNMI version": answer.version || "(not given)",
-            encodings: answer.encodings.join(", ") || "(none listed)",
-            models: answer.models
-              .slice(0, 12)
-              .map((model) => (model.version ? `${model.name} ${model.version}` : model.name))
-              .join(", ") + (answer.models.length > 12 ? `, and ${answer.models.length - 12} more` : ""),
-          },
-        };
-      } catch (error) {
-        return { ok: false, message: gnmiTestMessage(error, credential.plaintext) };
-      } finally {
-        client.close();
-      }
-    }
-    if (credential.kind === "ssh") {
-      try {
-        const known = this.deps.devices.byIp(host)?.ssh_host_key ?? "";
-        const result = await this.deps.sshRunner.run(host, port ?? 22, credential, [SSH_COMMANDS.cdp], known, 10000);
-        const neighbors = parseCdpDetail(result.outputs[SSH_COMMANDS.cdp] ?? "").length;
-        return { ok: true, message: `Signed in over SSH. ${neighbors} CDP neighbor${neighbors === 1 ? "" : "s"} in the output.`, details: { hostKey: result.hostKey } };
-      } catch (error) {
-        return { ok: false, message: error instanceof HostKeyMismatchError ? error.message : `SSH failed: ${errorSummary(error)}` };
-      }
-    }
-    const client = this.deps.snmpFactory(host, credential, { port: port ?? 161, timeoutMs: 3000, retries: 1 });
-    try {
-      const system = await collectSystem(client);
-      const identity = identify(system.sysObjectId, system.sysDescr, system.sysServices);
-      return {
-        ok: true,
-        message: `SNMP answered: ${system.sysName || "(no sysName)"}.`,
-        details: { sysName: system.sysName, sysObjectID: system.sysObjectId, vendor: identity.vendor, platform: identity.platform, version: identity.osVersion },
-      };
-    } catch (error) {
-      return {
-        ok: false,
-        message:
-          error instanceof SnmpTimeoutError
-            ? "No SNMP answer. Check the address, the credential, the device's SNMP access list, and any firewall on UDP 161."
-            : `SNMP failed: ${errorSummary(error)}`,
-      };
-    } finally {
-      client.close();
-    }
+  testCredential(credential: DeviceCredential, host: string, port?: number): Promise<CredentialTestResult> {
+    const hostKey = credential.kind === "ssh" ? (this.deps.devices.byIp(host)?.ssh_host_key ?? "") : "";
+    return this.#here.run({ kind: "test", credential, host, ...(port === undefined ? {} : { port }), hostKey }, { stopped: false });
   }
 }
 
@@ -1340,9 +1209,9 @@ async function readGcpProject(api: GcpApi, project: string, lists: GcpList[]): P
   return { project, items, routerStatus };
 }
 
-/** The same SNMP credential, looking at one VLAN's view of BRIDGE-MIB: community@vlan (v2c) or the context vlan-N (v3). */
-export function perVlanCredential(credential: SnmpCredential, vlan: number): SnmpCredential {
-  return credential.kind === "snmp_v2c" ? { ...credential, community: `${credential.community}@${vlan}` } : { ...credential, context: `vlan-${vlan}` };
+/** The credential that answered last time first, then the others in their order. */
+function lastFirst<T extends { id: number }>(credentials: T[], last: number | null | undefined): T[] {
+  return last ? [...credentials.filter((item) => item.id === last), ...credentials.filter((item) => item.id !== last)] : credentials;
 }
 
 /** How many changes the scan log names one by one; it counts the rest. */
@@ -1353,29 +1222,4 @@ const TCP_ONLY_LISTED = 20;
 
 function count(n: number, noun: string, plural = `${noun}s`): string {
   return `${n} ${n === 1 ? noun : plural}`;
-}
-
-/** SSH output can repeat what SNMP found. Keep one entry per protocol, local port, and remote name. */
-export function mergeNeighbors(snmp: NeighborSnapshot[], ssh: NeighborSnapshot[]): NeighborSnapshot[] {
-  const key = (item: NeighborSnapshot) => `${item.protocol}|${item.localInterface.toLowerCase()}|${item.remoteName.toLowerCase()}`;
-  const seen = new Set(snmp.map(key));
-  return [...snmp, ...ssh.filter((item) => !seen.has(key(item)))];
-}
-
-/** What a failed gNMI test says, with what to check for the kind of failure. */
-function gnmiTestMessage(error: unknown, plaintext: boolean): string {
-  const text = error instanceof GnmiError ? error.message : `gNMI failed: ${errorSummary(error)}`;
-  if (!(error instanceof GnmiError)) return text;
-  switch (error.kind) {
-    case "tls":
-      return `${text}. Check the CA certificate and the TLS name on the credential${plaintext ? "" : ", and that the device serves gNMI over TLS"}.`;
-    case "unreachable":
-      return plaintext ? `${text}. If the device serves gNMI over TLS, turn plain text off on the credential.` : `${text}. Check the address, the port, and any firewall.`;
-    case "refused":
-      return `${text} Check the port (9339, 57400, and 6030 are common) and that gNMI is turned on.`;
-    case "auth":
-      return `${text}. Check the user name and password, and the user's gNMI access on the device.`;
-    default:
-      return text;
-  }
 }

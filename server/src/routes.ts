@@ -98,6 +98,8 @@ const NetworkBody = z
     gnmiMode: z.enum(["off", "fallback", "prefer"]).optional(),
     gnmiPort: z.number().int().min(1).max(65535).optional(),
     gnmiCredentialIds: z.array(z.number().int().positive()).max(20).optional(),
+    /** The nodes of a cluster that poll it (#163): node ids, `master`, or `all` alone. Left out: as it is (a new network: the master). */
+    pollNodes: z.array(z.string().min(1).max(60)).min(1, "Choose at least one node.").max(200).optional(),
   })
   .strict();
 
@@ -147,6 +149,7 @@ function cryptoSettings(sent: z.infer<typeof NetworkBody>, existing?: NetworkRow
     gnmiMode: sent.gnmiMode ?? existing?.gnmi_mode ?? "off",
     gnmiPort: sent.gnmiPort ?? existing?.gnmi_port ?? GNMI_DEFAULT_PORT,
     gnmiCredentialIds: sent.gnmiCredentialIds ?? (existing ? (JSON.parse(existing.gnmi_credential_ids) as number[]) : []),
+    pollNodes: sent.pollNodes ?? (existing ? (JSON.parse(existing.poll_nodes) as string[]) : ["master"]),
   };
 }
 
@@ -166,6 +169,8 @@ function validateNetwork(ctx: AppContext, sent: z.infer<typeof NetworkBody>, exi
       cryptoUdp: false,
       gnmiPort: GNMI_DEFAULT_PORT,
       gnmiCredentialIds: [],
+      // The master reads cloud accounts itself.
+      pollNodes: ["master"],
     };
   }
   validateCryptoPorts(body);
@@ -205,6 +210,13 @@ function validateNetwork(ctx: AppContext, sent: z.infer<typeof NetworkBody>, exi
   }
   if (body.configBackups && body.sshCredentialIds.length === 0) {
     httpFail("invalid", "configBackups: Configurations are read over SSH. Choose an SSH credential, or turn configuration backups off.");
+  }
+  if (sent.pollNodes) {
+    const nodes = [...new Set(sent.pollNodes)];
+    if (nodes.includes("all") && nodes.length > 1) httpFail("invalid", "pollNodes: Choose every node, or name some; not both.");
+    const known = new Set(["master", "all", ...ctx.cluster.nodes().map((node) => node.id)]);
+    if (nodes.some((id) => !known.has(id))) httpFail("invalid", "pollNodes: Choose nodes of this cluster.");
+    body.pollNodes = nodes;
   }
   return { ...body, cloudScope: "", includeInstances: false };
 }

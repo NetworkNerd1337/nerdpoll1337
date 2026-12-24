@@ -82,7 +82,7 @@ export function createContext(
   config: AppConfig,
   db: Database,
   box: SecretBox,
-  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; tcpProbe?: TcpProbe; gnmiFactory?: GnmiClientFactory; cryptoProbe?: CryptoProbe; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory; gcpApi?: GcpApiFactory; clusterTimings?: ClusterTimings } = {},
+  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; tcpProbe?: TcpProbe; gnmiFactory?: GnmiClientFactory; cryptoProbe?: CryptoProbe; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory; gcpApi?: GcpApiFactory; clusterTimings?: ClusterTimings; nodeWaitMs?: number } = {},
 ): AppContext {
   const users = new UserStore(db, box);
   const oidc = new OidcStore(db, box);
@@ -198,6 +198,10 @@ export function createContext(
     awsApi: seams.awsApi ?? awsSdkFactory(),
     azureApi: seams.azureApi ?? azureSdkFactory(),
     gcpApi: seams.gcpApi ?? gcpSdkFactory(),
+    // The cluster is made below; it is asked only once a scan runs.
+    pollers: (network) => cluster.pollers(network),
+    onStopped: () => cluster.scanStopped(),
+    ...(seams.nodeWaitMs === undefined ? {} : { nodeWaitMs: seams.nodeWaitMs }),
     notify: (batch) => void webhooks.notify(batch),
     onScanCounted: (scan) => metrics.scanFinished(scan),
     onScanFinished: (run) => {
@@ -221,11 +225,15 @@ export function createContext(
       if (scan.status === "completed") certificateExpiry.check();
     },
   });
-  const cluster = new ClusterService({
+  const cluster: ClusterService = new ClusterService({
     config,
     db,
     box,
     audit,
+    networks,
+    devices,
+    here: discovery.here,
+    onNodesChanged: () => discovery.nodesChanged(),
     busy: () => scans.anyActive() || crypto.anyActive(),
     ...(seams.clusterTimings ? { timings: seams.clusterTimings } : {}),
   });

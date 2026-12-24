@@ -138,7 +138,7 @@ The plan is built.
 Plan [#161](https://github.com/NetworkNerd1337/nerdpoll1337/issues/161): several NerdPolls working as one, for networks too large or too spread out for a single poller. A master holds the inventory, an optional second master stands by, and slaves poll for them, over IP on any subnet. In order, each its own issue and pull request:
 
 1. **Nodes, roles, and joining** (built, #162): the **Cluster** page, join tokens, and mutual TLS between nodes. See [Distributed nodes](distributed.md).
-2. **Discovery scans shared among nodes** (planned, #163): each network says which nodes poll it.
+2. **Discovery scans shared among nodes** (built, #163): each network says which nodes poll it. See [Choose which nodes poll a network](distributed.md#choose-which-nodes-poll-a-network).
 3. **Crypto scans and credential tests from a node** (planned, #164).
 4. **A standby master** (planned, #165): it holds a live copy and takes over when the master is lost.
 5. **Operations** (planned, #166): webhooks and metrics for nodes, and upgrades of a cluster.

@@ -9,3 +9,5 @@ export const OWN_PORT = 8799;
 // The other nodes of a cluster (98-cluster.spec.ts), and the masters' cluster ports.
 export const NODE_PORT = 8800;
 export const CLUSTER_PORT = 8801;
+// The SNMP agent on loopback that the cluster's nodes poll (98-cluster.spec.ts).
+export const AGENT_PORT = 8802;

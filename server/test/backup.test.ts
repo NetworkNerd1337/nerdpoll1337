@@ -208,7 +208,7 @@ describe("verify-backup", () => {
   it("applies the migrations an older backup still needs, on its own copy", async () => {
     const { t, file } = await made();
     const older = variant(t, file, "older.db", (db) => {
-      // Undo migrations 45 (cluster nodes), 44 (gNMI polling), 40 (single sign-on), 39 (configuration backups), 38 (networks imported from NetBox), 37 (hardware inventory), 36 (IP plan checks), 35 (cabling checks), 34 (NerdGram's checks), 33 (NerdGram tags), 32 (NerdGram baselines), 31 (NerdGram diagram records), 30 (NerdGram networks and layout), 29 (scans resume after a restart), 28 (scan logs line by line), 27 (IKE and DTLS over UDP), 26 (crypto port tiers and schedules), 25 (certificate expiry warnings), 24 (STARTTLS), 23 (SSH in the crypto inventory), 22 (the crypto inventory), 21 (NetBox outputs), 20 (HTTP feeds), 19 (the combined diagram's columns), and 18 (the key check), as a backup made before them has it.
+      // Undo migrations 46 (which nodes poll a network), 45 (cluster nodes), 44 (gNMI polling), 40 (single sign-on), 39 (configuration backups), 38 (networks imported from NetBox), 37 (hardware inventory), 36 (IP plan checks), 35 (cabling checks), 34 (NerdGram's checks), 33 (NerdGram tags), 32 (NerdGram baselines), 31 (NerdGram diagram records), 30 (NerdGram networks and layout), 29 (scans resume after a restart), 28 (scan logs line by line), 27 (IKE and DTLS over UDP), 26 (crypto port tiers and schedules), 25 (certificate expiry warnings), 24 (STARTTLS), 23 (SSH in the crypto inventory), 22 (the crypto inventory), 21 (NetBox outputs), 20 (HTTP feeds), 19 (the combined diagram's columns), and 18 (the key check), as a backup made before them has it.
       db.exec("DROP TABLE oidc_settings; DROP INDEX users_oidc; ALTER TABLE users DROP COLUMN oidc_issuer; ALTER TABLE users DROP COLUMN oidc_subject");
       db.exec("DROP TABLE config_backups; ALTER TABLE networks DROP COLUMN config_backups");
       db.exec("ALTER TABLE networks DROP COLUMN netbox_connection_id; ALTER TABLE networks DROP COLUMN netbox_site_id");
@@ -241,10 +241,10 @@ describe("verify-backup", () => {
       db.exec("DROP TABLE feed_deliveries; DROP TABLE feeds");
       db.exec("ALTER TABLE networks DROP COLUMN gnmi_mode; ALTER TABLE networks DROP COLUMN gnmi_port; ALTER TABLE networks DROP COLUMN gnmi_credential_ids");
       db.exec("ALTER TABLE consumers DROP COLUMN combined_name; ALTER TABLE consumers DROP COLUMN combined_network_ids");
-      db.exec(`DROP TABLE key_material; DROP TABLE server_presence; DELETE FROM schema_migrations WHERE id >= 18; DROP TABLE cluster; DROP TABLE cluster_nodes; DROP TABLE cluster_join_tokens`);
+      db.exec(`DROP TABLE key_material; DROP TABLE server_presence; DELETE FROM schema_migrations WHERE id >= 18; ALTER TABLE networks DROP COLUMN poll_nodes; ALTER TABLE devices DROP COLUMN polled_node; DROP TABLE cluster; DROP TABLE cluster_nodes; DROP TABLE cluster_join_tokens`);
     });
     // A migration after this one that changes a table above must be undone there too.
-    expect(LATEST).toBe(45);
+    expect(LATEST).toBe(46);
     const before = sha256(older);
     const result = await verify(t, older);
     expect(result.code, result.text()).toBe(0);

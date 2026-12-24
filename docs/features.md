@@ -276,6 +276,8 @@ Once an administrator allows crypto scans of a network, its form's **Crypto inve
 
 ### Import networks
 
+On the master of a [cluster](distributed.md), the form also has **Polled by**: the nodes that read the network's devices, one, several that share the addresses, or every node. **Networks** shows them, and says **No node polls it** when the only one was removed. See [Choose which nodes poll a network](distributed.md#choose-which-nodes-poll-a-network).
+
 **Import** on **Networks** reads networks of devices from a **CSV file** or from **NetBox**. Either way, **Preview** comes first: it lists each row with what Import would do, and creates nothing. Each row is one of these:
 
 | What happens | Meaning |
@@ -463,7 +465,7 @@ Choose **Save settings**. The settings take effect at once and are kept in the d
 
 ## Cluster
 
-What this NerdPoll is among others: on its own, the master of a cluster, or a slave. An administrator makes this one the master, or joins it to a cluster with a token from the master. On the master, the page draws every node with its state, version, address, and last contact, warns about a clock that is off or a version that differs, and has **Add a node**, **Rename**, **Remove**, and **Edit**. On a slave it shows the connection to the master, and the menu holds only the pages a slave has. See [Distributed nodes](distributed.md).
+What this NerdPoll is among others: on its own, the master of a cluster, or a slave. An administrator makes this one the master, or joins it to a cluster with a token from the master. On the master, the page draws every node with its state, version, address, last contact, the networks it polls, and what it is reading now, warns about a clock that is off or a version that differs, and has **Add a node**, **Rename**, **Remove**, and **Edit**. On a slave it shows the connection to the master, and the menu holds only the pages a slave has. See [Distributed nodes](distributed.md).
 
 ## Users
 

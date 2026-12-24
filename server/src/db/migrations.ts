@@ -1484,4 +1484,14 @@ CREATE TABLE cluster_join_tokens (
 );
 `,
   },
+  {
+    id: 46,
+    name: "Which nodes poll a network",
+    sql: `
+-- Distributed nodes (#163). poll_nodes: a JSON list of node ids, "master" for whichever master is active, or "all".
+-- An empty list is a network whose only node was removed. polled_node: the name of the node that last read the device.
+ALTER TABLE networks ADD COLUMN poll_nodes TEXT NOT NULL DEFAULT '["master"]';
+ALTER TABLE devices ADD COLUMN polled_node TEXT NOT NULL DEFAULT '';
+`,
+  },
 ];

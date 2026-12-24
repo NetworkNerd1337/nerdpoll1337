@@ -4972,6 +4972,26 @@ fieldset textarea {
   margin-top: auto;
 }
 
+/* The nodes that poll a network (#163), on its form. */
+.node-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  gap: 0.6rem 1.25rem;
+  margin-top: 0.75rem;
+}
+
+.node-picker .check:first-child {
+  grid-column: 1 / -1;
+}
+
+.node-picker .pill {
+  margin-left: 0.4rem;
+}
+
+.node-picker + .banner {
+  margin: 0.9rem 0 0;
+}
+
 .cluster-facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));

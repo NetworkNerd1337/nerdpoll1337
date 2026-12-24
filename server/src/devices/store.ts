@@ -49,6 +49,8 @@ export type DeviceRow = {
   last_polled_at: string;
   last_scan_run_id: number | null;
   polled_via: PolledVia;
+  /** The node of a cluster that last read the device (#163), or "". */
+  polled_node: string;
   cloud_resource_id: string;
   cloud_account: string;
   cloud_region: string;
@@ -272,6 +274,8 @@ export type PublicDevice = {
   gnmiCredentialName: string;
   /** How NerdPoll read the device: SNMP, SSH alone, or a cloud provider's API. */
   polledVia: PolledVia;
+  /** The node of a cluster that last read the device (#163), or "". */
+  polledNode: string;
   /** For a cloud resource: its ID (an ARN for some), account or subscription, and region. Empty otherwise. */
   cloudResourceId: string;
   cloudAccount: string;
@@ -322,6 +326,8 @@ export type UpsertContext = {
   snmpCredentialId: number | null;
   snmpVersion: string;
   polledVia: "snmp" | "ssh" | "gnmi";
+  /** The node of a cluster that read it (#163). */
+  polledNode?: string;
   /** The gNMI credential that answered (#156); null keeps the one stored. */
   gnmiCredentialId?: number | null;
   sshCredentialId: number | null;
@@ -504,6 +510,7 @@ export class DeviceStore {
           [...values, context.identity.role, context.site, context.sshHostKey, now] as never[],
         ).lastInsertRowid;
       }
+      this.db.run("UPDATE devices SET polled_node = ? WHERE id = ?", [context.polledNode ?? "", id]);
       // Kept when a later scan reads the device another way: the next gNMI attempt tries this credential first.
       if (context.gnmiCredentialId) this.db.run("UPDATE devices SET gnmi_credential_id = ? WHERE id = ?", [context.gnmiCredentialId, id]);
       this.db.run("DELETE FROM interfaces WHERE device_id = ?", [id]);
@@ -859,6 +866,11 @@ export class DeviceStore {
       .sort((a, b) => byPort(a, b));
   }
 
+  /** A node was renamed (#163): the devices it read say so. */
+  renamePolledNode(from: string, to: string): void {
+    this.db.run("UPDATE devices SET polled_node = ? WHERE polled_node = ?", [to, from]);
+  }
+
   setHostKey(id: number, hostKey: string): void {
     this.db.run("UPDATE devices SET ssh_host_key = ? WHERE id = ?", [hostKey, id]);
   }
@@ -984,6 +996,7 @@ export class DeviceStore {
       snmpCredentialName: row.snmp_credential_name ?? "",
       gnmiCredentialName: row.gnmi_credential_name ?? "",
       polledVia: row.polled_via ?? "snmp",
+      polledNode: row.polled_node ?? "",
       cloudResourceId: row.cloud_resource_id ?? "",
       cloudAccount: row.cloud_account ?? "",
       cloudRegion: row.cloud_region ?? "",

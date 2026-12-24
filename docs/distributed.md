@@ -13,6 +13,8 @@ Run several NerdPolls as one: a master that holds the inventory, and slaves in t
 - [Add a slave](#add-a-slave)
   - [One that is already running](#one-that-is-already-running)
   - [A new one in Docker](#a-new-one-in-docker)
+- [Choose which nodes poll a network](#choose-which-nodes-poll-a-network)
+- [When a node goes away](#when-a-node-goes-away)
 - [The Cluster page](#the-cluster-page)
 - [What a slave can do](#what-a-slave-can-do)
 - [Rename, remove, and leave](#rename-remove-and-leave)
@@ -35,11 +37,13 @@ A NerdPoll that is not in a cluster works exactly as before. Nothing changes unt
 | Node | What it does |
 | --- | --- |
 | **Master** | Holds everything: networks, devices, credentials, settings, scan results, and the outputs to NerdGram and other tools. You work with NerdPoll there. |
-| **Slave** | Works for the master. It keeps no inventory of its own. |
+| **Slave** | Polls devices for the master and sends back what it reads. It keeps no inventory of its own. |
 
 Nodes talk over IP only, so each can be on its own subnet, at another site, or across a VPN. Slaves connect to the master, never the other way round, so only the master needs a port open, and a slave behind NAT works.
 
-> Slaves can join, and the master shows their state. Sharing the scans among them is the next step of the plan; until it is built, the master still polls every network itself. See [Roadmap](roadmap.md#distributed-nodes).
+A scan runs on the master. It hands out the network's addresses one at a time, each with the credentials to try, to the nodes that poll that network. A node reads the device, over SNMP, SSH, or gNMI as the network says, and answers with what it found. The master compares, stores, and sends it on, so links, changes, and diagrams join devices that different nodes read.
+
+Cloud networks are read by the master, through the provider's API. [Crypto scans](crypto.md) and **Test** on a credential also still run on the master; see [Roadmap](roadmap.md#distributed-nodes).
 
 ## What each node needs
 
@@ -95,9 +99,35 @@ docker run -d --name nerdpoll-slave --restart unless-stopped \
 
 It joins by itself at its first start; nobody has to sign in to it. If the master does not answer yet, it keeps trying. Once it has joined, `NERDPOLL_JOIN` is ignored, so the container can keep it. The volume holds the node's place in the cluster: without it, a new container must join again with a new token.
 
+## Choose which nodes poll a network
+
+On the master, open **Networks** and **Edit** a network. Its form has a **Polled by** section, only in a cluster:
+
+- Tick one node, and that node reads every address of the network. Use this for a branch that only its own slave can reach.
+- Tick several, and they share the addresses. Each takes the next one as it finishes, so a faster node reads more. Each node reads up to **Hosts at once** addresses at a time: two nodes at 32 read 64.
+- Tick **Every node, and each one that joins later** for a large network that all of them reach. A new slave then helps with the next scan, or the one under way.
+
+A network that says nothing is polled by the master, as it was before there was a cluster.
+
+> Several nodes share a network only when each of them can reach all of it. An address NerdPoll does not know yet is tried from one node only, so a device that this node cannot reach is not found. Give each place that only one node reaches a network of its own.
+
+Host names in **Targets**, and neighbors that report only a name, are looked up in the DNS of the node that polls them, so a branch's own names work.
+
+**Networks** shows which nodes poll each network. The scan log says which node read each device, and the device's page says it under **Read by**.
+
+## When a node goes away
+
+| What happens | What the scan does |
+| --- | --- |
+| A node goes offline during a scan | Its unfinished addresses go to the network's other nodes. A device may be read twice; nothing is stored twice. |
+| No node of the network is online | The scan waits a minute, then fails and says which nodes it waited for. Devices keep the state they had: none is marked unreachable because a poller was down. |
+| A device NerdPoll knows does not answer one node | The network's other nodes try it before it counts as unreachable. |
+| The master restarts | The scan [goes on where it was](discovery.md#when-nerdpoll-restarts-during-a-scan) as soon as its nodes are back. |
+| A node is removed | It polls nothing any more. A network that only it polled shows **No node polls it** on **Networks**, and its scans fail until you choose another node. The master does not take it over by itself, as it may not reach those addresses. |
+
 ## The Cluster page
 
-On the master, the page draws the master above its slaves. Each node shows its state, version, the address it connects from, and when it was last heard:
+On the master, the page draws the master above its slaves. Each node shows its state, version, the address it connects from, when it was last heard, the networks it polls, and how many addresses it is reading now:
 
 | State | What it means |
 | --- | --- |
@@ -105,7 +135,7 @@ On the master, the page draws the master above its slaves. Each node shows its s
 | **Offline** | The master has not heard from it for 16 seconds, about three heartbeats. |
 | **Other version** | It answers, but runs another version than the master. |
 
-On a slave, the page shows its master, whether it is connected, when it last had contact, and, when it is not connected, why. A slave that loses its master keeps trying, and comes back by itself.
+On a slave, the page shows its master, whether it is connected, when it last had contact, how many addresses it is reading, and, when it is not connected, why. A slave that loses its master keeps trying, and comes back by itself.
 
 Every signed-in user can see the page. Only administrators can change anything on it, and never with an [API token](api.md#what-a-token-cannot-do).
 
@@ -137,7 +167,7 @@ Do this only when the old master is gone for good.
 - Certificates last two years and renew by themselves after one.
 - [`rotate-key`](data-and-backups.md#rotate-the-key) re-encrypts these keys with the others.
 
-See [Security](security.md#distributed-nodes) for what crosses the network, and [Troubleshooting](troubleshooting.md#cluster) for what to check when a node does not join.
+The credentials for a job go to the slave over this connection, stay in its memory while the job runs, and are never written to its disk. See [Security](security.md#distributed-nodes) for what crosses the network, and [Troubleshooting](troubleshooting.md#cluster) for what to check when a node does not join.
 
 ## See also
 
