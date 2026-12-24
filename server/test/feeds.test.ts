@@ -281,7 +281,7 @@ describe("feed deliveries", () => {
     expect(got!.headers["content-type"]).toBe("application/json");
     expect(signedBy(SECRET, got!)).toBe(true);
     const body = JSON.parse(got!.text) as { format: string; schemaVersion: number; networks: unknown[]; devices: { name: string }[]; links: unknown[] };
-    expect(body).toEqual(expect.objectContaining({ format: "nerdpoll.topology", schemaVersion: 1, networks: [{ id: core, name: "Core", kind: "devices" }] }));
+    expect(body).toEqual(expect.objectContaining({ format: "nerdpoll.topology", schemaVersion: 1, networks: [{ id: core, name: "Core", kind: "devices", nerdgram: [] }] }));
     expect(body.devices.map((item) => item.name).sort()).toEqual(["sw71.example.com", "sw72.example.com"]);
     expect(body.links).toHaveLength(1);
     // The same document GET /api/networks/:id/topology gives.

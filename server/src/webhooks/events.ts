@@ -4,6 +4,7 @@
  * address, and short before and after values: never a credential, a
  * community, or a host key.
  */
+import type { NerdgramLink } from "../consumers/store.js";
 import { describeChange, type ChangeEvent } from "../devices/changes.js";
 
 export const WEBHOOK_EVENTS = [
@@ -27,6 +28,27 @@ export const WEBHOOK_EVENTS = [
 
 export type WebhookEventName = (typeof WEBHOOK_EVENTS)[number];
 
+/**
+ * The events that link to NerdGram (#138): each lists the diagrams NerdGram holds of its network, from each
+ * connection, in `nerdgram` (an empty list when none). sync.failed lists the diagram that failed, if NerdGram held it.
+ */
+export const NERDGRAM_LINKED_EVENTS: ReadonlySet<WebhookEventName | "test"> = new Set([
+  "device.new",
+  "device.unreachable",
+  "device.back",
+  "device.stale",
+  "device.removed",
+  "link.lost",
+  "config.changed",
+  "host_key.changed",
+  "scan.failed",
+  "sync.failed",
+  "test",
+]);
+
+/** The most NerdGram links a Slack message or Teams card shows under its events. */
+export const NERDGRAM_LINKS_SHOWN = 5;
+
 /** One thing that happened. `text` reads on its own: `core1.example.com: status up → unreachable`. */
 export type WebhookEvent = {
   event: WebhookEventName | "test";
@@ -35,6 +57,8 @@ export type WebhookEvent = {
   subject?: string;
   before?: string;
   after?: string;
+  /** The diagrams NerdGram holds that draw it (#138), for the events in NERDGRAM_LINKED_EVENTS. */
+  nerdgram?: NerdgramLink[];
 };
 
 /** Events from one source at one time: a scan, a NerdGram or NetBox sync, a feed delivery, or a test. */

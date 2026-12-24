@@ -7,6 +7,7 @@ import { buildTopology, type Topology } from "./consumers/topology.js";
 import { changeOverlay, cryptoOverlay, type MapOverlay } from "./consumers/mapOverlay.js";
 import { TAG_FACTS } from "./consumers/nerdgramTags.js";
 import { isControl } from "./consumers/nerdgramCabling.js";
+import type { NerdgramLink } from "./consumers/store.js";
 import type { AppContext } from "./context.js";
 import { regionErrors } from "./cloud/aws/regions.js";
 import { subscriptionErrors } from "./cloud/azure/subscriptions.js";
@@ -409,7 +410,7 @@ export function networkRoutes(ctx: AppContext): Router {
     route((req, res) => {
       const network = ctx.networks.byId(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "Network not found.");
       const query = parseWith(TopologyQuery, req.query);
-      res.json(withOverlay(ctx, buildTopology(ctx.devices, [network], query), query));
+      res.json(withOverlay(ctx, buildTopology(ctx.devices, [network], { ...query, nerdgram: nerdgramLinksFor(ctx, req) }), query));
     }),
   );
 
@@ -601,7 +602,7 @@ export function topologyRoutes(ctx: AppContext): Router {
     route((req, res) => {
       const query = parseWith(CombinedTopologyQuery, req.query);
       const networks = query.networkIds.map((id) => ctx.networks.byId(id) ?? httpFail("not_found", `Network ${id} not found.`));
-      res.json(withOverlay(ctx, buildTopology(ctx.devices, networks, query), query));
+      res.json(withOverlay(ctx, buildTopology(ctx.devices, networks, { ...query, nerdgram: nerdgramLinksFor(ctx, req) }), query));
     }),
   );
 
@@ -609,6 +610,15 @@ export function topologyRoutes(ctx: AppContext): Router {
 }
 
 /** The topology document with the Map's overlay (#137), when the query asks for one. */
+/**
+ * The diagrams NerdGram holds that draw a network (#138), for the topology document. As every NerdGram address,
+ * url is null for anyone but an administrator; the connection and path are for everyone.
+ */
+function nerdgramLinksFor(ctx: AppContext, req: Request): (networkId: number) => NerdgramLink[] {
+  const admin = req.auth!.user.role === "admin";
+  return (networkId) => ctx.consumers.diagramLinks(networkId).map((link) => (admin ? link : { ...link, url: null }));
+}
+
 function withOverlay(ctx: AppContext, topology: Topology, query: { overlay: "none" | "changes" | "crypto"; since: string }): Topology & { overlay?: MapOverlay } {
   if (query.overlay === "changes") return { ...topology, overlay: changeOverlay(ctx.db, topology, query.since) };
   if (query.overlay === "crypto") return { ...topology, overlay: cryptoOverlay(ctx.db, ctx.crypto, topology, ctx.settings.get().cryptoExpiryWarningDays) };

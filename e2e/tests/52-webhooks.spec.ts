@@ -23,6 +23,27 @@ async function received(request: APIRequestContext): Promise<Received[]> {
 const card = (page: Page) => page.locator("section", { has: page.locator("h2", { hasText: "Webhooks" }) });
 const row = (page: Page, name: string) => card(page).locator("tbody tr", { hasText: name });
 
+type Link = { connection: string; path: string; url: string | null };
+
+/**
+ * The diagram a test delivery links (#138): of the networks by name, the first that a diagram in NerdGram draws,
+ * its first link, as the topology document lists them for an administrator. null when NerdGram holds none.
+ */
+async function sampleLink(client: Api): Promise<Link | null> {
+  const networks = ((await client.get("/networks")).body.items as { id: number; name: string }[]).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  for (const network of networks) {
+    const first = ((await client.get(`/networks/${network.id}/topology`)).body.networks[0].nerdgram as Link[])[0];
+    if (first) return first;
+  }
+  return null;
+}
+
+/** A test delivery's banner: it names the diagram it links, when there is one. */
+const testBanner = (name: string, link: Link | null) => `${name}: Delivered: HTTP 204.${link ? ` It links ${link.path} in NerdGram, as events about a device or a link do.` : ""}`;
+
+/** The Slack line a delivery's links make. One connection: each diagram by its path. */
+const slackLinks = (links: Link[]) => `Open in NerdGram: ${links.map((link) => `<${link.url!.replace(/&/g, "&amp;")}|${link.path}>`).join(" · ")}`;
+
 async function hookId(client: Api, name: string): Promise<number> {
   return ((await client.get("/webhooks")).body.items as { id: number; name: string }[]).find((item) => item.name === name)!.id;
 }
@@ -64,12 +85,15 @@ test("O1 Add webhook refuses plain HTTP until it is allowed, warns about it, sav
 
 test("O2 Send test delivers a Slack message; adding a signing secret keeps the address, and the next delivery is signed", async ({ page }) => {
   await page.goto("/settings");
+  // The lab's NerdGram holds diagrams by now (50-settings), so the test links one (#138, row O8).
+  const sample = await sampleLink(api(page.request));
+  expect(sample).not.toBeNull();
   await row(page, "Lab alerts").getByRole("button", { name: "Send test" }).click();
-  await expect(card(page).locator(".banner-ok")).toHaveText("Lab alerts: Delivered: HTTP 204.");
+  await expect(card(page).locator(".banner-ok")).toHaveText(testBanner("Lab alerts", sample));
   await expect(row(page, "Lab alerts").locator(".pill", { hasText: "delivered" })).toBeVisible();
   let got = (await received(page.request)).filter((item) => item.path === `/hook/ok/alerts/${SECRET_PATH}`);
   expect(got).toHaveLength(1);
-  expect(got[0]).toMatchObject({ event: "test", signed: false, body: { text: "*NerdPoll1337 · 1 test event*\n• Test delivery from NerdPoll1337: this endpoint is set up." } });
+  expect(got[0]).toMatchObject({ event: "test", signed: false, body: { text: `*NerdPoll1337 · 1 test event*\n• Test delivery from NerdPoll1337: this endpoint is set up.\n${slackLinks([sample!])}` } });
 
   await row(page, "Lab alerts").getByRole("button", { name: "Edit" }).click();
   const modal = page.locator(".modal");
@@ -80,7 +104,7 @@ test("O2 Send test delivers a Slack message; adding a signing secret keeps the a
   await expect(modal).toHaveCount(0);
   await expect(row(page, "Lab alerts").locator(".pill", { hasText: "Signed" })).toBeVisible();
   await row(page, "Lab alerts").getByRole("button", { name: "Send test" }).click();
-  await expect(card(page).locator(".banner-ok")).toHaveText("Lab alerts: Delivered: HTTP 204.");
+  await expect(card(page).locator(".banner-ok")).toHaveText(testBanner("Lab alerts", sample));
   got = (await received(page.request)).filter((item) => item.path === `/hook/ok/alerts/${SECRET_PATH}`);
   expect(got.map((item) => item.signed)).toEqual([false, true]);
   expect(JSON.stringify((await api(page.request).get("/webhooks")).body)).not.toContain(SIGNING_SECRET);
@@ -94,6 +118,52 @@ test("O2 Send test delivers a Slack message; adding a signing secret keeps the a
   await expect(log.locator("tbody tr").first()).toContainText("1 attempt");
   await expect(log.locator("tbody tr").first()).toContainText("HTTP 204");
   await log.locator(".form-actions").getByRole("button", { name: "Close" }).click();
+});
+
+test("O8 a test delivery links a diagram NerdGram holds: the Slack line, the JSON event, and the Teams button carry it, and Deliveries opens it", async ({ page }) => {
+  const client = api(page.request);
+  const sample = (await sampleLink(client))!;
+  // The link is the diagram's address in the lab's NerdGram, from a connection an administrator set up.
+  expect(sample.url!.startsWith(`${NERDGRAM_URL}/edit/`)).toBe(true);
+  const held = (await client.get("/nerdgram/diagrams")).body.items as { path: string; url: string | null }[];
+  expect(held.some((item) => item.path === sample.path && item.url === sample.url)).toBe(true);
+
+  // Slack (Lab alerts, from O2): Deliveries shows the diagram it linked, opening NerdGram in a new tab.
+  await page.goto("/settings");
+  await row(page, "Lab alerts").getByRole("button", { name: "Deliveries" }).click();
+  const log = page.locator(".modal");
+  await expect(log.locator("thead")).toContainText("NerdGram");
+  const opens = log.locator("tbody tr").first().locator(".delivery-links a");
+  await expect(opens).toHaveText([`${sample.path} ↗`]);
+  await expect(opens).toHaveAttribute("href", sample.url!);
+  await expect(opens).toHaveAttribute("target", "_blank");
+  await expect(opens).toHaveAttribute("rel", "noopener noreferrer");
+  await expect(opens).toHaveAttribute("title", `Open ${sample.path} in NerdGram`);
+  await log.locator(".form-actions").getByRole("button", { name: "Close" }).click();
+
+  // JSON and Teams endpoints get the same link: the event's nerdgram list, and an Open in NerdGram button.
+  for (const [name, format] of [["Lab JSON links", "json"], ["Lab Teams links", "teams"]] as const) {
+    const created = await client.post("/webhooks", { name, url: `${NERDGRAM_URL}/hook/ok/${format}-links`, format, events: ["device.unreachable"], allowHttp: true });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+  }
+  await page.reload();
+  for (const name of ["Lab JSON links", "Lab Teams links"]) {
+    await row(page, name).getByRole("button", { name: "Send test" }).click();
+    await expect(card(page).locator(".banner-ok")).toHaveText(testBanner(name, sample));
+  }
+  const got = await received(page.request);
+  const json = got.filter((item) => item.path === "/hook/ok/json-links").at(-1)!.body as unknown as { events: { event: string; nerdgram: Link[] }[] };
+  expect(json.events).toEqual([{ event: "test", text: "Test delivery from NerdPoll1337: this endpoint is set up.", nerdgram: [sample] }]);
+  const teams = got.filter((item) => item.path === "/hook/ok/teams-links").at(-1)!.body as unknown as { attachments: { content: { actions: unknown[] } }[] };
+  expect(teams.attachments[0]!.content.actions).toEqual([{ type: "Action.OpenUrl", title: "Open in NerdGram", url: sample.url }]);
+
+  // The JSON endpoint's log links the same diagram.
+  await row(page, "Lab JSON links").getByRole("button", { name: "Deliveries" }).click();
+  await expect(page.locator(".modal tbody tr").first().locator(".delivery-links a")).toHaveAttribute("href", sample.url!);
+  await page.locator(".modal .form-actions").getByRole("button", { name: "Close" }).click();
+
+  // Later rows get no deliveries from these two.
+  for (const name of ["Lab JSON links", "Lab Teams links"]) expect((await client.del(`/webhooks/${await hookId(client, name)}`)).status).toBe(200);
 });
 
 test("O3 an endpoint that fails or redirects is reported, and NerdPoll does not follow the redirect", async ({ page }) => {

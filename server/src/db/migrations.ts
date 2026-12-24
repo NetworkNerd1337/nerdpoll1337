@@ -1285,4 +1285,13 @@ CREATE UNIQUE INDEX users_oidc ON users (oidc_issuer, oidc_subject) WHERE oidc_s
 ALTER TABLE declared_links ADD COLUMN ike TEXT NOT NULL DEFAULT '';
 `,
   },
+  {
+    id: 42,
+    name: "NerdGram links of webhook deliveries",
+    sql: `
+-- NerdGram links in webhooks (#138): the diagrams a delivery links, each once, as JSON (connection, path, url),
+-- so its log can open them; '[]' for deliveries made before this migration.
+ALTER TABLE webhook_deliveries ADD COLUMN nerdgram TEXT NOT NULL DEFAULT '[]';
+`,
+  },
 ];

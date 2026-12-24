@@ -86,7 +86,8 @@ The **JSON (NerdPoll)** format, for your own systems:
       "text": "access2.example.com: status up → unreachable",
       "device": { "id": 9, "name": "access2.example.com", "address": "192.0.2.22" },
       "before": "up",
-      "after": "unreachable"
+      "after": "unreachable",
+      "nerdgram": [{ "connection": "Main NerdGram", "path": "NerdPoll/HQ.mmd", "url": "https://nerdgram.example.com/edit/NerdPoll/HQ.mmd" }]
     },
     {
       "event": "link.lost",
@@ -94,7 +95,8 @@ The **JSON (NerdPoll)** format, for your own systems:
       "device": { "id": 4, "name": "dist1.example.com", "address": "192.0.2.11" },
       "subject": "Ethernet3 to access2 Gi1/0/1 (LLDP)",
       "before": "up",
-      "after": ""
+      "after": "",
+      "nerdgram": [{ "connection": "Main NerdGram", "path": "NerdPoll/HQ.mmd", "url": "https://nerdgram.example.com/edit/NerdPoll/HQ.mmd" }]
     }
   ],
   "more": 0
@@ -104,6 +106,7 @@ The **JSON (NerdPoll)** format, for your own systems:
 - `network` and `run` are `null` for a test. A `sync.failed` delivery has the network and no run; for a connection's [combined diagram](nerdgram.md#combined-diagrams), `network` is `null` too and the text names the combined diagram. A `netbox.failed` delivery has the network whose scan started the sync, and `null` for **Sync now**, which syncs every network the connection takes; its `subject` is the connection.
 - `run.status` is `completed`, `cancelled`, or `failed`.
 - `events` lists at most 50 events; `more` counts the rest. `device`, `subject`, `before`, and `after` are there when they apply. A `crypto.certificate_expiring` delivery has the network and no run; its `subject` is the certificate's name and `after` its expiry date. A `cabling.differs` delivery has the network of the checked diagram (`null` for a combined diagram) and no run; each event's `device` names the device NerdGram reported (its `id` is `null` when NerdPoll does not hold it), `subject` the port, `before` the cable's ID in the map, and `after` the neighbor seen and its port. An `ipplan.differs` delivery has the network of the checked diagram (`null` for a combined diagram) and no run; each event's `device` names the device the finding is about (its `id` is `null`, and its name empty, for a finding about the plan alone, such as a gateway no interface holds), and `subject` the address or `VLAN <id>`.
+- `nerdgram` links the drawing: on each `device.*`, `link.lost`, `config.changed`, `host_key.changed`, and `scan.failed` event, one `{connection, path, url}` for each [diagram NerdGram holds](nerdgram.md#links-back-to-nerdgram) that draws the event's network, from each connection that is on: the network's own diagram, then each combined diagram it is in. A `sync.failed` event links the diagram that failed, as NerdGram holds it from the send before (none for one it never took). A test links one diagram NerdGram holds, if there is one, so you can see how a link looks. `[]` when no diagram draws the network. The addresses are those of connections an administrator set up: NerdPoll adds no destination. A device found by a scan is drawn there at the connection's next sync, right after the scan when **Sync after each scan** is on.
 - An event never holds a credential, an SNMP community, or an SSH host key.
 
 ### Slack and Microsoft Teams
@@ -114,7 +117,10 @@ Both get a title line and one line per event, at most 50, then `and <n> more.`:
 NerdPoll1337 · HQ: 1 device unreachable, 1 link lost
 • access2.example.com: status up → unreachable
 • dist1.example.com: link lost: Ethernet3 to access2 Gi1/0/1 (LLDP)
+Open in NerdGram: NerdPoll/HQ.mmd · NerdPoll/Everything.mmd
 ```
+
+When the events link [diagrams in NerdGram](nerdgram.md#links-back-to-nerdgram), Slack gets a last line, **Open in NerdGram:**, with a link for each diagram, named by its path (and its connection, when they come from more than one), and Teams gets an **Open in NerdGram** button for each. Each diagram is listed once, at most 5; Slack counts the rest.
 
 ## Check the signature
 
@@ -177,7 +183,7 @@ def verify(secret: str, raw_body: bytes, header: str) -> bool:
 
 ## The delivery log
 
-**Deliveries** on an endpoint lists its 50 newest deliveries: when each was queued, its events, its status (`pending`, `retrying`, `delivered`, or `failed`), its attempts, and the answer or the error. A retrying delivery shows its next try.
+**Deliveries** on an endpoint lists its 50 newest deliveries: when each was queued, its events, its status (`pending`, `retrying`, `delivered`, or `failed`), its attempts, the answer or the error, and the NerdGram diagrams it linked, each opening in NerdGram in a new tab. A retrying delivery shows its next try. **Send test** says which diagram the test linked: `<endpoint>: Delivered: HTTP 204. It links NerdPoll/HQ.mmd in NerdGram, as events about a device or a link do.`
 
 Delivered and failed deliveries are deleted after **Delivery log (days)** (30 by default, 1 to 365), in **Scanning** on the same page. The same setting covers [HTTP feed](integrations.md#retries-and-the-delivery-log) deliveries. Each delivery keeps the body it sent, with device names and addresses.
 

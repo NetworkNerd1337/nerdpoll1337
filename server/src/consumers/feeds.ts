@@ -25,6 +25,7 @@ import { errorSummary, httpFail } from "../http.js";
 import { logger } from "../logger.js";
 import type { NetworkStore } from "../networks/store.js";
 import type { SecretBox } from "../security/secretBox.js";
+import type { NerdgramLink } from "./store.js";
 import { buildTopology } from "./topology.js";
 
 export type FeedRow = {
@@ -140,6 +141,8 @@ export function checkFeedUrl(raw: string, allowHttp: boolean): { url: string; or
 }
 
 export class FeedStore {
+  /** The diagrams NerdGram holds that draw a network (#138): each device of a delivery lists them. */
+  nerdgramLinks?: (networkId: number) => NerdgramLink[];
   /** How long one request may take. */
   timeoutMs = DEFAULT_TIMEOUT_MS;
   /** Bodies over this many bytes are gzip-compressed. */
@@ -415,7 +418,7 @@ export class FeedStore {
     if (!network) return { problem: "The network was deleted." };
     if (!this.covers(feed, network.id)) return { problem: `The feed no longer sends ${network.name}.` };
     // The network's own "Leave stale devices out of outputs" applies to every feed as well.
-    const topology = buildTopology(this.devices, [network], { omitStale: feed.omit_stale === 1 || network.omit_stale === 1 });
+    const topology = buildTopology(this.devices, [network], { omitStale: feed.omit_stale === 1 || network.omit_stale === 1, nerdgram: this.nerdgramLinks ?? (() => []) });
     return { json: JSON.stringify(topology), devices: topology.devices.length };
   }
 

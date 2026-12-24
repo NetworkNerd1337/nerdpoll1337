@@ -3,6 +3,7 @@ import { publicComponent, withoutStale, type DeviceStore, type NetworkData, type
 import { storedSwitchport } from "../discovery/vlans.js";
 import type { NetworkRow } from "../networks/store.js";
 import { nowIso } from "../db/database.js";
+import type { NerdgramLink } from "./store.js";
 
 /**
  * NerdPoll's own topology document (#72): one or more networks' devices,
@@ -40,6 +41,11 @@ export type TopologyDevice = {
   firstSeenAt: string;
   lastSeenAt: string;
   staleSince: string | null;
+  /**
+   * The diagrams NerdGram holds that draw the device's network (#138), so a reader can link to the drawing: each
+   * with connection, path, and url. Added in schema version 1: a reader that does not know it ignores it.
+   */
+  nerdgram?: NerdgramLink[];
 };
 
 export type TopologyInterface = {
@@ -94,7 +100,8 @@ export type Topology = {
   format: typeof TOPOLOGY_FORMAT;
   schemaVersion: typeof TOPOLOGY_SCHEMA_VERSION;
   generatedAt: string;
-  networks: { id: number; name: string; kind: string }[];
+  /** nerdgram: as on each device (#138), the network's diagrams in NerdGram. */
+  networks: { id: number; name: string; kind: string; nerdgram?: NerdgramLink[] }[];
   devices: TopologyDevice[];
   interfaces: TopologyInterface[];
   links: TopologyLink[];
@@ -108,7 +115,8 @@ export type Topology = {
   leftOutStale: number;
 };
 
-export type TopologyOptions = { omitStale?: boolean; endpoints?: boolean };
+/** nerdgram gives the diagrams NerdGram holds that draw a network (#138); with it, networks and devices list them. */
+export type TopologyOptions = { omitStale?: boolean; endpoints?: boolean; nerdgram?: (networkId: number) => NerdgramLink[] };
 
 /** One network, or several as one document: devices in both of two networks' links end on real devices, hybrid links included. */
 export function buildTopology(devices: DeviceStore, networks: NetworkRow[], options: TopologyOptions = {}): Topology {
@@ -133,11 +141,20 @@ export function buildTopology(devices: DeviceStore, networks: NetworkRow[], opti
   });
 
   const known = devices.knownPeerDevices(data.routingPeers);
+  // Each network's links are read once, however many devices it has.
+  const linksOf = new Map<number, NerdgramLink[]>();
+  const nerdgram = options.nerdgram;
+  const networkLinks = (networkId: number | null): NerdgramLink[] => {
+    if (networkId === null || !nerdgram) return [];
+    let found = linksOf.get(networkId);
+    if (!found) linksOf.set(networkId, (found = nerdgram(networkId)));
+    return found;
+  };
   const topology: Topology = {
     format: TOPOLOGY_FORMAT,
     schemaVersion: TOPOLOGY_SCHEMA_VERSION,
     generatedAt: nowIso(),
-    networks: networks.map((network) => ({ id: network.id, name: network.name, kind: network.kind })),
+    networks: networks.map((network) => ({ id: network.id, name: network.name, kind: network.kind, ...(nerdgram ? { nerdgram: networkLinks(network.id) } : {}) })),
     devices: data.devices.map((row) => ({
       id: row.id,
       networkId: row.network_id,
@@ -159,6 +176,7 @@ export function buildTopology(devices: DeviceStore, networks: NetworkRow[], opti
       firstSeenAt: row.first_seen_at,
       lastSeenAt: row.last_seen_at,
       staleSince: row.stale_since ?? null,
+      ...(nerdgram ? { nerdgram: networkLinks(row.network_id) } : {}),
     })),
     interfaces: data.interfaces.map((item) => {
       const addresses = addressesOf(item);

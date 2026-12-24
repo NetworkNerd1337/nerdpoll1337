@@ -225,7 +225,8 @@ describe("webhook deliveries", () => {
         network: null,
         run: null,
         summary: "1 test event",
-        events: [{ event: "test", text: "Test delivery from NerdPoll1337: this endpoint is set up." }],
+        // No NerdGram connection: no diagram to link (#138).
+        events: [{ event: "test", text: "Test delivery from NerdPoll1337: this endpoint is set up.", nerdgram: [] }],
         more: 0,
       }),
     );
@@ -441,6 +442,8 @@ describe("webhook events", () => {
             event: "host_key.changed",
             text: "edge9.example.com: presented a different SSH host key than the one stored. NerdPoll did not sign in.",
             device: expect.objectContaining({ name: "edge9.example.com", address: "203.0.113.61" }),
+            // No NerdGram connection draws Edge (#138).
+            nerdgram: [],
           },
         ],
       }),

@@ -31,8 +31,8 @@ test.afterEach(() => expect(tara.watched.problems, "problems seen in the browser
 type Topology = {
   format: string;
   schemaVersion: number;
-  networks: { id: number; name: string; kind: string }[];
-  devices: { id: number; name: string }[];
+  networks: { id: number; name: string; kind: string; nerdgram: { connection: string; path: string; url: string | null }[] }[];
+  devices: { id: number; name: string; nerdgram: { connection: string; path: string; url: string | null }[] }[];
   interfaces: { deviceId: number }[];
   links: { a: { deviceId: number }; b: { deviceId: number | null } }[];
   leftOutStale: number;
@@ -49,7 +49,11 @@ test("K17 a viewer token reads HQ devices as one topology document: the Devices 
   const topology = res.body as Topology;
   expect(topology.format).toBe("nerdpoll.topology");
   expect(topology.schemaVersion).toBe(1);
-  expect(topology.networks).toEqual([{ id: hq, name: "HQ devices", kind: "devices" }]);
+  expect(topology.networks).toEqual([{ id: hq, name: "HQ devices", kind: "devices", nerdgram: expect.any(Array) }]);
+  // The diagrams NerdGram holds of HQ devices (#138), as an administrator sees them, without their addresses for a viewer token.
+  const held = ((await client.get(`/networks/${hq}/topology`)).body as Topology).networks[0]!.nerdgram;
+  expect(topology.networks[0]!.nerdgram).toEqual(held.map((link) => ({ ...link, url: null })));
+  for (const device of topology.devices) expect(device.nerdgram).toEqual(topology.networks[0]!.nerdgram);
   expect(topology.leftOutStale).toBe(0);
 
   // The same devices as the Devices list for HQ devices.
