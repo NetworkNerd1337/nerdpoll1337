@@ -47,7 +47,7 @@ describe("crypto exports", () => {
     }
     const audit = await admin.get("/api/audit?search=crypto.export");
     const details = (audit.body.items as { action: string; detail: string; username: string }[]).filter((item) => item.action === "crypto.export");
-    expect(details.map((item) => item.detail).sort()).toEqual(["CBOM, 0 networks", "certificates, 0 rows", "endpoints, 0 rows", "findings, 0 rows"]);
+    expect(details.map((item) => item.detail).sort()).toEqual(["CBOM 1.7, 0 networks", "certificates, 0 rows", "endpoints, 0 rows", "findings, 0 rows"]);
     expect(new Set(details.map((item) => item.username))).toEqual(new Set(["viewer"]));
   });
 });

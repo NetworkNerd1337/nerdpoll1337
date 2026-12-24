@@ -60,8 +60,9 @@ export function FindingsOverview({ counts, onShow }: { counts: FindingCounts; on
   );
 }
 
-/** Post-quantum readiness: how much key exchange is post-quantum, and which key types authenticate the endpoints. */
-export function Readiness({ readiness, onShow }: { readiness: CryptoSummary["readiness"]; onShow: Show }) {
+/** Post-quantum readiness: how much key exchange is post-quantum, and which key types authenticate the endpoints.
+ * `gateways`: IKE endpoints found. Key exchange counts them, so where there are any, the ones without ML-KEM have their button too (#184). */
+export function Readiness({ readiness, gateways, onShow }: { readiness: CryptoSummary["readiness"]; gateways: number; onShow: Show }) {
   const { keyExchange } = readiness;
   const share = keyExchange.endpoints ? Math.round((keyExchange.postQuantum / keyExchange.endpoints) * 100) : 0;
   return (
@@ -89,6 +90,11 @@ export function Readiness({ readiness, onShow }: { readiness: CryptoSummary["rea
             <button type="button" className="btn btn-small" onClick={() => onShow("ssh", { postQuantum: "false" })}>
               SSH without it
             </button>
+            {gateways > 0 ? (
+              <button type="button" className="btn btn-small" onClick={() => onShow("ike", { ikePostQuantum: "false" })}>
+                VPN without it
+              </button>
+            ) : null}
           </div>
         </section>
         <KeyTypes

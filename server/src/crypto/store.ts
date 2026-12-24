@@ -1,3 +1,4 @@
+import { createHash, X509Certificate } from "node:crypto";
 import type { IkeFound } from "./ike.js";
 import { CRYPTO_LOG, ScanLog } from "../scans/logLines.js";
 import type { Database } from "../db/database.js";
@@ -1105,6 +1106,41 @@ export class CryptoStore {
       lastSeenAt: item.last_seen_at,
     }));
     return { certificate: this.certificateToPublic(row, endpoints.length), endpoints };
+  }
+
+  /**
+   * The SHA-256 of a certificate's public key (its SubjectPublicKeyInfo), by certificate: the same for every
+   * certificate that holds the same key (#183). Undefined where Node cannot read the key. Kept once worked out,
+   * by the certificate's fingerprint, which names its bytes for good.
+   */
+  publicKeyIds(): (certificateId: number) => string | undefined {
+    const read = (id: number): string | undefined => {
+      const row = this.db.get<{ der: string; fingerprint: string }>("SELECT der, fingerprint FROM crypto_certificates WHERE id = ?", [id]);
+      if (!row) return undefined;
+      let found = this.#publicKeyIds.get(row.fingerprint);
+      if (found === undefined) {
+        try {
+          found = createHash("sha256").update(new X509Certificate(Buffer.from(row.der, "base64")).publicKey.export({ type: "spki", format: "der" })).digest("hex");
+        } catch {
+          found = "";
+        }
+        this.#publicKeyIds.set(row.fingerprint, found);
+      }
+      return found || undefined;
+    };
+    const cache = new Map<number, string | undefined>();
+    return (id) => {
+      if (!cache.has(id)) cache.set(id, read(id));
+      return cache.get(id);
+    };
+  }
+
+  readonly #publicKeyIds = new Map<string, string>();
+
+  /** When each network's last crypto scan that ran to its end finished. */
+  lastCompletedScans(): Map<number, string> {
+    const rows = this.db.all<{ network_id: number; at: string }>("SELECT network_id, MAX(finished_at) AS at FROM crypto_scans WHERE status = 'completed' GROUP BY network_id");
+    return new Map(rows.map((row) => [row.network_id, row.at]));
   }
 
   /** The certificate's DER as PEM, for download. */

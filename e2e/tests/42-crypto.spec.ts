@@ -795,10 +795,12 @@ test("K40 the overview's post-quantum readiness counts key exchange and the key 
   await expect(page.getByRole("group", { name: "TLS" }).getByRole("button", { name: /^Expire within 30 days: 1\./ })).toBeVisible();
 });
 
-test("K41 Download CBOM saves a CycloneDX 1.6 CBOM of the network chosen, and Download CSV saves every row a list's filters match", async ({ page }) => {
+test("K41 Download CBOM saves a CycloneDX 1.7 CBOM of the network chosen, or 1.6, and Download CSV saves every row a list's filters match", async ({ page }) => {
   await page.goto(`/crypto?networkId=${networkId}`);
   const overview = page.getByRole("region", { name: "Overview" });
-  const cbomLink = overview.getByRole("link", { name: "Download CBOM" });
+  const menu = overview.getByRole("button", { name: "Download CBOM" });
+  await menu.click();
+  const cbomLink = overview.getByRole("link", { name: /^CycloneDX 1\.7/ });
   await expect(cbomLink).toHaveAttribute("href", `/api/crypto/cbom?networkIds=${networkId}`);
   const [cbom] = await Promise.all([page.waitForEvent("download"), cbomLink.click()]);
   expect(cbom.suggestedFilename()).toBe("nerdpoll-cbom-HQ_devices.cdx.json");
@@ -807,19 +809,35 @@ test("K41 Download CBOM saves a CycloneDX 1.6 CBOM of the network chosen, and Do
     specVersion: string;
     serialNumber: string;
     metadata: { properties: { name: string; value: string }[] };
-    components: { name: string; type: string; cryptoProperties: { assetType: string; algorithmProperties?: Record<string, unknown> } }[];
+    components: { name: string; type: string; "bom-ref": string; manufacturer?: { name: string }; evidence?: { occurrences: { location: string }[] }; cryptoProperties: { assetType: string; algorithmProperties?: Record<string, unknown> } }[];
+    dependencies: { ref: string; dependsOn: string[] }[];
+    vulnerabilities: { id: string; affects: { ref: string }[] }[];
   };
   expect(bom.bomFormat).toBe("CycloneDX");
-  expect(bom.specVersion).toBe("1.6");
+  expect(bom.specVersion).toBe("1.7");
   expect(bom.serialNumber).toMatch(/^urn:uuid:[0-9a-f-]{36}$/);
   expect(bom.metadata.properties).toContainEqual({ name: "nerdpoll:networks", value: "HQ devices" });
   const names = bom.components.map((component) => component.name);
   for (const name of ["TLS 1.3 at 192.0.2.1:443", "SSL 3.0 at 192.0.2.250:992", "TLS 1.2 at 192.0.2.22:25", "SSH 2.0 at 192.0.2.11:22", "access1.example.com", "RSA-1024 public key of access1.example.com", "RC4-128"]) expect(names, name).toContain(name);
-  expect(bom.components.every((component) => component.type === "cryptographic-asset")).toBe(true);
+  // Each version's own key exchange, where each asset is used, the devices, and what the findings affect.
+  const component = (name: string) => bom.components.find((item) => item.name === name)!;
+  const uses = (name: string) => bom.dependencies.find((item) => item.ref === component(name)["bom-ref"])!.dependsOn;
+  expect(uses("TLS 1.3 at 192.0.2.1:443")).toContain(component("X25519MLKEM768")["bom-ref"]);
+  expect(uses("TLS 1.2 at 192.0.2.1:443")).toContain(component("X25519")["bom-ref"]);
+  expect(uses("TLS 1.2 at 192.0.2.1:443")).not.toContain(component("X25519MLKEM768")["bom-ref"]);
+  expect(component("RSA-1024").evidence!.occurrences.map((item) => item.location)).toContain("192.0.2.21:8443");
+  expect(bom.components.find((item) => item.type === "device" && item.name === "core1.example.com")!.manufacturer).toEqual({ name: "Cisco" });
+  expect(bom.vulnerabilities.find((item) => item.id === "tls-ssl3")!.affects).toEqual([{ ref: component("SSL 3.0 at 192.0.2.250:992")["bom-ref"] }]);
+  await menu.click();
+  const [older] = await Promise.all([page.waitForEvent("download"), overview.getByRole("link", { name: /^CycloneDX 1\.6/ }).click()]);
+  const bom16 = JSON.parse(readFileSync(await older.path(), "utf8")) as typeof bom;
+  expect(bom16.specVersion).toBe("1.6");
+  expect(bom16.components.map((item) => item.name)).toEqual(names);
   expect(bom.components.find((component) => component.name === "X25519MLKEM768")!.cryptoProperties.algorithmProperties).toMatchObject({ primitive: "kem", nistQuantumSecurityLevel: 3 });
   expect(bom.components.find((component) => component.name === "X25519")!.cryptoProperties.algorithmProperties).toMatchObject({ primitive: "key-agree", nistQuantumSecurityLevel: 0 });
   // The link follows the picker: all networks.
   await overview.getByRole("combobox", { name: "Network" }).selectOption("");
+  await menu.click();
   await expect(cbomLink).toHaveAttribute("href", "/api/crypto/cbom");
 
   const csv = async (label: string) => {

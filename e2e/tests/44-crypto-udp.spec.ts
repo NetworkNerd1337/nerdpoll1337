@@ -174,6 +174,24 @@ test("K48 the findings name IKEv1, DES, 3DES, MD5, SHA-1, and weak groups on VPN
   await expect(page).toHaveURL(/tab=ike/);
   await expect(page.getByLabel("IKE version", { exact: true })).toHaveValue("IKEv1");
   await expect(page.locator("main tbody tr")).toHaveCount(2);
+
+  // Key exchange counts the gateways, so the ones without ML-KEM can be opened from there.
+  await page.getByRole("group", { name: "Post-quantum readiness" }).getByRole("button", { name: "VPN without it" }).click();
+  await expect(page.getByLabel("IKE key exchange", { exact: true })).toHaveValue("false");
+  await expect(page.locator("main tbody tr")).toHaveCount(2);
+
+  // A crypto scan's dialog says what it loads.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/api\/crypto\/scans\/\d+$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Open its log" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Loading the crypto scan…");
+  release();
+  await expect(dialog.locator(".crypto-scan-facts")).toBeVisible();
 });
 
 test("K50 with All networks, each row of Endpoints, SSH, and VPN (IKE) names its network, so an address two networks scan is told apart", async ({ page }) => {

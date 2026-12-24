@@ -57,7 +57,7 @@ NerdGram is the first app NerdPoll feeds, and [its own page](nerdgram.md) covers
 | Prometheus and snmp_exporter to poll every device NerdPoll found | Prometheus HTTP service discovery | [Prometheus](#prometheus) |
 | NetBox kept up to date with devices, interfaces, addresses, VLANs, and cables | A NetBox output | [NetBox](#netbox) |
 | Ansible to run playbooks against every device NerdPoll found | The Ansible dynamic inventory | [Ansible](#ansible) |
-| The TLS and SSH your network offers, as a CycloneDX 1.6 CBOM, or as CSV for a spreadsheet | **Download CBOM** and **Download CSV** on Crypto inventory, or `GET /api/crypto/cbom` | [Crypto inventory](crypto.md#cbom-and-csv-exports) |
+| The TLS and SSH your network offers, as a CycloneDX 1.7 or 1.6 CBOM, or as CSV for a spreadsheet | **Download CBOM** and **Download CSV** on Crypto inventory, or `GET /api/crypto/cbom` | [Crypto inventory](crypto.md#cbom-and-csv-exports) |
 | An assistant such as Claude to answer questions from the inventory: where an address is, what changed, which crypto is weak | The MCP server | [Ask an assistant over MCP](#ask-an-assistant-over-mcp) |
 | To see a network drawn, without NerdGram | The Map, and its **Download SVG** | [The map](#the-map) |
 | To watch NerdPoll itself | Prometheus metrics | [Monitoring](monitoring.md) |

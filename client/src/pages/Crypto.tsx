@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { FindingsOverview, FindingsPanel, Readiness } from "../components/CryptoFindings";
 import { LogView } from "../components/LogView";
 import { CertificateCell, CertificateDetail, CsvLink, EndpointDetail, HostKeysCell, IkeCell, IkeVersionChips, NegotiatedCell, SshCell, StartTlsPill, UdpPill, VersionChips, withoutPaging } from "../components/CryptoBits";
-import { Banner, ConfirmButton, Empty, Modal, PageHead, Pager, ResumedTag, StatusPill, When } from "../components/ui";
+import { Banner, ConfirmButton, Empty, ExportMenu, Modal, PageHead, Pager, ResumedTag, StatusPill, When } from "../components/ui";
 import { errorText, get, post, query } from "../lib/api";
 import { expiryText, expiryTone, keyText, keyTone, pillClass, place, sanText, signatureText, signatureTone, tierTitle, v1Text, v1Tone, ALL_VERSIONS, DTLS_VERSIONS, versionLabel } from "../lib/crypto";
 import { dateTime, timeLeft } from "../lib/format";
@@ -171,14 +171,13 @@ export function CryptoPage() {
                 </option>
               ))}
             </select>
-            <a
-              className="btn btn-small"
-              href={`/api/crypto/cbom${query({ networkIds: networkId })}`}
-              download
-              title="A CycloneDX 1.6 cryptographic bill of materials of what crypto scans found, for the network chosen here"
-            >
-              Download CBOM
-            </a>
+            <ExportMenu
+              label="Download CBOM"
+              choices={[
+                { label: "CycloneDX 1.7", format: "JSON", detail: "The current version, for the network chosen here", href: `/api/crypto/cbom${query({ networkIds: networkId })}` },
+                { label: "CycloneDX 1.6", format: "JSON", detail: "The same, for tools that do not read 1.7 yet", href: `/api/crypto/cbom${query({ networkIds: networkId, specVersion: "1.6" })}` },
+              ]}
+            />
           </div>
         </div>
         {!s ? (
@@ -276,7 +275,7 @@ export function CryptoPage() {
               </div>
             </>
           ) : null}
-          <Readiness readiness={s.readiness} onShow={show} />
+          <Readiness readiness={s.readiness} gateways={s.ikeEndpoints} onShow={show} />
           </>
         )}
       </section>
@@ -1351,7 +1350,7 @@ function ScanLog({ scanId, onClose }: { scanId: number; onClose: () => void }) {
           />
         </div>
       ) : error ? null : (
-        <Empty>Loading the overview…</Empty>
+        <Empty>Loading the crypto scan…</Empty>
       )}
     </Modal>
   );
