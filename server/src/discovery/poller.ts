@@ -1,5 +1,5 @@
 /**
- * The part of discovery that touches the network (#163): it reads one address
+ * The part of NerdPoll that touches the network (#163): it reads one address
  * for a job and answers with what it found, and knows nothing of the
  * inventory, the scan, or the other nodes. The master makes the jobs and
  * stores the answers; a job runs on the master itself or on a slave of its
@@ -8,6 +8,8 @@
  * A job holds the credentials it needs, and nothing more. They are in memory
  * only while it runs, and never in an answer or a log.
  */
+import type { CryptoProbe } from "../crypto/probe.js";
+import { CryptoReader, type CryptoAnswer, type CryptoJob } from "../crypto/reader.js";
 import type { ResolvedCredential } from "../credentials/store.js";
 import { errorSummary } from "../http.js";
 import { identify, type Identity } from "../mibs/vendors.js";
@@ -98,8 +100,8 @@ export type TestJob = { kind: "test"; credential: DeviceCredential; host: string
 export type CredentialTestResult = { ok: boolean; message: string; details?: Record<string, string> };
 
 /** Every job a node runs, and its answer. All of them only read. */
-export type JobAnswers = { poll: PollAnswer; config: ConfigAnswer; resolve: ResolveAnswer; test: CredentialTestResult };
-export type Job = PollJob | ConfigJob | ResolveJob | TestJob;
+export type JobAnswers = { poll: PollAnswer; config: ConfigAnswer; resolve: ResolveAnswer; test: CredentialTestResult; crypto: CryptoAnswer };
+export type Job = PollJob | ConfigJob | ResolveJob | TestJob | CryptoJob;
 export type AnswerTo<J extends Job> = JobAnswers[J["kind"]];
 
 /** Set to stop a job early: its scan was cancelled, or NerdPoll is stopping. */
@@ -112,12 +114,18 @@ export type PollerDeps = {
   tcpProbe: TcpProbe;
   /** Opens a gNMI client to a device (#155): Capabilities and Get only. */
   gnmiFactory: GnmiClientFactory;
+  /** What a crypto scan opens (#88). Discovery never uses it. */
+  cryptoProbe: CryptoProbe;
 };
 
 type Run = { log: (line: string) => void; stop: Stop; hostKeyChanged: boolean };
 
 export class HostPoller {
-  constructor(private readonly deps: PollerDeps) {}
+  readonly #crypto: CryptoReader;
+
+  constructor(private readonly deps: PollerDeps) {
+    this.#crypto = new CryptoReader(deps.cryptoProbe);
+  }
 
   run<J extends Job>(job: J, stop: Stop): Promise<AnswerTo<J>>;
   run(job: Job, stop: Stop): Promise<JobAnswers[keyof JobAnswers]> {
@@ -133,6 +141,8 @@ export class HostPoller {
         );
       case "test":
         return this.#test(job);
+      case "crypto":
+        return this.#crypto.run(job, stop);
     }
   }
 

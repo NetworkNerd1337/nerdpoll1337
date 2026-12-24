@@ -12,8 +12,9 @@ export class ConnectionPacer {
   #count = 0;
 
   constructor(
-    private readonly perSecond: number,
-    private readonly cancelled: () => boolean,
+    /** The rate from the next slot on. */
+    public perSecond: number,
+    private readonly cancelled: () => boolean = () => false,
     private readonly sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     private readonly now: () => number = () => Date.now(),
   ) {}
@@ -23,17 +24,17 @@ export class ConnectionPacer {
     return this.#count;
   }
 
-  async take(): Promise<boolean> {
-    if (this.cancelled()) return false;
+  async take(cancelled = this.cancelled): Promise<boolean> {
+    if (cancelled()) return false;
     const gap = 1000 / this.perSecond;
     const now = this.now();
     const slot = Math.max(now, this.#next);
     this.#next = slot + gap;
     for (let left = slot - now; left > 0; left = slot - this.now()) {
       await this.sleep(Math.min(left, WAKE_MS));
-      if (this.cancelled()) return false;
+      if (cancelled()) return false;
     }
-    if (this.cancelled()) return false;
+    if (cancelled()) return false;
     this.#count += 1;
     return true;
   }

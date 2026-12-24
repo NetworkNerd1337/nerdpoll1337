@@ -5,7 +5,7 @@ import { NetworkImport } from "../components/NetworkImport";
 import { NerdGramCell } from "../components/NerdGramLinks";
 import { Banner, ExportLink, ConfirmButton, ConfirmDialog, Empty, Field, Modal, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
 import { del, errorText, get, post, put, query } from "../lib/api";
-import { NODE_STATE, pollersText } from "../lib/cluster";
+import { NODE_STATE, cryptoFrom, pollersText } from "../lib/cluster";
 import { scanEstimate, tierTitle } from "../lib/crypto";
 import { every, KIND_LABEL } from "../lib/format";
 import { useSession } from "../lib/session";
@@ -334,8 +334,8 @@ function NodePicker({ nodes, selected, onChange }: { nodes: ClusterNode[]; selec
     <fieldset>
       <legend>Polled by</legend>
       <p className="muted small">
-        The nodes that read this network&apos;s devices. Several share the addresses, so choose only nodes that can reach all of them; give a site that only one node
-        reaches a network of its own.
+        The nodes that read this network&apos;s devices, and run its crypto scans. Several share the addresses, so choose only nodes that can reach all of them; give a
+        site that only one node reaches a network of its own.
       </p>
       <div className="node-picker">
         <label className="check">
@@ -1113,7 +1113,7 @@ function CryptoScanDialog({ network, perSecond, onClose }: { network: Network; p
         </div>
         <Banner kind="info">
           Only TCP connects, TLS handshakes (after STARTTLS where a service needs it, with no login or message), and SSH openings that name NerdPoll and end before login are sent
-          {network.cryptoUdp ? ", and over UDP the first message of IKE (never IKE_AUTH) and DTLS ClientHellos," : ","} from this NerdPoll host, at a fixed rate.
+          {network.cryptoUdp ? ", and over UDP the first message of IKE (never IKE_AUTH) and DTLS ClientHellos," : ","} {cryptoFrom(p?.nodes ?? [])}.
           Nothing is spoofed, hidden, or randomized, so your security tools see the scan plainly.
         </Banner>
         <div className="form-actions">

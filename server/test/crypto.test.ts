@@ -422,6 +422,7 @@ describe("crypto scans", () => {
       datagrams: 0,
       perSecond: 500,
       seconds: 1,
+      nodes: [],
       error: "",
     });
     // Every target address: 30 in the /27, 192.0.2.250, and fw1, which is also a device.

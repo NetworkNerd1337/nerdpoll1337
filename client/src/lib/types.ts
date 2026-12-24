@@ -1221,6 +1221,8 @@ export type CryptoPlan = {
   datagrams: number;
   perSecond: number;
   seconds: number;
+  /** In a cluster, the names of the nodes that read the network (#164); empty for a NerdPoll on its own. */
+  nodes: string[];
   error: string;
 };
 

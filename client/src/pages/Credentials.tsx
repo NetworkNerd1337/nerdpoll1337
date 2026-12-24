@@ -4,7 +4,7 @@ import { del, errorText, get, post, put } from "../lib/api";
 import { KIND_LABEL } from "../lib/format";
 import { useSession } from "../lib/session";
 import { usePaged } from "../lib/paging";
-import type { Credential, CredentialKind, SecretField, SnmpLevel } from "../lib/types";
+import type { ClusterStatus, Credential, CredentialKind, SecretField, SnmpLevel } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 const AUTH = ["sha", "sha256", "sha384", "sha512", "sha224", "md5"];
@@ -504,6 +504,10 @@ function TestCredential({ credential, onClose }: { credential: Credential; onClo
   const cloud = credential.kind === "aws" || credential.kind === "azure" || credential.kind === "gcp";
   const [host, setHost] = useState("");
   const [port, setPort] = useState("9339");
+  // On the master of a cluster, a test can run from any node: a branch's devices may answer only its own.
+  const cluster = useLoad(() => get<ClusterStatus>("/cluster"), []);
+  const nodes = !cloud && cluster.data?.role === "master" && cluster.data.nodes.length > 1 ? cluster.data.nodes : [];
+  const [node, setNode] = useState("master");
   const [result, setResult] = useState<{ ok: boolean; message: string; details?: Record<string, string> } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -513,7 +517,7 @@ function TestCredential({ credential, onClose }: { credential: Credential; onClo
     setError("");
     setResult(null);
     try {
-      const body = cloud ? {} : credential.kind === "gnmi" ? { host, port: Number(port) } : { host };
+      const body = cloud ? {} : { host, ...(credential.kind === "gnmi" ? { port: Number(port) } : {}), ...(nodes.length > 0 ? { node } : {}) };
       setResult(await post(`/credentials/${credential.id}/test`, body));
     } catch (failure) {
       setError(errorText(failure));
@@ -548,13 +552,25 @@ function TestCredential({ credential, onClose }: { credential: Credential; onClo
       ) : null}
       <form onSubmit={submit}>
         {cloud ? null : (
-          <div className={credential.kind === "gnmi" ? "form-grid" : undefined}>
+          <div className={credential.kind === "gnmi" || nodes.length > 0 ? "form-grid" : undefined}>
             <Field label="Device address or host name">
               <input value={host} onChange={(event) => setHost(event.target.value)} required maxLength={253} placeholder="10.20.0.1" />
             </Field>
             {credential.kind === "gnmi" ? (
               <Field label="gNMI port" hint="9339 is the IANA port. 57400 and 6030 are common too.">
                 <input type="number" value={port} onChange={(event) => setPort(event.target.value)} required min={1} max={65535} />
+              </Field>
+            ) : null}
+            {nodes.length > 0 ? (
+              <Field label="From" hint="The node that contacts the device.">
+                <select value={node} onChange={(event) => setNode(event.target.value)}>
+                  {nodes.map((each) => (
+                    <option key={each.id} value={each.self ? "master" : each.id} disabled={each.state !== "online"}>
+                      {each.name}
+                      {each.self ? " (the master)" : each.state === "online" ? "" : each.state === "version" ? " (other version)" : " (offline)"}
+                    </option>
+                  ))}
+                </select>
               </Field>
             ) : null}
           </div>

@@ -3,6 +3,7 @@ import { Router } from "express";
 import ssh2 from "ssh2";
 import { z } from "zod";
 import { requireAdmin } from "../auth/middleware.js";
+import { NodeLostError } from "../cluster/work.js";
 import type { AppContext } from "../context.js";
 import { httpFail, parseWith, route } from "../http.js";
 import { parseGcpKey } from "../cloud/gcp/key.js";
@@ -176,7 +177,9 @@ const Gnmi = Base.extend({
 const CredentialBody = z.discriminatedUnion("kind", [SnmpV2c, SnmpV3, Ssh, Aws, Azure, Gcp, Gnmi]);
 const IdParam = z.coerce.number().int().positive();
 /** host is the device to try; a cloud credential needs none. */
-const TestBody = z.object({ host: z.string().trim().min(1).max(253).optional(), port: z.number().int().min(1).max(65535).optional() }).strict();
+/** How long a test on another node may take: longer than any one protocol's own limit. */
+const TEST_LIMIT_MS = 60_000;
+const TestBody = z.object({ host: z.string().trim().min(1).max(253).optional(), port: z.number().int().min(1).max(65535).optional(), node: z.string().trim().min(1).max(60).optional() }).strict();
 
 function toInput(body: z.infer<typeof CredentialBody>): CredentialInput {
   const base = { name: body.name, kind: body.kind, description: body.description };
@@ -324,9 +327,26 @@ export function credentialRoutes(ctx: AppContext): Router {
         return;
       }
       if (!body.host) httpFail("invalid", "host: Enter the device address or host name to test against.");
-      ctx.audit.record(req, "credential.test", credential.name, `host ${body.host}`);
-      const result = await ctx.discovery.testCredential(credential, body.host, body.port);
-      res.json(result);
+      const node = body.node === undefined ? undefined : (ctx.cluster.nodeForJob(body.node) ?? null);
+      if (node === null) httpFail("invalid", "node: That node is not online, or is not in this cluster. Choose another.");
+      ctx.audit.record(req, "credential.test", credential.name, `host ${body.host}${node ? `, from ${node.name}` : ""}`);
+      if (!node) {
+        res.json(await ctx.discovery.testCredential(credential, body.host, body.port));
+        return;
+      }
+      const stop = { stopped: false };
+      const giveUp = setTimeout(() => {
+        stop.stopped = true;
+        ctx.cluster.scanStopped();
+      }, TEST_LIMIT_MS);
+      try {
+        res.json(await ctx.discovery.testCredential(credential, body.host, body.port, node, stop));
+      } catch (error) {
+        if (!(error instanceof NodeLostError)) throw error;
+        res.json({ ok: false, message: stop.stopped ? `${node.name} did not answer within a minute.` : error.message });
+      } finally {
+        clearTimeout(giveUp);
+      }
     }),
   );
 

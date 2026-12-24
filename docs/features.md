@@ -276,7 +276,7 @@ Once an administrator allows crypto scans of a network, its form's **Crypto inve
 
 ### Import networks
 
-On the master of a [cluster](distributed.md), the form also has **Polled by**: the nodes that read the network's devices, one, several that share the addresses, or every node. **Networks** shows them, and says **No node polls it** when the only one was removed. See [Choose which nodes poll a network](distributed.md#choose-which-nodes-poll-a-network).
+On the master of a [cluster](distributed.md), the form also has **Polled by**: the nodes that read the network's devices and run its crypto scans, one, several that share the addresses, or every node. **Networks** shows them, and says **No node polls it** when the only one was removed. See [Choose which nodes poll a network](distributed.md#choose-which-nodes-poll-a-network).
 
 **Import** on **Networks** reads networks of devices from a **CSV file** or from **NetBox**. Either way, **Preview** comes first: it lists each row with what Import would do, and creates nothing. Each row is one of these:
 
@@ -367,7 +367,7 @@ Administrators can always start and cancel scans. Viewers can when **Settings & 
 - **Add SNMP v2c**, **Add SNMP v3**, **Add SSH**, **Add gNMI**, **Add AWS**, **Add Azure**, and **Add GCP** open the form for that kind. A credential's kind cannot change later.
 - **Export CSV** (administrators) downloads every credential's name, kind, and where it is used, with whether a secret is set, never the secret (see [Exports](#exports)).
 - Each row shows the kind, what is stored (for example `Community stored`), and which networks use it.
-- **Test** tries the credential against one device you name, now; for a gNMI credential, on the port you give, by asking for its capabilities. For an AWS credential it signs in to AWS and shows the account and identity; for an Azure credential it signs in to Azure and lists the subscriptions it can read; for a GCP credential it signs in as the service account and counts the VPC networks in its key's project. **Edit** changes it. **Delete** removes it, once no network uses it.
+- **Test** tries the credential against one device you name, now, on the master of a [cluster](distributed.md) from the node you choose; for a gNMI credential, on the port you give, by asking for its capabilities. For an AWS credential it signs in to AWS and shows the account and identity; for an Azure credential it signs in to Azure and lists the subscriptions it can read; for a GCP credential it signs in as the service account and counts the VPC networks in its key's project. **Edit** changes it. **Delete** removes it, once no network uses it.
 
 ![Editing an SNMPv3 credential. The passphrase fields say Stored. Leave empty to keep it.](images/credential-snmpv3.png)
 

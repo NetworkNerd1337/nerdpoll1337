@@ -36,8 +36,15 @@ export function removeQuestion(node: ClusterNode): string {
   return `${first} Only ${node.name} polls ${names}: ${alone.length === 1 ? "that network is" : "those networks are"} not scanned until you choose another node on ${alone.length === 1 ? "its" : "their"} form.`;
 }
 
-/** "Reading 12 addresses", or "Idle". */
-export const jobsText = (jobs: number): string => (jobs === 0 ? "Idle" : `Reading ${jobs.toLocaleString("en-US")} address${jobs === 1 ? "" : "es"}`);
+/** "12 reads under way", or "Idle". A read is one address of a discovery scan, or one port of a crypto scan. */
+export const jobsText = (jobs: number): string => (jobs === 0 ? "Idle" : `${jobs.toLocaleString("en-US")} read${jobs === 1 ? "" : "s"} under way`);
+
+/** Where a crypto scan comes from, in words: security tools see these machines. */
+export function cryptoFrom(nodes: string[]): string {
+  if (nodes.length === 0) return "from this NerdPoll host, at a fixed rate";
+  if (nodes.length === 1) return `from ${nodes[0]}, at a fixed rate`;
+  return `from ${nodes.slice(0, -1).join(", ")} and ${nodes.at(-1)}, which share one fixed rate`;
+}
 
 /** How far a node's clock is off, in words. */
 export function skewText(seconds: number): string {

@@ -149,7 +149,7 @@ describe("network crypto settings", () => {
   it("estimates a scan before it is saved or started: connections, and time at the current rate", async () => {
     const { admin, networkId, body, save } = await appNetwork();
     const plan = async (query: string) => (await admin.get(`/api/networks/${networkId}/crypto-plan?scope=all${query}`)).body as Record<string, unknown>;
-    expect(await plan("")).toEqual({ scope: "all", portTier: "default", addresses: 1, devices: 0, ports: 61, connections: 61, udpPorts: 0, datagrams: 0, perSecond: 500, seconds: 1, error: "" });
+    expect(await plan("")).toEqual({ scope: "all", portTier: "default", addresses: 1, devices: 0, ports: 61, connections: 61, udpPorts: 0, datagrams: 0, perSecond: 500, seconds: 1, nodes: [], error: "" });
     expect(await plan("&portTier=extended")).toMatchObject({ portTier: "extended", ports: 61 + EXTENDED_PORTS.length, connections: 61 + EXTENDED_PORTS.length });
     expect(await plan(`&portTier=custom&customPorts=${encodeURIComponent("8000-8100, 9999")}`)).toMatchObject({ portTier: "custom", ports: 162, connections: 162 });
     expect(await plan("&portTier=custom&customPorts=0")).toMatchObject({ ports: 0, connections: 0, error: "0: a port is from 1 to 65535." });
@@ -159,7 +159,7 @@ describe("network crypto settings", () => {
     expect((await admin.put("/api/settings").send({ cryptoConnectionsPerSecond: 100 })).status).toBe(200);
     expect((await save({ targets: "192.0.2.0/24", cryptoPortTier: "all" })).status).toBe(200);
     const wide = await plan("");
-    expect(wide).toEqual({ scope: "all", portTier: "all", addresses: 254, devices: 0, ports: 65535, connections: 254 * 65535, udpPorts: 0, datagrams: 0, perSecond: 100, seconds: Math.ceil((254 * 65535) / 100), error: "" });
+    expect(wide).toEqual({ scope: "all", portTier: "all", addresses: 254, devices: 0, ports: 65535, connections: 254 * 65535, udpPorts: 0, datagrams: 0, perSecond: 100, seconds: Math.ceil((254 * 65535) / 100), nodes: [], error: "" });
     expect((wide.seconds as number) / 3600).toBeCloseTo(46.24, 1);
     // The saved tier is what a scan uses; the query only counts another choice.
     expect(await plan("&portTier=default")).toMatchObject({ ports: 61, connections: 254 * 61 });
