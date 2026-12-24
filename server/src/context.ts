@@ -246,6 +246,7 @@ export function createContext(
     onPassive: async () => {
       await Promise.all([discovery.halt(), cryptoScans.halt()]);
     },
+    onEvent: (event) => void webhooks.notify({ network: null, run: null, events: [event] }),
     // The MIBs are read into memory; everything else is read from the database each time.
     onCopied: (tables) => {
       if (!tables || tables.has("mibs")) mibs.reload();

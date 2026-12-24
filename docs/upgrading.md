@@ -9,6 +9,7 @@ How to move an install to a newer NerdPoll, and back again if you need to.
 - [Before you upgrade](#before-you-upgrade)
 - [Upgrade a Docker install](#upgrade-a-docker-install)
 - [Upgrade a Node.js install](#upgrade-a-nodejs-install)
+- [Upgrade a cluster](#upgrade-a-cluster)
 - [After the upgrade](#after-the-upgrade)
 - [What happens to your data](#what-happens-to-your-data)
 - [Roll back](#roll-back)
@@ -95,6 +96,20 @@ sudo systemctl start nerdpoll
 If you run NerdPoll from a checkout in a terminal, do the same without `sudo` and without systemd: stop it, pull, run both `npm ci` commands and `npm run build`, then `npm start`.
 
 Always use `npm ci`, not `npm install`. `npm ci` installs exactly what the lockfiles name, which is what was tested.
+
+## Upgrade a cluster
+
+The nodes of a [cluster](distributed.md) work together only when they all run the same version. Upgrade them in this order, each as above:
+
+1. **The HA master**, if there is one. Until the master runs the new version too, it copies nothing and does not take over by itself. **High availability** on the master says so.
+2. **The master**, right after. The slaves keep trying until it is back, and the HA master takes a whole new copy.
+3. **The slaves**, in any order. Until it is upgraded, a slave shows **Other version** and is given no work. A network that only it polls waits: its scans fail and say so, and its devices keep the state they had.
+
+Back up the master before you start. If the master does not come back after its upgrade, **Take over** on the HA master makes it the master, with the copy it had when you upgraded it.
+
+Do not upgrade the master first: with it stopped for more than 30 seconds, the HA master takes over with the old version, and the upgraded one cannot copy from it.
+
+A cluster without an HA master: the master first, then the slaves.
 
 ## After the upgrade
 

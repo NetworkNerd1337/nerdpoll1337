@@ -15,7 +15,7 @@
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { rotateIdentity } from "../cluster/identity.js";
+import { nodeRole, rotateIdentity } from "../cluster/identity.js";
 import { Database } from "../db/database.js";
 import { errorSummary } from "../http.js";
 import { keyMatches, prepareKeys, rotateSecrets, RotationError, serverSeenSeconds } from "../security/keys.js";
@@ -52,6 +52,10 @@ export function rotateKey(options: RotateKeyOptions): number {
   let node: ReturnType<typeof rotateIdentity> = null;
   try {
     if (!existsSync(dbFile)) throw new RotationError("There is no NerdPoll database in the data folder. Check NERDPOLL_DATA_DIR.");
+    const role = nodeRole(dataDir);
+    if (role === "standby" && !envMode) {
+      throw new RotationError("This node is the HA master of a cluster, and its database is a copy under the master's key, so nothing was changed. Run rotate-key on the master: this node takes the new key over by itself.");
+    }
     if (!envMode && !existsSync(keyFile)) {
       throw new RotationError("NERDPOLL_SECRET_KEY is not set and the data folder has no secret.key, so there is no current key to rotate. Set NERDPOLL_SECRET_KEY to the key NerdPoll runs with.");
     }
@@ -106,6 +110,7 @@ export function rotateKey(options: RotateKeyOptions): number {
     node = rotateIdentity(dataDir, oldBox, newBox);
     const count = rotateSecrets(db, oldBox, newBox);
     committed = true;
+    const hasHaMaster = role === "master" && db.get("SELECT 1 FROM cluster_nodes WHERE role = 'master' AND id <> (SELECT active_node_id FROM cluster)") !== undefined;
     node?.finish();
     db.close();
     db = undefined;
@@ -119,6 +124,13 @@ export function rotateKey(options: RotateKeyOptions): number {
         ? "Now put the new key in NERDPOLL_SECRET_KEY, remove NERDPOLL_NEW_SECRET_KEY, and start NerdPoll. The old key no longer opens this database."
         : "secret.key now holds the new key. Start NerdPoll. The old key no longer opens this database.",
     );
+    if (hasHaMaster) {
+      say(
+        envMode
+          ? "This cluster has an HA master. Run rotate-key there too, with the same new key, and put it in its NERDPOLL_SECRET_KEY."
+          : "This cluster has an HA master. It takes the new key over by itself once both run.",
+      );
+    }
     say("Backups made before now still need the old key. Make a new backup now.");
     return 0;
   } catch (error) {

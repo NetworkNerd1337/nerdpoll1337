@@ -26,6 +26,21 @@ export const SCAN_DURATION_BUCKETS = [1, 5, 15, 30, 60, 120, 300, 600, 1800, 360
 
 /** Findings by severity (#91), worked out by the caller for one network. */
 export type CryptoMetricsSource = { findings: (networkId: number) => Record<"critical" | "high" | "medium" | "low", number> };
+
+/** This node in its cluster (#166). `nodes` is what the master knows of each node; the others know only themselves. */
+export type ClusterMetrics = {
+  name: string;
+  node: string;
+  role: "master" | "standby" | "slave";
+  nodes: { name: string; role: "master" | "standby" | "slave"; online: boolean; reads: number; done: number }[];
+  /** On the masters, with an HA master: how its copy stands. */
+  copy: { inStep: boolean; behindSeconds: number | null } | null;
+  /** On the HA master and a slave. */
+  masterReachable: boolean | null;
+};
+/** The role label, in the words of the Cluster page. */
+const ROLE_LABEL = { master: "master", standby: "ha_master", slave: "slave" } as const;
+
 const SEVERITIES = ["critical", "high", "medium", "low"] as const;
 
 export type ScanResult = "completed" | "failed" | "cancelled";
@@ -114,7 +129,7 @@ export class Metrics {
   }
 
   /** The whole exposition, for one scrape. */
-  render(db: Database, config: Pick<AppConfig, "version" | "commit" | "install">, crypto?: CryptoMetricsSource): string {
+  render(db: Database, config: Pick<AppConfig, "version" | "commit" | "install">, crypto?: CryptoMetricsSource, inCharge = true, cluster: ClusterMetrics | null = null): string {
     const out = new Exposition();
     const networks = db
       .all<{ id: number; name: string; kind: string; created_at: string }>("SELECT id, name, kind, created_at FROM networks ORDER BY name COLLATE NOCASE, id")
@@ -123,6 +138,36 @@ export class Metrics {
 
     out.family("nerdpoll_build_info", "gauge", "The running NerdPoll's version, git commit, and install type.");
     out.sample("nerdpoll_build_info", { version: config.version, commit: config.commit, install: config.install }, 1);
+
+    // Distributed nodes (#166).
+    out.family("nerdpoll_active", "gauge", "1 if this NerdPoll is in charge: one on its own, or the master of a cluster. 0 on an HA master and on a slave.");
+    out.sample("nerdpoll_active", {}, inCharge ? 1 : 0);
+    if (cluster) {
+      out.family("nerdpoll_cluster_info", "gauge", "The cluster this NerdPoll is in, its name there, and its role: master, ha_master, or slave.");
+      out.sample("nerdpoll_cluster_info", { cluster: cluster.name, node: cluster.node, role: ROLE_LABEL[cluster.role] }, 1);
+      if (cluster.masterReachable !== null) {
+        out.family("nerdpoll_cluster_master_reachable", "gauge", "On an HA master and a slave: 1 if the master answers this node, 0 if not.");
+        out.sample("nerdpoll_cluster_master_reachable", {}, cluster.masterReachable ? 1 : 0);
+      }
+      if (cluster.nodes.length > 0) {
+        out.family("nerdpoll_cluster_node_online", "gauge", "On the master: 1 for each node that answers and runs the master's version, 0 for one that does not.");
+        out.family("nerdpoll_cluster_node_reads", "gauge", "On the master: the reads each node has under way.");
+        out.family("nerdpoll_cluster_node_reads_total", "counter", "On the master: the reads each node finished since the master started.");
+        for (const node of cluster.nodes) {
+          out.sample("nerdpoll_cluster_node_online", { node: node.name, role: ROLE_LABEL[node.role] }, node.online ? 1 : 0);
+          out.sample("nerdpoll_cluster_node_reads", { node: node.name }, node.reads);
+          out.sample("nerdpoll_cluster_node_reads_total", { node: node.name }, node.done);
+        }
+      }
+      if (cluster.copy) {
+        out.family("nerdpoll_cluster_copy_in_step", "gauge", "On both masters: 1 if the HA master's copy is up to date, 0 if not.");
+        out.sample("nerdpoll_cluster_copy_in_step", {}, cluster.copy.inStep ? 1 : 0);
+        if (cluster.copy.behindSeconds !== null) {
+          out.family("nerdpoll_cluster_copy_behind_seconds", "gauge", "On both masters: how old the oldest change is that the HA master's copy does not have.");
+          out.sample("nerdpoll_cluster_copy_behind_seconds", {}, millis(cluster.copy.behindSeconds));
+        }
+      }
+    }
 
     out.family("nerdpoll_network_info", "gauge", "Each network and its kind: devices, aws, azure, or gcp.");
     for (const network of networks) out.sample("nerdpoll_network_info", { network: network.name, kind: network.kind }, 1);

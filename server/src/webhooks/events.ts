@@ -24,6 +24,9 @@ export const WEBHOOK_EVENTS = [
   "crypto.certificate_expiring",
   "cabling.differs",
   "ipplan.differs",
+  "node.offline",
+  "node.back",
+  "cluster.master_changed",
 ] as const;
 
 export type WebhookEventName = (typeof WEBHOOK_EVENTS)[number];
@@ -61,7 +64,7 @@ export type WebhookEvent = {
   nerdgram?: NerdgramLink[];
 };
 
-/** Events from one source at one time: a scan, a NerdGram or NetBox sync, a feed delivery, or a test. */
+/** Events from one source at one time: a scan, a NerdGram or NetBox sync, a feed delivery, the cluster, or a test. */
 export type WebhookBatch = {
   network: { id: number; name: string } | null;
   run: { id: number; status: string } | null;
@@ -88,6 +91,9 @@ const NOUNS: Record<WebhookEventName | "test", [string, string]> = {
   "crypto.certificate_expiring": ["certificate expiring", "certificates expiring"],
   "cabling.differs": ["cabling difference", "cabling differences"],
   "ipplan.differs": ["IP plan difference", "IP plan differences"],
+  "node.offline": ["node offline", "nodes offline"],
+  "node.back": ["node back", "nodes back"],
+  "cluster.master_changed": ["new master", "new masters"],
   test: ["test event", "test events"],
 };
 

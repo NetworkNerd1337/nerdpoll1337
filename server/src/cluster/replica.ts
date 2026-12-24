@@ -31,7 +31,8 @@ export type ChangesAnswer = { copyAgain: boolean; seq: number; changes: { seq: n
 /** The master's side: what changed, by number. */
 export class ChangeFeed {
   /** A new one for each start: numbers from before a restart mean nothing now. */
-  readonly stream = randomUUID();
+  #stream = randomUUID();
+  #others: number;
   #session: Session;
   #seq = 0;
   #kept: { seq: number; at: number; data: Uint8Array }[] = [];
@@ -44,18 +45,41 @@ export class ChangeFeed {
     private readonly db: Database,
     everyMs = CUT_MS,
   ) {
+    this.#others = this.#writesByOthers();
     this.#session = db.raw.createSession();
     this.#timer = setInterval(() => this.cut(), everyMs);
     this.#timer.unref();
+  }
+
+  get stream(): string {
+    return this.#stream;
   }
 
   get seq(): number {
     return this.#seq;
   }
 
+  /** Changes when another connection writes to the database: only this one's writes are recorded. */
+  #writesByOthers(): number {
+    return (this.db.raw.prepare("PRAGMA data_version").get() as { data_version: number }).data_version;
+  }
+
   /** Close the changes so far under the next number. Runs between transactions: every one is synchronous. */
   cut(): number {
     if (this.#closed) return this.#seq;
+    const others = this.#writesByOthers();
+    if (others !== this.#others) {
+      // The backup command, which writes its own audit entry: no number holds that, so the numbers start again from a whole copy.
+      this.#others = others;
+      this.#stream = randomUUID();
+      this.#kept = [];
+      this.#bytes = 0;
+      this.#session.close();
+      this.#session = this.db.raw.createSession();
+      this.#seq += 1;
+      this.#wake();
+      return this.#seq;
+    }
     const data = this.#session.changeset();
     if (data.length === 0) return this.#seq;
     this.#session.close();
@@ -94,6 +118,7 @@ export class ChangeFeed {
         aborted.addEventListener("abort", done, { once: true });
       });
     }
+    if (from.stream !== this.stream) return { ...again, seq: this.#seq };
     const due = this.#kept.filter((item) => item.seq > from.seq);
     if (from.seq < this.#seq && due[0]?.seq !== from.seq + 1) return again;
     const changes: ChangesAnswer["changes"] = [];
@@ -119,6 +144,7 @@ export class ChangeFeed {
    */
   async copyTo(file: string): Promise<Position> {
     const seq = this.cut();
+    const { stream } = this;
     const reader = new DatabaseSync(this.db.raw.location()!, { readOnly: true });
     try {
       reader.exec("BEGIN");
@@ -127,7 +153,7 @@ export class ChangeFeed {
     } finally {
       reader.close();
     }
-    return { stream: this.stream, seq };
+    return { stream, seq };
   }
 
   close(): void {
@@ -150,11 +176,17 @@ export class CopyDiffersError extends Error {
 const { SQLITE_CHANGESET_DATA, SQLITE_CHANGESET_CONFLICT, SQLITE_CHANGESET_NOTFOUND, SQLITE_CHANGESET_REPLACE, SQLITE_CHANGESET_OMIT, SQLITE_CHANGESET_ABORT } = constants;
 
 /** What a sign-in here rests on: when any of it changes on the master, the user's sessions here end, as they do there. */
-const SIGN_IN_FACTS = "SELECT id, username || '|' || password_hash || '|' || disabled || '|' || mfa_enabled || '|' || COALESCE(mfa_secret_enc, '') AS facts FROM users";
-const signInFacts = (db: Database) => new Map(db.all<{ id: number; facts: string }>(SIGN_IN_FACTS).map((row) => [row.id, row.facts]));
+const SIGN_IN_FACTS = "SELECT id, username || '|' || password_hash || '|' || disabled || '|' || mfa_enabled AS facts, mfa_secret_enc AS mfa FROM users";
+/** Reads a user's stored authenticator secret with the key it is under. */
+export type MfaReader = (userId: number, stored: string) => string;
+const asStored: MfaReader = (_userId, stored) => stored;
 
-function endChangedSessions(db: Database, before: Map<number, string>): void {
-  const now = signInFacts(db);
+function signInFacts(db: Database, read: MfaReader = asStored): Map<number, string> {
+  return new Map(db.all<{ id: number; facts: string; mfa: string | null }>(SIGN_IN_FACTS).map((row) => [row.id, `${row.facts}|${row.mfa ? read(row.id, row.mfa) : ""}`]));
+}
+
+function endChangedSessions(db: Database, before: Map<number, string>, read?: MfaReader): void {
+  const now = signInFacts(db, read);
   for (const [id, facts] of before) if (now.get(id) !== facts) db.run("DELETE FROM sessions WHERE user_id = ?", [id]);
 }
 
@@ -203,8 +235,11 @@ const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 /**
  * Take a whole copy in place of what this database holds, in one transaction,
  * without closing it: every store goes on with the connection it has.
+ *
+ * `mfa` reads the authenticator secrets held until now, and those in the copy:
+ * a rotated key stores each of them anew, which changes nobody's sign-in.
  */
-export function loadCopy(db: Database, file: string, at: Position): void {
+export function loadCopy(db: Database, file: string, at: Position, mfa?: { held: MfaReader; taken: MfaReader }): void {
   const { raw } = db;
   raw.prepare("ATTACH DATABASE ? AS copied").run(file);
   try {
@@ -212,7 +247,7 @@ export function loadCopy(db: Database, file: string, at: Position): void {
     db.transaction(() => {
       const migrations = (schema: string) => JSON.stringify(db.all(`SELECT id FROM ${schema}.schema_migrations ORDER BY id`));
       if (migrations("main") !== migrations("copied")) throw new Error("The master's database is from another version of NerdPoll. Run the same version on both.");
-      const before = signInFacts(db);
+      const before = signInFacts(db, mfa?.held);
       // The triggers keep high-water marks as rows go; the copy brings its own.
       const triggers = db.all<{ name: string; sql: string }>("SELECT name, sql FROM main.sqlite_schema WHERE type = 'trigger'");
       for (const trigger of triggers) raw.exec(`DROP TRIGGER ${quoted(trigger.name)}`);
@@ -223,7 +258,7 @@ export function loadCopy(db: Database, file: string, at: Position): void {
         raw.exec(`INSERT INTO main.${quoted(name)} (${columns}) SELECT ${columns} FROM copied.${quoted(name)}`);
       }
       for (const trigger of triggers) raw.exec(trigger.sql);
-      endChangedSessions(db, before);
+      endChangedSessions(db, before, mfa?.taken);
       // A session of a user who was not here before means nothing: foreign keys were off.
       db.run("DELETE FROM sessions WHERE user_id NOT IN (SELECT id FROM users)");
       setPosition(db, at);

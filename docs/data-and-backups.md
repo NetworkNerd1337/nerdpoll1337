@@ -83,6 +83,8 @@ The `backup` command copies the database while NerdPoll runs, through SQLite's b
 - writes it to `backups/nerdpoll-<UTC time>.db` in the data folder, mode 0600, as one file with no `-wal` or `-shm` beside it. Give a file or a folder after the command to write it elsewhere. It never writes over an existing file;
 - records `backup.create` in the audit log, with the file name.
 
+In a [cluster](distributed.md#backups), back up the master. A backup made on the HA master is of its copy, and is not in the audit log.
+
 The backup holds no key. It does hold every stored secret, encrypted, so keep it where only you can read it.
 
 Docker:
@@ -96,7 +98,7 @@ It prints, for example:
 ```text
 Wrote backups/nerdpoll-2026-12-19T151200Z.db in the data folder, and checked it:
 Integrity check: ok.
-Schema: migration 47, the current one.
+Schema: migration 48, the current one.
 Secrets: 12 stored secrets decrypt with the current key.
 It holds 3 users, 4 networks, 41 devices, and 5 credential sets. Its newest audit entry is from 2026-12-19 15:11 UTC.
 It holds every stored secret, encrypted: keep it where only you can read it. Restoring it needs the current key, which is not in it: store the key apart from it.
@@ -165,7 +167,7 @@ A good backup prints, for example:
 ```text
 The backup is good.
 Integrity check: ok.
-Schema: migration 47, the current one.
+Schema: migration 48, the current one.
 Secrets: 12 stored secrets decrypt with the current key.
 It holds 3 users, 4 networks, 41 devices, and 5 credential sets. Its newest audit entry is from 2026-12-19 15:11 UTC.
 ```
@@ -285,6 +287,7 @@ The `rotate-key` command re-encrypts every stored secret under a new key in one 
 - NerdPoll must be stopped. The command refuses while a NerdPoll server runs on the same data folder. After a crash, wait 90 seconds before you run it.
 - Run it as the account that runs NerdPoll, with the same `NERDPOLL_DATA_DIR` and, if you use it, the same `NERDPOLL_SECRET_KEY`.
 - It refuses, and changes nothing, if the current key is not the one the database was saved with, or if the current key cannot read some stored value. It lists those values (`credentials 3 (secret)`, for example); enter them again in the web app, or delete what holds them, then rotate again.
+- In a [cluster](distributed.md#rotate-the-key), rotate on the master; with an HA master, turn off **Take over by itself** first.
 - Sign-ins keep working: authenticator apps and unused recovery codes do not change. Sessions and API tokens do not change either.
 - The audit log gets a `key.rotate` entry with the number of secrets re-encrypted.
 - The command never prints a key.

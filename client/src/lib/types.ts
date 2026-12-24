@@ -680,7 +680,10 @@ export type WebhookEventName =
   | "cloud.failing"
   | "crypto.certificate_expiring"
   | "cabling.differs"
-  | "ipplan.differs";
+  | "ipplan.differs"
+  | "node.offline"
+  | "node.back"
+  | "cluster.master_changed";
 
 export type WebhookFormat = "json" | "slack" | "teams";
 

@@ -362,10 +362,10 @@ Another administrator can do the same for any other account from **Users**: **Re
 `GET /api/health` answers without signing in:
 
 ```json
-{ "ok": true, "name": "NerdPoll1337", "version": "1.0.5", "install": "docker" }
+{ "ok": true, "name": "NerdPoll1337", "version": "1.0.5", "install": "docker", "active": true }
 ```
 
-The image's Docker health check calls it every 15 seconds. Use it for a load balancer or a monitoring probe too. `install` is `docker` in the image and `node` otherwise.
+The image's Docker health check calls it every 15 seconds. Use it for a load balancer or a monitoring probe too. `install` is `docker` in the image and `node` otherwise. `active` is `false` only on the HA master and the slaves of a [cluster](distributed.md); a load balancer in front of both masters uses [`/api/health/active`](distributed.md#one-address-for-both-masters).
 
 ## See also
 

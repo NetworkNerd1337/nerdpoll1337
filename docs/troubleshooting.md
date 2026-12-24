@@ -210,6 +210,8 @@ The report of **Test**, **Dry run**, or **Sync now**, and the connection's last 
 | A slave's tile says it does not reach a master | It could not follow that master after a takeover. Open the cluster port between them. |
 | The HA master does not take over | Its **Cluster** page says what it waits for. An administrator can choose **Take over** there. |
 | `NERDPOLL_SECRET_KEY here is not the master's secret key` | Set the same key on both masters, or remove the variable on the HA master, and restart it. |
+| The proxy in front of both masters answers `503` | No node says it is in charge at [`/api/health/active`](distributed.md#one-address-for-both-masters). Open each master's own address: its **Cluster** page says what it is and what it waits for. |
+| `This node is the HA master of a cluster, and its database is a copy` from `rotate-key` | [Rotate the key](distributed.md#rotate-the-key) on the master. |
 | A node flips between **Online** and **Offline** | The path between them drops traffic. A node is **Offline** after 16 seconds without a heartbeat. |
 
 ## Report a problem

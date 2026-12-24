@@ -56,7 +56,7 @@ The image also sets `NERDPOLL_INSTALL=docker` and `NERDPOLL_COMMIT` (the git com
 
 - **Node.js in a terminal**: put it before the command, `PORT=8800 npm start`, or `export` it first.
 - **systemd**: an `Environment=` line in the unit, or an `EnvironmentFile=`. See [Run it as a service](install.md#run-it-as-a-service).
-- **Docker Compose**: `compose.yaml` passes `NERDPOLL_ADMIN_PASSWORD`, `NERDPOLL_SECRET_KEY`, `NERDPOLL_COOKIE_SECURE`, `NERDPOLL_TRUST_PROXY`, `NERDPOLL_RESET_ADMIN`, `NERDPOLL_NODE_NAME`, and `NERDPOLL_JOIN` from your shell or a `.env` file next to it. Add others in a `compose.override.yaml`. See [Set options for the container](install.md#set-options-for-the-container).
+- **Docker Compose**: `compose.yaml` passes `NERDPOLL_ADMIN_PASSWORD`, `NERDPOLL_SECRET_KEY`, `NERDPOLL_COOKIE_SECURE`, `NERDPOLL_TRUST_PROXY`, `NERDPOLL_RESET_ADMIN`, `NERDPOLL_NODE_NAME`, `NERDPOLL_JOIN`, and `NERDPOLL_CLUSTER_ADDRESS` from your shell or a `.env` file next to it. Add others in a `compose.override.yaml`. See [Set options for the container](install.md#set-options-for-the-container).
 
 Keep `NERDPOLL_SECRET_KEY` and `NERDPOLL_ADMIN_PASSWORD` out of shell history and world-readable files. A `.env` file should be readable by its owner only (`chmod 600 .env`).
 
