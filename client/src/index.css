@@ -4362,3 +4362,320 @@ fieldset textarea {
     gap: 0.3rem;
   }
 }
+
+/* --- Map overlays (#137) ------------------------------------------------------
+   Changes and crypto findings over the same layout. Each mark is a ring, a
+   badge with a letter or sign, and a colour, so colour is never the only cue;
+   every colour is a theme variable, so light and dark keep their contrast. */
+
+.map-overlay-bar {
+  align-items: center;
+  gap: 0.6rem 0.9rem;
+}
+
+.map-since-date {
+  width: auto;
+  min-width: 10.5rem;
+}
+
+.map-halo {
+  fill: none;
+  stroke-width: 4;
+}
+
+.ov-new .map-halo,
+.ov-clean .map-halo {
+  stroke: var(--ok);
+}
+
+.ov-changed .map-halo,
+.ov-high .map-halo {
+  stroke: var(--sev-high);
+}
+
+.ov-removed .map-halo {
+  stroke: var(--danger);
+  stroke-dasharray: 4 4;
+}
+
+.ov-critical .map-halo {
+  stroke: var(--sev-critical);
+  stroke-width: 5;
+}
+
+.ov-medium .map-halo {
+  stroke: var(--sev-medium);
+}
+
+.ov-low .map-halo {
+  stroke: var(--sev-low);
+}
+
+.ov-unscanned .map-halo {
+  stroke: var(--field-line);
+  stroke-dasharray: 2 4;
+}
+
+.map-node.ov-unchanged {
+  opacity: 0.4;
+}
+
+.map-node.ov-unchanged:hover,
+.map-node.ov-unchanged:focus-visible {
+  opacity: 1;
+}
+
+.ov-removed .map-icon circle,
+.ov-removed .map-icon rect,
+.ov-removed .map-icon > path:first-child {
+  stroke: var(--danger);
+  stroke-dasharray: 5 4;
+  fill: var(--danger-soft);
+}
+
+.map-ov-badge text,
+.map-pq text {
+  fill: var(--bg-elevated);
+  font-size: 10px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+.ov-new .map-ov-badge circle,
+.ov-clean .map-ov-badge circle {
+  fill: var(--ok);
+}
+
+.ov-changed .map-ov-badge circle,
+.ov-high .map-ov-badge circle {
+  fill: var(--sev-high);
+}
+
+.ov-removed .map-ov-badge circle {
+  fill: var(--danger);
+}
+
+.ov-critical .map-ov-badge circle {
+  fill: var(--sev-critical);
+}
+
+.ov-medium .map-ov-badge circle {
+  fill: var(--sev-medium);
+}
+
+.ov-low .map-ov-badge circle {
+  fill: var(--sev-low);
+}
+
+.ov-unscanned .map-ov-badge circle {
+  fill: var(--field-line);
+}
+
+.map-pq rect {
+  fill: var(--accent);
+}
+
+.map-pq text {
+  fill: var(--accent-ink);
+}
+
+.ov-link-gained .map-link-line {
+  stroke: var(--ok);
+  stroke-width: 4.5;
+}
+
+.ov-link-lost .map-link-line {
+  stroke: var(--danger);
+  stroke-width: 3;
+  stroke-dasharray: 1 6;
+  stroke-linecap: round;
+}
+
+.map-link.ov-link-unchanged {
+  opacity: 0.35;
+}
+
+.map-selected .map-name {
+  font-weight: 700;
+  fill: var(--accent);
+}
+
+.map-selected .map-halo {
+  stroke-width: 6;
+}
+
+.map-legend-overlay {
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) - 4px);
+  background: var(--bg-muted);
+  color: var(--ink);
+}
+
+.map-key.ov-key-new,
+.map-key.ov-key-clean {
+  background: var(--ok);
+}
+
+.map-key.ov-key-changed,
+.map-key.ov-key-high {
+  background: var(--sev-high);
+}
+
+.map-key.ov-key-removed {
+  background: var(--danger-soft);
+  border: 2px dashed var(--danger);
+  color: var(--danger);
+}
+
+.map-key.ov-key-unchanged {
+  border: 2px solid var(--field-line);
+  background: var(--bg-elevated);
+  opacity: 0.5;
+}
+
+.map-key.ov-key-critical {
+  background: var(--sev-critical);
+}
+
+.map-key.ov-key-medium {
+  background: var(--sev-medium);
+}
+
+.map-key.ov-key-low {
+  background: var(--sev-low);
+}
+
+.map-key.ov-key-unscanned {
+  background: var(--field-line);
+}
+
+.map-key-pq {
+  display: inline-grid;
+  place-items: center;
+  padding: 0 0.3rem;
+  height: 1.1rem;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.65rem;
+  font-weight: 700;
+}
+
+.map-line.ov-key-gained {
+  border-top: 4px solid var(--ok);
+}
+
+.map-line.ov-key-lost {
+  border-top: 3px dotted var(--danger);
+}
+
+.map-table-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.map-table-mark::before {
+  content: "";
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 50%;
+  background: var(--field-line);
+  flex: none;
+}
+
+.map-table-mark.ov-key-new::before,
+.map-table-mark.ov-key-clean::before {
+  background: var(--ok);
+}
+
+.map-table-mark.ov-key-changed::before,
+.map-table-mark.ov-key-high::before {
+  background: var(--sev-high);
+}
+
+.map-table-mark.ov-key-removed::before {
+  background: transparent;
+  border: 2px dashed var(--danger);
+}
+
+.map-table-mark.ov-key-critical::before {
+  background: var(--sev-critical);
+}
+
+.map-table-mark.ov-key-medium::before {
+  background: var(--sev-medium);
+}
+
+.map-table-mark.ov-key-low::before {
+  background: var(--sev-low);
+}
+
+.map-detail {
+  margin-top: 0.9rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) - 4px);
+  background: var(--bg-elevated);
+}
+
+.map-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.map-detail-head h2 {
+  font-size: 1rem;
+  margin: 0;
+}
+
+.map-detail-list {
+  list-style: none;
+  margin: 0 0 0.6rem;
+  padding: 0;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.map-detail-list li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 6px;
+  background: var(--bg-muted);
+}
+
+.map-detail-list li > time {
+  grid-column: 1 / -1;
+}
+
+.map-detail-list li > .severity {
+  justify-self: start;
+}
+
+.map-detail-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin: 0.4rem 0 0;
+}
+
+.map-detail-changes li {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* A halo in the drawing's own background, so a name stays readable where a line crosses it. */
+.map-name,
+.map-note,
+.map-band {
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}

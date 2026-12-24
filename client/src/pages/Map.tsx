@@ -3,8 +3,22 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Banner, ExportLink, Empty, PageHead, Pager, StatusPill } from "../components/ui";
 import { get, query } from "../lib/api";
 import { KIND_TEXT, MAP_LIMIT, bends, layout, linkText, mapModel, type MapIcon, type MapLink, type MapNode, type MapTopology } from "../lib/mapLayout";
+import {
+  MARK_BADGE,
+  OVERLAYS,
+  SEVERITY_ORDER,
+  SINCE,
+  changesHref,
+  legend,
+  overlay,
+  overlayParams,
+  withGhosts,
+  type MapOverlay,
+  type Overlaid,
+  type OverlayKind,
+} from "../lib/mapOverlay";
 import { usePaged } from "../lib/paging";
-import type { Network } from "../lib/types";
+import type { ChangeList, CryptoFindings, Network } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 /** The documentation page on NerdGram, which draws and edits diagrams. */
@@ -34,28 +48,34 @@ export function MapPage() {
   const site = params.get("site") ?? "";
   const showStale = params.get("stale") !== "hide";
   const tables = params.get("view") === "tables";
+  const { kind: overlayKind, since } = overlayParams(params);
+  const [selected, setSelected] = useState<number | null>(null);
 
   const choose = (key: string, value: string) => {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
     else next.delete(key);
     if (key === "networkId") next.delete("site");
+    if (key === "overlay" && value !== "changes") next.delete("since");
     setParams(next, { replace: true });
   };
+  useEffect(() => setSelected(null), [overlayKind, since, networkId, site]);
 
   const networks = useLoad(() => get<{ items: Network[] }>("/networks"), []);
   const ids = useMemo(() => (networks.data?.items ?? []).map((network) => network.id).slice(0, MAX_NETWORKS), [networks.data]);
   const omitStale = showStale ? undefined : "true";
+  // The overlay's summaries come with the document only when one is chosen (#137).
+  const overlayQuery = overlayKind === "none" ? {} : { overlay: overlayKind, since: overlayKind === "changes" && since !== "last" ? since : undefined };
   const topology = useLoad(
     () =>
       networks.data === undefined
         ? Promise.resolve(undefined)
         : networkId
-          ? get<MapTopology>(`/networks/${networkId}/topology${query({ omitStale })}`)
+          ? get<MapTopology & { overlay?: MapOverlay }>(`/networks/${networkId}/topology${query({ omitStale, ...overlayQuery })}`)
           : ids.length
-            ? get<MapTopology>(`/topology${query({ networkIds: ids.join(","), omitStale })}`)
+            ? get<MapTopology & { overlay?: MapOverlay }>(`/topology${query({ networkIds: ids.join(","), omitStale, ...overlayQuery })}`)
             : Promise.resolve(null),
-    [networks.data, networkId, ids.join(","), omitStale],
+    [networks.data, networkId, ids.join(","), omitStale, overlayKind, since],
   );
 
   const doc = topology.data;
@@ -64,6 +84,8 @@ export function MapPage() {
   const devices = model ? model.nodes.filter((node) => !node.elsewhere && node.deviceId !== null) : [];
   const tooMany = devices.length > MAP_LIMIT;
   const placed = useMemo(() => (model && !tooMany ? layout(model.nodes, model.links) : null), [model, tooMany]);
+  const marks = useMemo(() => (model ? overlay(model, overlayKind === "none" ? undefined : doc?.overlay, site) : null), [model, doc, overlayKind, site]);
+  const drawn = useMemo(() => (placed && marks ? withGhosts(placed, marks.ghosts) : placed), [placed, marks]);
   const networkName = networkId ? (networks.data?.items.find((network) => String(network.id) === networkId)?.name ?? "") : "";
   const what = `${networkName || (ids.length === 1 ? (networks.data?.items[0]?.name ?? "") : "all networks")}${site ? `, ${site}` : ""}`;
   const loading = !networks.error && !topology.error && (networks.data === undefined || topology.data === undefined);
@@ -124,6 +146,17 @@ export function MapPage() {
             />
           ) : null}
         </div>
+        <div className="toolbar mb map-overlay-bar">
+          <div className="segmented" role="group" aria-label="Overlay">
+            {OVERLAYS.map((item) => (
+              <button key={item.id} type="button" aria-pressed={overlayKind === item.id} onClick={() => choose("overlay", item.id === "none" ? "" : item.id)}>
+                {item.label}
+              </button>
+            ))}
+          </div>
+          {overlayKind === "changes" ? <SincePicker since={since} onChange={(value) => choose("since", value === "last" ? "" : value)} /> : null}
+          <span className="small muted">{OVERLAY_HINT[overlayKind]}</span>
+        </div>
         {loading ? <Empty>Loading the map…</Empty> : null}
         {networks.data && networks.data.items.length === 0 ? <Empty>No networks yet. Add one and run a scan to see it here.</Empty> : null}
         {model && devices.length === 0 ? <Empty>Nothing to draw yet. Run a scan of {networkName || "a network"} to see its devices here.</Empty> : null}
@@ -138,12 +171,184 @@ export function MapPage() {
             <p className="small muted map-summary">
               {summary(model, what)}
               {model.leftOutStale ? ` ${model.leftOutStale} stale ${model.leftOutStale === 1 ? "device is" : "devices are"} left out.` : ""}
+              {overlayKind !== "none" && doc?.overlay ? ` ${overlaySummary(doc.overlay, marks!)}` : ""}
             </p>
-            {tables ? <MapTables model={model} /> : <Drawing model={model} placed={placed} title={what} onOpen={(id) => navigate(`/devices/${id}`)} />}
+            {tables ? (
+              <MapTables model={model} marks={overlayKind === "none" ? null : marks} kind={overlayKind} />
+            ) : (
+              <Drawing
+                model={model}
+                placed={drawn!}
+                title={overlayKind === "none" ? what : `${what}, ${overlayTitle(overlayKind, since)}`}
+                kind={overlayKind}
+                marks={marks!}
+                selected={selected}
+                onOpen={(id) => (overlayKind === "none" ? navigate(`/devices/${id}`) : setSelected((current) => (current === id ? null : id)))}
+              />
+            )}
+            {selected !== null && overlayKind !== "none" && !tables ? (
+              <OverlayDetail
+                kind={overlayKind}
+                deviceId={selected}
+                name={model.nodes.find((node) => node.deviceId === selected)?.name ?? `device ${selected}`}
+                since={since}
+                from={doc?.overlay?.kind === "changes" ? doc.overlay.from : null}
+                links={doc?.overlay?.kind === "changes" ? doc.overlay.links.filter((link) => link.deviceId === selected || link.otherDeviceId === selected) : []}
+                crypto={doc?.overlay?.kind === "crypto" ? doc.overlay.devices.find((device) => device.deviceId === selected) : undefined}
+                onClose={() => setSelected(null)}
+              />
+            ) : null}
           </>
         ) : null}
       </section>
     </>
+  );
+}
+
+const OVERLAY_HINT: Record<OverlayKind, string> = {
+  none: "Colour the map by what changed, or by what crypto scans found.",
+  changes: "What each scan found had changed. Click a device to list its changes.",
+  crypto: "Each device by its worst crypto finding. Click a device to list its findings.",
+};
+
+function overlayTitle(kind: OverlayKind, since: string): string {
+  if (kind === "crypto") return "crypto findings";
+  const window = SINCE.find((item) => item.id === since)?.label.toLowerCase() ?? `since ${since}`;
+  return `changes ${window}`;
+}
+
+function overlaySummary(data: MapOverlay, marks: Overlaid): string {
+  const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+  const count = (mark: string) => [...marks.nodes.values()].filter((item) => item.mark === mark).length;
+  if (data.kind === "crypto") {
+    const worst = SEVERITY_ORDER.map((severity) => [severity, count(severity)] as const).filter(([, n]) => n > 0);
+    const pq = [...marks.nodes.values()].filter((item) => item.postQuantum).length;
+    const worstText = worst.length ? `worst finding ${worst.map(([severity, n]) => `${severity} on ${n}`).join(", ")}` : "no findings";
+    return `Crypto: ${worstText}; ${count("clean")} clean, ${count("unscanned")} not scanned, ${pq} post-quantum ready.`;
+  }
+  const lost = [...marks.links.values()].filter((mark) => mark === "lost").length;
+  const gained = [...marks.links.values()].filter((mark) => mark === "gained").length;
+  const parts = [`${count("new")} new`, `${count("changed")} changed`, `${marks.ghosts.length} removed`, `${plural(gained, "link", "links")} gained`, `${lost} lost`];
+  return `Changes: ${parts.join(", ")}${data.truncated ? ` (from the newest 20,000 of ${data.total} changes; the oldest are left out)` : ""}.`;
+}
+
+/** The Changes overlay's window: the last scan, 24 hours, 7 days, or since a date. */
+function SincePicker({ since, onChange }: { since: string; onChange: (value: string) => void }) {
+  const isDate = /^\d{4}-\d{2}-\d{2}$/.test(since);
+  const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
+  return (
+    <>
+      <select className="input" aria-label="Changes since" value={isDate ? "date" : since} onChange={(event) => onChange(event.target.value === "date" ? weekAgo : event.target.value)}>
+        {SINCE.map((item) => (
+          <option key={item.id} value={item.id}>
+            {item.label}
+          </option>
+        ))}
+        <option value="date">Since a date…</option>
+      </select>
+      {isDate ? (
+        <input
+          className="input map-since-date"
+          type="date"
+          aria-label="Since date"
+          value={since}
+          max={new Date().toISOString().slice(0, 10)}
+          onChange={(event) => event.target.value && onChange(event.target.value)}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** What a click on a device lists: its changes in the window, or its crypto findings, with the page that has them all. */
+function OverlayDetail({
+  kind,
+  deviceId,
+  name,
+  since,
+  from,
+  links,
+  crypto,
+  onClose,
+}: {
+  kind: OverlayKind;
+  deviceId: number;
+  name: string;
+  since: string;
+  from: string | null;
+  links: Extract<MapOverlay, { kind: "changes" }>["links"];
+  crypto: Extract<MapOverlay, { kind: "crypto" }>["devices"][number] | undefined;
+  onClose: () => void;
+}) {
+  const changes = useLoad(
+    () => (kind === "changes" ? get<ChangeList>(`/changes${query({ deviceId, latest: since === "last" ? "true" : undefined, since: from ?? undefined, pageSize: 20 })}`) : Promise.resolve(null)),
+    [kind, deviceId, since, from],
+  );
+  const findings = useLoad(() => (kind === "crypto" ? get<CryptoFindings>(`/crypto/findings${query({ deviceId, pageSize: 20 })}`) : Promise.resolve(null)), [kind, deviceId]);
+  const heading = kind === "changes" ? `Changes to ${name}` : `Crypto findings of ${name}`;
+  return (
+    <section className="map-detail" aria-label={heading}>
+      <div className="map-detail-head">
+        <h2>{heading}</h2>
+        <button type="button" className="btn btn-small" onClick={onClose}>
+          Close
+        </button>
+      </div>
+      <Banner>{changes.error || findings.error}</Banner>
+      {kind === "changes" ? (
+        changes.data === undefined ? (
+          <p className="small muted">Loading…</p>
+        ) : changes.data && changes.data.items.length > 0 ? (
+          <>
+            <ul className="map-detail-list map-detail-changes">
+              {changes.data.items.map((item) => (
+                <li key={item.id}>
+                  <span>{item.description}</span>
+                  <time className="small muted" dateTime={item.at}>
+                    {new Date(item.at).toLocaleString()}
+                  </time>
+                </li>
+              ))}
+            </ul>
+            {changes.data.total > changes.data.items.length ? <p className="small muted">{`The newest ${changes.data.items.length} of ${changes.data.total}.`}</p> : null}
+          </>
+        ) : (
+          <p className="small muted">No changes to it in this window.</p>
+        )
+      ) : null}
+      {kind === "changes" && links.some((link) => link.state === "lost") ? (
+        <p className="small muted">{`Links lost: ${links.filter((link) => link.state === "lost").map((link) => link.subject).join("; ")}.`}</p>
+      ) : null}
+      {kind === "crypto" ? (
+        <>
+          <p className="small muted">
+            {crypto && crypto.endpoints > 0
+              ? `${crypto.endpoints} ${crypto.endpoints === 1 ? "endpoint" : "endpoints"} a crypto scan read; ${crypto.keyExchange.postQuantum} of ${crypto.keyExchange.endpoints} key exchanges post-quantum (ML-KEM)${crypto.postQuantumReady ? ": post-quantum ready" : ""}.`
+              : "No crypto scan has read it. What discovery knows about it, such as SNMP without encryption, still counts."}
+          </p>
+          {findings.data === undefined ? (
+            <p className="small muted">Loading…</p>
+          ) : findings.data && findings.data.items.length > 0 ? (
+            <ul className="map-detail-list">
+              {findings.data.items.map((item) => (
+                <li key={item.key}>
+                  <span className={`pill severity severity-${item.severity}`}>{item.severity[0]!.toUpperCase() + item.severity.slice(1)}</span>
+                  <span>
+                    <strong>{item.title}</strong> <span className="small muted">{`${item.label}: ${item.detail}`}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="small muted">No findings.</p>
+          )}
+        </>
+      ) : null}
+      <p className="map-detail-links">
+        {kind === "changes" ? <Link to={changesHref(deviceId, since)}>Open in Changes</Link> : <Link to={`/crypto?tab=findings&deviceId=${deviceId}`}>Open in the crypto inventory</Link>}
+        <Link to={`/devices/${deviceId}`}>Open the device page</Link>
+      </p>
+    </section>
   );
 }
 
@@ -155,15 +360,35 @@ function summary(model: { nodes: MapNode[]; links: MapLink[] }, what: string): s
   return `${what[0]!.toUpperCase()}${what.slice(1)}: ${plural(devices, "device", "devices")}${neighbors ? ` and ${plural(neighbors, "neighbor", "neighbors")} at the edge` : ""}, ${plural(model.links.length, "link", "links")}${inferred ? ` (${inferred} inferred, dashed)` : ""}.`;
 }
 
-function Drawing({ model, placed, title, onOpen }: { model: { nodes: MapNode[]; links: MapLink[] }; placed: NonNullable<ReturnType<typeof layout>>; title: string; onOpen: (deviceId: number) => void }) {
+function Drawing({
+  model,
+  placed,
+  title,
+  kind,
+  marks,
+  selected,
+  onOpen,
+}: {
+  model: { nodes: MapNode[]; links: MapLink[] };
+  placed: NonNullable<ReturnType<typeof layout>>;
+  title: string;
+  kind: OverlayKind;
+  marks: Overlaid;
+  selected: number | null;
+  onOpen: (deviceId: number) => void;
+}) {
   const svg = useRef<SVGSVGElement>(null);
   // The whole drawing. A reload that lays out the same size keeps where you
   // had moved and zoomed to; a different drawing is fitted afresh.
   const full = useMemo<View>(() => ({ x: 0, y: 0, w: placed.width, h: placed.height }), [placed.width, placed.height]);
   const [view, setView] = useState<View>(full);
   useEffect(() => setView(full), [full]);
-  const names = useMemo(() => new Map(model.nodes.map((node) => [node.id, node.name])), [model]);
-  const bent = useMemo(() => bends(model.links), [model]);
+  const on = kind !== "none";
+  // A lost link is drawn where it was, and a removed device on a row of its own: the rest stays where it is.
+  const nodes = useMemo(() => (on ? [...model.nodes, ...marks.ghosts] : model.nodes), [model, marks, on]);
+  const links = useMemo(() => (on ? [...model.links, ...marks.lostLinks] : model.links), [model, marks, on]);
+  const names = useMemo(() => new Map(nodes.map((node) => [node.id, node.name])), [nodes]);
+  const bent = useMemo(() => bends(links), [links]);
 
   /** How many drawing units one screen pixel is, as the SVG fits the view into its box. */
   const unitsPerPixel = useCallback(() => {
@@ -244,7 +469,7 @@ function Drawing({ model, placed, title, onOpen }: { model: { nodes: MapNode[]; 
 
   const download = () => {
     if (!svg.current) return;
-    const text = standalone(svg.current, full, title);
+    const text = standalone(svg.current, full, title, kind);
     const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml" }));
     const link = document.createElement("a");
     link.href = url;
@@ -280,7 +505,7 @@ function Drawing({ model, placed, title, onOpen }: { model: { nodes: MapNode[]; 
           preserveAspectRatio="xMidYMid meet"
           tabIndex={0}
           role="group"
-          aria-label={`Map of ${title}. Use the arrow keys to move, + and − to zoom, and 0 to fit. Tab to a device and press Enter to open it. The Tables view lists the same devices and links as text.`}
+          aria-label={`Map of ${title}. Use the arrow keys to move, + and − to zoom, and 0 to fit. Tab to a device and press Enter to ${on ? "list what the overlay found for it" : "open it"}. The Tables view lists the same devices and links as text.`}
           onKeyDown={onKeyDown}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -295,14 +520,20 @@ function Drawing({ model, placed, title, onOpen }: { model: { nodes: MapNode[]; 
             ))}
           </g>
           <g className="map-links">
-            {model.links.map((link) => {
+            {links.map((link) => {
               const a = placed.positions.get(link.a);
               const b = placed.positions.get(link.b);
               if (!a || !b) return null;
               const d = path(a, b, bent.get(link.id) ?? 0);
+              const mark = on ? marks.links.get(link.id) : undefined;
               return (
-                <g key={link.id} className={`map-link${link.inferred ? " map-link-inferred" : ""}${link.members ? " map-link-bundle" : ""}`} data-kind={link.kind}>
-                  <title>{linkText(link, names)}</title>
+                <g
+                  key={link.id}
+                  className={`map-link${link.inferred ? " map-link-inferred" : ""}${link.members ? " map-link-bundle" : ""}${mark ? ` ov-link-${mark}` : ""}`}
+                  data-kind={link.kind}
+                  data-overlay={mark}
+                >
+                  <title>{mark === "lost" ? `Lost: ${link.label}` : `${linkText(link, names)}${mark === "gained" ? " (gained)" : ""}`}</title>
                   <path className="map-link-hit" d={d} />
                   <path className="map-link-line" d={d} />
                 </g>
@@ -310,20 +541,24 @@ function Drawing({ model, placed, title, onOpen }: { model: { nodes: MapNode[]; 
             })}
           </g>
           <g className="map-nodes">
-            {model.nodes.map((node) => {
+            {nodes.map((node) => {
               const at = placed.positions.get(node.id);
               if (!at) return null;
               const opens = node.deviceId !== null;
               const open = () => (node.deviceId !== null ? onOpen(node.deviceId) : undefined);
+              const mark = on ? marks.nodes.get(node.id) : undefined;
+              const note = mark ? `, ${mark.note}` : "";
               return (
                 <g
                   key={node.id}
-                  className={`map-node map-${node.status}${node.stale ? " map-stale" : ""}${node.elsewhere ? " map-elsewhere" : ""}${opens ? " map-opens" : ""}`}
+                  className={`map-node map-${node.status}${node.stale ? " map-stale" : ""}${node.elsewhere ? " map-elsewhere" : ""}${opens ? " map-opens" : ""}${mark ? ` ov-${mark.mark}` : ""}${on && node.deviceId !== null && node.deviceId === selected ? " map-selected" : ""}`}
                   data-device-id={node.deviceId ?? undefined}
+                  data-overlay={mark?.mark}
                   transform={`translate(${at.x} ${at.y})`}
                   tabIndex={opens ? 0 : undefined}
-                  role={opens ? "link" : undefined}
-                  aria-label={opens ? `${node.name}, ${nodeText(node)}. Open its page.` : undefined}
+                  role={opens ? (on ? "button" : "link") : undefined}
+                  aria-pressed={opens && on ? node.deviceId === selected : undefined}
+                  aria-label={opens ? `${node.name}, ${nodeText(node)}${note}. ${on ? (kind === "changes" ? "List its changes." : "List its findings.") : "Open its page."}` : undefined}
                   onClick={open}
                   onKeyDown={(event) => {
                     if (opens && (event.key === "Enter" || event.key === " ")) {
@@ -332,9 +567,22 @@ function Drawing({ model, placed, title, onOpen }: { model: { nodes: MapNode[]; 
                     }
                   }}
                 >
-                  <title>{`${node.name}: ${nodeText(node)}`}</title>
+                  <title>{mark?.mark === "removed" ? `${node.name}: ${mark.note}` : `${node.name}: ${nodeText(node)}${note}`}</title>
+                  {mark && mark.mark !== "unchanged" ? <circle className="map-halo" r={31} /> : null}
                   <Icon icon={node.icon} />
-                  {BADGE[node.status] ? (
+                  {mark && MARK_BADGE[mark.mark] ? (
+                    <g className="map-ov-badge" transform="translate(-20 -20)">
+                      <circle r={9} />
+                      <text y={4}>{MARK_BADGE[mark.mark]}</text>
+                    </g>
+                  ) : null}
+                  {mark?.postQuantum ? (
+                    <g className="map-pq" transform="translate(-21 16)">
+                      <rect x={-12} y={-7} width={24} height={14} rx={4} />
+                      <text y={4}>PQ</text>
+                    </g>
+                  ) : null}
+                  {BADGE[node.status] && mark?.mark !== "removed" ? (
                     <g className="map-badge" transform="translate(20 -20)">
                       <circle r={9} />
                       <text y={4}>{BADGE[node.status]}</text>
@@ -343,7 +591,11 @@ function Drawing({ model, placed, title, onOpen }: { model: { nodes: MapNode[]; 
                   <text className="map-name" y={40}>
                     {short(node.name)}
                   </text>
-                  {node.stale || node.elsewhere || node.status !== "up" ? (
+                  {mark?.mark === "removed" ? (
+                    <text className="map-note" y={54}>
+                      removed
+                    </text>
+                  ) : node.stale || node.elsewhere || node.status !== "up" ? (
                     <text className="map-note" y={54}>
                       {node.stale ? "stale" : node.elsewhere ? "other network" : NOTE[node.status]}
                     </text>
@@ -354,8 +606,33 @@ function Drawing({ model, placed, title, onOpen }: { model: { nodes: MapNode[]; 
           </g>
         </svg>
       </div>
+      {on ? <OverlayLegend kind={kind} /> : null}
       <Legend />
     </>
+  );
+}
+
+/** The overlay's legend: each key drawn with the badge and outline the map uses, so colour is never the only cue. */
+function OverlayLegend({ kind }: { kind: OverlayKind }) {
+  return (
+    <ul className="map-legend map-legend-overlay small" aria-label={`${kind === "changes" ? "Changes" : "Crypto"} legend`}>
+      {legend(kind).map((item) => (
+        <li key={item.mark}>
+          {item.line ? (
+            <span className={`map-line ov-key-${item.mark}`} aria-hidden="true" />
+          ) : item.mark === "pq" ? (
+            <span className="map-key-pq" aria-hidden="true">
+              PQ
+            </span>
+          ) : (
+            <span className={`map-key ov-key-${item.mark}`} aria-hidden="true">
+              {MARK_BADGE[item.mark as keyof typeof MARK_BADGE]}
+            </span>
+          )}{" "}
+          {item.label}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -391,11 +668,18 @@ function Legend() {
 }
 
 /** The text alternative: the same devices and links, as tables. */
-function MapTables({ model }: { model: { nodes: MapNode[]; links: MapLink[] } }) {
-  const names = new Map(model.nodes.map((node) => [node.id, node]));
-  const nodes = useMemo(() => [...model.nodes].sort((a, b) => a.name.localeCompare(b.name)), [model.nodes]);
+function MapTables({ model, marks, kind }: { model: { nodes: MapNode[]; links: MapLink[] }; marks: Overlaid | null; kind: OverlayKind }) {
+  const all = useMemo(() => [...model.nodes, ...(marks?.ghosts ?? [])], [model.nodes, marks]);
+  const names = new Map(all.map((node) => [node.id, node]));
+  const nodes = useMemo(() => [...all].sort((a, b) => a.name.localeCompare(b.name)), [all]);
+  const links = useMemo(() => [...model.links, ...(marks?.lostLinks ?? [])], [model.links, marks]);
   const nodePages = usePaged(nodes);
-  const linkPages = usePaged(model.links);
+  const linkPages = usePaged(links);
+  const column = kind === "changes" ? "Change" : "Crypto";
+  const markText = (id: string) => {
+    const mark = marks?.nodes.get(id);
+    return mark ? <span className={`map-table-mark ov-key-${mark.mark}`}>{mark.note}</span> : <span className="muted">—</span>;
+  };
   const name = (id: string) => {
     const node = names.get(id);
     if (!node) return id;
@@ -412,6 +696,7 @@ function MapTables({ model }: { model: { nodes: MapNode[]; links: MapLink[] } })
               <th>Role</th>
               <th>Site</th>
               <th>Status</th>
+              {marks ? <th>{column}</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -424,6 +709,7 @@ function MapTables({ model }: { model: { nodes: MapNode[]; links: MapLink[] } })
                   {node.status === "neighbor" ? <span className="muted">{node.elsewhere ? "in a network not drawn" : "neighbor, not polled"}</span> : <StatusPill status={node.status} />}
                   {node.stale ? <span className="pill pill-warn">stale</span> : null}
                 </td>
+                {marks ? <td>{markText(node.id)}</td> : null}
               </tr>
             ))}
           </tbody>
@@ -431,7 +717,7 @@ function MapTables({ model }: { model: { nodes: MapNode[]; links: MapLink[] } })
       </div>
       <Pager state={nodePages.state} total={nodePages.total} label="Device pages" />
       <h2 className="map-table-head">Links</h2>
-      {model.links.length === 0 ? (
+      {links.length === 0 ? (
         <Empty>No links between these devices.</Empty>
       ) : (
         <div className="table-wrap">
@@ -442,6 +728,7 @@ function MapTables({ model }: { model: { nodes: MapNode[]; links: MapLink[] } })
                 <th>To</th>
                 <th>How</th>
                 <th>Line</th>
+                {kind === "changes" && marks ? <th>Change</th> : null}
               </tr>
             </thead>
             <tbody>
@@ -454,11 +741,12 @@ function MapTables({ model }: { model: { nodes: MapNode[]; links: MapLink[] } })
                     {name(link.b)} <span className="mono small">{link.bInterface}</span>
                   </td>
                   <td>
-                    {KIND_TEXT[link.kind] ?? link.kind}
+                    {link.kind === "lost" ? "Lost since the window began" : (KIND_TEXT[link.kind] ?? link.kind)}
                     {link.members ? `, port-channel of ${link.members}` : ""}
                     {link.label ? <span className="muted">{`: ${link.label}`}</span> : null}
                   </td>
-                  <td>{link.inferred ? "Dashed (inferred)" : "Solid"}</td>
+                  <td>{marks?.links.get(link.id) === "lost" ? "Dotted (lost)" : link.inferred ? "Dashed (inferred)" : "Solid"}</td>
+                  {kind === "changes" && marks ? <td>{LINK_MARK_TEXT[marks.links.get(link.id) ?? "unchanged"]}</td> : null}
                 </tr>
               ))}
             </tbody>
@@ -469,6 +757,8 @@ function MapTables({ model }: { model: { nodes: MapNode[]; links: MapLink[] } })
     </>
   );
 }
+
+const LINK_MARK_TEXT = { gained: "Gained", lost: "Lost", unchanged: "No change" } as const;
 
 function Icon({ icon }: { icon: MapIcon }) {
   switch (icon) {
@@ -572,12 +862,15 @@ const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").re
  * view, on a white background, with its colours written in, since the page's
  * theme does not travel with it. Nothing is fetched from anywhere.
  */
-function standalone(element: SVGSVGElement, full: View, title: string): string {
+function standalone(element: SVGSVGElement, full: View, title: string, kind: OverlayKind = "none"): string {
   const copy = element.cloneNode(true) as SVGSVGElement;
+  // The legend goes under the map, in the file itself, so it travels with it.
+  const key = svgLegend(kind, full);
+  const box = { ...full, h: full.h + key.height };
   copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-  copy.setAttribute("viewBox", `${full.x} ${full.y} ${full.w} ${full.h}`);
-  copy.setAttribute("width", String(Math.ceil(full.w)));
-  copy.setAttribute("height", String(Math.ceil(full.h)));
+  copy.setAttribute("viewBox", `${box.x} ${box.y} ${box.w} ${box.h}`);
+  copy.setAttribute("width", String(Math.ceil(box.w)));
+  copy.setAttribute("height", String(Math.ceil(box.h)));
   for (const attribute of ["tabindex", "role", "aria-label", "class"]) copy.removeAttribute(attribute);
   for (const node of copy.querySelectorAll("[tabindex], [role], [aria-label]")) {
     node.removeAttribute("tabindex");
@@ -589,9 +882,56 @@ function standalone(element: SVGSVGElement, full: View, title: string): string {
   const style = document.createElementNS("http://www.w3.org/2000/svg", "style");
   style.textContent = STANDALONE_STYLE;
   const background = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-  for (const [name, value] of Object.entries({ x: full.x, y: full.y, width: full.w, height: full.h, fill: "#ffffff" })) background.setAttribute(name, String(value));
+  for (const [name, value] of Object.entries({ x: box.x, y: box.y, width: box.w, height: box.h, fill: "#ffffff" })) background.setAttribute(name, String(value));
   copy.prepend(heading, style, background);
+  copy.append(key.group);
   return `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(copy)}\n`;
+}
+
+const SVG = "http://www.w3.org/2000/svg";
+
+/** Every key the page's legends show, the overlay's first, drawn in SVG for the downloaded file. */
+function svgLegend(kind: OverlayKind, full: View): { group: SVGGElement; height: number } {
+  type Key = { label: string; badge?: string; cls: string; line?: boolean };
+  const keys: Key[] = [
+    ...legend(kind).map((item): Key => ({ label: item.label, cls: `ov-key-${item.mark}`, line: item.line, badge: item.mark === "pq" ? "PQ" : MARK_BADGE[item.mark as keyof typeof MARK_BADGE] })),
+    { label: "Up", badge: "✓", cls: "key-up" },
+    { label: "No management access", badge: "!", cls: "key-reachable" },
+    { label: "Unreachable", badge: "✕", cls: "key-unreachable" },
+    { label: "Stale: dashed outline", cls: "key-stale" },
+    { label: "Neighbor NerdPoll did not poll", cls: "key-neighbor" },
+    { label: "CDP, LLDP, or cloud link", cls: "key-link", line: true },
+    { label: "Inferred: OSPF, BGP, or shared subnet", cls: "key-inferred", line: true },
+    { label: "Port-channel", cls: "key-bundle", line: true },
+  ];
+  const width = 250;
+  const perRow = Math.max(1, Math.floor((full.w - 24) / width));
+  const top = full.y + full.h + 16;
+  const group = document.createElementNS(SVG, "g");
+  group.setAttribute("class", "legend");
+  const make = (name: string, attributes: Record<string, string | number>, text?: string) => {
+    const node = document.createElementNS(SVG, name);
+    for (const [attribute, value] of Object.entries(attributes)) node.setAttribute(attribute, String(value));
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  const heading = make("text", { x: full.x + 12, y: top + 12, class: "legend-head" }, kind === "none" ? "Legend" : `Legend: ${kind === "changes" ? "changes" : "crypto"} overlay first`);
+  group.append(heading);
+  keys.forEach((item, index) => {
+    const x = full.x + 12 + (index % perRow) * width;
+    const y = top + 36 + Math.floor(index / perRow) * 24;
+    const row = make("g", { class: `legend-key ${item.cls}`, transform: `translate(${x} ${y})` });
+    if (item.line) row.append(make("line", { x1: 0, y1: 0, x2: 28, y2: 0 }));
+    else if (item.badge === "PQ") {
+      row.append(make("rect", { x: 0, y: -7, width: 24, height: 14, rx: 4 }), make("text", { x: 12, y: 4, class: "legend-badge" }, "PQ"));
+    } else {
+      row.append(make("circle", { cx: 12, cy: 0, r: 9 }));
+      if (item.badge) row.append(make("text", { x: 12, y: 4, class: "legend-badge" }, item.badge));
+    }
+    row.append(make("text", { x: 36, y: 4, class: "legend-label" }, item.label));
+    group.append(row);
+  });
+  return { group, height: 52 + Math.ceil(keys.length / perRow) * 24 };
 }
 
 /** The light theme's colours, for the downloaded file. Keep in step with the .map rules in index.css. */
@@ -617,4 +957,49 @@ text { font-family: "IBM Plex Sans", "Segoe UI", sans-serif; }
 .map-badge text { fill: #ffffff; font-size: 11px; font-weight: 700; text-anchor: middle; }
 .map-name { fill: #1c2420; font-size: 12px; text-anchor: middle; }
 .map-note { fill: #5a675f; font-size: 11px; text-anchor: middle; }
+.map-name, .map-note, .map-band { paint-order: stroke; stroke: #ffffff; stroke-width: 4px; stroke-linejoin: round; }
+.map-halo { fill: none; stroke-width: 4; }
+.ov-new .map-halo { stroke: #2f6b4f; }
+.ov-changed .map-halo { stroke: #94440c; }
+.ov-removed .map-halo { stroke: #b43838; stroke-dasharray: 4 4; }
+.ov-critical .map-halo { stroke: #9b1c24; }
+.ov-high .map-halo { stroke: #94440c; }
+.ov-medium .map-halo { stroke: #6b5316; }
+.ov-low .map-halo { stroke: #2f6f8f; }
+.ov-clean .map-halo { stroke: #2f6b4f; }
+.ov-unscanned .map-halo { stroke: #7a877f; stroke-dasharray: 2 4; }
+.ov-unchanged { opacity: 0.4; }
+.ov-removed .map-icon circle, .ov-removed .map-icon rect, .ov-removed .map-icon > path:first-child { stroke: #b43838; stroke-dasharray: 5 4; fill: #fdecec; }
+.map-ov-badge text, .map-pq text { fill: #ffffff; font-size: 10px; font-weight: 700; text-anchor: middle; }
+.ov-new .map-ov-badge circle, .ov-clean .map-ov-badge circle { fill: #2f6b4f; }
+.ov-changed .map-ov-badge circle, .ov-high .map-ov-badge circle { fill: #94440c; }
+.ov-removed .map-ov-badge circle { fill: #b43838; }
+.ov-critical .map-ov-badge circle { fill: #9b1c24; }
+.ov-medium .map-ov-badge circle { fill: #6b5316; }
+.ov-low .map-ov-badge circle { fill: #2f6f8f; }
+.ov-unscanned .map-ov-badge circle { fill: #7a877f; }
+.map-pq rect { fill: #2f5f9e; }
+.ov-link-gained .map-link-line { stroke: #2f6b4f; stroke-width: 4.5; }
+.ov-link-lost .map-link-line { stroke: #b43838; stroke-width: 3; stroke-dasharray: 1 6; stroke-linecap: round; }
+.ov-link-unchanged { opacity: 0.35; }
+.legend-head { fill: #1c2420; font-size: 13px; font-weight: 600; }
+.legend-label { fill: #1c2420; font-size: 12px; }
+.legend-badge { fill: #ffffff; font-size: 10px; font-weight: 700; text-anchor: middle; }
+.legend-key circle { fill: #ffffff; stroke: #7a877f; stroke-width: 2; }
+.legend-key line { stroke: #7a877f; stroke-width: 2; }
+.legend-key rect { fill: #2f5f9e; }
+.key-up circle, .ov-key-new circle, .ov-key-clean circle { fill: #2f6b4f; stroke: none; }
+.key-reachable circle, .ov-key-medium circle { fill: #6b5316; stroke: none; }
+.key-unreachable circle, .ov-key-removed circle { fill: #b43838; stroke: none; }
+.ov-key-changed circle, .ov-key-high circle { fill: #94440c; stroke: none; }
+.ov-key-critical circle { fill: #9b1c24; stroke: none; }
+.ov-key-low circle { fill: #2f6f8f; stroke: none; }
+.ov-key-unscanned circle { fill: #7a877f; stroke: none; }
+.ov-key-unchanged circle { opacity: 0.4; }
+.key-stale circle { stroke: #2f6b4f; stroke-dasharray: 4 3; }
+.key-neighbor circle { fill: #e8eeea; }
+.key-inferred line { stroke-dasharray: 7 5; }
+.key-bundle line { stroke-width: 5; }
+.ov-key-gained line { stroke: #2f6b4f; stroke-width: 4.5; }
+.ov-key-lost line { stroke: #b43838; stroke-width: 3; stroke-dasharray: 1 6; stroke-linecap: round; }
 `;
