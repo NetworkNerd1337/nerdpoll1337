@@ -53,15 +53,16 @@ NerdPoll only reads. Give it accounts that can only read.
 
 ## 1. Add credentials
 
-Open **Credentials** and add the sets your devices accept: **Add SNMP v2c**, **Add SNMP v3**, or **Add SSH**. NerdPoll encrypts every secret before it is stored and never shows it again. An edit form shows only whether a secret is set. See [Stored credentials](security.md#stored-credentials).
+Open **Credentials** and add the sets your devices accept: **Add SNMP v2c**, **Add SNMP v3**, **Add SSH**, or **Add gNMI**. NerdPoll encrypts every secret before it is stored and never shows it again. An edit form shows only whether a secret is set. See [Stored credentials](security.md#stored-credentials).
 
 | Kind | Fields |
 | --- | --- |
 | SNMPv2c | **Name**, **Description**, **Community string**. |
 | SNMPv3 | **Name**, **Description**, **SNMPv3 user name**, **Security level** (authPriv, authNoPriv, noAuthNoPriv), **Authentication protocol** (SHA (SHA-1), SHA256, SHA384, SHA512, SHA224, MD5 (legacy)) and **Authentication passphrase**, **Privacy protocol** (AES-128, AES-256 (Blumenthal), AES-256 (Reeder / Cisco), DES (legacy)) and **Privacy passphrase**, and **Context** (usually empty). Passphrases need at least 8 characters. |
 | SSH | **Name**, **Description**, **SSH user name**, then a **Password**, a **Private key** (PEM or OpenSSH format), or both, and the **Key passphrase** if the key has one. Used to read neighbors from the CLI, and to poll devices that do not answer SNMP when the network turns on SSH discovery. |
+| gNMI | **Name**, **Description**, **gNMI user name** and **Password** (sent with each call as gRPC metadata), and how it connects: TLS by default, with an optional **CA certificate** (PEM) that signs the devices' certificates (empty uses the system's trusted roots), an optional **TLS name** when the devices' certificates hold a name rather than each device's address, and an optional **Client certificate** with its **Client key** and **Key passphrase** for mutual TLS. Use a user name and password, a client certificate, or both. **Connect without TLS (plain text)** is for a lab only, and says so: the password and everything the device sends then cross the network unencrypted. NerdPoll always checks a device's certificate; nothing turns that check off. |
 
-Secrets must use printable ASCII characters. A private key is checked when you save it: one that cannot be read with the passphrase given is refused.
+Secrets must use printable ASCII characters. A private key is checked when you save it: one that cannot be read with the passphrase given is refused, and a gNMI client key that does not belong to its client certificate is refused too. A gNMI certificate that is not PEM is refused.
 
 Prefer SNMPv3 with authPriv, SHA256 or stronger, and AES. Two AES-256 variants exist because vendors derive the AES-256 key differently: Cisco uses the Reeder variant, and most others use Blumenthal. If one does not answer, try the other. DES is turned off in current Node.js builds. A device that only offers DES needs `NODE_OPTIONS=--openssl-legacy-provider`. See [Configuration](configuration.md#environment-variables).
 
@@ -73,6 +74,7 @@ Credential names are unique. A credential that a network uses cannot be deleted 
 
 - SNMP: reads the system group on port 161 and reports `SNMP answered: <sysName>.` If nothing answers, it says `No SNMP answer. Check the address, the credential, the device's SNMP access list, and any firewall on UDP 161.`
 - SSH: signs in on port 22, runs `show cdp neighbors detail`, and reports how many CDP neighbors are in the output. If NerdPoll already knows the device, the presented host key must match the stored one. The test does not store a key.
+- gNMI: asks the device for its capabilities on the port you give (9339, the IANA port, unless you change it; 57400 and 6030 are common too) and reports `gNMI answered: version <v>, <n> models (<m> OpenConfig).`, with the transport, the encodings, and the models it supports. It is the gNMI `Capabilities` call and nothing else. A failure says what to check: the CA certificate and TLS name for a failed handshake, the port for a refused connection, and the user's gNMI access for a refused sign-in.
 
 ## 2. Define a network
 

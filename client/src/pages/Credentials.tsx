@@ -39,7 +39,7 @@ export function CredentialsPage() {
         title="Credentials"
         lead={
           isAdmin
-            ? "SNMP communities, SNMPv3 users, SSH logins, AWS access keys, Azure service principals, and GCP service accounts. Secrets are encrypted at rest and never shown again after you save them."
+            ? "SNMP communities, SNMPv3 users, SSH logins, gNMI logins and certificates, AWS access keys, Azure service principals, and GCP service accounts. Secrets are encrypted at rest and never shown again after you save them."
             : "Credentials NerdPoll can use. Only administrators can see their details or change them."
         }
       >
@@ -54,6 +54,9 @@ export function CredentialsPage() {
             </button>
             <button type="button" className="btn" onClick={() => setEditing("ssh")}>
               Add SSH
+            </button>
+            <button type="button" className="btn" onClick={() => setEditing("gnmi")}>
+              Add gNMI
             </button>
             <button type="button" className="btn" onClick={() => setEditing("aws")}>
               Add AWS
@@ -130,6 +133,7 @@ export function CredentialsPage() {
                             {credential.has?.secret ? " · key stored" : ""}
                           </>
                         ) : null}
+                        {credential.kind === "gnmi" ? <GnmiSummary credential={credential} /> : null}
                         {credential.kind === "ssh" ? (
                           <>
                             User <span className="mono">{credential.username}</span> · {[credential.has?.secret ? "password" : "", credential.has?.privateKey ? "private key" : ""].filter(Boolean).join(" + ")}
@@ -229,6 +233,10 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
   const [context, setContext] = useState(credential?.context ?? "");
   const [roleArn, setRoleArn] = useState(credential?.roleArn ?? "");
   const [tenantId, setTenantId] = useState(credential?.tenantId ?? "");
+  const [caCertificate, setCaCertificate] = useState(credential?.gnmi?.caCertificate ?? "");
+  const [clientCertificate, setClientCertificate] = useState(credential?.gnmi?.clientCertificate ?? "");
+  const [tlsServerName, setTlsServerName] = useState(credential?.gnmi?.tlsServerName ?? "");
+  const [plaintext, setPlaintext] = useState(credential?.gnmi?.plaintext ?? false);
   const [secrets, setSecrets] = useState<Record<SecretField, string>>({ secret: "", authKey: "", privKey: "", privateKey: "", passphrase: "", externalId: "" });
   const [cleared, setCleared] = useState<Record<SecretField, boolean>>({
     secret: false,
@@ -277,7 +285,19 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
               ? { kind, name, description, tenantId: tenantId.trim(), username: username.trim(), secrets: secretPayload(["secret"]) }
               : kind === "gcp"
                 ? { kind, name, description, secrets: secretPayload(["secret"]) }
-                : { kind, name, description, username, secrets: secretPayload(["secret", "privateKey", "passphrase"]) };
+                : kind === "gnmi"
+                  ? {
+                      kind,
+                      name,
+                      description,
+                      username: username.trim(),
+                      caCertificate: plaintext ? "" : caCertificate,
+                      clientCertificate: plaintext ? "" : clientCertificate,
+                      tlsServerName: plaintext ? "" : tlsServerName.trim(),
+                      plaintext,
+                      secrets: secretPayload(["secret", "privateKey", "passphrase"]),
+                    }
+                  : { kind, name, description, username, secrets: secretPayload(["secret", "privateKey", "passphrase"]) };
     try {
       if (credential) await put(`/credentials/${credential.id}`, body);
       else await post("/credentials", body);
@@ -354,7 +374,54 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
               />
             </div>
           ) : null}
-          {kind !== "snmp_v2c" && kind !== "aws" && kind !== "azure" && kind !== "gcp" ? (
+          {kind === "gnmi" ? (
+            <>
+              <Field label="gNMI user name" hint="Sent with each call as gRPC metadata. Leave empty to sign in with a client certificate only.">
+                <input value={username} onChange={(event) => setUsername(event.target.value)} maxLength={64} autoComplete="off" spellCheck={false} />
+              </Field>
+              <SecretInput label="Password" stored={!!has?.secret} value={secrets.secret} onChange={setSecret("secret")} cleared={cleared.secret} onClear={setClear("secret")} />
+              <div className="wide">
+                <label className="check">
+                  <input type="checkbox" checked={plaintext} onChange={(event) => setPlaintext(event.target.checked)} />
+                  <span>Connect without TLS (plain text)</span>
+                </label>
+                {plaintext ? (
+                  <p className="banner banner-warn small gnmi-plaintext-warning">The user name, password, and everything the device sends cross the network unencrypted. Use it only on a lab or an isolated management network.</p>
+                ) : null}
+              </div>
+              {!plaintext ? (
+                <>
+                  <div className="wide">
+                    <Field label="CA certificate" hint="Optional. The PEM certificate of the CA that signs the devices' gNMI certificates. Empty checks them against the system's trusted roots. NerdPoll always checks the certificate.">
+                      <textarea value={caCertificate} onChange={(event) => setCaCertificate(event.target.value)} spellCheck={false} placeholder="-----BEGIN CERTIFICATE-----" />
+                    </Field>
+                  </div>
+                  <Field label="TLS name" hint="Optional. The name the devices' certificates hold, when it is not each device's address.">
+                    <input value={tlsServerName} onChange={(event) => setTlsServerName(event.target.value)} maxLength={253} spellCheck={false} placeholder="gnmi.example.com" />
+                  </Field>
+                  <div className="wide">
+                    <Field label="Client certificate" hint="Optional, for mutual TLS: the PEM certificate NerdPoll presents. Give its key below.">
+                      <textarea value={clientCertificate} onChange={(event) => setClientCertificate(event.target.value)} spellCheck={false} placeholder="-----BEGIN CERTIFICATE-----" />
+                    </Field>
+                  </div>
+                  <div className="wide">
+                    <SecretInput
+                      label="Client key"
+                      hint="The client certificate's private key, in PEM. Stored encrypted."
+                      stored={!!has?.privateKey}
+                      value={secrets.privateKey}
+                      onChange={setSecret("privateKey")}
+                      cleared={cleared.privateKey}
+                      onClear={setClear("privateKey")}
+                      multiline
+                    />
+                  </div>
+                  <SecretInput label="Key passphrase" hint="Only if the client key is encrypted." stored={!!has?.passphrase} value={secrets.passphrase} onChange={setSecret("passphrase")} cleared={cleared.passphrase} onClear={setClear("passphrase")} />
+                </>
+              ) : null}
+            </>
+          ) : null}
+          {kind !== "snmp_v2c" && kind !== "aws" && kind !== "azure" && kind !== "gcp" && kind !== "gnmi" ? (
             <Field label={kind === "ssh" ? "SSH user name" : "SNMPv3 user name"}>
               <input value={username} onChange={(event) => setUsername(event.target.value)} required maxLength={64} autoComplete="off" />
             </Field>
@@ -436,6 +503,7 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
 function TestCredential({ credential, onClose }: { credential: Credential; onClose: () => void }) {
   const cloud = credential.kind === "aws" || credential.kind === "azure" || credential.kind === "gcp";
   const [host, setHost] = useState("");
+  const [port, setPort] = useState("9339");
   const [result, setResult] = useState<{ ok: boolean; message: string; details?: Record<string, string> } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -445,7 +513,8 @@ function TestCredential({ credential, onClose }: { credential: Credential; onClo
     setError("");
     setResult(null);
     try {
-      setResult(await post(`/credentials/${credential.id}/test`, cloud ? {} : { host }));
+      const body = cloud ? {} : credential.kind === "gnmi" ? { host, port: Number(port) } : { host };
+      setResult(await post(`/credentials/${credential.id}/test`, body));
     } catch (failure) {
       setError(errorText(failure));
     } finally {
@@ -461,7 +530,9 @@ function TestCredential({ credential, onClose }: { credential: Credential; onClo
             ? "NerdPoll signs in to Azure now with this credential, and lists the subscriptions it can read."
             : credential.kind === "gcp"
               ? "NerdPoll signs in to GCP now with this service account, and lists the VPC networks in its key's project."
-              : "NerdPoll contacts the device you name now, with this credential."}
+              : credential.kind === "gnmi"
+                ? "NerdPoll asks the device you name for its gNMI capabilities now, with this credential: the gNMI version, encodings, and models it supports. It reads nothing else and changes nothing."
+                : "NerdPoll contacts the device you name now, with this credential."}
       </p>
       <Banner>{error}</Banner>
       {result ? <Banner kind={result.ok ? "ok" : "error"}>{result.message}</Banner> : null}
@@ -477,9 +548,16 @@ function TestCredential({ credential, onClose }: { credential: Credential; onClo
       ) : null}
       <form onSubmit={submit}>
         {cloud ? null : (
-          <Field label="Device address or host name">
-            <input value={host} onChange={(event) => setHost(event.target.value)} required maxLength={253} placeholder="10.20.0.1" />
-          </Field>
+          <div className={credential.kind === "gnmi" ? "form-grid" : undefined}>
+            <Field label="Device address or host name">
+              <input value={host} onChange={(event) => setHost(event.target.value)} required maxLength={253} placeholder="10.20.0.1" />
+            </Field>
+            {credential.kind === "gnmi" ? (
+              <Field label="gNMI port" hint="9339 is the IANA port. 57400 and 6030 are common too.">
+                <input type="number" value={port} onChange={(event) => setPort(event.target.value)} required min={1} max={65535} />
+              </Field>
+            ) : null}
+          </div>
         )}
         <div className="form-actions">
           <button type="button" className="btn" onClick={onClose}>
@@ -491,5 +569,23 @@ function TestCredential({ credential, onClose }: { credential: Credential; onClo
         </div>
       </form>
     </Modal>
+  );
+}
+
+/** A gNMI credential in the table: how it signs in and how it checks the device. */
+function GnmiSummary({ credential }: { credential: Credential }) {
+  const gnmi = credential.gnmi;
+  const signIn = [credential.username ? `user ${credential.username}` : "", gnmi?.clientCertificate ? "client certificate" : ""].filter(Boolean).join(" + ");
+  const transport = gnmi?.plaintext ? "plain text, no TLS" : gnmi?.caCertificate ? "TLS, own CA" : "TLS, system roots";
+  return (
+    <>
+      {signIn ? <span className="mono">{signIn}</span> : "No sign-in"} · <span className={gnmi?.plaintext ? "gnmi-plaintext" : undefined}>{transport}</span>
+      {gnmi?.tlsServerName ? (
+        <>
+          {" "}
+          · name <span className="mono">{gnmi.tlsServerName}</span>
+        </>
+      ) : null}
+    </>
   );
 }

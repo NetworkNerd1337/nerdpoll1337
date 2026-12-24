@@ -65,7 +65,7 @@ The menu on the left has two groups.
 | **Networks** | The networks NerdPoll scans | Everyone |
 | **Scans** | Every scan, with progress and logs | Everyone |
 | **Changes** | What each scan found had changed | Everyone |
-| **Credentials** | SNMP and SSH credential sets | Everyone. Viewers see names and kinds only. |
+| **Credentials** | SNMP, SSH, gNMI, and cloud credential sets | Everyone. Viewers see names and kinds only. |
 | **MIBs & vendors** | OID lookup, loaded MIBs, MIB import, vendor identification | Everyone |
 | **Settings & outputs** | NerdGram connections, HTTP feeds, NetBox, webhooks, the MCP server, and scan settings | Administrators |
 | **Users** | User accounts | Administrators |
@@ -354,14 +354,14 @@ Administrators can always start and cancel scans. Viewers can when **Settings & 
 
 ## Credentials
 
-**Credentials** holds the SNMP communities, SNMPv3 users, SSH logins, AWS access keys, Azure service principals, and GCP service accounts that networks use.
+**Credentials** holds the SNMP communities, SNMPv3 users, SSH logins, gNMI logins and certificates, AWS access keys, Azure service principals, and GCP service accounts that networks use.
 
 ![The Credentials page: an AWS, an SNMPv2c, an SNMPv3, and an SSH credential, with what is stored and which networks use each.](images/credentials.png)
 
-- **Add SNMP v2c**, **Add SNMP v3**, **Add SSH**, **Add AWS**, **Add Azure**, and **Add GCP** open the form for that kind. A credential's kind cannot change later.
+- **Add SNMP v2c**, **Add SNMP v3**, **Add SSH**, **Add gNMI**, **Add AWS**, **Add Azure**, and **Add GCP** open the form for that kind. A credential's kind cannot change later.
 - **Export CSV** (administrators) downloads every credential's name, kind, and where it is used, with whether a secret is set, never the secret (see [Exports](#exports)).
 - Each row shows the kind, what is stored (for example `Community stored`), and which networks use it.
-- **Test** tries the credential against one device you name, now. For an AWS credential it signs in to AWS and shows the account and identity; for an Azure credential it signs in to Azure and lists the subscriptions it can read; for a GCP credential it signs in as the service account and counts the VPC networks in its key's project. **Edit** changes it. **Delete** removes it, once no network uses it.
+- **Test** tries the credential against one device you name, now; for a gNMI credential, on the port you give, by asking for its capabilities. For an AWS credential it signs in to AWS and shows the account and identity; for an Azure credential it signs in to Azure and lists the subscriptions it can read; for a GCP credential it signs in as the service account and counts the VPC networks in its key's project. **Edit** changes it. **Delete** removes it, once no network uses it.
 
 ![Editing an SNMPv3 credential. The passphrase fields say Stored. Leave empty to keep it.](images/credential-snmpv3.png)
 

@@ -1,3 +1,4 @@
+import { createPrivateKey, X509Certificate } from "node:crypto";
 import { Router } from "express";
 import ssh2 from "ssh2";
 import { z } from "zod";
@@ -123,7 +124,56 @@ const Gcp = Base.extend({
     .default({}),
 }).strict();
 
-const CredentialBody = z.discriminatedUnion("kind", [SnmpV2c, SnmpV3, Ssh, Aws, Azure, Gcp]);
+const PEM_CERTIFICATE = /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g;
+
+/** One or more PEM certificates that parse, or "". */
+function certificatesValid(text: string): boolean {
+  if (text.trim() === "") return true;
+  const blocks = text.match(PEM_CERTIFICATE) ?? [];
+  if (blocks.length === 0 || text.replace(PEM_CERTIFICATE, "").trim() !== "") return false;
+  try {
+    for (const block of blocks) new X509Certificate(block);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const certificates = (label: string) =>
+  z
+    .string()
+    .max(65536)
+    .refine(certificatesValid, `${label} must be one or more PEM certificates, each from -----BEGIN CERTIFICATE----- to -----END CERTIFICATE-----.`)
+    .transform((value) => value.trim())
+    .optional();
+
+/**
+ * gNMI (#155): a user name and password sent as gRPC metadata, mutual TLS with a client certificate and key, or both.
+ * TLS is on and checks the device's certificate unless plaintext is true; nothing turns that check off.
+ */
+const Gnmi = Base.extend({
+  kind: z.literal("gnmi"),
+  username: printable(64, "The user name").optional(),
+  caCertificate: certificates("The CA certificate"),
+  clientCertificate: certificates("The client certificate"),
+  tlsServerName: z
+    .string()
+    .trim()
+    .max(253)
+    .regex(/^([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*|[0-9A-Fa-f:.]+)?$/, "The TLS name is a host name such as core1.example.com, an IP address, or empty.")
+    .optional(),
+  plaintext: z.boolean().optional(),
+  secrets: z
+    .object({
+      secret: secret(256, "The password"),
+      privateKey,
+      passphrase: secret(256, "The passphrase"),
+    })
+    .strict()
+    .default({}),
+}).strict();
+
+const CredentialBody = z.discriminatedUnion("kind", [SnmpV2c, SnmpV3, Ssh, Aws, Azure, Gcp, Gnmi]);
 const IdParam = z.coerce.number().int().positive();
 /** host is the device to try; a cloud credential needs none. */
 const TestBody = z.object({ host: z.string().trim().min(1).max(253).optional(), port: z.number().int().min(1).max(65535).optional() }).strict();
@@ -139,6 +189,26 @@ function toInput(body: z.infer<typeof CredentialBody>): CredentialInput {
     const key = parseGcpKey(file);
     if ("error" in key) httpFail("invalid", `secrets.secret: ${key.error}`);
     return { ...base, username: key.clientEmail, tenantId: key.projectId, secrets: { secret: key.privateKey } };
+  }
+  if (body.kind === "gnmi") {
+    const { privateKey: key, passphrase } = body.secrets;
+    if (typeof key === "string") {
+      let parsed;
+      try {
+        parsed = createPrivateKey({ key, format: "pem", ...(passphrase ? { passphrase } : {}) });
+      } catch {
+        httpFail("invalid", "secrets.privateKey: The client key could not be read. Check the key and its passphrase.");
+      }
+      if (body.clientCertificate && !new X509Certificate(body.clientCertificate.match(PEM_CERTIFICATE)![0]).checkPrivateKey(parsed)) {
+        httpFail("invalid", "secrets.privateKey: The client key does not belong to the client certificate.");
+      }
+    }
+    return {
+      ...base,
+      username: body.username,
+      gnmi: { caCertificate: body.caCertificate, clientCertificate: body.clientCertificate, tlsServerName: body.tlsServerName, plaintext: body.plaintext },
+      secrets: body.secrets,
+    };
   }
   if (body.kind === "ssh") {
     if (typeof body.secrets.privateKey === "string") {

@@ -15,8 +15,10 @@
         "@azure/arm-resourcegraph",
         "@azure/identity",
         "@google-cloud/compute",
+        "@grpc/grpc-js",
         "express",
         "net-snmp",
+        "protobufjs",
         "ssh2",
         "zod"
       ],

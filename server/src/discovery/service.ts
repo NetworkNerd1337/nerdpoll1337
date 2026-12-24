@@ -31,6 +31,7 @@ import type { Resolver } from "./resolve.js";
 import { probeManagementPorts, sshListens, type TcpProbe } from "./tcp.js";
 import { ArpAddresses, edgeEndpoints } from "./endpoints.js";
 import { SnmpTimeoutError, type SnmpClientFactory, type SnmpCredential } from "./snmp.js";
+import { GNMI_DEFAULT_PORT, GnmiError, type GnmiClientFactory } from "./gnmi.js";
 import { HostKeyMismatchError, isUnreachable, MAX_OUTPUT, type SshCredential, type SshRunner } from "./ssh.js";
 import { configProblem, type ConfigStore } from "../configs/store.js";
 import { neighborCommands, parseNeighbors, pollCommands, profileFor, snapshotFromSsh, VERSION_PROBES, type SshProfile } from "./sshProfiles.js";
@@ -59,6 +60,8 @@ export type DiscoveryDeps = {
   sshRunner: SshRunner;
   resolver: Resolver;
   tcpProbe: TcpProbe;
+  /** Opens a gNMI client to a device (#155): Capabilities and Get only. */
+  gnmiFactory: GnmiClientFactory;
   /** Opens the AWS API for a credential. */
   awsApi: AwsApiFactory;
   /** Opens Azure Resource Graph for a credential. */
@@ -1130,6 +1133,31 @@ export class DiscoveryService {
 
   /** Check one credential against one host, for the Credentials page. */
   async testCredential(credential: Exclude<ResolvedCredential, { kind: "aws" | "azure" | "gcp" }>, host: string, port?: number): Promise<CredentialTestResult> {
+    if (credential.kind === "gnmi") {
+      const target = { host, port: port ?? GNMI_DEFAULT_PORT, timeoutMs: 10000 };
+      const client = this.deps.gnmiFactory(target, credential);
+      try {
+        const answer = await client.capabilities();
+        const openconfig = answer.models.filter((model) => model.name.startsWith("openconfig-")).length;
+        return {
+          ok: true,
+          message: `gNMI answered${answer.version ? `: version ${answer.version}` : ""}, ${count(answer.models.length, "model")} (${openconfig} OpenConfig).`,
+          details: {
+            transport: answer.tls ? (credential.caCertificate ? "TLS, the certificate checked against the credential's CA" : "TLS, the certificate checked against the system's trusted roots") : "Plain text, without TLS",
+            "gNMI version": answer.version || "(not given)",
+            encodings: answer.encodings.join(", ") || "(none listed)",
+            models: answer.models
+              .slice(0, 12)
+              .map((model) => (model.version ? `${model.name} ${model.version}` : model.name))
+              .join(", ") + (answer.models.length > 12 ? `, and ${answer.models.length - 12} more` : ""),
+          },
+        };
+      } catch (error) {
+        return { ok: false, message: gnmiTestMessage(error, credential.plaintext) };
+      } finally {
+        client.close();
+      }
+    }
     if (credential.kind === "ssh") {
       try {
         const known = this.deps.devices.byIp(host)?.ssh_host_key ?? "";
@@ -1255,4 +1283,22 @@ export function mergeNeighbors(snmp: NeighborSnapshot[], ssh: NeighborSnapshot[]
   const key = (item: NeighborSnapshot) => `${item.protocol}|${item.localInterface.toLowerCase()}|${item.remoteName.toLowerCase()}`;
   const seen = new Set(snmp.map(key));
   return [...snmp, ...ssh.filter((item) => !seen.has(key(item)))];
+}
+
+/** What a failed gNMI test says, with what to check for the kind of failure. */
+function gnmiTestMessage(error: unknown, plaintext: boolean): string {
+  const text = error instanceof GnmiError ? error.message : `gNMI failed: ${errorSummary(error)}`;
+  if (!(error instanceof GnmiError)) return text;
+  switch (error.kind) {
+    case "tls":
+      return `${text}. Check the CA certificate and the TLS name on the credential${plaintext ? "" : ", and that the device serves gNMI over TLS"}.`;
+    case "unreachable":
+      return plaintext ? `${text}. If the device serves gNMI over TLS, turn plain text off on the credential.` : `${text}. Check the address, the port, and any firewall.`;
+    case "refused":
+      return `${text} Check the port (9339, 57400, and 6030 are common) and that gNMI is turned on.`;
+    case "auth":
+      return `${text}. Check the user name and password, and the user's gNMI access on the device.`;
+    default:
+      return text;
+  }
 }

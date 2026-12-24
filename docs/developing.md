@@ -123,6 +123,7 @@ The stack below is approved. Adding, removing, or swapping a dependency, languag
 | @aws-sdk/client-ec2, @aws-sdk/client-elastic-load-balancing-v2, @aws-sdk/client-network-firewall, @aws-sdk/client-direct-connect, @aws-sdk/client-sts | server | Read-only calls to AWS for the AWS collector, signed with SigV4. Approved in issue #9. |
 | @azure/identity, @azure/arm-resourcegraph | server | Sign-in with a service principal's client secret, and read-only Azure Resource Graph queries, for the Azure collector. Approved in issue #9. |
 | @google-cloud/compute | server | Read-only Compute Engine list calls and Cloud Router status for the GCP collector, signed in with a service account key (it brings google-auth-library and google-gax). Approved in issue #9. Its dependency protobufjs has a postinstall script that only checks its command-line tool; it is skipped (`ignore-scripts`). |
+| @grpc/grpc-js, protobufjs | server | gNMI (#146): the gRPC client, in pure JavaScript, and the codec for the gNMI messages from OpenConfig's `gnmi.proto`, vendored in `server/proto`. The client is built with only the `Capabilities` and `Get` calls. Approved in issue #146. Both were already installed through @google-cloud/compute; they are direct dependencies now. protobufjs's postinstall script is skipped, as above. |
 | node:sqlite | server | The database. Built into Node, so it is not a package. |
 | react, react-dom, react-router-dom | client | The UI. |
 | qrcode-generator | client | The QR code for authenticator-app setup. No dependencies. |

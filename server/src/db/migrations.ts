@@ -1294,4 +1294,46 @@ ALTER TABLE declared_links ADD COLUMN ike TEXT NOT NULL DEFAULT '';
 ALTER TABLE webhook_deliveries ADD COLUMN nerdgram TEXT NOT NULL DEFAULT '[]';
 `,
   },
+  {
+    id: 43,
+    name: "gNMI credentials",
+    rebuild: true,
+    sql: `
+-- gNMI (#155): a new credential kind, so the table is rebuilt with it in the kind CHECK, keeping every row, id, and
+-- secret as it was. A gNMI credential keeps its password in secret_enc and its client key in private_key_enc
+-- (both already in SECRET_COLUMNS); its CA and client certificate are public and stored as they are.
+CREATE TABLE new_credentials (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  kind TEXT NOT NULL CHECK (kind IN ('snmp_v2c', 'snmp_v3', 'ssh', 'aws', 'azure', 'gcp', 'gnmi')),
+  description TEXT NOT NULL DEFAULT '',
+  username TEXT NOT NULL DEFAULT '',
+  snmp_level TEXT,
+  auth_protocol TEXT,
+  priv_protocol TEXT,
+  snmp_context TEXT NOT NULL DEFAULT '',
+  secret_enc TEXT,
+  auth_key_enc TEXT,
+  priv_key_enc TEXT,
+  private_key_enc TEXT,
+  passphrase_enc TEXT,
+  cloud_role_arn TEXT NOT NULL DEFAULT '',
+  external_id_enc TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  cloud_tenant TEXT NOT NULL DEFAULT '',
+  gnmi_ca TEXT NOT NULL DEFAULT '',
+  gnmi_client_cert TEXT NOT NULL DEFAULT '',
+  gnmi_server_name TEXT NOT NULL DEFAULT '',
+  gnmi_plaintext INTEGER NOT NULL DEFAULT 0 CHECK (gnmi_plaintext IN (0, 1))
+);
+INSERT INTO new_credentials (id, name, kind, description, username, snmp_level, auth_protocol, priv_protocol, snmp_context, secret_enc,
+  auth_key_enc, priv_key_enc, private_key_enc, passphrase_enc, cloud_role_arn, external_id_enc, created_at, updated_at, cloud_tenant)
+SELECT id, name, kind, description, username, snmp_level, auth_protocol, priv_protocol, snmp_context, secret_enc,
+  auth_key_enc, priv_key_enc, private_key_enc, passphrase_enc, cloud_role_arn, external_id_enc, created_at, updated_at, cloud_tenant
+FROM credentials;
+DROP TABLE credentials;
+ALTER TABLE new_credentials RENAME TO credentials;
+`,
+  },
 ];
