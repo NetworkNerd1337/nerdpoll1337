@@ -2,6 +2,7 @@ import type { Database } from "../db/database.js";
 import { helloSuiteByName, versionText } from "./tls.js";
 import { isWeakEncryption, isWeakGroup, isWeakHash, keId, type IkeFound } from "./ike.js";
 import { knownCrypto } from "./known.js";
+import { cloudTunnels } from "./vpn.js";
 import type { CryptoStore, PublicCertificate, PublicCryptoEndpoint } from "./store.js";
 
 /**
@@ -131,6 +132,30 @@ export const FINDING_RULES: readonly FindingRule[] = [
     source: "RFC 9395; NIST SP 800-77 Rev. 1, section 3",
   },
   {
+    id: "vpn-version-mismatch",
+    severity: "high",
+    title: "VPN: no common IKE version",
+    why: "The cloud side of the tunnel and the gateway do not speak the same IKE version, so the tunnel cannot come up, or comes up only through a setting NerdPoll did not see.",
+    fix: "Set the tunnel's IKE versions on both ends to IKEv2.",
+    source: "RFC 9395; NIST SP 800-77 Rev. 1, section 3",
+  },
+  {
+    id: "vpn-no-common",
+    severity: "high",
+    title: "VPN: no common proposal",
+    why: "Nothing the cloud side asks for in IKE is taken by the gateway, in the version both speak: the tunnel cannot come up, or flaps between rekeys.",
+    fix: "Add one of the cloud side's proposals to the gateway, or set the tunnel's IKE options in the cloud to what the gateway takes, preferring AES-GCM, SHA-2, and group 19, 20, or 14.",
+    source: "RFC 7296, section 2.7; RFC 8247",
+  },
+  {
+    id: "vpn-weak-common",
+    severity: "high",
+    title: "VPN: weak proposal in common",
+    why: "The two ends share a weak proposal (IKEv1, 3DES, DES, MD5, SHA-1, or group 1, 2, or 5), so the tunnel can be set up with it.",
+    fix: "Remove the weak transforms from both ends, keeping a common strong proposal: IKEv2 with AES-GCM or AES-CBC, SHA-2, and group 19, 20, or 14.",
+    source: "RFC 8247; RFC 9395",
+  },
+  {
     id: "certificate-rsa-small",
     severity: "high",
     title: "RSA key under 2048 bits",
@@ -219,6 +244,14 @@ export const FINDING_RULES: readonly FindingRule[] = [
     source: "RFC 8247, sections 2.2 and 2.3",
   },
   {
+    id: "vpn-gateway-weaker",
+    severity: "medium",
+    title: "VPN: gateway takes weaker than the cloud needs",
+    why: "The gateway takes weak transforms the cloud side never asks for: a downgrade an attacker, or a misconfigured peer, can use with this gateway.",
+    fix: "Remove from the gateway the weak transforms this tunnel does not need, once no other peer uses them.",
+    source: "RFC 8247; NIST SP 800-77 Rev. 1, section 3",
+  },
+  {
     id: "certificate-expiring",
     severity: "medium",
     title: "Certificate expires soon",
@@ -282,6 +315,14 @@ export const FINDING_RULES: readonly FindingRule[] = [
     fix: "Offer hmac-sha2-256-etm and hmac-sha2-512-etm.",
     source: "RFC 6668",
   },
+  {
+    id: "vpn-no-pq",
+    severity: "low",
+    title: "VPN: no ML-KEM in common",
+    why: "The tunnel's keys come from a classical exchange alone, so traffic recorded now could be decrypted by a future quantum computer.",
+    fix: "Offer ML-KEM as an additional key exchange (RFC 9370) on both ends, where the cloud and the gateway support it.",
+    source: "RFC 9370; FIPS 203; NIST IR 8547",
+  },
 ];
 
 const RULES = new Map(FINDING_RULES.map((rule) => [rule.id, rule]));
@@ -289,7 +330,9 @@ const RULES = new Map(FINDING_RULES.map((rule) => [rule.id, rule]));
 export type FindingTarget =
   | { kind: "endpoint"; endpointId: number; address: string; port: number; service: string }
   | { kind: "certificate"; certificateId: number; fingerprint: string; commonName: string; endpointCount: number }
-  | { kind: "device" };
+  | { kind: "device" }
+  /** A cloud IPsec tunnel checked against its gateway (#136): the cloud gateway's tunnel, and the gateway's IKE endpoint. */
+  | { kind: "tunnel"; deviceId: number; interface: string; peerAddress: string; endpointId: number | null; peerDeviceId: number | null };
 
 export type CryptoFinding = {
   /** Stable while the finding stands: the rule and what it is about. */
@@ -455,7 +498,7 @@ export function certificateFindings(cert: PublicCertificate, now: number, expiri
 function matches(finding: CryptoFinding, filter: FindingFilter): boolean {
   if (filter.severity && finding.severity !== filter.severity) return false;
   if (filter.rule && finding.rule !== filter.rule) return false;
-  if (filter.deviceId && finding.device?.id !== filter.deviceId) return false;
+  if (filter.deviceId && finding.device?.id !== filter.deviceId && !(finding.target.kind === "tunnel" && finding.target.peerDeviceId === filter.deviceId)) return false;
   if (filter.q) {
     const q = filter.q.toLowerCase();
     const text = [finding.title, finding.detail, finding.label, finding.device?.name ?? "", finding.networkName, finding.target.kind === "certificate" ? finding.target.fingerprint : ""].join(" ").toLowerCase();
@@ -509,6 +552,21 @@ export function cryptoFindings(
     const rule = known.tone === "bad" || known.detail.startsWith("authNoPriv") ? "snmp-unprotected" : known.tone === "warn" ? "snmp-weak-v3" : "";
     if (!rule) continue;
     all.push(make(rule, `${known.subject}: ${known.detail}`, known.device.name, { kind: "device" }, known.device, known.networkId, known.networkName, `device:${known.device.id}`));
+  }
+  // Cloud tunnels checked against their gateways (#136), each about the cloud gateway's tunnel.
+  for (const tunnel of cloudTunnels(db, store, { networkId: filter.networkId, deviceId: filter.deviceId })) {
+    const label = `${tunnel.device.name} ${tunnel.interface} to ${tunnel.peerAddress}`;
+    const target: FindingTarget = {
+      kind: "tunnel",
+      deviceId: tunnel.device.id,
+      interface: tunnel.interface,
+      peerAddress: tunnel.peerAddress,
+      endpointId: tunnel.gateway?.endpointId ?? null,
+      peerDeviceId: tunnel.peerDevice?.id ?? null,
+    };
+    for (const found of tunnel.findings) {
+      all.push(make(found.rule, found.detail, label, target, { id: tunnel.device.id, name: tunnel.device.name }, tunnel.networkId, tunnel.networkName, `tunnel:${tunnel.device.id}:${tunnel.interface}`));
+    }
   }
   const scoped = all.filter((finding) => matches(finding, { ...filter, severity: undefined, rule: undefined }));
   const counts: FindingCounts = { critical: 0, high: 0, medium: 0, low: 0 };

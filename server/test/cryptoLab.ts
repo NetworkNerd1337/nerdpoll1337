@@ -512,7 +512,7 @@ export async function startCryptoLab(): Promise<CryptoLab> {
   }
   // UDP (#93). fw1: a modern VPN gateway, IKEv2 only with ML-KEM, on 500 and 4500, and DTLS 1.2 and 1.3 on 4433.
   // dist1: an old gateway that still takes 3DES, SHA-1, and MODP-1024, and IKEv1. access1: IKEv1 only, with DES and MD5.
-  // access2: a Remote Desktop gateway with DTLS 1.0 and CBC suites on 3391.
+  // access2: a Remote Desktop gateway with DTLS 1.0 and CBC suites on 3391. wan-rtr1: the AWS VPN's customer gateway, IKEv1 only.
   const fw1Ike = { encr: ["AES-GCM-16-256", "AES-GCM-16-128"], prf: ["HMAC-SHA2-512", "HMAC-SHA2-384", "HMAC-SHA2-256"], integ: [], ke: [31, 20, 19], addke: [36], cookie: true };
   const udpSpecs: { address: string; port: number; start: () => Promise<{ close: () => void; address: () => { port: number } }> }[] = [
     { address: "192.0.2.254", port: 500, start: () => ikeResponder({ v2: fw1Ike }) },
@@ -533,6 +533,8 @@ export async function startCryptoLab(): Promise<CryptoLab> {
         }),
     },
     { address: "192.0.2.21", port: 500, start: () => ikeResponder({ v1: ["DES/MD5/1", "3DES/SHA1/2"] }) },
+    // wan-rtr1 (203.0.113.46), the fake AWS VPN's customer gateway (#136): an old gateway that answers IKEv1 only.
+    { address: "203.0.113.46", port: 500, start: () => ikeResponder({ v1: ["AES-CBC-128/SHA1/2", "3DES/SHA1/2"] }) },
     { address: "192.0.2.22", port: 3391, start: () => dtlsServer({ versions: ["DTLSv1.2", "DTLSv1"], suites: [0xc014, 0xc013, 0x000a], chain: [rdp.der], group: 0x0017 }) },
   ];
   const udpTable: Record<string, Record<number, number>> = {};

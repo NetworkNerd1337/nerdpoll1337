@@ -7,7 +7,9 @@
  * - one `protocol` per TLS version and per SSH server at each endpoint, with
  *   its cipher suites and the algorithms, certificates, and keys it uses; DTLS
  *   (#93) as TLS at `address:port/udp`, and IKEv2 and IKEv1 (#93) as `ike`, IKEv2
- *   with each transform it takes by type (`ikev2TransformTypes`);
+ *   with each transform it takes by type (`ikev2TransformTypes`); the cloud
+ *   side of each IPsec tunnel whose gateway these networks scanned (#136) as
+ *   `ike` too, at `<cloud gateway> <tunnel>`, with how it matches the gateway;
  * - one `algorithm` per algorithm, however many endpoints use it;
  * - one `certificate` per certificate, by its SHA-256 fingerprint;
  * - one `related-crypto-material` per public key: a certificate's, or an SSH host key.
@@ -38,6 +40,8 @@ import {
 } from "./algorithms.js";
 import type { CryptoStore, PublicCertificate, PublicCryptoEndpoint, PublicHostKey } from "./store.js";
 import { helloSuiteByName } from "./tls.js";
+import { keName } from "./ike.js";
+import type { CloudTunnel } from "./vpn.js";
 
 export const CBOM_SPEC_VERSION = "1.6";
 
@@ -396,8 +400,46 @@ function ike(builder: Builder, endpoint: PublicCryptoEndpoint): void {
   }
 }
 
-/** The CBOM of these networks: every TLS, DTLS, SSH, and IKE endpoint their crypto scans found. */
-export function buildCbom(store: CryptoStore, networks: { id: number; name: string }[], options: { version: string; now?: Date }): Cbom {
+/** The cloud side of an IPsec tunnel (#136): what it asks for in IKE, and how that matches the gateway's endpoint. */
+function cloudTunnel(builder: Builder, tunnel: CloudTunnel): void {
+  const location = `${tunnel.device.name} ${tunnel.interface}`;
+  const context = [`${tunnel.device.provider.toUpperCase()} tunnel to ${tunnel.peerAddress}`, tunnel.networkName].join(", ");
+  const used = [
+    ...new Set([
+      ...tunnel.policy.encryption.map((name) => builder.algorithm(ikeEncrFacts(name))),
+      ...tunnel.policy.integrity.map((name) => builder.algorithm(ikeMacFacts(name))),
+      ...[...tunnel.policy.groups, ...tunnel.policy.addke].map((id) => builder.algorithm(ikeKeFacts(keName(id)))),
+    ]),
+  ];
+  for (const ref of used) builder.occur(ref, location, context);
+  const ref = `crypto/tunnel/${tunnel.device.id}/${encodeURIComponent(tunnel.interface)}`;
+  const common = tunnel.common
+    ? `${tunnel.common.version}: ${[...tunnel.common.encryption, ...tunnel.common.integrity, ...tunnel.common.groups.map(keName)].join(", ")}`
+    : undefined;
+  builder.add({
+    type: "cryptographic-asset",
+    "bom-ref": ref,
+    name: `IKE at ${location} (cloud side)`,
+    cryptoProperties: { assetType: "protocol", protocolProperties: { type: "ike", version: tunnel.policy.versions.includes("IKEv2") ? "2" : "1", cryptoRefArray: used } },
+    properties: properties([
+      ["provider", tunnel.device.provider],
+      ["network", tunnel.networkName],
+      ["tunnel", tunnel.interface],
+      ["peerAddress", tunnel.peerAddress],
+      ["ikeVersions", tunnel.policy.versions.join(", ")],
+      ["policy", tunnel.policy.source === "default" ? "provider defaults" : "configured"],
+      ["gatewayEndpoint", tunnel.gateway ? `${tunnel.gateway.address}:${tunnel.gateway.port}/udp` : undefined],
+      ["match", tunnel.status === "matched" ? (tunnel.common ? "common proposal" : "no common proposal") : tunnel.status === "silent" ? "gateway did not answer IKE" : "gateway not scanned"],
+      ["commonProposal", common],
+      ["findings", tunnel.findings.map((finding) => `${finding.rule}: ${finding.detail}`).join("; ")],
+    ]),
+  });
+  builder.occur(ref, location, context);
+  builder.depend(ref, ...used);
+}
+
+/** The CBOM of these networks: every TLS, DTLS, SSH, and IKE endpoint their crypto scans found, and the cloud tunnels to their gateways. */
+export function buildCbom(store: CryptoStore, networks: { id: number; name: string }[], options: { version: string; now?: Date; tunnels?: CloudTunnel[] }): Cbom {
   const builder = new Builder();
   let endpoints = 0;
   for (const network of networks) {
@@ -411,6 +453,8 @@ export function buildCbom(store: CryptoStore, networks: { id: number; name: stri
       if ((item.tls && item.tlsVersions.length > 0) || (item.ssh && item.sshAlgorithms) || item.ike?.chosen || item.ike?.v1?.chosen) endpoints += 1;
     }
   }
+  const ids = new Set(networks.map((network) => network.id));
+  for (const tunnel of options.tunnels ?? []) if (tunnel.gateway && ids.has(tunnel.gateway.networkId)) cloudTunnel(builder, tunnel);
   const { components, dependencies } = builder.result();
   return {
     $schema: "http://cyclonedx.org/schema/bom-1.6.schema.json",

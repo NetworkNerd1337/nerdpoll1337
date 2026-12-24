@@ -1276,4 +1276,13 @@ ALTER TABLE users ADD COLUMN oidc_subject TEXT;
 CREATE UNIQUE INDEX users_oidc ON users (oidc_issuer, oidc_subject) WHERE oidc_subject IS NOT NULL;
 `,
   },
+  {
+    id: 41,
+    name: "Cloud tunnels' IKE settings",
+    sql: `
+-- VPNs checked from both ends (#136): an IPsec tunnel's IKE settings on the cloud side, as JSON (CloudIkePolicy),
+-- never its pre-shared key; '' for every other link, and for tunnels read before this migration.
+ALTER TABLE declared_links ADD COLUMN ike TEXT NOT NULL DEFAULT '';
+`,
+  },
 ];

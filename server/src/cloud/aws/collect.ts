@@ -1,5 +1,6 @@
 import type { Tag } from "@aws-sdk/client-ec2";
 import { ipFamily } from "../../discovery/ip.js";
+import { awsIkePolicy } from "../ikePolicy.js";
 import { addressInSubnet, asNumber, ensureLinkedInterfaces, hostOf, iface, link, parseCidr, routerAddress, upDown } from "../build.js";
 import type { CloudResource, CloudRoute, CloudRoutingPeer } from "../model.js";
 import type { AwsRegionApi } from "./api.js";
@@ -437,7 +438,8 @@ export async function collectAwsRegion(api: AwsRegionApi, region: string, accoun
       const port = `${vpn.VpnConnectionId} tunnel ${index + 1}`;
       const state = (tunnel.Status ?? "").toLowerCase();
       // The tunnel's inside /30: AWS has the first address, the customer gateway the second.
-      const inside = (tunnelOptions.find((option) => option.OutsideIpAddress && option.OutsideIpAddress === tunnel.OutsideIpAddress) ?? tunnelOptions[index])?.TunnelInsideCidr;
+      const option = tunnelOptions.find((item) => item.OutsideIpAddress && item.OutsideIpAddress === tunnel.OutsideIpAddress) ?? tunnelOptions[index];
+      const inside = option?.TunnelInsideCidr;
       const awsInside = addressInSubnet(inside, 1);
       const customerInside = addressInSubnet(inside, 2);
       gateway.interfaces.push(
@@ -469,6 +471,7 @@ export async function collectAwsRegion(api: AwsRegionApi, region: string, accoun
           remoteIp: customer.IpAddress ?? "",
           label: "IPsec tunnel",
           state,
+          ike: awsIkePolicy(option),
         }),
       );
     });

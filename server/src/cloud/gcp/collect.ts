@@ -1,4 +1,5 @@
 import { inSubnet, ipFamily } from "../../discovery/ip.js";
+import { gcpIkePolicy } from "../ikePolicy.js";
 import { ensureLinkedInterfaces, iface, link, parseCidr, routerAddress, upDown } from "../build.js";
 import type { CloudAddress, CloudInterface, CloudResource, CloudRoutingPeer } from "../model.js";
 import type { GcpItem, GcpList } from "./api.js";
@@ -302,6 +303,7 @@ export function collectGcp(projects: GcpProjectData[], options: { includeInstanc
           remoteIp: peerIp,
           label: "IPsec tunnel",
           state: status,
+          ike: gcpIkePolicy(item.ikeVersion),
         }),
       );
     } else {
@@ -320,6 +322,7 @@ export function collectGcp(projects: GcpProjectData[], options: { includeInstanc
           remoteIp: peerIp,
           label: "IPsec tunnel",
           state: status,
+          ike: gcpIkePolicy(item.ikeVersion),
         }),
       );
     }

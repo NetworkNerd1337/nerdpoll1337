@@ -1,3 +1,4 @@
+import { CloudTunnelsView } from "../components/CloudTunnels";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { FindingsOverview, FindingsPanel, Readiness } from "../components/CryptoFindings";
@@ -746,7 +747,32 @@ function SshPanel({ params, update }: PanelProps) {
  * VPN gateways a crypto scan read over UDP (#93): the IKE versions each answered, the proposal it chose, each
  * transform it takes, and what IKEv1 still gets from it.
  */
+/** The VPN (IKE) tab: the gateways crypto scans read, or the cloud tunnels checked against them (#136). */
 function IkePanel({ params, update }: PanelProps) {
+  const tunnels = params.get("view") === "tunnels";
+  return (
+    <>
+      <div className="ike-view-switch">
+        <div className="segmented" role="group" aria-label="VPN view">
+          <button type="button" aria-pressed={!tunnels} onClick={() => update({ view: undefined, status: undefined, q: undefined })}>
+            Gateways
+          </button>
+          <button type="button" aria-pressed={tunnels} onClick={() => update({ view: "tunnels", ikeVersion: undefined, ikePostQuantum: undefined, q: undefined })}>
+            Cloud tunnels
+          </button>
+        </div>
+        <span className="muted small">{tunnels ? "Each cloud IPsec tunnel against the gateway at its peer address" : "What each VPN gateway takes in IKE"}</span>
+      </div>
+      {tunnels ? (
+        <CloudTunnelsView networkId={params.get("networkId") ?? ""} deviceId={params.get("deviceId") ?? ""} status={params.get("status") ?? ""} q={params.get("q") ?? ""} update={update} />
+      ) : (
+        <IkeGatewaysPanel params={params} update={update} />
+      )}
+    </>
+  );
+}
+
+function IkeGatewaysPanel({ params, update }: PanelProps) {
   const paging = usePageState("");
   const { page, pageSize } = paging;
   const filters = {

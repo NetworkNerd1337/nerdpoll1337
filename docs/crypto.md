@@ -24,6 +24,7 @@ A crypto scan is not part of discovery. An administrator allows it for one netwo
   - [Certificates](#certificates)
   - [From discovery](#from-discovery)
   - [On a device's page](#on-a-devices-page)
+- [VPNs checked from both ends](#vpns-checked-from-both-ends)
 - [Findings and post-quantum readiness](#findings-and-post-quantum-readiness)
   - [Finding rules](#finding-rules)
 - [CBOM and CSV exports](#cbom-and-csv-exports)
@@ -252,6 +253,45 @@ Filter by kind. It is paged, like the other tabs. The community string, passphra
 
 Once a crypto scan has found an open port at a device's management address, or discovery knows something of its crypto, its page has a **Cryptography** card. **From discovery** shows the device's SNMP protection, pinned SSH host key, and VPN tunnels, each rated. **From crypto scans** lists each open port with its TLS versions or SSH software, what a modern client gets, and its certificate or host keys, each with **Details**. **Open in Crypto inventory** shows the same there.
 
+## VPNs checked from both ends
+
+A site-to-site VPN has two ends: a cloud gateway that a [cloud scan](cloud.md) reads, and the router or firewall at its peer address that a crypto scan with **Also probe UDP** reads. Each end alone can look fine. **Cloud tunnels**, a view on the **VPN (IKE)** tab, puts the two side by side, so you see whether they can agree, what they would agree on, and whether one end takes something weaker than the other asks for.
+
+For each IPsec tunnel a cloud scan read (AWS Site-to-Site VPN, Azure VPN Gateway connections, Google Cloud VPN), NerdPoll knows from the provider which IKE versions, ciphers, integrity and PRF algorithms, and Diffie-Hellman groups its cloud side allows. Where the tunnel sets none, the provider's documented defaults stand in, marked as such ([the defaults](cloud.md#ike-settings-of-vpn-tunnels)). The pre-shared key is never read. NerdPoll then looks for an IKE endpoint, on UDP 500 or 4500, whose address is exactly the tunnel's peer address, in any network of devices. No new packet is sent: the view joins what the two scans stored.
+
+Each tunnel is one row: the cloud gateway and tunnel, the peer address (and the polled device that holds it, on an interface or as its management address, as [hybrid links](cloud.md#hybrid-links) find it; none when two devices hold it), and its match:
+
+| Match | What it means |
+| --- | --- |
+| **Strong match** | Both ends share a proposal with no weak part, and both take ML-KEM. |
+| A severity and the findings | Both ends were read and something is wrong: see the rules below. |
+| **Gateway not scanned** | No crypto scan with UDP has read IKE at the peer address. Add the address to a network's targets, tick **Also probe UDP**, and run a crypto scan of every target address. Not a finding: NerdPoll cannot tell yet. |
+| **No IKE answer** | A crypto scan sent IKE to the peer address and nothing answered. Many gateways answer only peers they know, so this is not a finding either. |
+
+**Compare** opens the two ends side by side: what the cloud side asks for (versions, encryption, integrity and PRF, groups) and whether it is configured or the provider's defaults, what the gateway takes (its IKE endpoint, which opens its details, and whether its lists are whole), what the two have in common, whether each takes ML-KEM, and each finding with what was seen. Filter by match, and search by cloud gateway, tunnel, or peer address.
+
+A gateway's lists are *whole* when NerdPoll asked it about each IKEv2 transform; otherwise only the proposal it chose is known. NerdPoll raises **No common proposal** only from whole lists, so a gateway it knows only in part is never called incompatible.
+
+The tunnel findings are in the findings list with the others, under the cloud gateway and in the tunnel's network:
+
+| Rule | Severity | When |
+| --- | --- | --- |
+| `vpn-version-mismatch` | High | The two ends share no IKE version: the cloud allows only IKEv2 and the gateway answers only IKEv1, or the other way round. |
+| `vpn-no-common` | High | They share a version, but no proposal both take, from the gateway's whole lists. The detail names what is missing: encryption, integrity, or a group. |
+| `vpn-weak-common` | High | What they would agree on is weak: IKEv1 (RFC 9395), or a cipher, hash, or group RFC 8247 says not to use. |
+| `vpn-gateway-weaker` | Medium | The gateway also takes weak things the cloud side never asks for: an attacker in the middle can't make the cloud use them, but the gateway takes them from anyone. Remove them from its IKE policy. |
+| `vpn-no-pq` | Low | Not both ends take ML-KEM (RFC 9370 additional key exchange), so the tunnel's keys are classical only. The detail says which end is missing it. |
+
+The match filter's **With findings**, and its count, leave out `vpn-no-pq`: for now it is true of most tunnels.
+
+On a device's page, the cloud gateway and the polled device at the peer address both have a **VPN tunnels, checked from both ends** card with the same rows. The [CBOM](#cbom) holds each tunnel whose gateway is in its networks, and the findings [CSV](#csv) has a row for each tunnel finding.
+
+From a script, with a Viewer token, list every tunnel whose two ends disagree:
+
+```bash
+curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" 'http://127.0.0.1:8790/api/crypto/tunnels?status=findings&pageSize=200' | jq -r '.items[] | "\(.device.name) \(.interface) -> \(.peerAddress): \([.findings[].rule] | join(", "))"'
+```
+
 ## Findings and post-quantum readiness
 
 **Findings** is the first tab after **Overview**. It lists what the inventory shows to be past its time, most severe first: one row per rule an endpoint, a certificate, or a device breaks, with the severity, the rule, what it is about, what NerdPoll saw (`TLS 1.1, TLS 1.0`, `RSA 1024`, `Its EHLO reply lists no STARTTLS`), and the standard behind the rule. **Why and what to do** opens the rule's reason and its fix. Filter by severity, rule, network, and text; the severity buttons keep their counts as you filter, so you can see what is left at each level. A certificate is one finding, however many endpoints send it, and says how many do. What a finding is about opens: an endpoint's details, a certificate on **Certificates**, or a device's page.
@@ -287,6 +327,9 @@ Each type opens the certificates or SSH servers that use it, and **TLS without i
 | `ike-3des` | High | IKE with 3DES | 3DES has a 64-bit block and NIST disallows it for encryption after 2023; IKEv2 deprecates it. Remove 3DES from the gateway's IKE proposals; use AES-GCM or AES-CBC. | RFC 8247, section 2.1; NIST SP 800-131A Rev. 2, section 2 |
 | `ike-weak-group` | High | IKE with a weak Diffie-Hellman group | Groups 1, 2, and 5 (768, 1024, and 1536-bit MODP) are within reach of a well-funded attacker (Logjam), and groups 22 to 24 have small subgroups. Offer group 19, 20, or 31 (elliptic curves) or group 14 or larger MODP, and a post-quantum ML-KEM exchange where the gateway has one. | RFC 8247, section 2.4; NIST SP 800-77 Rev. 1, section 3.3 |
 | `ike-v1-only` | High | IKEv1 only | IKEv1 is deprecated: its aggressive mode gives away a hash of the pre-shared key to crack offline, and it has none of IKEv2's fixes, AEAD ciphers, or post-quantum key exchange. Move the VPN to IKEv2, then turn IKEv1 off. | RFC 9395; NIST SP 800-77 Rev. 1, section 3 |
+| `vpn-version-mismatch` | High | VPN: no common IKE version | The cloud side of the tunnel and the gateway do not speak the same IKE version, so the tunnel cannot come up, or comes up only through a setting NerdPoll did not see. Set the tunnel's IKE versions on both ends to IKEv2. | RFC 9395; NIST SP 800-77 Rev. 1, section 3 |
+| `vpn-no-common` | High | VPN: no common proposal | Nothing the cloud side asks for in IKE is taken by the gateway, in the version both speak: the tunnel cannot come up, or flaps between rekeys. Add one of the cloud side's proposals to the gateway, or set the tunnel's IKE options in the cloud to what the gateway takes, preferring AES-GCM, SHA-2, and group 19, 20, or 14. | RFC 7296, section 2.7; RFC 8247 |
+| `vpn-weak-common` | High | VPN: weak proposal in common | The two ends share a weak proposal (IKEv1, 3DES, DES, MD5, SHA-1, or group 1, 2, or 5), so the tunnel can be set up with it. Remove the weak transforms from both ends, keeping a common strong proposal: IKEv2 with AES-GCM or AES-CBC, SHA-2, and group 19, 20, or 14. | RFC 8247; RFC 9395 |
 | `certificate-rsa-small` | High | RSA key under 2048 bits | RSA keys under 2048 bits give under 112 bits of security, which NIST disallows. Issue a new certificate with an RSA 3072 or EC P-256 key. | NIST SP 800-131A Rev. 2, section 3 |
 | `certificate-weak-signature` | High | SHA-1 or MD5 signature | SHA-1 and MD5 collisions are practical, so a certificate signed with them can be forged. Reissue the certificate signed with SHA-256 or stronger. | NIST SP 800-131A Rev. 2, section 9; CA/Browser Forum Baseline Requirements, section 7.1.3 |
 | `plain-text-only` | High | Plain text only: no STARTTLS | A mail, file, chat, directory, or database service without STARTTLS sends passwords and data in clear text. Turn on STARTTLS, or the service's TLS port, and require it. | RFC 8314 (mail); RFC 4513, section 3 (LDAP); RFC 4217 (FTP) |
@@ -298,6 +341,7 @@ Each type opens the certificates or SSH servers that use it, and **TLS without i
 | `snmp-weak-v3` | High | SNMPv3 with MD5 or DES | MD5 and SHA-1 authentication and DES privacy are past their time. Use SHA-256 or stronger authentication (RFC 7860) and AES privacy (RFC 3826). | RFC 7860; RFC 3826 |
 | `ike-v1` | Medium | IKEv1 accepted beside IKEv2 | A gateway that still takes IKEv1 keeps IKEv1's weaknesses for any peer that asks for it, whatever its IKEv2 settings are. Move the peers that still use IKEv1 to IKEv2, then turn IKEv1 off. | RFC 9395 |
 | `ike-weak-integrity` | Medium | IKE with MD5 or SHA-1 | HMAC-MD5 is not to be used in IKE, and HMAC-SHA-1 is on its way out as both PRF and integrity algorithm. Use HMAC-SHA2-256 or stronger as PRF and integrity algorithm, or an AEAD cipher. | RFC 8247, sections 2.2 and 2.3 |
+| `vpn-gateway-weaker` | Medium | VPN: gateway takes weaker than the cloud needs | The gateway takes weak transforms the cloud side never asks for: a downgrade an attacker, or a misconfigured peer, can use with this gateway. Remove from the gateway the weak transforms this tunnel does not need, once no other peer uses them. | RFC 8247; NIST SP 800-77 Rev. 1, section 3 |
 | `certificate-expiring` | Medium | Certificate expires soon | Clients refuse it once it expires. Renew it before it expires, on every endpoint that sends it. | RFC 5280, section 4.1.2.5 |
 | `tls-untrusted` | Medium | Chain does not verify | A client cannot tell this server from an impostor without trusting the certificate by hand. Use a certificate from a CA the clients trust, with its whole chain. | NIST SP 800-52 Rev. 2, section 4.5.2 |
 | `tls-name-mismatch` | Medium | Certificate does not name the host | The certificate does not name the host name NerdPoll reached the endpoint by, so a client that checks refuses it. Issue the certificate for the names and addresses clients use. | RFC 6125, section 6 |
@@ -306,6 +350,7 @@ Each type opens the certificates or SSH servers that use it, and **TLS without i
 | `ssh-terrapin` | Medium | Open to Terrapin | It offers ChaCha20-Poly1305 or an encrypt-then-MAC mode without strict key exchange, so an attacker on the path can drop messages from the handshake. Update the SSH server to one with strict key exchange (OpenSSH 9.6 or later). | CVE-2023-48795 |
 | `tls-cbc-only` | Low | Only CBC suites | Every suite it takes is CBC mode with a separate MAC, which padding-oracle attacks target; none is AEAD. Offer AES-GCM or ChaCha20-Poly1305 suites, and TLS 1.3. | NIST SP 800-52 Rev. 2, section 3.3.1 |
 | `ssh-weak-mac` | Low | SSH MD5 or SHA-1 MACs offered | MD5 and SHA-1 MACs, and 64-bit UMAC, are past their time. Offer hmac-sha2-256-etm and hmac-sha2-512-etm. | RFC 6668 |
+| `vpn-no-pq` | Low | VPN: no ML-KEM in common | The tunnel's keys come from a classical exchange alone, so traffic recorded now could be decrypted by a future quantum computer. Offer ML-KEM as an additional key exchange (RFC 9370) on both ends, where the cloud and the gateway support it. | RFC 9370; FIPS 203; NIST IR 8547 |
 
 `tls-name-mismatch` is checked only where NerdPoll sent a name, the device's name, as SNI: reached by address alone, a certificate need not name the address. `certificate-weak-signature` leaves out a self-signed CA certificate, a root, whose own signature no client checks. A rule that covers suites (`tls-rc4`, `tls-3des`, and the rest) counts the suites the OpenSSL in Node.js offers and those the hand-built ClientHello finds. `ssh-terrapin` is a finding only where the server offers the affected modes and not `kex-strict-s-v00@openssh.com`.
 
@@ -324,7 +369,9 @@ Each type opens the certificates or SSH servers that use it, and **TLS without i
 
 Each component lists where it was seen (`occurrences`: the address and port, with the service, network, and device), and `dependencies` say what uses what: a protocol uses its algorithms, groups, and certificates, a certificate its signature algorithm, its key, and its issuer, and a key its algorithm. The references are stable from one download to the next (by fingerprint, endpoint, and name), so two CBOMs can be compared; each download has its own serial number and time.
 
-A CBOM does not hold a port that answered in plain text, what NerdPoll knows only [from discovery](#from-discovery) (SNMP, IPsec), or the certificate of a [legacy-only server](#what-it-cannot-see-yet).
+A cloud VPN tunnel whose gateway is in the CBOM's networks is a protocol component too (`IKE at core-tgw vpn-0a1b2c3d4e5f60001 tunnel 1 (cloud side)`): its properties give the provider, the cloud network, the tunnel, the peer address, the IKE versions the cloud allows and whether that is `configured` or the `provider defaults`, the gateway's endpoint, the match (`common proposal`, `no common proposal`, `gateway did not answer IKE`, or `gateway not scanned`), the proposal in common, and the [tunnel findings](#vpns-checked-from-both-ends).
+
+A CBOM does not hold a port that answered in plain text, what NerdPoll knows only [from discovery](#from-discovery) (SNMP, and a tunnel whose gateway is in none of its networks), or the certificate of a [legacy-only server](#what-it-cannot-see-yet).
 
 From a script, with a Viewer token:
 
@@ -391,7 +438,7 @@ With UDP, VPN gateways log each IKE_SA_INIT NerdPoll sends as a failed or half-o
 
 - **The certificate of a legacy-only server.** A server that takes only SSL 3.0 or suites OpenSSL cannot offer is read by hand-built ClientHellos that stop at its first answer, so its versions and suites are listed but not its certificate.
 - **MySQL's and Microsoft SQL Server's TLS**, which start inside their own protocols' handshakes. Their ports show as open and not TLS.
-- **A VPN gateway's authentication.** NerdPoll stops before IKE_AUTH, so the gateway's certificate or the kind of pre-shared key it uses, and the IPsec (ESP) proposals of its tunnels, are not read. No IPsec MIB is read over SNMP; the IKE version of a cloud VPN tunnel, from the provider's API, is under [From discovery](#from-discovery).
+- **A VPN gateway's authentication.** NerdPoll stops before IKE_AUTH, so the gateway's certificate or the kind of pre-shared key it uses, and the IPsec (ESP) proposals of its tunnels, are not read. No IPsec MIB is read over SNMP. A cloud VPN tunnel's IKE settings, from the provider's API, are compared with its gateway under [VPNs checked from both ends](#vpns-checked-from-both-ends); a tunnel between two gateways that are not in a cloud is not.
 - **QUIC** on UDP 443, which needs a QUIC client.
 - **A UDP service that answers only peers it knows**: silence is recorded as silence, never as closed.
 - **The host key of an SSH server that offers only post-quantum key exchange**: NerdPoll's SSH client has none, so the key is listed as not read. Its algorithms are read.
@@ -552,11 +599,12 @@ Every user may read; an administrator starts and cancels crypto scans. Each rout
 | `POST /api/networks/crypto-estimate` | [The estimate](#the-estimate) for a form not yet saved: `{targets, exclusions, portTier, customPorts, udp}` gives `{addresses, ports, connections, udpPorts, datagrams, perSecond, seconds, tooMany, error}`. Admin. |
 | `POST /api/networks/:id/crypto-scan` | Start a crypto scan: `{"scope": "all"}` or `{"scope": "devices"}`. `202` with the scan; `200` with the one already running. |
 | `GET /api/crypto/summary?networkId=` | The counts on the page's cards, and the last scan; `findings` by severity; `expiringSoon` within `expiringDays`, the setting; and `readiness`: `keyExchange` (`endpoints` read, how many `postQuantum`; an IKE endpoint counts once its gateway chose a proposal), `certificateKeys` and `hostKeys` (each `{type, count, postQuantum}`). With UDP: `ikeEndpoints`, `ikePostQuantum`, `ikeV1` (still takes IKEv1), and `dtlsEndpoints`. |
-| `GET /api/crypto/findings` | [Findings](#findings-and-post-quantum-readiness), most severe first, paged (`page`, `pageSize` up to 500): `{items, total, counts, byRule, rules}`. Each item is `{key, rule, severity, title, detail, label, target, device, networkId, networkName}`; `target` is an `endpoint` (with its address, port, and service), a `certificate` (with its fingerprint and how many endpoints send it), or a `device`. `counts` (by severity) and `byRule` count everything in scope before the `severity` and `rule` filters; `rules` is the rule table. Filters: `networkId`, `deviceId`, `severity` (`critical`, `high`, `medium`, `low`), `rule` (a rule's id), `q`. |
+| `GET /api/crypto/findings` | [Findings](#findings-and-post-quantum-readiness), most severe first, paged (`page`, `pageSize` up to 500): `{items, total, counts, byRule, rules}`. Each item is `{key, rule, severity, title, detail, label, target, device, networkId, networkName}`; `target` is an `endpoint` (with its address, port, and service), a `certificate` (with its fingerprint and how many endpoints send it), a `device`, or a `tunnel` (`{deviceId, interface, peerAddress, endpointId, peerDeviceId}`). `counts` (by severity) and `byRule` count everything in scope before the `severity` and `rule` filters; `rules` is the rule table. Filters: `networkId`, `deviceId`, `severity` (`critical`, `high`, `medium`, `low`), `rule` (a rule's id), `q`. |
 | `GET /api/crypto/endpoints` | Endpoints, paged (`page`, `pageSize` up to 200). Filters: `networkId`, `deviceId`, `address`, `port`, `tlsVersion` (`TLSv1.3`, `TLSv1.2`, `TLSv1.1`, `TLSv1`, `SSLv3`, `DTLSv1.3`, `DTLSv1.2`, `DTLSv1`, or `legacy` for SSL 3.0, TLS 1.0, 1.1, or DTLS 1.0), `transport` (`tcp` or `udp`), `ike` (`true`: IKE endpoints only), `ikeVersion` (`IKEv2` or `IKEv1`: answered in it), `ikePostQuantum` (takes ML-KEM, or `false`), `keyType` (`RSA`, `EC`, `Ed25519`, …), `expiresBefore` and `expiresAfter` (a date or time), `tls`, `ssh`, `postQuantum` (takes a post-quantum group, or `false`: a TLS endpoint that takes none), `trusted` (`false`: completed a handshake whose chain does not verify), each `true` or `false`, `starttls` (`any` STARTTLS port, `upgraded` to TLS, or `missing`: plain text only), and `q` (address, service, name, certificate subject, or SSH software). |
 | `GET /api/crypto/endpoints/:id` | One endpoint, with its whole certificate chain. Each endpoint has `transport` (`tcp` or `udp`) and `ike`: on an IKE port, `{versions, natT, chosen, accepted, enumerated, incomplete, v1, postQuantum, notes}`, `chosen` being `{encr, prf, integ, ke, addke}`, `accepted` each transform it takes by those types, and `v1` `{chosen, weak}`, each `{encr, hash, auth, group}`; `null` elsewhere. |
 | `GET /api/crypto/ssh` | SSH servers, paged, with their algorithms, legacy algorithms, and host keys. Filters: `networkId`, `deviceId`, `address`, `port`, `postQuantum` (offers a post-quantum key exchange, or `false`: offers none), `legacy` (offers a legacy algorithm, or `false`: none), `algorithm` (an exact name, in any list), `hostKeyType` (such as `ssh-ed25519` or `ssh-rsa`), and `q` (address, name, or software). `postQuantum=false` and `legacy=false` leave out a server whose algorithms could not be read. The endpoint list takes `ssh=true` too. |
 | `GET /api/crypto/known` | What discovery knows: `{items, total}`, each `{kind, device, networkId, networkName, subject, detail, tone, advice}`, `kind` being `snmp`, `sshHostKey`, or `ipsec`, and `tone` `ok`, `warn`, `bad`, or empty. Filters: `networkId`, `deviceId`, `kind`. |
+| `GET /api/crypto/tunnels` | [Cloud tunnels](#vpns-checked-from-both-ends), paged (`page`, `pageSize` up to 200): `{items, total, page, pageSize, counts}`. Each item is `{device, networkId, networkName, interface, peerAddress, peerName, state, policy, status, gateway, peerDevice, common, postQuantum, findings}`: `policy` is `{versions, encryption, integrity, groups, addke, source}` (`configured` or `default`); `status` is `matched`, `not_scanned`, or `silent`; `gateway` is the IKE endpoint at the peer address (`{endpointId, address, port, networkId, networkName, versions, complete, lastSeenAt}`) or `null`; `common` is `{version, encryption, integrity, groups}` or `null`; each finding is `{rule, severity, title, detail}`. `counts` is `{all, matched, notScanned, silent, findings}` before the `status` filter. Filters: `networkId` (the cloud network or the gateway's), `deviceId` (the cloud gateway or the polled device at the peer address), `status` (`matched`, `not_scanned`, `silent`, or `findings`: with a finding other than `vpn-no-pq`), `q`. |
 | `GET /api/crypto/certificates` | Certificates, paged, soonest expiry first. Filters: `networkId`, `keyType`, `expiresBefore`, `expiresAfter`, `selfSigned`, `q`. |
 | `GET /api/crypto/certificates/:id` | One certificate, and every endpoint that sends it: its network, device, and `position` in that endpoint's chain (`0` its own certificate, `1` the CA that signed it). |
 | `GET /api/crypto/certificates/:id/pem` | The certificate as a PEM file. |
