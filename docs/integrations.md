@@ -60,7 +60,7 @@ Each way to read takes an [API token](api.md#api-tokens); reading needs only a *
 
 ## Read the topology
 
-`GET /api/networks/:id/topology` answers with one network's devices, every interface, the links between them, routing peers, VLANs, and each device's hardware (`components`), in one JSON document. It is the same data the device pages and NerdGram's diagrams come from, with the same rules for what a link is: CDP, LLDP, and cloud links, and the inferred OSPF, BGP, and shared-subnet links, each listed once, a port-channel as one link with its member ports. The format is NerdPoll's own, `nerdpoll.topology`, and is described field by field in [Topology](api.md#topology).
+`GET /api/networks/:id/topology` answers with one network's devices, every interface, the links between them, routing peers, VLANs, and each device's hardware (`components`), in one JSON document. It is the same data the device pages and NerdGram's diagrams come from, with the same rules for what a link is: CDP, LLDP, and cloud links, and the inferred OSPF, BGP, and shared-subnet links, each listed once, a port-channel as one link with its member ports. The format is NerdPoll's own, `nerdpoll.topology`, and is described field by field in [Topology](api.md#topology). Each network and device lists the diagrams NerdGram holds that draw it (`nerdgram`), so your tool can [link back to the drawing](nerdgram.md#links-back-to-nerdgram); the address that opens each comes only with an administrator's token, and `url` is `null` with a viewer's.
 
 ### A token for the tool
 
@@ -156,7 +156,7 @@ One `POST` per network, with these headers:
 | `X-NerdPoll-Signature` | Only with a signing secret: `t=<unix seconds>,v1=<hex>`, where `<hex>` is the HMAC-SHA256 of `<t>.<body>` with the secret. |
 | `Content-Encoding` | `gzip`, when the body is over 64 KiB. Smaller bodies are sent as they are. |
 
-The body of a `topology` delivery is one network's [topology document](api.md#topology-fields): `format` is `nerdpoll.topology`, `networks` holds that one network, and `devices`, `interfaces`, `links`, `routingPeers`, `vlans`, and `components` are as the export gives them, without endpoints. A network with no devices yet is sent with empty lists. Each attempt builds the document as the network is at that moment, so a retry sends the newest inventory.
+The body of a `topology` delivery is one network's [topology document](api.md#topology-fields): `format` is `nerdpoll.topology`, `networks` holds that one network, and `devices`, `interfaces`, `links`, `routingPeers`, `vlans`, and `components` are as the export gives them, without endpoints. Each network and device carries `nerdgram`, the [diagrams NerdGram holds](nerdgram.md#links-back-to-nerdgram) that draw it, with the address that opens each. A network with no devices yet is sent with empty lists. Each attempt builds the document as the network is at that moment, so a retry sends the newest inventory.
 
 The body of a `test` delivery is not a topology. Accept it and change nothing:
 

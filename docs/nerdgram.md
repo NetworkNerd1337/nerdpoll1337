@@ -26,6 +26,7 @@ NerdPoll sends to [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337
 - [IP and VLAN plans checked against what is in use](#ip-and-vlan-plans-checked-against-what-is-in-use)
 - [NerdGram facts on a device page](#nerdgram-facts-on-a-device-page)
 - [From one diagram to another](#from-one-diagram-to-another)
+- [Links back to NerdGram](#links-back-to-nerdgram)
 - [NerdGram on another machine or in Docker](#nerdgram-on-another-machine-or-in-docker)
 - [When a sync fails](#when-a-sync-fails)
 
@@ -291,6 +292,16 @@ A diagram leads to the others NerdPoll sends with the same connection. NerdGram 
 - In a network's own diagram, a device at the edge that NerdPoll holds in another network, such as the router at the far end of a cloud VPN in the AWS account's diagram, opens that network's diagram.
 - In a [combined diagram](#combined-diagrams), every device opens its own network's diagram.
 - Only networks the connection sends are linked, under their path now. A network whose name gives the same path as another's is not linked.
+
+## Links back to NerdGram
+
+What NerdPoll tells other apps links to the drawing, so a reader goes from "link lost: core1 Gi0/1 to dist2 Gi0/48" to the diagram in one click.
+
+- **Which diagrams.** For a network: its own diagram, then each [combined diagram](#combined-diagrams) it is in, from each connection that is on and sends it, once NerdGram has taken it (see [What NerdPoll has sent](#what-nerdpoll-has-sent)). Each is `{connection, path, url}`: the connection's name, where NerdGram holds the diagram, and the address that opens it there. A connection turned off, or one that no longer sends the network, links nothing for it.
+- **[Webhooks](webhooks.md#json).** Each event about a device or a link (`device.*`, `link.lost`, `config.changed`, `host_key.changed`), and `scan.failed`, carries the network's diagrams in `nerdgram`; `sync.failed` carries the diagram that failed. Slack messages end with an **Open in NerdGram:** line, and Teams cards get an **Open in NerdGram** button for each diagram. **Deliveries** on the endpoint lists them too.
+- **[HTTP feeds](integrations.md#push-the-topology-after-each-scan) and the [topology export](api.md#topology-fields).** Each network and device in the document lists the same diagrams in `nerdgram`, so the receiving app can link back. The format gains the field within schema version 1.
+- **Addresses.** Only the addresses of connections an administrator set up are used: NerdPoll adds no destination. Webhooks and feeds, which an administrator sets up, carry them; in `GET /api/networks/:id/topology` and `GET /api/topology`, `url` is `null` for anyone but an administrator (a viewer token included), as every NerdGram address is.
+- **New devices.** A device found by a scan is drawn in the diagram at the connection's next sync: with **Sync after each scan** on, that is right after the scan, so the link in its `device.new` event opens the diagram that holds it moments later.
 
 ## NerdGram on another machine or in Docker
 

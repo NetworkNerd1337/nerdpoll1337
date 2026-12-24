@@ -4679,3 +4679,18 @@ fieldset textarea {
   stroke-width: 4px;
   stroke-linejoin: round;
 }
+
+/* The NerdGram diagrams a webhook delivery linked (#138), one per line. */
+.delivery-links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.delivery-links li {
+  overflow-wrap: anywhere;
+}
+.delivery-links .open-nerdgram {
+  white-space: normal;
+}

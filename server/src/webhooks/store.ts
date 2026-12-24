@@ -18,7 +18,8 @@ import { DeliveryPump, checkDestinationUrl, outcome, postOnce, signature, type D
 import { httpFail } from "../http.js";
 import { logger } from "../logger.js";
 import type { SecretBox } from "../security/secretBox.js";
-import { WEBHOOK_EVENTS, type WebhookBatch, type WebhookEventName } from "./events.js";
+import type { NerdgramLink } from "../consumers/store.js";
+import { NERDGRAM_LINKED_EVENTS, WEBHOOK_EVENTS, type WebhookBatch, type WebhookEventName } from "./events.js";
 import { buildPayload, type WebhookFormat } from "./payload.js";
 
 export type WebhookRow = {
@@ -82,6 +83,7 @@ type DeliveryRow = {
   next_attempt_at: string | null;
   created_at: string;
   delivered_at: string | null;
+  nerdgram: string;
 };
 
 export type PublicDelivery = {
@@ -95,7 +97,22 @@ export type PublicDelivery = {
   nextAttemptAt: string | null;
   createdAt: string;
   deliveredAt: string | null;
+  /** The NerdGram diagrams it links (#138), each once. */
+  nerdgram: NerdgramLink[];
 };
+
+/** A delivery's stored links; anything unreadable reads as none. */
+function parseLinks(raw: string): NerdgramLink[] {
+  try {
+    const value = JSON.parse(raw) as unknown;
+    if (!Array.isArray(value)) return [];
+    return value
+      .filter((item): item is NerdgramLink => typeof item === "object" && item !== null && typeof item.connection === "string" && typeof item.path === "string")
+      .map((item) => ({ connection: item.connection, path: item.path, url: typeof item.url === "string" ? item.url : null }));
+  } catch {
+    return [];
+  }
+}
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const DELIVERIES_LISTED = 50;
@@ -110,10 +127,28 @@ export class WebhookStore {
   timeoutMs = DEFAULT_TIMEOUT_MS;
   readonly #pump = new DeliveryPump((now) => this.deliverDue(now), "Webhook");
 
+  /** The diagrams NerdGram holds that draw a network (#138), for the events that link to NerdGram. */
+  nerdgramLinks?: (networkId: number) => NerdgramLink[];
+  /** One diagram NerdGram holds, for a test delivery to link (#138). */
+  sampleNerdgramLink?: () => NerdgramLink | null;
+
   constructor(
     private readonly db: Database,
     private readonly box: SecretBox,
   ) {}
+
+  /**
+   * Each event that links to NerdGram, with the diagrams of the batch's network (#138), unless it names its own
+   * (sync.failed names the diagram that failed). An event without a network links none.
+   */
+  private withLinks(batch: WebhookBatch): WebhookBatch {
+    let links: NerdgramLink[] | undefined;
+    const ofNetwork = () => (links ??= batch.network && this.nerdgramLinks ? this.nerdgramLinks(batch.network.id) : []);
+    return {
+      ...batch,
+      events: batch.events.map((item) => (NERDGRAM_LINKED_EVENTS.has(item.event) && item.nerdgram === undefined ? { ...item, nerdgram: ofNetwork() } : item)),
+    };
+  }
 
   private urlContext = (id: number) => `webhooks:${id}:url`;
   private secretContext = (id: number) => `webhooks:${id}:secret`;
@@ -223,6 +258,7 @@ export class WebhookStore {
       nextAttemptAt: row.next_attempt_at,
       createdAt: row.created_at,
       deliveredAt: row.delivered_at,
+      nerdgram: parseLinks(row.nerdgram),
     };
   }
 
@@ -243,7 +279,13 @@ export class WebhookStore {
         [row.id, now, now],
       );
       const built = buildPayload(row.format, batch, id, now);
-      this.db.run("UPDATE webhook_deliveries SET payload = ?, summary = ?, events = ? WHERE id = ?", [built.body, built.summary.slice(0, 500), built.events, id]);
+      this.db.run("UPDATE webhook_deliveries SET payload = ?, summary = ?, events = ?, nerdgram = ? WHERE id = ?", [
+        built.body,
+        built.summary.slice(0, 500),
+        built.events,
+        JSON.stringify(built.links),
+        id,
+      ]);
       return id;
     });
   }
@@ -254,6 +296,7 @@ export class WebhookStore {
    */
   notify(batch: WebhookBatch): number {
     if (batch.events.length === 0) return 0;
+    batch = this.withLinks(batch);
     let queued = 0;
     for (const row of this.list()) {
       if (row.enabled !== 1) continue;
@@ -350,7 +393,8 @@ export class WebhookStore {
     const deliveryId = this.enqueue(row, {
       network: null,
       run: null,
-      events: [{ event: "test", text: "Test delivery from NerdPoll1337: this endpoint is set up." }],
+      // It links one diagram NerdGram holds, if there is one, so the endpoint shows how a link looks (#138).
+      events: [{ event: "test", text: "Test delivery from NerdPoll1337: this endpoint is set up.", nerdgram: [this.sampleNerdgramLink?.() ?? null].filter((link) => link !== null) }],
     });
     // Out of the queue: a test is sent once, now.
     this.db.run("UPDATE webhook_deliveries SET next_attempt_at = NULL WHERE id = ?", [deliveryId]);

@@ -2,7 +2,8 @@ import { useState, type FormEvent } from "react";
 import { del, errorText, get, post, put } from "../lib/api";
 import { dateTime } from "../lib/format";
 import { usePaged } from "../lib/paging";
-import type { Webhook, WebhookDelivery, WebhookEventName, WebhookFormat } from "../lib/types";
+import type { NerdgramLink, Webhook, WebhookDelivery, WebhookEventName, WebhookFormat } from "../lib/types";
+import { OpenInNerdGram } from "./NerdGramLinks";
 import { useLoad } from "../lib/useLoad";
 import { Banner, ConfirmButton, Empty, Field, Modal, Pager, StatusPill, When } from "./ui";
 
@@ -44,8 +45,10 @@ export function WebhooksCard() {
     setBusy(webhook.id);
     setMessage(null);
     try {
-      const res = await post<{ ok: boolean; message: string }>(`/webhooks/${webhook.id}/test`);
-      setMessage({ kind: res.ok ? "ok" : "error", text: `${webhook.name}: ${res.message}` });
+      const res = await post<{ ok: boolean; message: string; delivery: WebhookDelivery }>(`/webhooks/${webhook.id}/test`);
+      // A test links one diagram NerdGram holds, if there is one, to show how links look (#138).
+      const linked = res.ok ? res.delivery.nerdgram[0] : undefined;
+      setMessage({ kind: res.ok ? "ok" : "error", text: `${webhook.name}: ${res.message}${linked ? ` It links ${linked.path} in NerdGram, as events about a device or a link do.` : ""}` });
       await reload();
     } catch (failure) {
       setMessage({ kind: "error", text: errorText(failure) });
@@ -281,6 +284,25 @@ function WebhookForm({ webhook, onClose, onSaved }: { webhook: Webhook | null; o
   );
 }
 
+/** The NerdGram diagrams a delivery linked (#138), each opening in a new tab; the connection when there are several. */
+function DeliveryLinks({ links }: { links: NerdgramLink[] }) {
+  const shown = links.filter((link): link is NerdgramLink & { url: string } => link.url !== null);
+  if (shown.length === 0) return <span className="muted">None</span>;
+  const several = new Set(shown.map((link) => link.connection)).size > 1;
+  return (
+    <ul className="delivery-links">
+      {shown.map((link) => (
+        <li key={link.url}>
+          <OpenInNerdGram url={link.url} name={link.path}>
+            {link.path}
+          </OpenInNerdGram>
+          {several ? <span className="muted"> {link.connection}</span> : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function DeliveriesDialog({ webhook, onClose }: { webhook: Webhook; onClose: () => void }) {
   const { data, error } = useLoad(() => get<{ items: WebhookDelivery[] }>(`/webhooks/${webhook.id}/deliveries`), [webhook.id]);
   const paged = usePaged(data?.items);
@@ -301,6 +323,7 @@ function DeliveriesDialog({ webhook, onClose }: { webhook: Webhook; onClose: () 
                 <th>Events</th>
                 <th>Status</th>
                 <th>Result</th>
+                <th>NerdGram</th>
               </tr>
             </thead>
             <tbody>
@@ -315,6 +338,9 @@ function DeliveriesDialog({ webhook, onClose }: { webhook: Webhook; onClose: () 
                   <td className="small">
                     {delivery.status === "delivered" ? `HTTP ${delivery.responseCode ?? ""}` : delivery.error || "Waiting to send."}
                     {delivery.status === "retrying" && delivery.nextAttemptAt ? <div className="muted">Next try {dateTime(delivery.nextAttemptAt)}</div> : null}
+                  </td>
+                  <td className="small">
+                    <DeliveryLinks links={delivery.nerdgram} />
                   </td>
                 </tr>
               ))}

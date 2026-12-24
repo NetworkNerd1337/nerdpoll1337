@@ -276,6 +276,13 @@ export type ScanBaseline = {
   error: string;
 };
 
+/**
+ * A diagram NerdGram holds that draws a network (#138): its connection's name, where NerdGram holds it, and the
+ * address that opens it there. Webhook events, HTTP feeds, and the topology document carry these so a reader can
+ * open the drawing in one click. url is null for anyone but an administrator, as every NerdGram address is.
+ */
+export type NerdgramLink = { connection: string; path: string; url: string | null };
+
 export type PublicDiagram = {
   /** For its picture (GET /api/nerdgram/diagrams/:id/picture). */
   id: number;
@@ -387,7 +394,7 @@ const failure = (error: unknown): string => errorSummary(error).replace(/^NerdGr
  */
 export class ConsumerStore {
   /** Told of each network a sync could not send, for webhooks (#42). */
-  onSyncFailed?: (consumer: string, failed: SyncResult[]) => void;
+  onSyncFailed?: (consumer: string, failed: SyncResult[], consumerId: number) => void;
   /** Each device's crypto, for the crypto and pq-ready tags (#127); set once the crypto store exists. */
   cryptoFacts?: CryptoFacts;
   /** Told of differences a cabling check found that the check before did not have (#129). */
@@ -868,7 +875,7 @@ export class ConsumerStore {
     }
     if (failed.length > 0) {
       try {
-        this.onSyncFailed?.(row.name, failed);
+        this.onSyncFailed?.(row.name, failed, row.id);
       } catch (error) {
         logger.warn("webhook events not queued", { error: errorSummary(error) });
       }
@@ -1475,6 +1482,46 @@ export class ConsumerStore {
   }
 
   /** The connections that are on and draw a network, as its own diagram or in a combined one. */
+  /**
+   * The diagrams NerdGram holds that draw a network (#138): the network's own, then each combined diagram it is in,
+   * from each connection that is on, sends it, and has had it taken by NerdGram at least once. A device found by a
+   * scan is drawn there at the connection's next sync; with Sync after each scan on, that is right after the scan.
+   * Only addresses an administrator set up as connections: NerdPoll adds no destination.
+   */
+  diagramLinks(networkId: number): NerdgramLink[] {
+    const rows = this.db.all<{ consumer_id: number; network_id: number | null; path: string; name: string; base_url: string }>(
+      `SELECT d.consumer_id, d.network_id, d.path, c.name, c.base_url
+         FROM nerdgram_diagrams d JOIN consumers c ON c.id = d.consumer_id
+        WHERE c.enabled = 1 AND d.sent_at IS NOT NULL AND (d.network_id = ? OR d.network_id IS NULL)
+        ORDER BY c.name COLLATE NOCASE, c.id, d.network_id IS NULL, d.id`,
+      [networkId],
+    );
+    const out: NerdgramLink[] = [];
+    for (const item of rows) {
+      const row = this.byId(item.consumer_id);
+      if (!row) continue;
+      const draws = item.network_id === null ? (this.combinedOf(row)?.networkIds.includes(networkId) ?? false) : this.covers(row, networkId);
+      if (draws) out.push({ connection: item.name, path: item.path, url: diagramUrl(item.base_url, item.path) });
+    }
+    return out;
+  }
+
+  /** The diagram a connection sent NerdGram for a network (null: its combined diagram), if NerdGram has taken it once (#138). */
+  heldDiagramLink(consumerId: number, networkId: number | null): NerdgramLink | null {
+    const row = this.byId(consumerId);
+    const record = row ? this.diagramRow(consumerId, networkId) : undefined;
+    return row && record?.sent_at ? { connection: row.name, path: record.path, url: diagramUrl(row.base_url, record.path) } : null;
+  }
+
+  /** One diagram NerdGram holds, for a webhook test delivery to link (#138): the first network's by name, its own diagram first. */
+  sampleDiagramLink(): NerdgramLink | null {
+    for (const network of this.networks.list().sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))) {
+      const own = this.diagramLinks(network.id)[0];
+      if (own) return own;
+    }
+    return null;
+  }
+
   drawing(networkId: number | null): ConsumerRow[] {
     if (networkId === null) return [];
     return this.list().filter((row) => row.enabled === 1 && (this.covers(row, networkId) || (this.combinedOf(row)?.networkIds.includes(networkId) ?? false)));

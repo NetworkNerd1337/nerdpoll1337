@@ -644,7 +644,12 @@ export type WebhookDelivery = {
   nextAttemptAt: string | null;
   createdAt: string;
   deliveredAt: string | null;
+  /** The NerdGram diagrams it links (#138), each once. */
+  nerdgram: NerdgramLink[];
 };
+
+/** A diagram NerdGram holds that draws a network (#138); url is null for anyone but an administrator. */
+export type NerdgramLink = { connection: string; path: string; url: string | null };
 
 /** An HTTP feed (#73). The API shows only the origin of its address, and whether it has a signing secret. */
 export type Feed = {

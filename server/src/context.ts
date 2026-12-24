@@ -98,12 +98,23 @@ export function createContext(
   const tokens = new ApiTokenStore(db, users);
   const metrics = new Metrics();
   consumers.onSyncFinished = (consumer, status) => metrics.syncFinished(consumer.id, consumer.created_at, status);
-  consumers.onSyncFailed = (consumer, failed) => {
+  // NerdGram links in webhooks (#138): only addresses of connections an administrator set up.
+  webhooks.nerdgramLinks = (networkId) => consumers.diagramLinks(networkId);
+  webhooks.sampleNerdgramLink = () => consumers.sampleDiagramLink();
+  consumers.onSyncFailed = (consumer, failed, consumerId) => {
     for (const result of failed) {
       webhooks.notify({
         network: result.networkId === null ? null : { id: result.networkId, name: result.networkName },
         run: null,
-        events: [{ event: "sync.failed", text: `${consumer}: ${result.networkName}: ${result.message}`, subject: consumer }],
+        events: [
+          {
+            event: "sync.failed",
+            text: `${consumer}: ${result.networkName}: ${result.message}`,
+            subject: consumer,
+            // The diagram that failed, as NerdGram holds it from an earlier send; none for one it never took.
+            nerdgram: [consumers.heldDiagramLink(consumerId, result.networkId)].filter((link) => link !== null),
+          },
+        ],
       });
     }
   };
@@ -143,6 +154,7 @@ export function createContext(
       })),
     });
   };
+  feeds.nerdgramLinks = (networkId) => consumers.diagramLinks(networkId);
   feeds.onFinished = (feed, status) => metrics.feedFinished(feed.id, feed.created_at, status);
   feeds.onFailed = (feed, network, message) => {
     webhooks.notify({

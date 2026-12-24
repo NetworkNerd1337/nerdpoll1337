@@ -87,7 +87,8 @@ describe("topology export", () => {
     expect(topo.format).toBe(TOPOLOGY_FORMAT);
     expect(topo.schemaVersion).toBe(TOPOLOGY_SCHEMA_VERSION);
     expect(Number.isNaN(Date.parse(topo.generatedAt))).toBe(false);
-    expect(topo.networks).toEqual([{ id: leaves, name: "Leaves", kind: "devices" }]);
+    // No NerdGram connection: no diagram to link (#138).
+    expect(topo.networks).toEqual([{ id: leaves, name: "Leaves", kind: "devices", nerdgram: [] }]);
     expect(topo.devices.map((device) => [device.name, device.managementIp, device.vendor, device.status, device.networkId])).toEqual([
       ["leaf1.example.com", "192.0.2.51", "Arista Networks", "up", leaves],
       ["leaf2.example.com", "192.0.2.52", "Arista Networks", "up", leaves],
