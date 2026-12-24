@@ -708,7 +708,7 @@ export class DiscoveryService {
     let cursor = water.done;
     const next = () => back.shift() ?? (cursor < queue.length ? cursor++ : undefined);
     const work = async (node: WorkNode) => {
-      while (!scan.cancelled && !this.#stopped && node.available()) {
+      while (!scan.cancelled && !this.#stopped && !failure && node.available()) {
         const index = next();
         if (index === undefined) return;
         const item = queue[index]!;
@@ -727,12 +727,14 @@ export class DiscoveryService {
         progress();
       }
     };
+    // What stopped a worker that is not about one address: the network was deleted, or the disk is full. It ends the scan.
+    let failure: { error: unknown } | null = null;
     const busy = new Map<string, number>();
     const online = new Map<string, string>();
     let working = 0;
     let aloneSince = 0;
     try {
-      while (!scan.cancelled && !this.#stopped) {
+      while (!scan.cancelled && !this.#stopped && !failure) {
         const waiting = back.length + queue.length - cursor;
         if (waiting === 0 && working === 0) break;
         const wakeup = new Promise<void>((resolve) => (wake = resolve));
@@ -757,11 +759,15 @@ export class DiscoveryService {
             busy.set(node.id, has + 1);
             working += 1;
             free -= 1;
-            void work(node).finally(() => {
-              busy.set(node.id, busy.get(node.id)! - 1);
-              working -= 1;
-              wake();
-            });
+            void work(node)
+              .catch((error: unknown) => {
+                failure ??= { error };
+              })
+              .finally(() => {
+                busy.set(node.id, busy.get(node.id)! - 1);
+                working -= 1;
+                wake();
+              });
           }
         }
         let timer: NodeJS.Timeout | undefined;
@@ -791,6 +797,7 @@ export class DiscoveryService {
       while (working > 0) {
         await new Promise<void>((resolve) => (wake = resolve));
       }
+      if (failure) throw (failure as { error: unknown }).error;
     } finally {
       this.#waiting.delete(wake);
     }

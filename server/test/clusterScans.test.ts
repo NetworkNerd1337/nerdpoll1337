@@ -239,6 +239,29 @@ describe("when no node can poll", () => {
 });
 
 describe("stopping", () => {
+  it("a network deleted while its scan runs ends the scan, and nothing else", async () => {
+    const unhandled: unknown[] = [];
+    const note = (error: unknown) => unhandled.push(error);
+    process.on("unhandledRejection", note);
+    try {
+      const slow = held(fakeSnmpFactory(agents(1, 2)));
+      const first = await master({ snmpFactory: slow.factory });
+      const id = await network(first, ["master"], { targets: "192.0.2.1\n192.0.2.2" });
+      await start(first, id);
+      await until("both are asked", () => slow.asked.length >= 2);
+      expect((await first.admin.delete(`/api/networks/${id}`)).status).toBeLessThan(300);
+      // Past the time between two writes of the log, so the answers write to a scan that is gone.
+      await new Promise((resolve) => setTimeout(resolve, 1_100));
+      slow.release();
+      await first.app.ctx.discovery.idle();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(unhandled).toEqual([]);
+      expect(devices(first)).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", note);
+    }
+  });
+
   it("a cancelled scan takes its jobs back from the slave", async () => {
     const there = held(fakeSnmpFactory(agents(1, 2)));
     const first = await master();
