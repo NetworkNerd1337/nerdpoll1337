@@ -1,6 +1,6 @@
 # Distributed nodes
 
-Run several NerdPolls as one: a master that holds the inventory, and slaves in the places it cannot reach or cannot keep up with alone.
+Run several NerdPolls as one: a master that holds the inventory, an HA master that stands by with a copy, and slaves in the places the master cannot reach or cannot keep up with alone.
 
 [Back to the documentation index](README.md)
 
@@ -14,9 +14,14 @@ Run several NerdPolls as one: a master that holds the inventory, and slaves in t
   - [One that is already running](#one-that-is-already-running)
   - [A new one in Docker](#a-new-one-in-docker)
 - [Choose which nodes poll a network](#choose-which-nodes-poll-a-network)
+- [Add an HA master](#add-an-ha-master)
+  - [When the HA master takes over](#when-the-ha-master-takes-over)
+  - [Switch over for planned work](#switch-over-for-planned-work)
+  - [Two masters at once](#two-masters-at-once)
 - [When a node goes away](#when-a-node-goes-away)
 - [The Cluster page](#the-cluster-page)
 - [What a slave can do](#what-a-slave-can-do)
+- [What the HA master can do](#what-the-ha-master-can-do)
 - [Rename, remove, and leave](#rename-remove-and-leave)
 - [Restore a master from a backup](#restore-a-master-from-a-backup)
 - [How nodes trust each other](#how-nodes-trust-each-other)
@@ -28,7 +33,8 @@ One NerdPoll is enough for most sites. Add nodes when:
 
 - one machine cannot finish its scans in the time you have;
 - some networks can only be reached from another place: a branch, a second data center, a network behind a firewall;
-- you want the polling traffic to start close to the devices.
+- you want the polling traffic to start close to the devices;
+- scans, alerts, and outputs must go on when the master's machine is lost.
 
 A NerdPoll that is not in a cluster works exactly as before. Nothing changes until an administrator makes a cluster.
 
@@ -37,9 +43,10 @@ A NerdPoll that is not in a cluster works exactly as before. Nothing changes unt
 | Node | What it does |
 | --- | --- |
 | **Master** | Holds everything: networks, devices, credentials, settings, scan results, and the outputs to NerdGram and other tools. You work with NerdPoll there. |
+| **HA master** | Optional, one per cluster. Holds a copy of everything the master has, about a second old, and takes over when the master is gone. Until then it changes, scans, and sends nothing. |
 | **Slave** | Polls devices for the master and sends back what it reads. It keeps no inventory of its own. |
 
-Nodes talk over IP only, so each can be on its own subnet, at another site, or across a VPN. Slaves connect to the master, never the other way round, so only the master needs a port open, and a slave behind NAT works.
+Nodes talk over IP only, so each can be on its own subnet, at another site, or across a VPN. Slaves connect to the masters, never the other way round, so only the masters need a port open, and a slave behind NAT works. The two masters connect to each other, and can be on different subnets or sites too: no shared address or layer 2 link is needed.
 
 A scan runs on the master. It hands out the network's addresses one at a time, each with the credentials to try, to the nodes that poll that network. A node reads the device, over SNMP, SSH, or gNMI as the network says, and answers with what it found. The master compares, stores, and sends it on, so links, changes, and diagrams join devices that different nodes read.
 
@@ -49,7 +56,7 @@ A scan runs on the master. It hands out the network's addresses one at a time, e
 
 - The same version of NerdPoll as the master. A node with another version stays in the cluster, shows as **Other version**, and is given no work.
 - A clock that is right, for example with NTP. The page warns when a slave's clock is 30 seconds or more away from the master's.
-- A TCP connection from each slave to the master's cluster port, `8791` by default. Open that one port in the firewalls between them.
+- A TCP connection from each slave to the master's cluster port, `8791` by default. Open that one port in the firewalls between them. With an HA master, open it from each slave to both masters, and between the masters both ways.
 
 ## Make the master
 
@@ -119,6 +126,63 @@ Host names in **Targets**, and neighbors that report only a name, are looked up 
 
 **Test a credential from a node.** On the master, **Test** on **Credentials** has **From**: the node that contacts the device. Use it to check that a slave reaches a branch's devices and that they accept its address, before you scan.
 
+## Add an HA master
+
+The HA master keeps a copy of everything: networks, devices, credentials, users, settings, scan results, and the audit log. Whichever of the two is the master holds the truth. A cluster has one HA master at most. Put it on a machine, and if you can at a site, that does not fail together with the master.
+
+> The HA master is given the whole database and the key that opens its credentials. Choose a machine you trust as much as the master, and protect its data folder the same way.
+
+1. On the master, open **Cluster** and choose **Add an HA master**, or **Add a node** and then **The HA master**. Enter a code from your authenticator app, and copy the join token.
+2. On the other NerdPoll, open **Cluster**, and paste the token under **Join a cluster**. The form then asks for the **Address for the other nodes**: a name or an IP address the master and every slave can reach.
+3. Choose **Join as the HA master**. The master's database replaces its own, users included, so you are signed out: sign in with your account on the master, with the same password and authenticator.
+
+What the node held before is kept in `before-joining.db` in its data folder (with `before-joining.key`, its old key, when it had its own).
+
+In Docker, the dialog gives a command that starts one and joins it. It publishes the cluster port and sets `NERDPOLL_CLUSTER_ADDRESS`, the address the others reach it by:
+
+```bash
+docker run -d --name nerdpoll-ha --restart unless-stopped \
+  -v nerdpoll-ha-data:/data \
+  -p 127.0.0.1:8790:8790 \
+  -p 8791:8791 \
+  -e NERDPOLL_NODE_NAME="$(hostname)" \
+  -e NERDPOLL_CLUSTER_ADDRESS=poller2.example.com:8791 \
+  -e NERDPOLL_JOIN=npj_... \
+  ghcr.io/networknerd1337/nerdpoll1337:1.0.5
+```
+
+If you set the key with `NERDPOLL_SECRET_KEY`, set the same one on both masters. Otherwise the HA master takes the master's key over by itself, over the encrypted connection.
+
+**High availability** on the master's Cluster page then shows how the copy stands: **In step** (about a second behind), **Copying** (it takes a whole copy, at first and after a restart of the master), how far it is behind, or **Not connected**.
+
+### When the HA master takes over
+
+It takes over by itself when all of this is true:
+
+- it has not heard from the master for 30 seconds;
+- its copy was up to date when the master went silent;
+- no slave still reaches the master, and at least one slave confirms that it is gone. In a cluster that has no slave, the silence alone decides.
+
+The slaves then follow the new master within seconds, and the scans that were under way go on from their last checkpoint. The slaves have a say because two machines alone cannot tell a master that is gone from a broken line between them.
+
+What the master did in its last second or so, before it was lost, may not be in the copy.
+
+To decide yourself, turn off **Take over by itself** on the master's Cluster page. The HA master then waits, and says so. Sign in to it and choose **Take over** on its **Cluster** page. This works whenever the master does not answer, also when it waits for another reason, which the page gives.
+
+When the old master comes back, it finds that the other took over, becomes the HA master, and copies the new master's database. What it held is kept in `before-stepping-down.db` in its data folder. If it is gone for good, **Remove** it on the new master, and [add another HA master](#add-an-ha-master).
+
+People and programs that use the web interface or the API must go to the new master: its address is a different one. Point a DNS name or a reverse proxy at it if they should not have to know.
+
+### Switch over for planned work
+
+Before you update or restart the master's machine, choose **Switch over** under **High availability**. The master stops its scans at a checkpoint, waits until the HA master has every change, and hands over: nothing is lost, and the scans go on there. The two have then changed places. If the HA master does not take every change within 15 seconds, the switch is called off and the master goes on.
+
+### Two masters at once
+
+When the network splits, both masters can be running and not see each other. A slave that still reaches the master keeps the HA master from taking over. If the two do end up both in charge, for example after **Take over** while the old master was only cut off, the one that took over last wins as soon as they see each other: the other steps down, keeps what it held in `before-stepping-down.db`, and copies the winner. Slaves only ever work for the one that took over last. Changes made on the losing side in between are not merged.
+
+A cluster of two masters and no slave has nobody to ask. When the line between them breaks for 30 seconds, both are in charge until it is back. Add a slave, best at a third place, or turn off **Take over by itself**.
+
 ## When a node goes away
 
 | What happens | What the scan does |
@@ -128,17 +192,20 @@ Host names in **Targets**, and neighbors that report only a name, are looked up 
 | No node of the network is online | The scan waits a minute, then fails and says which nodes it waited for. Devices keep the state they had: none is marked unreachable because a poller was down. |
 | A device NerdPoll knows does not answer one node | The network's other nodes try it before it counts as unreachable. |
 | The master restarts | The scan [goes on where it was](discovery.md#when-nerdpoll-restarts-during-a-scan) as soon as its nodes are back. |
+| The master is lost, with an HA master | The scan [goes on there](#when-the-ha-master-takes-over) from its last checkpoint. |
 | A node is removed | It polls nothing any more. A network that only it polled shows **No node polls it** on **Networks**, and its scans fail until you choose another node. The master does not take it over by itself, as it may not reach those addresses. |
 
 ## The Cluster page
 
-On the master, the page draws the master above its slaves. Each node shows its state, version, the address it connects from, when it was last heard, the networks it polls, and how many reads it has under way:
+On the master, the page draws the masters above the slaves. Each node shows its state, version, the address it connects from, when it was last heard, the networks it polls, and how many reads it has under way:
 
 | State | What it means |
 | --- | --- |
 | **Online** | The node answers. |
 | **Offline** | The master has not heard from it for 16 seconds, about three heartbeats. |
 | **Other version** | It answers, but runs another version than the master. |
+
+A slave that does not reach the HA master says so on its tile: after a takeover it could not follow.
 
 On a slave, the page shows its master, whether it is connected, when it last had contact, how many reads it has under way, and, when it is not connected, why. A slave that loses its master keeps trying, and comes back by itself.
 
@@ -150,11 +217,21 @@ A slave's web interface has **Cluster**, **Users**, **API tokens**, **Audit log*
 
 A slave does not start scheduled scans, sync to NerdGram or NetBox, or send webhooks and feeds.
 
+## What the HA master can do
+
+Sign in to it with your account on the master. Every page shows the copy, to look at, with a line that names the master. Nothing can be changed there: the [HTTP API](api.md) answers a change with `409` and `not_master`. API tokens work for reading, and so does the [MCP server](integrations.md#ask-an-assistant-over-mcp).
+
+- Signing in is by password and authenticator. [Single sign-on](users.md#single-sign-on) and recovery codes work on the master only.
+- What people do there is recorded in the master's audit log, with the name of the node.
+- It polls no network, so it is not offered under **Polled by**. "Every node" means the master and the slaves.
+- It starts no schedule and sends nothing to NerdGram, NetBox, webhooks, or feeds. Both would otherwise send twice.
+
 ## Rename, remove, and leave
 
 - **Rename** changes a node's name on every page. The slave learns it at its next heartbeat.
 - **Remove** shuts a node out at once: the master closes its connection and refuses it from then on. The node says that it was removed. To bring it back, choose **Leave the cluster** on it, then join with a new token.
 - **Leave the cluster** on a slave tells the master and makes the node work on its own again.
+- **Leave the cluster** on the HA master does the same. It keeps its copy of the inventory, with every schedule and output turned off, so that nothing is scanned or sent twice. **Edit** on its tile, on the master, changes its name and address.
 - On the master, remove the other nodes first. **Leave the cluster** then ends it, and closes the cluster port. The master keeps all its data.
 - **Edit** changes the cluster's name and address. Connected slaves learn a new address by themselves, so keep the old one working until each has been online once.
 
@@ -162,7 +239,7 @@ A slave does not start scheduled scans, sync to NerdGram or NetBox, or send webh
 
 A [backup](data-and-backups.md#back-up) of the master holds the cluster too. After you restore it, NerdPoll starts on its own, not as the master, so that two copies never both act as one. Open **Cluster**: it says which cluster the database holds. Choose **Make this the master** with the address the old one had, and the slaves come back by themselves.
 
-Do this only when the old master is gone for good.
+Do this only when the old master is gone for good. With an HA master you do not need it: [that one takes over](#when-the-ha-master-takes-over).
 
 ## How nodes trust each other
 
@@ -172,7 +249,7 @@ Do this only when the old master is gone for good.
 - Certificates last two years and renew by themselves after one.
 - [`rotate-key`](data-and-backups.md#rotate-the-key) re-encrypts these keys with the others.
 
-The credentials for a job go to the slave over this connection, stay in its memory while the job runs, and are never written to its disk. See [Security](security.md#distributed-nodes) for what crosses the network, and [Troubleshooting](troubleshooting.md#cluster) for what to check when a node does not join.
+With an HA master, the database and its key go to that one node, over the same connection and nowhere else. The credentials for a job go to the slave over this connection, stay in its memory while the job runs, and are never written to its disk. See [Security](security.md#distributed-nodes) for what crosses the network, and [Troubleshooting](troubleshooting.md#cluster) for what to check when a node does not join.
 
 ## See also
 

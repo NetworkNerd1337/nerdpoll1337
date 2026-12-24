@@ -40,8 +40,9 @@ Every environment variable, the settings an administrator changes in the app, lo
 | `NERDPOLL_SESSION_IDLE_MINUTES` | `30` | Sign out after this long without activity, 5 to 1440. |
 | `NERDPOLL_SESSION_MAX_HOURS` | `12` | Sign out after this long in any case, 1 to 720. |
 | `NERDPOLL_SCHEDULER` | on | `off` stops the 30-second background check, and with it everything it does: scheduled discovery and crypto scans, ending expired sessions, certificate expiry warnings, retries of webhook and HTTP feed deliveries, and pruning their delivery logs. Scans started by hand still run. Use it to keep a second copy of a data folder quiet, not on the NerdPoll that does the work. |
-| `NERDPOLL_CLUSTER_PORT` | `8791` | The port the master of a [cluster](distributed.md) listens on for its other nodes, 1 to 65535. Open only while this NerdPoll is a master. |
+| `NERDPOLL_CLUSTER_PORT` | `8791` | The port the master of a [cluster](distributed.md) listens on for its other nodes, 1 to 65535. Open only while this NerdPoll is a master, or the HA master. |
 | `NERDPOLL_CLUSTER_HOST` | unset | The address the cluster port listens on. Unset: every address of the machine. |
+| `NERDPOLL_CLUSTER_ADDRESS` | unset | Where the other nodes reach this one, such as `poller2.example.com:8791`. Needed only to join as the [HA master](distributed.md#add-an-ha-master) with `NERDPOLL_JOIN`; otherwise it only fills in the form. |
 | `NERDPOLL_NODE_NAME` | the host name | This node's name when it makes or joins a cluster. It can be changed later on **Cluster**. |
 | `NERDPOLL_JOIN` | unset | A join token. A NerdPoll that is in no cluster joins with it at start, and keeps trying until the master answers. Ignored once it has joined. See [A new one in Docker](distributed.md#a-new-one-in-docker). |
 | `NERDPOLL_LOG_LEVEL` | `info` | `info`, `warn`, or `error`, in lower case; any other value is taken as `info`. `debug` is accepted and is the same as `info`, as NerdPoll writes no debug lines. See [Logging](#logging). |

@@ -33,6 +33,10 @@ const Identity = z.object({
   /** The masters as this node last learned them, the active one first. */
   masters: z.array(Master),
   epoch: z.number().int(),
+  /** A master that is not the active one: the HA master, which copies the active one's database and waits (#165). */
+  standby: z.boolean().default(false),
+  /** What this database is kept as before the first copy replaces it; "" once that is done, or when nothing would be lost. */
+  keepAs: z.enum(["", "before-joining", "before-stepping-down"]).default(""),
   /** The join token this node used, so the same token in NERDPOLL_JOIN is not tried again on every start. */
   joinedWith: z.string(),
   /** The master said this node was removed. It stops asking until an administrator acts. */

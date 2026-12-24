@@ -10,7 +10,9 @@ import { requireAdmin, requireSession } from "../auth/middleware.js";
 import { checkSecondFactor } from "../auth/routes.js";
 import type { AppContext } from "../context.js";
 import { httpFail, parseWith, route } from "../http.js";
+import { logger } from "../logger.js";
 import { Throttle } from "../security/throttle.js";
+import { ROLE_WORDS } from "./service.js";
 
 /** One line of printable text: a name goes into logs, tables, and other nodes' pages. */
 const Name = z
@@ -22,14 +24,25 @@ const Name = z
 
 const MasterBody = z.object({ clusterName: Name, nodeName: Name, address: z.string().trim().min(1).max(300) }).strict();
 const UpdateBody = z.object({ clusterName: Name, address: z.string().trim().min(1).max(300) }).strict();
-const JoinBody = z.object({ token: z.string().trim().min(1).max(4000), nodeName: Name }).strict();
+const JoinBody = z
+  .object({
+    token: z.string().trim().min(1).max(4000),
+    nodeName: Name,
+    /** Where the other nodes reach this one: for the token of an HA master (#165). */
+    address: z.string().trim().max(300).optional(),
+  })
+  .strict();
+const HaBody = z.object({ autoTakeover: z.boolean() }).strict();
+const NoBody = z.object({}).strict();
 const TokenBody = z
   .object({
     /** A current six-digit code from the administrator's authenticator app. */
     code: z.string().trim().max(32),
+    /** What the node becomes: a slave, or the HA master. */
+    role: z.enum(["slave", "master"]).default("slave"),
   })
   .strict();
-const NodeBody = z.object({ name: Name }).strict();
+const NodeBody = z.object({ name: Name, address: z.string().trim().min(1).max(300).optional() }).strict();
 
 export const CLUSTER_MFA_NEEDED = "Turn on two-factor sign-in on your Profile to add a node.";
 
@@ -73,9 +86,9 @@ export function clusterRoutes(ctx: AppContext): Router {
     "/join",
     route(async (req, res) => {
       const body = parseWith(JoinBody, req.body);
-      await ctx.cluster.join(body.token, body.nodeName);
+      await ctx.cluster.join(body.token, body.nodeName, body.address);
       const status = ctx.cluster.status();
-      ctx.audit.record(req, "cluster.join", status.cluster!.name, `${status.node!.name} is a ${status.role} of ${status.master?.name ?? ""}`);
+      ctx.audit.record(req, "cluster.join", status.cluster!.name, `${status.node!.name} is ${ROLE_WORDS[status.role]} of ${status.master?.name ?? ""}`);
       res.json(status);
     }),
   );
@@ -85,8 +98,39 @@ export function clusterRoutes(ctx: AppContext): Router {
     route(async (req, res) => {
       const before = ctx.cluster.status();
       const { note } = await ctx.cluster.leave();
-      ctx.audit.record(req, "cluster.leave", before.cluster?.name ?? "", `${before.node?.name ?? ""} was a ${before.role}`);
+      ctx.audit.record(req, "cluster.leave", before.cluster?.name ?? "", `${before.node?.name ?? ""} was ${ROLE_WORDS[before.role]}`);
       res.json({ ...ctx.cluster.status(), note });
+    }),
+  );
+
+  // The HA master (#165).
+  router.put(
+    "/ha",
+    route((req, res) => {
+      const { autoTakeover } = parseWith(HaBody, req.body);
+      ctx.cluster.setAutoTakeover(autoTakeover);
+      ctx.audit.record(req, "cluster.auto_takeover", "", autoTakeover ? "on" : "off");
+      res.json(ctx.cluster.status());
+    }),
+  );
+
+  router.post(
+    "/switchover",
+    route(async (req, res) => {
+      parseWith(NoBody, req.body ?? {});
+      const from = ctx.cluster.status().node?.name ?? "";
+      const { to } = await ctx.cluster.switchOver(req.auth!.user.username);
+      logger.info("The master role was switched over", { from, to });
+      res.json(ctx.cluster.status());
+    }),
+  );
+
+  router.post(
+    "/takeover",
+    route(async (req, res) => {
+      parseWith(NoBody, req.body ?? {});
+      await ctx.cluster.takeOver(req.auth!.user.username);
+      res.json(ctx.cluster.status());
     }),
   );
 
@@ -108,8 +152,8 @@ export function clusterRoutes(ctx: AppContext): Router {
         httpFail("invalid", "That code did not work. Enter the current six-digit code from your authenticator app.");
       }
       codeThrottle.reset(key);
-      const made = ctx.cluster.createJoinToken("slave", user.username);
-      ctx.audit.record(req, "cluster.token_create", "slave", `join token ${made.id}, good for one node until ${made.expiresAt}`);
+      const made = ctx.cluster.createJoinToken(body.role, user.username);
+      ctx.audit.record(req, "cluster.token_create", body.role === "master" ? "HA master" : "slave", `join token ${made.id}, good for one node until ${made.expiresAt}`);
       res.status(201).json({ token: made.token, expiresAt: made.expiresAt });
     }),
   );
@@ -126,9 +170,11 @@ export function clusterRoutes(ctx: AppContext): Router {
   router.patch(
     "/nodes/:id",
     route((req, res) => {
-      const { name } = parseWith(NodeBody, req.body);
-      const before = ctx.cluster.renameNode(String(req.params.id), name);
-      ctx.audit.record(req, "cluster.node_rename", name, `was ${before.name}`);
+      const { name, address } = parseWith(NodeBody, req.body);
+      const before = ctx.cluster.renameNode(String(req.params.id), name, address);
+      if (before.name !== name) ctx.audit.record(req, "cluster.node_rename", name, `was ${before.name}`);
+      const now = ctx.cluster.store.node(before.id)!.address;
+      if (before.address !== now) ctx.audit.record(req, "cluster.node_address", name, `${now}, was ${before.address}`);
       res.json(ctx.cluster.status());
     }),
   );
@@ -137,7 +183,7 @@ export function clusterRoutes(ctx: AppContext): Router {
     "/nodes/:id",
     route((req, res) => {
       const node = ctx.cluster.removeNode(String(req.params.id));
-      ctx.audit.record(req, "cluster.node_remove", node.name, node.role);
+      ctx.audit.record(req, "cluster.node_remove", node.name, node.role === "master" ? "HA master" : "slave");
       res.json(ctx.cluster.status());
     }),
   );

@@ -11,3 +11,6 @@ export const NODE_PORT = 8800;
 export const CLUSTER_PORT = 8801;
 // The SNMP agent on loopback that the cluster's nodes poll (98-cluster.spec.ts).
 export const AGENT_PORT = 8802;
+// The HA master of a cluster, and its cluster port (98-cluster-ha.spec.ts).
+export const HA_PORT = 8803;
+export const HA_CLUSTER_PORT = 8804;

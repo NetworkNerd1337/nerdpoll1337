@@ -1,11 +1,16 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { get, onAuthProblem, post } from "./api";
+import { ApiError, get, onAuthProblem, post } from "./api";
 import type { NodeRole, User } from "./types";
 
 type SessionValue = {
   /** undefined while the first check runs, null when signed out. */
   user: User | null | undefined;
+  /** Whether this user may change things here. Nobody may on an HA master (#165), whose data is the master's. */
   isAdmin: boolean;
+  /** An administrator, on an HA master too: for the Cluster page. */
+  isClusterAdmin: boolean;
+  /** On a slave or an HA master, the name of the master. */
+  masterName: string;
   /** What this NerdPoll is among distributed nodes (#162); null until the server has said. */
   nodeRole: NodeRole | null;
   setUser: (user: User | null) => void;
@@ -19,14 +24,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null | undefined>(undefined);
 
   const [nodeRole, setNodeRole] = useState<NodeRole | null>(null);
+  const [masterName, setMasterName] = useState("");
 
   const refresh = useCallback(async () => {
     try {
-      const res = await get<{ user: User; node?: { role: NodeRole } }>("/auth/me");
+      const res = await get<{ user: User; node?: { role: NodeRole; master?: string } }>("/auth/me");
       setNodeRole(res.node?.role ?? "standalone");
+      setMasterName(res.node?.master ?? "");
       setUser(res.user);
-    } catch {
-      setUser(null);
+    } catch (error) {
+      // A server that does not answer for a moment has not signed anyone out.
+      if (error instanceof ApiError && error.code === "network") setUser((current) => current ?? null);
+      else setUser(null);
     }
   }, []);
 
@@ -49,7 +58,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const value = useMemo(() => ({ user, isAdmin: user?.role === "admin", nodeRole, setUser, refresh, signOut }), [user, nodeRole, refresh, signOut]);
+  const value = useMemo(() => {
+    const isClusterAdmin = user?.role === "admin";
+    return { user, isAdmin: isClusterAdmin && nodeRole !== "standby", isClusterAdmin, nodeRole, masterName, setUser, refresh, signOut };
+  }, [user, nodeRole, masterName, refresh, signOut]);
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
 

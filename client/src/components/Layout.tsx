@@ -30,12 +30,17 @@ const CONFIG: Item[] = [
 ];
 
 export function Layout() {
-  const { user, isAdmin, nodeRole, signOut } = useSession();
+  const { user, isAdmin, nodeRole, masterName, refresh, signOut } = useSession();
   const [open, setOpen] = useState(false);
   // A warning the sign-in page kept for the first page after it (few recovery codes left).
   const [notice, setNotice] = useState(() => takeSignInNotice());
   const location = useLocation();
   useEffect(() => setOpen(false), [location.pathname]);
+  // The master role can move to the other master while pages are open (#165), so each page asks again.
+  const paired = nodeRole === "master" || nodeRole === "standby";
+  useEffect(() => {
+    if (paired) void refresh();
+  }, [location.pathname, paired, refresh]);
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
@@ -95,6 +100,14 @@ export function Layout() {
         </div>
       </aside>
       <main className="main" id="main">
+        {nodeRole === "standby" ? (
+          <p className="standby-note" role="note">
+            <span className="pill pill-accent">HA master</span>
+            <span>
+              This is a copy of {masterName || "the master"}, to look at. Make changes on the master. <Link to="/cluster">Cluster</Link>
+            </span>
+          </p>
+        ) : null}
         {notice ? (
           <div className="banner banner-warn sign-in-notice" role="status">
             <span>

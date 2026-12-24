@@ -5,7 +5,7 @@ import { NetworkImport } from "../components/NetworkImport";
 import { NerdGramCell } from "../components/NerdGramLinks";
 import { Banner, ExportLink, ConfirmButton, ConfirmDialog, Empty, Field, Modal, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
 import { del, errorText, get, post, put, query } from "../lib/api";
-import { NODE_STATE, cryptoFrom, pollersText } from "../lib/cluster";
+import { NODE_STATE, cryptoFrom, pollersText, polls } from "../lib/cluster";
 import { scanEstimate, tierTitle } from "../lib/crypto";
 import { every, KIND_LABEL } from "../lib/format";
 import { useSession } from "../lib/session";
@@ -83,7 +83,7 @@ const PORT_TIERS: { value: CryptoPortTier; title: string; detail: string }[] = [
 const WIDE_PORTS = 1000;
 
 export function NetworksPage() {
-  const { isAdmin } = useSession();
+  const { isAdmin, nodeRole } = useSession();
   const navigate = useNavigate();
   const { data, error, reload } = useLoad(() => get<{ items: Network[] }>("/networks"), [], 10000);
   const settings = useLoad(() => get<{ settings: Settings }>("/settings"), []);
@@ -106,7 +106,7 @@ export function NetworksPage() {
   const [cryptoFor, setCryptoFor] = useState<Network | null>(null);
   const [message, setMessage] = useState("");
   const [actionError, setActionError] = useState("");
-  const canScan = isAdmin || settings.data?.settings.allowUserScans === true;
+  const canScan = isAdmin || (nodeRole !== "standby" && settings.data?.settings.allowUserScans === true);
   const scanning = useBusy();
 
   const scan = async (network: Network) => {
@@ -322,7 +322,7 @@ export function NetworksPage() {
 /** Which nodes of the cluster poll a network (#163). */
 function NodePicker({ nodes, selected, onChange }: { nodes: ClusterNode[]; selected: string[]; onChange: (ids: string[]) => void }) {
   const every = selected.includes("all");
-  const master = nodes.find((node) => node.self);
+  const master = nodes.find((node) => node.active);
   // The master by its own ID reads the same as "master".
   const isOn = (node: ClusterNode) => every || selected.includes(node.id) || (node === master && selected.includes("master"));
   const toggle = (node: ClusterNode, on: boolean) => {
@@ -342,7 +342,7 @@ function NodePicker({ nodes, selected, onChange }: { nodes: ClusterNode[]; selec
           <input type="checkbox" checked={every} onChange={(event) => onChange(event.target.checked ? ["all"] : ["master"])} />
           <span>Every node, and each one that joins later</span>
         </label>
-        {nodes.map((node) => (
+        {nodes.filter(polls).map((node) => (
           <label key={node.id} className="check">
             <input type="checkbox" checked={isOn(node)} disabled={every} onChange={(event) => toggle(node, event.target.checked)} />
             <span>

@@ -39,6 +39,8 @@ export function checkSecondFactor(ctx: AppContext, user: UserRow, code: string):
     ctx.users.setMfaCounter(user.id, counter);
     return "totp";
   }
+  // A recovery code works once, and only the master can spend it for every node (#165).
+  if (ctx.cluster.role === "standby") return null;
   return ctx.users.useRecoveryCode(user.id, code) ? "recovery" : null;
 }
 
@@ -96,7 +98,7 @@ export function authRoutes(ctx: AppContext): Router {
         ctx.audit.record(req, "auth.login_failed", user.username, reason, { id: user.id, username: user.username });
         httpFail("unauthorized", SIGN_IN_FAILED);
       }
-      if (passwordNeedsRehash(user.password_hash)) await ctx.users.rehashPassword(user.id, body.password);
+      if (ctx.cluster.role !== "standby" && passwordNeedsRehash(user.password_hash)) await ctx.users.rehashPassword(user.id, body.password);
       clearCookie(res, req, ctx.config, PENDING_COOKIE);
       if (user.mfa_enabled) {
         const { token, maxAgeMs } = ctx.sessions.create(user.id, "mfa_pending", ip, String(req.headers["user-agent"] ?? ""));
@@ -163,10 +165,10 @@ export function authRoutes(ctx: AppContext): Router {
       const apiToken = req.auth.apiToken;
       if (apiToken) {
         const creator = ctx.users.byId(apiToken.creatorId)!;
-        res.json({ user: toPublicUser(creator), node: { role: ctx.cluster.role }, token: { name: apiToken.name, prefix: apiToken.prefix, role: apiToken.role, expiresAt: apiToken.expiresAt } });
+        res.json({ user: toPublicUser(creator), node: ctx.cluster.place, token: { name: apiToken.name, prefix: apiToken.prefix, role: apiToken.role, expiresAt: apiToken.expiresAt } });
         return;
       }
-      res.json({ user: toPublicUser(req.auth.user), node: { role: ctx.cluster.role } });
+      res.json({ user: toPublicUser(req.auth.user), node: ctx.cluster.place });
     }),
   );
 

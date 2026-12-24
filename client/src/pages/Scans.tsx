@@ -153,7 +153,7 @@ export function ScansPage() {
   const paging = usePageState("");
   const { page, pageSize } = paging;
   const [networkId, setNetworkId] = useState("");
-  const { isAdmin } = useSession();
+  const { isAdmin, nodeRole } = useSession();
   const { data, error } = useLoad(
     () => get<{ items: ScanRun[]; total: number; page: number; pageSize: number }>(`/scans${query({ page, pageSize, networkId })}`),
     [page, pageSize, networkId],
@@ -162,7 +162,7 @@ export function ScansPage() {
   useKeepPage(paging, data?.total, [networkId]);
   const networks = useLoad(() => get<{ items: Network[] }>("/networks"), []);
   const settings = useLoad(() => get<{ settings: Settings }>("/settings"), []);
-  const canScan = isAdmin || settings.data?.settings.allowUserScans === true;
+  const canScan = isAdmin || (nodeRole !== "standby" && settings.data?.settings.allowUserScans === true);
   return (
     <>
       <PageHead title="Scans" lead="Every scan, on demand or scheduled. Open one for its progress and log." />
@@ -236,12 +236,12 @@ export function ScansPage() {
 export function ScanDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { isAdmin } = useSession();
+  const { isAdmin, nodeRole } = useSession();
   const settings = useLoad(() => get<{ settings: Settings }>("/settings"), []);
   const { data, error, reload } = useLoad(() => get<{ run: ScanRun }>(`/scans/${id}`), [id], 2000);
   const [actionError, setActionError] = useState("");
   const { busy, run: once } = useBusy();
-  const canControl = isAdmin || settings.data?.settings.allowUserScans === true;
+  const canControl = isAdmin || (nodeRole !== "standby" && settings.data?.settings.allowUserScans === true);
   if (error && !data) return <Banner>{error}</Banner>;
   if (!data) return <Empty>Loading scan…</Empty>;
   const { run } = data;

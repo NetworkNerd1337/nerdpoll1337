@@ -426,12 +426,12 @@ export type TestApp = {
  * Tests never open a gNMI connection to an address: the gNMI seam refuses every one unless a test gives it a local server.
  */
 export async function makeTestApp(
-  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; tcpProbe?: TcpProbe; gnmiFactory?: GnmiClientFactory; cryptoProbe?: CryptoProbe; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory; gcpApi?: GcpApiFactory; clusterTimings?: ClusterTimings; nodeWaitMs?: number; env?: NodeJS.ProcessEnv; version?: string } = {},
+  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; tcpProbe?: TcpProbe; gnmiFactory?: GnmiClientFactory; cryptoProbe?: CryptoProbe; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory; gcpApi?: GcpApiFactory; clusterTimings?: ClusterTimings; nodeWaitMs?: number; env?: NodeJS.ProcessEnv; version?: string; key?: Buffer } = {},
 ): Promise<TestApp> {
   const dataDir = mkdtempSync(join(tmpdir(), "nerdpoll-test-"));
   const config = loadConfig({ NERDPOLL_DATA_DIR: dataDir, NERDPOLL_ADMIN_PASSWORD: ADMIN_PASSWORD, NERDPOLL_SCHEDULER: "off", ...seams.env }, seams.version ?? "0.0.0-test");
   config.clientDist = join(dataDir, "no-client");
-  const box = new SecretBox(Buffer.alloc(32, 7));
+  const box = new SecretBox(seams.key ?? Buffer.alloc(32, 7));
   const db = openDataDatabase(dataDir);
   const all = { snmpFactory: seams.snmpFactory ?? fakeSnmpFactory({}), sshRunner: seams.sshRunner ?? noSsh, resolver: seams.resolver ?? tableResolver({}), tcpProbe: seams.tcpProbe ?? tableTcpProbe({}), gnmiFactory: seams.gnmiFactory ?? redirectGnmiFactory({}), cryptoProbe: seams.cryptoProbe ?? redirectCryptoProbe({}), awsApi: seams.awsApi ?? fakeAwsFactory([]), azureApi: seams.azureApi ?? fakeAzureFactory([]), gcpApi: seams.gcpApi ?? fakeGcpFactory([]), ...(seams.clusterTimings ? { clusterTimings: seams.clusterTimings } : {}), ...(seams.nodeWaitMs === undefined ? {} : { nodeWaitMs: seams.nodeWaitMs }) };
   const ctx = createContext(config, db, box, all);

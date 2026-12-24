@@ -62,7 +62,7 @@ describe("certificates", () => {
 });
 
 describe("join tokens", () => {
-  const token = { addresses: ["192.0.2.10:8791"], authority: "A".repeat(43), id: "abc", secret: "B".repeat(43) };
+  const token = { addresses: ["192.0.2.10:8791"], authority: "A".repeat(43), id: "abc", secret: "B".repeat(43), role: "slave" as const };
   it("survive a round trip, and the line breaks of a paste", () => {
     const text = writeJoinToken(token);
     expect(text).toMatch(/^npj_[A-Za-z0-9_-]+$/);

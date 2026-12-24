@@ -44,7 +44,7 @@ services:
       - ALL
     ports:
       - "127.0.0.1:8790:8790"
-      # The master of a cluster also needs its cluster port open to its slaves
+      # The masters of a cluster also need the cluster port open to the other nodes
       # (see docs/distributed.md). Leave it closed otherwise.
       # - "8791:8791"
     environment:
@@ -70,10 +70,12 @@ services:
       # Recovery only: a new value resets the built-in admin at the next start
       # (see docs/install.md). Each value works once. Leave it unset otherwise.
       NERDPOLL_RESET_ADMIN: ${NERDPOLL_RESET_ADMIN:-}
-      # Distributed nodes: this node's name, and a join token to become a slave
-      # at the first start (see docs/distributed.md).
+      # Distributed nodes: this node's name, and a join token to become a slave,
+      # or the HA master, at the first start (see docs/distributed.md). The HA
+      # master also needs the address the other nodes reach it by.
       NERDPOLL_NODE_NAME: ${NERDPOLL_NODE_NAME:-}
       NERDPOLL_JOIN: ${NERDPOLL_JOIN:-}
+      NERDPOLL_CLUSTER_ADDRESS: ${NERDPOLL_CLUSTER_ADDRESS:-}
     volumes:
       - nerdpoll-data:/data
 

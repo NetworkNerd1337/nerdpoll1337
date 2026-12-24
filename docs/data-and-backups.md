@@ -29,6 +29,7 @@ Everything NerdPoll knows lives in one folder: `data/` in the repository for a N
 | `nerdpoll.db-wal`, `nerdpoll.db-shm` | SQLite's write-ahead log and its index. They exist while NerdPoll runs and hold changes not yet merged into `nerdpoll.db`. |
 | `secret.key` | The key that encrypts every stored secret. Not present when you set `NERDPOLL_SECRET_KEY`. See [The encryption key](#the-encryption-key). |
 | `node.json` | This NerdPoll's place in a [cluster](distributed.md): its certificate, and its private key, encrypted with the key above. Only in a node of a cluster. A backup does not hold it. |
+| `before-joining.db`, `before-stepping-down.db` | What this node held before it took a copy of another master's database, as the [HA master](distributed.md#add-an-ha-master) of a cluster. `before-joining.key` is its old key, when it had its own. NerdPoll does not read them; delete them when you no longer need them. |
 | `backups/` | Backups made by the [`backup` command](#online-backup), unless you sent them elsewhere. Mode 0700, each file 0600. |
 | `initial-admin-password.txt` | The one-time password of the built-in `admin` account. Written only when NerdPoll creates or resets that account. NerdPoll deletes it when the built-in admin's password is changed. |
 
@@ -95,7 +96,7 @@ It prints, for example:
 ```text
 Wrote backups/nerdpoll-2026-12-19T151200Z.db in the data folder, and checked it:
 Integrity check: ok.
-Schema: migration 46, the current one.
+Schema: migration 47, the current one.
 Secrets: 12 stored secrets decrypt with the current key.
 It holds 3 users, 4 networks, 41 devices, and 5 credential sets. Its newest audit entry is from 2026-12-19 15:11 UTC.
 It holds every stored secret, encrypted: keep it where only you can read it. Restoring it needs the current key, which is not in it: store the key apart from it.
@@ -164,7 +165,7 @@ A good backup prints, for example:
 ```text
 The backup is good.
 Integrity check: ok.
-Schema: migration 46, the current one.
+Schema: migration 47, the current one.
 Secrets: 12 stored secrets decrypt with the current key.
 It holds 3 users, 4 networks, 41 devices, and 5 credential sets. Its newest audit entry is from 2026-12-19 15:11 UTC.
 ```

@@ -3,13 +3,19 @@
  *
  * - standalone: as every NerdPoll starts, and as it works on its own.
  * - master: owns the inventory, the settings, and the scans; listens for the other nodes.
+ * - standby: the HA master (#165). It copies the master's database, about a second behind (replica.ts), changes and
+ *   starts nothing, and takes the master's place when told to, or by itself when the master is silent and the slaves
+ *   agree (takeover.ts). Each time the master role moves, the epoch goes up; of two that both think they are the
+ *   master, the one with the higher epoch is, and the other steps down and copies it.
  * - slave: connects to the master, takes work from it, and stores nothing of its own while it is one.
  *
  * The role comes from node.json; the nodes, from the master's database.
  */
 import { X509Certificate } from "node:crypto";
+import { readdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { z } from "zod";
-import type { AuditLog } from "../audit.js";
+import type { AuditLog, NewAuditEntry } from "../audit.js";
 import type { AppConfig } from "../config.js";
 import { nowIso, type Database } from "../db/database.js";
 import type { DeviceStore } from "../devices/store.js";
@@ -17,17 +23,22 @@ import type { Pollers } from "../discovery/service.js";
 import { errorSummary, httpFail } from "../http.js";
 import { logger } from "../logger.js";
 import type { NetworkRow, NetworkStore } from "../networks/store.js";
-import type { SecretBox } from "../security/secretBox.js";
+import { prepareKeys } from "../security/keys.js";
+import { replaceKeyFile, SecretBox } from "../security/secretBox.js";
 import { Throttle } from "../security/throttle.js";
 import { formatAddress, onlyLocal, parseAddress } from "./address.js";
 import { daysLeft, fingerprint, newKeyPair, publicKeyHash, readPublicKey, RENEW_BELOW_DAYS, signNode, type NodeRole } from "./certificates.js";
-import { callJoin, ChannelCallError, ChannelClient, ChannelRefusal, ChannelServer, type Peer } from "./channel.js";
-import { loadIdentity, removeIdentity, saveIdentity, type KnownMaster, type NodeIdentity } from "./identity.js";
+import { callJoin, ChannelCallError, ChannelClient, ChannelRefusal, ChannelServer, FileAnswer, type Peer } from "./channel.js";
+import { loadIdentity, removeIdentity, rotateIdentity, saveIdentity, type KnownMaster, type NodeIdentity } from "./identity.js";
 import { readJoinToken, writeJoinToken, type JoinToken } from "./joinToken.js";
+import { applyChanges, ChangeFeed, CopyDiffersError, CUT_MS, forgetPosition, keepCopy, loadCopy, position } from "./replica.js";
 import { ClusterStore, newNodeId, type NodeRow } from "./store.js";
+import { takeoverVerdict, type Verdict } from "./takeover.js";
 import { AnswersBody, WorkAsk, WorkBoard, Worker, type WorkAnswer, type WorkNode } from "./work.js";
 
-export type ClusterRole = "standalone" | "master" | "slave";
+export type ClusterRole = "standalone" | "master" | "standby" | "slave";
+
+export const ROLE_WORDS: Record<ClusterRole, string> = { standalone: "on its own", master: "the master", standby: "the HA master", slave: "a slave" };
 
 export type ClusterTimings = {
   /** How often a slave tells the master it is there. */
@@ -37,8 +48,23 @@ export type ClusterTimings = {
   callMs: number;
   /** Between tries to join with NERDPOLL_JOIN, or to open the cluster port when it was taken. */
   retryMs: number;
+  /** How long the master must be silent before the HA master takes over (#165). */
+  takeoverMs: number;
+  /** How often the master looks for changes to send to the HA master. */
+  cutMs: number;
 };
-export const CLUSTER_TIMINGS: ClusterTimings = { heartbeatMs: 5_000, offlineMs: 16_000, callMs: 10_000, retryMs: 10_000 };
+export const CLUSTER_TIMINGS: ClusterTimings = { heartbeatMs: 5_000, offlineMs: 16_000, callMs: 10_000, retryMs: 10_000, takeoverMs: 30_000, cutMs: CUT_MS };
+
+/** How long a call for changes waits when there are none. */
+const CHANGES_WAIT_MS = 10_000;
+/** A copy this little behind counts as in step. */
+const IN_STEP_MS = 5_000;
+/** How long a planned switch waits for the last changes to arrive. */
+const HAND_OVER_MS = 15_000;
+/** A slave heard this shortly before the master went silent has a say in a takeover. */
+const RECENT_MS = 5 * 60_000;
+/** Copies of the database under way, in the data folder. */
+const COPY_FILE = "cluster-copy";
 
 /** last_seen_at is written this often at most; between writes it is in memory. */
 const PERSIST_SEEN_MS = 60_000;
@@ -52,6 +78,10 @@ export type PublicNode = {
   name: string;
   role: NodeRole;
   self: boolean;
+  /** Of the masters, the one in charge now. The other is the HA master. */
+  active: boolean;
+  /** The masters this node says it does not reach. */
+  misses: string[];
   /** online, offline (three heartbeats missed), or version: it answers, but runs another version, so it gets no work. */
   state: NodeState;
   address: string;
@@ -67,13 +97,30 @@ export type PublicNode = {
   networks: { id: number; name: string; only: boolean }[];
 };
 
+export type HaStatus = {
+  /** Whether the HA master takes over by itself. */
+  autoTakeover: boolean;
+  /** The HA master. */
+  standby: string;
+  /** in_step: about a second behind. copying: it takes a whole copy. behind: changes wait. offline: it does not answer. */
+  copy: "in_step" | "copying" | "behind" | "offline";
+  /** How old what the HA master holds is, in seconds, when it is behind. */
+  behindSeconds: number;
+  /** What is wrong between the two, in words. */
+  problem: string;
+  /** On the HA master while the master is silent: what it waits for, and how long until it takes over. */
+  takeover: { note: string; inSeconds: number | null } | null;
+};
+
 export type ClusterStatus = {
   role: ClusterRole;
   cluster: { name: string } | null;
   node: { id: string; name: string } | null;
   /** On a master: its address for the other nodes, and whether its port is open. */
   listener: { address: string; port: number; open: boolean; error: string; localOnly: boolean } | null;
-  /** On a slave: the master it works for. */
+  /** With an HA master (#165): how it stands, seen from either master. */
+  ha: HaStatus | null;
+  /** On a slave or an HA master: the master it works for. */
   master: { name: string; address: string; reachable: boolean; lastContactAt: string | null; error: string; removed: boolean } | null;
   /** A join with NERDPOLL_JOIN that has not worked yet. */
   joining: { addresses: string[]; error: string } | null;
@@ -84,7 +131,7 @@ export type ClusterStatus = {
   joinTokens: { id: string; role: NodeRole; createdBy: string; expiresAt: string }[];
   /** A standalone installation whose database, a restored backup, holds a cluster it can take up again. */
   restored: { name: string; slaves: number } | null;
-  defaults: { nodeName: string; port: number };
+  defaults: { nodeName: string; port: number; address: string };
 };
 
 const JoinBody = z.object({
@@ -93,6 +140,8 @@ const JoinBody = z.object({
   name: z.string().min(1).max(60),
   version: z.string().max(60),
   publicKey: z.string().max(400),
+  /** Where the other nodes reach it: only an HA master has one. */
+  address: z.string().max(300).default(""),
 });
 
 const MasterList = z.array(z.object({ id: z.string(), name: z.string(), address: z.string() })).min(1);
@@ -108,10 +157,35 @@ const JoinAnswer = z.object({
   epoch: z.number().int(),
 });
 
-const HeartbeatBody = z.object({ version: z.string().max(60), time: z.string().max(40) });
-const HeartbeatAnswer = z.object({ clusterName: z.string(), name: z.string().min(1), masters: MasterList, epoch: z.number().int() });
+const HeartbeatBody = z.object({
+  version: z.string().max(60),
+  time: z.string().max(40),
+  /** A slave tells the HA master whether it reaches the master, and the master which other masters it does not reach. */
+  reaches: z.boolean().default(false),
+  misses: z.array(z.string().max(40)).max(4).default([]),
+});
+const HeartbeatAnswer = z.object({ clusterName: z.string(), name: z.string().min(1), masters: MasterList, epoch: z.number().int(), active: z.boolean().default(true) });
+type HeartbeatAnswer = z.infer<typeof HeartbeatAnswer>;
 
-type Live = { at: number; persistedAt: number; version: string; ip: string; skewSeconds: number };
+/** What one master tells the other about itself (#165). */
+const MasterState = z.object({ active: z.boolean(), epoch: z.number().int(), clusterName: z.string(), masters: MasterList });
+type MasterState = z.infer<typeof MasterState>;
+
+const ChangesBody = z.object({ version: z.string().max(60), stream: z.string().max(60), seq: z.number().int() });
+const ChangesReply = z.object({ copyAgain: z.boolean(), seq: z.number().int(), changes: z.array(z.object({ seq: z.number().int(), data: z.string() })) });
+const VersionBody = z.object({ version: z.string().max(60) });
+const PromoteBody = z.object({ stream: z.string().max(60), seq: z.number().int(), by: z.string().max(60) });
+const AuditBody = z.object({
+  at: z.string().max(40),
+  user_id: z.number().int().nullable(),
+  username: z.string().max(200),
+  action: z.string().max(100),
+  target: z.string().max(200),
+  detail: z.string().max(1000),
+  ip: z.string().max(64),
+});
+
+type Live = { at: number; persistedAt: number; version: string; ip: string; skewSeconds: number; reaches: boolean; misses: string[] };
 
 export type ClusterDeps = {
   config: AppConfig;
@@ -126,6 +200,12 @@ export type ClusterDeps = {
   here: WorkNode;
   /** A node came online, went offline, or left: running scans look at their nodes again. */
   onNodesChanged: () => void;
+  /** This node became the master: go on with the scans the other left (#165). */
+  onActive: () => void;
+  /** This node is no longer the master: halt its scans where they are, for the other to go on with. */
+  onPassive: () => Promise<void>;
+  /** The master's changes arrived in these tables, or in all of them. */
+  onCopied: (tables: ReadonlySet<string> | null) => void;
   timings?: ClusterTimings;
 };
 
@@ -150,6 +230,25 @@ export class ClusterService {
   #worker: Worker | null = null;
   #hereJobs = 0;
   readonly #joinThrottle = new Throttle(20, 60_000);
+  #listenTimer: NodeJS.Timeout | null = null;
+  /** Between the masters (#165). On the master: what changed, the HA master's place in it, and the calls to it. */
+  #feed: ChangeFeed | null = null;
+  #standbyAt: { seq: number; at: number; copying: boolean } | null = null;
+  #meeting: NodeJS.Timeout | null = null;
+  #peerProblem = "";
+  /** The master role is on its way to the other master: nothing changes here meanwhile. */
+  #handing = false;
+  #stepping = false;
+  /** On the HA master: the copying, when the master was last heard, and when the copy was last in step. */
+  #copying: AbortController | null = null;
+  #copy = { state: "copying" as "in_step" | "copying" | "behind", problem: "" };
+  #heardAt: number | null = null;
+  #inStepAt: number | null = null;
+  #considering: NodeJS.Timeout | null = null;
+  #verdict: Verdict = { take: false, note: "", inSeconds: null };
+  /** On a slave: the calls to the masters that are not in charge, and which of them do not answer. */
+  #others: NodeJS.Timeout | null = null;
+  #misses = new Set<string>();
 
   constructor(private readonly deps: ClusterDeps) {
     this.store = new ClusterStore(deps.db, deps.box);
@@ -161,20 +260,31 @@ export class ClusterService {
       removeIdentity(deps.config.dataDir);
       this.#identity = null;
     }
+    deps.audit.relay = (entry) => this.#relayAudit(entry);
   }
 
   get role(): ClusterRole {
-    return this.#identity?.role ?? "standalone";
+    if (!this.#identity) return "standalone";
+    if (this.#identity.role === "slave") return "slave";
+    return this.#identity.standby ? "standby" : "master";
+  }
+
+  /** What this node is, and on one that follows a master, that master's name: for every page of the web interface. */
+  get place(): { role: ClusterRole; master?: string } {
+    const { role } = this;
+    return role === "slave" || role === "standby" ? { role, master: this.#activeMaster()?.name ?? "" } : { role };
   }
 
   /** Whether this installation starts scans and sends its outputs: a standalone one, or the master. */
   get active(): boolean {
-    return this.role !== "slave";
+    return (this.role === "standalone" || this.role === "master") && !this.#handing;
   }
 
-  /** Why a change is refused here: this is a slave, and the master holds the state. */
+  /** Why a change is refused here: this is a slave or the HA master, and the master holds the state. */
   get elsewhere(): string {
-    const master = this.#identity?.masters[0]?.name;
+    const master = this.#activeMaster()?.name;
+    if (this.#handing) return "The master role is moving to the other master. Try again there in a moment.";
+    if (this.role === "standby") return `This is the HA master, which holds a copy${master ? ` of ${master}` : ""} and changes nothing. Do it on the master.`;
     return `This node is a slave${master ? ` of ${master}` : ""}, so nothing is changed or scanned from here. Do it on the master.`;
   }
 
@@ -186,14 +296,24 @@ export class ClusterService {
     const token = config.joinToken ? readJoinToken(config.joinToken) : null;
     if (config.joinToken && !token) logger.error("NERDPOLL_JOIN is not a join token. Make one on the master's Cluster page.");
     if (this.#identity?.removed && token && token.id !== this.#identity.joinedWith) this.#forget();
-    if (this.#identity?.role === "master") await this.#listen();
-    else if (this.#identity) this.#follow();
+    this.#clearCopyFiles();
+    if (this.role === "master") {
+      // The other master may have taken over while this one was away: ask before doing anything as the master.
+      const other = await this.#otherInCharge();
+      await this.#listen();
+      if (other) await this.#stepDown(other);
+      else this.#lead();
+    } else if (this.role === "standby") {
+      await this.#listen();
+      if (!this.#identity!.removed) this.#follow();
+    } else if (this.#identity) this.#follow();
     else if (token) void this.#joinFromEnvironment(token);
   }
 
   async stop(): Promise<void> {
     this.#stopped = true;
     this.#halt();
+    if (this.#listenTimer) clearTimeout(this.#listenTimer);
     await this.#server?.close();
     this.#server = null;
   }
@@ -205,6 +325,16 @@ export class ClusterService {
     this.#watch = null;
     this.#worker?.stop();
     this.#worker = null;
+    this.#copying?.abort();
+    this.#copying = null;
+    for (const timer of [this.#meeting, this.#considering, this.#others]) if (timer) clearInterval(timer);
+    this.#meeting = this.#considering = this.#others = null;
+    this.#feed?.close();
+    this.#feed = null;
+    this.#standbyAt = null;
+    this.#peerProblem = "";
+    this.#verdict = { take: false, note: "", inSeconds: null };
+    this.#misses.clear();
     this.#client?.close();
     this.#client = null;
   }
@@ -243,16 +373,32 @@ export class ClusterService {
 
   #newServer(): ChannelServer {
     return new ChannelServer({
-      knows: (nodeId, keyHash) => this.store.node(nodeId)?.public_key_sha256 === keyHash,
+      knows: (nodeId, keyHash) => {
+        // An HA master knows the nodes from its copy. Before it has one, it cannot say who was removed.
+        if (this.role === "standby" && !position(this.deps.db)) throw new ChannelRefusal("not_active", "This HA master is still taking its first copy.");
+        return this.store.node(nodeId)?.public_key_sha256 === keyHash;
+      },
       join: (body, ip) => this.#admit(body, ip),
       calls: {
         heartbeat: (body, peer) => this.#heartbeat(body, peer),
-        renew: (body, peer) => this.#renew(body, peer),
-        leave: (_body, peer) => this.#left(peer),
-        work: (body, peer, aborted) => this.#work(body, peer, aborted),
-        answers: (body, peer) => this.#answers(body, peer),
+        renew: (body, peer) => (this.#inCharge(), this.#renew(body, peer)),
+        leave: (_body, peer) => (this.#inCharge(), this.#left(peer)),
+        work: (body, peer, aborted) => (this.#inCharge(), this.#work(body, peer, aborted)),
+        answers: (body, peer) => (this.#inCharge(), this.#answers(body, peer)),
+        // Between the masters only (#165).
+        hello: (body, peer) => this.#hello(body, peer),
+        changes: (body, peer, aborted) => this.#changesFor(body, peer, aborted),
+        key: (body, peer) => this.#keyFor(body, peer),
+        copy: (body, peer) => this.#copyFor(body, peer),
+        promote: (body, peer) => this.#promoteAsked(body, peer),
+        audit: (body, peer) => this.#auditFrom(body, peer),
       },
     });
+  }
+
+  /** Only the master in charge answers this. */
+  #inCharge(): void {
+    if (this.role !== "master") throw new ChannelRefusal("not_active", "This is the HA master. Another master is in charge.");
   }
 
   /** A slave asks for addresses to read (#163). */
@@ -295,16 +441,24 @@ export class ClusterService {
     return this.store.nodes().filter((node) => node.role === "slave");
   }
 
+  /** The node in charge, as this database says. */
+  #inChargeId(): string {
+    return this.store.cluster()?.active_node_id ?? "";
+  }
+
   /** The nodes a network's list names: the active master for "master", every node for "all". */
   #chosen(network: Pick<NetworkRow, "poll_nodes">, nodes: NodeRow[]): NodeRow[] {
     const names = new Set(JSON.parse(network.poll_nodes) as string[]);
-    return nodes.filter((node) => names.has("all") || names.has(node.id) || (names.has("master") && node.id === this.#identity?.nodeId));
+    const inCharge = this.#inChargeId();
+    // The HA master polls nothing while it waits: it has the master's work to take over.
+    return nodes.filter((node) => (node.role === "slave" && (names.has("all") || names.has(node.id))) || (node.id === inCharge && (names.has("all") || names.has("master") || names.has(node.id))));
   }
 
   /** The nodes that poll a network (#163), for its scan. A standalone NerdPoll does it all itself. */
   pollers(network: Pick<NetworkRow, "poll_nodes">): Pollers {
-    if (this.role !== "master") return { online: [this.deps.here], chosen: [], clustered: false };
+    if (this.role !== "master" && this.role !== "standby") return { online: [this.deps.here], chosen: [], clustered: false };
     const chosen = this.#chosen(network, this.store.nodes());
+    if (this.role === "standby") return { online: [], chosen: chosen.map((node) => node.name), clustered: true };
     const now = Date.now();
     return {
       online: chosen.filter((node) => this.#nodeState(node, now) === "online" && (node.id === this.#identity!.nodeId || this.#online.has(node.id))).map((node) => this.#workNode(node)),
@@ -352,19 +506,22 @@ export class ClusterService {
       await server.listen(this.#identity!, this.deps.config.clusterPort, this.deps.config.clusterHost);
       this.#server = server;
       this.#serverError = "";
-      this.#watchNodes();
       logger.info("The cluster port is open", { port: server.port, host: this.deps.config.clusterHost ?? "every address" });
     } catch (error) {
       this.#serverError = portProblem(error, this.deps.config.clusterPort);
       logger.error("The cluster port did not open. The slaves cannot reach this master.", { problem: this.#serverError });
-      this.#later(this.#timings.retryMs, () => void this.#listen());
+      if (this.#stopped) return;
+      this.#listenTimer = setTimeout(() => {
+        if (!this.#stopped && this.#identity?.role === "master" && !this.#server) void this.#listen();
+      }, this.#timings.retryMs);
+      this.#listenTimer.unref();
     }
   }
 
   /** The master signs its own certificate anew when it nears its end. */
   #renewOwn(): void {
     const identity = this.#identity!;
-    if (daysLeft(identity.certificate) >= RENEW_BELOW_DAYS) return;
+    if (identity.standby || daysLeft(identity.certificate) >= RENEW_BELOW_DAYS) return;
     const certificate = signNode(this.store.authority(), identity.clusterId, { id: identity.nodeId, role: "master", publicKeyDer: identity.publicKeyDer });
     this.#save({ ...identity, certificate });
     logger.info("Renewed this node's cluster certificate");
@@ -372,7 +529,7 @@ export class ClusterService {
 
   makeMaster(input: { clusterName: string; nodeName: string; address: string }): Promise<void> {
     return this.#change(async () => {
-      if (this.role !== "standalone") httpFail("conflict", `This node is already a ${this.role}.`);
+      if (this.role !== "standalone") httpFail("conflict", `This node is already ${ROLE_WORDS[this.role]}.`);
       const { config } = this.deps;
       const parsed = parseAddress(input.address, config.clusterPort) ?? httpFail("invalid", "address: Enter a name or an IP address the other nodes can reach, with a port if it is not the usual one, such as poller1.example.com or 192.0.2.10:8791.");
       const address = formatAddress(parsed);
@@ -404,6 +561,8 @@ export class ClusterService {
           publicKeyDer: keys.publicKeyDer,
           masters: [{ id: node.id, name, address }],
           epoch: cluster.epoch,
+          standby: false,
+          keepAs: "",
           joinedWith: "",
           removed: false,
         };
@@ -412,7 +571,7 @@ export class ClusterService {
         this.#save(identity);
         this.#server = server;
         this.#serverError = "";
-        this.#watchNodes();
+        this.#lead();
       } catch (error) {
         // A restored cluster keeps its slaves for another try; a new one leaves nothing behind.
         if (restored) this.store.removeNode(node.id);
@@ -424,6 +583,7 @@ export class ClusterService {
 
   /** A slave asks to join. Runs on the master. */
   #admit(body: unknown, ip: string): z.infer<typeof JoinAnswer> {
+    this.#inCharge();
     if (this.#joinThrottle.hit(ip) > 0) throw new ChannelRefusal("rate_limited", "Too many tries to join. Wait a minute.");
     const parsed = JoinBody.safeParse(body);
     if (!parsed.success) throw new ChannelRefusal("invalid", "The request to join is not valid. Run the same version on every node.");
@@ -433,7 +593,14 @@ export class ClusterService {
       this.deps.audit.record(null, "cluster.join_failed", ask.name.slice(0, 60), `from ${ip}: the join token is unknown, used, or expired`);
       return new ChannelRefusal("bad_token", "The join token is not valid: it was used, it expired, or it was withdrawn. Make a new one on the master.");
     };
-    if (!this.store.checkJoinToken(ask.tokenId, ask.secret)) throw refused();
+    const asked = this.store.checkJoinToken(ask.tokenId, ask.secret);
+    if (!asked) throw refused();
+    const address = asked.role === "master" ? parseAddress(ask.address, this.deps.config.clusterPort) : null;
+    if (asked.role === "master") {
+      const other = this.#otherMaster();
+      if (other) throw new ChannelRefusal("conflict", `This cluster already has an HA master: ${other.name}. Remove it on the master first.`);
+      if (!address) throw new ChannelRefusal("invalid", "The token is for the HA master, which the other nodes must reach. Give its address, or set NERDPOLL_CLUSTER_ADDRESS.");
+    }
     if (ask.version !== own) throw new ChannelRefusal("version", `The master runs NerdPoll ${own} and this node runs ${ask.version}. Run the same version on both, then join. The token still works.`);
     if (!readPublicKey(ask.publicKey)) throw new ChannelRefusal("invalid", "The node's key is not valid.");
     const id = newNodeId();
@@ -442,13 +609,14 @@ export class ClusterService {
       if (!token) throw refused();
       this.store.deleteJoinToken(token.id);
       const free = this.store.freeName(ask.name.trim() || "node");
-      this.store.addNode({ id, name: free, role: token.role, address: "", publicKeyHash: publicKeyHash(ask.publicKey), version: ask.version });
-      this.deps.audit.record(null, "cluster.node_joined", free, `${token.role}, from ${ip}, with the join token ${token.created_by} made`);
+      this.store.addNode({ id, name: free, role: token.role, address: address ? formatAddress(address) : "", publicKeyHash: publicKeyHash(ask.publicKey), version: ask.version });
+      this.deps.audit.record(null, "cluster.node_joined", free, `${token.role === "master" ? "HA master" : "slave"}, from ${ip}, with the join token ${token.created_by} made`);
       return { role: token.role, name: free };
     });
     const now = Date.now();
-    this.#live.set(id, { at: now, persistedAt: now, version: ask.version, ip, skewSeconds: 0 });
+    this.#live.set(id, { at: now, persistedAt: now, version: ask.version, ip, skewSeconds: 0, reaches: true, misses: [] });
     this.#noteOnline();
+    this.#tendStandby();
     logger.info("A node joined the cluster", { node: name, role, ip });
     const cluster = this.store.cluster()!;
     return {
@@ -472,7 +640,7 @@ export class ClusterService {
       .map(({ id, name, address }) => ({ id, name, address }));
   }
 
-  #heartbeat(body: unknown, peer: Peer): z.infer<typeof HeartbeatAnswer> {
+  #heartbeat(body: unknown, peer: Peer): HeartbeatAnswer {
     const beat = HeartbeatBody.safeParse(body);
     const node = this.store.node(peer.nodeId);
     if (!node) throw new ChannelRefusal("removed", "This node was removed from the cluster.");
@@ -480,24 +648,30 @@ export class ClusterService {
     const now = Date.now();
     const before = this.#live.get(node.id);
     const sent = Date.parse(beat.data.time);
-    const live: Live = { at: now, persistedAt: before?.persistedAt ?? 0, version: beat.data.version, ip: peer.ip, skewSeconds: Number.isFinite(sent) ? Math.round((sent - now) / 1000) : 0 };
+    const live: Live = { at: now, persistedAt: before?.persistedAt ?? 0, version: beat.data.version, ip: peer.ip, skewSeconds: Number.isFinite(sent) ? Math.round((sent - now) / 1000) : 0, reaches: beat.data.reaches, misses: beat.data.misses };
     if (!before || now - before.at > this.#timings.offlineMs) logger.info("A node is online", { node: node.name });
+    const cluster = this.store.cluster()!;
+    const inCharge = this.role === "master";
+    // The HA master writes nothing: it only hears who still reaches the master.
+    if (!inCharge) {
+      this.#live.set(node.id, live);
+      return { clusterName: cluster.name, name: node.name, masters: this.#identity!.masters, epoch: this.#identity!.epoch, active: false };
+    }
     if (now - live.persistedAt > PERSIST_SEEN_MS || live.version !== node.version || live.ip !== node.last_ip) {
       this.store.seen(node.id, new Date(now).toISOString(), live.version, live.ip);
       live.persistedAt = now;
     }
     this.#live.set(node.id, live);
     this.#noteOnline();
-    const cluster = this.store.cluster()!;
-    return { clusterName: cluster.name, name: node.name, masters: this.#masters(), epoch: cluster.epoch };
+    return { clusterName: cluster.name, name: node.name, masters: this.#masters(), epoch: cluster.epoch, active: true };
   }
 
-  /** A slave leaves on its own. */
+  /** A slave or the HA master leaves on its own. */
   #left(peer: Peer): { ok: true } {
     const node = this.store.node(peer.nodeId);
-    if (node && node.role === "slave") {
+    if (node && node.id !== this.#identity!.nodeId) {
       this.#drop(node.id);
-      this.deps.audit.record(null, "cluster.node_left", node.name, `${node.role}, from ${peer.ip}`);
+      this.deps.audit.record(null, "cluster.node_left", node.name, `${node.role === "master" ? "HA master" : "slave"}, from ${peer.ip}`);
     }
     return { ok: true };
   }
@@ -510,6 +684,7 @@ export class ClusterService {
     });
     this.#live.delete(id);
     this.#noteOnline();
+    this.#tendStandby();
   }
 
   /** A new certificate for a node over the key it already has, when its own nears its end. */
@@ -522,9 +697,11 @@ export class ClusterService {
   /** Make a join token. The whole token is returned once; the database keeps a hash of its secret. */
   createJoinToken(role: NodeRole, createdBy: string): { token: string; expiresAt: string; id: string } {
     this.#requireMaster();
+    const other = role === "master" ? this.#otherMaster() : undefined;
+    if (other) httpFail("conflict", `This cluster already has an HA master: ${other.name}. Remove it first.`);
     const { row, secret } = this.store.createJoinToken(role, createdBy);
     const authority = fingerprint(new X509Certificate(this.#identity!.authority).raw);
-    const token = writeJoinToken({ addresses: this.#masters().map((master) => master.address), authority, id: row.id, secret });
+    const token = writeJoinToken({ addresses: this.#masters().map((master) => master.address), authority, id: row.id, secret, role });
     return { token, expiresAt: row.expires_at, id: row.id };
   }
 
@@ -533,13 +710,18 @@ export class ClusterService {
     if (!this.store.deleteJoinToken(id)) httpFail("not_found", "The join token was already used, or it expired.");
   }
 
-  renameNode(id: string, name: string): NodeRow {
+  renameNode(id: string, name: string, address?: string): NodeRow {
     this.#requireMaster();
     const node = this.store.node(id) ?? httpFail("not_found", "Node not found.");
+    if (address !== undefined) {
+      if (node.role !== "master") httpFail("invalid", "address: Only a master has an address: nothing connects to a slave.");
+      const parsed = parseAddress(address, this.deps.config.clusterPort) ?? httpFail("invalid", "address: Enter a name or an IP address the other nodes can reach, with a port if it is not the usual one, such as poller2.example.com or 192.0.2.11:8791.");
+      this.store.setAddress(id, formatAddress(parsed));
+    }
     if (this.store.nameTaken(name, id)) httpFail("conflict", `Another node is called ${name}.`);
     this.store.renameNode(id, name);
     this.deps.devices.renamePolledNode(node.name, name);
-    if (id === this.#identity!.nodeId) this.#save({ ...this.#identity!, name, masters: this.#masters() });
+    this.#save({ ...this.#identity!, ...(id === this.#identity!.nodeId ? { name } : {}), masters: this.#masters() });
     return node;
   }
 
@@ -564,41 +746,529 @@ export class ClusterService {
   }
 
   #requireMaster(): void {
-    if (this.role !== "master") httpFail("conflict", this.role === "slave" ? this.elsewhere : "This node is not a master.");
+    if (this.role !== "master" || this.#handing) httpFail("conflict", this.role === "standalone" ? "This node is not a master." : this.elsewhere);
+  }
+
+  // --- between the masters (#165) -----------------------------------------------
+
+  /** The other master in the database: the HA master, seen from the master. */
+  #otherMaster(): NodeRow | undefined {
+    return this.store.nodes().find((node) => node.role === "master" && node.id !== this.#identity?.nodeId);
+  }
+
+  #state(): MasterState {
+    const identity = this.#identity!;
+    return { active: this.role === "master", epoch: identity.epoch, clusterName: identity.clusterName, masters: identity.masters };
+  }
+
+  /** Whether another master that says it is in charge is so in this one's place. */
+  #beatenBy(other: MasterState, nodeId: string): boolean {
+    const own = this.#identity!;
+    return other.active && (other.epoch > own.epoch || (other.epoch === own.epoch && nodeId > own.nodeId));
+  }
+
+  /** Start as the master in charge. */
+  #lead(): void {
+    this.#watchNodes();
+    this.#noteOnline();
+    this.#tendStandby();
+  }
+
+  /** With an HA master, record the changes for it and stay in touch with it; without one, do neither. */
+  #tendStandby(): void {
+    if (this.role !== "master" || this.#stopped) return;
+    const other = this.#otherMaster();
+    this.#save({ ...this.#identity!, masters: this.#masters() });
+    if (!other) {
+      if (this.#meeting) clearInterval(this.#meeting);
+      this.#meeting = null;
+      this.#feed?.close();
+      this.#feed = null;
+      this.#client?.close();
+      this.#client = null;
+      this.#standbyAt = null;
+      this.#peerProblem = "";
+      return;
+    }
+    this.#feed ??= new ChangeFeed(this.deps.db, this.#timings.cutMs);
+    this.#client ??= new ChannelClient(this.#identity!);
+    if (this.#meeting) return;
+    this.#meeting = setInterval(() => void this.#meet(), this.#timings.heartbeatMs);
+    this.#meeting.unref();
+  }
+
+  /** The master calls the HA master: to know that the way there works, and to learn if it took over. */
+  async #meet(): Promise<void> {
+    const client = this.#client;
+    const other = this.#otherMaster();
+    if (!client || !other || this.role !== "master") return;
+    try {
+      const address = parseAddress(other.address);
+      if (!address) throw new ChannelCallError("unreachable", `${other.name} has no address.`);
+      const state = MasterState.parse(await client.call(address, "hello", this.#state(), { timeoutMs: this.#timings.callMs }));
+      if (this.#client !== client || this.role !== "master") return;
+      this.#peerProblem = "";
+      if (!this.#handing && this.#beatenBy(state, other.id)) await this.#stepDown(state);
+    } catch (error) {
+      if (this.#client !== client) return;
+      if (error instanceof ChannelCallError && error.code === "removed") await this.#removedByOther(other.name);
+      else if (error instanceof ChannelCallError && error.code === "not_active") this.#peerProblem = "";
+      else this.#peerProblem = `This master does not reach ${other.name}: ${error instanceof ChannelCallError ? error.message : errorSummary(error)}`;
+    }
+  }
+
+  /** On start: the state of the other master, when it took over while this one was away. */
+  async #otherInCharge(): Promise<MasterState | null> {
+    const other = this.#otherMaster();
+    const address = other ? parseAddress(other.address) : null;
+    if (!other || !address) return null;
+    const client = new ChannelClient(this.#identity!);
+    try {
+      const state = MasterState.parse(await client.call(address, "hello", { ...this.#state(), active: false }, { timeoutMs: Math.min(this.#timings.callMs, 5_000) }));
+      return this.#beatenBy(state, other.id) ? state : null;
+    } catch {
+      // Not there, or not sure: this one goes on, and hears of it later if it was replaced.
+      return null;
+    } finally {
+      client.close();
+    }
+  }
+
+  #hello(body: unknown, peer: Peer): MasterState {
+    this.#fromMaster(peer);
+    const state = MasterState.safeParse(body);
+    if (!state.success) throw new ChannelRefusal("invalid", "The call is not valid. Run the same version on every node.");
+    if (this.role === "master" && !this.#handing && this.#beatenBy(state.data, peer.nodeId)) setImmediate(() => void this.#stepDown(state.data));
+    // The master role moved between the others while this node was away.
+    if (this.role === "standby" && state.data.active && state.data.epoch > this.#identity!.epoch) {
+      const { clusterName, masters, epoch } = state.data;
+      this.#save({ ...this.#identity!, clusterName, masters, epoch });
+    }
+    return this.#state();
+  }
+
+  #fromMaster(peer: Peer): void {
+    if (peer.role !== "master") throw new ChannelRefusal("not_found", "Not found.");
+  }
+
+  #sameVersion(version: string): void {
+    const own = this.deps.config.version;
+    if (version !== own) throw new ChannelRefusal("version", `The master runs NerdPoll ${own} and this node runs ${version}. Copying goes on once both run the same version.`);
+  }
+
+  /** The HA master asks for the changes after its place. */
+  async #changesFor(body: unknown, peer: Peer, aborted: AbortSignal): Promise<z.infer<typeof ChangesReply>> {
+    this.#fromMaster(peer);
+    this.#inCharge();
+    const ask = ChangesBody.parse(body);
+    this.#sameVersion(ask.version);
+    const feed = this.#feed;
+    if (!feed) throw new ChannelRefusal("not_active", "This master records no changes now.");
+    this.#standbyAt = { seq: ask.stream === feed.stream ? ask.seq : -1, at: Date.now(), copying: ask.stream !== feed.stream };
+    return feed.after({ stream: ask.stream, seq: ask.seq }, aborted, Math.min(CHANGES_WAIT_MS, this.#timings.offlineMs / 2));
+  }
+
+  /** The secret key for the HA master: without it, the copy's credentials could not be read after a takeover. */
+  #keyFor(body: unknown, peer: Peer): { key: string } {
+    this.#fromMaster(peer);
+    this.#inCharge();
+    this.#sameVersion(VersionBody.parse(body).version);
+    return { key: this.deps.box.exportKey().toString("base64") };
+  }
+
+  /** A whole copy of the database for the HA master. */
+  async #copyFor(body: unknown, peer: Peer): Promise<FileAnswer> {
+    this.#fromMaster(peer);
+    this.#inCharge();
+    this.#sameVersion(VersionBody.parse(body).version);
+    const feed = this.#feed;
+    if (!feed) throw new ChannelRefusal("not_active", "This master records no changes now.");
+    this.#standbyAt = { seq: -1, at: Date.now(), copying: true };
+    const file = this.#copyFile();
+    try {
+      const at = await feed.copyTo(file);
+      return new FileAnswer(file, at, () => rmSync(file, { force: true }));
+    } catch (error) {
+      rmSync(file, { force: true });
+      throw error;
+    }
+  }
+
+  /** An empty file for a copy, readable by this account only: SQLite would make it with the default mode. */
+  #copyFile(): string {
+    const file = join(this.deps.config.dataDir, `${COPY_FILE}-${newNodeId()}.tmp`);
+    writeFileSync(file, "", { mode: 0o600, flag: "wx" });
+    return file;
+  }
+
+  /** Copies a stop cut short. */
+  #clearCopyFiles(): void {
+    const { dataDir } = this.deps.config;
+    for (const name of readdirSync(dataDir)) if (name.startsWith(`${COPY_FILE}-`)) rmSync(join(dataDir, name), { force: true });
+  }
+
+  /** What someone did on the HA master belongs in the audit log, which is the master's. */
+  #relayAudit(entry: NewAuditEntry): boolean {
+    const client = this.#client;
+    const address = this.#activeAddress();
+    if (this.role !== "standby" || !client || !address || !this.#contact.reachable) return false;
+    client.call(address, "audit", entry, { timeoutMs: this.#timings.callMs }).catch(() => {
+      try {
+        this.deps.audit.add(entry);
+      } catch {
+        // Stopping.
+      }
+    });
+    return true;
+  }
+
+  #auditFrom(body: unknown, peer: Peer): { ok: true } {
+    this.#fromMaster(peer);
+    this.#inCharge();
+    const entry = AuditBody.parse(body);
+    const known = entry.user_id !== null && this.deps.db.get("SELECT 1 FROM users WHERE id = ?", [entry.user_id]) !== undefined;
+    const on = `on ${this.store.node(peer.nodeId)?.name ?? "the HA master"}`;
+    this.deps.audit.add({ ...entry, user_id: known ? entry.user_id : null, detail: entry.detail ? `${entry.detail} (${on})` : on });
+    return { ok: true };
+  }
+
+  // The HA master's side.
+
+  #heard(): void {
+    this.#heardAt = Date.now();
+  }
+
+  /** Follow the master's database until told to stop. */
+  async #keepCopying(client: ChannelClient, gone: AbortSignal): Promise<void> {
+    const { db, config } = this.deps;
+    while (!gone.aborted) {
+      try {
+        const address = this.#activeAddress();
+        if (!address) throw new ChannelCallError("unreachable", "This node knows no address of the master.");
+        const at = position(db);
+        if (!at) {
+          this.#copy = { ...this.#copy, state: "copying" };
+          await this.#takeCopy(client, address, gone);
+          continue;
+        }
+        const answer = ChangesReply.parse(await client.call(address, "changes", { version: config.version, stream: at.stream, seq: at.seq }, { timeoutMs: CHANGES_WAIT_MS + this.#timings.callMs, signal: gone }));
+        if (gone.aborted) return;
+        this.#heard();
+        if (answer.copyAgain) {
+          logger.info("The master's changes do not join up with this copy, so a whole copy is taken");
+          forgetPosition(db);
+          continue;
+        }
+        let { seq } = at;
+        for (const change of answer.changes) {
+          this.deps.onCopied(applyChanges(db, { stream: at.stream, seq: change.seq }, Buffer.from(change.data, "base64")));
+          seq = change.seq;
+        }
+        if (seq === answer.seq) this.#inStepAt = Date.now();
+        this.#copy = { state: seq === answer.seq ? "in_step" : "behind", problem: "" };
+      } catch (error) {
+        if (gone.aborted) return;
+        if (error instanceof CopyDiffersError) forgetPosition(db);
+        const problem = error instanceof ChannelCallError ? error.message : errorSummary(error);
+        if (this.#copy.problem !== problem) logger.warn("Copying the master's database does not go on; trying again", { problem });
+        this.#copy = { ...this.#copy, problem };
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, this.#timings.retryMs / 2);
+          gone.addEventListener("abort", () => (clearTimeout(timer), resolve()), { once: true });
+        });
+      }
+    }
+  }
+
+  /** Take the master's key and a whole copy of its database. What this node held is kept in a file the first time. */
+  async #takeCopy(client: ChannelClient, address: NonNullable<ReturnType<typeof parseAddress>>, gone: AbortSignal): Promise<void> {
+    const { db, box, config } = this.deps;
+    const ask = { version: config.version };
+    const { key } = z.object({ key: z.string() }).parse(await client.call(address, "key", ask, { timeoutMs: this.#timings.callMs, signal: gone }));
+    const given = new SecretBox(Buffer.from(key, "base64"));
+    const sameKey = box.sameKey(given);
+    if (!sameKey && config.secretKey) throw new Error("NERDPOLL_SECRET_KEY here is not the master's secret key. Set the same one on both masters, or remove it here, and restart this node.");
+    const file = this.#copyFile();
+    try {
+      const facts = await client.download(address, "copy", ask, file, gone);
+      this.#heard();
+      const at = { stream: String(facts.stream), seq: Number(facts.seq) };
+      const { keepAs } = this.#identity!;
+      if (keepAs) {
+        const kept = join(config.dataDir, `${keepAs}.db`);
+        rmSync(kept, { force: true });
+        writeFileSync(kept, "", { mode: 0o600 });
+        await keepCopy(db, kept);
+        if (!sameKey) writeFileSync(join(config.dataDir, `${keepAs}.key`), `${box.exportKey().toString("hex")}\n`, { mode: 0o600 });
+        logger.warn("Kept what this node held before it took the master's database", { file: `${keepAs}.db` });
+      }
+      if (gone.aborted) return;
+      // From here to the end nothing waits. A crash in between leaves the new key without a place in the copying, so the copy is taken again.
+      if (!sameKey) {
+        const turn = rotateIdentity(config.dataDir, box, given)!;
+        replaceKeyFile(config.dataDir, given.exportKey());
+        box.adopt(given.exportKey());
+        turn.finish();
+      }
+      loadCopy(db, file, at);
+      const status = prepareKeys(db, box);
+      if (status === "mismatch" || status === "unknown") logger.warn("The master's own secret key does not open its stored secrets, so this copy cannot read them either.");
+      if (keepAs) this.#save({ ...this.#identity!, keepAs: "" });
+      this.deps.onCopied(null);
+      // A whole copy has every change up to when it was made. The next call for changes may wait long for one.
+      this.#inStepAt = Date.now();
+      this.#copy = { state: "in_step", problem: "" };
+      logger.info("Took a whole copy of the master's database", { master: this.#activeMaster()?.name });
+    } finally {
+      rmSync(file, { force: true });
+    }
+  }
+
+  /** On the HA master: look, again and again, whether to take the master's place. */
+  #watchMaster(): void {
+    const every = this.#timings.heartbeatMs;
+    let last = Date.now();
+    this.#considering = setInterval(() => {
+      const now = Date.now();
+      // This node itself stood still (a paused virtual machine): the silence was its own.
+      if (now - last > Math.max(4 * every, this.#timings.takeoverMs / 2) && this.#heardAt !== null) this.#heardAt = now;
+      last = now;
+      this.#verdict = this.#consider(now);
+      if (this.#verdict.take) this.#promote(`${this.#activeMaster()?.name ?? "the master"} was silent for ${Math.round((now - this.#heardAt!) / 1000)} seconds`);
+    }, every);
+    this.#considering.unref();
+  }
+
+  #consider(now: number): Verdict {
+    const quiet: Verdict = { take: false, note: "", inSeconds: null };
+    if (this.role !== "standby" || this.#identity!.removed || this.#contact.reachable || this.#changing) return quiet;
+    const cluster = this.store.cluster();
+    if (!position(this.deps.db) || !cluster) return { ...quiet, note: "This node has no copy of the master's database yet, so it cannot take over." };
+    const heardAt = this.#heardAt;
+    const slaves = this.#slaves();
+    const fresh = slaves.filter((node) => now - (this.#live.get(node.id)?.at ?? 0) <= this.#timings.offlineMs);
+    return takeoverVerdict({
+      master: this.#activeMaster()?.name ?? "the master",
+      auto: cluster.auto_takeover === 1,
+      heardAt,
+      inStepAt: this.#inStepAt,
+      reach: fresh.filter((node) => this.#live.get(node.id)!.reaches).map((node) => node.name),
+      agree: fresh.filter((node) => !this.#live.get(node.id)!.reaches).length,
+      voters: slaves.filter((node) => fresh.includes(node) || Date.parse(node.last_seen_at ?? "") > (heardAt ?? now) - RECENT_MS).length,
+      takeoverMs: this.#timings.takeoverMs,
+      now,
+    });
+  }
+
+  /** Become the master in charge, under a new epoch. */
+  #promote(why: string): void {
+    const identity = this.#identity!;
+    const epoch = Math.max(identity.epoch, this.store.cluster()!.epoch) + 1;
+    this.#halt();
+    this.store.transaction(() => {
+      this.store.promote(identity.nodeId, epoch);
+      forgetPosition(this.deps.db);
+    });
+    this.#save({ ...identity, standby: false, epoch, keepAs: "", masters: this.#masters() });
+    this.#contact = { reachable: false, lastContactAt: null, error: "" };
+    this.deps.audit.record(null, "cluster.takeover", identity.name, `${why}; ${identity.name} is the master now`);
+    logger.warn("This node is the master now", { node: identity.name, why });
+    this.#lead();
+    this.deps.onActive();
+  }
+
+  /** The master in charge asks this one to take its place, once every change has arrived. */
+  #promoteAsked(body: unknown, peer: Peer): MasterState {
+    this.#fromMaster(peer);
+    const ask = PromoteBody.parse(body);
+    const at = position(this.deps.db);
+    if (this.role !== "standby" || !at || at.stream !== ask.stream || at.seq < ask.seq) throw new ChannelRefusal("conflict", "The HA master does not have every change yet.");
+    this.#promote(`switched over from ${this.store.node(peer.nodeId)?.name ?? "the master"} by ${ask.by}`);
+    return this.#state();
+  }
+
+  /** Take the master's place by hand, when it does not answer. */
+  takeOver(by: string): Promise<void> {
+    return this.#change(async () => {
+      if (this.role !== "standby") httpFail("conflict", "This node is not an HA master.");
+      const master = this.#activeMaster()?.name ?? "The master";
+      if (this.#identity!.removed) httpFail("conflict", `${master} removed this node from the cluster, so it cannot take over.`);
+      if (!position(this.deps.db)) httpFail("conflict", "This node has no copy of the master's database yet, so it cannot take over.");
+      if (this.#contact.reachable) httpFail("conflict", `${master} answers. Use Switch over there: it hands over without losing a change.`);
+      this.#promote(`taken over by ${by}`);
+    });
+  }
+
+  /** Hand the master role to the HA master, with every change (planned work on this node). */
+  switchOver(by: string): Promise<{ to: string }> {
+    return this.#change(async () => {
+      this.#requireMaster();
+      const other = this.#otherMaster() ?? httpFail("conflict", "This cluster has no HA master to hand over to.");
+      const feed = this.#feed;
+      const address = parseAddress(other.address);
+      const ha = this.#haStatus();
+      if (!feed || !address || !this.#client || ha?.copy !== "in_step") httpFail("conflict", `${other.name} is not in step with this master now. Wait until its copy is up to date.`);
+      if (this.#peerProblem) httpFail("conflict", this.#peerProblem);
+      this.#handing = true;
+      try {
+        await this.deps.onPassive();
+        const seq = feed.cut();
+        const end = Date.now() + HAND_OVER_MS;
+        while ((this.#standbyAt?.seq ?? -1) < seq) {
+          if (Date.now() > end) httpFail("upstream", `${other.name} did not take the last changes in time, so this node stays the master.`);
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        const state = MasterState.parse(await this.#client.call(address, "promote", { stream: feed.stream, seq, by }, { timeoutMs: this.#timings.callMs }));
+        await this.#stepDown(state, true);
+        return { to: other.name };
+      } catch (error) {
+        // It stays the master. If the other did take over and only its answer was lost, the next call to it says so.
+        if (error instanceof ChannelCallError) httpFail("upstream", `${other.name} did not take over: ${error.message}`);
+        throw error;
+      } finally {
+        this.#handing = false;
+        if (this.role === "master") this.deps.onActive();
+      }
+    });
+  }
+
+  setAutoTakeover(on: boolean): void {
+    this.#requireMaster();
+    this.store.setAutoTakeover(on);
+  }
+
+  /** Another master is in charge: halt, and follow it. What this one holds is kept in a file first, unless it handed over. */
+  async #stepDown(state: MasterState, handedOver = false): Promise<void> {
+    if (this.role !== "master" || this.#stepping || this.#stopped) return;
+    this.#stepping = true;
+    try {
+      const identity = this.#identity!;
+      const { epoch, clusterName, masters } = state;
+      this.#save({ ...identity, standby: true, epoch, clusterName, masters, keepAs: handedOver ? "" : "before-stepping-down" });
+      logger.warn("Another master is in charge: this node is the HA master now", { master: this.#activeMaster()?.name, handedOver });
+      this.#halt();
+      const halted = this.deps.onPassive();
+      for (const id of this.#online) this.#board.lose(id);
+      this.#online.clear();
+      await halted;
+      forgetPosition(this.deps.db);
+      if (!this.#stopped) this.#follow();
+    } finally {
+      this.#stepping = false;
+    }
+  }
+
+  /** The other master took over and an administrator removed this one there: it is out, and does nothing more. */
+  async #removedByOther(name: string): Promise<void> {
+    if (this.role !== "master" || this.#stepping) return;
+    this.#save({ ...this.#identity!, standby: true, removed: true, keepAs: "" });
+    this.#halt();
+    for (const id of this.#online) this.#board.lose(id);
+    this.#online.clear();
+    logger.error("The other master removed this node from the cluster. It does nothing more as the master.", { master: name });
+    await this.deps.onPassive();
+  }
+
+  /** Leave as the HA master, or as a master that was removed. It keeps the copy, with everything that would act on its own turned off. */
+  async #leaveAsStandby(identity: NodeIdentity): Promise<{ note: string }> {
+    const { db } = this.deps;
+    let note = "";
+    if (!identity.removed) {
+      const address = this.#activeAddress();
+      try {
+        if (!address || !this.#client) throw new Error("no master");
+        await this.#client.call(address, "leave", {}, { timeoutMs: this.#timings.callMs });
+      } catch {
+        note = `The master did not answer, so it still lists ${identity.name}. Remove it there. `;
+      }
+    }
+    this.#halt();
+    await this.#server?.close();
+    this.#server = null;
+    if (identity.keepAs !== "before-joining") {
+      db.transaction(() => {
+        this.store.dissolve();
+        this.deps.networks.resetNodes();
+        for (const sql of QUIET) db.run(sql);
+      });
+      note += "This node keeps its copy of the inventory. Every schedule and output is turned off here, so nothing is scanned or sent twice.";
+    }
+    forgetPosition(db);
+    this.#forget();
+    return { note: note.trim() };
+  }
+
+  #haStatus(): HaStatus | null {
+    const { db } = this.deps;
+    if (this.role === "master") {
+      const other = this.#otherMaster();
+      if (!other) return null;
+      const now = Date.now();
+      const at = this.#standbyAt;
+      const state = this.#nodeState(other, now);
+      const behind = at && this.#feed ? this.#feed.behind(at.seq, now) : 0;
+      const copy = state === "offline" ? "offline" : !at || at.copying ? "copying" : behind > IN_STEP_MS ? "behind" : "in_step";
+      return {
+        autoTakeover: this.store.cluster()!.auto_takeover === 1,
+        standby: other.name,
+        copy,
+        behindSeconds: copy === "behind" ? Math.round(behind / 1000) : 0,
+        problem: state === "version" ? `${other.name} runs another version, so it copies nothing until both run the same.` : this.#peerProblem,
+        takeover: null,
+      };
+    }
+    if (this.role !== "standby") return null;
+    const at = position(db);
+    const silent = !this.#contact.reachable && !this.#identity!.removed;
+    return {
+      autoTakeover: at ? this.store.cluster()?.auto_takeover === 1 : true,
+      standby: this.#identity!.name,
+      copy: !at ? "copying" : silent ? "offline" : this.#copy.state,
+      behindSeconds: at && silent ? Math.max(0, Math.round((Date.now() - Date.parse(at.copiedAt)) / 1000)) : 0,
+      problem: this.#copy.problem,
+      takeover: silent ? { note: this.#verdict.note, inSeconds: this.#verdict.inSeconds } : null,
+    };
   }
 
   // --- slave --------------------------------------------------------------------
 
   /** Join with a token pasted on the Cluster page. */
-  join(text: string, name: string): Promise<void> {
+  join(text: string, name: string, address = ""): Promise<void> {
     return this.#change(async () => {
-      if (this.role !== "standalone") httpFail("conflict", `This node is already a ${this.role}. Leave its cluster first.`);
+      if (this.role !== "standalone") httpFail("conflict", `This node is already ${ROLE_WORDS[this.role]}. Leave its cluster first.`);
       if (this.deps.busy()) httpFail("conflict", "A scan is queued or running here. Let it finish, or cancel it, then join.");
       const token = readJoinToken(text) ?? httpFail("invalid", "token: This is not a join token. Copy the whole token from the master's Cluster page; it starts with npj_.");
+      if (token.role === "master" && !parseAddress(address, this.deps.config.clusterPort))
+        httpFail("invalid", "address: This token is for the HA master. Enter the name or IP address the other nodes reach this one by, with a port if it is not the usual one, such as poller2.example.com or 192.0.2.11:8791.");
       try {
-        await this.#joinWith(token, name);
+        await this.#joinWith(token, name, address);
       } catch (error) {
         if (error instanceof ChannelCallError) httpFail(error.kind === "refused" ? "conflict" : "upstream", error.message);
         throw error;
       }
       this.#joining = null;
       if (this.#timer) clearTimeout(this.#timer);
-      this.#follow();
+      await this.#joined();
     });
   }
 
+  async #joined(): Promise<void> {
+    if (this.role === "standby") await this.#listen();
+    this.#follow();
+  }
+
   /** Try each address the token names, and keep the identity the master gives. */
-  async #joinWith(token: JoinToken, name: string): Promise<void> {
+  async #joinWith(token: JoinToken, name: string, address: string): Promise<void> {
     const { config } = this.deps;
     const keys = newKeyPair();
     let failure: ChannelCallError | null = null;
     for (const text of token.addresses) {
-      const address = parseAddress(text);
-      if (!address) continue;
+      const master = parseAddress(text);
+      if (!master) continue;
       try {
-        const reply = await callJoin(address, token.authority, { tokenId: token.id, secret: token.secret, name, version: config.version, publicKey: keys.publicKeyDer }, this.#timings.callMs);
+        const reply = await callJoin(master, token.authority, { tokenId: token.id, secret: token.secret, name, version: config.version, publicKey: keys.publicKeyDer, address }, this.#timings.callMs);
         const answer = JoinAnswer.safeParse(reply.answer);
-        if (!answer.success) throw new ChannelCallError("untrusted", `${formatAddress(address)} answered in a way this version does not know. Run the same version on every node.`);
+        if (!answer.success) throw new ChannelCallError("untrusted", `${formatAddress(master)} answered in a way this version does not know. Run the same version on every node.`);
         const { data } = answer;
         this.#save({
           clusterId: data.clusterId,
@@ -612,17 +1282,20 @@ export class ClusterService {
           publicKeyDer: keys.publicKeyDer,
           masters: data.masters,
           epoch: data.epoch,
+          standby: data.role === "master",
+          keepAs: data.role === "master" ? "before-joining" : "",
           joinedWith: token.id,
           removed: false,
         });
+        forgetPosition(this.deps.db);
         this.#contact = { reachable: true, lastContactAt: nowIso(), error: "" };
-        logger.info("Joined a cluster", { cluster: data.clusterName, node: data.name, role: data.role });
+        logger.info("Joined a cluster", { cluster: data.clusterName, node: data.name, role: data.role === "master" ? "HA master" : "slave" });
         return;
       } catch (error) {
         if (!(error instanceof ChannelCallError)) throw error;
         failure = error;
         // A master that refused the token would refuse it at its other address too.
-        if (error.kind === "refused") break;
+        if (error.kind === "refused" && error.code !== "not_active") break;
       }
     }
     throw failure ?? new ChannelCallError("unreachable", "The token names no address this node can use.");
@@ -642,11 +1315,11 @@ export class ClusterService {
     }
     this.#changing = true;
     try {
-      await this.#joinWith(token, this.deps.config.nodeName);
+      await this.#joinWith(token, this.deps.config.nodeName, this.deps.config.clusterAddress ?? "");
       this.#joining = null;
-      if (!this.#stopped) this.#follow();
+      if (!this.#stopped) await this.#joined();
     } catch (error) {
-      if (error instanceof ChannelCallError && error.kind === "refused" && error.code !== "version" && error.code !== "rate_limited") {
+      if (error instanceof ChannelCallError && error.kind === "refused" && error.code !== "version" && error.code !== "rate_limited" && error.code !== "not_active") {
         this.#joining = { addresses: token.addresses, error: error.message };
         logger.error("The master refused NERDPOLL_JOIN. This node stays standalone.", { problem: error.message });
         return;
@@ -660,31 +1333,89 @@ export class ClusterService {
   #follow(): void {
     this.#client ??= new ChannelClient(this.#identity!);
     const client = this.#client;
+    if (this.role === "standby") {
+      this.#copying = new AbortController();
+      this.#copy = { state: "copying", problem: "" };
+      this.#heardAt = this.#inStepAt = null;
+      void this.#keepCopying(client, this.#copying.signal);
+      this.#watchMaster();
+      void this.#beat();
+      return;
+    }
     this.#worker ??= new Worker(
       this.deps.here,
       (call, body, timeoutMs, signal) => {
-        const address = parseAddress(this.#identity?.masters[0]?.address ?? "");
+        const address = this.#activeAddress();
         if (!address) return Promise.reject(new ChannelCallError("unreachable", "This node knows no address of the master."));
         return client.call(address, call, body, { timeoutMs, ...(signal ? { signal } : {}) });
       },
       this.#timings.heartbeatMs,
     );
+    this.#others = setInterval(() => void this.#beatOthers(client), this.#timings.heartbeatMs);
+    this.#others.unref();
     void this.#beat();
+  }
+
+  /** The master in charge, as this node last learned it. */
+  #activeMaster(): KnownMaster | undefined {
+    return this.#identity?.masters.find((master) => master.id !== this.#identity!.nodeId);
+  }
+
+  #activeAddress(): ReturnType<typeof parseAddress> {
+    return parseAddress(this.#activeMaster()?.address ?? "");
+  }
+
+  /** A slave calls the masters that are not in charge too: the HA master learns from it whether the master still answers. */
+  async #beatOthers(client: ChannelClient): Promise<void> {
+    const body = () => ({ version: this.deps.config.version, time: nowIso(), reaches: this.#contact.reachable });
+    const others = this.#identity!.masters.filter((master) => master.id !== this.#activeMaster()?.id);
+    await Promise.all(
+      others.map(async (other) => {
+        try {
+          const address = parseAddress(other.address);
+          if (!address) return;
+          const answer = HeartbeatAnswer.parse(await client.call(address, "heartbeat", body(), { timeoutMs: this.#timings.callMs }));
+          if (this.#client !== client) return;
+          this.#misses.delete(other.id);
+          // It took over: work for it from now on.
+          if (answer.active && answer.epoch > this.#identity!.epoch) {
+            this.#learn(answer);
+            this.#contact = { ...this.#contact, reachable: false };
+            logger.warn("Another master took over", { master: other.name });
+            this.#later(0, () => void this.#beat());
+          }
+        } catch (error) {
+          if (this.#client === client && !(error instanceof ChannelCallError && error.code === "not_active")) this.#misses.add(other.id);
+        }
+      }),
+    );
   }
 
   async #beat(): Promise<void> {
     const identity = this.#identity;
     const client = this.#client;
     if (this.#stopped || !identity || !client || identity.removed) return;
-    const address = parseAddress(identity.masters[0]?.address ?? "");
+    const address = this.#activeAddress();
+    let wait = this.#timings.heartbeatMs;
     try {
       if (!address) throw new ChannelCallError("unreachable", "This node knows no address of the master.");
       const answer = HeartbeatAnswer.safeParse(
-        await client.call(address, "heartbeat", { version: this.deps.config.version, time: nowIso() }, { timeoutMs: this.#timings.callMs }),
+        await client.call(address, "heartbeat", { version: this.deps.config.version, time: nowIso(), reaches: true, misses: [...this.#misses] }, { timeoutMs: this.#timings.callMs }),
       );
       if (this.#client !== client) return;
       if (!answer.success) throw new ChannelCallError("untrusted", "The master answered in a way this version does not know. Run the same version on every node.");
-      if (!this.#contact.reachable) logger.info("The master answers", { master: identity.masters[0]?.name });
+      const name = this.#activeMaster()?.name ?? "";
+      // Of two masters, only the one in charge under the newest epoch is followed.
+      if (answer.data.epoch < this.#identity!.epoch) throw new ChannelCallError("refused", `${name} answers, but another master took over from it.`, "not_active");
+      if (!answer.data.active) {
+        if (answer.data.epoch > this.#identity!.epoch) {
+          this.#learn(answer.data);
+          wait = 0;
+        }
+        throw new ChannelCallError("refused", `${name} answers, but it is not in charge now.`, "not_active");
+      }
+      if (!this.#contact.reachable) logger.info("The master answers", { master: name });
+      this.#heardAt = Date.now();
       this.#contact = { reachable: true, lastContactAt: nowIso(), error: "" };
       this.#learn(answer.data);
       if (daysLeft(identity.certificate) < RENEW_BELOW_DAYS) await this.#askForCertificate(client, address);
@@ -695,13 +1426,12 @@ export class ClusterService {
       this.#contact = { ...this.#contact, reachable: false, error: problem };
       if (error instanceof ChannelCallError && error.code === "removed") {
         this.#save({ ...this.#identity!, removed: true });
-        this.#worker?.stop();
-        this.#worker = null;
+        this.#halt();
         logger.error("The master removed this node from the cluster. It takes no more work.");
         return;
       }
     }
-    this.#later(this.#timings.heartbeatMs, () => void this.#beat());
+    this.#later(wait, () => void this.#beat());
   }
 
   /** Keep what the master says about the cluster, when it changed. */
@@ -716,6 +1446,7 @@ export class ClusterService {
     const { certificate } = z.object({ certificate: z.string() }).parse(await client.call(address, "renew", { publicKey: identity.publicKeyDer }, { timeoutMs: this.#timings.callMs }));
     this.#save({ ...this.#identity!, certificate });
     client.renew(this.#identity!);
+    this.#server?.renew(this.#identity!);
     logger.info("Renewed this node's cluster certificate");
   }
 
@@ -727,7 +1458,8 @@ export class ClusterService {
       const identity = this.#identity;
       if (!identity) httpFail("conflict", "This node is not in a cluster.");
       if (identity.role === "master") {
-        const others = this.store.nodes().filter((node) => node.id !== identity.nodeId);
+        const others = this.role === "master" ? this.store.nodes().filter((node) => node.id !== identity.nodeId) : [];
+        if (this.role === "standby") return this.#leaveAsStandby(identity);
         if (others.length > 0) httpFail("conflict", `Remove the other ${others.length === 1 ? "node" : `${others.length} nodes`} first. A cluster ends when its master is the only node left.`);
         await this.#server?.close();
         this.#server = null;
@@ -738,7 +1470,7 @@ export class ClusterService {
       }
       let note = "";
       if (!identity.removed) {
-        const address = parseAddress(identity.masters[0]?.address ?? "");
+        const address = this.#activeAddress();
         try {
           if (!address || !this.#client) throw new Error("no master");
           await this.#client.call(address, "leave", {}, { timeoutMs: this.#timings.callMs });
@@ -756,14 +1488,17 @@ export class ClusterService {
 
   #nodeState(node: NodeRow, now: number): NodeState {
     if (node.id === this.#identity?.nodeId) return "online";
+    if (this.role === "standby" && node.id === this.#activeMaster()?.id) return this.#contact.reachable ? "online" : "offline";
     const live = this.#live.get(node.id);
     if (!live || now - live.at > this.#timings.offlineMs) return "offline";
     return live.version === this.deps.config.version ? "online" : "version";
   }
 
   nodes(now = Date.now()): PublicNode[] {
-    if (this.role !== "master") return [];
+    if (this.role !== "master" && !(this.role === "standby" && position(this.deps.db))) return [];
     const all = this.store.nodes();
+    const inCharge = this.#inChargeId();
+    const nameOf = (id: string) => all.find((node) => node.id === id)?.name;
     const polled = this.deps.networks
       .list()
       .filter((network) => network.kind === "devices")
@@ -771,17 +1506,21 @@ export class ClusterService {
     return all.map((node) => {
       const self = node.id === this.#identity!.nodeId;
       const live = this.#live.get(node.id);
+      // On the HA master, the master is the one node that is called, not heard.
+      const called = this.role === "standby" && node.id === this.#activeMaster()?.id ? this.#contact.lastContactAt : null;
       const skew = live && Math.abs(live.skewSeconds) > SKEW_WARN_SECONDS ? live.skewSeconds : null;
       return {
         id: node.id,
         name: node.name,
         role: node.role,
         self,
+        active: node.id === inCharge,
+        misses: this.role === "master" ? (live?.misses ?? []).map(nameOf).filter((name) => name !== undefined) : [],
         state: this.#nodeState(node, now),
         address: node.address,
         ip: self ? "" : (live?.ip ?? node.last_ip),
         version: self ? this.deps.config.version : (live?.version ?? node.version),
-        lastSeenAt: self ? new Date(now).toISOString() : live ? new Date(live.at).toISOString() : node.last_seen_at,
+        lastSeenAt: self ? new Date(now).toISOString() : called ? called : live ? new Date(live.at).toISOString() : node.last_seen_at,
         joinedAt: node.joined_at,
         clockSkewSeconds: skew,
         jobs: self ? this.#hereJobs : this.#board.load(node.id),
@@ -794,24 +1533,37 @@ export class ClusterService {
     const { config } = this.deps;
     const identity = this.#identity;
     const kept = identity ? undefined : this.store.cluster();
-    const own = identity?.role === "master" ? this.store.node(identity.nodeId) : undefined;
+    const own = identity?.role === "master" ? identity.masters.find((each) => each.id === identity.nodeId) : undefined;
     const address = own ? parseAddress(own.address) : null;
-    const master = identity?.role === "slave" ? identity.masters[0] : undefined;
+    const follows = this.role === "slave" || this.role === "standby";
+    const master = follows ? this.#activeMaster() : undefined;
     return {
       role: this.role,
       cluster: identity ? { name: identity.clusterName } : null,
       node: identity ? { id: identity.nodeId, name: identity.name } : null,
       listener: own ? { address: own.address, port: this.#server?.port ?? config.clusterPort, open: this.#server !== null, error: this.#serverError, localOnly: address !== null && onlyLocal(address) } : null,
-      master: identity?.role === "slave" ? { name: master?.name ?? "", address: master?.address ?? "", ...this.#contact, removed: identity.removed } : null,
+      ha: this.#haStatus(),
+      master: identity && follows ? { name: master?.name ?? "", address: master?.address ?? "", ...this.#contact, removed: identity.removed } : null,
       joining: this.#joining,
       jobs: this.#worker?.jobs ?? 0,
       nodes: this.nodes(),
-      joinTokens: identity?.role === "master" ? this.store.joinTokens().map((row) => ({ id: row.id, role: row.role, createdBy: row.created_by, expiresAt: row.expires_at })) : [],
+      joinTokens: this.role === "master" ? this.store.joinTokens().map((row) => ({ id: row.id, role: row.role, createdBy: row.created_by, expiresAt: row.expires_at })) : [],
       restored: kept ? { name: kept.name, slaves: this.store.nodes().filter((node) => node.role === "slave").length } : null,
-      defaults: { nodeName: config.nodeName, port: config.clusterPort },
+      defaults: { nodeName: config.nodeName, port: config.clusterPort, address: config.clusterAddress ?? "" },
     };
   }
 }
+
+/** Nothing in a copy that leaves its cluster may act on its own: the cluster goes on doing it. */
+const QUIET = [
+  "UPDATE networks SET schedule_enabled = 0, crypto_schedule_enabled = 0",
+  "UPDATE consumers SET enabled = 0",
+  "UPDATE webhooks SET enabled = 0",
+  "UPDATE feeds SET enabled = 0",
+  "UPDATE netbox_connections SET enabled = 0",
+  "UPDATE scan_runs SET status = 'cancelled', error = 'This node left its cluster.' WHERE status IN ('queued', 'running')",
+  "UPDATE crypto_scans SET status = 'cancelled', error = 'This node left its cluster.' WHERE status IN ('queued', 'running')",
+];
 
 function portProblem(error: unknown, port: number): string {
   const code = (error as { code?: unknown })?.code;

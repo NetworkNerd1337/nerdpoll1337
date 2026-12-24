@@ -1,12 +1,13 @@
 // Nodes for the cluster suites (#161): each is a real NerdPoll with its own
 // database, and they talk TLS on 127.0.0.1.
+import { createServer, type AddressInfo } from "node:net";
 import request from "supertest";
 import { expect } from "vitest";
 import type { ClusterStatus, ClusterTimings } from "../src/cluster/service.js";
 import { SESSION_COOKIE } from "../src/security/sessions.js";
 import { adminAgent, makeTestApp, type TestApp } from "./helpers.js";
 
-export const FAST: ClusterTimings = { heartbeatMs: 40, offlineMs: 300, callMs: 3_000, retryMs: 60 };
+export const FAST: ClusterTimings = { heartbeatMs: 40, offlineMs: 300, callMs: 3_000, retryMs: 60, takeoverMs: 400, cutMs: 20 };
 
 const open: TestApp[] = [];
 /** For afterEach: stop every node a test started. */
@@ -70,7 +71,7 @@ export async function labNetwork(each: Node): Promise<number> {
 }
 
 /** Each code works once, so tokens after the first are made at the service. */
-export const joinToken = (each: Node) => each.app.ctx.cluster.createJoinToken("slave", "admin").token;
+export const joinToken = (each: Node, role: "slave" | "master" = "slave") => each.app.ctx.cluster.createJoinToken(role, "admin").token;
 
 export async function slave(of: Node, name = "poller2", options: Parameters<typeof node>[0] = {}): Promise<Node> {
   const made = await node(options);
@@ -78,3 +79,46 @@ export async function slave(of: Node, name = "poller2", options: Parameters<type
   expect(res.status, JSON.stringify(res.body)).toBe(200);
   return made;
 }
+
+export async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  return port;
+}
+
+/** An agent with a session made here, for a user this node already has. */
+export function sessionOn(each: Node, username = "admin"): Agent {
+  const { token } = each.app.ctx.sessions.create(each.app.ctx.users.byUsername(username)!.id, "session", "127.0.0.1", "test");
+  return request.agent(each.app.app).set("Cookie", `${SESSION_COOKIE}=${token}`) as unknown as Agent;
+}
+
+/** A master on a port it keeps over a restart. */
+export async function fixedMaster(options: Parameters<typeof node>[0] = {}): Promise<Node> {
+  const made = await node(options);
+  made.app.ctx.config.clusterPort = await freePort();
+  const res = await made.admin.post("/api/cluster/master").send({ clusterName: "Example cluster", nodeName: "poller1", address: `127.0.0.1:${made.app.ctx.config.clusterPort}` });
+  expect(res.status, JSON.stringify(res.body)).toBe(201);
+  return made;
+}
+
+/** An HA master that has its first copy, with an administrator of the cluster signed in to it. */
+export async function haMaster(of: Node, name = "poller2", options: Parameters<typeof node>[0] = {}): Promise<Node> {
+  const made = await node(options);
+  made.app.ctx.config.clusterPort = await freePort();
+  const res = await made.admin.post("/api/cluster/join").send({ token: joinToken(of, "master"), nodeName: name, address: `127.0.0.1:${made.app.ctx.config.clusterPort}` });
+  expect(res.status, JSON.stringify(res.body)).toBe(200);
+  expect(res.body.role).toBe("standby");
+  await inStep(of, made);
+  made.admin = sessionOn(made);
+  return made;
+}
+
+/** Wait until the HA master has everything the master has now. */
+export async function inStep(of: Node, standby: Node): Promise<void> {
+  await until("the HA master is in step", () => of.app.ctx.cluster.status().ha?.copy === "in_step" && standby.app.ctx.cluster.status().ha?.copy === "in_step");
+  of.app.ctx.audit.record(null, "test.mark", String((marks += 1)));
+  await until("the last change arrived", () => standby.app.ctx.audit.page(0, 1).items[0]?.target === String(marks));
+}
+let marks = 0;

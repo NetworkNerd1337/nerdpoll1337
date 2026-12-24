@@ -7,6 +7,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
+import type { NodeRole } from "./certificates.js";
 
 export const JOIN_PREFIX = "npj_";
 
@@ -17,6 +18,8 @@ const Payload = z
     f: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
     i: z.string().min(1).max(40),
     s: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+    /** "m" for the HA master (#165): the node that joins must then say where the others reach it. */
+    r: z.literal("m").optional(),
   })
   .strict();
 
@@ -26,6 +29,7 @@ export type JoinToken = {
   authority: string;
   id: string;
   secret: string;
+  role: NodeRole;
 };
 
 export function newJoinSecret(): { id: string; secret: string } {
@@ -33,7 +37,7 @@ export function newJoinSecret(): { id: string; secret: string } {
 }
 
 export function writeJoinToken(token: JoinToken): string {
-  return JOIN_PREFIX + Buffer.from(JSON.stringify({ v: 1, a: token.addresses, f: token.authority, i: token.id, s: token.secret })).toString("base64url");
+  return JOIN_PREFIX + Buffer.from(JSON.stringify({ v: 1, a: token.addresses, f: token.authority, i: token.id, s: token.secret, ...(token.role === "master" ? { r: "m" } : {}) })).toString("base64url");
 }
 
 /** Read a token as pasted: spaces and line breaks a terminal or an email added are dropped. Null when it is not one. */
@@ -42,7 +46,7 @@ export function readJoinToken(text: string): JoinToken | null {
   if (!value.startsWith(JOIN_PREFIX)) return null;
   try {
     const payload = Payload.parse(JSON.parse(Buffer.from(value.slice(JOIN_PREFIX.length), "base64url").toString("utf8")));
-    return { addresses: payload.a, authority: payload.f, id: payload.i, secret: payload.s };
+    return { addresses: payload.a, authority: payload.f, id: payload.i, secret: payload.s, role: payload.r === "m" ? "master" : "slave" };
   } catch {
     return null;
   }
