@@ -440,11 +440,11 @@ See [NetBox](integrations.md#netbox) for the token, what NerdPoll writes and nev
 - **Deliveries** lists the newest 50 deliveries, with status, attempts, and the answer or error.
 - See [Webhooks](webhooks.md) for the events, the formats, signatures, and retries.
 
-**MCP server**: lets an assistant such as Claude answer questions from the inventory, with nine tools that only read.
+**MCP server**: lets an assistant such as Claude answer questions from the inventory, with thirteen tools that only read.
 
 - **Off** until you choose **Turn on**. **Turn off** asks first, and ends the sessions open now.
 - The card shows the address to connect to, with **Copy**, and a ready-made configuration for Claude Code and one for other clients, each with **Copy**. Both read the token from `NERDPOLL_TOKEN`, so no token is on the page or in a file you commit.
-- **The 9 tools** lists what an assistant can ask. Give it a viewer [API token](api.md#api-tokens).
+- **The 13 tools** lists what an assistant can ask. Give it a viewer [API token](api.md#api-tokens).
 - See [Ask an assistant over MCP](integrations.md#ask-an-assistant-over-mcp).
 
 **Scanning**:

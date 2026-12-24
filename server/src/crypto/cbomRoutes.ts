@@ -1,0 +1,394 @@
+import { Router } from "express";
+import { z } from "zod";
+import { requireAdmin } from "../auth/middleware.js";
+import type { AppContext } from "../context.js";
+import { EXPORT_MAX } from "../exports.js";
+import { httpFail, parseWith, route } from "../http.js";
+import { ASSET_KINDS, asRecord, CbomIndex, propertyOf, QUANTUM_STATUSES, type Asset, type AssetKind, type QuantumStatus } from "./assets.js";
+import { places, without } from "./assess.js";
+import { toCycloneDx16 } from "./cbom16.js";
+import { cbomOf } from "./cbomSource.js";
+import type { Cbom, CbomComponent } from "./cbom.js";
+import { toCsv } from "./csv.js";
+import { buildPlan, isDone, PLAN_STEPS, planCsv, type MigrationPlan, type StepId } from "./plan.js";
+import { evaluate, hasRules, OwnPolicySchema, POLICIES, verdicts, type PolicyId, type PolicyReport } from "./policies.js";
+import { byName, byNumber } from "./order.js";
+import { sendCsv } from "./routes.js";
+
+const IdParam = z.coerce.number().int().positive();
+const Page = {
+  page: z.coerce.number().int().min(1).max(100000).default(1),
+  pageSize: z.coerce.number().int().min(5).max(200).default(25),
+};
+
+/** `networkIds=1,2`: the networks a CBOM covers; none, every network of devices. */
+const NetworkIds = z
+  .string()
+  .trim()
+  .regex(/^\d{1,9}(,\d{1,9}){0,99}$/, "networkIds is a comma-separated list of network IDs.")
+  .optional();
+
+/** 1.6 for tools that do not read the current version yet (#182). */
+const CbomQuery = z.object({ networkIds: NetworkIds, specVersion: z.enum(["1.6", "1.7"]).default("1.7") }).strict();
+
+const AssetFilter = {
+  networkIds: NetworkIds,
+  kind: z.enum(ASSET_KINDS).optional(),
+  quantum: z.enum(QUANTUM_STATUSES).optional(),
+  family: z.string().trim().min(1).max(80).optional(),
+  /** true: keys and certificates found where each place should have its own. */
+  reused: z.enum(["true", "false"]).optional(),
+  q: z.string().trim().min(1).max(200).optional(),
+};
+const AssetQuery = z.object({ ...Page, ...AssetFilter }).strict();
+const AssetCsvQuery = z.object(AssetFilter).strict();
+const AssetRefQuery = z.object({ networkIds: NetworkIds, ref: z.string().min(1).max(500) }).strict();
+
+const Day = z.iso.date();
+const PoliciesQuery = z.object({ networkIds: NetworkIds }).strict();
+const PolicyQuery = z.object({ ...Page, networkIds: NetworkIds, at: Day.optional(), state: z.enum(["meets", "partly", "fails", "deprecated"]).optional(), q: z.string().trim().min(1).max(200).optional() }).strict();
+const PolicyParam = z.enum(["nist", "cnsa", "own"]);
+
+const PlanFilter = {
+  networkIds: NetworkIds,
+  /** Only endpoints that have this step to take. */
+  step: z.enum(PLAN_STEPS.map((each) => each.id) as [StepId, ...StepId[]]).optional(),
+  /** A platform's key, from `platforms`; `unknown`, what no polled device runs. */
+  platform: z.string().min(1).max(400).optional(),
+  only: z.enum(["exposed", "priority", "now", "done"]).optional(),
+  q: z.string().trim().min(1).max(200).optional(),
+};
+const PlanQuery = z.object({ ...Page, ...PlanFilter }).strict();
+const PlanCsvQuery = z.object(PlanFilter).strict();
+const Years = z.number().int().min(0).max(100);
+const NetworkPlanBody = z.object({ priority: z.boolean(), secretYears: Years }).strict();
+const DevicePlanBody = z.object({ priority: z.boolean().nullable(), secretYears: Years.nullable() }).strict();
+
+/** The days a policy is read for: today, and the first day after each of NIST's two dates. */
+export function policyDays(now = new Date()): { at: string; label: string }[] {
+  const today = now.toISOString().slice(0, 10);
+  return [{ at: today, label: "Today" }, ...[{ at: "2031-01-01", label: "Start of 2031" }, { at: "2036-01-01", label: "Start of 2036" }].filter((day) => day.at > today)];
+}
+
+export type CbomNetworks = { id: number; name: string }[];
+
+/** The networks of devices a query names, or every one. */
+export function cbomNetworks(ctx: AppContext, networkIds?: string): CbomNetworks {
+  const devices = ctx.networks.list().filter((network) => network.kind === "devices");
+  if (!networkIds) return devices;
+  const ids = [...new Set(networkIds.split(",").map(Number))];
+  return ids.map((id) => devices.find((network) => network.id === id) ?? httpFail("not_found", `Network ${id} not found, or it is not a network of devices.`));
+}
+
+export function currentCbom(ctx: AppContext, networks: CbomNetworks): Cbom {
+  return cbomOf(ctx.db, ctx.crypto, networks, { version: ctx.config.version, expiringDays: ctx.settings.get().cryptoExpiryWarningDays });
+}
+
+const KEEP_MS = 60_000;
+const kept = new WeakMap<AppContext["db"], { key: string; changes: number; until: number; index: CbomIndex }>();
+
+/**
+ * The CBOM as an index to read from. The last one is kept while nothing in the database has changed, for a minute at
+ * most (what expires, expires by the clock), so a page turn or a filter does not build thousands of assets again.
+ */
+export function cbomIndex(ctx: AppContext, networks: CbomNetworks): CbomIndex {
+  const key = networks.map((network) => network.id).join(",");
+  const changes = ctx.db.get<{ n: number }>("SELECT total_changes() AS n")!.n;
+  const last = kept.get(ctx.db);
+  if (last && last.key === key && last.changes === changes && Date.now() < last.until) return last.index;
+  const index = new CbomIndex(currentCbom(ctx, networks));
+  kept.set(ctx.db, { key, changes, until: Date.now() + KEEP_MS, index });
+  return index;
+}
+
+export type AssetFilterValues = { kind?: AssetKind; quantum?: QuantumStatus; family?: string; reused?: "true" | "false"; q?: string };
+
+/** The assets that match, and how many of each kind and status there are before the kind and status filters. */
+export function findAssets(index: CbomIndex, filter: AssetFilterValues) {
+  const words = filter.q?.toLowerCase();
+  const placed = (asset: Asset) => (index.component(asset.ref)?.evidence?.occurrences ?? []).some((item) => `${item.location} ${item.additionalContext ?? ""}`.toLowerCase().includes(words!));
+  const base = index
+    .assets()
+    .filter((asset) => (!filter.family || asset.family === filter.family) && (!filter.reused || asset.reused === (filter.reused === "true")))
+    .filter((asset) => !words || `${asset.name} ${asset.type} ${asset.family}`.toLowerCase().includes(words) || placed(asset));
+  const count = <T extends string>(values: readonly T[], of: (asset: Asset) => T, list: Asset[]) => Object.fromEntries(values.map((value) => [value, list.filter((asset) => of(asset) === value).length])) as Record<T, number>;
+  const inKind = base.filter((asset) => !filter.kind || asset.kind === filter.kind);
+  const inQuantum = base.filter((asset) => !filter.quantum || asset.quantum === filter.quantum);
+  return {
+    items: inKind.filter((asset) => !filter.quantum || asset.quantum === filter.quantum),
+    counts: { kinds: count(ASSET_KINDS, (asset) => asset.kind, inQuantum), quantum: count(QUANTUM_STATUSES, (asset) => asset.quantum, inKind), reused: inKind.filter((asset) => asset.reused).length },
+    families: [...new Set(index.assets().map((asset) => asset.family).filter(Boolean))].sort(byName),
+  };
+}
+
+const LIST_MAX = 500;
+
+/** One asset: where it is, what it uses, what uses it down to the devices, what is wrong with it, and what stops working without it. */
+export function assetDetail(ctx: AppContext, index: CbomIndex, ref: string) {
+  const component = index.component(ref);
+  const asset = index.asset(ref);
+  if (!component || !asset) return null;
+  const brief = (item: string) => {
+    const found = index.component(item)!;
+    const known = index.asset(item);
+    return { ref: item, name: found.name, kind: known?.kind ?? "device", type: known?.type ?? "Device", quantum: known?.quantum ?? null };
+  };
+  const all = places(index);
+  const effect = asset.kind === "algorithm" ? without(index, ref, all) : [];
+  const findings = (index.bom.vulnerabilities ?? [])
+    .filter((item) => item.affects.some((each) => each.ref === ref))
+    .map((item) => ({ rule: item.id, title: item.description, severity: item.ratings[0]?.severity ?? "", fix: item.recommendation }));
+  return {
+    asset,
+    facts: facts(component),
+    places: (component.evidence?.occurrences ?? []).slice(0, LIST_MAX).map((item) => ({ location: item.location, context: item.additionalContext ?? "" })),
+    uses: index.uses(ref).slice(0, LIST_MAX).map(brief),
+    usedBy: index.usedBy(ref).filter((item) => index.kind(item)).slice(0, LIST_MAX).map(brief),
+    devices: index
+      .devices(ref)
+      .map((item) => ({ ref: item, id: /^device\/(\d+)$/.exec(item) ? Number(item.slice(7)) : null, name: index.component(item)!.name, detail: index.component(item)!.description ?? "" }))
+      .sort((a, b) => byNumber(a.name, b.name))
+      .slice(0, LIST_MAX),
+    findings,
+    policies: verdicts(index, ref, ctx.cryptoPolicy.get(), new Date().toISOString().slice(0, 10)),
+    /** An algorithm only: turned off everywhere, which of its places keep working and which have nothing in its place. */
+    without:
+      asset.kind === "algorithm"
+        ? { works: effect.filter((item) => item.works).length, breaks: effect.filter((item) => !item.works).length, broken: effect.filter((item) => !item.works).slice(0, LIST_MAX).map((item) => ({ location: item.place.location, device: item.place.device, network: item.place.network, missing: item.missing })) }
+        : null,
+  };
+}
+
+/** What a component's fields say, as names and values a person reads. */
+function facts(component: CbomComponent): { name: string; value: string }[] {
+  const out: { name: string; value: string }[] = [];
+  const add = (name: string, value: unknown) => {
+    if (value !== undefined && value !== null && value !== "") out.push({ name, value: String(value) });
+  };
+  const crypto = component.cryptoProperties ?? {};
+  const algorithm = asRecord(crypto.algorithmProperties);
+  add("CycloneDX primitive", algorithm.primitive);
+  add("Family", algorithm.algorithmFamily);
+  add("Parameter set", algorithm.parameterSetIdentifier);
+  add("Curve", algorithm.ellipticCurve ?? algorithm.curve);
+  add("Mode", algorithm.mode);
+  add("Classical security", algorithm.classicalSecurityLevel === undefined ? undefined : `${String(algorithm.classicalSecurityLevel)} bits`);
+  add("NIST quantum security category", algorithm.nistQuantumSecurityLevel === undefined ? undefined : algorithm.nistQuantumSecurityLevel === 0 ? "None" : algorithm.nistQuantumSecurityLevel);
+  add("OID", crypto.oid);
+  const cert = asRecord(crypto.certificateProperties);
+  add("Subject", cert.subjectName);
+  add("Issuer", cert.issuerName);
+  add("Serial number", cert.serialNumber);
+  add("Valid from", cert.notValidBefore);
+  add("Valid until", cert.notValidAfter);
+  add("SHA-256 fingerprint", asRecord(cert.fingerprint).content);
+  const material = asRecord(crypto.relatedCryptoMaterialProperties);
+  add("Size", material.size === undefined ? undefined : `${String(material.size)} bits`);
+  add("SHA-256 fingerprint", asRecord(material.fingerprint).content);
+  const names: Record<string, string> = { certificates: "Certificates that hold it", sshFingerprint: "SSH fingerprint", service: "Service", network: "Network", device: "Device", software: "Software", starttls: "STARTTLS", chosen: "Chosen proposal", firstSeen: "First seen", lastSeen: "Last seen", match: "Match with the gateway", commonProposal: "Common proposal" };
+  for (const [key, label] of Object.entries(names)) add(label, propertyOf(component, key));
+  return out;
+}
+
+const assetsCsv = (index: CbomIndex, assets: Asset[]) =>
+  toCsv(
+    ["Asset", "Kind", "Type", "Family", "Quantum status", "Strength (bits)", "Places", "Used by", "Reused", "Seen at", "Reference"],
+    assets.map((asset) => [asset.name, asset.kind, asset.type, asset.family, asset.quantum, asset.strength, asset.places, asset.usedBy, asset.reused, (index.component(asset.ref)?.evidence?.occurrences ?? []).map((item) => item.location).join(" "), asset.ref]),
+  );
+
+function reportSummary(report: PolicyReport) {
+  const { places: _places, issues, ...rest } = report;
+  return { ...rest, issues: { disallowed: issues.filter((item) => item.status === "disallowed").length, unapproved: issues.filter((item) => item.status === "unapproved").length, deprecated: issues.filter((item) => item.status === "deprecated").length } };
+}
+
+/** Every policy, over one index, on each day it is asked about. */
+export function policySummaries(ctx: AppContext, index: CbomIndex) {
+  const own = ctx.cryptoPolicy.get();
+  const all = places(index);
+  const days = policyDays();
+  return POLICIES.map((policy) => {
+    const configured = policy.id !== "own" || hasRules(own);
+    // An administrator's own rules have no dates: what they ask, they ask today.
+    const on = policy.id === "own" ? days.slice(0, 1) : days;
+    return {
+      ...policy,
+      configured,
+      days: on.map((day) => {
+        const report = reportSummary(evaluate(index, policy.id, own, day.at, all));
+        return { label: day.label, ...report, pass: configured && report.pass };
+      }),
+    };
+  });
+}
+
+/** One policy on one day: what it does not accept, and each place that matches, the worst first. */
+export function policyDetail(ctx: AppContext, index: CbomIndex, id: PolicyId, filter: { at?: string; state?: "meets" | "partly" | "fails" | "deprecated"; q?: string }) {
+  const own = ctx.cryptoPolicy.get();
+  const configured = id !== "own" || hasRules(own);
+  const at = filter.at ?? new Date().toISOString().slice(0, 10);
+  const report = evaluate(index, id, own, at);
+  const words = filter.q?.toLowerCase();
+  const order = ["fails", "partly", "meets"];
+  const items = report.places
+    .filter((item) => !filter.state || (filter.state === "deprecated" ? item.deprecated.length > 0 : item.state === filter.state))
+    .filter((item) => !words || [item.place.location, item.place.device, item.place.network, item.place.service, ...item.missing, ...item.turnOff].join(" ").toLowerCase().includes(words))
+    .sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state))
+    .map(({ place, ...rest }) => ({ location: place.location, network: place.network, device: place.device, service: place.service, protocol: place.protocol, ...rest }));
+  return { policy: { ...POLICIES.find((policy) => policy.id === id)!, configured }, at, pass: configured && report.pass, counts: report.counts, issues: report.issues, items };
+}
+
+export type PlanFilterValues = { step?: StepId; platform?: string; only?: "exposed" | "priority" | "now" | "done"; q?: string };
+
+/** The migration plan of these networks, with the endpoints that match; its counts are of them all. */
+export function findPlan(ctx: AppContext, networks: CbomNetworks, filter: PlanFilterValues = {}): MigrationPlan {
+  const plan = buildPlan(ctx.db, ctx.crypto, ctx.cryptoPlan, new Set(networks.map((network) => network.id)), { quantumYear: ctx.cryptoPolicy.get().quantumYear });
+  const { step, platform, only } = filter;
+  const words = filter.q?.toLowerCase();
+  const items = plan.items
+    .filter((item) => !step || item.steps.some((each) => each.id === step))
+    .filter((item) => platform === undefined || item.platform === platform)
+    .filter((item) => !only || (only === "exposed" ? item.exposed : only === "priority" ? item.priority : only === "now" ? item.steps.some((each) => each.by === null) : isDone(item)))
+    .filter((item) => !words || [item.location, item.service, item.networkName, item.device?.name, item.device?.vendor, item.device?.model, item.device?.osVersion].join(" ").toLowerCase().includes(words));
+  return { ...plan, items };
+}
+
+/** /api/crypto/cbom, /policy, and /plan: the bill of materials and what it is read for (#185 to #187). */
+export function cbomRoutes(ctx: AppContext): Router {
+  const router = Router();
+  const indexOf = (networkIds?: string) => cbomIndex(ctx, cbomNetworks(ctx, networkIds));
+
+  router.get(
+    "/cbom",
+    route((req, res) => {
+      const query = parseWith(CbomQuery, req.query);
+      const networks = cbomNetworks(ctx, query.networkIds);
+      const cbom = currentCbom(ctx, networks);
+      ctx.audit.record(req, "crypto.export", networks.length === 1 ? String(networks[0]!.id) : "", `CBOM ${query.specVersion}, ${networks.length} network${networks.length === 1 ? "" : "s"}`);
+      const name = networks.length === 1 ? networks[0]!.name.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 60) : "networks";
+      res.setHeader("Content-Type", `application/vnd.cyclonedx+json; version=${query.specVersion}`);
+      res.setHeader("Content-Disposition", `attachment; filename="nerdpoll-cbom-${name}.cdx.json"`);
+      res.send(`${JSON.stringify(query.specVersion === "1.6" ? toCycloneDx16(cbom) : cbom, null, 2)}\n`);
+    }),
+  );
+
+  router.get(
+    "/cbom/assets",
+    route((req, res) => {
+      const { page, pageSize, networkIds, ...filter } = parseWith(AssetQuery, req.query);
+      const { items, counts, families } = findAssets(indexOf(networkIds), filter);
+      res.json({ items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length, page, pageSize, counts, families });
+    }),
+  );
+
+  router.get(
+    "/cbom/assets.csv",
+    route((req, res) => {
+      const { networkIds, ...filter } = parseWith(AssetCsvQuery, req.query);
+      const index = indexOf(networkIds);
+      const items = findAssets(index, filter).items.slice(0, EXPORT_MAX);
+      ctx.audit.record(req, "crypto.export", "", `CBOM assets, ${items.length} rows`);
+      sendCsv(res, "nerdpoll-cbom-assets.csv", assetsCsv(index, items));
+    }),
+  );
+
+  /** `ref` is a bom-ref, which has slashes, so it is a query and not part of the path. */
+  router.get(
+    "/cbom/asset",
+    route((req, res) => {
+      const { networkIds, ref } = parseWith(AssetRefQuery, req.query);
+      res.json(assetDetail(ctx, indexOf(networkIds), ref) ?? httpFail("not_found", "No asset has this reference. It may have gone since the last crypto scan."));
+    }),
+  );
+
+  router.get(
+    "/policy",
+    route((_req, res) => {
+      const policy = ctx.cryptoPolicy.get();
+      res.json({ policy, configured: hasRules(policy) });
+    }),
+  );
+
+  router.put(
+    "/policy",
+    requireAdmin,
+    route((req, res) => {
+      const policy = ctx.cryptoPolicy.update(parseWith(OwnPolicySchema.partial(), req.body));
+      ctx.audit.record(req, "crypto.policy", "", JSON.stringify(policy).slice(0, 500));
+      res.json({ policy, configured: hasRules(policy) });
+    }),
+  );
+
+  router.get(
+    "/cbom/policies",
+    route((req, res) => {
+      const { networkIds } = parseWith(PoliciesQuery, req.query);
+      res.json({ policies: policySummaries(ctx, indexOf(networkIds)) });
+    }),
+  );
+
+  router.get(
+    "/cbom/policies/:id",
+    route((req, res) => {
+      const id: PolicyId = parseWith(PolicyParam, req.params.id);
+      const { networkIds, at, state, q, page, pageSize } = parseWith(PolicyQuery, req.query);
+      const { items, ...report } = policyDetail(ctx, indexOf(networkIds), id, { at, state, q });
+      res.json({ ...report, items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length, page, pageSize });
+    }),
+  );
+
+  router.get(
+    "/plan",
+    route((req, res) => {
+      const { page, pageSize, networkIds, ...filter } = parseWith(PlanQuery, req.query);
+      const { items, ...plan } = findPlan(ctx, cbomNetworks(ctx, networkIds), filter);
+      res.json({ ...plan, items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length, page, pageSize });
+    }),
+  );
+
+  router.get(
+    "/plan.csv",
+    route((req, res) => {
+      const { networkIds, ...filter } = parseWith(PlanCsvQuery, req.query);
+      const items = findPlan(ctx, cbomNetworks(ctx, networkIds), filter).items.slice(0, EXPORT_MAX);
+      const endpoints = new Map(ctx.crypto.endpoints({}, 0, Number.MAX_SAFE_INTEGER).items.map((endpoint) => [endpoint.id, endpoint]));
+      ctx.audit.record(req, "crypto.export", "", `migration plan, ${items.length} rows`);
+      sendCsv(res, "nerdpoll-migration-plan.csv", planCsv(items, (id) => endpoints.get(id)));
+    }),
+  );
+
+  router.get(
+    "/plan/settings",
+    route((_req, res) => {
+      res.json(ctx.cryptoPlan.settings());
+    }),
+  );
+
+  router.put(
+    "/plan/networks/:id",
+    requireAdmin,
+    route((req, res) => {
+      const id = parseWith(IdParam, req.params.id);
+      const network = ctx.networks.byId(id);
+      if (!network || network.kind !== "devices") httpFail("not_found", "Network not found, or it is not a network of devices.");
+      const value = parseWith(NetworkPlanBody, req.body);
+      ctx.cryptoPlan.setNetwork(id, value);
+      ctx.audit.record(req, "crypto.plan", network!.name, `${value.priority ? "priority system" : "not a priority system"}, data secret for ${value.secretYears} years`);
+      res.json(ctx.cryptoPlan.settings());
+    }),
+  );
+
+  router.put(
+    "/plan/devices/:id",
+    requireAdmin,
+    route((req, res) => {
+      const id = parseWith(IdParam, req.params.id);
+      const name = ctx.db.get<{ name: string }>("SELECT COALESCE(NULLIF(sys_name, ''), NULLIF(hostname, ''), management_ip) AS name FROM devices WHERE id = ?", [id])?.name ?? httpFail("not_found", "Device not found.");
+      const value = parseWith(DevicePlanBody, req.body);
+      ctx.cryptoPlan.setDevice(id, value);
+      ctx.audit.record(req, "crypto.plan", name, value.priority === null && value.secretYears === null ? "as its network" : `${value.priority === null ? "priority as its network" : value.priority ? "priority system" : "not a priority system"}, data ${value.secretYears === null ? "as its network" : `secret for ${value.secretYears} years`}`);
+      res.json(ctx.cryptoPlan.settings());
+    }),
+  );
+
+  return router;
+}

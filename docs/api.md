@@ -342,7 +342,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/health` | anyone | `{"ok":true,"name":"NerdPoll1337","version":...,"install":...,"active":...,"role":...}`. `role` is `standalone`, or in a [cluster](distributed.md) `master`, `standby` (the HA master), or `slave`. `active` is `false` on the HA master and the slaves of a cluster. |
 | `GET /api/health/active` | anyone | For a load balancer in front of both masters: `200` with `{"ok":true,"active":true}` on a NerdPoll that is in charge, `503` with `false` on an HA master and on a slave. |
 | `GET /api/about` | user | Version, git commit, and install type. |
-| `POST /api/mcp` | user | The [MCP server](integrations.md#ask-an-assistant-over-mcp): one JSON-RPC message (`initialize`, `ping`, `tools/list`, `tools/call`, or a notification) over Streamable HTTP. `403` while it is off. Its nine tools only read. |
+| `POST /api/mcp` | user | The [MCP server](integrations.md#ask-an-assistant-over-mcp): one JSON-RPC message (`initialize`, `ping`, `tools/list`, `tools/call`, or a notification) over Streamable HTTP. `403` while it is off. Its thirteen tools only read. |
 | `DELETE /api/mcp` | user | Ends the MCP session named by the `Mcp-Session-Id` header, which must be one this caller opened. `204`. |
 | `GET /api/mcp` | user | `405`: the MCP server opens no event stream. |
 | `GET /api/metrics` | user | Prometheus metrics in the text format 0.0.4, not JSON: scans, devices, NerdGram and NetBox syncs, feed deliveries, cloud reads, crypto, and the process. See [Monitoring](monitoring.md). |

@@ -786,8 +786,11 @@ export class CryptoStore {
     );
   }
 
-  private certificateToPublic(row: CertificateRow, endpointCount?: number): PublicCertificate {
-    return {
+  /** `known`: certificates one listing has already made, as many endpoints send the same one. */
+  private certificateToPublic(row: CertificateRow, endpointCount?: number, known?: Map<number, PublicCertificate>): PublicCertificate {
+    const made = known?.get(row.id);
+    if (made) return made;
+    const certificate: PublicCertificate = {
       id: row.id,
       fingerprint: row.fingerprint,
       subject: row.subject,
@@ -811,9 +814,11 @@ export class CryptoStore {
       firstSeenAt: row.first_seen_at,
       lastSeenAt: row.last_seen_at,
     };
+    known?.set(row.id, certificate);
+    return certificate;
   }
 
-  private endpointToPublic(row: EndpointJoinRow): PublicCryptoEndpoint {
+  private endpointToPublic(row: EndpointJoinRow, known?: Map<number, PublicCertificate>): PublicCryptoEndpoint {
     const leaf = this.db.get<CertificateRow>(
       `SELECT c.* FROM crypto_endpoint_certificates ec JOIN crypto_certificates c ON c.id = ec.certificate_id
         WHERE ec.endpoint_id = ? AND ec.position = 0`,
@@ -864,7 +869,7 @@ export class CryptoStore {
       nameMatches: row.name_matches === 1,
       handshakes: row.handshakes,
       incomplete: row.incomplete === 1,
-      certificate: leaf ? this.certificateToPublic(leaf) : null,
+      certificate: leaf ? this.certificateToPublic(leaf, undefined, known) : null,
       ssh: row.ssh === 1,
       sshBanner: row.ssh_banner,
       sshSoftware: row.ssh_banner ? softwareOf(row.ssh_banner) : "",
@@ -1003,7 +1008,8 @@ export class CryptoStore {
       `${CryptoStore.ENDPOINT_SELECT} ${clause} ORDER BY e.tls DESC, e.ssh DESC, e.address, e.port, e.transport LIMIT ? OFFSET ?`,
       [...params, limit, offset],
     );
-    return { items: rows.map((row) => this.endpointToPublic(row)), total };
+    const known = new Map<number, PublicCertificate>();
+    return { items: rows.map((row) => this.endpointToPublic(row, known)), total };
   }
 
   endpoint(id: number): (PublicCryptoEndpoint & { chain: PublicCertificate[] }) | undefined {
@@ -1012,14 +1018,18 @@ export class CryptoStore {
       [id],
     );
     if (!row) return undefined;
-    const chain = this.db
+    return { ...this.endpointToPublic(row), chain: this.chain(id) };
+  }
+
+  /** The certificates an endpoint sends, its own first. Pass one map to every call of a listing, so each certificate is read once. */
+  chain(endpointId: number, known?: Map<number, PublicCertificate>): PublicCertificate[] {
+    return this.db
       .all<CertificateRow>(
         `SELECT c.* FROM crypto_endpoint_certificates ec JOIN crypto_certificates c ON c.id = ec.certificate_id
           WHERE ec.endpoint_id = ? ORDER BY ec.position`,
-        [id],
+        [endpointId],
       )
-      .map((cert) => this.certificateToPublic(cert));
-    return { ...this.endpointToPublic(row), chain };
+      .map((cert) => this.certificateToPublic(cert, undefined, known));
   }
 
   certificates(filter: CertificateFilter, offset: number, limit: number): { items: PublicCertificate[]; total: number } {

@@ -537,7 +537,7 @@ export function cryptoFindings(
   }
   // A certificate once, wherever it is sent; with a device only when the scope is one device.
   const certificates = filter.deviceId
-    ? [...new Map(endpoints.flatMap((endpoint) => store.endpoint(endpoint.id)?.chain ?? []).map((cert) => [cert.id, cert])).values()]
+    ? [...new Map(endpoints.flatMap((endpoint) => store.chain(endpoint.id)).map((cert) => [cert.id, cert])).values()]
     : store.certificates({ networkId: filter.networkId }, 0, 1_000_000).items;
   const device = filter.deviceId ? (endpoints.find((endpoint) => endpoint.device)?.device ?? null) : null;
   for (const cert of certificates) {

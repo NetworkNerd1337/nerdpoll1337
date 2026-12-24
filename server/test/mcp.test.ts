@@ -166,11 +166,11 @@ describe("MCP server (#139)", () => {
     expect((await request(app).delete("/api/mcp").set("Authorization", `Bearer ${viewer.secret}`)).status).toBe(400);
   });
 
-  it("lists nine read-only tools, each with a JSON Schema for its arguments", async () => {
+  it("lists thirteen read-only tools, each with a JSON Schema for its arguments", async () => {
     const { viewer, app } = await setup();
     const client = await connect(app, viewer.secret);
     const tools = (await client.rpc("tools/list")).body.result.tools as { name: string; inputSchema: Record<string, unknown>; annotations: Record<string, unknown> }[];
-    expect(tools.map((tool) => tool.name)).toEqual(["list_networks", "search_devices", "get_device", "find_address", "list_changes", "get_topology", "crypto_findings", "list_scans", "nerdgram_diagrams"]);
+    expect(tools.map((tool) => tool.name)).toEqual(["list_networks", "search_devices", "get_device", "find_address", "list_changes", "get_topology", "crypto_findings", "search_crypto_assets", "get_crypto_asset", "check_crypto_policy", "migration_plan", "list_scans", "nerdgram_diagrams"]);
     for (const tool of tools) {
       expect(tool.inputSchema.type).toBe("object");
       expect(tool.inputSchema.additionalProperties).toBe(false);
@@ -249,6 +249,13 @@ describe("MCP server (#139)", () => {
     expect(findings).toMatchObject({ total: 2, counts: { critical: 0, high: 2, medium: 0, low: 0 }, byRule: { "snmp-unprotected": 2 }, rules: [expect.objectContaining({ id: "snmp-unprotected" })] });
     expect(data(await client.call("crypto_findings", { networkId: network, severity: "critical" })).total).toBe(0);
 
+    // No crypto scan: no assets, every policy unproven, nothing to plan. cbom.test.ts has the tools on a scanned network.
+    expect(data(await client.call("search_crypto_assets", { networkId: network }))).toMatchObject({ items: [], total: 0 });
+    expect(await client.call("get_crypto_asset", { ref: "crypto/algorithm/none" })).toMatchObject({ isError: true });
+    expect(data(await client.call("check_crypto_policy")).policies.map((policy: { days: { pass: boolean }[] }) => policy.days.map((day) => day.pass))).toEqual([[false, false, false], [false, false, false], [false]]);
+    expect((await client.rpc("tools/call", { name: "check_crypto_policy", arguments: { at: "2031-01-01" } })).body.error.code).toBe(-32602);
+    expect(data(await client.call("migration_plan"))).toMatchObject({ items: [], summary: { endpoints: 0 } });
+
     // list_scans is GET /api/scans.
     const scans = data(await client.call("list_scans", { networkId: network }));
     expect(scans.items).toEqual((await admin.get(`/api/scans?networkId=${network}`)).body.items);
@@ -306,6 +313,10 @@ describe("MCP server (#139)", () => {
       ["list_changes", {}],
       ["get_topology", { networkIds: [network] }],
       ["crypto_findings", {}],
+      ["search_crypto_assets", {}],
+      ["check_crypto_policy", {}],
+      ["check_crypto_policy", { policy: "nist" }],
+      ["migration_plan", {}],
       ["list_scans", {}],
       ["nerdgram_diagrams", {}],
     ];

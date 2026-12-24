@@ -83,7 +83,7 @@ server/src/
   webhooks/                      webhook endpoints, events, payloads, signed delivery with retries
   tokens/                        API tokens: hashed bearer tokens with a role, for scripts
   metrics/                       GET /api/metrics: Prometheus text format, written by hand
-  mcp/                           the MCP server at /api/mcp (#139): JSON-RPC over Streamable HTTP written by hand (protocol.ts), sessions, nine read-only tools
+  mcp/                           the MCP server at /api/mcp (#139): JSON-RPC over Streamable HTTP written by hand (protocol.ts), sessions, thirteen read-only tools
   routes.ts, scheduler.ts        REST routes for the model, the scan scheduler
 server/test/                     Vitest suites with synthetic devices, fake cloud accounts (fakeAws.ts, fakeAzure.ts, fakeGcp.ts), and a fake NetBox (fakeNetbox.ts); lab.ts is the acceptance lab
 e2e/tests/                       the browser gate: one Playwright test per row of docs/acceptance.md; ownServer.ts runs a NerdPoll of a test file's own

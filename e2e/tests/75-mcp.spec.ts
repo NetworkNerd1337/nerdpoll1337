@@ -85,7 +85,7 @@ test("K64 Settings & outputs turns the MCP server on and off, and gives its addr
   // No token is on the page: only the variable's name.
   expect(await mcp.textContent()).not.toContain("np_");
 
-  await mcp.getByText("The 9 tools").click();
+  await mcp.getByText("The 13 tools").click();
   await expect(mcp.locator(".mcp-tools li")).toHaveCount(9);
   await expect(mcp.locator(".mcp-tools li").first()).toHaveText("list_networks: every network, with its devices and last scan");
 
@@ -100,7 +100,7 @@ test("K64 Settings & outputs turns the MCP server on and off, and gives its addr
   expect((await rpc({ jsonrpc: "2.0", id: 2, method: "ping" }, open.session)).status).toBe(404);
 });
 
-test("K65 a viewer token talks MCP: it initializes, lists nine read-only tools, finds core1 and the device that holds 192.0.2.1, and the audit log records its session by token", async () => {
+test("K65 a viewer token talks MCP: it initializes, lists thirteen read-only tools, finds core1 and the device that holds 192.0.2.1, and the audit log records its session by token", async () => {
   const client = api(tara.page.request);
   const hq = await ensureHqDevices(client);
   expect((await scan(client, hq)).status).toBe("completed");
@@ -114,7 +114,7 @@ test("K65 a viewer token talks MCP: it initializes, lists nine read-only tools, 
   expect((await rpc({ jsonrpc: "2.0", method: "notifications/initialized" }, session)).status).toBe(202);
 
   const tools = (await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" }, session)).body!.result.tools as { name: string; annotations: { readOnlyHint: boolean } }[];
-  expect(tools.map((tool) => tool.name)).toEqual(["list_networks", "search_devices", "get_device", "find_address", "list_changes", "get_topology", "crypto_findings", "list_scans", "nerdgram_diagrams"]);
+  expect(tools.map((tool) => tool.name)).toEqual(["list_networks", "search_devices", "get_device", "find_address", "list_changes", "get_topology", "crypto_findings", "search_crypto_assets", "get_crypto_asset", "check_crypto_policy", "migration_plan", "list_scans", "nerdgram_diagrams"]);
   expect(tools.every((tool) => tool.annotations.readOnlyHint)).toBe(true);
 
   // search_devices answers what the Devices list shows for core1.

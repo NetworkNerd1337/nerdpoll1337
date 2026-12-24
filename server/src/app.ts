@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import express, { type Express, type NextFunction, type Request, type RequestHandler, type Response } from "express";
 import { clusterRoutes } from "./cluster/routes.js";
+import { cbomRoutes } from "./crypto/cbomRoutes.js";
 import { cryptoRoutes } from "./crypto/routes.js";
 import { authenticate, mutationGuard, requireAuth, requireSession } from "./auth/middleware.js";
 import { oidcAuthRoutes, oidcSettingsRoutes } from "./auth/oidcRoutes.js";
@@ -111,6 +112,7 @@ export function createApp(ctx: AppContext): Express {
   api.use("/devices", requireAuth, deviceRoutes(ctx));
   api.use("/changes", requireAuth, changeRoutes(ctx));
   api.use("/topology", requireAuth, topologyRoutes(ctx));
+  api.use("/crypto", requireAuth, cbomRoutes(ctx));
   api.use("/crypto", requireAuth, cryptoRoutes(ctx));
   // Before /nerdgram: its routes are for administrators, the cabling checks for anyone signed in (#129).
   api.use("/nerdgram/cabling", requireAuth, cablingRoutes(ctx));

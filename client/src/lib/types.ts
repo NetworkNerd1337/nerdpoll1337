@@ -1246,3 +1246,109 @@ export type CryptoPlan = {
 export type CryptoEstimate = { addresses: number; ports: number; connections: number; udpPorts: number; datagrams: number; perSecond: number; seconds: number; tooMany: boolean; error: string };
 
 export type Paged<T> = { items: T[]; total: number; page: number; pageSize: number };
+
+// --- The CBOM (#185 to #187) ---------------------------------------------------------
+
+export type AssetKind = "protocol" | "certificate" | "key" | "algorithm";
+/** partly: a protocol whose key exchange is post-quantum and whose signatures are not. weak: broken already, without a quantum computer. */
+export type QuantumStatus = "vulnerable" | "partly" | "safe" | "weak" | "unknown";
+
+export type CbomAsset = {
+  ref: string;
+  name: string;
+  kind: AssetKind;
+  type: string;
+  family: string;
+  quantum: QuantumStatus;
+  strength: number | null;
+  places: number;
+  usedBy: number;
+  /** A key or certificate at more than one address, or a key in more than one certificate. */
+  reused: boolean;
+};
+
+export type CbomAssets = Paged<CbomAsset> & {
+  counts: { kinds: Record<AssetKind, number>; quantum: Record<QuantumStatus, number>; reused: number };
+  families: string[];
+};
+
+export type PolicyId = "nist" | "cnsa" | "own";
+export type PolicyStatus = "acceptable" | "deprecated" | "disallowed" | "unapproved";
+type AssetBrief = { ref: string; name: string; kind: AssetKind | "device"; type: string; quantum: QuantumStatus | null };
+
+export type CbomAssetDetail = {
+  asset: CbomAsset;
+  facts: { name: string; value: string }[];
+  places: { location: string; context: string }[];
+  uses: AssetBrief[];
+  usedBy: AssetBrief[];
+  devices: { ref: string; id: number | null; name: string; detail: string }[];
+  findings: { rule: string; title: string; severity: string; fix: string }[];
+  policies: { policy: PolicyId; name: string; status: PolicyStatus; reason: string; next: { status: PolicyStatus; from: string } | null }[];
+  /** An algorithm only: what happens where it is used if it is turned off everywhere. */
+  without: { works: number; breaks: number; broken: { location: string; device: string; network: string; missing: string[] }[] } | null;
+};
+
+export type PolicyCounts = { total: number; meets: number; partly: number; fails: number; deprecated: number };
+export type PolicyDay = { label: string; at: string; pass: boolean; counts: PolicyCounts; issues: { disallowed: number; unapproved: number; deprecated: number } };
+export type PolicyInfo = { id: PolicyId; name: string; description: string; sources: { name: string; url: string }[]; configured: boolean };
+export type PolicySummary = PolicyInfo & { days: PolicyDay[] };
+export type PolicyIssue = { ref: string | null; name: string; kind: AssetKind; status: Exclude<PolicyStatus, "acceptable">; from: string | null; reason: string; places: number };
+export type PolicyPlace = {
+  location: string;
+  network: string;
+  device: string;
+  service: string;
+  protocol: string;
+  state: "meets" | "partly" | "fails";
+  missing: string[];
+  turnOff: string[];
+  notes: string[];
+  deprecated: string[];
+};
+export type PolicyReport = Paged<PolicyPlace> & { policy: PolicyInfo; at: string; pass: boolean; counts: PolicyCounts; issues: PolicyIssue[] };
+export type OwnPolicy = { minTls: "" | "1.2" | "1.3"; minRsaBits: number; banned: string[]; postQuantumKeyExchange: boolean; maxCertificateDays: number; quantumYear: number };
+
+export type PlanStepId = "legacy-off" | "ikev2" | "key-size" | "tls13" | "pq-key-exchange" | "pq-signature" | "classical-off";
+export type PlanItem = {
+  endpointId: number;
+  networkId: number;
+  networkName: string;
+  location: string;
+  service: string;
+  protocol: string;
+  device: { id: number; name: string; vendor: string; model: string; platform: string; osVersion: string; role: string } | null;
+  platform: string;
+  priority: boolean;
+  priorityReason: "" | "set" | "data";
+  secretYears: number;
+  /** Traffic recorded today will still have to be secret once a quantum computer can read it. */
+  exposed: boolean;
+  signed: boolean;
+  steps: { id: PlanStepId; title: string; detail: string; by: string | null }[];
+};
+export type PlanPlatform = {
+  key: string;
+  vendor: string;
+  model: string;
+  platform: string;
+  osVersion: string;
+  devices: number;
+  endpoints: number;
+  done: number;
+  priority: number;
+  exposed: number;
+  steps: { id: PlanStepId; title: string; endpoints: number; by: string | null }[];
+  provenOn: string[];
+};
+export type PlanMilestone = { id: PlanStepId; title: string; source: string; by: string | null; priorityBy: string | null; total: number; done: number; priorityTotal: number; priorityDone: number };
+export type MigrationPlan = Paged<PlanItem> & {
+  quantumYear: number;
+  summary: { endpoints: number; done: number; now: number; priority: number; exposed: number };
+  milestones: PlanMilestone[];
+  platforms: PlanPlatform[];
+};
+export type PlanSettings = {
+  networks: { id: number; name: string; priority: boolean; secretYears: number }[];
+  devices: { id: number; name: string; networkId: number; networkName: string; priority: boolean | null; secretYears: number | null }[];
+};

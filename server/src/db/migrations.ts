@@ -1525,4 +1525,22 @@ ALTER TABLE cluster_nodes ADD COLUMN told_offline INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE cluster_join_tokens ADD COLUMN replaces TEXT NOT NULL DEFAULT '';
 `,
   },
+  {
+    id: 50,
+    name: "What the post-quantum migration plan goes by",
+    sql: `
+-- CBOM (#187). priority: a high value asset, a high impact system, or one with highly sensitive data (OMB M-26-15).
+-- secret_years: how long the network's or device's data must stay secret. A device's NULL is as its network.
+CREATE TABLE crypto_network_plans (
+  network_id INTEGER PRIMARY KEY REFERENCES networks (id) ON DELETE CASCADE,
+  priority INTEGER NOT NULL DEFAULT 0,
+  secret_years INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE crypto_device_plans (
+  device_id INTEGER PRIMARY KEY REFERENCES devices (id) ON DELETE CASCADE,
+  priority INTEGER,
+  secret_years INTEGER
+);
+`,
+  },
 ];
