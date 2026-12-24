@@ -3,6 +3,9 @@ import { z } from "zod";
 import type { AppContext } from "../context.js";
 import { buildTopology } from "../consumers/topology.js";
 import type { NerdgramLink } from "../consumers/store.js";
+import { ASSET_KINDS, QUANTUM_STATUSES } from "../crypto/assets.js";
+import { assetDetail, cbomIndex, cbomNetworks, findAssets, findPlan, policyDetail, policySummaries } from "../crypto/cbomRoutes.js";
+import { PLAN_STEPS, type StepId } from "../crypto/plan.js";
 import { cryptoFindings, FINDING_RULES, SEVERITIES } from "../crypto/findings.js";
 import { CHANGE_KINDS, type ChangeKind } from "../devices/changes.js";
 import { macSearch, type PublicDevice } from "../devices/store.js";
@@ -89,6 +92,12 @@ function deviceIdByName(ctx: AppContext, name: string): number {
   if (rows.length === 0) throw new ToolError(`No device is named ${JSON.stringify(name)}. search_devices finds one by part of its name.`);
   if (rows.length > 1) throw new ToolError(`More than one device is named ${JSON.stringify(name)}. Give its id; search_devices lists them.`);
   return rows[0]!.id;
+}
+
+/** The networks of devices a CBOM tool covers: one, or every one. */
+function cbomScope(ctx: AppContext, id: number | undefined) {
+  if (id !== undefined && networkOrFail(ctx, id).kind !== "devices") throw new ToolError(`Network ${id} is a cloud account. A CBOM covers networks of devices.`);
+  return cbomNetworks(ctx, id === undefined ? undefined : String(id));
 }
 
 function tool<S extends z.ZodType>(definition: ToolDefinition<S>): ToolDefinition<S> {
@@ -282,6 +291,83 @@ export const TOOLS = [
         postQuantum: { tls: summary.postQuantum, ssh: summary.sshPostQuantum, ike: summary.ikePostQuantum },
         rules: FINDING_RULES.filter((rule) => byRule[rule.id]),
       };
+    },
+  }),
+  tool({
+    name: "search_crypto_assets",
+    title: "Search crypto assets",
+    description:
+      "The cryptographic bill of materials (CBOM): every algorithm, key, certificate, and protocol version crypto scans saw, the broken ones first, each with whether a quantum computer breaks it, its strength, how many places use it, and its ref for get_crypto_asset. Quantum status: weak is broken or too weak today, vulnerable falls to a quantum computer, partly has post-quantum key exchange and classical signatures, safe does not fall to one.",
+    input: z
+      .object({
+        networkId: Id.optional(),
+        kind: z.enum(ASSET_KINDS).optional(),
+        quantum: z.enum(QUANTUM_STATUSES).optional(),
+        family: z.string().trim().min(1).max(80).optional().describe("An algorithm family from families, such as ECDH or SHA-1."),
+        reused: z.boolean().optional().describe("true: only keys and certificates held at more than one address."),
+        q: z.string().trim().min(1).max(200).optional().describe("Text in the asset's name, type, or family, or in a place it was seen."),
+        limit: Limit,
+      })
+      .strict(),
+    run(ctx, args) {
+      const { networkId, limit, reused, ...filter } = args;
+      const { items, counts, families } = findAssets(cbomIndex(ctx, cbomScope(ctx, networkId)), { ...filter, ...(reused === undefined ? {} : { reused: reused ? "true" : "false" }) });
+      return { items: items.slice(0, limit), total: items.length, returned: Math.min(limit, items.length), counts, families };
+    },
+  }),
+  tool({
+    name: "get_crypto_asset",
+    title: "Get a crypto asset",
+    description:
+      "One CBOM asset by its ref: where it was seen, the devices that depend on it, what it uses and what uses it, its findings, what each policy says of it, and for an algorithm which endpoints would stop working if it were turned off everywhere.",
+    input: z.object({ ref: z.string().min(1).max(500).describe("The ref from search_crypto_assets."), networkId: Id.optional() }).strict(),
+    run(ctx, args) {
+      const detail = assetDetail(ctx, cbomIndex(ctx, cbomScope(ctx, args.networkId)), args.ref);
+      if (!detail) throw new ToolError(`No asset has the ref ${JSON.stringify(args.ref)}. search_crypto_assets lists them.`);
+      return detail;
+    },
+  }),
+  tool({
+    name: "check_crypto_policy",
+    title: "Check a crypto policy",
+    description:
+      "Whether the cryptography in use is allowed. Without policy: each policy's counts today, in 2031, and in 2036. With policy (nist: NIST's post-quantum transition, cnsa: NSA's CNSA 2.0, own: the administrator's rules): what it does not accept and why, and each endpoint, worst first: fails has nothing the policy allows for something it does, partly passes once turnOff is turned off.",
+    input: z
+      .object({
+        policy: z.enum(["nist", "cnsa", "own"]).optional(),
+        at: z.iso.date().optional().describe("The day to judge by, such as 2031-01-01. Default today."),
+        state: z.enum(["meets", "partly", "fails", "deprecated"]).optional(),
+        networkId: Id.optional(),
+        q: z.string().trim().min(1).max(200).optional().describe("Text in the endpoint's address, device, network, or service, or in what it lacks or must turn off."),
+        limit: Limit,
+      })
+      .strict()
+      .refine((args) => args.policy || (!args.at && !args.state && !args.q), "Give policy with at, state, or q."),
+    run(ctx, args) {
+      const index = cbomIndex(ctx, cbomScope(ctx, args.networkId));
+      if (!args.policy) return { policies: policySummaries(ctx, index) };
+      const { items, ...report } = policyDetail(ctx, index, args.policy, { at: args.at, state: args.state, q: args.q });
+      return { ...report, items: items.slice(0, args.limit), total: items.length, returned: Math.min(args.limit, items.length) };
+    },
+  }),
+  tool({
+    name: "migration_plan",
+    title: "Post-quantum migration plan",
+    description:
+      "What each endpoint has to do to become quantum-safe, in order and by when (by null: now), from NIST IR 8547 and OMB M-26-15, the most urgent first. exposed: traffic recorded today can be read later while its data must still be secret. platforms groups the work by model and software version, with provenOn, the versions where post-quantum key exchange was seen working.",
+    input: z
+      .object({
+        networkId: Id.optional(),
+        step: z.enum(PLAN_STEPS.map((step) => step.id) as [StepId, ...StepId[]]).optional().describe("Only endpoints with this step to take."),
+        only: z.enum(["exposed", "priority", "now", "done"]).optional(),
+        q: z.string().trim().min(1).max(200).optional().describe("Text in the address, service, network, or device."),
+        limit: Limit,
+      })
+      .strict(),
+    run(ctx, args) {
+      const { networkId, limit, ...filter } = args;
+      const { items, platforms, ...plan } = findPlan(ctx, cbomScope(ctx, networkId), filter);
+      return { ...plan, platforms: platforms.slice(0, limit), items: items.slice(0, limit), total: items.length, returned: Math.min(limit, items.length) };
     },
   }),
   tool({

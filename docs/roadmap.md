@@ -41,7 +41,7 @@ Built and documented:
 - SSH in the crypto inventory: each SSH server's key exchange (post-quantum marked), host key, cipher, and MAC algorithms, the legacy ones among them, and its host keys checked against the key discovery pinned; and the crypto discovery already knows: SNMP protection, pinned SSH keys, and cloud VPN IKE versions. See [SSH](crypto.md#ssh).
 - Crypto scans of the ports you choose (the default list, an extended list, your own ports and ranges, or all of them, with an estimate first) and on a schedule of their own, each listing what changed since the one before.
 - STARTTLS, graded findings with post-quantum readiness, a CycloneDX CBOM, CSV exports, and certificate expiry alerts and metrics. See [Findings and post-quantum readiness](crypto.md#findings-and-post-quantum-readiness).
-- An MCP server, so an assistant such as Claude can answer questions from the inventory with nine read-only tools, and links back to NerdGram's diagrams in webhooks, feeds, and the topology document. See [Ask an assistant over MCP](integrations.md#ask-an-assistant-over-mcp).
+- An MCP server, so an assistant such as Claude can answer questions from the inventory with thirteen read-only tools, and links back to NerdGram's diagrams in webhooks, feeds, and the topology document. See [Ask an assistant over MCP](integrations.md#ask-an-assistant-over-mcp).
 - IKE and DTLS over UDP, on networks that ask for it: what each VPN gateway takes in IKEv2 and IKEv1, ML-KEM included, never past the first message, and DTLS on VPN, Remote Desktop, and CoAP ports. See [UDP: IKE and DTLS](crypto.md#udp-ike-and-dtls).
 
 ## Next: the plans after the cloud collectors
@@ -119,7 +119,7 @@ Plan [#125](https://github.com/NetworkNerd1337/nerdpoll1337/issues/125): more of
 11. **VPNs from both ends** (built, #136): each cloud tunnel checked against the gateway at its other end.
 12. **Changes and findings on the Map** (built, #137).
 13. **Links back to NerdGram** (built, #138): in webhooks, feeds, and the topology document. See [Links back to NerdGram](nerdgram.md#links-back-to-nerdgram).
-14. **An MCP server** (built, #139): nine read-only tools for an assistant such as Claude. See [Ask an assistant over MCP](integrations.md#ask-an-assistant-over-mcp).
+14. **An MCP server** (built, #139): read-only tools for an assistant such as Claude. See [Ask an assistant over MCP](integrations.md#ask-an-assistant-over-mcp).
 
 The plan is built.
 
@@ -144,6 +144,14 @@ Plan [#161](https://github.com/NetworkNerd1337/nerdpoll1337/issues/161): several
 5. **Operations** (built, #166): webhooks when a node goes offline or the master changes, metrics for the nodes and the copy, a health check for a load balancer, and backups, key rotation, and upgrades of a cluster. See [Run a cluster](distributed.md#run-a-cluster).
 
 The plan is built.
+
+## The CBOM
+
+From a walk through the CBOM as a user, against what NIST, CNSA 2.0, and OMB M-26-15 ask of a cryptographic inventory. In order:
+
+1. **An accurate CycloneDX file** (built, #181 to #184): CycloneDX 1.7, each TLS version's own key exchange, the devices, the findings, and what was scanned. See [CBOM](crypto.md#cbom).
+2. **The CBOM page** (built, #185 to #187): assets and what depends on them, policies, and the migration plan. See [CBOM](cbom.md).
+3. **History and other tools' CBOMs** (next, #188, #189): snapshots, what changed between two of them, a trend, an alert when something newly breaks a policy, and import of CBOMs made from source code.
 
 ## Future ideas (not committed)
 

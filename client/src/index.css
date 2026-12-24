@@ -5115,3 +5115,593 @@ fieldset textarea {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* --- the CBOM page (#185 to #187) ------------------------------------------------- */
+
+/* A quantum status, in the palette's own tokens; each has its word beside it. */
+.quantum-weak {
+  --sev: var(--sev-critical);
+  --sev-soft: var(--sev-critical-soft);
+}
+
+.quantum-vulnerable {
+  --sev: var(--sev-high);
+  --sev-soft: var(--sev-high-soft);
+}
+
+.quantum-partly {
+  --sev: var(--pq);
+  --sev-soft: var(--pq-soft);
+}
+
+.quantum-safe,
+.state-meets {
+  --sev: var(--ok);
+  --sev-soft: var(--ok-soft);
+}
+
+.quantum-unknown {
+  --sev: var(--ink-soft);
+  --sev-soft: var(--bg-muted);
+}
+
+/* A policy's result for an endpoint. */
+.state-fails {
+  --sev: var(--danger);
+  --sev-soft: var(--danger-soft);
+}
+
+.state-partly {
+  --sev: var(--sev-medium);
+  --sev-soft: var(--sev-medium-soft);
+}
+
+.pill.quantum,
+.pill.state-pill {
+  gap: 0.4rem;
+  padding: 0.1rem 0.65rem 0.1rem 0.5rem;
+  border-color: color-mix(in srgb, var(--sev) 30%, transparent);
+  background: var(--sev-soft);
+  color: var(--sev);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pill.quantum::before,
+.pill.state-pill::before {
+  content: "";
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--sev);
+}
+
+/* A share of a whole: parts with a gap between them, rounded at the bar's ends. */
+.share-bar {
+  display: flex;
+  gap: 2px;
+  height: 0.55rem;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.share-bar.tall {
+  height: 0.9rem;
+  margin-bottom: 0.9rem;
+}
+
+.share-part {
+  flex-basis: 0;
+  min-width: 0.3rem;
+  background: var(--sev);
+}
+
+.share-part:hover {
+  filter: brightness(1.12);
+}
+
+.share-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.25rem;
+  margin: 0 0 0.9rem;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+
+.share-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.share-key {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 3px;
+  background: var(--sev);
+}
+
+.cbom-name .link-button,
+.policy-issues .link-button,
+.plan-items .link-button {
+  padding: 0;
+  color: var(--accent);
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+
+.cbom-name {
+  min-width: 12rem;
+}
+
+/* A long fingerprint breaks near its middle, not before its last letter. */
+.cbom-name .link-button {
+  text-wrap: balance;
+}
+
+.cbom-reused {
+  margin-left: 0.5rem;
+}
+
+.cbom-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.cbom-chip {
+  max-width: 100%;
+  padding: 0.2rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.85rem;
+  text-align: left;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+button.cbom-chip {
+  cursor: pointer;
+}
+
+a.cbom-chip:hover,
+button.cbom-chip:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.cbom-chip.plain {
+  background: var(--bg-muted);
+  color: var(--ink);
+}
+
+.cbom-fact {
+  display: contents;
+}
+
+.cbom-verdicts,
+.cbom-findings {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cbom-verdicts li {
+  display: grid;
+  grid-template-columns: minmax(8rem, max-content) minmax(6.5rem, max-content) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0.35rem 0.9rem;
+}
+
+.cbom-verdicts .pill {
+  justify-self: start;
+}
+
+.cbom-findings li {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  align-items: start;
+  gap: 0.75rem;
+}
+
+.cbom-findings .pill {
+  justify-self: start;
+}
+
+.cbom-findings p {
+  margin: 0.15rem 0 0;
+}
+
+.cbom-whatif {
+  display: grid;
+  justify-items: start;
+  gap: 0.7rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent-soft) 35%, var(--bg-elevated));
+}
+
+.cbom-whatif > * {
+  max-width: 100%;
+  margin: 0;
+}
+
+.crypto-section.cbom-whatif > h3 {
+  margin: 0;
+}
+
+.cbom-whatif > .share-bar,
+.cbom-whatif > .table-wrap {
+  width: 100%;
+}
+
+/* Policies: a card each, with a bar for today and for the day after each deadline. */
+.policy-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+
+.policy-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: linear-gradient(160deg, var(--bg-elevated) 0%, color-mix(in srgb, var(--bg-muted) 60%, var(--bg-elevated)) 100%);
+}
+
+.policy-card.active {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+
+.policy-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 1.9rem;
+}
+
+.policy-card h3,
+.policy-card p {
+  margin: 0;
+}
+
+.policy-days {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.policy-day {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.35rem 0.75rem;
+  width: 100%;
+  padding: 0.55rem 0.7rem 0.65rem;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-muted) 55%, transparent);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.policy-day:hover {
+  border-color: var(--field-line);
+}
+
+.policy-day.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.policy-day-label {
+  font-weight: 600;
+}
+
+.policy-day-figure {
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.policy-day.active .policy-day-figure {
+  color: var(--ink);
+}
+
+.policy-day .share-bar,
+.policy-day-note {
+  grid-column: 1 / -1;
+}
+
+.policy-day-note {
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+
+.policy-day.active .policy-day-note {
+  color: var(--ink);
+}
+
+.policy-none {
+  padding: 0.9rem 1rem;
+  border: 1px dashed var(--field-line);
+  border-radius: 10px;
+}
+
+.policy-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.9rem;
+  margin-top: auto !important;
+}
+
+.policy-detail {
+  display: grid;
+  gap: 1.4rem;
+  margin-top: 1.4rem;
+}
+
+.policy-detail > *,
+.policy-detail .crypto-section {
+  min-width: 0;
+}
+
+.policy-verdict {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.85rem 1.1rem;
+  border: 1px solid color-mix(in srgb, var(--tone) 35%, var(--line));
+  border-left: 4px solid var(--tone);
+  border-radius: 10px;
+  background: var(--tone-soft);
+}
+
+.policy-verdict.pass {
+  --tone: var(--ok);
+  --tone-soft: var(--ok-soft);
+}
+
+.policy-verdict.part {
+  --tone: var(--warn);
+  --tone-soft: var(--warn-soft);
+}
+
+.policy-verdict.fail {
+  --tone: var(--danger);
+  --tone-soft: var(--danger-soft);
+}
+
+.policy-verdict span:empty {
+  display: none;
+}
+
+.policy-issues td,
+.policy-places td,
+.plan-platforms td,
+.plan-items td {
+  vertical-align: top;
+}
+
+.policy-issues td:first-child {
+  min-width: 11rem;
+}
+
+.policy-todo {
+  min-width: 18rem;
+}
+
+.policy-todo p {
+  margin: 0 0 0.35rem;
+}
+
+/* The migration plan. */
+.plan-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.plan-tiles .crypto-stat.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.plan-basis {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0.9rem 0 1.4rem;
+}
+
+.plan-basis p {
+  margin: 0;
+}
+
+.plan-basis .btn {
+  flex: none;
+}
+
+.plan-steps {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin: 0 0 1.4rem;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-step-button {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: 100%;
+  height: 100%;
+  padding: 0.75rem 0.95rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.plan-step-button:hover,
+.plan-step-button.active {
+  border-color: var(--accent);
+}
+
+.plan-step-button.active {
+  background: var(--accent-soft);
+}
+
+.plan-step-head,
+.plan-step-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.35rem 0.9rem;
+}
+
+.plan-step-foot {
+  flex-wrap: wrap;
+  margin-top: auto;
+}
+
+.plan-step-head .pill {
+  flex: none;
+}
+
+.plan-step .meter {
+  margin-top: 0;
+  height: 0.5rem;
+}
+
+.plan-step.done .meter > span {
+  background: var(--ok);
+}
+
+.plan-platforms tr.chosen td {
+  background: var(--accent-soft);
+}
+
+.plan-proven {
+  margin-top: 0.25rem;
+  color: var(--pq);
+  font-weight: 600;
+}
+
+.plan-left {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 17rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-left li {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-more {
+  margin-top: 0.7rem;
+}
+
+[aria-labelledby="plan-items"] {
+  margin-top: 1.4rem;
+}
+
+.plan-now {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.plan-tags:not(:empty) {
+  margin-top: 0.3rem;
+}
+
+.plan-item-steps {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0 0 0.9rem;
+  padding-left: 1.3rem;
+}
+
+.plan-item-steps:empty {
+  display: none;
+}
+
+.plan-item-steps p {
+  margin: 0.15rem 0 0;
+}
+
+.plan-settings {
+  margin: 1rem 0 0.75rem;
+}
+
+.input.plan-years {
+  width: 5.5rem;
+}
+
+.plan-items td:nth-child(3) {
+  min-width: 11rem;
+}
+
+/* An endpoint's steps stay in view while its row scrolls sideways on a phone. */
+.plan-item-more {
+  position: sticky;
+  left: 0.9rem;
+  max-width: min(100%, calc(100vw - 5.5rem));
+}
+
+@media (max-width: 1100px) {
+  .policy-cards,
+  .plan-steps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .plan-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .plan-basis {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .cbom-verdicts li,
+  .cbom-findings li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cbom-fact + .cbom-fact dt {
+    margin-top: 0.5rem;
+  }
+}

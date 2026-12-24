@@ -122,7 +122,7 @@ const REGISTRY_CURVES: Record<string, string> = {
 };
 
 /** SP 800-57 Part 1 Rev. 5, Table 2: the classical strength of an RSA or finite-field key of this size. */
-function factoringStrength(bits: number): number | undefined {
+export function factoringStrength(bits: number): number | undefined {
   if (bits >= 15360) return 256;
   if (bits >= 7680) return 192;
   if (bits >= 3072) return 128;

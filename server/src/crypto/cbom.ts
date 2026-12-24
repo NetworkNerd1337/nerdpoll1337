@@ -32,6 +32,7 @@
  * It holds what Crypto inventory shows every user, and no secret: certificates
  * and keys are public by nature, and no private key is ever seen.
  */
+import { byName, byNumber } from "./order.js";
 import { randomUUID } from "node:crypto";
 import {
   cipherFacts,
@@ -201,7 +202,7 @@ class Builder {
   #named(component: CbomComponent): CbomComponent {
     const key = this.#keyNames.get(component["bom-ref"]);
     if (!key) return component;
-    const [first, ...more] = [...key.names].sort((a, b) => a.localeCompare(b));
+    const [first, ...more] = [...key.names].sort((a, b) => byName(a, b));
     const name = `${key.algorithm} public key of ${first}${more.length ? ` and ${more.length} more` : ""}`;
     return { ...component, name, ...(key.certificates > 1 ? { properties: [...(component.properties ?? []), ...properties([["certificates", key.certificates]])] } : {}) };
   }
@@ -223,15 +224,15 @@ class Builder {
     const rank = (component: CbomComponent) => ["protocol", "certificate", "related-crypto-material", "algorithm", undefined].indexOf(component.cryptoProperties?.assetType as string | undefined);
     const components = [...this.#components.values()]
       .map((component) => {
-        const occurrences = [...(this.#occurrences.get(component["bom-ref"])?.values() ?? [])].sort((a, b) => a.location.localeCompare(b.location, undefined, { numeric: true }));
+        const occurrences = [...(this.#occurrences.get(component["bom-ref"])?.values() ?? [])].sort((a, b) => byNumber(a.location, b.location));
         const named = this.#named(component);
         return occurrences.length > 0 ? { ...named, evidence: { occurrences } } : named;
       })
-      .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, undefined, { numeric: true }) || a["bom-ref"].localeCompare(b["bom-ref"]));
+      .sort((a, b) => rank(a) - rank(b) || byNumber(a.name, b.name) || byName(a["bom-ref"], b["bom-ref"]));
     const dependencies = [...this.#depends.entries()]
       .filter(([, set]) => set.size > 0)
       .map(([ref, set]) => ({ ref, dependsOn: [...set].sort() }))
-      .sort((a, b) => a.ref.localeCompare(b.ref));
+      .sort((a, b) => byName(a.ref, b.ref));
     return { components, dependencies };
   }
 }
@@ -711,6 +712,7 @@ export function buildCbom(store: CryptoStore, networks: CbomNetwork[], options: 
   const findings = options.findings ?? [];
   const keyIds = store.publicKeyIds();
   const byEndpoint = new Map<number, Built[]>();
+  const certificates = new Map<number, PublicCertificate>();
   let endpoints = 0;
   const run = (deviceId: number | undefined, refs: string[]) => {
     const known = deviceId === undefined ? undefined : devices.get(deviceId);
@@ -722,8 +724,7 @@ export function buildCbom(store: CryptoStore, networks: CbomNetwork[], options: 
     for (const item of store.endpoints({ networkId: network.id }, 0, 1_000_000).items) {
       const built: Built[] = [];
       if (item.tls && item.tlsVersions.length > 0) {
-        const full = store.endpoint(item.id);
-        if (full) built.push(...tls(builder, full, (cert) => keyIds(cert.id) ?? hex(cert.fingerprint), now.getTime()));
+        built.push(...tls(builder, { ...item, chain: store.chain(item.id, certificates) }, (cert) => keyIds(cert.id) ?? hex(cert.fingerprint), now.getTime()));
       }
       if (item.ssh) built.push(...ssh(builder, item));
       if (item.ike) built.push(...ike(builder, item));

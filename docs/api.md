@@ -342,7 +342,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/health` | anyone | `{"ok":true,"name":"NerdPoll1337","version":...,"install":...,"active":...,"role":...}`. `role` is `standalone`, or in a [cluster](distributed.md) `master`, `standby` (the HA master), or `slave`. `active` is `false` on the HA master and the slaves of a cluster. |
 | `GET /api/health/active` | anyone | For a load balancer in front of both masters: `200` with `{"ok":true,"active":true}` on a NerdPoll that is in charge, `503` with `false` on an HA master and on a slave. |
 | `GET /api/about` | user | Version, git commit, and install type. |
-| `POST /api/mcp` | user | The [MCP server](integrations.md#ask-an-assistant-over-mcp): one JSON-RPC message (`initialize`, `ping`, `tools/list`, `tools/call`, or a notification) over Streamable HTTP. `403` while it is off. Its nine tools only read. |
+| `POST /api/mcp` | user | The [MCP server](integrations.md#ask-an-assistant-over-mcp): one JSON-RPC message (`initialize`, `ping`, `tools/list`, `tools/call`, or a notification) over Streamable HTTP. `403` while it is off. Its thirteen tools only read. |
 | `DELETE /api/mcp` | user | Ends the MCP session named by the `Mcp-Session-Id` header, which must be one this caller opened. `204`. |
 | `GET /api/mcp` | user | `405`: the MCP server opens no event stream. |
 | `GET /api/metrics` | user | Prometheus metrics in the text format 0.0.4, not JSON: scans, devices, NerdGram and NetBox syncs, feed deliveries, cloud reads, crypto, and the process. See [Monitoring](monitoring.md). |
@@ -420,6 +420,18 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/crypto/certificates/:id` | user | One certificate, and every endpoint that sends it: its network, device, and `position` in that endpoint's chain (`0` the leaf, `1` the CA that signed it, and so on). |
 | `GET /api/crypto/certificates/:id/pem` | user | One certificate as a PEM file. |
 | `GET /api/crypto/cbom` | user | The [CBOM](crypto.md#cbom-and-csv-exports): a CycloneDX 1.7 cryptographic bill of materials of every protocol, certificate, key, and algorithm crypto scans found, the devices that run them, and the findings, as a `.cdx.json` file; `?specVersion=1.6` writes CycloneDX 1.6. `?networkIds=1,2` limits it to those networks of devices; none, all of them. |
+| `GET /api/crypto/cbom/assets` | user | The [CBOM](cbom.md)'s assets: each protocol, certificate, key, and algorithm once, the broken ones first, with its quantum status, strength, and places, and counts by kind and status. Filters: `networkIds`, `kind`, `quantum`, `family`, `reused`, `q`; paged. |
+| `GET /api/crypto/cbom/assets.csv` | user | The assets as a CSV file. The filters of `GET /api/crypto/cbom/assets`, without paging. |
+| `GET /api/crypto/cbom/asset` | user | One asset, by `?ref=`: where it was seen, the devices that depend on it, what it uses and what uses it, its findings, what each policy says, and which places would stop without it. |
+| `GET /api/crypto/cbom/policies` | user | How the endpoints stand against [NIST's transition, CNSA 2.0, and your policy](cbom.md#policies), today and at the start of 2031 and 2036. |
+| `GET /api/crypto/cbom/policies/:id` | user | One policy (`nist`, `cnsa`, `own`) as of `at`: `pass`, what it does not accept and why, and each endpoint's result. Filters: `networkIds`, `state`, `q`; paged. |
+| `GET /api/crypto/policy` | user | Your policy's rules, and whether any is set. |
+| `PUT /api/crypto/policy` | admin | Change [your policy](cbom.md#your-policy): `minTls`, `minRsaBits`, `banned`, `postQuantumKeyExchange`, `maxCertificateDays`, `quantumYear`. A field left out keeps its value. |
+| `GET /api/crypto/plan` | user | The post-quantum [migration plan](cbom.md#the-migration-plan): milestones, platforms, and each endpoint's steps with their dates, the most urgent first. Filters: `networkIds`, `step`, `platform`, `only`, `q`; paged. |
+| `GET /api/crypto/plan.csv` | user | The plan as a CSV file. The filters of `GET /api/crypto/plan`, without paging. |
+| `GET /api/crypto/plan/settings` | user | Each network's priority and how long its data stays secret, and the devices that differ. |
+| `PUT /api/crypto/plan/networks/:id` | admin | Set a network's `{priority, secretYears}`. |
+| `PUT /api/crypto/plan/devices/:id` | admin | Set a device's `{priority, secretYears}` apart from its network; `null` is as its network. |
 | `GET /api/crypto/endpoints.csv` | user | The endpoints as a [CSV file](crypto.md#cbom-and-csv-exports), one row each. The filters of `GET /api/crypto/endpoints`, without paging. |
 | `GET /api/crypto/certificates.csv` | user | The certificates as a CSV file, with days left. The filters of `GET /api/crypto/certificates`, without paging. |
 | `GET /api/crypto/findings.csv` | user | The findings as a CSV file, with each rule's fix and source. The filters of `GET /api/crypto/findings`, without paging. |

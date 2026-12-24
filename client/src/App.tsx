@@ -6,6 +6,7 @@ import { SessionProvider, useSession } from "./lib/session";
 import type { User } from "./lib/types";
 import { AuditPage } from "./pages/Audit";
 import { ChangePasswordPage } from "./pages/ChangePassword";
+import { CbomPage } from "./pages/Cbom";
 import { ChangesPage } from "./pages/Changes";
 import { ClusterPage } from "./pages/Cluster";
 import { CredentialsPage } from "./pages/Credentials";
@@ -88,6 +89,7 @@ export function App() {
             <Route path="/devices/:id" element={<DeviceDetailPage />} />
             <Route path="/map" element={<MapPage />} />
             <Route path="/crypto" element={<CryptoPage />} />
+            <Route path="/cbom" element={<CbomPage />} />
             <Route path="/networks" element={<NetworksPage />} />
             <Route path="/scans" element={<ScansPage />} />
             <Route path="/scans/:id" element={<ScanDetailPage />} />

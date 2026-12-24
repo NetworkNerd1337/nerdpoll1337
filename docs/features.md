@@ -24,6 +24,7 @@ A tour of every screen in NerdPoll, what it shows, and who can use it.
   - [Download JSON](#download-json)
   - [Large networks](#large-networks)
 - [Crypto inventory](#crypto-inventory)
+- [CBOM](#cbom)
 - [Networks](#networks)
 - [Scans](#scans)
   - [Scan details](#scan-details)
@@ -63,6 +64,7 @@ The menu on the left has two groups.
 | **Devices** | The full device inventory | Everyone |
 | **Map** | A drawing of one network, or all of them together | Everyone |
 | **Crypto inventory** | The TLS, SSH, and certificates crypto scans found, and the crypto discovery already knows | Everyone |
+| **CBOM** | Every cryptographic asset and what depends on it, whether the policies allow it, and the post-quantum migration plan | Everyone |
 | **Networks** | The networks NerdPoll scans | Everyone |
 | **Scans** | Every scan, with progress and logs | Everyone |
 | **Changes** | What each scan found had changed | Everyone |
@@ -98,7 +100,7 @@ A list says how long ago something happened, such as `3 min ago` or `in 2 h`, an
 
 ### Long lists
 
-Every list that can grow past one screen pages the same way, 10 rows at a time to start: devices, scans, changes, the audit log, every tab of **Crypto inventory**, networks, credentials, MIBs and vendors, users, API tokens, your sessions, webhooks, feeds, NetBox and NerdGram connections and their deliveries, and each table on a device's page. Under the list:
+Every list that can grow past one screen pages the same way, 10 rows at a time to start: devices, scans, changes, the audit log, every tab of **Crypto inventory** and of **CBOM**, networks, credentials, MIBs and vendors, users, API tokens, your sessions, webhooks, feeds, NetBox and NerdGram connections and their deliveries, and each table on a device's page. Under the list:
 
 - `11–20 of 87` says which rows are on screen, out of how many.
 - **Previous** and **Next** move a page; the numbers between them go straight to a page, with the current one marked. Past seven pages, the numbers keep the first, the last, and those around the current page, with `…` between.
@@ -250,6 +252,15 @@ The map draws up to 500 devices at once. Over that it draws nothing and asks you
 - **From discovery**: with no crypto scan, each device's SNMP version and SNMPv3 protocols, its pinned SSH host key, and cloud VPN tunnels' IKE versions, each rated **Current**, **Weak**, **Unprotected**, or **Noted**. No secret is shown.
 - **Crypto scans**: every crypto scan with its ports, progress, and log, who started it (**Scheduled** for one its schedule started), and [what changed](crypto.md#what-changed) since the scan before (`1 new`, `1 gone`, `1 certificate`); **Log** lists each change. An administrator can **Cancel scan**.
 - A device's page has a **Cryptography** card once a crypto scan has found a port at its address or discovery knows something of its crypto.
+
+## CBOM
+
+**CBOM** is the cryptography bill of materials of what crypto scans found. [CBOM](cbom.md) explains each part.
+
+- **Assets**: each protocol, certificate, key, and algorithm once, the broken ones first, with its quantum status, strength, and places. **Details** says what depends on it, what each policy says of it, and, for an algorithm, which endpoints would stop if you turned it off.
+- **Policies**: every endpoint against NIST's transition and CNSA 2.0, today and at the start of 2031 and 2036, and against rules an administrator sets: the oldest TLS version, the smallest RSA key, the longest certificate, post-quantum key exchange, and banned algorithms. Each endpoint that fails says what it lacks or what to turn off.
+- **Migration plan**: what each endpoint has to do to be post-quantum, in order and by when; which are exposed to someone who records traffic today; and which model and software version to upgrade first. An administrator sets each network's priority and how long its data must stay secret.
+- **Download CBOM** saves CycloneDX 1.7 or 1.6; **Export CSV** saves the assets or the plan as filtered.
 
 ## Networks
 
@@ -440,11 +451,11 @@ See [NetBox](integrations.md#netbox) for the token, what NerdPoll writes and nev
 - **Deliveries** lists the newest 50 deliveries, with status, attempts, and the answer or error.
 - See [Webhooks](webhooks.md) for the events, the formats, signatures, and retries.
 
-**MCP server**: lets an assistant such as Claude answer questions from the inventory, with nine tools that only read.
+**MCP server**: lets an assistant such as Claude answer questions from the inventory, with thirteen tools that only read.
 
 - **Off** until you choose **Turn on**. **Turn off** asks first, and ends the sessions open now.
 - The card shows the address to connect to, with **Copy**, and a ready-made configuration for Claude Code and one for other clients, each with **Copy**. Both read the token from `NERDPOLL_TOKEN`, so no token is on the page or in a file you commit.
-- **The 9 tools** lists what an assistant can ask. Give it a viewer [API token](api.md#api-tokens).
+- **The 13 tools** lists what an assistant can ask. Give it a viewer [API token](api.md#api-tokens).
 - See [Ask an assistant over MCP](integrations.md#ask-an-assistant-over-mcp).
 
 **Scanning**:
@@ -527,6 +538,7 @@ Every inventory list downloads as a file, with the list's search and filters and
 | **Networks** | **Export CSV** | `nerdpoll-networks.csv`: each network's kind, site, targets, exclusions, credentials by name, schedule, last scan, device count, and crypto settings |
 | **Scans** | **Export CSV** | `nerdpoll-scans.csv`: every run the network filter matches, newest first |
 | **Changes** | **Export CSV** | `nerdpoll-changes.csv` |
+| **CBOM** | **Export CSV** on Assets and Migration plan, **Download CBOM** | See [CBOM](cbom.md) |
 | **Crypto inventory** | **Download CSV** on each list, **Download CBOM** | See [CBOM and CSV exports](crypto.md#cbom-and-csv-exports) |
 | **Credentials** (administrators) | **Export CSV** | `nerdpoll-credentials.csv`: names, kinds, an SNMPv3 or SSH user name, SNMPv3 protocols, whether a secret is set, and the networks that use each |
 | **Users** (administrators) | **Export CSV** | `nerdpoll-users.csv`: names, contact, role, and state |

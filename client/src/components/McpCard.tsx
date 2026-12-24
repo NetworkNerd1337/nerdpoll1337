@@ -14,6 +14,10 @@ const TOOLS: { name: string; what: string }[] = [
   { name: "list_changes", what: "what changed, since a time, by network or device" },
   { name: "get_topology", what: "one network, or several with hybrid links" },
   { name: "crypto_findings", what: "what crypto scans found, and post-quantum readiness" },
+  { name: "search_crypto_assets", what: "the CBOM: algorithms, keys, certificates, and protocols in use" },
+  { name: "get_crypto_asset", what: "one of them: where it is, and what stops without it" },
+  { name: "check_crypto_policy", what: "which endpoints meet NIST, CNSA 2.0, or your own policy" },
+  { name: "migration_plan", what: "what each endpoint has to do to become quantum-safe, and by when" },
   { name: "list_scans", what: "scans, newest first" },
   { name: "nerdgram_diagrams", what: "where NerdGram draws each network" },
 ];

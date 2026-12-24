@@ -4,8 +4,6 @@ import { z } from "zod";
 import { requireAdmin } from "../auth/middleware.js";
 import type { AppContext } from "../context.js";
 import { httpFail, parseWith, route } from "../http.js";
-import { cbomOf } from "./cbomSource.js";
-import { toCycloneDx16 } from "./cbom16.js";
 import { certificatesCsv, endpointsCsv, findingsCsv } from "./csv.js";
 import { EXPORT_MAX } from "../exports.js";
 import { cryptoFindings, FINDING_RULES, SEVERITIES } from "./findings.js";
@@ -114,23 +112,10 @@ const EndpointCsvQuery = EndpointQuery.omit({ page: true, pageSize: true });
 const CertificateCsvQuery = CertificateQuery.omit({ page: true, pageSize: true });
 const FindingCsvQuery = FindingQuery.omit({ page: true, pageSize: true });
 
-/** `networkIds=1,2`: the networks a CBOM covers; none, every network of devices. */
-const CbomQuery = z
-  .object({
-    networkIds: z
-      .string()
-      .trim()
-      .regex(/^\d{1,9}(,\d{1,9}){0,99}$/, "networkIds is a comma-separated list of network IDs.")
-      .optional(),
-    /** 1.6 for tools that do not read the current version yet (#182). */
-    specVersion: z.enum(["1.6", "1.7"]).default("1.7"),
-  })
-  .strict();
-
 const ScanQuery = z.object({ ...Page, networkId: z.coerce.number().int().positive().optional() }).strict();
 const SummaryQuery = z.object({ networkId: z.coerce.number().int().positive().optional() }).strict();
 
-function sendCsv(res: Response, filename: string, body: string): void {
+export function sendCsv(res: Response, filename: string, body: string): void {
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
   res.send(body);
@@ -226,25 +211,6 @@ export function cryptoRoutes(ctx: AppContext): Router {
       const { page, pageSize, ...filter } = parseWith(FindingQuery, req.query);
       const { items, counts, byRule } = cryptoFindings(ctx.db, ctx.crypto, filter as Parameters<typeof cryptoFindings>[2], { expiringDays: ctx.settings.get().cryptoExpiryWarningDays });
       res.json({ items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length, page, pageSize, counts, byRule, rules: FINDING_RULES });
-    }),
-  );
-
-  router.get(
-    "/cbom",
-    route((req, res) => {
-      const query = parseWith(CbomQuery, req.query);
-      const devices = ctx.networks.list().filter((network) => network.kind === "devices");
-      let networks = devices;
-      if (query.networkIds) {
-        const ids = [...new Set(query.networkIds.split(",").map(Number))];
-        networks = ids.map((id) => devices.find((network) => network.id === id) ?? httpFail("not_found", `Network ${id} not found, or it is not a network of devices.`));
-      }
-      const cbom = cbomOf(ctx.db, ctx.crypto, networks, { version: ctx.config.version, expiringDays: ctx.settings.get().cryptoExpiryWarningDays });
-      ctx.audit.record(req, "crypto.export", networks.length === 1 ? String(networks[0]!.id) : "", `CBOM ${query.specVersion}, ${networks.length} network${networks.length === 1 ? "" : "s"}`);
-      const name = networks.length === 1 ? networks[0]!.name.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 60) : "networks";
-      res.setHeader("Content-Type", `application/vnd.cyclonedx+json; version=${query.specVersion}`);
-      res.setHeader("Content-Disposition", `attachment; filename="nerdpoll-cbom-${name}.cdx.json"`);
-      res.send(`${JSON.stringify(query.specVersion === "1.6" ? toCycloneDx16(cbom) : cbom, null, 2)}\n`);
     }),
   );
 

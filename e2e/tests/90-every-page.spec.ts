@@ -24,7 +24,7 @@ let deviceId = 0;
 let scanId = 0;
 
 /** Every page of the app, with the ids of a device and a scan that exist. */
-const pages = () => ["/dashboard", "/devices", `/devices/${deviceId}`, "/map", "/crypto", "/networks", "/scans", `/scans/${scanId}`, "/changes", "/cluster", "/credentials", "/mibs", "/settings", "/users", "/tokens", "/audit", "/profile"];
+const pages = () => ["/dashboard", "/devices", `/devices/${deviceId}`, "/map", "/crypto", "/cbom", "/networks", "/scans", `/scans/${scanId}`, "/changes", "/cluster", "/credentials", "/mibs", "/settings", "/users", "/tokens", "/audit", "/profile"];
 
 test.beforeAll(async ({ browser }) => {
   const admin = await browser.newContext({ storageState: ".auth/admin.json" });
@@ -72,6 +72,9 @@ test("E1 every page shows Loading while it loads, and an empty state when there 
     "/api/changes": { items: [], total: 0, page: 1, pageSize: 25, counts: {}, summary: "" },
     "/api/crypto/endpoints": { items: [], total: 0, page: 1, pageSize: 25 },
     "/api/crypto/findings": { items: [], total: 0, page: 1, pageSize: 50, counts: { critical: 0, high: 0, medium: 0, low: 0 }, byRule: {}, rules: [] },
+    "/api/crypto/cbom/assets": { items: [], total: 0, page: 1, pageSize: 10, counts: { kinds: { protocol: 0, certificate: 0, key: 0, algorithm: 0 }, quantum: { weak: 0, vulnerable: 0, partly: 0, safe: 0, unknown: 0 }, reused: 0 }, families: [] },
+    "/api/crypto/cbom/policies": { policies: [{ id: "nist", name: "NIST transition", description: "", sources: [], configured: true, days: [{ at: "2026-01-01", label: "Today", pass: false, counts: { total: 0, meets: 0, partly: 0, fails: 0, deprecated: 0 }, issues: {} }] }] },
+    "/api/crypto/plan": { quantumYear: 2035, summary: { endpoints: 0, done: 0, now: 0, priority: 0, exposed: 0 }, milestones: [], platforms: [], items: [], total: 0, page: 1, pageSize: 10 },
     "/api/crypto/summary": {
       summary: {
         endpoints: 0,
@@ -116,6 +119,9 @@ test("E1 every page shows Loading while it loads, and an empty state when there 
     ["/map", "No networks yet. Add one and run a scan to see it here."],
     ["/crypto", "No findings. Run a crypto scan on Networks to read TLS and SSH; SNMP findings come from discovery, and a network without them has none to show."],
     ["/crypto?tab=endpoints", "No endpoints yet. Run a crypto scan from Networks."],
+    ["/cbom", "The CBOM is empty. Allow crypto scans of a network on Networks and run one: every protocol, certificate, key, and algorithm it finds is listed here."],
+    ["/cbom?tab=policies", "Nothing to check yet: no crypto scan has found TLS, SSH, or IKE here."],
+    ["/cbom?tab=plan", "Nothing to plan yet: no crypto scan has found TLS, SSH, or IKE here."],
   ] as const) {
     await page.goto(path);
     await expect(page.locator("main .empty", { hasText: text }), path).toBeVisible();
@@ -405,7 +411,7 @@ async function lookProblems(page: Page): Promise<string[]> {
 
 test("E8 the same thing looks the same on every page: times, tables, filters, heading buttons, and dialog buttons", async ({ page }) => {
   const problems: string[] = [];
-  for (const path of pages()) {
+  for (const path of [...pages(), "/cbom?tab=policies", "/cbom?tab=plan"]) {
     await page.goto(path);
     await expect(page.locator("main h1"), path).toBeVisible();
     await page.waitForLoadState("networkidle");
@@ -430,6 +436,8 @@ test("E8 the same thing looks the same on every page: times, tables, filters, he
     ["/settings", "Add NerdGram"],
     ["/settings", "Add webhook"],
     [`/devices/${deviceId}`, "Edit role & site"],
+    ["/cbom?tab=policies", "Set rules"],
+    ["/cbom?tab=plan", "Priorities and secrecy"],
   ];
   for (const [path, button, row] of dialogs) {
     await page.goto(path);
@@ -453,6 +461,7 @@ test("E8 the same thing looks the same on every page: times, tables, filters, he
 test("E9 at phone width no page scrolls sideways: a wide table scrolls inside its own box", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const tabs = ["findings", "endpoints", "ssh", "ike", "certificates", "known", "scans"].map((tab) => `/crypto?tab=${tab}`);
+  tabs.push("/cbom?tab=policies", "/cbom?tab=plan");
   const problems: string[] = [];
   for (const path of [...pages(), ...tabs]) {
     await page.goto(path);
@@ -476,7 +485,8 @@ async function longList(page: Page, path: string, total: number, { paged }: { pa
   const copy = (index: number) => {
     const item = structuredClone(real.items[0]!);
     for (const key of ["id", "enterprise"]) if (typeof item[key] === "number") item[key] = 900_000 + index;
-    for (const key of ["name", "username", "vendor"]) if (typeof item[key] === "string") item[key] = `${item[key] as string} ${index + 1}`;
+    if (typeof item.endpointId === "number") item.endpointId = 900_000 + index;
+    for (const key of ["name", "username", "vendor", "ref", "location"]) if (typeof item[key] === "string") item[key] = `${item[key] as string} ${index + 1}`;
     return item;
   };
   await page.route(
@@ -512,6 +522,9 @@ test("E10 every long list pages with the same control, 10 a page to start, with 
     ["/crypto?tab=certificates", "/api/crypto/certificates", true, "Certificate pages"],
     ["/crypto?tab=scans", "/api/crypto/scans", true, "Crypto scan pages"],
     ["/crypto?tab=known", "/api/crypto/known", true, "Pages of what discovery knows"],
+    ["/cbom", "/api/crypto/cbom/assets", true, "Asset pages"],
+    ["/cbom?tab=policies", "/api/crypto/cbom/policies/nist", true, "Endpoint pages"],
+    ["/cbom?tab=plan", "/api/crypto/plan", true, "Plan pages"],
     ["/networks", "/api/networks", false, "Network pages"],
     ["/credentials", "/api/credentials", false, "Credential pages"],
     ["/users", "/api/users", false, "User pages"],

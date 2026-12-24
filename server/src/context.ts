@@ -20,6 +20,8 @@ import { CredentialStore } from "./credentials/store.js";
 import { netCryptoProbe, type CryptoProbe } from "./crypto/probe.js";
 import { CertificateExpiry } from "./crypto/expiry.js";
 import { CryptoScanService } from "./crypto/service.js";
+import { PlanStore } from "./crypto/plan.js";
+import { PolicyStore } from "./crypto/policies.js";
 import { CryptoStore } from "./crypto/store.js";
 import { deviceCrypto } from "./crypto/findings.js";
 import type { Database } from "./db/database.js";
@@ -69,6 +71,9 @@ export type AppContext = {
   /** The crypto inventory (#88): what crypto scans found, and the scans. */
   crypto: CryptoStore;
   cryptoScans: CryptoScanService;
+  /** What the CBOM is held to (#186), and what the migration plan goes by (#187). */
+  cryptoPolicy: PolicyStore;
+  cryptoPlan: PlanStore;
   /** Tells webhooks when a certificate comes within the expiry warning or expires (#91). */
   certificateExpiry: CertificateExpiry;
   webhooks: WebhookStore;
@@ -254,5 +259,5 @@ export function createContext(
     busy: () => scans.anyActive() || crypto.anyActive(),
     ...(seams.clusterTimings ? { timings: seams.clusterTimings } : {}),
   });
-  return { config, db, box, users, sessions, oidc, oidcService, audit, mcp, credentials, mibs, networks, scans, devices, changes, settings, consumers, feeds, netbox, configs, discovery, crypto, cryptoScans, certificateExpiry, webhooks, tokens, metrics, cluster };
+  return { config, db, box, users, sessions, oidc, oidcService, audit, mcp, credentials, mibs, networks, scans, devices, changes, settings, consumers, feeds, netbox, configs, discovery, crypto, cryptoScans, cryptoPolicy: new PolicyStore(db), cryptoPlan: new PlanStore(db), certificateExpiry, webhooks, tokens, metrics, cluster };
 }
