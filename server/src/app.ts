@@ -74,6 +74,8 @@ function slaveGuard(ctx: AppContext): RequestHandler {
   };
 }
 
+const CBOM_IMPORT = /^\/crypto\/cbom\/imports\/?$/i;
+
 export function createApp(ctx: AppContext): Express {
   const app = express();
   app.disable("x-powered-by");
@@ -84,7 +86,9 @@ export function createApp(ctx: AppContext): Express {
   const api = express.Router();
   api.use(noStore);
   // MIB files can be large; 3 MB leaves room for JSON escaping of a 2 MB MIB.
-  api.use(express.json({ limit: "3mb", strict: true }));
+  // An imported CBOM (#189) can be larger still: its route reads the body itself, once it knows an administrator sent it.
+  const json = express.json({ limit: "3mb", strict: true });
+  api.use((req, res, next) => (req.method === "POST" && CBOM_IMPORT.test(req.path) ? next() : json(req, res, next)));
   api.use(mutationGuard);
   api.use(authenticate(ctx));
   api.use(slaveGuard(ctx));

@@ -21,7 +21,10 @@ import { netCryptoProbe, type CryptoProbe } from "./crypto/probe.js";
 import { CertificateExpiry } from "./crypto/expiry.js";
 import { CryptoScanService } from "./crypto/service.js";
 import { PlanStore } from "./crypto/plan.js";
+import { CryptoHistory } from "./crypto/history.js";
+import { ImportStore } from "./crypto/imports.js";
 import { PolicyStore } from "./crypto/policies.js";
+import { SnapshotStore } from "./crypto/snapshots.js";
 import { CryptoStore } from "./crypto/store.js";
 import { deviceCrypto } from "./crypto/findings.js";
 import type { Database } from "./db/database.js";
@@ -74,6 +77,9 @@ export type AppContext = {
   /** What the CBOM is held to (#186), and what the migration plan goes by (#187). */
   cryptoPolicy: PolicyStore;
   cryptoPlan: PlanStore;
+  cryptoSnapshots: SnapshotStore;
+  cryptoHistory: CryptoHistory;
+  cryptoImports: ImportStore;
   /** Tells webhooks when a certificate comes within the expiry warning or expires (#91). */
   certificateExpiry: CertificateExpiry;
   webhooks: WebhookStore;
@@ -219,6 +225,9 @@ export function createContext(
   });
   const crypto = new CryptoStore(db);
   consumers.cryptoFacts = (networkIds) => deviceCrypto(db, crypto, networkIds, { expiringDays: settings.get().cryptoExpiryWarningDays });
+  const cryptoPolicy = new PolicyStore(db);
+  const cryptoSnapshots = new SnapshotStore(db);
+  const cryptoHistory = new CryptoHistory({ db, version: config.version, crypto, settings, policy: cryptoPolicy, snapshots: cryptoSnapshots, notify: (batch) => webhooks.notify(batch) });
   const certificateExpiry = new CertificateExpiry({ db, settings, notify: (batch) => webhooks.notify(batch) });
   const cryptoScans = new CryptoScanService({
     db,
@@ -229,7 +238,10 @@ export function createContext(
     onStopped: () => cluster.scanStopped(),
     ...(seams.nodeWaitMs === undefined ? {} : { nodeWaitMs: seams.nodeWaitMs }),
     onFinished: (scan) => {
-      if (scan.status === "completed") certificateExpiry.check();
+      if (scan.status !== "completed") return;
+      certificateExpiry.check();
+      const network = networks.byId(scan.network_id);
+      if (network) cryptoHistory.afterScan({ id: network.id, name: network.name });
     },
   });
   const cluster: ClusterService = new ClusterService({
@@ -259,5 +271,5 @@ export function createContext(
     busy: () => scans.anyActive() || crypto.anyActive(),
     ...(seams.clusterTimings ? { timings: seams.clusterTimings } : {}),
   });
-  return { config, db, box, users, sessions, oidc, oidcService, audit, mcp, credentials, mibs, networks, scans, devices, changes, settings, consumers, feeds, netbox, configs, discovery, crypto, cryptoScans, cryptoPolicy: new PolicyStore(db), cryptoPlan: new PlanStore(db), certificateExpiry, webhooks, tokens, metrics, cluster };
+  return { config, db, box, users, sessions, oidc, oidcService, audit, mcp, credentials, mibs, networks, scans, devices, changes, settings, consumers, feeds, netbox, configs, discovery, crypto, cryptoScans, cryptoPolicy, cryptoPlan: new PlanStore(db), cryptoSnapshots, cryptoHistory, cryptoImports: new ImportStore(db), certificateExpiry, webhooks, tokens, metrics, cluster };
 }

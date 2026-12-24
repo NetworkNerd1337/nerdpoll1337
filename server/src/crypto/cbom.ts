@@ -66,7 +66,7 @@ type Property = { name: string; value: string };
 type Occurrence = { location: string; additionalContext?: string };
 
 export type CbomComponent = {
-  type: "cryptographic-asset" | "device" | "platform";
+  type: "cryptographic-asset" | "device" | "platform" | "application";
   "bom-ref": string;
   name: string;
   version?: string;
@@ -611,10 +611,13 @@ function deviceRef(id: number): string {
 
 function device(builder: Builder, item: CbomDevice): string {
   const ref = deviceRef(item.id);
-  if (builder.has(ref)) return ref;
-  return builder.add({
+  return builder.has(ref) ? ref : builder.add(deviceComponent(item));
+}
+
+export function deviceComponent(item: CbomDevice): CbomComponent {
+  return {
     type: "device",
-    "bom-ref": ref,
+    "bom-ref": deviceRef(item.id),
     ...(item.vendor ? { manufacturer: { name: item.vendor } } : {}),
     name: item.name,
     ...(item.osVersion ? { version: item.osVersion } : {}),
@@ -626,7 +629,7 @@ function device(builder: Builder, item: CbomDevice): string {
       ["serialNumber", item.serial],
       ["platform", item.platform],
     ]),
-  });
+  };
 }
 
 /** Rules about versions, to the versions they are about; every other rule about an endpoint is told apart by suite or protocol. */

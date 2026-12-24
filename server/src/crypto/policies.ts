@@ -270,10 +270,12 @@ export type PolicyCounts = Record<AssessmentState, number> & { total: number; /*
 
 export type PolicyReport = {
   at: string;
-  /** Every place meets it, and there is one: an inventory with nothing in it proves nothing. */
+  /** Every place and every imported CBOM meets it, and there is one: an inventory with nothing in it proves nothing. */
   pass: boolean;
   counts: PolicyCounts;
   places: (PlaceAssessment & { deprecated: string[] })[];
+  /** The imported CBOMs (#189): software does not offer a choice, so all it uses has to be allowed. */
+  imports: { id: number; name: string; device: string; meets: boolean; notAllowed: string[]; deprecated: string[] }[];
   issues: PolicyIssue[];
 };
 
@@ -315,7 +317,22 @@ export function evaluate(index: CbomIndex, id: PolicyId, own: OwnPolicy, at: str
     return { ...result, deprecated };
   });
 
-  return { at, pass: counts.total > 0 && counts.meets === counts.total, counts, places: results, issues: issues(index, id, own, at, algorithm) };
+  const software = index.imports().map((item) => {
+    const terms = new Map<string, PolicyStatus>();
+    for (const ref of index.uses(item.ref)) {
+      const kind = index.kind(ref);
+      const component = index.component(ref)!;
+      const status = kind === "algorithm" ? algorithm(ref, "tls").status : kind === "protocol" ? termAt(protocolTerms(id, own, component), at).status : kind === "certificate" ? termAt(certificateTerms(id, own, component), at).status : "acceptable";
+      if (status !== "acceptable") terms.set(kind === "protocol" ? protocolName(component) : component.name, status);
+    }
+    const named = (wanted: (status: PolicyStatus) => boolean) => [...terms].filter(([, status]) => wanted(status)).map(([name]) => name).sort(byNumber);
+    const notAllowed = named((status) => !usable(status));
+    const device = index.devices(item.ref)[0];
+    return { id: item.id, name: item.name, device: device ? index.component(device)!.name : "", meets: notAllowed.length === 0, notAllowed, deprecated: named((status) => status === "deprecated") };
+  });
+
+  const checked = counts.total + software.length;
+  return { at, pass: checked > 0 && counts.meets === counts.total && software.every((item) => item.meets), counts, imports: software, places: results, issues: issues(index, id, own, at, algorithm) };
 }
 
 /** What the policy does not simply accept: algorithms, certificates over their lifetime, and protocol versions. */

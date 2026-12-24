@@ -39,10 +39,12 @@ export type Place = { key: string; location: string; network: string; device: st
 
 export type PlaceAssessment = Assessment & { place: Place };
 
-/** The places of a CBOM: each address and port with the protocol versions it takes. */
+/** The places of a CBOM that a crypto scan read: each address and port with the protocol versions it takes. */
 export function places(index: CbomIndex): Place[] {
   const found = new Map<string, Place>();
   for (const ref of index.refs("protocol")) {
+    // A protocol only another tool's file names (#189) is no address to check.
+    if (!index.onNetwork(ref)) continue;
     const component = index.component(ref)!;
     const type = asText(asRecord(component.cryptoProperties?.protocolProperties).type);
     const protocol = type === "tls" || type === "dtls" || type === "ssh" || type === "ike" ? type : "other";
