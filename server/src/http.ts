@@ -109,9 +109,15 @@ export function sendError(res: Response, error: unknown): void {
   res.status(500).json({ error: "Something went wrong on the server.", code: "internal" });
 }
 
-export function errorHandler(error: unknown, _req: Request, res: Response, next: NextFunction): void {
+export function errorHandler(error: unknown, req: Request, res: Response, next: NextFunction): void {
   if (res.headersSent) {
     next(error);
+    return;
+  }
+  // The MCP server (#139) answers in JSON-RPC, a body that does not parse included.
+  const type = (error as { type?: unknown })?.type;
+  if (type === "entity.parse.failed" && /^\/api\/mcp\/?$/.test(req.originalUrl.split("?")[0] ?? "")) {
+    res.status(400).json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "The body is not valid JSON." } });
     return;
   }
   sendError(res, error);

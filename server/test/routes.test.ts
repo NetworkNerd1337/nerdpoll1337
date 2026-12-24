@@ -125,6 +125,9 @@ describe("route contract for API tokens", () => {
       scan: (await apiToken(test, admin, "scan")).secret,
       admin: (await apiToken(test, admin, "admin")).secret,
     };
+    // The MCP server (#139) is off until an administrator turns it on, and off it refuses every role alike: turned on,
+    // its route gets past the role check like any other user route.
+    expect((await admin.put("/api/settings").send({ mcpEnabled: true })).status).toBe(200);
     const wrong: string[] = [];
     const call = (route: DocumentedRoute, secret: string) =>
       anonymous[route.method](concrete(route.path)).set("Authorization", `Bearer ${secret}`).send({});

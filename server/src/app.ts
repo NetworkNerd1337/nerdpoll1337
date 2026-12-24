@@ -17,6 +17,7 @@ import { tokenRoutes } from "./tokens/routes.js";
 import { webhookRoutes } from "./webhooks/routes.js";
 import { auditRoutes, cablingRoutes, changeRoutes, consumerRoutes, dashboardRoutes, deviceRoutes, networkRoutes, planRoutes, scanRoutes, settingsRoutes, topologyRoutes } from "./routes.js";
 import { profileRoutes, userAdminRoutes } from "./users/routes.js";
+import { mcpRoutes } from "./mcp/routes.js";
 
 const CSP = [
   "default-src 'self'",
@@ -96,6 +97,7 @@ export function createApp(ctx: AppContext): Express {
   api.use("/dashboard", requireAuth, dashboardRoutes(ctx));
   api.use("/audit", requireAuth, auditRoutes(ctx));
   api.use("/metrics", requireAuth, metricsRoutes(ctx));
+  api.use("/mcp", requireAuth, mcpRoutes(ctx));
   api.get("/about", requireAuth, (_req, res) => {
     res.json({ version: ctx.config.version, commit: ctx.config.commit, install: ctx.config.install });
   });

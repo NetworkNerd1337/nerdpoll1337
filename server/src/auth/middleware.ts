@@ -81,7 +81,8 @@ export function authenticate(ctx: AppContext): RequestHandler {
         sessionHash: "",
         apiToken: token,
       };
-      if (req.method !== "GET" && req.method !== "HEAD") {
+      // The MCP server (#139) records its sessions by token instead: one entry per session, not per request.
+      if (req.method !== "GET" && req.method !== "HEAD" && requestPath(req) !== "/api/mcp") {
         const started = `${req.method} ${requestPath(req)}`;
         res.on("finish", () => {
           ctx.audit.record(req, "token.use", `${token.name} (${token.prefix})`, `${started} → ${res.statusCode}`, { id: user.id, username: req.auth!.user.username });

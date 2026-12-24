@@ -36,6 +36,11 @@ NerdGram is the first app NerdPoll feeds, and [its own page](nerdgram.md) covers
   - [What the inventory holds](#what-the-inventory-holds)
   - [The inventory script](#the-inventory-script)
   - [Use it](#use-it)
+- [Ask an assistant over MCP](#ask-an-assistant-over-mcp)
+  - [Turn it on](#turn-it-on)
+  - [Connect a client](#connect-a-client)
+  - [The tools](#the-tools)
+  - [How it talks](#how-it-talks)
 - [The map](#the-map)
 - [See also](#see-also)
 
@@ -53,6 +58,7 @@ NerdGram is the first app NerdPoll feeds, and [its own page](nerdgram.md) covers
 | NetBox kept up to date with devices, interfaces, addresses, VLANs, and cables | A NetBox output | [NetBox](#netbox) |
 | Ansible to run playbooks against every device NerdPoll found | The Ansible dynamic inventory | [Ansible](#ansible) |
 | The TLS and SSH your network offers, as a CycloneDX 1.6 CBOM, or as CSV for a spreadsheet | **Download CBOM** and **Download CSV** on Crypto inventory, or `GET /api/crypto/cbom` | [Crypto inventory](crypto.md#cbom-and-csv-exports) |
+| An assistant such as Claude to answer questions from the inventory: where an address is, what changed, which crypto is weak | The MCP server | [Ask an assistant over MCP](#ask-an-assistant-over-mcp) |
 | To see a network drawn, without NerdGram | The Map, and its **Download SVG** | [The map](#the-map) |
 | To watch NerdPoll itself | Prometheus metrics | [Monitoring](monitoring.md) |
 
@@ -627,6 +633,76 @@ NERDPOLL_QUERY='status=up&omitStale=true' ansible -i nerdpoll.sh role_router -m 
 ```
 
 The inventory is read at the start of every run, from what NerdPoll has stored: it asks no device and is quick. The token's row on **API tokens** shows when Ansible last read it.
+
+## Ask an assistant over MCP
+
+NerdPoll has an [MCP](https://modelcontextprotocol.io) server, so an assistant such as Claude can answer questions from the inventory: "which switch port is 203.0.113.42 on?", "what changed on core1 this week?", "which VPN gateways lack post-quantum key exchange?". It can then hand what it found to NerdGram's own MCP tools, which draw and change diagrams. Every tool of NerdPoll's reads; none changes anything, starts a scan, or reaches a device.
+
+### Turn it on
+
+The MCP server is off until an administrator turns it on: **Settings & outputs** › **MCP server** › **Turn on**. The card shows the address to connect to, `https://<your NerdPoll>/api/mcp`, and ready-made client configurations to copy. **Turn off** ends every open session at once.
+
+A client signs in with an [API token](api.md#api-tokens) in `Authorization: Bearer`, as a script does. A **Viewer** token is enough, and is the one to use: no tool needs more. With an administrator's token, the NerdGram tools also give each diagram's address (`url`); with any other, it is `null`, as on the API.
+
+### Connect a client
+
+Keep the token in an environment variable, not in a file you commit or on a command line. In the shell that starts the client:
+
+```bash
+export NERDPOLL_TOKEN='<the token>'
+```
+
+**Claude Code**, in your project:
+
+```bash
+claude mcp add --transport http --scope project nerdpoll https://nerdpoll.example.com/api/mcp --header 'Authorization: Bearer ${NERDPOLL_TOKEN}'
+```
+
+This writes `.mcp.json` in the project, which Claude Code reads when it starts, putting in the variable's value then. The file holds the variable's name, not the token, so it can be committed. `/mcp` in Claude Code shows the server and its tools.
+
+**Other clients** that take a server's URL and headers use the same JSON. Some name the top key `servers` instead of `mcpServers`, or ask for the token in their own settings:
+
+```json
+{
+  "mcpServers": {
+    "nerdpoll": {
+      "type": "http",
+      "url": "https://nerdpoll.example.com/api/mcp",
+      "headers": { "Authorization": "Bearer ${NERDPOLL_TOKEN}" }
+    }
+  }
+}
+```
+
+A client that only runs local commands needs a bridge from stdio to HTTP between it and NerdPoll; NerdPoll does not ship one.
+
+### The tools
+
+| Tool | What it answers | Its arguments |
+| --- | --- | --- |
+| `list_networks` | Every network: id (for the other tools), kind, site, device count, its last and next scan, whether crypto scans are allowed. | None |
+| `search_devices` | Devices, as a summary of each: name, address, network, status, vendor, platform, model, version, serial number, role, site, last seen, stale since. | `query` (part of a name, address, vendor, platform, model, serial number of the device or a hardware part, location, site, or an endpoint's MAC or IP), `networkId`, `status`, `vendor`, `stale`, `limit` |
+| `get_device` | One device, as [`GET /api/devices/:id`](api.md) gives it: interfaces with addresses, VLANs, CDP and LLDP neighbors, routing peers, links, and how many configuration backups it has, plus its hardware components. Never configuration text. | `id`, or `name` (its exact name, host name, or management address) |
+| `find_address` | Which device holds an IP address (as its management address or on an interface), and which switch port and VLAN an endpoint with that IP or MAC was last seen on. | `address`: IPv4, IPv6, or a MAC in any common form |
+| `list_changes` | What scans found had changed, newest first, as [Changes](features.md#changes) lists it. | `since` (`24h`, `7d`, `30d`, or an ISO 8601 time), `networkId`, `deviceId`, `kinds`, `limit` |
+| `get_topology` | The [topology document](#read-the-topology) of one network, or of several as one, with the hybrid links between them and each network's NerdGram diagrams. | `networkIds`, `omitStale`, `omit` (any of `interfaces`, `routingPeers`, `vlans`, `components`) |
+| `crypto_findings` | What [crypto scans](crypto.md#findings-and-post-quantum-readiness) found wrong, worst first, with counts by severity and rule, and post-quantum readiness. | `networkId`, `deviceId`, `severity`, `rule`, `q`, `limit` |
+| `list_scans` | Scans, newest first: status, devices found and new, what changed. | `networkId`, `limit` |
+| `nerdgram_diagrams` | Where NerdGram draws each network: the connection, the diagram's path in NerdGram (which NerdGram's own tools open), and, for an administrator's token, its address. | `networkId` |
+
+`limit` is 50 by default and at most 200. An answer is at most 200 KB (about 50,000 tokens); a bigger one is refused with what to ask for instead: a smaller `limit`, one network, a filter, or, for `get_topology`, parts left out. Each tool's arguments come with a JSON Schema in `tools/list`; an argument the schema does not have, or a value out of its range, is refused.
+
+### How it talks
+
+- **Protocol:** MCP over Streamable HTTP at `/api/mcp`, protocol version `2025-11-25`. It also speaks `2025-06-18` and `2025-03-26` to a client that asks for one of them. These are the versions with Streamable HTTP that NerdGram's MCP server speaks.
+- **Methods:** `initialize`, `notifications/initialized`, `ping`, `tools/list`, and `tools/call`. Any other method is error `-32601`. An unknown tool, or arguments its schema refuses, is error `-32602`. A body that is not JSON is `-32700`.
+- **Answers:** each `POST` carries one JSON-RPC message and gets plain JSON back. A notification gets `202` with no body. `GET` answers `405`: there is no event stream, as no tool needs one.
+- **Sessions:** `initialize` answers with an `Mcp-Session-Id`, which the client sends with every request after it. A request without one is `400`. An unknown or ended session is `404`, and the client initializes again. `DELETE /api/mcp` with the header ends a session.
+  - A session belongs to the token, or the signed-in session, that opened it.
+  - It ends after 30 minutes without a request, when NerdPoll restarts, or when the server is turned off.
+  - At most 32 sessions are open at once.
+- **Limits:** 600 requests a minute for each token. Past that, `429` with `Retry-After`. A bad token counts against the API's own limit for bad tokens.
+- **Audit log:** an `mcp.session` entry when a session opens, naming the token, the protocol version, and the client's name. Another entry when it ends, with how many tools it called. MCP requests are not each logged as `token.use`.
 
 ## The map
 

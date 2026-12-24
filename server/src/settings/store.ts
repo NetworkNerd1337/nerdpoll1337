@@ -27,6 +27,8 @@ export const SettingsSchema = z
     cryptoExpiryWarningDays: z.number().int().min(1).max(365),
     /** Configuration backups (#134) a device keeps; the oldest go first. */
     configBackupsPerDevice: z.number().int().min(1).max(1000),
+    /** The MCP server (#139) at /api/mcp: off until an administrator turns it on. */
+    mcpEnabled: z.boolean(),
   })
   .strict();
 
@@ -46,6 +48,7 @@ export const DEFAULT_SETTINGS: Settings = {
   cryptoTimeoutMs: 3000,
   cryptoExpiryWarningDays: 30,
   configBackupsPerDevice: 50,
+  mcpEnabled: false,
 };
 
 export class SettingsStore {
