@@ -53,6 +53,9 @@ export type NetworkRow = {
   crypto_last_run_at: string | null;
   /** Crypto scans (#93): also try UDP, IKE and DTLS. */
   crypto_udp: number;
+  /** Network import (#133): the NetBox connection and site it was imported from, or null. */
+  netbox_connection_id: number | null;
+  netbox_site_id: number | null;
   created_at: string;
   updated_at: string;
 };
@@ -116,6 +119,8 @@ export type PublicNetwork = NetworkInput & {
   cryptoAuthorizedAt: string | null;
   cryptoNextRunAt: string | null;
   cryptoLastRunAt: string | null;
+  /** Network import (#133): the NetBox connection and site the network was imported from. */
+  netboxSite: { connectionId: number; siteId: number } | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -180,6 +185,7 @@ export class NetworkStore {
       cryptoNextRunAt: row.crypto_next_run_at,
       cryptoLastRunAt: row.crypto_last_run_at,
       cryptoUdp: row.crypto_udp === 1,
+      netboxSite: row.netbox_connection_id !== null && row.netbox_site_id !== null ? { connectionId: row.netbox_connection_id, siteId: row.netbox_site_id } : null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -275,6 +281,11 @@ export class NetworkStore {
   }
 
   /** Allow or stop crypto scans (#88). Allowing records who confirmed they are authorized, and when. Returns whether it changed. */
+  /** Remember the NetBox site a network was imported from (#133). */
+  setNetboxSite(id: number, connectionId: number, siteId: number): void {
+    this.db.run("UPDATE networks SET netbox_connection_id = ?, netbox_site_id = ? WHERE id = ?", [connectionId, siteId, id]);
+  }
+
   setCryptoAllowed(id: number, allowed: boolean, by: string): boolean {
     const row = this.byId(id) ?? httpFail("not_found", "Network not found.");
     if ((row.crypto_allowed === 1) === allowed) return false;

@@ -3774,3 +3774,68 @@ td.actions .open-nerdgram + .btn {
 .hw-stack .hw-kind {
   color: var(--ink);
 }
+
+/* Network import (#133): the source switch, the plan's rows, and a label over a credential picker. */
+.import-source {
+  align-self: flex-start;
+}
+
+.import-source button {
+  padding: 0.35rem 0.95rem;
+  font-size: 0.85rem;
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 0.4rem;
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+.import-template .btn {
+  align-self: flex-start;
+}
+
+.import-counts {
+  margin: 0;
+}
+
+.import-table td {
+  vertical-align: top;
+}
+
+.import-reason {
+  margin-top: 0.3rem;
+  max-width: 34rem;
+}
+
+.import-changes {
+  margin: 0.35rem 0 0;
+  padding-left: 1.1rem;
+  color: var(--ink-soft);
+}
+
+.import-changes li + li {
+  margin-top: 0.15rem;
+}
+
+.import-error td:first-child {
+  box-shadow: inset 3px 0 0 var(--danger);
+}
+
+.netbox-site-pill {
+  margin-left: 0.45rem;
+  font-size: 0.7rem;
+  padding: 0.05rem 0.45rem;
+  vertical-align: 1px;
+}
+
+/* The schedule switch sits level with the minutes it turns on. */
+.import-schedule {
+  align-items: end;
+}
+
+.import-schedule .check {
+  min-height: 2.6rem;
+  align-items: center;
+}

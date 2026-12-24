@@ -7,7 +7,9 @@
 // table of IP addresses, an inventory item name unique per device and parent (#132), a primary IP that must sit on one of the device's
 // interfaces, a cable end that takes one cable and no LAG or virtual
 // interface, a custom field that must exist before a value is written to it,
-// and a 400 for a filter on a tag NetBox does not have.
+// and a 400 for a filter on a tag NetBox does not have. Sites and prefixes
+// (with a site as a prefix's scope, as NetBox 4.2 and later have it) are read
+// for the network import (#133), which can be refused as for a user without View.
 //
 // Not NetBox: pagination is limit/offset only, and only the filters NerdPoll
 // sends are honoured.
@@ -30,6 +32,7 @@ const ENDPOINTS = {
   "ipam/vlans": "vlan",
   "dcim/cables": "cable",
   "dcim/inventory-items": "inventoryitem",
+  "ipam/prefixes": "prefix",
 } as const;
 type Endpoint = keyof typeof ENDPOINTS;
 
@@ -46,6 +49,8 @@ export type FakeNetbox = {
   seed: (endpoint: Endpoint, fields: Record<string, unknown>) => Obj;
   /** What the token answers: "write" (the default), "read" (write disabled), or "none" (refused). */
   setToken: (token: string, mode: "write" | "read" | "none") => void;
+  /** Refuse reads of one endpoint with 403, as for a user without View on it (#133); null reads everything again. */
+  refuseReads: (endpoint: Endpoint | null) => void;
   version: string;
   close: () => Promise<void>;
 };
@@ -72,7 +77,9 @@ export function createFakeNetbox(options: { version?: string; tokens?: Record<st
       return object;
     },
     setToken: (token: string, mode: "write" | "read" | "none") => void tokens.set(token, mode),
+    refuseReads: (endpoint: Endpoint | null) => void (refused = endpoint),
   };
+  let refused: Endpoint | null = null;
 
   const table = (endpoint: Endpoint) => tables.get(endpoint)!;
   const get = (endpoint: Endpoint, id: unknown) => table(endpoint).get(Number(id));
@@ -127,6 +134,18 @@ export function createFakeNetbox(options: { version?: string; tokens?: Record<st
         return { ...base, vrf: null, status: choice(object.status as string) };
       case "dcim/inventory-items":
         return { ...base, device: brief("dcim/devices", object.device), manufacturer: brief("dcim/manufacturers", object.manufacturer) };
+      case "dcim/sites":
+        return { ...base, status: choice(object.status as string) };
+      case "ipam/prefixes":
+        // NetBox 4.2 and later: a prefix's scope, here a site, in place of its site.
+        return {
+          ...base,
+          status: choice(object.status as string),
+          site: brief("dcim/sites", object.site),
+          scope_type: object.scope_type ?? null,
+          scope_id: object.scope_id ?? null,
+          scope: object.scope_type === "dcim.site" ? brief("dcim/sites", object.scope_id) : null,
+        };
       default:
         return base;
     }
@@ -313,6 +332,8 @@ export function createFakeNetbox(options: { version?: string; tokens?: Record<st
         if (String(object.name ?? "").toLowerCase() !== value.toLowerCase()) return false;
       } else if (key === "site_id" || key === "manufacturer_id") {
         if (String(object[key.replace(/_id$/, "")]) !== value) return false;
+      } else if (key === "status") {
+        if (String(object.status ?? "active") !== value) return false;
       } else if (key === "vid") {
         if (String(object.vid) !== value) return false;
       } else if (key === "device_id") {
@@ -374,6 +395,10 @@ export function createFakeNetbox(options: { version?: string; tokens?: Record<st
       const endpoint = found?.[1] as Endpoint | undefined;
       if (!endpoint || !(endpoint in ENDPOINTS)) {
         send(res, 404, { detail: "Not found." });
+        return;
+      }
+      if (method === "GET" && refused === endpoint) {
+        send(res, 403, { detail: "You do not have permission to perform this action." });
         return;
       }
       try {

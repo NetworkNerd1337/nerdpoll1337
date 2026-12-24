@@ -492,6 +492,12 @@ Each sync started by hand (**Sync now**), and each change to a connection, is in
 
 To hear about a sync that fails without opening NerdPoll, add a [webhook](webhooks.md) with the event `netbox.failed`: it is raised when a sync cannot run, or when NetBox refuses objects. Each sync is also counted in the [metrics](monitoring.md#metrics) (`nerdpoll_netbox_syncs_total`, `nerdpoll_netbox_last_sync_success`). A dry run does neither.
 
+### Import networks from NetBox
+
+A NetBox connection also works the other way: **Import** on **Networks**, then **NetBox**, makes a network for each NetBox site, with the site's prefixes as its targets. NerdPoll only reads for this: it lists `/api/dcim/sites/` (with `status=active` and the tag you name) and `/api/ipam/prefixes/`, and writes nothing to NetBox. A prefix belongs to a site by its scope (NetBox 4.2 and later) or its site field (earlier). See [Import networks](features.md#import-networks) for the preview and what an import changes.
+
+The NetBox user needs **View** on **DCIM › Site** and **IPAM › Prefix**. A user with only the sync's permissions above already has View on Site; add IPAM › Prefix. Without it, the preview says `NetBox refused to list its sites or prefixes (403). Give the token's NetBox user View on DCIM › Site and IPAM › Prefix, then try again.` A tag NetBox does not have gives `tag: NetBox has no tag with the slug <slug>.`
+
 ## Ansible
 
 NerdPoll can be Ansible's inventory. `GET /api/integrations/ansible` answers with the JSON an Ansible [inventory script](https://docs.ansible.com/ansible/latest/dev_guide/developing_inventory.html#inventory-script-conventions) prints for `--list`, so a short script that reads it makes every device NerdPoll found a host, grouped by network, site, role, vendor, and platform. A device a scan finds is in the next playbook run, with no hosts file to keep up to date.

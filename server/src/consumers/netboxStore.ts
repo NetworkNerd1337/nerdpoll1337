@@ -16,6 +16,7 @@ import type { NetworkStore } from "../networks/store.js";
 import type { SecretBox } from "../security/secretBox.js";
 import { NetboxClient, NetboxError, checkNetboxUrl } from "./netbox.js";
 import { syncNetbox, type SyncCounts, type SyncReport } from "./netboxSync.js";
+import type { NetboxPrefix, NetboxSite } from "../networks/import.js";
 import { buildTopology } from "./topology.js";
 
 export type NetboxRow = {
@@ -247,6 +248,39 @@ export class NetboxStore {
       return { ok: true, version, message };
     } catch (error) {
       return { ok: false, version: "", message: error instanceof NetboxError ? error.message : errorSummary(error) };
+    }
+  }
+
+  /**
+   * NetBox's sites and prefixes, for the network import (#133): read only, every page. `tag` keeps the sites with
+   * that tag; `activeOnly` keeps active sites and prefixes. A prefix belongs to the site of its scope (NetBox 4.2
+   * and later) or its site (earlier). A refusal says what the token's user needs.
+   */
+  async readSites(id: number, options: { tag: string; activeOnly: boolean }): Promise<{ connection: NetboxRow; sites: NetboxSite[]; prefixes: NetboxPrefix[] }> {
+    const row = this.byId(id) ?? httpFail("not_found", "NetBox connection not found.");
+    const client = this.client(row);
+    const status: Record<string, string> = options.activeOnly ? { status: "active" } : {};
+    try {
+      type Site = { id: number; name?: string; description?: string };
+      type Prefix = { prefix?: string; site?: { id?: number } | null; scope_type?: string | null; scope_id?: number | null; scope?: { id?: number } | null };
+      const sites = await client.list<Site>("/api/dcim/sites/", { ...status, ...(options.tag ? { tag: options.tag } : {}) });
+      const prefixes = await client.list<Prefix>("/api/ipam/prefixes/", status);
+      return {
+        connection: row,
+        sites: sites.filter((site) => typeof site.name === "string" && site.name.trim()).map((site) => ({ id: site.id, name: site.name!, description: site.description ?? "" })),
+        prefixes: prefixes
+          .filter((prefix) => typeof prefix.prefix === "string")
+          .map((prefix) => ({
+            prefix: prefix.prefix!,
+            siteId: prefix.scope_type === "dcim.site" ? (prefix.scope_id ?? prefix.scope?.id ?? null) : (prefix.site?.id ?? null),
+          })),
+      };
+    } catch (error) {
+      if (error instanceof NetboxError && (error.status === 401 || error.status === 403)) {
+        httpFail("upstream", `NetBox refused to list its sites or prefixes (${error.status}). Give the token's NetBox user View on DCIM › Site and IPAM › Prefix, then try again.`);
+      }
+      if (error instanceof NetboxError && error.status === 400 && options.tag) httpFail("invalid", `tag: NetBox has no tag with the slug ${options.tag}.`);
+      httpFail("upstream", error instanceof NetboxError ? error.message : `NetBox could not be read: ${errorSummary(error)}`);
     }
   }
 

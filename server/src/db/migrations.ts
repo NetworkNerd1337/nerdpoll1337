@@ -1210,4 +1210,14 @@ CREATE TABLE device_components (
 CREATE INDEX device_components_serial ON device_components (serial) WHERE serial <> '';
 `,
   },
+  {
+    id: 38,
+    name: "Networks imported from NetBox remember their site",
+    sql: `
+-- Network import (#133): the NetBox connection and site a network was imported from, so a later import from
+-- that connection updates its targets when NetBox's prefixes change. NULL for a network not from NetBox.
+ALTER TABLE networks ADD COLUMN netbox_connection_id INTEGER;
+ALTER TABLE networks ADD COLUMN netbox_site_id INTEGER;
+`,
+  },
 ];

@@ -23,7 +23,8 @@ NerdPoll's first release is `1.0.5`. See [Releases](releases.md).
 Built and documented:
 
 - Terrestrial discovery: SNMP v2c and v3, devices that answer only SSH (Cisco, Arista, Juniper, Huawei, H3C), CDP and LLDP over SNMP or SSH, OSPF and BGP neighbors (OSPFv3 and IPv6 BGP included), IPv6, neighbor crawling with ARP and DNS lookups for neighbors without an address, inferred routed and subnet links, port-channels drawn as one link, VRFs on interfaces and routing peers, VLANs on switches and switch ports, optional endpoints (the hosts on access ports, with their MAC and IP addresses), scans on demand or on a schedule, and a change history of what each scan found had changed, on a Changes page, each device's History, and each scan. See [Discovering networks](discovery.md).
-- The inventory of devices, interfaces, addresses, and neighbors, with search, filters, and CSV export.
+- The inventory of devices, interfaces, addresses, and neighbors, with search, filters, and CSV export, and each device's hardware: chassis, modules, power supplies, fans, and optics, with serial numbers.
+- Networks imported from a CSV file, or from NetBox's sites and prefixes, with a preview first. See [Import networks](features.md#import-networks).
 - Vendor and platform identification, built-in standard MIBs, and custom MIB import.
 - Users with administrator and viewer roles, a built-in admin, optional two-factor sign-in, and an audit log. See [Users](users.md).
 - API tokens for scripts, each with a viewer, scan, or administrator role, shown once and stored as a hash. See [API tokens](api.md#api-tokens).
@@ -104,7 +105,6 @@ Ideas that may or may not be built, in no order:
 - An in-app documentation viewer, as in NerdGram.
 - Sign-in through LDAP or single sign-on.
 - Scan results by email when a device goes unreachable (webhooks are planned in issue #20).
-- Import of targets from a file, or from another inventory.
 - Per-network choice of which NerdGram connections receive it.
 
 ## What NerdPoll will not do
