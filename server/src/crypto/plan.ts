@@ -333,7 +333,7 @@ function cryptography(endpoint: PublicCryptoEndpoint): { exchange: string; signa
       keyLength: endpoint.hostKeys.map((key) => (key.bits ? String(key.bits) : "")).filter(Boolean).join(" "),
     };
   }
-  const rsaTransport = endpoint.suites.some((suite) => /^TLS_RSA_/.test(suite.standardName));
+  const rsaTransport = endpoint.suites.some((suite) => suite.standardName.startsWith("TLS_RSA_"));
   const leaf = endpoint.certificate;
   return {
     exchange: [...endpoint.groups.map((group) => group.name), ...(rsaTransport ? ["RSA key transport"] : [])].join(" "),
