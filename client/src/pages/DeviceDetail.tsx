@@ -197,7 +197,10 @@ export function DeviceDetailPage() {
             <dt>Network</dt>
             <dd>{device.networkName || "—"}</dd>
             <dt>Read by</dt>
-            <dd>{READ_BY[device.polledVia] ?? device.polledVia}</dd>
+            <dd>
+              {READ_BY[device.polledVia] ?? device.polledVia}
+              {device.polledNode ? `, by ${device.polledNode}` : ""}
+            </dd>
             {isCloud ? null : (
               <>
                 {device.polledVia === "gnmi" ? (

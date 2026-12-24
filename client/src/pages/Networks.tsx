@@ -5,11 +5,12 @@ import { NetworkImport } from "../components/NetworkImport";
 import { NerdGramCell } from "../components/NerdGramLinks";
 import { Banner, ExportLink, ConfirmButton, ConfirmDialog, Empty, Field, Modal, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
 import { del, errorText, get, post, put, query } from "../lib/api";
+import { NODE_STATE, pollersText } from "../lib/cluster";
 import { scanEstimate, tierTitle } from "../lib/crypto";
 import { every, KIND_LABEL } from "../lib/format";
 import { useSession } from "../lib/session";
 import { usePaged } from "../lib/paging";
-import type { Consumer, Credential, CryptoEstimate, CryptoPlan, CryptoPortTier, CryptoScan, CryptoScope, NerdGramDiagram, Network, NetworkInput, ScanRun, Settings } from "../lib/types";
+import type { ClusterNode, ClusterStatus, Consumer, Credential, CryptoEstimate, CryptoPlan, CryptoPortTier, CryptoScan, CryptoScope, NerdGramDiagram, Network, NetworkInput, ScanRun, Settings } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 const BLANK: NetworkInput = {
@@ -49,6 +50,7 @@ const BLANK: NetworkInput = {
   gnmiMode: "off",
   gnmiPort: 9339,
   gnmiCredentialIds: [],
+  pollNodes: ["master"],
 };
 
 const SCHEDULES = [
@@ -95,6 +97,9 @@ export function NetworksPage() {
     30000,
   );
   const consumers = nerdgram.data?.consumers ?? [];
+  // Which nodes poll each network (#163), on the master of a cluster.
+  const cluster = useLoad(() => get<ClusterStatus>("/cluster"), [], 30000);
+  const clusterNodes = cluster.data?.role === "master" ? cluster.data.nodes : null;
   const paged = usePaged(data?.items, "");
   const [editing, setEditing] = useState<Network | "new" | null>(null);
   const [importing, setImporting] = useState(false);
@@ -181,6 +186,17 @@ export function NetworksPage() {
                             </span>
                           ) : null}
                         </div>
+                      ) : null}
+                      {clusterNodes && network.kind === "devices" ? (
+                        network.pollNodes.length > 0 ? (
+                          <div className="muted small">Polled by {pollersText(network.pollNodes, clusterNodes)}</div>
+                        ) : (
+                          <div>
+                            <span className="pill pill-bad" title="The only node that polled it was removed. Choose another under Edit.">
+                              No node polls it
+                            </span>
+                          </div>
+                        )
                       ) : null}
                       {network.site ? (
                         <div className="muted small">
@@ -279,6 +295,7 @@ export function NetworksPage() {
       {editing ? (
         <NetworkForm
           network={editing === "new" ? null : editing}
+          nodes={clusterNodes}
           onClose={() => setEditing(null)}
           onSaved={(name) => {
             setEditing(null);
@@ -302,12 +319,50 @@ export function NetworksPage() {
   );
 }
 
+/** Which nodes of the cluster poll a network (#163). */
+function NodePicker({ nodes, selected, onChange }: { nodes: ClusterNode[]; selected: string[]; onChange: (ids: string[]) => void }) {
+  const every = selected.includes("all");
+  const master = nodes.find((node) => node.self);
+  // The master by its own ID reads the same as "master".
+  const isOn = (node: ClusterNode) => every || selected.includes(node.id) || (node === master && selected.includes("master"));
+  const toggle = (node: ClusterNode, on: boolean) => {
+    const own = node === master ? ["master", node.id] : [node.id];
+    const rest = selected.filter((id) => !own.includes(id));
+    onChange(on ? [...rest, own[0]!] : rest);
+  };
+  return (
+    <fieldset>
+      <legend>Polled by</legend>
+      <p className="muted small">
+        The nodes that read this network&apos;s devices. Several share the addresses, so choose only nodes that can reach all of them; give a site that only one node
+        reaches a network of its own.
+      </p>
+      <div className="node-picker">
+        <label className="check">
+          <input type="checkbox" checked={every} onChange={(event) => onChange(event.target.checked ? ["all"] : ["master"])} />
+          <span>Every node, and each one that joins later</span>
+        </label>
+        {nodes.map((node) => (
+          <label key={node.id} className="check">
+            <input type="checkbox" checked={isOn(node)} disabled={every} onChange={(event) => toggle(node, event.target.checked)} />
+            <span>
+              {node.name} <span className="muted small">{node === master ? "the master" : "slave"}</span>
+              {node.state === "online" ? null : <span className={`pill ${NODE_STATE[node.state].pill}`}>{NODE_STATE[node.state].label}</span>}
+            </span>
+          </label>
+        ))}
+      </div>
+      {selected.length === 0 ? <Banner>Choose at least one node. No scan of this network runs without one.</Banner> : null}
+    </fieldset>
+  );
+}
+
 /** What a network scans: its targets, or a cloud network's regions or subscriptions. */
 function scopeOf(network: Network): string[] {
   return (network.kind === "devices" ? network.targets : network.cloudScope).split(/\n/).filter(Boolean);
 }
 
-function NetworkForm({ network, onClose, onSaved }: { network: Network | null; onClose: () => void; onSaved: (name: string) => void }) {
+function NetworkForm({ network, nodes, onClose, onSaved }: { network: Network | null; nodes: ClusterNode[] | null; onClose: () => void; onSaved: (name: string) => void }) {
   const [form, setForm] = useState<NetworkInput>(() => {
     if (!network) return BLANK;
     const input = { ...BLANK };
@@ -356,7 +411,9 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
     setError("");
     try {
       // Sent only when it changes: an unchanged form neither authorizes again nor revokes.
-      const body = !isCloud && cryptoAllowed !== (network?.cryptoAllowed ?? false) ? { ...form, cryptoAllowed } : form;
+      const crypto = !isCloud && cryptoAllowed !== (network?.cryptoAllowed ?? false) ? { cryptoAllowed } : {};
+      // The nodes only where the form shows them: elsewhere they stay as they are.
+      const body = { ...form, ...crypto, pollNodes: nodes && !isCloud ? form.pollNodes : undefined };
       if (network) await put(`/networks/${network.id}`, body);
       else await post("/networks", body);
       onSaved(form.name);
@@ -499,6 +556,8 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
           </fieldset>
         ) : (
           <>
+            {nodes ? <NodePicker nodes={nodes} selected={form.pollNodes} onChange={(ids) => set("pollNodes", ids)} /> : null}
+
             <fieldset>
               <legend>SNMP</legend>
               <p className="muted small">

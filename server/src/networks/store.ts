@@ -63,6 +63,8 @@ export type NetworkRow = {
   gnmi_mode: GnmiMode;
   gnmi_port: number;
   gnmi_credential_ids: string;
+  /** The nodes that poll the network (#163): node ids, "master", or "all". */
+  poll_nodes: string;
   created_at: string;
   updated_at: string;
 };
@@ -120,6 +122,8 @@ export type NetworkInput = {
   gnmiPort: number;
   /** gNMI credentials, tried in order. */
   gnmiCredentialIds: number[];
+  /** The nodes that poll the network (#163): node ids, `master` for whichever master is active, or `all`. */
+  pollNodes: string[];
 };
 
 export type PublicNetwork = NetworkInput & {
@@ -204,6 +208,7 @@ export class NetworkStore {
       gnmiMode: row.gnmi_mode,
       gnmiPort: row.gnmi_port,
       gnmiCredentialIds: JSON.parse(row.gnmi_credential_ids) as number[],
+      pollNodes: JSON.parse(row.poll_nodes) as string[],
       netboxSite: row.netbox_connection_id !== null && row.netbox_site_id !== null ? { connectionId: row.netbox_connection_id, siteId: row.netbox_site_id } : null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -247,6 +252,7 @@ export class NetworkStore {
       input.gnmiMode,
       input.gnmiPort,
       JSON.stringify(input.gnmiCredentialIds),
+      JSON.stringify(input.pollNodes),
     ];
   }
 
@@ -268,8 +274,8 @@ export class NetworkStore {
          snmp_port, snmp_timeout_ms, snmp_retries, concurrency, crawl_neighbors, crawl_scope, crawl_depth, schedule_enabled,
          schedule_minutes, cloud_credential_id, cloud_scope, include_instances, collect_endpoints, stale_after_days, remove_after_days, omit_stale,
          crypto_port_tier, crypto_custom_ports, crypto_schedule_enabled, crypto_schedule_minutes, crypto_schedule_scope, crypto_udp, config_backups, gnmi_mode,
-         gnmi_port, gnmi_credential_ids, kind, next_run_at, crypto_next_run_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         gnmi_port, gnmi_credential_ids, poll_nodes, kind, next_run_at, crypto_next_run_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [...this.values(input), input.kind, this.nextRun(input), this.nextCryptoRun(input), now, now] as never[],
     );
     return this.byId(lastInsertRowid)!;
@@ -297,10 +303,28 @@ export class NetworkStore {
          crawl_neighbors = ?, crawl_scope = ?, crawl_depth = ?, schedule_enabled = ?, schedule_minutes = ?, cloud_credential_id = ?,
          cloud_scope = ?, include_instances = ?, collect_endpoints = ?, stale_after_days = ?, remove_after_days = ?, omit_stale = ?,
          crypto_port_tier = ?, crypto_custom_ports = ?, crypto_schedule_enabled = ?, crypto_schedule_minutes = ?, crypto_schedule_scope = ?,
-         crypto_udp = ?, config_backups = ?, gnmi_mode = ?, gnmi_port = ?, gnmi_credential_ids = ?, next_run_at = ?, crypto_next_run_at = ?, updated_at = ? WHERE id = ?`,
+         crypto_udp = ?, config_backups = ?, gnmi_mode = ?, gnmi_port = ?, gnmi_credential_ids = ?, poll_nodes = ?, next_run_at = ?, crypto_next_run_at = ?, updated_at = ? WHERE id = ?`,
       [...this.values(input), nextRunAt, cryptoNextRunAt, nowIso(), id] as never[],
     );
     return this.byId(id)!;
+  }
+
+  /**
+   * Take the nodes that left the cluster off every network (#163); `ids` are the ones still in it. A network that only
+   * a node that left polled is left with none, so its scans say so rather than read it from somewhere else.
+   */
+  keepNodes(ids: string[]): void {
+    const known = new Set(["master", "all", ...ids]);
+    for (const row of this.list()) {
+      const nodes = JSON.parse(row.poll_nodes) as string[];
+      const kept = nodes.filter((id) => known.has(id));
+      if (kept.length < nodes.length) this.db.run("UPDATE networks SET poll_nodes = ? WHERE id = ?", [JSON.stringify(kept), row.id]);
+    }
+  }
+
+  /** A new cluster (#163): the master polls every network, as it did on its own. What an earlier cluster chose is gone. */
+  resetNodes(): void {
+    this.db.run(`UPDATE networks SET poll_nodes = '["master"]'`);
   }
 
   /** Remember the NetBox site a network was imported from (#133). */

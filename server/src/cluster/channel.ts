@@ -99,7 +99,10 @@ function readBody(req: IncomingMessage, limit: number): Promise<unknown> {
 /** The cluster port of a master. */
 export class ChannelServer {
   #server: Server | null = null;
+  /** Each connection after its handshake, with the node it belongs to. */
   readonly #sockets = new Map<Socket, string>();
+  /** Every TCP connection, those still in their handshake too: any one left open would keep the server from closing. */
+  readonly #connections = new Set<Socket>();
   port = 0;
 
   constructor(private readonly handlers: ChannelHandlers) {}
@@ -122,6 +125,10 @@ export class ChannelServer {
     // Long polls and large results: the callers set their own limits.
     server.requestTimeout = 120_000;
     server.keepAliveTimeout = 75_000;
+    server.on("connection", (socket: Socket) => {
+      this.#connections.add(socket);
+      socket.on("close", () => this.#connections.delete(socket));
+    });
     server.on("secureConnection", (socket) => {
       this.#sockets.set(socket, "");
       socket.on("close", () => this.#sockets.delete(socket));
@@ -157,6 +164,7 @@ export class ChannelServer {
       server.close(() => resolve());
       for (const socket of this.#sockets.keys()) socket.destroy();
       server.closeAllConnections();
+      for (const socket of this.#connections) socket.destroy();
     });
   }
 

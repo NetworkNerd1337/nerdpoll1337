@@ -67,6 +67,7 @@ function device(fields: Partial<DeviceRow> & Pick<DeviceRow, "sys_name" | "polle
     sys_location: "",
     sys_contact: "",
     uptime_seconds: null,
+    polled_node: "",
     vendor: "",
     platform: "",
     os_version: "",

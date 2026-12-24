@@ -11,7 +11,7 @@ import { MIGRATIONS } from "../src/db/migrations.js";
 import { macSearch } from "../src/devices/store.js";
 import type { DeviceSnapshot } from "../src/discovery/collect.js";
 import { addressesByMac, edgeEndpoints, IPS_PER_MAC } from "../src/discovery/endpoints.js";
-import { perVlanCredential } from "../src/discovery/service.js";
+import { perVlanCredential } from "../src/discovery/poller.js";
 import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, userAgent, type FakeAgent, type TestApp } from "./helpers.js";
 
 let test: TestApp | undefined;

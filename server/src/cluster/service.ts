@@ -12,8 +12,11 @@ import { z } from "zod";
 import type { AuditLog } from "../audit.js";
 import type { AppConfig } from "../config.js";
 import { nowIso, type Database } from "../db/database.js";
+import type { DeviceStore } from "../devices/store.js";
+import type { Pollers } from "../discovery/service.js";
 import { errorSummary, httpFail } from "../http.js";
 import { logger } from "../logger.js";
+import type { NetworkRow, NetworkStore } from "../networks/store.js";
 import type { SecretBox } from "../security/secretBox.js";
 import { Throttle } from "../security/throttle.js";
 import { formatAddress, onlyLocal, parseAddress } from "./address.js";
@@ -22,6 +25,7 @@ import { callJoin, ChannelCallError, ChannelClient, ChannelRefusal, ChannelServe
 import { loadIdentity, removeIdentity, saveIdentity, type KnownMaster, type NodeIdentity } from "./identity.js";
 import { readJoinToken, writeJoinToken, type JoinToken } from "./joinToken.js";
 import { ClusterStore, newNodeId, type NodeRow } from "./store.js";
+import { AnswersBody, WorkAsk, WorkBoard, Worker, type WorkAnswer, type WorkNode } from "./work.js";
 
 export type ClusterRole = "standalone" | "master" | "slave";
 
@@ -57,6 +61,10 @@ export type PublicNode = {
   joinedAt: string;
   /** How far the node's clock is ahead of the master's, when it is more than 30 seconds off. */
   clockSkewSeconds: number | null;
+  /** How many addresses it is reading now (#163). */
+  jobs: number;
+  /** The networks it polls; `only` when no other node does. */
+  networks: { id: number; name: string; only: boolean }[];
 };
 
 export type ClusterStatus = {
@@ -69,6 +77,8 @@ export type ClusterStatus = {
   master: { name: string; address: string; reachable: boolean; lastContactAt: string | null; error: string; removed: boolean } | null;
   /** A join with NERDPOLL_JOIN that has not worked yet. */
   joining: { addresses: string[]; error: string } | null;
+  /** How many addresses this node is reading for the master now (#163). */
+  jobs: number;
   nodes: PublicNode[];
   /** Join tokens not used yet: what they are for and until when, never the token. */
   joinTokens: { id: string; role: NodeRole; createdBy: string; expiresAt: string }[];
@@ -110,6 +120,12 @@ export type ClusterDeps = {
   audit: AuditLog;
   /** Whether a scan is queued or running here. */
   busy: () => boolean;
+  networks: NetworkStore;
+  devices: DeviceStore;
+  /** This node, reading devices itself (#163). */
+  here: WorkNode;
+  /** A node came online, went offline, or left: running scans look at their nodes again. */
+  onNodesChanged: () => void;
   timings?: ClusterTimings;
 };
 
@@ -126,6 +142,13 @@ export class ClusterService {
   #joining: { addresses: string[]; error: string } | null = null;
   #contact = { reachable: false, lastContactAt: null as string | null, error: "" };
   readonly #live = new Map<string, Live>();
+  /** The jobs the slaves have (#163), and which slaves take them now. */
+  readonly #board = new WorkBoard();
+  #online = new Set<string>();
+  #watch: NodeJS.Timeout | null = null;
+  /** On a slave: what runs the master's jobs. */
+  #worker: Worker | null = null;
+  #hereJobs = 0;
   readonly #joinThrottle = new Throttle(20, 60_000);
 
   constructor(private readonly deps: ClusterDeps) {
@@ -178,6 +201,10 @@ export class ClusterService {
   #halt(): void {
     if (this.#timer) clearTimeout(this.#timer);
     this.#timer = null;
+    if (this.#watch) clearInterval(this.#watch);
+    this.#watch = null;
+    this.#worker?.stop();
+    this.#worker = null;
     this.#client?.close();
     this.#client = null;
   }
@@ -222,8 +249,92 @@ export class ClusterService {
         heartbeat: (body, peer) => this.#heartbeat(body, peer),
         renew: (body, peer) => this.#renew(body, peer),
         leave: (_body, peer) => this.#left(peer),
+        work: (body, peer, aborted) => this.#work(body, peer, aborted),
+        answers: (body, peer) => this.#answers(body, peer),
       },
     });
+  }
+
+  /** A slave asks for addresses to read (#163). */
+  #work(body: unknown, peer: Peer, aborted: AbortSignal): Promise<WorkAnswer> {
+    const ask = WorkAsk.safeParse(body);
+    if (!ask.success) throw new ChannelRefusal("invalid", "The call for work is not valid. Run the same version on every node.");
+    return this.#board.ask(peer.nodeId, ask.data.have, aborted);
+  }
+
+  #answers(body: unknown, peer: Peer): { ok: true } {
+    const answers = AnswersBody.safeParse(body);
+    if (!answers.success) throw new ChannelRefusal("invalid", "The answers are not valid. Run the same version on every node.");
+    this.#board.answers(peer.nodeId, answers.data.answers);
+    return { ok: true };
+  }
+
+  /** Look for slaves that stopped answering: three heartbeats missed is offline, and their addresses go to other nodes. */
+  #watchNodes(): void {
+    if (this.#watch) clearInterval(this.#watch);
+    this.#watch = setInterval(() => this.#noteOnline(), Math.max(50, this.#timings.offlineMs / 8));
+    this.#watch.unref();
+  }
+
+  /** Compare which slaves take work now with what it was. */
+  #noteOnline(): void {
+    const now = Date.now();
+    const online = new Set(this.#slaves().filter((node) => this.#nodeState(node, now) === "online").map((node) => node.id));
+    const lost = [...this.#online].filter((id) => !online.has(id));
+    const changed = lost.length > 0 || online.size !== this.#online.size;
+    this.#online = online;
+    for (const id of lost) {
+      this.#board.lose(id);
+      const node = this.store.node(id);
+      if (node) logger.warn("A node is offline", { node: node.name });
+    }
+    if (changed) this.deps.onNodesChanged();
+  }
+
+  #slaves(): NodeRow[] {
+    return this.store.nodes().filter((node) => node.role === "slave");
+  }
+
+  /** The nodes a network's list names: the active master for "master", every node for "all". */
+  #chosen(network: Pick<NetworkRow, "poll_nodes">, nodes: NodeRow[]): NodeRow[] {
+    const names = new Set(JSON.parse(network.poll_nodes) as string[]);
+    return nodes.filter((node) => names.has("all") || names.has(node.id) || (names.has("master") && node.id === this.#identity?.nodeId));
+  }
+
+  /** The nodes that poll a network (#163), for its scan. A standalone NerdPoll does it all itself. */
+  pollers(network: Pick<NetworkRow, "poll_nodes">): Pollers {
+    if (this.role !== "master") return { online: [this.deps.here], chosen: [], clustered: false };
+    const chosen = this.#chosen(network, this.store.nodes());
+    const now = Date.now();
+    return {
+      online: chosen.filter((node) => this.#nodeState(node, now) === "online" && (node.id === this.#identity!.nodeId || this.#online.has(node.id))).map((node) => this.#workNode(node)),
+      chosen: chosen.map((node) => node.name),
+      clustered: true,
+    };
+  }
+
+  #workNode({ id, name }: NodeRow): WorkNode {
+    if (id === this.#identity!.nodeId) {
+      return {
+        id,
+        name,
+        available: () => true,
+        run: async (job, stop) => {
+          this.#hereJobs += 1;
+          try {
+            return await this.deps.here.run(job, stop);
+          } finally {
+            this.#hereJobs -= 1;
+          }
+        },
+      };
+    }
+    return { id, name, available: () => this.#online.has(id), run: (job, stop) => this.#board.give({ id, name }, job, stop) };
+  }
+
+  /** A running scan stopped: take back the jobs it gave to slaves. */
+  scanStopped(): void {
+    this.#board.sweep();
   }
 
   async #listen(): Promise<void> {
@@ -233,6 +344,7 @@ export class ClusterService {
       await server.listen(this.#identity!, this.deps.config.clusterPort, this.deps.config.clusterHost);
       this.#server = server;
       this.#serverError = "";
+      this.#watchNodes();
       logger.info("The cluster port is open", { port: server.port, host: this.deps.config.clusterHost ?? "every address" });
     } catch (error) {
       this.#serverError = portProblem(error, this.deps.config.clusterPort);
@@ -263,8 +375,10 @@ export class ClusterService {
         if (restored) {
           this.store.recover(node);
           this.store.rename(input.clusterName);
+          this.deps.networks.keepNodes(this.store.nodes().map(({ id }) => id));
         } else {
           this.store.create(input.clusterName, node);
+          this.deps.networks.resetNodes();
         }
       });
       const cluster = this.store.cluster()!;
@@ -290,6 +404,7 @@ export class ClusterService {
         this.#save(identity);
         this.#server = server;
         this.#serverError = "";
+        this.#watchNodes();
       } catch (error) {
         // A restored cluster keeps its slaves for another try; a new one leaves nothing behind.
         if (restored) this.store.removeNode(node.id);
@@ -325,6 +440,7 @@ export class ClusterService {
     });
     const now = Date.now();
     this.#live.set(id, { at: now, persistedAt: now, version: ask.version, ip, skewSeconds: 0 });
+    this.#noteOnline();
     logger.info("A node joined the cluster", { node: name, role, ip });
     const cluster = this.store.cluster()!;
     return {
@@ -363,6 +479,7 @@ export class ClusterService {
       live.persistedAt = now;
     }
     this.#live.set(node.id, live);
+    this.#noteOnline();
     const cluster = this.store.cluster()!;
     return { clusterName: cluster.name, name: node.name, masters: this.#masters(), epoch: cluster.epoch };
   }
@@ -371,11 +488,20 @@ export class ClusterService {
   #left(peer: Peer): { ok: true } {
     const node = this.store.node(peer.nodeId);
     if (node && node.role === "slave") {
-      this.store.removeNode(node.id);
-      this.#live.delete(node.id);
+      this.#drop(node.id);
       this.deps.audit.record(null, "cluster.node_left", node.name, `${node.role}, from ${peer.ip}`);
     }
     return { ok: true };
+  }
+
+  /** A node is out of the cluster: it polls nothing any more, and what it was reading goes to others. */
+  #drop(id: string): void {
+    this.store.transaction(() => {
+      this.store.removeNode(id);
+      this.deps.networks.keepNodes(this.store.nodes().map((node) => node.id));
+    });
+    this.#live.delete(id);
+    this.#noteOnline();
   }
 
   /** A new certificate for a node over the key it already has, when its own nears its end. */
@@ -404,6 +530,7 @@ export class ClusterService {
     const node = this.store.node(id) ?? httpFail("not_found", "Node not found.");
     if (this.store.nameTaken(name, id)) httpFail("conflict", `Another node is called ${name}.`);
     this.store.renameNode(id, name);
+    this.deps.devices.renamePolledNode(node.name, name);
     if (id === this.#identity!.nodeId) this.#save({ ...this.#identity!, name, masters: this.#masters() });
     return node;
   }
@@ -412,8 +539,7 @@ export class ClusterService {
     this.#requireMaster();
     const node = this.store.node(id) ?? httpFail("not_found", "Node not found.");
     if (id === this.#identity!.nodeId) httpFail("conflict", "This is the master itself. To end the cluster, remove the other nodes, then use Leave the cluster.");
-    this.store.removeNode(id);
-    this.#live.delete(id);
+    this.#drop(id);
     this.#server?.drop(id);
     return node;
   }
@@ -525,6 +651,16 @@ export class ClusterService {
 
   #follow(): void {
     this.#client ??= new ChannelClient(this.#identity!);
+    const client = this.#client;
+    this.#worker ??= new Worker(
+      this.deps.here,
+      (call, body, timeoutMs, signal) => {
+        const address = parseAddress(this.#identity?.masters[0]?.address ?? "");
+        if (!address) return Promise.reject(new ChannelCallError("unreachable", "This node knows no address of the master."));
+        return client.call(address, call, body, { timeoutMs, ...(signal ? { signal } : {}) });
+      },
+      this.#timings.heartbeatMs,
+    );
     void this.#beat();
   }
 
@@ -551,6 +687,8 @@ export class ClusterService {
       this.#contact = { ...this.#contact, reachable: false, error: problem };
       if (error instanceof ChannelCallError && error.code === "removed") {
         this.#save({ ...this.#identity!, removed: true });
+        this.#worker?.stop();
+        this.#worker = null;
         logger.error("The master removed this node from the cluster. It takes no more work.");
         return;
       }
@@ -617,7 +755,12 @@ export class ClusterService {
 
   nodes(now = Date.now()): PublicNode[] {
     if (this.role !== "master") return [];
-    return this.store.nodes().map((node) => {
+    const all = this.store.nodes();
+    const polled = this.deps.networks
+      .list()
+      .filter((network) => network.kind === "devices")
+      .map((network) => ({ id: network.id, name: network.name, nodes: this.#chosen(network, all).map((node) => node.id) }));
+    return all.map((node) => {
       const self = node.id === this.#identity!.nodeId;
       const live = this.#live.get(node.id);
       const skew = live && Math.abs(live.skewSeconds) > SKEW_WARN_SECONDS ? live.skewSeconds : null;
@@ -633,6 +776,8 @@ export class ClusterService {
         lastSeenAt: self ? new Date(now).toISOString() : live ? new Date(live.at).toISOString() : node.last_seen_at,
         joinedAt: node.joined_at,
         clockSkewSeconds: skew,
+        jobs: self ? this.#hereJobs : this.#board.load(node.id),
+        networks: polled.filter(({ nodes }) => nodes.includes(node.id)).map(({ id, name, nodes }) => ({ id, name, only: nodes.length === 1 })),
       };
     });
   }
@@ -651,6 +796,7 @@ export class ClusterService {
       listener: own ? { address: own.address, port: this.#server?.port ?? config.clusterPort, open: this.#server !== null, error: this.#serverError, localOnly: address !== null && onlyLocal(address) } : null,
       master: identity?.role === "slave" ? { name: master?.name ?? "", address: master?.address ?? "", ...this.#contact, removed: identity.removed } : null,
       joining: this.#joining,
+      jobs: this.#worker?.jobs ?? 0,
       nodes: this.nodes(),
       joinTokens: identity?.role === "master" ? this.store.joinTokens().map((row) => ({ id: row.id, role: row.role, createdBy: row.created_by, expiresAt: row.expires_at })) : [],
       restored: kept ? { name: kept.name, slaves: this.store.nodes().filter((node) => node.role === "slave").length } : null,

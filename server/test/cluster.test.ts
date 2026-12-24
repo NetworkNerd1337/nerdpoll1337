@@ -4,6 +4,7 @@
 import { X509Certificate } from "node:crypto";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer as createHttps } from "node:https";
+import { connect as tcpConnect } from "node:net";
 import { join } from "node:path";
 import { connect } from "node:tls";
 import request from "supertest";
@@ -14,83 +15,12 @@ import { daysLeft, fingerprint, newAuthority, newKeyPair, readNodeCertificate, r
 import { ChannelCallError, ChannelClient } from "../src/cluster/channel.js";
 import { loadIdentity, NEW_NODE_FILE, NODE_FILE, removeIdentity, rotateIdentity } from "../src/cluster/identity.js";
 import { readJoinToken, writeJoinToken } from "../src/cluster/joinToken.js";
-import type { ClusterStatus, ClusterTimings } from "../src/cluster/service.js";
 import { SecretBox } from "../src/security/secretBox.js";
-import { SESSION_COOKIE } from "../src/security/sessions.js";
 import { makeCertificate } from "./certs.js";
-import { adminAgent, adminCode, makeTestApp, type TestApp } from "./helpers.js";
+import { closeNodes, joinToken, labNetwork, master, node, restart, slave, status, until } from "./clusterNodes.js";
+import { adminCode } from "./helpers.js";
 
-const FAST: ClusterTimings = { heartbeatMs: 40, offlineMs: 300, callMs: 3_000, retryMs: 60 };
-
-const open: TestApp[] = [];
-afterEach(async () => {
-  for (const each of open.splice(0).reverse()) await each.close();
-});
-
-type Agent = Awaited<ReturnType<typeof adminAgent>>;
-type Node = { app: TestApp; admin: Agent };
-
-/** An administrator signed in with a session made here, not at the sign-in page: these suites start many nodes. */
-function signedIn(app: TestApp): Agent {
-  app.ctx.db.run("UPDATE users SET must_change_password = 0, mfa_enabled = 1 WHERE username = 'admin'");
-  const { token } = app.ctx.sessions.create(app.ctx.users.byUsername("admin")!.id, "session", "127.0.0.1", "test");
-  return request.agent(app.app).set("Cookie", `${SESSION_COOKIE}=${token}`) as unknown as Agent;
-}
-
-/** Stop as NerdPoll stops, then start again on the same data. */
-async function restart(each: Node): Promise<void> {
-  await each.app.restart();
-  each.admin = signedIn(each.app);
-  await each.app.ctx.cluster.start();
-}
-
-async function node(options: { version?: string; env?: NodeJS.ProcessEnv; signIn?: boolean } = {}): Promise<Node> {
-  const app = await makeTestApp({ clusterTimings: FAST, ...options });
-  // Port 0: the system picks a free one.
-  app.ctx.config.clusterPort = 0;
-  app.ctx.config.clusterHost = "127.0.0.1";
-  open.push(app);
-  return { app, admin: options.signIn ? await adminAgent(app) : signedIn(app) };
-}
-
-async function until<T>(what: string, check: () => T | Promise<T>, ms = 5_000): Promise<NonNullable<T>> {
-  const end = Date.now() + ms;
-  for (;;) {
-    const value = await check();
-    if (value) return value as NonNullable<T>;
-    if (Date.now() > end) throw new Error(`Timed out: ${what}`);
-    await new Promise((resolve) => setTimeout(resolve, 15));
-  }
-}
-
-const status = async (each: Node): Promise<ClusterStatus> => (await each.admin.get("/api/cluster")).body as ClusterStatus;
-
-/** A master on a port of its own, with its real address known to the cluster. */
-async function master(options: Parameters<typeof node>[0] = {}): Promise<Node> {
-  const made = await node(options);
-  const res = await made.admin.post("/api/cluster/master").send({ clusterName: "Example cluster", nodeName: "poller1", address: "127.0.0.1:1" });
-  expect(res.status, JSON.stringify(res.body)).toBe(201);
-  const saved = await made.admin.put("/api/cluster").send({ clusterName: "Example cluster", address: `127.0.0.1:${res.body.listener.port}` });
-  expect(saved.status).toBe(200);
-  return made;
-}
-
-async function labNetwork(each: Node): Promise<number> {
-  const credential = await each.admin.post("/api/credentials").send({ kind: "snmp_v2c", name: "Lab", secrets: { secret: "placeholder-community" } });
-  const made = await each.admin.post("/api/networks").send({ name: "Lab", targets: "192.0.2.0/30", snmpCredentialIds: [credential.body.credential.id] });
-  expect(made.status, JSON.stringify(made.body)).toBe(201);
-  return made.body.network.id as number;
-}
-
-/** Each code works once, so tokens after the first are made at the service. */
-const joinToken = (each: Node) => each.app.ctx.cluster.createJoinToken("slave", "admin").token;
-
-async function slave(of: Node, name = "poller2", options: Parameters<typeof node>[0] = {}): Promise<Node> {
-  const made = await node(options);
-  const res = await made.admin.post("/api/cluster/join").send({ token: joinToken(of), nodeName: name });
-  expect(res.status, JSON.stringify(res.body)).toBe(200);
-  return made;
-}
+afterEach(closeNodes);
 
 describe("addresses", () => {
   it("reads names, IPv4, and IPv6, with the default port when none is given", () => {
@@ -269,14 +199,26 @@ describe("a master and its slaves", () => {
     const second = await slave(first);
     const port = (await status(first)).listener!.port;
     await first.app.ctx.cluster.stop();
-    const lost = await until("the master is unreachable", async () => {
+    // The first try after the stop can still find its connection closed under it.
+    await until("the master is unreachable, and why", async () => {
       const now = (await status(second)).master!;
-      return now.reachable ? null : now;
+      return !now.reachable && now.error === `127.0.0.1:${port} did not answer: nothing listens there.`;
     });
-    expect(lost.error).toBe(`127.0.0.1:${port} did not answer: nothing listens there.`);
     first.app.ctx.config.clusterPort = port;
     await restart(first);
     await until("the master answers again", async () => (await status(second)).master!.reachable);
+  });
+
+  it("a master stops at once, with a connection still in its handshake", async () => {
+    const first = await master();
+    const socket = tcpConnect((await status(first)).listener!.port, "127.0.0.1");
+    const closed = new Promise((resolve) => socket.on("close", resolve).on("error", () => undefined));
+    await new Promise((resolve) => socket.once("connect", resolve));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const from = Date.now();
+    await first.app.ctx.cluster.stop();
+    await closed;
+    expect(Date.now() - from).toBeLessThan(2_000);
   });
 
   it("a removed node is shut out at once, takes no more work, and can leave", async () => {

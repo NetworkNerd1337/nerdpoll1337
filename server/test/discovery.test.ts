@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { buildNetworkJson, canonicalInterface, shortName } from "../src/consumers/networkJson.js";
 import { collectDevice, collectSystem, cdpCapabilities, lldpCapabilities } from "../src/discovery/collect.js";
 import { parseCdpDetail, parseLldpDetail } from "../src/discovery/neighborText.js";
-import { mergeNeighbors, SSH_COMMANDS } from "../src/discovery/service.js";
+import { mergeNeighbors, SSH_COMMANDS } from "../src/discovery/poller.js";
 import type { SshRunner } from "../src/discovery/ssh.js";
 import { HostKeyMismatchError } from "../src/discovery/ssh.js";
 import { identify } from "../src/mibs/vendors.js";

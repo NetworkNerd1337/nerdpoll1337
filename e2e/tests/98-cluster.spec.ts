@@ -1,11 +1,12 @@
 // Distributed nodes (#162). These rows run NerdPolls of their own
 // (ownServer.ts), each a real process with its own data folder: a master, and
 // slaves that join it over TLS on loopback.
+import { createRequire } from "node:module";
 import type { BrowserContext, Page } from "@playwright/test";
-import { answerYes, expect, test } from "./lab.js";
+import { answerYes, COMMUNITY, confirmDialog, expect, test } from "./lab.js";
 import type { Watch } from "./lab.js";
 import { OwnServer, ownApi } from "./ownServer.js";
-import { CLUSTER_PORT, NODE_PORT } from "./ports.js";
+import { AGENT_PORT, CLUSTER_PORT, NODE_PORT } from "./ports.js";
 
 test.describe.configure({ mode: "serial" });
 test.setTimeout(150_000);
@@ -19,6 +20,31 @@ let onMaster: Window;
 let onSlave: Window;
 let token = "";
 
+/** A device on loopback for the nodes to poll: net-snmp's agent, from the server's packages, with the system group. */
+function loopbackDevice(): { close(): void } {
+  const lib = createRequire(new URL("../../server/package.json", import.meta.url))("net-snmp") as any;
+  const agent = lib.createAgent({ port: AGENT_PORT, address: "127.0.0.1", disableAuthorization: false }, () => undefined);
+  agent.getAuthorizer().addCommunity(COMMUNITY);
+  const mib = agent.getMib();
+  for (const [name, oid, type, value] of [
+    ["sysDescr", "1.3.6.1.2.1.1.1", lib.ObjectType.OctetString, "Linux loopback 6.1.0 #1 SMP"],
+    ["sysObjectID", "1.3.6.1.2.1.1.2", lib.ObjectType.OID, "1.3.6.1.4.1.8072.3.2.10"],
+    ["sysUpTime", "1.3.6.1.2.1.1.3", lib.ObjectType.TimeTicks, 4200],
+    ["sysName", "1.3.6.1.2.1.1.5", lib.ObjectType.OctetString, "loopback.example.com"],
+  ]) {
+    mib.registerProvider({ name, type: lib.MibProviderType.Scalar, oid, scalarType: type, maxAccess: lib.MaxAccess["read-only"] });
+    mib.setScalarValue(name, value);
+  }
+  return agent;
+}
+let device: { close(): void } | undefined;
+
+/** Networks, with the row of the network the cluster polls. */
+async function branchRow(page: Page) {
+  await page.goto("/networks");
+  return page.locator("tbody tr", { hasText: "Branch" });
+}
+
 /** A node's tile on the master's Cluster page. */
 const tile = (name: string) => onMaster.page.locator(".cluster-node", { has: onMaster.page.locator("strong", { hasText: new RegExp(`^${name}$`) }) });
 
@@ -31,6 +57,7 @@ async function addNode(): Promise<string> {
 }
 
 test.beforeAll(async ({ playwright, browser }) => {
+  device = loopbackDevice();
   await Promise.all([master.start(), slave.start()]);
   await Promise.all([master.firstRun(playwright), slave.firstRun(playwright)]);
   onMaster = await master.signIn(browser, await master.nextCode());
@@ -38,6 +65,7 @@ test.beforeAll(async ({ playwright, browser }) => {
 });
 
 test.afterAll(async () => {
+  device?.close();
   await onMaster?.context.close();
   await onSlave?.context.close();
   await Promise.all([master.remove(), slave.remove(), headless?.remove()]);
@@ -124,6 +152,56 @@ test("L5 a rename reaches the slave; a slave that stops shows Offline on the mas
   await expect(tile("branch-poller")).toContainText("Online", { timeout: 20_000 });
 });
 
+test("L8 a network's form chooses the nodes that poll it; the slave reads the device, and the master stores it and says who did", async () => {
+  const { page } = onMaster;
+  const call = ownApi(page.request, master.base);
+  const credential = await call("POST", "/credentials", { kind: "snmp_v2c", name: "Loopback", secrets: { secret: COMMUNITY } });
+  expect(credential.status, JSON.stringify(credential.body)).toBe(201);
+  expect((await call("POST", "/networks", { name: "Branch", targets: "127.0.0.1", snmpPort: AGENT_PORT, snmpCredentialIds: [credential.body.credential.id] })).status).toBe(201);
+  const row = await branchRow(page);
+  await expect(row).toContainText("Polled by poller1");
+  await row.getByRole("button", { name: "Edit" }).click();
+  const nodes = page.locator("fieldset", { has: page.locator("legend", { hasText: "Polled by" }) });
+  await expect(nodes.getByLabel(/poller1/)).toBeChecked();
+  await nodes.getByLabel(/poller1/).uncheck();
+  await expect(nodes.locator(".banner-error")).toContainText("Choose at least one node.");
+  await nodes.getByLabel("Every node, and each one that joins later").check();
+  await expect(nodes.getByLabel(/branch-poller/)).toBeDisabled();
+  await nodes.getByLabel("Every node, and each one that joins later").uncheck();
+  await nodes.getByLabel(/branch-poller/).check();
+  await nodes.getByLabel(/poller1/).uncheck();
+  await page.locator(".modal").getByRole("button", { name: "Save" }).click();
+  await expect(page.locator(".banner-ok")).toHaveText("Saved Branch.");
+  await expect(row).toContainText("Polled by branch-poller");
+  await row.getByRole("button", { name: "Scan now" }).click();
+  await expect(page.locator("body")).toContainText("loopback.example.com", { timeout: 30_000 });
+  await expect(page.locator("body")).toContainText("by branch-poller");
+  const { items } = (await call("GET", "/devices")).body;
+  expect(items).toMatchObject([{ sysName: "loopback.example.com", polledNode: "branch-poller" }]);
+  await page.goto(`/devices/${items[0].id}`);
+  await expect(page.locator("dd", { hasText: "SNMP, by branch-poller" })).toBeVisible();
+  await page.goto("/cluster");
+  await expect(tile("branch-poller")).toContainText("Branch");
+  await expect(tile("branch-poller")).toContainText("Idle");
+  await expect(tile("poller1")).toContainText("No network");
+  expect(onMaster.watched.problems).toEqual([]);
+});
+
+test("L9 a scan waits for its only node, and completes when it is back; Remove says which network nobody would poll", async () => {
+  const { page } = onMaster;
+  await slave.stop();
+  await expect(tile("branch-poller")).toContainText("Offline", { timeout: 30_000 });
+  const row = await branchRow(page);
+  await row.getByRole("button", { name: "Scan now" }).click();
+  await expect(page.locator("body")).toContainText("Waiting for branch-poller to come online.", { timeout: 20_000 });
+  await slave.start();
+  await expect(page.locator("h1 ~ *, .pill", { hasText: /^completed$/i }).first()).toBeVisible({ timeout: 45_000 });
+  await page.goto("/cluster");
+  await tile("branch-poller").getByRole("button", { name: "Remove" }).click();
+  await expect(confirmDialog(page)).toContainText("Only branch-poller polls Branch: that network is not scanned until you choose another node on its form.");
+  await confirmDialog(page).getByRole("button", { name: "Cancel" }).click();
+});
+
 test("L6 a slave says when the master does not answer; Remove shuts a node out, and Leave the cluster gives it back its own pages", async () => {
   await master.stop();
   await expect(onSlave.page.locator(".cluster-facts")).toContainText("Not connected", { timeout: 30_000 });
@@ -142,6 +220,22 @@ test("L6 a slave says when the master does not answer; Remove shuts a node out, 
   await expect(onSlave.page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Networks" })).toBeVisible();
 });
 
+test("L10 a network whose only node was removed says so, and the master reads it once it is chosen", async () => {
+  const { page } = onMaster;
+  const row = await branchRow(page);
+  await expect(row).toContainText("No node polls it");
+  await row.getByRole("button", { name: "Edit" }).click();
+  const nodes = page.locator("fieldset", { has: page.locator("legend", { hasText: "Polled by" }) });
+  await expect(nodes.locator(".banner-error")).toContainText("Choose at least one node.");
+  await nodes.getByLabel(/poller1/).check();
+  await page.locator(".modal").getByRole("button", { name: "Save" }).click();
+  await expect(row).toContainText("Polled by poller1");
+  await row.getByRole("button", { name: "Scan now" }).click();
+  await expect(page.locator("body")).toContainText("loopback.example.com, Linux", { timeout: 30_000 });
+  await expect(page.locator("body")).toContainText("by poller1");
+  await page.goto("/cluster");
+});
+
 test("L7 a NerdPoll started with NERDPOLL_JOIN joins by itself, with nobody signed in; the cluster ends when the master is the last node", async () => {
   const made = await addNode();
   await onMaster.page.getByRole("button", { name: "Done" }).click();
@@ -158,5 +252,9 @@ test("L7 a NerdPoll started with NERDPOLL_JOIN joins by itself, with nobody sign
   await answerYes(onMaster.page);
   await expect(onMaster.page.getByRole("heading", { name: "This NerdPoll works on its own" })).toBeVisible();
   await onMaster.page.goto("/audit");
-  for (const action of ["cluster.create", "cluster.token_create", "cluster.token_failed", "cluster.node_joined", "cluster.node_rename", "cluster.node_remove", "cluster.leave"]) await expect(onMaster.page.locator("td .pill", { hasText: new RegExp(`^${action}$`) }).first()).toBeVisible();
+  // The log pages, so each entry is searched for.
+  for (const action of ["cluster.create", "cluster.token_create", "cluster.token_failed", "cluster.node_joined", "cluster.node_rename", "cluster.node_remove", "cluster.leave"]) {
+    await onMaster.page.getByLabel("Search the audit log").fill(action);
+    await expect(onMaster.page.locator("td .pill").first()).toHaveText(action);
+  }
 });

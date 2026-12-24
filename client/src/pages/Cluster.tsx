@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, Pager, useBusy, When } from "../components/ui";
 import { del, errorText, get, patch, post, put } from "../lib/api";
-import { dockerSlave, NODE_STATE, onlineText, skewText } from "../lib/cluster";
+import { NODE_STATE, dockerSlave, jobsText, onlineText, removeQuestion, skewText } from "../lib/cluster";
 import { usePaged } from "../lib/paging";
 import { useSession } from "../lib/session";
 import type { ClusterNode, ClusterStatus } from "../lib/types";
@@ -243,6 +243,10 @@ function Slave({ status, isAdmin, onDone, onFailed }: { status: ClusterStatus; i
             <When at={master.lastContactAt} />
           </dd>
         </div>
+        <div>
+          <dt>Now</dt>
+          <dd>{jobsText(status.jobs)}</dd>
+        </div>
       </dl>
       {!master.reachable && !master.removed && master.error ? <Banner>{`${master.error} This node keeps trying.`}</Banner> : null}
       {isAdmin ? (
@@ -291,7 +295,7 @@ function Master({ status, isAdmin, onDone, onFailed }: { status: ClusterStatus; 
             {node.self ? null : (
               <ConfirmButton
                 label="Remove"
-                question={`Remove ${node.name} from the cluster? It is shut out at once and takes no more work. To bring it back, it must join again with a new token.`}
+                question={removeQuestion(node)}
                 onConfirm={() => act(() => del<ClusterStatus>(`/cluster/nodes/${node.id}`), `Removed ${node.name}.`)}
               />
             )}
@@ -429,6 +433,20 @@ function NodeTile({ node, actions }: { node: ClusterNode; actions: ReactNode }) 
             </dd>
           </div>
         )}
+        <div>
+          <dt>Polls</dt>
+          <dd title={node.networks.map((network) => network.name).join(", ")}>
+            {node.networks.length === 0
+              ? "No network"
+              : node.networks.length > 2
+                ? `${node.networks.length} networks`
+                : node.networks.map((network) => network.name).join(", ")}
+          </dd>
+        </div>
+        <div>
+          <dt>Now</dt>
+          <dd>{jobsText(node.jobs)}</dd>
+        </div>
       </dl>
       {node.clockSkewSeconds !== null ? <p className="cluster-node-note">{skewText(node.clockSkewSeconds)}. Set the time on that machine, for example with NTP.</p> : null}
       {node.state === "version" ? <p className="cluster-node-note">Run the same version on every node. This one gets no work until then.</p> : null}

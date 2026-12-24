@@ -18,6 +18,27 @@ export function onlineText(nodes: ClusterNode[]): string {
   return `${online} of ${nodes.length} node${nodes.length === 1 ? "" : "s"} online`;
 }
 
+/** Which nodes poll a network, in words: "every node", names, or "" when none is left. */
+export function pollersText(pollNodes: string[], nodes: ClusterNode[]): string {
+  if (pollNodes.includes("all")) return "every node";
+  return pollNodes
+    .map((id) => (id === "master" ? (nodes.find((node) => node.self)?.name ?? "the master") : nodes.find((node) => node.id === id)?.name))
+    .filter(Boolean)
+    .join(", ");
+}
+
+/** The question before a node is removed: what it does, and the networks nobody polls then. */
+export function removeQuestion(node: ClusterNode): string {
+  const alone = node.networks.filter((network) => network.only).map((network) => network.name);
+  const first = `Remove ${node.name} from the cluster? It is shut out at once and takes no more work. To bring it back, it must join again with a new token.`;
+  if (alone.length === 0) return first;
+  const names = alone.length > 3 ? `${alone.slice(0, 3).join(", ")}, and ${alone.length - 3} more` : alone.join(", ");
+  return `${first} Only ${node.name} polls ${names}: ${alone.length === 1 ? "that network is" : "those networks are"} not scanned until you choose another node on ${alone.length === 1 ? "its" : "their"} form.`;
+}
+
+/** "Reading 12 addresses", or "Idle". */
+export const jobsText = (jobs: number): string => (jobs === 0 ? "Idle" : `Reading ${jobs.toLocaleString("en-US")} address${jobs === 1 ? "" : "es"}`);
+
 /** How far a node's clock is off, in words. */
 export function skewText(seconds: number): string {
   const off = Math.abs(seconds);

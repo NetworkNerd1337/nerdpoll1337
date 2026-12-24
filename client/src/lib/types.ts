@@ -42,6 +42,10 @@ export type ClusterNode = {
   lastSeenAt: string | null;
   joinedAt: string;
   clockSkewSeconds: number | null;
+  /** How many addresses it is reading now (#163). */
+  jobs: number;
+  /** The networks it polls; `only` when no other node does. */
+  networks: { id: number; name: string; only: boolean }[];
 };
 
 export type ClusterStatus = {
@@ -51,6 +55,8 @@ export type ClusterStatus = {
   listener: { address: string; port: number; open: boolean; error: string; localOnly: boolean } | null;
   master: { name: string; address: string; reachable: boolean; lastContactAt: string | null; error: string; removed: boolean } | null;
   joining: { addresses: string[]; error: string } | null;
+  /** On a slave: how many addresses it is reading for the master now (#163). */
+  jobs: number;
   nodes: ClusterNode[];
   joinTokens: { id: string; role: "master" | "slave"; createdBy: string; expiresAt: string }[];
   restored: { name: string; slaves: number } | null;
@@ -173,6 +179,8 @@ export type NetworkInput = {
   gnmiMode: GnmiMode;
   gnmiPort: number;
   gnmiCredentialIds: number[];
+  /** The nodes of a cluster that poll it (#163): node IDs, "master", or "all". Empty when the only one was removed. */
+  pollNodes: string[];
 };
 
 export type Network = NetworkInput & {
@@ -268,6 +276,8 @@ export type Device = {
   /** For a device read over gNMI: the gNMI credential that answered (#156). */
   gnmiCredentialName: string;
   polledVia: "snmp" | "ssh" | "gnmi" | "aws" | "azure" | "gcp";
+  /** The node of a cluster that last read it (#163), or "". */
+  polledNode: string;
   cloudResourceId: string;
   cloudAccount: string;
   cloudRegion: string;

@@ -10,7 +10,7 @@ import { Database } from "../src/db/database.js";
 import { MIGRATIONS } from "../src/db/migrations.js";
 import type { ChangeEvent } from "../src/devices/changes.js";
 import { HostKeyMismatchError, type SshRunner } from "../src/discovery/ssh.js";
-import { SSH_COMMANDS } from "../src/discovery/service.js";
+import { SSH_COMMANDS } from "../src/discovery/poller.js";
 import { eventsFromChanges, summarizeEvents, type WebhookBatch } from "../src/webhooks/events.js";
 import { RETRY_MINUTES, signature } from "../src/delivery/send.js";
 import { buildPayload } from "../src/webhooks/payload.js";
