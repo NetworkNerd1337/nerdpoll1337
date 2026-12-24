@@ -90,7 +90,7 @@ export class CryptoScanService {
   private deviceTargets(network: NetworkRow, exclusions: AddressSet): CryptoTarget[] {
     return this.deps.db
       .all<{ management_ip: string; sys_name: string; hostname: string }>(
-        "SELECT management_ip, sys_name, hostname FROM devices WHERE network_id = ? AND polled_via IN ('snmp', 'ssh') AND management_ip <> '' ORDER BY management_ip",
+        "SELECT management_ip, sys_name, hostname FROM devices WHERE network_id = ? AND polled_via IN ('snmp', 'ssh', 'gnmi') AND management_ip <> '' ORDER BY management_ip",
         [network.id],
       )
       .filter((device) => !exclusions.has(device.management_ip))

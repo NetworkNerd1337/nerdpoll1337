@@ -40,6 +40,8 @@ export type DeviceRow = {
   status: DeviceStatus;
   snmp_credential_id: number | null;
   ssh_credential_id: number | null;
+  /** The gNMI credential that answered, for a device read over gNMI (#156). */
+  gnmi_credential_id: number | null;
   snmp_version: string;
   ssh_host_key: string;
   first_seen_at: string;
@@ -62,10 +64,10 @@ export type DeviceRow = {
 /** `reachable`: answers TCP on a management port but neither SNMP nor SSH (shown as "no management access"). */
 export type DeviceStatus = "up" | "reachable" | "unreachable";
 
-export type PolledVia = "snmp" | "ssh" | CloudProvider;
+export type PolledVia = "snmp" | "ssh" | "gnmi" | CloudProvider;
 
 /** SQL for devices NerdPoll polls at an address, as opposed to cloud resources. */
-export const POLLED = "polled_via IN ('snmp', 'ssh')";
+export const POLLED = "polled_via IN ('snmp', 'ssh', 'gnmi')";
 
 export type DeclaredLinkRow = {
   id: number;
@@ -185,7 +187,7 @@ export type NeighborRow = {
   id: number;
   device_id: number;
   protocol: "cdp" | "lldp";
-  source: "snmp" | "ssh";
+  source: "snmp" | "ssh" | "gnmi";
   local_interface: string;
   remote_name: string;
   remote_interface: string;
@@ -201,7 +203,7 @@ export type RoutingPeerRow = {
   device_id: number;
   protocol: "bgp" | "ospf";
   /** How the peer was read: from the device, or from a cloud provider's API for a cloud router. */
-  source: "snmp" | "ssh" | CloudProvider;
+  source: "snmp" | "ssh" | "gnmi" | CloudProvider;
   local_interface: string;
   local_address: string;
   remote_address: string;
@@ -266,6 +268,8 @@ export type PublicDevice = {
   tcpAnswer: string;
   snmpVersion: string;
   snmpCredentialName: string;
+  /** For a device read over gNMI: the gNMI credential that answered. Empty otherwise. */
+  gnmiCredentialName: string;
   /** How NerdPoll read the device: SNMP, SSH alone, or a cloud provider's API. */
   polledVia: PolledVia;
   /** For a cloud resource: its ID (an ARN for some), account or subscription, and region. Empty otherwise. */
@@ -317,7 +321,9 @@ export type UpsertContext = {
   site: string;
   snmpCredentialId: number | null;
   snmpVersion: string;
-  polledVia: "snmp" | "ssh";
+  polledVia: "snmp" | "ssh" | "gnmi";
+  /** The gNMI credential that answered (#156); null keeps the one stored. */
+  gnmiCredentialId?: number | null;
   sshCredentialId: number | null;
   sshHostKey: string;
   identity: Identity;
@@ -498,6 +504,8 @@ export class DeviceStore {
           [...values, context.identity.role, context.site, context.sshHostKey, now] as never[],
         ).lastInsertRowid;
       }
+      // Kept when a later scan reads the device another way: the next gNMI attempt tries this credential first.
+      if (context.gnmiCredentialId) this.db.run("UPDATE devices SET gnmi_credential_id = ? WHERE id = ?", [context.gnmiCredentialId, id]);
       this.db.run("DELETE FROM interfaces WHERE device_id = ?", [id]);
       for (const item of snapshot.interfaces) {
         this.db.run(
@@ -947,7 +955,7 @@ export class DeviceStore {
   }
 
   toPublic(
-    row: DeviceRow & { network_name?: string | null; interface_count?: number; neighbor_count?: number; endpoint_count?: number; snmp_credential_name?: string | null },
+    row: DeviceRow & { network_name?: string | null; interface_count?: number; neighbor_count?: number; endpoint_count?: number; snmp_credential_name?: string | null; gnmi_credential_name?: string | null },
   ): PublicDevice {
     return {
       id: row.id,
@@ -974,6 +982,7 @@ export class DeviceStore {
       tcpAnswer: row.tcp_answer ?? "",
       snmpVersion: row.snmp_version,
       snmpCredentialName: row.snmp_credential_name ?? "",
+      gnmiCredentialName: row.gnmi_credential_name ?? "",
       polledVia: row.polled_via ?? "snmp",
       cloudResourceId: row.cloud_resource_id ?? "",
       cloudAccount: row.cloud_account ?? "",
@@ -990,13 +999,14 @@ export class DeviceStore {
   }
 
   private static SELECT = `
-    SELECT d.*, n.name AS network_name, c.name AS snmp_credential_name,
+    SELECT d.*, n.name AS network_name, c.name AS snmp_credential_name, g.name AS gnmi_credential_name,
       (SELECT COUNT(*) FROM interfaces i WHERE i.device_id = d.id) AS interface_count,
       (SELECT COUNT(*) FROM neighbors nb WHERE nb.device_id = d.id) AS neighbor_count,
       (SELECT COUNT(*) FROM endpoints e WHERE e.device_id = d.id) AS endpoint_count
     FROM (SELECT *, ip_sort_key(management_ip) AS ip_sort FROM devices) d
     LEFT JOIN networks n ON n.id = d.network_id
-    LEFT JOIN credentials c ON c.id = d.snmp_credential_id`;
+    LEFT JOIN credentials c ON c.id = d.snmp_credential_id
+    LEFT JOIN credentials g ON g.id = d.gnmi_credential_id AND d.polled_via = 'gnmi'`;
 
   page(query: DeviceQuery): { items: PublicDevice[]; total: number; page: number; pageSize: number; pages: number } {
     const where: string[] = [];
@@ -1338,7 +1348,7 @@ export class DeviceStore {
     // Polled devices' interfaces with an address: ipv4 and ipv6 hold JSON arrays, "[]" when empty.
     const devices = this.db.all<DeviceRow>("SELECT * FROM devices");
     const interfaces = this.db.all<InterfaceRow>(
-      `SELECT i.* FROM interfaces i JOIN devices d ON d.id = i.device_id WHERE d.polled_via IN ('snmp', 'ssh') AND (i.ipv4 NOT IN ('', '[]') OR i.ipv6 NOT IN ('', '[]'))`,
+      `SELECT i.* FROM interfaces i JOIN devices d ON d.id = i.device_id WHERE d.polled_via IN ('snmp', 'ssh', 'gnmi') AND (i.ipv4 NOT IN ('', '[]') OR i.ipv6 NOT IN ('', '[]'))`,
     );
     const declaredLinks = this.db.all<DeclaredLinkRow>("SELECT * FROM declared_links ORDER BY device_id, id");
     const routingPeers = this.db.all<RoutingPeerRow>("SELECT * FROM routing_peers WHERE protocol = 'bgp' ORDER BY device_id, id");

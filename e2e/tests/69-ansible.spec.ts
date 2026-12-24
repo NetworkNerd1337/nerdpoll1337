@@ -57,7 +57,7 @@ test("K27 a viewer token reads the Ansible inventory: every device polled at an 
     devices.push(...listed.items);
     if (devices.length >= listed.total || listed.items.length === 0) break;
   }
-  const polled = devices.filter((device) => (device.polledVia === "snmp" || device.polledVia === "ssh") && device.managementIp !== "");
+  const polled = devices.filter((device) => ["snmp", "ssh", "gnmi"].includes(device.polledVia) && device.managementIp !== "");
   expect(polled.length).toBeGreaterThan(0);
 
   const reader = bearer(tool, token);
@@ -66,7 +66,7 @@ test("K27 a viewer token reads the Ansible inventory: every device polled at an 
   const inventory = all.body as unknown as Inventory;
   const hostvars = inventory._meta.hostvars;
 
-  // One host per device polled over SNMP or SSH with an address, none from a cloud, each at its management address.
+  // One host per device polled over SNMP, SSH, or gNMI (#156) with an address, none from a cloud, each at its management address.
   expect(Object.values(hostvars).map((vars) => vars.ansible_host).sort()).toEqual(polled.map((device) => device.managementIp).sort());
   for (const device of polled) {
     const entry = Object.entries(hostvars).find(([, vars]) => vars.nerdpoll_device_id === device.id);

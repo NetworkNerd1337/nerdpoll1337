@@ -239,14 +239,15 @@ describe("verify-backup", () => {
       db.exec("ALTER TABLE networks DROP COLUMN crypto_allowed; ALTER TABLE networks DROP COLUMN crypto_authorized_by; ALTER TABLE networks DROP COLUMN crypto_authorized_at");
       db.exec("DROP TRIGGER devices_id_high_water; DROP TABLE id_high_water; DROP TABLE aged_out_devices; DROP TABLE netbox_connections");
       db.exec("DROP TABLE feed_deliveries; DROP TABLE feeds");
+      db.exec("ALTER TABLE networks DROP COLUMN gnmi_mode; ALTER TABLE networks DROP COLUMN gnmi_port; ALTER TABLE networks DROP COLUMN gnmi_credential_ids");
       db.exec("ALTER TABLE consumers DROP COLUMN combined_name; ALTER TABLE consumers DROP COLUMN combined_network_ids");
-      db.exec(`DROP TABLE key_material; DROP TABLE server_presence; DELETE FROM schema_migrations WHERE id >= ${LATEST - 25}`);
+      db.exec(`DROP TABLE key_material; DROP TABLE server_presence; DELETE FROM schema_migrations WHERE id >= ${LATEST - 26}`);
     });
-    expect(LATEST).toBe(43);
+    expect(LATEST).toBe(44);
     const before = sha256(older);
     const result = await verify(t, older);
     expect(result.code, result.text()).toBe(0);
-    expect(result.lines[2]).toBe(`Schema: migration ${LATEST - 26}, from an older NerdPoll. The 26 newer migrations NerdPoll applies when it starts on it apply cleanly.`);
+    expect(result.lines[2]).toBe(`Schema: migration ${LATEST - 27}, from an older NerdPoll. The 27 newer migrations NerdPoll applies when it starts on it apply cleanly.`);
     // With no key check, every secret is tried.
     expect(result.lines[3]).toMatch(/^Secrets: \d+ stored secrets decrypt with the current key\.$/);
     expect(sha256(older)).toBe(before);

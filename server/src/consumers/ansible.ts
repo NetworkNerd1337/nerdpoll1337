@@ -73,7 +73,7 @@ export function groupName(prefix: string, value: string): string | null {
 }
 
 /**
- * Every device NerdPoll reads over SNMP or SSH and has a management address
+ * Every device NerdPoll reads over SNMP, SSH, or gNMI and has a management address
  * for. A host is named by the device's name, or its address when it has none;
  * a name two devices share gets the device ID after it (core1.example.com_12)
  * on each, so no host stands for two devices.

@@ -3,6 +3,9 @@ import { inSubnet, ipFamily, isLocalOnly, subnetOf } from "../discovery/ip.js";
 import type { HybridJoin } from "./hybrid.js";
 import type { DeviceRow, InterfaceRow, NetworkData, RoutingPeerRow } from "./store.js";
 
+/** Read from the device itself (SNMP, SSH, or gNMI), not from a cloud provider. */
+const isPolled = (device: Pick<DeviceRow, "polled_via">): boolean => device.polled_via === "snmp" || device.polled_via === "ssh" || device.polled_via === "gnmi";
+
 /**
  * Links between devices, worked out from the neutral model. Consumers draw
  * them; the device page lists them. In order of trust:
@@ -140,7 +143,7 @@ function peerPlatform(peer: RoutingPeerRow, vrf: string): string {
 export function deriveLinks(data: LinkData): DerivedLink[] {
   const deviceIds = new Set(data.devices.map((device) => device.id));
   /** Devices read from a cloud provider's API rather than polled. */
-  const cloudIds = new Set(data.devices.filter((device) => device.polled_via !== "snmp" && device.polled_via !== "ssh").map((device) => device.id));
+  const cloudIds = new Set(data.devices.filter((device) => !isPolled(device)).map((device) => device.id));
   const byIp = new Map<string, number>();
   const byName = new Map<string, number>();
   const byResource = new Map<string, number>();
@@ -210,7 +213,7 @@ export function deriveLinks(data: LinkData): DerivedLink[] {
     if (deviceIds.has(end.deviceId)) return { side: { deviceId: end.deviceId, interface: end.interface }, key: end.deviceId };
     const row = farRows.get(end.deviceId);
     if (!row) return null;
-    const polled = row.polled_via === "snmp" || row.polled_via === "ssh";
+    const polled = isPolled(row);
     const external: ExternalEnd = {
       key: `device:${row.id}`,
       label: (polled ? shortName(row.sys_name) || row.management_ip : row.sys_name || row.cloud_resource_id) || `device ${row.id}`,

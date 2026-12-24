@@ -16,6 +16,7 @@ Administrators set up credentials and networks. Everyone can browse the results.
   - [SNMP](#snmp)
   - [SSH neighbor collection](#ssh-neighbor-collection)
   - [SSH discovery](#ssh-discovery)
+  - [gNMI polling](#gnmi-polling)
   - [Command sets](#command-sets)
   - [Neighbor crawl](#neighbor-crawl)
   - [Schedule](#schedule)
@@ -149,6 +150,35 @@ The first SSH connection to a device, for neighbors or for SSH discovery, record
 
 > **Warning:** SSH discovery sends the credential to every address in the targets that answers on port 22 and not on SNMP. Use it only with targets you trust, prefer SSH keys over passwords, and keep the account read-only. See [Security](security.md#discovery).
 
+### gNMI polling
+
+NerdPoll can read a device over [gNMI](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md), in OpenConfig models, as well as over SNMP. **Use gNMI** chooses when:
+
+| Choice | What a scan does |
+| --- | --- |
+| **Never** (the default) | SNMP and SSH only. Nothing dials the gNMI port. |
+| **For devices that do not answer SNMP** | SNMP first. An address that no SNMP credential answers is tried over gNMI before SSH discovery. |
+| **First, then SNMP for devices that do not answer gNMI** | gNMI first. An address that no gNMI credential answers is tried over SNMP, then SSH, as before. |
+
+**gNMI port** is 9339, the port IANA assigned to gNMI, unless you change it; devices often listen on 6030 (Arista), 57400 (Cisco IOS XR, Nokia), 32767 (Juniper), or 50051. Tick the gNMI credentials to try: they are tried in order, and a device that refuses the connection, does not answer, or times out is not tried with the rest. Each call has three times the network's SNMP timeout, at least 5 and at most 60 seconds. [Test a credential](#test-a-credential) asks a device for its capabilities before you scan.
+
+For each device, NerdPoll sends one `Capabilities` request and then one `Get` per path, encoded as `JSON_IETF`, or `JSON` when a device offers only that:
+
+| Path | What NerdPoll reads from it |
+| --- | --- |
+| `/system/state` | Host name and domain, software version, boot time (the uptime) |
+| `/interfaces` | Each interface's name, description, type, MTU, speed, admin and operational status, MAC, IPv4 and IPv6 addresses, port-channel membership (`aggregate-id`), and switch-port mode and VLANs. A subinterface other than 0 becomes an interface of its own, named as the device names it, else `<interface>.<index>`. |
+| `/lldp` | LLDP neighbors: system name, port, management address, and capabilities |
+| `/network-instances` | VRFs (each `L3VRF` instance and its interfaces), VLANs, BGP neighbors and their state (with the local AS and router ID), and OSPFv2 neighbors |
+| `/components` | Hardware: the chassis' model and serial number, and its modules, cards, power supplies, fans, and transceivers, as in [Hardware](#hardware) |
+
+- A path the device does not answer for is read as empty and logged once per device: `<address>: over gNMI, no answer for /components; read the rest.` A device that answers none of them is logged and not stored.
+- A device that offers neither `JSON_IETF` nor `JSON` (some offer only `PROTO`) is logged and not stored: `gNMI answered with <credential>, but offers neither JSON_IETF nor JSON (PROTO), so NerdPoll cannot read it.`
+- A credential the device refuses is logged by name, `gNMI with <credential> failed: ...`, and the next one is tried. A device that does not answer the gNMI port is quiet in the log unless gNMI comes first, or the device was read over gNMI before.
+- The vendor and platform come from the device's models and its hardware's manufacturer: Arista EOS, Cisco IOS XR, IOS XE, and NX-OS, Junos, Nokia SR Linux, and Nokia SR OS. A device read this way shows **Read by** `gNMI (OpenConfig)` on its page, and a `gNMI` tag in **Devices**. It has no sysObjectID, so it matches a device already known by address, then serial number, then name.
+- Devices read over gNMI join the same network as the rest: their LLDP neighbors make links to devices read over SNMP or SSH, and they go to NerdGram, the topology export, feeds, NetBox, and the Map the same way. [Prometheus targets](integrations.md#prometheus) list only devices read over SNMP, since those are what an SNMP exporter can scrape.
+- NerdPoll never sends `Set` or `Subscribe`: its gRPC client has neither call (see [Security](security.md#discovery)). It reads each path once per scan, when the scan reaches the device.
+
 ### Command sets
 
 Every command is read-only: `show`, `display`, `get`, or a RouterOS `print`. NerdPoll picks the set from the platform name. The parsers were written against these releases, and a later release that changes its output may be read only in part: see [More platforms](#more-platforms).
@@ -205,8 +235,8 @@ NerdPoll checks for due networks every 30 seconds. A due network that is already
 ## How a scan works
 
 1. NerdPoll expands the targets into addresses, removes the exclusions, and logs how many addresses it will probe.
-2. Up to **Hosts at once** addresses are probed in parallel. For each, the SNMP credentials are tried in order. An address where none answers is quiet in the log. A credential that fails for another reason, such as an authentication error, is logged by name. An address where none answers gets a [TCP probe](#reachability); with [SSH discovery](#ssh-discovery) on, an address whose port 22 answers it is then tried over SSH.
-3. With the first credential that answers, NerdPoll reads the system group, the interface, address, and ENTITY tables, the LLDP and CDP neighbor tables, and the OSPF and BGP neighbor tables (and the ARP table when the crawl is on). A table the agent does not answer for, while it still answers the rest, is read as empty. When no SNMP credential answers and [SSH discovery](#ssh-discovery) is on, NerdPoll tries SSH instead.
+2. Up to **Hosts at once** addresses are probed in parallel. For each, the SNMP credentials are tried in order (after the gNMI credentials, when [gNMI](#gnmi-polling) comes first). An address where none answers is quiet in the log. A credential that fails for another reason, such as an authentication error, is logged by name. An address where none answers gets a [TCP probe](#reachability); with [SSH discovery](#ssh-discovery) on, an address whose port 22 answers it is then tried over SSH.
+3. With the first credential that answers, NerdPoll reads the system group, the interface, address, and ENTITY tables, the LLDP and CDP neighbor tables, and the OSPF and BGP neighbor tables (and the ARP table when the crawl is on). A table the agent does not answer for, while it still answers the rest, is read as empty. When no SNMP credential answers, NerdPoll tries [gNMI](#gnmi-polling) if the network uses it, then SSH if [SSH discovery](#ssh-discovery) is on.
    A device that answers, then stops answering partway through its tables (a busy agent, a lost reply), is not stored as if those rows were gone. NerdPoll first asks once more from the last row it read, since one lost reply is common. If the device still does not answer, the poll is incomplete: a device NerdPoll already knows keeps everything stored before, is not marked unreachable, and records no change, and the log names the table it stopped on (`stopped answering while NerdPoll read ifDescr`). A device seen for the first time is stored from what was read, and the next scan reads it in full.
 4. If the network asks for it, SSH adds CDP and LLDP neighbors.
 5. NerdPoll matches the answer to a device it already knows: by address, else by serial number and sysObjectID, else by sysName and sysObjectID (unless the name is a factory default such as `switch` or `router`). A device read over SSH alone has no sysObjectID, so it matches by address, then serial number, then name. A device that answers on two addresses in one scan is stored once, and the log says `same device as`.
@@ -363,7 +393,7 @@ For each device that answers SNMP:
 | Model and serial number | ENTITY-MIB: the chassis' `entPhysicalModelName` and `entPhysicalSerialNum` |
 | Hardware | ENTITY-MIB `entPhysicalTable`: see [Hardware](#hardware) |
 
-Every read is a GET or a walk. NerdPoll never sets an SNMP value, and over SSH it runs only the read-only commands in [Command sets](#command-sets).
+Every read is a GET or a walk. NerdPoll never sets an SNMP value, and over SSH it runs only the read-only commands in [Command sets](#command-sets). For a device read over gNMI, see [gNMI polling](#gnmi-polling).
 
 ### Hardware
 

@@ -55,7 +55,7 @@ export type HybridInput = {
 
 export type HybridResult = { joins: HybridJoin[]; notes: HybridNote[] };
 
-export const isPolled = (device: Pick<DeviceRow, "polled_via">): boolean => device.polled_via === "snmp" || device.polled_via === "ssh";
+export const isPolled = (device: Pick<DeviceRow, "polled_via">): boolean => device.polled_via === "snmp" || device.polled_via === "ssh" || device.polled_via === "gnmi";
 
 /** How a device is named in a log line or on the far end of a link. */
 export function hybridName(device: DeviceRow): string {

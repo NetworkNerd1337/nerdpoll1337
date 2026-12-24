@@ -1336,4 +1336,115 @@ DROP TABLE credentials;
 ALTER TABLE new_credentials RENAME TO credentials;
 `,
   },
+  {
+    id: 44,
+    name: "gNMI polling",
+    rebuild: true,
+    sql: `
+-- gNMI polling (#156): a device can be read over gNMI, so devices, neighbors, and routing_peers are rebuilt with
+-- 'gnmi' in their CHECKs, keeping every row and id. A device read over gNMI keeps its management address unique,
+-- as one read over SNMP or SSH does, and remembers the gNMI credential that answered. Each network gets a gNMI
+-- mode (off, fallback when SNMP does not answer, or prefer gNMI over SNMP), a port, and its gNMI credentials.
+CREATE TABLE new_devices (
+  id INTEGER PRIMARY KEY,
+  network_id INTEGER REFERENCES networks (id) ON DELETE SET NULL,
+  management_ip TEXT NOT NULL DEFAULT '',
+  hostname TEXT NOT NULL DEFAULT '',
+  sys_name TEXT NOT NULL DEFAULT '',
+  sys_descr TEXT NOT NULL DEFAULT '',
+  sys_object_id TEXT NOT NULL DEFAULT '',
+  sys_object_name TEXT NOT NULL DEFAULT '',
+  sys_location TEXT NOT NULL DEFAULT '',
+  sys_contact TEXT NOT NULL DEFAULT '',
+  uptime_seconds INTEGER,
+  vendor TEXT NOT NULL DEFAULT '',
+  platform TEXT NOT NULL DEFAULT '',
+  os_version TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  serial TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL DEFAULT '',
+  site TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'up' CHECK (status IN ('up', 'reachable', 'unreachable')),
+  snmp_credential_id INTEGER REFERENCES credentials (id) ON DELETE SET NULL,
+  ssh_credential_id INTEGER REFERENCES credentials (id) ON DELETE SET NULL,
+  snmp_version TEXT NOT NULL DEFAULT '',
+  ssh_host_key TEXT NOT NULL DEFAULT '',
+  first_seen_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL,
+  last_polled_at TEXT NOT NULL,
+  last_scan_run_id INTEGER,
+  polled_via TEXT NOT NULL DEFAULT 'snmp' CHECK (polled_via IN ('snmp', 'ssh', 'gnmi', 'aws', 'azure', 'gcp')),
+  cloud_resource_id TEXT NOT NULL DEFAULT '',
+  cloud_account TEXT NOT NULL DEFAULT '',
+  cloud_region TEXT NOT NULL DEFAULT '',
+  cloud_details TEXT NOT NULL DEFAULT '{}',
+  tcp_answer TEXT NOT NULL DEFAULT '',
+  stale_since TEXT,
+  gnmi_credential_id INTEGER REFERENCES credentials (id) ON DELETE SET NULL
+);
+INSERT INTO new_devices (id, network_id, management_ip, hostname, sys_name, sys_descr, sys_object_id, sys_object_name, sys_location, sys_contact, uptime_seconds, vendor, platform, os_version, model, serial, role, site, status, snmp_credential_id, ssh_credential_id, snmp_version, ssh_host_key, first_seen_at, last_seen_at, last_polled_at, last_scan_run_id, polled_via, cloud_resource_id, cloud_account, cloud_region, cloud_details, tcp_answer, stale_since)
+SELECT id, network_id, management_ip, hostname, sys_name, sys_descr, sys_object_id, sys_object_name, sys_location, sys_contact, uptime_seconds, vendor, platform, os_version, model, serial, role, site, status, snmp_credential_id, ssh_credential_id, snmp_version, ssh_host_key, first_seen_at, last_seen_at, last_polled_at, last_scan_run_id, polled_via, cloud_resource_id, cloud_account, cloud_region, cloud_details, tcp_answer, stale_since
+FROM devices;
+DROP TABLE devices;
+ALTER TABLE new_devices RENAME TO devices;
+CREATE INDEX devices_network ON devices (network_id);
+CREATE INDEX devices_sys_name ON devices (sys_name COLLATE NOCASE);
+CREATE UNIQUE INDEX devices_management_ip ON devices (management_ip) WHERE polled_via IN ('snmp', 'ssh', 'gnmi');
+CREATE UNIQUE INDEX devices_cloud_resource ON devices (cloud_resource_id) WHERE cloud_resource_id <> '';
+CREATE INDEX devices_serial ON devices (serial);
+CREATE TRIGGER devices_id_high_water AFTER DELETE ON devices
+BEGIN
+  INSERT INTO id_high_water (name, value) VALUES ('devices', OLD.id)
+    ON CONFLICT (name) DO UPDATE SET value = MAX(value, excluded.value);
+END;
+
+CREATE TABLE new_neighbors (
+  id INTEGER PRIMARY KEY,
+  device_id INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+  protocol TEXT NOT NULL CHECK (protocol IN ('cdp', 'lldp')),
+  source TEXT NOT NULL CHECK (source IN ('snmp', 'ssh', 'gnmi')),
+  local_interface TEXT NOT NULL DEFAULT '',
+  remote_name TEXT NOT NULL DEFAULT '',
+  remote_interface TEXT NOT NULL DEFAULT '',
+  remote_platform TEXT NOT NULL DEFAULT '',
+  remote_ip TEXT NOT NULL DEFAULT '',
+  remote_chassis_id TEXT NOT NULL DEFAULT '',
+  remote_capabilities TEXT NOT NULL DEFAULT '',
+  remote_ip_source TEXT NOT NULL DEFAULT ''
+);
+INSERT INTO new_neighbors (id, device_id, protocol, source, local_interface, remote_name, remote_interface, remote_platform, remote_ip, remote_chassis_id, remote_capabilities, remote_ip_source)
+SELECT id, device_id, protocol, source, local_interface, remote_name, remote_interface, remote_platform, remote_ip, remote_chassis_id, remote_capabilities, remote_ip_source
+FROM neighbors;
+DROP TABLE neighbors;
+ALTER TABLE new_neighbors RENAME TO neighbors;
+CREATE INDEX neighbors_device ON neighbors (device_id);
+
+CREATE TABLE new_routing_peers (
+  id INTEGER PRIMARY KEY,
+  device_id INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+  protocol TEXT NOT NULL CHECK (protocol IN ('bgp', 'ospf')),
+  source TEXT NOT NULL CHECK (source IN ('snmp', 'ssh', 'gnmi', 'aws', 'azure', 'gcp')),
+  local_interface TEXT NOT NULL DEFAULT '',
+  local_address TEXT NOT NULL DEFAULT '',
+  remote_address TEXT NOT NULL DEFAULT '',
+  remote_id TEXT NOT NULL DEFAULT '',
+  remote_as INTEGER,
+  state TEXT NOT NULL DEFAULT '',
+  up INTEGER NOT NULL DEFAULT 0,
+  local_as INTEGER,
+  vrf TEXT NOT NULL DEFAULT '',
+  local_id TEXT NOT NULL DEFAULT ''
+);
+INSERT INTO new_routing_peers (id, device_id, protocol, source, local_interface, local_address, remote_address, remote_id, remote_as, state, up, local_as, vrf, local_id)
+SELECT id, device_id, protocol, source, local_interface, local_address, remote_address, remote_id, remote_as, state, up, local_as, vrf, local_id
+FROM routing_peers;
+DROP TABLE routing_peers;
+ALTER TABLE new_routing_peers RENAME TO routing_peers;
+CREATE INDEX routing_peers_device ON routing_peers (device_id);
+
+ALTER TABLE networks ADD COLUMN gnmi_mode TEXT NOT NULL DEFAULT 'off' CHECK (gnmi_mode IN ('off', 'fallback', 'prefer'));
+ALTER TABLE networks ADD COLUMN gnmi_port INTEGER NOT NULL DEFAULT 9339;
+ALTER TABLE networks ADD COLUMN gnmi_credential_ids TEXT NOT NULL DEFAULT '[]';
+`,
+  },
 ];

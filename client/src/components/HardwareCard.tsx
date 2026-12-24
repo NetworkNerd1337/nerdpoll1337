@@ -84,7 +84,7 @@ export function revisions(item: Pick<Component, "hardwareRev" | "firmwareRev" | 
 }
 
 /** The device's hardware from ENTITY-MIB (#132): chassis, modules, power supplies, fans, and optics, as a tree. */
-export function HardwareCard({ deviceId, count }: { deviceId: number; count: number }) {
+export function HardwareCard({ deviceId, count, gnmi = false }: { deviceId: number; count: number; gnmi?: boolean }) {
   const { data, error } = useLoad(() => get<{ items: Component[] }>(`/devices/${deviceId}/components`), [deviceId, count]);
   const [kind, setKind] = useState<ComponentClass | "">("");
   const [filter, setFilter] = useState("");
@@ -116,7 +116,7 @@ export function HardwareCard({ deviceId, count }: { deviceId: number; count: num
         </div>
       </div>
       <p className="muted small">
-        {items.length ? `${classCounts(items)}. ` : ""}From ENTITY-MIB at each scan. A part with a serial number that is swapped, pulled, or added is a change in the
+        {items.length ? `${classCounts(items)}. ` : ""}{gnmi ? "From OpenConfig /components over gNMI" : "From ENTITY-MIB"} at each scan. A part with a serial number that is swapped, pulled, or added is a change in the
         device&apos;s history.
       </p>
       <Banner>{error}</Banner>

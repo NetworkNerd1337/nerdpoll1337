@@ -35,7 +35,7 @@ type Detail = {
 
 const LINK_KIND: Record<DeviceLink["kind"], string> = { cloud: "Cloud", cdp: "CDP", lldp: "LLDP", ospf: "OSPF", bgp: "BGP", subnet: "Shared subnet" };
 
-const READ_BY: Record<Device["polledVia"], string> = { snmp: "SNMP", ssh: "SSH only (no SNMP answer)", aws: "AWS", azure: "Azure", gcp: "GCP" };
+const READ_BY: Record<Device["polledVia"], string> = { snmp: "SNMP", ssh: "SSH only (no SNMP answer)", gnmi: "gNMI (OpenConfig)", aws: "AWS", azure: "Azure", gcp: "GCP" };
 
 /** An interface the Active only switch keeps: up, or with an address. */
 const isActive = (item: DeviceInterface) => item.operStatus === "up" || item.ipv4.length > 0 || item.ipv6.length > 0;
@@ -200,11 +200,20 @@ export function DeviceDetailPage() {
             <dd>{READ_BY[device.polledVia] ?? device.polledVia}</dd>
             {isCloud ? null : (
               <>
-                <dt>SNMP</dt>
-                <dd>
-                  {device.snmpVersion || "—"}
-                  {device.snmpCredentialName ? ` with ${device.snmpCredentialName}` : ""}
-                </dd>
+                {device.polledVia === "gnmi" ? (
+                  <>
+                    <dt>gNMI</dt>
+                    <dd>{device.gnmiCredentialName ? `with ${device.gnmiCredentialName}` : "—"}</dd>
+                  </>
+                ) : (
+                  <>
+                    <dt>SNMP</dt>
+                    <dd>
+                      {device.snmpVersion || "—"}
+                      {device.snmpCredentialName ? ` with ${device.snmpCredentialName}` : ""}
+                    </dd>
+                  </>
+                )}
                 <dt>Uptime</dt>
                 <dd>{duration(device.uptimeSeconds)}</dd>
               </>
@@ -263,7 +272,7 @@ export function DeviceDetailPage() {
       </div>
 
       <NerdGramFactsCard device={device} connections={data.nerdgramConnections} isAdmin={isAdmin} />
-      {data.componentCount > 0 ? <HardwareCard deviceId={device.id} count={data.componentCount} /> : null}
+      {data.componentCount > 0 ? <HardwareCard deviceId={device.id} count={data.componentCount} gnmi={device.polledVia === "gnmi"} /> : null}
       {data.configCount > 0 || data.configBackups ? <ConfigCard deviceId={device.id} deviceName={device.name} /> : null}
 
       <section className="card">
