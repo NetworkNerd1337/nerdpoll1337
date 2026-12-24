@@ -27,7 +27,7 @@ Built and documented:
 - Networks imported from a CSV file, or from NetBox's sites and prefixes, with a preview first. See [Import networks](features.md#import-networks).
 - Configuration backups over SSH, encrypted, shown with their secrets masked, with a side-by-side diff of any two and each change in the device's history. See [Configuration backups](discovery.md#configuration-backups).
 - Vendor and platform identification, built-in standard MIBs, and custom MIB import.
-- Users with administrator and viewer roles, a built-in admin, optional two-factor sign-in, and an audit log. See [Users](users.md).
+- Users with administrator and viewer roles, a built-in admin, optional two-factor sign-in, single sign-on with OpenID Connect (roles from the identity provider's groups), and an audit log. See [Users](users.md).
 - API tokens for scripts, each with a viewer, scan, or administrator role, shown once and stored as a hash. See [API tokens](api.md#api-tokens).
 - Encrypted credential storage. See [Security](security.md).
 - The first consumer, NerdGram1337. See [Sending diagrams to NerdGram](nerdgram.md).
@@ -104,7 +104,7 @@ The plan is built.
 Ideas that may or may not be built, in no order:
 
 - An in-app documentation viewer, as in NerdGram.
-- Sign-in through LDAP or single sign-on.
+- Sign-in through LDAP (single sign-on with OpenID Connect is built).
 - Scan results by email when a device goes unreachable (webhooks are planned in issue #20).
 - Per-network choice of which NerdGram connections receive it.
 

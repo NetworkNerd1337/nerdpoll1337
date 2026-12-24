@@ -89,6 +89,7 @@ export function profileRoutes(ctx: AppContext): Router {
     route(async (req, res) => {
       const body = parseWith(ChangePasswordBody, req.body);
       const user = req.auth!.user;
+      if (user.oidc_subject !== null) httpFail("conflict", "You sign in through single sign-on: your password and two-factor sign-in are kept by the identity provider.");
       if (!(await verifyPassword(body.currentPassword, user.password_hash))) {
         httpFail("invalid", "currentPassword: The current password is not correct.");
       }
@@ -107,6 +108,7 @@ export function profileRoutes(ctx: AppContext): Router {
       const body = parseWith(PasswordOnly, req.body);
       const user = req.auth!.user;
       if (user.mfa_enabled) httpFail("conflict", "Two-factor sign-in is already on. Turn it off first to set it up again.");
+      if (user.oidc_subject !== null) httpFail("conflict", "You sign in through single sign-on: your password and two-factor sign-in are kept by the identity provider.");
       if (!(await verifyPassword(body.password, user.password_hash))) httpFail("invalid", "password: The password is not correct.");
       const secret = generateTotpSecret();
       ctx.users.setPendingMfaSecret(user.id, secret);

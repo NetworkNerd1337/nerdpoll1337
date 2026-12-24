@@ -34,6 +34,9 @@ export type UserRow = {
   last_login_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Single sign-on (#135): the provider and the ID token's sub this user is linked to; null for a local user. */
+  oidc_issuer: string | null;
+  oidc_subject: string | null;
 };
 
 /** The shape sent to the browser. No hash, no MFA seed, no lockout internals. */
@@ -52,6 +55,8 @@ export type PublicUser = {
   mfaEnabled: boolean;
   /** The built-in admin must set up two-factor sign-in before anything else works. */
   mfaSetupRequired: boolean;
+  /** Signs in through single sign-on (#135): no password or two-factor sign-in in NerdPoll. */
+  sso: boolean;
   locked: boolean;
   lastLoginAt: string | null;
   passwordChangedAt: string | null;
@@ -60,6 +65,8 @@ export type PublicUser = {
 };
 
 export const BUILTIN_ADMIN_USERNAME = "admin";
+/** The password hash of a user who signs in through single sign-on: no password matches it. */
+export const SSO_PASSWORD_HASH = "sso";
 export const INITIAL_PASSWORD_FILE = "initial-admin-password.txt";
 export const MAX_FAILED_LOGINS = 5;
 export const LOCKOUT_MINUTES = 15;
@@ -99,6 +106,7 @@ export function toPublicUser(row: UserRow): PublicUser {
     mustChangePassword: row.must_change_password === 1,
     mfaEnabled: row.mfa_enabled === 1,
     mfaSetupRequired: mfaSetupRequired(row),
+    sso: row.oidc_subject !== null,
     locked: row.locked_until !== null && Date.parse(row.locked_until) > Date.now(),
     lastLoginAt: row.last_login_at,
     passwordChangedAt: row.password_changed_at,
@@ -226,6 +234,39 @@ export class UserStore {
     return this.byId(lastInsertRowid)!;
   }
 
+  /** The user linked to this provider and subject, if any. */
+  byOidc(issuer: string, subject: string): UserRow | undefined {
+    return this.db.get<UserRow>("SELECT * FROM users WHERE oidc_issuer = ? AND oidc_subject = ?", [issuer, subject]);
+  }
+
+  /** A user for a first single sign-on: no password, no forced change, linked to the provider and subject. */
+  createFromOidc(input: { username: string; issuer: string; subject: string; role: Role; firstName: string; lastName: string; email: string }): UserRow {
+    const now = nowIso();
+    const { lastInsertRowid } = this.db.run(
+      `INSERT INTO users (username, first_name, last_name, email, role, password_hash, must_change_password, oidc_issuer, oidc_subject,
+         created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
+      [input.username, input.firstName, input.lastName, input.email, input.role, SSO_PASSWORD_HASH, input.issuer, input.subject, now, now],
+    );
+    return this.byId(lastInsertRowid)!;
+  }
+
+  /** At each single sign-on: the role the groups give, and the names and email the provider sends, when it sends them. */
+  syncFromOidc(id: number, input: { role: Role; firstName: string; lastName: string; email: string }): UserRow {
+    const user = this.byId(id) ?? httpFail("not_found", "User not found.");
+    this.db.run("UPDATE users SET role = ?, first_name = ?, last_name = ?, email = ?, updated_at = ? WHERE id = ?", [
+      input.role,
+      input.firstName || user.first_name,
+      input.lastName || user.last_name,
+      input.email || user.email,
+      user.role === input.role && (!input.firstName || input.firstName === user.first_name) && (!input.lastName || input.lastName === user.last_name) && (!input.email || input.email === user.email)
+        ? user.updated_at
+        : nowIso(),
+      id,
+    ]);
+    return this.byId(id)!;
+  }
+
   updateProfile(id: number, fields: ProfileFields): UserRow {
     const user = this.byId(id) ?? httpFail("not_found", "User not found.");
     if (fields.username !== undefined && fields.username.toLowerCase() !== user.username.toLowerCase()) {
@@ -268,6 +309,7 @@ export class UserStore {
 
   async setPassword(id: number, password: string, mustChange: boolean): Promise<void> {
     const user = this.byId(id) ?? httpFail("not_found", "User not found.");
+    if (user.oidc_subject !== null) httpFail("conflict", `${user.username} signs in through single sign-on: the identity provider keeps their password.`);
     const problem = passwordProblem(password, user.username);
     if (problem) httpFail("invalid", `password: ${problem}`);
     const now = nowIso();

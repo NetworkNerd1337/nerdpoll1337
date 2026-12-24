@@ -34,6 +34,7 @@ import { fakeGcpFactory, labGcpAccount } from "./fakeGcp.js";
 import { startCryptoLab } from "./cryptoLab.js";
 import { createFakeNerdgram, type FakeCable, type FakeDiagnostic } from "./fakeNerdgram.js";
 import { createFakeNetbox } from "./fakeNetbox.js";
+import { FakeOidc, type FakeOidcMode, type FakeOidcUser } from "./fakeOidc.js";
 import { fakeSnmpFactory, syntheticDevice, type FakeAgent } from "./helpers.js";
 import { PLATFORM_DEVICES } from "./platformLab.js";
 
@@ -649,6 +650,8 @@ const stopScheduler = startScheduler(ctx);
 // POST /lab/hardware {swapped} (#132), POST /lab/config {edited} (#134)
 // gives a diagram diagnostics that NerdGram's checks then report, as if someone had edited it there (#128).
 // Under /netbox/ it is also a fake NetBox 4.7 (#75, fakeNetbox.ts): its address is http://127.0.0.1:<port>/netbox.
+// Under /oidc/ it is also an OpenID Connect provider (#135, fakeOidc.ts), issuer http://127.0.0.1:<port>/oidc, client nerdpoll,
+// whose keys are made when the lab starts. It signs in whoever POST /lab/oidc {user, mode} names, without asking.
 const nerdgramPort = Number(process.env.LAB_NERDGRAM_PORT ?? 8796);
 const received: { path: string; event: string; signed: boolean; body: unknown }[] = [];
 const feedReceived: { path: string; event: string; delivery: string; signature: string; gzip: boolean; text: string }[] = [];
@@ -667,7 +670,15 @@ const netbox = createFakeNetbox({ tokens: { [LAB_NETBOX_TOKEN]: "write", [LAB_NE
   netbox.state.seed("ipam/prefixes", { prefix: "2001:db8:77::/64", status: "active", scope_type: "dcim.site", scope_id: east.id });
   netbox.state.seed("ipam/prefixes", { prefix: "203.0.113.112/29", status: "active", site: west.id });
 }
+const oidc = new FakeOidc(() => `http://127.0.0.1:${nerdgramPort}/oidc`);
 const nerdgram = createServer((req, res) => {
+  if ((req.url ?? "").startsWith("/oidc/")) {
+    void oidc.handle(req, res, (req.url ?? "").slice("/oidc".length)).then((handled) => {
+      if (!handled) res.writeHead(404).end();
+    });
+    if (oidc.requests.length > 1000) oidc.requests.splice(0, 500);
+    return;
+  }
   if ((req.url ?? "").startsWith("/netbox/")) {
     netbox.handle(req, res, "/netbox");
     if (netbox.state.requests.length > 2000) netbox.state.requests.splice(0, 1000);
@@ -737,6 +748,14 @@ const nerdgram = createServer((req, res) => {
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { edited?: boolean };
       configEdited = body.edited === true;
       res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    // Single sign-on (#135): who the lab's provider signs in next, and how its ID token is wrong, if at all.
+    if (req.method === "POST" && url === "/lab/oidc") {
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { user?: FakeOidcUser; mode?: FakeOidcMode };
+      if (body.user) oidc.user = body.user;
+      oidc.mode = body.mode ?? "ok";
+      res.end(JSON.stringify({ ok: true, issuer: oidc.issuer, clientId: oidc.clientId }));
       return;
     }
     if (req.method === "POST" && url === "/lab/hardware") {
@@ -855,7 +874,7 @@ const server = createApp(ctx).listen(port, "127.0.0.1", () => {
   console.log(`Azure: a fake tenant; subscriptions lab-connectivity (reads) and lab-locked (refuses). Service principal: see docs/acceptance.md.`);
   console.log(`GCP: a fake service account; projects lab-network-01 (reads) and lab-locked-01 (refuses). Key file: see docs/acceptance.md.`);
   console.log(`Crypto scans: TLS on HQ's core1, dist1, access1, fw1, and ups1, and on app1 (198.51.100.40) on a default, an extended, and a custom port (local TLS servers; see server/test/cryptoLab.ts).`);
-  console.log(`Fake NerdGram on http://127.0.0.1:${nerdgramPort}, a webhook endpoint at /hook/ok (204), /hook/fail (500), /hook/redirect (302), a feed receiver at /feed/ok (204), /feed/fail (500), and a fake NetBox at /netbox.`);
+  console.log(`Fake NerdGram on http://127.0.0.1:${nerdgramPort}, a webhook endpoint at /hook/ok (204), /hook/fail (500), /hook/redirect (302), a feed receiver at /feed/ok (204), /feed/fail (500), a fake NetBox at /netbox, and an OpenID Connect provider at /oidc.`);
 });
 server.on("error", (error) => {
   console.error(`The lab cannot listen on 127.0.0.1:${port}: ${(error as NodeJS.ErrnoException).code ?? "error"}. Set LAB_PORT.`);

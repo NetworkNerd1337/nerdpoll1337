@@ -3,6 +3,7 @@ import { join } from "node:path";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import { cryptoRoutes } from "./crypto/routes.js";
 import { authenticate, mutationGuard, requireAuth, requireSession } from "./auth/middleware.js";
+import { oidcAuthRoutes, oidcSettingsRoutes } from "./auth/oidcRoutes.js";
 import { authRoutes } from "./auth/routes.js";
 import { feedRoutes } from "./consumers/feedRoutes.js";
 import { integrationRoutes } from "./consumers/integrationRoutes.js";
@@ -67,6 +68,8 @@ export function createApp(ctx: AppContext): Express {
     res.json({ ok: true, name: "NerdPoll1337", version: ctx.config.version, install: ctx.config.install });
   });
 
+  // Before /auth: single sign-on is for anyone, and never for an API token (#135).
+  api.use("/auth/oidc", requireSession, oidcAuthRoutes(ctx));
   api.use("/auth", authRoutes(ctx));
   api.use("/profile", requireSession, requireAuth, profileRoutes(ctx));
   api.use("/users", requireSession, requireAuth, userAdminRoutes(ctx));
@@ -88,6 +91,7 @@ export function createApp(ctx: AppContext): Express {
   api.use("/feeds", requireAuth, feedRoutes(ctx));
   api.use("/netbox", requireAuth, netboxRoutes(ctx));
   api.use("/integrations", requireAuth, integrationRoutes(ctx));
+  api.use("/settings/oidc", requireSession, requireAuth, oidcSettingsRoutes(ctx));
   api.use("/settings", requireAuth, settingsRoutes(ctx));
   api.use("/dashboard", requireAuth, dashboardRoutes(ctx));
   api.use("/audit", requireAuth, auditRoutes(ctx));

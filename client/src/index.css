@@ -1432,9 +1432,43 @@ dl.facts dd {
   gap: 0.9rem;
 }
 
-.login-card .btn-primary {
+.login-card .btn-primary,
+.login-card form > .btn[type="submit"] {
   width: 100%;
   min-height: 2.6rem;
+}
+
+/* Single sign-on (#135): the provider's button first, then a divider before the password form. */
+.sso-block {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin: 0.4rem 0 1rem;
+}
+
+.login-card .sso-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  min-height: 2.8rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.sso-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+}
+
+.sso-divider::before,
+.sso-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--line);
 }
 
 .landing-foot {
@@ -4033,4 +4067,120 @@ td.actions .open-nerdgram + .btn {
 
 .config-diff tbody:first-of-type .config-hunk td {
   border-top: 0;
+}
+
+/* --- single sign-on (#135) ------------------------------------------------------ */
+.sso-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.85rem 1.4rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-muted);
+}
+
+.sso-summary > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.sso-summary .mono {
+  overflow-wrap: anywhere;
+  font-size: 0.86rem;
+}
+
+.sso-summary .pill {
+  align-self: flex-start;
+}
+
+.sso-wide {
+  grid-column: 1 / -1;
+}
+
+.sso-label {
+  color: var(--ink-soft);
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.sso-redirect {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.8rem 1rem;
+  border: 1px dashed var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+}
+
+.sso-redirect code {
+  font-family: var(--font-mono);
+  font-size: 0.88rem;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.sso-found {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.4rem 1rem;
+  margin: 0 0 1rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  font-size: 0.88rem;
+}
+
+.sso-found dt {
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+.sso-found dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sso-found .sso-note {
+  grid-column: 1 / -1;
+  color: var(--ink-soft);
+}
+
+.sso-advanced {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.7rem 1rem;
+}
+
+.sso-advanced > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.sso-advanced[open] > summary {
+  margin-bottom: 0.9rem;
+}
+
+.sso-advanced textarea,
+fieldset textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+/* Two fields side by side, then full-width rows: no empty third column. */
+.form-grid.sso-pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 640px) {
+  .form-grid.sso-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

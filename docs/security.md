@@ -10,6 +10,7 @@ NerdPoll holds the keys to your network: SNMP communities, SNMPv3 passphrases, S
 
 - [Stored credentials](#stored-credentials)
 - [Accounts](#accounts)
+- [Single sign-on](#single-sign-on)
 - [The web app](#the-web-app)
 - [Discovery](#discovery)
 - [Configuration backups](#configuration-backups)
@@ -21,7 +22,7 @@ NerdPoll holds the keys to your network: SNMP communities, SNMPv3 passphrases, S
 
 ## Stored credentials
 
-- Every secret (community strings, SNMPv3 authentication and privacy passphrases, SSH passwords, private keys and their passphrases, AWS secret access keys and external IDs, Azure client secrets, GCP service account private keys, NerdGram tokens, NetBox API tokens, webhook and HTTP feed addresses and signing secrets, authenticator secrets) and every [configuration backup](#configuration-backups) is encrypted with AES-256-GCM before it reaches the database. Each value has its own random nonce and is bound to its row and column, so a value copied to another row or field does not decrypt.
+- Every secret (community strings, SNMPv3 authentication and privacy passphrases, SSH passwords, private keys and their passphrases, AWS secret access keys and external IDs, Azure client secrets, GCP service account private keys, NerdGram tokens, NetBox API tokens, the single sign-on client secret, webhook and HTTP feed addresses and signing secrets, authenticator secrets) and every [configuration backup](#configuration-backups) is encrypted with AES-256-GCM before it reaches the database. Each value has its own random nonce and is bound to its row and column, so a value copied to another row or field does not decrypt.
 - The key is `NERDPOLL_SECRET_KEY` if set, otherwise `secret.key` in the data folder, created with mode 0600 on first start. It is never logged and never sent anywhere.
 - The database holds a check value encrypted under the key, so NerdPoll can tell at start whether it has the key the database was saved with, and warns in its log if not.
 - [`rotate-key`](data-and-backups.md#rotate-the-key) re-encrypts every secret under a new key in one transaction, while NerdPoll is stopped, and checks that each decrypts before the new key replaces the old one. The key that recovery codes are checked against is kept, encrypted under the new key, so recovery codes keep working; nothing else is derived from the key. Someone who has the old key can still compute that one, which would let them test guesses against recovery codes in a newer copy of the database; at 80 random bits a code, that is not a practical attack. The old key then opens only backups made before the rotation.
@@ -46,6 +47,18 @@ If the key is lost or replaced without `rotate-key`, NerdPoll still starts and e
 - Sessions are random 256-bit tokens. The database keeps only their SHA-256 hash. They expire when idle and after a maximum age, and are revoked on sign-out, password change, password reset, and disable.
 - [API tokens](api.md#api-tokens) are random 256-bit values that start with `np_`, shown once. The database keeps only their SHA-256 hash and their first 11 characters. Making one takes an administrator with two-factor sign-in and a current authenticator code (not a recovery code). Each has a role (viewer, scan, or administrator) and expires after at most 365 days. A token works only while the administrator who made it is enabled and still an administrator, and it can never reach sign-in, profiles, users, or other tokens, so a leaked token cannot make accounts, change passwords, or make more tokens. Every request a token makes that changes something is in the audit log as `token.use`; its reads update its last use, address, and count.
 - The first-start admin password is random unless you set one, and must be changed at first sign-in. NerdPoll then deletes `initial-admin-password.txt`. Two-factor setup comes next; until both are done, the server refuses every other request from the built-in admin.
+
+## Single sign-on
+
+[Single sign-on](users.md#single-sign-on) is OpenID Connect's authorization code flow, written on Node's own `fetch` and `crypto`, with no other package.
+
+- **PKCE (S256), state, and nonce** for each sign-in, kept in memory for 10 minutes and used once. A cookie (`HttpOnly`, `SameSite=Lax` so it comes back from the provider, and only on `/api/auth/oidc`) binds the sign-in to the browser that started it; the server keeps only its hash.
+- **The ID token is checked** against the provider's published keys with RS256, PS256, ES256, or EdDSA. NerdPoll refuses `none` and shared-secret (HS) algorithms, a key of the wrong type, and a token with another issuer, audience, or nonce, one that has expired (60 seconds of clock skew allowed), and one issued in the future. The key set is fetched again for a key ID it does not know, at most once a minute.
+- **The provider must be who it says.** Its discovery document must name the issuer you entered, and every endpoint must be `https://` unless plain HTTP is allowed for single sign-on. NerdPoll follows no redirect, waits 10 seconds at most, and reads at most 1 MB from the provider.
+- **Linked by subject.** A user is the provider's issuer and subject, never a name or email, so an account at the provider with the same email as a NerdPoll user cannot take it over. A first sign-in under a name a local user has is refused.
+- **The client secret** is encrypted like every stored secret, sent only to the provider's token endpoint, and never returned by the API.
+- **What the audit log keeps** of a refused sign-in is the reason, such as `The ID token's signature does not match the provider's keys.`: never the code, a token, or the secret.
+- **The session** is NerdPoll's own, as for a password sign-in: `SameSite=Strict`, idle and maximum ages, revoked by **Disabled**.
 
 ## The web app
 

@@ -20,6 +20,18 @@ export function ProfilePage() {
     <>
       <PageHead title="Your profile" lead={`Signed in as ${user.username} · ${user.role === "admin" ? "Administrator" : "Viewer"}`} />
       <DetailsCard user={user} onSaved={setUser} />
+      {user.sso ? (
+        <section className="card gap-top" aria-labelledby="sso-profile">
+          <div className="card-head">
+            <h2 id="sso-profile">Password and two-factor sign-in</h2>
+            <span className="pill pill-accent">Single sign-on</span>
+          </div>
+          <p className="muted">
+            You sign in through your organization&apos;s identity provider. It keeps your password and second factor: change them there. Your role here comes from your groups
+            at the provider, and is updated each time you sign in.
+          </p>
+        </section>
+      ) : (
       <div className="grid-2 gap-top">
         <PasswordCard
           onSaved={(next) => {
@@ -37,6 +49,7 @@ export function ProfilePage() {
           }}
         />
       </div>
+      )}
       <SessionsCard key={sessionsKey} />
     </>
   );
