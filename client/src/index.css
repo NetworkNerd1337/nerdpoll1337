@@ -2181,9 +2181,19 @@ svg.map text {
 
 @media (max-width: 700px) {
   .toolbar.filters > .input,
-  .toolbar.filters > select.input {
+  .toolbar.filters > select.input,
+  .toolbar.filters > .inline-field {
     flex: 1 1 100%;
     width: 100%;
+  }
+
+  .inline-field > span {
+    min-width: 2.6rem;
+  }
+
+  .inline-field > select.input {
+    flex: 1;
+    min-width: 0;
   }
 
   .tabs {
@@ -5348,6 +5358,183 @@ button.cbom-chip:hover {
   width: 100%;
 }
 
+/* The CBOM over time: three small charts, each one measure on its own scale. */
+.trends {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+
+.trend {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  margin: 0;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: linear-gradient(160deg, var(--bg-elevated) 0%, color-mix(in srgb, var(--bg-muted) 60%, var(--bg-elevated)) 100%);
+}
+
+.trend-title {
+  display: block;
+  margin-bottom: 0.3rem;
+  font-weight: 600;
+}
+
+.trend-figure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.7rem;
+  font-size: 0.85rem;
+}
+
+.trend-figure strong {
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  font-weight: 650;
+  line-height: 1.1;
+}
+
+.trend-better {
+  color: var(--ok);
+}
+
+.trend-worse {
+  color: var(--danger);
+}
+
+.trend-chart {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.45rem 0.6rem;
+  margin-top: auto;
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Each number stands on its line: half its height above and below. */
+.trend-scale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  margin: -0.5rem 0;
+  line-height: 1rem;
+  text-align: right;
+}
+
+.trend-plot {
+  position: relative;
+  height: 7rem;
+  margin-right: 0.3rem;
+  touch-action: pan-y;
+}
+
+.trend-plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.trend-grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.trend-cross {
+  stroke: var(--ink-soft);
+  stroke-width: 1;
+}
+
+.trend-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.trend-dot {
+  position: absolute;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg-elevated);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.trend-tip {
+  position: absolute;
+  z-index: 2;
+  bottom: calc(100% - 1.5rem);
+  display: grid;
+  gap: 0.1rem;
+  margin-left: 0.6rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.trend-tip.left {
+  margin-left: -0.6rem;
+  transform: translateX(-100%);
+}
+
+.trend-days {
+  grid-column: 2;
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.history-note {
+  margin: 0 0 0.9rem;
+}
+
+.history-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 1rem;
+  margin-bottom: 0.7rem;
+}
+
+.history-head > h3,
+.history-head > p {
+  margin: 0;
+}
+
+.history-head > p {
+  flex: 1 1 20rem;
+}
+
+.history-table .link-button {
+  padding: 0;
+  color: var(--accent);
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.inline-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
 /* Policies: a card each, with a bar for today and for the day after each deadline. */
 .policy-cards {
   display: grid;
@@ -5680,6 +5867,7 @@ button.cbom-chip:hover {
 }
 
 @media (max-width: 1100px) {
+  .trends,
   .policy-cards,
   .plan-steps {
     grid-template-columns: minmax(0, 1fr);

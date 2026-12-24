@@ -4,7 +4,7 @@ import { useKeepPage, usePageState } from "../lib/paging";
 import { useSession } from "../lib/session";
 import type { OwnPolicy, PolicyDay, PolicyId, PolicyPlace, PolicyReport, PolicySummary } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
-import { dayText, PolicyStatusPill, ShareBar } from "./CbomBits";
+import { ChipRow, dayText, PolicyStatusPill, ShareBar } from "./CbomBits";
 import { Banner, Empty, Field, Modal, Pager } from "./ui";
 
 type Update = (changes: Record<string, string | undefined>) => void;
@@ -27,7 +27,7 @@ export function CbomPoliciesPanel({ params, update }: { params: URLSearchParams;
   const policies = data?.policies ?? [];
   const chosen = policies.find((item) => item.id === params.get("policy") && item.configured) ?? policies.find((item) => item.configured);
   const day = chosen?.days.find((item) => item.at === params.get("at")) ?? chosen?.days[0];
-  const empty = policies.length > 0 && (policies[0]!.days[0]?.counts.total ?? 0) === 0;
+  const empty = policies.length > 0 && (policies[0]!.days[0]?.counts.total ?? 0) === 0 && (policies[0]!.days[0]?.imports.total ?? 0) === 0;
 
   if (!data) return error ? <Banner>{error}</Banner> : <Empty>Checking the policies…</Empty>;
   if (empty) return <Empty>Nothing to check yet: no crypto scan has found TLS, SSH, or IKE here.</Empty>;
@@ -74,6 +74,9 @@ export function CbomPoliciesPanel({ params, update }: { params: URLSearchParams;
                         </span>
                         <ShareBar label={item.label} parts={dayParts(item)} />
                         {item.counts.deprecated > 0 ? <span className="policy-day-note">{item.counts.deprecated} with what is deprecated</span> : null}
+                        {item.imports.total > 0 ? (
+                          <span className="policy-day-note">{item.imports.fails === 0 ? `Imported CBOMs: all ${item.imports.total} meet it` : `Imported CBOMs: ${item.imports.fails} of ${item.imports.total} do not`}</span>
+                        ) : null}
                       </button>
                     </li>
                   );
@@ -121,23 +124,27 @@ function PolicyDetail({ policy, name, day, networkIds, params, update }: { polic
   const { data, error } = useLoad(() => get<PolicyReport>(`/crypto/cbom/policies/${policy}${query({ networkIds, at: day.at, state, q, page, pageSize })}`), [policy, networkIds, day.at, state, q, page, pageSize]);
   useKeepPage(paging, data?.total);
   if (!data) return error ? <Banner>{error}</Banner> : <Empty>Checking {name}…</Empty>;
-  const { counts, issues } = data;
+  const { counts, issues, imports } = data;
+  const failing = imports.filter((item) => !item.meets).length;
   const when = day.label === "Today" ? "today" : `at the ${day.label.toLowerCase()}`;
   const shown = every ? issues : issues.slice(0, 8);
   return (
     <div className="policy-detail">
-      <div className={`policy-verdict ${data.pass ? "pass" : counts.fails > 0 ? "fail" : "part"}`} role="status">
+      <div className={`policy-verdict ${data.pass ? "pass" : counts.fails > 0 || failing > 0 ? "fail" : "part"}`} role="status">
         <strong>
           {name} {when}:{" "}
-          {data.pass
-            ? `all ${counts.total} endpoints meet it`
-            : counts.fails > 0
-              ? `${counts.fails} of ${counts.total} endpoint${counts.total === 1 ? "" : "s"} cannot meet it`
-              : "every endpoint can meet it, once something is turned off"}
+          {counts.total === 0
+            ? "no endpoint to check"
+            : counts.meets === counts.total
+              ? `all ${counts.total} endpoints meet it`
+              : counts.fails > 0
+                ? `${counts.fails} of ${counts.total} endpoint${counts.total === 1 ? "" : "s"} cannot meet it`
+                : "every endpoint can meet it, once something is turned off"}
         </strong>
         <span>
-          {data.pass ? "" : `${counts.partly} can once something is turned off, and ${counts.meets} meet${counts.meets === 1 ? "s" : ""} it.`}
+          {counts.meets === counts.total ? "" : `${counts.partly} can once something is turned off, and ${counts.meets} meet${counts.meets === 1 ? "s" : ""} it.`}
           {counts.deprecated > 0 ? ` ${counts.deprecated} rel${counts.deprecated === 1 ? "ies" : "y"} on what is deprecated.` : ""}
+          {failing > 0 ? ` ${failing} of ${imports.length} imported CBOM${imports.length === 1 ? "" : "s"} use${failing === 1 ? "s" : ""} what it does not allow.` : ""}
         </span>
       </div>
       {issues.length ? (
@@ -181,6 +188,40 @@ function PolicyDetail({ policy, name, day, networkIds, params, update }: { polic
               {every ? "Show fewer" : `Show all ${issues.length}`}
             </button>
           ) : null}
+        </section>
+      ) : null}
+      {imports.length ? (
+        <section className="crypto-section">
+          <h3>Imported CBOMs ({imports.length})</h3>
+          <div className="table-wrap">
+            <table className="crypto-table policy-places">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Result</th>
+                  <th>What to do</th>
+                </tr>
+              </thead>
+              <tbody>
+                {imports.map((item) => (
+                  <tr key={item.id}>
+                    <td>
+                      {item.name}
+                      {item.device ? <div className="muted small">{item.device}</div> : null}
+                    </td>
+                    <td>
+                      <span className={`pill state-pill state-${item.meets ? "meets" : "fails"}`}>{item.meets ? "Meets it" : "Does not meet it"}</span>
+                    </td>
+                    <td className="policy-todo">
+                      {item.notAllowed.length ? <ChipRow label="Replace" names={item.notAllowed} /> : null}
+                      {item.deprecated.length ? <ChipRow label="Deprecated" names={item.deprecated} /> : null}
+                      {item.notAllowed.length + item.deprecated.length === 0 ? <span className="muted">Nothing</span> : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
       ) : null}
       <section className="crypto-section">
@@ -244,10 +285,7 @@ function PolicyDetail({ policy, name, day, networkIds, params, update }: { polic
   );
 }
 
-const FEW = 6;
 function Todo({ place }: { place: PolicyPlace }) {
-  const [all, setAll] = useState(false);
-  const off = all ? place.turnOff : place.turnOff.slice(0, FEW);
   if (!place.missing.length && !place.turnOff.length && !place.notes.length && !place.deprecated.length) return <span className="muted">Nothing</span>;
   return (
     <>
@@ -261,21 +299,7 @@ function Todo({ place }: { place: PolicyPlace }) {
           <strong>Relies on a deprecated</strong> {place.deprecated.join(", ")}.
         </p>
       ) : null}
-      {place.turnOff.length ? (
-        <div className="cbom-chips">
-          <strong>Turn off</strong>
-          {off.map((name) => (
-            <span key={name} className="cbom-chip plain">
-              {name}
-            </span>
-          ))}
-          {place.turnOff.length > FEW ? (
-            <button type="button" className="btn btn-small btn-ghost" onClick={() => setAll(!all)}>
-              {all ? "Fewer" : `${place.turnOff.length - FEW} more`}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+      {place.turnOff.length ? <ChipRow label="Turn off" names={place.turnOff} /> : null}
       {place.notes.map((note) => (
         <p key={note}>{note}</p>
       ))}

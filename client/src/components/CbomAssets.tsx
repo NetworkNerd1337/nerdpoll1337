@@ -21,13 +21,14 @@ export function CbomAssetsPanel({ params, update }: { params: URLSearchParams; u
     quantum: params.get("quantum") ?? "",
     family: params.get("family") ?? "",
     reused: params.get("reused") ?? "",
+    source: params.get("source") ?? "",
     q: params.get("q") ?? "",
   };
   const asset = params.get("asset") ?? "";
   const [text, setText] = useState(filters.q);
   const { data, error } = useLoad(() => get<CbomAssets>(`/crypto/cbom/assets${query({ ...filters, page, pageSize })}`), [page, pageSize, ...Object.values(filters)]);
   useKeepPage(paging, data?.total);
-  const filtered = Boolean(filters.kind || filters.quantum || filters.family || filters.reused || filters.q);
+  const filtered = Boolean(filters.kind || filters.quantum || filters.family || filters.reused || filters.source || filters.q);
   const all = data ? Object.values(data.counts.quantum).reduce((sum, value) => sum + value, 0) : 0;
   const open = (ref: string) => update({ asset: ref, page: String(page) });
 
@@ -86,13 +87,21 @@ export function CbomAssetsPanel({ params, update }: { params: URLSearchParams; u
           <option value="true">Reused ({data?.counts.reused ?? 0})</option>
           <option value="false">Not reused</option>
         </select>
+        {filters.source || (data?.sources.imported ?? 0) > 0 ? (
+          <select className="input" aria-label="Source" value={filters.source} onChange={(event) => update({ source: event.target.value })}>
+            <option value="">Any source</option>
+            <option value="network">Seen on the network</option>
+            <option value="imported">In an imported CBOM ({data?.sources.imported ?? 0})</option>
+            <option value="both">In both ({data?.sources.both ?? 0})</option>
+          </select>
+        ) : null}
         {filtered ? (
           <button
             type="button"
             className="btn btn-small btn-ghost"
             onClick={() => {
               setText("");
-              update({ kind: undefined, quantum: undefined, family: undefined, reused: undefined, q: undefined });
+              update({ kind: undefined, quantum: undefined, family: undefined, reused: undefined, source: undefined, q: undefined });
             }}
           >
             Clear filters
@@ -130,6 +139,11 @@ export function CbomAssetsPanel({ params, update }: { params: URLSearchParams; u
                     {item.reused ? (
                       <span className="pill pill-warn cbom-reused" title="Found where each place should have its own">
                         Reused
+                      </span>
+                    ) : null}
+                    {item.imports.length ? (
+                      <span className="pill cbom-reused" title={`${item.network ? "Seen on the network too. " : ""}In ${item.imports.map((each) => each.name).join(", ")}`}>
+                        {item.network ? "Network and imported" : "Imported"}
                       </span>
                     ) : null}
                   </td>
@@ -206,6 +220,7 @@ function AssetDetail({ reference, networkId, onOpen, onClose }: { reference: str
             <QuantumPill status={asset.quantum} />
             {asset.strength !== null ? <span className="pill">{asset.strength} bits of strength</span> : null}
             {asset.reused ? <span className="pill pill-warn">Reused</span> : null}
+            {asset.imports.length ? <span className="pill">{asset.network ? "Network and imported" : "Imported"}</span> : null}
           </div>
           {data.without ? <WhatIf name={asset.name} without={data.without} /> : null}
           {data.policies.length ? (
@@ -268,7 +283,7 @@ function AssetDetail({ reference, networkId, onOpen, onClose }: { reference: str
           {data.usedBy.length ? (
             <section className="crypto-section">
               <h3>Used by ({data.usedBy.length})</h3>
-              <Chips items={data.usedBy.map((item) => ({ key: item.ref, label: item.name, title: item.type, onClick: item.kind === "device" ? undefined : () => onOpen(item.ref) }))} />
+              <Chips items={data.usedBy.map((item) => ({ key: item.ref, label: item.name, title: item.type, onClick: item.kind === "device" || item.kind === "import" ? undefined : () => onOpen(item.ref) }))} />
             </section>
           ) : null}
           {data.uses.length ? (
@@ -277,15 +292,34 @@ function AssetDetail({ reference, networkId, onOpen, onClose }: { reference: str
               <Chips items={data.uses.map((item) => ({ key: item.ref, label: item.name, title: item.type, onClick: () => onOpen(item.ref) }))} />
             </section>
           ) : null}
-          {data.places.length ? (
-            <section className="crypto-section">
-              <h3>Seen at ({data.places.length})</h3>
-              <Chips items={data.places.map((item, position) => ({ key: `${item.location}-${position}`, label: item.location, title: item.context }))} />
-            </section>
-          ) : null}
+          <Places title="Seen at" items={data.places.filter((item) => !item.context.startsWith(IMPORTED))} />
+          {asset.imports.map((bom) => (
+            <Places
+              key={bom.id}
+              title={`In ${bom.name}`}
+              items={data.places
+                .filter((item) => item.context === `${IMPORTED}${bom.name}` || item.context.startsWith(`${IMPORTED}${bom.name}: `))
+                .map((item) => ({ location: item.location, context: item.context.slice(IMPORTED.length + bom.name.length + 2) }))}
+            />
+          ))}
         </div>
       )}
     </Modal>
+  );
+}
+
+/** What the server puts before the place of an asset another tool's file names (#189). */
+const IMPORTED = "Imported CBOM ";
+
+function Places({ title, items }: { title: string; items: { location: string; context: string }[] }) {
+  if (items.length === 0) return null;
+  return (
+    <section className="crypto-section">
+      <h3>
+        {title} ({items.length})
+      </h3>
+      <Chips items={items.map((item, position) => ({ key: `${item.location}-${position}`, label: item.location, title: item.context || undefined }))} />
+    </section>
   );
 }
 
