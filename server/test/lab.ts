@@ -450,6 +450,74 @@ v6Switch("v6-sw1.example.com", "2001:db8:66::10", "LAB0000G006");
 v6Switch("wan-dual.example.com", "2001:db8:66::20", "LAB0000G007");
 
 const WAN_SSH_ONLY = "198.51.100.83";
+// Configuration backups (#134): cfg-rtr1 answers SNMP and, over SSH, prints a running configuration whose secrets
+// are LABSECRET placeholders. POST /lab/config {edited: true} changes its configuration: a new description, an
+// ACL line moved, a secret changed; a second scan then keeps a new backup and records the change.
+const CONFIG = "203.0.113.58";
+agents[CONFIG] = syntheticDevice({
+  sysName: "cfg-rtr1.example.com", sysObjectId: "1.3.6.1.4.1.9.1.2494", sysDescr: IOSXE("17.9.4a"), community: LAB_COMMUNITY, model: "C8300-1N1S-6T", serial: "LAB0000K001",
+  interfaces: [
+    { ifIndex: 1, name: "GigabitEthernet0/0/0", ip: CONFIG, mask: "255.255.255.240" },
+    { ifIndex: 2, name: "GigabitEthernet0/0/1" },
+  ],
+});
+let configEdited = false;
+const runningConfig = () =>
+  [
+    "Building configuration...",
+    "",
+    "Current configuration : 1840 bytes",
+    "!",
+    "version 17.9",
+    "service timestamps log datetime msec",
+    "service password-encryption",
+    "!",
+    "hostname cfg-rtr1",
+    "!",
+    "enable secret 9 $9$LABSECRETenable0000000000000000000",
+    "!",
+    "username netops privilege 15 secret 9 $9$LABSECRETnetops000000000000000000",
+    "username audit privilege 1 password 7 LABSECRET0822455D0A16",
+    "!",
+    "aaa new-model",
+    "aaa authentication login default group tacacs+ local",
+    "!",
+    "tacacs server TAC1",
+    " address ipv4 192.0.2.40",
+    configEdited ? " key 7 LABSECRETtacacsRotated" : " key 7 LABSECRETtacacs",
+    "!",
+    "interface GigabitEthernet0/0/0",
+    configEdited ? " description uplink to isp-a.example.net (circuit LAB-0042)" : " description uplink to isp-a.example.net",
+    ` ip address ${CONFIG} 255.255.255.240`,
+    " ip ospf message-digest-key 1 md5 7 LABSECRETospf",
+    " negotiation auto",
+    "!",
+    "interface GigabitEthernet0/0/1",
+    " description users",
+    " ip address 198.51.100.1 255.255.255.0",
+    " ip access-group USERS-IN in",
+    "!",
+    "router bgp 64512",
+    " neighbor 192.0.2.9 remote-as 64500",
+    " neighbor 192.0.2.9 password 7 LABSECRETbgp",
+    "!",
+    "ip access-list extended USERS-IN",
+    ...(configEdited ? [" 10 permit tcp 198.51.100.0 0.0.0.255 any eq 443", " 20 deny ip any any log"] : [" 10 permit ip 198.51.100.0 0.0.0.255 any", " 20 deny ip any any"]),
+    "!",
+    "snmp-server community LABSECRETcommunity RO",
+    "snmp-server location Lab rack 4",
+    "ntp authentication-key 1 md5 LABSECRETntp 7",
+    "ntp server 192.0.2.123 key 1",
+    "!",
+    "crypto isakmp key LABSECRETike address 192.0.2.200",
+    "!",
+    "line vty 0 4",
+    " password 7 LABSECRETvty",
+    " transport input ssh",
+    "!",
+    "end",
+    "",
+  ].join("\n");
 const SSH_DEVICES: Record<string, { hostKey: string; outputs: Record<string, string> }> = {
   [EDGE]: {
     hostKey: "SHA256:LabEdge1HostKeyPlaceholder0000000000000000000",
@@ -477,6 +545,8 @@ const SSH_DEVICES: Record<string, { hostKey: string; outputs: Record<string, str
         "Groups: 1 Peers: 1 Down peers: 0\nPeer                     AS      InPkt     OutPkt    OutQ   Flaps Last Up/Dwn State|#Active/Received/Accepted/Damped...\n203.0.113.210         64999         10         12       0       0        4:01 Establ\n  GUEST.inet.0: 2/2/2/0",
     },
   },
+  // Its outputs are filled in by the runner, so a change takes effect at once.
+  [CONFIG]: { hostKey: "SHA256:LabCfgRtr1HostKeyPlaceholder00000000000000000", outputs: {} },
 };
 const sshRunner: SshRunner = {
   async run(host, _port, _credential, commands) {
@@ -485,6 +555,7 @@ const sshRunner: SshRunner = {
     const device: { hostKey: string; refusal?: string; outputs: Record<string, string> } | undefined =
       SSH_DEVICES[host] ?? PLATFORM_DEVICES[host];
     if (!device) throw Object.assign(new Error(`connect ECONNREFUSED ${host}:22`), { code: "ECONNREFUSED" });
+    if (host === CONFIG) device.outputs["show running-config"] = runningConfig();
     const refusal = device.refusal ?? "% Invalid input detected at '^' marker.";
     return {
       hostKey: device.hostKey,
@@ -575,7 +646,7 @@ const stopScheduler = startScheduler(ctx);
 // 404 not_found for a path it does not hold, 409 collision for one it does; baselines, the names of each file's NerdGram baselines (#126);
 // and tags, each file's tags by ref, from its `%% nerdgram:tag` lines (#127). POST /lab/nerdgram/lint {path, diagnostics}, POST /lab/nerdgram/cablemap {path, cables, linkedFrom} (#129),
 // POST /lab/nerdgram/ipplan {path, plan, linkedFrom} (#130), POST /lab/nerdgram/racks {path, document, impacts} (#131),
-// POST /lab/hardware {swapped} (#132)
+// POST /lab/hardware {swapped} (#132), POST /lab/config {edited} (#134)
 // gives a diagram diagnostics that NerdGram's checks then report, as if someone had edited it there (#128).
 // Under /netbox/ it is also a fake NetBox 4.7 (#75, fakeNetbox.ts): its address is http://127.0.0.1:<port>/netbox.
 const nerdgramPort = Number(process.env.LAB_NERDGRAM_PORT ?? 8796);
@@ -662,6 +733,12 @@ const nerdgram = createServer((req, res) => {
       return;
     }
     // Hardware inventory (#132): swap the second optic and pull power supply 2 on hw-sw1, or put them back.
+    if (req.method === "POST" && url === "/lab/config") {
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { edited?: boolean };
+      configEdited = body.edited === true;
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
     if (req.method === "POST" && url === "/lab/hardware") {
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { swapped?: boolean };
       agents[HARDWARE] = hwSw(body.swapped === true);

@@ -64,6 +64,7 @@ const NetworkBody = z
     sshMode: z.enum(["off", "fallback", "always"]).default("off"),
     sshDiscovery: z.boolean().default(false),
     collectEndpoints: z.boolean().default(false),
+    configBackups: z.boolean().default(false),
     staleAfterDays: z.number().int().min(0).max(3650).default(0),
     removeAfterDays: z.number().int().min(0).max(3650).default(0),
     omitStale: z.boolean().default(false),
@@ -179,6 +180,9 @@ function validateNetwork(ctx: AppContext, sent: z.infer<typeof NetworkBody>, exi
   if (body.collectEndpoints && body.snmpCredentialIds.length === 0) {
     httpFail("invalid", "collectEndpoints: Endpoints are read over SNMP. Choose an SNMP credential, or turn endpoint collection off.");
   }
+  if (body.configBackups && body.sshCredentialIds.length === 0) {
+    httpFail("invalid", "configBackups: Configurations are read over SSH. Choose an SSH credential, or turn configuration backups off.");
+  }
   return { ...body, cloudScope: "", includeInstances: false };
 }
 
@@ -228,6 +232,7 @@ function validateCloudNetwork(ctx: AppContext, body: ReturnType<typeof cryptoSet
     sshMode: "off",
     sshDiscovery: false,
     collectEndpoints: false,
+    configBackups: false,
     crawlNeighbors: false,
     crawlScope: "",
   };
@@ -841,6 +846,9 @@ export function deviceRoutes(ctx: AppContext): Router {
         nerdgramConnections: ctx.consumers.drawing(detail.device.networkId).length,
         // How many hardware components ENTITY-MIB listed (#132): the page has a Hardware card when any.
         componentCount: ctx.devices.componentCount(id),
+        // Configuration backups (#134): the page has a Configuration card when the network backs them up or any are kept.
+        configCount: ctx.configs.count(id),
+        configBackups: detail.device.networkId !== null && ctx.networks.byId(detail.device.networkId)?.config_backups === 1,
         ...deviceTables(ctx, id, detail),
       });
     }),
@@ -883,6 +891,50 @@ export function deviceRoutes(ctx: AppContext): Router {
     "/:id/components",
     route((req, res) => {
       res.json({ items: ctx.devices.components(parseWith(IdParam, req.params.id)) });
+    }),
+  );
+
+  // Configuration backups (#134). Everything but the download is masked; the download is the text as the device
+  // printed it, for administrators, and is audited.
+  const configDevice = (raw: string) => ctx.devices.byId(parseWith(IdParam, raw)) ?? httpFail("not_found", "Device not found.");
+  const ConfigDiffQuery = z.object({ from: IdParam, to: IdParam }).strict();
+
+  router.get(
+    "/:id/configs",
+    route((req, res) => {
+      res.json({ items: ctx.configs.list(configDevice(req.params.id as string).id) });
+    }),
+  );
+
+  router.get(
+    "/:id/configs/diff",
+    route((req, res) => {
+      const device = configDevice(req.params.id as string);
+      const { from, to } = parseWith(ConfigDiffQuery, req.query);
+      res.json(ctx.configs.diff(device.id, from, to) ?? httpFail("not_found", "Backup not found."));
+    }),
+  );
+
+  router.get(
+    "/:id/configs/:configId",
+    route((req, res) => {
+      const device = configDevice(req.params.id as string);
+      res.json({ config: ctx.configs.masked(device.id, parseWith(IdParam, req.params.configId)) ?? httpFail("not_found", "Backup not found.") });
+    }),
+  );
+
+  router.get(
+    "/:id/configs/:configId/download",
+    requireAdmin,
+    route((req, res) => {
+      const device = configDevice(req.params.id as string);
+      const backup = ctx.configs.unmasked(device.id, parseWith(IdParam, req.params.configId)) ?? httpFail("not_found", "Backup not found.");
+      const name = device.sys_name || device.management_ip || `device ${device.id}`;
+      ctx.audit.record(req, "config.download", name, `backup ${backup.id}, unmasked`);
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="nerdpoll-${fileStem(name, `device-${device.id}`)}-config-${backup.id}.txt"`);
+      res.setHeader("Cache-Control", "no-store");
+      res.send(backup.text);
     }),
   );
 

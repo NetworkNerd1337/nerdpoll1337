@@ -46,6 +46,7 @@ export const SECRET_COLUMNS: readonly SecretColumn[] = [
   { table: "feeds", column: "url_enc", key: "id", context: (id) => `feeds:${id}:url` },
   { table: "feeds", column: "secret_enc", key: "id", context: (id) => `feeds:${id}:secret` },
   { table: "netbox_connections", column: "token_enc", key: "id", context: (id) => `netbox_connections:${id}:token` },
+  { table: "config_backups", column: "text_enc", key: "id", context: (id) => `config_backups:${id}:text` },
   { table: "key_material", column: "value_enc", key: "name", context: (name) => `key_material:${name}` },
 ];
 

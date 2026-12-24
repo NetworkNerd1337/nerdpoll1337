@@ -21,6 +21,7 @@ export type NetworkRow = {
   ssh_mode: SshMode;
   ssh_discovery: number;
   collect_endpoints: number;
+  config_backups: number;
   stale_after_days: number;
   remove_after_days: number;
   omit_stale: number;
@@ -80,6 +81,8 @@ export type NetworkInput = {
   sshDiscovery: boolean;
   /** Read the switches' forwarding tables for the hosts on their access ports (#34). */
   collectEndpoints: boolean;
+  /** Back up each device's configuration over SSH on every scan (#134). */
+  configBackups: boolean;
   /** Days without an answer before a device is marked stale (#40). 0: off. */
   staleAfterDays: number;
   /** Days without an answer before a device is removed. 0: off. */
@@ -158,6 +161,7 @@ export class NetworkStore {
       sshMode: row.ssh_mode,
       sshDiscovery: row.ssh_discovery === 1,
       collectEndpoints: row.collect_endpoints === 1,
+      configBackups: row.config_backups === 1,
       staleAfterDays: row.stale_after_days,
       removeAfterDays: row.remove_after_days,
       omitStale: row.omit_stale === 1,
@@ -224,6 +228,7 @@ export class NetworkStore {
       input.cryptoScheduleMinutes,
       input.cryptoScheduleScope,
       input.cryptoUdp ? 1 : 0,
+      input.configBackups ? 1 : 0,
     ];
   }
 
@@ -244,9 +249,9 @@ export class NetworkStore {
       `INSERT INTO networks (name, description, site, targets, exclusions, snmp_credential_ids, ssh_credential_ids, ssh_mode, ssh_discovery,
          snmp_port, snmp_timeout_ms, snmp_retries, concurrency, crawl_neighbors, crawl_scope, crawl_depth, schedule_enabled,
          schedule_minutes, cloud_credential_id, cloud_scope, include_instances, collect_endpoints, stale_after_days, remove_after_days, omit_stale,
-         crypto_port_tier, crypto_custom_ports, crypto_schedule_enabled, crypto_schedule_minutes, crypto_schedule_scope, crypto_udp, kind, next_run_at,
+         crypto_port_tier, crypto_custom_ports, crypto_schedule_enabled, crypto_schedule_minutes, crypto_schedule_scope, crypto_udp, config_backups, kind, next_run_at,
          crypto_next_run_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [...this.values(input), input.kind, this.nextRun(input), this.nextCryptoRun(input), now, now] as never[],
     );
     return this.byId(lastInsertRowid)!;
@@ -274,18 +279,18 @@ export class NetworkStore {
          crawl_neighbors = ?, crawl_scope = ?, crawl_depth = ?, schedule_enabled = ?, schedule_minutes = ?, cloud_credential_id = ?,
          cloud_scope = ?, include_instances = ?, collect_endpoints = ?, stale_after_days = ?, remove_after_days = ?, omit_stale = ?,
          crypto_port_tier = ?, crypto_custom_ports = ?, crypto_schedule_enabled = ?, crypto_schedule_minutes = ?, crypto_schedule_scope = ?,
-         crypto_udp = ?, next_run_at = ?, crypto_next_run_at = ?, updated_at = ? WHERE id = ?`,
+         crypto_udp = ?, config_backups = ?, next_run_at = ?, crypto_next_run_at = ?, updated_at = ? WHERE id = ?`,
       [...this.values(input), nextRunAt, cryptoNextRunAt, nowIso(), id] as never[],
     );
     return this.byId(id)!;
   }
 
-  /** Allow or stop crypto scans (#88). Allowing records who confirmed they are authorized, and when. Returns whether it changed. */
   /** Remember the NetBox site a network was imported from (#133). */
   setNetboxSite(id: number, connectionId: number, siteId: number): void {
     this.db.run("UPDATE networks SET netbox_connection_id = ?, netbox_site_id = ? WHERE id = ?", [connectionId, siteId, id]);
   }
 
+  /** Allow or stop crypto scans (#88). Allowing records who confirmed they are authorized, and when. Returns whether it changed. */
   setCryptoAllowed(id: number, allowed: boolean, by: string): boolean {
     const row = this.byId(id) ?? httpFail("not_found", "Network not found.");
     if ((row.crypto_allowed === 1) === allowed) return false;

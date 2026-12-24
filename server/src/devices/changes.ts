@@ -18,6 +18,7 @@ export type ChangeKind =
   | "component_added"
   | "component_removed"
   | "component_replaced"
+  | "config_changed"
   | "interface_added"
   | "interface_removed"
   | "interface_status"
@@ -41,6 +42,7 @@ export const CHANGE_KINDS: readonly ChangeKind[] = [
   "component_added",
   "component_removed",
   "component_replaced",
+  "config_changed",
   "interface_added",
   "interface_removed",
   "interface_status",
@@ -83,6 +85,8 @@ export type NetworkState = {
   peers: Map<string, { deviceId: number; text: string; up: boolean }>;
   /** Each device's hardware (#132), by device id and componentKeys. Absent in a state taken before there was any. */
   components?: Map<string, { deviceId: number; label: string; model: string; serial: string; chassis: boolean }>;
+  /** Each device's newest configuration backup (#134), by device id. Absent in a state taken before there was any. */
+  configs?: Map<number, { backupId: number; added: number | null; removed: number | null }>;
 };
 
 /** The most events one scan records; the log counts the rest. */
@@ -182,6 +186,15 @@ export function diffStates(
     }
   }
 
+  // Configuration backups (#134): a device's first backup is its baseline. A newer backup means its masked
+  // configuration changed; the event names the two backups, never a line of either.
+  for (const [deviceId, now] of after.configs ?? new Map()) {
+    const was = before.configs?.get(deviceId);
+    if (!known(deviceId) || !was || was.backupId === now.backupId) continue;
+    const lines = now.added === null || now.removed === null ? "too different to count lines" : `+${now.added} −${now.removed} lines`;
+    push("config_changed", deviceId, "configuration", `backup ${was.backupId}`, `backup ${now.backupId} (${lines})`);
+  }
+
   for (const [key, now] of after.interfaces) {
     if (!known(now.deviceId)) continue;
     const was = before.interfaces.get(key);
@@ -230,6 +243,7 @@ const NOUNS: Record<ChangeKind, [string, string]> = {
   component_added: ["component added", "components added"],
   component_removed: ["component removed", "components removed"],
   component_replaced: ["component replaced", "components replaced"],
+  config_changed: ["configuration changed", "configurations changed"],
   interface_added: ["interface added", "interfaces added"],
   interface_removed: ["interface removed", "interfaces removed"],
   interface_status: ["interface status change", "interface status changes"],
@@ -285,6 +299,8 @@ export function describeChange(event: Pick<ChangeEvent, "kind" | "subject" | "be
       return `hardware removed: ${subject}${before ? ` (${before})` : ""}`;
     case "component_replaced":
       return `hardware replaced: ${subject}, ${before} → ${after}`;
+    case "config_changed":
+      return `configuration changed: ${before} → ${after}`;
     case "interface_added":
       return `interface ${subject} added${after ? ` (${after})` : ""}`;
     case "interface_removed":

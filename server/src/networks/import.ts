@@ -254,6 +254,7 @@ function bodyOf(network: PublicNetwork): Record<string, unknown> {
     sshMode: network.sshMode,
     sshDiscovery: network.sshDiscovery,
     collectEndpoints: network.collectEndpoints,
+    configBackups: network.configBackups,
     staleAfterDays: network.staleAfterDays,
     removeAfterDays: network.removeAfterDays,
     omitStale: network.omitStale,

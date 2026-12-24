@@ -46,8 +46,11 @@ import type { PortVlans, VlanReading } from "./vlans.js";
  * RouterOS print (READ_ONLY).
  */
 
-/** The only command forms NerdPoll sends: show, display, get, or a RouterOS menu's print. */
-export const READ_ONLY = /^(?:(?:show|display|get) [\w ./|:-]+|\/[a-z][a-z0-9 /-]* print(?: terse| detail)?)$/;
+/**
+ * The only command forms NerdPoll sends: show, display, get, or a RouterOS menu's print; for configuration
+ * backups (#134) also FortiOS's bare `show` and RouterOS's `/export terse`, which print the configuration.
+ */
+export const READ_ONLY = /^(?:show|(?:show|display|get) [\w ./|:-]+|\/[a-z][a-z0-9 /-]* print(?: terse| detail)?|\/export terse)$/;
 
 /** A command that lists routing peers, and the parser for its output. */
 export type RoutingCommand = { command: string; parse: (text: string) => RoutingPeerSnapshot[] };
@@ -57,6 +60,8 @@ export type SshProfile = {
   label: string;
   /** Commands that print the version, host name, model, and serial number. */
   identity: string[];
+  /** The command that prints the running configuration, for configuration backups (#134); null where NerdPoll has none. */
+  config: string | null;
   interfaces: { command: string; parse: (text: string) => InterfaceSnapshot[] } | null;
   neighbors: { command: string; parse: (text: string) => NeighborSnapshot[] }[];
   arp: string | null;
@@ -96,6 +101,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
   ios: {
     id: "ios",
     label: "Cisco IOS and IOS-XE",
+    config: "show running-config",
     identity: [VERSION_COMMANDS.show],
     interfaces: { command: "show interfaces", parse: parseShowInterfaces },
     neighbors: [CDP_DETAIL, LLDP_DETAIL],
@@ -111,6 +117,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
   nxos: {
     id: "nxos",
     label: "Cisco NX-OS",
+    config: "show running-config",
     identity: [VERSION_COMMANDS.show],
     interfaces: { command: "show interface", parse: parseShowInterfaces },
     neighbors: [CDP_DETAIL, LLDP_DETAIL],
@@ -126,6 +133,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
   eos: {
     id: "eos",
     label: "Arista EOS",
+    config: "show running-config",
     identity: [VERSION_COMMANDS.show, "show hostname"],
     interfaces: { command: "show interfaces", parse: parseShowInterfaces },
     neighbors: [LLDP_DETAIL],
@@ -141,6 +149,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
   junos: {
     id: "junos",
     label: "Juniper Junos",
+    config: "show configuration | display set",
     identity: [VERSION_COMMANDS.show, "show chassis hardware"],
     interfaces: { command: "show interfaces terse", parse: parseJunosTerse },
     neighbors: [{ command: "show lldp neighbors", parse: parseJunosLldp }],
@@ -156,6 +165,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
   vrp: {
     id: "vrp",
     label: "Huawei VRP",
+    config: "display current-configuration",
     identity: [VERSION_COMMANDS.display, "display current-configuration | include sysname"],
     interfaces: { command: "display ip interface brief", parse: parseDisplayIpBrief },
     neighbors: [{ command: "display lldp neighbor", parse: parseDisplayLldp }],
@@ -171,6 +181,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
   comware: {
     id: "comware",
     label: "H3C and HPE Comware",
+    config: "display current-configuration",
     identity: [VERSION_COMMANDS.display, "display current-configuration | include sysname"],
     interfaces: { command: "display ip interface brief", parse: parseDisplayIpBrief },
     neighbors: [{ command: "display lldp neighbor-information verbose", parse: parseDisplayLldp }],
@@ -186,6 +197,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
   fortios: {
     id: "fortios",
     label: "Fortinet FortiOS",
+    config: "show",
     identity: [VERSION_COMMANDS.fortios],
     interfaces: { command: "get system interface physical", parse: parseFortiInterfaces },
     neighbors: [],
@@ -201,6 +213,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
   panos: {
     id: "panos",
     label: "Palo Alto Networks PAN-OS",
+    config: "show config running",
     identity: [VERSION_COMMANDS.panos],
     interfaces: { command: "show interface all", parse: parsePanosInterfaces },
     neighbors: [{ command: "show lldp neighbors all", parse: parsePanosLldp }],
@@ -216,6 +229,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
   routeros: {
     id: "routeros",
     label: "MikroTik RouterOS",
+    config: "/export terse",
     identity: [VERSION_COMMANDS.routeros, "/system identity print", "/system routerboard print"],
     interfaces: { command: "/ip address print terse", parse: parseRouterOsAddresses },
     neighbors: [{ command: "/ip neighbor print detail", parse: parseRouterOsNeighbors }],
@@ -232,6 +246,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
   generic: {
     id: "generic",
     label: "Other (Cisco-style commands)",
+    config: null,
     identity: [VERSION_COMMANDS.show],
     interfaces: null,
     neighbors: [CDP_DETAIL, LLDP_DETAIL],

@@ -225,6 +225,8 @@ describe("upgrade path", () => {
 
     // Columns added since hold their defaults.
     expect(db.get("SELECT netbox_connection_id, netbox_site_id FROM networks")).toEqual({ netbox_connection_id: null, netbox_site_id: null });
+    expect(db.get("SELECT config_backups FROM networks")).toEqual({ config_backups: 0 });
+    expect(db.get("SELECT COUNT(*) AS n FROM config_backups")).toEqual({ n: 0 });
     expect(db.get("SELECT kind, cloud_credential_id, cloud_scope, include_instances, ssh_discovery, collect_endpoints, stale_after_days, remove_after_days, omit_stale FROM networks")).toEqual({
       kind: "devices",
       cloud_credential_id: null,

@@ -31,7 +31,8 @@ import type { Resolver } from "./resolve.js";
 import { probeManagementPorts, sshListens, type TcpProbe } from "./tcp.js";
 import { ArpAddresses, edgeEndpoints } from "./endpoints.js";
 import { SnmpTimeoutError, type SnmpClientFactory, type SnmpCredential } from "./snmp.js";
-import { HostKeyMismatchError, isUnreachable, type SshCredential, type SshRunner } from "./ssh.js";
+import { HostKeyMismatchError, isUnreachable, MAX_OUTPUT, type SshCredential, type SshRunner } from "./ssh.js";
+import { configProblem, type ConfigStore } from "../configs/store.js";
 import { neighborCommands, parseNeighbors, pollCommands, profileFor, snapshotFromSsh, VERSION_PROBES, type SshProfile } from "./sshProfiles.js";
 import { ReadTracker } from "./reads.js";
 import { AddressSet, expandTargets, isHostName, parseTargets, PRIVATE_SCOPE } from "./targets.js";
@@ -40,6 +41,8 @@ export const SSH_COMMANDS = { cdp: "show cdp neighbors detail", lldp: "show lldp
 const SSH_TIMEOUT_MS = 20000;
 /** How long SSH discovery waits for a connection and sign-in at an address that did not answer SNMP. */
 const SSH_CONNECT_TIMEOUT_MS = 8000;
+/** How long a device has to print its configuration (#134): longer than other commands, as a large one takes a while. */
+const SSH_CONFIG_TIMEOUT_MS = 60000;
 const PROGRESS_INTERVAL_MS = 1000;
 
 export type DiscoveryDeps = {
@@ -50,6 +53,8 @@ export type DiscoveryDeps = {
   credentials: CredentialStore;
   mibs: MibService;
   settings: SettingsStore;
+  /** Configuration backups (#134). */
+  configs: ConfigStore;
   snmpFactory: SnmpClientFactory;
   sshRunner: SshRunner;
   resolver: Resolver;
@@ -353,6 +358,8 @@ export class DiscoveryService {
     // Endpoints (#34): read the forwarding table, and the ARP table for the hosts' addresses.
     const collectEndpoints = network.collect_endpoints === 1;
     const reads = { arp: crawl || collectEndpoints, fdb: collectEndpoints };
+    // Configuration backups (#134): over SSH, so only with an SSH credential.
+    const configBackups = network.config_backups === 1 && sshCredentials.length > 0;
     const settings = this.deps.settings.get();
     // Each device's ARP table is merged as it is read (#108), not kept whole until the end.
     let arpAddresses = new ArpAddresses();
@@ -421,7 +428,7 @@ export class DiscoveryService {
         ...(snmpCredentials.length > 0 ? [count(snmpCredentials.length, "SNMP credential")] : []),
         ...(sshDiscovery ? [`SSH discovery (${count(sshCredentials.length, "SSH credential")})`] : []),
       ];
-      log(`Scanning ${count(queue.length, "address", "addresses")} with ${methods.join(" and ")}.`);
+      log(`Scanning ${count(queue.length, "address", "addresses")} with ${methods.join(" and ")}${configBackups ? ", backing up configurations over SSH" : ""}.`);
     }
 
     let lastCheckpoint = Date.now();
@@ -596,6 +603,7 @@ export class DiscoveryService {
           `${address}: ${snapshot.sysName || "(no name)"}${identity.platform ? `, ${identity.platform}` : ""}${found.snmpCredential ? "" : ", over SSH"}, ` +
             `${count(snapshot.interfaces.length, "interface")}, ${count(snapshot.neighbors.length, "neighbor")}${peers}${result.isNew ? " (new)" : ""}.`,
         );
+        if (configBackups && !scan.cancelled) await this.backupConfig(address, result.id, identity.platform, found, sshCredentials, run.id, log, scan);
         if (collectEndpoints) {
           arpAddresses.add(snapshot.arp);
           if (snapshot.fdb) {
@@ -1061,6 +1069,63 @@ export class DiscoveryService {
       }
     }
     return null;
+  }
+
+  /**
+   * Back up a device's configuration over SSH (#134): the credential that signed in to it this scan, or before,
+   * goes first, then the network's others. The configuration is kept only if its masked text changed.
+   */
+  private async backupConfig(
+    address: string,
+    deviceId: number,
+    platform: string,
+    found: PollResult,
+    credentials: SshCredential[],
+    runId: number,
+    log: (line: string) => void,
+    scan: ActiveScan,
+  ): Promise<void> {
+    const command = profileFor(platform).config;
+    if (!command) {
+      log(`${address}: configuration not backed up: NerdPoll has no configuration command for ${platform || "this platform"}.`);
+      return;
+    }
+    const device = this.deps.devices.byId(deviceId);
+    const preferred = found.sshCredentialId ?? device?.ssh_credential_id ?? null;
+    const ordered = [...credentials.filter((item) => item.id === preferred), ...credentials.filter((item) => item.id !== preferred)];
+    const knownHostKey = found.sshHostKey || device?.ssh_host_key || "";
+    for (const credential of ordered) {
+      try {
+        const result = await this.deps.sshRunner.run(address, 22, credential, [command], knownHostKey, SSH_CONFIG_TIMEOUT_MS, SSH_CONNECT_TIMEOUT_MS);
+        // A device first reached over SSH here keeps the key it presented, as neighbor collection does.
+        if (!knownHostKey && result.hostKey) this.deps.devices.setHostKey(deviceId, result.hostKey);
+        const text = result.outputs[command] ?? "";
+        const problem = configProblem(text, MAX_OUTPUT);
+        if (problem) {
+          log(`${address}: configuration not backed up with ${credential.name} (${command}): ${problem}`);
+          return;
+        }
+        const kept = this.deps.configs.record(deviceId, runId, command, text, this.deps.settings.get().configBackupsPerDevice);
+        if (!kept.stored) log(`${address}: configuration unchanged since backup ${kept.latestId}.`);
+        else {
+          const { backup } = kept;
+          const change = backup.added === null || backup.removed === null ? "" : `, +${backup.added} −${backup.removed} lines since the last`;
+          log(`${address}: configuration backed up as backup ${backup.id} (${count(backup.lines, "line")}, ${count(backup.masked, "secret")} masked${change}).`);
+        }
+        return;
+      } catch (error) {
+        if (error instanceof HostKeyMismatchError) {
+          log(`${address}: configuration not backed up: ${error.message}`);
+          scan.hostKeys.push(address);
+          return;
+        }
+        if (isUnreachable(error)) {
+          log(`${address}: configuration not backed up: nothing answers SSH on port 22.`);
+          return;
+        }
+        log(`${address}: configuration backup with ${credential.name} failed: ${errorSummary(error)}`);
+      }
+    }
   }
 
   /** Check one credential against one host, for the Credentials page. */

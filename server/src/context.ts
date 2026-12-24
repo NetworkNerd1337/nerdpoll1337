@@ -11,6 +11,7 @@ import { ApiTokenStore } from "./tokens/store.js";
 import { WebhookStore } from "./webhooks/store.js";
 import { FeedStore } from "./consumers/feeds.js";
 import { NetboxStore } from "./consumers/netboxStore.js";
+import { ConfigStore } from "./configs/store.js";
 import { ConsumerStore } from "./consumers/store.js";
 import { CredentialStore } from "./credentials/store.js";
 import { netCryptoProbe, type CryptoProbe } from "./crypto/probe.js";
@@ -52,6 +53,8 @@ export type AppContext = {
   consumers: ConsumerStore;
   feeds: FeedStore;
   netbox: NetboxStore;
+  /** Configuration backups (#134). */
+  configs: ConfigStore;
   discovery: DiscoveryService;
   /** The crypto inventory (#88): what crypto scans found, and the scans. */
   crypto: CryptoStore;
@@ -84,6 +87,7 @@ export function createContext(
   const webhooks = new WebhookStore(db, box);
   const feeds = new FeedStore(db, box, networks, devices);
   const netbox = new NetboxStore(db, box, networks, devices);
+  const configs = new ConfigStore(db, box);
   const tokens = new ApiTokenStore(db, users);
   const metrics = new Metrics();
   consumers.onSyncFinished = (consumer, status) => metrics.syncFinished(consumer.id, consumer.created_at, status);
@@ -156,6 +160,7 @@ export function createContext(
     credentials,
     mibs,
     settings,
+    configs,
     snmpFactory: seams.snmpFactory ?? netSnmpFactory,
     sshRunner: seams.sshRunner ?? ssh2Runner,
     resolver: seams.resolver ?? systemResolver,
@@ -186,5 +191,5 @@ export function createContext(
       if (scan.status === "completed") certificateExpiry.check();
     },
   });
-  return { config, db, box, users, sessions, audit, credentials, mibs, networks, scans, devices, changes, settings, consumers, feeds, netbox, discovery, crypto, cryptoScans, certificateExpiry, webhooks, tokens, metrics };
+  return { config, db, box, users, sessions, audit, credentials, mibs, networks, scans, devices, changes, settings, consumers, feeds, netbox, configs, discovery, crypto, cryptoScans, certificateExpiry, webhooks, tokens, metrics };
 }

@@ -25,6 +25,8 @@ export const SettingsSchema = z
     cryptoTimeoutMs: z.number().int().min(500).max(15000),
     /** Crypto findings (#91): a certificate that expires within this many days is a finding. */
     cryptoExpiryWarningDays: z.number().int().min(1).max(365),
+    /** Configuration backups (#134) a device keeps; the oldest go first. */
+    configBackupsPerDevice: z.number().int().min(1).max(1000),
   })
   .strict();
 
@@ -43,6 +45,7 @@ export const DEFAULT_SETTINGS: Settings = {
   cryptoPerHost: 2,
   cryptoTimeoutMs: 3000,
   cryptoExpiryWarningDays: 30,
+  configBackupsPerDevice: 50,
 };
 
 export class SettingsStore {

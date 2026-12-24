@@ -1220,4 +1220,30 @@ ALTER TABLE networks ADD COLUMN netbox_connection_id INTEGER;
 ALTER TABLE networks ADD COLUMN netbox_site_id INTEGER;
 `,
   },
+  {
+    id: 39,
+    name: "Configuration backups",
+    sql: `
+-- Configuration backups (#134): config_backups turns them on for a network. Off by default.
+ALTER TABLE networks ADD COLUMN config_backups INTEGER NOT NULL DEFAULT 0;
+-- One row per configuration that changed. text_enc is the text as the device printed it, a SecretBox value bound
+-- to config_backups:<id>:text; masked_hash, the SHA-256 of the masked text, tells whether the next one changed.
+-- lines_added and lines_removed count the changes from the backup before: NULL for a device's first.
+CREATE TABLE config_backups (
+  id INTEGER PRIMARY KEY,
+  device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+  run_id INTEGER REFERENCES scan_runs(id) ON DELETE SET NULL,
+  taken_at TEXT NOT NULL,
+  command TEXT NOT NULL,
+  masked_hash TEXT NOT NULL,
+  line_count INTEGER NOT NULL,
+  byte_count INTEGER NOT NULL,
+  masked_count INTEGER NOT NULL,
+  lines_added INTEGER,
+  lines_removed INTEGER,
+  text_enc TEXT NOT NULL
+);
+CREATE INDEX config_backups_device ON config_backups (device_id, id);
+`,
+  },
 ];

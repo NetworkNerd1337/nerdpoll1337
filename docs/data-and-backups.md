@@ -94,7 +94,7 @@ It prints, for example:
 ```text
 Wrote backups/nerdpoll-2026-12-19T151200Z.db in the data folder, and checked it:
 Integrity check: ok.
-Schema: migration 38, the current one.
+Schema: migration 39, the current one.
 Secrets: 12 stored secrets decrypt with the current key.
 It holds 3 users, 4 networks, 41 devices, and 5 credential sets. Its newest audit entry is from 2026-12-19 15:11 UTC.
 It holds every stored secret, encrypted: keep it where only you can read it. Restoring it needs the current key, which is not in it: store the key apart from it.
@@ -163,7 +163,7 @@ A good backup prints, for example:
 ```text
 The backup is good.
 Integrity check: ok.
-Schema: migration 38, the current one.
+Schema: migration 39, the current one.
 Secrets: 12 stored secrets decrypt with the current key.
 It holds 3 users, 4 networks, 41 devices, and 5 credential sets. Its newest audit entry is from 2026-12-19 15:11 UTC.
 ```

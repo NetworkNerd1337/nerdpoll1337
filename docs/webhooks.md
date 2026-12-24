@@ -53,6 +53,7 @@ In the Teams channel, add a workflow that posts to the channel when a webhook re
 | `device.stale` | A device passed its network's **Stale after** days. See [Stale devices](discovery.md#stale-devices). | `core1.example.com: stale: not seen in the last 30 days` |
 | `device.removed` | A device was removed: its network's **Remove after** days passed, or a cloud resource is gone. | `core1.example.com: removed: not seen in the last 60 days` |
 | `link.lost` | A link between two devices, or a [hybrid link](cloud.md#hybrid-links), is gone. | `dist1.example.com: link lost: Ethernet3 to access2 Gi1/0/1 (LLDP)` |
+| `config.changed` | A device's configuration changed: a scan kept a new [configuration backup](discovery.md#configuration-backups). The first backup does not raise it. The text never holds a line of the configuration. | `edge1.example.com: configuration changed: backup 12 → backup 15 (+3 −1 lines)` |
 | `host_key.changed` | A device presented a different SSH host key than the one NerdPoll pinned, so NerdPoll did not sign in. | `edge1.example.com: presented a different SSH host key than the one stored. NerdPoll did not sign in.` |
 | `scan.failed` | A scan failed. | `Scan failed: No region could be read. See the log for each region's error.` |
 | `sync.failed` | A NerdGram sync, after a scan or by hand, could not send a network. | `<connection>: <network>: <the sync's error>` |
