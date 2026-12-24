@@ -145,6 +145,14 @@ Plan [#161](https://github.com/NetworkNerd1337/nerdpoll1337/issues/161): several
 
 The plan is built.
 
+## The CBOM
+
+From a walk through the CBOM as a user, against what NIST, CNSA 2.0, and OMB M-26-15 ask of a cryptographic inventory. In order:
+
+1. **An accurate CycloneDX file** (built, #181 to #184): CycloneDX 1.7, each TLS version's own key exchange, the devices, the findings, and what was scanned. See [CBOM](crypto.md#cbom).
+2. **The CBOM page** (built, #185 to #187): assets and what depends on them, policies, and the migration plan. See [CBOM](cbom.md).
+3. **History and other tools' CBOMs** (next, #188, #189): snapshots, what changed between two of them, a trend, an alert when something newly breaks a policy, and import of CBOMs made from source code.
+
 ## Future ideas (not committed)
 
 Ideas that may or may not be built, in no order:

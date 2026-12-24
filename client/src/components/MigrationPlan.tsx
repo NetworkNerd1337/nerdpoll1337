@@ -435,7 +435,7 @@ function SettingsForm({ settings, quantumYear, onClose, onSaved }: { settings: P
           Cancel
         </button>
         <button type="submit" className="btn btn-primary" disabled={busy}>
-          Save
+          Save priorities
         </button>
       </div>
     </form>
@@ -489,7 +489,7 @@ function DeviceForm({ device, now, onClose, onSaved }: { device: NonNullable<Pla
           Cancel
         </button>
         <button type="submit" className="btn btn-primary" disabled={busy}>
-          Save
+          Save priority
         </button>
       </div>
     </form>

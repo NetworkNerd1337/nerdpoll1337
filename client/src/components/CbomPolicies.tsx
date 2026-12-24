@@ -360,7 +360,7 @@ function OwnPolicyForm({ policy, onClose, onSaved }: { policy: OwnPolicy; onClos
           Cancel
         </button>
         <button type="submit" className="btn btn-primary" disabled={busy}>
-          Save
+          Save rules
         </button>
       </div>
     </form>

@@ -47,27 +47,31 @@ export function CbomPage() {
 
   return (
     <>
-      <PageHead title="CBOM" lead="The cryptography bill of materials: every protocol, certificate, key, and algorithm crypto scans found, what depends on it, whether it is allowed, and what to change by when.">
-        <select className="input" aria-label="Network" value={networkId} onChange={(event) => update({ networkId: event.target.value })}>
-          <option value="">All networks</option>
-          {(networks.data?.items ?? [])
-            .filter((network) => network.kind === "devices")
-            .map((network) => (
-              <option key={network.id} value={network.id}>
-                {network.name}
-              </option>
-            ))}
-        </select>
-        <ExportMenu
-          label="Download CBOM"
-          choices={[
-            { label: "CycloneDX 1.7", format: "JSON", detail: "The current version, for the network chosen here", href: `/api/crypto/cbom${query({ networkIds: networkId })}` },
-            { label: "CycloneDX 1.6", format: "JSON", detail: "The same, for tools that do not read 1.7 yet", href: `/api/crypto/cbom${query({ networkIds: networkId, specVersion: "1.6" })}` },
-          ]}
-        />
-      </PageHead>
+      <PageHead title="CBOM" lead="The cryptography bill of materials: every protocol, certificate, key, and algorithm crypto scans found, what depends on it, whether it is allowed, and what to change by when." />
       <Banner>{networks.error}</Banner>
-      <section className="card">
+      <section className="card" aria-labelledby="cbom-title">
+        <div className="card-head">
+          <h2 id="cbom-title">Cryptography in use</h2>
+          <div className="toolbar">
+            <select className="input" aria-label="Network" value={networkId} onChange={(event) => update({ networkId: event.target.value })}>
+              <option value="">All networks</option>
+              {(networks.data?.items ?? [])
+                .filter((network) => network.kind === "devices")
+                .map((network) => (
+                  <option key={network.id} value={network.id}>
+                    {network.name}
+                  </option>
+                ))}
+            </select>
+            <ExportMenu
+              label="Download CBOM"
+              choices={[
+                { label: "CycloneDX 1.7", format: "JSON", detail: "The current version, for the network chosen here", href: `/api/crypto/cbom${query({ networkIds: networkId })}` },
+                { label: "CycloneDX 1.6", format: "JSON", detail: "The same, for tools that do not read 1.7 yet", href: `/api/crypto/cbom${query({ networkIds: networkId, specVersion: "1.6" })}` },
+              ]}
+            />
+          </div>
+        </div>
         <div className="tabs" role="tablist" aria-label="CBOM">
           {TABS.map((item) => (
             <button

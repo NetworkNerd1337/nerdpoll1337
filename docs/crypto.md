@@ -358,7 +358,7 @@ Each type opens the certificates or SSH servers that use it, and **TLS without i
 
 ### CBOM
 
-**Download CBOM** › **CycloneDX 1.7**, beside the network picker on the Overview, saves a CBOM (cryptographic bill of materials) of the network chosen there, or of every network of devices: a [CycloneDX 1.7](https://cyclonedx.org/docs/1.7/json/) JSON file, `nerdpoll-cbom-<network>.cdx.json`, that tools which read CycloneDX can load, compare, and track. **CycloneDX 1.6** in the same menu saves the same as [CycloneDX 1.6](https://cyclonedx.org/docs/1.6/json/), for a tool that does not read 1.7 yet: what 1.6 has no field for becomes a `nerdpoll:` property. It holds what crypto scans found, as components:
+The [**CBOM** page](cbom.md) shows it in the app: each asset and what depends on it, the policies, and the migration plan. **Download CBOM** › **CycloneDX 1.7**, on that page and beside the network picker on the Overview here, saves a CBOM (cryptographic bill of materials) of the network chosen there, or of every network of devices: a [CycloneDX 1.7](https://cyclonedx.org/docs/1.7/json/) JSON file, `nerdpoll-cbom-<network>.cdx.json`, that tools which read CycloneDX can load, compare, and track. **CycloneDX 1.6** in the same menu saves the same as [CycloneDX 1.6](https://cyclonedx.org/docs/1.6/json/), for a tool that does not read 1.7 yet: what 1.6 has no field for becomes a `nerdpoll:` property. It holds what crypto scans found, as components:
 
 | Component | What it holds |
 | --- | --- |
@@ -623,6 +623,7 @@ Every user may read; an administrator starts and cancels crypto scans. Each rout
 | `GET /api/crypto/certificates/:id` | One certificate, and every endpoint that sends it: its network, device, and `position` in that endpoint's chain (`0` its own certificate, `1` the CA that signed it). |
 | `GET /api/crypto/certificates/:id/pem` | The certificate as a PEM file. |
 | `GET /api/crypto/cbom?networkIds=&specVersion=` | The [CBOM](#cbom), as `application/vnd.cyclonedx+json; version=1.7`, or CycloneDX 1.6 with `specVersion=1.6`. `networkIds` is a comma-separated list of networks of devices; none, all of them. An unknown network is `404`. |
+| `GET /api/crypto/cbom/assets`, `GET /api/crypto/cbom/policies`, `GET /api/crypto/plan`, and the rest of the CBOM page | See [CBOM](cbom.md#the-api). |
 | `GET /api/crypto/endpoints.csv`, `GET /api/crypto/certificates.csv`, `GET /api/crypto/findings.csv` | The [CSV exports](#csv), as `text/csv`: every row the list's filters match, without `page` or `pageSize`. |
 | `GET /api/crypto/scans`, `GET /api/crypto/scans/:id` | Crypto scans, newest first, each with its `trigger` (`manual` or `schedule`), `portTier`, and `changes` (`{endpointsNew, endpointsGone, certificatesChanged}`, or `null` for a network's first), and with UDP `udpPorts`, `datagrams`, `ikeEndpoints`, and `dtlsEndpoints`; one scan with its log and `changes`, each `{kind, address, port, transport, service, detail}`, `kind` being `new`, `gone`, or `certificate`. |
 | `POST /api/crypto/scans/:id/cancel` | Cancel a crypto scan that is queued or running. |

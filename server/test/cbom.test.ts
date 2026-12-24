@@ -46,17 +46,20 @@ describe("the CBOM of a crypto scan", () => {
     await lab.close();
   });
 
-  const read = async (path: string, status = 200): Promise<Body> => {
-    const response = await viewer.get(`/api/crypto${path}`);
-    expect(response.status, `${path}: ${response.text.slice(0, 300)}`).toBe(status);
-    return response.body;
+  /** A viewer's answer to a GET. */
+  const read = {
+    async get(path: string, status = 200): Promise<Body> {
+      const response = await viewer.get(path);
+      expect(response.status, `${path}: ${response.text.slice(0, 300)}`).toBe(status);
+      return response.body;
+    },
   };
-  const refOf = async (name: string) => (await read(`/cbom/assets?pageSize=200&q=${encodeURIComponent(name)}`)).items.find((item: Body) => item.name === name).ref as string;
-  const detail = async (name: string) => read(`/cbom/asset?ref=${encodeURIComponent(await refOf(name))}`);
+  const refOf = async (name: string) => (await read.get(`/api/crypto/cbom/assets?pageSize=200&q=${encodeURIComponent(name)}`)).items.find((item: Body) => item.name === name).ref as string;
+  const detail = async (name: string) => read.get(`/api/crypto/cbom/asset?ref=${encodeURIComponent(await refOf(name))}`);
 
   it("lists every asset of the downloaded CBOM, the broken ones first, with counts, filters, and pages", async () => {
     const bom = JSON.parse((await viewer.get("/api/crypto/cbom")).text) as Cbom;
-    const all = await read("/cbom/assets?pageSize=200");
+    const all = await read.get("/api/crypto/cbom/assets?pageSize=200");
     expect(all.items.map((item: Body) => item.ref).sort()).toEqual(bom.components.filter((item) => item.cryptoProperties).map((item) => item["bom-ref"]).sort());
     expect(all.counts.kinds).toEqual({ protocol: 24, certificate: 7, key: 10, algorithm: 49 });
     expect(all.counts.quantum).toEqual({ vulnerable: 50, partly: 6, safe: 15, weak: 19, unknown: 0 });
@@ -70,20 +73,20 @@ describe("the CBOM of a crypto scan", () => {
     // Post-quantum key exchange, and a certificate a quantum computer can forge.
     expect(named("TLS 1.3 at 192.0.2.1:443")).toMatchObject({ quantum: "partly" });
 
-    const weak = await read("/cbom/assets?quantum=weak&kind=algorithm&pageSize=5&page=2");
+    const weak = await read.get("/api/crypto/cbom/assets?quantum=weak&kind=algorithm&pageSize=5&page=2");
     expect(weak).toMatchObject({ total: 8, page: 2, pageSize: 5 });
     expect(weak.items).toHaveLength(3);
     // The counts of one filter are of what the other leaves.
     expect(weak.counts.kinds).toEqual({ protocol: 8, certificate: 1, key: 2, algorithm: 8 });
     expect(weak.counts.quantum).toMatchObject({ weak: 8, safe: 15 });
-    expect((await read("/cbom/assets?family=RC4")).items.map((item: Body) => item.name)).toEqual(["RC4-128"]);
+    expect((await read.get("/api/crypto/cbom/assets?family=RC4")).items.map((item: Body) => item.name)).toEqual(["RC4-128"]);
     // An address or a device finds what was seen there.
-    const seen = (await read("/cbom/assets?q=192.0.2.250:992&pageSize=200")).items.map((item: Body) => item.name);
+    const seen = (await read.get("/api/crypto/cbom/assets?q=192.0.2.250:992&pageSize=200")).items.map((item: Body) => item.name);
     expect(seen).toEqual(expect.arrayContaining(["SSL 3.0 at 192.0.2.250:992", "RC4-128", "RSA-PKCS1-1.5"]));
-    expect(await read(`/cbom/assets?networkIds=${emptyId}`)).toMatchObject({ total: 0, items: [], families: [] });
-    await read("/cbom/assets?quantum=broken", 400);
-    await read("/cbom/assets?extra=1", 400);
-    await read("/cbom/assets?networkIds=9999", 404);
+    expect(await read.get(`/api/crypto/cbom/assets?networkIds=${emptyId}`)).toMatchObject({ total: 0, items: [], families: [] });
+    await read.get("/api/crypto/cbom/assets?quantum=broken", 400);
+    await read.get("/api/crypto/cbom/assets?extra=1", 400);
+    await read.get("/api/crypto/cbom/assets?networkIds=9999", 404);
   });
 
   it("exports the assets a filter matches as CSV, and records it", async () => {
@@ -118,12 +121,12 @@ describe("the CBOM of a crypto scan", () => {
     expect(certificate.findings.map((item: Body) => item.rule)).toEqual(expect.arrayContaining(["certificate-expired"]));
     expect(certificate.usedBy.map((item: Body) => item.name)).toEqual(expect.arrayContaining(["TLS 1.2 at 192.0.2.21:8443"]));
     expect(certificate.places).toEqual([{ location: "192.0.2.21:8443", context: expect.any(String) }]);
-    await read("/cbom/asset?ref=nothing", 404);
-    await read("/cbom/asset", 400);
+    await read.get("/api/crypto/cbom/asset?ref=nothing", 404);
+    await read.get("/api/crypto/cbom/asset", 400);
   });
 
   it("checks each policy today, in 2031, and in 2036", async () => {
-    const { policies } = await read("/cbom/policies");
+    const { policies } = await read.get("/api/crypto/cbom/policies");
     expect(policies.map((item: Body) => [item.id, item.configured])).toEqual([["nist", true], ["cnsa", true], ["own", false]]);
     const [nist, cnsa, own] = policies;
     expect(nist.days.map((day: Body) => [day.label, day.counts])).toEqual([
@@ -137,7 +140,7 @@ describe("the CBOM of a crypto scan", () => {
   });
 
   it("answers one policy endpoint by endpoint: what has no allowed way, and what to turn off", async () => {
-    const nist = await read("/cbom/policies/nist?pageSize=200");
+    const nist = await read.get("/api/crypto/cbom/policies/nist?pageSize=200");
     expect(nist).toMatchObject({ pass: false, total: 14, policy: { id: "nist", name: "NIST transition" } });
     const at = (location: string) => nist.items.find((item: Body) => item.location === location);
     expect(at("192.0.2.250:443")).toMatchObject({ state: "fails", missing: ["protocol version", "key exchange"] });
@@ -150,26 +153,26 @@ describe("the CBOM of a crypto scan", () => {
     expect(nist.issues.find((item: Body) => item.name === "RSA-1024")).toMatchObject({ status: "disallowed", reason: "80 bits of strength, less than the 112 NIST requires (SP 800-131A)" });
     expect(nist.issues.find((item: Body) => item.name === "TLS 1.0")).toMatchObject({ kind: "protocol", ref: null, places: 4 });
 
-    expect((await read("/cbom/policies/nist?state=fails")).items.map((item: Body) => item.location).sort()).toEqual(["192.0.2.11:22", "192.0.2.21:8443", "192.0.2.250:443", "192.0.2.250:992"]);
-    expect((await read("/cbom/policies/nist?q=dist1")).total).toBe(2);
-    const later = await read("/cbom/policies/nist?at=2031-01-01&state=deprecated&pageSize=200");
+    expect((await read.get("/api/crypto/cbom/policies/nist?state=fails")).items.map((item: Body) => item.location).sort()).toEqual(["192.0.2.11:22", "192.0.2.21:8443", "192.0.2.250:443", "192.0.2.250:992"]);
+    expect((await read.get("/api/crypto/cbom/policies/nist?q=dist1")).total).toBe(2);
+    const later = await read.get("/api/crypto/cbom/policies/nist?at=2031-01-01&state=deprecated&pageSize=200");
     expect(later).toMatchObject({ at: "2031-01-01", total: 10 });
     // It has ML-KEM; its certificate is what will be deprecated.
     expect(later.items.find((item: Body) => item.location === "192.0.2.1:443").deprecated).toEqual(["certificate"]);
     // Nothing scanned proves nothing.
-    expect(await read(`/cbom/policies/nist?networkIds=${emptyId}`)).toMatchObject({ pass: false, total: 0 });
-    await read("/cbom/policies/fips", 400);
-    await read("/cbom/policies/nist?at=2031", 400);
+    expect(await read.get(`/api/crypto/cbom/policies/nist?networkIds=${emptyId}`)).toMatchObject({ pass: false, total: 0 });
+    for (const id of ["fips", "NIST", "0"]) await read.get(`/api/crypto/cbom/policies/${id}`, 400);
+    await read.get("/api/crypto/cbom/policies/nist?at=2031", 400);
   });
 
   it("lets an administrator set rules of their own, which everyone reads and CI can ask", async () => {
-    expect(await read("/policy")).toEqual({ policy: DEFAULT_POLICY, configured: false });
+    expect(await read.get("/api/crypto/policy")).toEqual({ policy: DEFAULT_POLICY, configured: false });
     expect((await viewer.put("/api/crypto/policy").send({ minTls: "1.2" })).status).toBe(403);
     expect((await admin.put("/api/crypto/policy").send({ minTls: "1.1" })).status).toBe(400);
     expect((await admin.put("/api/crypto/policy").send({ other: true })).status).toBe(400);
     const set = await admin.put("/api/crypto/policy").send({ minTls: "1.2", minRsaBits: 2048, banned: ["3DES*", "rc4", "HMAC-MD5"] });
     expect(set.body).toMatchObject({ configured: true, policy: { minTls: "1.2", minRsaBits: 2048, banned: ["3DES*", "rc4", "HMAC-MD5"], quantumYear: 2035 } });
-    const own = await read("/cbom/policies/own?pageSize=200");
+    const own = await read.get("/api/crypto/cbom/policies/own?pageSize=200");
     const states = Object.fromEntries(own.items.map((item: Body) => [item.location, [item.state, ...item.missing, ...item.turnOff]]));
     expect(states["192.0.2.250:443"]).toEqual(["fails", "protocol version"]);
     expect(states["192.0.2.21:8443"]).toEqual(["fails", "certificate", "TLS_RSA_WITH_AES_256_CBC_SHA"]);
@@ -180,16 +183,16 @@ describe("the CBOM of a crypto scan", () => {
 
     // Rules everything meets: a pass, once there is one.
     await admin.put("/api/crypto/policy").send({ minTls: "", minRsaBits: 0, banned: ["Skipjack"] });
-    expect(await read("/cbom/policies/own")).toMatchObject({ pass: true, counts: { total: 14, meets: 14 } });
-    expect((await read("/cbom/policies")).policies[2].days[0].pass).toBe(true);
+    expect(await read.get("/api/crypto/cbom/policies/own")).toMatchObject({ pass: true, counts: { total: 14, meets: 14 } });
+    expect((await read.get("/api/crypto/cbom/policies")).policies[2].days[0].pass).toBe(true);
     await admin.put("/api/crypto/policy").send({ banned: [], maxCertificateDays: 30 });
-    expect((await read("/cbom/policies/own?q=core1")).items.map((item: Body) => [item.location, item.state])).toEqual([["192.0.2.1:443", "fails"], ["192.0.2.1:22", "meets"]]);
+    expect((await read.get("/api/crypto/cbom/policies/own?q=core1")).items.map((item: Body) => [item.location, item.state])).toEqual([["192.0.2.1:443", "fails"], ["192.0.2.1:22", "meets"]]);
     await admin.put("/api/crypto/policy").send({ maxCertificateDays: 0 });
-    expect((await read("/cbom/policies/own")).pass).toBe(false);
+    expect((await read.get("/api/crypto/cbom/policies/own")).pass).toBe(false);
   });
 
   it("plans what each endpoint has to do, in order, with the milestones and the platforms that move together", async () => {
-    const plan = await read("/plan?pageSize=200");
+    const plan = await read.get("/api/crypto/plan?pageSize=200");
     expect(plan).toMatchObject({ quantumYear: 2035, total: 14, summary: { endpoints: 14, done: 0, now: 5, priority: 0, exposed: 0 } });
     const steps = (location: string) => plan.items.find((item: Body) => item.location === location).steps.map((step: Body) => [step.id, step.by]);
     expect(steps("192.0.2.21:8443")).toEqual([["legacy-off", null], ["key-size", null], ["tls13", "2030-01-02"], ["pq-key-exchange", "2035-12-31"], ["pq-signature", "2035-12-31"]]);
@@ -207,15 +210,15 @@ describe("the CBOM of a crypto scan", () => {
     expect(dist).toMatchObject({ vendor: "Cisco", platform: "Cisco IOS-XE", devices: 1, endpoints: 2, done: 0, provenOn: ["17.9.4"] });
     expect(plan.platforms.find((item: Body) => item.osVersion === "17.9.4").provenOn).toEqual([]);
 
-    const locations = async (query: string) => (await read(`/plan?pageSize=200&${query}`)).items.map((item: Body) => item.location).sort();
+    const locations = async (query: string) => (await read.get(`/api/crypto/plan?pageSize=200&${query}`)).items.map((item: Body) => item.location).sort();
     expect(await locations("only=now")).toEqual(["192.0.2.11:22", "192.0.2.21:8443", "192.0.2.22:389", "192.0.2.250:443", "192.0.2.250:992"]);
     expect(await locations("step=key-size")).toEqual(["192.0.2.11:22", "192.0.2.21:8443"]);
     expect(await locations(`platform=${encodeURIComponent(dist.key)}`)).toEqual(["192.0.2.11:22", "192.0.2.11:443"]);
     expect(await locations("platform=unknown")).toHaveLength(10);
     expect(await locations("q=17.9.4")).toEqual(["192.0.2.1:22", "192.0.2.1:443"]);
     expect(await locations("only=done")).toEqual([]);
-    expect((await read(`/plan?networkIds=${emptyId}`)).summary.endpoints).toBe(0);
-    await read("/plan?step=nothing", 400);
+    expect((await read.get(`/api/crypto/plan?networkIds=${emptyId}`)).summary.endpoints).toBe(0);
+    await read.get("/api/crypto/plan?step=nothing", 400);
   });
 
   it("moves the dates and shows what is exposed by the priority and secrecy of a network, and of a device apart from it", async () => {
@@ -231,8 +234,8 @@ describe("the CBOM of a crypto scan", () => {
       networks: [{ id: emptyId, name: "Empty", priority: false, secretYears: 0 }, { id: networkId, name: "HQ", priority: false, secretYears: reach }],
       devices: [{ id: core, name: "core1.example.com", networkId, networkName: "HQ", priority: true, secretYears: 0 }],
     });
-    expect(await read("/plan/settings")).toEqual(settings.body);
-    const plan = await read("/plan?pageSize=200");
+    expect(await read.get("/api/crypto/plan/settings")).toEqual(settings.body);
+    const plan = await read.get("/api/crypto/plan?pageSize=200");
     const item = (location: string) => plan.items.find((each: Body) => each.location === location);
     // Its data is still secret in 2035, and its key exchange is not post-quantum.
     expect(item("192.0.2.11:443")).toMatchObject({ exposed: true, priority: true, priorityReason: "data", secretYears: reach });
@@ -244,12 +247,12 @@ describe("the CBOM of a crypto scan", () => {
     expect(plan.items[0].exposed).toBe(true);
     // A later quantum computer reaches less.
     await admin.put("/api/crypto/policy").send({ quantumYear: 2036 });
-    expect((await read("/plan")).summary.exposed).toBe(0);
+    expect((await read.get("/api/crypto/plan")).summary.exposed).toBe(0);
     await admin.put("/api/crypto/policy").send({ quantumYear: 2035 });
 
     // Back to its network's.
     await admin.put(`/api/crypto/plan/devices/${core}`).send({ priority: null, secretYears: null });
-    expect((await read("/plan/settings")).devices).toEqual([]);
+    expect((await read.get("/api/crypto/plan/settings")).devices).toEqual([]);
     expect((await admin.put("/api/crypto/plan/devices/9999").send({ priority: null, secretYears: null })).status).toBe(404);
     expect((await admin.get("/api/audit?search=crypto.plan")).body.items.map((each: Body) => [each.target, each.detail])).toEqual([
       ["core1.example.com", "as its network"],
@@ -276,12 +279,12 @@ describe("the CBOM of a crypto scan", () => {
       expect(result.isError, name).toBe(false);
       return result.structuredContent;
     };
-    expect(ask("search_crypto_assets", { quantum: "weak", limit: 5 })).toMatchObject({ total: 19, returned: 5, items: (await read("/cbom/assets?quantum=weak&pageSize=5")).items });
+    expect(ask("search_crypto_assets", { quantum: "weak", limit: 5 })).toMatchObject({ total: 19, returned: 5, items: (await read.get("/api/crypto/cbom/assets?quantum=weak&pageSize=5")).items });
     const ref = await refOf("RSA-1024");
-    expect(ask("get_crypto_asset", { ref })).toEqual(await read(`/cbom/asset?ref=${encodeURIComponent(ref)}`));
-    expect(ask("check_crypto_policy").policies).toEqual((await read("/cbom/policies")).policies);
-    expect(ask("check_crypto_policy", { policy: "nist", state: "fails" }).items).toEqual((await read("/cbom/policies/nist?state=fails")).items);
-    expect(ask("migration_plan", { step: "key-size" })).toMatchObject({ total: 2, items: (await read("/plan?step=key-size")).items });
+    expect(ask("get_crypto_asset", { ref })).toEqual(await read.get(`/api/crypto/cbom/asset?ref=${encodeURIComponent(ref)}`));
+    expect(ask("check_crypto_policy").policies).toEqual((await read.get("/api/crypto/cbom/policies")).policies);
+    expect(ask("check_crypto_policy", { policy: "nist", state: "fails" }).items).toEqual((await read.get("/api/crypto/cbom/policies/nist?state=fails")).items);
+    expect(ask("migration_plan", { step: "key-size" })).toMatchObject({ total: 2, items: (await read.get("/api/crypto/plan?step=key-size")).items });
   });
 
   it("builds the CBOM again only once something in the database changed", async () => {
