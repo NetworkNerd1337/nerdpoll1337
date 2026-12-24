@@ -1,5 +1,5 @@
 /** What the Cluster page (#162) says about this node and the others, kept apart from the page so it can be tested. */
-import type { ClusterNode } from "./types";
+import type { ClusterNode, ClusterStatus } from "./types";
 
 /** The pages a slave still has: everything else is on the master. */
 const SLAVE_PAGES = /^\/(cluster|users|tokens|audit|profile)(\/|$)/;
@@ -18,11 +18,40 @@ export function onlineText(nodes: ClusterNode[]): string {
   return `${online} of ${nodes.length} node${nodes.length === 1 ? "" : "s"} online`;
 }
 
+/** What a node is, in words: of the two masters, only one is in charge. */
+export const roleText = (node: ClusterNode): string => (node.role === "slave" ? "Slave" : node.active ? "Master" : "HA master");
+
+/** Whether a node can poll networks: the HA master holds a copy and waits (#165). */
+export const polls = (node: ClusterNode): boolean => node.role === "slave" || node.active;
+
+/** How the HA master's copy stands, for its pill. */
+export function copyText(ha: NonNullable<ClusterStatus["ha"]>): { label: string; pill: string; detail: string } {
+  if (ha.copy === "in_step") return { label: "In step", pill: "pill-ok", detail: "It has every change, about a second after the master." };
+  if (ha.copy === "copying") return { label: "Copying", pill: "pill-accent", detail: "It is taking a whole copy of the master's database. It cannot take over until that is done." };
+  if (ha.copy === "behind") return { label: `${ago(ha.behindSeconds)} behind`, pill: "pill-warn", detail: "It has changes still to take." };
+  return { label: "Not connected", pill: "pill-bad", detail: ha.behindSeconds ? `The last change arrived ${ago(ha.behindSeconds)} ago.` : "It takes no changes until it is back." };
+}
+
+function ago(seconds: number): string {
+  return seconds < 120 ? `${seconds} seconds` : seconds < 7200 ? `${Math.round(seconds / 60)} minutes` : `${Math.round(seconds / 3600)} hours`;
+}
+
+/** Whether a pasted join token is for the HA master: the form then asks for this node's address. */
+export function tokenIsForMaster(text: string): boolean {
+  const value = text.replace(/\s+/g, "");
+  if (!value.startsWith("npj_")) return false;
+  try {
+    return (JSON.parse(atob(value.slice(4).replaceAll("-", "+").replaceAll("_", "/"))) as { r?: string }).r === "m";
+  } catch {
+    return false;
+  }
+}
+
 /** Which nodes poll a network, in words: "every node", names, or "" when none is left. */
 export function pollersText(pollNodes: string[], nodes: ClusterNode[]): string {
   if (pollNodes.includes("all")) return "every node";
   return pollNodes
-    .map((id) => (id === "master" ? (nodes.find((node) => node.self)?.name ?? "the master") : nodes.find((node) => node.id === id)?.name))
+    .map((id) => (id === "master" ? (nodes.find((node) => node.active)?.name ?? "the master") : nodes.find((node) => node.id === id)?.name))
     .filter(Boolean)
     .join(", ");
 }
@@ -60,6 +89,22 @@ export function dockerSlave(token: string, version: string): string {
     "  -v nerdpoll-slave-data:/data \\",
     "  -p 127.0.0.1:8790:8790 \\",
     `  -e NERDPOLL_NODE_NAME="$(hostname)" \\`,
+    `  -e NERDPOLL_JOIN=${token} \\`,
+    `  ghcr.io/networknerd1337/nerdpoll1337:${version}`,
+  ].join("\n");
+}
+
+/** What to run for the HA master in Docker. Its cluster port is open: the other nodes connect to it once it takes over. */
+export function dockerMaster(token: string, version: string, address: string): string {
+  const typed = address.trim();
+  const port = /:(\d{1,5})$/.exec(typed.replace(/^[^[]*:[^[]*:[^[]*$/, ""))?.[1] ?? "8791";
+  return [
+    "docker run -d --name nerdpoll-ha --restart unless-stopped \\",
+    "  -v nerdpoll-ha-data:/data \\",
+    "  -p 127.0.0.1:8790:8790 \\",
+    `  -p ${port}:8791 \\`,
+    `  -e NERDPOLL_NODE_NAME="$(hostname)" \\`,
+    `  -e NERDPOLL_CLUSTER_ADDRESS=${typed || "ADDRESS-OF-THAT-MACHINE"} \\`,
     `  -e NERDPOLL_JOIN=${token} \\`,
     `  ghcr.io/networknerd1337/nerdpoll1337:${version}`,
   ].join("\n");

@@ -73,15 +73,20 @@ async function main(): Promise<void> {
   const stopPresence = startPresence(db);
   const ctx = createContext(config, db, box);
 
+  // An HA master holds the master's accounts, and changes none of them (#165).
+  if (ctx.cluster.role !== "standby") {
+    await ctx.users.ensureBuiltinAdmin(config.dataDir, config.initialAdminPassword);
+    await resetAdminIfRequested(ctx, process.env.NERDPOLL_RESET_ADMIN);
+  } else if (process.env.NERDPOLL_RESET_ADMIN) logger.warn("NERDPOLL_RESET_ADMIN does nothing on an HA master, whose accounts are the master's. Set it on the master.");
+
+  // First of all, a master asks the HA master whether it took over in the meantime.
+  await ctx.cluster.start();
+
   // Scans the last process left queued or running go on where they left off (#110). A slave has none of its own (#162).
   const interrupted = ctx.cluster.active ? ctx.discovery.resumeInterrupted() : 0;
   if (interrupted > 0) logger.info("Resuming scans left by the last shutdown", { count: interrupted });
   const cryptoInterrupted = ctx.cluster.active ? ctx.cryptoScans.resumeInterrupted() : 0;
   if (cryptoInterrupted > 0) logger.info("Resuming crypto scans left by the last shutdown", { count: cryptoInterrupted });
-  await ctx.users.ensureBuiltinAdmin(config.dataDir, config.initialAdminPassword);
-  await resetAdminIfRequested(ctx, process.env.NERDPOLL_RESET_ADMIN);
-
-  await ctx.cluster.start();
 
   const stopScheduler = config.scheduler ? startScheduler(ctx) : () => undefined;
   const app = createApp(ctx);

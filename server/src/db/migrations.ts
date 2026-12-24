@@ -1494,4 +1494,19 @@ ALTER TABLE networks ADD COLUMN poll_nodes TEXT NOT NULL DEFAULT '["master"]';
 ALTER TABLE devices ADD COLUMN polled_node TEXT NOT NULL DEFAULT '';
 `,
   },
+  {
+    id: 47,
+    name: "The HA master",
+    sql: `
+-- Distributed nodes (#165). auto_takeover: whether the HA master takes over by itself when the master is silent.
+ALTER TABLE cluster ADD COLUMN auto_takeover INTEGER NOT NULL DEFAULT 1;
+-- On the HA master only, and never copied: how far its copy of the master's database is.
+CREATE TABLE cluster_replica (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  stream TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  copied_at TEXT NOT NULL
+);
+`,
+  },
 ];

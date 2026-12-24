@@ -81,6 +81,8 @@ export type DiscoveryDeps = PollerDeps & {
  */
 type ActiveScan = { runId: number; cancelled: boolean; readonly stopped: boolean; byUser: boolean; stopping: boolean; promise: Promise<void>; hostKeys: string[]; unread: string[] };
 
+const STOPPING = "NerdPoll is stopping: this scan stops here, and resumes where it left off when NerdPoll starts again.";
+
 /**
  * Runs scans. A scan walks the network's targets with a bounded number of
  * hosts in flight. Each host gets the SNMP credentials in the order the
@@ -90,6 +92,7 @@ export class DiscoveryService {
   readonly #queue: number[] = [];
   readonly #active = new Map<number, ActiveScan>();
   #stopped = false;
+  #why = STOPPING;
   /** This node, which reads devices itself. */
   readonly #here: WorkNode;
   /** Wakes the scans that wait for a node, when one comes online or goes. */
@@ -154,6 +157,14 @@ export class DiscoveryService {
    * Stop for shutdown (#110): a queued scan stays queued, and a running one
    * halts at a checkpoint; both go on when NerdPoll starts again.
    */
+  /** Halt the scans where they are, for another master to go on with (#165). This one may take them up again. */
+  async halt(): Promise<void> {
+    this.#why = "The master role moves to another node: this scan stops here, and resumes where it left off there.";
+    await this.stop();
+    this.#why = STOPPING;
+    this.#stopped = false;
+  }
+
   async stop(): Promise<void> {
     this.#stopped = true;
     this.#queue.splice(0);
@@ -257,7 +268,7 @@ export class DiscoveryService {
         else await this.scanAws(scan, run, network, log, flush);
       }
       if (scan.stopping && !scan.byUser) {
-        log("NerdPoll is stopping: this scan stops here, and resumes where it left off when NerdPoll starts again.");
+        log(this.#why);
         flush();
         return;
       }

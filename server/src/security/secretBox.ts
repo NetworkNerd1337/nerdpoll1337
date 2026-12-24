@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { logger } from "../logger.js";
 
@@ -27,7 +27,7 @@ export class SecretUnreadableError extends Error {
 }
 
 export class SecretBox {
-  readonly #key: Buffer;
+  #key: Buffer;
   #macKey: Buffer;
 
   constructor(key: Buffer) {
@@ -50,6 +50,22 @@ export class SecretBox {
   useMacKey(key: Buffer): void {
     if (key.length !== 32) throw new Error("The MAC key must be 32 bytes.");
     this.#macKey = Buffer.from(key);
+  }
+
+  /**
+   * The encryption key itself, for the one place it goes: the HA master of the
+   * same cluster (#165), over the cluster's own mutual-TLS channel. Its copy of
+   * the database is useless without it. Never logged.
+   */
+  exportKey(): Buffer {
+    return Buffer.from(this.#key);
+  }
+
+  /** Go on with another key, when this node takes the master's database as its own (#165). Every store shares this box. */
+  adopt(key: Buffer): void {
+    const next = new SecretBox(key);
+    this.#key = next.#key;
+    this.#macKey = next.#macKey;
   }
 
   /** True when both boxes hold the same encryption key. */
@@ -115,6 +131,14 @@ function keyFrom(value: string, from: string): Buffer {
   } catch {
     throw new Error(`${from} must be 32 bytes, written as 64 hex characters or base64. Make one with: openssl rand -hex 32`);
   }
+}
+
+/** Put a key in place of the one in `<data>/secret.key`. The old file stays until the new one is whole. */
+export function replaceKeyFile(dataDir: string, key: Buffer): void {
+  const temporary = join(dataDir, `${KEY_FILE}.tmp`);
+  rmSync(temporary, { force: true });
+  writeFileSync(temporary, `${key.toString("hex")}\n`, { mode: 0o600, flag: "wx" });
+  renameSync(temporary, join(dataDir, KEY_FILE));
 }
 
 /**

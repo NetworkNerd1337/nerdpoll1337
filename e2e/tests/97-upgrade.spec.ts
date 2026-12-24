@@ -94,7 +94,7 @@ test("K15 NerdPoll started on the first build's database upgrades it: the admin 
   copyFileSync(join(server.dataDir, "nerdpoll.db"), copy);
   const checked = server.command(["verify-backup", copy]);
   expect(checked.code, checked.out).toBe(0);
-  expect(checked.out).toContain("Schema: migration 1, from an older NerdPoll. The 45 newer migrations NerdPoll applies when it starts on it apply cleanly.\nSecrets: 3 stored secrets decrypt with the current key.\n");
+  expect(checked.out).toContain("Schema: migration 1, from an older NerdPoll. The 46 newer migrations NerdPoll applies when it starts on it apply cleanly.\nSecrets: 3 stored secrets decrypt with the current key.\n");
 
   await server.start();
   const { context, page, watched } = await server.signIn(browser, await server.nextCode());

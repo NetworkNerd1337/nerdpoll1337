@@ -4895,6 +4895,62 @@ fieldset textarea {
   box-shadow: var(--shadow);
 }
 
+/* The HA master beside the master (#165): the same shape, held back. */
+.cluster-pair {
+  gap: 1rem 2.4rem;
+}
+
+.cluster-pair .cluster-node-master {
+  position: relative;
+}
+
+.cluster-pair .cluster-node-ha {
+  border-style: dashed;
+  border-top-style: solid;
+  box-shadow: none;
+}
+
+@media (min-width: 1100px) {
+  .cluster-pair .cluster-node-ha::before {
+    content: "";
+    position: absolute;
+    right: 100%;
+    top: 2.2rem;
+    width: calc(2.4rem + 1px);
+    border-top: 2px dashed color-mix(in srgb, var(--accent) 55%, var(--line));
+  }
+}
+
+.cluster-auto {
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-muted);
+}
+
+.cluster-auto > span {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.cluster-end {
+  margin-top: 0.6rem;
+  text-align: right;
+}
+
+/* On an HA master, over every page. */
+.standby-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  margin: 0 0 1.25rem;
+  padding: 0.65rem 0.95rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  border-radius: 12px;
+  background: var(--bg-elevated);
+}
+
 .cluster-node-slave {
   max-width: 26rem;
   width: 100%;
@@ -5037,6 +5093,10 @@ fieldset textarea {
   max-height: 8.5rem;
   overflow-y: auto;
   font-size: 0.82rem;
+}
+
+.cluster-token + .form-actions {
+  margin-bottom: 1.1rem;
 }
 
 .cluster-command {

@@ -13,8 +13,11 @@
 import { X509Certificate } from "node:crypto";
 import { Agent, createServer, request, type Server } from "node:https";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { createReadStream, createWriteStream } from "node:fs";
 import type { AddressInfo, Socket } from "node:net";
+import { pipeline } from "node:stream/promises";
 import { connect, type PeerCertificate, type TLSSocket } from "node:tls";
+import { constants as zlib, createGunzip, createGzip } from "node:zlib";
 import { errorSummary } from "../http.js";
 import { logger } from "../logger.js";
 import { formatAddress, type ClusterAddress } from "./address.js";
@@ -57,6 +60,19 @@ export class ChannelCallError extends Error {
 }
 
 export type Peer = { nodeId: string; role: NodeRole; ip: string };
+
+/** An answer that is a file, sent compressed as it is read: the copy of a database (#165) does not fit in one message. */
+export class FileAnswer {
+  constructor(
+    readonly path: string,
+    readonly facts: Record<string, string | number>,
+    /** Called once the file was sent, or could not be. */
+    readonly done: () => void,
+  ) {}
+}
+const FACTS_HEADER = "x-nerdpoll-facts";
+/** A file that sends nothing for this long is given up. */
+const FILE_IDLE_MS = 60_000;
 
 export type ChannelHandlers = {
   /** The node behind a certificate, if it is still one of the cluster's: its ID and the SHA-256 of its public key. */
@@ -204,7 +220,20 @@ export class ChannelServer {
       if (!handler) throw new ChannelRefusal("not_found", "This master does not know that call. Run the same version on every node.");
       const gone = new AbortController();
       res.on("close", () => gone.abort());
-      send(200, await handler(await readBody(req, MAX_BODY), peer, gone.signal));
+      const answer = await handler(await readBody(req, MAX_BODY), peer, gone.signal);
+      if (!(answer instanceof FileAnswer)) {
+        send(200, answer);
+        return;
+      }
+      try {
+        res.writeHead(200, { "Content-Type": "application/octet-stream", "Cache-Control": "no-store", [FACTS_HEADER]: JSON.stringify(answer.facts) });
+        await pipeline(createReadStream(answer.path), createGzip({ level: zlib.Z_BEST_SPEED }), res);
+      } catch (error) {
+        // The node that asked went away, or gave up; it asks again.
+        logger.warn("Sending a copy of the database did not finish", { error: errorSummary(error) });
+      } finally {
+        answer.done();
+      }
     } catch (error) {
       if (error instanceof ChannelRefusal) {
         send(STATUS[error.code], { code: error.code, error: error.message });
@@ -238,6 +267,14 @@ function callError(address: ClusterAddress, error: unknown): ChannelCallError {
   return new ChannelCallError("unreachable", `${where} did not answer (${code || "connection failed"}).`);
 }
 
+/** The error an answer other than 200 carries. */
+function refusalOf(address: ClusterAddress, answer: unknown): ChannelCallError {
+  const refusal = answer as { code?: unknown; error?: unknown };
+  return typeof refusal.code === "string" && Object.hasOwn(STATUS, refusal.code)
+    ? new ChannelCallError("refused", String(refusal.error ?? "The master refused.").slice(0, 500), refusal.code as ChannelErrorCode)
+    : new ChannelCallError("untrusted", `${formatAddress(address)} answered, but not as a NerdPoll master.`);
+}
+
 function post(address: ClusterAddress, call: string, body: unknown, agent: Agent, options: { timeoutMs: number; signal?: AbortSignal }): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const text = Buffer.from(JSON.stringify(body));
@@ -259,13 +296,7 @@ function post(address: ClusterAddress, call: string, body: unknown, agent: Agent
               resolve(answer);
               return;
             }
-            const refusal = answer as { code?: unknown; error?: unknown };
-            const known = typeof refusal.code === "string" && Object.hasOwn(STATUS, refusal.code);
-            reject(
-              known
-                ? new ChannelCallError("refused", String(refusal.error ?? "The master refused.").slice(0, 500), refusal.code as ChannelErrorCode)
-                : new ChannelCallError("untrusted", `${formatAddress(address)} answered, but not as a NerdPoll master.`),
-            );
+            reject(refusalOf(address, answer));
           },
           (error: unknown) => {
             clearTimeout(timer);
@@ -318,6 +349,33 @@ export class ChannelClient {
 
   call<T>(address: ClusterAddress, call: string, body: unknown, options: { timeoutMs: number; signal?: AbortSignal }): Promise<T> {
     return post(address, call, body, this.#agent, options) as Promise<T>;
+  }
+
+  /** Ask for an answer that is a file, and write it to `path`. Its facts come back. */
+  download(address: ClusterAddress, call: string, body: unknown, path: string, signal: AbortSignal): Promise<Record<string, string | number>> {
+    return new Promise((resolve, reject) => {
+      const text = Buffer.from(JSON.stringify(body));
+      const req = request(
+        { host: address.host, port: address.port, path: `${BASE}${call}`, method: "POST", agent: this.#agent, signal, headers: { "Content-Type": "application/json", "Content-Length": text.length } },
+        (res) => {
+          const facts = res.headers[FACTS_HEADER];
+          if (res.statusCode !== 200 || typeof facts !== "string") {
+            readBody(res, JOIN_MAX_BODY).then(
+              (answer) => reject(refusalOf(address, answer)),
+              () => reject(new ChannelCallError("untrusted", `${formatAddress(address)} answered, but not as a NerdPoll master.`)),
+            );
+            return;
+          }
+          pipeline(res, createGunzip(), createWriteStream(path, { mode: 0o600 })).then(
+            () => resolve(JSON.parse(facts) as Record<string, string | number>),
+            (error: unknown) => reject(new ChannelCallError("unreachable", `The copy from ${formatAddress(address)} broke off (${errorSummary(error)}).`)),
+          );
+        },
+      );
+      req.setTimeout(FILE_IDLE_MS, () => req.destroy(Object.assign(new Error("timeout"), { code: "ETIMEDOUT" })));
+      req.on("error", (error) => reject(callError(address, error)));
+      req.end(text);
+    });
   }
 
   close(): void {

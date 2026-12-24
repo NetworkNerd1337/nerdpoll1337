@@ -206,6 +206,10 @@ The report of **Test**, **Dry run**, or **Sync now**, and the connection's last 
 | `The join token is not valid: it was used, it expired, or it was withdrawn.` | A token works once, for an hour. Make a new one on the master. |
 | `<address> answered, but it is not a master of this cluster.` | Something else answers at that address, or the cluster was made anew. Make a new token on the right master. |
 | A node shows **Other version** | [Upgrade](upgrading.md) it, or the master, so that both run the same version. |
+| **High availability** says `This master does not reach <node>` | The HA master's address is wrong, or its cluster port is closed. From the master, try `nc -vz <address> 8791`. **Edit** on its tile changes the address. |
+| A slave's tile says it does not reach a master | It could not follow that master after a takeover. Open the cluster port between them. |
+| The HA master does not take over | Its **Cluster** page says what it waits for. An administrator can choose **Take over** there. |
+| `NERDPOLL_SECRET_KEY here is not the master's secret key` | Set the same key on both masters, or remove the variable on the HA master, and restart it. |
 | A node flips between **Online** and **Offline** | The path between them drops traffic. A node is **Offline** after 16 seconds without a heartbeat. |
 
 ## Report a problem

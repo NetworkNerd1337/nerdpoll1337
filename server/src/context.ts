@@ -239,6 +239,17 @@ export function createContext(
       discovery.nodesChanged();
       cryptoScans.nodesChanged();
     },
+    onActive: () => {
+      discovery.resumeInterrupted();
+      cryptoScans.resumeInterrupted();
+    },
+    onPassive: async () => {
+      await Promise.all([discovery.halt(), cryptoScans.halt()]);
+    },
+    // The MIBs are read into memory; everything else is read from the database each time.
+    onCopied: (tables) => {
+      if (!tables || tables.has("mibs")) mibs.reload();
+    },
     busy: () => scans.anyActive() || crypto.anyActive(),
     ...(seams.clusterTimings ? { timings: seams.clusterTimings } : {}),
   });

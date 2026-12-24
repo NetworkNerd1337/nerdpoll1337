@@ -17,6 +17,7 @@ export type ClusterRow = {
   ca_certificate: string;
   epoch: number;
   active_node_id: string;
+  auto_takeover: number;
   created_at: string;
 };
 
@@ -48,7 +49,7 @@ export class ClusterStore {
   ) {}
 
   cluster(): ClusterRow | undefined {
-    return this.db.get<ClusterRow>("SELECT cluster_id, name, ca_certificate, epoch, active_node_id, created_at FROM cluster WHERE id = 1");
+    return this.db.get<ClusterRow>("SELECT cluster_id, name, ca_certificate, epoch, active_node_id, auto_takeover, created_at FROM cluster WHERE id = 1");
   }
 
   authority(): Authority {
@@ -84,6 +85,15 @@ export class ClusterStore {
       this.addNode({ ...node, name: this.freeName(node.name), role: "master" });
       this.db.run("UPDATE cluster SET epoch = epoch + 1, active_node_id = ? WHERE id = 1", [node.id]);
     });
+  }
+
+  /** This node is the active master from now on (#165). */
+  promote(nodeId: string, epoch: number): void {
+    this.db.run("UPDATE cluster SET epoch = ?, active_node_id = ? WHERE id = 1", [epoch, nodeId]);
+  }
+
+  setAutoTakeover(on: boolean): void {
+    this.db.run("UPDATE cluster SET auto_takeover = ? WHERE id = 1", [on ? 1 : 0]);
   }
 
   rename(name: string): void {

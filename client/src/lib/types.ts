@@ -27,13 +27,17 @@ export type User = {
 };
 
 /** What this installation is among distributed nodes (#162). */
-export type NodeRole = "standalone" | "master" | "slave";
+export type NodeRole = "standalone" | "master" | "standby" | "slave";
 
 export type ClusterNode = {
   id: string;
   name: string;
   role: "master" | "slave";
   self: boolean;
+  /** Of the masters, the one in charge now. The other is the HA master (#165). */
+  active: boolean;
+  /** The masters it says it does not reach. */
+  misses: string[];
   /** version: it answers, but runs another version, so it gets no work. */
   state: "online" | "offline" | "version";
   address: string;
@@ -53,6 +57,15 @@ export type ClusterStatus = {
   cluster: { name: string } | null;
   node: { id: string; name: string } | null;
   listener: { address: string; port: number; open: boolean; error: string; localOnly: boolean } | null;
+  /** With an HA master (#165): how it stands, seen from either master. */
+  ha: {
+    autoTakeover: boolean;
+    standby: string;
+    copy: "in_step" | "copying" | "behind" | "offline";
+    behindSeconds: number;
+    problem: string;
+    takeover: { note: string; inSeconds: number | null } | null;
+  } | null;
   master: { name: string; address: string; reachable: boolean; lastContactAt: string | null; error: string; removed: boolean } | null;
   joining: { addresses: string[]; error: string } | null;
   /** On a slave: how many addresses it is reading for the master now (#163). */
@@ -60,7 +73,7 @@ export type ClusterStatus = {
   nodes: ClusterNode[];
   joinTokens: { id: string; role: "master" | "slave"; createdBy: string; expiresAt: string }[];
   restored: { name: string; slaves: number } | null;
-  defaults: { nodeName: string; port: number };
+  defaults: { nodeName: string; port: number; address: string };
   /** What the administrator should still do, after leaving a master that did not answer. */
   note?: string;
 };

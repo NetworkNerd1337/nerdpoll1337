@@ -79,6 +79,8 @@ export function versionLabel(version: string): string {
   return versionText(version);
 }
 
+const STOPPING = "NerdPoll is stopping: this crypto scan stops here, and resumes where it left off when NerdPoll starts again.";
+
 /**
  * Crypto scans (#88). A crypto scan is separate from discovery: an
  * administrator starts it, for one network whose crypto scans an
@@ -90,6 +92,7 @@ export class CryptoScanService {
   readonly #queue: number[] = [];
   #active: ActiveCryptoScan | null = null;
   #stopped = false;
+  #why = STOPPING;
   /** Wakes the scan's addresses that wait for a node. */
   readonly #waiting = new Set<() => void>();
 
@@ -204,6 +207,14 @@ export class CryptoScanService {
   }
 
   /** Stop for shutdown (#110): a queued crypto scan stays queued, and a running one halts at a checkpoint; both go on when NerdPoll starts again. */
+  /** Halt the crypto scan where it is, for another master to go on with (#165). */
+  async halt(): Promise<void> {
+    this.#why = "The master role moves to another node: this crypto scan stops here, and resumes where it left off there.";
+    await this.stop();
+    this.#why = STOPPING;
+    this.#stopped = false;
+  }
+
   async stop(): Promise<void> {
     this.#stopped = true;
     this.#queue.splice(0);
@@ -658,7 +669,7 @@ export class CryptoScanService {
         counts.hostsDone = water.done;
         progress(true);
         checkpoint(true);
-        log("NerdPoll is stopping: this crypto scan stops here, and resumes where it left off when NerdPoll starts again.");
+        log(this.#why);
         flush();
         return;
       }

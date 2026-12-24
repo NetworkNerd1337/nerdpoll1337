@@ -73,13 +73,15 @@ export function oidcAuthRoutes(ctx: AppContext): Router {
   const router = Router();
   const throttle = new Throttle(30, 60 * 1000);
 
+  // An HA master in standby (#165) offers no single sign-on: a first sign-in adds a user, and the users are the master's.
+  const offered = () => (ctx.cluster.role === "standby" ? { ...ctx.oidc.get(), enabled: false } : ctx.oidc.get());
   const refuse = (res: Response, code: SsoRefusal) => res.redirect(302, `/?sso=${code}`);
   const clearBinding = (req: Request, res: Response) => setCookie(res, req, ctx.config, BINDING_COOKIE, "", 0, { sameSite: "Lax", path: "/api/auth/oidc" });
 
   router.get(
     "/",
     route((_req, res) => {
-      const settings = ctx.oidc.get();
+      const settings = offered();
       res.json({ enabled: settings.enabled, name: settings.name || "single sign-on", localSignIn: settings.enabled ? settings.localSignIn : "everyone" });
     }),
   );
@@ -87,7 +89,7 @@ export function oidcAuthRoutes(ctx: AppContext): Router {
   router.get(
     "/start",
     route(async (req, res) => {
-      const settings = ctx.oidc.get();
+      const settings = offered();
       if (!settings.enabled) {
         refuse(res, "off");
         return;
@@ -122,7 +124,7 @@ export function oidcAuthRoutes(ctx: AppContext): Router {
       const state = typeof query.state === "string" ? query.state : "";
       const binding = readCookie(req, BINDING_COOKIE);
       clearBinding(req, res);
-      const settings = ctx.oidc.get();
+      const settings = offered();
       if (!settings.enabled) {
         refuse(res, "off");
         return;

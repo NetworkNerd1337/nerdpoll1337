@@ -54,15 +54,18 @@ function noStore(_req: Request, res: Response, next: NextFunction): void {
 
 /** What a slave still changes for itself: its own sign-ins and accounts, and its place in the cluster. */
 const OWN_CHANGES = /^\/(auth|profile|users|tokens|cluster)(\/|$)/;
+/** What works on an HA master in standby (#165), whose accounts and settings are the master's: signing in, its place in the cluster, and the MCP server, which only reads. */
+const STANDBY_CHANGES = /^\/(auth|cluster|mcp)(\/|$)/;
 
 /**
- * A slave (#162) stores nothing and starts nothing of its own: the master does.
+ * A slave (#162) stores nothing and starts nothing of its own: the master does. An HA master (#165) only copies.
  * A change asked of it is refused with where to make it. Anonymous callers go on
  * to the route's own refusal, so they learn nothing about the cluster.
  */
 function slaveGuard(ctx: AppContext): RequestHandler {
   return (req, res, next) => {
-    if (ctx.cluster.active || !req.auth || req.method === "GET" || req.method === "HEAD" || OWN_CHANGES.test(req.path)) {
+    const own = ctx.cluster.role === "slave" ? OWN_CHANGES : STANDBY_CHANGES;
+    if (ctx.cluster.active || !req.auth || req.method === "GET" || req.method === "HEAD" || own.test(req.path)) {
       next();
       return;
     }

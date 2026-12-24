@@ -25,6 +25,8 @@ export type AppConfig = {
   clusterPort: number;
   /** The address the cluster listener binds to; every address of the host when unset. */
   clusterHost: string | undefined;
+  /** Where the other nodes reach this one, for an HA master that joins by itself (#165). */
+  clusterAddress: string | undefined;
   /** A join token, for a node that joins a cluster on its first start without a browser. */
   joinToken: string | undefined;
   /** This node's name when it joins or starts a cluster; the host's name when unset. */
@@ -76,6 +78,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = "0.0.
     scheduler: env.NERDPOLL_SCHEDULER !== "off",
     clusterPort: intFrom(env.NERDPOLL_CLUSTER_PORT, 8791, 1, 65535),
     clusterHost: blankToUndefined(env.NERDPOLL_CLUSTER_HOST),
+    clusterAddress: blankToUndefined(env.NERDPOLL_CLUSTER_ADDRESS),
     joinToken: blankToUndefined(env.NERDPOLL_JOIN),
     nodeName: (blankToUndefined(env.NERDPOLL_NODE_NAME) ?? hostname()).trim().slice(0, 60) || "node",
     clientDist: join(REPO_ROOT, "client", "dist"),

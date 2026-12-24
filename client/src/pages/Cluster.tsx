@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, Pager, useBusy, When } from "../components/ui";
 import { del, errorText, get, patch, post, put } from "../lib/api";
-import { NODE_STATE, dockerSlave, jobsText, onlineText, removeQuestion, skewText } from "../lib/cluster";
+import { NODE_STATE, copyText, dockerMaster, dockerSlave, jobsText, onlineText, removeQuestion, roleText, skewText, tokenIsForMaster } from "../lib/cluster";
 import { usePaged } from "../lib/paging";
 import { useSession } from "../lib/session";
 import type { ClusterNode, ClusterStatus } from "../lib/types";
@@ -11,7 +11,7 @@ type Message = { kind: "ok" | "error" | "warn"; text: string } | null;
 
 /** Distributed nodes (#162): what this NerdPoll is among the others, and on the master, every node. */
 export function ClusterPage() {
-  const { isAdmin, nodeRole, refresh } = useSession();
+  const { isClusterAdmin: isAdmin, nodeRole, refresh } = useSession();
   const { data, error, setData } = useLoad(() => get<ClusterStatus>("/cluster"), [], 3000);
   const [message, setMessage] = useState<Message>(null);
   // The role can change under the page: a node that joins by itself, from NERDPOLL_JOIN.
@@ -30,7 +30,7 @@ export function ClusterPage() {
     <>
       <PageHead
         title="Cluster"
-        lead="Several NerdPolls working as one, for networks too large or too spread out for a single poller. The master holds the inventory; slaves do its polling and send it what they read."
+        lead="Several NerdPolls working as one, for networks too large or too spread out for a single poller. The master holds the inventory; slaves do its polling and send it what they read. An HA master keeps a copy, and takes over when the master is gone."
       />
       <Banner>{error}</Banner>
       {message ? <Banner kind={message.kind}>{message.text}</Banner> : null}
@@ -40,6 +40,8 @@ export function ClusterPage() {
         <Standalone status={data} isAdmin={isAdmin} onDone={done} onStart={() => setMessage(null)} />
       ) : data.role === "slave" ? (
         <Slave status={data} isAdmin={isAdmin} onDone={done} onFailed={failed} />
+      ) : data.role === "standby" ? (
+        <Standby status={data} isAdmin={isAdmin} onDone={done} onFailed={failed} />
       ) : (
         <Master status={data} isAdmin={isAdmin} onDone={done} onFailed={failed} />
       )}
@@ -147,13 +149,15 @@ function suggestedAddress(port: number): string {
 function JoinForm({ status, onDone, onStart }: { status: ClusterStatus; onDone: Done; onStart: () => void }) {
   const [token, setToken] = useState("");
   const [nodeName, setNodeName] = useState(status.defaults.nodeName);
+  const [address, setAddress] = useState(() => status.defaults.address || suggestedAddress(status.defaults.port));
   const [error, setError] = useState("");
   const { busy, submit } = useBusy();
+  const asMaster = tokenIsForMaster(token);
   const save = submit(async () => {
     setError("");
     onStart();
     try {
-      const next = await post<ClusterStatus>("/cluster/join", { token, nodeName });
+      const next = await post<ClusterStatus>("/cluster/join", { token, nodeName, ...(asMaster ? { address } : {}) });
       onDone(next, `Joined ${next.cluster?.name ?? "the cluster"} as ${next.node?.name ?? nodeName}.`);
     } catch (failure) {
       setError(errorText(failure));
@@ -163,7 +167,7 @@ function JoinForm({ status, onDone, onStart }: { status: ClusterStatus; onDone: 
     <section className="card" aria-labelledby="join-cluster">
       <h2 id="join-cluster">Join a cluster</h2>
       <p className="muted small">
-        This node becomes a slave. On the master, open <strong>Cluster</strong>, choose <strong>Add a node</strong>, and paste the token here.
+        This node becomes a slave, or the HA master. On the master, open <strong>Cluster</strong>, choose <strong>Add a node</strong>, and paste the token here.
       </p>
       <Banner>{error}</Banner>
       <form onSubmit={save} className="stack">
@@ -173,13 +177,25 @@ function JoinForm({ status, onDone, onStart }: { status: ClusterStatus; onDone: 
         <Field label="This node's name">
           <input value={nodeName} onChange={(event) => setNodeName(event.target.value)} required maxLength={60} />
         </Field>
-        <p className="muted small cluster-fine">
-          Networks and devices already on this node stay in its database, but it stops scanning them and sends nothing out while it is a slave. They come back when it leaves the
-          cluster.
-        </p>
+        {asMaster ? (
+          <>
+            <Field label="Address for the other nodes" hint={<>The token is for the HA master. The other nodes must reach it here, on TCP port <span className="mono">{status.defaults.port}</span>.</>}>
+              <input value={address} onChange={(event) => setAddress(event.target.value)} required maxLength={300} placeholder={`poller2.example.com:${status.defaults.port}`} spellCheck={false} />
+            </Field>
+            <Banner kind="warn">
+              The master&apos;s database replaces this node&apos;s, users included. What it holds now is kept in the file before-joining.db in its data folder. You are then signed
+              out: sign in with your account on the master.
+            </Banner>
+          </>
+        ) : (
+          <p className="muted small cluster-fine">
+            Networks and devices already on this node stay in its database, but it stops scanning them and sends nothing out while it is a slave. They come back when it leaves the
+            cluster.
+          </p>
+        )}
         <div className="form-actions">
           <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? "Joining…" : "Join as a slave"}
+            {busy ? "Joining…" : asMaster ? "Join as the HA master" : "Join as a slave"}
           </button>
         </div>
       </form>
@@ -263,18 +279,211 @@ function Slave({ status, isAdmin, onDone, onFailed }: { status: ClusterStatus; i
   );
 }
 
+// --- the HA master (#165) ---------------------------------------------------------
+
+function Standby({ status, isAdmin, onDone, onFailed }: { status: ClusterStatus; isAdmin: boolean; onDone: Done; onFailed: (failure: unknown) => void }) {
+  const master = status.master!;
+  const ha = status.ha!;
+  const copy = copyText(ha);
+  const name = status.node?.name ?? "This node";
+  const act = async (path: string, text: string) => {
+    try {
+      onDone(await post<ClusterStatus>(path), text);
+    } catch (failure) {
+      onFailed(failure);
+    }
+  };
+  return (
+    <>
+      <section className="card" aria-labelledby="standby-state">
+        <div className="cluster-now cluster-now-slave">
+          <span className="cluster-glyph" aria-hidden="true">
+            <NodeGlyph role="master" />
+          </span>
+          <div>
+            <h2 id="standby-state">
+              {name} is the HA master, behind {master.name}
+            </h2>
+            <p className="muted">It copies every change {master.name} makes, scans nothing, and sends nothing out. When {master.name} is gone, it takes over, and the slaves follow it.</p>
+          </div>
+        </div>
+        {master.removed ? (
+          <Banner kind="warn">{master.name} removed this node from the cluster, so it copies nothing more. Leave the cluster to use this NerdPoll on its own, or to join again.</Banner>
+        ) : null}
+        <dl className="cluster-facts">
+          <div>
+            <dt>Cluster</dt>
+            <dd>{status.cluster?.name}</dd>
+          </div>
+          <div>
+            <dt>Its copy</dt>
+            <dd>
+              <span className={`pill ${copy.pill}`}>{copy.label}</span>
+            </dd>
+          </div>
+          <div>
+            <dt>Connection to the master</dt>
+            <dd>
+              <span className={`pill ${master.reachable ? "pill-ok" : "pill-bad"}`}>{master.removed ? "Removed" : master.reachable ? "Connected" : "Not connected"}</span>
+            </dd>
+          </div>
+          <div>
+            <dt>Master&apos;s address</dt>
+            <dd className="mono">{master.address}</dd>
+          </div>
+          <div>
+            <dt>Last contact</dt>
+            <dd>
+              <When at={master.lastContactAt} />
+            </dd>
+          </div>
+        </dl>
+        {ha.problem && ha.problem !== master.error && !master.removed ? <Banner>{`${ha.problem} This node keeps trying.`}</Banner> : null}
+        {!master.reachable && !master.removed && master.error ? <Banner>{`${master.error} This node keeps trying.`}</Banner> : null}
+        {ha.takeover?.note && !master.removed ? (
+          <Banner kind="warn">
+            {ha.takeover.note}
+            {ha.takeover.inSeconds !== null ? ` This node takes over in ${ha.takeover.inSeconds} seconds.` : " An administrator can take over here."}
+          </Banner>
+        ) : null}
+        {status.listener && !status.listener.open ? <Banner>{`The cluster port is closed: ${status.listener.error || "it is opening."} The other nodes cannot reach this one.`}</Banner> : null}
+        {isAdmin ? (
+          <div className="form-actions">
+            <ConfirmButton
+              label="Leave the cluster"
+              className="btn btn-danger"
+              question={`Take ${name} out of ${status.cluster?.name}? It keeps its copy of the inventory and works on its own, with every schedule and output turned off.`}
+              onConfirm={() => act("/cluster/leave", "This node left the cluster and works on its own again.")}
+            />
+            {master.removed ? null : (
+              <ConfirmButton
+                label="Take over"
+                className="btn btn-primary"
+                disabled={master.reachable || ha.copy === "copying"}
+                question={`Make ${name} the master now? Do this only when ${master.name} is stopped or cut off for good reason: what it did after its last contact is not in this copy. When it comes back, it becomes the HA master.`}
+                onConfirm={() => act("/cluster/takeover", `${name} is the master now.`)}
+              />
+            )}
+          </div>
+        ) : null}
+        {isAdmin && master.reachable && !master.removed ? <p className="muted small cluster-fine cluster-end">While {master.name} answers, use Switch over there: it hands over without losing a change.</p> : null}
+      </section>
+      {status.nodes.length ? (
+        <section className="card" aria-labelledby="cluster-name">
+          <h2 id="cluster-name">{status.cluster?.name}</h2>
+          <p className="muted small cluster-sub">The nodes, as this one sees them.</p>
+          <Tree nodes={status.nodes} tile={(node) => <NodeTile key={node.id} node={node} actions={null} />} empty="No slave yet." />
+        </section>
+      ) : null}
+    </>
+  );
+}
+
+/** On the master: the HA master, or how to add one. */
+function HaCard({ status, isAdmin, canAdd, onAdd, act }: { status: ClusterStatus; isAdmin: boolean; canAdd: boolean; onAdd: () => void; act: (action: () => Promise<ClusterStatus>, text: string) => Promise<void> }) {
+  const { ha } = status;
+  const name = status.node?.name ?? "This node";
+  // What was just chosen shows at once, until the server has answered.
+  const [choosing, setChoosing] = useState<boolean | null>(null);
+  const choose = async (autoTakeover: boolean) => {
+    setChoosing(autoTakeover);
+    await act(() => put<ClusterStatus>("/cluster/ha", { autoTakeover }), autoTakeover ? `${ha?.standby} now takes over by itself.` : `${ha?.standby} now waits for an administrator.`);
+    setChoosing(null);
+  };
+  if (!ha) {
+    return (
+      <section className="card" aria-labelledby="ha-title">
+        <div className="spread">
+          <div>
+            <h2 id="ha-title">High availability</h2>
+            <p className="muted small cluster-sub">
+              This cluster has one master: when it is gone, nothing is scanned until it is back. An HA master keeps a copy about a second old, and takes over.
+            </p>
+          </div>
+          {isAdmin ? (
+            <button type="button" className="btn" onClick={onAdd} disabled={!canAdd}>
+              Add an HA master
+            </button>
+          ) : null}
+        </div>
+      </section>
+    );
+  }
+  const copy = copyText(ha);
+  return (
+    <section className="card" aria-labelledby="ha-title">
+      <div className="card-head">
+        <div>
+          <h2 id="ha-title">High availability</h2>
+          <p className="muted small cluster-sub">
+            {ha.standby} takes over when {name} is gone. {copy.detail}
+          </p>
+        </div>
+        <span className={`pill ${copy.pill}`}>{copy.label}</span>
+      </div>
+      {ha.problem ? <Banner kind="warn">{ha.problem}</Banner> : null}
+      <label className="check cluster-auto">
+        <input
+          type="checkbox"
+          checked={choosing ?? ha.autoTakeover}
+          disabled={!isAdmin || choosing !== null}
+          onChange={(event) => void choose(event.target.checked)}
+        />
+        <span>
+          <strong>Take over by itself</strong>
+          <span className="muted small">
+            After 30 seconds without {name}, when a slave confirms that it is gone. Off: an administrator chooses <strong>Take over</strong> on {ha.standby}.
+          </span>
+        </span>
+      </label>
+      {isAdmin ? (
+        <div className="form-actions">
+          <ConfirmButton
+            label="Switch over"
+            className="btn"
+            disabled={ha.copy !== "in_step"}
+            question={`Make ${ha.standby} the master, and ${name} the HA master? Use it before you update or restart this machine. Scans under way go on there, and no change is lost.`}
+            onConfirm={() => act(() => post<ClusterStatus>("/cluster/switchover"), `${ha.standby} is the master now.`)}
+          />
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+/** The masters over the slaves. */
+function Tree({ nodes, tile, empty }: { nodes: ClusterNode[]; tile: (node: ClusterNode) => ReactNode; empty: string }) {
+  const masters = nodes.filter((node) => node.role === "master").sort((a, b) => Number(b.active) - Number(a.active));
+  const slaves = nodes.filter((node) => node.role === "slave");
+  const paged = usePaged(slaves, "");
+  return (
+    <>
+      <div className="cluster-tree">
+        <ul className={`cluster-tier${masters.length > 1 ? " cluster-pair" : ""}`} aria-label="Masters">
+          {masters.map(tile)}
+        </ul>
+        <span className="cluster-trunk" aria-hidden="true" />
+        {slaves.length ? (
+          <ul className="cluster-tier cluster-slaves" aria-label="Slaves">
+            {paged.shown.map(tile)}
+          </ul>
+        ) : (
+          <Empty>{empty}</Empty>
+        )}
+      </div>
+      <Pager state={paged.state} total={paged.total} label="Slave pages" />
+    </>
+  );
+}
+
 // --- master ---------------------------------------------------------------------
 
 function Master({ status, isAdmin, onDone, onFailed }: { status: ClusterStatus; isAdmin: boolean; onDone: Done; onFailed: (failure: unknown) => void }) {
   const { user } = useSession();
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<"slave" | "master" | null>(null);
   const [editing, setEditing] = useState(false);
   const [renaming, setRenaming] = useState<ClusterNode | null>(null);
   const listener = status.listener!;
-  const masters = status.nodes.filter((node) => node.role === "master");
-  const slaves = status.nodes.filter((node) => node.role === "slave");
-  const paged = usePaged(slaves, "");
-
   const act = async (action: () => Promise<ClusterStatus>, text: string) => {
     try {
       onDone(await action(), text);
@@ -289,8 +498,8 @@ function Master({ status, isAdmin, onDone, onFailed }: { status: ClusterStatus; 
       actions={
         isAdmin ? (
           <>
-            <button type="button" className="btn btn-small btn-ghost" onClick={() => setRenaming(node)} aria-label={`Rename ${node.name}`}>
-              Rename
+            <button type="button" className="btn btn-small btn-ghost" onClick={() => setRenaming(node)} aria-label={`${node.role === "master" && !node.self ? "Edit" : "Rename"} ${node.name}`}>
+              {node.role === "master" && !node.self ? "Edit" : "Rename"}
             </button>
             {node.self ? null : (
               <ConfirmButton
@@ -327,28 +536,16 @@ function Master({ status, isAdmin, onDone, onFailed }: { status: ClusterStatus; 
               <button type="button" className="btn" onClick={() => setEditing(true)}>
                 Edit
               </button>
-              <button type="button" className="btn btn-primary" onClick={() => setAdding(true)} disabled={!user?.mfaEnabled}>
+              <button type="button" className="btn btn-primary" onClick={() => setAdding("slave")} disabled={!user?.mfaEnabled}>
                 Add a node
               </button>
             </div>
           ) : null}
         </div>
         {isAdmin && !user?.mfaEnabled ? <Banner kind="info">Turn on two-factor sign-in on your Profile to add a node.</Banner> : null}
-        <div className="cluster-tree">
-          <ul className="cluster-tier" aria-label="Masters">
-            {masters.map(tile)}
-          </ul>
-          <span className="cluster-trunk" aria-hidden="true" />
-          {slaves.length ? (
-            <ul className="cluster-tier cluster-slaves" aria-label="Slaves">
-              {paged.shown.map(tile)}
-            </ul>
-          ) : (
-            <Empty>No slave yet. Choose Add a node, then paste the token on another NerdPoll's Cluster page.</Empty>
-          )}
-        </div>
-        <Pager state={paged.state} total={paged.total} label="Slave pages" />
+        <Tree nodes={status.nodes} tile={tile} empty="No slave yet. Choose Add a node, then paste the token on another NerdPoll's Cluster page." />
       </section>
+      <HaCard status={status} canAdd={isAdmin && user?.mfaEnabled === true} isAdmin={isAdmin} onAdd={() => setAdding("master")} act={act} />
       {status.joinTokens.length ? (
         <section className="card" aria-labelledby="join-tokens">
           <h2 id="join-tokens">Join tokens not used yet</h2>
@@ -356,7 +553,7 @@ function Master({ status, isAdmin, onDone, onFailed }: { status: ClusterStatus; 
             {status.joinTokens.map((token) => (
               <li key={token.id}>
                 <span>
-                  For one slave, made by {token.createdBy}. Expires <When at={token.expiresAt} />.
+                  For {token.role === "master" ? "the HA master" : "one slave"}, made by {token.createdBy}. Expires <When at={token.expiresAt} />.
                 </span>
                 <ConfirmButton
                   label="Withdraw"
@@ -389,7 +586,7 @@ function Master({ status, isAdmin, onDone, onFailed }: { status: ClusterStatus; 
           </div>
         </section>
       ) : null}
-      {adding ? <AddNodeDialog version={status.nodes.find((node) => node.self)?.version ?? "latest"} onClose={() => setAdding(false)} /> : null}
+      {adding ? <AddNodeDialog kind={adding} hasHa={status.ha !== null} port={status.defaults.port} version={status.nodes.find((node) => node.self)?.version ?? "latest"} onClose={() => setAdding(null)} /> : null}
       {editing ? <EditDialog status={status} onClose={() => setEditing(false)} onDone={onDone} /> : null}
       {renaming ? <RenameDialog node={renaming} onClose={() => setRenaming(null)} onDone={onDone} /> : null}
     </>
@@ -399,7 +596,7 @@ function Master({ status, isAdmin, onDone, onFailed }: { status: ClusterStatus; 
 function NodeTile({ node, actions }: { node: ClusterNode; actions: ReactNode }) {
   const state = NODE_STATE[node.state];
   return (
-    <li className={`cluster-node cluster-node-${node.state} cluster-node-${node.role}`}>
+    <li className={`cluster-node cluster-node-${node.state} cluster-node-${node.role}${node.role === "master" && !node.active ? " cluster-node-ha" : ""}`}>
       <div className="cluster-node-head">
         <span className="cluster-glyph" aria-hidden="true">
           <NodeGlyph role={node.role} />
@@ -407,7 +604,7 @@ function NodeTile({ node, actions }: { node: ClusterNode; actions: ReactNode }) 
         <div className="cluster-node-name">
           <strong>{node.name}</strong>
           <span className="muted small">
-            {node.role === "master" ? "Master" : "Slave"}
+            {roleText(node)}
             {node.self ? " · this node" : ""}
           </span>
         </div>
@@ -433,6 +630,7 @@ function NodeTile({ node, actions }: { node: ClusterNode; actions: ReactNode }) 
             </dd>
           </div>
         )}
+        {node.role === "master" && !node.active ? null : (
         <div>
           <dt>Polls</dt>
           <dd title={node.networks.map((network) => network.name).join(", ")}>
@@ -443,13 +641,17 @@ function NodeTile({ node, actions }: { node: ClusterNode; actions: ReactNode }) 
                 : node.networks.map((network) => network.name).join(", ")}
           </dd>
         </div>
+        )}
         <div>
           <dt>Now</dt>
-          <dd>{jobsText(node.jobs)}</dd>
+          <dd>{node.role === "master" && !node.active ? "Copies the master" : jobsText(node.jobs)}</dd>
         </div>
       </dl>
       {node.clockSkewSeconds !== null ? <p className="cluster-node-note">{skewText(node.clockSkewSeconds)}. Set the time on that machine, for example with NTP.</p> : null}
       {node.state === "version" ? <p className="cluster-node-note">Run the same version on every node. This one gets no work until then.</p> : null}
+      {node.misses.length ? (
+        <p className="cluster-node-note">It does not reach {node.misses.join(", ")}. It could not work for it after a takeover: open the cluster port between them.</p>
+      ) : null}
       {actions ? <div className="cluster-node-actions">{actions}</div> : null}
     </li>
   );
@@ -474,7 +676,14 @@ function NodeGlyph({ role }: { role: "standalone" | "master" | "slave" }) {
   );
 }
 
-function AddNodeDialog({ version, onClose }: { version: string; onClose: () => void }) {
+const KINDS = [
+  { value: "slave", title: "A slave", detail: "It polls networks for the master. It connects to the master, so it needs no open port." },
+  { value: "master", title: "The HA master", detail: "It keeps a copy of everything the master holds, and takes over when the master is gone. The other nodes must reach it on its cluster port." },
+] as const;
+
+function AddNodeDialog({ kind: first, hasHa, port, version, onClose }: { kind: "slave" | "master"; hasHa: boolean; port: number; version: string; onClose: () => void }) {
+  const [kind, setKind] = useState(first);
+  const [address, setAddress] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [made, setMade] = useState<{ token: string; expiresAt: string } | null>(null);
@@ -483,7 +692,7 @@ function AddNodeDialog({ version, onClose }: { version: string; onClose: () => v
   const save = submit(async () => {
     setError("");
     try {
-      setMade(await post<{ token: string; expiresAt: string }>("/cluster/tokens", { code }));
+      setMade(await post<{ token: string; expiresAt: string }>("/cluster/tokens", { code, role: kind }));
     } catch (failure) {
       setError(errorText(failure));
       setCode("");
@@ -498,8 +707,9 @@ function AddNodeDialog({ version, onClose }: { version: string; onClose: () => v
     }
   };
   if (made) {
+    const command = kind === "master" ? dockerMaster(made.token, version, address) : dockerSlave(made.token, version);
     return (
-      <Modal title="Add a node" onClose={onClose} wide>
+      <Modal title={kind === "master" ? "Add the HA master" : "Add a node"} onClose={onClose} wide>
         <Banner kind="ok">The join token is ready. Copy it now: it is not shown again. It works once, for an hour.</Banner>
         <Banner>{error}</Banner>
         <code className="token-secret cluster-token" aria-label="The new join token">
@@ -516,11 +726,16 @@ function AddNodeDialog({ version, onClose }: { version: string; onClose: () => v
         </p>
         <h3>Or start a new one in Docker</h3>
         <p className="small muted">Run this on the other machine. It joins by itself on its first start; nobody has to sign in to it.</p>
-        <pre className="cluster-command" tabIndex={0} aria-label="Docker command for a slave">
-          {dockerSlave(made.token, version)}
+        {kind === "master" ? (
+          <Field label="Address of that machine" hint="A name or an IP address the other nodes can reach. It goes into the command.">
+            <input value={address} onChange={(event) => setAddress(event.target.value)} maxLength={300} placeholder={`poller2.example.com:${port}`} spellCheck={false} />
+          </Field>
+        ) : null}
+        <pre className="cluster-command" tabIndex={0} aria-label={`Docker command for ${kind === "master" ? "the HA master" : "a slave"}`}>
+          {command}
         </pre>
         <div className="form-actions">
-          <button type="button" className="btn" onClick={() => void copy("command", dockerSlave(made.token, version))}>
+          <button type="button" className="btn" onClick={() => void copy("command", command)}>
             {copied === "command" ? "Copied" : "Copy the command"}
           </button>
           <button type="button" className="btn btn-primary" onClick={onClose}>
@@ -532,12 +747,25 @@ function AddNodeDialog({ version, onClose }: { version: string; onClose: () => v
   }
   return (
     <Modal title="Add a node" onClose={onClose}>
-      <p className="muted small">
-        A join token lets one machine into the cluster as a slave. A slave is given the credentials of the networks it polls, so give the token only to a machine you trust with
-        them.
-      </p>
       <Banner>{error}</Banner>
       <form onSubmit={save} className="stack">
+        <fieldset className="scope-choice">
+          <legend>What it becomes</legend>
+          {KINDS.map((option) => (
+            <label key={option.value} className={`scope-option${kind === option.value ? " selected" : ""}`}>
+              <input type="radio" name="node-kind" value={option.value} checked={kind === option.value} disabled={option.value === "master" && hasHa} onChange={() => setKind(option.value)} />
+              <span>
+                <strong>{option.title}</strong>
+                <span className="muted small">{option.value === "master" && hasHa ? "This cluster has one already." : option.detail}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        <p className="muted small cluster-fine">
+          {kind === "master"
+            ? "The join token lets one machine into the cluster. The HA master is given the whole database and the key to its credentials, so choose a machine you trust as much as this one."
+            : "The join token lets one machine into the cluster. A slave is given the credentials of the networks it polls, so choose a machine you trust with them."}
+        </p>
         <Field label="Code from your authenticator app" hint="A recovery code does not work here.">
           <input
             value={code}
@@ -604,30 +832,37 @@ function EditDialog({ status, onClose, onDone }: { status: ClusterStatus; onClos
 
 function RenameDialog({ node, onClose, onDone }: { node: ClusterNode; onClose: () => void; onDone: Done }) {
   const [name, setName] = useState(node.name);
+  const other = node.role === "master" && !node.self;
+  const [address, setAddress] = useState(node.address);
   const [error, setError] = useState("");
   const { busy, submit } = useBusy();
   const save = submit(async () => {
     setError("");
     try {
-      onDone(await patch<ClusterStatus>(`/cluster/nodes/${node.id}`, { name }), `Renamed ${node.name} to ${name}.`);
+      onDone(await patch<ClusterStatus>(`/cluster/nodes/${node.id}`, { name, ...(other ? { address } : {}) }), other ? `Saved ${name}.` : `Renamed ${node.name} to ${name}.`);
       onClose();
     } catch (failure) {
       setError(errorText(failure));
     }
   });
   return (
-    <Modal title={`Rename ${node.name}`} onClose={onClose}>
+    <Modal title={`${other ? "Edit" : "Rename"} ${node.name}`} onClose={onClose}>
       <Banner>{error}</Banner>
       <form onSubmit={save} className="stack">
         <Field label="Name">
           <input value={name} onChange={(event) => setName(event.target.value)} required maxLength={60} />
         </Field>
+        {other ? (
+          <Field label="Address for the other nodes" hint="A name or an IP address every other node can reach, with a port if it is not 8791.">
+            <input value={address} onChange={(event) => setAddress(event.target.value)} required maxLength={300} spellCheck={false} />
+          </Field>
+        ) : null}
         <div className="form-actions">
           <button type="button" className="btn" onClick={onClose}>
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy}>
-            Rename
+            {other ? "Save" : "Rename"}
           </button>
         </div>
       </form>

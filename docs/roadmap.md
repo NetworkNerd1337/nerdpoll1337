@@ -140,7 +140,7 @@ Plan [#161](https://github.com/NetworkNerd1337/nerdpoll1337/issues/161): several
 1. **Nodes, roles, and joining** (built, #162): the **Cluster** page, join tokens, and mutual TLS between nodes. See [Distributed nodes](distributed.md).
 2. **Discovery scans shared among nodes** (built, #163): each network says which nodes poll it. See [Choose which nodes poll a network](distributed.md#choose-which-nodes-poll-a-network).
 3. **Crypto scans and credential tests from a node** (built, #164): the nodes that poll a network run its crypto scans, within the same total rate, and **Test** runs from the node you choose.
-4. **A standby master** (planned, #165): it holds a live copy and takes over when the master is lost.
+4. **An HA master** (built, #165): it holds a live copy and takes over when the master is lost, by itself or by hand. See [Add an HA master](distributed.md#add-an-ha-master).
 5. **Operations** (planned, #166): webhooks and metrics for nodes, and upgrades of a cluster.
 
 ## Future ideas (not committed)
