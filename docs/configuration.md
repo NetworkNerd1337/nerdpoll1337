@@ -99,7 +99,7 @@ The proxy must:
 - set `X-Forwarded-Proto`, so NerdPoll knows the request came over HTTPS;
 - set `X-Forwarded-For`, so the audit log and the sign-in rate limit see the real client address.
 
-Request bodies are at most 3 MB (a large MIB import is the biggest). Make sure the proxy allows that.
+Request bodies are at most 3 MB (a large MIB import is the biggest), and 20 MB for a [CBOM imported from another tool](cbom.md#cboms-from-other-tools). Make sure the proxy allows that.
 
 Turn on the hybrid post-quantum key exchange `X25519MLKEM768` at the proxy. Caddy 2.10 or later does it by default; nginx does with OpenSSL 3.5 or later. See [Post-quantum readiness](security.md#post-quantum-readiness).
 

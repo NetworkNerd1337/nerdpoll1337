@@ -18,7 +18,7 @@ export function cbomOf(db: Database, store: CryptoStore, networks: { id: number;
   );
 }
 
-function cbomDevices(db: Database, networkIds: Set<number>): CbomDevice[] {
+export function cbomDevices(db: Database, networkIds: Set<number>): CbomDevice[] {
   return db
     .all<{ id: number; name: string; vendor: string; platform: string; model: string; serial: string; os_version: string; management_ip: string; network_id: number; network_name: string | null }>(
       `SELECT d.id, COALESCE(NULLIF(d.sys_name, ''), NULLIF(d.hostname, ''), d.management_ip) AS name, d.vendor, d.platform, d.model, d.serial, d.os_version,

@@ -95,9 +95,9 @@ function deviceIdByName(ctx: AppContext, name: string): number {
 }
 
 /** The networks of devices a CBOM tool covers: one, or every one. */
-function cbomScope(ctx: AppContext, id: number | undefined) {
+function cbomScope(ctx: AppContext, id: number | undefined): string | undefined {
   if (id !== undefined && networkOrFail(ctx, id).kind !== "devices") throw new ToolError(`Network ${id} is a cloud account. A CBOM covers networks of devices.`);
-  return cbomNetworks(ctx, id === undefined ? undefined : String(id));
+  return id === undefined ? undefined : String(id);
 }
 
 function tool<S extends z.ZodType>(definition: ToolDefinition<S>): ToolDefinition<S> {
@@ -305,14 +305,15 @@ export const TOOLS = [
         quantum: z.enum(QUANTUM_STATUSES).optional(),
         family: z.string().trim().min(1).max(80).optional().describe("An algorithm family from families, such as ECDH or SHA-1."),
         reused: z.boolean().optional().describe("true: only keys and certificates held at more than one address."),
+        source: z.enum(["network", "imported", "both"]).optional().describe("network: a crypto scan saw it. imported: a CBOM from another tool, such as a source code scanner, lists it. both: both did."),
         q: z.string().trim().min(1).max(200).optional().describe("Text in the asset's name, type, or family, or in a place it was seen."),
         limit: Limit,
       })
       .strict(),
     run(ctx, args) {
       const { networkId, limit, reused, ...filter } = args;
-      const { items, counts, families } = findAssets(cbomIndex(ctx, cbomScope(ctx, networkId)), { ...filter, ...(reused === undefined ? {} : { reused: reused ? "true" : "false" }) });
-      return { items: items.slice(0, limit), total: items.length, returned: Math.min(limit, items.length), counts, families };
+      const { items, ...found } = findAssets(cbomIndex(ctx, cbomScope(ctx, networkId)), { ...filter, ...(reused === undefined ? {} : { reused: reused ? "true" : "false" }) });
+      return { items: items.slice(0, limit), total: items.length, returned: Math.min(limit, items.length), ...found };
     },
   }),
   tool({
@@ -366,7 +367,7 @@ export const TOOLS = [
       .strict(),
     run(ctx, args) {
       const { networkId, limit, ...filter } = args;
-      const { items, platforms, ...plan } = findPlan(ctx, cbomScope(ctx, networkId), filter);
+      const { items, platforms, ...plan } = findPlan(ctx, cbomNetworks(ctx, cbomScope(ctx, networkId)), filter);
       return { ...plan, platforms: platforms.slice(0, limit), items: items.slice(0, limit), total: items.length, returned: Math.min(limit, items.length) };
     },
   }),

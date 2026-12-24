@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { AssetKind, PolicyStatus, QuantumStatus } from "../lib/types";
 
 /** Shared pieces of the CBOM page (#185 to #187). */
@@ -54,6 +55,29 @@ export function ShareBar({ parts, label, tall }: { parts: BarPart[]; label: stri
       {shown.map((part) => (
         <span key={part.id} className={`share-part ${part.className}`} style={{ flexGrow: part.value }} title={`${part.label}: ${part.value} of ${total} (${Math.round((part.value / total) * 100)}%)`} />
       ))}
+    </div>
+  );
+}
+
+const FEW = 6;
+
+/** A few words in bold and the names they are about, the first few until asked for all; nothing where there is none. */
+export function ChipRow({ label, names }: { label: string; names: string[] }) {
+  const [all, setAll] = useState(false);
+  if (names.length === 0) return null;
+  return (
+    <div className="cbom-chips">
+      <strong>{label}</strong>
+      {(all ? names : names.slice(0, FEW)).map((name) => (
+        <span key={name} className="cbom-chip plain">
+          {name}
+        </span>
+      ))}
+      {names.length > FEW ? (
+        <button type="button" className="btn btn-small btn-ghost" onClick={() => setAll(!all)}>
+          {all ? "Fewer" : `${names.length - FEW} more`}
+        </button>
+      ) : null}
     </div>
   );
 }

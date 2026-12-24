@@ -679,6 +679,7 @@ export type WebhookEventName =
   | "netbox.failed"
   | "cloud.failing"
   | "crypto.certificate_expiring"
+  | "crypto.drift"
   | "cabling.differs"
   | "ipplan.differs"
   | "node.offline"
@@ -1265,16 +1266,20 @@ export type CbomAsset = {
   usedBy: number;
   /** A key or certificate at more than one address, or a key in more than one certificate. */
   reused: boolean;
+  /** Whether a crypto scan saw it, and the CBOMs from other tools (#189) that hold it. */
+  network: boolean;
+  imports: { id: number; name: string }[];
 };
 
 export type CbomAssets = Paged<CbomAsset> & {
   counts: { kinds: Record<AssetKind, number>; quantum: Record<QuantumStatus, number>; reused: number };
+  sources: { imported: number; both: number };
   families: string[];
 };
 
 export type PolicyId = "nist" | "cnsa" | "own";
 export type PolicyStatus = "acceptable" | "deprecated" | "disallowed" | "unapproved";
-type AssetBrief = { ref: string; name: string; kind: AssetKind | "device"; type: string; quantum: QuantumStatus | null };
+type AssetBrief = { ref: string; name: string; kind: AssetKind | "device" | "import"; type: string; quantum: QuantumStatus | null };
 
 export type CbomAssetDetail = {
   asset: CbomAsset;
@@ -1290,9 +1295,11 @@ export type CbomAssetDetail = {
 };
 
 export type PolicyCounts = { total: number; meets: number; partly: number; fails: number; deprecated: number };
-export type PolicyDay = { label: string; at: string; pass: boolean; counts: PolicyCounts; issues: { disallowed: number; unapproved: number; deprecated: number } };
+export type PolicyDay = { label: string; at: string; pass: boolean; counts: PolicyCounts; imports: { total: number; fails: number }; issues: { disallowed: number; unapproved: number; deprecated: number } };
 export type PolicyInfo = { id: PolicyId; name: string; description: string; sources: { name: string; url: string }[]; configured: boolean };
 export type PolicySummary = PolicyInfo & { days: PolicyDay[] };
+/** An imported CBOM against a policy: all it uses has to be allowed. */
+export type PolicyImport = { id: number; name: string; device: string; meets: boolean; notAllowed: string[]; deprecated: string[] };
 export type PolicyIssue = { ref: string | null; name: string; kind: AssetKind; status: Exclude<PolicyStatus, "acceptable">; from: string | null; reason: string; places: number };
 export type PolicyPlace = {
   location: string;
@@ -1306,8 +1313,29 @@ export type PolicyPlace = {
   notes: string[];
   deprecated: string[];
 };
-export type PolicyReport = Paged<PolicyPlace> & { policy: PolicyInfo; at: string; pass: boolean; counts: PolicyCounts; issues: PolicyIssue[] };
+export type PolicyReport = Paged<PolicyPlace> & { policy: PolicyInfo; at: string; pass: boolean; counts: PolicyCounts; issues: PolicyIssue[]; imports: PolicyImport[] };
 export type OwnPolicy = { minTls: "" | "1.2" | "1.3"; minRsaBits: number; banned: string[]; postQuantumKeyExchange: boolean; maxCertificateDays: number; quantumYear: number };
+
+type PolicyTally = { meets: number; partly: number; fails: number };
+export type SnapshotCounts = { endpoints: number; postQuantum: number; assets: Record<QuantumStatus, number>; policies: { nist: PolicyTally; cnsa: PolicyTally; own: PolicyTally | null } };
+/** A network's CBOM as it was (#188). `whole`: the CBOM is still kept, and not only its counts. */
+export type CbomSnapshot = { id: number; networkId: number; networkName: string; takenAt: string; takenBy: string; label: string; whole: boolean; counts: SnapshotCounts };
+export type CbomChange = { change: "added" | "gone" | "changed"; ref: string; name: string; kind: AssetKind; type: string; quantum: QuantumStatus; placesAdded: string[]; placesGone: string[]; usesAdded: string[]; usesGone: string[] };
+export type CbomComparison = Paged<CbomChange> & { network: { id: number; name: string }; from: CbomSnapshot; to: CbomSnapshot | null; now: SnapshotCounts | null; counts: { added: number; changed: number; gone: number } };
+export type CbomImport = {
+  id: number;
+  name: string;
+  device: { id: number; name: string; networkId: number; networkName: string } | null;
+  specVersion: string;
+  tool: string;
+  subject: string;
+  madeAt: string;
+  assets: number;
+  weak: number;
+  vulnerable: number;
+  importedAt: string;
+  importedBy: string;
+};
 
 export type PlanStepId = "legacy-off" | "ikev2" | "key-size" | "tls13" | "pq-key-exchange" | "pq-signature" | "classical-off";
 export type PlanItem = {

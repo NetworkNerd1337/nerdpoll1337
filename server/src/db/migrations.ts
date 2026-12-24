@@ -1543,4 +1543,39 @@ CREATE TABLE crypto_device_plans (
 );
 `,
   },
+  {
+    id: 51,
+    name: "The CBOM over time, and CBOMs from other tools",
+    sql: `
+-- CBOM history (#188): a network's CBOM after a crypto scan, or when an administrator took it (taken_by).
+-- counts is JSON for the trend; bom is the CycloneDX file, gzipped, NULL once it is too old to be kept whole.
+CREATE TABLE crypto_snapshots (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  network_id INTEGER NOT NULL REFERENCES networks (id) ON DELETE CASCADE,
+  taken_at TEXT NOT NULL,
+  taken_by TEXT NOT NULL DEFAULT '',
+  label TEXT NOT NULL DEFAULT '',
+  counts TEXT NOT NULL,
+  bom BLOB
+);
+CREATE INDEX crypto_snapshots_network ON crypto_snapshots (network_id, id);
+-- CBOMs from other tools (#189): what NerdPoll rebuilt of each file, gzipped, never the file itself.
+CREATE TABLE crypto_imports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+  device_id INTEGER REFERENCES devices (id) ON DELETE SET NULL,
+  spec_version TEXT NOT NULL,
+  tool TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  made_at TEXT NOT NULL,
+  assets INTEGER NOT NULL,
+  weak INTEGER NOT NULL,
+  vulnerable INTEGER NOT NULL,
+  imported_at TEXT NOT NULL,
+  imported_by TEXT NOT NULL,
+  bom BLOB NOT NULL
+);
+CREATE INDEX crypto_imports_device ON crypto_imports (device_id);
+`,
+  },
 ];

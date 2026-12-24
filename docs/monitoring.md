@@ -117,6 +117,11 @@ A signed-in user can also open `/api/metrics` in the browser.
 | `nerdpoll_feed_last_delivery_timestamp_seconds` | gauge | `feed` | When the feed's last delivery that ended was delivered or gave up, in seconds since 1970. |
 | `nerdpoll_crypto_certificate_expiry_timestamp_seconds` | gauge | `network`, `endpoint`, `chain_position`, `fingerprint`, `subject` | When each certificate each endpoint sends expires, in seconds since 1970, from the last [crypto scan](crypto.md). `endpoint` is `address:port`, with `/udp` after it for DTLS (such as `192.0.2.254:4433/udp`); `chain_position` is `0` for the server's own certificate, `1` for its issuer, and so on; `fingerprint` is the SHA-256 fingerprint. See [Certificate expiry alerts](crypto.md#certificate-expiry-alerts-and-metrics). |
 | `nerdpoll_crypto_findings` | gauge | `network`, `severity` | [Crypto findings](crypto.md#findings-and-post-quantum-readiness) now, by `critical`, `high`, `medium`, or `low`: the same counts as the Findings tab. Every network of devices has all four. |
+| `nerdpoll_cbom_assets` | gauge | `network`, `quantum` | Assets in the network's [CBOM](cbom.md) at its last snapshot, by [quantum status](cbom.md#quantum-status): `weak`, `vulnerable`, `partly`, `safe`, or `unknown`. |
+| `nerdpoll_cbom_endpoints` | gauge | `network` | Endpoints with TLS, SSH, or IKE at that snapshot. |
+| `nerdpoll_cbom_post_quantum_endpoints` | gauge | `network` | Those that take post-quantum key exchange. Divide by the endpoints for the progress of the migration. |
+| `nerdpoll_cbom_policy_endpoints` | gauge | `network`, `policy`, `state` | Endpoints by how they stood against each [policy](cbom.md#policies) (`nist`, `cnsa`, and `own` once it has rules): `meets`, `partly` (once something is turned off), or `fails`. |
+| `nerdpoll_cbom_snapshot_timestamp_seconds` | gauge | `network` | When that snapshot was taken, in seconds since 1970. |
 | `nerdpoll_active` | gauge | | 1 on a NerdPoll that is in charge: one on its own, or the master of a [cluster](distributed.md). 0 on an HA master and on a slave. |
 | `nerdpoll_cluster_info` | gauge | `cluster`, `node`, `role` | Always 1, in a cluster only. This node's name and its role: `master`, `ha_master`, or `slave`. |
 | `nerdpoll_cluster_node_online` | gauge | `node`, `role` | On the master: 1 for each node that answers and runs the master's version, 0 for one that does not. |
@@ -191,6 +196,10 @@ groups:
         expr: nerdpoll_crypto_findings{severity="critical"} > 0
         annotations:
           summary: "{{ $labels.network }} has {{ $value }} critical crypto findings. See Crypto inventory."
+      - alert: NerdPollCryptoPolicy
+        expr: nerdpoll_cbom_policy_endpoints{policy="own",state="fails"} > 0
+        annotations:
+          summary: "{{ $value }} endpoints in {{ $labels.network }} cannot meet your crypto policy. See CBOM, Policies."
       - alert: NerdPollDevicesUnreachable
         expr: nerdpoll_devices{status="unreachable"} > 0
         for: 1h

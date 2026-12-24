@@ -16,6 +16,7 @@
 // exception: they name an endpoint's address and port and a certificate's
 // subject and fingerprint, as Crypto inventory shows them to every user.
 
+import type { SnapshotCounts } from "../crypto/snapshots.js";
 import type { AppConfig } from "../config.js";
 import type { Database } from "../db/database.js";
 
@@ -353,6 +354,25 @@ export class Metrics {
         for (const severity of SEVERITIES) out.sample("nerdpoll_crypto_findings", { network: network.name, severity }, counts[severity]);
       }
     }
+
+    // The CBOM after each network's last crypto scan (#188): the counts its newest snapshot holds.
+    const snapshots = db.all<{ network: string; taken_at: string; counts: string }>(
+      "SELECT n.name AS network, s.taken_at, s.counts FROM crypto_snapshots s JOIN networks n ON n.id = s.network_id WHERE s.id IN (SELECT MAX(id) FROM crypto_snapshots GROUP BY network_id) ORDER BY n.name COLLATE NOCASE",
+    ).map((row) => ({ network: row.network, at: epochSeconds(row.taken_at), counts: JSON.parse(row.counts) as SnapshotCounts }));
+    out.family("nerdpoll_cbom_assets", "gauge", "Assets in the CBOM at its last snapshot, by network and quantum status: weak (broken today), vulnerable, partly (post-quantum key exchange alone), safe, or unknown.");
+    for (const { network, counts } of snapshots) for (const [quantum, value] of Object.entries(counts.assets)) out.sample("nerdpoll_cbom_assets", { network, quantum }, value);
+    out.family("nerdpoll_cbom_endpoints", "gauge", "Endpoints with TLS, SSH, or IKE at the last CBOM snapshot, by network.");
+    for (const { network, counts } of snapshots) out.sample("nerdpoll_cbom_endpoints", { network }, counts.endpoints);
+    out.family("nerdpoll_cbom_post_quantum_endpoints", "gauge", "Endpoints that take post-quantum key exchange at the last CBOM snapshot, by network.");
+    for (const { network, counts } of snapshots) out.sample("nerdpoll_cbom_post_quantum_endpoints", { network }, counts.postQuantum);
+    out.family("nerdpoll_cbom_policy_endpoints", "gauge", "Endpoints by how they stood against each policy (nist, cnsa, own) at the last CBOM snapshot: meets, partly (once something is off), or fails.");
+    for (const { network, counts } of snapshots) {
+      for (const [policy, tally] of Object.entries(counts.policies)) {
+        if (tally) for (const [state, value] of Object.entries(tally)) out.sample("nerdpoll_cbom_policy_endpoints", { network, policy, state }, value);
+      }
+    }
+    out.family("nerdpoll_cbom_snapshot_timestamp_seconds", "gauge", "When the last CBOM snapshot was taken, in seconds since the Unix epoch, by network.");
+    for (const { network, at } of snapshots) if (at !== null) out.sample("nerdpoll_cbom_snapshot_timestamp_seconds", { network }, at);
 
     // The process.
     const cpu = process.cpuUsage();

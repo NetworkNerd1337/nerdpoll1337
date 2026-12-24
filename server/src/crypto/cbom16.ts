@@ -41,14 +41,18 @@ function component16(component: CbomComponent): CbomComponent {
     const { serialNumber, fingerprint, certificateState, certificateExtensions, relatedCryptographicAssets, ...rest } = crypto.certificateProperties as Json;
     const assets = (relatedCryptographicAssets ?? []) as Asset[];
     const names = ((certificateExtensions ?? []) as { commonExtensionName: string; commonExtensionValue: string }[]).find((item) => item.commonExtensionName === "subjectAlternativeName");
-    extra.push(["serialNumber", serialNumber], ["fingerprintSha256", (fingerprint as { content: string }).content]);
-    extra.push(["subjectAlternativeNames", names?.commonExtensionValue], ["state", (certificateState as { state: string }[])[0]?.state]);
-    out.certificateProperties = { ...rest, signatureAlgorithmRef: assets.find((item) => item.type === "algorithm")!.ref, subjectPublicKeyRef: assets.find((item) => item.type === "publicKey")!.ref };
+    // An imported certificate (#189) has only what its file said.
+    const signature = assets.find((item) => item.type === "algorithm");
+    const key = assets.find((item) => item.type === "publicKey");
+    extra.push(["serialNumber", serialNumber], ["fingerprintSha256", (fingerprint as { content: string } | undefined)?.content]);
+    extra.push(["subjectAlternativeNames", names?.commonExtensionValue], ["state", (certificateState as { state: string }[] | undefined)?.[0]?.state]);
+    out.certificateProperties = { ...rest, ...(signature ? { signatureAlgorithmRef: signature.ref } : {}), ...(key ? { subjectPublicKeyRef: key.ref } : {}) };
   }
   if (crypto.relatedCryptoMaterialProperties) {
     const { fingerprint, relatedCryptographicAssets, ...rest } = crypto.relatedCryptoMaterialProperties as Json;
     if (fingerprint) extra.push(["fingerprintSha256", (fingerprint as { content: string }).content]);
-    out.relatedCryptoMaterialProperties = { ...rest, algorithmRef: (relatedCryptographicAssets as Asset[])[0]!.ref };
+    const algorithm = ((relatedCryptographicAssets ?? []) as Asset[]).find((item) => item.type === "algorithm");
+    out.relatedCryptoMaterialProperties = { ...rest, ...(algorithm ? { algorithmRef: algorithm.ref } : {}) };
   }
   if (crypto.protocolProperties) {
     const { type, cipherSuites, ikev2TransformTypes, relatedCryptographicAssets, ...rest } = crypto.protocolProperties as Json;

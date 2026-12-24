@@ -38,6 +38,10 @@ export type AlgorithmTraits = {
   quantum: QuantumStatus;
 };
 
+/** What marks a place as one another tool's file names (#189), and not an address NerdPoll read. */
+export const IMPORT_CONTEXT = "Imported CBOM ";
+const isImported = (place: { additionalContext?: string }) => place.additionalContext?.startsWith(IMPORT_CONTEXT) ?? false;
+
 export type Asset = {
   ref: string;
   name: string;
@@ -53,6 +57,10 @@ export type Asset = {
   usedBy: number;
   /** A key or certificate held at more than one address, or a key in more than one certificate. */
   reused: boolean;
+  /** Whether a crypto scan saw it. */
+  network: boolean;
+  /** The imported CBOMs (#189) it is in. */
+  imports: { id: number; name: string }[];
 };
 
 const FAMILY_BY_NAME: [RegExp, string][] = [
@@ -249,12 +257,19 @@ export class CbomIndex {
   readonly #traits = new Map<string, AlgorithmTraits>();
   readonly #algorithmByName = new Map<string, string>();
   readonly #kinds = new Map<string, AssetKind>();
+  readonly #importIds = new Map<string, number>();
+  readonly #imports: string[] = [];
   #assets: Asset[] | null = null;
 
   constructor(readonly bom: Cbom) {
     for (const component of bom.components) {
       const ref = component["bom-ref"];
       this.#components.set(ref, component);
+      const imported = component.type === "application" ? /^import\/(\d+)$/.exec(ref) : null;
+      if (imported) {
+        this.#importIds.set(ref, Number(imported[1]));
+        this.#imports.push(ref);
+      }
       const kind = assetKind(component);
       if (kind) this.#kinds.set(ref, kind);
       if (kind === "algorithm") {
@@ -410,7 +425,20 @@ export class CbomIndex {
       places: component.evidence?.occurrences.length ?? 0,
       usedBy: this.usedBy(ref).length,
       reused: this.#reused(ref, kind, component),
+      network: this.onNetwork(ref),
+      imports: this.imports(ref),
     };
+  }
+
+  /** Whether a crypto scan saw it, and not only another tool. */
+  onNetwork(ref: string): boolean {
+    const seen = this.#components.get(ref)?.evidence?.occurrences ?? [];
+    return seen.length === 0 || seen.some((item) => !isImported(item));
+  }
+
+  /** The imported CBOMs that hold it, or, without a ref, every one. */
+  imports(ref?: string): { ref: string; id: number; name: string }[] {
+    return (ref === undefined ? this.#imports : this.usedBy(ref).filter((item) => this.#importIds.has(item))).map((item) => ({ ref: item, id: this.#importIds.get(item)!, name: this.#components.get(item)!.name }));
   }
 
   /** The same key or certificate where each should have its own. A CA's certificate and key are meant to be sent by many servers. */
@@ -421,7 +449,7 @@ export class CbomIndex {
     const certificates = kind === "key" ? this.usedBy(ref).filter((item) => this.#kinds.get(item) === "certificate") : [];
     if (certificates.some(authority)) return false;
     if (certificates.length > 1) return true;
-    return new Set((component.evidence?.occurrences ?? []).map((item) => hostOf(item.location))).size > 1;
+    return new Set((component.evidence?.occurrences ?? []).filter((item) => !isImported(item)).map((item) => hostOf(item.location))).size > 1;
   }
 }
 
