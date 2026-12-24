@@ -444,7 +444,7 @@ test("E8 the same thing looks the same on every page: times, tables, filters, he
   }
   // Credentials offers six equal choices to add: none is singled out as the main one. Beside them, its export.
   await page.goto("/credentials");
-  await expect(page.locator(".page-head button.btn")).toHaveCount(6);
+  await expect(page.locator(".page-head button.btn")).toHaveText(["Add SNMP v2c", "Add SNMP v3", "Add SSH", "Add gNMI", "Add AWS", "Add Azure", "Add GCP"]);
   await expect(page.locator(".page-head .btn-primary")).toHaveCount(0);
   await expect(page.locator(".page-head a.btn")).toHaveText(["Export CSV"]);
   expect(problems).toEqual([]);
