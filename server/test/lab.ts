@@ -584,6 +584,18 @@ const feedReceived: { path: string; event: string; delivery: string; signature: 
 // NerdGram's automation API is fakeNerdgram.ts, shared with the server tests: it keeps each diagram's text, revisions, and baselines (#126).
 const fakeNerdgram = createFakeNerdgram({ tokens: { [LAB_NERDGRAM_TOKEN]: "read-write", [LAB_NERDGRAM_READONLY_TOKEN]: "read" } });
 const netbox = createFakeNetbox({ tokens: { [LAB_NETBOX_TOKEN]: "write", [LAB_NETBOX_READONLY_TOKEN]: "read" } });
+// Sites to import networks from (#133), tagged nerdpoll-import: East has a prefix scoped to it and an IPv6 /64 too large to scan,
+// West a prefix of an older NetBox's site field, and Depot no prefix at all. Their addresses are in no lab network.
+{
+  const tag = netbox.state.seed("extras/tags", { name: "NerdPoll import", slug: "nerdpoll-import" });
+  const site = (name: string, slug: string, description: string) => netbox.state.seed("dcim/sites", { name, slug, status: "active", description, tags: [tag.id] });
+  const east = site("Import East", "import-east", "East campus");
+  const west = site("Import West", "import-west", "");
+  site("Import Depot", "import-depot", "");
+  netbox.state.seed("ipam/prefixes", { prefix: "203.0.113.96/28", status: "active", scope_type: "dcim.site", scope_id: east.id });
+  netbox.state.seed("ipam/prefixes", { prefix: "2001:db8:77::/64", status: "active", scope_type: "dcim.site", scope_id: east.id });
+  netbox.state.seed("ipam/prefixes", { prefix: "203.0.113.112/29", status: "active", site: west.id });
+}
 const nerdgram = createServer((req, res) => {
   if ((req.url ?? "").startsWith("/netbox/")) {
     netbox.handle(req, res, "/netbox");

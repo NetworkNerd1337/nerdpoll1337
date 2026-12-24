@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { CredentialPicker } from "../components/CredentialPicker";
+import { NetworkImport } from "../components/NetworkImport";
 import { NerdGramCell } from "../components/NerdGramLinks";
 import { Banner, ExportLink, ConfirmButton, ConfirmDialog, Empty, Field, Modal, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
 import { del, errorText, get, post, put, query } from "../lib/api";
@@ -91,6 +93,7 @@ export function NetworksPage() {
   const consumers = nerdgram.data?.consumers ?? [];
   const paged = usePaged(data?.items, "");
   const [editing, setEditing] = useState<Network | "new" | null>(null);
+  const [importing, setImporting] = useState(false);
   const [cryptoFor, setCryptoFor] = useState<Network | null>(null);
   const [message, setMessage] = useState("");
   const [actionError, setActionError] = useState("");
@@ -124,6 +127,11 @@ export function NetworksPage() {
     <>
       <PageHead title="Networks" lead="Address ranges and cloud accounts NerdPoll scans, with the credentials and schedule for each.">
         <ExportLink href="/api/networks/export.csv" title="Every network's targets, credentials by name, schedule, and last scan" />
+        {isAdmin ? (
+          <button type="button" className="btn" onClick={() => setImporting(true)} title="Networks from a CSV file, or from NetBox's sites and prefixes">
+            Import
+          </button>
+        ) : null}
         {isAdmin ? (
           <button type="button" className="btn btn-primary" onClick={() => setEditing("new")}>
             Add network
@@ -170,7 +178,16 @@ export function NetworksPage() {
                           ) : null}
                         </div>
                       ) : null}
-                      {network.site ? <div className="muted small">Site: {network.site}</div> : null}
+                      {network.site ? (
+                        <div className="muted small">
+                          Site: {network.site}
+                          {network.netboxSite ? (
+                            <span className="pill netbox-site-pill" title="Imported from a NetBox site: an import from NetBox updates its targets from the site's prefixes">
+                              NetBox
+                            </span>
+                          ) : null}
+                        </div>
+                      ) : null}
                       {network.description ? <div className="muted small">{network.description}</div> : null}
                     </td>
                     <td className="mono small">
@@ -266,6 +283,17 @@ export function NetworksPage() {
           }}
         />
       ) : null}
+      {importing ? (
+        <NetworkImport
+          onClose={() => setImporting(false)}
+          onDone={(text) => {
+            setImporting(false);
+            setActionError("");
+            setMessage(text);
+            void reload();
+          }}
+        />
+      ) : null}
     </>
   );
 }
@@ -273,29 +301,6 @@ export function NetworksPage() {
 /** What a network scans: its targets, or a cloud network's regions or subscriptions. */
 function scopeOf(network: Network): string[] {
   return (network.kind === "devices" ? network.targets : network.cloudScope).split(/\n/).filter(Boolean);
-}
-
-function CredentialPicker({ items, selected, onChange }: { items: Credential[]; selected: number[]; onChange: (ids: number[]) => void }) {
-  if (items.length === 0) return <p className="muted small">None yet. Add one on the Credentials page.</p>;
-  const ordered = [
-    ...selected.map((id) => items.find((item) => item.id === id)).filter((item): item is Credential => !!item),
-    ...items.filter((item) => !selected.includes(item.id)),
-  ];
-  return (
-    <div className="chips">
-      {ordered.map((item) => (
-        <label key={item.id} className="chip-option">
-          <input
-            type="checkbox"
-            checked={selected.includes(item.id)}
-            onChange={(event) => onChange(event.target.checked ? [...selected, item.id] : selected.filter((id) => id !== item.id))}
-          />
-          {selected.includes(item.id) ? `${selected.indexOf(item.id) + 1}. ` : ""}
-          {item.name} <span className="muted">({KIND_LABEL[item.kind]})</span>
-        </label>
-      ))}
-    </div>
-  );
 }
 
 function NetworkForm({ network, onClose, onSaved }: { network: Network | null; onClose: () => void; onSaved: (name: string) => void }) {

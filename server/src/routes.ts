@@ -32,8 +32,9 @@ import {
   sendJsonFile,
   type ExportInterface,
 } from "./exports.js";
-import { httpFail, parseWith, route } from "./http.js";
+import { httpFail, HttpError, parseWith, route } from "./http.js";
 import type { NetworkInput, NetworkRow } from "./networks/store.js";
+import { MAX_IMPORT_BYTES, planCsv, planNetbox, publicPlan, summary, type ImportDeps, type PlannedRow } from "./networks/import.js";
 import { SettingsSchema } from "./settings/store.js";
 
 const IdParam = z.coerce.number().int().positive();
@@ -255,8 +256,108 @@ const CombinedTopologyQuery = TopologyQuery.extend({
     .refine((ids) => ids.length <= 200, "At most 200 networks."),
 }).strict();
 
+/** Network import from a CSV file (#133): the file's text in a JSON body. */
+// Characters, not bytes: the planner refuses a file over 1 MB with 413, as the docs say.
+const CsvImportBody = z.object({ csv: z.string().max(MAX_IMPORT_BYTES * 2) }).strict();
+
+/** Network import from NetBox (#133): the connection, which sites, and the credentials and schedule for new networks. */
+const NetboxImportBody = z
+  .object({
+    connectionId: z.number().int().positive(),
+    tag: z
+      .string()
+      .trim()
+      .max(100)
+      .regex(/^[-a-zA-Z0-9_]*$/, "Enter a tag's slug: letters, digits, dashes, and underscores.")
+      .default(""),
+    activeOnly: z.boolean().default(true),
+    snmpCredentialIds: z.array(z.number().int().positive()).max(20).default([]),
+    sshCredentialIds: z.array(z.number().int().positive()).max(20).default([]),
+    scheduleEnabled: z.boolean().default(false),
+    scheduleMinutes: z.number().int().min(15).max(43200).default(1440),
+  })
+  .strict();
+
+/** What the import planner reads: the networks, the credentials, and the network form's own checks. */
+function importDeps(ctx: AppContext): ImportDeps {
+  return {
+    networks: ctx.networks.list().map((row) => ctx.networks.toPublic(row)),
+    credentials: ctx.credentials.list().map((row) => ({ id: row.id, name: row.name, kind: row.kind })),
+    validate: (body, existingId) => validateNetwork(ctx, parseWith(NetworkBody, body), existingId === null ? undefined : ctx.networks.byId(existingId)),
+  };
+}
+
+/** Create and update the rows a plan made ready; a row that fails now (a name taken meanwhile) becomes an error. */
+function applyImport(ctx: AppContext, rows: PlannedRow[], connectionId: number | null): PlannedRow[] {
+  return rows.map((row) => {
+    if (!row.input || (row.action !== "new" && row.action !== "update")) return row;
+    try {
+      const id = row.action === "new" ? ctx.networks.create(row.input).id : (ctx.networks.update(row.networkId!, row.input), row.networkId!);
+      if (connectionId !== null && row.netboxSite) ctx.networks.setNetboxSite(id, connectionId, row.netboxSite.id);
+      return { ...row, networkId: id };
+    } catch (error) {
+      if (error instanceof HttpError) return { ...row, action: "error" as const, reason: error.message, input: null };
+      throw error;
+    }
+  });
+}
+
+/** A NetBox connection's sites as a plan. */
+async function netboxPlan(ctx: AppContext, body: z.infer<typeof NetboxImportBody>) {
+  const read = await ctx.netbox.readSites(body.connectionId, { tag: body.tag, activeOnly: body.activeOnly });
+  const defaults = { snmpCredentialIds: body.snmpCredentialIds, sshCredentialIds: body.sshCredentialIds, scheduleEnabled: body.scheduleEnabled, scheduleMinutes: body.scheduleMinutes };
+  return { connection: read.connection, rows: planNetbox(read.connection.id, read.sites, read.prefixes, defaults, importDeps(ctx)) };
+}
+
 export function networkRoutes(ctx: AppContext): Router {
   const router = Router();
+
+  // --- import (#133): preview, then import; nothing is deleted ---
+  router.post(
+    "/import/preview",
+    requireAdmin,
+    route((req, res) => {
+      const { csv } = parseWith(CsvImportBody, req.body);
+      const { rows, ignoredColumns } = planCsv(csv, importDeps(ctx));
+      res.json({ ...publicPlan(rows, ignoredColumns), message: summary(rows) });
+    }),
+  );
+
+  router.post(
+    "/import",
+    requireAdmin,
+    route((req, res) => {
+      const { csv } = parseWith(CsvImportBody, req.body);
+      const planned = planCsv(csv, importDeps(ctx));
+      const rows = applyImport(ctx, planned.rows, null);
+      const message = summary(rows);
+      ctx.audit.record(req, "network.import", "CSV file", message);
+      res.json({ ...publicPlan(rows, planned.ignoredColumns), message });
+    }),
+  );
+
+  router.post(
+    "/import/netbox/preview",
+    requireAdmin,
+    route(async (req, res) => {
+      const body = parseWith(NetboxImportBody, req.body);
+      const { rows } = await netboxPlan(ctx, body);
+      res.json({ ...publicPlan(rows), message: summary(rows) });
+    }),
+  );
+
+  router.post(
+    "/import/netbox",
+    requireAdmin,
+    route(async (req, res) => {
+      const body = parseWith(NetboxImportBody, req.body);
+      const { connection, rows: planned } = await netboxPlan(ctx, body);
+      const rows = applyImport(ctx, planned, connection.id);
+      const message = summary(rows);
+      ctx.audit.record(req, "network.import", `NetBox ${connection.name}`, message);
+      res.json({ ...publicPlan(rows), message });
+    }),
+  );
 
   router.get(
     "/",

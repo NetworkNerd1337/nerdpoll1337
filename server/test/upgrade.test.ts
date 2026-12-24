@@ -224,6 +224,7 @@ describe("upgrade path", () => {
     for (const table of MIGRATION_1_TABLES) expect(rows(db.raw, table, columns.get(table)!), table).toEqual(kept.get(table));
 
     // Columns added since hold their defaults.
+    expect(db.get("SELECT netbox_connection_id, netbox_site_id FROM networks")).toEqual({ netbox_connection_id: null, netbox_site_id: null });
     expect(db.get("SELECT kind, cloud_credential_id, cloud_scope, include_instances, ssh_discovery, collect_endpoints, stale_after_days, remove_after_days, omit_stale FROM networks")).toEqual({
       kind: "devices",
       cloud_credential_id: null,

@@ -108,9 +108,29 @@ export type Network = NetworkInput & {
   cryptoAuthorizedAt: string | null;
   cryptoNextRunAt: string | null;
   cryptoLastRunAt: string | null;
+  /** Network import (#133): the NetBox connection and site it was imported from. */
+  netboxSite: { connectionId: number; siteId: number } | null;
   createdAt: string;
   updatedAt: string;
 };
+
+export type ImportAction = "new" | "update" | "unchanged" | "skipped" | "error";
+
+/** One row of a network import's plan (#133). */
+export type ImportRow = {
+  line: number;
+  name: string;
+  action: ImportAction;
+  reason: string;
+  changes: string[];
+  site: string;
+  hostCount: number;
+  networkId: number | null;
+  netboxSite: { id: number; name: string } | null;
+};
+
+/** POST /api/networks/import/preview and the other import routes. */
+export type ImportPlan = { rows: ImportRow[]; counts: Record<ImportAction, number>; ignoredColumns: string[]; message: string };
 
 export type ScanStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
 

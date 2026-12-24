@@ -241,6 +241,7 @@ The map draws up to 500 devices at once. Over that it draws nothing and asks you
 - **Export CSV** downloads every network as `nerdpoll-networks.csv`, credentials by name (see [Exports](#exports)).
 - **Scan now** starts a scan and opens it. If that network is already scanning, you go to the running scan instead.
 - **Add network**, **Edit**, and **Delete** are for administrators. Deleting a network stops its scan if one is running. Its devices stay in the inventory, without a network.
+- **Import** adds or updates many networks at once, from a CSV file or from NetBox's sites and prefixes, for administrators. See [Import networks](#import-networks).
 
 A network's **Kind** is **Devices (SNMP and SSH)**, **AWS account**, **Azure subscriptions**, or **GCP projects**, and cannot change once saved. An AWS network asks for an **AWS credential**, the **Regions** to read, and whether to **Include EC2 instances**, instead of targets; see [Add an AWS network](cloud.md#3-add-an-aws-network). An Azure network asks for an **Azure credential**, optional **Subscriptions** (empty reads every subscription the credential can read), and whether to **Include virtual machines**; see [Add an Azure network](cloud.md#azure-3-add-an-azure-network). A GCP network asks for a **GCP credential**, the **Projects** to read, and whether to **Include VM instances**; see [Add a GCP network](cloud.md#gcp-3-add-a-gcp-network). The rest of this section is about networks of devices.
 
@@ -253,6 +254,36 @@ The network form has the targets, the credentials to try, SNMP timing, SSH neigh
 Every field is explained in [Discovering networks](discovery.md#2-define-a-network).
 
 Once an administrator allows crypto scans of a network, its form's **Crypto inventory** also chooses the [ports a crypto scan tries](crypto.md#choose-the-ports) (**Default**, **Extended**, **Custom**, or **All ports**), can **Also probe UDP** for [IKE and DTLS](crypto.md#udp-ike-and-dtls) (off by default; VPN gateways log each probe, so tell the people who run them first), shows what a crypto scan of every target address would send before you save (addresses, ports, connections, UDP datagrams, and time, with a warning before All ports or a wide custom range), and can [run crypto scans on a schedule](crypto.md#scheduled-crypto-scans) of their own, apart from discovery. **Networks** shows that schedule under the discovery schedule.
+
+### Import networks
+
+**Import** on **Networks** reads networks of devices from a **CSV file** or from **NetBox**. Either way, **Preview** comes first: it lists each row with what Import would do, and creates nothing. Each row is one of these:
+
+| What happens | Meaning |
+| --- | --- |
+| **New** | No network has this name: Import creates it. |
+| **Update** | A network has this name (in any case), or, from NetBox, was made from this site: Import changes what the preview lists under it, such as `targets: +192.0.2.224/27`. |
+| **Unchanged** | The network already has everything the row says. |
+| **Skipped** | From NetBox, a site with no prefix to scan. |
+| **Error** | The row cannot be imported, and the reason says why, such as `targets: 203.0.113.300 is not a valid address, range, or CIDR block.` or `snmp_credentials: No credential is named "Lab v4". Add it under Credentials first.` |
+
+**Import N networks** then creates the new rows and changes the updates. A row with an error is left out; the others are still imported. Import never deletes a network, and never changes a network's kind, crypto settings, or anything the file has no column for. Each import writes `network.import` to the audit log, with how many networks it created and updated.
+
+The checks a row passes are the network form's: a name, targets that can be read, at least one SNMP credential (or SSH discovery with an SSH credential), and no target that overlaps another network's, or an earlier row's, such as `targets: 192.0.2.100 overlaps 192.0.2.0/25 of the network HQ.`
+
+**From a CSV file.** Choose a file or paste the text. **Download template** gives a file to start from. A file holds at most 1,000 rows and 1 MB. The header names the columns, in any order and any case (`snmp_credentials`, `SNMP credentials`, and `snmpCredentials` are one column):
+
+| Column | What it holds |
+| --- | --- |
+| `name` | Needed. The network's name; a network of that name is updated. |
+| `site`, `description` | As on the form. |
+| `targets`, `exclusions` | Addresses, ranges, blocks, or host names, one after another with spaces, `;`, `,`, or line breaks in a quoted field. |
+| `snmp_credentials`, `ssh_credentials` | Credential names as **Credentials** lists them, tried in the order given, with `;` between two. SSH credentials read neighbors as on the form; SSH discovery stays as the network has it, off for a new one. |
+| `schedule` | `off`, minutes (`90`), or `30m`, `6h`, `1d`, `hourly`, `daily`, `weekly`: from 15 minutes to 30 days. |
+
+A field with a comma, a quote, or a line break goes in double quotes, with each quote in it doubled, as a spreadsheet saves it. The networks [export](#exports) is a file Import reads too: its `scheduleEnabled` and `scheduleMinutes` columns set the schedule, and the preview names the columns it does not read, such as `deviceCount`. An update changes only the columns the file has: a file of `name,targets` changes targets alone.
+
+**From NetBox.** Choose a [NetBox connection](integrations.md#import-networks-from-netbox), optionally a tag that sites must have (its slug, such as `scan`), and the credentials and schedule a new network gets. Each site becomes a network of that name and site, with the site's description, and its prefixes become the targets. A prefix too large to scan (larger than a /16, or an IPv6 block larger than a /112) is left out, and the preview says so. A network made from a site remembers it, and **Networks** marks it `NetBox`: a later import updates its targets as NetBox's prefixes change, even after you rename it in NerdPoll, and keeps its own credentials, schedule, and description. **Active sites and prefixes only** (on by default) leaves out planned, retired, and container ones.
 
 ## Scans
 
