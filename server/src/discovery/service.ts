@@ -25,7 +25,7 @@ import type { SettingsStore } from "../settings/store.js";
 import { eventsFromChanges, type WebhookBatch } from "../webhooks/events.js";
 import type { DeviceSnapshot } from "./collect.js";
 import { canonicalIp, ipFamily, isLocalOnly, normalizeMac } from "./ip.js";
-import { HostPoller, type CredentialTestResult, type DeviceCredential, type FoundDevice, type PollJob, type PollerDeps } from "./poller.js";
+import { HostPoller, type CredentialTestResult, type DeviceCredential, type FoundDevice, type PollJob, type PollerDeps, type Stop } from "./poller.js";
 import { ArpAddresses, edgeEndpoints } from "./endpoints.js";
 import type { SnmpCredential } from "./snmp.js";
 import type { GnmiCredential } from "./gnmi.js";
@@ -36,7 +36,7 @@ import { AddressSet, expandTargets, isHostName, parseTargets, PRIVATE_SCOPE } fr
 
 const PROGRESS_INTERVAL_MS = 1000;
 /** How long a scan waits when none of its nodes (#163) is online, before it fails. */
-const NODE_WAIT_MS = 60_000;
+export const NODE_WAIT_MS = 60_000;
 
 /** The nodes a network is polled from: those online now, and the names of all that were chosen. `clustered` when others than this one can be. */
 export type Pollers = { online: WorkNode[]; chosen: string[]; clustered: boolean };
@@ -1130,10 +1130,10 @@ export class DiscoveryService {
     }
   }
 
-  /** Check one credential against one host, for the Credentials page. */
-  testCredential(credential: DeviceCredential, host: string, port?: number): Promise<CredentialTestResult> {
+  /** Check one credential against one host, for the Credentials page: from this node, or from one of the cluster's (#164). */
+  testCredential(credential: DeviceCredential, host: string, port?: number, node: WorkNode = this.#here, stop: Stop = { stopped: false }): Promise<CredentialTestResult> {
     const hostKey = credential.kind === "ssh" ? (this.deps.devices.byIp(host)?.ssh_host_key ?? "") : "";
-    return this.#here.run({ kind: "test", credential, host, ...(port === undefined ? {} : { port }), hostKey }, { stopped: false });
+    return node.run({ kind: "test", credential, host, ...(port === undefined ? {} : { port }), hostKey }, stop);
   }
 }
 

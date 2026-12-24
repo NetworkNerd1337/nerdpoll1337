@@ -3,7 +3,7 @@
 // slaves that join it over TLS on loopback.
 import { createRequire } from "node:module";
 import type { BrowserContext, Page } from "@playwright/test";
-import { answerYes, COMMUNITY, confirmDialog, expect, test } from "./lab.js";
+import { answerYes, COMMUNITY, confirmDialog, expect, networkBody, test } from "./lab.js";
 import type { Watch } from "./lab.js";
 import { OwnServer, ownApi } from "./ownServer.js";
 import { AGENT_PORT, CLUSTER_PORT, NODE_PORT } from "./ports.js";
@@ -200,6 +200,44 @@ test("L9 a scan waits for its only node, and completes when it is back; Remove s
   await tile("branch-poller").getByRole("button", { name: "Remove" }).click();
   await expect(confirmDialog(page)).toContainText("Only branch-poller polls Branch: that network is not scanned until you choose another node on its form.");
   await confirmDialog(page).getByRole("button", { name: "Cancel" }).click();
+});
+
+test("L11 Test on a credential runs from the node that is chosen", async () => {
+  const { page } = onMaster;
+  await page.goto("/credentials");
+  await page.locator("tbody tr", { hasText: "Loopback" }).getByRole("button", { name: "Test" }).click();
+  const dialog = page.locator(".modal");
+  const from = dialog.getByLabel("From");
+  await expect(from.locator("option:checked")).toHaveText("poller1 (the master)");
+  await from.selectOption({ label: "branch-poller" });
+  // Nothing answers SNMP on port 161 here, and the slave says so.
+  await dialog.getByLabel("Device address or host name").fill("127.0.0.1");
+  await dialog.getByRole("button", { name: "Run test" }).click();
+  await expect(dialog.locator(".banner-error")).toContainText("No SNMP answer.", { timeout: 20_000 });
+  await dialog.getByRole("button", { name: "Close", exact: true }).last().click();
+  await page.goto("/audit");
+  await page.getByLabel("Search the audit log").fill("credential.test");
+  await expect(page.locator("tbody tr").first()).toContainText("host 127.0.0.1, from branch-poller");
+});
+
+test("L12 a crypto scan of a network comes from the slave that polls it", async () => {
+  const { page } = onMaster;
+  const call = ownApi(page.request, master.base);
+  const { items } = (await call("GET", "/networks")).body;
+  // The master's own cluster port speaks TLS, so the scan finds something on loopback.
+  const saved = await call("PUT", `/networks/${items[0].id}`, { ...networkBody(items[0]), cryptoAllowed: true, cryptoPortTier: "custom", cryptoCustomPorts: String(CLUSTER_PORT) });
+  expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+  expect((await call("PUT", "/settings", { cryptoConnectionsPerSecond: 200, cryptoTimeoutMs: 1000 })).status).toBe(200);
+  const row = await branchRow(page);
+  await row.getByRole("button", { name: "Crypto scan" }).click();
+  const dialog = page.locator(".modal");
+  await expect(dialog).toContainText("from branch-poller, at a fixed rate.");
+  await dialog.getByRole("button", { name: "Start crypto scan" }).click();
+  await page.waitForURL("**/crypto?tab=scans**");
+  const found = page.locator("body");
+  await expect(found).toContainText(`127.0.0.1:${CLUSTER_PORT}`, { timeout: 45_000 });
+  await expect(found).toContainText("Read by branch-poller.");
+  await page.goto("/cluster");
 });
 
 test("L6 a slave says when the master does not answer; Remove shuts a node out, and Leave the cluster gives it back its own pages", async () => {

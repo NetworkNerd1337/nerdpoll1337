@@ -587,7 +587,7 @@ export function networkRoutes(ctx: AppContext): Router {
       if (portTier === "custom") {
         const { ports, errors } = parseCustomPorts(customPorts);
         if (errors.length > 0 || ports.length === 0) {
-          res.json({ scope, portTier, addresses: 0, devices: 0, ports: 0, connections: 0, udpPorts: 0, datagrams: 0, perSecond, seconds: 0, error: errors.join(" ") || "Add the ports or ranges to scan." });
+          res.json({ scope, portTier, addresses: 0, devices: 0, ports: 0, connections: 0, udpPorts: 0, datagrams: 0, perSecond, seconds: 0, nodes: [], error: errors.join(" ") || "Add the ports or ranges to scan." });
           return;
         }
       }
@@ -598,7 +598,7 @@ export function networkRoutes(ctx: AppContext): Router {
         res.json({ scope, portTier, ...plan, connections, datagrams, perSecond, seconds: Math.ceil((connections + datagrams) / perSecond), error: "" });
       } catch (error) {
         if (!(error instanceof CryptoScanError)) throw error;
-        res.json({ scope, portTier, addresses: 0, devices: 0, ports: 0, connections: 0, udpPorts: 0, datagrams: 0, perSecond, seconds: 0, error: error.message });
+        res.json({ scope, portTier, addresses: 0, devices: 0, ports: 0, connections: 0, udpPorts: 0, datagrams: 0, perSecond, seconds: 0, nodes: [], error: error.message });
       }
     }),
   );

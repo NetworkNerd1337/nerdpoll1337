@@ -195,6 +195,7 @@ export function createContext(
     resolver: seams.resolver ?? systemResolver,
     tcpProbe: seams.tcpProbe ?? netTcpProbe,
     gnmiFactory: seams.gnmiFactory ?? grpcGnmiFactory,
+    cryptoProbe: seams.cryptoProbe ?? netCryptoProbe,
     awsApi: seams.awsApi ?? awsSdkFactory(),
     azureApi: seams.azureApi ?? azureSdkFactory(),
     gcpApi: seams.gcpApi ?? gcpSdkFactory(),
@@ -219,8 +220,9 @@ export function createContext(
     store: crypto,
     networks,
     settings,
-    probe: seams.cryptoProbe ?? netCryptoProbe,
-    resolver: seams.resolver ?? systemResolver,
+    pollers: (network) => cluster.pollers(network),
+    onStopped: () => cluster.scanStopped(),
+    ...(seams.nodeWaitMs === undefined ? {} : { nodeWaitMs: seams.nodeWaitMs }),
     onFinished: (scan) => {
       if (scan.status === "completed") certificateExpiry.check();
     },
@@ -233,7 +235,10 @@ export function createContext(
     networks,
     devices,
     here: discovery.here,
-    onNodesChanged: () => discovery.nodesChanged(),
+    onNodesChanged: () => {
+      discovery.nodesChanged();
+      cryptoScans.nodesChanged();
+    },
     busy: () => scans.anyActive() || crypto.anyActive(),
     ...(seams.clusterTimings ? { timings: seams.clusterTimings } : {}),
   });

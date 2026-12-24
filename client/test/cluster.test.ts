@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dockerSlave, jobsText, onlineText, pollersText, removeQuestion, skewText, slaveHasPage } from "../src/lib/cluster";
+import { cryptoFrom, dockerSlave, jobsText, onlineText, pollersText, removeQuestion, skewText, slaveHasPage } from "../src/lib/cluster";
 import type { ClusterNode } from "../src/lib/types";
 
 const node = (state: ClusterNode["state"]): ClusterNode => ({ id: state, name: state, role: "slave", self: false, state, address: "", ip: "", version: "", lastSeenAt: null, joinedAt: "", clockSkewSeconds: null, jobs: 0, networks: [] });
@@ -28,7 +28,12 @@ describe("the Cluster page's words", () => {
     expect(removeQuestion({ ...east, networks: many })).toContain("polls N1, N2, N3, and 2 more: those networks are not scanned");
   });
   it("says what a node is doing", () => {
-    expect([0, 1, 1200].map(jobsText)).toEqual(["Idle", "Reading 1 address", "Reading 1,200 addresses"]);
+    expect([0, 1, 1200].map(jobsText)).toEqual(["Idle", "1 read under way", "1,200 reads under way"]);
+  });
+  it("says which machines a crypto scan comes from", () => {
+    expect(cryptoFrom([])).toBe("from this NerdPoll host, at a fixed rate");
+    expect(cryptoFrom(["branch-east"])).toBe("from branch-east, at a fixed rate");
+    expect(cryptoFrom(["poller1", "branch-east", "branch-west"])).toBe("from poller1, branch-east and branch-west, which share one fixed rate");
   });
   it("gives a Docker command that holds the token", () => {
     const command = dockerSlave("npj_abc", "1.2.3");

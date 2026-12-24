@@ -313,6 +313,14 @@ export class ClusterService {
     };
   }
 
+  /** One node by its id, to run a job on now (#164). "master" is this one. Null when it is not online, undefined when there is no such node. */
+  nodeForJob(id: string): WorkNode | null | undefined {
+    const node = this.role === "master" ? this.store.nodes().find((each) => each.id === (id === "master" ? this.#identity!.nodeId : id)) : undefined;
+    if (!node) return undefined;
+    const online = this.#nodeState(node, Date.now()) === "online" && (node.id === this.#identity!.nodeId || this.#online.has(node.id));
+    return online ? this.#workNode(node) : null;
+  }
+
   #workNode({ id, name }: NodeRow): WorkNode {
     if (id === this.#identity!.nodeId) {
       return {

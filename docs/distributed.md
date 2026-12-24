@@ -43,7 +43,7 @@ Nodes talk over IP only, so each can be on its own subnet, at another site, or a
 
 A scan runs on the master. It hands out the network's addresses one at a time, each with the credentials to try, to the nodes that poll that network. A node reads the device, over SNMP, SSH, or gNMI as the network says, and answers with what it found. The master compares, stores, and sends it on, so links, changes, and diagrams join devices that different nodes read.
 
-Cloud networks are read by the master, through the provider's API. [Crypto scans](crypto.md) and **Test** on a credential also still run on the master; see [Roadmap](roadmap.md#distributed-nodes).
+[Crypto scans](crypto.md) are shared the same way: the nodes that poll a network run its crypto scans too. Cloud networks are read by the master, through the provider's API.
 
 ## What each node needs
 
@@ -115,11 +115,16 @@ Host names in **Targets**, and neighbors that report only a name, are looked up 
 
 **Networks** shows which nodes poll each network. The scan log says which node read each device, and the device's page says it under **Read by**.
 
+**Crypto scans** come from the same nodes. The limits on **Settings & outputs** stay totals for the scan, however many nodes share it: with 20 new connections a second, two nodes open 10 each. An address that a node found a device at is read by that node when it is online. The **Crypto scan** dialog and the scan's log name the nodes; tell your security team to expect [each of them](crypto.md#for-your-security-team).
+
+**Test a credential from a node.** On the master, **Test** on **Credentials** has **From**: the node that contacts the device. Use it to check that a slave reaches a branch's devices and that they accept its address, before you scan.
+
 ## When a node goes away
 
 | What happens | What the scan does |
 | --- | --- |
 | A node goes offline during a scan | Its unfinished addresses go to the network's other nodes. A device may be read twice; nothing is stored twice. |
+| A node goes offline during a crypto scan | Another node of the network reads its address again from the port it was at. |
 | No node of the network is online | The scan waits a minute, then fails and says which nodes it waited for. Devices keep the state they had: none is marked unreachable because a poller was down. |
 | A device NerdPoll knows does not answer one node | The network's other nodes try it before it counts as unreachable. |
 | The master restarts | The scan [goes on where it was](discovery.md#when-nerdpoll-restarts-during-a-scan) as soon as its nodes are back. |
@@ -127,7 +132,7 @@ Host names in **Targets**, and neighbors that report only a name, are looked up 
 
 ## The Cluster page
 
-On the master, the page draws the master above its slaves. Each node shows its state, version, the address it connects from, when it was last heard, the networks it polls, and how many addresses it is reading now:
+On the master, the page draws the master above its slaves. Each node shows its state, version, the address it connects from, when it was last heard, the networks it polls, and how many reads it has under way:
 
 | State | What it means |
 | --- | --- |
@@ -135,7 +140,7 @@ On the master, the page draws the master above its slaves. Each node shows its s
 | **Offline** | The master has not heard from it for 16 seconds, about three heartbeats. |
 | **Other version** | It answers, but runs another version than the master. |
 
-On a slave, the page shows its master, whether it is connected, when it last had contact, how many addresses it is reading, and, when it is not connected, why. A slave that loses its master keeps trying, and comes back by itself.
+On a slave, the page shows its master, whether it is connected, when it last had contact, how many reads it has under way, and, when it is not connected, why. A slave that loses its master keeps trying, and comes back by itself.
 
 Every signed-in user can see the page. Only administrators can change anything on it, and never with an [API token](api.md#what-a-token-cannot-do).
 
