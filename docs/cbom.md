@@ -177,7 +177,7 @@ Point at a chart for a snapshot's numbers. The list of snapshots below has the s
 **What changed** compares any two snapshots of a network, or one with now. It starts with what the last scan changed.
 
 - **New**: an asset the earlier one does not have. **Gone**: one the later one does not have.
-- **Changed**: an asset at more or fewer places, or with another quantum status. The row names the addresses it came to and left.
+- **Changed**: an asset at other addresses than before, or a protocol that uses other algorithms, keys, or certificates. The row names what came and what left.
 - Filter by kind and quantum status, search by name or address, and **Export CSV** to attach the difference to a change request.
 
 This is a check after a change window: take a snapshot before, change the servers, scan, and compare.
@@ -225,7 +225,7 @@ The migration plan, the history, and the findings are of the network alone.
 
 ### What NerdPoll reads
 
-NerdPoll keeps the cryptographic assets of the file, the software it describes, and the tool that made it. Libraries and other components are left out. Of an asset it takes the name, the CycloneDX properties, the OID, and where it was seen. A file that holds a private or secret key's value has that value dropped: a CBOM should never carry one.
+NerdPoll keeps the cryptographic assets of the file, the software it describes, and the tool that made it. Libraries and other components are left out, but where the file says no place for an asset, the component that uses it is named as its place. Of an asset it takes the name, the CycloneDX properties, the OID, and where it was seen. A file that holds a private or secret key's value has that value dropped: a CBOM should never carry one.
 
 An algorithm is matched by name, so `AES` with 256 bits in GCM mode in the file is the network's `AES-256-GCM`. What NerdPoll does not recognize is kept and marked **Not known**.
 
