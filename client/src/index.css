@@ -639,6 +639,15 @@ tr.stale td {
   margin-left: 0.35rem;
 }
 
+/* The OS version and how a device was read, on one line under its platform (#156). */
+.platform-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.4rem;
+  margin-top: 0.15rem;
+}
+
 .change-summary {
   margin: 0 0 0.8rem;
 }

@@ -284,6 +284,7 @@ function polled(name: string, ip: string): DeviceRow {
     snmp_credential_id: null,
     snmp_version: "",
     ssh_credential_id: null,
+    gnmi_credential_id: null,
     ssh_host_key: "",
     first_seen_at: "",
     last_seen_at: "",

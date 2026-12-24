@@ -31,7 +31,8 @@ import type { Resolver } from "./resolve.js";
 import { probeManagementPorts, sshListens, type TcpProbe } from "./tcp.js";
 import { ArpAddresses, edgeEndpoints } from "./endpoints.js";
 import { SnmpTimeoutError, type SnmpClientFactory, type SnmpCredential } from "./snmp.js";
-import { GNMI_DEFAULT_PORT, GnmiError, type GnmiClientFactory } from "./gnmi.js";
+import { GNMI_DEFAULT_PORT, GnmiError, type GnmiClientFactory, type GnmiCredential, type GnmiEncoding } from "./gnmi.js";
+import { mergeUpdates, OPENCONFIG_PATHS, snapshotFromGnmi } from "./openconfig.js";
 import { HostKeyMismatchError, isUnreachable, MAX_OUTPUT, type SshCredential, type SshRunner } from "./ssh.js";
 import { configProblem, type ConfigStore } from "../configs/store.js";
 import { neighborCommands, parseNeighbors, pollCommands, profileFor, snapshotFromSsh, VERSION_PROBES, type SshProfile } from "./sshProfiles.js";
@@ -92,6 +93,8 @@ type PollResult = {
   snmpCredential: SnmpCredential | null;
   sshCredentialId: number | null;
   sshHostKey: string;
+  /** The gNMI credential that answered, for a device read over gNMI (#156). */
+  gnmiCredentialId?: number | null;
 };
 
 /**
@@ -354,8 +357,11 @@ export class DiscoveryService {
     const snmpCredentials = this.resolveCredentials(JSON.parse(network.snmp_credential_ids) as number[], ["snmp_v2c", "snmp_v3"]) as SnmpCredential[];
     const sshCredentials = this.resolveCredentials(JSON.parse(network.ssh_credential_ids) as number[], ["ssh"]) as SshCredential[];
     const sshDiscovery = network.ssh_discovery === 1 && sshCredentials.length > 0;
-    if (snmpCredentials.length === 0 && !sshDiscovery) {
-      throw new Error("The network has no SNMP credential. Add one, or turn on SSH discovery with an SSH credential.");
+    // gNMI (#156): prefer reads a device over gNMI first and over SNMP when gNMI does not answer; fallback the other way round.
+    const gnmiCredentials = this.resolveCredentials(JSON.parse(network.gnmi_credential_ids) as number[], ["gnmi"]) as GnmiCredential[];
+    const gnmiMode = gnmiCredentials.length > 0 ? network.gnmi_mode : "off";
+    if (snmpCredentials.length === 0 && !sshDiscovery && gnmiMode === "off") {
+      throw new Error("The network has no SNMP credential. Add one, or turn on SSH discovery or gNMI with a credential.");
     }
     const crawl = network.crawl_neighbors === 1;
     // Endpoints (#34): read the forwarding table, and the ARP table for the hosts' addresses.
@@ -430,6 +436,7 @@ export class DiscoveryService {
       const methods = [
         ...(snmpCredentials.length > 0 ? [count(snmpCredentials.length, "SNMP credential")] : []),
         ...(sshDiscovery ? [`SSH discovery (${count(sshCredentials.length, "SSH credential")})`] : []),
+        ...(gnmiMode !== "off" ? [`gNMI on port ${network.gnmi_port}${gnmiMode === "prefer" ? " first" : " when SNMP does not answer"} (${count(gnmiCredentials.length, "gNMI credential")})`] : []),
       ];
       log(`Scanning ${count(queue.length, "address", "addresses")} with ${methods.join(" and ")}${configBackups ? ", backing up configurations over SSH" : ""}.`);
     }
@@ -538,7 +545,10 @@ export class DiscoveryService {
       }
       for (const address of addresses) {
         probed.add(address);
-        let found: PollResult | IncompletePoll | null = await this.pollHost(address, network, snmpCredentials, sshCredentials, options, reads, log, scan);
+        let found: PollResult | IncompletePoll | null = null;
+        if (gnmiMode === "prefer") found = await this.gnmiPoll(address, network, gnmiCredentials, options.timeoutMs, log, scan);
+        if (!found && snmpCredentials.length > 0) found = await this.pollHost(address, network, snmpCredentials, sshCredentials, options, reads, log, scan);
+        if (!found && gnmiMode === "fallback" && !scan.cancelled) found = await this.gnmiPoll(address, network, gnmiCredentials, options.timeoutMs, log, scan);
         if (!found) {
           if (scan.cancelled || this.#stopped) continue;
           // Down, or up with SNMP blocked? A TCP answer on a management port says up (#108: before SSH, so a
@@ -590,7 +600,8 @@ export class DiscoveryService {
             site: network.site,
             snmpCredentialId: found.snmpCredential?.id ?? null,
             snmpVersion: found.snmpCredential ? (found.snmpCredential.kind === "snmp_v2c" ? "v2c" : "v3") : "",
-            polledVia: found.snmpCredential ? "snmp" : "ssh",
+            polledVia: found.snmpCredential ? "snmp" : found.gnmiCredentialId ? "gnmi" : "ssh",
+            gnmiCredentialId: found.gnmiCredentialId ?? null,
             sshCredentialId: found.sshCredentialId,
             sshHostKey: found.sshHostKey,
             identity,
@@ -603,7 +614,7 @@ export class DiscoveryService {
         if (result.isNew) devicesNew += 1;
         const peers = snapshot.routingPeers.length > 0 ? `, ${count(snapshot.routingPeers.length, "routing neighbor")}` : "";
         log(
-          `${address}: ${snapshot.sysName || "(no name)"}${identity.platform ? `, ${identity.platform}` : ""}${found.snmpCredential ? "" : ", over SSH"}, ` +
+          `${address}: ${snapshot.sysName || "(no name)"}${identity.platform ? `, ${identity.platform}` : ""}${found.snmpCredential ? "" : found.gnmiCredentialId ? ", over gNMI" : ", over SSH"}, ` +
             `${count(snapshot.interfaces.length, "interface")}, ${count(snapshot.neighbors.length, "neighbor")}${peers}${result.isNew ? " (new)" : ""}.`,
         );
         if (configBackups && !scan.cancelled) await this.backupConfig(address, result.id, identity.platform, found, sshCredentials, run.id, log, scan);
@@ -991,6 +1002,72 @@ export class DiscoveryService {
         return { snapshot, identity, snmpCredential: credential, sshCredentialId, sshHostKey };
       } catch (error) {
         if (!(error instanceof SnmpTimeoutError)) log(`${address}: SNMP with ${credential.name} failed: ${errorSummary(error)}`);
+      } finally {
+        client.close();
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Read a device over gNMI (#156): Capabilities, then one Get per OpenConfig path (OPENCONFIG_PATHS), so a path the
+   * device does not serve costs only itself. JSON_IETF when the device offers it, else JSON. Only Capabilities and Get
+   * are ever sent: the seam has no other call. Each credential is tried in order, the one that answered last time
+   * first; an address that refuses the connection or does not answer is not asked again with the next credential.
+   */
+  private async gnmiPoll(
+    address: string,
+    network: NetworkRow,
+    credentials: GnmiCredential[],
+    snmpTimeoutMs: number,
+    log: (line: string) => void,
+    scan: ActiveScan,
+  ): Promise<PollResult | null> {
+    const last = this.deps.devices.byIp(address)?.gnmi_credential_id ?? null;
+    const ordered = last === null ? credentials : [...credentials.filter((item) => item.id === last), ...credentials.filter((item) => item.id !== last)];
+    // A gNMI answer is larger than an SNMP one, and a device builds it before it sends anything: at least 5 seconds.
+    const target = { host: address, port: network.gnmi_port, timeoutMs: Math.min(60_000, Math.max(5_000, snmpTimeoutMs * 3)) };
+    for (const credential of ordered) {
+      if (scan.cancelled || this.#stopped) return null;
+      const client = this.deps.gnmiFactory(target, credential);
+      try {
+        const capabilities = await client.capabilities();
+        const encoding: GnmiEncoding | null = capabilities.encodings.includes("JSON_IETF") ? "JSON_IETF" : capabilities.encodings.includes("JSON") ? "JSON" : null;
+        if (!encoding) {
+          log(`${address}: gNMI answered with ${credential.name}, but offers neither JSON_IETF nor JSON (${capabilities.encodings.join(", ") || "no encodings"}), so NerdPoll cannot read it.`);
+          return null;
+        }
+        const updates = [];
+        const missing: string[] = [];
+        for (const path of OPENCONFIG_PATHS) {
+          if (scan.cancelled || this.#stopped) return null;
+          try {
+            updates.push(...(await client.get([path], encoding)));
+          } catch (error) {
+            const kind = error instanceof GnmiError ? error.kind : "failed";
+            if (kind === "invalid" || kind === "unsupported" || kind === "failed") {
+              missing.push(path);
+              continue;
+            }
+            throw error;
+          }
+        }
+        if (missing.length === OPENCONFIG_PATHS.length) {
+          log(`${address}: gNMI answered with ${credential.name}, but none of the OpenConfig paths NerdPoll reads (${missing.join(", ")}).`);
+          return null;
+        }
+        if (missing.length > 0) log(`${address}: over gNMI, no answer for ${missing.join(", ")}; read the rest.`);
+        const { snapshot, identity: read } = snapshotFromGnmi(address, mergeUpdates(updates), capabilities);
+        const identity: Identity = { vendor: read.vendor, platform: read.platform, osVersion: read.osVersion, role: read.role, enterprise: null };
+        return { snapshot, identity, snmpCredential: null, sshCredentialId: null, sshHostKey: "", gnmiCredentialId: credential.id };
+      } catch (error) {
+        const failure = error instanceof GnmiError ? error : new GnmiError(errorSummary(error), "failed");
+        // Nothing listening, or nothing answering: another credential would not change that.
+        if (failure.kind === "refused" || failure.kind === "unreachable" || failure.kind === "timeout") {
+          if (network.gnmi_mode === "prefer" || this.deps.devices.byIp(address)?.polled_via === "gnmi") log(`${address}: ${failure.message}`);
+          return null;
+        }
+        log(`${address}: gNMI with ${credential.name} failed: ${failure.message}`);
       } finally {
         client.close();
       }

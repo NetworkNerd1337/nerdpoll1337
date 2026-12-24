@@ -438,7 +438,7 @@ A token cannot do more than its user. A token without **Write enabled**, or a us
 
 ### What NerdPoll writes
 
-Each sync looks at every device NerdPoll read over SNMP or SSH in the connection's networks, as one inventory, so a cable between two networks is found too. Cloud resources are not synced. Every object NerdPoll creates carries the tag `nerdpoll`, and each device carries its NerdPoll device ID in the custom field `nerdpoll_device_id`; that is how NerdPoll finds its devices again after a rename. NerdPoll never uses a device ID twice, even after the device is deleted, so an ID in NetBox always means the same device.
+Each sync looks at every device NerdPoll read over SNMP, SSH, or gNMI in the connection's networks, as one inventory, so a cable between two networks is found too. Cloud resources are not synced. Every object NerdPoll creates carries the tag `nerdpoll`, and each device carries its NerdPoll device ID in the custom field `nerdpoll_device_id`; that is how NerdPoll finds its devices again after a rename. NerdPoll never uses a device ID twice, even after the device is deleted, so an ID in NetBox always means the same device.
 
 | NetBox object | From NerdPoll | Found by | Kept in step |
 | --- | --- | --- | --- |
@@ -510,7 +510,7 @@ NerdPoll can be Ansible's inventory. `GET /api/integrations/ansible` answers wit
 
 ### What the inventory holds
 
-One host per device NerdPoll reads over SNMP or SSH and has a management address for. Cloud resources are left out: Ansible would have no way in. A host is named by the device's name, or by its address when it has none. When two devices share a name, in any case, each host gets its device ID after the name (`core1.example.com_12`), so no host stands for two devices.
+One host per device NerdPoll reads over SNMP, SSH, or gNMI and has a management address for. Cloud resources are left out: Ansible would have no way in. A host is named by the device's name, or by its address when it has none. When two devices share a name, in any case, each host gets its device ID after the name (`core1.example.com_12`), so no host stands for two devices.
 
 ```json
 {

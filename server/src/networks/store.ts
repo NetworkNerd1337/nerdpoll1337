@@ -4,6 +4,8 @@ import { httpFail } from "../http.js";
 import type { PortTier } from "../crypto/ports.js";
 
 export type SshMode = "off" | "fallback" | "always";
+/** gNMI polling (#156): off, only when SNMP does not answer, or before SNMP. */
+export type GnmiMode = "off" | "fallback" | "prefer";
 /** What a crypto scan covers: the network's discovered devices, or every target address and its devices (#88). */
 export type CryptoScheduleScope = "devices" | "all";
 /** devices: addresses NerdPoll polls. aws: an AWS account NerdPoll reads through its API. */
@@ -57,6 +59,10 @@ export type NetworkRow = {
   /** Network import (#133): the NetBox connection and site it was imported from, or null. */
   netbox_connection_id: number | null;
   netbox_site_id: number | null;
+  /** gNMI polling (#156): the mode, the port, and the gNMI credentials to try in order. */
+  gnmi_mode: GnmiMode;
+  gnmi_port: number;
+  gnmi_credential_ids: string;
   created_at: string;
   updated_at: string;
 };
@@ -108,6 +114,12 @@ export type NetworkInput = {
   cryptoScheduleScope: CryptoScheduleScope;
   /** Crypto scans also try UDP (#93): IKE on VPN gateways, and DTLS. */
   cryptoUdp: boolean;
+  /** gNMI polling (#156): off, fallback (when SNMP does not answer), or prefer (gNMI first, SNMP when gNMI does not answer). */
+  gnmiMode: GnmiMode;
+  /** The gNMI port, 9339 by default (IANA's). */
+  gnmiPort: number;
+  /** gNMI credentials, tried in order. */
+  gnmiCredentialIds: number[];
 };
 
 export type PublicNetwork = NetworkInput & {
@@ -189,6 +201,9 @@ export class NetworkStore {
       cryptoNextRunAt: row.crypto_next_run_at,
       cryptoLastRunAt: row.crypto_last_run_at,
       cryptoUdp: row.crypto_udp === 1,
+      gnmiMode: row.gnmi_mode,
+      gnmiPort: row.gnmi_port,
+      gnmiCredentialIds: JSON.parse(row.gnmi_credential_ids) as number[],
       netboxSite: row.netbox_connection_id !== null && row.netbox_site_id !== null ? { connectionId: row.netbox_connection_id, siteId: row.netbox_site_id } : null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -229,6 +244,9 @@ export class NetworkStore {
       input.cryptoScheduleScope,
       input.cryptoUdp ? 1 : 0,
       input.configBackups ? 1 : 0,
+      input.gnmiMode,
+      input.gnmiPort,
+      JSON.stringify(input.gnmiCredentialIds),
     ];
   }
 
@@ -249,9 +267,9 @@ export class NetworkStore {
       `INSERT INTO networks (name, description, site, targets, exclusions, snmp_credential_ids, ssh_credential_ids, ssh_mode, ssh_discovery,
          snmp_port, snmp_timeout_ms, snmp_retries, concurrency, crawl_neighbors, crawl_scope, crawl_depth, schedule_enabled,
          schedule_minutes, cloud_credential_id, cloud_scope, include_instances, collect_endpoints, stale_after_days, remove_after_days, omit_stale,
-         crypto_port_tier, crypto_custom_ports, crypto_schedule_enabled, crypto_schedule_minutes, crypto_schedule_scope, crypto_udp, config_backups, kind, next_run_at,
-         crypto_next_run_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         crypto_port_tier, crypto_custom_ports, crypto_schedule_enabled, crypto_schedule_minutes, crypto_schedule_scope, crypto_udp, config_backups, gnmi_mode,
+         gnmi_port, gnmi_credential_ids, kind, next_run_at, crypto_next_run_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [...this.values(input), input.kind, this.nextRun(input), this.nextCryptoRun(input), now, now] as never[],
     );
     return this.byId(lastInsertRowid)!;
@@ -279,7 +297,7 @@ export class NetworkStore {
          crawl_neighbors = ?, crawl_scope = ?, crawl_depth = ?, schedule_enabled = ?, schedule_minutes = ?, cloud_credential_id = ?,
          cloud_scope = ?, include_instances = ?, collect_endpoints = ?, stale_after_days = ?, remove_after_days = ?, omit_stale = ?,
          crypto_port_tier = ?, crypto_custom_ports = ?, crypto_schedule_enabled = ?, crypto_schedule_minutes = ?, crypto_schedule_scope = ?,
-         crypto_udp = ?, config_backups = ?, next_run_at = ?, crypto_next_run_at = ?, updated_at = ? WHERE id = ?`,
+         crypto_udp = ?, config_backups = ?, gnmi_mode = ?, gnmi_port = ?, gnmi_credential_ids = ?, next_run_at = ?, crypto_next_run_at = ?, updated_at = ? WHERE id = ?`,
       [...this.values(input), nextRunAt, cryptoNextRunAt, nowIso(), id] as never[],
     );
     return this.byId(id)!;

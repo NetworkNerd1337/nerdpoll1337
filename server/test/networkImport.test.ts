@@ -112,7 +112,7 @@ describe("importing networks from a CSV file (#133)", () => {
       [8, "Overlap", "error", "targets: 192.0.2.100 overlaps 192.0.2.0/25 of the network HQ."],
       [9, "Overlap2", "error", "targets: 198.51.100.5 overlaps 198.51.100.0/28 of the network Branch."],
       [10, "hq", "error", "name: An earlier row is also named hq."],
-      [11, "No credentials", "error", "snmpCredentialIds: Choose at least one SNMP credential, or turn on SSH discovery for devices without SNMP."],
+      [11, "No credentials", "error", "snmpCredentialIds: Choose at least one SNMP credential, or turn on SSH discovery or gNMI for devices without SNMP."],
       [12, "Too many", "error", "The row has 9 fields; the header has 8. Put a field with a comma in double quotes."],
       [13, "Slow", "error", "schedule: Scan at most every 15 minutes, and at least every 30 days."],
     ]);

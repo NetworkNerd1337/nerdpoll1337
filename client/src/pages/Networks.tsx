@@ -46,6 +46,9 @@ const BLANK: NetworkInput = {
   cryptoScheduleMinutes: 10080,
   cryptoScheduleScope: "devices",
   cryptoUdp: false,
+  gnmiMode: "off",
+  gnmiPort: 9339,
+  gnmiCredentialIds: [],
 };
 
 const SCHEDULES = [
@@ -319,6 +322,7 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
   const credentials = useLoad(() => get<{ items: Credential[] }>("/credentials"), []);
   const snmp = (credentials.data?.items ?? []).filter((item) => item.kind === "snmp_v2c" || item.kind === "snmp_v3");
   const ssh = (credentials.data?.items ?? []).filter((item) => item.kind === "ssh");
+  const gnmi = (credentials.data?.items ?? []).filter((item) => item.kind === "gnmi");
   const cloudCredentials = (credentials.data?.items ?? []).filter((item) => item.kind === form.kind);
   const provider = form.kind === "azure" ? "Azure" : form.kind === "gcp" ? "GCP" : "AWS";
   const isCloud = form.kind !== "devices";
@@ -498,7 +502,8 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
             <fieldset>
               <legend>SNMP</legend>
               <p className="muted small">
-                Tried in the order you tick them. The first that answers is used for the full poll. Leave them all off only for a network polled over SSH alone.
+                Tried in the order you tick them. The first that answers is used for the full poll. Leave them all off only for a network polled over SSH or gNMI
+                alone.
               </p>
               <CredentialPicker items={snmp} selected={form.snmpCredentialIds} onChange={(ids) => set("snmpCredentialIds", ids)} />
               <div className="form-grid gap-top">
@@ -553,6 +558,33 @@ function NetworkForm({ network, onClose, onSaved }: { network: Network | null; o
               {form.sshMode !== "off" || form.sshDiscovery || form.configBackups ? (
                 <div className="gap-top">
                   <CredentialPicker items={ssh} selected={form.sshCredentialIds} onChange={(ids) => set("sshCredentialIds", ids)} />
+                </div>
+              ) : null}
+            </fieldset>
+
+            <fieldset>
+              <legend>gNMI</legend>
+              <p className="muted small">
+                Reads OpenConfig over gNMI with Capabilities and Get only, never Set or Subscribe: the system, interfaces, LLDP, network instances (VRFs,
+                VLANs, BGP and OSPF), and hardware. Encoded as JSON_IETF, or JSON where a device offers only that.
+              </p>
+              <div className="form-grid">
+                <Field label="Use gNMI">
+                  <select value={form.gnmiMode} onChange={(event) => set("gnmiMode", event.target.value as NetworkInput["gnmiMode"])}>
+                    <option value="off">Never</option>
+                    <option value="fallback">For devices that do not answer SNMP</option>
+                    <option value="prefer">First, then SNMP for devices that do not answer gNMI</option>
+                  </select>
+                </Field>
+                {form.gnmiMode !== "off" ? (
+                  <Field label="gNMI port" hint="9339 is the port IANA assigned to gNMI. Some devices use 6030, 32767, 50051, or 57400.">
+                    <input type="number" min={1} max={65535} value={form.gnmiPort} onChange={(event) => set("gnmiPort", Number(event.target.value))} />
+                  </Field>
+                ) : null}
+              </div>
+              {form.gnmiMode !== "off" ? (
+                <div className="gap-top">
+                  <CredentialPicker items={gnmi} selected={form.gnmiCredentialIds} onChange={(ids) => set("gnmiCredentialIds", ids)} />
                 </div>
               ) : null}
             </fieldset>

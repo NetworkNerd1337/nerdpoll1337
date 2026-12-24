@@ -15,6 +15,7 @@ import { projectErrors } from "./cloud/gcp/projects.js";
 import { addressListErrors, AddressSet, countAddresses, parseTargets } from "./discovery/targets.js";
 import { discoveryEstimate, MAX_CONCURRENCY } from "./discovery/estimate.js";
 import { storedSwitchport } from "./discovery/vlans.js";
+import { GNMI_DEFAULT_PORT } from "./discovery/gnmi.js";
 import { CHANGE_KINDS, type ChangeKind } from "./devices/changes.js";
 import { parseCustomPorts, portCount, PORT_TIERS, tierLabel, UDP_DATAGRAMS_PER_ADDRESS, UDP_PORTS, type PortTier } from "./crypto/ports.js";
 import { countCryptoAddresses, CryptoScanError, MAX_CRYPTO_HOSTS } from "./crypto/service.js";
@@ -93,6 +94,10 @@ const NetworkBody = z
     cryptoScheduleScope: z.enum(["devices", "all"]).optional(),
     /** Crypto scans also try UDP: IKE on 500 and 4500, DTLS on 4433, 3391, and 5684 (#93). Left out: as it is (a new network: off). */
     cryptoUdp: z.boolean().optional(),
+    /** gNMI polling (#156): off, fallback when SNMP does not answer, or prefer gNMI. Each left out: as it is (a new network: off, 9339, none). */
+    gnmiMode: z.enum(["off", "fallback", "prefer"]).optional(),
+    gnmiPort: z.number().int().min(1).max(65535).optional(),
+    gnmiCredentialIds: z.array(z.number().int().positive()).max(20).optional(),
   })
   .strict();
 
@@ -139,6 +144,9 @@ function cryptoSettings(sent: z.infer<typeof NetworkBody>, existing?: NetworkRow
     cryptoScheduleMinutes: sent.cryptoScheduleMinutes ?? existing?.crypto_schedule_minutes ?? 10080,
     cryptoScheduleScope: sent.cryptoScheduleScope ?? existing?.crypto_schedule_scope ?? "devices",
     cryptoUdp: sent.cryptoUdp ?? existing?.crypto_udp === 1,
+    gnmiMode: sent.gnmiMode ?? existing?.gnmi_mode ?? "off",
+    gnmiPort: sent.gnmiPort ?? existing?.gnmi_port ?? GNMI_DEFAULT_PORT,
+    gnmiCredentialIds: sent.gnmiCredentialIds ?? (existing ? (JSON.parse(existing.gnmi_credential_ids) as number[]) : []),
   };
 }
 
@@ -149,7 +157,16 @@ function validateNetwork(ctx: AppContext, sent: z.infer<typeof NetworkBody>, exi
   if (body.kind !== "devices") {
     if (body.cryptoScheduleEnabled) httpFail("invalid", "cryptoScheduleEnabled: A cloud network has no addresses a crypto scan reads.");
     if (body.cryptoUdp) httpFail("invalid", "cryptoUdp: A cloud network has no addresses a crypto scan reads.");
-    return { ...validateCloudNetwork(ctx, body), cryptoPortTier: "default", cryptoCustomPorts: "", cryptoScheduleEnabled: false, cryptoUdp: false };
+    if (body.gnmiMode !== "off") httpFail("invalid", "gnmiMode: A cloud network is read through its provider's API, not over gNMI.");
+    return {
+      ...validateCloudNetwork(ctx, body),
+      cryptoPortTier: "default",
+      cryptoCustomPorts: "",
+      cryptoScheduleEnabled: false,
+      cryptoUdp: false,
+      gnmiPort: GNMI_DEFAULT_PORT,
+      gnmiCredentialIds: [],
+    };
   }
   validateCryptoPorts(body);
   const allowed = body.cryptoAllowed ?? existing?.crypto_allowed === 1;
@@ -174,8 +191,12 @@ function validateNetwork(ctx: AppContext, sent: z.infer<typeof NetworkBody>, exi
   for (const id of body.sshCredentialIds) {
     if (ctx.credentials.byId(id)?.kind !== "ssh") httpFail("invalid", "sshCredentialIds: Choose SSH credentials only.");
   }
-  if (body.snmpCredentialIds.length === 0 && !body.sshDiscovery) {
-    httpFail("invalid", "snmpCredentialIds: Choose at least one SNMP credential, or turn on SSH discovery for devices without SNMP.");
+  for (const id of body.gnmiCredentialIds) {
+    if (ctx.credentials.byId(id)?.kind !== "gnmi") httpFail("invalid", "gnmiCredentialIds: Choose gNMI credentials only.");
+  }
+  if (body.gnmiMode !== "off" && body.gnmiCredentialIds.length === 0) httpFail("invalid", "gnmiCredentialIds: Choose a gNMI credential, or turn gNMI off.");
+  if (body.snmpCredentialIds.length === 0 && !body.sshDiscovery && body.gnmiMode === "off") {
+    httpFail("invalid", "snmpCredentialIds: Choose at least one SNMP credential, or turn on SSH discovery or gNMI for devices without SNMP.");
   }
   if (body.sshMode !== "off" && body.sshCredentialIds.length === 0) httpFail("invalid", "sshCredentialIds: Choose an SSH credential, or turn SSH neighbor collection off.");
   if (body.sshDiscovery && body.sshCredentialIds.length === 0) httpFail("invalid", "sshCredentialIds: Choose an SSH credential, or turn SSH discovery off.");

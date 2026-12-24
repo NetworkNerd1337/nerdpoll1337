@@ -298,7 +298,7 @@ async function run(plan: Plan, topology: Topology, options: SyncOptions): Promis
   // Devices: the ones NerdPoll polls (not cloud resources), not left alone.
   const owned = new Map<number, Owned>();
   for (const device of topology.devices) {
-    if (device.polledVia !== "snmp" && device.polledVia !== "ssh") continue;
+    if (device.polledVia !== "snmp" && device.polledVia !== "ssh" && device.polledVia !== "gnmi") continue;
     if (options.leaveAlone(device)) continue;
     const done = await syncDevice(plan, refs, device, ours.get(device.id), options);
     if (done) owned.set(device.id, done);

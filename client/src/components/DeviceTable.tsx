@@ -150,7 +150,16 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
                 <td>{device.vendor || "—"}</td>
                 <td className="break-any">
                   {device.platform || "—"}
-                  {device.osVersion ? <div className="muted small">{device.osVersion}</div> : null}
+                  {device.osVersion || device.polledVia === "gnmi" ? (
+                    <div className="muted small platform-meta">
+                      {device.osVersion ? <span>{device.osVersion}</span> : null}
+                      {device.polledVia === "gnmi" ? (
+                        <span className="pill pill-accent read-by-pill" title="Read by gNMI (OpenConfig)">
+                          gNMI
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </td>
                 <td className="break-any">{device.model || device.sysObjectName || "—"}</td>
                 <td>{device.networkName || "—"}</td>

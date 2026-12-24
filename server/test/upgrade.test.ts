@@ -258,6 +258,12 @@ describe("upgrade path", () => {
     expect(db.all("SELECT DISTINCT gnmi_ca, gnmi_client_cert, gnmi_server_name, gnmi_plaintext FROM credentials")).toEqual([
       { gnmi_ca: "", gnmi_client_cert: "", gnmi_server_name: "", gnmi_plaintext: 0 },
     ]);
+    // gNMI polling (#156): migration 44 rebuilds devices, neighbors, and routing peers with 'gnmi' allowed, keeping
+    // every row, and turns gNMI off on every network, on the IANA port, with no credential.
+    expect(db.all("SELECT DISTINCT gnmi_mode, gnmi_port, gnmi_credential_ids FROM networks")).toEqual([{ gnmi_mode: "off", gnmi_port: 9339, gnmi_credential_ids: "[]" }]);
+    expect(db.all("SELECT DISTINCT gnmi_credential_id FROM devices")).toEqual([{ gnmi_credential_id: null }]);
+    expect(db.get<{ sql: string }>("SELECT sql FROM sqlite_master WHERE name = 'devices_management_ip'")?.sql).toContain("'gnmi'");
+    expect(db.get("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name = 'devices_id_high_water'")).toEqual({ name: "devices_id_high_water" });
     expect(db.get("SELECT change_count, change_summary FROM scan_runs")).toEqual({ change_count: null, change_summary: "" });
     // The first build's NerdGram connection sends every network as before, with NerdGram's default layout (#117);
     // its address is https://, so plain HTTP stays off.

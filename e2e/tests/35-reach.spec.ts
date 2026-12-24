@@ -44,7 +44,7 @@ test("N5 a network needs an SNMP credential or SSH discovery; with SSH discovery
   await expect(modal).toContainText("255 addresses to probe.");
   await modal.getByLabel("Targets").fill(WAN_TARGETS);
   await modal.getByRole("button", { name: "Save network" }).click();
-  await expect(modal.locator(".banner-error")).toContainText("Choose at least one SNMP credential, or turn on SSH discovery for devices without SNMP.");
+  await expect(modal.locator(".banner-error")).toContainText("Choose at least one SNMP credential, or turn on SSH discovery or gNMI for devices without SNMP.");
 
   await modal.getByText("Poll devices that do not answer SNMP over SSH").click();
   await expect(modal).toContainText("a password is sent to any address that answers on port 22");

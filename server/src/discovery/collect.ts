@@ -158,7 +158,7 @@ export type InterfaceSnapshot = {
 
 export type NeighborSnapshot = {
   protocol: "cdp" | "lldp";
-  source: "snmp" | "ssh";
+  source: "snmp" | "ssh" | "gnmi";
   localInterface: string;
   remoteName: string;
   remoteInterface: string;
@@ -172,7 +172,7 @@ export type NeighborSnapshot = {
 
 export type RoutingPeerSnapshot = {
   protocol: "bgp" | "ospf";
-  source: "snmp" | "ssh";
+  source: "snmp" | "ssh" | "gnmi";
   localInterface: string;
   localAddress: string;
   remoteAddress: string;

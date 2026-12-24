@@ -25,10 +25,10 @@ const row = (page: Page, name: string) => card(page).locator("tbody tr", { hasTe
 
 type Polled = { id: number; name: string; polledVia: string; site: string };
 
-/** HQ devices that NerdPoll read over SNMP or SSH: the devices a sync writes, by name. */
+/** HQ devices that NerdPoll read over SNMP, SSH, or gNMI: the devices a sync writes, by name. */
 async function polledDevices(page: Page, networkId: number): Promise<Map<string, Polled>> {
   const items = (await api(page.request).get(`/devices?networkId=${networkId}&pageSize=200`)).body.items as Polled[];
-  return new Map(items.filter((item) => item.polledVia === "snmp" || item.polledVia === "ssh").map((item) => [item.name, item]));
+  return new Map(items.filter((item) => ["snmp", "ssh", "gnmi"].includes(item.polledVia)).map((item) => [item.name, item]));
 }
 
 /** The same, by name and id. */

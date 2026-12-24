@@ -89,6 +89,8 @@ export type Credential = {
 };
 
 export type SshMode = "off" | "fallback" | "always";
+/** gNMI polling (#156): off, only for devices that do not answer SNMP, or before SNMP. */
+export type GnmiMode = "off" | "fallback" | "prefer";
 export type NetworkKind = "devices" | "aws" | "azure" | "gcp";
 
 export type NetworkInput = {
@@ -134,6 +136,10 @@ export type NetworkInput = {
   cryptoScheduleScope: CryptoScope;
   /** Also try IKE on UDP 500 and 4500 and DTLS on 4433, 3391, and 5684 (#93); off by default. */
   cryptoUdp: boolean;
+  /** gNMI polling (#156): the mode, the port (9339 by default), and the gNMI credentials, tried in order. */
+  gnmiMode: GnmiMode;
+  gnmiPort: number;
+  gnmiCredentialIds: number[];
 };
 
 export type Network = NetworkInput & {
@@ -226,7 +232,9 @@ export type Device = {
   tcpAnswer: string;
   snmpVersion: string;
   snmpCredentialName: string;
-  polledVia: "snmp" | "ssh" | "aws" | "azure" | "gcp";
+  /** For a device read over gNMI: the gNMI credential that answered (#156). */
+  gnmiCredentialName: string;
+  polledVia: "snmp" | "ssh" | "gnmi" | "aws" | "azure" | "gcp";
   cloudResourceId: string;
   cloudAccount: string;
   cloudRegion: string;

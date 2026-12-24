@@ -125,7 +125,7 @@ The plan is built.
 
 ## Next: gNMI polling
 
-Plan [#146](https://github.com/NetworkNerd1337/nerdpoll1337/issues/146): read devices over gNMI as well as SNMP, with OpenConfig models: Capabilities and Get only, never Set, over TLS with the certificate checked, with a credential kept encrypted like the others and a per-network choice of whether gNMI is off, a fallback, or preferred. Its steps are the transport and credential, the OpenConfig collector, and the lab, rows, and docs.
+Plan [#146](https://github.com/NetworkNerd1337/nerdpoll1337/issues/146): read devices over gNMI as well as SNMP, with OpenConfig models: Capabilities and Get only, never Set, over TLS with the certificate checked, with a credential kept encrypted like the others and a per-network choice of whether gNMI is off, a fallback, or preferred. Its steps are the transport and credential ([#155](https://github.com/NetworkNerd1337/nerdpoll1337/issues/155), built), the OpenConfig collector and the network setting ([#156](https://github.com/NetworkNerd1337/nerdpoll1337/issues/156), built), and the lab, rows, and docs ([#157](https://github.com/NetworkNerd1337/nerdpoll1337/issues/157)).
 
 ## Future ideas (not committed)
 
