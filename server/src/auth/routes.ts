@@ -14,7 +14,7 @@ import {
 } from "../security/sessions.js";
 import { Throttle } from "../security/throttle.js";
 import { verifyTotp } from "../security/totp.js";
-import { toPublicUser, type UserRow } from "../users/store.js";
+import { BUILTIN_ADMIN_USERNAME, toPublicUser, type UserRow } from "../users/store.js";
 
 const LoginBody = z
   .object({
@@ -74,6 +74,13 @@ export function authRoutes(ctx: AppContext): Router {
       if (userWait > 0) {
         res.setHeader("Retry-After", String(userWait));
         httpFail("rate_limited", "Too many sign-in attempts. Wait a minute and try again.");
+      }
+      // With single sign-on for everyone else (#135), only the built-in admin signs in with a password. Said the
+      // same way for every other name, so it tells nothing about which users exist.
+      const sso = ctx.oidc.get();
+      if (sso.enabled && sso.localSignIn === "builtin" && body.username.toLowerCase() !== BUILTIN_ADMIN_USERNAME) {
+        ctx.audit.record(req, "auth.login_failed", body.username, "password sign-in is for the built-in admin only");
+        httpFail("unauthorized", `Sign in with ${sso.name || "single sign-on"}: password sign-in is only for the built-in admin.`);
       }
       const user = ctx.users.byUsername(body.username);
       if (!user) {

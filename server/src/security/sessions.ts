@@ -62,12 +62,24 @@ function secureFor(req: Request, config: AppConfig): boolean {
   return req.secure;
 }
 
-export function setCookie(res: Response, req: Request, config: AppConfig, name: string, value: string, maxAgeMs: number) {
+/**
+ * Strict and on every path unless told otherwise: the single sign-on flow's cookie (#135) is Lax, so the browser
+ * sends it when the identity provider sends it back, and only to /api/auth/oidc.
+ */
+export function setCookie(
+  res: Response,
+  req: Request,
+  config: AppConfig,
+  name: string,
+  value: string,
+  maxAgeMs: number,
+  options: { sameSite?: "Strict" | "Lax"; path?: string } = {},
+) {
   const parts = [
     `${name}=${encodeURIComponent(value)}`,
-    "Path=/",
+    `Path=${options.path ?? "/"}`,
     "HttpOnly",
-    "SameSite=Strict",
+    `SameSite=${options.sameSite ?? "Strict"}`,
     `Max-Age=${Math.floor(maxAgeMs / 1000)}`,
   ];
   if (secureFor(req, config)) parts.push("Secure");

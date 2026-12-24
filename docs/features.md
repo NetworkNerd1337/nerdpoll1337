@@ -45,7 +45,7 @@ Everyone who is not signed in sees the landing page: what NerdPoll does, and the
 
 ![The landing page: the NetworkNerd1337 mascot, the headline, four feature cards, and the sign-in form.](images/landing.png)
 
-1. Enter your **Username** and **Password**, then **Sign in**.
+1. Enter your **Username** and **Password**, then **Sign in**. When an administrator has turned on [single sign-on](users.md#single-sign-on), **Sign in with …** comes first: it signs you in through your organization's identity provider, and the password form is under it as **Sign in with password**.
 2. If your account has two-factor sign-in, NerdPoll asks for the six-digit **Authentication code** from your app, or one of your recovery codes. Choose **Verify**.
 3. If an administrator set a temporary password for you, or this is the built-in admin's first sign-in, NerdPoll asks you to **Choose a new password** before anything else.
 4. The built-in admin must use two-factor sign-in. Until it is on, NerdPoll shows **Set up two-factor sign-in** before anything else.
@@ -449,6 +449,8 @@ Choose **Save settings**. The settings take effect at once and are kept in the d
 - **Reset 2FA** turns off two-factor sign-in for a user who lost their phone, and signs them out everywhere.
 - **Reset password** and **Reset 2FA** are not offered for yourself: use your [profile](#your-profile).
 - **Delete** removes the account, and the API tokens it made. It is not offered for the built-in admin or for yourself.
+- A user who signs in through single sign-on shows **Single sign-on** instead of their two-factor state, and has no **Reset password**: the identity provider keeps their password.
+- **Single sign-on**, under the list, lets people sign in with your identity provider over OpenID Connect, with administrator and viewer groups, **Test**, and the redirect URI to register. See [Single sign-on](users.md#single-sign-on).
 
 Pills show **Built-in**, **Disabled**, **Locked**, **2FA on** or **2FA off**, and **Must change password**. See [Users, roles, and sign-in](users.md#managing-users).
 

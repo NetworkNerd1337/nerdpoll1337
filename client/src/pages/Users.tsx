@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { ProfileFields, type ProfileForm } from "../components/ProfileFields";
+import { SsoCard } from "../components/SsoCard";
 import { Banner, ExportLink, ConfirmButton, Empty, Field, Modal, PageHead, Pager, When } from "../components/ui";
 import { del, errorText, get, post, put } from "../lib/api";
 import { useSession } from "../lib/session";
@@ -86,7 +87,15 @@ export function UsersPage() {
                     <div className="chips">
                       {user.disabled ? <span className="pill pill-bad">Disabled</span> : null}
                       {user.locked ? <span className="pill pill-warn">Locked</span> : null}
-                      {user.mfaEnabled ? <span className="pill pill-ok">2FA on</span> : <span className="pill">2FA off</span>}
+                      {user.sso ? (
+                        <span className="pill pill-accent" title="Signs in through the identity provider, which keeps their password and second factor.">
+                          Single sign-on
+                        </span>
+                      ) : user.mfaEnabled ? (
+                        <span className="pill pill-ok">2FA on</span>
+                      ) : (
+                        <span className="pill">2FA off</span>
+                      )}
                       {user.mustChangePassword ? <span className="pill pill-warn">Must change password</span> : null}
                     </div>
                   </td>
@@ -102,7 +111,7 @@ export function UsersPage() {
                         Unlock
                       </button>
                     ) : null}
-                    {user.id !== me?.id ? (
+                    {user.id !== me?.id && !user.sso ? (
                       <ConfirmButton
                         className="btn btn-small"
                         label="Reset password"
@@ -129,6 +138,7 @@ export function UsersPage() {
         </div>
         <Pager state={paged.state} total={paged.total} label="User pages" />
       </section>
+      <SsoCard />
       {editing ? (
         <UserForm
           user={editing === "new" ? null : editing}
@@ -193,7 +203,18 @@ function UserForm({ user, self, onClose, onSaved }: { user: User | null; self: b
       <form onSubmit={submit} className="stack">
         <ProfileFields form={form} onChange={setForm} usernameLocked={user?.builtin} />
         <div className="form-grid">
-          <Field label="Role" hint={protectedAccount ? (user?.builtin ? "The built-in administrator always stays an administrator." : "You cannot change your own role.") : undefined}>
+          <Field
+            label="Role"
+            hint={
+              protectedAccount
+                ? user?.builtin
+                  ? "The built-in administrator always stays an administrator."
+                  : "You cannot change your own role."
+                : user?.sso
+                  ? "Single sign-on sets the role from the user's groups at each sign-in."
+                  : undefined
+            }
+          >
             <select value={role} onChange={(event) => setRole(event.target.value as Role)} disabled={protectedAccount}>
               <option value="user">Viewer — sees data, no configuration</option>
               <option value="admin">Administrator — every function</option>

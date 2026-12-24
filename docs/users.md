@@ -14,6 +14,7 @@ Everyone signs in on the landing page. There is no self-registration: administra
 - [Your profile](#your-profile)
 - [Passwords](#passwords)
 - [Two-factor sign-in](#two-factor-sign-in)
+- [Single sign-on](#single-sign-on)
 - [Sessions](#sessions)
 - [Audit log](#audit-log)
 
@@ -102,6 +103,42 @@ When three or fewer recovery codes are left, your profile warns you. Turn two-fa
 
 To turn it off (any account but the built-in admin), choose **Turn off** on **Profile**, then enter your password and a code from the app (or a recovery code). If you lose both the app and the recovery codes, an administrator can **Reset 2FA** for you. For the built-in admin, see [Locked out of the admin account](install.md#locked-out-of-the-admin-account).
 
+## Single sign-on
+
+NerdPoll can let people sign in with your identity provider over OpenID Connect: Microsoft Entra ID, Okta, Keycloak, Authentik, Google, or any provider that offers the authorization code flow. The provider checks their password and second factor; their groups there decide whether they are an administrator or a viewer in NerdPoll. The built-in admin always keeps its own password and two-factor sign-in, so a provider outage never locks you out.
+
+### Set it up
+
+1. At the provider, register a web application (a confidential client) for NerdPoll. Its redirect URI is NerdPoll's address followed by `/api/auth/oidc/callback`, such as `https://nerdpoll.example.com/api/auth/oidc/callback`: **Users** › **Single sign-on** shows the one to use. Note the client ID and client secret, and have the provider send a groups claim in the ID token (below).
+2. On **Users**, choose **Set up single sign-on**, then enter:
+   - **Button name**, shown as **Sign in with …** on the sign-in page;
+   - **Client ID** and **Client secret** (NerdPoll encrypts the secret and never shows it again; leave it empty for a public client, which signs in with PKCE alone);
+   - **Issuer**, the address before `/.well-known/openid-configuration`;
+   - **Administrator groups** and **Viewer groups**, one group a line, exactly as the provider names them, with case;
+   - **Everyone else**: whether users in none of those groups cannot sign in (the default) or sign in as viewers.
+3. **Save single sign-on**, then **Test**: NerdPoll reads the provider's discovery document and key set and says what it found.
+4. Open the sign-in page in a private window and choose **Sign in with …**.
+
+Under **Claims, scopes, and address**: **User name claim** (`preferred_username` by default, then the email, then the subject), **Groups claim** (`groups` by default; a dotted path such as `realm_access.roles` reads a nested claim), **Scopes** (`openid profile email`; `openid` is required), and **Redirect URI**, for when a proxy changes the address NerdPoll sees. The issuer and every provider endpoint must be `https://` unless **Allow plain HTTP for single sign-on** is on, which is only for trying a provider on a network you control.
+
+| Provider | Issuer | Groups |
+| --- | --- | --- |
+| Microsoft Entra ID | `https://login.microsoftonline.com/<tenant ID>/v2.0` | Under **Token configuration**, add a groups claim. Entra sends each group's object ID, so list the IDs; or use app roles and set **Groups claim** to `roles`. |
+| Okta | `https://<your org>.okta.com` (the org authorization server) or `https://<your org>.okta.com/oauth2/default` | Add a groups claim to the ID token with a filter on the groups that use NerdPoll; with a custom authorization server, also add `groups` to **Scopes**. |
+| Keycloak | `https://<host>/realms/<realm>` | Add a **Group Membership** mapper to the client, named `groups`, with **Add to ID token** on. With **Full group path** on, groups read `/nerdpoll/admins`. Or use realm roles with **Groups claim** `realm_access.roles`. |
+| Google | `https://accounts.google.com` | Google sends no groups, so only **Everyone else** › **Signs in as a viewer** lets anyone in. Set the OAuth consent screen's user type to **Internal**, or every Google account could sign in. |
+
+### How it works
+
+- Each sign-in is the authorization code flow with PKCE (S256), a random state and nonce, and a cookie that ties it to the browser that started it. A sign-in left at the provider for over 10 minutes, or brought back to another browser, is refused.
+- NerdPoll checks the ID token's signature against the provider's published keys (RS256, PS256, ES256, or EdDSA; never an unsigned token or a shared secret), its issuer, audience, expiry, and nonce. It reads groups from the ID token, or from the userinfo endpoint when the token has none.
+- A user is linked to the provider by the token's subject, never by name. Their first sign-in creates their NerdPoll account, with the name, email, and role the provider gives; each later sign-in updates the role from their groups and the name and email if the provider sends them. A role you set on **Users** lasts only until their next sign-in.
+- A NerdPoll user who already has the name and is not linked is never taken over: the sign-in is refused, and an administrator renames or removes that account first.
+- **Disabled** on **Users** still refuses a single sign-on user, whatever the provider says. Taking someone out of the provider's groups stops their next sign-in, not a session they already have; disable them in NerdPoll to end it at once.
+- A single sign-on user has no NerdPoll password and no NerdPoll two-factor sign-in: **Profile** says so, and **Reset password** is not offered. Because making an [API token](api.md#api-tokens) needs NerdPoll's own two-factor sign-in, a single sign-on administrator cannot make one; use a local administrator account for scripts.
+- With **Only the built-in admin signs in with a password**, every other account signs in through the provider; local users' passwords are refused with a message that says so.
+- A refused sign-in comes back to the sign-in page with the reason in plain words, and is in the audit log as `auth.oidc_failed` with what was wrong: never a token or a code.
+
 ## Sessions
 
 A session ends:
@@ -122,11 +159,11 @@ The session cookie is `HttpOnly` and `SameSite=Strict`, and `Secure` over HTTPS.
 
 **Audit log** (administrators) records, with the user, the time, and the client address:
 
-- sign-ins, failed sign-ins (and why: unknown user, bad password, locked, disabled), failed codes, recovery codes used, sign-outs, and **Sign out other sessions** (`profile.sessions_revoked`);
+- sign-ins (`auth.login`, with `single sign-on (<button name>)` for one through the provider), failed sign-ins (and why: unknown user, bad password, locked, disabled), refused single sign-ons (`auth.oidc_failed`, with the reason), roles that a single sign-on changed from the groups (`user.role_from_sso`), failed codes, recovery codes used, sign-outs, and **Sign out other sessions** (`profile.sessions_revoked`);
 - profile changes, password changes, and two-factor sign-in turned on or off;
 - users created, changed, deleted, unlocked, and passwords and two-factor sign-in reset;
 - credentials created, changed, deleted, and tested;
-- networks, devices (and SSH host keys cleared), MIBs, settings, NerdGram connections, HTTP feeds, NetBox connections, and webhook endpoints changed; crypto scans allowed and stopped on a network (`network.crypto_authorize`, `network.crypto_revoke`); networks imported from a CSV file or NetBox (`network.import`, with what it created and updated); NerdGram and NetBox syncs started by hand (syncs after a scan are in the scan's log, not here); and feed and webhook tests and **Send now**;
+- networks, devices (and SSH host keys cleared), MIBs, settings, single sign-on settings (`settings.oidc`, with whether the client secret changed, never the secret), NerdGram connections, HTTP feeds, NetBox connections, and webhook endpoints changed; crypto scans allowed and stopped on a network (`network.crypto_authorize`, `network.crypto_revoke`); networks imported from a CSV file or NetBox (`network.import`, with what it created and updated); NerdGram and NetBox syncs started by hand (syncs after a scan are in the scan's log, not here); and feed and webhook tests and **Send now**;
 - configuration backups downloaded unmasked (`config.download`, with the device and the backup, never its text);
 - scans and crypto scans started and cancelled (`crypto.scan_start`, `crypto.scan_cancel`), and every [export](features.md#exports) (`device.export`, `interface.export`, `endpoint.export`, `device.table_export`, `network.export`, `scan.export`, `change.export`, `credential.export`, `user.export`, `audit.export`, and `crypto.export` for the CBOM and the crypto CSVs), with how many rows it held;
 - API tokens created (and wrong codes when creating one) and deleted, and every call a token makes that changes something (`token.use`, with the method, path, and status). What a token does is recorded under `<administrator> via token <prefix>`;

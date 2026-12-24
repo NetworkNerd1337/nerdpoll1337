@@ -1246,4 +1246,34 @@ CREATE TABLE config_backups (
 CREATE INDEX config_backups_device ON config_backups (device_id, id);
 `,
   },
+  {
+    id: 40,
+    name: "Single sign-on with OpenID Connect",
+    sql: `
+-- Single sign-on (#135). One row, id 1, written the first time an administrator saves it. client_secret_enc is a
+-- SecretBox value bound to oidc_settings:1:client_secret, NULL for a public client. Groups are one per line.
+CREATE TABLE oidc_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  enabled INTEGER NOT NULL DEFAULT 0,
+  name TEXT NOT NULL DEFAULT '',
+  issuer TEXT NOT NULL DEFAULT '',
+  client_id TEXT NOT NULL DEFAULT '',
+  client_secret_enc TEXT,
+  scopes TEXT NOT NULL DEFAULT 'openid profile email',
+  username_claim TEXT NOT NULL DEFAULT 'preferred_username',
+  groups_claim TEXT NOT NULL DEFAULT 'groups',
+  admin_groups TEXT NOT NULL DEFAULT '',
+  viewer_groups TEXT NOT NULL DEFAULT '',
+  default_role TEXT NOT NULL DEFAULT 'none' CHECK (default_role IN ('none', 'user')),
+  local_sign_in TEXT NOT NULL DEFAULT 'everyone' CHECK (local_sign_in IN ('everyone', 'builtin')),
+  redirect_uri TEXT NOT NULL DEFAULT '',
+  allow_http INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
+-- A user who signs in through the provider is linked to it by the issuer and the ID token's sub, never by name.
+ALTER TABLE users ADD COLUMN oidc_issuer TEXT;
+ALTER TABLE users ADD COLUMN oidc_subject TEXT;
+CREATE UNIQUE INDEX users_oidc ON users (oidc_issuer, oidc_subject) WHERE oidc_subject IS NOT NULL;
+`,
+  },
 ];

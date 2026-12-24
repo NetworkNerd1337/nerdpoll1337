@@ -2,10 +2,10 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AppearanceToggle } from "../components/AppearanceToggle";
 import { Brand } from "../components/Brand";
 import { Banner, Field } from "../components/ui";
-import { errorText, post } from "../lib/api";
+import { errorText, get, post } from "../lib/api";
 import { useSession } from "../lib/session";
 import { codeStepEnded, keepSignInNotice, recoveryWarning } from "../lib/signIn";
-import type { User } from "../lib/types";
+import type { OidcPublic, User } from "../lib/types";
 
 const FEATURES = [
   { title: "SNMP v2c & v3 discovery", text: "Walks system, interface, address, ENTITY, LLDP, and CDP tables on any vendor." },
@@ -13,6 +13,18 @@ const FEATURES = [
   { title: "Scheduled & on-demand scans", text: "Define networks by CIDR, range, or name, then scan now or on a schedule." },
   { title: "Diagrams in NerdGram", text: "Sends what it finds to NerdGram1337, so your diagrams stay current on their own." },
 ];
+
+/** What a single sign-on refusal (#135) means, from the `sso` the server puts in the address. */
+export const SSO_REFUSALS: Record<string, string> = {
+  off: "Single sign-on is off. Sign in with your NerdPoll user name and password.",
+  expired: "That single sign-on took too long or was already used. Start again.",
+  provider: "The identity provider did not sign you in. Ask your administrator to check that you are assigned to NerdPoll there.",
+  unavailable: "NerdPoll could not reach the identity provider. Try again, or ask your administrator to test single sign-on in Settings.",
+  failed: "Single sign-on did not work: NerdPoll could not confirm who you are. Your administrator can see why in the audit log.",
+  no_access: "You are signed in at the identity provider, but in no group that may use NerdPoll. Ask your administrator for access.",
+  disabled: "Your NerdPoll account is disabled. Ask an administrator to turn it back on.",
+  conflict: "A NerdPoll user already has your user name and is not linked to single sign-on. Ask an administrator to rename or remove it.",
+};
 
 /** A small animated topology: the polling engine at the center, devices answering around it. */
 function PulseMap() {
@@ -46,6 +58,25 @@ export function LandingPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const codeRef = useRef<HTMLInputElement>(null);
+  const [sso, setSso] = useState<OidcPublic | null>(null);
+  const [ssoError] = useState(() => {
+    const reason = new URLSearchParams(window.location.search).get("sso");
+    return reason ? (SSO_REFUSALS[reason] ?? SSO_REFUSALS.failed!) : "";
+  });
+
+  // Single sign-on, when an administrator has turned it on: its button goes first.
+  useEffect(() => {
+    let live = true;
+    get<OidcPublic>("/auth/oidc")
+      .then((answer) => live && setSso(answer))
+      .catch(() => live && setSso(null));
+    // The refusal is read once; a reload should not show it again.
+    if (window.location.search.includes("sso=")) window.history.replaceState(null, "", window.location.pathname);
+    return () => {
+      live = false;
+    };
+  }, []);
+  const builtinOnly = sso?.enabled === true && sso.localSignIn === "builtin";
 
   // The second step asks for one thing: put the cursor there.
   useEffect(() => {
@@ -124,10 +155,26 @@ export function LandingPage() {
           <h2 id="login-title">{step === "password" ? "Sign in" : "Two-factor check"}</h2>
           <p className="muted small">
             {step === "password"
-              ? "Use the account your NerdPoll administrator gave you."
+              ? builtinOnly
+                ? `Sign in with ${sso!.name}. Password sign-in is only for the built-in admin.`
+                : "Use the account your NerdPoll administrator gave you."
               : "Enter the six-digit code from your authenticator app, or one of your recovery codes."}
           </p>
-          <Banner>{error}</Banner>
+          <Banner>{error || (step === "password" ? ssoError : "")}</Banner>
+          {step === "password" && sso?.enabled ? (
+            <div className="sso-block">
+              <a className="btn btn-primary sso-button" href="/api/auth/oidc/start">
+                <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+                  <path d="M10 2.5 3.5 5v4.6c0 4 2.8 7 6.5 7.9 3.7-.9 6.5-3.9 6.5-7.9V5L10 2.5Z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+                  <path d="m7 10 2.1 2.1L13.3 8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                Sign in with {sso.name}
+              </a>
+              <div className="sso-divider" role="separator">
+                <span>{builtinOnly ? "or, for the built-in admin" : "or with a NerdPoll password"}</span>
+              </div>
+            </div>
+          ) : null}
           {step === "password" ? (
             <form onSubmit={submitPassword}>
               <Field label="Username">
@@ -136,8 +183,8 @@ export function LandingPage() {
               <Field label="Password">
                 <input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required maxLength={256} />
               </Field>
-              <button className="btn btn-primary" type="submit" disabled={busy}>
-                {busy ? "Signing in…" : "Sign in"}
+              <button className={sso?.enabled ? "btn" : "btn btn-primary"} type="submit" disabled={busy}>
+                {busy ? "Signing in…" : sso?.enabled ? "Sign in with password" : "Sign in"}
               </button>
             </form>
           ) : (

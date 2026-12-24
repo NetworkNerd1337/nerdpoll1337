@@ -1,4 +1,6 @@
 import { AuditLog } from "./audit.js";
+import { OidcService } from "./auth/oidcRoutes.js";
+import { OidcStore } from "./auth/oidcStore.js";
 import { ChangeStore } from "./changes/store.js";
 import type { AwsApiFactory } from "./cloud/aws/api.js";
 import { awsSdkFactory } from "./cloud/aws/sdk.js";
@@ -42,6 +44,9 @@ export type AppContext = {
   box: SecretBox;
   users: UserStore;
   sessions: SessionStore;
+  /** Single sign-on (#135): its settings, and the sign-ins under way with the provider's keys. */
+  oidc: OidcStore;
+  oidcService: OidcService;
   audit: AuditLog;
   credentials: CredentialStore;
   mibs: MibService;
@@ -73,6 +78,8 @@ export function createContext(
   seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; tcpProbe?: TcpProbe; cryptoProbe?: CryptoProbe; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory; gcpApi?: GcpApiFactory } = {},
 ): AppContext {
   const users = new UserStore(db, box);
+  const oidc = new OidcStore(db, box);
+  const oidcService = new OidcService();
   const sessions = new SessionStore(db, config);
   const audit = new AuditLog(db);
   const credentials = new CredentialStore(db, box);
@@ -191,5 +198,5 @@ export function createContext(
       if (scan.status === "completed") certificateExpiry.check();
     },
   });
-  return { config, db, box, users, sessions, audit, credentials, mibs, networks, scans, devices, changes, settings, consumers, feeds, netbox, configs, discovery, crypto, cryptoScans, certificateExpiry, webhooks, tokens, metrics };
+  return { config, db, box, users, sessions, oidc, oidcService, audit, credentials, mibs, networks, scans, devices, changes, settings, consumers, feeds, netbox, configs, discovery, crypto, cryptoScans, certificateExpiry, webhooks, tokens, metrics };
 }

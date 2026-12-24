@@ -17,11 +17,47 @@ export type User = {
   /** The built-in admin has not set up its required two-factor sign-in yet. */
   mfaSetupRequired: boolean;
   mfaEnabled: boolean;
+  /** Signs in through single sign-on (#135): no NerdPoll password or two-factor sign-in. */
+  sso: boolean;
   locked: boolean;
   lastLoginAt: string | null;
   passwordChangedAt: string | null;
   createdAt: string;
   updatedAt: string;
+};
+
+/** What the sign-in page learns about single sign-on (#135). */
+export type OidcPublic = { enabled: boolean; name: string; localSignIn: "everyone" | "builtin" };
+
+export type OidcSettings = {
+  enabled: boolean;
+  name: string;
+  issuer: string;
+  clientId: string;
+  hasClientSecret: boolean;
+  scopes: string;
+  usernameClaim: string;
+  groupsClaim: string;
+  adminGroups: string;
+  viewerGroups: string;
+  defaultRole: "none" | "user";
+  localSignIn: "everyone" | "builtin";
+  redirectUri: string;
+  allowHttp: boolean;
+  updatedAt: string | null;
+};
+
+export type OidcTest = {
+  ok: boolean;
+  issuer: string;
+  authorizationEndpoint: string;
+  tokenEndpoint: string;
+  userinfoEndpoint: string | null;
+  signingAlgorithms: string[];
+  pkceS256: boolean | null;
+  keys: number;
+  notes: string[];
+  message: string;
 };
 
 export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh" | "aws" | "azure" | "gcp";

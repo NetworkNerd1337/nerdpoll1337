@@ -68,7 +68,8 @@ What a token does is recorded under the name `<administrator> via token <prefix>
 
 An API token can never reach these routes. They answer `403` with `{"error":"An API token cannot be used here. Sign in to the web interface for this.","code":"forbidden"}`, whatever the token's role:
 
-- `/api/auth/*` (sign-in, two-factor sign-in, sign-out), except `GET /api/auth/me`;
+- `/api/auth/*` (sign-in, two-factor sign-in, single sign-on, sign-out), except `GET /api/auth/me`;
+- the single sign-on settings, `/api/settings/oidc`;
 - `/api/profile` and everything under it: a token cannot change a password or two-factor settings;
 - `/api/users` and everything under it: a token cannot create, change, or delete a user;
 - `/api/tokens` and everything under it: a token cannot list, make, or delete tokens.
@@ -324,7 +325,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 
 ## Routes
 
-**Who** is who may call the route: *anyone* (no sign-in), *user* (any signed-in user), *admin*, or *scan* (administrators, and viewers when **Settings & outputs** allows them to scan). With an API token, *user* routes need any token role, *scan* routes a `scan` or `admin` token, and *admin* routes an `admin` token; a token never reaches the routes under `/api/auth` (but `GET /api/auth/me`), `/api/profile`, `/api/users`, or `/api/tokens`. See [Token roles](#token-roles).
+**Who** is who may call the route: *anyone* (no sign-in), *user* (any signed-in user), *admin*, or *scan* (administrators, and viewers when **Settings & outputs** allows them to scan). With an API token, *user* routes need any token role, *scan* routes a `scan` or `admin` token, and *admin* routes an `admin` token; a token never reaches the routes under `/api/auth` (but `GET /api/auth/me`), `/api/profile`, `/api/users`, `/api/tokens`, or `/api/settings/oidc`. See [Token roles](#token-roles).
 
 | Method and path | Who | What it does |
 | --- | --- | --- |
@@ -334,6 +335,9 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `POST /api/auth/login` | anyone | `{username, password}`. Starts a session, or asks for a code. |
 | `POST /api/auth/mfa` | anyone | `{code}`: a six-digit code or a recovery code, after `login`. Answers `{user, recoveryCodesLeft}`. |
 | `POST /api/auth/logout` | anyone | Ends this session, if there is one, and any half-finished two-factor sign-in. |
+| `GET /api/auth/oidc` | anyone | Whether [single sign-on](users.md#single-sign-on) is on: `{enabled, name, localSignIn}`, where `localSignIn` is `everyone` or `builtin` (only the built-in admin may sign in with a password). The sign-in page reads it. |
+| `GET /api/auth/oidc/start` | anyone | Begins a single sign-on: a `302` to the identity provider, with the state, nonce, and PKCE challenge of this sign-in and a cookie that binds it to this browser. A `302` to `/?sso=off` when single sign-on is off. |
+| `GET /api/auth/oidc/callback` | anyone | Where the provider sends the browser back: checks the state and the ID token, signs the user in, and answers `302` to `/`. A refusal answers `302` to `/?sso=<reason>` (`off`, `expired`, `provider`, `unavailable`, `failed`, `no_access`, `disabled`, or `conflict`) and is in the audit log as `auth.oidc_failed`. |
 | `GET /api/auth/me` | user | The signed-in user. With an API token, the administrator who made it, and `token`: `{name, prefix, role, expiresAt}`. |
 | `GET /api/profile` | user | Your profile: `{user, recoveryCodesLeft}`. |
 | `PUT /api/profile` | user | Change your name, user name, email, phone, or notes. |
@@ -464,6 +468,9 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `POST /api/netbox/:id/test` | admin | Read NetBox's version and one device with the token; writes nothing. Answers `{ok, version, message, connection}`. |
 | `POST /api/netbox/:id/dry-run` | admin | What a sync would do, without writing: `{dryRun, status, message, version, counts, lines, moreLines, connection}`. `counts` is `{created, changed, unchanged, conflicts, deleted, left, errors}`; `lines` lists up to 500 objects, each `{action, object, name, detail}`, `action` being `create`, `change`, `conflict`, `delete`, `leave`, or `error`. Works on a connection that is turned off. |
 | `POST /api/netbox/:id/sync` | admin | Sync now, with the same answer as the dry run. `409` for a connection that is turned off. |
+| `GET /api/settings/oidc` | admin | The [single sign-on](users.md#single-sign-on) settings, `{settings, redirectUri}`: `settings` has `hasClientSecret`, never the secret; `redirectUri` is the address to register at the provider. Not with an API token. |
+| `PUT /api/settings/oidc` | admin | Change them: `enabled`, `name`, `issuer`, `clientId`, `clientSecret` (left out keeps it, `null` removes it), `scopes` (must hold `openid`), `usernameClaim`, `groupsClaim`, `adminGroups` and `viewerGroups` (one group a line), `defaultRole` (`none` or `user`), `localSignIn` (`everyone` or `builtin`), `redirectUri` (empty for NerdPoll's own address), and `allowHttp`. Not with an API token. |
+| `POST /api/settings/oidc/test` | admin | `{issuer, allowHttp}`: reads the provider's discovery document and key set and reports what it found: endpoints, signing algorithms, PKCE, and the number of signing keys. `502` with the reason when it cannot. Not with an API token. |
 | `GET /api/settings` | user | Scan settings. |
 | `PUT /api/settings` | admin | Change scan settings: `allowUserScans`, `scanHistoryPerNetwork` (5–1000), `maxConcurrentScans` (1–8), `endpointsPerDevice` (100–50000), `endpointRetentionDays` (1–365), `changeRetentionDays` (1–3650), `webhookLogDays` (1–365), and the [crypto scan limits](crypto.md#limits-and-settings): `cryptoConnectionsPerSecond` (1–500), `cryptoMaxInFlight` (1–128), `cryptoPerHost` (1–8), `cryptoTimeoutMs` (500–15000), and `cryptoExpiryWarningDays` (1–365), and `configBackupsPerDevice` (1–1000, default 50): the [configuration backups](discovery.md#configuration-backups) each device keeps. A field left out keeps its value. |
 | `GET /api/dashboard` | user | Counts, recent scans, and each output's last result for the dashboard: `consumers` (NerdGram connections) `feeds` (HTTP feeds: id, name, on or off, and the last delivery's time and status, never the address), and `netbox` (NetBox outputs: id, name, on or off, and the last sync's time and status, never the address or token). |
