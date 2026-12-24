@@ -12,6 +12,9 @@ export type CryptoScanStatus = "queued" | "running" | "completed" | "failed" | "
 export type CryptoScope = "all" | "devices";
 /** manual: an administrator started it. schedule: the network's crypto scan schedule did (#92). */
 export type CryptoScanTrigger = "manual" | "schedule";
+/** An endpoint removed from the inventory, and what it was. */
+export type GoneEndpoint = { address: string; port: number; transport: Transport; service: string; what: string };
+
 export type CryptoChangeKind = "new" | "gone" | "certificate";
 
 /** One thing a crypto scan found changed since the scan before it (#92). */
@@ -752,12 +755,28 @@ export class CryptoStore {
     scanId: number,
     tried: number[] | null = null,
     udp: number[] = [],
-  ): { address: string; port: number; transport: Transport; service: string; what: string }[] {
+  ): GoneEndpoint[] {
     const tcp = tried ? "(transport = 'tcp' AND port IN (SELECT value FROM json_each(?)))" : "transport = 'tcp'";
     const where = `network_id = ? AND address = ? AND (last_scan_id IS NULL OR last_scan_id <> ?) AND (${tcp} OR (transport = 'udp' AND port IN (SELECT value FROM json_each(?))))`;
     const params = [networkId, address, scanId, ...(tried ? [JSON.stringify(tried)] : []), JSON.stringify(udp)];
+    return this.forget(where, params);
+  }
+
+  /**
+   * After a scan completes (#192): what earlier scans found at an address the network no longer has is gone. No scan
+   * will read that address again. `keep` says which addresses, with the server name stored for each, still belong to it.
+   */
+  forgetAddresses(networkId: number, keep: (address: string, servername: string) => boolean): GoneEndpoint[] {
+    const stored = this.db.all<{ address: string; servername: string }>("SELECT DISTINCT address, servername FROM crypto_endpoints WHERE network_id = ?", [networkId]);
+    const kept = new Set(stored.filter((row) => keep(row.address, row.servername)).map((row) => row.address));
+    const gone = [...new Set(stored.map((row) => row.address))].filter((address) => !kept.has(address));
+    if (gone.length === 0) return [];
+    return this.forget("network_id = ? AND address IN (SELECT value FROM json_each(?))", [networkId, JSON.stringify(gone)]);
+  }
+
+  private forget(where: string, params: (string | number)[]): GoneEndpoint[] {
     const gone = this.db.all<{ address: string; port: number; transport: Transport; service: string; tls: number; ssh: number; ike: string }>(
-      `SELECT address, port, transport, service, tls, ssh, ike FROM crypto_endpoints WHERE ${where} ORDER BY transport, port`,
+      `SELECT address, port, transport, service, tls, ssh, ike FROM crypto_endpoints WHERE ${where} ORDER BY address, transport, port`,
       params,
     );
     if (gone.length > 0) this.db.run(`DELETE FROM crypto_endpoints WHERE ${where}`, params);

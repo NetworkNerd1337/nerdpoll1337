@@ -2191,9 +2191,10 @@ svg.map text {
     min-width: 2.6rem;
   }
 
-  .inline-field > select.input {
+  .toolbar.filters .inline-field > select.input {
     flex: 1;
     min-width: 0;
+    max-width: none;
   }
 
   .tabs {
@@ -5501,6 +5502,18 @@ button.cbom-chip:hover {
   margin: 0 0 0.9rem;
 }
 
+.history-body {
+  margin-top: 0;
+}
+
+.history-table td:first-child {
+  min-width: 12rem;
+}
+
+.toolbar .inline-field > select.input {
+  max-width: 17rem;
+}
+
 .history-head {
   display: flex;
   flex-wrap: wrap;
@@ -5642,14 +5655,16 @@ button.cbom-chip:hover {
   margin-top: auto !important;
 }
 
-.policy-detail {
+.policy-detail,
+.history-body {
   display: grid;
   gap: 1.4rem;
   margin-top: 1.4rem;
 }
 
 .policy-detail > *,
-.policy-detail .crypto-section {
+.policy-detail .crypto-section,
+.history-body > * {
   min-width: 0;
 }
 

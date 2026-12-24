@@ -64,7 +64,7 @@ The menu on the left has two groups.
 | **Devices** | The full device inventory | Everyone |
 | **Map** | A drawing of one network, or all of them together | Everyone |
 | **Crypto inventory** | The TLS, SSH, and certificates crypto scans found, and the crypto discovery already knows | Everyone |
-| **CBOM** | Every cryptographic asset and what depends on it, whether the policies allow it, and the post-quantum migration plan | Everyone |
+| **CBOM** | Every cryptographic asset and what depends on it, whether the policies allow it, the post-quantum migration plan, its history, and CBOMs from other tools | Everyone |
 | **Networks** | The networks NerdPoll scans | Everyone |
 | **Scans** | Every scan, with progress and logs | Everyone |
 | **Changes** | What each scan found had changed | Everyone |
@@ -255,12 +255,14 @@ The map draws up to 500 devices at once. Over that it draws nothing and asks you
 
 ## CBOM
 
-**CBOM** is the cryptography bill of materials of what crypto scans found. [CBOM](cbom.md) explains each part.
+**CBOM** is the cryptography bill of materials of what crypto scans found, and of what you import from other tools. [CBOM](cbom.md) explains each part.
 
 - **Assets**: each protocol, certificate, key, and algorithm once, the broken ones first, with its quantum status, strength, and places. **Details** says what depends on it, what each policy says of it, and, for an algorithm, which endpoints would stop if you turned it off.
 - **Policies**: every endpoint against NIST's transition and CNSA 2.0, today and at the start of 2031 and 2036, and against rules an administrator sets: the oldest TLS version, the smallest RSA key, the longest certificate, post-quantum key exchange, and banned algorithms. Each endpoint that fails says what it lacks or what to turn off.
 - **Migration plan**: what each endpoint has to do to be post-quantum, in order and by when; which are exposed to someone who records traffic today; and which model and software version to upgrade first. An administrator sets each network's priority and how long its data must stay secret.
-- **Download CBOM** saves CycloneDX 1.7 or 1.6; **Export CSV** saves the assets or the plan as filtered.
+- **History**: a snapshot after every crypto scan, the trend of post-quantum key exchange, the policy, and broken assets, and what changed between any two snapshots, or one and now. An administrator can keep one under a label. A [webhook](cbom.md#told-when-it-gets-worse) tells you when a scan finds weaker cryptography than the one before.
+- **Imported**: CBOMs that scanners of source code, containers, or binaries made. Their assets join the network's, held to the same policies.
+- **Download CBOM** saves CycloneDX 1.7 or 1.6, with or without the imported CBOMs; **Export CSV** saves the assets, the plan, or the changes as filtered.
 
 ## Networks
 
@@ -538,7 +540,7 @@ Every inventory list downloads as a file, with the list's search and filters and
 | **Networks** | **Export CSV** | `nerdpoll-networks.csv`: each network's kind, site, targets, exclusions, credentials by name, schedule, last scan, device count, and crypto settings |
 | **Scans** | **Export CSV** | `nerdpoll-scans.csv`: every run the network filter matches, newest first |
 | **Changes** | **Export CSV** | `nerdpoll-changes.csv` |
-| **CBOM** | **Export CSV** on Assets and Migration plan, **Download CBOM** | See [CBOM](cbom.md) |
+| **CBOM** | **Export CSV** on Assets, Migration plan, and History, **Download CBOM**, **Download** on a snapshot | See [CBOM](cbom.md) |
 | **Crypto inventory** | **Download CSV** on each list, **Download CBOM** | See [CBOM and CSV exports](crypto.md#cbom-and-csv-exports) |
 | **Credentials** (administrators) | **Export CSV** | `nerdpoll-credentials.csv`: names, kinds, an SNMPv3 or SSH user name, SNMPv3 protocols, whether a secret is set, and the networks that use each |
 | **Users** (administrators) | **Export CSV** | `nerdpoll-users.csv`: names, contact, role, and state |

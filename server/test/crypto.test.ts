@@ -673,6 +673,35 @@ describe("crypto scans", () => {
     expect((await admin.get("/api/crypto/certificates")).body.total).toBe(0);
   });
 
+  it("forgets what was found at an address that left the network, but not at one the scan did not read or could not look up (#192)", async () => {
+    const { admin, networkId, body } = await setup();
+    // fw1 is a device; core1 stays one too. A server is in the targets by address, and one by name.
+    lab!.table["192.0.2.77"] = { 443: lab!.table["192.0.2.254"]![443]! };
+    lab!.table["192.0.2.78"] = { 443: lab!.table["192.0.2.254"]![443]! };
+    const targets = (extra: string) => admin.put(`/api/networks/${networkId}`).send({ ...body, targets: `192.0.2.1\n192.0.2.254\n${extra}`, cryptoAllowed: true });
+    const scan = async (scope: string) => finished(admin, (await admin.post(`/api/networks/${networkId}/crypto-scan`).send({ scope })).body.scan.id);
+    const addresses = async () => [...new Set((await admin.get(`/api/crypto/endpoints?networkId=${networkId}&pageSize=200`)).body.items.map((item: { address: string }) => item.address))].sort();
+    expect((await targets("192.0.2.77\n192.0.2.78")).status).toBe(200);
+    await scan("all");
+    expect(await addresses()).toEqual(["192.0.2.1", "192.0.2.254", "192.0.2.77", "192.0.2.78"]);
+    // As if 192.0.2.78 had been found by a name that DNS does not find now.
+    test!.ctx.db.run("UPDATE crypto_endpoints SET servername = 'App.example.com' WHERE address = '192.0.2.78'");
+    expect((await targets("192.0.2.77\napp.example.com")).status).toBe(200);
+    // A scan of the devices alone read neither: both are still in the targets.
+    await scan("devices");
+    expect(await addresses()).toEqual(["192.0.2.1", "192.0.2.254", "192.0.2.77", "192.0.2.78"]);
+
+    expect((await targets("app.example.com")).status).toBe(200);
+    const { scan: run, log } = await scan("devices");
+    expect(await addresses()).toEqual(["192.0.2.1", "192.0.2.254", "192.0.2.78"]);
+    expect(run.changes).toMatchObject({ endpointsGone: 1 });
+    expect(log).toContain("192.0.2.77: no longer in this network, so what was found there is removed.");
+    // Excluded, it is no longer scanned either.
+    await admin.put(`/api/networks/${networkId}`).send({ ...body, targets: "192.0.2.1", exclusions: "192.0.2.254", cryptoAllowed: true });
+    await scan("devices");
+    expect(await addresses()).toEqual(["192.0.2.1"]);
+  });
+
   it("POST /api/crypto/scans/:id/cancel stops a running crypto scan and keeps what it found; stopping crypto scans also stops it", async () => {
     const { admin, networkId, body } = await setup();
     await admin.put(`/api/networks/${networkId}`).send({ ...body, cryptoAllowed: true });

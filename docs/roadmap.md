@@ -151,7 +151,7 @@ From a walk through the CBOM as a user, against what NIST, CNSA 2.0, and OMB M-2
 
 1. **An accurate CycloneDX file** (built, #181 to #184): CycloneDX 1.7, each TLS version's own key exchange, the devices, the findings, and what was scanned. See [CBOM](crypto.md#cbom).
 2. **The CBOM page** (built, #185 to #187): assets and what depends on them, policies, and the migration plan. See [CBOM](cbom.md).
-3. **History and other tools' CBOMs** (next, #188, #189): snapshots, what changed between two of them, a trend, an alert when something newly breaks a policy, and import of CBOMs made from source code.
+3. **History and other tools' CBOMs** (built, #188, #189, #192): snapshots, what changed between two of them, a trend, an alert when something newly breaks a policy, and import of CBOMs made from source code. See [History](cbom.md#history) and [CBOMs from other tools](cbom.md#cboms-from-other-tools).
 
 ## Future ideas (not committed)
 

@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { del, errorText, get, post, put, query } from "../lib/api";
 import { useKeepPage, usePageState } from "../lib/paging";
 import { useSession } from "../lib/session";
-import type { CbomImport } from "../lib/types";
+import type { CbomImport, Device } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 import { Banner, ConfirmButton, Empty, Field, Modal, Pager, useBusy, When } from "./ui";
 
@@ -140,8 +140,8 @@ export function CbomImportsPanel({ networkId, update, onChange }: { networkId: s
 }
 
 const MAX_BYTES = 20 * 1024 * 1024;
-type Match = { id: number; name: string; address: string };
-const written = (device: Match) => (device.name && device.name !== device.address ? `${device.name} (${device.address})` : device.address);
+type Match = Pick<Device, "id" | "name" | "managementIp">;
+const written = (device: Match) => (device.name && device.name !== device.managementIp ? `${device.name} (${device.managementIp})` : device.managementIp);
 
 function ImportDialog({ item, names, onClose, onSaved }: { item: CbomImport | null; names: string[]; onClose: () => void; onSaved: (words: string) => void }) {
   const [name, setName] = useState(item?.name ?? "");
@@ -182,7 +182,7 @@ function ImportDialog({ item, names, onClose, onSaved }: { item: CbomImport | nu
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const words = device.trim();
-    const known = words && words === item?.device?.name ? item.device.id : matches.find((match) => written(match) === words || match.name === words || match.address === words)?.id;
+    const known = words && words === item?.device?.name ? item.device.id : matches.find((match) => written(match) === words || match.name === words || match.managementIp === words)?.id;
     if (words && known === undefined) return setError(`Choose a device NerdPoll knows from the list, or leave the field empty.`);
     if (!item && !file) return setError("Choose a CycloneDX JSON file.");
     void run(async () => {
@@ -227,7 +227,7 @@ function ImportDialog({ item, names, onClose, onSaved }: { item: CbomImport | nu
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy}>
-            {item ? "Save" : busy ? "Importing…" : "Import"}
+            {item ? "Save import" : busy ? "Importing…" : "Import"}
           </button>
         </div>
       </form>

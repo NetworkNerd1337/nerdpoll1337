@@ -4,7 +4,7 @@ The cryptography bill of materials: every protocol, certificate, key, and algori
 
 [Back to the documentation index](README.md)
 
-A crypto scan reads what each address really offers, so this CBOM is of the network as it runs, not of what a program's source code says it might use. It needs a [crypto scan](crypto.md#run-a-crypto-scan) first; nothing on this page sends anything to a device.
+A crypto scan reads what each address really offers, so this CBOM is of the network as it runs. What a source code or container scanner found inside your software can join it: [import its CBOM](#cboms-from-other-tools). The page needs a [crypto scan](crypto.md#run-a-crypto-scan) first; nothing on this page sends anything to a device.
 
 ## Contents
 
@@ -20,6 +20,14 @@ A crypto scan reads what each address really offers, so this CBOM is of the netw
   - [The steps](#the-steps)
   - [Priorities and secrecy](#priorities-and-secrecy)
   - [Move many at once](#move-many-at-once)
+- [History](#history)
+  - [What changed](#what-changed)
+  - [Snapshots](#snapshots)
+  - [Told when it gets worse](#told-when-it-gets-worse)
+- [CBOMs from other tools](#cboms-from-other-tools)
+  - [Import one](#import-one)
+  - [What NerdPoll reads](#what-nerdpoll-reads)
+  - [From a pipeline](#from-a-pipeline)
 - [Download it](#download-it)
 - [Check a policy from a script](#check-a-policy-from-a-script)
 - [The API](#the-api)
@@ -33,6 +41,7 @@ A crypto scan reads what each address really offers, so this CBOM is of the netw
 - **The bar** splits the assets by [quantum status](#quantum-status). The buttons under it filter by one.
 - **Search** takes an algorithm, a certificate's name, an address and port, or a device: `192.0.2.10:443` lists every asset seen there.
 - **Kind** (protocols, certificates, keys, algorithms), **Family** (`ECDH`, `RSA`, `AES`, …), and **Reuse** narrow the list. The same algorithm under its TLS, SSH, and IKE names is in one family.
+- **Source** says who saw an asset: a crypto scan on the network, an [imported CBOM](#cboms-from-other-tools), or both. It is there once a CBOM is imported, and an asset from one is marked **Imported** or **Network and imported**.
 - **Reused** marks a server's certificate or a key found at more than one address where each should have its own. Whoever takes it from one of them can pass for the others.
 - **Export CSV** saves the assets the filters match, with every place each was seen.
 
@@ -149,9 +158,90 @@ The list puts exposed endpoints first, then priority systems, then what is due f
 
 Devices with the same vendor, model, and software version change together, so **Move many at once** lists the work by those, the ones that move the most first. **ML-KEM seen on 17.9.4a** says NerdPoll saw another device of the same vendor and platform, on that version, take ML-KEM for the same protocol: an upgrade to it is likely to be enough. Endpoints at no polled device are one row, **Not a known device**.
 
+## History
+
+NerdPoll keeps a snapshot of a network's CBOM each time a crypto scan of it completes, so **History** shows where the network is heading. With all networks chosen, it lists each network's latest snapshot; choose one for its trend.
+
+![The History tab for one network: three charts over eleven snapshots, post-quantum key exchange rising, endpoints that can meet NIST's transition rising, and broken assets level at 19, over the filters of what changed between the last two snapshots](images/cbom-history.png)
+
+The charts show, at each snapshot:
+
+- **Take post-quantum key exchange**: the share of endpoints that take ML-KEM.
+- **Can meet NIST's transition today**: the share that meets it, or would once something is turned off. With [rules of your own](#your-policy), it is your policy instead, by the rules as they were at each snapshot.
+- **Broken assets**: how many protocols, certificates, keys, and algorithms are [broken now](#quantum-status).
+
+Point at a chart for a snapshot's numbers. The list of snapshots below has the same numbers as a table. The first snapshot is taken by the first crypto scan that completes after you install or upgrade to a NerdPoll with this page.
+
+### What changed
+
+**What changed** compares any two snapshots of a network, or one with now. It starts with what the last scan changed.
+
+- **New**: an asset the earlier one does not have. **Gone**: one the later one does not have.
+- **Changed**: an asset at more or fewer places, or with another quantum status. The row names the addresses it came to and left.
+- Filter by kind and quantum status, search by name or address, and **Export CSV** to attach the difference to a change request.
+
+This is a check after a change window: take a snapshot before, change the servers, scan, and compare.
+
+### Snapshots
+
+- **Take a snapshot** (administrators) keeps the CBOM as it is now, with a label such as `Before the TLS 1.3 change`. It stays until you delete it, up to 100 for a network.
+- **Download** saves the CBOM as it was then, as CycloneDX 1.7.
+- NerdPoll keeps the whole CBOM of the last 30 scans of a network, and the numbers of the last 1,000, for the trend. An older one can no longer be compared or downloaded.
+- Deleting a network deletes its history.
+
+### Told when it gets worse
+
+The [`crypto.drift` webhook event](webhooks.md#events) tells you when a crypto scan finds weaker cryptography than the scan before it:
+
+- an algorithm the network did not use that is broken, that a quantum computer breaks, or that the policy does not allow;
+- a version the network did not have: SSL, TLS or DTLS 1.0 or 1.1, or IKEv1;
+- an endpoint that cannot meet the policy, and could before or was not there.
+
+The policy is yours once it has rules, and NIST's transition as of today until then. What was there before is not told again. For example: `RC4-128 is new on this network (broken or too weak today; NIST's transition does not allow it): at 192.0.2.250:992`.
+
+The [metrics](monitoring.md#metrics) carry the same numbers, for a dashboard that follows the migration.
+
+## CBOMs from other tools
+
+A crypto scan sees what the network shows. It cannot see that an application hashes with MD5 or stores data under RSA. Scanners of source code, containers, and binaries can, and write what they find as a CycloneDX CBOM. Import it, and both are in one bill: the same algorithm is one asset, whether a server offers it or a line of code uses it.
+
+![The Imported tab: a CBOM of payments-api, made by a source code scanner, running on core1.example.com, with 7 assets, 2 of them broken and 1 quantum-vulnerable](images/cbom-imported.png)
+
+### Import one
+
+On **Imported**, an administrator chooses **Import a CBOM**:
+
+- **CycloneDX file**: a JSON file of CycloneDX 1.4 to 1.7, up to 20 MB, with at least one cryptographic asset.
+- **Name**: filled in from the file, or its name. Importing under a name that is there already replaces that CBOM.
+- **Runs on**: the device the software runs on, if you want it in that network. Without one, it counts under **All networks** only.
+
+Then:
+
+- **Assets** has its algorithms, keys, certificates, and protocols, with the same quantum status and strength as the network's. **Details** lists where the tool saw each, such as `src/Vault.java:42`.
+- **Policies** holds it to the same rules. An imported CBOM that uses something the policy does not allow is listed under **Imported CBOMs**, and the policy does not pass until it is replaced by one that does not. What an application must have is not judged, only what it uses.
+- **Download CBOM** › **With imported CBOMs** saves one file of both. The other downloads hold what NerdPoll saw itself.
+
+The migration plan, the history, and the findings are of the network alone.
+
+### What NerdPoll reads
+
+NerdPoll keeps the cryptographic assets of the file, the software it describes, and the tool that made it. Libraries and other components are left out. Of an asset it takes the name, the CycloneDX properties, the OID, and where it was seen. A file that holds a private or secret key's value has that value dropped: a CBOM should never carry one.
+
+An algorithm is matched by name, so `AES` with 256 bits in GCM mode in the file is the network's `AES-256-GCM`. What NerdPoll does not recognize is kept and marked **Not known**.
+
+### From a pipeline
+
+Make a scanner's CBOM part of each build. With an administrator's [API token](api.md#api-tokens), send the file as the body; the same `name` replaces the last build's:
+
+```bash
+curl -sf -X POST -H "Authorization: Bearer $NERDPOLL_TOKEN" -H 'Content-Type: application/json' --data-binary @payments.cdx.json 'http://127.0.0.1:8790/api/crypto/cbom/imports?name=payments-api'
+```
+
+Add `&deviceId=12` for the device it runs on; left out, a replaced CBOM stays on its device, and `deviceId=none` takes it off. Then [ask whether the policy passes](#check-a-policy-from-a-script). Behind a proxy, allow a body as large as your files: nginx takes 1 MB unless you set `client_max_body_size`.
+
 ## Download it
 
-**Download CBOM** saves the network chosen, or all of them, as **CycloneDX 1.7** or **CycloneDX 1.6** JSON for other tools. [CBOM](crypto.md#cbom) describes what the file holds.
+**Download CBOM** saves the network chosen, or all of them, as **CycloneDX 1.7** or **CycloneDX 1.6** JSON for other tools, or **With imported CBOMs**, as one 1.7 file. [CBOM](crypto.md#cbom) describes what the file holds.
 
 ## Check a policy from a script
 
@@ -171,16 +261,26 @@ An assistant such as Claude can ask the same questions over [MCP](integrations.m
 
 ## The API
 
-Every user may read; an administrator sets the policy and the priorities. Each route is in the [route table](api.md#routes). Where a route takes `networkIds`, it is a comma-separated list of networks of devices; none, all of them. An unknown network is `404`.
+Every user may read; an administrator sets the policy and the priorities, takes and deletes snapshots, and imports CBOMs. Each route is in the [route table](api.md#routes). Where a route takes `networkIds`, it is a comma-separated list of networks of devices; none, all of them. An unknown network is `404`.
 
 | Route | What it does |
 | --- | --- |
-| `GET /api/crypto/cbom?networkIds=&specVersion=` | The [CBOM](crypto.md#cbom) as a CycloneDX file. |
-| `GET /api/crypto/cbom/assets` | The assets, paged (`page`, `pageSize` up to 200): `{items, total, page, pageSize, counts, families}`. Each item is `{ref, name, kind, type, family, quantum, strength, places, usedBy, reused}`. `counts` is `{kinds, quantum, reused}`, each counted with the other filters on. Filters: `networkIds`, `kind` (`protocol`, `certificate`, `key`, `algorithm`), `quantum` (`weak`, `vulnerable`, `partly`, `safe`, `unknown`), `family`, `reused` (`true` or `false`), `q`. |
+| `GET /api/crypto/cbom?networkIds=&specVersion=&imports=` | The [CBOM](crypto.md#cbom) as a CycloneDX file; with `imports=true`, the [imported CBOMs](#cboms-from-other-tools) too. |
+| `GET /api/crypto/cbom/assets` | The assets, paged (`page`, `pageSize` up to 200): `{items, total, page, pageSize, counts, families, sources}`. Each item is `{ref, name, kind, type, family, quantum, strength, places, usedBy, reused, network, imports}`: `network` says whether a crypto scan saw it, and `imports` names the imported CBOMs that have it. `sources` counts the assets that are only `imported` and those from `both`. `counts` is `{kinds, quantum, reused}`, each counted with the other filters on. Filters: `networkIds`, `kind` (`protocol`, `certificate`, `key`, `algorithm`), `quantum` (`weak`, `vulnerable`, `partly`, `safe`, `unknown`), `family`, `reused` (`true` or `false`), `source` (`network`, `imported`, `both`), `q`. |
 | `GET /api/crypto/cbom/assets.csv` | The same as a CSV file, by the same filters, without paging. |
 | `GET /api/crypto/cbom/asset?ref=` | One asset by its `ref`: `{asset, facts, places, devices, usedBy, uses, findings, policies, without}`. `without`, for an algorithm, is `{works, breaks, broken}`; `null` for the rest. |
-| `GET /api/crypto/cbom/policies` | Each policy's counts: `{policies}`, each `{id, name, description, sources, configured, days}`, each day `{label, at, pass, counts, issues}`. |
-| `GET /api/crypto/cbom/policies/:id` | One policy (`nist`, `cnsa`, `own`) on the day `at` (today unless given): `{policy, at, pass, counts, issues, items, total, page, pageSize}`. `pass` and `counts` are of every endpoint, whatever the filters. Each item is `{location, network, device, service, protocol, state, missing, turnOff, notes, deprecated}`. Filters: `networkIds`, `state` (`meets`, `partly`, `fails`, `deprecated`), `q`. |
+| `GET /api/crypto/cbom/snapshots?networkId=` | A network's [snapshots](#snapshots), the newest first; without `networkId`, the latest of each network: `{items}`, each `{id, networkId, networkName, takenAt, takenBy, label, whole, counts}`. `whole` is `false` once only its numbers are kept. |
+| `POST /api/crypto/cbom/snapshots` | Take one: `{networkId, label}`. Admin. |
+| `DELETE /api/crypto/cbom/snapshots/:id` | Delete one. Admin. |
+| `GET /api/crypto/cbom/snapshots/:id/cbom?specVersion=` | The CBOM as it was then, as a CycloneDX file. `409` once only its numbers are kept. |
+| `GET /api/crypto/cbom/compare?from=&to=` | [What changed](#what-changed) between two snapshots of a network, or from one to `now`: `{from, to, counts, items, total, page, pageSize}`. Filters: `change` (`added`, `gone`, `changed`), `kind`, `quantum`, `q`. |
+| `GET /api/crypto/cbom/compare.csv` | The same as a CSV file, by the same filters, without paging. |
+| `GET /api/crypto/cbom/imports` | The [imported CBOMs](#cboms-from-other-tools): `{items}`. |
+| `POST /api/crypto/cbom/imports?name=&deviceId=` | Import the CycloneDX file in the body, up to 20 MB: `201`, or `200` when it replaces the one of that name. Admin. |
+| `PUT /api/crypto/cbom/imports/:id` | `{name, deviceId}`; `deviceId` is `null` for no device. Admin. |
+| `DELETE /api/crypto/cbom/imports/:id` | Delete one. Admin. |
+| `GET /api/crypto/cbom/policies` | Each policy's counts: `{policies}`, each `{id, name, description, sources, configured, days}`, each day `{label, at, pass, counts, issues, imports}`, with how many imported CBOMs there are and how many fail. |
+| `GET /api/crypto/cbom/policies/:id` | One policy (`nist`, `cnsa`, `own`) on the day `at` (today unless given): `{policy, at, pass, counts, issues, imports, items, total, page, pageSize}`. `pass` and `counts` are of every endpoint, whatever the filters; `pass` is also `false` when one of `imports` uses what the policy does not allow. Each item is `{location, network, device, service, protocol, state, missing, turnOff, notes, deprecated}`. Filters: `networkIds`, `state` (`meets`, `partly`, `fails`, `deprecated`), `q`. |
 | `GET /api/crypto/policy` | Your policy's rules: `{policy, configured}`. |
 | `PUT /api/crypto/policy` | Change them: any of `minTls` (`""`, `1.2`, `1.3`), `minRsaBits`, `banned`, `postQuantumKeyExchange`, `maxCertificateDays`, and `quantumYear`. A field left out keeps its value. Admin. |
 | `GET /api/crypto/plan` | The plan: `{quantumYear, summary, milestones, platforms, items, total, page, pageSize}`. Filters: `networkIds`, `step` (a milestone's `id`), `platform` (a platform's `key`), `only` (`exposed`, `priority`, `now`, `done`), `q`. |

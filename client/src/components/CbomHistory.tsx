@@ -118,7 +118,7 @@ function NetworkHistory({ networkId, params, update }: { networkId: string; para
           ) : null}
         </Empty>
       ) : (
-        <>
+        <div className="history-body">
           <Trends items={items} />
           {from ? <Changes key={`${from.id}-${to?.id ?? "now"}`} from={from} to={to} whole={whole} params={params} update={update} /> : null}
           <section className="crypto-section" aria-labelledby="history-snapshots">
@@ -148,7 +148,7 @@ function NetworkHistory({ networkId, params, update }: { networkId: string; para
                   {items.slice((paging.page - 1) * paging.pageSize, paging.page * paging.pageSize).map((item) => (
                     <tr key={item.id}>
                       <td>
-                        <span className="nowrap">{dateTime(item.takenAt)}</span>
+                        {dateTime(item.takenAt)}
                         <div className="muted small">{item.takenBy ? `Kept by ${item.takenBy}${item.label ? `: ${item.label}` : ""}` : "After a crypto scan"}</div>
                       </td>
                       <Figures counts={item.counts} />
@@ -156,7 +156,7 @@ function NetworkHistory({ networkId, params, update }: { networkId: string; para
                         {item.whole ? (
                           <>
                             <button type="button" className="btn btn-small" aria-label={`Compare the snapshot of ${dateTime(item.takenAt)} with now`} onClick={() => update({ from: String(item.id), to: "now", change: undefined })}>
-                              Compare with now
+                              Compare
                             </button>
                             <a className="btn btn-small" href={`/api/crypto/cbom/snapshots/${item.id}/cbom`} download aria-label={`Download the CBOM of ${dateTime(item.takenAt)}`}>
                               Download
@@ -176,7 +176,7 @@ function NetworkHistory({ networkId, params, update }: { networkId: string; para
             </div>
             <Pager state={paging} total={items.length} label="Snapshot pages" />
           </section>
-        </>
+        </div>
       )}
       {taking ? (
         <TakeDialog
@@ -348,7 +348,7 @@ function Changes({ from, to, whole, params, update }: { from: CbomSnapshot; to: 
       <div className="toolbar filters">
         <label className="inline-field">
           <span>From</span>
-          <select className="input" value={from.id} onChange={(event) => pick("from", event.target.value)}>
+          <select className="input" aria-label="Compare from" value={from.id} onChange={(event) => pick("from", event.target.value)}>
             {whole.map((item) => (
               <SnapshotOption key={item.id} item={item} />
             ))}
@@ -356,7 +356,7 @@ function Changes({ from, to, whole, params, update }: { from: CbomSnapshot; to: 
         </label>
         <label className="inline-field">
           <span>to</span>
-          <select className="input" value={to ? to.id : "now"} onChange={(event) => pick("to", event.target.value)}>
+          <select className="input" aria-label="Compare to" value={to ? to.id : "now"} onChange={(event) => pick("to", event.target.value)}>
             <option value="now">Now</option>
             {whole.map((item) => (
               <SnapshotOption key={item.id} item={item} />

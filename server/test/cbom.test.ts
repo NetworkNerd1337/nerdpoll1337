@@ -95,7 +95,7 @@ describe("the CBOM of a crypto scan", () => {
     const rows = response.text.trim().split("\r\n");
     expect(rows[0]).toBe("Asset,Kind,Type,Family,Quantum status,Strength (bits),Places,Used by,Reused,On the network,Imported CBOMs,Seen at,Reference");
     expect(rows).toHaveLength(3);
-    expect(rows[1]).toMatch(/^RSA-1024 public key of access1\.example\.com,key,Public key,RSA,weak,80,1,1,no,192\.0\.2\.21:8443,crypto\/key\/[0-9a-f]{64}$/);
+    expect(rows[1]).toMatch(/^RSA-1024 public key of access1\.example\.com,key,Public key,RSA,weak,80,1,1,no,yes,,192\.0\.2\.21:8443,crypto\/key\/[0-9a-f]{64}$/);
     expect((await admin.get("/api/audit?search=crypto.export")).body.items[0]).toMatchObject({ action: "crypto.export", detail: "CBOM assets, 2 rows" });
   });
 

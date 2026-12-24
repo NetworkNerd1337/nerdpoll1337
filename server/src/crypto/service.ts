@@ -269,7 +269,7 @@ export class CryptoScanService {
   }
 
   /** Every address to scan: the devices first, then the targets, each once; names resolved, each address with the name as SNI. */
-  private async targets(network: NetworkRow, scope: CryptoScope, log: (line: string) => void, resolve: (name: string) => Promise<string[]>): Promise<CryptoTarget[]> {
+  private async targets(network: NetworkRow, scope: CryptoScope, log: (line: string) => void, resolve: (name: string) => Promise<string[]>, unresolved: Set<string>): Promise<CryptoTarget[]> {
     const exclusions = AddressSet.fromText(network.exclusions);
     const list = this.deviceTargets(network, exclusions);
     const seen = new Set(list.map((target) => target.address));
@@ -277,7 +277,10 @@ export class CryptoScanService {
       for (const item of expandTargets(parseTargets(network.targets).specs, exclusions)) {
         if (isHostName(item) && !/^[\d.]+$/.test(item) && !item.includes(":")) {
           const addresses = await resolve(item);
-          if (addresses.length === 0) log(`${item}: not found in DNS.`);
+          if (addresses.length === 0) {
+            unresolved.add(serverName(item));
+            log(`${item}: not found in DNS.`);
+          }
           for (const address of addresses.map(canonicalIp)) {
             if (seen.has(address) || exclusions.has(address)) continue;
             seen.add(address);
@@ -515,12 +518,14 @@ export class CryptoScanService {
         const times = store.markResumed(scan.id);
         log(`NerdPoll stopped while this crypto scan ran, and started again: the scan resumes${times > 1 ? ` (resume ${times})` : ""}.`);
       }
+      /** The names in the targets this scan has no address for. */
+      const unresolved = new Set<string>();
       const targets = await this.targets(network, scan.scope, log, async (name) => {
         const at: Place = { node: null, choosing: null };
         const answer = await onNode(at, undefined, () => ({ kind: "resolve" as const, name }));
         release(at);
         return answer?.addresses ?? [];
-      });
+      }, unresolved);
       // Stopped while names were looked up: the list is not whole, so it says nothing about how far the scan was.
       if (active.stopping && !active.byUser) {
         flush();
@@ -680,6 +685,19 @@ export class CryptoScanService {
         store.finishScan(scan.id, "cancelled", "Cancelled by a user.");
         return;
       }
+      // An address the network no longer has: no scan reads it again, so what was found there would stay for good (#192).
+      const now = this.deps.networks.byId(network.id) ?? network;
+      const { specs } = parseTargets(now.targets);
+      if (scan.scope === "devices") for (const spec of specs) if (spec.kind === "host") unresolved.add(serverName(spec.host));
+      const read = new Set(targets.map((target) => target.address));
+      const [inTargets, exclusions] = [new AddressSet(specs), AddressSet.fromText(now.exclusions)];
+      const left = store.forgetAddresses(network.id, (address, servername) => read.has(address) || (!exclusions.has(address) && (inTargets.has(address) || unresolved.has(serverName(servername)))));
+      for (const gone of left) change("gone", gone.address, gone.port, gone.service, `${gone.what}; the address left the network`, gone.transport);
+      if (left.length > 0) {
+        const addresses = [...new Set(left.map((gone) => gone.address))];
+        log(`${addresses.slice(0, 20).join(", ")}${addresses.length > 20 ? `, and ${addresses.length - 20} more` : ""}: no longer in this network, so what was found there is removed.`);
+        store.pruneCertificates();
+      }
       if (compared) {
         log(
           `Since the last crypto scan: ${plural(changes.endpointsNew, "new endpoint")}, ${plural(changes.endpointsGone, "endpoint")} gone, ${plural(changes.certificatesChanged, "certificate")} changed.`,
@@ -748,6 +766,11 @@ function tierText(tier: PortTier, count: number): string {
 /** "core1.example.com, expires 2027-01-01". */
 function certificateLabel(commonName: string, notAfter: string): string {
   return `${commonName || "(no name)"}, expires ${notAfter.slice(0, 10)}`;
+}
+
+/** A host name as it is compared: in lower case, without the dot at the end. */
+function serverName(name: string): string {
+  return name.toLowerCase().replace(/\.$/, "");
 }
 
 function placeOf(target: CryptoTarget, port: number): string {

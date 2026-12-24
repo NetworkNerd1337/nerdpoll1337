@@ -294,7 +294,7 @@ The example leaves out fields to stay short; every device, interface, and routin
 
 ## Requests and responses
 
-- Request and response bodies are JSON (UTF-8). A request with a body must send `Content-Type: application/json`; anything else is refused with `415`. The largest body is 3 MB.
+- Request and response bodies are JSON (UTF-8). A request with a body must send `Content-Type: application/json`; anything else is refused with `415`. The largest body is 3 MB, and 20 MB for an [imported CBOM](cbom.md#from-a-pipeline).
 - Unknown fields in a body or query are refused with `400`, naming the field (`networkid: Unknown field. Check its spelling: fields are case-sensitive.`), so a typo fails loudly instead of being ignored.
 - Requests that change something are refused with `403` (`Cross-site requests are not allowed.`) when they come from another site in a browser. A script that sends no `Origin` header, such as `curl`, is not affected. A script that sends one must send NerdPoll's own address.
 - Times are ISO 8601 in UTC, such as `2026-12-18T09:30:00.000Z`.
@@ -316,7 +316,7 @@ An error answers with a status code and a body like `{"error":"Network not found
 | `not_found` | 404 | No such item, or no such API route. |
 | `conflict` | 409 | The change clashes with the current state: a name already in use, the last administrator, a scan that is not running, or a stored secret that the current key cannot read. |
 | `not_master` | 409 | This NerdPoll is a slave or the HA master of a [cluster](distributed.md): make the change on its master. |
-| `too_large` | 413 | The body is over 3 MB. |
+| `too_large` | 413 | The body is over 3 MB (20 MB for an imported CBOM). |
 | `unsupported_media` | 415 | The body is not `application/json`. |
 | `rate_limited` | 429 | Too many attempts, or too many bad API tokens. Wait for `Retry-After` seconds. |
 | `internal` | 500 | Something went wrong on the server. The server log has the details; the answer never does. |
@@ -419,10 +419,20 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/crypto/certificates` | user | Certificates, once each by fingerprint, soonest expiry first, with how many endpoints send each. Filters: `networkId`, `keyType`, `expiresBefore`, `expiresAfter`, `selfSigned`, `q`; paged. |
 | `GET /api/crypto/certificates/:id` | user | One certificate, and every endpoint that sends it: its network, device, and `position` in that endpoint's chain (`0` the leaf, `1` the CA that signed it, and so on). |
 | `GET /api/crypto/certificates/:id/pem` | user | One certificate as a PEM file. |
-| `GET /api/crypto/cbom` | user | The [CBOM](crypto.md#cbom-and-csv-exports): a CycloneDX 1.7 cryptographic bill of materials of every protocol, certificate, key, and algorithm crypto scans found, the devices that run them, and the findings, as a `.cdx.json` file; `?specVersion=1.6` writes CycloneDX 1.6. `?networkIds=1,2` limits it to those networks of devices; none, all of them. |
-| `GET /api/crypto/cbom/assets` | user | The [CBOM](cbom.md)'s assets: each protocol, certificate, key, and algorithm once, the broken ones first, with its quantum status, strength, and places, and counts by kind and status. Filters: `networkIds`, `kind`, `quantum`, `family`, `reused`, `q`; paged. |
+| `GET /api/crypto/cbom` | user | The [CBOM](crypto.md#cbom-and-csv-exports): a CycloneDX 1.7 cryptographic bill of materials of every protocol, certificate, key, and algorithm crypto scans found, the devices that run them, and the findings, as a `.cdx.json` file; `?specVersion=1.6` writes CycloneDX 1.6. `?networkIds=1,2` limits it to those networks of devices; none, all of them. `?imports=true` adds the imported CBOMs. |
+| `GET /api/crypto/cbom/assets` | user | The [CBOM](cbom.md)'s assets: each protocol, certificate, key, and algorithm once, the broken ones first, with its quantum status, strength, and places, and counts by kind and status. Filters: `networkIds`, `kind`, `quantum`, `family`, `reused`, `source`, `q`; paged. |
 | `GET /api/crypto/cbom/assets.csv` | user | The assets as a CSV file. The filters of `GET /api/crypto/cbom/assets`, without paging. |
 | `GET /api/crypto/cbom/asset` | user | One asset, by `?ref=`: where it was seen, the devices that depend on it, what it uses and what uses it, its findings, what each policy says, and which places would stop without it. |
+| `GET /api/crypto/cbom/snapshots` | user | The CBOM's [snapshots](cbom.md#snapshots): a network's (`?networkId=`), or the latest of each network, with their counts. |
+| `POST /api/crypto/cbom/snapshots` | admin | Keep the CBOM of a network as it is now: `{networkId, label}`. |
+| `DELETE /api/crypto/cbom/snapshots/:id` | admin | Delete a snapshot. |
+| `GET /api/crypto/cbom/snapshots/:id/cbom` | user | The CBOM as it was then, as a `.cdx.json` file; `?specVersion=1.6` writes CycloneDX 1.6. |
+| `GET /api/crypto/cbom/compare` | user | [What changed](cbom.md#what-changed) from one snapshot (`from`) to another, or to `now` (`to`): assets new, gone, and changed. Filters: `change`, `kind`, `quantum`, `q`; paged. |
+| `GET /api/crypto/cbom/compare.csv` | user | The changes as a CSV file. The filters of `GET /api/crypto/cbom/compare`, without paging. |
+| `GET /api/crypto/cbom/imports` | user | The [CBOMs imported from other tools](cbom.md#cboms-from-other-tools). |
+| `POST /api/crypto/cbom/imports` | admin | Import a CycloneDX CBOM: the file is the body, up to 20 MB, with `?name=` and `?deviceId=`. The same name replaces it. |
+| `PUT /api/crypto/cbom/imports/:id` | admin | Change an imported CBOM's `{name, deviceId}`. |
+| `DELETE /api/crypto/cbom/imports/:id` | admin | Delete an imported CBOM. |
 | `GET /api/crypto/cbom/policies` | user | How the endpoints stand against [NIST's transition, CNSA 2.0, and your policy](cbom.md#policies), today and at the start of 2031 and 2036. |
 | `GET /api/crypto/cbom/policies/:id` | user | One policy (`nist`, `cnsa`, `own`) as of `at`: `pass`, what it does not accept and why, and each endpoint's result. Filters: `networkIds`, `state`, `q`; paged. |
 | `GET /api/crypto/policy` | user | Your policy's rules, and whether any is set. |
