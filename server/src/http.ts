@@ -16,6 +16,7 @@ export type ErrorCode =
   | "too_large"
   | "password_change_required"
   | "mfa_setup_required"
+  | "not_master"
   | "upstream"
   | "internal";
 
@@ -28,6 +29,8 @@ const STATUS: Record<ErrorCode, number> = {
   mfa_setup_required: 403,
   not_found: 404,
   conflict: 409,
+  // A change asked of a slave (#162): the master takes it.
+  not_master: 409,
   locked: 423,
   unsupported_media: 415,
   too_large: 413,

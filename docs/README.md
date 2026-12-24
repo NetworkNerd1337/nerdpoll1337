@@ -27,6 +27,7 @@ Running NerdPoll:
 
 - [Configuration](configuration.md). Every environment variable, the settings an administrator changes in the app, logging, and remote access behind a reverse proxy.
 - [Data and backups](data-and-backups.md). What lives in the data folder, how to back it up, check a backup, and restore it, and how to look after and rotate the encryption key.
+- [Distributed nodes](distributed.md). Run several NerdPolls as one: a master that holds the inventory, and slaves at other sites, joined over mutual TLS.
 - [Monitoring](monitoring.md). Watch NerdPoll with Prometheus: a scrape job with a viewer API token, every metric, and example alerts for failing scans, syncs, and cloud reads.
 - [Upgrading](upgrading.md). Take a backup, replace the app, and roll back if you need to.
 - [Troubleshooting](troubleshooting.md). Start-up errors, scans that find nothing, sign-in problems, and NerdGram sync failures.

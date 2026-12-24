@@ -1,11 +1,13 @@
 import type { ReactNode } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Layout } from "./components/Layout";
+import { slaveHasPage } from "./lib/cluster";
 import { SessionProvider, useSession } from "./lib/session";
 import type { User } from "./lib/types";
 import { AuditPage } from "./pages/Audit";
 import { ChangePasswordPage } from "./pages/ChangePassword";
 import { ChangesPage } from "./pages/Changes";
+import { ClusterPage } from "./pages/Cluster";
 import { CredentialsPage } from "./pages/Credentials";
 import { CryptoPage } from "./pages/Crypto";
 import { DashboardPage } from "./pages/Dashboard";
@@ -23,11 +25,15 @@ import { TokensPage } from "./pages/Tokens";
 import { UsersPage } from "./pages/Users";
 
 function Gate({ children, admin }: { children: ReactNode; admin?: boolean }) {
-  const { user, isAdmin } = useSession();
+  const { user, isAdmin, nodeRole } = useSession();
+  const { pathname } = useLocation();
   if (user === undefined) return <div className="center-page muted">Loading…</div>;
   if (user === null) return <Navigate to="/" replace />;
   if (user.mustChangePassword) return <Navigate to="/change-password" replace />;
   if (user.mfaSetupRequired) return <Navigate to="/setup-two-factor" replace />;
+  if (nodeRole === null) return <div className="center-page muted">Loading…</div>;
+  // A slave (#162) holds no inventory: its networks, devices, and settings are on the master.
+  if (nodeRole === "slave" && !slaveHasPage(pathname)) return <Navigate to="/cluster" replace />;
   if (admin && !isAdmin) return <Navigate to="/dashboard" replace />;
   return <>{children}</>;
 }
@@ -88,6 +94,7 @@ export function App() {
             <Route path="/changes" element={<ChangesPage />} />
             <Route path="/credentials" element={<CredentialsPage />} />
             <Route path="/mibs" element={<MibsPage />} />
+            <Route path="/cluster" element={<ClusterPage />} />
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/settings" element={<Gate admin><SettingsPage /></Gate>} />
             <Route path="/users" element={<Gate admin><UsersPage /></Gate>} />

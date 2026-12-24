@@ -4804,3 +4804,231 @@ fieldset textarea {
   color: var(--warn);
   font-weight: 600;
 }
+
+/* --- the Cluster page (#162) -------------------------------------------------- */
+
+.cluster-now {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.cluster-now h2 {
+  margin: 0 0 0.3rem;
+}
+
+.cluster-now p,
+.cluster-sub,
+.cluster-fine {
+  margin: 0;
+}
+
+.cluster-now p {
+  max-width: 72ch;
+}
+
+.cluster-glyph {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.cluster-choices .form-actions {
+  margin-top: 0.25rem;
+}
+
+/* The masters over the slaves, with a line from one tier to the next. */
+.cluster-tree {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 0.75rem 0 0.25rem;
+}
+
+.cluster-tier {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 1rem;
+}
+
+.cluster-trunk {
+  position: relative;
+  align-self: center;
+  width: 2px;
+  height: 2.2rem;
+  background: linear-gradient(180deg, var(--accent), color-mix(in srgb, var(--accent) 35%, var(--line)));
+}
+
+.cluster-slaves {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  justify-content: stretch;
+  padding-top: 1.1rem;
+  border-top: 2px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+}
+
+.cluster-node {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  padding: 0.95rem 1rem;
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--ok);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  min-width: 0;
+}
+
+.cluster-node-master {
+  width: min(100%, 24rem);
+  box-shadow: var(--shadow);
+}
+
+.cluster-node-slave {
+  max-width: 26rem;
+  width: 100%;
+  justify-self: center;
+}
+
+.cluster-node-offline {
+  border-top-color: var(--danger);
+}
+
+.cluster-node-version {
+  border-top-color: var(--warn);
+}
+
+.cluster-node-offline .cluster-glyph {
+  background: var(--bg-muted);
+  color: var(--ink-soft);
+}
+
+.cluster-node-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.cluster-node-name {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.cluster-node-name strong {
+  overflow-wrap: anywhere;
+}
+
+.cluster-node dl {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  font-size: 0.86rem;
+}
+
+.cluster-node dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.cluster-node dt {
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.cluster-node dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.cluster-node-note {
+  margin: 0;
+  padding: 0.45rem 0.65rem;
+  border-radius: 8px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 0.83rem;
+}
+
+.cluster-node-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: auto;
+}
+
+.cluster-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 0.9rem 1.5rem;
+  margin: 0 0 1rem;
+  padding: 0.95rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-muted);
+}
+
+.cluster-facts dt {
+  color: var(--ink-soft);
+  font-size: 0.83rem;
+  margin-bottom: 0.15rem;
+}
+
+.cluster-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.cluster-tokens {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.cluster-tokens li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.6rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.cluster-token {
+  max-height: 8.5rem;
+  overflow-y: auto;
+  font-size: 0.82rem;
+}
+
+.cluster-command {
+  margin: 0.4rem 0 0;
+  padding: 0.75rem 1rem;
+  max-height: 14rem;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-muted);
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

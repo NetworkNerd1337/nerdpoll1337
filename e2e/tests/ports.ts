@@ -6,3 +6,6 @@ export const BASE_URL = `http://127.0.0.1:${LAB_PORT}`;
 // A NerdPoll of a test file's own (ownServer.ts), for the rows that stop,
 // rotate, back up, or restore it, so the lab never changes underneath them.
 export const OWN_PORT = 8799;
+// The other nodes of a cluster (98-cluster.spec.ts), and the masters' cluster ports.
+export const NODE_PORT = 8800;
+export const CLUSTER_PORT = 8801;

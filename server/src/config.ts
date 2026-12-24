@@ -1,3 +1,4 @@
+import { hostname } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -20,6 +21,14 @@ export type AppConfig = {
   sessionMaxHours: number;
   /** Start the scan scheduler. Tests turn it off. */
   scheduler: boolean;
+  /** Where a master listens for its other nodes (#162). Opened only on a master. */
+  clusterPort: number;
+  /** The address the cluster listener binds to; every address of the host when unset. */
+  clusterHost: string | undefined;
+  /** A join token, for a node that joins a cluster on its first start without a browser. */
+  joinToken: string | undefined;
+  /** This node's name when it joins or starts a cluster; the host's name when unset. */
+  nodeName: string;
   clientDist: string;
   version: string;
   commit: string;
@@ -65,6 +74,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = "0.0.
     sessionIdleMinutes: intFrom(env.NERDPOLL_SESSION_IDLE_MINUTES, 30, 5, 1440),
     sessionMaxHours: intFrom(env.NERDPOLL_SESSION_MAX_HOURS, 12, 1, 720),
     scheduler: env.NERDPOLL_SCHEDULER !== "off",
+    clusterPort: intFrom(env.NERDPOLL_CLUSTER_PORT, 8791, 1, 65535),
+    clusterHost: blankToUndefined(env.NERDPOLL_CLUSTER_HOST),
+    joinToken: blankToUndefined(env.NERDPOLL_JOIN),
+    nodeName: (blankToUndefined(env.NERDPOLL_NODE_NAME) ?? hostname()).trim().slice(0, 60) || "node",
     clientDist: join(REPO_ROOT, "client", "dist"),
     version: blankToUndefined(env.NERDPOLL_VERSION) ?? version,
     commit: blankToUndefined(env.NERDPOLL_COMMIT) ?? "",

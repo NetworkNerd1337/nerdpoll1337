@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import express, { type Express, type NextFunction, type Request, type Response } from "express";
+import express, { type Express, type NextFunction, type Request, type RequestHandler, type Response } from "express";
+import { clusterRoutes } from "./cluster/routes.js";
 import { cryptoRoutes } from "./crypto/routes.js";
 import { authenticate, mutationGuard, requireAuth, requireSession } from "./auth/middleware.js";
 import { oidcAuthRoutes, oidcSettingsRoutes } from "./auth/oidcRoutes.js";
@@ -51,6 +52,24 @@ function noStore(_req: Request, res: Response, next: NextFunction): void {
   next();
 }
 
+/** What a slave still changes for itself: its own sign-ins and accounts, and its place in the cluster. */
+const OWN_CHANGES = /^\/(auth|profile|users|tokens|cluster)(\/|$)/;
+
+/**
+ * A slave (#162) stores nothing and starts nothing of its own: the master does.
+ * A change asked of it is refused with where to make it. Anonymous callers go on
+ * to the route's own refusal, so they learn nothing about the cluster.
+ */
+function slaveGuard(ctx: AppContext): RequestHandler {
+  return (req, res, next) => {
+    if (ctx.cluster.active || !req.auth || req.method === "GET" || req.method === "HEAD" || OWN_CHANGES.test(req.path)) {
+      next();
+      return;
+    }
+    sendError(res, new HttpError("not_master", ctx.cluster.elsewhere));
+  };
+}
+
 export function createApp(ctx: AppContext): Express {
   const app = express();
   app.disable("x-powered-by");
@@ -64,6 +83,7 @@ export function createApp(ctx: AppContext): Express {
   api.use(express.json({ limit: "3mb", strict: true }));
   api.use(mutationGuard);
   api.use(authenticate(ctx));
+  api.use(slaveGuard(ctx));
 
   api.get("/health", (_req, res) => {
     res.json({ ok: true, name: "NerdPoll1337", version: ctx.config.version, install: ctx.config.install });
@@ -75,6 +95,7 @@ export function createApp(ctx: AppContext): Express {
   api.use("/profile", requireSession, requireAuth, profileRoutes(ctx));
   api.use("/users", requireSession, requireAuth, userAdminRoutes(ctx));
   api.use("/tokens", requireSession, requireAuth, tokenRoutes(ctx));
+  api.use("/cluster", requireAuth, clusterRoutes(ctx));
   api.use("/credentials", requireAuth, credentialRoutes(ctx));
   api.use("/mibs", requireAuth, mibRoutes(ctx));
   api.use("/networks", requireAuth, networkRoutes(ctx));

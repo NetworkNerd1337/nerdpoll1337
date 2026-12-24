@@ -22,6 +22,7 @@ Problems you may meet when starting NerdPoll, signing in, scanning, or sending d
 - [Credentials](#credentials)
 - [NerdGram](#nerdgram)
 - [NetBox](#netbox)
+- [Cluster](#cluster)
 - [Report a problem](#report-a-problem)
 - [See also](#see-also)
 
@@ -194,6 +195,18 @@ The report of **Test**, **Dry run**, or **Sync now**, and the connection's last 
 - **`Could not reach NetBox at ...`.** Wrong address, NetBox down, or a certificate NerdPoll does not trust. In Docker, `127.0.0.1` is the container itself.
 - **A conflict line.** NetBox already has an object NerdPoll did not create where NerdPoll would put its own. NerdPoll leaves it alone; the line says what to do.
 - **Nothing in NetBox after a scan.** **Sync after scans** must be on, the connection enabled, and the scanned network one the connection syncs. Failed and cancelled scans are not synced.
+
+## Cluster
+
+| What you see | What to do |
+| --- | --- |
+| `<address> did not answer: nothing listens there.` | The address is right, but the port is closed. Check that the master runs, that its **Cluster** page has no red banner, and, in Docker, that the port is [published](distributed.md#make-the-master). |
+| `<address> did not answer` within the time, or `there is no route to it` | A firewall or a wrong address. From the slave, try `nc -vz <address> 8791`. |
+| `The cluster port is closed` on the master | Another program has the port, or `NERDPOLL_CLUSTER_HOST` is not an address of this machine. The banner gives the reason. NerdPoll tries again every few seconds. |
+| `The join token is not valid: it was used, it expired, or it was withdrawn.` | A token works once, for an hour. Make a new one on the master. |
+| `<address> answered, but it is not a master of this cluster.` | Something else answers at that address, or the cluster was made anew. Make a new token on the right master. |
+| A node shows **Other version** | [Upgrade](upgrading.md) it, or the master, so that both run the same version. |
+| A node flips between **Online** and **Offline** | The path between them drops traffic. A node is **Offline** after 16 seconds without a heartbeat. |
 
 ## Report a problem
 

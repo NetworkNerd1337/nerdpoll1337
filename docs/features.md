@@ -32,6 +32,7 @@ A tour of every screen in NerdPoll, what it shows, and who can use it.
 - [Credentials](#credentials)
 - [MIBs and vendors](#mibs-and-vendors)
 - [Settings and outputs](#settings-and-outputs)
+- [Cluster](#cluster)
 - [Users](#users)
 - [API tokens](#api-tokens)
 - [Audit log](#audit-log)
@@ -68,9 +69,12 @@ The menu on the left has two groups.
 | **Credentials** | SNMP, SSH, gNMI, and cloud credential sets | Everyone. Viewers see names and kinds only. |
 | **MIBs & vendors** | OID lookup, loaded MIBs, MIB import, vendor identification | Everyone |
 | **Settings & outputs** | NerdGram connections, HTTP feeds, NetBox, webhooks, the MCP server, and scan settings | Administrators |
+| **Cluster** | This NerdPoll's place among [distributed nodes](distributed.md) | Everyone |
 | **Users** | User accounts | Administrators |
 | **API tokens** | Tokens that let scripts call the API | Administrators |
 | **Audit log** | Who did what | Administrators |
+
+On a slave of a cluster the menu holds only **Cluster**, **Users**, **API tokens**, and **Audit log**.
 
 At the bottom are your name and role, which open [your profile](#your-profile), the appearance switch, and **Sign out**.
 
@@ -457,6 +461,10 @@ Choose **Save settings**. The settings take effect at once and are kept in the d
 
 **Crypto scans**: how hard a [crypto scan](crypto.md) may push, the same every time so the people who watch the network know what to expect: **New connections a second** (20), **Connections open at once** (16), **Connections to one address at once** (2), **Time to answer (ms)** (3000), and **Certificate expiry warning (days)** (30), when a certificate counts as expiring for findings and the overview. **Save crypto limits** saves them. See [Limits and settings](crypto.md#limits-and-settings).
 
+## Cluster
+
+What this NerdPoll is among others: on its own, the master of a cluster, or a slave. An administrator makes this one the master, or joins it to a cluster with a token from the master. On the master, the page draws every node with its state, version, address, and last contact, warns about a clock that is off or a version that differs, and has **Add a node**, **Rename**, **Remove**, and **Edit**. On a slave it shows the connection to the master, and the menu holds only the pages a slave has. See [Distributed nodes](distributed.md).
+
 ## Users
 
 **Users** is for administrators: every account, its role, contact details, security state, and last sign-in.
@@ -540,6 +548,8 @@ A cell that starts with `=`, `+`, `-`, `@`, a tab, or a carriage return gets a l
 | MIBs: import and delete | Yes | No |
 | Add, change, or delete networks, credentials, devices | Yes | No |
 | Settings and outputs (NerdGram connections, HTTP feeds, NetBox, webhooks), users, API tokens, audit log | Yes | No |
+| The cluster: see its nodes | Yes | Yes |
+| The cluster: make one, join, add, rename, and remove nodes | Yes | No |
 | Own profile, password, and two-factor sign-in | Yes | Yes |
 
 The server enforces every rule in this table. The menu only hides what a role cannot use.

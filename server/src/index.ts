@@ -73,13 +73,15 @@ async function main(): Promise<void> {
   const stopPresence = startPresence(db);
   const ctx = createContext(config, db, box);
 
-  // Scans the last process left queued or running go on where they left off (#110).
-  const interrupted = ctx.discovery.resumeInterrupted();
+  // Scans the last process left queued or running go on where they left off (#110). A slave has none of its own (#162).
+  const interrupted = ctx.cluster.active ? ctx.discovery.resumeInterrupted() : 0;
   if (interrupted > 0) logger.info("Resuming scans left by the last shutdown", { count: interrupted });
-  const cryptoInterrupted = ctx.cryptoScans.resumeInterrupted();
+  const cryptoInterrupted = ctx.cluster.active ? ctx.cryptoScans.resumeInterrupted() : 0;
   if (cryptoInterrupted > 0) logger.info("Resuming crypto scans left by the last shutdown", { count: cryptoInterrupted });
   await ctx.users.ensureBuiltinAdmin(config.dataDir, config.initialAdminPassword);
   await resetAdminIfRequested(ctx, process.env.NERDPOLL_RESET_ADMIN);
+
+  await ctx.cluster.start();
 
   const stopScheduler = config.scheduler ? startScheduler(ctx) : () => undefined;
   const app = createApp(ctx);
@@ -102,7 +104,7 @@ async function main(): Promise<void> {
     const force = setTimeout(() => process.exit(1), 15000);
     force.unref();
     server.close(() => {
-      void Promise.all([ctx.discovery.stop(), ctx.cryptoScans.stop()])
+      void Promise.all([ctx.cluster.stop(), ctx.discovery.stop(), ctx.cryptoScans.stop()])
         .catch(() => undefined)
         // A delivery under way finishes; the rest wait in the database for the next start.
         .then(async () => {

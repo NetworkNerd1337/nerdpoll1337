@@ -44,6 +44,9 @@ services:
       - ALL
     ports:
       - "127.0.0.1:8790:8790"
+      # The master of a cluster also needs its cluster port open to its slaves
+      # (see docs/distributed.md). Leave it closed otherwise.
+      # - "8791:8791"
     environment:
       NERDPOLL_DATA_DIR: /data
       NERDPOLL_INSTALL: docker
@@ -67,6 +70,10 @@ services:
       # Recovery only: a new value resets the built-in admin at the next start
       # (see docs/install.md). Each value works once. Leave it unset otherwise.
       NERDPOLL_RESET_ADMIN: ${NERDPOLL_RESET_ADMIN:-}
+      # Distributed nodes: this node's name, and a join token to become a slave
+      # at the first start (see docs/distributed.md).
+      NERDPOLL_NODE_NAME: ${NERDPOLL_NODE_NAME:-}
+      NERDPOLL_JOIN: ${NERDPOLL_JOIN:-}
     volumes:
       - nerdpoll-data:/data
 
