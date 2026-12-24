@@ -63,6 +63,16 @@ function read(file: string, box: SecretBox): NodeIdentity {
   return { ...rest, privateKeyPem: box.decrypt(key_enc, context(rest.nodeId)) };
 }
 
+/** What this installation is in a cluster, read without its key: for the commands. Null for a standalone one, or when node.json cannot be read. */
+export function nodeRole(dataDir: string): "master" | "standby" | "slave" | null {
+  try {
+    const { role, standby } = Identity.parse(JSON.parse(readFileSync(join(dataDir, NODE_FILE), "utf8")));
+    return role === "master" && standby ? "standby" : role;
+  } catch {
+    return null;
+  }
+}
+
 export function saveIdentity(dataDir: string, box: SecretBox, identity: NodeIdentity): void {
   write(join(dataDir, NODE_FILE), identity, box);
 }

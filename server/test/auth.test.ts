@@ -17,7 +17,7 @@ describe("sign-in", () => {
     test = await makeTestApp();
     const health = await request(test.app).get("/api/health");
     expect(health.status).toBe(200);
-    expect(health.body).toEqual({ ok: true, name: "NerdPoll1337", version: expect.any(String), install: "node" });
+    expect(health.body).toEqual({ ok: true, name: "NerdPoll1337", version: expect.any(String), install: "node", active: true });
     expect(health.headers["content-security-policy"]).toContain("script-src 'self'");
     expect(health.headers["x-content-type-options"]).toBe("nosniff");
     expect((await request(test.app).get("/api/devices")).status).toBe(401);

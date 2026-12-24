@@ -1509,4 +1509,12 @@ CREATE TABLE cluster_replica (
 );
 `,
   },
+  {
+    id: 48,
+    name: "Nodes that went offline",
+    sql: `
+-- Distributed nodes (#166). told_offline: the webhooks were told that this node is offline, so they are told when it is back.
+ALTER TABLE cluster_nodes ADD COLUMN told_offline INTEGER NOT NULL DEFAULT 0;
+`,
+  },
 ];

@@ -14,6 +14,7 @@ To monitor your network's devices themselves, Prometheus can also read the list 
 - [Check it by hand](#check-it-by-hand)
 - [Metrics](#metrics)
   - [Counters and restarts](#counters-and-restarts)
+  - [In a cluster](#in-a-cluster)
   - [Labels](#labels)
 - [Example alerts](#example-alerts)
 - [Security](#security)
@@ -116,6 +117,14 @@ A signed-in user can also open `/api/metrics` in the browser.
 | `nerdpoll_feed_last_delivery_timestamp_seconds` | gauge | `feed` | When the feed's last delivery that ended was delivered or gave up, in seconds since 1970. |
 | `nerdpoll_crypto_certificate_expiry_timestamp_seconds` | gauge | `network`, `endpoint`, `chain_position`, `fingerprint`, `subject` | When each certificate each endpoint sends expires, in seconds since 1970, from the last [crypto scan](crypto.md). `endpoint` is `address:port`, with `/udp` after it for DTLS (such as `192.0.2.254:4433/udp`); `chain_position` is `0` for the server's own certificate, `1` for its issuer, and so on; `fingerprint` is the SHA-256 fingerprint. See [Certificate expiry alerts](crypto.md#certificate-expiry-alerts-and-metrics). |
 | `nerdpoll_crypto_findings` | gauge | `network`, `severity` | [Crypto findings](crypto.md#findings-and-post-quantum-readiness) now, by `critical`, `high`, `medium`, or `low`: the same counts as the Findings tab. Every network of devices has all four. |
+| `nerdpoll_active` | gauge | | 1 on a NerdPoll that is in charge: one on its own, or the master of a [cluster](distributed.md). 0 on an HA master and on a slave. |
+| `nerdpoll_cluster_info` | gauge | `cluster`, `node`, `role` | Always 1, in a cluster only. This node's name and its role: `master`, `ha_master`, or `slave`. |
+| `nerdpoll_cluster_node_online` | gauge | `node`, `role` | On the master: 1 for each node that answers and runs the master's version, 0 for one that does not. |
+| `nerdpoll_cluster_node_reads` | gauge | `node` | On the master: the reads each node has under way. |
+| `nerdpoll_cluster_node_reads_total` | counter | `node` | On the master: the reads each node finished. Its rate shows how the work is shared. |
+| `nerdpoll_cluster_copy_in_step` | gauge | | On both masters, with an HA master: 1 if its copy is up to date, 0 if not. |
+| `nerdpoll_cluster_copy_behind_seconds` | gauge | | On both masters: how old the oldest change is that the copy does not have. Not there when it is not known. |
+| `nerdpoll_cluster_master_reachable` | gauge | | On an HA master and a slave: 1 if the master answers this node, 0 if not. |
 | `process_start_time_seconds` | gauge | | When NerdPoll started, in seconds since 1970. |
 | `process_resident_memory_bytes` | gauge | | Memory NerdPoll holds. |
 | `process_cpu_seconds_total` | counter | | CPU time NerdPoll has used. |
@@ -125,6 +134,15 @@ A signed-in user can also open `/api/metrics` in the browser.
 The counters (`_total` and the histogram) count from when NerdPoll started, so they go back to zero at a restart. Prometheus's `rate()` and `increase()` allow for that. `nerdpoll_cloud_scopes_unread` also starts empty at a restart and fills in as cloud scans run.
 
 The other gauges are read from the database at each scrape, so they hold across restarts: device counts, the last scan of each network, the last sync of each connection, and the last delivery of each feed.
+
+### In a cluster
+
+Scrape both masters of a [cluster](distributed.md), as two targets of the same job. The one that is lost cannot report itself, and after a takeover the numbers go on at the other.
+
+- The HA master holds a copy of the master's database, so both give the same devices, scans, and certificates. Take them from the one in charge: `nerdpoll_devices and on (instance) (nerdpoll_active == 1)`.
+- The counters count only what their own node did, so they start from zero on the new master.
+- The master's API tokens work on the HA master too: one token file serves both.
+- A slave has its own accounts and tokens, and holds no inventory. The master reports whether it is online, so there is no need to scrape it.
 
 ### Labels
 
@@ -178,6 +196,27 @@ groups:
         for: 1h
         annotations:
           summary: "{{ $value }} devices in {{ $labels.network }} do not answer."
+      # In a cluster. Without one, these never fire.
+      - alert: NerdPollNodeOffline
+        expr: nerdpoll_cluster_node_online == 0
+        for: 5m
+        annotations:
+          summary: "The node {{ $labels.node }} is offline, or runs another version than the master."
+      - alert: NerdPollNoStandby
+        expr: nerdpoll_cluster_copy_in_step == 0
+        for: 10m
+        annotations:
+          summary: "The HA master's copy is not up to date, so a takeover would lose data."
+      - alert: NerdPollMasterGone
+        expr: nerdpoll_cluster_master_reachable == 0
+        for: 2m
+        annotations:
+          summary: "{{ $labels.instance }} does not reach its master, and has not taken over."
+      - alert: NerdPollTwoMasters
+        expr: count by (job) (nerdpoll_active == 1) > 1
+        for: 2m
+        annotations:
+          summary: "More than one NerdPoll of {{ $labels.job }} is in charge. If they are one cluster, the network between them is split."
 ```
 
 Check it with:

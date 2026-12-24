@@ -54,7 +54,7 @@ test("M12 the Changes overlay marks what is new since a window, the address keep
   await expect(page.getByRole("group", { name: "Overlay" }).getByRole("button", { name: "None" })).toHaveAttribute("aria-pressed", "true");
   await expect(node(page, sw.id)).not.toHaveAttribute("data-overlay", /.+/);
 
-  await page.getByRole("group", { name: "Overlay" }).getByRole("button", { name: "Changes" }).click();
+  await page.getByRole("group", { name: "Overlay" }).getByRole("button", { name: "Changes", exact: true }).click();
   await expect(page).toHaveURL(/overlay=changes/);
   // The last scan of Changes found nothing new: chg-sw1 is faded, with no badge.
   await expect(node(page, sw.id)).toHaveAttribute("data-overlay", "unchanged");
@@ -79,7 +79,7 @@ test("M12 the Changes overlay marks what is new since a window, the address keep
 
   // A reload keeps the overlay and its window.
   await page.reload();
-  await expect(page.getByRole("group", { name: "Overlay" }).getByRole("button", { name: "Changes" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("group", { name: "Overlay" }).getByRole("button", { name: "Changes", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByLabel("Changes since", { exact: true })).toHaveValue("7d");
   await expect(node(page, sw.id)).toHaveAttribute("data-overlay", "new");
 

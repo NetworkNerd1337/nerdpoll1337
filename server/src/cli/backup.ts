@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { backup as sqliteBackup, DatabaseSync } from "node:sqlite";
+import { nodeRole } from "../cluster/identity.js";
 import { Database, LATEST_MIGRATION } from "../db/database.js";
 import { errorSummary } from "../http.js";
 import { countSecrets, describePlaces, keyMatches, unreadableSecrets } from "../security/keys.js";
@@ -288,11 +289,16 @@ export async function makeBackup(options: MakeBackupOptions): Promise<number> {
       const { lines, secrets } = checkFile(temp, key);
       place(temp, target, shown);
       temp = undefined;
-      live
-        .prepare("INSERT INTO audit_log (at, user_id, username, action, target, detail, ip) VALUES (?, NULL, '', 'backup.create', ?, ?, '')")
-        .run(new Date().toISOString(), basename(target), `${plural(secrets, "stored secret")}; checked with the current key`);
+      // The HA master's audit log is a copy of the master's (#165): an entry made here would be lost.
+      const copied = nodeRole(dataDir) === "standby";
+      if (!copied) {
+        live
+          .prepare("INSERT INTO audit_log (at, user_id, username, action, target, detail, ip) VALUES (?, NULL, '', 'backup.create', ?, ?, '')")
+          .run(new Date().toISOString(), basename(target), `${plural(secrets, "stored secret")}; checked with the current key`);
+      }
       say(`Wrote ${shown}, and checked it:`);
       for (const line of lines) say(line);
+      if (copied) say("This node is the HA master of a cluster, so the backup is of its copy of the master's database. The audit log, which is the master's, does not name it.");
     } finally {
       live.close();
     }

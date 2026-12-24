@@ -1,8 +1,10 @@
 // The HA master (#165). These rows run NerdPolls of their own (ownServer.ts),
 // each a real process with its own data folder: a master, the HA master, and a
 // slave. The takeover waits its real 30 seconds.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { BrowserContext, Page } from "@playwright/test";
-import { answerYes, COMMUNITY, confirmDialog, expect, test } from "./lab.js";
+import { answerYes, COMMUNITY, confirmDialog, expect, NERDGRAM_URL, test } from "./lab.js";
 import type { Watch } from "./lab.js";
 import { OwnServer, ownApi } from "./ownServer.js";
 import { AGENT_PORT, CLUSTER_PORT, HA_CLUSTER_PORT, HA_PORT, NODE_PORT } from "./ports.js";
@@ -21,6 +23,14 @@ let two: Window;
 
 const tile = (page: Page, name: string) => page.locator(".cluster-node", { has: page.locator("strong", { hasText: new RegExp(`^${name}$`) }) });
 const ha = (page: Page) => page.locator("section", { has: page.locator("h2", { hasText: "High availability" }) });
+
+const HOOK_PATH = "/hook/ok/cluster-alerts";
+type Told = { event: string; text: string; subject?: string; before?: string; after?: string };
+/** What the lab's webhook endpoint was told, in order. */
+async function told(page: Page): Promise<Told[]> {
+  const items = (await (await page.request.get(`${NERDGRAM_URL}/hook/received`)).json()).items as { path: string; body: { events: Told[] } }[];
+  return items.filter((item) => item.path === HOOK_PATH).flatMap((item) => item.body.events);
+}
 
 test.beforeAll(async ({ playwright, browser }) => {
   await Promise.all([first.start(), second.start()]);
@@ -121,6 +131,28 @@ test("L15 Switch over makes the HA master the master, and the slave follows it",
   await two.page.goto("/cluster");
 });
 
+test("L18 a webhook is told when a node goes offline and when it is back; its events are ticked for a new endpoint", async () => {
+  await two.page.goto("/settings");
+  await two.page.locator("section", { has: two.page.locator("h2", { hasText: "Webhooks" }) }).getByRole("button", { name: "Add webhook" }).click();
+  const modal = two.page.locator(".modal");
+  for (const label of ["A node of the cluster goes offline", "A node of the cluster is back", "Another node becomes the master: a takeover or a switch"]) await expect(modal.getByLabel(label), label).toBeChecked();
+  await modal.getByLabel("Name", { exact: true }).fill("Cluster alerts");
+  await modal.getByLabel("Format").selectOption("json");
+  await modal.getByLabel("Endpoint address").fill(`${NERDGRAM_URL}${HOOK_PATH}`);
+  await modal.getByLabel("Allow plain HTTP for this endpoint").check();
+  await modal.getByRole("button", { name: "Save webhook" }).click();
+  await expect(modal).toHaveCount(0);
+  await slave!.stop();
+  await expect.poll(async () => (await told(two.page)).length, { timeout: 60_000 }).toBe(1);
+  await slave!.start();
+  await expect.poll(async () => (await told(two.page)).length, { timeout: 30_000 }).toBe(2);
+  expect(await told(two.page)).toEqual([
+    { event: "node.offline", text: "branch-poller (slave) is offline.", subject: "branch-poller", before: "online", after: "offline" },
+    { event: "node.back", text: "branch-poller (slave) is back.", subject: "branch-poller", before: "offline", after: "online" },
+  ]);
+  await two.page.goto("/cluster");
+});
+
 test("L16 when the master is gone the HA master takes over by itself, and the old master comes back as the HA master", async () => {
   await expect(tile(one.page, "branch-poller")).toContainText("Online", { timeout: 20_000 });
   // Nobody looks at poller2 while it is gone: its page would log every call that is refused.
@@ -133,6 +165,41 @@ test("L16 when the master is gone the HA master takes over by itself, and the ol
   await second.start();
   await expect(tile(one.page, "poller2")).toContainText("Online", { timeout: 20_000 });
   await expect(ha(one.page)).toContainText("In step", { timeout: 20_000 });
+  await two.page.goto("/cluster");
+  await expect(two.page.getByRole("heading", { name: "poller2 is the HA master, behind poller1" })).toBeVisible();
+});
+
+test("L19 the takeover is told to the webhook, the health check for load balancers answers on the master in charge only, and a new key made on the master reaches the HA master", async () => {
+  // The endpoint is told a moment after the page shows it.
+  await expect.poll(async () => (await told(one.page)).length, { timeout: 15_000 }).toBe(4);
+  expect((await told(one.page)).slice(2).map(({ event, text }) => ({ event, text }))).toEqual([
+    { event: "cluster.master_changed", text: expect.stringMatching(/^poller1 is the master now: poller2 was silent for \d+ seconds\.$/) },
+    { event: "node.back", text: "poller2 (HA master) is back." },
+  ]);
+  expect([(await one.page.request.get("/api/health/active")).status(), (await two.page.request.get("/api/health/active")).status()]).toEqual([200, 503]);
+  expect(await (await two.page.request.get("/api/metrics")).text()).toContain("nerdpoll_cluster_copy_in_step 1\n");
+
+  const copied = second.command(["backup"]);
+  expect(copied.code, copied.out).toBe(0);
+  expect(copied.out).toContain("This node is the HA master of a cluster, so the backup is of its copy of the master's database.");
+  const refused = second.command(["rotate-key"]);
+  expect(refused.code).toBe(1);
+  expect(refused.out).toContain("Run rotate-key on the master: this node takes the new key over by itself.");
+
+  const key = (of: OwnServer) => readFileSync(join(of.dataDir, "secret.key"), "utf8").trim();
+  const before = key(first);
+  expect(key(second)).toBe(before);
+  await one.page.goto("about:blank");
+  await first.stop();
+  const rotated = first.command(["rotate-key"]);
+  expect(rotated.code, rotated.out).toBe(0);
+  expect(rotated.out).toContain("This cluster has an HA master. It takes the new key over by itself once both run.");
+  await first.start();
+  expect(key(first)).not.toBe(before);
+  await expect.poll(() => key(second), { timeout: 30_000 }).toBe(key(first));
+  await one.page.goto("/cluster");
+  await expect(ha(one.page)).toContainText("In step", { timeout: 20_000 });
+  await expect(tile(one.page, "branch-poller")).toContainText("Online", { timeout: 20_000 });
   await two.page.goto("/cluster");
   await expect(two.page.getByRole("heading", { name: "poller2 is the HA master, behind poller1" })).toBeVisible();
 });

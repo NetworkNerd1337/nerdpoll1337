@@ -23,6 +23,12 @@ Run several NerdPolls as one: a master that holds the inventory, an HA master th
 - [What a slave can do](#what-a-slave-can-do)
 - [What the HA master can do](#what-the-ha-master-can-do)
 - [Rename, remove, and leave](#rename-remove-and-leave)
+- [Run a cluster](#run-a-cluster)
+  - [Hear about lost nodes](#hear-about-lost-nodes)
+  - [One address for both masters](#one-address-for-both-masters)
+  - [Backups](#backups)
+  - [Rotate the key](#rotate-the-key)
+  - [Upgrades](#upgrades)
 - [Restore a master from a backup](#restore-a-master-from-a-backup)
 - [How nodes trust each other](#how-nodes-trust-each-other)
 - [See also](#see-also)
@@ -104,6 +110,8 @@ docker run -d --name nerdpoll-slave --restart unless-stopped \
   ghcr.io/networknerd1337/nerdpoll1337:1.0.5
 ```
 
+With Compose, put `NERDPOLL_JOIN` and `NERDPOLL_NODE_NAME` in the `.env` next to `compose.yaml` and run `docker compose up -d`.
+
 It joins by itself at its first start; nobody has to sign in to it. If the master does not answer yet, it keeps trying. Once it has joined, `NERDPOLL_JOIN` is ignored, so the container can keep it. The volume holds the node's place in the cluster: without it, a new container must join again with a new token.
 
 ## Choose which nodes poll a network
@@ -138,7 +146,9 @@ The HA master keeps a copy of everything: networks, devices, credentials, users,
 
 What the node held before is kept in `before-joining.db` in its data folder (with `before-joining.key`, its old key, when it had its own).
 
-In Docker, the dialog gives a command that starts one and joins it. It publishes the cluster port and sets `NERDPOLL_CLUSTER_ADDRESS`, the address the others reach it by:
+With Compose, set `NERDPOLL_JOIN`, `NERDPOLL_NODE_NAME`, and `NERDPOLL_CLUSTER_ADDRESS` in the `.env` next to `compose.yaml`, publish `8791` as on [the master](#make-the-master), and run `docker compose up -d`.
+
+In Docker without Compose, the dialog gives a command that starts one and joins it. It publishes the cluster port and sets `NERDPOLL_CLUSTER_ADDRESS`, the address the others reach it by:
 
 ```bash
 docker run -d --name nerdpoll-ha --restart unless-stopped \
@@ -171,7 +181,7 @@ To decide yourself, turn off **Take over by itself** on the master's Cluster pag
 
 When the old master comes back, it finds that the other took over, becomes the HA master, and copies the new master's database. What it held is kept in `before-stepping-down.db` in its data folder. If it is gone for good, **Remove** it on the new master, and [add another HA master](#add-an-ha-master).
 
-People and programs that use the web interface or the API must go to the new master: its address is a different one. Point a DNS name or a reverse proxy at it if they should not have to know.
+People and programs that use the web interface or the API must go to the new master: its address is a different one. To give them one address for both, see [One address for both masters](#one-address-for-both-masters).
 
 ### Switch over for planned work
 
@@ -235,6 +245,63 @@ Sign in to it with your account on the master. Every page shows the copy, to loo
 - On the master, remove the other nodes first. **Leave the cluster** then ends it, and closes the cluster port. The master keeps all its data.
 - **Edit** changes the cluster's name and address. Connected slaves learn a new address by themselves, so keep the old one working until each has been online once.
 
+## Run a cluster
+
+### Hear about lost nodes
+
+- **[Webhooks](webhooks.md#events)** tell Slack, Teams, or your own system when a node goes offline, when it is back, and when another node becomes the master. A new endpoint has these events ticked; an endpoint from before them gets them when you tick them in **Edit**. The master sends them, so nobody sends anything between the loss of the master and the takeover. If **Take over by itself** is off, that lasts until an administrator takes over: watch both masters from outside as well.
+- **[Metrics](monitoring.md#in-a-cluster)** give Prometheus each node's state and reads, and how far the copy is behind. Scrape both masters.
+
+### One address for both masters
+
+After a takeover, the web interface and the API are at the new master's address. A reverse proxy or a load balancer in front of both can send everyone to the one in charge. `GET /api/health/active` answers `200` there and `503` everywhere else, with no sign-in.
+
+For example, HAProxy on a machine that reaches both, with a certificate for `nerdpoll.example.com`:
+
+```text
+frontend nerdpoll
+    mode http
+    bind :443 ssl crt /etc/haproxy/nerdpoll.pem
+    http-request set-header X-Forwarded-Proto https
+    http-request set-header X-Forwarded-For %[src]
+    default_backend masters
+
+backend masters
+    mode http
+    option httpchk GET /api/health/active
+    http-check expect status 200
+    default-server check inter 2s fall 2 rise 1
+    server poller1 192.0.2.10:8790
+    server poller2 198.51.100.10:8790
+```
+
+- The proxy must reach port `8790` of both, so each must listen on an address the proxy reaches (`HOST` for Node.js, the published port in Docker) and allow only the proxy to it. The path from the proxy to NerdPoll is plain HTTP: keep it on a network you control, or run a TLS proxy beside each node. Set `NERDPOLL_TRUST_PROXY=1` and `NERDPOLL_COOKIE_SECURE=true` on both. See [Remote access](configuration.md#remote-access).
+- Sessions are not copied. After a takeover or a switch, people sign in again. API tokens go on working.
+- To open the HA master itself, for example to take over by hand, use its own address.
+- This is for people and programs. Nodes find both masters by themselves: do not put the cluster port behind the proxy.
+
+### Backups
+
+[Back up](data-and-backups.md#back-up) the master, as you would one NerdPoll. The HA master is not a backup: what someone deletes by mistake is gone from the copy a second later. `backup` also works on the HA master, and says that it saved the copy; the audit log does not name that backup. After a takeover or a switch, the schedule that backs up must run on the new master, so set it up on both.
+
+A slave needs no backup. If its data is lost, **Remove** it on the master and join it again with a new token.
+
+### Rotate the key
+
+[`rotate-key`](data-and-backups.md#rotate-the-key) needs a stopped NerdPoll. In a cluster, run it on the master:
+
+1. With an HA master, turn off **Take over by itself**, so that it does not step in while the master is stopped.
+2. Stop the master, run `rotate-key`, and start it.
+3. The HA master takes the new key over by itself, over the encrypted connection. When **High availability** says **In step** again, turn **Take over by itself** on.
+
+With `NERDPOLL_SECRET_KEY`, NerdPoll cannot hand the key over. Stop both masters, run `rotate-key` on both with the same new key, put it in `NERDPOLL_SECRET_KEY` on both, and start the master first.
+
+A slave has a key of its own. Rotate it there, at any time.
+
+### Upgrades
+
+The HA master first, then the master, then the slaves. See [Upgrade a cluster](upgrading.md#upgrade-a-cluster).
+
 ## Restore a master from a backup
 
 A [backup](data-and-backups.md#back-up) of the master holds the cluster too. After you restore it, NerdPoll starts on its own, not as the master, so that two copies never both act as one. Open **Cluster**: it says which cluster the database holds. Choose **Make this the master** with the address the old one had, and the slaves come back by themselves.
@@ -255,5 +322,7 @@ With an HA master, the database and its key go to that one node, over the same c
 
 - [Install](install.md)
 - [Configuration](configuration.md)
+- [Monitoring](monitoring.md#in-a-cluster)
+- [Upgrading](upgrading.md#upgrade-a-cluster)
 - [Security](security.md)
 - [Troubleshooting](troubleshooting.md)

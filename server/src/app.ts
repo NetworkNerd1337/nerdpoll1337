@@ -89,7 +89,12 @@ export function createApp(ctx: AppContext): Express {
   api.use(slaveGuard(ctx));
 
   api.get("/health", (_req, res) => {
-    res.json({ ok: true, name: "NerdPoll1337", version: ctx.config.version, install: ctx.config.install });
+    res.json({ ok: true, name: "NerdPoll1337", version: ctx.config.version, install: ctx.config.install, active: ctx.cluster.active });
+  });
+  // For a load balancer in front of both masters (#166): only the one in charge answers 200.
+  api.get("/health/active", (_req, res) => {
+    const { active } = ctx.cluster;
+    res.status(active ? 200 : 503).json({ ok: active, active });
   });
 
   // Before /auth: single sign-on is for anyone, and never for an API token (#135).

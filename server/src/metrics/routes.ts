@@ -15,7 +15,7 @@ export function metricsRoutes(ctx: AppContext): Router {
       parseWith(z.object({}).strict(), req.query);
       res.setHeader("Content-Type", METRICS_CONTENT_TYPE);
       const expiringDays = ctx.settings.get().cryptoExpiryWarningDays;
-      res.send(ctx.metrics.render(ctx.db, ctx.config, { findings: (networkId) => cryptoFindings(ctx.db, ctx.crypto, { networkId }, { expiringDays }).counts }));
+      res.send(ctx.metrics.render(ctx.db, ctx.config, { findings: (networkId) => cryptoFindings(ctx.db, ctx.crypto, { networkId }, { expiringDays }).counts }, ctx.cluster.active, ctx.cluster.metrics()));
     }),
   );
 

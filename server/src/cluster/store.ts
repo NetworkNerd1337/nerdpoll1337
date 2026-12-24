@@ -32,6 +32,8 @@ export type NodeRow = {
   last_ip: string;
   last_seen_at: string | null;
   joined_at: string;
+  /** Whether the webhooks were told that it is offline (#166). */
+  told_offline: number;
 };
 
 export type JoinTokenRow = { id: string; role: NodeRole; created_by: string; created_at: string; expires_at: string };
@@ -152,6 +154,10 @@ export class ClusterStore {
 
   setAddress(id: string, address: string): void {
     this.db.run("UPDATE cluster_nodes SET address = ? WHERE id = ?", [address, id]);
+  }
+
+  setToldOffline(id: string, told: boolean): void {
+    this.db.run("UPDATE cluster_nodes SET told_offline = ? WHERE id = ?", [told ? 1 : 0, id]);
   }
 
   removeNode(id: string): void {
