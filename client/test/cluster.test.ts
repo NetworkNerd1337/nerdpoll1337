@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { copyText, cryptoFrom, dockerMaster, dockerSlave, jobsText, onlineText, pollersText, polls, removeQuestion, roleText, skewText, slaveHasPage, tokenIsForMaster } from "../src/lib/cluster";
+import { accountsText, contactText, copyText, cryptoFrom, dockerMaster, dockerSlave, haNote, jobsText, nowText, onlineText, pollersText, polls, removeQuestion, roleText, skewText, slaveHasPage, tokenIsForMaster } from "../src/lib/cluster";
 import type { ClusterNode } from "../src/lib/types";
 
 const node = (state: ClusterNode["state"]): ClusterNode => ({ id: state, name: state, role: "slave", self: false, active: false, misses: [], state, address: "", ip: "", version: "", lastSeenAt: null, joinedAt: "", clockSkewSeconds: null, jobs: 0, networks: [] });
@@ -29,6 +29,24 @@ describe("the Cluster page's words", () => {
   });
   it("says what a node is doing", () => {
     expect([0, 1, 1200].map(jobsText)).toEqual(["Idle", "1 read under way", "1,200 reads under way"]);
+  });
+  it("does not say what a node that is gone is doing, nor that an HA master of another version copies", () => {
+    const ha = { ...node("online"), role: "master" as const };
+    expect([node("online"), node("offline"), ha, { ...ha, state: "version" as const }, { ...ha, state: "offline" as const }, node("away")].map(nowText)).toEqual(["Idle", "—", "Copies the master", "Waits for the same version", "—", "Works for the other master"]);
+  });
+  it("is connecting until the first call is answered or fails", () => {
+    const master = { name: "poller1", address: "", reachable: false, lastContactAt: null, error: "", removed: false };
+    expect([master, { ...master, error: "no answer" }, { ...master, reachable: true }, { ...master, removed: true }].map((each) => contactText(each).label)).toEqual(["Connecting", "Not connected", "Connected", "Removed"]);
+  });
+  it("says what the HA master polls after a takeover, when no slave does", () => {
+    const first = { ...node("online"), role: "master" as const, active: true, networks: [{ id: 1, name: "HQ", only: true }, { id: 2, name: "East", only: false }] };
+    expect(haNote([first], "poller2")).toBe("After a takeover, poller2 polls HQ. If it cannot reach that network from where it is, let a slave that can reach it poll it.");
+    expect(haNote([{ ...first, networks: [] }], "poller2")).toBe("");
+  });
+  it("says whose accounts a node has", () => {
+    expect(["standalone", "master", undefined].map(accountsText)).toEqual(["", "", ""]);
+    expect(accountsText("slave")).toContain("accounts of its own");
+    expect(accountsText("standby")).toContain("your account on the master");
   });
   it("says which machines a crypto scan comes from", () => {
     expect(cryptoFrom([])).toBe("from this NerdPoll host, at a fixed rate");

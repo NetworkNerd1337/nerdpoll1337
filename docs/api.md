@@ -339,7 +339,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 
 | Method and path | Who | What it does |
 | --- | --- | --- |
-| `GET /api/health` | anyone | `{"ok":true,"name":"NerdPoll1337","version":...,"install":...,"active":...}`. `active` is `false` on the HA master and the slaves of a [cluster](distributed.md). |
+| `GET /api/health` | anyone | `{"ok":true,"name":"NerdPoll1337","version":...,"install":...,"active":...,"role":...}`. `role` is `standalone`, or in a [cluster](distributed.md) `master`, `standby` (the HA master), or `slave`. `active` is `false` on the HA master and the slaves of a cluster. |
 | `GET /api/health/active` | anyone | For a load balancer in front of both masters: `200` with `{"ok":true,"active":true}` on a NerdPoll that is in charge, `503` with `false` on an HA master and on a slave. |
 | `GET /api/about` | user | Version, git commit, and install type. |
 | `POST /api/mcp` | user | The [MCP server](integrations.md#ask-an-assistant-over-mcp): one JSON-RPC message (`initialize`, `ping`, `tools/list`, `tools/call`, or a notification) over Streamable HTTP. `403` while it is off. Its nine tools only read. |
@@ -497,7 +497,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `PUT /api/cluster/ha` | admin | On the master: `{autoTakeover}`, whether the HA master takes over by itself. |
 | `POST /api/cluster/switchover` | admin | On the master: hand the master role to the HA master, with every change. `409` when its copy is not in step. |
 | `POST /api/cluster/takeover` | admin | On the HA master: take the master's place. `409` while the master answers, and while there is no copy yet. |
-| `POST /api/cluster/tokens` | admin | Make a join token: `{code, role?}`, a current six-digit code from your authenticator app, and what the node becomes: `slave` (the default) or `master`, the HA master. `409` when there is one. Answers `201` with `{token, expiresAt}`; the token is in this answer only, works once, and expires after an hour. 5 code attempts a minute. |
+| `POST /api/cluster/tokens` | admin | Make a join token: `{code, role?, replaces?}`, a current six-digit code from your authenticator app, and what the node becomes: `slave` (the default) or `master`, the HA master. `409` when there is one. `replaces` is the id of a slave whose place the machine takes, with its name and networks: see [Replace a slave](distributed.md#replace-a-slave). Answers `201` with `{token, expiresAt}`; the token is in this answer only, works once, and expires after an hour. 5 code attempts a minute. |
 | `DELETE /api/cluster/tokens/:id` | admin | Withdraw a join token that was not used. |
 | `PATCH /api/cluster/nodes/:id` | admin | Rename a node: `{name, address?}`. `address` is for the HA master only: where the other nodes reach it. |
 | `DELETE /api/cluster/nodes/:id` | admin | Remove a node. It is shut out at once. |

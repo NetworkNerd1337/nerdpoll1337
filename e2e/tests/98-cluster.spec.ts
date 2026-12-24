@@ -6,7 +6,7 @@ import type { BrowserContext, Page } from "@playwright/test";
 import { answerYes, COMMUNITY, confirmDialog, expect, networkBody, test } from "./lab.js";
 import type { Watch } from "./lab.js";
 import { OwnServer, ownApi } from "./ownServer.js";
-import { AGENT_PORT, CLUSTER_PORT, NODE_PORT } from "./ports.js";
+import { AGENT_PORT, CLUSTER_PORT, HA_PORT, NODE_PORT } from "./ports.js";
 
 test.describe.configure({ mode: "serial" });
 test.setTimeout(150_000);
@@ -101,6 +101,12 @@ test("L3 Add a node asks for a two-factor code, shows the join token once with a
   token = await addNode();
   expect(token).toMatch(/^npj_[A-Za-z0-9_-]+$/);
   await expect(page.getByLabel("Docker command for a slave")).toContainText(`NERDPOLL_JOIN=${token}`);
+  // On a phone the whole token and the whole command show, with no line cut off.
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const box of [page.getByLabel("The new join token"), page.getByLabel("Docker command for a slave")]) {
+    expect(await box.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole("button", { name: "Done" }).click();
   const waiting = page.locator("section", { has: page.getByRole("heading", { name: "Join tokens not used yet" }) });
   await expect(waiting.locator("li")).toHaveCount(1);
@@ -137,6 +143,12 @@ test("L4 a second NerdPoll joins with the token: it becomes a slave with only it
   await onMaster.page.setViewportSize({ width: 390, height: 844 });
   expect(await onMaster.page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await onMaster.page.setViewportSize({ width: 1280, height: 800 });
+  // The bar on top keeps its height on a page shorter than the screen.
+  await page.goto("/tokens");
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect((await page.locator(".mobile-bar").boundingBox())!.height).toBeLessThan(90);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/cluster");
 });
 
 test("L5 a rename reaches the slave; a slave that stops shows Offline on the master, and Online when it is back", async () => {
@@ -185,6 +197,20 @@ test("L8 a network's form chooses the nodes that poll it; the slave reads the de
   await expect(tile("branch-poller")).toContainText("Idle");
   await expect(tile("poller1")).toContainText("No network");
   expect(onMaster.watched.problems).toEqual([]);
+});
+
+test("L20 a scan that finds nothing says that another node may reach the network", async () => {
+  const { page } = onMaster;
+  const call = ownApi(page.request, master.base);
+  const { items } = (await call("GET", "/networks")).body;
+  // Nothing answers SNMP at this address.
+  const made = await call("POST", "/networks", { ...networkBody(items[0]), name: "Far away", targets: "127.0.0.9", snmpPort: AGENT_PORT + 1000, pollNodes: ["master"] });
+  expect(made.status, JSON.stringify(made.body)).toBe(201);
+  await page.goto("/networks");
+  await page.locator("tbody tr", { hasText: "Far away" }).getByRole("button", { name: "Scan now" }).click();
+  await expect(page.locator("body")).toContainText("Nothing answered poller1. If branch-poller reaches these addresses, choose it under Polled by on the network's form.", { timeout: 30_000 });
+  expect((await call("DELETE", `/networks/${made.body.network.id}`)).status).toBeLessThan(300);
+  await page.goto("/cluster");
 });
 
 test("L9 a scan waits for its only node, and completes when it is back; Remove says which network nobody would poll", async () => {
@@ -238,6 +264,46 @@ test("L12 a crypto scan of a network comes from the slave that polls it", async 
   await expect(found).toContainText(`127.0.0.1:${CLUSTER_PORT}`, { timeout: 45_000 });
   await expect(found).toContainText("Read by branch-poller.");
   await page.goto("/cluster");
+});
+
+test("L21 Replace gives a slave's name and networks to another machine, and shuts the old one out", async ({ playwright, browser }) => {
+  const { page } = onMaster;
+  const replace = async (to: Page) => {
+    await tile("branch-poller").getByRole("button", { name: "Replace" }).click();
+    const dialog = page.locator(".modal");
+    await expect(dialog).toContainText("Another machine takes the place of branch-poller: it gets the same name and polls the same networks.");
+    await dialog.getByLabel("Code from your authenticator app").fill(await master.nextCode());
+    await dialog.getByRole("button", { name: "Make a join token" }).click();
+    const made = (await page.getByLabel("The new join token").innerText()).trim();
+    await page.getByRole("button", { name: "Done" }).click();
+    await expect(page.locator("section", { has: page.getByRole("heading", { name: "Join tokens not used yet" }) })).toContainText("To replace branch-poller, made by admin.");
+    await to.goto("/cluster");
+    const card = to.locator("section", { has: to.getByRole("heading", { name: "Join a cluster" }) });
+    await card.getByLabel("Join token").fill(made);
+    await card.getByLabel("This node's name").fill("new-hardware");
+    await card.getByRole("button", { name: "Join as a slave" }).click();
+    await expect(to.locator(".banner-ok")).toHaveText("Joined Example cluster as branch-poller.");
+  };
+  const fresh = new OwnServer(undefined, { port: HA_PORT });
+  try {
+    await fresh.start();
+    await fresh.firstRun(playwright);
+    const onFresh = await fresh.signIn(browser, await fresh.nextCode());
+    await replace(onFresh.page);
+    await expect(onSlave.page.locator(".banner-warn")).toContainText("The master removed this node from the cluster", { timeout: 30_000 });
+    await expect(page.getByText("2 of 2 nodes online")).toBeVisible();
+    await expect(tile("branch-poller")).toContainText("Branch");
+    // And back: the first machine takes the place again.
+    await onSlave.page.getByRole("button", { name: "Leave the cluster" }).click();
+    await answerYes(onSlave.page);
+    await expect(onSlave.page.getByRole("heading", { name: "This NerdPoll works on its own" })).toBeVisible();
+    await replace(onSlave.page);
+    await expect(onFresh.page.locator(".banner-warn")).toContainText("The master removed this node from the cluster", { timeout: 30_000 });
+    await expect(tile("branch-poller")).toContainText("Branch");
+    await onFresh.context.close();
+  } finally {
+    await fresh.remove();
+  }
 });
 
 test("L6 a slave says when the master does not answer; Remove shuts a node out, and Leave the cluster gives it back its own pages", async () => {

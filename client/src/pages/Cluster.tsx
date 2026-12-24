@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, Pager, useBusy, When } from "../components/ui";
 import { del, errorText, get, patch, post, put } from "../lib/api";
-import { NODE_STATE, copyText, dockerMaster, dockerSlave, jobsText, onlineText, removeQuestion, roleText, skewText, tokenIsForMaster } from "../lib/cluster";
+import { NODE_STATE, contactText, copyText, dockerMaster, dockerSlave, haNote, jobsText, nowText, onlineText, removeQuestion, roleText, skewText, tokenIsForMaster } from "../lib/cluster";
 import { usePaged } from "../lib/paging";
 import { useSession } from "../lib/session";
 import type { ClusterNode, ClusterStatus } from "../lib/types";
@@ -205,6 +205,12 @@ function JoinForm({ status, onDone, onStart }: { status: ClusterStatus; onDone: 
 
 // --- slave ----------------------------------------------------------------------
 
+/** How a slave or an HA master stands with its master. Before the first call is answered, it is only connecting. */
+function Contact({ master }: { master: NonNullable<ClusterStatus["master"]> }) {
+  const { label, pill } = contactText(master);
+  return <span className={`pill ${pill}`}>{label}</span>;
+}
+
 function Slave({ status, isAdmin, onDone, onFailed }: { status: ClusterStatus; isAdmin: boolean; onDone: Done; onFailed: (failure: unknown) => void }) {
   const master = status.master!;
   const leave = async () => {
@@ -240,13 +246,7 @@ function Slave({ status, isAdmin, onDone, onFailed }: { status: ClusterStatus; i
         <div>
           <dt>Connection to the master</dt>
           <dd>
-            {master.removed ? (
-              <span className="pill pill-bad">Removed</span>
-            ) : master.reachable ? (
-              <span className="pill pill-ok">Connected</span>
-            ) : (
-              <span className="pill pill-bad">Not connected</span>
-            )}
+            <Contact master={master} />
           </dd>
         </div>
         <div>
@@ -324,7 +324,7 @@ function Standby({ status, isAdmin, onDone, onFailed }: { status: ClusterStatus;
           <div>
             <dt>Connection to the master</dt>
             <dd>
-              <span className={`pill ${master.reachable ? "pill-ok" : "pill-bad"}`}>{master.removed ? "Removed" : master.reachable ? "Connected" : "Not connected"}</span>
+              <Contact master={master} />
             </dd>
           </div>
           <div>
@@ -410,18 +410,21 @@ function HaCard({ status, isAdmin, canAdd, onAdd, act }: { status: ClusterStatus
     );
   }
   const copy = copyText(ha);
+  const note = haNote(status.nodes, ha.standby);
   return (
     <section className="card" aria-labelledby="ha-title">
       <div className="card-head">
         <div>
           <h2 id="ha-title">High availability</h2>
           <p className="muted small cluster-sub">
-            {ha.standby} takes over when {name} is gone. {copy.detail}
+            {ha.problem ? "" : `${ha.standby} takes over when ${name} is gone. `}
+            {copy.detail}
           </p>
         </div>
         <span className={`pill ${copy.pill}`}>{copy.label}</span>
       </div>
       {ha.problem ? <Banner kind="warn">{ha.problem}</Banner> : null}
+      {note ? <p className="muted small cluster-ha-note">{note}</p> : null}
       <label className="check cluster-auto">
         <input
           type="checkbox"
@@ -481,6 +484,7 @@ function Tree({ nodes, tile, empty }: { nodes: ClusterNode[]; tile: (node: Clust
 function Master({ status, isAdmin, onDone, onFailed }: { status: ClusterStatus; isAdmin: boolean; onDone: Done; onFailed: (failure: unknown) => void }) {
   const { user } = useSession();
   const [adding, setAdding] = useState<"slave" | "master" | null>(null);
+  const [replacing, setReplacing] = useState<ClusterNode | null>(null);
   const [editing, setEditing] = useState(false);
   const [renaming, setRenaming] = useState<ClusterNode | null>(null);
   const listener = status.listener!;
@@ -501,6 +505,11 @@ function Master({ status, isAdmin, onDone, onFailed }: { status: ClusterStatus; 
             <button type="button" className="btn btn-small btn-ghost" onClick={() => setRenaming(node)} aria-label={`${node.role === "master" && !node.self ? "Edit" : "Rename"} ${node.name}`}>
               {node.role === "master" && !node.self ? "Edit" : "Rename"}
             </button>
+            {node.role === "slave" ? (
+              <button type="button" className="btn btn-small btn-ghost" onClick={() => setReplacing(node)} disabled={!user?.mfaEnabled} aria-label={`Replace ${node.name}`}>
+                Replace
+              </button>
+            ) : null}
             {node.self ? null : (
               <ConfirmButton
                 label="Remove"
@@ -553,7 +562,7 @@ function Master({ status, isAdmin, onDone, onFailed }: { status: ClusterStatus; 
             {status.joinTokens.map((token) => (
               <li key={token.id}>
                 <span>
-                  For {token.role === "master" ? "the HA master" : "one slave"}, made by {token.createdBy}. Expires <When at={token.expiresAt} />.
+                  {token.replaces ? `To replace ${token.replaces}` : token.role === "master" ? "For the HA master" : "For one slave"}, made by {token.createdBy}. Expires <When at={token.expiresAt} />.
                 </span>
                 <ConfirmButton
                   label="Withdraw"
@@ -587,6 +596,7 @@ function Master({ status, isAdmin, onDone, onFailed }: { status: ClusterStatus; 
         </section>
       ) : null}
       {adding ? <AddNodeDialog kind={adding} hasHa={status.ha !== null} port={status.defaults.port} version={status.nodes.find((node) => node.self)?.version ?? "latest"} onClose={() => setAdding(null)} /> : null}
+      {replacing ? <AddNodeDialog kind="slave" replaces={replacing} hasHa={false} port={status.defaults.port} version={status.nodes.find((node) => node.self)?.version ?? "latest"} onClose={() => setReplacing(null)} /> : null}
       {editing ? <EditDialog status={status} onClose={() => setEditing(false)} onDone={onDone} /> : null}
       {renaming ? <RenameDialog node={renaming} onClose={() => setRenaming(null)} onDone={onDone} /> : null}
     </>
@@ -644,11 +654,11 @@ function NodeTile({ node, actions }: { node: ClusterNode; actions: ReactNode }) 
         )}
         <div>
           <dt>Now</dt>
-          <dd>{node.role === "master" && !node.active ? "Copies the master" : jobsText(node.jobs)}</dd>
+          <dd>{nowText(node)}</dd>
         </div>
       </dl>
       {node.clockSkewSeconds !== null ? <p className="cluster-node-note">{skewText(node.clockSkewSeconds)}. Set the time on that machine, for example with NTP.</p> : null}
-      {node.state === "version" ? <p className="cluster-node-note">Run the same version on every node. This one gets no work until then.</p> : null}
+      {node.state === "version" ? <p className="cluster-node-note">Run the same version on every node. {node.role === "master" ? "This one copies nothing until then." : "This one gets no work until then."}</p> : null}
       {node.misses.length ? (
         <p className="cluster-node-note">It does not reach {node.misses.join(", ")}. It could not work for it after a takeover: open the cluster port between them.</p>
       ) : null}
@@ -678,10 +688,10 @@ function NodeGlyph({ role }: { role: "standalone" | "master" | "slave" }) {
 
 const KINDS = [
   { value: "slave", title: "A slave", detail: "It polls networks for the master. It connects to the master, so it needs no open port." },
-  { value: "master", title: "The HA master", detail: "It keeps a copy of everything the master holds, and takes over when the master is gone. The other nodes must reach it on its cluster port." },
+  { value: "master", title: "The HA master", detail: "It keeps a copy of everything the master holds, and takes over when the master is gone: it then polls the networks the master polls, from where it is. The other nodes must reach it on its cluster port." },
 ] as const;
 
-function AddNodeDialog({ kind: first, hasHa, port, version, onClose }: { kind: "slave" | "master"; hasHa: boolean; port: number; version: string; onClose: () => void }) {
+function AddNodeDialog({ kind: first, replaces, hasHa, port, version, onClose }: { kind: "slave" | "master"; replaces?: ClusterNode; hasHa: boolean; port: number; version: string; onClose: () => void }) {
   const [kind, setKind] = useState(first);
   const [address, setAddress] = useState("");
   const [code, setCode] = useState("");
@@ -692,7 +702,7 @@ function AddNodeDialog({ kind: first, hasHa, port, version, onClose }: { kind: "
   const save = submit(async () => {
     setError("");
     try {
-      setMade(await post<{ token: string; expiresAt: string }>("/cluster/tokens", { code, role: kind }));
+      setMade(await post<{ token: string; expiresAt: string }>("/cluster/tokens", { code, role: kind, ...(replaces ? { replaces: replaces.id } : {}) }));
     } catch (failure) {
       setError(errorText(failure));
       setCode("");
@@ -706,10 +716,11 @@ function AddNodeDialog({ kind: first, hasHa, port, version, onClose }: { kind: "
       setError("Copy did not work here. Select the text and copy it by hand.");
     }
   };
+  const title = replaces ? `Replace ${replaces.name}` : "Add a node";
   if (made) {
     const command = kind === "master" ? dockerMaster(made.token, version, address) : dockerSlave(made.token, version);
     return (
-      <Modal title={kind === "master" ? "Add the HA master" : "Add a node"} onClose={onClose} wide>
+      <Modal title={replaces ? title : kind === "master" ? "Add the HA master" : title} onClose={onClose} wide>
         <Banner kind="ok">The join token is ready. Copy it now: it is not shown again. It works once, for an hour.</Banner>
         <Banner>{error}</Banner>
         <code className="token-secret cluster-token" aria-label="The new join token">
@@ -720,6 +731,11 @@ function AddNodeDialog({ kind: first, hasHa, port, version, onClose }: { kind: "
             {copied === "token" ? "Copied" : "Copy the token"}
           </button>
         </div>
+        {replaces ? (
+          <p className="small muted">
+            The machine that joins with it becomes {replaces.name}, whatever name it gives itself. Until then, the old one goes on working; then it is shut out.
+          </p>
+        ) : null}
         <h3>On a NerdPoll that is already running</h3>
         <p className="small muted">
           Sign in to it, open <strong>Cluster</strong>, and paste the token under <strong>Join a cluster</strong>. It must run the same version as this one.
@@ -746,9 +762,15 @@ function AddNodeDialog({ kind: first, hasHa, port, version, onClose }: { kind: "
     );
   }
   return (
-    <Modal title="Add a node" onClose={onClose}>
+    <Modal title={title} onClose={onClose}>
       <Banner>{error}</Banner>
       <form onSubmit={save} className="stack">
+        {replaces ? (
+          <p className="cluster-fine">
+            Another machine takes the place of {replaces.name}: it gets the same name and polls the same networks. The old one is shut out the moment the new one joins. Its password
+            and users are the new machine&apos;s own.
+          </p>
+        ) : (
         <fieldset className="scope-choice">
           <legend>What it becomes</legend>
           {KINDS.map((option) => (
@@ -761,6 +783,7 @@ function AddNodeDialog({ kind: first, hasHa, port, version, onClose }: { kind: "
             </label>
           ))}
         </fieldset>
+        )}
         <p className="muted small cluster-fine">
           {kind === "master"
             ? "The join token lets one machine into the cluster. The HA master is given the whole database and the key to its credentials, so choose a machine you trust as much as this one."
@@ -813,7 +836,7 @@ function EditDialog({ status, onClose, onDone }: { status: ClusterStatus; onClos
         </Field>
         <Field
           label="Address for the other nodes"
-          hint="Slaves that are connected learn a new address by themselves. Keep the old one working until each has been online once; one that missed it must join again."
+          hint={`Slaves that are connected learn a new address by themselves. Keep the old one working until each has been online once; ${status.ha ? "one that missed it asks the HA master." : "one that missed it must join again."}`}
         >
           <input value={address} onChange={(event) => setAddress(event.target.value)} required maxLength={300} spellCheck={false} />
         </Field>

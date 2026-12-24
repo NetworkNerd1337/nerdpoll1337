@@ -22,6 +22,7 @@ Run several NerdPolls as one: a master that holds the inventory, an HA master th
 - [The Cluster page](#the-cluster-page)
 - [What a slave can do](#what-a-slave-can-do)
 - [What the HA master can do](#what-the-ha-master-can-do)
+- [Replace a slave](#replace-a-slave)
 - [Rename, remove, and leave](#rename-remove-and-leave)
 - [Run a cluster](#run-a-cluster)
   - [Hear about lost nodes](#hear-about-lost-nodes)
@@ -122,7 +123,7 @@ On the master, open **Networks** and **Edit** a network. Its form has a **Polled
 - Tick several, and they share the addresses. Each takes the next one as it finishes, so a faster node reads more. Each node reads up to **Hosts at once** addresses at a time: two nodes at 32 read 64.
 - Tick **Every node, and each one that joins later** for a large network that all of them reach. A new slave then helps with the next scan, or the one under way.
 
-A network that says nothing is polled by the master, as it was before there was a cluster.
+A network that says nothing is polled by the master, as it was before there was a cluster. When its scan finds nothing while other nodes are online, the scan log names them: one of those may be the node that reaches it.
 
 > Several nodes share a network only when each of them can reach all of it. An address NerdPoll does not know yet is tried from one node only, so a device that this node cannot reach is not found. Give each place that only one node reaches a network of its own.
 
@@ -181,6 +182,8 @@ To decide yourself, turn off **Take over by itself** on the master's Cluster pag
 
 When the old master comes back, it finds that the other took over, becomes the HA master, and copies the new master's database. What it held is kept in `before-stepping-down.db` in its data folder. If it is gone for good, **Remove** it on the new master, and [add another HA master](#add-an-ha-master).
 
+A network that the master polls is polled by the new master from then on, from where that one is. If it cannot reach those devices, its scans find them silent and mark them unreachable. **High availability** names the networks this concerns. For those, tick a slave at their site under **Polled by**, alone or beside the master.
+
 People and programs that use the web interface or the API must go to the new master: its address is a different one. To give them one address for both, see [One address for both masters](#one-address-for-both-masters).
 
 ### Switch over for planned work
@@ -190,6 +193,8 @@ Before you update or restart the master's machine, choose **Switch over** under 
 ### Two masters at once
 
 When the network splits, both masters can be running and not see each other. A slave that still reaches the master keeps the HA master from taking over. If the two do end up both in charge, for example after **Take over** while the old master was only cut off, the one that took over last wins as soon as they see each other: the other steps down, keeps what it held in `before-stepping-down.db`, and copies the winner. Slaves only ever work for the one that took over last. Changes made on the losing side in between are not merged.
+
+The losing side can learn from a slave that the other took over, before the two masters meet. It then shows the slave as **Other master**, gives it no work, and warns under **High availability** that changes made there are lost.
 
 A cluster of two masters and no slave has nobody to ask. When the line between them breaks for 30 seconds, both are in charge until it is back. Add a slave, best at a third place, or turn off **Take over by itself**.
 
@@ -214,8 +219,9 @@ On the master, the page draws the masters above the slaves. Each node shows its 
 | **Online** | The node answers. |
 | **Offline** | The master has not heard from it for 16 seconds, about three heartbeats. |
 | **Other version** | It answers, but runs another version than the master. |
+| **Other master** | It answers, but works for the other master, which took over while this one was cut off. See [Two masters at once](#two-masters-at-once). |
 
-A slave that does not reach the HA master says so on its tile: after a takeover it could not follow.
+A slave that does not reach the HA master, while the master does, says so on its tile: after a takeover it could not follow.
 
 On a slave, the page shows its master, whether it is connected, when it last had contact, how many reads it has under way, and, when it is not connected, why. A slave that loses its master keeps trying, and comes back by itself.
 
@@ -223,7 +229,7 @@ Every signed-in user can see the page. Only administrators can change anything o
 
 ## What a slave can do
 
-A slave's web interface has **Cluster**, **Users**, **API tokens**, **Audit log**, and your profile. These are the slave's own: signing in to a slave uses its own accounts, not the master's. Everything else is on the master. Through the [HTTP API](api.md), a slave refuses changes with `409` and the code `not_master`.
+A slave's web interface has **Cluster**, **Users**, **API tokens**, **Audit log**, and your profile. These are the slave's own: signing in to a slave uses its own accounts, not the master's, and its sign-in page says so. Everything else is on the master. Through the [HTTP API](api.md), a slave refuses changes with `409` and the code `not_master`.
 
 A slave does not start scheduled scans, sync to NerdGram or NetBox, or send webhooks and feeds.
 
@@ -236,6 +242,17 @@ Sign in to it with your account on the master. Every page shows the copy, to loo
 - It polls no network, so it is not offered under **Polled by**. "Every node" means the master and the slaves.
 - It starts no schedule and sends nothing to NerdGram, NetBox, webhooks, or feeds. Both would otherwise send twice.
 
+## Replace a slave
+
+When a slave's machine is lost, or gets new hardware, another machine can take its place. It gets the same name and polls the same networks, so there is no network to edit.
+
+1. On the master, open **Cluster** and choose **Replace** on the slave's tile. Enter a code from your authenticator app, and copy the join token.
+2. Join the new machine with it, as you would [add a slave](#add-a-slave). It must run the same version. The name you give it there does not count: it takes the old one's.
+
+The old machine goes on working until the new one joins. From then on the master refuses it, and its **Cluster** page says that it was removed: choose **Leave the cluster** there to use it for something else. The new machine starts with users and passwords of its own, as every new slave does.
+
+An HA master is not replaced this way: **Remove** the old one and [add another](#add-an-ha-master). It polls nothing, so there is nothing else to change.
+
 ## Rename, remove, and leave
 
 - **Rename** changes a node's name on every page. The slave learns it at its next heartbeat.
@@ -243,13 +260,13 @@ Sign in to it with your account on the master. Every page shows the copy, to loo
 - **Leave the cluster** on a slave tells the master and makes the node work on its own again.
 - **Leave the cluster** on the HA master does the same. It keeps its copy of the inventory, with every schedule and output turned off, so that nothing is scanned or sent twice. **Edit** on its tile, on the master, changes its name and address.
 - On the master, remove the other nodes first. **Leave the cluster** then ends it, and closes the cluster port. The master keeps all its data.
-- **Edit** changes the cluster's name and address. Connected slaves learn a new address by themselves, so keep the old one working until each has been online once.
+- **Edit** changes the cluster's name and address. Connected slaves learn a new address by themselves, so keep the old one working until each has been online once. With an HA master, a mistake here is easy to undo: correct the address, and the master tells the HA master, which tells the slaves that no longer find the master.
 
 ## Run a cluster
 
 ### Hear about lost nodes
 
-- **[Webhooks](webhooks.md#events)** tell Slack, Teams, or your own system when a node goes offline, when it is back, and when another node becomes the master. A new endpoint has these events ticked; an endpoint from before them gets them when you tick them in **Edit**. The master sends them, so nobody sends anything between the loss of the master and the takeover. If **Take over by itself** is off, that lasts until an administrator takes over: watch both masters from outside as well.
+- **[Webhooks](webhooks.md#events)** tell Slack, Teams, or your own system when a node goes offline, when it is back, and when another node becomes the master. A new endpoint has these events ticked; an endpoint from before them gets them when you tick them in **Edit**. The master sends them, so nobody sends anything between the loss of the master and the takeover. If **Take over by itself** is off, that lasts until an administrator takes over: watch both masters from outside as well. A master that was cut off from every other node sends what it could not send before as soon as its line is back, so a late `node.offline` for a node that is well can come from there.
 - **[Metrics](monitoring.md#in-a-cluster)** give Prometheus each node's state and reads, and how far the copy is behind. Scrape both masters.
 
 ### One address for both masters
@@ -270,12 +287,13 @@ backend masters
     mode http
     option httpchk GET /api/health/active
     http-check expect status 200
-    default-server check inter 2s fall 2 rise 1
+    default-server check inter 2s fall 2 rise 3
     server poller1 192.0.2.10:8790
     server poller2 198.51.100.10:8790
 ```
 
 - The proxy must reach port `8790` of both, so each must listen on an address the proxy reaches (`HOST` for Node.js, the published port in Docker) and allow only the proxy to it. The path from the proxy to NerdPoll is plain HTTP: keep it on a network you control, or run a TLS proxy beside each node. Set `NERDPOLL_TRUST_PROXY=1` and `NERDPOLL_COOKIE_SECURE=true` on both. See [Remote access](configuration.md#remote-access).
+- Keep `rise` at 3 or more. A master that comes back after it was replaced says for a moment that it is in charge, until it has asked the other one. Three good answers in a row, 2 seconds apart, is longer than that.
 - Sessions are not copied. After a takeover or a switch, people sign in again. API tokens go on working.
 - To open the HA master itself, for example to take over by hand, use its own address.
 - This is for people and programs. Nodes find both masters by themselves: do not put the cluster port behind the proxy.
@@ -284,7 +302,7 @@ backend masters
 
 [Back up](data-and-backups.md#back-up) the master, as you would one NerdPoll. The HA master is not a backup: what someone deletes by mistake is gone from the copy a second later. `backup` also works on the HA master, and says that it saved the copy; the audit log does not name that backup. After a takeover or a switch, the schedule that backs up must run on the new master, so set it up on both.
 
-A slave needs no backup. If its data is lost, **Remove** it on the master and join it again with a new token.
+A slave needs no backup. If its data is lost, [replace it](#replace-a-slave): the new one gets its name and its networks.
 
 ### Rotate the key
 
@@ -304,7 +322,7 @@ The HA master first, then the master, then the slaves. See [Upgrade a cluster](u
 
 ## Restore a master from a backup
 
-A [backup](data-and-backups.md#back-up) of the master holds the cluster too. After you restore it, NerdPoll starts on its own, not as the master, so that two copies never both act as one. Open **Cluster**: it says which cluster the database holds. Choose **Make this the master** with the address the old one had, and the slaves come back by themselves.
+A [backup](data-and-backups.md#back-up) of the master holds the cluster too. After you restore it, NerdPoll starts on its own, not as the master, so that two copies never both act as one. Open **Cluster**: it says which cluster the database holds. Choose **Make this the master** with the address the old one had, and the slaves come back by themselves, also when the backup is from before a takeover.
 
 Do this only when the old master is gone for good. With an HA master you do not need it: [that one takes over](#when-the-ha-master-takes-over).
 

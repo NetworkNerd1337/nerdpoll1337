@@ -84,6 +84,7 @@ test("L13 Add an HA master makes a token of its own; the node that joins with it
   await expect(tile(page, "poller2")).toContainText("Online");
   await expect(ha(page)).toContainText("In step");
   await expect(ha(page)).toContainText("poller2 takes over when poller1 is gone.");
+  await expect(ha(page)).toContainText("After a takeover, poller2 polls Branch.");
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -109,6 +110,19 @@ test("L14 the HA master shows the master's inventory and changes nothing", async
   await expect(page.locator(".cluster-facts")).toContainText("In step");
   await expect(page.getByRole("button", { name: "Take over" })).toBeDisabled();
   await expect(tile(page, "branch-poller")).toContainText("Online", { timeout: 20_000 });
+});
+
+test("L22 the sign-in page says whose accounts a slave and an HA master take", async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.goto(slave!.base);
+  await expect(page.locator(".login-card .banner-info")).toHaveText("This is a slave of a cluster. It has accounts of its own: the master's do not work here.");
+  await page.goto(second.base);
+  await expect(page.locator(".login-card .banner-info")).toHaveText("This is the HA master of a cluster. Sign in with your account on the master to look; changes are made there.");
+  await page.goto(first.base);
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(page.locator(".login-card .banner-info")).toHaveCount(0);
+  await context.close();
 });
 
 test("L15 Switch over makes the HA master the master, and the slave follows it", async () => {

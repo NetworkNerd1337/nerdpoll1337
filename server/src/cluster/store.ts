@@ -36,13 +36,21 @@ export type NodeRow = {
   told_offline: number;
 };
 
-export type JoinTokenRow = { id: string; role: NodeRole; created_by: string; created_at: string; expires_at: string };
+export type JoinTokenRow = {
+  id: string;
+  role: NodeRole;
+  created_by: string;
+  created_at: string;
+  expires_at: string;
+  /** The slave whose place the machine that joins takes (#173). Empty for a new node. */
+  replaces: string;
+};
 
 export const JOIN_TOKEN_MINUTES = 60;
 export const newNodeId = (): string => randomBytes(9).toString("hex");
 
 const CA_CONTEXT = "cluster:1:ca_key";
-const TOKEN_COLUMNS = "id, role, created_by, created_at, expires_at";
+const TOKEN_COLUMNS = "id, role, created_by, created_at, expires_at, replaces";
 
 export class ClusterStore {
   constructor(
@@ -160,7 +168,14 @@ export class ClusterStore {
     this.db.run("UPDATE cluster_nodes SET told_offline = ? WHERE id = ?", [told ? 1 : 0, id]);
   }
 
+  /** Another machine is this node from now on: the old one's key is good for nothing any more. */
+  replaceNode(id: string, publicKeyHash: string, version: string): void {
+    const now = nowIso();
+    this.db.run("UPDATE cluster_nodes SET public_key_sha256 = ?, version = ?, last_seen_at = ?, joined_at = ? WHERE id = ?", [publicKeyHash, version, now, now, id]);
+  }
+
   removeNode(id: string): void {
+    this.db.run("DELETE FROM cluster_join_tokens WHERE replaces = ?", [id]);
     this.db.run("DELETE FROM cluster_nodes WHERE id = ?", [id]);
   }
 
@@ -175,7 +190,7 @@ export class ClusterStore {
     return this.db.all<JoinTokenRow>(`SELECT ${TOKEN_COLUMNS} FROM cluster_join_tokens ORDER BY created_at DESC`);
   }
 
-  createJoinToken(role: NodeRole, createdBy: string): { row: JoinTokenRow; secret: string } {
+  createJoinToken(role: NodeRole, createdBy: string, replaces = ""): { row: JoinTokenRow; secret: string } {
     const { id, secret } = newJoinSecret();
     const row: JoinTokenRow = {
       id,
@@ -183,14 +198,16 @@ export class ClusterStore {
       created_by: createdBy,
       created_at: nowIso(),
       expires_at: new Date(Date.now() + JOIN_TOKEN_MINUTES * 60_000).toISOString(),
+      replaces,
     };
-    this.db.run("INSERT INTO cluster_join_tokens (id, secret_hash, role, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)", [
+    this.db.run("INSERT INTO cluster_join_tokens (id, secret_hash, role, created_by, created_at, expires_at, replaces) VALUES (?, ?, ?, ?, ?, ?, ?)", [
       id,
       hashToken(secret),
       role,
       row.created_by,
       row.created_at,
       row.expires_at,
+      row.replaces,
     ]);
     return { row, secret };
   }

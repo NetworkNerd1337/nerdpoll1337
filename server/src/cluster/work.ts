@@ -172,6 +172,8 @@ export class Worker {
   /** Answers not taken by the master yet, by job. */
   readonly #done = new Map<string, { id: string; answer?: unknown; error?: string }>();
   readonly #gone = new AbortController();
+  /** The calls under way now: again() gives them up. */
+  #calls = new AbortController();
   #sending = false;
 
   constructor(
@@ -193,6 +195,21 @@ export class Worker {
     this.#done.clear();
   }
 
+  /**
+   * The master answers again, or another one does. A call made before that may
+   * hang on a connection that is long dead, until its own time is up: ask and
+   * send again, now.
+   */
+  again(): void {
+    const old = this.#calls;
+    this.#calls = new AbortController();
+    old.abort();
+  }
+
+  #signal(): AbortSignal {
+    return AbortSignal.any([this.#gone.signal, this.#calls.signal]);
+  }
+
   async #pause(): Promise<void> {
     await new Promise<void>((done) => {
       const timer = setTimeout(done, this.retryMs);
@@ -204,7 +221,7 @@ export class Worker {
     while (!this.#gone.signal.aborted) {
       try {
         const have = [...this.#running.keys(), ...this.#done.keys()];
-        const answer = await this.call<WorkAnswer>("work", { have }, WORK_WAIT_MS + 10_000, this.#gone.signal);
+        const answer = await this.call<WorkAnswer>("work", { have }, WORK_WAIT_MS + 10_000, this.#signal());
         if (this.#gone.signal.aborted) return;
         for (const id of answer.drop ?? []) {
           const run = this.#running.get(id);
@@ -249,7 +266,7 @@ export class Worker {
           if (bytes > ANSWERS_BYTES) break;
         }
         try {
-          await this.call("answers", { answers }, 60_000, this.#gone.signal);
+          await this.call("answers", { answers }, 60_000, this.#signal());
           for (const { id } of answers) this.#done.delete(id);
         } catch (error) {
           if (this.#gone.signal.aborted) return;

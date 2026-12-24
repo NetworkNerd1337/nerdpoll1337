@@ -39,7 +39,7 @@ export type ClusterNode = {
   /** The masters it says it does not reach. */
   misses: string[];
   /** version: it answers, but runs another version, so it gets no work. */
-  state: "online" | "offline" | "version";
+  state: "online" | "offline" | "version" | "away";
   address: string;
   ip: string;
   version: string;
@@ -71,7 +71,7 @@ export type ClusterStatus = {
   /** On a slave: how many addresses it is reading for the master now (#163). */
   jobs: number;
   nodes: ClusterNode[];
-  joinTokens: { id: string; role: "master" | "slave"; createdBy: string; expiresAt: string }[];
+  joinTokens: { id: string; role: "master" | "slave"; createdBy: string; expiresAt: string; replaces: string }[];
   restored: { name: string; slaves: number } | null;
   defaults: { nodeName: string; port: number; address: string };
   /** What the administrator should still do, after leaving a master that did not answer. */
