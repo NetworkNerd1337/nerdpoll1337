@@ -35,6 +35,9 @@ export function startDueCryptoScans(ctx: AppContext, now = new Date()): number {
 export function startScheduler(ctx: AppContext): () => void {
   const tick = () => {
     try {
+      ctx.sessions.purgeExpired();
+      // A slave starts nothing on its own and sends nothing out: the master does (#162).
+      if (!ctx.cluster.active) return;
       for (const network of ctx.networks.due()) {
         // A discovery scan never runs together with a crypto scan of the same network: it waits for the next tick.
         if (ctx.crypto.activeScan(network.id)) continue;
@@ -43,7 +46,6 @@ export function startScheduler(ctx: AppContext): () => void {
         else logger.info("Started a scheduled scan", { network: network.name, runId: run.id });
       }
       startDueCryptoScans(ctx);
-      ctx.sessions.purgeExpired();
       ctx.certificateExpiry.check();
       ctx.webhooks.kick();
       ctx.feeds.kick();

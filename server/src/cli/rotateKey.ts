@@ -15,6 +15,7 @@
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { rotateIdentity } from "../cluster/identity.js";
 import { Database } from "../db/database.js";
 import { errorSummary } from "../http.js";
 import { keyMatches, prepareKeys, rotateSecrets, RotationError, serverSeenSeconds } from "../security/keys.js";
@@ -48,6 +49,7 @@ export function rotateKey(options: RotateKeyOptions): number {
   let db: Database | undefined;
   let wroteNewKeyFile = false;
   let committed = false;
+  let node: ReturnType<typeof rotateIdentity> = null;
   try {
     if (!existsSync(dbFile)) throw new RotationError("There is no NerdPoll database in the data folder. Check NERDPOLL_DATA_DIR.");
     if (!envMode && !existsSync(keyFile)) {
@@ -100,8 +102,11 @@ export function rotateKey(options: RotateKeyOptions): number {
       writeFileSync(newKeyFile, `${newKey.toString("hex")}\n`, { mode: 0o600, flag: "wx" });
       wroteNewKeyFile = true;
     }
+    // A cluster node's private key is in node.json (#162), under the same key as the database.
+    node = rotateIdentity(dataDir, oldBox, newBox);
     const count = rotateSecrets(db, oldBox, newBox);
     committed = true;
+    node?.finish();
     db.close();
     db = undefined;
     if (!envMode) {
@@ -122,6 +127,7 @@ export function rotateKey(options: RotateKeyOptions): number {
       say(`The database is under the new key, but it could not be put in secret.key: ${errorSummary(error)}. Run rotate-key again to finish; NerdPoll does not start until then.`);
       return 1;
     }
+    node?.undo();
     // The database was not committed: a new key file would only confuse the next start.
     if (wroteNewKeyFile && existsSync(newKeyFile)) {
       try {

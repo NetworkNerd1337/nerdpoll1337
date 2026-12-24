@@ -26,7 +26,14 @@ export class OwnServer {
   mfaSecret = "";
   recoveryCodes: string[] = [];
 
-  constructor(dataDir?: string) {
+  /** Where this one answers: OWN_BASE, unless it runs beside another (98-cluster). */
+  readonly base: string;
+
+  constructor(
+    dataDir?: string,
+    private readonly options: { port?: number; env?: NodeJS.ProcessEnv } = {},
+  ) {
+    this.base = `http://127.0.0.1:${options.port ?? OWN_PORT}`;
     if (!existsSync(SERVER)) throw new Error("Build the server first: npm run build --prefix server");
     this.dataDir = dataDir ?? mkdtempSync(join(tmpdir(), "nerdpoll-own-"));
   }
@@ -36,11 +43,12 @@ export class OwnServer {
     return {
       PATH: process.env.PATH,
       HOST: "127.0.0.1",
-      PORT: String(OWN_PORT),
+      PORT: String(this.options.port ?? OWN_PORT),
       NERDPOLL_DATA_DIR: this.dataDir,
       NERDPOLL_ADMIN_PASSWORD: ADMIN_FIRST_PASSWORD,
       NERDPOLL_SCHEDULER: "off",
       NERDPOLL_LOG_LEVEL: "warn",
+      ...this.options.env,
     };
   }
 
@@ -49,7 +57,7 @@ export class OwnServer {
     this.process = child;
     for (let tries = 0; tries < 100; tries++) {
       if (child.exitCode !== null) throw new Error(`NerdPoll exited with code ${child.exitCode}`);
-      const up = await fetch(`${OWN_BASE}/api/health`).then((answer) => answer.ok, () => false);
+      const up = await fetch(`${this.base}/api/health`).then((answer) => answer.ok, () => false);
       if (up) return;
       await new Promise((done) => setTimeout(done, 200));
     }
@@ -102,13 +110,13 @@ export class OwnServer {
 
   /**
    * First run through the API, as an administrator would do it in the browser:
-   * the admin's password and two-factor sign-in, a NerdGram connection to the
+   * the admin's password and two-factor sign-in, and, with a webhook given, a NerdGram connection to the
    * lab's fake NerdGram, and a webhook endpoint with a signing secret.
    */
-  async firstRun(playwright: PlaywrightWorkerArgs["playwright"], webhook: { name: string; path: string; secret: string }): Promise<void> {
+  async firstRun(playwright: PlaywrightWorkerArgs["playwright"], webhook?: { name: string; path: string; secret: string }): Promise<void> {
     const request = await playwright.request.newContext();
     try {
-      const call = ownApi(request);
+      const call = ownApi(request, this.base);
       expect((await call("POST", "/auth/login", { username: ADMIN, password: ADMIN_FIRST_PASSWORD })).status).toBe(200);
       expect((await call("POST", "/profile/password", { currentPassword: ADMIN_FIRST_PASSWORD, newPassword: ADMIN_PASSWORD })).status).toBe(200);
       const setup = await call("POST", "/profile/mfa/setup", { password: ADMIN_PASSWORD });
@@ -117,6 +125,7 @@ export class OwnServer {
       const enabled = await call("POST", "/profile/mfa/enable", { code: await this.nextCode() });
       expect(enabled.status, JSON.stringify(enabled.body)).toBe(200);
       this.recoveryCodes = enabled.body.recoveryCodes as string[];
+      if (!webhook) return;
       const nerdgram = await call("POST", "/nerdgram", { name: "Own NerdGram", baseUrl: NERDGRAM_URL, allowHttp: true, token: NERDGRAM_TOKEN, folder: "NerdPoll" });
       expect(nerdgram.status, JSON.stringify(nerdgram.body)).toBe(201);
       const hook = await call("POST", "/webhooks", { name: webhook.name, url: `${NERDGRAM_URL}${webhook.path}`, events: ["cloud.failing"], secret: webhook.secret, allowHttp: true });
@@ -127,8 +136,8 @@ export class OwnServer {
   }
 
   /** Sign in as the admin in a fresh browser context, with the code given for the second step. */
-  async signIn(browser: Browser, code: string): Promise<{ context: BrowserContext; page: Page; watched: Watch }> {
-    const context = await browser.newContext({ baseURL: OWN_BASE, viewport: { width: 1280, height: 800 }, storageState: { cookies: [], origins: [] } });
+  async signIn(browser: Browser, code: string, slave = false): Promise<{ context: BrowserContext; page: Page; watched: Watch }> {
+    const context = await browser.newContext({ baseURL: this.base, viewport: { width: 1280, height: 800 }, storageState: { cookies: [], origins: [] } });
     const page = await context.newPage();
     const watched = watch(page);
     await page.goto("/");
@@ -138,16 +147,17 @@ export class OwnServer {
     await expect(page.getByLabel("Authentication code")).toBeFocused();
     await page.getByLabel("Authentication code").fill(code);
     await page.getByRole("button", { name: "Verify" }).click();
-    await page.waitForURL("**/dashboard");
-    await expect(page.locator("h1")).toHaveText("Hello, admin");
+    // A slave has no dashboard: it opens on its Cluster page.
+    await page.waitForURL(slave ? "**/cluster" : "**/dashboard");
+    await expect(page.locator("h1")).toHaveText(slave ? "Cluster" : "Hello, admin");
     return { context, page, watched };
   }
 }
 
 /** JSON calls to the own NerdPoll, as the web app makes them. */
-export function ownApi(request: APIRequestContext) {
+export function ownApi(request: APIRequestContext, base = OWN_BASE) {
   return async (method: string, path: string, data?: unknown): Promise<Answer> => {
-    const answer = await request.fetch(`${OWN_BASE}/api${path}`, { method, headers: { Origin: OWN_BASE, "Content-Type": "application/json" }, ...(data === undefined ? {} : { data }) });
+    const answer = await request.fetch(`${base}/api${path}`, { method, headers: { Origin: base, "Content-Type": "application/json" }, ...(data === undefined ? {} : { data }) });
     return { status: answer.status(), body: (await answer.json().catch(() => ({}))) as Record<string, any> };
   };
 }

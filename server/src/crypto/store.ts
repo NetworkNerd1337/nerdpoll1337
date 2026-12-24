@@ -424,6 +424,11 @@ export class CryptoStore {
     return this.db.get<CryptoScanRow>("SELECT * FROM crypto_scans WHERE id = ?", [id]);
   }
 
+  /** Whether any crypto scan is queued or running. */
+  anyActive(): boolean {
+    return this.db.get("SELECT 1 FROM crypto_scans WHERE status IN ('queued', 'running') LIMIT 1") !== undefined;
+  }
+
   activeScan(networkId: number): CryptoScanRow | undefined {
     return this.db.get<CryptoScanRow>("SELECT * FROM crypto_scans WHERE network_id = ? AND status IN ('queued', 'running') ORDER BY id LIMIT 1", [
       networkId,

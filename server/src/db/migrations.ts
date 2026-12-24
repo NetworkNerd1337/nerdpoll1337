@@ -1447,4 +1447,41 @@ ALTER TABLE networks ADD COLUMN gnmi_port INTEGER NOT NULL DEFAULT 9339;
 ALTER TABLE networks ADD COLUMN gnmi_credential_ids TEXT NOT NULL DEFAULT '[]';
 `,
   },
+  {
+    id: 45,
+    name: "Cluster nodes",
+    sql: `
+-- Distributed nodes (#162). The cluster this database belongs to, at most one, with the authority that signs its
+-- nodes' certificates. Which node this installation is stands in node.json, not here: the masters share this data.
+CREATE TABLE cluster (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  cluster_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  ca_certificate TEXT NOT NULL,
+  ca_key_enc TEXT NOT NULL,
+  epoch INTEGER NOT NULL DEFAULT 1,
+  active_node_id TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE cluster_nodes (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+  role TEXT NOT NULL CHECK (role IN ('master', 'slave')),
+  address TEXT NOT NULL DEFAULT '',
+  public_key_sha256 TEXT NOT NULL UNIQUE,
+  version TEXT NOT NULL DEFAULT '',
+  last_ip TEXT NOT NULL DEFAULT '',
+  last_seen_at TEXT,
+  joined_at TEXT NOT NULL
+);
+CREATE TABLE cluster_join_tokens (
+  id TEXT PRIMARY KEY,
+  secret_hash TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('master', 'slave')),
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+`,
+  },
 ];

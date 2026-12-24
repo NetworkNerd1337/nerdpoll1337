@@ -8,6 +8,7 @@ import type { AzureApiFactory } from "./cloud/azure/api.js";
 import { azureSdkFactory } from "./cloud/azure/sdk.js";
 import type { GcpApiFactory } from "./cloud/gcp/api.js";
 import { gcpSdkFactory } from "./cloud/gcp/sdk.js";
+import { ClusterService, type ClusterTimings } from "./cluster/service.js";
 import type { AppConfig } from "./config.js";
 import { ApiTokenStore } from "./tokens/store.js";
 import { WebhookStore } from "./webhooks/store.js";
@@ -73,13 +74,15 @@ export type AppContext = {
   webhooks: WebhookStore;
   tokens: ApiTokenStore;
   metrics: Metrics;
+  /** What this installation is among distributed nodes (#162): standalone, the master, or a slave. */
+  cluster: ClusterService;
 };
 
 export function createContext(
   config: AppConfig,
   db: Database,
   box: SecretBox,
-  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; tcpProbe?: TcpProbe; gnmiFactory?: GnmiClientFactory; cryptoProbe?: CryptoProbe; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory; gcpApi?: GcpApiFactory } = {},
+  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; tcpProbe?: TcpProbe; gnmiFactory?: GnmiClientFactory; cryptoProbe?: CryptoProbe; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory; gcpApi?: GcpApiFactory; clusterTimings?: ClusterTimings } = {},
 ): AppContext {
   const users = new UserStore(db, box);
   const oidc = new OidcStore(db, box);
@@ -218,5 +221,13 @@ export function createContext(
       if (scan.status === "completed") certificateExpiry.check();
     },
   });
-  return { config, db, box, users, sessions, oidc, oidcService, audit, mcp, credentials, mibs, networks, scans, devices, changes, settings, consumers, feeds, netbox, configs, discovery, crypto, cryptoScans, certificateExpiry, webhooks, tokens, metrics };
+  const cluster = new ClusterService({
+    config,
+    db,
+    box,
+    audit,
+    busy: () => scans.anyActive() || crypto.anyActive(),
+    ...(seams.clusterTimings ? { timings: seams.clusterTimings } : {}),
+  });
+  return { config, db, box, users, sessions, oidc, oidcService, audit, mcp, credentials, mibs, networks, scans, devices, changes, settings, consumers, feeds, netbox, configs, discovery, crypto, cryptoScans, certificateExpiry, webhooks, tokens, metrics, cluster };
 }

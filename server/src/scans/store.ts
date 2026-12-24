@@ -75,6 +75,11 @@ export class ScanRunStore {
     return this.db.get<ScanRunRow>("SELECT * FROM scan_runs WHERE id = ?", [id]);
   }
 
+  /** Whether any network has a scan queued or running. */
+  anyActive(): boolean {
+    return this.db.get("SELECT 1 FROM scan_runs WHERE status IN ('queued', 'running') LIMIT 1") !== undefined;
+  }
+
   active(networkId: number): ScanRunRow | undefined {
     return this.db.get<ScanRunRow>("SELECT * FROM scan_runs WHERE network_id = ? AND status IN ('queued', 'running') ORDER BY id LIMIT 1", [
       networkId,

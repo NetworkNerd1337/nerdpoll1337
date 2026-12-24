@@ -24,7 +24,7 @@ let deviceId = 0;
 let scanId = 0;
 
 /** Every page of the app, with the ids of a device and a scan that exist. */
-const pages = () => ["/dashboard", "/devices", `/devices/${deviceId}`, "/map", "/crypto", "/networks", "/scans", `/scans/${scanId}`, "/changes", "/credentials", "/mibs", "/settings", "/users", "/tokens", "/audit", "/profile"];
+const pages = () => ["/dashboard", "/devices", `/devices/${deviceId}`, "/map", "/crypto", "/networks", "/scans", `/scans/${scanId}`, "/changes", "/cluster", "/credentials", "/mibs", "/settings", "/users", "/tokens", "/audit", "/profile"];
 
 test.beforeAll(async ({ browser }) => {
   const admin = await browser.newContext({ storageState: ".auth/admin.json" });

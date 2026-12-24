@@ -104,10 +104,11 @@ describe("route contract", () => {
 
 /**
  * Routes an API token can never reach, as docs/api.md says: sign-in and out,
- * the caller's profile, user administration, API tokens, and the single sign-on settings (#135); GET /api/auth/me excepted.
+ * the caller's profile, user administration, API tokens, the single sign-on settings (#135), and changes to the cluster (#162); GET /api/auth/me excepted.
  */
 const sessionOnly = (route: DocumentedRoute) =>
-  /^\/api\/(auth|profile|users|tokens|settings\/oidc)(\/|$)/.test(route.path) && !(route.method === "get" && route.path === "/api/auth/me");
+  (/^\/api\/(auth|profile|users|tokens|settings\/oidc)(\/|$)/.test(route.path) && !(route.method === "get" && route.path === "/api/auth/me")) ||
+  (/^\/api\/cluster(\/|$)/.test(route.path) && route.method !== "get");
 
 describe("route contract for API tokens", () => {
   it("documents the session-only routes in docs/api.md", () => {

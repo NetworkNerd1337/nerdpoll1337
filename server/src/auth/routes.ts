@@ -163,10 +163,10 @@ export function authRoutes(ctx: AppContext): Router {
       const apiToken = req.auth.apiToken;
       if (apiToken) {
         const creator = ctx.users.byId(apiToken.creatorId)!;
-        res.json({ user: toPublicUser(creator), token: { name: apiToken.name, prefix: apiToken.prefix, role: apiToken.role, expiresAt: apiToken.expiresAt } });
+        res.json({ user: toPublicUser(creator), node: { role: ctx.cluster.role }, token: { name: apiToken.name, prefix: apiToken.prefix, role: apiToken.role, expiresAt: apiToken.expiresAt } });
         return;
       }
-      res.json({ user: toPublicUser(req.auth.user) });
+      res.json({ user: toPublicUser(req.auth.user), node: { role: ctx.cluster.role } });
     }),
   );
 

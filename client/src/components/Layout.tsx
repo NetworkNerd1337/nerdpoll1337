@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { initials } from "../lib/format";
+import { slaveHasPage } from "../lib/cluster";
 import { useSession } from "../lib/session";
 import { takeSignInNotice } from "../lib/signIn";
 import { AppearanceToggle } from "./AppearanceToggle";
@@ -22,13 +23,14 @@ const CONFIG: Item[] = [
   { to: "/credentials", label: "Credentials", icon: "⚿" },
   { to: "/mibs", label: "MIBs & vendors", icon: "≣" },
   { to: "/settings", label: "Settings & outputs", icon: "⚙", admin: true },
+  { to: "/cluster", label: "Cluster", icon: "⬡" },
   { to: "/users", label: "Users", icon: "☺", admin: true },
   { to: "/tokens", label: "API tokens", icon: "⚷", admin: true },
   { to: "/audit", label: "Audit log", icon: "☰", admin: true },
 ];
 
 export function Layout() {
-  const { user, isAdmin, signOut } = useSession();
+  const { user, isAdmin, nodeRole, signOut } = useSession();
   const [open, setOpen] = useState(false);
   // A warning the sign-in page kept for the first page after it (few recovery codes left).
   const [notice, setNotice] = useState(() => takeSignInNotice());
@@ -46,7 +48,7 @@ export function Layout() {
 
   const links = (items: Item[]) =>
     items
-      .filter((item) => !item.admin || isAdmin)
+      .filter((item) => (!item.admin || isAdmin) && (nodeRole !== "slave" || slaveHasPage(item.to)))
       .map((item) => (
         <NavLink key={item.to} to={item.to}>
           <span className="nav-icon" aria-hidden="true">
@@ -69,7 +71,7 @@ export function Layout() {
         <Brand to="/dashboard" />
         <nav className="nav" aria-label="Main">
           {links(MAIN)}
-          <div className="nav-heading">Configuration</div>
+          <div className="nav-heading">{nodeRole === "slave" ? "This slave" : "Configuration"}</div>
           {links(CONFIG)}
         </nav>
         <div className="sidebar-foot">

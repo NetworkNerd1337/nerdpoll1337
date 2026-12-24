@@ -15,6 +15,7 @@ NerdPoll holds the keys to your network: SNMP communities, SNMPv3 passphrases, S
 - [Discovery](#discovery)
 - [Configuration backups](#configuration-backups)
 - [Cloud accounts](#cloud-accounts)
+- [Distributed nodes](#distributed-nodes)
 - [Running it safely](#running-it-safely)
 - [Post-quantum readiness](#post-quantum-readiness)
 - [Supply chain](#supply-chain)
@@ -116,6 +117,16 @@ A device's configuration holds its secrets: passwords and their hashes, SNMP com
 - A GCP credential is a service account's JSON key file. NerdPoll keeps its email, its project, and its private key (encrypted), and drops every other field, the file's `token_uri` among them. The key signs a token request sent only to `oauth2.googleapis.com`, for the read-only scope `compute.readonly`; reads go only to `compute.googleapis.com`, over HTTPS. The token is kept in memory for the scan and never stored. Give the service account the custom role in [Give NerdPoll a read-only service account](cloud.md#gcp-1-give-nerdpoll-a-read-only-service-account) and nothing more.
 - The Compute Engine API returns a VPN tunnel's shared secret (and its hash), a Partner Interconnect pairing key, and a Cloud Router's BGP MD5 keys. The GCP adapter removes them with the same rule as the Azure adapter, as each item arrives; a test checks that none is stored, returned, or logged.
 
+## Distributed nodes
+
+A [cluster](distributed.md) of several NerdPolls exists only when an administrator makes one. Until then no cluster port is open.
+
+- The master's cluster port (TCP 8791 by default) speaks TLS 1.3 only, and every call but the first join needs a certificate that the cluster's own authority signed, for a node that is in the master's list. A node removed on **Cluster** is refused at once: the list decides, not the certificate's expiry. The port serves nothing of the web interface.
+- A join token is a random 256-bit secret with the authority's SHA-256 fingerprint. It works for one node within an hour, only its hash is stored, and making one takes an administrator with two-factor sign-in and a current authenticator code, never an API token. The new node checks the fingerprint before it sends anything, so a machine in the middle learns nothing. Wrong tokens are rate limited by address and written to the audit log (`cluster.join_failed`).
+- Each node's private key is made on that node and never leaves it. It is stored in `node.json` (mode 0600), encrypted with the node's own encryption key; the authority's key is in the master's database, encrypted like every other secret.
+- A backup of a master holds the authority's key, encrypted. A restored copy does not act as a master until an administrator says so on **Cluster**.
+- What you do on **Cluster** is in the [audit log](users.md#audit-log), as `cluster.` entries.
+
 ## Running it safely
 
 - Keep NerdPoll on `127.0.0.1` (the default) and reach it through a TLS reverse proxy. See [Remote access](configuration.md#remote-access).
@@ -124,6 +135,7 @@ A device's configuration holds its secrets: passwords and their hashes, SNMP com
 - Give NerdPoll read-only device accounts: an SNMPv3 user with a read view, and an SSH account limited to read-only commands (a FortiOS read-only profile, a PAN-OS read-only administrator, a RouterOS `read` group user).
 - Prefer SNMPv3 authPriv with SHA256 or stronger and AES. SNMPv2c sends the community in clear text on the wire.
 - Give the NerdGram token only the read-write scope it needs, and revoke it in NerdGram if NerdPoll is retired.
+- Let only your NerdPoll nodes reach the cluster port, if you use one.
 - Review the audit log.
 - Back up the data folder, and keep the key apart from it. See [Data and backups](data-and-backups.md).
 

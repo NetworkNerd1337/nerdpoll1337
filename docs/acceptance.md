@@ -30,6 +30,7 @@ Every feature NerdPoll has today, how to check it in the web app, and which auto
 - [Webhooks](#webhooks)
 - [Users, audit log, and profile](#users-audit-log-and-profile)
 - [API tokens](#api-tokens)
+- [Cluster](#cluster)
 - [Metrics](#metrics)
 - [Topology export](#topology-export)
 - [HTTP feeds](#http-feeds)
@@ -434,6 +435,19 @@ Bearer tokens for scripts: see [API tokens](api.md#api-tokens). The rows sign in
 | K7 | A scan token starts a scan of `HQ devices` (`202`); the scan says `started by tara via token <prefix>`, and so does `scan.start` in the audit log. It cannot create a network. | `tokens.test.ts` a scan token starts and cancels scans but changes no configuration, and its writes are audited |
 | K8 | **Delete** asks `Delete the API token Inventory export? Scripts that use it stop working at once.` and says `Deleted Inventory export. It no longer works.`; the token then answers `401` with `The API token is not valid: it is unknown, expired, or was deleted.`, and the audit log has `token.delete`. | `tokens.test.ts` refuses an unknown, expired, or deleted token, even beside a good session; stops working when its creator is disabled, deleted, or no longer an administrator |
 
+## Cluster
+
+These rows run NerdPolls of their own beside the lab, each a real process with its own data folder: a master, and slaves that join it over TLS on loopback.
+
+| ID | Check | Server test |
+| --- | --- | --- |
+| L2 | A new NerdPoll's **Cluster** page says `This NerdPoll works on its own`. **Make this the master** suggests the node's name, refuses an address that is a URL, then opens the cluster port and shows the master's tile as **Online**, `No slave yet.`, and a warning when only this machine can reach the address. | cluster › becomes a master, then a slave joins with a token made in the web interface, and shows online |
+| L3 | **Add a node** asks for an authenticator code and refuses a wrong one. The join token shows once, with a Docker command that holds it; the page then lists it under **Join tokens not used yet**, without the token. | cluster › making a join token needs a current two-factor code |
+| L4 | On a second NerdPoll, **Join a cluster** refuses text that is not a token and takes the real one: it says which master it is a slave of and `Connected`. Its menu has only **Cluster**, **Users**, **API tokens**, and **Audit log**, `/networks` goes to **Cluster**, and a change through the API answers `409` `not_master`. The master shows it **Online**, and its token is gone from the list. At 390 px nothing is wider than the screen. | cluster › a slave refuses changes and scans, and keeps its own sign-ins and accounts |
+| L5 | **Rename** on the master reaches the slave's page. A slave that stops shows **Offline** on the master, and **Online** again when it is back, with nobody doing anything. | cluster › a node that stops shows offline after three missed heartbeats, and online again when it is back |
+| L6 | With the master stopped, the slave says `Not connected` and why, and connects again when the master is back. **Remove** on the master shuts the node out, and the slave says it was removed. **Leave the cluster** gives the slave back its own menu. | cluster › a removed node is shut out at once, takes no more work, and can leave |
+| L7 | A NerdPoll started with `NERDPOLL_JOIN` joins with nobody signed in to it. **Leave the cluster** on the master is off while other nodes remain, then ends the cluster. The audit log has every step as `cluster.` entries. | cluster › NERDPOLL_JOIN joins at start, keeps trying while the master is down, and is not used twice |
+
 ## Metrics
 
 [Monitoring](monitoring.md). The rows read `/api/metrics` as Prometheus does, with only a viewer token named `Prometheus` that `tara` makes, and compare the numbers before and after a scan or a sync. They delete the token and the connection they add.
@@ -545,7 +559,7 @@ Bearer tokens for scripts: see [API tokens](api.md#api-tokens). The rows sign in
 
 | ID | Check | Server test |
 | --- | --- | --- |
-| K11 | `backup` beside the running server exits 0 with `Wrote backups/nerdpoll-<UTC time>.db in the data folder, and checked it:`, `Integrity check: ok.`, `Schema: migration 44, the current one.`, and `Secrets: 4 stored secrets decrypt with the current key.`; the file is mode 600 and the output never shows the key. `verify-backup` of it says `The backup is good.`, and says the same when the backup comes on standard input (`verify-backup -`). A copy with its pages overwritten fails with `It is damaged; use another backup.` The audit log has `backup.create` with no user, the file name, and `4 stored secrets; checked with the current key`. | `backup.test.ts` copies a running NerdPoll into a standalone 0600 file in backups/, checks it, and records it; passes a good backup, read from a file or from input, and never changes it; fails a damaged file, a file that is not a NerdPoll backup, and one from a newer NerdPoll |
+| K11 | `backup` beside the running server exits 0 with `Wrote backups/nerdpoll-<UTC time>.db in the data folder, and checked it:`, `Integrity check: ok.`, `Schema: migration 45, the current one.`, and `Secrets: 4 stored secrets decrypt with the current key.`; the file is mode 600 and the output never shows the key. `verify-backup` of it says `The backup is good.`, and says the same when the backup comes on standard input (`verify-backup -`). A copy with its pages overwritten fails with `It is damaged; use another backup.` The audit log has `backup.create` with no user, the file name, and `4 stored secrets; checked with the current key`. | `backup.test.ts` copies a running NerdPoll into a standalone 0600 file in backups/, checks it, and records it; passes a good backup, read from a file or from input, and never changes it; fails a damaged file, a file that is not a NerdPoll backup, and one from a newer NerdPoll |
 | K12 | With NerdPoll stopped, an empty data folder gets the key; `verify-backup` of the backup passes there, and the backup becomes its `nerdpoll.db`. NerdPoll starts on it; the admin signs in with an authenticator code; NerdGram **Test** and **Send test** on `Backup alerts` work. A webhook endpoint added after the backup is not there, and neither is the backup's own `backup.create` entry. | `backup.test.ts` copies a running NerdPoll into a standalone 0600 file in backups/, checks it, and records it; fails under another key, says how to check a backup from before a rotation, and lists values it cannot read |
 
 ## Upgrades
@@ -554,7 +568,7 @@ Bearer tokens for scripts: see [API tokens](api.md#api-tokens). The rows sign in
 
 | ID | Check | Server test |
 | --- | --- | --- |
-| K15 | `verify-backup` of a copy of the old database says `Schema: migration 1, from an older NerdPoll. The 43 newer migrations NerdPoll applies when it starts on it apply cleanly.` and `Secrets: 3 stored secrets decrypt with the current key.` NerdPoll starts on it; the admin signs in with the old password and authenticator code. **Devices** lists the 2 devices of `Old HQ`; `old-core` shows its model, 2 interfaces with `192.0.2.1/24`, and a neighbor that links to `old-dist`. **Credentials** lists `Old community` as `SNMP v2c`; NerdGram **Test** on `Old NerdGram` says `Connected as token "lab" with read-write scope.`; the audit log has the old `network.create` entry. | `upgrade.test.ts` upgrades a first-build database to the current schema with every row, value, and secret, and the app works on it; leaves the database as it was before a migration that fails |
+| K15 | `verify-backup` of a copy of the old database says `Schema: migration 1, from an older NerdPoll. The 44 newer migrations NerdPoll applies when it starts on it apply cleanly.` and `Secrets: 3 stored secrets decrypt with the current key.` NerdPoll starts on it; the admin signs in with the old password and authenticator code. **Devices** lists the 2 devices of `Old HQ`; `old-core` shows its model, 2 interfaces with `192.0.2.1/24`, and a neighbor that links to `old-dist`. **Credentials** lists `Old community` as `SNMP v2c`; NerdGram **Test** on `Old NerdGram` says `Connected as token "lab" with read-write scope.`; the audit log has the old `network.create` entry. | `upgrade.test.ts` upgrades a first-build database to the current schema with every row, value, and secret, and the app works on it; leaves the database as it was before a migration that fails |
 | K16 | Once a newer NerdPoll has changed the database, NerdPoll exits 1 at start with `This database was changed by a newer NerdPoll (migration <n>; this version knows up to <n-1>), so this version does not start on it. Start the newer version, or restore the backup made before the upgrade.` The database is unchanged and holds no server presence. With the database as it was before, it starts and the admin signs in. | `upgrade.test.ts` refuses to start on a database a newer NerdPoll has changed, and changes nothing |
 
 ## Viewers

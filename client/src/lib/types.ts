@@ -26,6 +26,39 @@ export type User = {
   updatedAt: string;
 };
 
+/** What this installation is among distributed nodes (#162). */
+export type NodeRole = "standalone" | "master" | "slave";
+
+export type ClusterNode = {
+  id: string;
+  name: string;
+  role: "master" | "slave";
+  self: boolean;
+  /** version: it answers, but runs another version, so it gets no work. */
+  state: "online" | "offline" | "version";
+  address: string;
+  ip: string;
+  version: string;
+  lastSeenAt: string | null;
+  joinedAt: string;
+  clockSkewSeconds: number | null;
+};
+
+export type ClusterStatus = {
+  role: NodeRole;
+  cluster: { name: string } | null;
+  node: { id: string; name: string } | null;
+  listener: { address: string; port: number; open: boolean; error: string; localOnly: boolean } | null;
+  master: { name: string; address: string; reachable: boolean; lastContactAt: string | null; error: string; removed: boolean } | null;
+  joining: { addresses: string[]; error: string } | null;
+  nodes: ClusterNode[];
+  joinTokens: { id: string; role: "master" | "slave"; createdBy: string; expiresAt: string }[];
+  restored: { name: string; slaves: number } | null;
+  defaults: { nodeName: string; port: number };
+  /** What the administrator should still do, after leaving a master that did not answer. */
+  note?: string;
+};
+
 /** What the sign-in page learns about single sign-on (#135). */
 export type OidcPublic = { enabled: boolean; name: string; localSignIn: "everyone" | "builtin" };
 

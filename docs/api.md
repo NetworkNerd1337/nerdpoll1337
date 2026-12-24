@@ -72,7 +72,8 @@ An API token can never reach these routes. They answer `403` with `{"error":"An 
 - the single sign-on settings, `/api/settings/oidc`;
 - `/api/profile` and everything under it: a token cannot change a password or two-factor settings;
 - `/api/users` and everything under it: a token cannot create, change, or delete a user;
-- `/api/tokens` and everything under it: a token cannot list, make, or delete tokens.
+- `/api/tokens` and everything under it: a token cannot list, make, or delete tokens;
+- any change under `/api/cluster`: a token can read the cluster, but cannot make one, join one, or let a node in.
 
 ### When a token stops working
 
@@ -314,6 +315,7 @@ An error answers with a status code and a body like `{"error":"Network not found
 | `mfa_setup_required` | 403 | The built-in admin must set up two-factor sign-in first. |
 | `not_found` | 404 | No such item, or no such API route. |
 | `conflict` | 409 | The change clashes with the current state: a name already in use, the last administrator, a scan that is not running, or a stored secret that the current key cannot read. |
+| `not_master` | 409 | This NerdPoll is a slave of a [cluster](distributed.md): make the change on its master. |
 | `too_large` | 413 | The body is over 3 MB. |
 | `unsupported_media` | 415 | The body is not `application/json`. |
 | `rate_limited` | 429 | Too many attempts, or too many bad API tokens. Wait for `Retry-After` seconds. |
@@ -349,7 +351,7 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/auth/oidc` | anyone | Whether [single sign-on](users.md#single-sign-on) is on: `{enabled, name, localSignIn}`, where `localSignIn` is `everyone` or `builtin` (only the built-in admin may sign in with a password). The sign-in page reads it. |
 | `GET /api/auth/oidc/start` | anyone | Begins a single sign-on: a `302` to the identity provider, with the state, nonce, and PKCE challenge of this sign-in and a cookie that binds it to this browser. A `302` to `/?sso=off` when single sign-on is off. |
 | `GET /api/auth/oidc/callback` | anyone | Where the provider sends the browser back: checks the state and the ID token, signs the user in, and answers `302` to `/`. A refusal answers `302` to `/?sso=<reason>` (`off`, `expired`, `provider`, `unavailable`, `failed`, `no_access`, `disabled`, or `conflict`) and is in the audit log as `auth.oidc_failed`. |
-| `GET /api/auth/me` | user | The signed-in user. With an API token, the administrator who made it, and `token`: `{name, prefix, role, expiresAt}`. |
+| `GET /api/auth/me` | user | The signed-in user, and `node`: `{role}`, `standalone`, `master`, or `slave` (see [Distributed nodes](distributed.md)). With an API token, the administrator who made it, and `token`: `{name, prefix, role, expiresAt}`. |
 | `GET /api/profile` | user | Your profile: `{user, recoveryCodesLeft}`. |
 | `PUT /api/profile` | user | Change your name, user name, email, phone, or notes. |
 | `POST /api/profile/password` | user | `{currentPassword, newPassword}`. The new password must differ from the current one. Signs out your other sessions. |
@@ -486,6 +488,15 @@ No answer ever contains a stored secret. A credential set answers with `has`, su
 | `GET /api/settings` | user | Scan settings. |
 | `PUT /api/settings` | admin | Change scan settings: `allowUserScans`, `scanHistoryPerNetwork` (5–1000), `maxConcurrentScans` (1–8), `endpointsPerDevice` (100–50000), `endpointRetentionDays` (1–365), `changeRetentionDays` (1–3650), `webhookLogDays` (1–365), and the [crypto scan limits](crypto.md#limits-and-settings): `cryptoConnectionsPerSecond` (1–500), `cryptoMaxInFlight` (1–128), `cryptoPerHost` (1–8), `cryptoTimeoutMs` (500–15000), and `cryptoExpiryWarningDays` (1–365), and `configBackupsPerDevice` (1–1000, default 50): the [configuration backups](discovery.md#configuration-backups) each device keeps, and `mcpEnabled` (default `false`): whether the [MCP server](integrations.md#ask-an-assistant-over-mcp) answers; turning it off ends its open sessions. A field left out keeps its value. |
 | `GET /api/dashboard` | user | Counts, recent scans, and each output's last result for the dashboard: `consumers` (NerdGram connections) `feeds` (HTTP feeds: id, name, on or off, and the last delivery's time and status, never the address), and `netbox` (NetBox outputs: id, name, on or off, and the last sync's time and status, never the address or token). |
+| `GET /api/cluster` | user | What this NerdPoll is among [distributed nodes](distributed.md): `{role, cluster, node, listener, master, joining, nodes, joinTokens, restored, defaults}`. `role` is `standalone`, `master`, or `slave`. On a master, `listener` is its cluster port (`{address, port, open, error, localOnly}`), and `nodes` lists every node with its `state` (`online`, `offline`, or `version`), version, address, and last contact; on a slave, `master` is `{name, address, reachable, lastContactAt, error, removed}`. `joinTokens` (administrators only) lists the ones not used yet, never the token. |
+| `POST /api/cluster/master` | admin | Make this NerdPoll the master of a new cluster, or of the one a restored database holds: `{clusterName, nodeName, address}`. `address` is a name or IP address, with a port if it is not 8791. Opens the cluster port. Answers `201` with the cluster. |
+| `PUT /api/cluster` | admin | Change the master's cluster name and address: `{clusterName, address}`. |
+| `POST /api/cluster/join` | admin | Join a cluster as a slave: `{token, nodeName}`. |
+| `POST /api/cluster/leave` | admin | Leave the cluster. A master must be its last node. `note` says what is left to do, such as removing this node on a master that did not answer. |
+| `POST /api/cluster/tokens` | admin | Make a join token: `{code}`, a current six-digit code from your authenticator app. Answers `201` with `{token, expiresAt}`; the token is in this answer only, works once, and expires after an hour. 5 code attempts a minute. |
+| `DELETE /api/cluster/tokens/:id` | admin | Withdraw a join token that was not used. |
+| `PATCH /api/cluster/nodes/:id` | admin | Rename a node: `{name}`. |
+| `DELETE /api/cluster/nodes/:id` | admin | Remove a node. It is shut out at once. |
 | `GET /api/audit` | admin | The audit log, newest first. `?search=` filters. |
 | `GET /api/audit/export.csv` | admin | The audit log as a [CSV file](features.md#exports), newest first, at most 100,000 entries. `?search=` filters. |
 
