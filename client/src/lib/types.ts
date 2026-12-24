@@ -594,6 +594,8 @@ export type Settings = {
   cryptoTimeoutMs: number;
   cryptoExpiryWarningDays: number;
   configBackupsPerDevice: number;
+  /** The MCP server (#139): off until an administrator turns it on. */
+  mcpEnabled: boolean;
 };
 
 export type WebhookEventName =

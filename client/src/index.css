@@ -4694,3 +4694,93 @@ fieldset textarea {
 .delivery-links .open-nerdgram {
   white-space: normal;
 }
+
+/* The MCP server card (#139). */
+.mcp-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.75rem 1.25rem;
+  margin: 0 0 1rem;
+}
+
+.mcp-facts > div {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.mcp-facts dt {
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.mcp-facts dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.mcp-address {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.mcp-address code {
+  padding: 0.3rem 0.55rem;
+  background: var(--bg-muted);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.mcp-configs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.mcp-config {
+  display: grid;
+  gap: 0.5rem;
+  align-content: start;
+  min-width: 0;
+}
+
+.mcp-config-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.mcp-config-head h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.mcp-config pre {
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.mcp-config p {
+  margin: 0;
+}
+
+.mcp-tools summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0.25rem 0;
+}
+
+.mcp-tools ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.2rem;
+  display: grid;
+  gap: 0.3rem;
+}

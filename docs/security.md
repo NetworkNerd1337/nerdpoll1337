@@ -70,6 +70,7 @@ If the key is lost or replaced without `rotate-key`, NerdPoll still starts and e
 - Every request body is validated against a strict schema, and unknown fields are refused. Query parameters are validated too.
 - Errors shown to users or written to the log never include a secret, a stack trace, or a file path.
 - Every configuration change requires the administrator role on the server, not just in the UI.
+- The [MCP server](integrations.md#ask-an-assistant-over-mcp) is off until an administrator turns it on. It answers only at `/api/mcp`, behind the same sign-in, role check, and cross-site check as the rest of the API, so a web page cannot reach it through your browser. Every tool reads, never a secret or a stored configuration's text, and none starts a scan or reaches a device. A session is bound to the token or sign-in that opened it, ends after 30 minutes idle, and is recorded in the audit log. What an assistant reads goes to the assistant's model provider: give it a viewer token, and turn the server off if that is not allowed where you work.
 - A script that sends an API token in an `Authorization` header is not exposed to cross-site requests: a browser never adds that header by itself. NerdPoll reads only `Bearer np_…` as a token and ignores any other `Authorization` header, so a reverse proxy's own sign-in does not get in the way.
 
 ## Discovery

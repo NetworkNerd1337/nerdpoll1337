@@ -1,0 +1,363 @@
+import { isIP } from "node:net";
+import { z } from "zod";
+import type { AppContext } from "../context.js";
+import { buildTopology } from "../consumers/topology.js";
+import type { NerdgramLink } from "../consumers/store.js";
+import { cryptoFindings, FINDING_RULES, SEVERITIES } from "../crypto/findings.js";
+import { CHANGE_KINDS, type ChangeKind } from "../devices/changes.js";
+import { macSearch, type PublicDevice } from "../devices/store.js";
+import { HttpError } from "../http.js";
+import { deviceBody } from "../routes.js";
+
+/**
+ * The MCP server's tools (#139). Every one reads, through the same store calls
+ * the REST routes make, so a tool answers what the matching route answers, and
+ * no more: no credential, token, configuration text, or other secret is
+ * reachable. A NerdGram address is null for anyone but an administrator, as on
+ * the routes.
+ */
+
+/** The most characters one tool answer holds: about 50,000 tokens for an assistant. */
+export const MAX_ANSWER_CHARS = 200_000;
+/** The most items one list answers with, whatever limit asks. */
+export const MAX_ITEMS = 200;
+
+export type ToolCaller = { admin: boolean };
+
+type ToolDefinition<S extends z.ZodType> = {
+  name: string;
+  title: string;
+  description: string;
+  input: S;
+  run: (ctx: AppContext, args: z.output<S>, caller: ToolCaller) => Record<string, unknown>;
+};
+
+/** A tool's own failure, such as a device that does not exist: an answer with isError, not a protocol error. */
+export class ToolError extends Error {}
+
+const Limit = z.number().int().min(1).max(MAX_ITEMS).default(50).describe(`How many to answer with, at most ${MAX_ITEMS}. Default 50.`);
+const Id = z.number().int().positive();
+const Since = z
+  .string()
+  .trim()
+  .max(40)
+  .refine((value) => value === "24h" || value === "7d" || value === "30d" || (/^\d{4}-\d{2}-\d{2}/.test(value) && !Number.isNaN(Date.parse(value))), "Give since as 24h, 7d, 30d, or an ISO 8601 date or time.");
+
+function sinceIso(value: string, now = Date.now()): string {
+  const hours = { "24h": 24, "7d": 168, "30d": 720 }[value];
+  return new Date(hours ? now - hours * 3_600_000 : Date.parse(value)).toISOString();
+}
+
+/** What an assistant needs of a device in a list; get_device has the rest. */
+function deviceSummary(device: PublicDevice) {
+  return {
+    id: device.id,
+    name: device.name,
+    managementIp: device.managementIp,
+    networkId: device.networkId,
+    networkName: device.networkName,
+    status: device.status,
+    vendor: device.vendor,
+    platform: device.platform,
+    model: device.model,
+    osVersion: device.osVersion,
+    serial: device.serial,
+    role: device.role,
+    site: device.site,
+    polledVia: device.polledVia,
+    lastSeenAt: device.lastSeenAt,
+    staleSince: device.staleSince,
+  };
+}
+
+function linksFor(ctx: AppContext, caller: ToolCaller): (networkId: number) => NerdgramLink[] {
+  return (networkId) => ctx.consumers.diagramLinks(networkId).map((link) => (caller.admin ? link : { ...link, url: null }));
+}
+
+function networkOrFail(ctx: AppContext, id: number) {
+  const network = ctx.networks.byId(id);
+  if (!network) throw new ToolError(`There is no network ${id}. list_networks lists them.`);
+  return network;
+}
+
+/** The device a name or an address names: its name, host name, or management address, exactly, in any case. */
+function deviceIdByName(ctx: AppContext, name: string): number {
+  const rows = ctx.db.all<{ id: number }>(
+    "SELECT id FROM devices WHERE sys_name = ? COLLATE NOCASE OR hostname = ? COLLATE NOCASE OR management_ip = ? ORDER BY id LIMIT 2",
+    [name, name, name],
+  );
+  if (rows.length === 0) throw new ToolError(`No device is named ${JSON.stringify(name)}. search_devices finds one by part of its name.`);
+  if (rows.length > 1) throw new ToolError(`More than one device is named ${JSON.stringify(name)}. Give its id; search_devices lists them.`);
+  return rows[0]!.id;
+}
+
+function tool<S extends z.ZodType>(definition: ToolDefinition<S>): ToolDefinition<S> {
+  return definition;
+}
+
+export const TOOLS = [
+  tool({
+    name: "list_networks",
+    title: "List networks",
+    description: "Every network NerdPoll polls: terrestrial networks of devices and cloud accounts. Each with its id (for the other tools), kind, site, device count, and its last and next scan.",
+    input: z.object({}).strict(),
+    run(ctx) {
+      const items = ctx.networks.list().map((row) => {
+        const network = ctx.networks.toPublic(row);
+        return {
+          id: network.id,
+          name: network.name,
+          kind: network.kind,
+          site: network.site,
+          deviceCount: network.deviceCount,
+          lastRun: network.lastRun,
+          nextRunAt: network.nextRunAt,
+          cryptoScansAllowed: network.cryptoAllowed,
+          cryptoLastRunAt: network.cryptoLastRunAt,
+        };
+      });
+      return { items, total: items.length };
+    },
+  }),
+  tool({
+    name: "search_devices",
+    title: "Search devices",
+    description:
+      "Find devices in the inventory. query matches part of a name, management address, vendor, platform, model, serial number (of the device or of a hardware part), location, or site, and an endpoint's MAC or IP address on the device's access ports. Filters narrow by network, status, vendor, and staleness. Answers a summary of each; get_device has the rest.",
+    input: z
+      .object({
+        query: z.string().trim().max(200).optional().describe("Part of a name, address, serial number, and so on."),
+        networkId: Id.optional(),
+        status: z.enum(["up", "reachable", "unreachable"]).optional().describe("up: SNMP or SSH answered; reachable: only TCP answered; unreachable: nothing did."),
+        vendor: z.string().trim().max(100).optional().describe("The vendor, exactly, such as Cisco."),
+        stale: z.boolean().optional().describe("true: only devices gone quiet for their network's Stale after days; false: only the others."),
+        limit: Limit,
+      })
+      .strict(),
+    run(ctx, args) {
+      const page = ctx.devices.page({ search: args.query, networkId: args.networkId, status: args.status, vendor: args.vendor, stale: args.stale, page: 1, pageSize: args.limit });
+      return { items: page.items.map(deviceSummary), total: page.total, returned: page.items.length };
+    },
+  }),
+  tool({
+    name: "get_device",
+    title: "Get a device",
+    description:
+      "One device, everything NerdPoll knows: identity, status, its interfaces with addresses, VLANs, CDP and LLDP neighbors, routing peers, links as diagrams draw them, hardware components, and how many endpoints and configuration backups it has. Give its id, or its exact name or management address. Configuration text is never included.",
+    input: z
+      .object({
+        id: Id.optional().describe("The device's id, from search_devices or find_address."),
+        name: z.string().trim().min(1).max(200).optional().describe("The device's exact name, host name, or management address."),
+      })
+      .strict()
+      .refine((value) => (value.id === undefined) !== (value.name === undefined), "Give id or name, one of them."),
+    run(ctx, args) {
+      const id = args.id ?? deviceIdByName(ctx, args.name!);
+      if (!ctx.devices.byId(id)) throw new ToolError(`There is no device ${id}.`);
+      const body = deviceBody(ctx, id);
+      return { ...body, components: body.componentCount > 0 ? ctx.devices.components(id) : [] };
+    },
+  }),
+  tool({
+    name: "find_address",
+    title: "Find an address",
+    description:
+      "Which device, interface, or switch port holds an IP address or a MAC address: a device's management address, an address or MAC on one of its interfaces, or an endpoint (a host) learned on an access port, with its VLAN and when it was last seen.",
+    input: z.object({ address: z.string().trim().min(1).max(64).describe("An IPv4 or IPv6 address, or a MAC in any common form (aa:bb:cc:dd:ee:ff, aa-bb-..., aabb.ccdd.eeff).") }).strict(),
+    run(ctx, args) {
+      const ip = isIP(args.address) ? args.address.toLowerCase() : "";
+      const mac = ip ? "" : macSearch(args.address);
+      if (!ip && !mac) throw new ToolError(`${JSON.stringify(args.address)} is not an IP address or a MAC address.`);
+      const device = (id: number) => {
+        const row = ctx.db.get<{ id: number; sys_name: string; hostname: string; management_ip: string; network_id: number | null; network_name: string | null }>(
+          "SELECT d.id, d.sys_name, d.hostname, d.management_ip, d.network_id, n.name AS network_name FROM devices d LEFT JOIN networks n ON n.id = d.network_id WHERE d.id = ?",
+          [id],
+        );
+        return row ? { id: row.id, name: row.sys_name || row.hostname || row.management_ip, managementIp: row.management_ip, networkId: row.network_id, networkName: row.network_name ?? "" } : null;
+      };
+      const matches: Record<string, unknown>[] = [];
+      if (ip) {
+        for (const row of ctx.db.all<{ id: number }>("SELECT id FROM devices WHERE management_ip = ? COLLATE NOCASE ORDER BY id", [ip])) {
+          matches.push({ kind: "management", device: device(row.id) });
+        }
+        const needle = `"address":${JSON.stringify(ip)}`;
+        const interfaces = ctx.db.all<{ device_id: number; name: string; ipv4: string; ipv6: string }>(
+          "SELECT device_id, name, ipv4, ipv6 FROM interfaces WHERE instr(lower(ipv4), ?) > 0 OR instr(lower(ipv6), ?) > 0 ORDER BY device_id, if_index",
+          [needle, needle],
+        );
+        for (const row of interfaces) matches.push({ kind: "interface", device: device(row.device_id), interface: row.name });
+        const hosts = ctx.db.all<{ device_id: number; interface: string; vlan: number | null; mac: string; ips: string; last_seen_at: string }>(
+          "SELECT device_id, interface, vlan, mac, ips, last_seen_at FROM endpoints WHERE instr(',' || lower(ips) || ',', ?) > 0 ORDER BY last_seen_at DESC",
+          [`,${ip},`],
+        );
+        for (const row of hosts) matches.push({ kind: "endpoint", device: device(row.device_id), interface: row.interface, vlan: row.vlan, mac: row.mac, ips: row.ips ? row.ips.split(",") : [], lastSeenAt: row.last_seen_at });
+      } else {
+        const interfaces = ctx.db.all<{ device_id: number; name: string }>("SELECT device_id, name FROM interfaces WHERE lower(mac) = ? ORDER BY device_id, if_index", [mac]);
+        for (const row of interfaces) matches.push({ kind: "interface", device: device(row.device_id), interface: row.name, mac });
+        const hosts = ctx.db.all<{ device_id: number; interface: string; vlan: number | null; mac: string; ips: string; last_seen_at: string }>(
+          "SELECT device_id, interface, vlan, mac, ips, last_seen_at FROM endpoints WHERE lower(mac) = ? ORDER BY last_seen_at DESC",
+          [mac],
+        );
+        for (const row of hosts) matches.push({ kind: "endpoint", device: device(row.device_id), interface: row.interface, vlan: row.vlan, mac: row.mac, ips: row.ips ? row.ips.split(",") : [], lastSeenAt: row.last_seen_at });
+      }
+      return { address: ip || mac, matches: matches.slice(0, MAX_ITEMS), total: matches.length };
+    },
+  }),
+  tool({
+    name: "list_changes",
+    title: "List changes",
+    description:
+      "What scans found had changed, newest first: devices found, gone, unreachable, back, or stale; links gained and lost; interface, address, VLAN, version, and configuration changes. Narrow by time, network, device (also the device at a link's far end), and kind.",
+    input: z
+      .object({
+        since: Since.optional().describe("24h, 7d, 30d, or an ISO 8601 date or time. Default: everything kept."),
+        networkId: Id.optional(),
+        deviceId: Id.optional(),
+        kinds: z
+          .array(z.enum(CHANGE_KINDS as [ChangeKind, ...ChangeKind[]]))
+          .min(1)
+          .max(CHANGE_KINDS.length)
+          .optional()
+          .describe("Only these kinds."),
+        limit: Limit,
+      })
+      .strict(),
+    run(ctx, args) {
+      const result = ctx.changes.list({ networkId: args.networkId, deviceId: args.deviceId, kinds: args.kinds, since: args.since ? sinceIso(args.since) : undefined }, 0, args.limit);
+      return { items: result.items, total: result.total, returned: result.items.length, counts: result.counts, summary: result.summary };
+    },
+  }),
+  tool({
+    name: "get_topology",
+    title: "Get the topology",
+    description:
+      "The topology document of one network, or of several as one (with the hybrid links between cloud and polled devices): devices, interfaces, links, routing peers, VLANs, hardware, and the NerdGram diagrams that draw each network. Leave out the parts you do not need to keep the answer small.",
+    input: z
+      .object({
+        networkIds: z.array(Id).min(1).max(20).describe("One network's id, or several."),
+        omitStale: z.boolean().default(false).describe("Leave out stale devices."),
+        omit: z
+          .array(z.enum(["interfaces", "routingPeers", "vlans", "components"]))
+          .max(4)
+          .default([])
+          .describe("Parts of the document to leave out."),
+      })
+      .strict(),
+    run(ctx, args, caller) {
+      const networks = [...new Set(args.networkIds)].map((id) => networkOrFail(ctx, id));
+      const topology: Record<string, unknown> = { ...buildTopology(ctx.devices, networks, { omitStale: args.omitStale, nerdgram: linksFor(ctx, caller) }) };
+      for (const part of args.omit) delete topology[part];
+      return topology;
+    },
+  }),
+  tool({
+    name: "crypto_findings",
+    title: "Crypto findings",
+    description:
+      "What crypto scans found wrong, worst first: each rule an endpoint, certificate, SSH server, VPN gateway, or device breaks, such as an old TLS version, a weak cipher, an expiring certificate, or no post-quantum key exchange. Narrow by network, device, severity, rule, or text. Also answers the post-quantum readiness counts.",
+    input: z
+      .object({
+        networkId: Id.optional(),
+        deviceId: Id.optional(),
+        severity: z.enum(SEVERITIES as [string, ...string[]]).optional(),
+        rule: z
+          .enum(FINDING_RULES.map((rule) => rule.id) as [string, ...string[]])
+          .optional()
+          .describe("One rule's id, such as tls-old-version or no-pq-kex."),
+        q: z.string().trim().min(1).max(200).optional().describe("Text in the finding, its place, or its device."),
+        limit: Limit,
+      })
+      .strict(),
+    run(ctx, args) {
+      const { limit, ...filter } = args;
+      const expiringDays = ctx.settings.get().cryptoExpiryWarningDays;
+      const { items, counts, byRule } = cryptoFindings(ctx.db, ctx.crypto, filter as Parameters<typeof cryptoFindings>[2], { expiringDays });
+      const summary = ctx.crypto.summary(args.networkId, Date.now(), expiringDays);
+      return {
+        items: items.slice(0, limit),
+        total: items.length,
+        returned: Math.min(limit, items.length),
+        counts,
+        byRule,
+        postQuantum: { tls: summary.postQuantum, ssh: summary.sshPostQuantum, ike: summary.ikePostQuantum },
+        rules: FINDING_RULES.filter((rule) => byRule[rule.id]),
+      };
+    },
+  }),
+  tool({
+    name: "list_scans",
+    title: "List scans",
+    description: "Discovery and cloud scans, newest first: when each ran, who or what started it, its status, how many devices it found and how many were new, and what changed.",
+    input: z.object({ networkId: Id.optional(), limit: Limit }).strict(),
+    run(ctx, args) {
+      const { items, total } = ctx.scans.page({ networkId: args.networkId, offset: 0, limit: args.limit });
+      return { items: items.map((row) => ctx.scans.toPublic(row)), total, returned: items.length };
+    },
+  }),
+  tool({
+    name: "nerdgram_diagrams",
+    title: "NerdGram diagrams",
+    description:
+      "Where NerdGram draws each network: each diagram's connection, its path in NerdGram (for NerdGram's own tools), and, for an administrator's token, the address that opens it. A network's own diagram comes first, then each combined diagram it is in.",
+    input: z.object({ networkId: Id.optional() }).strict(),
+    run(ctx, args, caller) {
+      const networks = args.networkId ? [networkOrFail(ctx, args.networkId)] : ctx.networks.list();
+      const links = linksFor(ctx, caller);
+      const items = networks.map((network) => ({ networkId: network.id, networkName: network.name, diagrams: links(network.id) }));
+      return { items, total: items.length };
+    },
+  }),
+] as const;
+
+export type ToolName = (typeof TOOLS)[number]["name"];
+
+/** tools/list: each tool's name, title, description, JSON Schema for its arguments, and that it only reads. */
+export function toolList() {
+  return TOOLS.map((item) => {
+    const schema = z.toJSONSchema(item.input, { io: "input", unrepresentable: "any" }) as Record<string, unknown>;
+    delete schema.$schema;
+    return {
+      name: item.name,
+      title: item.title,
+      description: item.description,
+      inputSchema: { type: "object", ...schema },
+      annotations: { title: item.title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    };
+  });
+}
+
+export type ToolOutcome =
+  | { kind: "unknown" }
+  | { kind: "invalid"; issues: { path: string; message: string }[] }
+  | { kind: "result"; result: Record<string, unknown> };
+
+/** tools/call. An unknown tool and bad arguments are protocol errors; a tool's own failure is a result with isError. */
+export function callTool(ctx: AppContext, name: unknown, args: unknown, caller: ToolCaller): ToolOutcome {
+  const found = TOOLS.find((item) => item.name === name);
+  if (!found) return { kind: "unknown" };
+  const parsed = found.input.safeParse(args ?? {});
+  if (!parsed.success) {
+    return { kind: "invalid", issues: parsed.error.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })) };
+  }
+  let data: Record<string, unknown>;
+  try {
+    data = (found.run as (ctx: AppContext, args: unknown, caller: ToolCaller) => Record<string, unknown>)(ctx, parsed.data, caller);
+  } catch (error) {
+    if (error instanceof ToolError || error instanceof HttpError) return { kind: "result", result: failure(error.message) };
+    throw error;
+  }
+  const text = JSON.stringify(data);
+  if (text.length > MAX_ANSWER_CHARS) {
+    return {
+      kind: "result",
+      result: failure(
+        `The answer is ${Math.ceil(text.length / 1000)} KB, over the ${MAX_ANSWER_CHARS / 1000} KB a tool answers with. Ask for less: a smaller limit, one network, a filter, or, for get_topology, omit parts.`,
+      ),
+    };
+  }
+  return { kind: "result", result: { content: [{ type: "text", text }], structuredContent: data, isError: false } };
+}
+
+function failure(message: string): Record<string, unknown> {
+  return { content: [{ type: "text", text: message }], isError: true };
+}

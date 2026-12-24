@@ -35,6 +35,7 @@ import { ScanRunStore } from "./scans/store.js";
 import type { SecretBox } from "./security/secretBox.js";
 import { SessionStore } from "./security/sessions.js";
 import { SettingsStore } from "./settings/store.js";
+import { endedDetail, McpSessions } from "./mcp/sessions.js";
 import { UserStore } from "./users/store.js";
 
 /** Everything a route needs, built once at start. */
@@ -48,6 +49,8 @@ export type AppContext = {
   oidc: OidcStore;
   oidcService: OidcService;
   audit: AuditLog;
+  /** The MCP server's sessions (#139), in memory. */
+  mcp: McpSessions;
   credentials: CredentialStore;
   mibs: MibService;
   networks: NetworkStore;
@@ -82,6 +85,9 @@ export function createContext(
   const oidcService = new OidcService();
   const sessions = new SessionStore(db, config);
   const audit = new AuditLog(db);
+  const mcp = new McpSessions((session, why) => {
+    audit.record(null, "mcp.session", session.caller.label, endedDetail(session, why), { id: session.caller.userId, username: session.caller.username });
+  });
   const credentials = new CredentialStore(db, box);
   const mibs = new MibService(db);
   mibs.reload();
@@ -210,5 +216,5 @@ export function createContext(
       if (scan.status === "completed") certificateExpiry.check();
     },
   });
-  return { config, db, box, users, sessions, oidc, oidcService, audit, credentials, mibs, networks, scans, devices, changes, settings, consumers, feeds, netbox, configs, discovery, crypto, cryptoScans, certificateExpiry, webhooks, tokens, metrics };
+  return { config, db, box, users, sessions, oidc, oidcService, audit, mcp, credentials, mibs, networks, scans, devices, changes, settings, consumers, feeds, netbox, configs, discovery, crypto, cryptoScans, certificateExpiry, webhooks, tokens, metrics };
 }

@@ -67,7 +67,7 @@ The menu on the left has two groups.
 | **Changes** | What each scan found had changed | Everyone |
 | **Credentials** | SNMP and SSH credential sets | Everyone. Viewers see names and kinds only. |
 | **MIBs & vendors** | OID lookup, loaded MIBs, MIB import, vendor identification | Everyone |
-| **Settings & outputs** | NerdGram connections, HTTP feeds, NetBox, webhooks, and scan settings | Administrators |
+| **Settings & outputs** | NerdGram connections, HTTP feeds, NetBox, webhooks, the MCP server, and scan settings | Administrators |
 | **Users** | User accounts | Administrators |
 | **API tokens** | Tokens that let scripts call the API | Administrators |
 | **Audit log** | Who did what | Administrators |
@@ -384,7 +384,7 @@ See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-
 
 ## Settings and outputs
 
-**Settings & outputs** is for administrators. It lists where NerdPoll sends what it discovers, then who it tells about changes, then how scans and crypto scans behave, in six cards. The address stays `/settings`.
+**Settings & outputs** is for administrators. It lists where NerdPoll sends what it discovers, then who it tells about changes, then what an assistant may read over MCP, then how scans and crypto scans behave, in seven cards. The address stays `/settings`.
 
 ![The Settings page: a NerdGram connection with Test, Sync now, Edit, and Delete, then the HTTP feeds card with two signed feeds, one sent after each scan and one only with Send now.](images/settings.png)
 
@@ -433,6 +433,13 @@ See [NetBox](integrations.md#netbox) for the token, what NerdPoll writes and nev
 - Each row shows only the origin of the endpoint's address, its format (Slack, Microsoft Teams, or JSON), its events, and its last delivery. Pills show when it is **Off**, **Signed**, or uses **Plain HTTP**.
 - **Deliveries** lists the newest 50 deliveries, with status, attempts, and the answer or error.
 - See [Webhooks](webhooks.md) for the events, the formats, signatures, and retries.
+
+**MCP server**: lets an assistant such as Claude answer questions from the inventory, with nine tools that only read.
+
+- **Off** until you choose **Turn on**. **Turn off** asks first, and ends the sessions open now.
+- The card shows the address to connect to, with **Copy**, and a ready-made configuration for Claude Code and one for other clients, each with **Copy**. Both read the token from `NERDPOLL_TOKEN`, so no token is on the page or in a file you commit.
+- **The 9 tools** lists what an assistant can ask. Give it a viewer [API token](api.md#api-tokens).
+- See [Ask an assistant over MCP](integrations.md#ask-an-assistant-over-mcp).
 
 **Scanning**:
 

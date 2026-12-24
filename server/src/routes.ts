@@ -868,20 +868,7 @@ export function deviceRoutes(ctx: AppContext): Router {
   router.get(
     "/:id",
     route((req, res) => {
-      const id = parseWith(IdParam, req.params.id);
-      const detail = ctx.devices.detail(id);
-      res.json({
-        device: detail.device,
-        cloud: detail.cloud,
-        // How many NerdGram connections draw the device's network: the page offers to look it up in them (#131).
-        nerdgramConnections: ctx.consumers.drawing(detail.device.networkId).length,
-        // How many hardware components ENTITY-MIB listed (#132): the page has a Hardware card when any.
-        componentCount: ctx.devices.componentCount(id),
-        // Configuration backups (#134): the page has a Configuration card when the network backs them up or any are kept.
-        configCount: ctx.configs.count(id),
-        configBackups: detail.device.networkId !== null && ctx.networks.byId(detail.device.networkId)?.config_backups === 1,
-        ...deviceTables(ctx, id, detail),
-      });
+      res.json(deviceBody(ctx, parseWith(IdParam, req.params.id)));
     }),
   );
 
@@ -1045,6 +1032,23 @@ const TABLE_FILE: Record<(typeof DEVICE_TABLES)[number], string> = {
 };
 
 /** The tables of a device's page: interfaces, VLANs, neighbors, routing peers, and links. */
+/** GET /api/devices/:id's answer, which the MCP server's get_device (#139) gives too. */
+export function deviceBody(ctx: AppContext, id: number) {
+  const detail = ctx.devices.detail(id);
+  return {
+    device: detail.device,
+    cloud: detail.cloud,
+    // How many NerdGram connections draw the device's network: the page offers to look it up in them (#131).
+    nerdgramConnections: ctx.consumers.drawing(detail.device.networkId).length,
+    // How many hardware components ENTITY-MIB listed (#132): the page has a Hardware card when any.
+    componentCount: ctx.devices.componentCount(id),
+    // Configuration backups (#134): the page has a Configuration card when the network backs them up or any are kept.
+    configCount: ctx.configs.count(id),
+    configBackups: detail.device.networkId !== null && ctx.networks.byId(detail.device.networkId)?.config_backups === 1,
+    ...deviceTables(ctx, id, detail),
+  };
+}
+
 function deviceTables(ctx: AppContext, id: number, detail: ReturnType<AppContext["devices"]["detail"]>) {
   return {
     interfaces: detail.interfaces.map(publicInterface),
@@ -1358,6 +1362,8 @@ export function settingsRoutes(ctx: AppContext): Router {
       ctx.audit.record(req, "settings.update", "", `fields: ${Object.keys(patch).join(", ")}`);
       // A longer warning takes in certificates now, not at the next tick.
       if (patch.cryptoExpiryWarningDays !== undefined) ctx.certificateExpiry.check();
+      // Turning the MCP server off (#139) ends its open sessions at once.
+      if (patch.mcpEnabled === false) ctx.mcp.closeAll();
       res.json({ settings });
     }),
   );
