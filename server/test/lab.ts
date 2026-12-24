@@ -236,6 +236,30 @@ add("203.0.113.56", {
   ],
 });
 
+// Hardware inventory (#132): a switch whose ENTITY-MIB lists a line card in a slot, two power supplies, a fan tray, a
+// sensor (left out), and two optics. POST /lab/hardware {swapped: true} swaps the second optic and pulls power supply 2.
+const HARDWARE = "203.0.113.57";
+const hwSw = (swapped: boolean): FakeAgent =>
+  syntheticDevice({
+    sysName: "hw-sw1.example.com", sysObjectId: "1.3.6.1.4.1.9.1.2494", sysDescr: IOSXE("17.9.4a"), community: LAB_COMMUNITY, model: "C9500-24Y4C", serial: "LAB0000W001",
+    interfaces: [
+      { ifIndex: 1, name: "TenGigabitEthernet1/1/1" },
+      { ifIndex: 2, name: "TenGigabitEthernet1/1/2" },
+      { ifIndex: 100, name: "Vlan100", ip: HARDWARE, mask: "255.255.255.240" },
+    ],
+    components: [
+      { index: 1000, parent: 1, class: 5, name: "Slot 1", position: 1 },
+      { index: 1001, parent: 1000, class: 9, name: "Network Module 1", descr: "8-port 10G network module", model: "C9500-NM-8X", serial: "LAB0000W101", hardwareRev: "V02", manufacturer: "Cisco", fru: true },
+      { index: 2001, parent: 1, class: 6, name: "Power Supply 1", model: "C9K-PWR-650WAC-R", serial: "LAB0000W201", fru: true, position: 1 },
+      ...(swapped ? [] : [{ index: 2002, parent: 1, class: 6, name: "Power Supply 2", model: "C9K-PWR-650WAC-R", serial: "LAB0000W202", fru: true, position: 2 }]),
+      { index: 3001, parent: 1, class: 7, name: "Fan Tray 1", fru: true },
+      { index: 4001, parent: 1, class: 8, name: "Inlet Temp Sensor" },
+      { index: 10001, parent: 1001, class: 10, name: "TenGigabitEthernet1/1/1", model: "SFP-10G-LR", serial: "LAB0000W301", manufacturer: "Example Optics", firmwareRev: "1.2", fru: true },
+      { index: 10002, parent: 1001, class: 10, name: "TenGigabitEthernet1/1/2", model: "SFP-10G-SR", serial: swapped ? "LAB0000W309" : "LAB0000W302", fru: true },
+    ],
+  });
+agents[HARDWARE] = hwSw(false);
+
 // Branch: a router, a switch, and an access point that stops answering.
 add("198.51.100.1", {
   sysName: "br-rtr1.example.com", sysObjectId: "1.3.6.1.4.1.2636.1.1.1.2.135", sysDescr: "Juniper Networks, Inc. srx345 internet router, kernel JUNOS 22.4R2-S2", model: "SRX345", serial: "LAB0000E001",
@@ -550,7 +574,8 @@ const stopScheduler = startScheduler(ctx);
 // files, the paths it holds now; and renamed, each POST /api/v1/diagrams/rename it took (#118), which answers as NerdGram does:
 // 404 not_found for a path it does not hold, 409 collision for one it does; baselines, the names of each file's NerdGram baselines (#126);
 // and tags, each file's tags by ref, from its `%% nerdgram:tag` lines (#127). POST /lab/nerdgram/lint {path, diagnostics}, POST /lab/nerdgram/cablemap {path, cables, linkedFrom} (#129),
-// POST /lab/nerdgram/ipplan {path, plan, linkedFrom} (#130), POST /lab/nerdgram/racks {path, document, impacts} (#131)
+// POST /lab/nerdgram/ipplan {path, plan, linkedFrom} (#130), POST /lab/nerdgram/racks {path, document, impacts} (#131),
+// POST /lab/hardware {swapped} (#132)
 // gives a diagram diagnostics that NerdGram's checks then report, as if someone had edited it there (#128).
 // Under /netbox/ it is also a fake NetBox 4.7 (#75, fakeNetbox.ts): its address is http://127.0.0.1:<port>/netbox.
 const nerdgramPort = Number(process.env.LAB_NERDGRAM_PORT ?? 8796);
@@ -621,6 +646,13 @@ const nerdgram = createServer((req, res) => {
         for (const key of fakeNerdgram.state.impacts.keys()) if (key.startsWith(`${body.path}#`)) fakeNerdgram.state.impacts.delete(key);
         for (const [row, report] of Object.entries(body.impacts ?? {})) fakeNerdgram.state.impacts.set(`${body.path}#${row}`, report);
       }
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    // Hardware inventory (#132): swap the second optic and pull power supply 2 on hw-sw1, or put them back.
+    if (req.method === "POST" && url === "/lab/hardware") {
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { swapped?: boolean };
+      agents[HARDWARE] = hwSw(body.swapped === true);
       res.end(JSON.stringify({ ok: true }));
       return;
     }

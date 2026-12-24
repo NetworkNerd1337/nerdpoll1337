@@ -11,7 +11,7 @@
 import type { Response } from "express";
 import { toCsv } from "./crypto/csv.js";
 import type { PublicCredential } from "./credentials/store.js";
-import type { PublicEndpoint } from "./devices/store.js";
+import type { PublicComponent, PublicEndpoint } from "./devices/store.js";
 import type { PublicNetwork } from "./networks/store.js";
 import type { PublicScanRun } from "./scans/store.js";
 import type { PublicUser } from "./users/store.js";
@@ -115,7 +115,7 @@ export function inventoryEndpointsTable(items: { device: ExportDevice; endpoint:
 }
 
 /** The tables of a device's page that export on their own. */
-export const DEVICE_TABLES = ["interfaces", "neighbors", "routingPeers", "links", "vlans", "endpoints"] as const;
+export const DEVICE_TABLES = ["interfaces", "neighbors", "routingPeers", "links", "vlans", "endpoints", "components"] as const;
 export type DeviceTableName = (typeof DEVICE_TABLES)[number];
 
 export type DeviceTables = {
@@ -154,6 +154,7 @@ export type DeviceTables = {
   }[];
   vlans: { id: number; name: string }[];
   endpoints: PublicEndpoint[];
+  components: PublicComponent[];
 };
 
 /** One table of a device's page. */
@@ -209,6 +210,27 @@ export function deviceTable(name: DeviceTableName, data: DeviceTables): Table {
       return { header: ["id", "name"], rows: data.vlans.map((item) => [item.id, item.name]) };
     case "endpoints":
       return { header: ENDPOINT_HEADER, rows: data.endpoints.map(endpointCells) };
+    case "components":
+      return {
+        header: ["index", "parent", "class", "position", "name", "description", "manufacturer", "model", "serial", "hardwareRev", "firmwareRev", "softwareRev", "fru", "firstSeenAt", "lastSeenAt"],
+        rows: data.components.map((item) => [
+          item.index,
+          item.parent || "",
+          item.class,
+          item.position,
+          item.name,
+          item.descr,
+          item.manufacturer,
+          item.model,
+          item.serial,
+          item.hardwareRev,
+          item.firmwareRev,
+          item.softwareRev,
+          item.fru,
+          item.firstSeenAt,
+          item.lastSeenAt,
+        ]),
+      };
   }
 }
 

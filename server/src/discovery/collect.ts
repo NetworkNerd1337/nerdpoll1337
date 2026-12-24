@@ -118,9 +118,18 @@ export const OID = {
   cdpCacheDevicePort: "1.3.6.1.4.1.9.9.23.1.2.1.1.7",
   cdpCachePlatform: "1.3.6.1.4.1.9.9.23.1.2.1.1.8",
   cdpCacheCapabilities: "1.3.6.1.4.1.9.9.23.1.2.1.1.9",
+  entPhysicalDescr: "1.3.6.1.2.1.47.1.1.1.1.2",
+  entPhysicalContainedIn: "1.3.6.1.2.1.47.1.1.1.1.4",
   entPhysicalClass: "1.3.6.1.2.1.47.1.1.1.1.5",
+  entPhysicalParentRelPos: "1.3.6.1.2.1.47.1.1.1.1.6",
+  entPhysicalName: "1.3.6.1.2.1.47.1.1.1.1.7",
+  entPhysicalHardwareRev: "1.3.6.1.2.1.47.1.1.1.1.8",
+  entPhysicalFirmwareRev: "1.3.6.1.2.1.47.1.1.1.1.9",
+  entPhysicalSoftwareRev: "1.3.6.1.2.1.47.1.1.1.1.10",
   entPhysicalSerialNum: "1.3.6.1.2.1.47.1.1.1.1.11",
+  entPhysicalMfgName: "1.3.6.1.2.1.47.1.1.1.1.12",
   entPhysicalModelName: "1.3.6.1.2.1.47.1.1.1.1.13",
+  entPhysicalIsFRU: "1.3.6.1.2.1.47.1.1.1.1.16",
 } as const;
 
 export type Ipv4Address = { address: string; prefix: number };
@@ -193,6 +202,8 @@ export type DeviceSnapshot = {
   uptimeSeconds: number | null;
   model: string;
   serial: string;
+  /** The hardware ENTITY-MIB lists (#132): chassis, modules, power supplies, fans, optics. Absent for a device not read over SNMP. */
+  components?: ComponentSnapshot[];
   interfaces: InterfaceSnapshot[];
   neighbors: NeighborSnapshot[];
   routingPeers: RoutingPeerSnapshot[];
@@ -601,18 +612,129 @@ export async function collectCdp(client: SnmpClient, interfaces: InterfaceSnapsh
   });
 }
 
-export async function collectEntity(client: SnmpClient): Promise<{ model: string; serial: string }> {
-  const [classes, models, serials] = await Promise.all([
-    walkColumn(client, OID.entPhysicalClass, 2000),
-    walkColumn(client, OID.entPhysicalModelName, 2000),
-    walkColumn(client, OID.entPhysicalSerialNum, 2000),
-  ]);
-  const indexes = [...models.keys()].sort((a, b) => Number(a) - Number(b));
+/** ENTITY-MIB PhysicalClass, by number. */
+export const COMPONENT_CLASSES = {
+  1: "other",
+  2: "unknown",
+  3: "chassis",
+  4: "backplane",
+  5: "container",
+  6: "powerSupply",
+  7: "fan",
+  8: "sensor",
+  9: "module",
+  10: "port",
+  11: "stack",
+  12: "cpu",
+  13: "energyObject",
+  14: "battery",
+  15: "storageDrive",
+} as const;
+export type ComponentClass = (typeof COMPONENT_CLASSES)[keyof typeof COMPONENT_CLASSES];
+
+/** The classes kept even without a model or serial: what a team counts in a device. */
+const ALWAYS_KEPT = new Set<ComponentClass>(["chassis", "module", "powerSupply", "fan", "stack"]);
+
+/** The most ENTITY-MIB entries read from one device, as before (#132). */
+export const MAX_COMPONENTS = 2000;
+
+/**
+ * One piece of hardware ENTITY-MIB lists. index is entPhysicalIndex; parent is
+ * the index of the nearest component kept above it (0 for none), so a module
+ * in a slot container hangs under the chassis. fru is null when the agent does
+ * not say.
+ */
+export type ComponentSnapshot = {
+  index: number;
+  parent: number;
+  class: ComponentClass;
+  position: number | null;
+  name: string;
+  descr: string;
+  model: string;
+  serial: string;
+  hardwareRev: string;
+  firmwareRev: string;
+  softwareRev: string;
+  manufacturer: string;
+  fru: boolean | null;
+};
+
+const clipText = (value: SnmpVarbind["value"] | undefined, max = 255) => asText(value ?? null).slice(0, max);
+
+/**
+ * The device's hardware from ENTITY-MIB (#132), and its model and serial as
+ * before: the chassis, or the first entry with a model. Sensors are left out;
+ * a container, port, or anything else is kept only when it has a model or a
+ * serial number (a port with one is a transceiver). A device that does not
+ * answer ENTITY-MIB gives an empty list.
+ */
+export async function collectEntity(client: SnmpClient): Promise<{ model: string; serial: string; components: ComponentSnapshot[] }> {
+  const [classes, models, serials, descrs, parents, positions, names, hardware, firmware, software, makers, frus] = await Promise.all(
+    [
+      OID.entPhysicalClass,
+      OID.entPhysicalModelName,
+      OID.entPhysicalSerialNum,
+      OID.entPhysicalDescr,
+      OID.entPhysicalContainedIn,
+      OID.entPhysicalParentRelPos,
+      OID.entPhysicalName,
+      OID.entPhysicalHardwareRev,
+      OID.entPhysicalFirmwareRev,
+      OID.entPhysicalSoftwareRev,
+      OID.entPhysicalMfgName,
+      OID.entPhysicalIsFRU,
+    ].map((oid) => walkColumn(client, oid, MAX_COMPONENTS)),
+  ) as Map<string, SnmpVarbind["value"]>[];
+  const indexes = [...new Set([...classes!.keys(), ...models!.keys()])]
+    .filter((index) => /^\d+$/.test(index))
+    .sort((a, b) => Number(a) - Number(b))
+    .slice(0, MAX_COMPONENTS);
   // entPhysicalClass 3 is chassis.
-  const chassis = indexes.find((index) => asNumber(classes.get(index)) === 3 && asText(models.get(index)));
-  const pick = chassis ?? indexes.find((index) => asText(models.get(index)));
-  if (!pick) return { model: "", serial: "" };
-  return { model: asText(models.get(pick)), serial: asText(serials.get(pick)) };
+  const chassis = indexes.find((index) => asNumber(classes!.get(index) ?? null) === 3 && asText(models!.get(index) ?? null));
+  const pick = chassis ?? indexes.find((index) => asText(models!.get(index) ?? null));
+
+  const classOf = (index: string): ComponentClass => COMPONENT_CLASSES[asNumber(classes!.get(index) ?? null) as keyof typeof COMPONENT_CLASSES] ?? "unknown";
+  const kept = new Set<string>();
+  for (const index of indexes) {
+    const kind = classOf(index);
+    if (kind === "sensor") continue;
+    if (ALWAYS_KEPT.has(kind) || asText(models!.get(index) ?? null) || asText(serials!.get(index) ?? null)) kept.add(index);
+  }
+  // The nearest kept component above an entry, through the containers left out. Guarded against loops.
+  const parentOf = (index: string): number => {
+    let at = index;
+    for (let hops = 0; hops < 64; hops++) {
+      const up = asNumber(parents!.get(at) ?? null);
+      if (!up || up === Number(index)) return 0;
+      at = String(up);
+      if (kept.has(at)) return up;
+    }
+    return 0;
+  };
+  const components = indexes
+    .filter((index) => kept.has(index))
+    .map((index): ComponentSnapshot => {
+      const fru = asNumber(frus!.get(index) ?? null);
+      const position = asNumber(positions!.get(index) ?? null);
+      return {
+        index: Number(index),
+        parent: parentOf(index),
+        class: classOf(index),
+        position: position !== null && position >= 0 ? position : null,
+        name: clipText(names!.get(index)),
+        descr: clipText(descrs!.get(index)),
+        model: clipText(models!.get(index)),
+        serial: clipText(serials!.get(index), 64),
+        hardwareRev: clipText(hardware!.get(index), 64),
+        firmwareRev: clipText(firmware!.get(index), 64),
+        softwareRev: clipText(software!.get(index), 64),
+        manufacturer: clipText(makers!.get(index), 64),
+        fru: fru === 1 ? true : fru === 2 ? false : null,
+      };
+    });
+  if (!pick) return { model: "", serial: "", components };
+  return { model: asText(models!.get(pick) ?? null), serial: asText(serials!.get(pick) ?? null), components };
 }
 
 const BGP_STATES = ["", "Idle", "Connect", "Active", "OpenSent", "OpenConfirm", "Established"];

@@ -698,6 +698,9 @@ export type ChangeKind =
   | "device_seen_again"
   | "os_changed"
   | "serial_changed"
+  | "component_added"
+  | "component_removed"
+  | "component_replaced"
   | "interface_added"
   | "interface_removed"
   | "interface_status"
@@ -708,6 +711,43 @@ export type ChangeKind =
   | "hybrid_link_lost"
   | "peer_up"
   | "peer_down";
+
+/** ENTITY-MIB PhysicalClass, as NerdPoll names it (#132). */
+export type ComponentClass =
+  | "other"
+  | "unknown"
+  | "chassis"
+  | "backplane"
+  | "container"
+  | "powerSupply"
+  | "fan"
+  | "sensor"
+  | "module"
+  | "port"
+  | "stack"
+  | "cpu"
+  | "energyObject"
+  | "battery"
+  | "storageDrive";
+
+/** One piece of a device's hardware (GET /api/devices/:id/components). parent is the index of the part it sits in, 0 for none. */
+export type Component = {
+  index: number;
+  parent: number;
+  class: ComponentClass;
+  position: number | null;
+  name: string;
+  descr: string;
+  model: string;
+  serial: string;
+  hardwareRev: string;
+  firmwareRev: string;
+  softwareRev: string;
+  manufacturer: string;
+  fru: boolean | null;
+  firstSeenAt: string;
+  lastSeenAt: string;
+};
 
 /** One difference a scan found (GET /api/changes). */
 export type Change = {

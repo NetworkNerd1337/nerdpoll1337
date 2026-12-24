@@ -4,7 +4,7 @@
 // own source: the token (403 for a bad one or a read-only one on a write, as
 // NetBox does, never 401), required fields, a device name unique per site
 // without regard to case, an interface name unique per device, one global
-// table of IP addresses, a primary IP that must sit on one of the device's
+// table of IP addresses, an inventory item name unique per device and parent (#132), a primary IP that must sit on one of the device's
 // interfaces, a cable end that takes one cable and no LAG or virtual
 // interface, a custom field that must exist before a value is written to it,
 // and a 400 for a filter on a tag NetBox does not have.
@@ -29,6 +29,7 @@ const ENDPOINTS = {
   "ipam/ip-addresses": "ipaddress",
   "ipam/vlans": "vlan",
   "dcim/cables": "cable",
+  "dcim/inventory-items": "inventoryitem",
 } as const;
 type Endpoint = keyof typeof ENDPOINTS;
 
@@ -124,6 +125,8 @@ export function createFakeNetbox(options: { version?: string; tokens?: Record<st
         return { ...base, site: brief("dcim/sites", object.site), status: choice(object.status as string) };
       case "ipam/ip-addresses":
         return { ...base, vrf: null, status: choice(object.status as string) };
+      case "dcim/inventory-items":
+        return { ...base, device: brief("dcim/devices", object.device), manufacturer: brief("dcim/manufacturers", object.manufacturer) };
       default:
         return base;
     }
@@ -259,6 +262,24 @@ export function createFakeNetbox(options: { version?: string; tokens?: Record<st
         object.site = ref("dcim/sites", "site", merged.site, false);
         object.status = merged.status ?? "active";
         break;
+      case "dcim/inventory-items": {
+        // NetBox's InventoryItem: name (64) unique per device and parent, part_id and serial up to 50 characters.
+        requireFields(merged, ["device", "name"]);
+        object.device = ref("dcim/devices", "device", merged.device, true);
+        object.manufacturer = ref("dcim/manufacturers", "manufacturer", merged.manufacturer, false);
+        object.parent = merged.parent ?? null;
+        for (const [field, max] of [["name", 64], ["part_id", 50], ["serial", 50], ["description", 200]] as const) {
+          if (String(merged[field] ?? "").length > max) invalid({ [field]: [`Ensure this field has no more than ${max} characters.`] });
+        }
+        if ([...table(endpoint).values()].some((other) => other.id !== object.id && other.device === object.device && (other.parent ?? null) === object.parent && other.name === merged.name)) {
+          invalid({ __all__: ["Inventory item with this Device, Parent, and Name already exists."] });
+        }
+        object.part_id = merged.part_id ?? "";
+        object.serial = merged.serial ?? "";
+        object.discovered = merged.discovered ?? false;
+        object.description = merged.description ?? "";
+        break;
+      }
       case "dcim/cables": {
         const ends = [...((merged.a_terminations as { object_type: string; object_id: number }[]) ?? []), ...((merged.b_terminations as { object_type: string; object_id: number }[]) ?? [])];
         if (!merged.a_terminations || !merged.b_terminations) invalid({ non_field_errors: ["Must define A and B terminations when creating a new cable."] });
@@ -386,6 +407,8 @@ export function createFakeNetbox(options: { version?: string; tokens?: Record<st
               table("dcim/interfaces").delete(nb.id);
               for (const ip of table("ipam/ip-addresses").values()) if (ip.assigned_object_type === "dcim.interface" && ip.assigned_object_id === nb.id) table("ipam/ip-addresses").delete(ip.id);
             }
+            // And its inventory items (#132).
+            for (const item of [...table("dcim/inventory-items").values()].filter((entry) => entry.device === id)) table("dcim/inventory-items").delete(item.id);
           }
           send(res, 204);
         } else {

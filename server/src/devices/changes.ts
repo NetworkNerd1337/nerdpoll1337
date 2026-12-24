@@ -15,6 +15,9 @@ export type ChangeKind =
   | "device_seen_again"
   | "os_changed"
   | "serial_changed"
+  | "component_added"
+  | "component_removed"
+  | "component_replaced"
   | "interface_added"
   | "interface_removed"
   | "interface_status"
@@ -35,6 +38,9 @@ export const CHANGE_KINDS: readonly ChangeKind[] = [
   "device_seen_again",
   "os_changed",
   "serial_changed",
+  "component_added",
+  "component_removed",
+  "component_replaced",
   "interface_added",
   "interface_removed",
   "interface_status",
@@ -75,6 +81,8 @@ export type NetworkState = {
   links: Map<string, LinkFacts>;
   /** By device id, protocol, VRF, and the peer's address or router ID. */
   peers: Map<string, { deviceId: number; text: string; up: boolean }>;
+  /** Each device's hardware (#132), by device id and componentKeys. Absent in a state taken before there was any. */
+  components?: Map<string, { deviceId: number; label: string; model: string; serial: string; chassis: boolean }>;
 };
 
 /** The most events one scan records; the log counts the rest. */
@@ -154,6 +162,26 @@ export function diffStates(
     }
   }
 
+  // Hardware (#132): only for a device that had an inventory before, so its first one is its baseline. The chassis
+  // that carries the device's own serial number is serial_changed already.
+  const hadHardware = new Set([...(before.components?.values() ?? [])].map((item) => item.deviceId));
+  const deviceSerial = (id: number) => [before.devices.get(id)?.serial ?? "", after.devices.get(id)?.serial ?? ""];
+  const ownChassis = (item: { deviceId: number; serial: string; chassis: boolean }) => item.chassis && deviceSerial(item.deviceId).includes(item.serial);
+  const hardware = (item: { model: string; serial: string }) => [item.model, item.serial ? `serial ${item.serial}` : ""].filter(Boolean).join(", ");
+  for (const [key, now] of after.components ?? new Map()) {
+    if (!known(now.deviceId) || !hadHardware.has(now.deviceId)) continue;
+    const was = before.components?.get(key);
+    if (!was) push("component_added", now.deviceId, now.label, "", hardware(now));
+    else if (was.serial && now.serial && was.serial !== now.serial && !ownChassis(was) && !ownChassis(now)) push("component_replaced", now.deviceId, now.label, hardware(was), hardware(now));
+  }
+  // A device whose poll listed no hardware keeps what is stored, so a component gone is one the device no longer lists.
+  const hasHardware = new Set([...(after.components?.values() ?? [])].map((item) => item.deviceId));
+  for (const [key, was] of before.components ?? new Map()) {
+    if (known(was.deviceId) && hasHardware.has(was.deviceId) && !after.components?.has(key)) {
+      push("component_removed", was.deviceId, was.label, hardware(was), "");
+    }
+  }
+
   for (const [key, now] of after.interfaces) {
     if (!known(now.deviceId)) continue;
     const was = before.interfaces.get(key);
@@ -199,6 +227,9 @@ const NOUNS: Record<ChangeKind, [string, string]> = {
   device_seen_again: ["stale device seen again", "stale devices seen again"],
   os_changed: ["OS version changed", "OS versions changed"],
   serial_changed: ["serial number changed", "serial numbers changed"],
+  component_added: ["component added", "components added"],
+  component_removed: ["component removed", "components removed"],
+  component_replaced: ["component replaced", "components replaced"],
   interface_added: ["interface added", "interfaces added"],
   interface_removed: ["interface removed", "interfaces removed"],
   interface_status: ["interface status change", "interface status changes"],
@@ -248,6 +279,12 @@ export function describeChange(event: Pick<ChangeEvent, "kind" | "subject" | "be
       return `OS version ${before || "unknown"} → ${after}`;
     case "serial_changed":
       return `serial number ${before} → ${after}: the hardware may have been replaced`;
+    case "component_added":
+      return `hardware added: ${subject}${after ? ` (${after})` : ""}`;
+    case "component_removed":
+      return `hardware removed: ${subject}${before ? ` (${before})` : ""}`;
+    case "component_replaced":
+      return `hardware replaced: ${subject}, ${before} → ${after}`;
     case "interface_added":
       return `interface ${subject} added${after ? ` (${after})` : ""}`;
     case "interface_removed":

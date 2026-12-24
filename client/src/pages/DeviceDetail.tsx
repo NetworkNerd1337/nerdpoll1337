@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { PortCabling } from "../components/Cabling";
 import { DevicePlanFindings } from "../components/IpPlans";
 import { NerdGramFactsCard } from "../components/NerdGramFacts";
+import { HardwareCard } from "../components/HardwareCard";
 import { ChangeTable } from "../components/ChangeTable";
 import { CertificateCell, EndpointDetail, HostKeysCell, NegotiatedCell, VersionChips } from "../components/CryptoBits";
 import { Banner, ExportLink, ConfirmButton, Empty, Field, Modal, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
@@ -24,6 +25,7 @@ type Detail = {
   links: DeviceLink[];
   /** How many NerdGram connections draw the device's network (#131). */
   nerdgramConnections: number;
+  componentCount: number;
 };
 
 const LINK_KIND: Record<DeviceLink["kind"], string> = { cloud: "Cloud", cdp: "CDP", lldp: "LLDP", ospf: "OSPF", bgp: "BGP", subnet: "Shared subnet" };
@@ -256,6 +258,7 @@ export function DeviceDetailPage() {
       </div>
 
       <NerdGramFactsCard device={device} connections={data.nerdgramConnections} isAdmin={isAdmin} />
+      {data.componentCount > 0 ? <HardwareCard deviceId={device.id} count={data.componentCount} /> : null}
 
       <section className="card">
         <div className="card-head">

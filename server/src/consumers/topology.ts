@@ -1,5 +1,5 @@
 import { addressesOf, deriveLinks } from "../devices/links.js";
-import { withoutStale, type DeviceStore, type NetworkData } from "../devices/store.js";
+import { publicComponent, withoutStale, type DeviceStore, type NetworkData, type PublicComponent } from "../devices/store.js";
 import { storedSwitchport } from "../discovery/vlans.js";
 import type { NetworkRow } from "../networks/store.js";
 import { nowIso } from "../db/database.js";
@@ -85,6 +85,9 @@ export type TopologyPeer = {
   knownDeviceId: number | null;
 };
 
+/** One piece of a device's hardware, from ENTITY-MIB (#132). */
+export type TopologyComponent = PublicComponent & { deviceId: number };
+
 export type TopologyEndpoint = { deviceId: number; interface: string; vlan: number; mac: string; ips: string[]; firstSeenAt: string; lastSeenAt: string };
 
 export type Topology = {
@@ -97,6 +100,8 @@ export type Topology = {
   links: TopologyLink[];
   routingPeers: TopologyPeer[];
   vlans: { deviceId: number; id: number; name: string }[];
+  /** Each device's hardware (#132). Added in schema version 1: a reader that does not know it ignores it. */
+  components: TopologyComponent[];
   /** Only with endpoints=true. */
   endpoints?: TopologyEndpoint[];
   /** How many stale devices omitStale left out. */
@@ -193,6 +198,7 @@ export function buildTopology(devices: DeviceStore, networks: NetworkRow[], opti
       };
     }),
     vlans: (data.vlans ?? []).map((row) => ({ deviceId: row.device_id, id: row.vlan_id, name: row.name })),
+    components: devices.componentsOf(data.devices.map((row) => row.id)).map((row) => ({ deviceId: row.device_id, ...publicComponent(row) })),
     leftOutStale: left,
   };
   if (options.endpoints) topology.endpoints = devices.endpointsOf(data.devices.map((row) => row.id));

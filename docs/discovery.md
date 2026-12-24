@@ -285,6 +285,7 @@ Every scan, of a network of devices or of a cloud account, compares the network 
 
 - **What is compared.**
   - Devices: found, moved here from another network, removed, gone stale, seen again after being stale, and their status (`up`, `no management access`, `unreachable`), OS version, and serial number.
+  - Hardware: a module, power supply, fan, or optic added, removed, or replaced by one with another serial number. See [Hardware](#hardware).
   - Interfaces: added, removed, up or down (operational status), and their IPv4 and IPv6 addresses.
   - Links, as NerdGram would draw them (CDP, LLDP, routing, subnet, port-channel, and cloud links): gained and lost. Hybrid links to a device in another network are counted apart.
   - Routing peers (OSPF and BGP, in any VRF): up, down, and no longer reported.
@@ -330,9 +331,20 @@ For each device that answers SNMP:
 | OSPF neighbors | OSPF-MIB `ospfNbrTable`, and OSPFV3-MIB (RFC 5643) `ospfv3NbrTable` for OSPFv3 (the default routing table only) |
 | BGP peers and the local AS | BGP4-MIB `bgpPeerTable` and `bgpLocalAs`, and for IPv6 sessions CISCO-BGP4-MIB `cbgpPeer2Table`, BGP4-V2-MIB-JUNIPER `jnxBgpM2PeerTable`, or ARISTA-BGP4V2-MIB `aristaBgp4V2PeerTable` (the default routing table only) |
 | The device's own router IDs | OSPF-MIB `ospfRouterId`, OSPFV3-MIB `ospfv3RouterId`, BGP4-MIB `bgpIdentifier`, and the local identifier in the Cisco and Arista BGP tables |
-| Model and serial number | ENTITY-MIB |
+| Model and serial number | ENTITY-MIB: the chassis' `entPhysicalModelName` and `entPhysicalSerialNum` |
+| Hardware | ENTITY-MIB `entPhysicalTable`: see [Hardware](#hardware) |
 
 Every read is a GET or a walk. NerdPoll never sets an SNMP value, and over SSH it runs only the read-only commands in [Command sets](#command-sets).
+
+### Hardware
+
+Each scan walks the whole ENTITY-MIB `entPhysicalTable` (RFC 6933) of a device that answers SNMP and keeps its hardware: the chassis, stack members, modules and line cards, power supplies, fans, and optics (a port with a model or serial number: an SFP, QSFP, or similar). For each it reads the class, the name, the description, the model (`entPhysicalModelName`), the serial number, the hardware, firmware, and software revisions, the maker (`entPhysicalMfgName`), whether it is field-replaceable (`entPhysicalIsFRU`), its position in what holds it, and the part it sits in (`entPhysicalContainedIn`).
+
+- **What is kept.** Chassis, stacks, modules, power supplies, and fans always; any other part only with a model or serial number. Sensors are left out, and so are empty slots and ports with no optic: a part that sat in a slot is listed under the part that holds the slot.
+- **How much.** At most 2,000 parts a device. Names and descriptions are cut at 255 characters, serial numbers and revisions at 64.
+- **When ENTITY-MIB does not answer.** A poll that lists no hardware keeps what was read before, as for [a table that times out](#how-a-scan-works).
+- **Changes.** Once a device has hardware on record, a later scan records a part added, removed, or replaced (the same part, by kind and name, with another serial number) in the device's [history](#change-history): `hardware replaced: TenGigabitEthernet1/1/2, SFP-10G-SR, serial LAB0000O002 → SFP-10G-SR, serial LAB0000O009`. A device's first inventory, as after an upgrade, records nothing.
+- **Where it goes.** The device page's **Hardware** card, the Devices search (by a part's serial number), the [topology document](api.md#topology)'s `components`, and [NetBox inventory items](integrations.md#what-nerdpoll-writes).
 
 ### Links
 
