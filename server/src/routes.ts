@@ -3,7 +3,8 @@ import { LogQuery, logPage, sendLogText } from "./scans/logHttp.js";
 import { z } from "zod";
 import { requireAdmin } from "./auth/middleware.js";
 import { normalizeBaseUrl } from "./consumers/nerdgram.js";
-import { buildTopology } from "./consumers/topology.js";
+import { buildTopology, type Topology } from "./consumers/topology.js";
+import { changeOverlay, cryptoOverlay, type MapOverlay } from "./consumers/mapOverlay.js";
 import { TAG_FACTS } from "./consumers/nerdgramTags.js";
 import { isControl } from "./consumers/nerdgramCabling.js";
 import type { AppContext } from "./context.js";
@@ -251,7 +252,19 @@ function canScan(ctx: AppContext, req: Request): boolean {
 /** A query flag: true or false, as text. */
 const Flag = z.enum(["true", "false"]).transform((value) => value === "true");
 
-const TopologyQuery = z.object({ omitStale: Flag.default(false), endpoints: Flag.default(false) }).strict();
+const TopologyQuery = z
+  .object({
+    omitStale: Flag.default(false),
+    endpoints: Flag.default(false),
+    // The Map's overlays (#137): only when asked for, so the plain document costs nothing more.
+    overlay: z.enum(["none", "changes", "crypto"]).default("none"),
+    since: z
+      .string()
+      .max(40)
+      .refine((value) => value === "last" || value === "24h" || value === "7d" || (/^\d{4}-\d{2}-\d{2}/.test(value) && !Number.isNaN(Date.parse(value))), "Give since as last, 24h, 7d, or an ISO 8601 date or time.")
+      .default("last"),
+  })
+  .strict();
 
 const CombinedTopologyQuery = TopologyQuery.extend({
   networkIds: z
@@ -395,7 +408,8 @@ export function networkRoutes(ctx: AppContext): Router {
     "/:id/topology",
     route((req, res) => {
       const network = ctx.networks.byId(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "Network not found.");
-      res.json(buildTopology(ctx.devices, [network], parseWith(TopologyQuery, req.query)));
+      const query = parseWith(TopologyQuery, req.query);
+      res.json(withOverlay(ctx, buildTopology(ctx.devices, [network], query), query));
     }),
   );
 
@@ -587,11 +601,18 @@ export function topologyRoutes(ctx: AppContext): Router {
     route((req, res) => {
       const query = parseWith(CombinedTopologyQuery, req.query);
       const networks = query.networkIds.map((id) => ctx.networks.byId(id) ?? httpFail("not_found", `Network ${id} not found.`));
-      res.json(buildTopology(ctx.devices, networks, query));
+      res.json(withOverlay(ctx, buildTopology(ctx.devices, networks, query), query));
     }),
   );
 
   return router;
+}
+
+/** The topology document with the Map's overlay (#137), when the query asks for one. */
+function withOverlay(ctx: AppContext, topology: Topology, query: { overlay: "none" | "changes" | "crypto"; since: string }): Topology & { overlay?: MapOverlay } {
+  if (query.overlay === "changes") return { ...topology, overlay: changeOverlay(ctx.db, topology, query.since) };
+  if (query.overlay === "crypto") return { ...topology, overlay: cryptoOverlay(ctx.db, ctx.crypto, topology, ctx.settings.get().cryptoExpiryWarningDays) };
+  return topology;
 }
 
 // --- scans ------------------------------------------------------------------

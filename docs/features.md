@@ -193,7 +193,21 @@ Choose a network, or **All networks** to draw every network in one picture (the 
 
 The summary above the drawing counts the devices, the neighbors at the edge, and the links, with how many are inferred. The legend under it says what each mark means.
 
-**Tables** shows the same devices and links as two tables: each device's role, site, and status, and each link's ends, how NerdPoll knows of it, and whether it is drawn solid or dashed. It is the map's text alternative for a screen reader, and a quick way to find one device.
+**Tables** shows the same devices and links as two tables: each device's role, site, and status, and each link's ends, how NerdPoll knows of it, and whether it is drawn solid or dashed. It is the map's text alternative for a screen reader, and a quick way to find one device. With an overlay on, each table gains the overlay's column, and the tables list removed devices and lost links too.
+
+### Overlays
+
+**Overlay** colours the same drawing by what changed, or by what crypto scans found, so you do not leave the Map for the Changes page or the crypto inventory. Nothing moves: the layout is the plain map's. Each mark is a ring, a badge with a sign or a letter, and a colour, so it never relies on colour alone; the legend above the status legend shows each one, in the light and the dark theme. The address keeps the overlay and its window (`/map?overlay=changes&since=7d`), so a link opens the same view.
+
+![The Map of the HQ network with the Crypto overlay: each device ringed and badged by its worst crypto finding, H in orange for high on the routers and switches, C in dark red for critical on the UPS, a PQ tag on the post-quantum ready firewall, with the Crypto legend above the status legend, and core1's findings listed under the map.](images/map-overlays.png)
+
+- **Changes** marks what [change history](discovery.md#change-history) recorded in a window: **Since the last scan** (each network's most recent finished scan, as on the Changes page), **Last 24 hours**, **Last 7 days**, or **Since a date** (from midnight UTC that day).
+  - A device found, or moved in from another network, is **new** (`+`, green ring); one with any other change is **changed** (`Δ`, orange ring); the rest are faded.
+  - A link gained between two devices NerdPoll knew before is a heavy green line; every link of a new device is new with it. A link lost between two devices still drawn is drawn again where it was, as a dotted red line. A link lost to a neighbor NerdPoll did not poll has no far end to draw to: the device's list names it.
+  - A device ageing [removed](discovery.md#stale-devices) is drawn as a dashed ghost with `−` on a row of its own, **Removed**, under the map, unless a device of that name is back. NerdPoll no longer holds its links, so it stands alone. With a site chosen it is left out: a removed device has no site.
+  - The summary counts each, and says when a window held more than 20,000 changes and the oldest were left out.
+- **Crypto** marks each device by its worst [crypto finding](crypto.md#findings-and-post-quantum-readiness): **C** critical, **H** high, **M** medium, **L** low, **✓** scanned with no findings, or **?** with no crypto scan of its management address and no finding. What discovery knows counts even without a crypto scan: a device read over SNMP v2c has the `snmp-unprotected` finding, and its hover text says `known from discovery, no crypto scan`. A **PQ** tag marks a device whose every key exchange a crypto scan agreed was post-quantum (ML-KEM). A crypto scan's endpoint belongs to the device whose management address it is, in the same network.
+- **With an overlay on, a click on a device lists what the overlay found for it** instead of opening its page: its changes in the window, newest first (the newest 20), or its findings (the first 20), with **Open in Changes** or **Open in the crypto inventory**, and **Open the device page**. Enter does the same from the keyboard; **Close** closes the list.
 
 ### Moving around
 
@@ -202,11 +216,11 @@ The summary above the drawing counts the devices, the neighbors at the edge, and
 | Move | Drag | Arrow keys |
 | Zoom | Wheel, or pinch | `+` and `-`, or **Zoom in** and **Zoom out** |
 | See it all | **Fit to screen** | `0` |
-| Open a device | Click it | Tab to it, then Enter |
+| Open a device (list it, with an overlay) | Click it | Tab to it, then Enter |
 
 ### Download SVG
 
-**Download SVG**, in the map view (not in **Tables**), saves the whole drawing, whatever part is on screen, as `nerdpoll-map-<network>.svg`, or `nerdpoll-map-<network>-<site>.svg` with a site chosen (`nerdpoll-map-all-networks.svg` for every network). The file stands alone: it carries its own light colours and dashed lines, and has no script or link, so it opens in a browser or a drawing app and can go into a document.
+**Download SVG**, in the map view (not in **Tables**), saves the whole drawing, whatever part is on screen, as `nerdpoll-map-<network>.svg`, or `nerdpoll-map-<network>-<site>.svg` with a site chosen (`nerdpoll-map-all-networks.svg` for every network). The file stands alone: it carries its own light colours and dashed lines, and has no script or link, so it opens in a browser or a drawing app and can go into a document. It draws its legend under the map, so the file explains itself. With an overlay on, it keeps the overlay's marks, its title names the overlay and window (`NerdPoll map: Changes, changes last 7 days`), and the overlay's keys come first in the legend.
 
 ### Download JSON
 
