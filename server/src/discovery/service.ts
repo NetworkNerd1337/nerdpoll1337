@@ -38,8 +38,8 @@ const PROGRESS_INTERVAL_MS = 1000;
 /** How long a scan waits when none of its nodes (#163) is online, before it fails. */
 export const NODE_WAIT_MS = 60_000;
 
-/** The nodes a network is polled from: those online now, and the names of all that were chosen. `clustered` when others than this one can be. */
-export type Pollers = { online: WorkNode[]; chosen: string[]; clustered: boolean };
+/** The nodes a network is polled from: those online now, and the names of all that were chosen. `clustered` when others than this one can be; `others`, the online nodes that were not chosen. */
+export type Pollers = { online: WorkNode[]; chosen: string[]; clustered: boolean; others?: string[] };
 
 export type DiscoveryDeps = PollerDeps & {
   networks: NetworkStore;
@@ -848,6 +848,14 @@ export class DiscoveryService {
           `${count(others.length, "address", "addresses")} answer${others.length === 1 ? "s" : ""} TCP but neither SNMP nor SSH, so NerdPoll cannot read ${others.length === 1 ? "it" : "them"}: ` +
             `${shown.join(", ")}${more}. If one is a network device, check its credentials and access lists.`,
         );
+      }
+    }
+    if (!scan.cancelled && devicesFound === 0) {
+      // The usual reason in a cluster: another node is the one that reaches these addresses.
+      const { chosen, others = [] } = pollers();
+      if (others.length > 0) {
+        const near = others.length > 3 ? `one of the ${others.length} other nodes` : others.join(" or ");
+        log(`Nothing answered ${chosen.join(" or ")}. If ${near} reaches these addresses, choose it under Polled by on the network's form.`);
       }
     }
     progress(true);

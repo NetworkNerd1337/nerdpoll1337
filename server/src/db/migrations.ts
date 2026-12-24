@@ -1517,4 +1517,12 @@ CREATE TABLE cluster_replica (
 ALTER TABLE cluster_nodes ADD COLUMN told_offline INTEGER NOT NULL DEFAULT 0;
 `,
   },
+  {
+    id: 49,
+    name: "Join tokens that replace a node",
+    sql: `
+-- Distributed nodes (#173). replaces: the slave whose place the machine that joins takes, or empty for a new node.
+ALTER TABLE cluster_join_tokens ADD COLUMN replaces TEXT NOT NULL DEFAULT '';
+`,
+  },
 ];

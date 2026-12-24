@@ -567,7 +567,7 @@ function TestCredential({ credential, onClose }: { credential: Credential; onClo
                   {nodes.map((each) => (
                     <option key={each.id} value={each.self ? "master" : each.id} disabled={each.state !== "online"}>
                       {each.name}
-                      {each.self ? " (the master)" : each.state === "online" ? "" : each.state === "version" ? " (other version)" : " (offline)"}
+                      {each.self ? " (the master)" : each.state === "online" ? "" : each.state === "version" ? " (other version)" : each.state === "away" ? " (other master)" : " (offline)"}
                     </option>
                   ))}
                 </select>

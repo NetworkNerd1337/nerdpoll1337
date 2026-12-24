@@ -40,6 +40,8 @@ const TokenBody = z
     code: z.string().trim().max(32),
     /** What the node becomes: a slave, or the HA master. */
     role: z.enum(["slave", "master"]).default("slave"),
+    /** The id of the slave whose place the machine takes (#173). */
+    replaces: z.string().min(1).max(40).optional(),
   })
   .strict();
 const NodeBody = z.object({ name: Name, address: z.string().trim().min(1).max(300).optional() }).strict();
@@ -152,8 +154,8 @@ export function clusterRoutes(ctx: AppContext): Router {
         httpFail("invalid", "That code did not work. Enter the current six-digit code from your authenticator app.");
       }
       codeThrottle.reset(key);
-      const made = ctx.cluster.createJoinToken(body.role, user.username);
-      ctx.audit.record(req, "cluster.token_create", body.role === "master" ? "HA master" : "slave", `join token ${made.id}, good for one node until ${made.expiresAt}`);
+      const made = ctx.cluster.createJoinToken(body.role, user.username, body.replaces);
+      ctx.audit.record(req, "cluster.token_create", body.role === "master" ? "HA master" : "slave", `join token ${made.id}, ${made.replaces ? `to replace ${made.replaces}` : "good for one node"} until ${made.expiresAt}`);
       res.status(201).json({ token: made.token, expiresAt: made.expiresAt });
     }),
   );

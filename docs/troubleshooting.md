@@ -208,6 +208,9 @@ The report of **Test**, **Dry run**, or **Sync now**, and the connection's last 
 | A node shows **Other version** | [Upgrade](upgrading.md) it, or the master, so that both run the same version. |
 | **High availability** says `This master does not reach <node>` | The HA master's address is wrong, or its cluster port is closed. From the master, try `nc -vz <address> 8791`. **Edit** on its tile changes the address. |
 | A slave's tile says it does not reach a master | It could not follow that master after a takeover. Open the cluster port between them. |
+| A slave shows **Other master** | Another master took over while this one was cut off, and the slaves follow it. Work there. This one becomes the HA master when the two meet again: see [Two masters at once](distributed.md#two-masters-at-once). |
+| Your password does not work on one node | A slave has accounts of its own, and its sign-in page says so. The HA master takes the accounts of the master. |
+| A scan finds nothing, or every device of a network turned unreachable after a takeover | The node that polls it may not reach it. Choose one that does under [**Polled by**](distributed.md#choose-which-nodes-poll-a-network). |
 | The HA master does not take over | Its **Cluster** page says what it waits for. An administrator can choose **Take over** there. |
 | `NERDPOLL_SECRET_KEY here is not the master's secret key` | Set the same key on both masters, or remove the variable on the HA master, and restart it. |
 | The proxy in front of both masters answers `503` | No node says it is in charge at [`/api/health/active`](distributed.md#one-address-for-both-masters). Open each master's own address: its **Cluster** page says what it is and what it waits for. |

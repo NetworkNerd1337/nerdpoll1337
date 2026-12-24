@@ -9,7 +9,8 @@ export const slaveHasPage = (path: string): boolean => SLAVE_PAGES.test(path);
 export const NODE_STATE: Record<ClusterNode["state"], { label: string; pill: string; title: string }> = {
   online: { label: "Online", pill: "pill-ok", title: "It answers." },
   offline: { label: "Offline", pill: "pill-bad", title: "Not heard for three heartbeats." },
-  version: { label: "Other version", pill: "pill-warn", title: "It answers, but it runs another version than the master, so it is given no work." },
+  version: { label: "Other version", pill: "pill-warn", title: "It answers, but it runs another version than the master, so it gets no work and copies nothing." },
+  away: { label: "Other master", pill: "pill-warn", title: "It answers, but it works for the other master, which took over." },
 };
 
 /** "2 of 3 nodes online". */
@@ -67,6 +68,36 @@ export function removeQuestion(node: ClusterNode): string {
 
 /** "12 reads under way", or "Idle". A read is one address of a discovery scan, or one port of a crypto scan. */
 export const jobsText = (jobs: number): string => (jobs === 0 ? "Idle" : `${jobs.toLocaleString("en-US")} read${jobs === 1 ? "" : "s"} under way`);
+
+/** What a node does now, for its tile. Nobody knows what one that does not answer does. */
+export function nowText(node: ClusterNode): string {
+  if (node.state === "away") return "Works for the other master";
+  if (node.state === "offline") return "—";
+  if (node.role === "slave" || node.active) return jobsText(node.jobs);
+  return node.state === "version" ? "Waits for the same version" : "Copies the master";
+}
+
+/** How a slave or an HA master stands with its master. No answer and no failure yet: the first call is under way. */
+export function contactText(master: NonNullable<ClusterStatus["master"]>): { label: string; pill: string } {
+  if (master.removed) return { label: "Removed", pill: "pill-bad" };
+  if (master.reachable) return { label: "Connected", pill: "pill-ok" };
+  return master.lastContactAt === null && master.error === "" ? { label: "Connecting", pill: "pill-accent" } : { label: "Not connected", pill: "pill-bad" };
+}
+
+/** The networks only the master polls move with its role: say so while there is time to choose a slave for them. */
+export function haNote(nodes: ClusterNode[], standby: string): string {
+  const alone = (nodes.find((node) => node.active)?.networks ?? []).filter((network) => network.only).map((network) => network.name);
+  if (alone.length === 0) return "";
+  const names = alone.length > 3 ? `${alone.slice(0, 3).join(", ")}, and ${alone.length - 3} more` : alone.join(", ");
+  return `After a takeover, ${standby} polls ${names}. If it cannot reach ${alone.length === 1 ? "that network" : "those networks"} from where it is, let a slave that can reach ${alone.length === 1 ? "it poll it" : "them poll them"}.`;
+}
+
+/** Whose accounts work on this node, for its sign-in page. */
+export function accountsText(role: string | undefined): string {
+  if (role === "slave") return "This is a slave of a cluster. It has accounts of its own: the master's do not work here.";
+  if (role === "standby") return "This is the HA master of a cluster. Sign in with your account on the master to look; changes are made there.";
+  return "";
+}
 
 /** Where a crypto scan comes from, in words: security tools see these machines. */
 export function cryptoFrom(nodes: string[]): string {

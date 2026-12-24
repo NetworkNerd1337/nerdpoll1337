@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { NODE_FILE } from "../src/cluster/identity.js";
+import { loadIdentity, NODE_FILE } from "../src/cluster/identity.js";
 import { position } from "../src/cluster/replica.js";
 import type { SnmpClientFactory } from "../src/discovery/snmp.js";
 import { totp } from "../src/security/totp.js";
@@ -196,10 +196,17 @@ describe("a takeover", () => {
     const id = await network(first, { pollNodes: [idOf(first, "branch-east")] });
     await inStep(first, second);
     await until("the slave answers the HA master", () => second.app.ctx.cluster.nodes().find((each) => each.name === "branch-east")?.state === "online");
+    // As it is after an hour of quiet: the copy holds an old time.
+    first.app.ctx.db.run("UPDATE cluster_nodes SET last_seen_at = '2020-01-01T00:00:00.000Z' WHERE name = 'poller1'");
+    await inStep(first, second);
     await crash(first);
     await until("the HA master took over", () => role(second) === "master", 10_000);
     const entry = second.app.ctx.audit.page(0, 20).items.find((each) => each.action === "cluster.takeover")!;
     expect(entry.detail).toMatch(/^poller1 was silent for \d+ seconds; poller2 is the master now$/);
+    // The old master shows when the HA master last heard it, not the time in the copy; nobody is told to open a port to it.
+    const lost = second.app.ctx.cluster.nodes();
+    expect(Date.now() - Date.parse(lost.find((each) => each.name === "poller1")!.lastSeenAt!)).toBeLessThan(5_000);
+    expect(lost.flatMap((each) => each.misses)).toEqual([]);
     // The slave works for the new master.
     await until("the slave follows", async () => (await status(third)).master?.name === "poller2" && (await status(third)).master?.reachable);
     second.admin = sessionOn(second);
@@ -261,6 +268,59 @@ describe("a takeover", () => {
     await inStep(second, first);
     expect(names(first)).toEqual([]);
     expect(existsSync(join(first.app.dataDir, "before-stepping-down.db"))).toBe(true);
+  });
+
+  it("a wrong address for the master, once corrected, reaches the HA master by the master's call, and the slave by the HA master's answer", async () => {
+    const first = await fixedMaster();
+    const second = await haMaster(first);
+    const third = await slave(first, "branch-east");
+    const right = (await status(first)).listener!.address;
+    const known = (each: Node) => loadIdentity(each.app.dataDir, each.app.ctx.box)!.masters.find((master) => master.name === "poller1")!.address;
+    // Off, so that the HA master does not take over in the meantime.
+    expect((await first.admin.put("/api/cluster/ha").send({ autoTakeover: false })).status).toBe(200);
+    await inStep(first, second);
+    expect((await first.admin.put("/api/cluster").send({ clusterName: "Example cluster", address: "127.0.0.1:1" })).status).toBe(200);
+    await until("both learned the wrong one, and lost the master", async () => known(second) === "127.0.0.1:1" && known(third) === "127.0.0.1:1" && !(await status(third)).master!.reachable && !(await status(second)).master!.reachable);
+    expect((await first.admin.put("/api/cluster").send({ clusterName: "Example cluster", address: right })).status).toBe(200);
+    await until("the HA master is back", async () => (await status(second)).master!.reachable);
+    await until("the slave is back", async () => (await status(third)).master!.reachable);
+    expect([known(second), known(third)]).toEqual([right, right]);
+    await inStep(first, second);
+  });
+
+  it("a master that was replaced while cut off learns it from the slave, gives it no work, and says so", async () => {
+    const first = await fixedMaster();
+    const second = await haMaster(first);
+    const third = await slave(first, "branch-east", { snmpFactory: fakeSnmpFactory(agents(1)) });
+    const id = await network(first, { pollNodes: [idOf(first, "branch-east")] });
+    await inStep(first, second);
+    await until("the slave answers the HA master", () => second.app.ctx.cluster.nodes().find((each) => each.name === "branch-east")?.state === "online");
+    // Only the way between the masters is broken, and an administrator takes over.
+    const { ChannelCallError, ChannelClient } = await import("../src/cluster/channel.js");
+    const call = ChannelClient.prototype.call;
+    const betweenMasters = new Set<unknown>();
+    ChannelClient.prototype.call = function (this: InstanceType<typeof ChannelClient>, address, name, body, options) {
+      if (["changes", "audit", "hello", "key", "copy", "promote"].includes(name)) betweenMasters.add(this);
+      if (betweenMasters.has(this)) return Promise.reject(new ChannelCallError("unreachable", "no answer"));
+      return call.call(this, address, name, body, options) as never;
+    };
+    try {
+      await until("the HA master misses the master", async () => !(await status(second)).master!.reachable);
+      expect((await second.admin.post("/api/cluster/takeover").send({})).status).toBe(200);
+      second.admin = sessionOn(second);
+      await until("the slave follows", async () => (await status(third)).master?.name === "poller2" && (await status(third)).master?.reachable);
+      const old = await until("the old master knows", async () => {
+        const now = await status(first);
+        return now.nodes.find((each) => each.name === "branch-east")!.state === "away" ? now : null;
+      });
+      expect([role(first), role(second)]).toEqual(["master", "master"]);
+      expect(old.ha!.problem).toBe("branch-east works for poller2 now, which took over from this node. When the two masters meet again, this one becomes the HA master, and what is changed here until then is lost.");
+      expect(first.app.ctx.cluster.pollers(first.app.ctx.networks.byId(id)!).online).toEqual([]);
+      expect((await status(second)).nodes.find((each) => each.name === "branch-east")!.state).toBe("online");
+    } finally {
+      ChannelClient.prototype.call = call;
+    }
+    await until("the first steps down", () => role(first) === "standby", 10_000);
   });
 
   it("waits for an administrator when automatic takeover is off, and by hand works only while the master is silent", async () => {

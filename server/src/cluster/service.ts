@@ -73,7 +73,10 @@ const PERSIST_SEEN_MS = 60_000;
 /** A clock this far off is worth saying: certificates, sessions, and log times depend on it. */
 const SKEW_WARN_SECONDS = 30;
 
-export type NodeState = "online" | "offline" | "version";
+/** A node may know this many takeovers more than an old backup. A higher number is not believed: it could push the count out of reach for everybody. */
+const MAX_EPOCHS_AHEAD = 1_000;
+
+export type NodeState = "online" | "offline" | "version" | "away";
 
 export type PublicNode = {
   id: string;
@@ -84,7 +87,10 @@ export type PublicNode = {
   active: boolean;
   /** The masters this node says it does not reach. */
   misses: string[];
-  /** online, offline (three heartbeats missed), or version: it answers, but runs another version, so it gets no work. */
+  /**
+   * online, offline (three heartbeats missed), version: it answers, but runs another version, so it gets no work; or
+   * away: it answers, but works for another master, which took over while this one was cut off from it (#177).
+   */
   state: NodeState;
   address: string;
   ip: string;
@@ -130,7 +136,7 @@ export type ClusterStatus = {
   jobs: number;
   nodes: PublicNode[];
   /** Join tokens not used yet: what they are for and until when, never the token. */
-  joinTokens: { id: string; role: NodeRole; createdBy: string; expiresAt: string }[];
+  joinTokens: { id: string; role: NodeRole; createdBy: string; expiresAt: string; /** The slave it replaces, by name (#173). */ replaces: string }[];
   /** A standalone installation whose database, a restored backup, holds a cluster it can take up again. */
   restored: { name: string; slaves: number } | null;
   defaults: { nodeName: string; port: number; address: string };
@@ -165,6 +171,10 @@ const HeartbeatBody = z.object({
   /** A slave tells the HA master whether it reaches the master, and the master which other masters it does not reach. */
   reaches: z.boolean().default(false),
   misses: z.array(z.string().max(40)).max(4).default([]),
+  /** The newest epoch it knows: which takeover it follows. */
+  epoch: z.number().int().min(0).max(1_000_000_000).default(0),
+  /** The id of the master it follows under that epoch. */
+  follows: z.string().max(40).default(""),
 });
 const HeartbeatAnswer = z.object({ clusterName: z.string(), name: z.string().min(1), masters: MasterList, epoch: z.number().int(), active: z.boolean().default(true) });
 type HeartbeatAnswer = z.infer<typeof HeartbeatAnswer>;
@@ -187,7 +197,7 @@ const AuditBody = z.object({
   ip: z.string().max(64),
 });
 
-type Live = { at: number; persistedAt: number; version: string; ip: string; skewSeconds: number; reaches: boolean; misses: string[] };
+type Live = { at: number; persistedAt: number; version: string; ip: string; skewSeconds: number; reaches: boolean; misses: string[]; away: boolean };
 
 export type ClusterDeps = {
   config: AppConfig;
@@ -508,13 +518,15 @@ export class ClusterService {
   /** The nodes that poll a network (#163), for its scan. A standalone NerdPoll does it all itself. */
   pollers(network: Pick<NetworkRow, "poll_nodes">): Pollers {
     if (this.role !== "master" && this.role !== "standby") return { online: [this.deps.here], chosen: [], clustered: false };
-    const chosen = this.#chosen(network, this.store.nodes());
+    const all = this.store.nodes();
+    const chosen = this.#chosen(network, all);
     if (this.role === "standby") return { online: [], chosen: chosen.map((node) => node.name), clustered: true };
     const now = Date.now();
     return {
       online: chosen.filter((node) => this.#nodeState(node, now) === "online" && (node.id === this.#identity!.nodeId || this.#online.has(node.id))).map((node) => this.#workNode(node)),
       chosen: chosen.map((node) => node.name),
       clustered: true,
+      others: all.filter((node) => (node.role === "slave" || node.id === this.#identity!.nodeId) && !chosen.includes(node) && this.#nodeState(node, now) === "online").map((node) => node.name),
     };
   }
 
@@ -665,21 +677,34 @@ export class ClusterService {
     }
     if (ask.version !== own) throw new ChannelRefusal("version", `The master runs NerdPoll ${own} and this node runs ${ask.version}. Run the same version on both, then join. The token still works.`);
     if (!readPublicKey(ask.publicKey)) throw new ChannelRefusal("invalid", "The node's key is not valid.");
-    const id = newNodeId();
-    const { role, name } = this.store.transaction(() => {
+    const { id, role, name, replaced } = this.store.transaction(() => {
       const token = this.store.checkJoinToken(ask.tokenId, ask.secret);
       if (!token) throw refused();
       this.store.deleteJoinToken(token.id);
+      const old = token.replaces ? this.store.node(token.replaces) : undefined;
+      if (token.replaces && !old) throw refused();
+      if (old) {
+        this.store.replaceNode(old.id, publicKeyHash(ask.publicKey), ask.version);
+        this.deps.audit.record(null, "cluster.node_replaced", old.name, `slave, now the machine at ${ip}, with the join token ${token.created_by} made`);
+        return { id: old.id, role: old.role, name: old.name, replaced: true };
+      }
+      const id = newNodeId();
       const free = this.store.freeName(ask.name.trim() || "node");
       this.store.addNode({ id, name: free, role: token.role, address: address ? formatAddress(address) : "", publicKeyHash: publicKeyHash(ask.publicKey), version: ask.version });
       this.deps.audit.record(null, "cluster.node_joined", free, `${token.role === "master" ? "HA master" : "slave"}, from ${ip}, with the join token ${token.created_by} made`);
-      return { role: token.role, name: free };
+      return { id, role: token.role, name: free, replaced: false };
     });
+    if (replaced) {
+      // Whatever the old machine was reading goes to the next node, and its connections end.
+      this.#live.delete(id);
+      this.#noteOnline();
+      this.#server?.drop(id);
+    }
     const now = Date.now();
-    this.#live.set(id, { at: now, persistedAt: now, version: ask.version, ip, skewSeconds: 0, reaches: true, misses: [] });
+    this.#live.set(id, { at: now, persistedAt: now, version: ask.version, ip, skewSeconds: 0, reaches: true, misses: [], away: false });
     this.#noteOnline();
     this.#tendStandby();
-    logger.info("A node joined the cluster", { node: name, role, ip });
+    logger.info(replaced ? "Another machine took a node's place" : "A node joined the cluster", { node: name, role, ip });
     const cluster = this.store.cluster()!;
     return {
       clusterId: cluster.cluster_id,
@@ -710,10 +735,23 @@ export class ClusterService {
     const now = Date.now();
     const before = this.#live.get(node.id);
     const sent = Date.parse(beat.data.time);
-    const live: Live = { at: now, persistedAt: before?.persistedAt ?? 0, version: beat.data.version, ip: peer.ip, skewSeconds: Number.isFinite(sent) ? Math.round((sent - now) / 1000) : 0, reaches: beat.data.reaches, misses: beat.data.misses };
+    const live: Live = { at: now, persistedAt: before?.persistedAt ?? 0, version: beat.data.version, ip: peer.ip, skewSeconds: Number.isFinite(sent) ? Math.round((sent - now) / 1000) : 0, reaches: beat.data.reaches, misses: beat.data.misses, away: false };
     if (!before || now - before.at > this.#timings.offlineMs) logger.info("A node is online", { node: node.name });
-    const cluster = this.store.cluster()!;
     const inCharge = this.role === "master";
+    const { epoch: own } = this.store.cluster()!;
+    const believed = beat.data.epoch <= own + MAX_EPOCHS_AHEAD;
+    if (inCharge && believed && (beat.data.epoch > own || (beat.data.epoch === own && beat.data.follows !== "" && beat.data.follows !== this.#identity!.nodeId))) {
+      // The node follows a later takeover, or another master of the same one. With another master, that one took over: this one was cut off from it.
+      if (this.#otherMaster()) live.away = true;
+      // Without one, this database is an old backup (#178): go above what the nodes know, so they follow it again.
+      else {
+        const epoch = beat.data.epoch + 1;
+        this.store.promote(this.#identity!.nodeId, epoch);
+        this.#save({ ...this.#identity!, epoch });
+        logger.info("The nodes know later takeovers than this database, so this master takes over again", { epoch });
+      }
+    }
+    const cluster = this.store.cluster()!;
     // The HA master writes nothing: it only hears who still reaches the master.
     if (!inCharge) {
       this.#live.set(node.id, live);
@@ -757,14 +795,16 @@ export class ClusterService {
   }
 
   /** Make a join token. The whole token is returned once; the database keeps a hash of its secret. */
-  createJoinToken(role: NodeRole, createdBy: string): { token: string; expiresAt: string; id: string } {
+  createJoinToken(role: NodeRole, createdBy: string, replaces = ""): { token: string; expiresAt: string; id: string; replaces: string } {
     this.#requireMaster();
+    const old = replaces ? (this.store.node(replaces) ?? httpFail("not_found", "Node not found.")) : undefined;
+    if (old && (old.role !== "slave" || role !== "slave")) httpFail("invalid", "replaces: Only a slave can be replaced. For another HA master, remove the one there is and add a new one.");
     const other = role === "master" ? this.#otherMaster() : undefined;
     if (other) httpFail("conflict", `This cluster already has an HA master: ${other.name}. Remove it first.`);
-    const { row, secret } = this.store.createJoinToken(role, createdBy);
+    const { row, secret } = this.store.createJoinToken(role, createdBy, replaces);
     const authority = fingerprint(new X509Certificate(this.#identity!.authority).raw);
     const token = writeJoinToken({ addresses: this.#masters().map((master) => master.address), authority, id: row.id, secret, role });
-    return { token, expiresAt: row.expires_at, id: row.id };
+    return { token, expiresAt: row.expires_at, id: row.id, replaces: old?.name ?? "" };
   }
 
   withdrawJoinToken(id: string): void {
@@ -908,10 +948,12 @@ export class ClusterService {
     const state = MasterState.safeParse(body);
     if (!state.success) throw new ChannelRefusal("invalid", "The call is not valid. Run the same version on every node.");
     if (this.role === "master" && !this.#handing && this.#beatenBy(state.data, peer.nodeId)) setImmediate(() => void this.#stepDown(state.data));
-    // The master role moved between the others while this node was away.
-    if (this.role === "standby" && state.data.active && state.data.epoch > this.#identity!.epoch) {
+    // The master role moved between the others while this node was away, or the master in charge has a new address (#179).
+    const { epoch: known } = this.#identity!;
+    if (this.role === "standby" && state.data.active && (state.data.epoch > known || (state.data.epoch === known && peer.nodeId === this.#activeMaster()?.id))) {
       const { clusterName, masters, epoch } = state.data;
-      this.#save({ ...this.#identity!, clusterName, masters, epoch });
+      const next = { ...this.#identity!, clusterName, masters, epoch };
+      if (JSON.stringify(next) !== JSON.stringify(this.#identity)) this.#save(next);
     }
     return this.#state();
   }
@@ -1146,12 +1188,16 @@ export class ClusterService {
     const identity = this.#identity!;
     const epoch = Math.max(identity.epoch, this.store.cluster()!.epoch) + 1;
     const before = this.#activeMaster();
+    const heard = this.#contact.lastContactAt;
     this.#halt();
     this.store.transaction(() => {
       this.store.promote(identity.nodeId, epoch);
       this.store.setToldOffline(identity.nodeId, false);
       // The news of a takeover says that the old master is gone. After a switch it is still there.
       if (before && !handedOver) this.store.setToldOffline(before.id, true);
+      // The copy says when the old master was last written down, not when this node last heard it.
+      const old = before && heard ? this.store.node(before.id) : undefined;
+      if (old && heard) this.store.seen(old.id, heard, old.version, old.last_ip);
       forgetPosition(this.deps.db);
     });
     this.#save({ ...identity, standby: false, epoch, keepAs: "", masters: this.#masters() });
@@ -1316,7 +1362,7 @@ export class ClusterService {
         standby: other.name,
         copy,
         behindSeconds: copy === "behind" ? Math.round(behind / 1000) : 0,
-        problem: state === "version" ? `${other.name} runs another version, so it copies nothing until both run the same.` : this.#peerProblem,
+        problem: state === "version" ? `${other.name} runs another version, so it copies nothing until both run the same.` : this.#replacedBy(other, now) || this.#peerProblem,
         takeover: null,
       };
     }
@@ -1331,6 +1377,14 @@ export class ClusterService {
       problem: this.#copy.problem,
       takeover: silent ? { note: this.#verdict.note, inSeconds: this.#verdict.inSeconds } : null,
     };
+  }
+
+  /** Two masters are in charge, and the slaves work for the other one (#177): what to say here. Empty when it is not so. */
+  #replacedBy(other: NodeRow, now: number): string {
+    const away = this.#slaves().filter((node) => this.#nodeState(node, now) === "away").map((node) => node.name);
+    if (away.length === 0) return "";
+    const who = away.length > 3 ? `${away.length} slaves` : away.join(", ");
+    return `${who} work${away.length === 1 ? "s" : ""} for ${other.name} now, which took over from this node. When the two masters meet again, this one becomes the HA master, and what is changed here until then is lost.`;
   }
 
   // --- slave --------------------------------------------------------------------
@@ -1470,7 +1524,7 @@ export class ClusterService {
 
   /** A slave calls the masters that are not in charge too: the HA master learns from it whether the master still answers. */
   async #beatOthers(client: ChannelClient): Promise<void> {
-    const body = () => ({ version: this.deps.config.version, time: nowIso(), reaches: this.#contact.reachable });
+    const body = () => ({ version: this.deps.config.version, time: nowIso(), reaches: this.#contact.reachable, epoch: this.#identity!.epoch, follows: this.#activeMaster()?.id ?? "" });
     const others = this.#identity!.masters.filter((master) => master.id !== this.#activeMaster()?.id);
     await Promise.all(
       others.map(async (other) => {
@@ -1486,6 +1540,9 @@ export class ClusterService {
             this.#contact = { ...this.#contact, reachable: false };
             logger.warn("Another master took over", { master: other.name });
             this.#later(0, () => void this.#beat());
+          } else if (!this.#contact.reachable && !answer.active && answer.epoch === this.#identity!.epoch) {
+            // The master does not answer where this node looks for it. The HA master may know a newer address (#179).
+            this.#learn(answer);
           }
         } catch (error) {
           if (this.#client === client && !(error instanceof ChannelCallError && error.code === "not_active")) this.#misses.add(other.id);
@@ -1503,7 +1560,7 @@ export class ClusterService {
     try {
       if (!address) throw new ChannelCallError("unreachable", "This node knows no address of the master.");
       const answer = HeartbeatAnswer.safeParse(
-        await client.call(address, "heartbeat", { version: this.deps.config.version, time: nowIso(), reaches: true, misses: [...this.#misses] }, { timeoutMs: this.#timings.callMs }),
+        await client.call(address, "heartbeat", { version: this.deps.config.version, time: nowIso(), reaches: true, misses: [...this.#misses], epoch: identity.epoch, follows: this.#activeMaster()?.id ?? "" }, { timeoutMs: this.#timings.callMs }),
       );
       if (this.#client !== client) return;
       if (!answer.success) throw new ChannelCallError("untrusted", "The master answered in a way this version does not know. Run the same version on every node.");
@@ -1517,7 +1574,10 @@ export class ClusterService {
         }
         throw new ChannelCallError("refused", `${name} answers, but it is not in charge now.`, "not_active");
       }
-      if (!this.#contact.reachable) logger.info("The master answers", { master: name });
+      if (!this.#contact.reachable) {
+        logger.info("The master answers", { master: name });
+        this.#worker?.again();
+      }
       this.#heardAt = Date.now();
       this.#contact = { reachable: true, lastContactAt: nowIso(), error: "" };
       this.#learn(answer.data);
@@ -1594,6 +1654,7 @@ export class ClusterService {
     if (this.role === "standby" && node.id === this.#activeMaster()?.id) return this.#contact.reachable ? "online" : "offline";
     const live = this.#live.get(node.id);
     if (!live || now - live.at > this.#timings.offlineMs) return "offline";
+    if (live.away) return "away";
     return live.version === this.deps.config.version ? "online" : "version";
   }
 
@@ -1602,6 +1663,7 @@ export class ClusterService {
     const all = this.store.nodes();
     const inCharge = this.#inChargeId();
     const nameOf = (id: string) => all.find((node) => node.id === id)?.name;
+    const stateOf = (id: string) => all.filter((node) => node.id === id).map((node) => this.#nodeState(node, now))[0];
     const polled = this.deps.networks
       .list()
       .filter((network) => network.kind === "devices")
@@ -1618,7 +1680,8 @@ export class ClusterService {
         role: node.role,
         self,
         active: node.id === inCharge,
-        misses: this.role === "master" ? (live?.misses ?? []).map(nameOf).filter((name) => name !== undefined) : [],
+        // Only a master that this one reaches: about one that is down for everybody, there is nothing to open.
+        misses: this.role === "master" ? (live?.misses ?? []).filter((id) => stateOf(id) !== "offline").map(nameOf).filter((name) => name !== undefined) : [],
         state: this.#nodeState(node, now),
         address: node.address,
         ip: self ? "" : (live?.ip ?? node.last_ip),
@@ -1650,7 +1713,7 @@ export class ClusterService {
       joining: this.#joining,
       jobs: this.#worker?.jobs ?? 0,
       nodes: this.nodes(),
-      joinTokens: this.role === "master" ? this.store.joinTokens().map((row) => ({ id: row.id, role: row.role, createdBy: row.created_by, expiresAt: row.expires_at })) : [],
+      joinTokens: this.role === "master" ? this.store.joinTokens().map((row) => ({ id: row.id, role: row.role, createdBy: row.created_by, expiresAt: row.expires_at, replaces: row.replaces ? (this.store.node(row.replaces)?.name ?? "") : "" })) : [],
       restored: kept ? { name: kept.name, slaves: this.store.nodes().filter((node) => node.role === "slave").length } : null,
       defaults: { nodeName: config.nodeName, port: config.clusterPort, address: config.clusterAddress ?? "" },
     };

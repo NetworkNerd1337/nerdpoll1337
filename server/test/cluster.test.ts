@@ -5,6 +5,7 @@ import { X509Certificate } from "node:crypto";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer as createHttps } from "node:https";
 import { connect as tcpConnect } from "node:net";
+import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { connect } from "node:tls";
 import request from "supertest";
@@ -13,7 +14,7 @@ import { rotateKey } from "../src/cli/rotateKey.js";
 import { formatAddress, onlyLocal, parseAddress } from "../src/cluster/address.js";
 import { daysLeft, fingerprint, newAuthority, newKeyPair, readNodeCertificate, readPublicKey, signNode } from "../src/cluster/certificates.js";
 import { ChannelCallError, ChannelClient } from "../src/cluster/channel.js";
-import { loadIdentity, NEW_NODE_FILE, NODE_FILE, removeIdentity, rotateIdentity } from "../src/cluster/identity.js";
+import { loadIdentity, NEW_NODE_FILE, NODE_FILE, removeIdentity, rotateIdentity, saveIdentity } from "../src/cluster/identity.js";
 import { readJoinToken, writeJoinToken } from "../src/cluster/joinToken.js";
 import { SecretBox } from "../src/security/secretBox.js";
 import { makeCertificate } from "./certs.js";
@@ -75,6 +76,14 @@ describe("join tokens", () => {
 });
 
 describe("a master and its slaves", () => {
+  it("says which role it has to anyone, for the sign-in page, and no name", async () => {
+    const first = await master();
+    const second = await slave(first, "branch-east");
+    const [on, off] = [await request(first.app.app).get("/api/health"), await request(second.app.app).get("/api/health")];
+    expect([on.body.role, off.body.role]).toEqual(["master", "slave"]);
+    expect(JSON.stringify(off.body)).not.toMatch(/branch-east|poller1|Example cluster/);
+  });
+
   it("a new installation is standalone, with no cluster port and no node file", async () => {
     const one = await node();
     expect(await status(one)).toMatchObject({ role: "standalone", cluster: null, node: null, listener: null, master: null, nodes: [], restored: null });
@@ -91,7 +100,7 @@ describe("a master and its slaves", () => {
 
     const token = await first.admin.post("/api/cluster/tokens").send({ code: adminCode(first.app) });
     expect(token.status).toBe(201);
-    expect((await status(first)).joinTokens).toEqual([{ id: expect.any(String), role: "slave", createdBy: "admin", expiresAt: token.body.expiresAt }]);
+    expect((await status(first)).joinTokens).toEqual([{ id: expect.any(String), role: "slave", createdBy: "admin", expiresAt: token.body.expiresAt, replaces: "" }]);
     // Only a hash of the secret is stored, and the audit log has no part of it.
     const secret = readJoinToken(token.body.token)!.secret;
     const kept = JSON.stringify([first.app.ctx.db.all("SELECT * FROM cluster_join_tokens"), first.app.ctx.db.all("SELECT * FROM audit_log")]);
@@ -236,6 +245,47 @@ describe("a master and its slaves", () => {
     const left = await second.admin.post("/api/cluster/leave").send({});
     expect(left.body).toMatchObject({ role: "standalone", note: "" });
     expect(existsSync(join(second.app.dataDir, NODE_FILE))).toBe(false);
+  });
+
+  it("another machine takes a slave's place: the same name and networks, and the old one is shut out", async () => {
+    const first = await master({ signIn: true });
+    const old = await slave(first, "branch-east");
+    const { id } = (await status(old)).node!;
+    const network = await labNetwork(first);
+    expect((await first.admin.put(`/api/networks/${network}`).send({ name: "Lab", targets: "192.0.2.0/30", snmpCredentialIds: [1], pollNodes: [id] })).status).toBe(200);
+    const made = await first.admin.post("/api/cluster/tokens").send({ code: adminCode(first.app), replaces: id });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    expect((await status(first)).joinTokens).toMatchObject([{ role: "slave", replaces: "branch-east" }]);
+    // The token alone changes nothing.
+    expect((await status(old)).master).toMatchObject({ reachable: true, removed: false });
+
+    const fresh = await node();
+    const joined = await fresh.admin.post("/api/cluster/join").send({ token: made.body.token, nodeName: "new-hardware" });
+    expect(joined.status, JSON.stringify(joined.body)).toBe(200);
+    expect(joined.body.node).toEqual({ id, name: "branch-east" });
+    await until("the old machine learns it", async () => (await status(old)).master!.removed);
+    const now = await status(first);
+    expect(now.nodes.map((each) => [each.name, each.state, each.networks.map(({ name }) => name)])).toEqual([["poller1", "online", []], ["branch-east", "online", ["Lab"]]]);
+    expect(now.joinTokens).toEqual([]);
+    expect((await status(fresh)).master).toMatchObject({ reachable: true, removed: false });
+    expect(first.app.ctx.audit.page(0, 5).items.find((each) => each.action === "cluster.node_replaced")).toMatchObject({ target: "branch-east" });
+    // Once more with the same token: it is used.
+    const third = await node();
+    expect((await third.admin.post("/api/cluster/join").send({ token: made.body.token, nodeName: "again" })).body.error).toContain("it was used");
+  });
+
+  it("only a slave of the cluster is replaced, and removing it withdraws the token", async () => {
+    const first = await master();
+    const second = await slave(first);
+    const { id } = (await status(second)).node!;
+    const { cluster } = first.app.ctx;
+    expect(() => cluster.createJoinToken("slave", "admin", "nothere")).toThrow("Node not found.");
+    expect(() => cluster.createJoinToken("slave", "admin", cluster.status().node!.id)).toThrow("Only a slave can be replaced.");
+    const { token } = cluster.createJoinToken("slave", "admin", id);
+    expect((await first.admin.delete(`/api/cluster/nodes/${id}`)).body.joinTokens).toEqual([]);
+    const third = await node();
+    expect((await third.admin.post("/api/cluster/join").send({ token, nodeName: "late" })).status).toBeGreaterThanOrEqual(400);
+    expect((await status(first)).nodes).toHaveLength(1);
   });
 
   it("a slave that leaves is gone from the master's list; when the master is down it says to remove it there", async () => {
@@ -467,5 +517,53 @@ describe("what a node keeps", () => {
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     await until("the slave is back", async () => (await status(first)).nodes.some((each) => each.name === "poller2" && each.state === "online"));
     await until("the slave knows the new master", async () => (await status(second)).master!.reachable);
+  });
+
+  // One takeover since the backup gives the restored master the very epoch the slaves know; more leave it below.
+  it.each([1, 3])("so does one restored from before %i takeover(s): the slaves follow another master, and still come back", async (takeovers) => {
+    const first = await master();
+    const second = await slave(first);
+    const port = (await status(first)).listener!.port;
+    await second.app.ctx.cluster.stop();
+    // As after takeovers: it works for another master, which is gone as well.
+    const known = loadIdentity(second.app.dataDir, second.app.ctx.box)!;
+    const gone = { id: "gone", name: "poller9", address: "127.0.0.1:1" };
+    saveIdentity(second.app.dataDir, second.app.ctx.box, { ...known, epoch: known.epoch + takeovers, masters: [gone, ...known.masters] });
+    await restart(second);
+    await first.app.ctx.cluster.stop();
+    removeIdentity(first.app.dataDir);
+    first.app.ctx.config.clusterPort = port;
+    await restart(first);
+    expect((await first.admin.post("/api/cluster/master").send({ clusterName: "Example cluster", nodeName: "poller1", address: `127.0.0.1:${port}` })).status).toBe(201);
+    await until("the slave follows it", async () => (await status(second)).master!.reachable);
+    expect((await status(first)).nodes.find((each) => each.name === "poller2")!.state).toBe("online");
+    expect((await status(second)).master!.name).toBe("poller1");
+    expect(first.app.ctx.cluster.store.cluster()!.epoch).toBeGreaterThan(known.epoch + takeovers);
+  });
+
+  it("does not believe a node that claims a takeover no cluster could have seen", async () => {
+    const first = await master();
+    const second = await slave(first);
+    await until("online", async () => (await status(second)).master!.reachable);
+    const epoch = () => first.app.ctx.cluster.store.cluster()!.epoch;
+    const before = epoch();
+    await second.app.ctx.cluster.stop();
+    saveIdentity(second.app.dataDir, second.app.ctx.box, { ...loadIdentity(second.app.dataDir, second.app.ctx.box)!, epoch: 900_000_000 });
+    await restart(second);
+    await until("it called", async () => (await status(second)).master!.error !== "");
+    expect(epoch()).toBe(before);
+  });
+
+  // GitHub's runners have IPv6; a machine without it cannot say anything about this.
+  it.runIf(Object.values(networkInterfaces()).some((each) => each?.some(({ address }) => address === "::1")))("nodes find each other over IPv6", async () => {
+    const first = await node();
+    first.app.ctx.config.clusterHost = "::1";
+    const made = await first.admin.post("/api/cluster/master").send({ clusterName: "Example cluster", nodeName: "poller1", address: "[2001:db8::1]:1" });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const { port } = made.body.listener;
+    expect((await first.admin.put("/api/cluster").send({ clusterName: "Example cluster", address: `[::1]:${port}` })).body.listener.address).toBe(`[::1]:${port}`);
+    const second = await slave(first);
+    await until("connected", async () => (await status(second)).master!.reachable);
+    expect((await status(first)).nodes.map(({ state, ip }) => [state, ip])).toEqual([["online", ""], ["online", "::1"]]);
   });
 });

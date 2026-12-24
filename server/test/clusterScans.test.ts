@@ -2,6 +2,7 @@
 // addresses, a slave reads them, and the master stores what they find. Every
 // node is a real NerdPoll; each sees its own synthetic devices.
 import { readdirSync, readFileSync, statSync } from "node:fs";
+import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { NodeLostError, WorkBoard } from "../src/cluster/work.js";
@@ -9,7 +10,7 @@ import type { Job } from "../src/discovery/poller.js";
 import { tableResolver } from "../src/discovery/resolve.js";
 import type { SnmpClientFactory } from "../src/discovery/snmp.js";
 import type { SshRunner } from "../src/discovery/ssh.js";
-import { closeNodes, master, node, restart, slave, status, until, type Node } from "./clusterNodes.js";
+import { closeNodes, FAST, master, node, restart, slave, status, until, type Node } from "./clusterNodes.js";
 import { fakeSnmpFactory, syntheticDevice, type FakeAgent } from "./helpers.js";
 
 afterEach(closeNodes);
@@ -56,7 +57,63 @@ function held(inner: SnmpClientFactory): { factory: SnmpClientFactory; asked: st
   };
 }
 
+/** A link to a port here that can go silent, as a cut line does: what is open stays open and carries nothing, ever again. */
+async function link(port: number): Promise<{ port: number; cut: () => void; close: () => void }> {
+  const pairs: Socket[] = [];
+  const server = createServer((near) => {
+    const far = connect(port, "127.0.0.1");
+    for (const [from, to] of [[near, far], [far, near]] as const) {
+      from.on("error", () => {});
+      from.on("data", (chunk) => void to.write(chunk));
+      from.on("close", () => to.destroy());
+    }
+    pairs.push(near, far);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    port: (server.address() as AddressInfo).port,
+    cut: () => pairs.splice(0).forEach((socket) => socket.removeAllListeners("data").removeAllListeners("close").resume()),
+    close: () => void server.close(),
+  };
+}
+
 describe("a network a slave polls", () => {
+  it("hints at the other nodes when a scan finds nothing, and only then", async () => {
+    const on = await master({ snmpFactory: fakeSnmpFactory(agents(1)) });
+    const id = await network(on, ["master"], { targets: "192.0.2.4/30" });
+    expect((await scan(on, id)).log).not.toContain("Polled by");
+    const branch = await slave(on, "branch-poller", { snmpFactory: fakeSnmpFactory(agents(5)) });
+    await until("the slave is online", async () => (await status(on)).nodes.every((each) => each.state === "online"));
+    expect((await scan(on, id)).log).toContain("Nothing answered poller1. If branch-poller reaches these addresses, choose it under Polled by on the network's form.\nDone: 0 devices answered");
+    const edited = await on.admin.put(`/api/networks/${id}`).send({ name: "Branch", targets: "192.0.2.4/30", snmpCredentialIds: [1], pollNodes: [await idOf(on, "branch-poller")] });
+    expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+    expect((await scan(on, id)).log).not.toContain("Polled by");
+    expect(branch.app.ctx.cluster.role).toBe("slave");
+  });
+
+  it("is read as soon as the slave reaches the master again after a link died in silence, not when the old calls run out", async () => {
+    const clusterTimings = { ...FAST, callMs: 300 };
+    const on = await master({ clusterTimings });
+    const line = await link(on.app.ctx.cluster.status().listener!.port);
+    try {
+      const cluster = await on.admin.put("/api/cluster").send({ clusterName: "Example cluster", address: `127.0.0.1:${line.port}` });
+      expect(cluster.status, JSON.stringify(cluster.body)).toBe(200);
+      const branch = await slave(on, "branch-poller", { clusterTimings, snmpFactory: fakeSnmpFactory(agents(1)) });
+      const id = await network(on, [await idOf(on, "branch-poller")]);
+      await until("the slave asks for work", () => branch.app.ctx.cluster.status().master?.reachable);
+      expect((await scan(on, id)).status).toBe("completed");
+      line.cut();
+      await until("the slave noticed", () => !branch.app.ctx.cluster.status().master!.reachable);
+      await until("and reaches the master again", () => branch.app.ctx.cluster.status().master!.reachable);
+      const started = Date.now();
+      const again = await scan(on, id);
+      expect(again.log).toContain("r1.example.com");
+      expect(Date.now() - started).toBeLessThan(5_000);
+    } finally {
+      line.close();
+    }
+  });
+
   it("is read by the slave and stored by the master, with nothing left on the slave", async () => {
     const asked: string[] = [];
     const first = await master({ snmpFactory: fakeSnmpFactory({}, asked) });

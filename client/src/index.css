@@ -714,6 +714,8 @@ tr.stale td {
 @media (max-width: 900px) {
   .shell {
     grid-template-columns: 1fr;
+    /* The bar keeps its height when the page is short. */
+    grid-template-rows: auto 1fr;
   }
 
   .sidebar {
@@ -4961,7 +4963,8 @@ fieldset textarea {
   border-top-color: var(--danger);
 }
 
-.cluster-node-version {
+.cluster-node-version,
+.cluster-node-away {
   border-top-color: var(--warn);
 }
 
@@ -5090,8 +5093,6 @@ fieldset textarea {
 }
 
 .cluster-token {
-  max-height: 8.5rem;
-  overflow-y: auto;
   font-size: 0.82rem;
 }
 
@@ -5099,11 +5100,13 @@ fieldset textarea {
   margin-bottom: 1.1rem;
 }
 
+.cluster-ha-note {
+  margin: 0 0 0.9rem;
+}
+
 .cluster-command {
   margin: 0.4rem 0 0;
   padding: 0.75rem 1rem;
-  max-height: 14rem;
-  overflow: auto;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--bg-muted);

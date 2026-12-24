@@ -3,6 +3,7 @@ import { AppearanceToggle } from "../components/AppearanceToggle";
 import { Brand } from "../components/Brand";
 import { Banner, Field } from "../components/ui";
 import { errorText, get, post } from "../lib/api";
+import { accountsText } from "../lib/cluster";
 import { useSession } from "../lib/session";
 import { codeStepEnded, keepSignInNotice, recoveryWarning } from "../lib/signIn";
 import type { OidcPublic, User } from "../lib/types";
@@ -59,6 +60,7 @@ export function LandingPage() {
   const [error, setError] = useState("");
   const codeRef = useRef<HTMLInputElement>(null);
   const [sso, setSso] = useState<OidcPublic | null>(null);
+  const [accounts, setAccounts] = useState("");
   const [ssoError] = useState(() => {
     const reason = new URLSearchParams(window.location.search).get("sso");
     return reason ? (SSO_REFUSALS[reason] ?? SSO_REFUSALS.failed!) : "";
@@ -70,6 +72,10 @@ export function LandingPage() {
     get<OidcPublic>("/auth/oidc")
       .then((answer) => live && setSso(answer))
       .catch(() => live && setSso(null));
+    // In a cluster, say whose accounts this node takes (#174).
+    get<{ role?: string }>("/health")
+      .then((answer) => live && setAccounts(accountsText(answer.role)))
+      .catch(() => undefined);
     // The refusal is read once; a reload should not show it again.
     if (window.location.search.includes("sso=")) window.history.replaceState(null, "", window.location.pathname);
     return () => {
@@ -160,6 +166,7 @@ export function LandingPage() {
                 : "Use the account your NerdPoll administrator gave you."
               : "Enter the six-digit code from your authenticator app, or one of your recovery codes."}
           </p>
+          {step === "password" && accounts ? <Banner kind="info">{accounts}</Banner> : null}
           <Banner>{error || (step === "password" ? ssoError : "")}</Banner>
           {step === "password" && sso?.enabled ? (
             <div className="sso-block">
