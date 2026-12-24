@@ -5,7 +5,7 @@ import { MAX_EDITS, diffConfigs, diffLines, lineChanges } from "../src/configs/d
 
 /** The longest common subsequence's length, the slow way: the fewest changes are a.length + b.length - 2 × this. */
 function lcs(a: string[], b: string[]): number {
-  const row = new Array<number>(b.length + 1).fill(0);
+  const row = Array.from({ length: b.length + 1 }, () => 0);
   for (const x of a) {
     let diagonal = 0;
     for (let j = 1; j <= b.length; j += 1) {
