@@ -86,7 +86,7 @@ test("K64 Settings & outputs turns the MCP server on and off, and gives its addr
   expect(await mcp.textContent()).not.toContain("np_");
 
   await mcp.getByText("The 13 tools").click();
-  await expect(mcp.locator(".mcp-tools li")).toHaveCount(9);
+  await expect(mcp.locator(".mcp-tools li")).toHaveCount(13);
   await expect(mcp.locator(".mcp-tools li").first()).toHaveText("list_networks: every network, with its devices and last scan");
 
   // Turn off asks first, and ends a session that is open.
