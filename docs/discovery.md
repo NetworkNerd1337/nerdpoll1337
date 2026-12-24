@@ -17,6 +17,7 @@ Administrators set up credentials and networks. Everyone can browse the results.
   - [SSH neighbor collection](#ssh-neighbor-collection)
   - [SSH discovery](#ssh-discovery)
   - [gNMI polling](#gnmi-polling)
+    - [Turn on gNMI](#turn-on-gnmi)
   - [Command sets](#command-sets)
   - [Neighbor crawl](#neighbor-crawl)
   - [Schedule](#schedule)
@@ -178,6 +179,22 @@ For each device, NerdPoll sends one `Capabilities` request and then one `Get` pe
 - The vendor and platform come from the device's models and its hardware's manufacturer: Arista EOS, Cisco IOS XR, IOS XE, and NX-OS, Junos, Nokia SR Linux, and Nokia SR OS. A device read this way shows **Read by** `gNMI (OpenConfig)` on its page, and a `gNMI` tag in **Devices**. It has no sysObjectID, so it matches a device already known by address, then serial number, then name.
 - Devices read over gNMI join the same network as the rest: their LLDP neighbors make links to devices read over SNMP or SSH, and they go to NerdGram, the topology export, feeds, NetBox, and the Map the same way. [Prometheus targets](integrations.md#prometheus) list only devices read over SNMP, since those are what an SNMP exporter can scrape.
 - NerdPoll never sends `Set` or `Subscribe`: its gRPC client has neither call (see [Security](security.md#discovery)). It reads each path once per scan, when the scan reaches the device.
+
+#### Turn on gNMI
+
+Each platform needs its gNMI server turned on, a certificate for it, and an account NerdPoll can sign in with. Give that account read-only rights: NerdPoll needs nothing else. These are the usual commands on recent releases. The exact syntax changes between releases, so check your platform's gNMI guide before you rely on them.
+
+| Platform | What to turn on | Usual port |
+| --- | --- | --- |
+| Arista EOS | `management api gnmi`, then `transport grpc default`, with `ssl profile <profile>` for TLS. The OpenConfig models are on by default. | 6030 |
+| Cisco IOS XR | `grpc`, with `port 57400`. TLS is on unless you add `no-tls`. The OpenConfig models ship with the release. | 57400 |
+| Cisco IOS XE | `gnmi-yang`, then `gnmi-yang secure-server` with `gnmi-yang secure-trustpoint <trustpoint>`. It needs `aaa new-model`. | 9339 |
+| Cisco NX-OS | `feature grpc`, with `grpc certificate <trustpoint>`. On older releases, install the OpenConfig package (`mtx-openconfig-all`) as well. | 50051 |
+| Junos | `set system services extension-service request-response grpc ssl port 32767 local-certificate <certificate>`. | 32767 |
+| Nokia SR Linux | A `system grpc-server` instance with `admin-state enable` and `gnmi` among its services. Many images have one on the management network already. | 57400 |
+| Nokia SR OS | `configure system grpc admin-state enable` and `gnmi admin-state enable`, with a TLS server profile, in model-driven mode. Turn on the OpenConfig models too. | 57400 |
+
+Then add a [gNMI credential](#1-add-credentials) and use **Test** on one device. It lists the models the device offers: NerdPoll needs the `openconfig-system`, `openconfig-interfaces`, `openconfig-lldp`, `openconfig-network-instance`, and `openconfig-platform` models. If some are missing, NerdPoll reads the rest, and the scan log names the paths it could not read.
 
 ### Command sets
 

@@ -371,6 +371,27 @@ describe("scans over gNMI", () => {
     expect(methods).toEqual(new Set(["Capabilities", "Get"]));
   });
 
+  it("a device that answers both is read by whichever the mode puts first, and stays one device", async () => {
+    const { admin, fakes, gnmiId, snmpId } = await setup({ "192.0.2.31": ARISTA_LEAF }, { "192.0.2.31": spine("leaf1.example.com") });
+    const first = await scan(admin, { targets: "192.0.2.31", snmpCredentialIds: [snmpId], gnmiMode: "fallback", gnmiCredentialIds: [gnmiId] });
+    expect(first.run.devicesFound, first.log).toBe(1);
+    // SNMP answers, so gNMI is never dialled.
+    expect(fakes["192.0.2.31"]!.calls).toEqual([]);
+    const before = (await devices(admin))("leaf1.example.com").device;
+    expect(before).toMatchObject({ polledVia: "snmp", snmpCredentialName: "Lab", gnmiCredentialName: "" });
+
+    const prefer = await admin.put(`/api/networks/${first.networkId}`).send({ name: "Fabric", targets: "192.0.2.31", snmpCredentialIds: [snmpId], gnmiMode: "prefer" });
+    expect(prefer.status, JSON.stringify(prefer.body)).toBe(200);
+    const again = await admin.post(`/api/networks/${first.networkId}/scan`).send();
+    await test!.ctx.discovery.idle();
+    const run = (await admin.get(`/api/scans/${again.body.run.id}`)).body;
+    expect(run.run, run.log).toMatchObject({ devicesFound: 1, devicesNew: 0 });
+    expect(run.log).toContain("192.0.2.31: leaf1.example.com, Arista EOS, over gNMI, 7 interfaces");
+    const after = (await devices(admin))("leaf1.example.com").device;
+    expect(after).toMatchObject({ id: before.id, polledVia: "gnmi", gnmiCredentialName: "Lab gNMI", snmpCredentialName: "" });
+    expect((await admin.get("/api/devices")).body.items).toHaveLength(1);
+  });
+
   it("scans a device again over gNMI without duplicating it", async () => {
     const { admin, gnmiId } = await setup({ "192.0.2.31": ARISTA_LEAF });
     const { networkId } = await scan(admin, { targets: "192.0.2.31", gnmiMode: "prefer", gnmiCredentialIds: [gnmiId] });
