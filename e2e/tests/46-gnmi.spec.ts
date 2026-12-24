@@ -1,8 +1,9 @@
 // gNMI (#155, #156), through the lab's fake gNMI devices (server/test/gnmiLab.ts): 198.51.100.231:9339 over TLS with
 // a certificate from a CA the lab makes at start, and 198.51.100.232:57400 in plain text. 198.51.100.231 serves an
 // Arista switch in OpenConfig, gnmi1.example.com, whose LLDP neighbor is br-rtr1 (198.51.100.1, an SNMP router).
+// 198.51.100.233 is leaf2.example.com, a Nokia SR Linux leaf that answers SNMP and gNMI (TLS on 57400) both.
 // Nothing leaves the machine.
-import { api, ensureV2c, expect, NERDGRAM_URL, waitForRun, type Api, test } from "./lab.js";
+import { api, ensureNetwork, ensureV2c, expect, NERDGRAM_URL, scan, waitForRun, type Api, test } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -196,4 +197,90 @@ test("K68 a device read over gNMI says so on its page and in the Devices list, w
   await expect(peers.locator("h2")).toHaveText("Routing peers (2)");
   await expect(peers).toContainText("Established");
   await expect(page.locator("body")).toContainText("LAB0000G231");
+});
+
+/** A scan's whole log, as its text download gives it. */
+async function logOf(page: import("@playwright/test").Page, runId: number): Promise<string> {
+  const answer = await page.request.get(`/api/scans/${runId}/log.txt`);
+  expect(answer.status()).toBe(200);
+  return answer.text();
+}
+
+test("K69 a switch that answers both SNMP and gNMI is read by whichever the network's gNMI mode puts first, and stays one device", async ({ page }) => {
+  const client = api(page.request);
+  const snmpId = await ensureV2c(client);
+  const gnmiId = await ensureGnmiCredential(client);
+  const networkId = await ensureNetwork(client, "SNMP and gNMI", {
+    site: "Lab", targets: "198.51.100.233", snmpCredentialIds: [snmpId], gnmiMode: "fallback", gnmiPort: 57400, gnmiCredentialIds: [gnmiId],
+  });
+
+  // gNMI only when SNMP does not answer: leaf2 answers SNMP, so SNMP reads it and gNMI is not tried.
+  const first = await scan(client, networkId);
+  const before = await logOf(page, first.id);
+  expect(first, before).toMatchObject({ status: "completed", devicesFound: 1 });
+  expect(before).toContain("198.51.100.233: leaf2.example.com, ");
+  expect(before).not.toContain("over gNMI");
+  await page.goto("/devices?search=leaf2");
+  const row = page.locator("tr", { hasText: "leaf2.example.com" });
+  await expect(row).toHaveCount(1);
+  await expect(row.locator(".read-by-pill")).toHaveCount(0);
+  const id = Number((await row.getByRole("link", { name: "leaf2.example.com" }).getAttribute("href"))?.split("/").pop());
+  await page.goto(`/devices/${id}`);
+  await expect(page.locator("dl.facts").nth(1)).toContainText("SNMP");
+  await expect(page.locator("dl.facts").nth(1)).toContainText("with Lab v2c");
+
+  // gNMI first, chosen on the form: the next scan reads the same switch over gNMI.
+  await page.goto("/networks?size=100");
+  await page.locator("tr", { hasText: "SNMP and gNMI" }).getByRole("button", { name: "Edit" }).click();
+  const modal = page.locator(".modal");
+  await expect(modal.getByLabel(/^gNMI port/)).toHaveValue("57400");
+  await modal.getByLabel("Use gNMI").selectOption("prefer");
+  await modal.getByRole("button", { name: "Save network" }).click();
+  await expect(modal).toHaveCount(0);
+  await expect(page.locator(".banner-ok")).toHaveText("Saved SNMP and gNMI.");
+  const second = await scan(client, networkId);
+  const after = await logOf(page, second.id);
+  expect(second, after).toMatchObject({ status: "completed", devicesFound: 1 });
+  expect(after).toContain("gNMI on port 57400 first (1 gNMI credential)");
+  expect(after).toContain("198.51.100.233: leaf2.example.com, Nokia SR Linux, over gNMI, 2 interfaces, 1 neighbor.");
+
+  // Still one device, the same one, now read by gNMI with what OpenConfig says.
+  await page.goto("/devices?search=leaf2");
+  await expect(row).toHaveCount(1);
+  await expect(row.locator(".read-by-pill")).toHaveText("gNMI");
+  await row.getByRole("link", { name: "leaf2.example.com" }).click();
+  await expect(page).toHaveURL(new RegExp(`/devices/${id}$`));
+  const facts = page.locator("dl.facts");
+  await expect(facts.first()).toContainText("Nokia SR Linux");
+  await expect(facts.first()).toContainText("v24.10.1");
+  await expect(facts.first()).toContainText("LAB0000N233");
+  await expect(facts.nth(1)).toContainText("gNMI (OpenConfig)");
+  await expect(facts.nth(1)).toContainText("with Lab gNMI");
+  const neighbors = page.locator("section", { has: page.locator("h2", { hasText: /^Neighbors/ }) });
+  await expect(neighbors.locator("tr", { hasText: "br-sw1.example.com" })).toContainText("ge-0/0/46");
+});
+
+test("K70 the Map draws a network read over gNMI and SNMP as one: gnmi1 and br-rtr1 joined by their LLDP link, and a click opens gnmi1", async ({ page }) => {
+  const client = api(page.request);
+  const found = (await client.get("/networks")).body.items.find((item: { name: string }) => item.name === "gNMI fabric");
+  expect(found, "K67 makes the network gNMI fabric").toBeDefined();
+  const answer = await client.get(`/topology?networkIds=${found.id}`);
+  expect(answer.status).toBe(200);
+  const topology = answer.body as { devices: { id: number; name: string; polledVia: string }[]; links: { kind: string }[] };
+  const gnmi1 = topology.devices.find((device) => device.name === "gnmi1.example.com")!;
+  expect(gnmi1.polledVia).toBe("gnmi");
+  expect(topology.devices.find((device) => device.name === "br-rtr1.example.com")?.polledVia).toBe("snmp");
+
+  await page.goto(`/map?networkId=${found.id}`);
+  const map = page.locator("svg.map");
+  await expect(map).toBeVisible();
+  await expect(map.locator(".map-node[data-device-id]:not(.map-neighbor)")).toHaveCount(topology.devices.length);
+  await expect(map.locator(".map-link")).toHaveCount(topology.links.length);
+  const lldp = await map.locator(".map-link[data-kind=lldp] > title").allTextContents();
+  expect(lldp.filter((title) => title.includes("gnmi1.example.com") && title.includes("br-rtr1.example.com"))).toHaveLength(1);
+  const node = map.locator(`.map-node[data-device-id="${gnmi1.id}"]`);
+  await expect(node.locator("> title")).toContainText("gnmi1.example.com: ");
+  await node.click();
+  await expect(page).toHaveURL(new RegExp(`/devices/${gnmi1.id}$`));
+  await expect(page.locator("h1")).toHaveText("gnmi1.example.com");
 });

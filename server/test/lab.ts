@@ -278,6 +278,15 @@ add("198.51.100.2", {
   ],
   lldp: [{ localPort: 547, remoteName: "br-rtr1.example.com", remotePort: "ge-0/0/1", remoteIp: "198.51.100.1" }],
 });
+// leaf2 answers SNMP here and gNMI on 57400 (gnmiLab.ts): a network's gNMI mode decides which reads it (#157).
+add("198.51.100.233", {
+  sysName: "leaf2.example.com", sysObjectId: "1.3.6.1.4.1.6527.1.20.27", sysDescr: "SRLinux-v24.10.1 7220 IXR-D2L Copyright (c) 2000-2024 Nokia.", model: "7220 IXR-D2L", serial: "LAB0000N233",
+  interfaces: [
+    { ifIndex: 1, name: "mgmt0", ip: "198.51.100.233" },
+    { ifIndex: 16382, name: "ethernet-1/1" },
+  ],
+  lldp: [{ localPort: 16382, remoteName: "br-sw1.example.com", remotePort: "ge-0/0/46", remoteIp: "198.51.100.2" }],
+});
 const FLAKY = "198.51.100.20";
 add(FLAKY, {
   sysName: "br-ap1.example.com", sysObjectId: "1.3.6.1.4.1.14823.1.2.111", sysDescr: "ArubaOS (MODEL: 535), Version 8.10.0.6", model: "AP-535", serial: "LAB0000E003",
@@ -889,7 +898,7 @@ const server = createApp(ctx).listen(port, "127.0.0.1", () => {
   console.log(`Azure: a fake tenant; subscriptions lab-connectivity (reads) and lab-locked (refuses). Service principal: see docs/acceptance.md.`);
   console.log(`GCP: a fake service account; projects lab-network-01 (reads) and lab-locked-01 (refuses). Key file: see docs/acceptance.md.`);
   console.log(`Crypto scans: TLS on HQ's core1, dist1, access1, fw1, and ups1, and on app1 (198.51.100.40) on a default, an extended, and a custom port (local TLS servers; see server/test/cryptoLab.ts).`);
-  console.log(`gNMI: 198.51.100.231:9339 over TLS (its CA at /lab/gnmi/ca on the fake NerdGram) and 198.51.100.232:57400 in plain text (local gNMI servers; see server/test/gnmiLab.ts).`);
+  console.log(`gNMI: 198.51.100.231:9339 over TLS (its CA at /lab/gnmi/ca on the fake NerdGram) 198.51.100.232:57400 in plain text, and 198.51.100.233:57400 over TLS, which answers SNMP too (local gNMI servers; see server/test/gnmiLab.ts).`);
   console.log(`Fake NerdGram on http://127.0.0.1:${nerdgramPort}, a webhook endpoint at /hook/ok (204), /hook/fail (500), /hook/redirect (302), a feed receiver at /feed/ok (204), /feed/fail (500), a fake NetBox at /netbox, and an OpenID Connect provider at /oidc.`);
 });
 server.on("error", (error) => {

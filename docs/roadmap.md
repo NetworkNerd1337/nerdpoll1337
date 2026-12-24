@@ -24,7 +24,7 @@ NerdPoll's first release is `1.0.5`. See [Releases](releases.md).
 
 Built and documented:
 
-- Terrestrial discovery: SNMP v2c and v3, devices that answer only SSH (Cisco, Arista, Juniper, Huawei, H3C), CDP and LLDP over SNMP or SSH, OSPF and BGP neighbors (OSPFv3 and IPv6 BGP included), IPv6, neighbor crawling with ARP and DNS lookups for neighbors without an address, inferred routed and subnet links, port-channels drawn as one link, VRFs on interfaces and routing peers, VLANs on switches and switch ports, optional endpoints (the hosts on access ports, with their MAC and IP addresses), scans on demand or on a schedule, and a change history of what each scan found had changed, on a Changes page, each device's History, and each scan. See [Discovering networks](discovery.md).
+- Terrestrial discovery: SNMP v2c and v3, [gNMI with OpenConfig](discovery.md#gnmi-polling) beside SNMP or instead of it, devices that answer only SSH (Cisco, Arista, Juniper, Huawei, H3C), CDP and LLDP over SNMP or SSH, OSPF and BGP neighbors (OSPFv3 and IPv6 BGP included), IPv6, neighbor crawling with ARP and DNS lookups for neighbors without an address, inferred routed and subnet links, port-channels drawn as one link, VRFs on interfaces and routing peers, VLANs on switches and switch ports, optional endpoints (the hosts on access ports, with their MAC and IP addresses), scans on demand or on a schedule, and a change history of what each scan found had changed, on a Changes page, each device's History, and each scan. See [Discovering networks](discovery.md).
 - The inventory of devices, interfaces, addresses, and neighbors, with search, filters, and CSV export, and each device's hardware: chassis, modules, power supplies, fans, and optics, with serial numbers.
 - Networks imported from a CSV file, or from NetBox's sites and prefixes, with a preview first. See [Import networks](features.md#import-networks).
 - Configuration backups over SSH, encrypted, shown with their secrets masked, with a side-by-side diff of any two and each change in the device's history. See [Configuration backups](discovery.md#configuration-backups).
@@ -125,7 +125,13 @@ The plan is built.
 
 ## Next: gNMI polling
 
-Plan [#146](https://github.com/NetworkNerd1337/nerdpoll1337/issues/146): read devices over gNMI as well as SNMP, with OpenConfig models: Capabilities and Get only, never Set, over TLS with the certificate checked, with a credential kept encrypted like the others and a per-network choice of whether gNMI is off, a fallback, or preferred. Its steps are the transport and credential ([#155](https://github.com/NetworkNerd1337/nerdpoll1337/issues/155), built), the OpenConfig collector and the network setting ([#156](https://github.com/NetworkNerd1337/nerdpoll1337/issues/156), built), and the lab, rows, and docs ([#157](https://github.com/NetworkNerd1337/nerdpoll1337/issues/157)).
+Plan [#146](https://github.com/NetworkNerd1337/nerdpoll1337/issues/146): read devices over gNMI as well as SNMP, with OpenConfig models: Capabilities and Get only, never Set, over TLS with the certificate checked, with a credential kept encrypted like the others and a per-network choice of whether gNMI is off, a fallback, or preferred. In order, each its own issue and pull request:
+
+1. **The transport and the credential** (built, #155): a gNMI client that holds only `Capabilities` and `Get`, TLS with the device's certificate checked, and the `gnmi` credential with **Test**.
+2. **The OpenConfig collector** (built, #156): the system, interfaces, LLDP, network instances (VRFs, VLANs, BGP, OSPF), and hardware, read into the same inventory as SNMP, and the per-network **Use gNMI** setting. See [gNMI polling](discovery.md#gnmi-polling).
+3. **The lab and the docs** (built, #157): lab switches that answer only gNMI and both gNMI and SNMP, their browser tests, and what to turn on on each platform. See [Turn on gNMI](discovery.md#turn-on-gnmi).
+
+The plan is built.
 
 ## Future ideas (not committed)
 
