@@ -198,7 +198,8 @@ test("K81 Allow changes lets an admin token make, scan, and delete a network ove
   const made = await operator.call("create_network", { name: "MCP branch", targets: "192.0.2.1", snmpCredentialIds: [credentialId], description: "Made over MCP" });
   expect(made.isError, made.content[0]!.text).toBe(false);
   const id = made.structuredContent.network.id as number;
-  await page.goto("/networks");
+  // Every network on one page: by now the lab has more than ten.
+  await page.goto("/networks?size=100");
   await expect(page.locator("main tbody tr", { hasText: "MCP branch" })).toBeVisible();
   const started = await operator.call("start_scan", { networkId: id });
   expect(started.isError, started.content[0]!.text).toBe(false);
