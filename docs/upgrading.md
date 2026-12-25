@@ -20,8 +20,13 @@ How to move an install to a newer NerdPoll, and back again if you need to.
 ## Before you upgrade
 
 1. Read the `## Unreleased` section, or the release you are moving to, in the [changelog](../CHANGELOG.md). Bullets that start with **Upgrade:** need action from you.
-2. Make a backup, and keep the key with it. The [`backup` command](data-and-backups.md#online-backup) makes one and checks it before you stop NerdPoll; an [offline backup](data-and-backups.md#offline-backup) of the whole data folder also works, since you stop NerdPoll for the upgrade anyway. Run `backup` with the version you have now, before you move the checkout; a version from before the command was added needs the offline backup.
-3. Pick a quiet time. A scan that is running when NerdPoll stops resumes where it left off when it starts again, and a queued one stays queued; scheduled scans that fall due while it is stopped run at the next scheduler check after it starts. A resumed scan runs on the new version, so a scan between two releases may read some devices with each.
+2. Make a backup, and make sure you have the key it needs. Use one of:
+   - The [`backup` command](data-and-backups.md#online-backup), which makes one and checks it before you stop NerdPoll. Run it with the version you have now, before you move the checkout.
+   - An [offline backup](data-and-backups.md#offline-backup) of the whole data folder, since you stop NerdPoll for the upgrade anyway. A version from before the `backup` command was added needs this one.
+3. Pick a quiet time. Stopping NerdPoll affects scans like this:
+   - **Running:** it resumes where it left off when NerdPoll starts again. It resumes on the new version, so it may read some devices with each.
+   - **Queued:** it stays queued.
+   - **Scheduled:** one that falls due while NerdPoll is stopped runs at the next scheduler check after it starts.
 
 Releases are tagged `vX.Y.Z`. Move a checkout to the new tag, or Docker to the new [published image](install.md#the-published-image); see [Releases](releases.md).
 
@@ -39,7 +44,9 @@ docker compose pull nerdpoll
 docker compose up -d
 ```
 
-Compose replaces the container with the newest release and keeps the `nerdpoll-data` volume. With `pull_policy: always`, any `docker compose up -d` does this, so make the backup before every one. On a pinned tag such as `1.0.5`, change the tag in `compose.override.yaml` to the new version first.
+Compose replaces the container with the newest release and keeps the `nerdpoll-data` volume. With `pull_policy: always`, any `docker compose up -d` does this, so make the backup before every one.
+
+On a pinned tag such as `1.0.5`, change the tag in `compose.override.yaml` to the new version first.
 
 ### Upgrade a build from the checkout
 
@@ -53,7 +60,9 @@ git pull --ff-only
 docker compose up -d --build
 ```
 
-Compose builds the new image, replaces the container, and keeps the `nerdpoll-data` volume. If you changed `compose.yaml` yourself, `git pull` may stop with a conflict; keep your own settings in `compose.override.yaml` and a `.env` file instead, so the shipped file can change freely. See [Set options for the container](install.md#set-options-for-the-container).
+Compose builds the new image, replaces the container, and keeps the `nerdpoll-data` volume.
+
+If you changed `compose.yaml` yourself, `git pull` may stop with a conflict. Keep your own settings in `compose.override.yaml` and a `.env` file instead, so the shipped file can change freely. See [Set options for the container](install.md#set-options-for-the-container).
 
 Old images stay on disk. Remove unused ones when you are sure you do not need to go back:
 
@@ -93,7 +102,7 @@ sudo npm run build
 sudo systemctl start nerdpoll
 ```
 
-If you run NerdPoll from a checkout in a terminal, do the same without `sudo` and without systemd: stop it, pull, run both `npm ci` commands and `npm run build`, then `npm start`.
+If you run NerdPoll from a checkout in a terminal, do the same without `sudo` and without systemd. Stop it, pull, run both `npm ci` commands and `npm run build`, then run `npm start`.
 
 Always use `npm ci`, not `npm install`. `npm ci` installs exactly what the lockfiles name, which is what was tested.
 
@@ -109,7 +118,7 @@ Back up the master before you start. If the master does not come back after its 
 
 Do not upgrade the master first: with it stopped for more than 30 seconds, the HA master takes over with the old version, and the upgraded one cannot copy from it.
 
-A cluster without an HA master: the master first, then the slaves.
+In a cluster without an HA master, upgrade the master first, then the slaves.
 
 ## After the upgrade
 
@@ -125,43 +134,94 @@ A cluster without an HA master: the master first, then the slaves.
 
 ## What happens to your data
 
-The data folder is never replaced. At start, NerdPoll checks which database changes (migrations) it has applied, and applies any new ones in order, each in one transaction. If one fails, NerdPoll stops with an error and the database stays as it was before that migration: the migrations before it stay applied, and the next start tries that one again.
+The data folder is never replaced. At start, NerdPoll checks which database changes (migrations) it has applied, and applies any new ones in order, each in one transaction.
 
-Everything carries over: the encryption key, users with their passwords, authenticators, and unused recovery codes, sessions, settings, credentials and every stored secret, MIBs, networks and their schedules, scan history, the inventory with its interfaces and neighbors, NerdGram connections, and the audit log. Each row keeps its id, so links and bookmarks to a device or a scan still work. What later versions added, such as change history, starts empty and fills from the next scan. Sessions stay valid, so people stay signed in, unless NerdPoll is stopped longer than the [session idle timeout](configuration.md#environment-variables) (30 minutes by default). A password hashed by an earlier version is hashed again with the current settings the next time its user signs in.
+If one fails, NerdPoll stops with an error and the database stays as it was before that migration. The migrations before it stay applied, and the next start tries that one again.
 
-You can check, before the upgrade, that the new version upgrades your database cleanly: once the new version is built or pulled, and before you start it, run its [`verify-backup`](data-and-backups.md#verify-a-backup) on the backup you made. For a database from an earlier version it says `Schema: migration <n>, from an older NerdPoll.` and that the newer migrations apply cleanly. It works on a copy and never changes the backup.
+### What carries over
 
-A test builds a database as the first version left it, with data in every table, and checks that the current version upgrades it this way: the same schema as a new install, every row and value kept, every stored secret readable, the old sign-ins working, and a scan running on it. The browser acceptance suite starts a NerdPoll on such a database, signs in, and uses its inventory and NerdGram connection.
+Everything carries over:
 
-Migrations only go forward. An older NerdPoll does not know how to undo a newer one, or what its changes mean, so it refuses to start on a database a newer version has changed:
+- **Accounts:** users with their passwords, authenticators, and unused recovery codes, and sessions.
+- **Setup:** the encryption key, settings, credentials and every stored secret, MIBs, and networks and their schedules.
+- **Data:** scan history, the inventory with its interfaces and neighbors, NerdGram connections, and the audit log.
+
+Some details:
+
+- **Links:** each row keeps its id, so links and bookmarks to a device or a scan still work.
+- **New features:** what later versions added, such as change history, starts empty and fills from the next scan.
+- **Sessions** stay valid, so people stay signed in. The exception is when NerdPoll is stopped longer than the [session idle timeout](configuration.md#environment-variables) (30 minutes by default).
+- **Passwords** hashed by an earlier version are hashed again with the current settings the next time their user signs in.
+
+### Check your database before the upgrade
+
+You can check that the new version upgrades your database cleanly:
+
+1. Build or pull the new version, but do not start it.
+2. Run its [`verify-backup`](data-and-backups.md#verify-a-backup) on the backup you made.
+
+For a database from an earlier version it says `Schema: migration <n>, from an older NerdPoll.` and that the newer migrations apply cleanly. It works on a copy and never changes the backup.
+
+### How upgrades are tested
+
+A test builds a database as the first version left it, with data in every table, and upgrades it with the current version. It checks that:
+
+- the schema is the same as a new install's;
+- every row and value is kept, and every stored secret is readable;
+- the old sign-ins work, and a scan runs on it.
+
+The browser acceptance suite starts a NerdPoll on such a database, signs in, and uses its inventory and NerdGram connection.
+
+### Going back
+
+Migrations only go forward. An older NerdPoll does not know how to undo a newer one, or what its changes mean. It refuses to start on a database a newer version has changed:
 
 ```text
 This database was changed by a newer NerdPoll (migration 22; this version knows up to 21), so this version does not start on it. Start the newer version, or restore the backup made before the upgrade.
 ```
 
-It changes nothing when it refuses. Rolling back therefore means restoring a backup.
+It changes nothing when it refuses. Rolling back therefore means [restoring a backup](#roll-back).
 
 ## Roll back
 
 1. Stop NerdPoll.
-2. Move the checkout back: `git checkout <commit-or-tag>` (`git log` shows the commits; the one you came from is in `git reflog`).
-3. Rebuild: for Docker `docker compose up -d --build` after step 4; for Node.js both `npm ci` commands and `npm run build`.
-4. [Restore](data-and-backups.md#restore) the backup you made before the upgrade. The old version refuses to start on the database the newer one changed (`This database was changed by a newer NerdPoll`), so this step is needed. If you [rotated the key](data-and-backups.md#rotate-the-key) after that backup, restore the key it was made with too.
-5. Start NerdPoll.
+2. Move back to the version you came from:
+   - **A checkout:** `git checkout <commit-or-tag>`. `git log` shows the commits; the one you came from is in `git reflog`.
+   - **The published image:** name the old version's tag, such as `1.0.5`, in `compose.override.yaml`.
+3. For Node.js, rebuild with both `npm ci` commands and `npm run build`. A Docker build waits for step 5.
+4. [Restore](data-and-backups.md#restore) the backup you made before the upgrade.
+   - This step is needed. The old version refuses to start on the database the newer one changed (`This database was changed by a newer NerdPoll`).
+   - If you [rotated the key](data-and-backups.md#rotate-the-key) after that backup, restore the key it was made with too.
+   - With Docker, leave out the last command, `docker compose start`. It would start the newer version, which upgrades the database again.
+5. Start NerdPoll. With Docker, use `docker compose up -d --build` for a checkout, or `docker compose up -d` for the published image.
 
 Anything that changed after the backup, such as scans and new devices, is lost. Run the scans again.
 
 ## Upgrade Node.js
 
-For a Node.js install, NerdPoll needs Node.js 24 LTS, version 24.11.0 or later. You can move to a newer Node.js 24 release, or a later LTS line, at any time. NerdPoll has no native add-ons, so nothing needs rebuilding: stop NerdPoll, upgrade Node.js with your package manager (for NodeSource, run the setup script for the new major line, then `sudo apt-get install -y nodejs`), and start NerdPoll again. The Docker image carries its own Node.js and changes it only through a NerdPoll update.
+For a Node.js install, NerdPoll needs Node.js 24 LTS, version 24.11.0 or later. You can move to a newer Node.js 24 release, or a later LTS line, at any time. NerdPoll has no native add-ons, so nothing needs rebuilding.
 
-If you run NerdPoll on Node.js 22, upgrade to Node.js 24 before you update NerdPoll: earlier builds ran on Node.js 22.13 or later, and current builds refuse to install (`npm ci` stops with `EBADENGINE`) or start on it. On Ubuntu and Debian with NodeSource, download and run `https://deb.nodesource.com/setup_24.x`, then `sudo apt-get install -y nodejs`. Check that `node -v` prints `v24.11.0` or later.
+1. Stop NerdPoll.
+2. Upgrade Node.js with your package manager. For NodeSource, run the setup script for the new major line, then `sudo apt-get install -y nodejs`.
+3. Start NerdPoll again.
+
+The Docker image carries its own Node.js and changes it only through a NerdPoll update.
+
+### From Node.js 22
+
+Upgrade to Node.js 24 before you update NerdPoll. Earlier builds ran on Node.js 22.13 or later. Current builds refuse to start on it, and to install: `npm ci` stops with `EBADENGINE`.
+
+On Ubuntu and Debian with NodeSource, download and run `https://deb.nodesource.com/setup_24.x`, then `sudo apt-get install -y nodejs`. Check that `node -v` prints `v24.11.0` or later.
 
 ## Notes for each version
 
 ### 1.0.5
 
-The first release. If you ran a checkout of `main` from before it, read the **Upgrade:** bullets in its [changelog](../CHANGELOG.md) section: the database migrations run by themselves at the first start, and the built-in admin is asked to set up two-factor sign-in if it has not. A later release that needs action from you lists it here and as **Upgrade:** bullets.
+The first release. If you ran a checkout of `main` from before it, read the **Upgrade:** bullets in its [changelog](../CHANGELOG.md) section. The database migrations run by themselves at the first start. The built-in admin is asked to set up two-factor sign-in if it has not.
+
+### Later releases
+
+A later release that needs action from you lists it here and as **Upgrade:** bullets.
 
 ## See also
 

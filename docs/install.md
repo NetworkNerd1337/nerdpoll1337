@@ -7,6 +7,7 @@ Run NerdPoll with Docker, or with Node.js on the machine, then sign in for the f
 ## Contents
 
 - [Requirements](#requirements)
+  - [Network access](#network-access)
 - [Choose Docker or Node.js](#choose-docker-or-nodejs)
 - [Docker](#docker)
   - [A folder on the host instead of the volume](#a-folder-on-the-host-instead-of-the-volume)
@@ -19,6 +20,7 @@ Run NerdPoll with Docker, or with Node.js on the machine, then sign in for the f
 - [Next steps](#next-steps)
 - [Locked out of the admin account](#locked-out-of-the-admin-account)
 - [Health check](#health-check)
+- [See also](#see-also)
 
 ## Requirements
 
@@ -27,13 +29,30 @@ Run NerdPoll with Docker, or with Node.js on the machine, then sign in for the f
 | Software | Docker Engine with the Compose plugin | Node.js 24 LTS (24.11.0 or later) and npm 11 or later. The image uses Node 24 too. |
 | Operating system | Any that runs Linux containers | Linux, macOS, or Windows. The examples use Ubuntu or Debian. |
 | Resources | One Node.js process. The database grows with the inventory and the scan history. | Same |
-| Network | Outbound UDP 161 to your devices for SNMP, outbound TCP 22 for SSH, and TCP 22, 443, and 830 to tell a device with no management access from one that is down. HTTPS to the cloud providers' APIs for cloud networks, and to the outputs you add (NerdGram, HTTP feeds, NetBox, webhooks). A [crypto scan](crypto.md), when you allow one, connects to the TCP ports of its port list, and with UDP to UDP 500, 4500, and the DTLS ports. Inbound only to the web port (8790 by default). | Same |
+| Network | See [Network access](#network-access) | Same |
 
 NerdPoll needs no internet access to run. Building it downloads npm packages, and the Docker build downloads the base image.
 
+### Network access
+
+Outbound, from NerdPoll:
+
+| Port | To | For |
+| --- | --- | --- |
+| UDP 161 | Your devices | SNMP |
+| TCP 22 | Your devices | SSH |
+| TCP 22, 443, and 830 | Your devices | Telling a device with no management access from one that is down |
+| TCP 9339 by default | Your devices | [gNMI](discovery.md#gnmi-polling), on networks that use it |
+| HTTPS | The cloud providers' APIs | Cloud networks |
+| HTTPS | Your outputs: NerdGram, HTTP feeds, NetBox, webhooks | The outputs you add |
+| HTTPS | Your identity provider | [Single sign-on](users.md#single-sign-on), if you use it |
+| The TCP ports of its port list, and with UDP to UDP 500, 4500, and the DTLS ports | Your devices | A [crypto scan](crypto.md), when you allow one |
+
+Inbound, NerdPoll needs only the web port (8790 by default). The masters of a [cluster](distributed.md) also need the cluster port (8791 by default) open to the other nodes.
+
 ## Choose Docker or Node.js
 
-- **Docker** is the simplest to run and to keep isolated: a non-root user, a read-only file system, and no Linux capabilities. Choose it unless you have a reason not to.
+- **Docker** is the simplest to run and to keep isolated. It uses a non-root user, a read-only file system, and no Linux capabilities. Choose it unless you have a reason not to.
 - **Node.js** suits a machine where you already run Node apps, or a development checkout. You look after the service, the user, and the file permissions yourself.
 
 Both serve the web UI and the API on one port and keep everything in one data folder. You can move from one to the other by copying the data folder. See [Data and backups](data-and-backups.md#move-to-another-machine-or-install-type).
@@ -42,7 +61,10 @@ Both serve the web UI and the API on one port and keep everything in one data fo
 
 Install Docker Engine and the Compose plugin from [docs.docker.com](https://docs.docker.com/engine/install/). On Ubuntu and Debian those are the `docker-ce` and `docker-compose-plugin` packages from Docker's apt repository.
 
-To run a release you need nothing more: see [The published image](#the-published-image). To build the image from a checkout you also need BuildKit, the `docker buildx` plugin: it comes with Docker Desktop, and on Ubuntu and Debian it is the `docker-buildx-plugin` package. Without it the build stops with `the --mount option requires BuildKit`.
+You can run it in one of two ways:
+
+- **Run a release.** You need nothing more. See [The published image](#the-published-image).
+- **Build the image from a checkout**, as below. You also need BuildKit, the `docker buildx` plugin. It comes with Docker Desktop, and on Ubuntu and Debian it is the `docker-buildx-plugin` package. Without it the build stops with `the --mount option requires BuildKit`.
 
 Get the code and start the container:
 
@@ -58,14 +80,14 @@ cd nerdpoll1337
 docker compose up -d --build
 ```
 
-Compose builds `nerdpoll1337:local` from this checkout. To run a published release instead, see [The published image](#the-published-image). The container is named `nerdpoll1337`, and it:
+Compose builds `nerdpoll1337:local` from this checkout. The container is named `nerdpoll1337`, and it:
 
 - listens on `127.0.0.1:8790` on the host only;
 - runs as uid 1001 with a read-only root file system, no Linux capabilities, and `no-new-privileges`;
 - keeps its data in the named volume `nerdpoll-data`, mounted at `/data`;
 - restarts unless you stop it, and reports its health to Docker.
 
-SNMP and SSH discovery work from the default bridge network. The container reaches your devices through the host's routing. Nothing else needs to be published, because NerdPoll only sends requests out.
+SNMP and SSH discovery work from the default bridge network. The container reaches your devices through the host's routing. Nothing else needs to be published, because NerdPoll only sends requests out. The exception is the master of a cluster: see [Make the master](distributed.md#make-the-master).
 
 Check that it started:
 
@@ -95,7 +117,13 @@ If it is not, the container stops at start with `The data directory is not writa
 
 ### Set options for the container
 
-`compose.yaml` passes these variables from your shell, or from a `.env` file next to it: `NERDPOLL_ADMIN_PASSWORD`, `NERDPOLL_SECRET_KEY`, `NERDPOLL_COOKIE_SECURE`, `NERDPOLL_TRUST_PROXY`, and `NERDPOLL_RESET_ADMIN`. For example:
+`compose.yaml` passes these variables from your shell, or from a `.env` file next to it:
+
+- **Accounts and secrets:** `NERDPOLL_ADMIN_PASSWORD`, `NERDPOLL_RESET_ADMIN`, and `NERDPOLL_SECRET_KEY`.
+- **Reverse proxy:** `NERDPOLL_COOKIE_SECURE` and `NERDPOLL_TRUST_PROXY`.
+- **Cluster:** `NERDPOLL_NODE_NAME`, `NERDPOLL_JOIN`, and `NERDPOLL_CLUSTER_ADDRESS`.
+
+For example:
 
 ```bash
 NERDPOLL_TRUST_PROXY=1 NERDPOLL_COOKIE_SECURE=true docker compose up -d
@@ -115,7 +143,13 @@ Every variable is listed in [Configuration](configuration.md#environment-variabl
 
 ### The published image
 
-Each release is published as `ghcr.io/networknerd1337/nerdpoll1337`, for linux/amd64 and linux/arm64, tagged with its version (`1.0.5`), its minor version (`1.0`, which moves to each patch), and `latest`. The first release is `1.0.5`. See [Releases](releases.md).
+Each release is published as `ghcr.io/networknerd1337/nerdpoll1337`, for linux/amd64 and linux/arm64. The first release is `1.0.5`. See [Releases](releases.md).
+
+| Tag | What it names |
+| --- | --- |
+| `latest` | The newest release. It never names a build of `main` between releases. |
+| `1.0` | The newest patch release of 1.0. |
+| `1.0.5` | That release. It never moves. |
 
 To run the newest release instead of building, put the `latest` tag in a `compose.override.yaml` next to `compose.yaml`, then pull and start it:
 
@@ -134,13 +168,25 @@ docker compose pull nerdpoll
 docker compose up -d
 ```
 
-`latest` always names the newest release; it never names a build of `main` between releases. With `pull_policy: always`, each `docker compose up -d` checks for a newer release and moves to it, so back up before you run it (see [Upgrading](upgrading.md#upgrade-the-published-image)): a newer release upgrades the database at its first start, and going back means restoring that backup. A restart by Docker, after a reboot or a crash, keeps the image you have.
+The image is the same one `compose.yaml` builds, with the same user, read-only root, and health check.
 
-To choose when you upgrade, name a tag that moves less: `1.0` takes only the patch releases of 1.0, and `1.0.5` never moves. Put it in place of `latest`. The image is the same one `compose.yaml` builds, with the same user, read-only root, and health check.
+**Back up before each `docker compose up -d`.** With `pull_policy: always`, that command checks for a newer release and moves to it. A newer release upgrades the database at its first start, and going back means restoring that backup. See [Upgrading](upgrading.md#upgrade-the-published-image).
+
+A restart by Docker, after a reboot or a crash, keeps the image you have.
+
+To choose when you upgrade, put a tag that moves less, `1.0` or `1.0.5`, in place of `latest`.
 
 ### Verify the image
 
-Each release's image is signed with [Sigstore cosign](https://docs.sigstore.dev/), keyless: the signature's certificate names this repository's release workflow and the release tag, so a signature made anywhere else does not match. It also has a GitHub build-provenance attestation, and BuildKit's SBOM and provenance. The release notes give its digest. With [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) 2 or later:
+Each release's image has:
+
+- a keyless [Sigstore cosign](https://docs.sigstore.dev/) signature. Its certificate names this repository's release workflow and the release tag, so a signature made anywhere else does not match;
+- a GitHub build-provenance attestation;
+- BuildKit's SBOM and provenance.
+
+The release notes give its digest.
+
+With [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) 2 or later:
 
 ```bash
 cosign verify ghcr.io/networknerd1337/nerdpoll1337:1.0.5 \
@@ -176,7 +222,7 @@ sudo bash nodesource_setup.sh
 sudo apt-get install -y nodejs git
 ```
 
-Check the versions. `node -v` must print `v24.11.0` or later, and `npm -v` `11` or later. With an older Node.js, `npm ci` stops with an `EBADENGINE` error and NerdPoll refuses to start, saying which version it needs.
+Check the versions. `node -v` must print `v24.11.0` or later, and `npm -v` `11` or later. With an older Node.js, `npm ci` stops with an `EBADENGINE` error. NerdPoll also refuses to start, and says which version it needs.
 
 ```bash
 node -v
@@ -214,7 +260,7 @@ Start it:
 npm start
 ```
 
-NerdPoll listens on `127.0.0.1:8790` and keeps its data in `data/` in the project folder. Set `NERDPOLL_DATA_DIR` to put it elsewhere. The user that runs NerdPoll must own that folder. Stop it with Ctrl+C.
+NerdPoll listens on `127.0.0.1:8790` and keeps its data in `data/` in the project folder. Set `NERDPOLL_DATA_DIR` to put the data elsewhere. The user that runs NerdPoll must own that folder. Stop NerdPoll with Ctrl+C.
 
 Dependency install scripts never run: each `.npmrc` sets `ignore-scripts=true`. See [Supply chain](security.md#supply-chain).
 
@@ -318,23 +364,32 @@ Open http://127.0.0.1:8790 and sign in as `admin`. The first sign-in has two req
 
    ![Choose a new password: the built-in administrator's first sign-in.](images/change-password.png)
 
-2. **Set up two-factor sign-in.** The built-in admin must use it. Have an authenticator app ready on your phone (such as 1Password, Bitwarden, Google Authenticator, Microsoft Authenticator, or Aegis). Confirm your password, scan the QR code (or open **Can't scan? Enter the key by hand**), enter the six-digit code, and choose **Turn on**. Save the 10 recovery codes that NerdPoll shows once, then choose **I saved them, continue**.
+2. **Set up two-factor sign-in.** The built-in admin must use it. Have an authenticator app ready on your phone, such as 1Password, Bitwarden, Google Authenticator, Microsoft Authenticator, or Aegis.
+   - Confirm your password.
+   - Scan the QR code, or open **Can't scan? Enter the key by hand**.
+   - Enter the six-digit code and choose **Turn on**.
+   - Save the 10 recovery codes that NerdPoll shows once, then choose **I saved them, continue**.
 
-From then on, every sign-in as `admin` asks for a code from the app after the password. The built-in admin cannot turn two-factor sign-in off. To move it to a new phone, another administrator chooses **Reset 2FA** for `admin` on **Users**, and `admin` sets it up again at the next sign-in. With no other administrator, use [`NERDPOLL_RESET_ADMIN`](#locked-out-of-the-admin-account). Other accounts can choose whether to use two-factor sign-in.
+From then on, every sign-in as `admin` asks for a code from the app after the password. The built-in admin cannot turn two-factor sign-in off. Other accounts can choose whether to use it.
+
+To move `admin` to a new phone, another administrator chooses **Reset 2FA** for it on **Users**. `admin` then sets two-factor sign-in up again at the next sign-in. With no other administrator, use [`NERDPOLL_RESET_ADMIN`](#locked-out-of-the-admin-account).
 
 ## Next steps
 
 1. Create a second administrator under **Users**, so you are never down to one account.
-3. Back up the data folder, including the encryption key. See [Data and backups](data-and-backups.md).
-4. Before anyone else uses it, put NerdPoll behind a TLS reverse proxy. See [Remote access](configuration.md#remote-access).
-5. Add credentials and your first network. See [Getting started](getting-started.md#3-add-a-credential).
+2. Back up the data folder, including the encryption key. See [Data and backups](data-and-backups.md).
+3. Before anyone else uses it, put NerdPoll behind a TLS reverse proxy. See [Remote access](configuration.md#remote-access).
+4. Add credentials and your first network. See [Getting started](getting-started.md#3-add-a-credential).
 
 ## Locked out of the admin account
 
 If the built-in admin's password, authenticator, and recovery codes are all lost, someone with access to the host can reset it.
 
 1. Set `NERDPOLL_RESET_ADMIN` to any new value, for example today's date, and restart NerdPoll.
-2. The built-in admin gets a new one-time password: `NERDPOLL_ADMIN_PASSWORD` if it is set, otherwise a new `initial-admin-password.txt`. Two-factor sign-in is turned off, the account is enabled and unlocked, and its sessions are signed out. The audit log records the reset as `admin.reset_at_startup`.
+2. NerdPoll resets the account at start, and the audit log records it as `admin.reset_at_startup`:
+   - The admin gets a new one-time password: `NERDPOLL_ADMIN_PASSWORD` if it is set, otherwise a new `initial-admin-password.txt`.
+   - Two-factor sign-in is turned off.
+   - The account is enabled and unlocked, and its sessions are signed out.
 3. Sign in, choose a new password, set up two-factor sign-in again, and remove `NERDPOLL_RESET_ADMIN`.
 
 With Docker:
@@ -365,7 +420,11 @@ Another administrator can do the same for any other account from **Users**: **Re
 { "ok": true, "name": "NerdPoll1337", "version": "1.0.5", "install": "docker", "active": true }
 ```
 
-The image's Docker health check calls it every 15 seconds. Use it for a load balancer or a monitoring probe too. `install` is `docker` in the image and `node` otherwise. `active` is `false` only on the HA master and the slaves of a [cluster](distributed.md); a load balancer in front of both masters uses [`/api/health/active`](distributed.md#one-address-for-both-masters).
+The image's Docker health check calls it every 15 seconds. Use it for a load balancer or a monitoring probe too.
+
+- `install` is `docker` in the image and `node` otherwise.
+- `active` is `false` only on the HA master and the slaves of a [cluster](distributed.md). A load balancer in front of both masters uses [`/api/health/active`](distributed.md#one-address-for-both-masters).
+- The answer also has `role`: `standalone`, or in a cluster `master`, `standby` (the HA master), or `slave`.
 
 ## See also
 

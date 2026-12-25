@@ -19,11 +19,15 @@ How NerdPoll is numbered, where to see the version you run, and how releases are
 
 Releases use semantic versions, `X.Y.Z`:
 
-- `X`, the major version, changes when an upgrade needs action that could break an install or a script, such as a change to the [HTTP API](api.md) or to a setting.
-- `Y`, the minor version, adds features. Upgrading needs no action beyond [the usual steps](upgrading.md).
-- `Z`, the patch, fixes problems.
+| Part | When it changes |
+| --- | --- |
+| `X`, the major version | An upgrade needs action that could break an install or a script, such as a change to the [HTTP API](api.md) or to a setting. |
+| `Y`, the minor version | The release adds features. Upgrading needs no action beyond [the usual steps](upgrading.md). |
+| `Z`, the patch | The release fixes problems. |
 
-The root `package.json` `version` is the version of the tree you have; `server/package.json` and `client/package.json` carry the same number. A git tag and a GitHub Release use the same numbers with a leading `v`, such as `v1.0.5`. A release may also have a code name, written in its changelog heading.
+The root `package.json` `version` is the version of the tree you have. `server/package.json` and `client/package.json` carry the same number.
+
+A git tag and a GitHub Release use the same numbers with a leading `v`, such as `v1.0.5`. A release may also have a code name, written in its changelog heading.
 
 ## Where the version is shown
 
@@ -33,12 +37,17 @@ The root `package.json` `version` is the version of the tree you have; `server/p
   curl -s http://127.0.0.1:8790/api/health
   ```
 
-- `GET /api/about`, for a signed-in user, adds `commit`: the git commit the image was built from, when it was given at build time (`NERDPOLL_COMMIT`).
+- `GET /api/about`, for a signed-in user, adds `commit`. It is the git commit the image was built from, when one was given at build time (`NERDPOLL_COMMIT`).
 - The server log's first line, `NerdPoll1337 is listening`, includes the version and install type.
 
 ## Current state
 
-The first release is `1.0.5`. Its image is `ghcr.io/networknerd1337/nerdpoll1337:1.0.5`, and `latest` names it until the next release; or Compose builds `nerdpoll1337:local` from your checkout; see [Install](install.md). From here on the numbers follow [Version numbers](#version-numbers): a change that needs action from you, such as a change to the HTTP API, raises the major version.
+The first release is `1.0.5`. There are two ways to get an image (see [Install](install.md)):
+
+- **Published:** `ghcr.io/networknerd1337/nerdpoll1337:1.0.5`. `latest` names it until the next release.
+- **Built from your checkout:** Compose builds `nerdpoll1337:local`.
+
+From here on the numbers follow [Version numbers](#version-numbers). A change that needs action from you, such as a change to the HTTP API, raises the major version.
 
 ## The changelog
 
@@ -62,8 +71,8 @@ Fixes, including security fixes, go into the newest release. Upgrade to it to ge
 
 Releases are made by the maintainer, who names the version and the code name. In short:
 
-1. On a branch, move the `## Unreleased` bullets under a new heading, `## X.Y.Z "Code name" - YYYY-MM-DD` (the code name is optional), and leave `_No unreleased items._` under `## Unreleased`.
-2. Set the same version in the root, `server`, and `client` folders with `npm version X.Y.Z --no-git-tag-version` in each. It updates `package.json`, and the lockfile's own version where there is one, and changes no dependency.
+1. On a branch, move the `## Unreleased` bullets under a new heading, `## X.Y.Z "Code name" - YYYY-MM-DD`. The code name is optional. Leave `_No unreleased items._` under `## Unreleased`.
+2. Set the same version in the root, `server`, and `client` folders: run `npm version X.Y.Z --no-git-tag-version` in each. It updates `package.json`, and the lockfile's own version where there is one. It changes no dependency.
 3. Check it: `node scripts/release-notes.mjs vX.Y.Z` prints the notes, or says what does not match. Run every check in [Developing](developing.md).
 4. Merge the pull request to `main`.
 5. Tag the merge commit and push the tag:
@@ -79,21 +88,30 @@ Releases are made by the maintainer, who names the version and the code name. In
    ```
 
    The [release workflow](#what-the-release-workflow-does) does the rest.
-6. **First release only:** the image's package starts private on GHCR. Make it public under the package's **Package settings**, **Change visibility** (decided in issue #21), and check that `docker pull ghcr.io/networknerd1337/nerdpoll1337:X.Y.Z` works signed out.
+6. **First release only:** the image's package starts private on GHCR. Make it public under the package's **Package settings**, **Change visibility** (decided in issue #21). Then check that `docker pull ghcr.io/networknerd1337/nerdpoll1337:X.Y.Z` works signed out.
 
-If the workflow fails before the image is pushed, nothing was published: fix the cause, delete the tag, and tag again. If it fails after, a tag on GHCR or the GitHub Release may exist; make a new patch release rather than moving a published tag.
+If the workflow fails:
+
+- **Before the image is pushed:** nothing was published. Fix the cause, delete the tag, and tag again.
+- **After the image is pushed:** a tag on GHCR or the GitHub Release may exist. Make a new patch release rather than moving a published tag.
 
 ## What the release workflow does
 
 `.github/workflows/release.yml` runs on a `vX.Y.Z` tag:
 
-1. **Release checks**: the tag is on a commit of `main`, every `package.json` and lockfile is at `X.Y.Z`, and `CHANGELOG.md` has its section with at least one bullet (`scripts/release-notes.mjs`).
+1. **Release checks**: the tag is on a commit of `main`. `scripts/release-notes.mjs` then checks that every `package.json` and lockfile is at `X.Y.Z`, and that `CHANGELOG.md` has its section with at least one bullet.
 2. **Every check**: it runs `ci.yml`, exactly what a pull request runs.
-3. **Images**: builds the linux/amd64 image and the linux/arm64 one (under emulation), and runs `scripts/docker-smoke.sh` on each, before anything is pushed.
-4. **Publish**: pushes both to `ghcr.io/networknerd1337/nerdpoll1337` as `X.Y.Z`, `X.Y`, and `latest`, with BuildKit's SBOM and provenance, adds a GitHub build-provenance attestation, and signs the image with cosign, keyless, then verifies the signature as [Verify the image](install.md#verify-the-image) tells users to.
-5. **GitHub Release**: named `X.Y.Z "Code name"`, with the changelog section as its notes, followed by the image digest and the commands to verify it.
+3. **Images**: it builds the linux/amd64 image and the linux/arm64 one (under emulation). It runs `scripts/docker-smoke.sh` on each, before anything is pushed.
+4. **Publish**: it pushes, attests, and signs the image. See below.
+5. **GitHub Release**: it is named `X.Y.Z "Code name"`. Its notes are the changelog section, the image digest, and the commands to verify it.
 
-A pull request that changes the workflow, the `Dockerfile`, `.dockerignore`, the notes script, or the smoke test runs steps 1 (on the current version, with the Unreleased section) and 3, and publishes nothing.
+The publish step does this:
+
+- It pushes both images to `ghcr.io/networknerd1337/nerdpoll1337` as `X.Y.Z`, `X.Y`, and `latest`, with BuildKit's SBOM and provenance.
+- It adds a GitHub build-provenance attestation.
+- It signs the image with cosign, keyless. Then it verifies the signature as [Verify the image](install.md#verify-the-image) tells users to.
+
+Some pull requests run steps 1 and 3 and publish nothing: those that change the workflow, the `Dockerfile`, `.dockerignore`, the notes script, or the smoke test. Step 1 then checks the current version and the Unreleased section.
 
 ## See also
 
