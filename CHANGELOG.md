@@ -6,6 +6,23 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
+_No unreleased items._
+
+## 1.1.0 - 2026-12-25
+
+The second release. Moving from `1.0.5`, read these first:
+
+- **Added:** the highlights of this release:
+  - **Outputs:** the Map, a topology export, HTTP feeds, Prometheus, NetBox, and Ansible. NerdGram connections also gain much.
+  - **Cryptography:** scans of TLS, SSH, and VPN gateways, a CBOM, policies, and a post-quantum migration plan.
+  - **Discovery:** gNMI, hardware inventory, configuration backups, and network import.
+  - **Running it:** a cluster of nodes with an HA master, single sign-on, exports, an MCP server, and an OpenAPI document.
+- **Upgrade:** make a [backup](docs/data-and-backups.md) first. The database upgrades itself at the first start, and `1.0.5` does not start on it afterwards. See [Upgrading](docs/upgrading.md#110).
+- **Upgrade:** a script that creates or changes a NerdGram connection with an `http://` address must send `allowHttp: true`. Saved connections keep working.
+- **Upgrade:** a query with a field NerdPoll does not know is refused with `400` on devices, scans, the audit log, and `GET /api/mibs/translate`. It was ignored before, so check your scripts for misspelled filters.
+
+The rest is newest first. Some of it changes what was itself added since `1.0.5`.
+
 - **Added:** SSH to devices uses the post-quantum key exchange `mlkem768x25519-sha256` when the device has it. Every other device connects as before. A crypto scan now also reads the host key of an SSH server that offers nothing else.
 - **Changed:** newer libraries: ssh2 2.0, protobufjs 8, and the AWS SDK.
 - **Upgrade:** an API token with the admin role can now read users (`GET /api/users`) and list tokens, never a token itself, and can start a cluster switchover. Delete admin tokens that should not. A viewer token can now read masked configuration backups over MCP, as it already could over the API.

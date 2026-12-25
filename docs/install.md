@@ -143,13 +143,13 @@ Every variable is listed in [Configuration](configuration.md#environment-variabl
 
 ### The published image
 
-Each release is published as `ghcr.io/networknerd1337/nerdpoll1337`, for linux/amd64 and linux/arm64. The first release is `1.0.5`. See [Releases](releases.md).
+Each release is published as `ghcr.io/networknerd1337/nerdpoll1337`, for linux/amd64 and linux/arm64. The newest release is `1.1.0`. See [Releases](releases.md).
 
 | Tag | What it names |
 | --- | --- |
 | `latest` | The newest release. It never names a build of `main` between releases. |
-| `1.0` | The newest patch release of 1.0. |
-| `1.0.5` | That release. It never moves. |
+| `1.1` | The newest patch release of 1.1. |
+| `1.1.0` | That release. It never moves. |
 
 To run the newest release instead of building, put the `latest` tag in a `compose.override.yaml` next to `compose.yaml`, then pull and start it:
 
@@ -174,7 +174,7 @@ The image is the same one `compose.yaml` builds, with the same user, read-only r
 
 A restart by Docker, after a reboot or a crash, keeps the image you have.
 
-To choose when you upgrade, put a tag that moves less, `1.0` or `1.0.5`, in place of `latest`.
+To choose when you upgrade, put a tag that moves less, `1.1` or `1.1.0`, in place of `latest`.
 
 ### Verify the image
 
@@ -189,21 +189,21 @@ The release notes give its digest.
 With [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) 2 or later:
 
 ```bash
-cosign verify ghcr.io/networknerd1337/nerdpoll1337:1.0.5 \
-  --certificate-identity "https://github.com/NetworkNerd1337/nerdpoll1337/.github/workflows/release.yml@refs/tags/v1.0.5" \
+cosign verify ghcr.io/networknerd1337/nerdpoll1337:1.1.0 \
+  --certificate-identity "https://github.com/NetworkNerd1337/nerdpoll1337/.github/workflows/release.yml@refs/tags/v1.1.0" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
 With the [GitHub CLI](https://cli.github.com/):
 
 ```bash
-gh attestation verify oci://ghcr.io/networknerd1337/nerdpoll1337:1.0.5 --repo NetworkNerd1337/nerdpoll1337
+gh attestation verify oci://ghcr.io/networknerd1337/nerdpoll1337:1.1.0 --repo NetworkNerd1337/nerdpoll1337
 ```
 
 Both print what they checked and exit with an error if the image does not match. To list the packages in the image from its SBOM:
 
 ```bash
-docker buildx imagetools inspect ghcr.io/networknerd1337/nerdpoll1337:1.0.5 --format '{{ json .SBOM }}'
+docker buildx imagetools inspect ghcr.io/networknerd1337/nerdpoll1337:1.1.0 --format '{{ json .SBOM }}'
 ```
 
 ## Node.js
@@ -417,7 +417,7 @@ Another administrator can do the same for any other account from **Users**: **Re
 `GET /api/health` answers without signing in:
 
 ```json
-{ "ok": true, "name": "NerdPoll1337", "version": "1.0.5", "install": "docker", "active": true }
+{ "ok": true, "name": "NerdPoll1337", "version": "1.1.0", "install": "docker", "active": true }
 ```
 
 The image's Docker health check calls it every 15 seconds. Use it for a load balancer or a monitoring probe too.

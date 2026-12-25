@@ -181,7 +181,7 @@ server {
 NerdPoll writes one JSON object per line: `time`, `level`, `msg`, and fields. `info` goes to standard output, `warn` and `error` to standard error.
 
 ```json
-{"time":"2026-12-18T09:59:50.120Z","level":"info","msg":"NerdPoll1337 is listening","host":"127.0.0.1","port":8790,"version":"1.0.5","install":"node"}
+{"time":"2026-12-18T09:59:50.120Z","level":"info","msg":"NerdPoll1337 is listening","host":"127.0.0.1","port":8790,"version":"1.1.0","install":"node"}
 ```
 
 - With Docker: `docker compose logs nerdpoll`.

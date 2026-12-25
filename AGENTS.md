@@ -42,7 +42,7 @@ The first consumer is NerdGram1337 (`NetworkNerd1337/nerdgram1337`), a Mermaid n
 
 ## Current state
 
-The first release is `1.0.5`. Only the maintainer cuts a release (see [Releases](#releases)). The release workflow publishes nothing until they push a `vX.Y.Z` tag. NerdGram stays the first consumer.
+The newest release is `1.1.0`. Only the maintainer cuts a release (see [Releases](#releases)). The release workflow publishes nothing until they push a `vX.Y.Z` tag. NerdGram stays the first consumer.
 
 Every plan below is built. Each step was its own issue and pull request. What is next is in `docs/roadmap.md`.
 
