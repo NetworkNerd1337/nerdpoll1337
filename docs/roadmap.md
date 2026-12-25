@@ -22,7 +22,7 @@ What is built, what comes next, and what NerdPoll will not do. This is a plan, n
 
 ## Where we are
 
-NerdPoll's first release is `1.0.5`. See [Releases](releases.md). Every plan on this page is built. The plans keep their issue numbers, so you can read why each step was made.
+NerdPoll's newest release is `1.1.0`. See [Releases](releases.md). Every plan on this page is built. The plans keep their issue numbers, so you can read why each step was made.
 
 What is built and documented:
 

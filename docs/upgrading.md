@@ -46,7 +46,7 @@ docker compose up -d
 
 Compose replaces the container with the newest release and keeps the `nerdpoll-data` volume. With `pull_policy: always`, any `docker compose up -d` does this, so make the backup before every one.
 
-On a pinned tag such as `1.0.5`, change the tag in `compose.override.yaml` to the new version first.
+On a pinned tag such as `1.1.0`, change the tag in `compose.override.yaml` to the new version first.
 
 ### Upgrade a build from the checkout
 
@@ -218,6 +218,21 @@ On Ubuntu and Debian with NodeSource, download and run `https://deb.nodesource.c
 ### 1.0.5
 
 The first release. If you ran a checkout of `main` from before it, read the **Upgrade:** bullets in its [changelog](../CHANGELOG.md) section. The database migrations run by themselves at the first start. The built-in admin is asked to set up two-factor sign-in if it has not.
+
+### 1.1.0
+
+Moving from `1.0.5`, the database upgrades itself at the first start, and connections, credentials, and networks keep working. These are off until you turn them on: crypto scans, gNMI, configuration backups, clusters, single sign-on, and the MCP server.
+
+Check these before you upgrade:
+
+| If you | Then |
+| --- | --- |
+| Have a script that creates or changes a NerdGram connection with an `http://` address | Send `allowHttp: true` with it. Saved connections get it by themselves. |
+| Have a script that filters devices, scans, the audit log, or `GET /api/mibs/translate` | Check its parameters' names. One NerdPoll does not know now answers `400`. Before, it was ignored. |
+| Send diagrams to NerdGram | After the next sync, NerdPoll also tags the diagram, names a baseline version, and checks it against NerdGram's cable, IP, and VLAN plans. Each is a choice under **Edit** on the connection. |
+| Gave out an API token with the admin role | It can now read users (names, emails, and phone numbers) and list API tokens, never a token itself. Delete one that should not. |
+
+Going back to `1.0.5` needs the backup you made before the upgrade. See [Roll back](#roll-back).
 
 ### Later releases
 

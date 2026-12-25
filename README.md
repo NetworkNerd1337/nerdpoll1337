@@ -4,7 +4,7 @@ NerdPoll1337 discovers your network and keeps an inventory of it. It polls devic
 
 It then sends that data to your other tools. The first is [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337), where NerdPoll draws your network diagrams and updates them after every scan. NerdPoll is also useful on its own, without NerdGram.
 
-> **Status:** `1.0.5` is the first release. Each release has a tested upgrade path and a signed multi-architecture image on GHCR. Work since then is in the [changelog](CHANGELOG.md).
+> **Status:** `1.1.0` is the newest release. Each release has a tested upgrade path and a signed multi-architecture image on GHCR. Work since then is in the [changelog](CHANGELOG.md).
 
 ![The NerdPoll dashboard: device counts, then the discovered-devices table with search and filters.](docs/images/dashboard.png)
 
