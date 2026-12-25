@@ -8,36 +8,78 @@ The JSON API that the web app uses, for scripts that read the inventory or start
 
 - [Before you start](#before-you-start)
 - [API tokens](#api-tokens)
+  - [Make and use a token](#make-and-use-a-token)
   - [Token roles](#token-roles)
+  - [What the audit log records](#what-the-audit-log-records)
   - [What a token cannot do](#what-a-token-cannot-do)
   - [When a token stops working](#when-a-token-stops-working)
 - [Sign in from a script](#sign-in-from-a-script)
   - [Two-factor sign-in](#two-factor-sign-in)
   - [A script account](#a-script-account)
 - [Examples](#examples)
+  - [Find devices](#find-devices)
+  - [Read one device](#read-one-device)
+  - [Export the inventory](#export-the-inventory)
+  - [Start and follow a scan](#start-and-follow-a-scan)
+  - [See what changed](#see-what-changed)
+  - [Translate an OID](#translate-an-oid)
+  - [Send a network to NerdGram](#send-a-network-to-nerdgram)
 - [Topology](#topology)
+  - [Topology options](#topology-options)
+  - [Overlay fields](#overlay-fields)
   - [Topology fields](#topology-fields)
   - [Reading a topology](#reading-a-topology)
 - [Requests and responses](#requests-and-responses)
+  - [Answers](#answers)
   - [Errors](#errors)
+  - [Rate limits](#rate-limits)
   - [Pages](#pages)
+  - [Changing an item](#changing-an-item)
   - [Secrets](#secrets)
 - [Routes](#routes)
+  - [Status and dashboard](#status-and-dashboard)
+  - [MCP server](#mcp-server)
+  - [Sign-in and profile](#sign-in-and-profile)
+  - [Users and tokens](#users-and-tokens)
+  - [Credentials](#credentials)
+  - [MIBs](#mibs)
+  - [Networks](#networks)
+  - [Scans and changes](#scans-and-changes)
+  - [Devices](#devices)
+  - [Topology and integrations](#topology-and-integrations)
+  - [Crypto inventory](#crypto-inventory)
+  - [CBOM, policies, and migration plan](#cbom-policies-and-migration-plan)
+  - [NerdGram connections](#nerdgram-connections)
+  - [Webhooks](#webhooks)
+  - [HTTP feeds](#http-feeds)
+  - [NetBox](#netbox)
+  - [Settings](#settings)
+  - [Cluster](#cluster)
+  - [Audit log](#audit-log)
 - [See also](#see-also)
 
 ## Before you start
 
 - The API is at `/api` on the same address as the web app, for example `http://127.0.0.1:8790/api`.
-- It is the web app's own API. It is not versioned yet and may change between releases; the [changelog](../CHANGELOG.md) names changes that affect it. Pin a version when you depend on it.
-- It uses the same sign-in and the same roles as the web app. A viewer can read; changes to configuration need an administrator. See [Roles](users.md#roles).
-- A script uses an [API token](#api-tokens): an administrator makes one on the **API tokens** page and the script sends it in an `Authorization` header. A script can also [sign in](#sign-in-from-a-script) with a user name and password and keep the session cookie.
+- It is the web app's own API. It is not versioned yet and may change between releases. The [changelog](../CHANGELOG.md) names changes that affect it, so pin a version when you depend on it.
+- It uses the same sign-in and the same roles as the web app. A viewer can read. Changes to configuration need an administrator. See [Roles](users.md#roles).
+- A script uses an [API token](#api-tokens), or [signs in](#sign-in-from-a-script) with a user name and password and keeps the session cookie.
 - Every call is checked and recorded like a click in the web app. Sign-ins, changes, scans, and CSV exports appear in the [audit log](users.md#audit-log).
 
 ## API tokens
 
-An API token lets a script call the API without a password, a session cookie, or a two-factor code. An administrator makes one on the **API tokens** page (under **Configuration**), gives it a name, a [role](#token-roles), and a lifetime (30, 90, 180, or 365 days; 90 by default), and confirms with a current code from their authenticator app. A token can be made only by an administrator who has turned on two-factor sign-in, and a recovery code does not count.
+An API token lets a script call the API without a password, a session cookie, or a two-factor code.
 
-The token is shown once, when it is made. It starts with `np_` and is 46 characters long. Copy it into the script's secret store; NerdPoll keeps only a SHA-256 hash of it and its first 11 characters (its *prefix*, such as `np_Ab12Cd34`), so it cannot show the token again. If it is lost, delete it and make another.
+### Make and use a token
+
+Only an administrator who has turned on two-factor sign-in can make a token:
+
+1. Open the **API tokens** page, under **Configuration**.
+2. Give the token a name, a [role](#token-roles), and a lifetime of 30, 90, 180, or 365 days (90 by default).
+3. Confirm with a current code from your authenticator app. A recovery code does not count.
+4. Copy the token into the script's secret store. It is shown once, when it is made.
+
+A token starts with `np_` and is 46 characters long. NerdPoll keeps only a SHA-256 hash of it and its first 11 characters, its *prefix*, such as `np_Ab12Cd34`. It cannot show the token again: if you lose it, delete it and make another.
 
 Send it as a bearer token:
 
@@ -45,44 +87,57 @@ Send it as a bearer token:
 curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" http://127.0.0.1:8790/api/auth/me
 ```
 
-The answer names the administrator who made the token and the token itself: `{"user":{...},"token":{"name":"Inventory export","prefix":"np_Ab12Cd34","role":"viewer","expiresAt":"..."}}`. Read the token from a file or an environment variable, never from the command line of a shared machine, where other users can see it in the process list.
+The answer names the administrator who made the token and the token itself: `{"user":{...},"token":{"name":"Inventory export","prefix":"np_Ab12Cd34","role":"viewer","expiresAt":"..."}}`.
 
-- Only an `Authorization` header that starts `Bearer np_` is read as a token. NerdPoll ignores any other `Authorization` header, such as one a reverse proxy adds for its own sign-in, and goes on to the session cookie.
-- A request with a token is checked as that token only. A token that is unknown, expired, or deleted answers `401` with `{"error":"The API token is not valid: it is unknown, expired, or was deleted.","code":"unauthorized"}`, even when a good session cookie comes with it. More than 30 bad tokens a minute from one address answer `429`.
-- A token has no password to change and no second factor, so the password-change and two-factor setup gates of a session do not apply to it.
-- A token needs no `Origin` header and is not affected by the cross-site check, which is for browsers.
+Read the token from a file or an environment variable. Never put it on the command line of a shared machine, where other users can see it in the process list.
+
+- **Other `Authorization` headers:** only one that starts `Bearer np_` is read as a token. NerdPoll ignores any other, such as one a reverse proxy adds for its own sign-in, and goes on to the session cookie.
+- **Bad tokens:** a request with a token is checked as that token only, even when a good session cookie comes with it. An unknown, expired, or deleted token answers `401` with `{"error":"The API token is not valid: it is unknown, expired, or was deleted.","code":"unauthorized"}`.
+- **Setup gates:** a token has no password to change and no second factor, so the password-change and two-factor setup gates of a session do not apply to it.
+- **Cross-site check:** a token needs no `Origin` header. The cross-site check is for browsers and does not affect it.
 
 ### Token roles
 
 | Role | What it may call |
 | --- | --- |
-| `viewer` | Every *user* route in the [table](#routes): it reads. It never starts a scan, even when **Settings & outputs** lets viewers scan. |
+| `viewer` | Every *user* route in the [route tables](#routes): it reads. It never starts a scan, even when **Settings & outputs** lets viewers scan. |
 | `scan` | What `viewer` may, and the *scan* routes: start and cancel scans. |
 | `admin` | Every route a signed-in administrator may call, except those in [What a token cannot do](#what-a-token-cannot-do). |
 
 Give each script the smallest role it needs. Prometheus needs only a `viewer` token to read [`/api/metrics`](monitoring.md).
 
-What a token does is recorded under the name `<administrator> via token <prefix>`, such as `admin via token np_Ab12Cd34`: in the audit log, and as the scan's requester. Each call that changes something (any method but `GET`) also writes a `token.use` entry, except a call to the MCP server, which writes one `mcp.session` entry when a session opens and one when it ends. The `token.use` entry has the method, path, and status, such as `POST /api/networks/3/scan → 202`, whether it was allowed or not. Reads are not written to the audit log, so a script that polls does not flood it, except exports (a CSV, JSON, or CBOM file), which are recorded with how many rows they held; the **API tokens** page shows each token's last use, the address it came from, and how many calls it has made.
+### What the audit log records
+
+What a token does is recorded under the name `<administrator> via token <prefix>`, such as `admin via token np_Ab12Cd34`. The audit log uses that name, and so does a scan's requester.
+
+| Call | What is written |
+| --- | --- |
+| Any method but `GET` | A `token.use` entry with the method, path, and status, such as `POST /api/networks/3/scan → 202`, whether it was allowed or not. |
+| The MCP server | One `mcp.session` entry when a session opens and one when it ends, and no `token.use` entry. |
+| An export (a CSV, JSON, or CBOM file) | An entry with how many rows it held. |
+| Any other read | Nothing, so a script that polls does not flood the log. |
+
+The **API tokens** page shows each token's last use, the address it came from, and how many calls it has made.
 
 ### What a token cannot do
 
 An API token can never reach these routes. They answer `403` with `{"error":"An API token cannot be used here. Sign in to the web interface for this.","code":"forbidden"}`, whatever the token's role:
 
-- `/api/auth/*` (sign-in, two-factor sign-in, single sign-on, sign-out), except `GET /api/auth/me`;
-- the single sign-on settings, `/api/settings/oidc`;
-- `/api/profile` and everything under it: a token cannot change a password or two-factor settings;
-- `/api/users` and everything under it: a token cannot create, change, or delete a user;
-- `/api/tokens` and everything under it: a token cannot list, make, or delete tokens;
-- any change under `/api/cluster`: a token can read the cluster, but cannot make one, join one, or let a node in.
+- `/api/auth/*` (sign-in, two-factor sign-in, single sign-on, sign-out), except `GET /api/auth/me`.
+- `/api/settings/oidc` and everything under it: the single sign-on settings.
+- `/api/profile` and everything under it: a token cannot change a password or two-factor settings.
+- `/api/users` and everything under it: a token cannot read, create, change, or delete a user.
+- `/api/tokens` and everything under it: a token cannot list, make, or delete tokens.
+- Any change under `/api/cluster`: a token can read the cluster, but cannot make one, join one, or let a node in.
 
 ### When a token stops working
 
 A token stops working, and answers `401`, when:
 
-- it expires;
-- an administrator deletes it on the **API tokens** page (it stops at once);
-- the administrator who made it is disabled or is no longer an administrator (it works again if they are enabled or made an administrator again before it expires);
-- the administrator who made it is deleted (their tokens are deleted with them).
+- It expires.
+- An administrator deletes it on the **API tokens** page. It stops at once.
+- The administrator who made it is disabled or is no longer an administrator. It works again if they are enabled or made an administrator again before it expires.
+- The administrator who made it is deleted. Their tokens are deleted with them.
 
 Changing that administrator's password, or signing them out, does not stop their tokens. Delete a token as soon as it may have leaked: anyone who holds it can use it until it expires.
 
@@ -112,9 +167,16 @@ rm nerdpoll.cookies
 
 A session ends after the idle time and the maximum age (30 minutes and 12 hours by default). A long-running script signs in again when it gets `401`.
 
-If the account must change its password, every call except the password change answers `403` with `{"error":"Change your password to continue.","code":"password_change_required"}`. Sign in to the web app once and set a new password, or call `POST /api/profile/password` with `{"currentPassword":"...","newPassword":"..."}`.
+**When the account must change its password,** every call except the password change answers `403` with `{"error":"Change your password to continue.","code":"password_change_required"}`. Do one of these:
 
-The built-in `admin` must also use two-factor sign-in. Until it is set up (`"mfaSetupRequired": true` in `/api/auth/me`), every call except `GET /api/auth/me`, `POST /api/auth/logout`, `GET /api/profile`, `POST /api/profile/mfa/setup`, and `POST /api/profile/mfa/enable` answers `403` with `"code":"mfa_setup_required"`. Use a separate administrator account for scripts.
+- Sign in to the web app once and set a new password.
+- Call `POST /api/profile/password` with `{"currentPassword":"...","newPassword":"..."}`.
+
+**The built-in `admin` must also use two-factor sign-in.** Until it is set up, `/api/auth/me` has `"mfaSetupRequired": true`, and other calls answer `403` with `"code":"mfa_setup_required"`. Use a separate administrator account for scripts. Only these calls work before setup:
+
+- `GET /api/auth/me` and `POST /api/auth/logout`
+- `GET /api/profile`
+- `POST /api/profile/mfa/setup` and `POST /api/profile/mfa/enable`
 
 ### Two-factor sign-in
 
@@ -128,11 +190,18 @@ A script cannot read codes from a phone, so this is mainly for tools that ask a 
 
 ### A script account
 
-Prefer an [API token](#api-tokens). To sign in with a password instead, create the script's own user with the viewer role (`"role":"user"` in the API) when it only reads, and give it a long random password that it reads from a file or a secret store, not from the command line. Viewers can also start and cancel scans when **Settings & outputs** allows it. Use an administrator account only when the script must change configuration.
+Prefer an [API token](#api-tokens). To sign in with a password instead:
+
+- Create the script's own user. Give it the viewer role (`"role":"user"` in the API) when it only reads.
+- Give it a long random password. The script reads it from a file or a secret store, not from the command line.
+- To let it start and cancel scans as a viewer, allow viewers to scan in **Settings & outputs**.
+- Use an administrator account only when the script must change configuration.
 
 ## Examples
 
 All examples send an [API token](#api-tokens) from `$NERDPOLL_TOKEN`. With a session instead, replace `-H "Authorization: Bearer $NERDPOLL_TOKEN"` with `-b nerdpoll.cookies`.
+
+### Find devices
 
 Find devices (any token role), 50 to a page, sorted by address:
 
@@ -140,7 +209,29 @@ Find devices (any token role), 50 to a page, sorted by address:
 curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" 'http://127.0.0.1:8790/api/devices?search=core&status=up&sort=ip&pageSize=50'
 ```
 
-The answer has `items`, `total`, `page`, `pageSize`, `pages`, and `vendors` (every vendor in the inventory, for a filter list). Each item has the device's `id`, `name`, `managementIp`, `hostname`, `sysName`, `sysDescr`, `sysObjectId`, `sysObjectName`, `sysLocation`, `sysContact`, `uptimeSeconds`, `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site`, `status` (`up`, `reachable` for a device that answers TCP but neither SNMP nor SSH, shown as **no management access**, or `unreachable`), `tcpAnswer` (with `reachable`, the ports that answered, such as `22 open, 443 refused`; else empty), `polledVia` (`snmp`, `ssh` for a device that answers only SSH, `gnmi` for a device read over gNMI, or `aws`, `azure`, `gcp`), `snmpVersion`, `snmpCredentialName`, `gnmiCredentialName` (the gNMI credential that answered, for a device read over gNMI; else empty), `sshHostKey`, `networkId`, `networkName`, `interfaceCount`, `neighborCount`, `endpointCount` (endpoints learned on its access ports, when its network collects them), `firstSeenAt`, `lastSeenAt`, `lastPolledAt`, and `staleSince` (when the device went [stale](discovery.md#stale-devices), or `null`).
+The answer has `items`, `total`, `page`, `pageSize`, `pages`, and `vendors` (every vendor in the inventory, for a filter list). See [Device filters](#device-filters) for the other parameters.
+
+#### Device fields
+
+| Field | What it holds |
+| --- | --- |
+| `id`, `name`, `hostname`, `managementIp` | Who the device is. `managementIp` is empty for a cloud resource that has none. |
+| `sysName`, `sysDescr`, `sysObjectId`, `sysObjectName`, `sysLocation`, `sysContact`, `uptimeSeconds` | What it says about itself. |
+| `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site` | What NerdPoll identified, and the role and site. |
+| `status` | `up`, `unreachable`, or `reachable`: it answers TCP but neither SNMP nor SSH, shown as **no management access**. |
+| `tcpAnswer` | With `reachable`, the ports that answered, such as `22 open, 443 refused`. Empty otherwise. |
+| `polledVia` | `snmp`, `ssh` for a device that answers only SSH, `gnmi` for one read over gNMI, or `aws`, `azure`, or `gcp`. |
+| `snmpVersion`, `snmpCredentialName` | The SNMP version and credential that answered. |
+| `gnmiCredentialName` | The gNMI credential that answered, for a device read over gNMI. Empty otherwise. |
+| `sshHostKey` | The pinned SSH host key. |
+| `networkId`, `networkName` | Its network. |
+| `interfaceCount`, `neighborCount` | How many interfaces and neighbors it has. |
+| `endpointCount` | Endpoints learned on its access ports, when its network collects them. |
+| `firstSeenAt`, `lastSeenAt`, `lastPolledAt` | When it was first seen, last seen, and last polled. |
+| `staleSince` | When the device went [stale](discovery.md#stale-devices), or `null`. |
+| `cloudResourceId`, `cloudAccount`, `cloudRegion` | For a cloud resource. See [Cloud resources](#cloud-resources). |
+
+### Read one device
 
 One device, with its interfaces, neighbors, routing peers, and links:
 
@@ -148,18 +239,97 @@ One device, with its interfaces, neighbors, routing peers, and links:
 curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" http://127.0.0.1:8790/api/devices/12
 ```
 
-- Each interface has `ipv4` and `ipv6`, lists of `{address, prefix}`, `vrf`: the VRF, or for a cloud subnet its VPC, empty for the default table or when there is none, `memberOf`: the port-channel the interface is a member of, empty when none, and `switchport`: `null` on a routed port or one the device did not place in a VLAN, otherwise `{mode, accessVlan, nativeVlan, trunkVlans}`, where `mode` is `access` (with `accessVlan`) or `trunk` (with `nativeVlan`, or `null` when none is untagged, and `trunkVlans`, a list of VLAN IDs, or `null` when the trunk carries every VLAN).
-- `vlans` lists the switch's VLANs as `{id, name}`, by ID; `name` is empty when the switch gives none. See [VLANs](discovery.md#vlans).
-- Each neighbor has `protocol` (`cdp` or `lldp`), `source` (`snmp` or `ssh`), the remote name, interface, platform, and `remoteIp`, with `remoteIpSource`: empty when the neighbor reported the address, `arp` or `dns` when NerdPoll found it. `knownDeviceId` is set when NerdPoll polled the neighbor.
-- Each entry in `routingPeers` has `protocol` (`ospf` or `bgp`), `source` (`snmp` or `ssh`, or `aws`, `azure`, or `gcp` for a cloud gateway's or router's BGP session), `localInterface`, `localAddress`, `remoteAddress`, `remoteId` (the router ID), `localId` (the device's own BGP identifier or OSPF router ID for the session, empty when the source does not say), `remoteAs`, `state`, `up`, `vrf`: the VRF the session is in, empty for the default table (and for a cloud session), and `knownDeviceId`: the device at the peer's address (for a peer in a VRF, the one device that holds it in that VRF or in no VRF), or, for a [hybrid link](cloud.md#hybrid-links), the device at the other end of the session. A link-local IPv4 address names a device only through a hybrid link. A peer with no address, or a link-local IPv6 one (an OSPFv3 neighbor), names the device whose own sessions report its router ID, or else the device that holds that router ID as an address; see [IPv6 routing peers](discovery.md#ipv6-routing-peers). `protocol` is `ospf` for OSPFv2 and OSPFv3 alike: an OSPF peer whose address is not IPv4 is OSPFv3.
-- A resource read from a cloud account has `polledVia` `aws`, `azure`, or `gcp`, `cloudResourceId`, `cloudAccount` (the AWS account, Azure subscription, or GCP project), and `cloudRegion` (the AWS region, Azure location, or GCP region or zone) on `device`, an empty `managementIp` unless it has one (an instance), and `cloud`: `{facts, routes}`, where `facts` is a map of what the provider reports and each route has `table`, `destination`, `target`, and `state`. `cloud` is `null` for a polled device.
-- Each entry in `links` is a line NerdGram draws: `kind` (`cloud`, `cdp`, `lldp`, `ospf`, `bgp`, or `subnet`), `inferred`, `label`, `localInterface`, `remoteDeviceId` (or `null` for a device NerdPoll did not poll; set for a device in another network that a [hybrid link](cloud.md#hybrid-links) reaches), `remoteName`, `remoteInterface`, and `members`: for a port-channel link, the member ports as `localInterface` and `remoteInterface` pairs, and otherwise empty.
+| Field | What it holds |
+| --- | --- |
+| `device` | The [device fields](#device-fields). |
+| `cloud` | The provider's details for a [cloud resource](#cloud-resources). `null` for a polled device. |
+| `interfaces` | Its [interfaces](#interface-fields). |
+| `vlans` | The switch's [VLANs](discovery.md#vlans) as `{id, name}`, by ID. `name` is empty when the switch gives none. |
+| `neighbors` | Its [CDP and LLDP neighbors](#neighbor-fields). |
+| `routingPeers` | Its [OSPF and BGP peers](#routing-peer-fields). |
+| `links` | The [lines NerdGram draws](#link-fields). |
+| `nerdgramConnections` | How many NerdGram connections that are on draw the device's network, as its own diagram or in a combined one. No NerdGram is asked. |
+| `componentCount` | How many parts the device's [hardware](discovery.md#hardware) lists. |
+| `configCount`, `configBackups` | How many [configuration backups](discovery.md#configuration-backups) the device keeps, and whether its network takes them. |
+
+#### Interface fields
+
+An interface also has its `ifIndex`, `name`, `descr`, `alias`, `type`, `mtu`, `speedMbps`, `mac`, `adminStatus`, and `operStatus`.
+
+| Field | What it holds |
+| --- | --- |
+| `ipv4`, `ipv6` | Lists of `{address, prefix}`. |
+| `vrf` | The VRF, or for a cloud subnet its VPC. Empty for the default table or when there is none. |
+| `memberOf` | The port-channel the interface is a member of. Empty when none. |
+| `switchport` | `null` on a routed port, or one the device did not place in a VLAN. Otherwise `{mode, accessVlan, nativeVlan, trunkVlans}`. |
+
+In `switchport`, `mode` is one of:
+
+- `access`: `accessVlan` is the port's VLAN.
+- `trunk`: `nativeVlan` is the untagged VLAN, or `null` when none is. `trunkVlans` is a list of VLAN IDs, or `null` when the trunk carries every VLAN.
+
+#### Neighbor fields
+
+| Field | What it holds |
+| --- | --- |
+| `protocol`, `source` | `cdp` or `lldp`, read over `snmp` or `ssh`. |
+| `localInterface` | The device's own interface. |
+| `remoteName`, `remoteInterface`, `remotePlatform`, `remoteChassisId`, `remoteCapabilities` | What the neighbor reported about itself. |
+| `remoteIp`, `remoteIpSource` | Its address and where that came from. The source is empty when the neighbor reported it, and `arp` or `dns` when NerdPoll found it. |
+| `knownDeviceId` | Set when NerdPoll polled the neighbor. |
+
+#### Routing peer fields
+
+| Field | What it holds |
+| --- | --- |
+| `protocol` | `ospf` or `bgp`. OSPFv2 and OSPFv3 are both `ospf`: a peer whose address is not IPv4 is OSPFv3. |
+| `source` | `snmp` or `ssh`. For a cloud gateway's or router's BGP session, `aws`, `azure`, or `gcp`. |
+| `localInterface`, `localAddress`, `remoteAddress` | The two ends of the session. |
+| `remoteId` | The peer's router ID. |
+| `localId` | The device's own BGP identifier or OSPF router ID for the session. Empty when the source does not say. |
+| `remoteAs`, `state`, `up` | The peer's AS number, the session's state, and whether it is up. |
+| `vrf` | The VRF the session is in. Empty for the default table and for a cloud session. |
+| `knownDeviceId` | The device at the other end, when NerdPoll holds it. |
+
+NerdPoll finds `knownDeviceId` like this:
+
+- **By address:** the device at the peer's address. For a peer in a VRF, it is the one device that holds the address in that VRF or in no VRF.
+- **By hybrid link:** for a [hybrid link](cloud.md#hybrid-links), the device at the other end of the session. A link-local IPv4 address names a device only this way.
+- **By router ID:** a peer with no address, or with a link-local IPv6 one (an OSPFv3 neighbor), names the device whose own sessions report its router ID. Failing that, it names the device that holds that router ID as an address. See [IPv6 routing peers](discovery.md#ipv6-routing-peers).
+
+#### Link fields
+
+| Field | What it holds |
+| --- | --- |
+| `kind` | `cloud`, `cdp`, `lldp`, `ospf`, `bgp`, or `subnet`. |
+| `inferred`, `label` | Whether the link is inferred, and its label. |
+| `localInterface`, `remoteName`, `remoteInterface` | The two ends. |
+| `remoteDeviceId` | The far device, or `null` for one NerdPoll did not poll. Set for a device in another network that a [hybrid link](cloud.md#hybrid-links) reaches. |
+| `members` | For a port-channel link, the member ports as `localInterface` and `remoteInterface` pairs. Empty otherwise. |
+
+#### Cloud resources
+
+A resource read from a cloud account has these fields on `device`:
+
+| Field | What it holds |
+| --- | --- |
+| `polledVia` | `aws`, `azure`, or `gcp`. |
+| `cloudResourceId` | The provider's ID of the resource. |
+| `cloudAccount` | The AWS account, Azure subscription, or GCP project. |
+| `cloudRegion` | The AWS region, Azure location, or GCP region or zone. |
+| `managementIp` | Empty, unless the resource has one (an instance). |
+
+`cloud` is `{facts, routes}`. `facts` is a map of what the provider reports. Each route has `table`, `destination`, `target`, and `state`.
+
+### Export the inventory
 
 The inventory as CSV, with the same filters as the list:
 
 ```bash
 curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" -o devices.csv 'http://127.0.0.1:8790/api/devices/export.csv?status=up'
 ```
+
+### Start and follow a scan
 
 Start a scan of network 3 (a `scan` or `admin` token), then follow it:
 
@@ -173,7 +343,19 @@ The answer is `202` with `{"run":{...},"alreadyRunning":false}`. If that network
 curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" http://127.0.0.1:8790/api/scans/41
 ```
 
-`run.status` is `queued`, `running`, `completed`, `failed`, or `cancelled`. Poll every few seconds until it is one of the last three. Once it is, `run.changeCount` is how many changes the scan found since the scan before and `run.changeSummary` sums them up, such as `1 device found, 1 link lost` (empty when there were none). `changeCount` is `null` while the scan runs, and for a run from before change history. `run.networkKind` is `devices`, `aws`, `azure`, or `gcp`; for an AWS network, `hostsTotal` and `hostsDone` count regions, for an Azure network subscriptions, for a GCP network projects, and `devicesFound` counts resources.
+Poll every few seconds until `run.status` is `completed`, `failed`, or `cancelled`.
+
+| Field of `run` | What it holds |
+| --- | --- |
+| `status` | `queued`, `running`, `completed`, `failed`, or `cancelled`. |
+| `changeCount` | How many changes the scan found since the scan before. `null` while the scan runs, and for a run from before change history. |
+| `changeSummary` | Those changes in words, such as `1 device found, 1 link lost`. Empty when there were none. |
+| `networkKind` | `devices`, `aws`, `azure`, or `gcp`. |
+| `hostsTotal`, `hostsDone` | Addresses for a network of devices, regions for AWS, subscriptions for Azure, and projects for GCP. |
+| `devicesFound` | Devices found. For a cloud network, resources. |
+| `resumes` | How many times the run resumed after NerdPoll restarted. |
+
+### See what changed
 
 What changed in network 3 in the last 24 hours, links only:
 
@@ -181,7 +363,35 @@ What changed in network 3 in the last 24 hours, links only:
 curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" "http://127.0.0.1:8790/api/changes?networkId=3&kind=link_gained,link_lost&since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
 ```
 
-The answer has `items`, `total`, `page`, `pageSize`, `counts` (how many of each kind match, such as `{"link_lost":1}`), and `summary` (the same in words, as the scan log has it). Items are newest first, and the changes of one scan in the order it found them. Each has `id`, `at`, `networkId`, `networkName`, `runId` (`null` once the run is pruned from scan history), `deviceId` (`null` once the device is deleted), `deviceName`, `otherDeviceId` (the device at a link's far end, when NerdPoll holds it), `kind`, `subject` (the interface, link, or routing peer), `before`, `after`, and `description` (the change in words). The kinds are `device_found`, `device_moved`, `device_removed`, `device_status`, `os_changed`, `serial_changed`, `interface_added`, `interface_removed`, `interface_status`, `interface_addresses`, `link_gained`, `link_lost`, `hybrid_link_gained`, `hybrid_link_lost`, `peer_up`, `peer_down`, `component_added`, `component_removed`, and `component_replaced` (a part of the device's [hardware](discovery.md#hardware); `subject` is its name, and `before` and `after` its model and serial number), and `config_changed` (a newer [configuration backup](discovery.md#configuration-backups); `subject` is `configuration`, `before` names the backup before, such as `backup 12`, and `after` the new one with the lines added and removed, such as `backup 15 (+3 −1 lines)`; never a line of either). See [Change history](discovery.md#change-history).
+The answer has `items`, `total`, `page`, `pageSize`, `counts`, and `summary`. `counts` is how many of each kind match, such as `{"link_lost":1}`. `summary` says the same in words, as the scan log has it.
+
+Items are newest first. The changes of one scan are in the order it found them. See [Change history](discovery.md#change-history).
+
+| Field | What it holds |
+| --- | --- |
+| `id`, `at` | The change, and when the scan found it. |
+| `networkId`, `networkName` | The network. |
+| `runId` | The scan run. `null` once the run is pruned from scan history. |
+| `deviceId`, `deviceName` | The device. `deviceId` is `null` once the device is deleted. |
+| `otherDeviceId` | The device at a link's far end, when NerdPoll holds it. |
+| `kind` | One of the kinds below. |
+| `subject` | The interface, link, or routing peer. |
+| `before`, `after` | The value before and after. |
+| `description` | The change in words. |
+
+| Changes to | Kinds |
+| --- | --- |
+| Devices | `device_found`, `device_moved`, `device_removed`, `device_status`, `device_stale`, `device_seen_again`, `os_changed`, `serial_changed` |
+| Interfaces | `interface_added`, `interface_removed`, `interface_status`, `interface_addresses` |
+| Links | `link_gained`, `link_lost`, `hybrid_link_gained`, `hybrid_link_lost` |
+| Routing peers | `peer_up`, `peer_down` |
+| Hardware | `component_added`, `component_removed`, `component_replaced` |
+| Configuration | `config_changed` |
+
+- **[Hardware](discovery.md#hardware) changes:** `subject` is the part's name. `before` and `after` are its model and serial number.
+- **`config_changed`:** a newer [configuration backup](discovery.md#configuration-backups). `subject` is `configuration`. `before` names the backup before, such as `backup 12`. `after` names the new one with the lines added and removed, such as `backup 15 (+3 −1 lines)`. Neither ever holds a line of the configuration.
+
+### Translate an OID
 
 Look up an OID name, or the OID of a name:
 
@@ -193,7 +403,13 @@ curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" 'http://127.0.0.1:8790/api/mi
 curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" 'http://127.0.0.1:8790/api/mibs/translate?name=SNMPv2-MIB::sysName'
 ```
 
-The answers are `{"oid":"1.3.6.1.2.1.1.5.0","name":"SNMPv2-MIB::sysName.0"}` and `{"name":"SNMPv2-MIB::sysName","oid":"1.3.6.1.2.1.1.5"}`. A name can leave out its module (`?name=sysName`) and can end in an instance (`?name=sysName.0` gives `1.3.6.1.2.1.1.5.0`). When nothing matches, `name` or `oid` is `null`.
+The answers are `{"oid":"1.3.6.1.2.1.1.5.0","name":"SNMPv2-MIB::sysName.0"}` and `{"name":"SNMPv2-MIB::sysName","oid":"1.3.6.1.2.1.1.5"}`.
+
+- A name can leave out its module: `?name=sysName`.
+- A name can end in an instance: `?name=sysName.0` gives `1.3.6.1.2.1.1.5.0`.
+- When nothing matches, `name` or `oid` is `null`.
+
+### Send a network to NerdGram
 
 Send one network to a NerdGram connection now (an `admin` token):
 
@@ -201,11 +417,15 @@ Send one network to a NerdGram connection now (an `admin` token):
 curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" -H 'Content-Type: application/json' -d '{"networkId":3}' http://127.0.0.1:8790/api/nerdgram/1/sync
 ```
 
-Without `networkId`, every network the connection sends is sent. Each entry in `results` has `networkId`, `networkName`, `path`, `ok`, and `message`, and `url`, which opens the diagram in NerdGram, when NerdGram holds it. A diagram whose network, combined name, or folder was renamed since NerdGram took it is renamed there first, and `message` says so: `Renamed NerdPoll/HQ.mmd to NerdPoll/HQ campus.mmd in NerdGram. Sent 7 devices.` The connection's [combined diagram](nerdgram.md#combined-diagrams), when it has one and the sync covers one of its networks, comes last, with `networkId` `null`, its name as `networkName`, and `combined: true`. A NerdGram failure does not fail the call: it shows as `"ok":false` with the reason in `message`, as **Test** does.
+Without `networkId`, every network the connection sends is sent. The answer lists one result per diagram in `results`. See [Sync results](#sync-results).
+
+A NerdGram failure does not fail the call. It shows as `"ok":false` with the reason in `message`, as **Test** does.
 
 ## Topology
 
-A whole network in one call: its devices, every interface, the links NerdPoll draws between them, routing peers, VLANs, and, when you ask, endpoints. It is the same data the device pages and NerdGram's diagrams come from, with the same link rules, so a script, a CMDB, or a monitoring system can read the network without calling each device. The format is NerdPoll's own and does not change with NerdGram's. See [Using NerdPoll with other tools](integrations.md).
+A whole network in one call: its devices, every interface, the links NerdPoll draws between them, routing peers, VLANs, hardware, and, when you ask, endpoints. A script, a CMDB, or a monitoring system can read the network without calling each device.
+
+It is the same data the device pages and NerdGram's diagrams come from, with the same link rules. The format is NerdPoll's own and does not change with NerdGram's. See [Using NerdPoll with other tools](integrations.md).
 
 One network (any token role):
 
@@ -219,40 +439,110 @@ Several networks as one document, for example a WAN and the AWS account it conne
 curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" 'http://127.0.0.1:8790/api/topology?networkIds=3,4'
 ```
 
-Both take two options, each `true` or `false` (`false` by default), and the Map's overlay:
+In a document of several networks:
 
-- `omitStale=true` leaves [stale devices](discovery.md#stale-devices) out, with their interfaces, routing peers, VLANs, and links. A link to a stale device that is left out becomes a link to a neighbor at the edge, as in a NerdGram diagram. `leftOutStale` says how many were left out. The network's own **Leave stale devices out of outputs** does not apply here: a script asks for it with `omitStale=true`.
-- `endpoints=true` adds `endpoints`: the hosts learned on switches' access ports, for networks that [collect them](discovery.md#endpoints). Leave it off unless you need it: a large campus can have tens of thousands.
-- `overlay=changes` or `overlay=crypto` adds `overlay`, the summary the [Map's overlays](features.md#overlays) draw; `none`, the default, adds nothing, so the plain document costs nothing more. With `changes`, `since` is the window: `last` (the default: each network's most recent finished scan), `24h`, `7d`, or an ISO 8601 date or time.
-  - `overlay=changes`: `{ kind, since, from, devices, links, removed, total, truncated }`. `from` is when the window starts, `null` for `last`. Each of `devices` is `{ deviceId, state, count, kinds, latestAt }`: `state` is `new` (found or moved in) or `changed`, `kinds` counts its changes by kind (the kinds of `GET /api/changes`). Each of `links` is a link gained or lost between two devices NerdPoll knew before, `{ deviceId, otherDeviceId, subject, state, at }`: the latest change to each link wins, and `subject` reads as on the Changes page, the first end's interface first; `otherDeviceId` is `null` for a neighbor NerdPoll did not poll. `removed` is each device ageing removed in the window and not back by name, `{ name, networkId, at, was }`. `total` counts every change in the window; it reads at most the newest 20,000, and `truncated` is `true` when it left older ones out.
-  - `overlay=crypto`: `{ kind, devices }`, each `{ deviceId, endpoints, worst, counts, keyExchange, postQuantumReady }`: `endpoints` is how many crypto endpoints are at the device's management address in its network (`0`: no crypto scan read it), `worst` its worst finding's severity or `null`, `counts` its findings by severity (the same findings as `GET /api/crypto/findings?deviceId=`, what discovery knows included), `keyExchange` how many endpoints agreed a key exchange and how many of those were post-quantum, and `postQuantumReady` that every one was. A device with no endpoint and no finding is not listed.
+- A device is listed once.
+- A [hybrid link](cloud.md#hybrid-links) or a neighbor link between two of the networks ends on the device itself.
+- A link to a device in a network you did not ask for keeps that device at the edge, named in `external` with its `deviceId`.
+
+### Topology options
+
+Both routes take these query parameters:
+
+| Parameter | Values | What it does |
+| --- | --- | --- |
+| `omitStale` | `true` or `false` (default) | Leaves [stale devices](discovery.md#stale-devices) out, with their interfaces, routing peers, VLANs, and links. `leftOutStale` says how many. |
+| `endpoints` | `true` or `false` (default) | Adds `endpoints`: the hosts learned on switches' access ports, for networks that [collect them](discovery.md#endpoints). |
+| `overlay` | `none` (default), `changes`, or `crypto` | Adds `overlay`, the summary the [Map's overlays](features.md#overlays) draw. `none` adds nothing, so the plain document costs nothing more. |
+| `since` | `last` (default), `24h`, `7d`, or an ISO 8601 date or time | With `overlay=changes`, the window. `last` is each network's most recent finished scan. |
+
+- **`omitStale`:** a link to a stale device that is left out becomes a link to a neighbor at the edge, as in a NerdGram diagram. The network's own **Leave stale devices out of outputs** does not apply here: a script asks for it with `omitStale=true`.
+- **`endpoints`:** leave it off unless you need it. A large campus can have tens of thousands.
 
 ```bash
 curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" 'http://127.0.0.1:8790/api/networks/3/topology?overlay=changes&since=7d' | jq '.overlay.devices'
 ```
 
-In a document of several networks, a device is listed once, and a [hybrid link](cloud.md#hybrid-links) or a neighbor link between two of the networks ends on the device itself. A link to a device in a network you did not ask for keeps that device at the edge, named in `external` with its `deviceId`.
+### Overlay fields
+
+With `overlay=changes`, `overlay` is `{ kind, since, from, devices, links, removed, total, truncated }`:
+
+| Field | What it holds |
+| --- | --- |
+| `from` | When the window starts. `null` for `last`. |
+| `devices` | Each device that changed: `{ deviceId, state, count, kinds, latestAt }`. `state` is `new` (found or moved in) or `changed`. `kinds` counts its changes by [kind](#see-what-changed). |
+| `links` | Each link gained or lost between two devices NerdPoll knew before: `{ deviceId, otherDeviceId, subject, state, at }`. The latest change to each link wins. |
+| `links[].subject` | The link as on the Changes page, the first end's interface first. |
+| `links[].otherDeviceId` | The far device. `null` for a neighbor NerdPoll did not poll. |
+| `removed` | Each device ageing removed in the window and not back by name: `{ name, networkId, at, was }`. |
+| `total`, `truncated` | Every change in the window. The overlay reads at most the newest 20,000; `truncated` is `true` when it left older ones out. |
+
+With `overlay=crypto`, `overlay` is `{ kind, devices }`. A device with no endpoint and no finding is not listed. Each device is `{ deviceId, endpoints, worst, counts, keyExchange, postQuantumReady }`:
+
+| Field | What it holds |
+| --- | --- |
+| `endpoints` | How many crypto endpoints are at the device's management address in its network. `0`: no crypto scan read it. |
+| `worst` | Its worst finding's severity, or `null`. |
+| `counts` | Its findings by severity: the same as `GET /api/crypto/findings?deviceId=`, what discovery knows included. |
+| `keyExchange` | How many endpoints agreed a key exchange, and how many of those were post-quantum. |
+| `postQuantumReady` | Whether every one of them was post-quantum. |
 
 ### Topology fields
 
-The document is JSON. Fields are never removed or renamed within one `schemaVersion`; new fields can be added, so ignore fields you do not know.
+The document is JSON. Fields are never removed or renamed within one `schemaVersion`. New fields can be added, so ignore fields you do not know.
 
 | Field | What it holds |
 | --- | --- |
 | `format` | Always `nerdpoll.topology`. |
 | `schemaVersion` | `1`. A change that removes or renames a field raises it. |
 | `generatedAt` | When NerdPoll built the document, in ISO 8601. |
-| `networks` | The networks asked for, in that order: `{id, name, kind, nerdgram}`, where `kind` is `devices`, `aws`, `azure`, or `gcp`, and `nerdgram` lists the [diagrams NerdGram holds](nerdgram.md#links-back-to-nerdgram) that draw the network. |
-| `devices` | One per device, by name: `id`, `networkId`, `name`, `managementIp`, `hostname`, `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site`, `status` (`up`, `reachable`, or `unreachable`), `polledVia` (`snmp`, `ssh`, `gnmi`, `aws`, `azure`, or `gcp`), `cloudResourceId`, `cloudAccount`, `cloudRegion` (empty for a polled device), `firstSeenAt`, `lastSeenAt`, `staleSince` (or `null`), and `nerdgram`: each diagram NerdGram holds that draws the device's network, so an app can link to the drawing. |
-| `nerdgram` | On each network and device: one `{connection, path, url}` for each diagram a [NerdGram connection](nerdgram.md#links-back-to-nerdgram) that is on has sent NerdGram and NerdGram has taken, the network's own diagram first, then each combined diagram it is in, by connection name. `path` is where NerdGram holds it; `url` opens it there, and is `null` for anyone but an administrator (an HTTP feed, which an administrator set up, always carries it). `[]` when no diagram draws it. Added within schema version 1. |
-| `interfaces` | Every interface of every device, not only those with an address or a link: `deviceId`, `name`, `description`, `speedMbps` (or `null`), `mac`, `adminStatus`, `operStatus`, `ipv4` and `ipv6` (lists of `{address, prefix}`), `vrf`, `memberOf` (the port-channel it belongs to, or empty), and `switchport` (as on a [device's page](#examples), or `null`). |
-| `links` | One per link, each listed once: `kind` (`cloud`, `cdp`, `lldp`, `ospf`, `bgp`, or `subnet`), `inferred` (`true` for OSPF, BGP, and shared-subnet links, which NerdGram draws dashed), `label`, `a` (`{deviceId, interface}`), `b` (`{deviceId, interface, external}`), and `members` (for a port-channel, its member ports as `{a, b}` pairs, else empty). |
-| `links[].b.external` | `null` when `b.deviceId` is a device in this document. Otherwise `b.deviceId` is `null` and `external` names the far end: `{name, platform, role, address, deviceId}`, where `deviceId` is set for a device NerdPoll holds in a network not in this document, and is `null` for a neighbor it did not poll. |
-| `routingPeers` | `deviceId`, then the same fields as on a [device's page](#examples): `protocol`, `source`, `localInterface`, `localAddress`, `remoteAddress`, `remoteId`, `localId`, `remoteAs` (or `null`), `state`, `up`, `vrf`, and `knownDeviceId`. |
+| `networks` | The networks asked for, in that order: `{id, name, kind, nerdgram}`. `kind` is `devices`, `aws`, `azure`, or `gcp`. |
+| `devices` | One per device, by name. See [Topology devices](#topology-devices). |
+| `interfaces` | Every interface of every device, not only those with an address or a link. See [Topology interfaces](#topology-interfaces). |
+| `links` | One per link, each listed once. See [Topology links](#topology-links). |
+| `routingPeers` | `deviceId`, then the [routing peer fields](#routing-peer-fields) of a device. |
 | `vlans` | Each switch's VLANs: `{deviceId, id, name}`. |
-| `components` | Each device's [hardware](discovery.md#hardware), in ENTITY-MIB order: `deviceId`, then the fields of `GET /api/devices/:id/components`. |
+| `components` | Each device's [hardware](discovery.md#hardware), in ENTITY-MIB order: `deviceId`, then the [hardware fields](#hardware-fields). |
 | `endpoints` | Only with `endpoints=true`: `{deviceId, interface, vlan, mac, ips, firstSeenAt, lastSeenAt}`, by device and then by port. |
-| `leftOutStale` | How many stale devices `omitStale=true` left out; `0` otherwise. |
+| `overlay` | Only with `overlay=changes` or `overlay=crypto`. See [Overlay fields](#overlay-fields). |
+| `leftOutStale` | How many stale devices `omitStale=true` left out. `0` otherwise. |
+
+#### Topology devices
+
+Each device has these fields, as in the [device list](#device-fields):
+
+- **Identity:** `id`, `networkId`, `name`, `managementIp`, `hostname`.
+- **What it is:** `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site`.
+- **State:** `status` (`up`, `reachable`, or `unreachable`), `firstSeenAt`, `lastSeenAt`, `staleSince` (or `null`).
+- **How it was read:** `polledVia` (`snmp`, `ssh`, `gnmi`, `aws`, `azure`, or `gcp`).
+- **Cloud:** `cloudResourceId`, `cloudAccount`, `cloudRegion`. Empty for a polled device.
+
+Networks and devices also have `nerdgram`, so an app can link to the drawing. It has one `{connection, path, url}` for each [diagram NerdGram holds](nerdgram.md#links-back-to-nerdgram) that draws the network, from each connection that is on. It was added within schema version 1.
+
+- The network's own diagram comes first, then each combined diagram it is in, by connection name. `[]` when no diagram draws it.
+- `path` is where NerdGram holds the diagram.
+- `url` opens it there. It is `null` for anyone but an administrator. An HTTP feed, which an administrator set up, always carries it.
+
+#### Topology interfaces
+
+Each interface has:
+
+- `deviceId`, `name`, `description`, `speedMbps` (or `null`), `mac`, `adminStatus`, `operStatus`.
+- `ipv4`, `ipv6`, `vrf`, `memberOf`, and `switchport`, as on a [device's page](#interface-fields).
+
+#### Topology links
+
+| Field | What it holds |
+| --- | --- |
+| `kind` | `cloud`, `cdp`, `lldp`, `ospf`, `bgp`, or `subnet`. |
+| `inferred` | `true` for OSPF, BGP, and shared-subnet links, which NerdGram draws dashed. |
+| `label` | The link's label. |
+| `a` | The first end: `{deviceId, interface}`. |
+| `b` | The far end: `{deviceId, interface, external}`. |
+| `links[].b.external` | `null` when `b.deviceId` is a device in this document. Otherwise `b.deviceId` is `null` and `external` names the far end: `{name, platform, role, address, deviceId}`. |
+| `members` | For a port-channel, its member ports as `{a, b}` pairs. Empty otherwise. |
+
+The `deviceId` in `external` is set for a device NerdPoll holds in a network not in this document. It is `null` for a neighbor NerdPoll did not poll.
 
 A short example, trimmed to one link:
 
@@ -283,255 +573,1325 @@ A short example, trimmed to one link:
 }
 ```
 
-The example leaves out fields to stay short; every device, interface, and routing peer has every field in the table.
+The example leaves out fields to stay short. Every device, interface, and routing peer has every field listed above.
 
 ### Reading a topology
 
 - Join `links[].a.deviceId` and `links[].b.deviceId` to `devices[].id`. A link is listed once, from one end: to list a device's links, take those where it is `a` or `b`.
-- The document is built from what NerdPoll has stored, not by asking devices again, so it is as current as the last scan. `devices[].lastSeenAt` says when each device last answered.
+- The document is built from what NerdPoll has stored, not by asking devices again. It is as current as the last scan. `devices[].lastSeenAt` says when each device last answered.
 - It holds no credential, community, or secret, and no SSH host key. A viewer token is enough to read it.
-- It can be large: every interface of every device. Fetch it after a scan rather than in a tight loop; [webhooks](webhooks.md) tell you when a scan found changes, and an [HTTP feed](integrations.md#push-the-topology-after-each-scan) posts it to your app after each scan.
+- It can be large: every interface of every device. Fetch it after a scan rather than in a tight loop.
+- [Webhooks](webhooks.md) tell you when a scan found changes. An [HTTP feed](integrations.md#push-the-topology-after-each-scan) posts the document to your app after each scan.
 
 ## Requests and responses
 
-- Request and response bodies are JSON (UTF-8). A request with a body must send `Content-Type: application/json`; anything else is refused with `415`. The largest body is 3 MB, and 20 MB for an [imported CBOM](cbom.md#from-a-pipeline).
-- Unknown fields in a body or query are refused with `400`, naming the field (`networkid: Unknown field. Check its spelling: fields are case-sensitive.`), so a typo fails loudly instead of being ignored.
+- Request and response bodies are JSON (UTF-8). A request with a body must send `Content-Type: application/json`; anything else is refused with `415`.
+- The largest body is 3 MB, and 20 MB for an [imported CBOM](cbom.md#from-a-pipeline).
+- Unknown fields in a body or query are refused with `400`, naming the field, so a typo fails loudly instead of being ignored: `networkid: Unknown field. Check its spelling: fields are case-sensitive.`
 - Requests that change something are refused with `403` (`Cross-site requests are not allowed.`) when they come from another site in a browser. A script that sends no `Origin` header, such as `curl`, is not affected. A script that sends one must send NerdPoll's own address.
 - Times are ISO 8601 in UTC, such as `2026-12-18T09:30:00.000Z`.
 - Responses are never cached (`Cache-Control: no-store`).
-- Sign-in is rate limited, and accounts lock after 5 failed passwords, as in the web app. A locked account gets the same `401` as a wrong password. A `429` answer has a `Retry-After` header in seconds. Creating an API token allows 5 code attempts a minute for each administrator and address, and an address that sends 30 bad API tokens in a minute is refused for a minute.
+- An export of devices, interfaces, endpoints, scans, changes, crypto data, or the audit log holds at most 100,000 rows.
+
+### Answers
+
+Unless its row says otherwise, a route answers like this:
+
+| Call | Answer |
+| --- | --- |
+| A list | `{items}`, and the [page fields](#pages) when it is paged. |
+| Create | `201` with the new item under its name, such as `{"network":{...}}`. |
+| Change | `200` with the changed item under its name. |
+| Delete | `{"ok":true}`. |
+
+An item's name is what it is: `user`, `credential`, `mib`, `network`, `device`, `webhook`, `feed`, `snapshot`, `import`, `settings`, or `policy`. It is `consumer` for a NerdGram connection and `connection` for a NetBox one.
 
 ### Errors
 
-An error answers with a status code and a body like `{"error":"Network not found.","code":"not_found"}`. The `error` text is meant for people and may change. Use `code` in scripts. Some errors add `details`: a validation error lists every field it refused, `{"fields":[{"field":"targets","message":"..."}]}`, and a target, exclusion, or port list that cannot be read gives the lines, `{"lines":[...]}`.
+An error answers with a status code and a body like `{"error":"Network not found.","code":"not_found"}`. The `error` text is meant for people and may change. Use `code` in scripts.
+
+Some errors add `details`:
+
+- A validation error lists every field it refused: `{"fields":[{"field":"targets","message":"..."}]}`.
+- A target, exclusion, or port list that cannot be read gives the lines: `{"lines":[...]}`.
 
 | Code | Status | Meaning |
 | --- | --- | --- |
 | `invalid` | 400 | The body or query did not pass validation. The message names the field. |
 | `unauthorized` | 401 | Not signed in, the session ended, or the API token is not valid. |
 | `mfa_required` | 401 | The two-factor code was wrong. Send another. |
-| `forbidden` | 403 | Signed in, but the role does not allow this, the route is one an [API token cannot reach](#what-a-token-cannot-do), or the request came from another site. |
+| `forbidden` | 403 | The role does not allow this, the route is one an [API token cannot reach](#what-a-token-cannot-do), or the request came from another site. |
 | `password_change_required` | 403 | The account must change its password first. |
 | `mfa_setup_required` | 403 | The built-in admin must set up two-factor sign-in first. |
 | `not_found` | 404 | No such item, or no such API route. |
 | `conflict` | 409 | The change clashes with the current state: a name already in use, the last administrator, a scan that is not running, or a stored secret that the current key cannot read. |
 | `not_master` | 409 | This NerdPoll is a slave or the HA master of a [cluster](distributed.md): make the change on its master. |
-| `too_large` | 413 | The body is over 3 MB (20 MB for an imported CBOM). |
+| `too_large` | 413 | The body is over 3 MB (20 MB for an imported CBOM), or an import file is over its own limit. |
 | `unsupported_media` | 415 | The body is not `application/json`. |
 | `rate_limited` | 429 | Too many attempts, or too many bad API tokens. Wait for `Retry-After` seconds. |
+| `upstream` | 502 | NerdGram, NetBox, the identity provider, or a cluster's master could not be reached, or refused. The message says why. |
 | `internal` | 500 | Something went wrong on the server. The server log has the details; the answer never does. |
+
+### Rate limits
+
+| What | Limit |
+| --- | --- |
+| Sign-in | 20 attempts a minute from one address, and 10 for one user name. |
+| Wrong passwords | 5 lock the account, as in the web app. A locked account gets the same `401` as a wrong password. |
+| Codes for an API token or a join token | 5 attempts a minute for each administrator and address. The sixth answers `429`. |
+| Bad API tokens | 30 a minute from one address. More answer `429` for a minute. |
+
+A `429` answer has a `Retry-After` header in seconds, unless it is NerdGram that is [busy](#diagram-pictures).
 
 ### Pages
 
-Lists that can grow take `page` (from 1) and `pageSize` (5 to 200, 25 by default; crypto findings 5 to 500, 50 by default; scan logs 10 to 500, 100 by default), and answer with `items`, `total`, `page`, and `pageSize`. The device list adds `pages`. Ask for the next page until `page * pageSize` reaches `total`.
+Lists that can grow take `page` (from 1) and `pageSize`, and answer with `items`, `total`, `page`, and `pageSize`. The device list adds `pages`. Ask for the next page until `page * pageSize` reaches `total`.
+
+| List | `pageSize` | Default |
+| --- | --- | --- |
+| Most lists | 5 to 200 | 25 |
+| Crypto findings | 5 to 500 | 50 |
+| Scan logs | 10 to 500 | 100 |
 
 ### Changing an item
 
-`PUT` replaces the whole item, as the forms do: a field you leave out goes back to its default, not to what was stored. Send every field you want to keep; read the item first and send it back with your change. The exceptions are the secrets (a token, a webhook or feed address or secret, a NetBox address or token: empty or left out keeps the stored one), and a network's crypto settings (`cryptoAllowed`, `cryptoUdp`, the crypto port and schedule fields: left out, each stays as it is).
+`PUT` replaces the whole item, as the forms do. A field you leave out goes back to its default, not to what was stored. Read the item first, then send your change and every field you want to keep. Send only fields the route takes: others in the answer, such as `id`, are refused as unknown.
+
+These keep the stored value when you leave them out:
+
+| Item | What it keeps |
+| --- | --- |
+| A network | Its crypto settings (`cryptoAllowed`, `cryptoUdp`, and the crypto port and schedule fields), its gNMI settings, and `pollNodes`. |
+| A credential set | Its secrets, `description`, and the user name, certificates, TLS name, and `plaintext` of a `gnmi` set. |
+| A NerdGram connection | Its `token`. |
+| A webhook or an HTTP feed | Its `url` and `secret`. An empty value keeps them too. |
+| A NetBox connection | Its `url` and `token`. An empty value keeps them too. |
+| Single sign-on settings | `clientSecret`. |
+| A profile, a user, the scan settings, or your crypto policy | Every field. |
+
+A network's or a credential set's `kind` cannot change.
 
 ### Secrets
 
-No answer ever contains a stored secret. A credential set answers with `has`, such as `{"secret":true}` or `{"authKey":true,"privKey":true}`, a NerdGram connection with `hasToken`, and a webhook with `hasSecret` and only the origin of its address. When you change a credential, a secret field you leave out keeps its value, `null` clears it, and a string replaces it.
+No answer ever contains a stored secret. It says only whether one is set:
+
+| Item | What the answer has |
+| --- | --- |
+| A credential set | `has`, such as `{"secret":true}` or `{"authKey":true,"privKey":true}`. |
+| A NerdGram or NetBox connection | `hasToken`. |
+| A webhook or an HTTP feed | `hasSecret`, and only the origin of its address. |
+| Single sign-on settings | `hasClientSecret`. |
+
+When you change a credential, a secret field you leave out keeps its value, `null` clears it, and a string replaces it.
 
 ## Routes
 
-**Who** is who may call the route: *anyone* (no sign-in), *user* (any signed-in user), *admin*, or *scan* (administrators, and viewers when **Settings & outputs** allows them to scan). With an API token, *user* routes need any token role, *scan* routes a `scan` or `admin` token, and *admin* routes an `admin` token; a token never reaches the routes under `/api/auth` (but `GET /api/auth/me`), `/api/profile`, `/api/users`, `/api/tokens`, or `/api/settings/oidc`. See [Token roles](#token-roles).
+**Who** is who may call the route:
+
+| Who | With a session | With an API token |
+| --- | --- | --- |
+| *anyone* | No sign-in needed | No token needed |
+| *user* | Any signed-in user | Any token role |
+| *scan* | Administrators, and viewers when **Settings & outputs** allows them to scan | A `scan` or `admin` token |
+| *admin* | Administrators | An `admin` token |
+
+A token never reaches the routes in [What a token cannot do](#what-a-token-cannot-do), whatever **Who** says.
+
+The bodies of the create and change routes are the same as the forms in the web app send. The schemas are in these files:
+
+- `server/src/routes.ts` and `server/src/settings/store.ts`
+- `server/src/credentials/routes.ts` and `server/src/mibs/routes.ts`
+- `server/src/users/routes.ts`, `server/src/tokens/routes.ts`, and `server/src/auth/oidcStore.ts`
+- `server/src/crypto/routes.ts` and `server/src/crypto/cbomRoutes.ts`
+- `server/src/webhooks/routes.ts`, `server/src/consumers/feedRoutes.ts`, `server/src/consumers/integrationRoutes.ts`, and `server/src/consumers/netboxRoutes.ts`
+- `server/src/cluster/routes.ts`
+
+### Status and dashboard
 
 | Method and path | Who | What it does |
 | --- | --- | --- |
-| `GET /api/health` | anyone | `{"ok":true,"name":"NerdPoll1337","version":...,"install":...,"active":...,"role":...}`. `role` is `standalone`, or in a [cluster](distributed.md) `master`, `standby` (the HA master), or `slave`. `active` is `false` on the HA master and the slaves of a cluster. |
+| `GET /api/health` | anyone | `{"ok":true,"name":"NerdPoll1337","version":...,"install":...,"active":...,"role":...}`. See [Health fields](#health-fields). |
 | `GET /api/health/active` | anyone | For a load balancer in front of both masters: `200` with `{"ok":true,"active":true}` on a NerdPoll that is in charge, `503` with `false` on an HA master and on a slave. |
 | `GET /api/about` | user | Version, git commit, and install type. |
-| `POST /api/mcp` | user | The [MCP server](integrations.md#ask-an-assistant-over-mcp): one JSON-RPC message (`initialize`, `ping`, `tools/list`, `tools/call`, or a notification) over Streamable HTTP. `403` while it is off. Its thirteen tools only read. |
+| `GET /api/metrics` | user | Prometheus metrics in the text format 0.0.4, not JSON: scans, devices, NerdGram and NetBox syncs, feed deliveries, cloud reads, crypto, and the process. See [Monitoring](monitoring.md). |
+| `GET /api/dashboard` | user | Counts, recent scans, and each output's last result. See [Dashboard fields](#dashboard-fields). |
+
+#### Health fields
+
+- `role` is `standalone`, or in a [cluster](distributed.md) `master`, `standby` (the HA master), or `slave`.
+- `active` is `false` on the HA master and the slaves of a cluster.
+
+#### Dashboard fields
+
+Each output has its id, name, whether it is on, and the time and status of its last result:
+
+- `consumers`: NerdGram connections, with their last sync.
+- `feeds`: HTTP feeds, with their last delivery. Never the address.
+- `netbox`: NetBox outputs, with their last sync. Never the address or token.
+
+### MCP server
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
+| `POST /api/mcp` | user | The [MCP server](integrations.md#ask-an-assistant-over-mcp): one JSON-RPC message over Streamable HTTP. `403` while it is off. Its thirteen tools only read. |
 | `DELETE /api/mcp` | user | Ends the MCP session named by the `Mcp-Session-Id` header, which must be one this caller opened. `204`. |
 | `GET /api/mcp` | user | `405`: the MCP server opens no event stream. |
-| `GET /api/metrics` | user | Prometheus metrics in the text format 0.0.4, not JSON: scans, devices, NerdGram and NetBox syncs, feed deliveries, cloud reads, crypto, and the process. See [Monitoring](monitoring.md). |
+
+A message is `initialize`, `ping`, `tools/list`, `tools/call`, or a notification.
+
+### Sign-in and profile
+
+An API token reaches only `GET /api/auth/me` here.
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
 | `POST /api/auth/login` | anyone | `{username, password}`. Starts a session, or asks for a code. |
 | `POST /api/auth/mfa` | anyone | `{code}`: a six-digit code or a recovery code, after `login`. Answers `{user, recoveryCodesLeft}`. |
 | `POST /api/auth/logout` | anyone | Ends this session, if there is one, and any half-finished two-factor sign-in. |
-| `GET /api/auth/oidc` | anyone | Whether [single sign-on](users.md#single-sign-on) is on: `{enabled, name, localSignIn}`, where `localSignIn` is `everyone` or `builtin` (only the built-in admin may sign in with a password). The sign-in page reads it. |
-| `GET /api/auth/oidc/start` | anyone | Begins a single sign-on: a `302` to the identity provider, with the state, nonce, and PKCE challenge of this sign-in and a cookie that binds it to this browser. A `302` to `/?sso=off` when single sign-on is off. |
-| `GET /api/auth/oidc/callback` | anyone | Where the provider sends the browser back: checks the state and the ID token, signs the user in, and answers `302` to `/`. A refusal answers `302` to `/?sso=<reason>` (`off`, `expired`, `provider`, `unavailable`, `failed`, `no_access`, `disabled`, or `conflict`) and is in the audit log as `auth.oidc_failed`. |
-| `GET /api/auth/me` | user | The signed-in user, and `node`: `{role}`, `standalone`, `master`, `standby` (the HA master), or `slave`, with `master`, the master's name, on the last two (see [Distributed nodes](distributed.md)). With an API token, the administrator who made it, and `token`: `{name, prefix, role, expiresAt}`. |
+| `GET /api/auth/oidc` | anyone | Whether [single sign-on](users.md#single-sign-on) is on: `{enabled, name, localSignIn}`. The sign-in page reads it. |
+| `GET /api/auth/oidc/start` | anyone | Begins a [single sign-on](#single-sign-on-routes): a `302` to the identity provider, or to `/?sso=off` when single sign-on is off. |
+| `GET /api/auth/oidc/callback` | anyone | Where the provider sends the browser back. Signs the user in and answers `302` to `/`, or to `/?sso=<reason>` on a [refusal](#single-sign-on-routes). |
+| `GET /api/auth/me` | user | The signed-in user, and `node`, what this NerdPoll is in a cluster. See [Who am I](#who-am-i). |
 | `GET /api/profile` | user | Your profile: `{user, recoveryCodesLeft}`. |
 | `PUT /api/profile` | user | Change your name, user name, email, phone, or notes. |
 | `POST /api/profile/password` | user | `{currentPassword, newPassword}`. The new password must differ from the current one. Signs out your other sessions. |
-| `POST /api/profile/mfa/setup` | user | `{password}`: starts two-factor setup; answers with the secret and its `otpauth://` URI. |
-| `POST /api/profile/mfa/enable` | user | `{code}`: confirms setup; answers with recovery codes and signs out your other sessions. |
-| `POST /api/profile/mfa/disable` | user | Turns two-factor sign-in off; needs the password and a code. Refused (`403`) for the built-in admin. |
+| `POST /api/profile/mfa/setup` | user | `{password}`: starts two-factor setup. Answers with the secret and its `otpauth://` URI. |
+| `POST /api/profile/mfa/enable` | user | `{code}`: confirms setup. Answers with recovery codes and signs out your other sessions. |
+| `POST /api/profile/mfa/disable` | user | `{password, code}`: turns two-factor sign-in off. Refused (`403`) for the built-in admin. |
 | `GET /api/profile/sessions` | user | Your sessions. |
 | `POST /api/profile/sessions/revoke-others` | user | Signs out your other sessions. |
+
+#### Who am I
+
+`GET /api/auth/me` answers:
+
+- `user`: the signed-in user. With an API token, the administrator who made it.
+- `node`: `{role}`, one of `standalone`, `master`, `standby` (the HA master), or `slave`. The last two also have `master`, the master's name. See [Distributed nodes](distributed.md).
+- `token`, with an API token only: `{name, prefix, role, expiresAt}`.
+
+#### Single sign-on routes
+
+- **`localSignIn`** is `everyone`, or `builtin` when only the built-in admin may sign in with a password.
+- **Start:** the redirect carries the state, nonce, and PKCE challenge of this sign-in. A cookie binds it to this browser.
+- **Callback:** NerdPoll checks the state and the ID token before it signs the user in.
+- **Refusals:** the reason is `off`, `expired`, `provider`, `unavailable`, `failed`, `no_access`, `disabled`, or `conflict`. A refused callback is in the audit log as `auth.oidc_failed`, unless its reason is `off` or there were too many attempts.
+
+### Users and tokens
+
+An API token reaches none of these routes.
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
 | `GET /api/users` | admin | All users. |
 | `GET /api/users/export.csv` | admin | Users as a [CSV file](features.md#exports): name, contact, role, and state. No password, MFA secret, or recovery code. |
 | `GET /api/users/:id` | admin | One user. |
-| `POST /api/users` | admin | Create a user. Without `password`, NerdPoll makes one, answers it once as `temporaryPassword`, and the user must change it at first sign-in. |
-| `PUT /api/users/:id` | admin | Change a user's profile, role, or disabled state. |
-| `POST /api/users/:id/password` | admin | `{password?}`: set a user's password; without one, NerdPoll makes one and answers it once as `temporaryPassword`. The user must change it at next sign-in, is signed out everywhere, and is unlocked. |
+| `POST /api/users` | admin | Create a user from the [user fields](#user-fields). |
+| `PUT /api/users/:id` | admin | Change a user's profile, role, or `disabled` state. |
+| `POST /api/users/:id/password` | admin | `{password?}`: [set a user's password](#user-fields), sign them out everywhere, and unlock them. |
 | `POST /api/users/:id/mfa/reset` | admin | Turn off a user's two-factor sign-in and sign them out everywhere. The built-in admin must set it up again at its next sign-in. |
 | `POST /api/users/:id/unlock` | admin | End a lockout. |
 | `DELETE /api/users/:id` | admin | Delete a user, and the API tokens they made. Not the built-in admin, not yourself. |
-| `GET /api/tokens` | admin | `{items}`: API tokens, newest first, each `{id, name, prefix, role, createdBy, createdAt, expiresAt, expired, lastUsedAt, lastUsedIp, useCount}`. Never the token itself. |
-| `POST /api/tokens` | admin | `{name, role, expiresInDays?, code}`. `role` is `viewer`, `scan`, or `admin`; `expiresInDays` is 1 to 365 (90 by default); `code` is a current six-digit code from your authenticator app. Answers `201` with `{token, secret}`: `secret` is the token, shown this once. Needs two-factor sign-in turned on (`403` without it); a wrong code answers `400`, and the sixth code in a minute `429`; names are unique; at most 100 tokens. |
+| `GET /api/tokens` | admin | API tokens, newest first, with their [token fields](#token-fields). Never the token itself. |
+| `POST /api/tokens` | admin | `{name, role, expiresInDays?, code}`: [make a token](#token-fields). Answers `201` with `{token, secret}`: `secret` is the token, shown this once. |
 | `DELETE /api/tokens/:id` | admin | Delete an API token. It stops working at once. |
-| `GET /api/credentials` | user | Credential sets. Viewers get name, kind, and description only. |
-| `GET /api/credentials/export.csv` | admin | Credential sets as a [CSV file](features.md#exports): name, kind, an SNMPv3 or SSH user name and SNMPv3 protocols, whether a secret is set (`secretSet`), and the networks that use each. Never a secret, a cloud key, account, or tenant. |
+
+#### User fields
+
+| Field | Default | What it is |
+| --- | --- | --- |
+| `username` | Required | 3 to 64 letters, digits, dots, dashes, or underscores. Unique. |
+| `role` | Required | `admin`, or `user` for a viewer. |
+| `firstName`, `lastName` | Empty | At most 100 characters each. |
+| `email`, `phone`, `notes` | Empty | `notes` holds at most 4,000 characters. |
+| `password` | Made by NerdPoll | Must meet the [password rules](users.md#passwords). |
+| `mustChangePassword` | `true` | Whether the user must change `password` at first sign-in. |
+
+Without `password`, NerdPoll makes one and answers it once as `temporaryPassword`. The user must then change it at first sign-in, whatever `mustChangePassword` says.
+
+`POST /api/users/:id/password` works the same way. The user must always change the new password at next sign-in.
+
+#### Token fields
+
+Each token in the list has `id`, `name`, `prefix`, `role`, `createdBy`, `createdAt`, `expiresAt`, `expired`, `lastUsedAt`, `lastUsedIp`, and `useCount`.
+
+To make one, send:
+
+| Field | Default | What it is |
+| --- | --- | --- |
+| `name` | Required | Unique, at most 80 characters. |
+| `role` | Required | `viewer`, `scan`, or `admin`. See [Token roles](#token-roles). |
+| `expiresInDays` | 90 | 1 to 365. |
+| `code` | Required | A current six-digit code from your authenticator app. A wrong one answers `400`, and the sixth in a minute `429`. |
+
+It needs two-factor sign-in turned on, and answers `403` without it. NerdPoll holds at most 100 tokens.
+
+### Credentials
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
+| `GET /api/credentials` | user | Credential sets. Viewers get id, name, kind, and description only. |
+| `GET /api/credentials/export.csv` | admin | Credential sets as a [CSV file](features.md#exports). See [Credential export](#credential-export). |
 | `GET /api/credentials/:id` | admin | One credential set, without secrets. |
-| `POST /api/credentials` | admin | Create a set: `kind` is `snmp_v2c`, `snmp_v3`, `ssh`, `gnmi`, `aws`, `azure`, or `gcp`. A `gnmi` set takes an optional `username` with its password in `secrets.secret`, optional `caCertificate`, `clientCertificate` (PEM), and `tlsServerName`, `plaintext` (`false` by default; refused with a CA or client certificate), and for mutual TLS the client key in `secrets.privateKey` (checked against `clientCertificate`) with `secrets.passphrase`. It needs a user name and password, a client certificate and key, or both. It is returned with `gnmi`: `{caCertificate, clientCertificate, tlsServerName, plaintext}`; the certificates are public, the key is only reported in `has.privateKey`. An `aws` set has the access key ID in `username`, the secret access key in `secrets.secret`, and optional `roleArn` and `secrets.externalId`. An `azure` set has the directory (tenant) ID in `tenantId`, the application (client) ID in `username` (both GUIDs, returned lowercase), and the client secret in `secrets.secret`. A `gcp` set has the whole service account key file, as text, in `secrets.secret`: NerdPoll keeps its `client_email` (returned as `username`), its `project_id` (returned as `projectId`), and its private key, and drops the rest. Saving a `gcp` set without `secrets.secret` keeps the stored key. |
-| `PUT /api/credentials/:id` | admin | Change a set. |
-| `DELETE /api/credentials/:id` | admin | Delete a set. |
-| `POST /api/credentials/:id/test` | admin | `{host, port?, node?}`. Tries the credential against one device. `node` is the [cluster](distributed.md) node to do it from: an id from `GET /api/cluster`, or `master`; left out, the NerdPoll that is asked. `400` when that node is not online. A `gnmi` set asks the device for its gNMI capabilities on `port` (9339 by default) and returns the version, encodings, and models in `details`. An `aws` set takes `{}` and signs in to AWS. An `azure` set takes `{}`, signs in to Azure, and returns the subscriptions it can read in `details`, by name. A `gcp` set takes `{}`, signs in to GCP, and counts the VPC networks in the key's project. |
+| `POST /api/credentials` | admin | Create a set from the [credential fields](#credential-fields). |
+| `PUT /api/credentials/:id` | admin | Change a set. Its `kind` cannot change. |
+| `DELETE /api/credentials/:id` | admin | Delete a set. `409` while a network uses it. |
+| `POST /api/credentials/:id/test` | admin | `{host, port?, node?}`: [try the credential](#test-a-credential) against one device. |
+
+#### Credential fields
+
+Every set has a `name` (at most 80 characters), a `kind`, and an optional `description`. The other fields depend on `kind`:
+
+| `kind` | Fields | Secrets |
+| --- | --- | --- |
+| `snmp_v2c` | None | `secrets.secret`, the community string |
+| `snmp_v3` | `username`, `snmpLevel`, `authProtocol`, `privProtocol`, and an optional `context` | `secrets.authKey`, `secrets.privKey` |
+| `ssh` | `username` | `secrets.secret` (the password), `secrets.privateKey`, or both, and `secrets.passphrase` |
+| `gnmi` | See [gNMI credentials](#gnmi-credentials) | `secrets.secret`, `secrets.privateKey`, `secrets.passphrase` |
+| `aws` | `username` (the access key ID) and an optional `roleArn` | `secrets.secret` (the secret access key) and an optional `secrets.externalId` |
+| `azure` | `tenantId` (the directory ID) and `username` (the application ID) | `secrets.secret`, the client secret |
+| `gcp` | None | `secrets.secret`, the whole service account key file, as text |
+
+- **SNMPv3:** `snmpLevel` is `noAuthNoPriv`, `authNoPriv`, or `authPriv`.
+  - `authProtocol` is `md5`, `sha`, `sha224`, `sha256`, `sha384`, or `sha512`.
+  - `privProtocol` is `des`, `aes`, `aes256b`, or `aes256r`.
+  - Each key has at least 8 characters.
+- **AWS:** an external ID is used only with a role.
+- **Azure:** both IDs, the directory (tenant) ID and the application (client) ID, are GUIDs, returned lowercase.
+- **GCP:** NerdPoll keeps the file's `client_email` (returned as `username`), its `project_id` (returned as `projectId`), and its private key, and drops the rest. Saving a set without `secrets.secret` keeps the stored key.
+
+#### gNMI credentials
+
+A `gnmi` set needs a user name and password, a client certificate and key, or both.
+
+| Field | What it is |
+| --- | --- |
+| `username`, `secrets.secret` | The user name and its password. |
+| `caCertificate` | Optional PEM: the CA that signed the devices' certificates. Without it, NerdPoll uses the system's trusted roots. |
+| `clientCertificate` | Optional PEM: the client certificate for mutual TLS. |
+| `secrets.privateKey`, `secrets.passphrase` | The client key for mutual TLS, and its passphrase. NerdPoll checks the key against `clientCertificate`. |
+| `tlsServerName` | Optional: the name in the devices' certificates, when they hold a name rather than each device's address. |
+| `plaintext` | `false` by default. Refused with a CA or client certificate. |
+
+The set is returned with `gnmi`: `{caCertificate, clientCertificate, tlsServerName, plaintext}`. The certificates are public. The key is only reported in `has.privateKey`.
+
+#### Test a credential
+
+The answer is `{ok, message, details}`. A device that does not answer shows as `"ok":false`, not as an error.
+
+| Field | What it is |
+| --- | --- |
+| `host` | The device's address or host name. Not needed for a cloud credential. |
+| `port` | Optional: the port to try. A `gnmi` set uses 9339 by default. |
+| `node` | Optional: the [cluster](distributed.md) node to do it from, an id from `GET /api/cluster` or `master`. Left out, the NerdPoll that is asked. `400` when that node is not online. |
+
+What each kind does:
+
+- **`gnmi`:** asks the device for its gNMI capabilities and returns the version, encodings, and models in `details`.
+- **`aws`:** takes `{}` and signs in to AWS.
+- **`azure`:** takes `{}`, signs in to Azure, and returns the subscriptions it can read in `details`, by name.
+- **`gcp`:** takes `{}`, signs in to GCP, and counts the VPC networks in the key's project.
+
+#### Credential export
+
+The file has each set's name, kind, an SNMPv3 or SSH user name and SNMPv3 protocols, whether a secret is set (`secretSet`), and the networks that use it. It never has a secret, or a cloud key, account, or tenant.
+
+### MIBs
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
 | `GET /api/mibs` | user | Imported and built-in MIB modules. |
 | `GET /api/mibs/vendors` | user | The vendor table used for identification. |
-| `GET /api/mibs/translate` | user | `?oid=` or `?name=`. |
+| `GET /api/mibs/translate` | user | `?oid=` or `?name=`. See [Translate an OID](#translate-an-oid). |
 | `GET /api/mibs/:id/source` | user | The text of an imported MIB. |
-| `POST /api/mibs` | admin | Import a MIB. |
-| `DELETE /api/mibs/:id` | admin | Remove an imported MIB. |
+| `POST /api/mibs` | admin | Import a MIB: `{fileName, source}`, at most 2 MB. |
+| `DELETE /api/mibs/:id` | admin | Remove an imported MIB. `409` while another imports it. |
+
+### Networks
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
 | `GET /api/networks` | user | All networks. |
 | `GET /api/networks/export.csv` | user | Every network as a [CSV file](features.md#exports): its kind, site, targets, credentials by name, schedule, last run, device count, and crypto settings. |
-| `GET /api/networks/:id` | user | One network. `netboxSite` is `{connectionId, siteId}` for a network [imported from NetBox](features.md#import-networks), else `null`. |
-| `GET /api/networks/:id/topology` | user | The network's devices, interfaces, links, routing peers, and VLANs in one [topology document](#topology). `?omitStale=true` leaves stale devices out; `?endpoints=true` adds endpoints; `?overlay=changes` (with `since`) or `?overlay=crypto` adds the Map's overlay summary. |
-| `POST /api/networks/validate-targets` | user | `{targets}`, and for the estimate the form's `exclusions`, `snmpCredentials` (how many are ticked), `snmpTimeoutMs`, `snmpRetries`, and `concurrency`. Counts the addresses and lists lines it cannot read. `estimate` (null when a line cannot be read): `addresses` (less the exclusions), `perAddressSeconds` (what an address that answers nothing costs), `seconds` (the most a scan should take when nothing answers), and `secondsAtMax` (the same at 256 at once). See [How long a scan takes](discovery.md#how-long-a-scan-takes). |
-| `POST /api/networks` | admin | Create a network. `kind` is `devices` (the default), `aws`, `azure`, or `gcp`. A `devices` network needs `targets` and at least one id in `snmpCredentialIds`, or `sshDiscovery: true` with at least one id in `sshCredentialIds`, or gNMI on with at least one id in `gnmiCredentialIds`. `collectEndpoints: true` reads the switches' forwarding tables for the hosts on their access ports and needs an SNMP credential; a `PUT` that turns it off deletes the network's endpoints. `gnmiMode` is `off` (the default), `fallback` (gNMI for devices that do not answer SNMP), or `prefer` (gNMI before SNMP), with `gnmiPort` (1 to 65535, 9339 by default) and `gnmiCredentialIds` (`gnmi` sets, tried in order; at least one unless `gnmiMode` is `off`); with gNMI on, a network may have no SNMP credential. A cloud network refuses any `gnmiMode` but `off`. A `PUT` that leaves the three out keeps them as they were. `pollNodes` says which [nodes of a cluster](distributed.md#choose-which-nodes-poll-a-network) poll a network of devices: node ids from `GET /api/cluster`, `master` for the master, or `all` on its own; `["master"]` by default, as it was when left out of a `PUT`, and without effect on a NerdPoll that is in no cluster. It is `[]` when the only node was removed. See [gNMI polling](discovery.md#gnmi-polling). `configBackups: true` [backs up each device's configuration](discovery.md#configuration-backups) over SSH on every scan and needs an SSH credential; turning it off keeps the backups already taken. Any network takes `staleAfterDays` and `removeAfterDays` (0, the default, is off, else 1 to 3650; with both on, `removeAfterDays` must be larger) and `omitStale` (**Leave stale devices out of outputs**: NerdGram diagrams and HTTP feeds leave them out, a NetBox sync leaves them as they are; needs `staleAfterDays`); see [Stale devices](discovery.md#stale-devices). An `aws` network needs `cloudCredentialId` (an `aws` set) and `cloudScope` (regions, one per line), and takes `includeInstances`. An `azure` network needs `cloudCredentialId` (an `azure` set); its `cloudScope` is subscription IDs, one per line, or empty for every subscription the credential can read; `includeInstances` adds virtual machines. A `gcp` network needs `cloudCredentialId` (a `gcp` set) and `cloudScope` (project IDs, one per line, returned lowercase); `includeInstances` adds VM instances. |
-| `POST /api/networks/import/preview` | admin | `{csv}`: the text of a CSV file of networks, at most 1 MB and 1,000 rows (`413` past either). Plans an [import](features.md#import-networks) and changes nothing: `{rows, counts, ignoredColumns, message}`. Each row has `line`, `name`, `action` (`new`, `update`, `unchanged`, `skipped`, or `error`), `reason` (why it cannot be imported), `changes` (what an update changes), `site`, `hostCount`, `networkId` (the network it updates), and `netboxSite`. `counts` has each action's count; `ignoredColumns` lists the header's columns that are not read. A file that cannot be read (no `name` column, a column twice, an unclosed quote) answers `400`. |
-| `POST /api/networks/import` | admin | The same `{csv}`: creates the `new` rows and changes the `update` rows, leaving out rows with errors, and answers the plan as it was carried out, with `networkId` set. Deletes nothing. Audited as `network.import`. |
-| `POST /api/networks/import/netbox/preview` | admin | `{connectionId, tag, activeOnly, snmpCredentialIds, sshCredentialIds, scheduleEnabled, scheduleMinutes}`: plans a network for each site of that [NetBox connection](integrations.md#import-networks-from-netbox), with its prefixes as targets, and answers as the CSV preview does. `tag` (a slug, empty for every site) and `activeOnly` (default `true`) choose the sites; the credentials and schedule are for new networks. Reads NetBox and writes nothing. `502` when NetBox refuses the read, `400` for a tag NetBox does not have. |
-| `POST /api/networks/import/netbox` | admin | The same body: imports the plan, and remembers the connection and site of each network it creates or updates (`netboxSite` on the network). Audited as `network.import`. |
-| `PUT /api/networks/:id` | admin | Change a network. Its `kind` cannot change. A longer `staleAfterDays`, or 0, takes the stale mark off the devices it no longer covers; it never removes a device. `cryptoAllowed: true` (on `POST` too) confirms you are authorized to run [crypto scans](crypto.md) of a `devices` network and records who and when; `false` stops them and their schedule; left out, it stays as it is. `cryptoUdp` (also [probe UDP](crypto.md#udp-ike-and-dtls); refused for a cloud network), `cryptoPortTier`, `cryptoCustomPorts`, `cryptoScheduleEnabled`, `cryptoScheduleMinutes` (60 to 43,200; the form offers 6 hours to 30 days), and `cryptoScheduleScope` choose the [ports](crypto.md#choose-the-ports) and [schedule](crypto.md#scheduled-crypto-scans) of its crypto scans; each left out stays as it is. |
-| `DELETE /api/networks/:id` | admin | Delete a network. Its devices stay; its crypto inventory and its scan runs, with their logs, go. Its change history stays, without the network's name. |
+| `GET /api/networks/:id` | user | One network: its [network fields](#network-fields) and its [state](#network-state). |
+| `GET /api/networks/:id/topology` | user | The network's devices, interfaces, links, routing peers, and VLANs in one [topology document](#topology), with the [topology options](#topology-options). |
+| `POST /api/networks/validate-targets` | user | Counts the addresses in `targets`, lists lines it cannot read, and [estimates the scan's time](#estimate-a-scan). |
+| `POST /api/networks` | admin | Create a network from the [network fields](#network-fields). |
+| `POST /api/networks/import/preview` | admin | `{csv}`: plans an [import](features.md#import-networks) of a CSV file and changes nothing. See [Import networks](#import-networks). |
+| `POST /api/networks/import` | admin | `{csv}`: carries out the import. Deletes nothing. |
+| `POST /api/networks/import/netbox/preview` | admin | Plans a network for each site of a [NetBox connection](integrations.md#import-networks-from-netbox). Writes nothing. See [Import from NetBox](#import-from-netbox). |
+| `POST /api/networks/import/netbox` | admin | The same body: carries out that import. |
+| `PUT /api/networks/:id` | admin | Change a network. Its `kind` cannot change. See [What a change does](#what-a-change-does). |
+| `DELETE /api/networks/:id` | admin | Delete a network. Its devices stay. Its crypto inventory and its scan runs, with their logs, go. Its change history stays, without the network's name. |
 | `POST /api/networks/:id/scan` | scan | Start a scan. Answers `202`, or `200` with `alreadyRunning: true` and the scan in progress. |
-| `POST /api/networks/crypto-estimate` | admin | [The estimate](crypto.md#the-estimate) on the network form, before it is saved: `{targets, exclusions, portTier, customPorts, udp}` gives the addresses, ports each, connections, UDP ports and datagrams (with `udp`, [IKE and DTLS](crypto.md#udp-ike-and-dtls)), rate, and seconds of a crypto scan of every target address, `tooMany` past 65,536 addresses, or `error`. |
-| `GET /api/networks/:id/crypto-plan` | user | What a [crypto scan](crypto.md#run-a-crypto-scan) would scan: `{scope, portTier, addresses, devices, ports, connections, udpPorts, datagrams, perSecond, seconds, nodes}`, or `error` saying why it cannot run. `nodes` names the [cluster](distributed.md) nodes that would run it, and is empty for a NerdPoll that is in none. `?scope=all` (default) or `devices`; `portTier` and `customPorts` count a [port choice](crypto.md#choose-the-ports) other than the saved one, and `udp` (`true` or `false`) UDP other than the network's setting. |
-| `POST /api/networks/:id/crypto-scan` | admin | Start a crypto scan: `{"scope": "all"}` or `{"scope": "devices"}`. Answers `202`, or `200` with the crypto scan already queued or running. Needs **Allow crypto scans** on the network. |
+| `POST /api/networks/crypto-estimate` | admin | [The estimate](crypto.md#the-estimate) on the network form, before it is saved. See [Estimate a crypto scan](#estimate-a-crypto-scan). |
+| `GET /api/networks/:id/crypto-plan` | user | What a [crypto scan](crypto.md#run-a-crypto-scan) would scan, or why it cannot run. See [Estimate a crypto scan](#estimate-a-crypto-scan). |
+| `POST /api/networks/:id/crypto-scan` | admin | Start a crypto scan of `{"scope": "all"}` (the default) or `{"scope": "devices"}`. Answers `202`, or `200` with the one already queued or running. Needs **Allow crypto scans** on the network. |
+
+#### Network fields
+
+These fields are the body of `POST` and `PUT`. Every network takes:
+
+| Field | Default | What it sets |
+| --- | --- | --- |
+| `name` | Required | Unique, at most 80 characters. |
+| `kind` | `devices` | `devices`, `aws`, `azure`, or `gcp`. |
+| `description`, `site` | Empty | At most 1,000 and 80 characters. |
+| `scheduleEnabled`, `scheduleMinutes` | `false`, 1440 | Scan on a schedule, every 15 to 43,200 minutes. |
+| `staleAfterDays` | 0 (off) | Days before a device that does not answer is [stale](discovery.md#stale-devices): 1 to 3650. |
+| `removeAfterDays` | 0 (off) | Days before it is removed: 1 to 3650. With both on, it must be larger than `staleAfterDays`. |
+| `omitStale` | `false` | **Leave stale devices out of outputs**. Needs `staleAfterDays`. |
+
+With `omitStale`, NerdGram diagrams and HTTP feeds leave stale devices out. A NetBox sync leaves them as they are.
+
+#### Fields of a network of devices
+
+A `devices` network needs `targets` and at least one way to read a device:
+
+- At least one id in `snmpCredentialIds`.
+- `sshDiscovery: true` with at least one id in `sshCredentialIds`.
+- gNMI on, with at least one id in `gnmiCredentialIds`.
+
+| Field | Default | What it sets |
+| --- | --- | --- |
+| `targets` | Required | The addresses to scan, one per line. See [Targets and exclusions](discovery.md#targets-and-exclusions). |
+| `exclusions` | Empty | Addresses never to scan. |
+| `snmpCredentialIds` | `[]` | SNMP sets, tried in order. At most 20. |
+| `snmpPort`, `snmpTimeoutMs`, `snmpRetries` | 161, 2000, 1 | The port, 250 to 30,000 ms, and 0 to 5 retries. |
+| `concurrency` | 32 | Addresses read at once, 1 to 256. |
+| `sshCredentialIds` | `[]` | SSH sets, tried in order. At most 20. |
+| `sshDiscovery` | `false` | [Discover devices over SSH](discovery.md#ssh-discovery). |
+| `sshMode` | `off` | [Collect neighbors over SSH](discovery.md#ssh-neighbor-collection): `off`, `fallback` (when SNMP finds none), or `always`. |
+| `collectEndpoints` | `false` | Read the switches' forwarding tables for the hosts on their access ports. Needs an SNMP credential. |
+| `configBackups` | `false` | [Back up each device's configuration](discovery.md#configuration-backups) over SSH on every scan. Needs an SSH credential. |
+| `crawlNeighbors`, `crawlScope`, `crawlDepth` | `false`, empty, 2 | [Also poll neighbors](discovery.md#neighbor-crawl), within which addresses, and 1 to 5 hops away. |
+
+#### gNMI and node fields
+
+A `PUT` that leaves one of these out keeps it as it was. See [gNMI polling](discovery.md#gnmi-polling).
+
+| Field | Default | What it sets |
+| --- | --- | --- |
+| `gnmiMode` | `off` | `off`, `fallback` (gNMI for devices that do not answer SNMP), or `prefer` (gNMI before SNMP). A cloud network refuses any but `off`. |
+| `gnmiPort` | 9339 | 1 to 65535. |
+| `gnmiCredentialIds` | `[]` | `gnmi` sets, tried in order. At least one unless `gnmiMode` is `off`. |
+| `pollNodes` | `["master"]` | Which [nodes of a cluster](distributed.md#choose-which-nodes-poll-a-network) poll the network. |
+
+With gNMI on, a network may have no SNMP credential.
+
+`pollNodes` holds node ids from `GET /api/cluster`, `master` for the master, or `all` on its own. It has no effect on a NerdPoll that is in no cluster. It is `[]` when the only node was removed.
+
+#### Fields of a cloud network
+
+| Field | What it sets |
+| --- | --- |
+| `cloudCredentialId` | Required: a credential set of the network's own `kind`. |
+| `cloudScope` | What to read, one per line. |
+| `includeInstances` | Also read instances. `false` by default. |
+
+| `kind` | `cloudScope` | `includeInstances` adds |
+| --- | --- | --- |
+| `aws` | Regions. At least one. | EC2 instances |
+| `azure` | Subscription IDs, or empty for every subscription the credential can read. | Virtual machines |
+| `gcp` | Project IDs. At least one. Returned lowercase. | VM instances |
+
+#### Crypto scan fields
+
+These are for a network of devices. A cloud network cannot turn on `cryptoAllowed`, `cryptoUdp`, or a crypto schedule. A `PUT` that leaves one out keeps it as it was.
+
+| Field | Default | What it sets |
+| --- | --- | --- |
+| `cryptoAllowed` | `false` | `true` confirms you are authorized to run [crypto scans](crypto.md) of the network, and records who and when. `false` stops them and their schedule. |
+| `cryptoUdp` | `false` | Also [probe UDP](crypto.md#udp-ike-and-dtls). |
+| `cryptoPortTier` | `default` | Which [ports](crypto.md#choose-the-ports) to try: `default`, `extended`, `custom`, or `all`. |
+| `cryptoCustomPorts` | Empty | With `custom`, the ports and ranges, such as `8000-8100, 9999`. |
+| `cryptoScheduleEnabled` | `false` | Run crypto scans on a [schedule](crypto.md#scheduled-crypto-scans). Needs crypto scans allowed. |
+| `cryptoScheduleMinutes` | 10080 | 60 to 43,200. The form offers 6 hours to 30 days. |
+| `cryptoScheduleScope` | `devices` | `devices` (the discovered devices) or `all` (every target address). |
+
+#### Network state
+
+A network also answers with:
+
+- `deviceCount`, `lastRun`, `lastRunAt`, and `nextRunAt`.
+- `cryptoAuthorizedBy`, `cryptoAuthorizedAt`, `cryptoLastRunAt`, and `cryptoNextRunAt`.
+- `netboxSite`: `{connectionId, siteId}` for a network [imported from NetBox](features.md#import-networks), else `null`.
+
+#### What a change does
+
+- **`collectEndpoints` turned off** deletes the network's endpoints.
+- **`configBackups` turned off** keeps the backups already taken.
+- **A longer `staleAfterDays`, or 0,** takes the stale mark off the devices it no longer covers. It never removes a device.
+- **`cryptoAllowed: false`** also cancels a crypto scan under way.
+
+#### Estimate a scan
+
+`POST /api/networks/validate-targets` takes `targets`, and the form's other values for the estimate:
+
+| Field | Default | What it is |
+| --- | --- | --- |
+| `targets` | Required | The targets, as the form has them. |
+| `exclusions` | Empty | The exclusions. |
+| `snmpCredentials` | 1 | How many SNMP credentials are ticked. |
+| `snmpTimeoutMs`, `snmpRetries`, `concurrency` | 2000, 1, 32 | As the [network fields](#fields-of-a-network-of-devices). |
+
+It answers `{hostCount, errors, estimate}`. `estimate` is `null` when a line cannot be read. Otherwise it has:
+
+- `addresses`: the targets less the exclusions.
+- `perAddressSeconds`: what an address that answers nothing costs.
+- `seconds`: the most a scan should take when nothing answers.
+- `secondsAtMax`: the same at 256 at once.
+
+See [How long a scan takes](discovery.md#how-long-a-scan-takes).
+
+#### Estimate a crypto scan
+
+`POST /api/networks/crypto-estimate` takes `{targets, exclusions, portTier, customPorts, udp}`, for a form not yet saved. It counts a crypto scan of every target address.
+
+`GET /api/networks/:id/crypto-plan` counts one of a saved network. Its query can try another choice:
+
+| Parameter | Default | What it counts |
+| --- | --- | --- |
+| `scope` | `all` | `?scope=all`, every target address, or `devices`, the discovered devices. |
+| `portTier`, `customPorts` | As saved | Another [port choice](crypto.md#choose-the-ports). |
+| `udp` | As saved | `true` or `false`: with [IKE and DTLS](crypto.md#udp-ike-and-dtls) or without. |
+
+Both answer:
+
+| Field | What it holds |
+| --- | --- |
+| `addresses`, `ports`, `connections` | The addresses, the TCP ports on each, and the connections the scan starts with. |
+| `udpPorts`, `datagrams` | With UDP, the UDP ports and about how many datagrams they take. 0 without. |
+| `perSecond`, `seconds` | The rate, and how long the connections and datagrams take at it. |
+| `error` | Why it cannot be counted or cannot run, or `""`. |
+| `tooMany` | The estimate only: `true` past 65,536 addresses. |
+| `scope`, `portTier`, `devices`, `nodes` | The plan only. `nodes` names the [cluster](distributed.md) nodes that would run it, and is empty for a NerdPoll that is in none. |
+
+#### Import networks
+
+`csv` is the text of the file, at most 1 MB and 1,000 rows (`413` past either). A file that cannot be read (no `name` column, a column twice, an unclosed quote) answers `400`.
+
+The preview answers the plan, `{rows, counts, ignoredColumns, message}`:
+
+- `rows`: one per network, with the fields below.
+- `counts`: each action's count.
+- `ignoredColumns`: the header's columns that are not read.
+
+| Field of a row | What it holds |
+| --- | --- |
+| `line`, `name`, `site` | The line in the file, the network's name, and its site. |
+| `action` | `new`, `update`, `unchanged`, `skipped`, or `error`. |
+| `reason` | Why it cannot be imported. |
+| `changes` | What an update changes. |
+| `hostCount` | How many addresses its targets cover. |
+| `networkId` | The network it updates. |
+| `netboxSite` | The NetBox site, for an import from NetBox. |
+
+The import creates the `new` rows and changes the `update` rows, and leaves out rows with errors. It answers the plan as it was carried out, with `networkId` set. It is audited as `network.import`.
+
+#### Import from NetBox
+
+Both routes take the same body. The sites' prefixes become the networks' targets.
+
+| Field | Default | What it sets |
+| --- | --- | --- |
+| `connectionId` | Required | The NetBox connection to read. |
+| `tag` | Empty | Only sites with this tag (its slug). Empty for every site. |
+| `activeOnly` | `true` | Only active sites. |
+| `snmpCredentialIds`, `sshCredentialIds` | `[]` | Credentials for new networks. |
+| `scheduleEnabled`, `scheduleMinutes` | `false`, 1440 | The schedule for new networks. |
+
+- The preview answers as the CSV preview does. It reads NetBox and writes nothing.
+- The import remembers the connection and site of each network it creates or updates, as `netboxSite` on the network. It is audited as `network.import`.
+- `502` when NetBox refuses the read. `400` for a tag NetBox does not have.
+
+### Scans and changes
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
 | `GET /api/scans` | user | Scan runs, newest first. `?networkId=` filters. |
 | `GET /api/scans/export.csv` | user | Scan runs as a [CSV file](features.md#exports), newest first, at most 100,000. `?networkId=` filters. |
-| `GET /api/scans/:id` | user | One run, with `changeCount` and `changeSummary`, `resumes` (how many times it resumed after NerdPoll restarted), and `log`: its newest 500 lines, as text. |
-| `GET /api/scans/:id/log` | user | A run's [log](features.md#scan-logs), line by line: `items` (`n`, the line's number; `at`; `text`; `problem`, true for a line that reports a failure, a timeout, or something not read), `total` (lines that match), `lines` (lines kept), and `dropped` (lines not kept). `q` searches the text, `problems=true` keeps the problems, `page` and `pageSize` (100 by default, 10 to 500) page it, and `last=true` gives the newest page. |
+| `GET /api/scans/:id` | user | One [run](#start-and-follow-a-scan), and `log`: its newest 500 lines, as text. |
+| `GET /api/scans/:id/log` | user | A run's [log](features.md#scan-logs), line by line. See [Scan log fields](#scan-log-fields). |
 | `GET /api/scans/:id/log.txt` | user | A run's whole log as a text file, `nerdpoll-scan-<id>.log`, one line each with its UTC time. |
-| `GET /api/scans/:id/nerdgram` | admin | The [NerdGram baselines](nerdgram.md#baselines-in-nerdgrams-history) the syncs after this scan named: `items`, each with `consumerId`, `consumerName`, `networkName`, `combined`, `path`, `url`, `baseline` (`name`, `createdAt`), `previous` (the baseline before it, or `null` for the first), `diff` (NerdGram's comparison of the two: `counts` of nodes and links added, removed, and changed, and `summary` lines; `null` for the first), and `error` (why NerdGram's comparison could not be read, or `""`). |
+| `GET /api/scans/:id/nerdgram` | admin | The [NerdGram baselines](nerdgram.md#baselines-in-nerdgrams-history) the syncs after this scan named. See [Scan baselines](#scan-baselines). |
 | `POST /api/scans/:id/cancel` | scan | Cancel a queued or running scan. |
+| `GET /api/changes` | user | Change history, newest first, with the [change filters](#change-filters). See [See what changed](#see-what-changed) for the answer. |
+| `GET /api/changes/export.csv` | user | The same filters, as CSV, at most 100,000 rows. |
+
+#### Scan log fields
+
+Crypto scan logs answer the same way.
+
+| Parameter | What it does |
+| --- | --- |
+| `q` | Searches the text. |
+| `problems=true` | Keeps the problems. |
+| `page`, `pageSize` | Pages the lines: 100 by default, 10 to 500. |
+| `last=true` | Gives the newest page. |
+
+| Field | What it holds |
+| --- | --- |
+| `items` | The lines: `n` (the line's number), `at`, `text`, and `problem`. `problem` is `true` for a line that reports a failure, a timeout, or something not read. |
+| `total` | Lines that match. |
+| `lines`, `dropped` | Lines kept, and lines not kept. |
+
+#### Scan baselines
+
+`items` has one entry per baseline:
+
+| Field | What it holds |
+| --- | --- |
+| `consumerId`, `consumerName` | The NerdGram connection. |
+| `networkName`, `combined`, `path`, `url` | The diagram. |
+| `baseline` | The baseline: `name`, `createdAt`. |
+| `previous` | The baseline before it, or `null` for the first. |
+| `diff` | NerdGram's comparison of the two: `counts` of nodes and links added, removed, and changed, and `summary` lines. `null` for the first. |
+| `error` | Why NerdGram's comparison could not be read, or `""`. |
+
+#### Change filters
+
+| Parameter | What it keeps |
+| --- | --- |
+| `networkId`, `runId` | The changes of one network, or of one scan run. |
+| `deviceId` | The changes of a device, or with the device at a link's far end. |
+| `kind` | One or more [kinds](#see-what-changed), comma-separated. |
+| `since`, `until` | A window in ISO 8601. `since` is inclusive, `until` exclusive. |
+| `latest=true` | Only each network's most recent finished scan. |
+
+### Devices
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
+| `GET /api/devices` | user | The inventory, with the [device filters](#device-filters). See [Device fields](#device-fields) for the answer. |
+| `GET /api/devices/export.csv` | user | The same filters, as CSV. The last column is `staleSince`. |
+| `GET /api/devices/export.json` | user | The same filters, as a JSON file with every field `GET /api/devices` gives. See [Inventory exports](#inventory-exports). |
+| `GET /api/devices/interfaces.csv` | user | Every interface of every device the same filters match, as CSV. See [Inventory exports](#inventory-exports). |
+| `GET /api/devices/endpoints.csv` | user | Every [endpoint](discovery.md#endpoints) learned on the access ports of every device the same filters match, as CSV. |
+| `GET /api/devices/:id` | user | One device, with its interfaces, neighbors, routing peers, and links. See [Read one device](#read-one-device). |
+| `GET /api/devices/:id/export.csv` | user | One table of the device's page as CSV, named by `?table=`. See [Inventory exports](#inventory-exports). |
+| `GET /api/devices/:id/nerdgram` | user | [What NerdGram knows about the device](nerdgram.md#nerdgram-facts-on-a-device-page). `?refresh=true` asks again. See [NerdGram facts](#nerdgram-facts). |
+| `GET /api/devices/:id/components` | user | `{items}`: the device's [hardware](discovery.md#hardware) from ENTITY-MIB, in ENTITY-MIB order. See [Hardware fields](#hardware-fields). |
+| `GET /api/devices/:id/configs` | user | `{items}`: the device's [configuration backups](discovery.md#configuration-backups), newest first, without their text. See [Configuration backup fields](#configuration-backup-fields). |
+| `GET /api/devices/:id/configs/diff` | user | `?from=<backup id>&to=<backup id>`, both of the device: the [changes between the two](#configuration-diff) masked texts. |
+| `GET /api/devices/:id/configs/:configId` | user | `{config}`: one backup, and `text`, the configuration with every secret it recognizes shown as `<masked>`. |
+| `GET /api/devices/:id/configs/:configId/download` | admin | The configuration as the device printed it, secrets included. See [Configuration download](#configuration-download). |
+| `GET /api/devices/:id/endpoints` | user | `{items}`: the hosts learned on the device's access ports, in port order. See [Endpoint fields](#endpoint-fields). |
+| `PATCH /api/devices/:id` | admin | `{role?, site?}`. |
+| `POST /api/devices/:id/clear-host-key` | admin | Forget the pinned SSH host key. |
+| `DELETE /api/devices/:id` | admin | Delete a device. |
+
+#### Device filters
+
+| Parameter | Values |
+| --- | --- |
+| `search` | Text to look for. `?search=` also matches an endpoint's MAC, in any common form, or IP address. |
+| `status` | `up`, `reachable`, or `unreachable`. |
+| `stale` | `true` or `false`. |
+| `networkId`, `vendor` | One network, or one vendor. |
+| `sort` | `name` (the default), `ip`, `vendor`, `platform`, `model`, `status`, `lastSeen`, or `network`. |
+| `dir` | `asc` (the default) or `desc`. |
+
+#### Inventory exports
+
+- **JSON:** `{format: "nerdpoll-devices", schemaVersion: 1, exportedAt, count, devices}`.
+- **Interfaces:** the device, its address and network, then the interface's index, name, description, alias, type, states, speed, MTU, MAC, IPv4 and IPv6 addresses, VRF, port-channel, and switch port. The switch port reads `access 10`, `trunk all`, or `trunk 10 20 native 1`.
+- **Endpoints:** the device, then the port, VLAN, MAC, IP addresses, and when it was first and last seen.
+- **One device's table:** `?table=interfaces`, `neighbors`, `routingPeers`, `links`, `vlans`, `endpoints`, or `components`. The file is named for the device and the table. The hardware is `nerdpoll-<device>-hardware.csv`.
+
+#### Hardware fields
+
+Each part has:
+
+| Field | What it holds |
+| --- | --- |
+| `index`, `parent`, `position` | Its number, the `index` of the part it sits in (0 for none), and its position there. |
+| `class` | `chassis`, `stack`, `module`, `powerSupply`, `fan`, `port` (an optic), or another ENTITY-MIB class. |
+| `name`, `descr`, `manufacturer`, `model`, `serial` | What it is. |
+| `hardwareRev`, `firmwareRev`, `softwareRev` | Its revisions. |
+| `fru` | Whether it can be replaced in the field. `null` when the device does not say. |
+| `firstSeenAt`, `lastSeenAt` | When it was first and last seen. |
+
+#### Endpoint fields
+
+Each host is `{interface, vlan, mac, ips, firstSeenAt, lastSeenAt}`. `vlan` is 0 when the switch does not say.
+
+#### Configuration backup fields
+
+| Field | What it holds |
+| --- | --- |
+| `id`, `deviceId`, `runId`, `takenAt` | The backup, its device, the scan run that took it, and when. |
+| `command` | The command that printed the configuration. |
+| `lines`, `bytes` | Its size. |
+| `masked` | How many secrets the masked text hides. |
+| `added`, `removed` | Lines changed since the backup before. `null` for the first, or for two too different to count. |
+
+A backup of another device answers `404`.
+
+#### Configuration diff
+
+The answer is `{added, removed, tooDifferent, hunks, from, to}`:
+
+- Each hunk is `{fromStart, toStart, lines}`, with three unchanged lines around the changes.
+- Each line is `{kind, from, to, text}`. `kind` is `same`, `removed`, or `added`.
+- A line's `from` and `to` are its line numbers on each side, `null` on the side it is not on.
+- Past 2,000 changed lines, `tooDifferent` is `true` and `hunks` is empty.
+
+#### Configuration download
+
+The answer is `text/plain`, named `nerdpoll-<device>-config-<id>.txt`, with `Cache-Control: no-store`. It writes `config.download` to the audit log with the device and the backup, never its text.
+
+#### NerdGram facts
+
+`items` has one entry for each NerdGram connection that is on and draws the device's network. It is `[]` when none does.
+
+NerdPoll sends NerdGram only the device's short name and its management address, with `GET /api/v1/find`, `/api/v1/racks/content`, and `/api/v1/impact`. It changes nothing there. Every `url` is NerdGram's, and `null` for anyone but an administrator.
+
+| Field | What it holds |
+| --- | --- |
+| `consumerId`, `consumerName` | The connection. |
+| `checkedAt`, `cached` | When NerdGram was asked, and whether this is an answer NerdPoll kept. |
+| `error` | Why NerdGram could not be asked, or `""`. |
+| `racks` | The rack elevations that name the device. |
+| `documents`, `more` | The first 40 documents that hold its name or address, and how many more there are. |
+
+NerdPoll keeps an answer for 5 minutes. `refresh` asks again once 15 seconds have passed.
+
+Each entry in `racks` has:
+
+| Field | What it holds |
+| --- | --- |
+| `path`, `name`, `url` | The rack elevation. |
+| `rows` | The rows that name the device or hold its management address. |
+| `ambiguous` | `true` when several rows match and NerdPoll did not pick one. |
+| `impact` | NerdGram's impact report for the one row. `null` when ambiguous. |
+| `impactUrl`, `error` | The report in NerdGram, and why it could not be read, or `""`. |
+
+- **A row** has `id`, `name`, `rack`, `position`, `heightU`, `face`, `role`, `manufacturer`, `model`, `serial`, `assetTag`, `status`, `mgmtAddress`, `power`, and `impactUrl`. Each entry in `power` has `psu`, `pdu`, and `outlet`.
+- **An impact report** has `totals`, `notes`, and the first 25 `devices`, `circuits`, and `cabling`. `totals` has `power`, `powerDown`, `devices`, `circuits`, `cabling`, `addresses`, and `documents`.
+
+Each entry in `documents` has:
+
+| Field | What it holds |
+| --- | --- |
+| `kind` | `diagram`, `cablemap`, `circuits`, `runbook`, `racks`, or `ipplan`. |
+| `path`, `name`, `url` | The document. |
+| `by` | What found it: `name`, `address`, or both. |
+| `matches`, `more` | Up to 5 matches (`where`, `field`, `value`, `row`), and how many more there are. |
+
+### Topology and integrations
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
+| `GET /api/topology` | user | Several networks in one [topology document](#topology): `?networkIds=1,2,3` (at most 200), with the same [options](#topology-options) as one network. |
+| `GET /api/integrations/prometheus` | user | [Prometheus HTTP service discovery](integrations.md#prometheus): a JSON array of `{targets, labels}`, one per device polled over SNMP with an address. `[]` when none. |
+| `GET /api/integrations/ansible` | user | [Ansible dynamic inventory](integrations.md#ansible): the JSON an inventory script prints for `--list`, one host per device polled over SNMP, SSH, or gNMI with an address. |
+
+- **Filters:** `?networkId=`, `?status=` (`up`, `reachable`, or `unreachable`), and `?omitStale=true` narrow both integrations. Prometheus also takes `?vendor=`, with case ignored.
+- **Ansible hosts:** `ansible_host` is the device's management address. Hosts are grouped by network, site, role, vendor, and platform, with every host's variables in `_meta.hostvars`.
+- **Credentials:** neither ever holds one.
+
+### Crypto inventory
+
+Every list here is [paged](#pages). The [crypto filters](#crypto-filters) narrow it. [Crypto inventory](crypto.md#the-api) lists the fields each one answers with.
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
 | `GET /api/crypto/summary` | user | The [crypto inventory](crypto.md#read-the-inventory)'s counts, findings by severity, [post-quantum readiness](crypto.md#findings-and-post-quantum-readiness), and the last crypto scan. `?networkId=` filters. |
-| `GET /api/crypto/findings` | user | [Crypto findings](crypto.md#findings-and-post-quantum-readiness): each rule an endpoint, certificate, or device breaks, with its severity and source, most severe first, and counts by severity and rule. Filters: `networkId`, `deviceId`, `severity`, `rule`, `q`; paged. |
-| `GET /api/crypto/endpoints` | user | Open ports crypto scans found, with TLS versions, suites, groups, ALPN, trust, and the server's certificate; for an SSH port, its software, algorithms, and host keys; for a UDP port (`transport` `udp`), DTLS as TLS, or `ike`: the IKE versions, the chosen proposal, each transform taken, and IKEv1. Filters: `networkId`, `deviceId`, `address`, `port`, `tlsVersion` (`SSLv3` and `DTLSv1.3`, `DTLSv1.2`, `DTLSv1` too, or `legacy`: SSL 3.0, TLS 1.0 or 1.1, or DTLS 1.0), `transport` (`tcp` or `udp`), `ike`, `ikeVersion` (`IKEv2` or `IKEv1`), `ikePostQuantum`, `keyType`, `expiresBefore`, `expiresAfter`, `tls`, `ssh`, `starttls` (`any`, `upgraded`, or `missing`: no STARTTLS or refused), `postQuantum`, `trusted`, `q`; paged. Each has `starttls`: the protocol, whether it upgraded, why not, and what NerdPoll sent. |
+| `GET /api/crypto/findings` | user | [Crypto findings](crypto.md#findings-and-post-quantum-readiness): each rule an endpoint, certificate, or device breaks, with its severity and source, most severe first. Counts by severity and rule. |
+| `GET /api/crypto/endpoints` | user | Open ports crypto scans found, with [what each one offers](#crypto-endpoint-fields). |
 | `GET /api/crypto/endpoints/:id` | user | One endpoint, with its certificate chain. |
-| `GET /api/crypto/ssh` | user | The [SSH servers](crypto.md#ssh) crypto scans read: identification line, key exchange, host key, cipher, MAC, and compression lists, the legacy algorithms among them, whether any key exchange is post-quantum, and each host key (type, size, SHA-256 fingerprint, and whether discovery pinned it). Filters: `networkId`, `deviceId`, `address`, `port`, `postQuantum`, `legacy`, `algorithm` (an exact name in any list), `hostKeyType`, `q`; paged. |
-| `GET /api/crypto/known` | user | [What NerdPoll already knows](crypto.md#from-discovery) from discovery, with no crypto scan: each device's SNMP version and SNMPv3 protocols, its pinned SSH host key and whether a crypto scan saw it, and cloud VPN tunnels' IKE versions. Never a secret. Filters: `networkId`, `deviceId`, `kind` (`snmp`, `sshHostKey`, `ipsec`). Paged: `page`, `pageSize` (25 by default, at most 200); `total` counts every row. |
-| `GET /api/crypto/tunnels` | user | [Cloud VPN tunnels checked from both ends](crypto.md#vpns-checked-from-both-ends): each cloud IPsec tunnel's IKE policy (configured, or the provider's defaults), the IKE endpoint at its peer address, what they share, and the tunnel findings. Never the pre-shared key. Filters: `networkId`, `deviceId`, `status` (`matched`, `not_scanned`, `silent`, `findings`), `q`. Paged: `page`, `pageSize` (25 by default, at most 200); `counts` by match. |
-| `GET /api/crypto/certificates` | user | Certificates, once each by fingerprint, soonest expiry first, with how many endpoints send each. Filters: `networkId`, `keyType`, `expiresBefore`, `expiresAfter`, `selfSigned`, `q`; paged. |
+| `GET /api/crypto/ssh` | user | The [SSH servers](crypto.md#ssh) crypto scans read, with their [algorithms and host keys](#ssh-server-fields). |
+| `GET /api/crypto/known` | user | [What NerdPoll already knows](crypto.md#from-discovery) from discovery, with no crypto scan. Never a secret. See [What discovery knows](#what-discovery-knows). |
+| `GET /api/crypto/tunnels` | user | [Cloud VPN tunnels checked from both ends](crypto.md#vpns-checked-from-both-ends), with `counts` by match. Never the pre-shared key. See [Tunnel fields](#tunnel-fields). |
+| `GET /api/crypto/certificates` | user | Certificates, once each by fingerprint, soonest expiry first, with how many endpoints send each. |
 | `GET /api/crypto/certificates/:id` | user | One certificate, and every endpoint that sends it: its network, device, and `position` in that endpoint's chain (`0` the leaf, `1` the CA that signed it, and so on). |
 | `GET /api/crypto/certificates/:id/pem` | user | One certificate as a PEM file. |
-| `GET /api/crypto/cbom` | user | The [CBOM](crypto.md#cbom-and-csv-exports): a CycloneDX 1.7 cryptographic bill of materials of every protocol, certificate, key, and algorithm crypto scans found, the devices that run them, and the findings, as a `.cdx.json` file; `?specVersion=1.6` writes CycloneDX 1.6. `?networkIds=1,2` limits it to those networks of devices; none, all of them. `?imports=true` adds the imported CBOMs. |
-| `GET /api/crypto/cbom/assets` | user | The [CBOM](cbom.md)'s assets: each protocol, certificate, key, and algorithm once, the broken ones first, with its quantum status, strength, and places, and counts by kind and status. Filters: `networkIds`, `kind`, `quantum`, `family`, `reused`, `source`, `q`; paged. |
-| `GET /api/crypto/cbom/assets.csv` | user | The assets as a CSV file. The filters of `GET /api/crypto/cbom/assets`, without paging. |
-| `GET /api/crypto/cbom/asset` | user | One asset, by `?ref=`: where it was seen, the devices that depend on it, what it uses and what uses it, its findings, what each policy says, and which places would stop without it. |
-| `GET /api/crypto/cbom/snapshots` | user | The CBOM's [snapshots](cbom.md#snapshots): a network's (`?networkId=`), or the latest of each network, with their counts. |
-| `POST /api/crypto/cbom/snapshots` | admin | Keep the CBOM of a network as it is now: `{networkId, label}`. |
-| `DELETE /api/crypto/cbom/snapshots/:id` | admin | Delete a snapshot. |
-| `GET /api/crypto/cbom/snapshots/:id/cbom` | user | The CBOM as it was then, as a `.cdx.json` file; `?specVersion=1.6` writes CycloneDX 1.6. |
-| `GET /api/crypto/cbom/compare` | user | [What changed](cbom.md#what-changed) from one snapshot (`from`) to another, or to `now` (`to`): assets new, gone, and changed. Filters: `change`, `kind`, `quantum`, `q`; paged. |
-| `GET /api/crypto/cbom/compare.csv` | user | The changes as a CSV file. The filters of `GET /api/crypto/cbom/compare`, without paging. |
-| `GET /api/crypto/cbom/imports` | user | The [CBOMs imported from other tools](cbom.md#cboms-from-other-tools). |
-| `POST /api/crypto/cbom/imports` | admin | Import a CycloneDX CBOM: the file is the body, up to 20 MB, with `?name=` and `?deviceId=`. The same name replaces it. |
-| `PUT /api/crypto/cbom/imports/:id` | admin | Change an imported CBOM's `{name, deviceId}`. |
-| `DELETE /api/crypto/cbom/imports/:id` | admin | Delete an imported CBOM. |
-| `GET /api/crypto/cbom/policies` | user | How the endpoints stand against [NIST's transition, CNSA 2.0, and your policy](cbom.md#policies), today and at the start of 2031 and 2036. |
-| `GET /api/crypto/cbom/policies/:id` | user | One policy (`nist`, `cnsa`, `own`) as of `at`: `pass`, what it does not accept and why, and each endpoint's result. Filters: `networkIds`, `state`, `q`; paged. |
-| `GET /api/crypto/policy` | user | Your policy's rules, and whether any is set. |
-| `PUT /api/crypto/policy` | admin | Change [your policy](cbom.md#your-policy): `minTls`, `minRsaBits`, `banned`, `postQuantumKeyExchange`, `maxCertificateDays`, `quantumYear`. A field left out keeps its value. |
-| `GET /api/crypto/plan` | user | The post-quantum [migration plan](cbom.md#the-migration-plan): milestones, platforms, and each endpoint's steps with their dates, the most urgent first. Filters: `networkIds`, `step`, `platform`, `only`, `q`; paged. |
-| `GET /api/crypto/plan.csv` | user | The plan as a CSV file. The filters of `GET /api/crypto/plan`, without paging. |
-| `GET /api/crypto/plan/settings` | user | Each network's priority and how long its data stays secret, and the devices that differ. |
-| `PUT /api/crypto/plan/networks/:id` | admin | Set a network's `{priority, secretYears}`. |
-| `PUT /api/crypto/plan/devices/:id` | admin | Set a device's `{priority, secretYears}` apart from its network; `null` is as its network. |
 | `GET /api/crypto/endpoints.csv` | user | The endpoints as a [CSV file](crypto.md#cbom-and-csv-exports), one row each. The filters of `GET /api/crypto/endpoints`, without paging. |
 | `GET /api/crypto/certificates.csv` | user | The certificates as a CSV file, with days left. The filters of `GET /api/crypto/certificates`, without paging. |
 | `GET /api/crypto/findings.csv` | user | The findings as a CSV file, with each rule's fix and source. The filters of `GET /api/crypto/findings`, without paging. |
 | `GET /api/crypto/scans` | user | Crypto scans, newest first. `?networkId=` filters. |
 | `GET /api/crypto/scans/:id` | user | One crypto scan, with `log` (its newest 500 lines) and [what changed](crypto.md#what-changed) since the scan before. |
-| `GET /api/crypto/scans/:id/log` | user | A crypto scan's log, line by line, as `GET /api/scans/:id/log` gives a run's. |
+| `GET /api/crypto/scans/:id/log` | user | A crypto scan's log, line by line, with the [scan log fields](#scan-log-fields). |
 | `GET /api/crypto/scans/:id/log.txt` | user | A crypto scan's whole log as a text file, `nerdpoll-crypto-scan-<id>.log`. |
 | `POST /api/crypto/scans/:id/cancel` | admin | Cancel a queued or running crypto scan. What it found so far is kept. |
-| `GET /api/devices` | user | The inventory. `?search=` (also matches an endpoint's MAC, in any common form, or IP address), `status=up\|reachable\|unreachable`, `stale=true\|false`, `networkId=`, `vendor=`, `sort=name\|ip\|vendor\|platform\|model\|status\|lastSeen\|network`, `dir=asc\|desc`. |
-| `GET /api/devices/export.csv` | user | The same filters, as CSV. The last column is `staleSince`. |
-| `GET /api/devices/export.json` | user | The same filters, as a JSON file: `{format: "nerdpoll-devices", schemaVersion: 1, exportedAt, count, devices}`, each device with every field `GET /api/devices` gives. |
-| `GET /api/devices/interfaces.csv` | user | Every interface of every device the same filters match, as CSV: the device, its address and network, then the interface's index, name, description, alias, type, states, speed, MTU, MAC, IPv4 and IPv6 addresses, VRF, port-channel, and switch port (`access 10`, `trunk all`, `trunk 10 20 native 1`). |
-| `GET /api/devices/endpoints.csv` | user | Every [endpoint](discovery.md#endpoints) learned on the access ports of every device the same filters match, as CSV: the device, then the port, VLAN, MAC, IP addresses, and when it was first and last seen. |
-| `GET /api/devices/:id` | user | `{device, cloud, interfaces, vlans, neighbors, routingPeers, links, nerdgramConnections, componentCount, configCount, configBackups}`: `cloud` is the provider's details for a cloud resource (null otherwise); each neighbor has `remoteChassisId` and `remoteCapabilities` too; `nerdgramConnections` is how many NerdGram connections that are on draw the device's network, as its own diagram or in a combined one. No NerdGram is asked. `componentCount` is how many parts the device's [hardware](discovery.md#hardware) lists. `configCount` is how many [configuration backups](discovery.md#configuration-backups) the device keeps, and `configBackups` whether its network takes them. |
-| `GET /api/devices/:id/export.csv` | user | One table of the device's page as CSV: `?table=interfaces`, `neighbors`, `routingPeers`, `links`, `vlans`, `endpoints`, or `components` (the hardware, as `nerdpoll-<device>-hardware.csv`). The file is named for the device and the table. |
-| `GET /api/changes` | user | Change history, newest first. `?networkId=`, `deviceId=` (the device, or the device at a link's far end), `runId=`, `kind=` (one or more kinds, comma-separated), `since=` and `until=` (ISO 8601; since inclusive, until exclusive), `latest=true` (only each network's most recent finished scan). |
-| `GET /api/topology` | user | Several networks in one [topology document](#topology): `?networkIds=1,2,3` (at most 200), with the same `omitStale`, `endpoints`, `overlay`, and `since`. A device in two of them is listed once, and links between them end on real devices. |
-| `GET /api/integrations/prometheus` | user | [Prometheus HTTP service discovery](integrations.md#prometheus): a JSON array of `{targets, labels}`, one per device polled over SNMP with an address, `[]` when none. `?networkId=`, `?status=` (`up`, `reachable`, or `unreachable`), `?vendor=` (case ignored), and `?omitStale=true` narrow it. Labels never hold a credential. |
-| `GET /api/integrations/ansible` | user | [Ansible dynamic inventory](integrations.md#ansible): the JSON an inventory script prints for `--list`, one host per device polled over SNMP, SSH, or gNMI with an address, `ansible_host` its management address, grouped by network, site, role, vendor, and platform, with every host's variables in `_meta.hostvars`. `?networkId=`, `?status=`, and `?omitStale=true` narrow it. Never holds a credential. |
-| `GET /api/changes/export.csv` | user | The same filters, as CSV, at most 100,000 rows. |
-| `GET /api/devices/:id/nerdgram` | user | `?refresh=true` asks again. [What NerdGram knows about the device](nerdgram.md#nerdgram-facts-on-a-device-page), from each NerdGram connection that is on and draws its network: `{items}`, each with `consumerId`, `consumerName`, `checkedAt`, `cached` (from the 5 minutes NerdPoll keeps an answer; `refresh` asks again once 15 seconds have passed), `error` (why NerdGram could not be asked, or `""`), `racks`, `documents`, and `more` (documents past the first 40). Each rack is a rack elevation that names the device: `path`, `name`, `url`, `rows` (the rows that name it or hold its management address, each with `id`, `name`, `rack`, `position`, `heightU`, `face`, `role`, `manufacturer`, `model`, `serial`, `assetTag`, `status`, `mgmtAddress`, `power` (`psu`, `pdu`, `outlet`), and `impactUrl`), `ambiguous` (several rows match and NerdPoll did not pick one), `impact` (NerdGram's impact report for the one row: `totals` with `power`, `powerDown`, `devices`, `circuits`, `cabling`, `addresses`, and `documents`, and the first 25 `devices`, `circuits`, and `cabling`, and `notes`; `null` when ambiguous), `impactUrl`, and `error`. Each document has `kind` (`diagram`, `cablemap`, `circuits`, `runbook`, `racks`, or `ipplan`), `path`, `name`, `url`, `by` (`name`, `address`, or both), up to 5 `matches` (`where`, `field`, `value`, `row`), and `more`. NerdPoll sends NerdGram only the device's short name and its management address, with `GET /api/v1/find`, `/api/v1/racks/content`, and `/api/v1/impact`, and changes nothing there. Every `url` is NerdGram's, and `null` for anyone but an administrator. `[]` when no connection draws the device's network. |
-| `GET /api/devices/:id/components` | user | `{items}`: the device's [hardware](discovery.md#hardware) from ENTITY-MIB, in ENTITY-MIB order, each `{index, parent, class, position, name, descr, model, serial, hardwareRev, firmwareRev, softwareRev, manufacturer, fru, firstSeenAt, lastSeenAt}`. `parent` is the `index` of the part it sits in (0 for none); `class` is `chassis`, `stack`, `module`, `powerSupply`, `fan`, `port` (an optic), or another ENTITY-MIB class; `fru` is `null` when the device does not say. |
-| `GET /api/devices/:id/configs` | user | `{items}`: the device's [configuration backups](discovery.md#configuration-backups), newest first, each `{id, deviceId, runId, takenAt, command, lines, bytes, masked, added, removed}`. `masked` is how many secrets the masked text hides; `added` and `removed` count the lines changed since the backup before (`null` for the first, or for two too different to count). No text. |
-| `GET /api/devices/:id/configs/diff` | user | `?from=<backup id>&to=<backup id>`, both of the device: `{added, removed, tooDifferent, hunks, from, to}`, the changes between the two masked texts. Each hunk is `{fromStart, toStart, lines}` with three unchanged lines around the changes; each line `{kind, from, to, text}`, where `kind` is `same`, `removed`, or `added` and `from` and `to` are its line numbers on each side (`null` on the side it is not on). Past 2,000 changed lines `tooDifferent` is `true` and `hunks` is empty. 404 for a backup of another device. |
-| `GET /api/devices/:id/configs/:configId` | user | `{config}`: one backup with its fields from the list and `text`, the configuration with every secret it recognizes shown as `<masked>`. 404 for a backup of another device. |
-| `GET /api/devices/:id/configs/:configId/download` | admin | The configuration as the device printed it, secrets included, as `text/plain` named `nerdpoll-<device>-config-<id>.txt`, with `Cache-Control: no-store`. Writes `config.download` to the audit log with the device and the backup, never its text. |
-| `GET /api/devices/:id/endpoints` | user | `{items}`: the hosts learned on the device's access ports, each `{interface, vlan, mac, ips, firstSeenAt, lastSeenAt}`, in port order. `vlan` is 0 when the switch does not say. |
-| `PATCH /api/devices/:id` | admin | `{role?, site?}`. |
-| `POST /api/devices/:id/clear-host-key` | admin | Forget the pinned SSH host key. |
-| `DELETE /api/devices/:id` | admin | Delete a device. |
+
+#### Crypto filters
+
+| Filter | Lists that take it | What it keeps |
+| --- | --- | --- |
+| `networkId` | All | One network. |
+| `deviceId` | All but certificates | One device. |
+| `q` | All but what discovery knows | Text to look for. |
+| `address`, `port` | Endpoints, SSH | One address, or one port. |
+| `postQuantum` | Endpoints, SSH | `true` or `false`: offers post-quantum key exchange, or none. |
+| `keyType`, `expiresBefore`, `expiresAfter` | Endpoints, certificates | A key type, or a date or time of expiry. |
+| `selfSigned` | Certificates | `true` or `false`. |
+| `severity`, `rule` | Findings | `critical`, `high`, `medium`, or `low`; or a [rule](crypto.md#finding-rules)'s id. |
+| `legacy` | SSH | `true` or `false`: offers a legacy algorithm, or none. |
+| `algorithm`, `hostKeyType` | SSH | An exact name in any list, or a host key type. |
+| `kind` | What discovery knows | `snmp`, `sshHostKey`, or `ipsec`. |
+| `status` | Tunnels | `matched`, `not_scanned`, `silent`, or `findings`. |
+
+Endpoints also take:
+
+| Filter | Values |
+| --- | --- |
+| `tls`, `ssh`, `ike`, `trusted`, `ikePostQuantum` | `true` or `false`. |
+| `tlsVersion` | `TLSv1.3`, `TLSv1.2`, `TLSv1.1`, `TLSv1`, `SSLv3`, `DTLSv1.3`, `DTLSv1.2`, `DTLSv1`, or `legacy`: SSL 3.0, TLS 1.0 or 1.1, or DTLS 1.0. |
+| `transport` | `tcp` or `udp`. |
+| `ikeVersion` | `IKEv2` or `IKEv1`. |
+| `starttls` | `any`, `upgraded`, or `missing`: no STARTTLS, or refused. |
+
+#### Crypto endpoint fields
+
+- **TLS port:** its TLS versions, suites, groups, ALPN, trust, and the server's certificate.
+- **SSH port:** its software, algorithms, and host keys.
+- **UDP port** (`transport` is `udp`): DTLS, with the fields of TLS, or `ike`. `ike` has the IKE versions, the chosen proposal, each transform taken, and IKEv1.
+- **`starttls`:** the protocol, whether it upgraded, why not, and what NerdPoll sent.
+
+#### SSH server fields
+
+Each server has:
+
+- Its identification line.
+- Its key exchange, host key, cipher, MAC, and compression lists, and the legacy algorithms among them.
+- Whether any key exchange is post-quantum.
+- Each host key: type, size, SHA-256 fingerprint, and whether discovery pinned it.
+
+#### What discovery knows
+
+- Each device's SNMP version and SNMPv3 protocols.
+- Its pinned SSH host key, and whether a crypto scan saw it.
+- Cloud VPN tunnels' IKE versions.
+
+`total` counts every row that matches, not only the page.
+
+#### Tunnel fields
+
+Each cloud IPsec tunnel has its IKE policy (configured, or the provider's defaults), the IKE endpoint at its peer address, what they share, and the tunnel findings.
+
+### CBOM, policies, and migration plan
+
+[CBOM](cbom.md#the-api) lists the fields each of these answers with. Where a route takes `networkIds`, it is a comma-separated list of networks of devices, such as `?networkIds=1,2`. Without it, the route covers all of them.
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
+| `GET /api/crypto/cbom` | user | The [CBOM](crypto.md#cbom-and-csv-exports), a CycloneDX 1.7 cryptographic bill of materials, as a `.cdx.json` file. See [CBOM file options](#cbom-file-options). |
+| `GET /api/crypto/cbom/assets` | user | The [CBOM](cbom.md)'s assets: each protocol, certificate, key, and algorithm once, the broken ones first. Counts by kind and status. |
+| `GET /api/crypto/cbom/assets.csv` | user | The assets as a CSV file. The filters of `GET /api/crypto/cbom/assets`, without paging. |
+| `GET /api/crypto/cbom/asset` | user | [One asset](cbom.md#an-assets-details), by `?ref=`: where it was seen, what depends on it, its findings, and which places would stop without it. |
+| `GET /api/crypto/cbom/snapshots` | user | The CBOM's [snapshots](cbom.md#snapshots), with their counts: a network's (`?networkId=`), or the latest of each network. |
+| `POST /api/crypto/cbom/snapshots` | admin | Keep the CBOM of a network as it is now: `{networkId, label}`. At most 100 taken by hand for each network. |
+| `DELETE /api/crypto/cbom/snapshots/:id` | admin | Delete a snapshot. |
+| `GET /api/crypto/cbom/snapshots/:id/cbom` | user | The CBOM as it was then, as a `.cdx.json` file. `409` once only its counts are kept. |
+| `GET /api/crypto/cbom/compare` | user | [What changed](cbom.md#what-changed) from one snapshot (`from`) to another, or to `now` (`to`, the default): assets new, gone, and changed. |
+| `GET /api/crypto/cbom/compare.csv` | user | The changes as a CSV file. The filters of `GET /api/crypto/cbom/compare`, without paging. |
+| `GET /api/crypto/cbom/imports` | user | The [CBOMs imported from other tools](cbom.md#cboms-from-other-tools). |
+| `POST /api/crypto/cbom/imports` | admin | Import a CycloneDX CBOM: the file is the body. See [Import a CBOM](#import-a-cbom). |
+| `PUT /api/crypto/cbom/imports/:id` | admin | Change an imported CBOM's `{name, deviceId}`. |
+| `DELETE /api/crypto/cbom/imports/:id` | admin | Delete an imported CBOM. |
+| `GET /api/crypto/cbom/policies` | user | How the endpoints stand against [NIST's transition, CNSA 2.0, and your policy](cbom.md#policies), today and at the start of 2031 and 2036. |
+| `GET /api/crypto/cbom/policies/:id` | user | One policy (`nist`, `cnsa`, `own`) on the day `at`: `pass`, what it does not accept and why, and each endpoint's result. |
+| `GET /api/crypto/policy` | user | Your policy's rules, and whether any is set. |
+| `PUT /api/crypto/policy` | admin | Change [your policy](cbom.md#your-policy). A field left out keeps its value. See [Policy fields](#policy-fields). |
+| `GET /api/crypto/plan` | user | The post-quantum [migration plan](cbom.md#the-migration-plan): milestones, platforms, and each endpoint's steps with their dates, the most urgent first. |
+| `GET /api/crypto/plan.csv` | user | The plan as a CSV file. The filters of `GET /api/crypto/plan`, without paging. |
+| `GET /api/crypto/plan/settings` | user | Each network's priority and how long its data stays secret, and the devices that differ. |
+| `PUT /api/crypto/plan/networks/:id` | admin | Set a network's `{priority, secretYears}`. `secretYears` is 0 to 100. Answers with every plan setting. |
+| `PUT /api/crypto/plan/devices/:id` | admin | Set a device's `{priority, secretYears}` apart from its network. `null` is as its network. Answers with every plan setting. |
+
+#### CBOM file options
+
+The file holds every protocol, certificate, key, and algorithm crypto scans found, the devices that run them, and the findings.
+
+- `?specVersion=1.6` writes CycloneDX 1.6. A snapshot's file takes it too.
+- `?networkIds=1,2` limits it to those networks of devices.
+- `?imports=true` adds the imported CBOMs.
+
+#### CBOM and plan filters
+
+These lists are [paged](#pages), and all take `q`, text to look for.
+
+| List | Filters |
+| --- | --- |
+| Assets | `networkIds`, `kind`, `quantum`, `family`, `reused` (`true` or `false`), `source` (`network`, `imported`, or `both`) |
+| Compare | `change` (`added`, `gone`, or `changed`), `kind`, `quantum` |
+| One policy | `networkIds`, `at` (a date, today by default), `state` (`meets`, `partly`, `fails`, or `deprecated`) |
+| Migration plan | `networkIds`, `step` (a [step](cbom.md#the-steps)'s id), `platform` (a platform's key), `only` (`exposed`, `priority`, `now`, or `done`) |
+
+- `kind` is `protocol`, `certificate`, `key`, or `algorithm`.
+- `quantum` is the [quantum status](cbom.md#quantum-status): `vulnerable`, `partly`, `safe`, `weak`, or `unknown`.
+
+#### Import a CBOM
+
+The body is the CycloneDX file itself, up to 20 MB. NerdPoll holds at most 200 imported CBOMs.
+
+- `?name=` is required. The same name replaces the CBOM that has it.
+- `?deviceId=` ties it to a device. `none` takes the device away. Left out, a CBOM of the same name keeps its own.
+
+The answer is `201`, or `200` when it replaced one.
+
+#### Policy fields
+
+| Field | What it asks |
+| --- | --- |
+| `minTls` | The oldest TLS version allowed: `1.2`, `1.3`, or `""` for any. |
+| `minRsaBits` | The smallest RSA key in bits, up to 16384. 0 for any. |
+| `banned` | Algorithms not to use: up to 100 names or families, with `*` for any letters. |
+| `postQuantumKeyExchange` | `true` when key exchange must be post-quantum. |
+| `maxCertificateDays` | The longest a server's certificate may be valid, up to 3650 days. 0 for any. |
+| `quantumYear` | The year to plan for a quantum computer that breaks RSA and elliptic curves: 2028 to 2060. |
+
+### NerdGram connections
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
 | `GET /api/nerdgram` | admin | NerdGram connections. |
-| `POST /api/nerdgram` | admin | Create a connection. `{name, baseUrl, token, enabled?, autoSync?, folder?, view?, groupBy?, direction?, includeDown?, allNetworks?, networkIds?, allowHttp?, baselineKeep?, tagFacts?, cableCheck?, cableMaps?, planCheck?, ipPlans?, combined?}`: `token` is required; `enabled` defaults to on, `autoSync` to off (the form ticks it), `folder` to `NerdPoll`, `view` to `l2`; `folder` cannot contain `..`, and the address's query and `#fragment` are dropped. `groupBy` is `""` (none, the default) or what the view groups by: `l2` `site`, `role`, or `platform`; `l3` `vrf`, `site`, or `role`; `layered` none. `direction` is `LR` (the default) or `TD`; `includeDown` draws links that are down. `allNetworks` (the default) sends every network; otherwise `networkIds` names at least one. An `http://` `baseUrl` needs `allowHttp: true`. `baselineKeep` (0 to 100, 30 by default) is how many of its own [NerdGram baselines](nerdgram.md#baselines-in-nerdgrams-history) NerdPoll keeps per diagram; `0` names none. `tagFacts` lists the facts NerdPoll sets as [`nerdpoll:` tags](nerdgram.md#nerdpoll-facts-as-tags) on each device after a sync, from `role`, `vendor`, `stale`, `crypto`, and `changed` (every one by default); `[]` sets none and takes NerdPoll's tags off at the next sync. `cableCheck` (on by default) [checks cabling](nerdgram.md#cabling-checked-against-neighbors) after each sync, against the cable maps each diagram links in NerdGram; `cableMaps` (up to 20 NerdGram paths ending in `.cablemap.json`, without `..`) are the maps used for a diagram that links none. `planCheck` (on by default) [checks IP and VLAN plans](nerdgram.md#ip-and-vlan-plans-checked-against-what-is-in-use) after each sync, against the plans each diagram links in NerdGram; `ipPlans` (up to 20 NerdGram paths ending in `.ipplan.json`, without `..` or control characters) are the plans used for a diagram that links none. Like every other field, one left out of a `PUT` goes back to its default. `combined` is `{name, networkIds}` with two or more networks, or `null`. A combined name whose diagram path is a network's answers `409`. |
-| `PUT /api/nerdgram/:id` | admin | Change a connection, with the same fields. Leaving out `token` keeps it; leaving out `combined` removes the combined diagram. |
+| `POST /api/nerdgram` | admin | Create a connection from the [connection fields](#nerdgram-connection-fields). |
+| `PUT /api/nerdgram/:id` | admin | Change a connection, with the same fields. Leaving out `token` keeps it. Leaving out `combined` removes the combined diagram. |
 | `DELETE /api/nerdgram/:id` | admin | Delete a connection. |
-| `GET /api/nerdgram/diagrams` | admin | Every diagram the connections sent, or tried to: `id` (for its picture), `consumerId`, `consumerName`, `networkId` (`null` for a combined diagram), `networkName`, `combined`, `path` (where NerdGram holds it), `url` (opens it in NerdGram; `null` until NerdGram has taken it once), `devices`, `status` (`ok`, `failed`, or `skipped`, for the last send), `message`, `sentAt`, `attemptedAt`, `baseline` (`name` and `createdAt` of the last NerdGram baseline NerdPoll named for it, or `null`), and `lint`: what [NerdGram's checks](nerdgram.md#nerdgrams-checks-and-pictures) found after the last send that ran them (`errors`, `warnings`, up to 5 `messages` with `ruleId`, `severity`, `message`, and `line`, errors first, and `checkedAt`), or `null` until then. |
-| `GET /api/nerdgram/diagrams/:id/picture` | admin | `?format=svg` (the default) or `png`. The diagram as NerdGram draws it now, fetched with its connection's token and kept for 10 minutes per text NerdGram last wrote, so showing it again costs none of NerdGram's 30 renders a minute. Served as `image/svg+xml` or `image/png` with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox` and `X-Content-Type-Options: nosniff`, so a script in the SVG never runs. `409` for a diagram NerdGram has not taken yet; `404` for one NerdGram no longer has; `429` when NerdGram is busy, with `NerdGram is busy; try again in <n> seconds.` and `details.retryAfter`; `502` when NerdGram fails, or answers with anything but the picture asked for. |
-| `GET /api/nerdgram/cabling` | user | The last [cabling checks](nerdgram.md#cabling-checked-against-neighbors), one per diagram and cable map: `items`, each with `id`, `diagramId`, `consumerId`, `consumerName`, `networkId` (`null` for a combined diagram), `networkName`, `combined`, `diagramPath`, `mapPath`, `checkedAt` (the last check that worked, or `null`), `attemptedAt`, `neighbors`, `matched`, `differences`, `unseen`, `leftOut` (neighbors without a port or a name), `more` (findings past the 500 kept), `findings`, `notes` (NerdGram's), and `error` (why the last attempt failed, or `""`; the counts and findings of the last check that worked are kept). Each finding has `kind` (`different`, `port`, `missing`, `no-port`, `incomplete`, `unnamed`, or `unseen`), `protocol` (`cdp` or `lldp`), `device`, `port`, `neighbor`, `neighborPort`, `cable` (the cable's ID in the map, or `""`), `message` (NerdGram's), and `deviceId` and `interface` (the NerdPoll device and interface it is about, or `null` and `""`). `?deviceId=` lists the checks of diagrams that draw the device's network, with only the findings about it; `404` for a device that does not exist. No NerdGram address or token is in it. |
-| `GET /api/nerdgram/ipplans` | user | The last [IP and VLAN plan checks](nerdgram.md#ip-and-vlan-plans-checked-against-what-is-in-use), one per diagram and plan: `items`, each with `id`, `diagramId`, `consumerId`, `consumerName`, `networkId` (`null` for a combined diagram), `networkName`, `combined`, `diagramPath`, `planPath`, `planName` (the plan's own name, from the last read that worked), `planUrl` (opens the plan in NerdGram, for an administrator; `null` for anyone else, as it names NerdGram's address), `checkedAt` (the last check that worked, or `null`), `attemptedAt`, `addresses` and `vlans` (how many were compared), `matched` (as planned), `differences`, `unseen` (Active plan rows not seen), `more` (findings past the 500 kept), `findings`, and `error` (why the last attempt failed, or `""`; the counts and findings of the last check that worked are kept). Each finding has `kind` (`no-subnet`, `vrf`, `prefix-length`, `gateway`, `duplicate`, `host`, `vlan-missing`, `vlan-name`, or `unseen`), `message`, `deviceId`, `device`, and `interface` (the NerdPoll device and interface it is about, or `null` and `""`), `address` (the address with its prefix length, or the plan's prefix or address), `vrf`, `vlan` (or `null`), `table` (`subnets`, `vlans`, or `hosts`), and `rowId` (the plan row's id, or `null`). `?deviceId=` lists the checks of diagrams that draw the device's network, with only the findings about it; `404` for a device that does not exist. No token is in it. |
-| `GET /api/nerdgram/:id/preview` | admin | `?networkId=` or `?combined=true`. Exactly the network JSON a sync would send now, as a file (`HQ.network.json`). Nothing is sent. A network the connection does not send answers `400`; one with nothing to send `409`. |
+| `GET /api/nerdgram/diagrams` | admin | Every diagram the connections sent, or tried to. See [Diagram fields](#diagram-fields). |
+| `GET /api/nerdgram/diagrams/:id/picture` | admin | The diagram as NerdGram draws it now: `?format=svg` (the default) or `png`. See [Diagram pictures](#diagram-pictures). |
+| `GET /api/nerdgram/cabling` | user | The last [cabling checks](nerdgram.md#cabling-checked-against-neighbors), one per diagram and cable map. See [Cabling check fields](#cabling-check-fields). |
+| `GET /api/nerdgram/ipplans` | user | The last [IP and VLAN plan checks](nerdgram.md#ip-and-vlan-plans-checked-against-what-is-in-use), one per diagram and plan. See [IP plan check fields](#ip-plan-check-fields). |
+| `GET /api/nerdgram/:id/preview` | admin | `?networkId=` or `?combined=true`. Exactly the network JSON a sync would send now, as a file. See [Preview a sync](#preview-a-sync). |
 | `POST /api/nerdgram/:id/test` | admin | Check the address and token. |
-| `POST /api/nerdgram/:id/cabling/check` | admin | **Check cabling now**: each diagram NerdGram holds from this connection, against its cable maps, from the neighbors stored now. Nothing is sent but the neighbor text, which NerdGram neither saves nor logs. Answers `{results, items}`: per diagram `diagramId`, `networkName`, `path`, `ok`, `message` (the counts, or why a map could not be checked), and `cabling` (`maps`, `neighbors`, `matched`, `differences`, `unseen`, `leftOut`) when a map was checked; and every check, as `GET /api/nerdgram/cabling` lists them. `409` when the connection is off, **Check cabling** is off, or NerdGram has no diagram from it yet. |
-| `POST /api/nerdgram/:id/ipplans/check` | admin | **Check IP plans now**: each diagram NerdGram holds from this connection, against its IP and VLAN plans, from what NerdPoll holds now. NerdPoll only reads each plan (`GET /api/v1/ipplans/content`); nothing is written to NerdGram. Answers `{results, items}`: per diagram `diagramId`, `networkName`, `path`, `ok`, `message` (the counts, or why a plan could not be checked), and `plans` (`plans`, `addresses`, `vlans`, `matched`, `differences`, `unseen`) when a plan was checked; and every check, as `GET /api/nerdgram/ipplans` lists them for an administrator. `409` when the connection is off, **Check IP plans** is off, or NerdGram has no diagram from it yet. |
-| `POST /api/nerdgram/:id/sync` | admin | `{networkId?}`. Send now: every network the connection sends, or the one named (`400` if the connection does not send it). Answers `{results, consumer}`: a result per diagram, and the connection with its last sync. Two networks whose diagrams share a path: the first by name is sent, the other fails. A network with `omitStale` is sent without its stale devices, and its result says `Left out <n> stale.` A result whose send changed the diagram has `baseline` (`id` and `name`), the NerdGram baseline it named; one that did not change it says `Unchanged in NerdGram.` A result has `tags` (`devices`, `added`, `removed`) when NerdPoll set or took off [`nerdpoll:` tags](nerdgram.md#nerdpoll-facts-as-tags), and says `Tagged <n> devices with NerdPoll facts.`; a tag change NerdGram refused leaves the send a success and says `Could not set NerdPoll tags:` and why. It has `lint` (`errors`, `warnings`, `messages`) when NerdGram's checks ran, and says `NerdGram's checks found 1 error and 2 warnings.` when they found anything; checks that failed leave the send a success and say `Could not run NerdGram's checks:` and why. It has `cabling` (`maps`, `neighbors`, `matched`, `differences`, `unseen`, `leftOut`) when [cabling was checked](nerdgram.md#cabling-checked-against-neighbors) against at least one map, and says `Cabling against Sites/HQ.cablemap.json: 12 matched, 2 differences, 1 recorded cable not seen.`; a map that could not be checked says `Could not check cabling against <map>:` and why, and leaves the send a success. It has `plans` (`plans`, `addresses`, `vlans`, `matched`, `differences`, `unseen`) when [IP and VLAN plans were checked](nerdgram.md#ip-and-vlan-plans-checked-against-what-is-in-use), and says `IP plan Plans/HQ.ipplan.json: 120 addresses and 14 VLANs compared, 3 differences, 2 planned but not seen.` for each plan; a plan that could not be read says `Could not check IP plan <plan>:` and why, and leaves the send a success. |
+| `POST /api/nerdgram/:id/cabling/check` | admin | **Check cabling now**: each diagram NerdGram holds from this connection, against its cable maps. See [Run a check now](#run-a-check-now). |
+| `POST /api/nerdgram/:id/ipplans/check` | admin | **Check IP plans now**: each diagram NerdGram holds from this connection, against its IP and VLAN plans. See [Run a check now](#run-a-check-now). |
+| `POST /api/nerdgram/:id/sync` | admin | `{networkId?}`. Send now: every network the connection sends, or the one named. See [Sync results](#sync-results). |
+
+#### NerdGram connection fields
+
+| Field | Default | What it sets |
+| --- | --- | --- |
+| `name` | Required | Unique, at most 80 characters. |
+| `baseUrl` | Required | NerdGram's address. Its query and `#fragment` are dropped. |
+| `token` | Required to create | The NerdGram API token. |
+| `allowHttp` | `false` | Must be `true` for an `http://` `baseUrl`. |
+| `enabled` | `true` | Whether the connection is on. |
+| `autoSync` | `false` | Send after each scan. The form ticks it. |
+| `folder` | `NerdPoll` | Where diagrams go in NerdGram. Cannot contain `..`. |
+| `allNetworks`, `networkIds` | `true`, `[]` | Send every network. With `false`, `networkIds` names at least one. |
+| `combined` | `null` | `{name, networkIds}`: a [combined diagram](nerdgram.md#combined-diagrams) of two or more networks. |
+| `baselineKeep` | 30 | How many of its own [NerdGram baselines](nerdgram.md#baselines-in-nerdgrams-history) NerdPoll keeps per diagram: 0 to 100. `0` names none. |
+| `tagFacts` | All five | The facts to set as [tags](nerdgram.md#nerdpoll-facts-as-tags) on each device after a sync. |
+
+A combined name whose diagram path is a network's answers `409`.
+
+`tagFacts` lists any of `role`, `vendor`, `stale`, `crypto`, and `changed`, each set as a `nerdpoll:` tag. `[]` sets none and takes NerdPoll's tags off at the next sync.
+
+**Layout:**
+
+| Field | Default | What it sets |
+| --- | --- | --- |
+| `view` | `l2` | `l2`, `l3`, or `layered`. |
+| `groupBy` | `""` (none) | For `l2`: `site`, `role`, or `platform`. For `l3`: `vrf`, `site`, or `role`. For `layered`: none. |
+| `direction` | `LR` | `LR` or `TD`. |
+| `includeDown` | `false` | Draw links that are down. |
+
+**Checks after each sync:**
+
+| Field | Default | What it sets |
+| --- | --- | --- |
+| `cableCheck` | `true` | [Check cabling](nerdgram.md#cabling-checked-against-neighbors) against the cable maps each diagram links in NerdGram. |
+| `cableMaps` | `[]` | The maps for a diagram that links none: up to 20 NerdGram paths ending in `.cablemap.json`. |
+| `planCheck` | `true` | [Check IP and VLAN plans](nerdgram.md#ip-and-vlan-plans-checked-against-what-is-in-use) against the plans each diagram links in NerdGram. |
+| `ipPlans` | `[]` | The plans for a diagram that links none: up to 20 NerdGram paths ending in `.ipplan.json`. |
+
+A path in `cableMaps` or `ipPlans` cannot contain `..` or control characters.
+
+#### Diagram fields
+
+| Field | What it holds |
+| --- | --- |
+| `id` | The diagram, for its picture. |
+| `consumerId`, `consumerName` | The connection. |
+| `networkId`, `networkName`, `combined` | The network, or the combined diagram's name. `networkId` is `null` for a combined diagram. |
+| `path`, `url` | Where NerdGram holds it, and the address that opens it. `url` is `null` until NerdGram has taken it once. |
+| `devices` | How many devices it draws. |
+| `status`, `message` | `ok`, `failed`, or `skipped`, for the last send, and why. |
+| `sentAt`, `attemptedAt` | When it was last sent, and last tried. |
+| `baseline` | `name` and `createdAt` of the last NerdGram baseline NerdPoll named for it, or `null`. |
+| `lint` | What [NerdGram's checks](nerdgram.md#nerdgrams-checks-and-pictures) found after the last send that ran them, or `null` until then. |
+
+`lint` has `errors`, `warnings`, `checkedAt`, and up to 5 `messages`, errors first. Each message has `ruleId`, `severity`, `message`, and `line`.
+
+#### Diagram pictures
+
+NerdPoll fetches the picture with the connection's token. It keeps it for 10 minutes per text NerdGram last wrote, so showing it again costs none of NerdGram's 30 renders a minute.
+
+It is served as `image/svg+xml` or `image/png` with these headers, so a script in the SVG never runs:
+
+- `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox`
+- `X-Content-Type-Options: nosniff`
+
+| Status | When |
+| --- | --- |
+| `404` | NerdGram no longer has the diagram. |
+| `409` | NerdGram has not taken the diagram yet. |
+| `429` | NerdGram is busy: `NerdGram is busy; try again in <n> seconds.`, with the seconds in `details.retryAfter`. |
+| `502` | NerdGram failed, or answered with anything but the picture asked for. |
+
+#### Preview a sync
+
+The file is named for the network, such as `HQ.network.json`. Nothing is sent. A network the connection does not send answers `400`. One with nothing to send answers `409`.
+
+#### Check fields
+
+A cabling check and an IP plan check share these fields:
+
+| Field | What it holds |
+| --- | --- |
+| `id`, `diagramId`, `diagramPath` | The check and its diagram. |
+| `consumerId`, `consumerName` | The connection. |
+| `networkId`, `networkName`, `combined` | The network. `networkId` is `null` for a combined diagram. |
+| `checkedAt`, `attemptedAt` | The last check that worked (or `null`), and the last attempt. |
+| `matched`, `differences`, `unseen` | How many matched, differed, or were recorded but not seen. |
+| `findings`, `more` | The findings, and how many there are past the 500 kept. |
+| `error` | Why the last attempt failed, or `""`. The counts and findings of the last check that worked are kept. |
+
+`?deviceId=` lists the checks of diagrams that draw the device's network, with only the findings about it. It answers `404` for a device that does not exist. No NerdGram token is in either list.
+
+#### Cabling check fields
+
+A cabling check has the [check fields](#check-fields), and:
+
+- `mapPath`: the cable map.
+- `neighbors`: how many neighbors were compared.
+- `leftOut`: neighbors without a port or a name.
+- `notes`: NerdGram's notes.
+
+It holds no NerdGram address. Each finding has:
+
+| Field | What it holds |
+| --- | --- |
+| `kind` | `different`, `port`, `missing`, `no-port`, `incomplete`, `unnamed`, or `unseen`. |
+| `protocol` | `cdp` or `lldp`. |
+| `device`, `port`, `neighbor`, `neighborPort` | The two ends. |
+| `cable` | The cable's ID in the map, or `""`. |
+| `message` | NerdGram's message. |
+| `deviceId`, `interface` | The NerdPoll device and interface it is about, or `null` and `""`. |
+
+#### IP plan check fields
+
+An IP plan check has the [check fields](#check-fields), and:
+
+- `planPath`, `planName`: the plan, and its own name from the last read that worked.
+- `planUrl`: opens the plan in NerdGram, for an administrator. It is `null` for anyone else, as it names NerdGram's address.
+- `addresses`, `vlans`: how many were compared.
+
+`matched` counts what is as planned. `unseen` counts Active plan rows not seen. Each finding has:
+
+| Field | What it holds |
+| --- | --- |
+| `kind` | `no-subnet`, `vrf`, `prefix-length`, `gateway`, `duplicate`, `host`, `vlan-missing`, `vlan-name`, or `unseen`. |
+| `message` | The finding in words. |
+| `deviceId`, `device`, `interface` | The NerdPoll device and interface it is about. `deviceId` is `null` and `interface` is `""` when there is none. |
+| `address` | The address with its prefix length, or the plan's prefix or address. |
+| `vrf`, `vlan` | The VRF, and the VLAN or `null`. |
+| `table`, `rowId` | `subnets`, `vlans`, or `hosts`, and the plan row's id or `null`. |
+
+#### Run a check now
+
+Both checks compare what NerdPoll holds now, and write nothing to NerdGram:
+
+- **Cabling:** nothing is sent but the neighbor text, which NerdGram neither saves nor logs.
+- **IP plans:** NerdPoll only reads each plan (`GET /api/v1/ipplans/content`).
+
+The answer is `{results, items}`. `items` is every check, as the lists above give an administrator. `results` has one entry per diagram:
+
+| Field | What it holds |
+| --- | --- |
+| `diagramId`, `networkName`, `path` | The diagram. |
+| `ok`, `message` | Whether it worked, and the counts, or why a map or plan could not be checked. |
+| `cabling` | When a map was checked: `maps`, `neighbors`, `matched`, `differences`, `unseen`, `leftOut`. |
+| `plans` | When a plan was checked: `plans`, `addresses`, `vlans`, `matched`, `differences`, `unseen`. |
+
+Each answers `409` when the connection is off, when **Check cabling** or **Check IP plans** is off, or when NerdGram has no diagram from it yet.
+
+#### Sync results
+
+A sync answers `{results, consumer}`: a result per diagram, and the connection with its last sync. A `networkId` the connection does not send answers `400`.
+
+| Field | What it holds |
+| --- | --- |
+| `networkId`, `networkName` | The network. For the [combined diagram](nerdgram.md#combined-diagrams), `null` and its own name. |
+| `combined` | `true` for the combined diagram. |
+| `path`, `url` | Where NerdGram holds the diagram. `url` opens it, when NerdGram holds it. |
+| `ok`, `message` | Whether the send worked, and what happened in words. |
+| `baseline` | `id` and `name` of the NerdGram baseline this send named, when it changed the diagram. |
+| `tags` | `devices`, `added`, and `removed`, when NerdPoll set or took off [`nerdpoll:` tags](nerdgram.md#nerdpoll-facts-as-tags). |
+| `lint` | `errors`, `warnings`, and `messages`, when NerdGram's checks ran. |
+| `cabling` | The [cabling counts](#run-a-check-now), when at least one map was checked. |
+| `plans` | The [plan counts](#run-a-check-now), when a plan was checked. |
+
+- **Combined diagram:** it comes last, when the connection has one and the sync covers one of its networks.
+- **Shared path:** when two networks' diagrams share a path, the first by name is sent and the other fails.
+
+`message` says what happened. A sync can say:
+
+| When | Message |
+| --- | --- |
+| A network, combined name, or folder was renamed since NerdGram took the diagram. The diagram is renamed there first. | `Renamed NerdPoll/HQ.mmd to NerdPoll/HQ campus.mmd in NerdGram. Sent 7 devices.` |
+| The network has `omitStale`, so its stale devices are not sent. | `Left out <n> stale.` |
+| The send did not change the diagram. | `Unchanged in NerdGram.` |
+| Tags were set. | `Tagged <n> devices with NerdPoll facts.` |
+| NerdGram's checks found something. | `NerdGram's checks found 1 error and 2 warnings.` |
+| Cabling was compared. | `Cabling against Sites/HQ.cablemap.json: 12 matched, 2 differences, 1 recorded cable not seen.` |
+| A plan was compared. One message for each plan. | `IP plan Plans/HQ.ipplan.json: 120 addresses and 14 VLANs compared, 3 differences, 2 planned but not seen.` |
+
+These problems leave the send a success. `message` gives the reason after:
+
+- `Could not set NerdPoll tags:`
+- `Could not run NerdGram's checks:`
+- `Could not check cabling against <map>:`
+- `Could not check IP plan <plan>:`
+
+### Webhooks
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
 | `GET /api/webhooks` | admin | Webhook endpoints. Each answers with `urlOrigin` (scheme, host, and port) and `hasSecret`, never the address or the secret. |
-| `POST /api/webhooks` | admin | Create an endpoint: `{name, url, format, events, secret?, allowHttp?, enabled?}`. `format` is `json` (the default), `slack`, or `teams`; `events` names one or more of the events in [Webhooks](webhooks.md#events). `url` must be `https://` unless `allowHttp` is true, and holds no user name or password. |
-| `PUT /api/webhooks/:id` | admin | Change an endpoint. An empty `url` or `secret` keeps the stored one; `clearSecret: true` removes the secret. |
+| `POST /api/webhooks` | admin | Create an endpoint from the [webhook fields](#webhook-fields). |
+| `PUT /api/webhooks/:id` | admin | Change an endpoint. An empty `url` or `secret` keeps the stored one. |
 | `DELETE /api/webhooks/:id` | admin | Delete an endpoint and its delivery log. |
 | `POST /api/webhooks/:id/test` | admin | Send a test delivery now, once, even to an endpoint that is turned off. Answers `{ok, message, delivery, webhook}`. |
-| `GET /api/webhooks/:id/deliveries` | admin | `{items}`: the endpoint's 50 newest deliveries, each `{id, events, summary, status, attempts, responseCode, error, nextAttemptAt, createdAt, deliveredAt}`. `status` is `pending`, `retrying`, `delivered`, or `failed`. |
-| `GET /api/feeds` | admin | [HTTP feeds](integrations.md#push-the-topology-after-each-scan). Each answers with `urlOrigin` (scheme, host, and port) and `hasSecret`, never the address or the secret, and `allNetworks`, `networkIds`, `allowHttp`, `enabled`, `sendAfterScans`, `omitStale`, and its last delivery. |
-| `POST /api/feeds` | admin | Create a feed: `{name, url, secret?, allNetworks?, networkIds?, allowHttp?, enabled?, sendAfterScans?, omitStale?}`. `allNetworks` (the default) sends every network, including ones added later; otherwise `networkIds` names at least one. `url` must be `https://` unless `allowHttp` is true, and holds no user name or password. |
-| `PUT /api/feeds/:id` | admin | Change a feed. An empty `url` or `secret` keeps the stored one; `clearSecret: true` removes the secret. |
+| `GET /api/webhooks/:id/deliveries` | admin | `{items}`: the endpoint's 50 newest deliveries. See [Webhook delivery fields](#webhook-delivery-fields). |
+
+#### Webhook fields
+
+| Field | Default | What it sets |
+| --- | --- | --- |
+| `name` | Required | Unique, at most 80 characters. |
+| `url` | Required to create | The address. It must be `https://` unless `allowHttp` is true, and holds no user name or password. |
+| `format` | `json` | `json`, `slack`, or `teams`. |
+| `events` | Required | One or more of the events in [Webhooks](webhooks.md#events). |
+| `secret` | Empty | Signs each delivery. At most 200 characters. |
+| `clearSecret` | `false` | On a change, `clearSecret: true` removes the secret. |
+| `allowHttp` | `false` | Allow an `http://` address. |
+| `enabled` | `true` | Whether the endpoint is on. |
+
+#### Webhook delivery fields
+
+| Field | What it holds |
+| --- | --- |
+| `id`, `events`, `summary` | The delivery, and what it told. |
+| `status` | `pending`, `retrying`, `delivered`, or `failed`. |
+| `attempts`, `responseCode`, `error` | How often it was tried, the last HTTP status, and why it failed. |
+| `createdAt`, `nextAttemptAt`, `deliveredAt` | When it was made, is tried next, and was delivered. |
+| `nerdgram` | The NerdGram diagrams it links, as `{connection, path, url}`. |
+
+### HTTP feeds
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
+| `GET /api/feeds` | admin | [HTTP feeds](integrations.md#push-the-topology-after-each-scan), with their last delivery. Each answers with `urlOrigin` (scheme, host, and port) and `hasSecret`, never the address or the secret. |
+| `POST /api/feeds` | admin | Create a feed from the [feed fields](#feed-fields). |
+| `PUT /api/feeds/:id` | admin | Change a feed. An empty `url` or `secret` keeps the stored one. |
 | `DELETE /api/feeds/:id` | admin | Delete a feed and its delivery log. |
 | `POST /api/feeds/:id/test` | admin | Send a test body (`nerdpoll.feed.test`, not a topology) now, once, even to a feed that is turned off. Answers `{ok, message, delivery, feed}`. |
-| `POST /api/feeds/:id/send` | admin | Send now: `{networkId?}`. Sends each network the feed takes, or the one named, at once; a server error or no answer goes on to the retry schedule. Answers `{ok, message, deliveries, feed}`. `409` for a feed that is turned off. |
-| `GET /api/feeds/:id/deliveries` | admin | `{items}`: the feed's 50 newest deliveries, each `{id, kind, networkId, networkName, status, attempts, responseCode, error, devices, bytes, gzipped, nextAttemptAt, createdAt, deliveredAt}`. `kind` is `scan`, `manual`, or `test`; `status` is `pending`, `retrying`, `delivered`, `failed`, or `replaced`. |
-| `GET /api/netbox` | admin | [NetBox outputs](integrations.md#netbox). Each answers with `baseUrl` and `hasToken`, never the token, and `allowHttp`, `enabled`, `syncAfterScans`, `allNetworks`, `networkIds`, `deleteRemoved`, `netboxVersion`, and its last sync: `lastSyncAt`, `lastSyncStatus` (`ok`, `partial`, or `failed`), `lastSyncMessage`, `lastSyncCounts`. |
-| `POST /api/netbox` | admin | Create a NetBox connection: `{name, url, token, allowHttp?, enabled?, syncAfterScans?, allNetworks?, networkIds?, deleteRemoved?}`. `url` is NetBox's address, with or without `/api`; it must be `https://` unless `allowHttp` is true, and holds no user name or password. `deleteRemoved` is off unless set. |
+| `POST /api/feeds/:id/send` | admin | `{networkId?}`: send each network the feed takes, or the one named, [at once](#send-a-feed-now). |
+| `GET /api/feeds/:id/deliveries` | admin | `{items}`: the feed's 50 newest deliveries. See [Feed delivery fields](#feed-delivery-fields). |
+
+#### Feed fields
+
+| Field | Default | What it sets |
+| --- | --- | --- |
+| `name` | Required | Unique, at most 80 characters. |
+| `url` | Required to create | The address. It must be `https://` unless `allowHttp` is true, and holds no user name or password. |
+| `secret` | Empty | Signs each delivery. At most 200 characters. |
+| `clearSecret` | `false` | On a change, `clearSecret: true` removes the secret. |
+| `allNetworks` | `true` | Send every network, including ones added later. |
+| `networkIds` | `[]` | With `allNetworks` off, the networks to send. At least one. |
+| `allowHttp` | `false` | Allow an `http://` address. |
+| `enabled` | `true` | Whether the feed is on. |
+| `sendAfterScans` | `true` | Send a network after each of its scans. |
+| `omitStale` | `false` | Leave stale devices out. |
+
+#### Send a feed now
+
+The answer is `{ok, message, deliveries, feed}`. A server error or no answer goes on to the retry schedule. `409` for a feed that is turned off.
+
+#### Feed delivery fields
+
+| Field | What it holds |
+| --- | --- |
+| `id`, `networkId`, `networkName` | The delivery and its network. |
+| `kind` | `scan`, `manual`, or `test`. |
+| `status` | `pending`, `retrying`, `delivered`, `failed`, or `replaced`. |
+| `attempts`, `responseCode`, `error` | How often it was tried, the last HTTP status, and why it failed. |
+| `devices`, `bytes`, `gzipped` | How many devices the last body held, its size as sent, and whether it was compressed. |
+| `createdAt`, `nextAttemptAt`, `deliveredAt` | When it was made, is tried next, and was delivered. |
+
+### NetBox
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
+| `GET /api/netbox` | admin | [NetBox outputs](integrations.md#netbox). Each answers with `baseUrl` and `hasToken`, never the token, and its [last sync](#netbox-connection-fields). |
+| `POST /api/netbox` | admin | Create a connection from the [NetBox connection fields](#netbox-connection-fields). |
 | `PUT /api/netbox/:id` | admin | Change a connection, with the same fields. An empty `url` or `token` keeps the stored one. |
 | `DELETE /api/netbox/:id` | admin | Delete a connection. Nothing in NetBox is changed. |
-| `POST /api/netbox/:id/test` | admin | Read NetBox's version and one device with the token; writes nothing. Answers `{ok, version, message, connection}`. |
-| `POST /api/netbox/:id/dry-run` | admin | What a sync would do, without writing: `{dryRun, status, message, version, counts, lines, moreLines, connection}`. `counts` is `{created, changed, unchanged, conflicts, deleted, left, errors}`; `lines` lists up to 500 objects, each `{action, object, name, detail}`, `action` being `create`, `change`, `conflict`, `delete`, `leave`, or `error`. Works on a connection that is turned off. |
+| `POST /api/netbox/:id/test` | admin | Read NetBox's version and one device with the token. Writes nothing. Answers `{ok, version, message, connection}`. |
+| `POST /api/netbox/:id/dry-run` | admin | What a sync would do, without writing. Works on a connection that is turned off. See [NetBox sync report](#netbox-sync-report). |
 | `POST /api/netbox/:id/sync` | admin | Sync now, with the same answer as the dry run. `409` for a connection that is turned off. |
-| `GET /api/settings/oidc` | admin | The [single sign-on](users.md#single-sign-on) settings, `{settings, redirectUri}`: `settings` has `hasClientSecret`, never the secret; `redirectUri` is the address to register at the provider. Not with an API token. |
-| `PUT /api/settings/oidc` | admin | Change them: `enabled`, `name`, `issuer`, `clientId`, `clientSecret` (left out keeps it, `null` removes it), `scopes` (must hold `openid`), `usernameClaim`, `groupsClaim`, `adminGroups` and `viewerGroups` (one group a line), `defaultRole` (`none` or `user`), `localSignIn` (`everyone` or `builtin`), `redirectUri` (empty for NerdPoll's own address), and `allowHttp`. Not with an API token. |
-| `POST /api/settings/oidc/test` | admin | `{issuer, allowHttp}`: reads the provider's discovery document and key set and reports what it found: endpoints, signing algorithms, PKCE, and the number of signing keys. `502` with the reason when it cannot. Not with an API token. |
-| `GET /api/settings` | user | Scan settings. |
-| `PUT /api/settings` | admin | Change scan settings: `allowUserScans`, `scanHistoryPerNetwork` (5–1000), `maxConcurrentScans` (1–8), `endpointsPerDevice` (100–50000), `endpointRetentionDays` (1–365), `changeRetentionDays` (1–3650), `webhookLogDays` (1–365), and the [crypto scan limits](crypto.md#limits-and-settings): `cryptoConnectionsPerSecond` (1–500), `cryptoMaxInFlight` (1–128), `cryptoPerHost` (1–8), `cryptoTimeoutMs` (500–15000), and `cryptoExpiryWarningDays` (1–365), and `configBackupsPerDevice` (1–1000, default 50): the [configuration backups](discovery.md#configuration-backups) each device keeps, and `mcpEnabled` (default `false`): whether the [MCP server](integrations.md#ask-an-assistant-over-mcp) answers; turning it off ends its open sessions. A field left out keeps its value. |
-| `GET /api/dashboard` | user | Counts, recent scans, and each output's last result for the dashboard: `consumers` (NerdGram connections) `feeds` (HTTP feeds: id, name, on or off, and the last delivery's time and status, never the address), and `netbox` (NetBox outputs: id, name, on or off, and the last sync's time and status, never the address or token). |
-| `GET /api/cluster` | user | What this NerdPoll is among [distributed nodes](distributed.md): `{role, cluster, node, listener, ha, master, joining, jobs, nodes, joinTokens, restored, defaults}`. `role` is `standalone`, `master`, `standby` (the HA master), or `slave`. On either master, `listener` is its cluster port (`{address, port, open, error, localOnly}`), and `nodes` lists every node with its `role` (`master` or `slave`), `active` (`true` for the master in charge), `misses` (the masters a slave says it does not reach), its `state` (`online`, `offline`, or `version`), version, address, last contact, `networks` it polls (`{id, name, only}`, `only` when no other node does), and `jobs`, how many reads it has under way (an address of a discovery scan, or a port of a crypto scan); on a slave, `jobs` is its own, and on a slave or the HA master, `master` is `{name, address, reachable, lastContactAt, error, removed}`. `ha` is `null` without an HA master, else `{autoTakeover, standby, copy, behindSeconds, problem, takeover}`: `standby` is its name, `copy` is `in_step`, `copying`, `behind`, or `offline`, and `takeover`, on the HA master while the master is silent, is `{note, inSeconds}`. `joinTokens` (administrators only) lists the ones not used yet, never the token. |
-| `POST /api/cluster/master` | admin | Make this NerdPoll the master of a new cluster, or of the one a restored database holds: `{clusterName, nodeName, address}`. `address` is a name or IP address, with a port if it is not 8791. Opens the cluster port. Answers `201` with the cluster. |
+
+#### NetBox connection fields
+
+| Field | Default | What it sets |
+| --- | --- | --- |
+| `name` | Required | Unique, at most 80 characters. |
+| `url` | Required to create | NetBox's address, with or without `/api`. It must be `https://` unless `allowHttp` is true, and holds no user name or password. |
+| `token` | Required to create | The NetBox API token. |
+| `allowHttp` | `false` | Allow an `http://` address. |
+| `enabled` | `true` | Whether the connection is on. |
+| `syncAfterScans` | `true` | Sync a network after each of its scans. |
+| `allNetworks`, `networkIds` | `true`, `[]` | Sync every network. With `false`, `networkIds` names at least one. |
+| `deleteRemoved` | `false` | Delete a NetBox device NerdPoll created once a network's **Remove after** removed it. |
+
+The last sync is `lastSyncAt`, `lastSyncStatus` (`ok`, `partial`, or `failed`), `lastSyncMessage`, and `lastSyncCounts`. The answer also has `netboxVersion`.
+
+#### NetBox sync report
+
+The answer is `{dryRun, status, message, version, counts, lines, moreLines, connection}`:
+
+- `counts` is `{created, changed, unchanged, conflicts, deleted, left, errors}`.
+- `lines` lists up to 500 objects, each `{action, object, name, detail}`. `moreLines` counts the rest.
+- `action` is `create`, `change`, `conflict`, `delete`, `leave`, or `error`.
+
+### Settings
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
+| `GET /api/settings` | user | The [scan settings](#scan-settings). |
+| `PUT /api/settings` | admin | Change scan settings. A field left out keeps its value. |
+| `GET /api/settings/oidc` | admin | The [single sign-on](users.md#single-sign-on) settings, `{settings, redirectUri}`. Not with an API token. |
+| `PUT /api/settings/oidc` | admin | Change the [single sign-on fields](#single-sign-on-fields). Not with an API token. |
+| `POST /api/settings/oidc/test` | admin | `{issuer, allowHttp}`: reads the provider's discovery document and key set and reports what it found. `502` with the reason when it cannot. Not with an API token. |
+
+#### Scan settings
+
+| Field | Default | Range | What it sets |
+| --- | --- | --- | --- |
+| `allowUserScans` | `false` | | Whether viewers may start and cancel scans. |
+| `scanHistoryPerNetwork` | 50 | 5–1000 | Scan runs kept for each network. |
+| `maxConcurrentScans` | 2 | 1–8 | Scans at once. |
+| `endpointsPerDevice` | 2000 | 100–50000 | Endpoints kept for each device. |
+| `endpointRetentionDays` | 30 | 1–365 | Days an endpoint stays after it was last seen. |
+| `changeRetentionDays` | 90 | 1–3650 | Days change history is kept. |
+| `webhookLogDays` | 30 | 1–365 | Days the webhook delivery log is kept. |
+| `configBackupsPerDevice` | 50 | 1–1000 | The [configuration backups](discovery.md#configuration-backups) each device keeps. |
+| `mcpEnabled` | `false` | | Whether the [MCP server](integrations.md#ask-an-assistant-over-mcp) answers. Turning it off ends its open sessions. |
+
+The [crypto scan limits](crypto.md#limits-and-settings):
+
+| Field | Default | Range | What it sets |
+| --- | --- | --- | --- |
+| `cryptoConnectionsPerSecond` | 20 | 1–500 | New connections a second, for the whole scan. |
+| `cryptoMaxInFlight` | 16 | 1–128 | Connections open at once, for the whole scan. |
+| `cryptoPerHost` | 2 | 1–8 | Connections open at once to one address. |
+| `cryptoTimeoutMs` | 3000 | 500–15000 | How long to wait for a connection or a handshake. |
+| `cryptoExpiryWarningDays` | 30 | 1–365 | How soon a certificate's expiry is a finding. |
+
+#### Single sign-on fields
+
+| Field | Default | What it sets |
+| --- | --- | --- |
+| `enabled` | Required | Whether single sign-on is on. |
+| `name` | Empty | The provider's name on the sign-in button. |
+| `issuer`, `clientId` | Empty | The provider's issuer address, and NerdPoll's client ID there. |
+| `clientSecret` | | Left out keeps it, `null` removes it. |
+| `scopes` | `openid profile email` | Must hold `openid`. |
+| `usernameClaim`, `groupsClaim` | `preferred_username`, `groups` | The claims with the user name and the groups. |
+| `adminGroups`, `viewerGroups` | Empty | One group a line. |
+| `defaultRole` | `none` | What a user in no listed group gets: `none` (no access) or `user` (viewer). |
+| `localSignIn` | `everyone` | `everyone`, or `builtin`: only the built-in admin signs in with a password. |
+| `redirectUri` | Empty | The address the provider sends the browser back to. Empty for NerdPoll's own address. |
+| `allowHttp` | `false` | Allow `http://` addresses. |
+
+In the answer, `settings` has `hasClientSecret`, never the secret. `redirectUri` is the address to register at the provider.
+
+The test reports the endpoints, signing algorithms, PKCE, and the number of signing keys.
+
+### Cluster
+
+An API token reaches only `GET /api/cluster` here. Except for a new join token, each change answers with the cluster as it is afterwards.
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
+| `GET /api/cluster` | user | What this NerdPoll is among [distributed nodes](distributed.md). See [Cluster fields](#cluster-fields). |
+| `POST /api/cluster/master` | admin | Make this NerdPoll the master of a new cluster, or of the one a restored database holds. Answers `201`. See [Make or join a cluster](#make-or-join-a-cluster). |
 | `PUT /api/cluster` | admin | Change the master's cluster name and address: `{clusterName, address}`. |
-| `POST /api/cluster/join` | admin | Join a cluster: `{token, nodeName, address?}`. The token says whether as a slave or as the HA master, which must give the `address` the other nodes reach it by, and whose own data is then replaced. |
+| `POST /api/cluster/join` | admin | Join a cluster: `{token, nodeName, address?}`. See [Make or join a cluster](#make-or-join-a-cluster). |
 | `POST /api/cluster/leave` | admin | Leave the cluster. The master must be its last node. `note` says what is left to do, such as removing this node on a master that did not answer. |
 | `PUT /api/cluster/ha` | admin | On the master: `{autoTakeover}`, whether the HA master takes over by itself. |
 | `POST /api/cluster/switchover` | admin | On the master: hand the master role to the HA master, with every change. `409` when its copy is not in step. |
 | `POST /api/cluster/takeover` | admin | On the HA master: take the master's place. `409` while the master answers, and while there is no copy yet. |
-| `POST /api/cluster/tokens` | admin | Make a join token: `{code, role?, replaces?}`, a current six-digit code from your authenticator app, and what the node becomes: `slave` (the default) or `master`, the HA master. `409` when there is one. `replaces` is the id of a slave whose place the machine takes, with its name and networks: see [Replace a slave](distributed.md#replace-a-slave). Answers `201` with `{token, expiresAt}`; the token is in this answer only, works once, and expires after an hour. 5 code attempts a minute. |
+| `POST /api/cluster/tokens` | admin | Make a [join token](#join-tokens): `{code, role?, replaces?}`. Answers `201` with `{token, expiresAt}`. |
 | `DELETE /api/cluster/tokens/:id` | admin | Withdraw a join token that was not used. |
 | `PATCH /api/cluster/nodes/:id` | admin | Rename a node: `{name, address?}`. `address` is for the HA master only: where the other nodes reach it. |
 | `DELETE /api/cluster/nodes/:id` | admin | Remove a node. It is shut out at once. |
+
+#### Cluster fields
+
+| Field | What it holds |
+| --- | --- |
+| `role` | `standalone`, `master`, `standby` (the HA master), or `slave`. |
+| `cluster`, `node` | The cluster's name, and this node's id and name. |
+| `listener` | On either master, its cluster port: `{address, port, open, error, localOnly}`. |
+| `ha` | `null` without an HA master, else `{autoTakeover, standby, copy, behindSeconds, problem, takeover}`. |
+| `master` | On a slave or the HA master: `{name, address, reachable, lastContactAt, error, removed}`. |
+| `joining` | A join with `NERDPOLL_JOIN` that has not worked yet. |
+| `jobs` | On a slave, how many reads it has under way. |
+| `nodes` | On either master, every node, with the [node fields](#node-fields). |
+| `joinTokens` | Administrators only: the ones not used yet, never the token. |
+| `restored` | The cluster a restored backup holds, which this NerdPoll can take up again. |
+| `defaults` | The name, port, and address the forms start with. |
+
+In `ha`:
+
+- `standby` is the HA master's name.
+- `copy` is `in_step`, `copying`, `behind`, or `offline`.
+- `takeover`, on the HA master while the master is silent, is `{note, inSeconds}`.
+
+#### Node fields
+
+| Field | What it holds |
+| --- | --- |
+| `role`, `active` | `master` or `slave`. `active` is `true` for the master in charge. |
+| `state` | `online`, `offline`, `version`, or `away`. |
+| `misses` | The masters a slave says it does not reach. |
+| `version`, `address`, `lastSeenAt` | Its version, its address, and its last contact. |
+| `networks` | The networks it polls: `{id, name, only}`, `only` when no other node does. |
+| `jobs` | How many reads it has under way: an address of a discovery scan, or a port of a crypto scan. |
+
+- **`version`:** the node answers but runs another version, so it gets no work.
+- **`away`:** the node answers but works for another master, which took over while this one was cut off from it.
+
+#### Make or join a cluster
+
+- **Master:** send `{clusterName, nodeName, address}`. `address` is a name or IP address, with a port if it is not 8791. It opens the cluster port.
+- **Join:** the token says whether this NerdPoll joins as a slave or as the HA master. An HA master must give the `address` the other nodes reach it by. Its own data is then replaced.
+
+#### Join tokens
+
+| Field | Default | What it is |
+| --- | --- | --- |
+| `code` | Required | A current six-digit code from your authenticator app. |
+| `role` | `slave` | What the node becomes: `slave`, or `master`, the HA master. `409` when there is one. |
+| `replaces` | | The id of a slave whose place the machine takes, with its name and networks. See [Replace a slave](distributed.md#replace-a-slave). |
+
+The token is in this answer only. It works once and expires after an hour. It needs two-factor sign-in turned on, and answers `403` without it. There are 5 code attempts a minute.
+
+### Audit log
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
 | `GET /api/audit` | admin | The audit log, newest first. `?search=` filters. |
 | `GET /api/audit/export.csv` | admin | The audit log as a [CSV file](features.md#exports), newest first, at most 100,000 entries. `?search=` filters. |
-
-The bodies of the create and change routes are the same as the forms in the web app send. The schemas are in `server/src/routes.ts`, `server/src/credentials/routes.ts`, `server/src/users/routes.ts`, `server/src/webhooks/routes.ts`, `server/src/consumers/feedRoutes.ts`, `server/src/consumers/integrationRoutes.ts`, `server/src/consumers/netboxRoutes.ts`, and `server/src/tokens/routes.ts`.
 
 ## See also
 
 - [Using NerdPoll with other tools](integrations.md)
-
 - [Users, roles, and sign-in](users.md)
 - [Security](security.md)
 - [Configuration](configuration.md)

@@ -23,120 +23,370 @@ NerdPoll holds the keys to your network: SNMP communities, SNMPv3 passphrases, S
 
 ## Stored credentials
 
-- Every secret (community strings, SNMPv3 authentication and privacy passphrases, SSH passwords, private keys and their passphrases, AWS secret access keys and external IDs, Azure client secrets, GCP service account private keys, NerdGram tokens, NetBox API tokens, the single sign-on client secret, webhook and HTTP feed addresses and signing secrets, authenticator secrets) and every [configuration backup](#configuration-backups) is encrypted with AES-256-GCM before it reaches the database. Each value has its own random nonce and is bound to its row and column, so a value copied to another row or field does not decrypt.
-- The key is `NERDPOLL_SECRET_KEY` if set, otherwise `secret.key` in the data folder, created with mode 0600 on first start. It is never logged and never sent anywhere.
-- The database holds a check value encrypted under the key, so NerdPoll can tell at start whether it has the key the database was saved with, and warns in its log if not.
-- [`rotate-key`](data-and-backups.md#rotate-the-key) re-encrypts every secret under a new key in one transaction, while NerdPoll is stopped, and checks that each decrypts before the new key replaces the old one. The key that recovery codes are checked against is kept, encrypted under the new key, so recovery codes keep working; nothing else is derived from the key. Someone who has the old key can still compute that one, which would let them test guesses against recovery codes in a newer copy of the database; at 80 random bits a code, that is not a practical attack. The old key then opens only backups made before the rotation.
-- The API never returns a secret. Forms show only whether one is set. To change a secret, enter a new one. Where a secret is optional (an SSH password, private key, or key passphrase, an AWS external ID, a webhook's or feed's signing secret), **Remove the stored value** takes it out; a required one, such as a community, an SNMPv3 passphrase, or a NerdGram or NetBox token, can only be replaced.
+### What is encrypted
+
+Every secret below, and every [configuration backup](#configuration-backups), is encrypted with AES-256-GCM before it reaches the database:
+
+- **SNMP:** community strings, and SNMPv3 authentication and privacy passphrases.
+- **SSH and gNMI:** passwords, private keys, and their passphrases.
+- **Cloud:** AWS secret access keys and external IDs, Azure client secrets, and GCP service account private keys.
+- **Outputs:** NerdGram tokens, NetBox API tokens, and the addresses and signing secrets of webhooks and HTTP feeds.
+- **Sign-in:** authenticator secrets, and the single sign-on client secret.
+- **Cluster:** the private key of the cluster's certificate authority.
+
+Each value has its own random nonce and is bound to its row and column. A value copied to another row or field does not decrypt.
+
+### The key
+
+- The key is `NERDPOLL_SECRET_KEY` if set, otherwise `secret.key` in the data folder, created with mode 0600 on first start.
+- It is never logged. It is never sent anywhere, except to the [HA master](#distributed-nodes) of a cluster, if you add one.
+- The database holds a check value encrypted under the key. At start, NerdPoll uses it to tell whether it has the key the database was saved with, and warns in its log if not.
+
+### Key rotation
+
+[`rotate-key`](data-and-backups.md#rotate-the-key) re-encrypts every secret under a new key in one transaction, while NerdPoll is stopped. It checks that each secret decrypts before the new key replaces the old one. The old key then opens only backups made before the rotation.
+
+Recovery codes keep working, because the key they are checked against is kept, encrypted under the new key. Nothing else is derived from the encryption key.
+
+Someone who has the old key can still compute that recovery code key. They could then test guesses against recovery codes in a newer copy of the database. At 80 random bits a code, that is not a practical attack.
+
+### How secrets are used and shown
+
+- The API never returns a secret. Forms show only whether one is set. To change a secret, enter a new one.
+- **Remove the stored value** takes out an optional credential secret: an SSH or gNMI password, private key, or key passphrase, or an AWS external ID.
+- **Remove the stored secret** does the same for a webhook's or feed's signing secret, and for the single sign-on client secret of a public client.
+- A required secret can only be replaced. Examples are a community, an SNMPv3 passphrase, and a NerdGram or NetBox token.
 - Secrets are decrypted only in memory, at the moment a scan, a credential test, or a sync needs them.
 - The database runs with `secure_delete`, so deleted rows are overwritten. The data folder is mode 0700 and its files 0600.
-- [`/api/metrics`](monitoring.md) needs a sign-in or an API token; give Prometheus a viewer token. It holds network, NerdGram connection, and HTTP feed names and counts, and the addresses and names of the certificates crypto scans found, what any viewer sees on Crypto inventory; never a credential, private key, or token.
-- The [Prometheus target list](integrations.md#prometheus) needs a sign-in or an API token; give Prometheus a viewer token. It holds what any viewer sees on **Devices**: names, addresses, networks, sites, roles, vendors, and status. It never holds a credential or its name: snmp_exporter keeps its own SNMP settings.
-- The [Ansible inventory](integrations.md#ansible) needs a sign-in or an API token; give Ansible a viewer token, kept in an environment variable rather than in the inventory script. It holds what any viewer sees on **Devices**, never a credential or its name: Ansible keeps its own.
-- [`backup`](data-and-backups.md#online-backup) writes mode 0600 files to a 0700 folder and never puts the key in them; each backup is in the audit log as `backup.create`. [`verify-backup`](data-and-backups.md#verify-a-backup) decrypts a backup's secrets only in memory, from a private temporary copy it removes, to show that the key opens them, and prints none of them.
 
-Someone who copies the database without the key gets nothing usable. Someone who copies both gets everything, so treat a backup of the data folder like a password vault. For a stronger split, set `NERDPOLL_SECRET_KEY` from a secret store and keep it out of the data folder and its backups.
+### Metrics, target lists, and inventories
 
-If the key is lost or replaced without `rotate-key`, NerdPoll still starts and everything that is not a secret still works. A scan, credential test, or sync that needs an unreadable secret stops with a message that says so. Enter each credential's secrets and the NerdGram token again. Users with two-factor sign-in cannot finish signing in until an administrator chooses **Reset 2FA** for them; for the built-in admin, use [NERDPOLL_RESET_ADMIN](install.md#locked-out-of-the-admin-account).
+Three outputs are read by other tools. Each needs a sign-in or an API token, so give each tool a viewer token.
+
+| Output | What it holds | What it never holds |
+| --- | --- | --- |
+| [`/api/metrics`](monitoring.md) | Counts, and the names of networks, NerdGram and NetBox connections, HTTP feeds, and cluster nodes. Also the addresses and names of certificates crypto scans found, which any viewer sees on Crypto inventory. | A credential, private key, or token |
+| [Prometheus target list](integrations.md#prometheus) | What any viewer sees on **Devices**: names, addresses, networks, sites, roles, vendors, and status | A credential or its name. snmp_exporter keeps its own SNMP settings. |
+| [Ansible inventory](integrations.md#ansible) | What any viewer sees on **Devices** | A credential or its name. Ansible keeps its own. |
+
+Keep Ansible's token in an environment variable, not in the inventory script.
+
+### Backup commands
+
+- [`backup`](data-and-backups.md#online-backup) writes mode 0600 files to a 0700 folder and never puts the key in them. Each backup is in the audit log as `backup.create`.
+- [`verify-backup`](data-and-backups.md#verify-a-backup) shows that the key opens a backup's secrets. It decrypts them only in memory, from a private temporary copy it removes, and prints none of them.
+
+### If the database or the key is lost
+
+Someone who copies the database without the key cannot use its secrets. They can read the rest, such as the inventory, networks, and user names, which is not encrypted. Someone who copies both gets everything, so treat a backup of the data folder like a password vault.
+
+For a stronger split, set `NERDPOLL_SECRET_KEY` from a secret store and keep it out of the data folder and its backups.
+
+If the key is lost or replaced without `rotate-key`, NerdPoll still starts and everything that is not a secret still works. A scan, credential test, or sync that needs an unreadable secret stops with a message that says so.
+
+To recover, [enter each secret again](data-and-backups.md#if-the-key-is-lost-or-changed). Users with two-factor sign-in cannot finish signing in until an administrator chooses **Reset 2FA** for them. For the built-in admin, use [NERDPOLL_RESET_ADMIN](install.md#locked-out-of-the-admin-account).
 
 ## Accounts
 
-- Passwords are hashed with scrypt (N = 2^15, r = 8, p = 3, one of OWASP's recommended settings) and a random 128-bit salt. The parameters are stored with each hash, so a hash made with older, weaker parameters still works and is replaced with a current one at the user's next sign-in. The policy is in [Users](users.md#passwords).
-- TOTP two-factor sign-in, with replay protection: required for the built-in admin, optional for other accounts. The authenticator secret is encrypted like any other secret.
-- 10 single-use recovery codes per account, each 80 random bits. They are stored only as HMAC-SHA-256 values under a key derived from the secret key (HKDF-SHA-256, separate from the encryption key, and kept across key rotations), so a copy of the database without the key gives no way to test guesses offline.
-- Lockout after 5 failed passwords for 15 minutes, and rate limits per address and per user name. Sign-in errors do not reveal whether a user name exists.
-- Sessions are random 256-bit tokens. The database keeps only their SHA-256 hash. They expire when idle and after a maximum age, and are revoked on sign-out, password change, password reset, and disable.
-- [API tokens](api.md#api-tokens) are random 256-bit values that start with `np_`, shown once. The database keeps only their SHA-256 hash and their first 11 characters. Making one takes an administrator with two-factor sign-in and a current authenticator code (not a recovery code). Each has a role (viewer, scan, or administrator) and expires after at most 365 days. A token works only while the administrator who made it is enabled and still an administrator, and it can never reach sign-in, profiles, users, or other tokens, so a leaked token cannot make accounts, change passwords, or make more tokens. Every request a token makes that changes something is in the audit log as `token.use`; its reads update its last use, address, and count.
-- The first-start admin password is random unless you set one, and must be changed at first sign-in. NerdPoll then deletes `initial-admin-password.txt`. Two-factor setup comes next; until both are done, the server refuses every other request from the built-in admin.
+### Passwords and two-factor sign-in
+
+- **Passwords** are hashed with scrypt (N = 2^15, r = 8, p = 3, one of OWASP's recommended settings) and a random 128-bit salt. The policy is in [Users](users.md#passwords).
+- **Older hashes** still work, because each hash is stored with its parameters. A weaker one is replaced with a current one at the user's next sign-in.
+- **Two-factor sign-in** is TOTP with replay protection. It is required for the built-in admin and optional for other accounts. The authenticator secret is encrypted like any other secret.
+- **Recovery codes:** 10 single-use codes per account, each 80 random bits, stored only as HMAC-SHA-256 values.
+- **The recovery code key** is derived from the secret key with HKDF-SHA-256. It is separate from the encryption key and kept across key rotations. A copy of the database without the key gives no way to test guesses offline.
+- **Lockout:** an account locks for 15 minutes after 5 failed passwords. Rate limits also apply per address and per user name.
+- **Sign-in errors** do not reveal whether a user name exists.
+- **The first-start admin password** is random unless you set one, and must be changed at first sign-in. NerdPoll then deletes `initial-admin-password.txt`. Two-factor setup comes next. Until both are done, the server refuses every other request from the built-in admin.
+
+### Sessions
+
+Sessions are random 256-bit tokens, and the database keeps only their SHA-256 hash. They expire when idle and after a maximum age. Sign-out, a password change, a password reset, and disabling the account revoke them.
+
+### API tokens
+
+[API tokens](api.md#api-tokens) are random 256-bit values that start with `np_`, shown once.
+
+- **Stored:** only the token's SHA-256 hash and its first 11 characters.
+- **Making one** takes an administrator with two-factor sign-in and a current authenticator code, not a recovery code.
+- **Limits:** each has a role (viewer, scan, or administrator) and expires after at most 365 days. It works only while the administrator who made it is enabled and still an administrator.
+- **Out of reach:** a token can never reach sign-in, profiles, users, or other tokens. A leaked token cannot make accounts, change passwords, or make more tokens.
+- **Recorded:** every request a token makes that changes something is in the audit log as `token.use`. Its reads update its last use, address, and count.
 
 ## Single sign-on
 
 [Single sign-on](users.md#single-sign-on) is OpenID Connect's authorization code flow, written on Node's own `fetch` and `crypto`, with no other package.
 
-- **PKCE (S256), state, and nonce** for each sign-in, kept in memory for 10 minutes and used once. A cookie (`HttpOnly`, `SameSite=Lax` so it comes back from the provider, and only on `/api/auth/oidc`) binds the sign-in to the browser that started it; the server keeps only its hash.
-- **The ID token is checked** against the provider's published keys with RS256, PS256, ES256, or EdDSA. NerdPoll refuses `none` and shared-secret (HS) algorithms, a key of the wrong type, and a token with another issuer, audience, or nonce, one that has expired (60 seconds of clock skew allowed), and one issued in the future. The key set is fetched again for a key ID it does not know, at most once a minute.
-- **The provider must be who it says.** Its discovery document must name the issuer you entered, and every endpoint must be `https://` unless plain HTTP is allowed for single sign-on. NerdPoll follows no redirect, waits 10 seconds at most, and reads at most 1 MB from the provider.
-- **Linked by subject.** A user is the provider's issuer and subject, never a name or email, so an account at the provider with the same email as a NerdPoll user cannot take it over. A first sign-in under a name a local user has is refused.
-- **The client secret** is encrypted like every stored secret, sent only to the provider's token endpoint, and never returned by the API.
-- **What the audit log keeps** of a refused sign-in is the reason, such as `The ID token's signature does not match the provider's keys.`: never the code, a token, or the secret.
+### Each sign-in
+
+- **PKCE (S256), state, and nonce** are made for each sign-in, kept in memory for 10 minutes, and used once.
+- **A cookie** binds the sign-in to the browser that started it. The server keeps only its hash. The cookie is `HttpOnly`, applies only on `/api/auth/oidc`, and is `SameSite=Lax` so it comes back from the provider.
 - **The session** is NerdPoll's own, as for a password sign-in: `SameSite=Strict`, idle and maximum ages, revoked by **Disabled**.
+- **What the audit log keeps** of a refused sign-in is the reason. It never keeps the code, a token, or the secret. A reason reads like `The ID token's signature does not match the provider's keys.`
+
+### The ID token
+
+**The ID token is checked** against the provider's published keys with RS256, PS256, ES256, or EdDSA. NerdPoll refuses:
+
+- `none` and shared-secret (HS) algorithms;
+- a key of the wrong type;
+- a token with another issuer, audience, or nonce;
+- a token that has expired (60 seconds of clock skew allowed), or one issued in the future.
+
+NerdPoll fetches the key set again for a key ID it does not know, at most once a minute.
+
+### The provider
+
+- **The provider must be who it says.** Its discovery document must name the issuer you entered. Every endpoint must be `https://` unless plain HTTP is allowed for single sign-on.
+- **Limits:** NerdPoll follows no redirect, waits 10 seconds at most, and reads at most 1 MB from the provider.
+- **Linked by subject.** A user is the provider's issuer and subject, never a name or email. An account at the provider with the same email as a NerdPoll user cannot take it over. A first sign-in under a name a local user has is refused.
+- **The client secret** is encrypted like every stored secret, sent only to the provider's token endpoint, and never returned by the API.
 
 ## The web app
 
-- Every change request must be JSON and must come from the same origin (`Origin` and `Sec-Fetch-Site` checks), so other sites cannot act with your session. The session cookie is `HttpOnly` and `SameSite=Strict`, and `Secure` over HTTPS.
-- A strict Content Security Policy allows only NerdPoll's own scripts, styles, fonts, and images. No inline scripts, no third-party content, no framing.
-- Over HTTPS (directly, or through a proxy trusted with `NERDPOLL_TRUST_PROXY`), `Strict-Transport-Security: max-age=31536000`, so the browser keeps using HTTPS.
-- Other headers: `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy: same-origin`, and a `Permissions-Policy` that turns off camera, microphone, location, and payment.
-- API responses are `Cache-Control: no-store`.
-- Every request body is validated against a strict schema, and unknown fields are refused. Query parameters are validated too.
-- Errors shown to users or written to the log never include a secret, a stack trace, or a file path.
-- Every configuration change requires the administrator role on the server, not just in the UI.
-- The [MCP server](integrations.md#ask-an-assistant-over-mcp) is off until an administrator turns it on. It answers only at `/api/mcp`, behind the same sign-in, role check, and cross-site check as the rest of the API, so a web page cannot reach it through your browser. Every tool reads, never a secret or a stored configuration's text, and none starts a scan or reaches a device. A session is bound to the token or sign-in that opened it, ends after 30 minutes idle, and is recorded in the audit log. What an assistant reads goes to the assistant's model provider: give it a viewer token, and turn the server off if that is not allowed where you work.
-- A script that sends an API token in an `Authorization` header is not exposed to cross-site requests: a browser never adds that header by itself. NerdPoll reads only `Bearer np_…` as a token and ignores any other `Authorization` header, so a reverse proxy's own sign-in does not get in the way.
+### Requests
+
+- **Cross-site requests:** every change request must be JSON and must come from the same origin (`Origin` and `Sec-Fetch-Site` checks). Other sites cannot act with your session.
+- **The session cookie** is `HttpOnly` and `SameSite=Strict`, and `Secure` over HTTPS.
+- **Roles:** every configuration change requires the administrator role on the server, not just in the UI.
+- **Validation:** every request body is validated against a strict schema, and unknown fields are refused. Query parameters are validated too.
+- **Errors** shown to users or written to the log never include a secret, a stack trace, or a file path.
+- **API tokens:** a script that sends one in an `Authorization` header is not exposed to cross-site requests, because a browser never adds that header by itself.
+- **Other `Authorization` headers:** NerdPoll reads only `Bearer np_…` as a token and ignores the rest. A reverse proxy's own sign-in does not get in the way.
+
+### Response headers
+
+| Header | Value and effect |
+| --- | --- |
+| Content Security Policy | Only NerdPoll's own scripts, styles, fonts, and images. No inline scripts, no third-party content, no framing. |
+| `Strict-Transport-Security: max-age=31536000` | The browser keeps using HTTPS. Sent over HTTPS, directly or through a proxy trusted with `NERDPOLL_TRUST_PROXY`. |
+| `X-Content-Type-Options: nosniff` | The browser does not guess content types. |
+| `Referrer-Policy: no-referrer` | Links tell other sites nothing about the page. |
+| `X-Frame-Options: DENY` | No page can be framed. |
+| `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy: same-origin` | Keeps NerdPoll's pages and files apart from other origins. |
+| `Permissions-Policy` | Turns off camera, microphone, location, and payment. |
+| `Cache-Control: no-store` | On every API response. |
+
+### MCP server
+
+The [MCP server](integrations.md#ask-an-assistant-over-mcp) is off until an administrator turns it on.
+
+- **Access:** it answers only at `/api/mcp`, behind the same sign-in, role check, and cross-site check as the rest of the API. A web page cannot reach it through your browser.
+- **Read-only:** every tool reads, but never a secret or a stored configuration's text. None starts a scan or reaches a device.
+- **Sessions:** a session is bound to the token or sign-in that opened it, ends after 30 minutes idle, and is recorded in the audit log.
+- **Where the data goes:** what an assistant reads goes to the assistant's model provider. Give it a viewer token, and turn the server off if that is not allowed where you work.
 
 ## Discovery
 
-- NerdPoll only reads. SNMP is GET and walk; it never sets a value. Over SSH it runs only read-only `show`, `display`, and `get` commands, and RouterOS `print` commands, chosen for the device's platform. A test checks every command NerdPoll can send against that rule. See [Command sets](discovery.md#command-sets).
-- **SSH discovery** (off by default) sends the network's SSH credentials to every target address that answers on port 22 but not SNMP. Something listening on port 22 that is not your device would receive the user name and, for a password credential, the password. Turn it on only for targets you trust, prefer SSH keys (a key is never sent; only a signature is), and give the account read-only rights. A host's key is pinned on the first sign-in like any other SSH connection.
-- The [TCP probe](discovery.md#reachability) opens a connection to ports 22, 443, and 830 of each scanned address that answers neither SNMP nor SSH, and closes it as soon as it opens. It sends no data and no credential. An intrusion detection system may report it as a port scan from the NerdPoll machine: tell your security team, or allow the NerdPoll address, before the first scan of a large range.
-- A [crypto scan](crypto.md) (off for every network until an administrator allows it, confirming they are authorized to) opens plain TCP connections to 61 ports of each address of that network (more if an administrator chooses the extended list, their own ports, or all ports; the form shows the count and the time first) and sends TLS handshakes (on mail, file, chat, directory, and database ports after asking for STARTTLS, with no login, sender, or query), and on SSH servers reads the algorithms and host keys as `SSH-2.0-NerdPoll_crypto`, ending each connection before login, at a fixed rate an administrator sets. Only if the network also asks for UDP (off by default), it sends the first message of IKE (IKE_SA_INIT and IKEv1 Main Mode, with the Vendor ID `NerdPoll_crypto`) to UDP 500 and 4500 and DTLS ClientHellos to 4433, 3391, and 5684, and stops at the first answer: never IKE_AUTH, so no IKE SA or tunnel is made, though VPN gateways log each as a failed negotiation. It sends no request after a handshake, no client certificate, and no credential: it never tries an SSH login, and it hides nothing: intrusion detection will see a TLS scan from the NerdPoll machine, which is what it is. Tell your security team first and have them allowlist the NerdPoll address rather than turn detection off; [For your security team](crypto.md#for-your-security-team) is written for them. It stores certificates, which are public, and never a private key. Each authorization, revocation, start (a scheduled one marked `scheduled`), and cancel is in the audit log. Crypto scans on a schedule are off until an administrator turns them on, need the same authorization, and stop when it is revoked.
+### What NerdPoll sends to devices
+
+NerdPoll only reads.
+
+- **SNMP** is GET and walk; it never sets a value.
+- **SSH** runs only read-only `show`, `display`, and `get` commands, and RouterOS `print` commands, chosen for the device's platform. A RouterOS [configuration backup](#configuration-backups) uses `/export terse`. A test checks every command NerdPoll can send against that rule. See [Command sets](discovery.md#command-sets).
+- **gNMI** uses only the `Capabilities` and `Get` calls. See [gNMI](#gnmi).
+- **Scan logs** name the credential that was tried, never its secret.
+
+### SNMP
+
+In the SNMPv3 credential form, MD5, SHA-1, and DES are labelled legacy. NerdPoll supports them for older devices, but prefer SHA256 or stronger and AES.
+
+### SSH
+
+- **Host keys** are pinned on first use. A changed key stops SSH to that device until an administrator chooses **Forget host key**.
+- **Modern algorithms come first:** curve25519 key exchange, Ed25519 and ECDSA host keys, AES-GCM, AES-CTR, and ChaCha20-Poly1305 ciphers, and SHA-2 MACs.
+- **Accepted when a device offers nothing newer:** `ssh-rsa` host keys and HMAC-SHA1, because many network devices offer only those.
+- **Never used:** CBC ciphers, 3DES, or SHA-1 key exchange.
+
+**SSH discovery** (off by default) sends the network's SSH credentials to every target address that answers on port 22 but not SNMP. Something listening on port 22 that is not your device would receive the user name and, for a password credential, the password.
+
+- Turn it on only for targets you trust.
+- Prefer SSH keys. A key is never sent; only a signature is.
+- Give the account read-only rights.
+
+A host's key is pinned on the first sign-in like any other SSH connection.
+
+### TCP probe
+
+The [TCP probe](discovery.md#reachability) opens a connection to ports 22, 443, and 830 of each scanned address that answers neither SNMP nor SSH. It closes the connection as soon as it opens, and sends no data and no credential.
+
+An intrusion detection system may report it as a port scan from the NerdPoll machine. Tell your security team, or allow the NerdPoll address, before the first scan of a large range.
+
+### gNMI
+
+[gNMI](discovery.md#1-add-credentials) only reads. NerdPoll's gRPC client is built from a service definition that holds only the gNMI `Capabilities` and `Get` calls. It has no way to send a `Set` or open a `Subscribe`.
+
+- **Certificates:** a TLS connection always checks the device's certificate; nothing turns that check off. It is checked against the credential's CA or the system's trusted roots, for the device's address or the credential's TLS name.
+- **Credentials:** the user name and password go as gRPC metadata inside the TLS connection. A client key for mutual TLS is encrypted at rest like any other secret, and is only reported as set.
+- **Plain text:** gNMI uses TLS unless a credential asks for plain text. Such a credential sends the password unencrypted, and the form says so. Use it only on a lab or an isolated management network.
+- **Which devices:** a network dials gNMI only when its **Use gNMI** is on, and only its targets, with the credentials it lists. Like SSH discovery, that sends each credential to every target that answers the gNMI port, so keep the account read-only.
+
+### Neighbor crawling and DNS
+
+- Crawling stays inside the crawl scope (private ranges, IPv4 and IPv6, by default) and never enters an exclusion. That includes OSPF and BGP neighbors, and addresses found by ARP or DNS.
 - Address recovery looks up neighbors' names in DNS with the NerdPoll machine's resolver. The query reveals the name to that resolver, and nothing else.
-- SSH host keys are pinned on first use. A changed key stops SSH to that device until an administrator chooses **Forget host key**.
-- SSH offers modern algorithms first (curve25519 key exchange, Ed25519 and ECDSA host keys, AES-GCM, AES-CTR, and ChaCha20-Poly1305 ciphers, SHA-2 MACs). It still accepts `ssh-rsa` host keys and HMAC-SHA1 when a device offers nothing newer, because many network devices offer only those. It never uses CBC ciphers, 3DES, or SHA-1 key exchange.
-- In the SNMPv3 credential form, MD5, SHA-1, and DES are labelled legacy. NerdPoll supports them for older devices, but prefer SHA256 or stronger and AES.
-- Neighbor crawling, including OSPF and BGP neighbors and addresses found by ARP or DNS, stays inside the crawl scope (private ranges, IPv4 and IPv6, by default) and never enters an exclusion.
-- Scan logs name the credential that was tried, never its secret.
-- [gNMI](discovery.md#1-add-credentials) only reads: NerdPoll's gRPC client is built from a service definition that holds only the gNMI `Capabilities` and `Get` calls, so it has no way to send a `Set` or open a `Subscribe`. It uses TLS unless a credential asks for plain text, and always checks the device's certificate, against the credential's CA or the system's trusted roots, for the device's address or the credential's TLS name; nothing turns that check off. The user name and password go as gRPC metadata inside the TLS connection; a client key for mutual TLS is encrypted at rest like any other secret, and is only reported as set. A plain-text credential sends the password unencrypted, and the form says so: use it only on a lab or an isolated management network. A network dials gNMI only when its **Use gNMI** is on, and only its targets, with the credentials it lists; like SSH discovery, that sends each credential to every target that answers the gNMI port, so keep the account read-only.
-- [Endpoint collection](discovery.md#endpoints) (off by default, per network) stores the MAC and IP addresses of the hosts on your switches' access ports: people's computers and phones. That can be personal data. Turn it on only where you have a reason to, keep **Endpoint retention** short, and remember that a backup of the data folder holds them too. Turning it off on a network deletes that network's endpoints. Any signed-in user can see them, like the rest of the inventory. Over SNMPv2c, NerdPoll sends `<community>@<vlan>` to a Cisco switch for each access VLAN, so the community goes out once per VLAN, in the clear as all SNMPv2c is; SNMPv3 uses the context `vlan-<vlan>` with the same protection as any other request.
-- [Configuration backups](discovery.md#configuration-backups) (off by default, per network) sign in over SSH like SSH neighbor collection and run one read-only command per platform (`show running-config` and the like); a test checks each against the read-only rule. See [Configuration backups](#configuration-backups).
-- [Change history](discovery.md#change-history) records names, interfaces, addresses, versions, serial numbers, links, and routing peers, as the inventory shows them. It never holds a credential, an SNMP community, or an SSH host key. Any signed-in user can read it, like the inventory, and the audit log records each CSV export.
-- Discovered data goes only to the NerdGram connections, [HTTP feeds](integrations.md#push-the-topology-after-each-scan), [NetBox connections](integrations.md#netbox), and [webhook endpoints](webhooks.md) an administrator configured. NerdPoll sends no telemetry.
-- An HTTP feed receives a whole network: every device's name, management address, serial number, and interfaces, with their addresses. Point a feed only at an app you would let read the inventory, over `https://`, with a signing secret the app checks. It never receives a credential, a community, a token, or a host key. Only administrators can add, change, test, send, or delete a feed, and each change is in the audit log with the address's origin only.
-- A NetBox connection writes device names, serial numbers, models, interfaces, addresses, VLANs, and cables into NetBox, never a credential, a community, or a host key. Its API token is encrypted, never returned by the API, and never in an error message or the audit log. Give the token a NetBox user of its own with only the [permissions it needs](integrations.md#make-a-token-in-netbox); it is sent only to the address you set, over `https://` unless an administrator allows plain HTTP for that connection, and NerdPoll does not follow a redirect. NerdPoll changes only NetBox objects it created and tagged `nerdpoll`, and deletes a device only when **Delete removed devices** is on and a network's **Remove after** removed it. Only administrators can add, change, test, sync, or delete a connection, and each is in the audit log.
-- A webhook delivery holds device names, addresses, and event texts, never a credential, a community, or a host key. Its address is encrypted, since a chat service's webhook address is itself a secret, and neither the API nor an error message or log shows more than its origin. NerdPoll does not follow a redirect, and wants `https://` unless an administrator allows plain HTTP for that endpoint. With a signing secret, each delivery is signed with HMAC-SHA256 over a timestamp and the body, so the endpoint can refuse forged or replayed ones; see [Check the signature](webhooks.md#check-the-signature).
+
+### Crypto scans
+
+A [crypto scan](crypto.md) is off for every network until an administrator allows it, confirming they are authorized to. It hides nothing: intrusion detection will see a TLS scan from the NerdPoll machine.
+
+Tell your security team first. Have them allowlist the NerdPoll address rather than turn detection off. [For your security team](crypto.md#for-your-security-team) is written for them.
+
+**Over TCP**, at a fixed rate an administrator sets, a scan:
+
+- opens plain connections to 61 ports of each address of that network. It tries more if an administrator chooses the extended list, their own ports, or all ports. The form shows the count and the time first;
+- sends TLS handshakes. On mail, file, chat, directory, and database ports it asks for STARTTLS first, with no login, sender, or query;
+- reads the algorithms and host keys of SSH servers as `SSH-2.0-NerdPoll_crypto`, and ends each connection before login.
+
+**Over UDP**, only if the network also asks for it (off by default), a scan:
+
+- sends the first message of IKE, with the Vendor ID `NerdPoll_crypto`: IKE_SA_INIT to UDP 500 and 4500, and IKEv1 Main Mode to UDP 500;
+- sends DTLS ClientHellos to 4433, 3391, and 5684;
+- stops at the first answer. It never sends IKE_AUTH, so no IKE SA or tunnel is made, though VPN gateways log each as a failed negotiation.
+
+**It never sends** a request after a handshake, a client certificate, or a credential, and it never tries an SSH login.
+
+**It stores** certificates, which are public, and never a private key.
+
+**The audit log** records each authorization, revocation, start (a scheduled one marked `scheduled`), and cancel.
+
+**Scheduled crypto scans** are off until an administrator turns them on. They need the same authorization, and stop when it is revoked.
+
+### Endpoint collection
+
+[Endpoint collection](discovery.md#endpoints) (off by default, per network) stores the MAC and IP addresses of the hosts on your switches' access ports: people's computers and phones. That can be personal data.
+
+- Turn it on only where you have a reason to, and keep **Endpoint retention** short.
+- A backup of the data folder holds endpoints too.
+- Turning it off on a network deletes that network's endpoints.
+- Any signed-in user can see them, like the rest of the inventory.
+
+**On the wire:** over SNMPv2c, NerdPoll sends `<community>@<vlan>` to a Cisco switch for each access VLAN. The community goes out once per VLAN, in the clear as all SNMPv2c is. SNMPv3 uses the context `vlan-<vlan>` with the same protection as any other request.
+
+### Change history
+
+[Change history](discovery.md#change-history) records names, interfaces, addresses, versions, serial numbers, links, and routing peers, as the inventory shows them. It never holds a credential, an SNMP community, or an SSH host key. Any signed-in user can read it, like the inventory, and the audit log records each CSV export.
+
+### Where discovered data goes
+
+Discovered data goes only to the outputs an administrator configured: NerdGram connections, [HTTP feeds](integrations.md#push-the-topology-after-each-scan), [NetBox connections](integrations.md#netbox), and [webhook endpoints](webhooks.md). An assistant you connect to the [MCP server](#mcp-server), or a tool with an API token, reads what you let it. In a [cluster](#distributed-nodes), the HA master holds a copy. NerdPoll sends no telemetry.
+
+#### HTTP feeds
+
+- **Sent:** a whole network, with every device's name, management address, serial number, and interfaces, with their addresses.
+- **Never sent:** a credential, a community, a token, or a host key.
+- **Where to point one:** only at an app you would let read the inventory, over `https://`, with a signing secret the app checks.
+- **Who:** only administrators can add, change, test, send, or delete a feed. Each change is in the audit log with the address's origin only.
+
+#### NetBox connections
+
+- **Written to NetBox:** device names, serial numbers, models, interfaces, addresses, VLANs, and cables. Never a credential, a community, or a host key.
+- **The API token** is encrypted, never returned by the API, and never in an error message or the audit log. Give it a NetBox user of its own with only the [permissions it needs](integrations.md#make-a-token-in-netbox).
+- **Where the token goes:** only to the address you set, over `https://` unless an administrator allows plain HTTP for that connection. NerdPoll does not follow a redirect.
+- **What NerdPoll changes:** only NetBox objects it created and tagged `nerdpoll`. It deletes a device only when **Delete removed devices** is on and a network's **Remove after** removed it.
+- **Who:** only administrators can add, change, test, sync, or delete a connection, and each is in the audit log.
+
+#### Webhooks
+
+- **Sent:** device names, addresses, and event texts. Never a credential, a community, or a host key.
+- **The address** is encrypted, since a chat service's webhook address is itself a secret. Neither the API nor an error message or log shows more than its origin.
+- **Transport:** NerdPoll does not follow a redirect, and wants `https://` unless an administrator allows plain HTTP for that endpoint.
+- **Signing:** with a signing secret, each delivery is signed with HMAC-SHA256 over a timestamp and the body. The endpoint can then refuse forged or replayed ones. See [Check the signature](webhooks.md#check-the-signature).
 
 ## Configuration backups
 
+[Configuration backups](discovery.md#configuration-backups) (off by default, per network) sign in over SSH like SSH neighbor collection. They run one read-only command per platform (`show running-config` and the like), and a test checks each against the read-only rule.
+
 A device's configuration holds its secrets: passwords and their hashes, SNMP communities, TACACS+, RADIUS, routing protocol, and IKE keys. NerdPoll treats each backup as a secret.
 
-- **Encrypted at rest** with AES-256-GCM under the key every stored secret uses, bound to its row, and re-encrypted by `rotate-key`. A copy of the database without the key holds no configuration text; the database keeps, beside it, only line and byte counts, how many secrets were masked, and a SHA-256 hash of the masked text, used to tell whether a configuration changed.
-- **Masked when shown.** Pages, diffs, and the API return the text with each secret NerdPoll recognizes as `<masked>`. Masking is a set of patterns for the platforms NerdPoll reads, not a guarantee: a secret in a place it does not know, such as a password in a description or a banner, is shown. Any signed-in user can read the masked text, like the rest of the inventory; keep secrets out of free-text fields.
-- **Unmasked for administrators only**, from **Download**, after a confirmation. The file is sent with `Cache-Control: no-store`, and each download is in the audit log as `config.download` with the device and the backup, never the text. A viewer and a viewer's API token get `403`.
+- **Encrypted at rest** with AES-256-GCM under the key every stored secret uses, bound to its row, and re-encrypted by `rotate-key`. A copy of the database without the key holds no configuration text.
+- **Stored beside it, unencrypted:** only line and byte counts, how many secrets were masked, and a SHA-256 hash of the masked text. The hash tells whether a configuration changed.
+- **Masked when shown.** Pages, diffs, and the API return the text with each secret NerdPoll recognizes as `<masked>`. Any signed-in user can read the masked text, like the rest of the inventory.
+- **Masking is not a guarantee.** It is a set of patterns for the platforms NerdPoll reads. A secret in a place it does not know, such as a password in a description or a banner, is shown. Keep secrets out of free-text fields.
+- **Unmasked for administrators only**, from **Download**, after a confirmation. The file is sent with `Cache-Control: no-store`. A viewer and a viewer's API token get `403`.
+- **Each download is recorded** in the audit log as `config.download` with the device and the backup, never the text.
 - **Nowhere else.** Configurations are not in the topology document, HTTP feeds, NerdGram diagrams, NetBox, webhooks, metrics, exports, or the scan log. A change event says how many lines changed, never which.
-- **Backups of the data folder** hold the encrypted configurations; the key opens them, so keep the key apart as above.
+- **Backups of the data folder** hold the encrypted configurations. The key opens them, so keep the key [apart](#if-the-database-or-the-key-is-lost).
 
 ## Cloud accounts
 
-- NerdPoll reads AWS with the read-only actions listed in [the IAM policy](cloud.md#the-iam-policy), and calls no other action. Give it a user or role with that policy and nothing more; prefer a role with an external ID.
-- The AWS secret access key is sent only to AWS, as a SigV4 signature, never in clear. When a role is set, NerdPoll assumes it with AWS STS and signs with the short-lived session, which it keeps in memory only.
-- NerdPoll never reads a VPN connection's customer gateway configuration, which holds the tunnels' pre-shared keys: the AWS adapter keeps only the fields it maps, so a pre-shared key is never stored, logged, or returned.
-- AWS calls use HTTPS with Node's TLS, through the provider's own endpoints only; a credential has no custom endpoint.
-- NerdPoll reads Azure with Azure Resource Graph queries it builds from a fixed list of resource types (see [What NerdPoll reads in Azure](cloud.md#what-nerdpoll-reads-in-azure)). Give its service principal the built-in **Reader** role and nothing more.
-- The Azure client secret is sent only to Microsoft Entra ID (`login.microsoftonline.com`), over HTTPS, to get a token for Azure Resource Manager (`management.azure.com`). The token is kept in memory for the scan and never stored. NerdPoll turns off Entra ID's instance discovery, so it contacts no other host.
-- Resource Graph returns whole resources, and some hold key material: a VPN connection's shared key, an ExpressRoute authorization or service key, a VM's admin password. The Azure adapter removes every property whose name is a key, secret, or password as each row arrives, so none is stored, returned, or logged; a test checks this.
-- A GCP credential is a service account's JSON key file. NerdPoll keeps its email, its project, and its private key (encrypted), and drops every other field, the file's `token_uri` among them. The key signs a token request sent only to `oauth2.googleapis.com`, for the read-only scope `compute.readonly`; reads go only to `compute.googleapis.com`, over HTTPS. The token is kept in memory for the scan and never stored. Give the service account the custom role in [Give NerdPoll a read-only service account](cloud.md#gcp-1-give-nerdpoll-a-read-only-service-account) and nothing more.
-- The Compute Engine API returns a VPN tunnel's shared secret (and its hash), a Partner Interconnect pairing key, and a Cloud Router's BGP MD5 keys. The GCP adapter removes them with the same rule as the Azure adapter, as each item arrives; a test checks that none is stored, returned, or logged.
+### AWS
+
+- **Access:** NerdPoll uses only the read-only actions listed in [the IAM policy](cloud.md#the-iam-policy), and calls no other action. Give it a user or role with that policy and nothing more; prefer a role with an external ID.
+- **The secret access key** signs requests to AWS. Only AWS receives the SigV4 signature, and the key is never sent in clear.
+- **With a role:** when a role is set, NerdPoll assumes it with AWS STS and signs with the short-lived session, which it keeps in memory only.
+- **Where requests go:** over HTTPS with Node's TLS, through the provider's own endpoints only. A credential has no custom endpoint.
+- **Pre-shared keys:** a VPN connection's customer gateway configuration holds the tunnels' pre-shared keys, and NerdPoll never reads it. The AWS adapter keeps only the fields it maps, so a pre-shared key is never stored, logged, or returned.
+
+### Azure
+
+- **Access:** NerdPoll reads Azure with Azure Resource Graph queries it builds from a fixed list of resource types (see [What NerdPoll reads in Azure](cloud.md#what-nerdpoll-reads-in-azure)). Give its service principal the built-in **Reader** role and nothing more.
+- **The client secret** is sent only to Microsoft Entra ID (`login.microsoftonline.com`), over HTTPS, to get a token for Azure Resource Manager (`management.azure.com`). NerdPoll turns off Entra ID's instance discovery, so it contacts no other host.
+- **The token** is kept in memory for the scan and never stored.
+- **Key material:** Resource Graph returns whole resources. Some hold a VPN connection's shared key, an ExpressRoute authorization or service key, or a VM's admin password.
+- **What is removed:** the Azure adapter removes every property whose name is a key, secret, or password as each row arrives. None is stored, returned, or logged; a test checks this.
+
+### GCP
+
+- **Access:** give the service account the custom role in [Give NerdPoll a read-only service account](cloud.md#gcp-1-give-nerdpoll-a-read-only-service-account) and nothing more.
+- **The credential** is a service account's JSON key file. NerdPoll keeps its email, its project, and its private key (encrypted), and drops every other field, the file's `token_uri` among them.
+- **Where requests go:** the key signs a token request sent only to `oauth2.googleapis.com`, for the read-only scope `compute.readonly`. Reads go only to `compute.googleapis.com`, over HTTPS.
+- **The token** is kept in memory for the scan and never stored.
+- **Key material:** the Compute Engine API returns a VPN tunnel's shared secret (and its hash), a Partner Interconnect pairing key, and a Cloud Router's BGP MD5 keys.
+- **What is removed:** the GCP adapter removes them with the same rule as the Azure adapter, as each item arrives. A test checks that none is stored, returned, or logged.
 
 ## Distributed nodes
 
-A [cluster](distributed.md) of several NerdPolls exists only when an administrator makes one. Until then no cluster port is open.
+A [cluster](distributed.md) of several NerdPolls exists only when an administrator makes one. Until then no cluster port is open. What you do on **Cluster** is in the [audit log](users.md#audit-log), as `cluster.` entries.
 
-- The master's cluster port (TCP 8791 by default) speaks TLS 1.3 only, and every call but the first join needs a certificate that the cluster's own authority signed, for a node that is in the master's list. A node removed on **Cluster** is refused at once: the list decides, not the certificate's expiry. The port serves nothing of the web interface.
-- A join token is a random 256-bit secret with the authority's SHA-256 fingerprint. It works for one node within an hour, only its hash is stored, and making one takes an administrator with two-factor sign-in and a current authenticator code, never an API token. The new node checks the fingerprint before it sends anything, so a machine in the middle learns nothing. Wrong tokens are rate limited by address and written to the audit log (`cluster.join_failed`).
-- Each node's private key is made on that node and never leaves it. It is stored in `node.json` (mode 0600), encrypted with the node's own encryption key; the authority's key is in the master's database, encrypted like every other secret.
-- A slave needs credentials to poll. The master sends it only the ones a job can use (the network's SNMP, SSH, and gNMI credentials, for an address that slave was chosen to poll, or the one you **Test** from it), only over that connection, and only to a node an administrator let in. A slave holds them in memory while it reads the device, writes them to no file, database, or log, and drops them when the job ends or the master cancels it. Cloud credentials never go to a slave. Choose for a network only nodes you trust with its credentials: whoever controls a slave can read what it is given.
-- What a slave reads goes back to the master alone, and is stored only there.
-- An [HA master](distributed.md#add-an-ha-master) is the one node that is given everything: the whole database and the encryption key, over the same connection, so that it can take over. Only a node that joined with a token made for an HA master gets them, there is one at most, and a slave that asks is refused. It writes the database and the key to its data folder with mode 0600, as the master does. Its stored secrets stay encrypted. Protect it like the master.
+### The cluster port
+
+- The master's cluster port (TCP 8791 by default) speaks TLS 1.3 only. It serves nothing of the web interface.
+- Every call but the first join needs a certificate that the cluster's own authority signed, for a node that is in the master's list.
+- A node removed on **Cluster** is refused at once: the list decides, not the certificate's expiry.
+
+### Joining
+
+- **A join token** is a random 256-bit secret with the authority's SHA-256 fingerprint. It works for one node within an hour, and only its hash is stored.
+- **Making one** takes an administrator with two-factor sign-in and a current authenticator code, never an API token.
+- **The new node checks the fingerprint** before it sends anything, so a machine in the middle learns nothing.
+- **Wrong tokens** are rate limited by address and written to the audit log (`cluster.join_failed`).
+
+### Private keys
+
+- Each node's private key is made on that node and never leaves it. It is stored in `node.json` (mode 0600), encrypted with the node's own encryption key.
+- The authority's key is in the master's database, encrypted like every other secret. A backup of a master holds it too, encrypted.
+- A restored copy does not act as a master until an administrator says so on **Cluster**.
+
+### What a slave gets
+
+A slave needs credentials to poll. The master sends it only the ones a job can use:
+
+- the network's SNMP, SSH, and gNMI credentials, for an address that slave was chosen to poll;
+- the credential you **Test** from it.
+
+They go only over the cluster connection, and only to a node an administrator let in. Cloud credentials never go to a slave.
+
+A slave holds them in memory while it reads the device, and writes them to no file, database, or log. It drops them when the job ends or the master cancels it. What a slave reads goes back to the master alone, and is stored only there.
+
+Choose for a network only nodes you trust with its credentials: whoever controls a slave can read what it is given.
+
+### What an HA master gets
+
+An [HA master](distributed.md#add-an-ha-master) is the one node that is given everything, so that it can take over: the whole database and the encryption key, over the same connection.
+
+- Only a node that joined with a token made for an HA master gets them. There is one at most, and a slave that asks is refused.
+- It writes the database and the key to its data folder with mode 0600, as the master does. Its stored secrets stay encrypted. Protect it like the master.
 - What an HA master or a returning master held before it took a copy is kept in its data folder, as `before-joining.db` or `before-stepping-down.db`, also mode 0600. Delete the file when you no longer need it.
-- A backup of a master holds the authority's key, encrypted. A restored copy does not act as a master until an administrator says so on **Cluster**.
-- What you do on **Cluster** is in the [audit log](users.md#audit-log), as `cluster.` entries.
 
 ## Running it safely
 
 - Keep NerdPoll on `127.0.0.1` (the default) and reach it through a TLS reverse proxy. See [Remote access](configuration.md#remote-access).
 - Use the container as shipped: non-root (uid 1001), read-only root file system, all capabilities dropped, `no-new-privileges`.
 - Turn on two-factor sign-in for every administrator (the built-in admin always has it), and keep a second administrator account.
-- Give NerdPoll read-only device accounts: an SNMPv3 user with a read view, and an SSH account limited to read-only commands (a FortiOS read-only profile, a PAN-OS read-only administrator, a RouterOS `read` group user).
+- Give NerdPoll read-only device accounts:
+  - an SNMPv3 user with a read view;
+  - an SSH account limited to read-only commands, such as a FortiOS read-only profile, a PAN-OS read-only administrator, or a RouterOS `read` group user.
 - Prefer SNMPv3 authPriv with SHA256 or stronger and AES. SNMPv2c sends the community in clear text on the wire.
 - Give the NerdGram token only the read-write scope it needs, and revoke it in NerdGram if NerdPoll is retired.
 - Let only your NerdPoll nodes reach the cluster port, if you use one.
@@ -145,7 +395,11 @@ A [cluster](distributed.md) of several NerdPolls exists only when an administrat
 
 ## Post-quantum readiness
 
-A large quantum computer, if one is built, would break today's **public-key** cryptography: RSA, elliptic-curve key exchange (ECDH, X25519), and elliptic-curve signatures. The risk now is "harvest now, decrypt later": someone records encrypted traffic today and decrypts it once such a computer exists. Symmetric encryption and hashes are only modestly weakened. AES-256 keeps about 128 bits of strength against a quantum attacker, and NIST and the NSA's CNSA 2.0 keep AES-256 and SHA-2 for the post-quantum era. The new standards (ML-KEM, FIPS 203, for key exchange; ML-DSA, FIPS 204, for signatures) replace only the public-key part.
+A large quantum computer, if one is built, would break today's **public-key** cryptography: RSA, elliptic-curve key exchange (ECDH, X25519), and elliptic-curve signatures. The risk now is "harvest now, decrypt later": someone records encrypted traffic today and decrypts it once such a computer exists.
+
+Symmetric encryption and hashes are only modestly weakened. AES-256 keeps about 128 bits of strength against a quantum attacker. NIST and the NSA's CNSA 2.0 keep AES-256 and SHA-2 for the post-quantum era.
+
+The new standards replace only the public-key part: ML-KEM (FIPS 203) for key exchange, and ML-DSA (FIPS 204) for signatures.
 
 ### What NerdPoll uses, and where it stands
 
@@ -161,15 +415,19 @@ A large quantum computer, if one is built, would break today's **public-key** cr
 | Browser → NerdPoll | TLS at your reverse proxy | Key exchange | **Your proxy's setting.** See below. |
 | NerdPoll → devices over SSH | curve25519, ECDH, Diffie-Hellman | Key exchange | **Not yet.** See [Gaps](#gaps). |
 
-NerdPoll needs Node.js 24.11.0 or later, the first long-term-support release of Node 24, and refuses to start on anything older. Node 24.11 and later ship OpenSSL 3.5, whose TLS client offers the hybrid key exchange `X25519MLKEM768` (X25519 combined with ML-KEM-768) first, by default. A connection is then safe if either X25519 or ML-KEM holds. When the server does not offer it, the connection falls back to X25519, as before. The Docker image uses the same Node.js line, and its smoke test checks the Node.js and OpenSSL versions.
+NerdPoll needs Node.js 24.11.0 or later, the first long-term-support release of Node 24, and refuses to start on anything older. Node 24.11 and later ship OpenSSL 3.5. The Docker image uses the same Node.js line, and its smoke test checks the Node.js and OpenSSL versions.
+
+By default, OpenSSL 3.5's TLS client offers the hybrid key exchange `X25519MLKEM768` first. It combines X25519 with ML-KEM-768, so a connection is safe if either one holds. When the server does not offer it, the connection falls back to X25519, as before.
 
 ### What you should do
 
-- **Use `https://` for the NerdGram address.** With `http://`, the token and the discovered network travel in clear text, and no key exchange protects them, so an `http://` address is refused unless **Allow plain HTTP for this connection** is ticked, as for HTTP feeds, NetBox, and webhooks. NerdGram's TLS terminator should offer `X25519MLKEM768`; the same proxy advice below applies to it.
+- **Use `https://` for the NerdGram address.** With `http://`, the token and the discovered network travel in clear text, and no key exchange protects them. NerdPoll refuses an `http://` address unless **Allow plain HTTP for this connection** is ticked, as for HTTP feeds, NetBox, and webhooks.
+- **Turn on hybrid key exchange at NerdGram's TLS terminator.** It should offer `X25519MLKEM768`; the proxy advice below applies to it too.
 - **Turn on hybrid key exchange at your reverse proxy**, so browser sessions (and the session cookie) get it too. Current Chrome, Edge, and Firefox offer `X25519MLKEM768` by default; recent Safari releases do as well.
   - **Caddy** 2.10 or later offers it by default. Nothing to configure.
-  - **nginx** linked against OpenSSL 3.5 or later offers it by default (`ssl_ecdh_curve auto`). To set the order yourself, add `ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;` to the `server` block. Check the OpenSSL version nginx uses with `nginx -V`; a distribution with an older OpenSSL (for example, Ubuntu 24.04 has OpenSSL 3.0) cannot offer it.
-  - Keep TLS 1.2 and 1.3 only; the hybrid exchange needs TLS 1.3.
+  - **nginx** linked against OpenSSL 3.5 or later offers it by default (`ssl_ecdh_curve auto`). To set the order yourself, add `ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;` to the `server` block.
+  - **An older OpenSSL** cannot offer it. Ubuntu 24.04, for example, has OpenSSL 3.0. Check the version nginx uses with `nginx -V`.
+  - Keep TLS 1.2 and 1.3 only. The hybrid exchange needs TLS 1.3.
 - **Check it.** In Chrome, open DevTools, **Security**: the connection should name `X25519MLKEM768`. From a machine with OpenSSL 3.5, the following connects only if the server offers it:
 
   ```bash
@@ -180,8 +438,15 @@ NerdPoll needs Node.js 24.11.0 or later, the first long-term-support release of 
 
 ### Gaps
 
-- **SSH to devices.** The SSH library (ssh2) has no post-quantum key exchange, and most network devices do not offer one yet (`mlkem768x25519-sha256`, `sntrup761x25519-sha512`). Discovery sessions are short and run only read-only commands, but they do send the device's SSH password, and SSH discovery sends it to any target that answers on port 22. Prefer SNMPv3 where you can, keep SSH on a management network, and use SSH keys rather than passwords. NerdPoll turns on a post-quantum SSH key exchange when the library and the devices support one.
-- **SSH host keys and TLS certificates** are still RSA or elliptic-curve signatures. Forging one needs a quantum computer at the time of the connection, so recorded traffic is not at risk; this waits for ML-DSA certificates and SSH host keys to become available.
+**SSH to devices.** The SSH library (ssh2) has no post-quantum key exchange, and most network devices do not offer one yet (`mlkem768x25519-sha256`, `sntrup761x25519-sha512`). NerdPoll turns one on when the library and the devices support it.
+
+Discovery sessions are short and run only read-only commands, but they do send the device's SSH password. SSH discovery sends it to any target that answers on port 22. Until then:
+
+- prefer SNMPv3 where you can;
+- keep SSH on a management network;
+- use SSH keys rather than passwords.
+
+**SSH host keys and TLS certificates** are still RSA or elliptic-curve signatures. Forging one needs a quantum computer at the time of the connection, so recorded traffic is not at risk. This waits for ML-DSA certificates and SSH host keys to become available.
 
 ## Supply chain
 

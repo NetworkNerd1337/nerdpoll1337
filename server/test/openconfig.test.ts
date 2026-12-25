@@ -252,6 +252,18 @@ describe("gNMI network settings", () => {
     expect((await admin.get(`/api/networks/${id}`)).body.network.gnmiMode).toBe("off");
   });
 
+  it("says which networks use a gNMI credential, and refuses to delete one in use", async () => {
+    const { admin, gnmiId } = await setup({});
+    const made = await admin.post("/api/networks").send({ name: "gNMI only", targets: "192.0.2.31", gnmiMode: "prefer", gnmiCredentialIds: [gnmiId] });
+    const id = made.body.network.id as number;
+    expect((await admin.get(`/api/credentials/${gnmiId}`)).body.credential.usedBy).toEqual([{ id, name: "gNMI only" }]);
+    const refused = await admin.delete(`/api/credentials/${gnmiId}`);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toBe("Remove this credential from gNMI only first.");
+    await admin.delete(`/api/networks/${id}`);
+    expect((await admin.delete(`/api/credentials/${gnmiId}`)).status).toBe(200);
+  });
+
   it("refuses gNMI on a cloud network", async () => {
     const { admin, gnmiId } = await setup({});
     const aws = await admin.post("/api/credentials").send({ kind: "aws", name: "Lab AWS", username: "AKIAEXAMPLEEXAMPLE00", secrets: { secret: "placeholder-aws-secret" } });

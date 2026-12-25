@@ -18,7 +18,15 @@ A tour of every screen in NerdPoll, what it shows, and who can use it.
   - [Search, filters, and sorting](#search-filters-and-sorting)
   - [Export](#export)
 - [Device details](#device-details)
+  - [What the device is](#what-the-device-is)
+  - [What it connects to](#what-it-connects-to)
+  - [Interfaces and VLANs](#interfaces-and-vlans)
+  - [Configuration, history, and crypto](#configuration-history-and-crypto)
+  - [What administrators can change](#what-administrators-can-change)
 - [Map](#map)
+  - [What the map draws](#what-the-map-draws)
+  - [Tables](#tables)
+  - [Overlays](#overlays)
   - [Moving around](#moving-around)
   - [Download SVG](#download-svg)
   - [Download JSON](#download-json)
@@ -26,6 +34,8 @@ A tour of every screen in NerdPoll, what it shows, and who can use it.
 - [Crypto inventory](#crypto-inventory)
 - [CBOM](#cbom)
 - [Networks](#networks)
+  - [The network form](#the-network-form)
+  - [Import networks](#import-networks)
 - [Scans](#scans)
   - [Scan details](#scan-details)
   - [Scan logs](#scan-logs)
@@ -33,6 +43,13 @@ A tour of every screen in NerdPoll, what it shows, and who can use it.
 - [Credentials](#credentials)
 - [MIBs and vendors](#mibs-and-vendors)
 - [Settings and outputs](#settings-and-outputs)
+  - [NerdGram connections](#nerdgram-connections)
+  - [HTTP feeds](#http-feeds)
+  - [NetBox](#netbox)
+  - [Webhooks](#webhooks)
+  - [MCP server](#mcp-server)
+  - [Scanning](#scanning)
+  - [Crypto scans](#crypto-scans)
 - [Cluster](#cluster)
 - [Users](#users)
 - [API tokens](#api-tokens)
@@ -43,14 +60,16 @@ A tour of every screen in NerdPoll, what it shows, and who can use it.
 
 ## Landing page and sign-in
 
-Everyone who is not signed in sees the landing page: what NerdPoll does, and the sign-in form. There is no self-registration. An administrator creates every account.
+Everyone who is not signed in sees the landing page: what NerdPoll does, and the sign-in form. There is no self-registration. An administrator creates every account, or turns on [single sign-on](users.md#single-sign-on).
 
 ![The landing page: the NetworkNerd1337 mascot, the headline, four feature cards, and the sign-in form.](images/landing.png)
 
-1. Enter your **Username** and **Password**, then **Sign in**. When an administrator has turned on [single sign-on](users.md#single-sign-on), **Sign in with …** comes first: it signs you in through your organization's identity provider, and the password form is under it as **Sign in with password**.
-2. If your account has two-factor sign-in, NerdPoll asks for the six-digit **Authentication code** from your app, or one of your recovery codes. Choose **Verify**.
-3. If an administrator set a temporary password for you, or this is the built-in admin's first sign-in, NerdPoll asks you to **Choose a new password** before anything else.
+1. Enter your **Username** and **Password**, then **Sign in**.
+2. If your account has two-factor sign-in, enter the six-digit **Authentication code** from your app, or one of your recovery codes. Choose **Verify**.
+3. If an administrator set a temporary password for you, **Choose a new password** before anything else. The built-in admin does this at its first sign-in too.
 4. The built-in admin must use two-factor sign-in. Until it is on, NerdPoll shows **Set up two-factor sign-in** before anything else.
+
+With single sign-on turned on, **Sign in with …** comes first and signs you in through your organization's identity provider. The password form is under it, as **Sign in with password**.
 
 A failed sign-in always says `Sign-in failed. Check the username and password, or ask an administrator.` It never says which part was wrong. See [Users, roles, and sign-in](users.md).
 
@@ -64,7 +83,7 @@ The menu on the left has two groups.
 | **Devices** | The full device inventory | Everyone |
 | **Map** | A drawing of one network, or all of them together | Everyone |
 | **Crypto inventory** | The TLS, SSH, and certificates crypto scans found, and the crypto discovery already knows | Everyone |
-| **CBOM** | Every cryptographic asset and what depends on it, whether the policies allow it, the post-quantum migration plan, its history, and CBOMs from other tools | Everyone |
+| **CBOM** | Every cryptographic asset, the policies, the post-quantum migration plan, its history, and CBOMs from other tools | Everyone |
 | **Networks** | The networks NerdPoll scans | Everyone |
 | **Scans** | Every scan, with progress and logs | Everyone |
 | **Changes** | What each scan found had changed | Everyone |
@@ -76,13 +95,16 @@ The menu on the left has two groups.
 | **API tokens** | Tokens that let scripts call the API | Administrators |
 | **Audit log** | Who did what | Administrators |
 
-On a slave of a cluster the menu holds only **Cluster**, **Users**, **API tokens**, and **Audit log**. On the HA master it holds the pages a viewer has, and a line on every page says which master it copies.
-
 At the bottom are your name and role, which open [your profile](#your-profile), the appearance switch, and **Sign out**.
+
+In a cluster, the menu depends on the node:
+
+- **On a slave** it holds only **Cluster**, **Users**, **API tokens**, and **Audit log**.
+- **On the HA master** it holds the pages a viewer has. A line on every page says which master it copies.
 
 ### Appearance
 
-**Light**, **Dark**, or **Auto** (follow the operating system). The choice is kept in this browser and also applies to the landing page.
+Choose **Light**, **Dark**, or **Auto** (follow the operating system). The choice is kept in this browser and also applies to the landing page.
 
 ![Your profile in the dark theme.](images/profile-dark.png)
 
@@ -92,92 +114,236 @@ On a phone or a narrow window the menu folds into a **Menu** button at the top. 
 
 ### Questions before an action
 
-An action that deletes something or cannot be undone, such as **Delete**, **Reset password**, **Cancel scan**, or **Sign out other sessions**, asks first in NerdPoll's own dialog, in the current theme. The dialog says what will happen, and its confirm button repeats the action's name. Focus starts on **Cancel**, so pressing Enter alone does nothing. **Cancel**, Escape, or ✕ closes it without doing anything; a click outside it does not.
+NerdPoll asks first before an action that deletes something or cannot be undone. Examples are **Delete**, **Reset password**, **Cancel scan**, and **Sign out other sessions**.
+
+- The dialog is NerdPoll's own, in the current theme. It says what will happen, and its confirm button repeats the action's name.
+- Focus starts on **Cancel**, so pressing Enter alone does nothing.
+- **Cancel**, Escape, or ✕ closes it without doing anything. A click outside it does not close it.
 
 ### Times
 
-A list says how long ago something happened, such as `3 min ago` or `in 2 h`, and shows the exact time when you point at it. Anything older than a week shows its date. A detail field, such as **First seen** on a device, shows the exact time first and how long ago after it. The **Audit log** and a webhook's or feed's **Deliveries** are records, so they show exact times.
+| Where | What it shows |
+| --- | --- |
+| A list | How long ago, such as `3 min ago` or `in 2 h`. Point at it for the exact time. Anything older than a week shows its date. |
+| A detail field, such as **First seen** on a device | The exact time first, then how long ago. |
+| Records: the **Audit log**, and a webhook's or feed's **Deliveries** | Exact times. |
 
 ### Long lists
 
-Every list that can grow past one screen pages the same way, 10 rows at a time to start: devices, scans, changes, the audit log, every tab of **Crypto inventory** and of **CBOM**, networks, credentials, MIBs and vendors, users, API tokens, your sessions, webhooks, feeds, NetBox and NerdGram connections and their deliveries, and each table on a device's page. Under the list:
+Every list that can grow past one screen pages the same way, 10 rows at a time to start. That covers every inventory and configuration list, every tab of **Crypto inventory** and **CBOM**, and each table on a device's page. Under the list:
 
-- `11–20 of 87` says which rows are on screen, out of how many.
-- **Previous** and **Next** move a page; the numbers between them go straight to a page, with the current one marked. Past seven pages, the numbers keep the first, the last, and those around the current page, with `…` between.
+- **The count**, such as `11–20 of 87`, says which rows are on screen, out of how many.
+- **Previous** and **Next** move a page. The numbers between them go straight to a page, with the current one marked.
+- **More than seven pages:** the numbers keep the first, the last, and those around the current page, with `…` between.
 - **Per page** shows 10 to 100 rows, in steps of 10. A new size starts again at page 1.
 
-A list that fits on one page shows none of this. A new search or filter starts again at page 1, and a page that no longer exists, after rows are deleted or a filter narrows the list, falls back to the last one. On a page of its own, the address keeps the page and its size (`?page=3&size=20`), so a reload, a bookmark, or a link you share opens the same rows. On a phone the page numbers give way to `Page 3 of 9`.
+Also:
+
+- A list that fits on one page shows none of this.
+- A new search or filter starts again at page 1.
+- When rows are deleted or a filter narrows the list, a page that no longer exists falls back to the last one.
+- For a list that is a page of its own, the address keeps the page and its size (`?page=3&size=20`). A reload, a bookmark, or a shared link opens the same rows.
+- On a phone the page numbers give way to `Page 3 of 9`.
 
 ## Dashboard
 
-The dashboard greets you by first name and answers "what has NerdPoll found, and what is it doing now". It refreshes every 10 seconds.
+The dashboard greets you by first name and shows what NerdPoll has found and what it is doing now. It refreshes every 10 seconds.
 
 ![The dashboard: device counts, then the discovered-devices table with search and filters.](images/dashboard.png)
 
-- **Counts**: **Devices discovered**, **Answering**, **No management access** (devices that answer TCP but neither SNMP nor SSH; amber when not zero), **Unreachable** (red when not zero), **New in 24 hours**, **Networks** with how many are scheduled, and **Scans running**.
+The counts at the top:
+
+| Count | What it means |
+| --- | --- |
+| **Devices discovered** | Every device in the inventory. |
+| **Answering** | Devices whose status is up. |
+| **No management access** | Devices that answer TCP but neither SNMP nor SSH. Amber when not zero. |
+| **Unreachable** | Devices that did not answer. Red when not zero. |
+| **New in 24 hours** | Devices first found in the last 24 hours. |
+| **Networks** | How many networks there are, and how many are scheduled. |
+| **Scans running** | Scans in progress now. |
+
+Below them:
+
 - **Discovered devices**: the same table as [Devices](#devices), 10 rows to a page. **Open device inventory** goes to the full page.
 - **Recent scans**: the last eight runs, with their status, how many devices answered, and when. Select one to open it.
 - **Vendors** and **Platforms**: how many devices of each.
-- **Outputs**: each NerdGram connection, then each HTTP feed, then each NetBox connection, whether it is on, and when it last synced or sent and how that went. Administrators get **Manage outputs**. With no output yet, it says so and links to **Settings & outputs**.
+- **Outputs**: each NerdGram connection, then each HTTP feed, then each NetBox connection. Each shows whether it is on, when it last synced or sent, and how that went. Administrators get **Manage outputs**. With no output yet, it says so and links to **Settings & outputs**.
 
 Before any network exists, a banner says what to do first: add a credential, define a network, then scan. A viewer sees `No networks are defined yet. An administrator sets them up.` instead.
 
 ## Devices
 
-**Devices** is the whole inventory: every device NerdPoll has discovered on any network, 10 to a page by default.
+**Devices** is the whole inventory: every device NerdPoll has discovered on any network. The table refreshes every 15 seconds, so a running scan fills it as you watch.
 
 ![The Devices page: search, status, vendor, and network filters, Export CSV, and the sortable table.](images/devices.png)
 
-Each row shows the device name (and its role under it), **Management IP**, **Status** (`up`, `no management access` for a device that answers TCP but neither SNMP nor SSH, or `unreachable`), **Vendor**, **Platform** with the OS version under it (and a `gNMI` tag for a device read over [gNMI](discovery.md#gnmi-polling)), **Model**, **Network**, and **Last seen**. The model falls back to the product name from an imported MIB when the device does not report one. A [stale](discovery.md#stale-devices) device's row is dimmed, with a `stale` pill next to its status.
+| Column | What it shows |
+| --- | --- |
+| Device | The name, with its role under it. |
+| **Management IP** | The address NerdPoll reads it at. |
+| **Status** | `up`, `unreachable`, or `no management access` for a device that answers TCP but neither SNMP nor SSH. |
+| **Vendor** | The maker. |
+| **Platform** | The platform, with the OS version under it. A device read over [gNMI](discovery.md#gnmi-polling) has a `gNMI` tag. |
+| **Model** | The model, or the product name from an imported MIB when the device does not report one. |
+| **Network** | The network it was found on. |
+| **Last seen** | When it last answered. |
 
-The table refreshes every 15 seconds, so a running scan fills it as you watch.
+A [stale](discovery.md#stale-devices) device's row is dimmed, with a `stale` pill next to its status.
 
 ### Search, filters, and sorting
 
-- **Search** matches name, IP address, vendor, platform, model, serial number, location, and site, the serial number of a part in the device's [hardware](discovery.md#hardware) (a module, power supply, or optic), and an [endpoint's](discovery.md#endpoints) MAC address (in any common form) or IP address: it lists the switch the host is plugged into.
-- **Any status** (**Up**, **No management access**, **Unreachable**, or **Stale**), **Any vendor**, and **Any network** narrow the list.
-- Select a column heading to sort by it. Select it again to reverse. **Last seen** sorts newest first. IP addresses sort numerically.
-- The pager under the table moves between pages and sets how many rows a page shows (see [Long lists](#long-lists)).
-- The address keeps the search, the filters, the page, and its size, so a link such as `/devices?search=core1&status=up` opens the list that way.
+**Search** matches:
+
+- a device's name, IP address, vendor, platform, model, serial number, location, and site;
+- the serial number of a part in its [hardware](discovery.md#hardware), such as a module, power supply, or optic;
+- an [endpoint's](discovery.md#endpoints) MAC address (in any common form) or IP address. It lists the switch the host is plugged into.
+
+To narrow and order the list:
+
+- **Any status** takes **Up**, **No management access**, **Unreachable**, or **Stale**. **Any vendor** and **Any network** work the same way.
+- Select a column heading to sort by it. Select it again to reverse. **Last seen** sorts newest first, and IP addresses sort numerically.
+- The pager under the table moves between pages and sets how many rows a page shows. See [Long lists](#long-lists).
+
+The address keeps the search, the filters, the page, and its size. A link such as `/devices?search=core1&status=up` opens the list that way.
 
 ### Export
 
-**Export** opens four downloads of the devices the search and filters match, every page of them, not just the page on screen:
+**Export** opens four downloads of the devices the search and filters match. Each holds every page of them, not just the page on screen.
 
 | Choice | File | What it holds |
 | --- | --- | --- |
-| **Devices**, CSV | `nerdpoll-devices.csv` | One row a device: `name`, `managementIp`, `status`, `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site`, `networkName`, `sysLocation`, `lastSeenAt`, and `staleSince` (empty when the device is not stale). |
+| **Devices**, CSV | `nerdpoll-devices.csv` | One row a device. See the columns below. |
 | **Devices**, JSON | `nerdpoll-devices.json` | Every field of each device, as `GET /api/devices` gives it, for a script: `{format, schemaVersion, exportedAt, count, devices}`. |
-| **Interfaces**, CSV | `nerdpoll-interfaces.csv` | One row an interface of those devices: the device, its address and network, then the interface's index, name, description, alias, states, speed, MTU, MAC, IPv4 and IPv6 addresses, VRF, port-channel, and switch port. |
-| **Endpoints**, CSV | `nerdpoll-endpoints.csv` | The hosts learned on those devices' access ports: the device, then the port, VLAN, MAC, IP addresses, and when each was first and last seen. |
+| **Interfaces**, CSV | `nerdpoll-interfaces.csv` | One row an interface of those devices. See the columns below. |
+| **Endpoints**, CSV | `nerdpoll-endpoints.csv` | The hosts learned on those devices' access ports: the device, port, VLAN, MAC, IP addresses, and when each was first and last seen. |
+
+- **Device columns:** `name`, `managementIp`, `status`, `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site`, `networkName`, `sysLocation`, `lastSeenAt`, and `staleSince`. The last is empty when the device is not stale.
+- **Interface columns:** the device with its address and network, then the interface:
+  - its index, name, description, alias, states, speed, MTU, and MAC;
+  - its IPv4 and IPv6 addresses, VRF, port-channel, and switch port.
 
 See [Exports](#exports) for every other list.
 
 ## Device details
 
-Select a device for everything NerdPoll knows about it.
+Select a device for everything NerdPoll knows about it. Some cards show only when they apply.
 
 ![A device's page: identity, polling details, neighbors with links to known devices, and interfaces.](images/device-detail.png)
 
 A [stale](discovery.md#stale-devices) device's page opens with `Stale since <time>: it last answered <time>. A scan that reaches it again clears this.`
 
-- **Identity**: sysName, vendor, platform, version, model, serial, sysObjectID (with its MIB name when known), role, site, location, and contact.
-- **Cloud**, for a resource read from a cloud account: its resource ID, account, region, what the provider reports about it (a VPC's CIDR blocks, a gateway's state), and a VPC's routes. See [Reading cloud accounts](cloud.md).
-- **In NerdGram**, when a NerdGram connection that is on draws the device's network: **Look up in NerdGram** asks it where the device sits in its rack elevations (rack, U, face, model, serial, status, and power feeds, with a `NerdPoll read …` flag where the model or serial differs), what depends on it (NerdGram's impact report: devices that lose a connection, circuits, cables, addresses, and documents to check), and the documents that name the device or hold its management address. An administrator gets links into NerdGram. See [NerdGram facts on a device page](nerdgram.md#nerdgram-facts-on-a-device-page).
-- **Hardware**, when the device's ENTITY-MIB lists any: its chassis, modules, power supplies, fans, and optics as a tree, each part under the one it sits in, with its model, maker, serial number, revisions (`HW`, `FW`, `SW`), whether it is field-replaceable, and when NerdPoll first saw it. The heading counts each kind, such as `1 chassis · 2 modules · 2 power supplies · 4 optics`. Choose one kind, or filter by name, model, or serial number; **Export CSV** downloads every part. See [Hardware](discovery.md#hardware).
-- **Polling**: the network, **Read by** (`SNMP`, `SSH only (no SNMP answer)` for a device found by SSH discovery, `gNMI (OpenConfig)` for a device read over [gNMI](discovery.md#gnmi-polling), `AWS`, `Azure`, or `GCP`), the SNMP version and credential that answered (for a device read over gNMI, **gNMI** and the gNMI credential instead), uptime, when the device was first seen, last answered, and last polled, and the pinned SSH host key. A device with **no management access** also shows **TCP**: the ports that answered the [TCP probe](discovery.md#reachability), such as `22 open, 830 open`. **sysDescr** opens the device's full description.
-- **Neighbors**: CDP and LLDP neighbors, with the local and remote interfaces, the neighbor's address and platform, and how it was learned (`LLDP · SNMP`, `CDP · SSH`, and so on). A neighbor that NerdPoll also polled links to its page. An address NerdPoll found itself, because the neighbor reported none, says `found by ARP` or `found by DNS`.
-- **Routing peers**: OSPF (OSPFv2 and OSPFv3) neighbors and BGP peers over IPv4 and IPv6, with the local interface, the neighbor's address (linked when NerdPoll polled it, or when a [hybrid link](cloud.md#hybrid-links) joins it to a cloud gateway; a link-local address is marked `link-local`), router ID (linked, for a neighbor with no address of its own, to the router that has that ID), the device's **Own router ID** when any session reports one, AS, state (up or down), the VRF when any peer is in one, and whether SNMP or SSH reported it. Cloud gateways and routers list their BGP sessions here, reported by AWS, Azure, or GCP: AWS VPN tunnels and Direct Connect interfaces, Azure IPsec connections and ExpressRoute peerings, GCP Cloud Router peers.
-- **Links**: the lines NerdGram draws for this device: cloud, CDP, and LLDP links, and inferred OSPF, OSPFv3, BGP, and shared-subnet links, with the interface at each end and the label. A port-channel is one link labeled `LAG, <n> members`, with its member ports listed under each end. Two interfaces in different VRFs are never linked; see [VRFs](discovery.md#vrfs). A VPN tunnel or circuit to a router NerdPoll polls in another network links to that router's page, and the router's page links back. See [Links](discovery.md#links) and [Hybrid links](cloud.md#hybrid-links).
-- **Interfaces**: index, name, description, status, speed, IPv4 and IPv6 addresses, MAC, the VRF when any interface has one (for a VPC, each subnet is an interface whose VRF is the VPC), when the device has port-channels, each member's port-channel and each port-channel's member count, and, on a switch, each port's VLANs: `Access 10 (USERS)` or `Trunk 10,20 · native 1 (default)`. **Only up or addressed** hides the rest. When a NerdGram diagram that draws the device's network was [checked against a cable map](nerdgram.md#cabling-checked-against-neighbors), a **Cabling** column marks each port whose neighbor differs from the map (`Other device`, `Other port`, `Not in map`) or that the map cables but sees nothing (`Not seen`), with NerdGram's message on hover. When one was [checked against an IP and VLAN plan](nerdgram.md#ip-and-vlan-plans-checked-against-what-is-in-use), the card lists each way the device's addresses and VLANs differ from the plan (`Not planned`, `Other VRF`, `Prefix length`, `Gateway`, `Duplicate`, `Host moved`, `VLAN not planned`, `VLAN name`).
-- **VLANs**: on a switch, each VLAN with its name, its access ports, and the trunks that carry it. See [VLANs](discovery.md#vlans).
-- **Configuration**, in a network that backs up configurations: the device's [configuration backups](discovery.md#configuration-backups), newest first, each with when it was taken, its lines, and how many lines it changed (`+3 −1`, or `first backup`); the selected backup with numbered lines and every secret it recognizes as `<masked>`; and **Compare**, which puts two backups side by side, each removed line in red beside the line added in its place in green, with three lines around each change. An administrator's **Download** saves a backup as the device printed it, secrets included, after a confirmation, and the audit log records it.
-- **History**: the device's 10 most recent changes, its own and those of links that reach it. **All changes** opens them all on [Changes](#changes).
-- **Endpoints**, on a switch in a network that collects them: each host learned on an access port, with port, VLAN, MAC, IP address, and when it was last seen (first seen on hover). **Filter endpoints** matches a port, a VLAN, part of a MAC in any form, or an IP address. See [Endpoints](discovery.md#endpoints).
+### What the device is
+
+**Identity**: sysName, vendor, platform, version, model, serial, sysObjectID (with its MIB name when known), role, site, location, and contact.
+
+**Polling**: the device's network, and how NerdPoll reads the device.
+
+| Field | What it shows |
+| --- | --- |
+| **Read by** | `SNMP`, `SSH only (no SNMP answer)` for a device found by SSH discovery, `gNMI (OpenConfig)` for one read over [gNMI](discovery.md#gnmi-polling), `AWS`, `Azure`, or `GCP`. In a [cluster](distributed.md), also the node that read it. |
+| Version and credential | The SNMP version and credential that answered. For a device read over gNMI, **gNMI** and the gNMI credential instead. |
+| Times | Uptime, and when the device was first seen, last answered, and last polled. |
+| SSH host key | The pinned key. |
+| **TCP** | For a device with **no management access**: the ports that answered the [TCP probe](discovery.md#reachability), such as `22 open, 830 open`. |
+| **sysDescr** | Opens the device's full description. |
+
+**Hardware**, when the device's ENTITY-MIB, or OpenConfig over gNMI, lists any: its chassis, modules, power supplies, fans, and optics as a tree. Each part is under the one it sits in.
+
+- Each part shows its model, maker, serial number, revisions (`HW`, `FW`, `SW`), whether it is field-replaceable, and when NerdPoll first saw it.
+- The heading counts each kind, such as `1 chassis · 2 modules · 2 power supplies · 4 optics`.
+- Choose one kind, or filter by name, model, or serial number. **Export CSV** downloads every part.
+- See [Hardware](discovery.md#hardware).
+
+**Cloud**, for a resource read from a cloud account: its resource ID, account, region, and what the provider reports about it, such as a VPC's CIDR blocks or a gateway's state. A VPC also lists its routes. See [Reading cloud accounts](cloud.md).
+
+### What it connects to
+
+**Neighbors** lists the CDP and LLDP neighbors.
+
+- Each has the local and remote interfaces, the neighbor's address and platform, and how it was learned (`LLDP · SNMP`, `CDP · SSH`, and so on).
+- A neighbor that NerdPoll also polled links to its page.
+- An address NerdPoll found itself, because the neighbor reported none, says `found by ARP` or `found by DNS`.
+
+**Routing peers** lists OSPF neighbors (OSPFv2 and OSPFv3) and BGP peers over IPv4 and IPv6.
+
+| Column | What it shows |
+| --- | --- |
+| Local interface | The interface the session is on. |
+| Neighbor address | Linked when NerdPoll polled the neighbor, or when a [hybrid link](cloud.md#hybrid-links) joins it to a cloud gateway. A link-local address is marked `link-local`. |
+| VRF | Shown when any peer is in one. |
+| Router ID | For a neighbor with no address of its own, linked to the router that has that ID. |
+| **Own router ID** | The device's own, shown when any session reports one. |
+| AS and state | The neighbor's AS, and whether the session is up or down. |
+| Learned by | SNMP, SSH, gNMI, AWS, Azure, or GCP. |
+
+Cloud gateways and routers list their BGP sessions here too:
+
+- **AWS**: VPN tunnels and Direct Connect interfaces.
+- **Azure**: IPsec connections and ExpressRoute peerings.
+- **GCP**: Cloud Router peers.
+
+**Links** lists the lines NerdGram draws for this device, with the interface at each end and the label.
+
+- They are cloud, CDP, and LLDP links, and inferred OSPF, OSPFv3, BGP, and shared-subnet links. See [Links](discovery.md#links).
+- A port-channel is one link labeled `LAG, <n> members`, with its member ports listed under each end.
+- Two interfaces in different VRFs are never linked. See [VRFs](discovery.md#vrfs).
+- A VPN tunnel or circuit to a router NerdPoll polls in another network links to that router's page, and the router's page links back. See [Hybrid links](cloud.md#hybrid-links).
 
 ![A router's routing peers (three BGP, one OSPF, and one OSPFv3 neighbor) and the start of its links: two cloud IPsec tunnels to a transit gateway, then LLDP links.](images/device-links.png)
 
-Administrators can also:
+**VPN tunnels, checked from both ends** is on a cloud gateway's page and on the page of the router at the other end. See [VPNs checked from both ends](crypto.md#vpns-checked-from-both-ends).
+
+**Endpoints**, on a switch in a network that collects them: each host learned on an access port. See [Endpoints](discovery.md#endpoints).
+
+- Each row has the port, VLAN, MAC, IP address, and when it was last seen (first seen on hover).
+- **Filter endpoints** matches a port, a VLAN, part of a MAC in any form, or an IP address.
+
+**In NerdGram** shows when a NerdGram connection that is on draws the device's network. **Look up in NerdGram** asks it three things:
+
+- **Where the device sits** in its rack elevations: rack, U, face, model, serial, status, and power feeds. A `NerdPoll read …` flag shows where the model or serial differs.
+- **What depends on it**, from NerdGram's impact report: devices that lose a connection, circuits, cables, addresses, and documents to check.
+- **Which documents** name the device or hold its management address.
+
+An administrator gets links into NerdGram. See [NerdGram facts on a device page](nerdgram.md#nerdgram-facts-on-a-device-page).
+
+### Interfaces and VLANs
+
+**Interfaces** lists each interface's index, name, description, status, speed, IPv4 and IPv6 addresses, and MAC. **Only up or addressed** hides the rest. More columns show when they apply:
+
+| Column | When it shows, and what it says |
+| --- | --- |
+| VRF | When any interface has one. For a VPC, each subnet is an interface whose VRF is the VPC. |
+| Port-channel | When the device has any: each member's port-channel, and each port-channel's member count. |
+| VLANs | On a switch: each port's VLANs, such as `Access 10 (USERS)` or `Trunk 10,20 · native 1 (default)`. |
+| **Cabling** | When a NerdGram diagram that draws the device's network was [checked against a cable map](nerdgram.md#cabling-checked-against-neighbors). |
+
+**Cabling** marks each port that does not match the map, with NerdGram's message on hover:
+
+- `Other device`, `Other port`, or `Not in map`: the neighbor differs from the map.
+- `Not seen`: the map cables the port, but NerdPoll sees nothing there.
+
+When a diagram was [checked against an IP and VLAN plan](nerdgram.md#ip-and-vlan-plans-checked-against-what-is-in-use), the card also lists each way the device differs from the plan:
+
+- addresses: `Not planned`, `Other VRF`, `Prefix length`, `Gateway`, `Duplicate`, and `Host moved`;
+- VLANs: `VLAN not planned` and `VLAN name`.
+
+**VLANs**, on a switch, lists each VLAN with its name, its access ports, and the trunks that carry it. See [VLANs](discovery.md#vlans).
+
+### Configuration, history, and crypto
+
+**Configuration**, in a network that backs up configurations, holds the device's [configuration backups](discovery.md#configuration-backups), newest first.
+
+- Each has when it was taken, its lines, and how many lines it changed (`+3 −1`, or `first backup`).
+- The selected backup shows with numbered lines and every secret it recognizes as `<masked>`.
+- **Compare** puts two backups side by side. Each removed line is in red beside the line added in its place in green, with three lines around each change.
+- An administrator's **Download** saves a backup as the device printed it, secrets included. It asks for confirmation, and the audit log records it.
+
+**History** shows the device's 10 most recent changes, its own and those of links that reach it. **All changes** opens them all on [Changes](#changes).
+
+**Cryptography** shows once a crypto scan has found a port at the device's address, or discovery knows something of its crypto. See [On a device's page](crypto.md#on-a-devices-page).
+
+### What administrators can change
 
 - **Edit role & site**. The role sets the device's shape in NerdGram. Suggestions are router, switch, firewall, wireless, server, phone, and host, or type your own. A later scan keeps what you set.
 - **Forget host key**, when a device's SSH host key changed for a known reason. See [SSH](discovery.md#ssh-neighbor-collection).
@@ -185,35 +351,114 @@ Administrators can also:
 
 ## Map
 
-**Map** draws your networks as NerdPoll found them, from the same [topology export](integrations.md#read-the-topology) scripts read, so it needs no NerdGram. It is view only: to lay out, edit, and share diagrams, see [Sending diagrams to NerdGram](nerdgram.md).
+**Map** draws your networks as NerdPoll found them. It uses the same [topology export](integrations.md#read-the-topology) scripts read, so it needs no NerdGram. It is view only: to lay out, edit, and share diagrams, see [Sending diagrams to NerdGram](nerdgram.md).
 
 ![The Map with every network together: AWS, Azure, and GCP gateways in the top layer, the WAN routers below them joined to the transit gateway by IPsec tunnels, dashed OSPF and BGP links between the routers, and switches and load balancers in the layers underneath.](images/map.png)
 
-Choose a network, or **All networks** to draw every network in one picture (the first 200 networks, by name) with the [hybrid links](cloud.md#hybrid-links) between them. **Site** narrows it to one site's devices. The address keeps what you chose, so a link to the map opens the same view.
-
-- **Devices** are drawn in layers by role: **Cloud and WAN** (cloud gateways and routers), **Core** (routers and firewalls), **Distribution** (switches linked to the core), **Access** (other switches and wireless), and **Endpoints** (servers, load balancers, and UPSes and PDUs, drawn with a bolt). A role you set yourself to `wan`, `core`, `distribution`, or `access` puts the device in that layer. A device with no role sits under the device it links to, or in **Access** when it links to nothing. Each group of linked devices is laid out on its own, side by side, so a lab, a branch, and a cloud account do not tangle. The layout comes only from the devices and links: the same network looks the same every time.
-- **Each device** has an icon for its role (router, switch, firewall, wireless, server, power, cloud gateway, or unknown), its name, and its status: **up** (a tick), **no management access** (`!`, and `no access` under its name), or **unreachable** (a cross). The badge's shape says it as well as its colour. A [stale](discovery.md#stale-devices) device has a dashed outline and `stale` under its name. A neighbor NerdPoll did not poll is grey, with `not polled`; a device of a network not drawn, such as a cloud gateway at the end of a tunnel, says `other network`. Hover for its role and full status.
-- **Links** follow the rule in [Links](discovery.md#links): CDP, LLDP, and cloud links are solid, and OSPF, BGP, and shared-subnet links are dashed, as inferred. A port-channel is one thicker line. Two links between the same devices curve apart. Hover over a link for both ends' interfaces and its label.
-- **Show stale devices**, on by default, draws stale devices; turn it off to leave them out.
+- **Network:** choose one, or **All networks** to draw every network in one picture with the [hybrid links](cloud.md#hybrid-links) between them. That takes the first 200 networks, by name.
+- **Site** narrows it to one site's devices.
+- **Show stale devices**, on by default, draws [stale](discovery.md#stale-devices) devices. Turn it off to leave them out.
 - **Select a device** to open its page. A neighbor NerdPoll did not poll has no page, so it opens nothing.
 
-The summary above the drawing counts the devices, the neighbors at the edge, and the links, with how many are inferred. The legend under it says what each mark means.
+The address keeps what you chose, so a link to the map opens the same view. The summary above the drawing counts the devices, the neighbors at the edge, and the links, with how many are inferred. The legend under it says what each mark means.
 
-**Tables** shows the same devices and links as two tables: each device's role, site, and status, and each link's ends, how NerdPoll knows of it, and whether it is drawn solid or dashed. It is the map's text alternative for a screen reader, and a quick way to find one device. With an overlay on, each table gains the overlay's column, and the tables list removed devices and lost links too.
+### What the map draws
+
+**Layers.** Each device is in a layer by its role:
+
+| Layer | What is in it |
+| --- | --- |
+| **Cloud and WAN** | Cloud gateways and routers |
+| **Core** | Routers and firewalls |
+| **Distribution** | Switches linked to the core |
+| **Access** | Other switches, and wireless |
+| **Endpoints** | Servers, load balancers, and UPSes and PDUs, drawn with a bolt |
+
+- A role you set yourself to `wan`, `core`, `distribution`, or `access` puts the device in that layer.
+- A device with no role sits under the device it links to, or in **Access** when it links to nothing.
+- Each group of linked devices is laid out on its own, side by side. A lab, a branch, and a cloud account do not tangle.
+- The layout comes only from the devices and links, so the same network looks the same every time.
+
+**Devices.** Each has its name, a status badge, and an icon for its role: router, switch, firewall, wireless, server, power, cloud gateway, or unknown. The badge's shape says the status as well as its colour. Hover for the role and full status.
+
+| Mark | What it means |
+| --- | --- |
+| A tick | **up** |
+| `!`, and `no access` under its name | **no management access** |
+| A cross | **unreachable** |
+| A dashed outline, and `stale` under its name | [Stale](discovery.md#stale-devices) |
+| Grey, with `not polled` | A neighbor NerdPoll did not poll |
+| `other network` | A device of a network not drawn, such as a cloud gateway at the end of a tunnel |
+
+**Links** follow the rule in [Links](discovery.md#links):
+
+- CDP, LLDP, and cloud links are solid. OSPF, BGP, and shared-subnet links are dashed, as inferred.
+- A port-channel is one thicker line. Two links between the same devices curve apart.
+- Hover over a link for both ends' interfaces and its label.
+
+### Tables
+
+**Tables** shows the same devices and links as two tables. It is the map's text alternative for a screen reader, and a quick way to find one device.
+
+- **Devices:** each one's role, site, and status.
+- **Links:** each one's ends, how NerdPoll knows of it, and whether it is drawn solid or dashed.
+- **With an overlay on**, each table gains the overlay's column, and the tables list removed devices and lost links too.
 
 ### Overlays
 
-**Overlay** colours the same drawing by what changed, or by what crypto scans found, so you do not leave the Map for the Changes page or the crypto inventory. Nothing moves: the layout is the plain map's. Each mark is a ring, a badge with a sign or a letter, and a colour, so it never relies on colour alone; the legend above the status legend shows each one, in the light and the dark theme. The address keeps the overlay and its window (`/map?overlay=changes&since=7d`), so a link opens the same view.
+**Overlay** colours the same drawing by what changed, or by what crypto scans found. Nothing moves: the layout is the plain map's.
+
+- Each mark is a ring, a badge with a sign or a letter, and a colour, so it never relies on colour alone. A legend above the status legend shows each one.
+- The address keeps the overlay and its window (`/map?overlay=changes&since=7d`), so a link opens the same view.
 
 ![The Map of the HQ network with the Crypto overlay: each device ringed and badged by its worst crypto finding, H in orange for high on the routers and switches, C in dark red for critical on the UPS, a PQ tag on the post-quantum ready firewall, with the Crypto legend above the status legend, and core1's findings listed under the map.](images/map-overlays.png)
 
-- **Changes** marks what [change history](discovery.md#change-history) recorded in a window: **Since the last scan** (each network's most recent finished scan, as on the Changes page), **Last 24 hours**, **Last 7 days**, or **Since a date** (from midnight UTC that day).
-  - A device found, or moved in from another network, is **new** (`+`, green ring); one with any other change is **changed** (`Δ`, orange ring); the rest are faded.
-  - A link gained between two devices NerdPoll knew before is a heavy green line; every link of a new device is new with it. A link lost between two devices still drawn is drawn again where it was, as a dotted red line. A link lost to a neighbor NerdPoll did not poll has no far end to draw to: the device's list names it.
-  - A device ageing [removed](discovery.md#stale-devices) is drawn as a dashed ghost with `−` on a row of its own, **Removed**, under the map, unless a device of that name is back. NerdPoll no longer holds its links, so it stands alone. With a site chosen it is left out: a removed device has no site.
-  - The summary counts each, and says when a window held more than 20,000 changes and the oldest were left out.
-- **Crypto** marks each device by its worst [crypto finding](crypto.md#findings-and-post-quantum-readiness): **C** critical, **H** high, **M** medium, **L** low, **✓** scanned with no findings, or **?** with no crypto scan of its management address and no finding. What discovery knows counts even without a crypto scan: a device read over SNMP v2c has the `snmp-unprotected` finding, and its hover text says `known from discovery, no crypto scan`. A **PQ** tag marks a device whose every key exchange a crypto scan agreed was post-quantum (ML-KEM). A crypto scan's endpoint belongs to the device whose management address it is, in the same network.
-- **With an overlay on, a click on a device lists what the overlay found for it** instead of opening its page: its changes in the window, newest first (the newest 20), or its findings (the first 20), with **Open in Changes** or **Open in the crypto inventory**, and **Open the device page**. Enter does the same from the keyboard; **Close** closes the list.
+#### Changes on the map
+
+**Changes** marks what [change history](discovery.md#change-history) recorded in a window you choose:
+
+- **Since the last scan**: each network's most recent finished scan, as on the [Changes](#changes) page.
+- **Last 24 hours** or **Last 7 days**.
+- **Since a date**: from midnight UTC that day.
+
+| What happened | How it is drawn |
+| --- | --- |
+| A device was found, or moved in from another network | **new**: `+`, green ring |
+| A device had any other change | **changed**: `Δ`, orange ring |
+| A device did not change | Faded |
+| A link was gained between two devices NerdPoll knew before | A heavy green line. Every link of a new device is new with it. |
+| A link was lost between two devices still drawn | A dotted red line, where the link was |
+| A link was lost to a neighbor NerdPoll did not poll | Not drawn, as it has no far end. The device's list names it. |
+| A device was [removed](discovery.md#stale-devices) for age | A dashed ghost with `−`, on a row of its own under the map, **Removed** |
+
+- A removed device stands alone, because NerdPoll no longer holds its links. It is not drawn when a device of that name is back.
+- With a site chosen, removed devices are left out: a removed device has no site.
+- The summary counts each. It also says when a window held more than 20,000 changes and the oldest were left out.
+
+#### Crypto on the map
+
+**Crypto** marks each device by its worst [crypto finding](crypto.md#findings-and-post-quantum-readiness):
+
+| Badge | Meaning |
+| --- | --- |
+| **C** | Critical |
+| **H** | High |
+| **M** | Medium |
+| **L** | Low |
+| **✓** | Scanned, with no findings |
+| **?** | No crypto scan of its management address, and no finding |
+| **PQ** tag | Every key exchange a crypto scan agreed with the device was post-quantum (ML-KEM) |
+
+- What discovery knows counts even without a crypto scan. A device read over SNMP v2c has the `snmp-unprotected` finding, and its hover text says `known from discovery, no crypto scan`.
+- A crypto scan's endpoint belongs to the device whose management address it is, in the same network.
+
+#### Select a device with an overlay on
+
+**With an overlay on, a click on a device lists what the overlay found for it** instead of opening its page. Enter does the same from the keyboard.
+
+- **Changes** lists the newest 20 in the window, newest first, with **Open in Changes**.
+- **Crypto** lists the first 20 findings, with **Open in the crypto inventory**.
+- **Open the device page** goes to the device. **Close** closes the list.
 
 ### Moving around
 
@@ -226,161 +471,342 @@ The summary above the drawing counts the devices, the neighbors at the edge, and
 
 ### Download SVG
 
-**Download SVG**, in the map view (not in **Tables**), saves the whole drawing, whatever part is on screen, as `nerdpoll-map-<network>.svg`, or `nerdpoll-map-<network>-<site>.svg` with a site chosen (`nerdpoll-map-all-networks.svg` for every network). The file stands alone: it carries its own light colours and dashed lines, and has no script or link, so it opens in a browser or a drawing app and can go into a document. It draws its legend under the map, so the file explains itself. With an overlay on, it keeps the overlay's marks, its title names the overlay and window (`NerdPoll map: Changes, changes last 7 days`), and the overlay's keys come first in the legend.
+**Download SVG**, in the map view (not in **Tables**), saves the whole drawing, whatever part is on screen.
+
+| What is drawn | File |
+| --- | --- |
+| One network | `nerdpoll-map-<network>.svg` |
+| One network and a site | `nerdpoll-map-<network>-<site>.svg` |
+| Every network | `nerdpoll-map-all-networks.svg` |
+
+- The file stands alone. It carries its own light colours and dashed lines, and has no script or link. It opens in a browser or a drawing app and can go into a document.
+- It draws its legend under the map, so the file explains itself.
+- With an overlay on, it keeps the overlay's marks, and the overlay's keys come first in the legend. Its title names the overlay and window, such as `NerdPoll map: Changes, changes last 7 days`.
 
 ### Download JSON
 
-**Download JSON**, shown once there is a device to draw, saves the [topology document](integrations.md#read-the-topology) the map is drawn from, as `nerdpoll-topology-<network>.json`: every device, interface, and link of the network chosen, or of every network, whatever site is chosen. With **Show stale devices** off, it leaves them out too.
+**Download JSON** saves the [topology document](integrations.md#read-the-topology) the map is drawn from, as `nerdpoll-topology-<network>.json`. It shows once there is a device to draw.
+
+- It holds every device, interface, and link of the network chosen, or of every network, whatever site is chosen.
+- With **Show stale devices** off, it leaves them out too.
 
 ### Large networks
 
-The map draws up to 500 devices at once. Over that it draws nothing and asks you to choose one network or a site; **Devices** lists every device whatever the count. A layer with many devices wraps onto several rows.
+The map draws up to 500 devices at once. Over that it draws nothing and asks you to choose one network or a site. **Devices** lists every device whatever the count. A layer with many devices wraps onto several rows.
 
 ## Crypto inventory
 
-**Crypto inventory** lists the cryptography your network's addresses offer: each port's TLS versions, cipher suites, key exchange groups (post-quantum ones marked **PQ**), ALPN, and certificate chain, and whether the chain verifies; each SSH server's software, algorithms (legacy ones in red), and host keys; which mail, file, chat, directory, database, and Remote Desktop services switch to TLS (STARTTLS) and which stay in plain text; on networks that also ask for UDP, what each VPN gateway takes in IKE (IKEv2 and IKEv1, every transform, and ML-KEM) and what DTLS services offer; each cloud VPN tunnel checked against the gateway at its other end; and what discovery already knows about SNMP, pinned SSH keys, and cloud VPN tunnels. **Findings** grade all of it against 36 rules, each with its severity and the standard behind it, and **Post-quantum readiness** shows how far key exchange and keys have moved. A crypto scan is never part of a discovery scan: an administrator allows it per network, confirms they are authorized to, and starts it from **Networks** with **Crypto scan**. [Crypto inventory](crypto.md) says what it sends, how to tell your security team, and every limit.
+**Crypto inventory** lists the cryptography your network's addresses offer, and what discovery already knows about it. [Crypto inventory](crypto.md) says what a crypto scan sends, how to tell your security team, and every limit.
+
+A crypto scan is never part of a discovery scan. An administrator allows it per network, confirms they are authorized to, and starts it from **Networks** with **Crypto scan**.
 
 ![Crypto inventory: findings by severity, then TLS, SSH, and STARTTLS cards for every network, each card counting what it opens: TLS versions, post-quantum key exchange, certificates, SSH algorithms and host keys, and which mail, file, chat, directory, database, and Remote Desktop ports upgrade to TLS and which stay in plain text](images/crypto.png)
 
-- **Overview**: for one network or all, four **Findings** tiles (critical, high, medium, and low, over a bar split by severity), eight TLS cards (TLS endpoints, post-quantum key exchange with a bar for its share, TLS 1.3, SSL 3.0, TLS 1.0, or 1.1, expired certificates, certificates that expire within the warning window (30 days by default), self-signed certificates, and endpoints that do not verify) four SSH cards (SSH endpoints, post-quantum key exchange, legacy algorithms, and host keys), three STARTTLS cards (STARTTLS ports, those that upgrade to TLS, and those left in plain text, in red), four **VPN and DTLS** cards once a network asks for UDP (IKE endpoints, post-quantum IKE, gateways that still take IKEv1, and DTLS endpoints), and **Post-quantum readiness**: the share of endpoints with post-quantum key exchange, and each certificate and SSH host key type, classical or post-quantum. Each opens what it counts.
-- **Findings**, the first tab: every rule an endpoint, certificate, or device breaks, most severe first, such as SSL 3.0, RC4, TLS 1.0, an expired certificate, a 1024-bit RSA key, a SHA-1 signature, plain text with no STARTTLS, SSH with SHA-1 key exchange or open to Terrapin, and SNMP without protection. Filter by severity, rule, and text; **Why and what to do** gives the reason, the fix, and the source (an RFC, a NIST publication, or a CVE).
-- **Endpoints**: one row per open port, filtered by TLS version, key, expiry, protocol (TLS, any STARTTLS port, TLS after STARTTLS, plain text with no STARTTLS, SSH, DTLS, IKE, any UDP port, or neither), and text; a STARTTLS port carries a pill (`STARTTLS · SMTP` in green, `Plain text · POP3` in red), and a UDP one `UDP · DTLS` or `UDP · IKE` in teal, its address ending `/udp`. **Details** shows every version accepted or refused, every group, every suite by version, ALPN, and the chain, each certificate with **Download PEM**, and on a STARTTLS port exactly what NerdPoll sent before TLS.
-- **SSH**: one row per SSH server: its software, **Post-quantum** or **Classical only** key exchange, legacy algorithms, and host keys (with **Pinned** on the key discovery pinned), filtered by key exchange, legacy or not, host key type, and text. **Details** lists every algorithm and the whole fingerprint of each key.
-- **VPN (IKE)**: one row per IKE endpoint on UDP 500 or 4500: the IKE versions it answers (IKEv1 in red), the proposal it chose (ML-KEM marked **PQ**), how many transforms it takes, and in IKEv1 what it chose and the weakest it still takes, filtered by version, post-quantum or not, and text. **Details** lists each transform it takes by type, the weak ones in red. See [UDP: IKE and DTLS](crypto.md#udp-ike-and-dtls). **Cloud tunnels**, beside it, lists each AWS, Azure, and Google Cloud IPsec tunnel with the IKE policy its cloud side asks for (configured, or the provider's defaults) against what the gateway at its peer address takes: what they share, and whether their versions, proposals, or ML-KEM do not meet, as findings. A cloud gateway's page and the router's at the other end list the same. See [VPNs checked from both ends](crypto.md#vpns-checked-from-both-ends).
-- **Certificates**: each certificate once, soonest expiry first, with its issuer, key, signature, expiry, and how many endpoints send it; weak keys and SHA-1 signatures in red. **Download** saves it as PEM.
-- **Download CBOM** saves the inventory of one network or all as a [CycloneDX 1.7 CBOM](crypto.md#cbom) (or 1.6): every protocol, certificate, key, and algorithm with its security levels and where it is used, the devices that run them, and the findings, for tools that track cryptography; the Endpoints, Certificates, and Findings tabs each have **Download CSV** for the rows their filters match. A [webhook](crypto.md#certificate-expiry-alerts-and-metrics) tells you when a certificate comes within the warning or expires, and the [metrics](monitoring.md#metrics) carry each certificate's expiry and the findings by severity.
-- **From discovery**: with no crypto scan, each device's SNMP version and SNMPv3 protocols, its pinned SSH host key, and cloud VPN tunnels' IKE versions, each rated **Current**, **Weak**, **Unprotected**, or **Noted**. No secret is shown.
-- **Crypto scans**: every crypto scan with its ports, progress, and log, who started it (**Scheduled** for one its schedule started), and [what changed](crypto.md#what-changed) since the scan before (`1 new`, `1 gone`, `1 certificate`); **Log** lists each change. An administrator can **Cancel scan**.
-- A device's page has a **Cryptography** card once a crypto scan has found a port at its address or discovery knows something of its crypto.
+What it finds:
+
+- **TLS**: each port's versions, cipher suites, key exchange groups (post-quantum ones marked **PQ**), ALPN, certificate chain, and whether the chain verifies.
+- **SSH**: each server's software, algorithms (legacy ones in red), and host keys.
+- **STARTTLS**: which mail, file, chat, directory, database, and Remote Desktop services switch to TLS, and which stay in plain text.
+- **VPN gateways and DTLS**, on networks that also ask for UDP: what each gateway takes in IKE (IKEv2 and IKEv1, every transform, and ML-KEM), and what DTLS services offer.
+- **Cloud VPN tunnels**, each checked against the gateway at its other end.
+- **From discovery**: SNMP, pinned SSH keys, and cloud VPN tunnels.
+
+The **Overview** at the top is for one network or all. Each card opens what it counts:
+
+| Group | What it counts |
+| --- | --- |
+| **Findings** | Critical, high, medium, and low, over a bar split by severity. |
+| TLS | Endpoints, post-quantum key exchange with a bar for its share, TLS 1.3, and SSL 3.0, TLS 1.0, or 1.1. Certificates that are expired, expire within the warning window (30 days by default), or are self-signed. Endpoints that do not verify. |
+| SSH | Endpoints, post-quantum key exchange, legacy algorithms, and host keys. |
+| STARTTLS | Ports, those that upgrade to TLS, and those left in plain text, in red. |
+| **VPN and DTLS** | Once a network asks for UDP: IKE endpoints, post-quantum IKE, gateways that still take IKEv1, and DTLS endpoints. |
+| **Post-quantum readiness** | The share of endpoints with post-quantum key exchange, and each certificate and SSH host key type, classical or post-quantum. |
+
+Under it are the tabs. Most have filters and a search, and **Details** on each row:
+
+| Tab | What it lists |
+| --- | --- |
+| **Findings**, the first | Every rule an endpoint, certificate, or device breaks, most severe first. There are 36 rules, each with its severity. **Why and what to do** gives the reason, the fix, and the source (an RFC, a NIST publication, or a CVE). See [Findings](crypto.md#findings-and-post-quantum-readiness). |
+| **Endpoints** | One row per open port. Pills mark STARTTLS and UDP ports. **Details** shows every version, group, and suite, and the chain, each certificate with **Download PEM**. See [Endpoints](crypto.md#endpoints). |
+| **SSH** | One row per SSH server: its software, **Post-quantum** or **Classical only** key exchange, legacy algorithms, and host keys, with **Pinned** on the key discovery pinned. See [The SSH tab](crypto.md#the-ssh-tab). |
+| **VPN (IKE)** | One row per IKE endpoint on UDP 500 or 4500: its IKE versions, the proposal it chose, and the transforms it takes. **Cloud tunnels**, beside it, compares each cloud tunnel with its gateway. |
+| **Certificates** | Each certificate once, soonest expiry first, with weak keys and SHA-1 signatures in red. **Download** saves it as PEM. See [Certificates](crypto.md#certificates). |
+| **From discovery** | Without a crypto scan: SNMP versions and protocols, pinned SSH host keys, and cloud VPN tunnels' IKE versions. Each is rated **Current**, **Weak**, **Unprotected**, or **Noted**. No secret is shown. |
+| **Crypto scans** | Every crypto scan with its ports, progress, and log, and who started it (**Scheduled** for its schedule). [What changed](crypto.md#what-changed) counts what differs from the scan before. **Log** lists each change. |
+
+- **Pills on Endpoints:** `STARTTLS · SMTP` in green switched to TLS, and `Plain text · POP3` in red did not. `UDP · DTLS` and `UDP · IKE` are in teal, with the address ending `/udp`. **Details** of a STARTTLS port shows exactly what NerdPoll sent before TLS.
+- **Cloud tunnels** covers AWS, Azure, and Google Cloud IPsec tunnels. It shows the IKE policy the cloud side asks for (configured, or the provider's defaults) against what the gateway takes. Where their versions, proposals, or ML-KEM do not meet, it is a finding. See [VPNs checked from both ends](crypto.md#vpns-checked-from-both-ends) and [UDP: IKE and DTLS](crypto.md#udp-ike-and-dtls).
+- **Changes on Crypto scans** read like `1 new`, `1 gone`, `1 certificate`. An administrator can **Cancel scan**.
+
+To take it elsewhere:
+
+- **Download CBOM** saves the inventory of one network or all as a [CycloneDX 1.7 CBOM](crypto.md#cbom) (or 1.6), for tools that track cryptography.
+- **Download CSV**, on the Endpoints, Certificates, and Findings tabs, saves the rows their filters match.
+- A [webhook](crypto.md#certificate-expiry-alerts-and-metrics) tells you when a certificate comes within the warning or expires.
+- The [metrics](monitoring.md#metrics) carry each certificate's expiry and the findings by severity.
 
 ## CBOM
 
 **CBOM** is the cryptography bill of materials of what crypto scans found, and of what you import from other tools. [CBOM](cbom.md) explains each part.
 
-- **Assets**: each protocol, certificate, key, and algorithm once, the broken ones first, with its quantum status, strength, and places. **Details** says what depends on it, what each policy says of it, and, for an algorithm, which endpoints would stop if you turned it off.
-- **Policies**: every endpoint against NIST's transition and CNSA 2.0, today and at the start of 2031 and 2036, and against rules an administrator sets: the oldest TLS version, the smallest RSA key, the longest certificate, post-quantum key exchange, and banned algorithms. Each endpoint that fails says what it lacks or what to turn off.
-- **Migration plan**: what each endpoint has to do to be post-quantum, in order and by when; which are exposed to someone who records traffic today; and which model and software version to upgrade first. An administrator sets each network's priority and how long its data must stay secret.
-- **History**: a snapshot after every crypto scan, the trend of post-quantum key exchange, the policy, and broken assets, and what changed between any two snapshots, or one and now. An administrator can keep one under a label. A [webhook](cbom.md#told-when-it-gets-worse) tells you when a scan finds weaker cryptography than the one before.
-- **Imported**: CBOMs that scanners of source code, containers, or binaries made. Their assets join the network's, held to the same policies.
-- **Download CBOM** saves CycloneDX 1.7 or 1.6, with or without the imported CBOMs; **Export CSV** saves the assets, the plan, or the changes as filtered.
+| Tab | What it shows |
+| --- | --- |
+| **Assets** | Each protocol, certificate, key, and algorithm once, the broken ones first, with its quantum status, strength, and places. |
+| **Policies** | Every endpoint against NIST's transition and CNSA 2.0, today and at the start of 2031 and 2036, and against rules an administrator sets. Each endpoint that fails says what it lacks or what to turn off. |
+| **Migration plan** | What each endpoint has to do to be post-quantum, in order and by when. It also says which are exposed to someone who records traffic today, and which model and software version to upgrade first. |
+| **History** | A snapshot after every crypto scan, the trend, and what changed between any two snapshots, or one and now. |
+| **Imported** | CBOMs that scanners of source code, containers, or binaries made. Their assets join the network's, held to the same policies. |
+
+- **Details** on an asset says what depends on it and what each policy says of it. For an algorithm, it names the endpoints that would stop if you turned it off.
+- **Your own rules** can set the oldest TLS version, the smallest RSA key, the longest certificate, post-quantum key exchange, and banned algorithms.
+- **The trend** follows post-quantum key exchange, the policy, and broken assets.
+- **Download CBOM** saves CycloneDX 1.7 or 1.6, with or without the imported CBOMs. **Export CSV** saves the assets, the plan, or the changes as filtered.
+- A [webhook](cbom.md#told-when-it-gets-worse) tells you when a scan finds weaker cryptography than the one before.
+
+An administrator sets the rules, each network's priority, and how long its data must stay secret, and can keep a snapshot under a label.
 
 ## Networks
 
-**Networks** lists the address ranges and cloud accounts NerdPoll scans, with each network's targets, schedule, device count, and last scan.
+**Networks** lists the address ranges and cloud accounts NerdPoll scans.
 
 ![The Networks page with four networks, one of them in AWS, with their schedules, device counts, and last scans.](images/networks.png)
 
-- **Export CSV** downloads every network as `nerdpoll-networks.csv`, credentials by name (see [Exports](#exports)).
+Each row shows the network's site and description, targets, schedule, device count, and last scan. It also shows, when they apply:
+
+- **Crypto scans allowed**, and the crypto scan schedule under the discovery schedule.
+- **NetBox**, on a network made from a NetBox site.
+- Which nodes poll it, on the master of a [cluster](distributed.md). It says **No node polls it** when the only one was removed.
+- **NerdGram**, for administrators: how the network's diagram was last sent. See [What NerdPoll has sent](nerdgram.md#what-nerdpoll-has-sent).
+
+What you can do:
+
 - **Scan now** starts a scan and opens it. If that network is already scanning, you go to the running scan instead.
+- **Crypto scan** (administrators) shows once crypto scans are allowed on the network. See [Run a crypto scan](crypto.md#run-a-crypto-scan).
+- **Export CSV** downloads every network as `nerdpoll-networks.csv`, credentials by name (see [Exports](#exports)).
 - **Add network**, **Edit**, and **Delete** are for administrators. Deleting a network stops its scan if one is running. Its devices stay in the inventory, without a network.
-- **Import** adds or updates many networks at once, from a CSV file or from NetBox's sites and prefixes, for administrators. See [Import networks](#import-networks).
+- **Import** (administrators) adds or updates many networks at once. See [Import networks](#import-networks).
 
-A network's **Kind** is **Devices (SNMP and SSH)**, **AWS account**, **Azure subscriptions**, or **GCP projects**, and cannot change once saved. An AWS network asks for an **AWS credential**, the **Regions** to read, and whether to **Include EC2 instances**, instead of targets; see [Add an AWS network](cloud.md#3-add-an-aws-network). An Azure network asks for an **Azure credential**, optional **Subscriptions** (empty reads every subscription the credential can read), and whether to **Include virtual machines**; see [Add an Azure network](cloud.md#azure-3-add-an-azure-network). A GCP network asks for a **GCP credential**, the **Projects** to read, and whether to **Include VM instances**; see [Add a GCP network](cloud.md#gcp-3-add-a-gcp-network). The rest of this section is about networks of devices.
+### The network form
 
-The network form has the targets, the credentials to try, SNMP timing, SSH neighbor collection and SSH discovery, [gNMI](discovery.md#gnmi-polling) (never, for devices that do not answer SNMP, or first; the port; and the gNMI credentials), neighbor crawling, endpoints, [configuration backups](discovery.md#configuration-backups) (needs an SSH credential), the schedule, and **Stale devices**: **Stale after (days)**, **Remove after (days)** (with a warning, since a scan then deletes devices), and **Leave stale devices out of outputs** (NerdGram diagrams and HTTP feeds; a NetBox sync leaves them as NetBox has them). Stale devices is on every kind of network; see [Stale devices](discovery.md#stale-devices). As you type targets, it shows how many addresses they add up to.
+A network's **Kind** cannot change once saved:
+
+| Kind | What the form asks for | More |
+| --- | --- | --- |
+| **Devices (SNMP and SSH)** | Targets, credentials, and how to read the devices, as below | [Discovering networks](discovery.md#2-define-a-network) |
+| **AWS account** | An **AWS credential**, the **Regions** to read, and whether to **Include EC2 instances** | [Add an AWS network](cloud.md#3-add-an-aws-network) |
+| **Azure subscriptions** | An **Azure credential**, optional **Subscriptions** (empty reads every one the credential can read), and whether to **Include virtual machines** | [Add an Azure network](cloud.md#azure-3-add-an-azure-network) |
+| **GCP projects** | A **GCP credential**, the **Projects** to read, and whether to **Include VM instances** | [Add a GCP network](cloud.md#gcp-3-add-a-gcp-network) |
+
+For a network of devices, the form has:
+
+- the targets and exclusions, the SNMP credentials to try, and SNMP timing;
+- SSH neighbor collection and SSH discovery;
+- [gNMI](discovery.md#gnmi-polling): never, for devices that do not answer SNMP, or first, with the port and the gNMI credentials;
+- neighbor crawling, and [endpoints](discovery.md#endpoints);
+- [configuration backups](discovery.md#configuration-backups), which need an SSH credential;
+- the schedule;
+- **Polled by**, on the master of a cluster: one node, several that share the addresses, or every node. They run the network's crypto scans too. See [Choose which nodes poll a network](distributed.md#choose-which-nodes-poll-a-network).
+
+As you type targets, it shows how many addresses they add up to, and how long a scan takes at most when nothing answers. Every field is explained in [Discovering networks](discovery.md#2-define-a-network).
 
 ![The network form: name, site, description, targets, exclusions, and the SNMP credentials to try.](images/network-form.png)
 
 ![The rest of the network form: SNMP timing, SSH neighbor collection and SSH discovery, and the neighbor crawl with its scope.](images/network-form-options.png)
 
-Every field is explained in [Discovering networks](discovery.md#2-define-a-network).
+**Stale devices** is on every kind of network. See [Stale devices](discovery.md#stale-devices).
 
-Once an administrator allows crypto scans of a network, its form's **Crypto inventory** also chooses the [ports a crypto scan tries](crypto.md#choose-the-ports) (**Default**, **Extended**, **Custom**, or **All ports**), can **Also probe UDP** for [IKE and DTLS](crypto.md#udp-ike-and-dtls) (off by default; VPN gateways log each probe, so tell the people who run them first), shows what a crypto scan of every target address would send before you save (addresses, ports, connections, UDP datagrams, and time, with a warning before All ports or a wide custom range), and can [run crypto scans on a schedule](crypto.md#scheduled-crypto-scans) of their own, apart from discovery. **Networks** shows that schedule under the discovery schedule.
+- **Stale after (days)** and **Remove after (days)**. The second has a warning, since a scan then deletes devices.
+- **Leave stale devices out of outputs** covers NerdGram diagrams and HTTP feeds. A NetBox sync leaves them as NetBox has them.
+
+**Crypto inventory** is where an administrator [allows crypto scans](crypto.md#allow-crypto-scans-of-a-network) of a network of devices. It then also has:
+
+- **The ports** a crypto scan tries: **Default**, **Extended**, **Custom**, or **All ports**. See [Choose the ports](crypto.md#choose-the-ports).
+- **Also probe UDP**, off by default, for [IKE and DTLS](crypto.md#udp-ike-and-dtls). VPN gateways log each probe, so tell the people who run them first.
+- **An estimate**, before you save, of what a crypto scan of every target address would send: addresses, ports, connections, UDP datagrams, and time. It warns before All ports or a wide custom range.
+- **A schedule** of its own, apart from discovery. See [Scheduled crypto scans](crypto.md#scheduled-crypto-scans).
 
 ### Import networks
 
-On the master of a [cluster](distributed.md), the form also has **Polled by**: the nodes that read the network's devices and run its crypto scans, one, several that share the addresses, or every node. **Networks** shows them, and says **No node polls it** when the only one was removed. See [Choose which nodes poll a network](distributed.md#choose-which-nodes-poll-a-network).
+**Import** on **Networks** reads networks of devices from a **CSV file** or from **NetBox**. It is for administrators.
 
-**Import** on **Networks** reads networks of devices from a **CSV file** or from **NetBox**. Either way, **Preview** comes first: it lists each row with what Import would do, and creates nothing. Each row is one of these:
+1. Choose the source, and fill in what it needs (below).
+2. Choose **Preview**. It lists each row with what Import would do, and creates nothing.
+3. Choose **Import N networks**. It creates the new rows and changes the updates. A row with an error is left out, and the others are still imported.
+
+Each row of the preview is one of these:
 
 | What happens | Meaning |
 | --- | --- |
 | **New** | No network has this name: Import creates it. |
-| **Update** | A network has this name (in any case), or, from NetBox, was made from this site: Import changes what the preview lists under it, such as `targets: +192.0.2.224/27`. |
+| **Update** | A network has this name (in any case) or, from NetBox, was made from this site. Import changes what the preview lists under it, such as `targets: +192.0.2.224/27`. |
 | **Unchanged** | The network already has everything the row says. |
 | **Skipped** | From NetBox, a site with no prefix to scan. |
-| **Error** | The row cannot be imported, and the reason says why, such as `targets: 203.0.113.300 is not a valid address, range, or CIDR block.` or `snmp_credentials: No credential is named "Lab v4". Add it under Credentials first.` |
+| **Error** | The row cannot be imported, and the reason says why. |
 
-**Import N networks** then creates the new rows and changes the updates. A row with an error is left out; the others are still imported. Import never deletes a network, and never changes a network's kind, crypto settings, or anything the file has no column for. Each import writes `network.import` to the audit log, with how many networks it created and updated.
+A row passes the network form's own checks:
 
-The checks a row passes are the network form's: a name, targets that can be read, at least one SNMP credential (or SSH discovery with an SSH credential), and no target that overlaps another network's, or an earlier row's, such as `targets: 192.0.2.100 overlaps 192.0.2.0/25 of the network HQ.`
+- It has a name, and targets that can be read. If not: `targets: 203.0.113.300 is not a valid address, range, or CIDR block.`
+- It has at least one SNMP credential, or SSH discovery with an SSH credential. A name NerdPoll does not know gives `snmp_credentials: No credential is named "Lab v4". Add it under Credentials first.`
+- No target overlaps another network's, or an earlier row's. If one does: `targets: 192.0.2.100 overlaps 192.0.2.0/25 of the network HQ.`
 
-**From a CSV file.** Choose a file or paste the text. **Download template** gives a file to start from. A file holds at most 1,000 rows and 1 MB. The header names the columns, in any order and any case (`snmp_credentials`, `SNMP credentials`, and `snmpCredentials` are one column):
+Import never deletes a network. It never changes a network's kind, crypto settings, or anything the file has no column for. Each import writes `network.import` to the audit log, with how many networks it created and updated.
+
+#### From a CSV file
+
+Choose a file or paste the text. **Download template** gives a file to start from. A file holds at most 1,000 rows and 1 MB.
 
 | Column | What it holds |
 | --- | --- |
-| `name` | Needed. The network's name; a network of that name is updated. |
+| `name` | Needed. The network's name. A network of that name is updated. |
 | `site`, `description` | As on the form. |
-| `targets`, `exclusions` | Addresses, ranges, blocks, or host names, one after another with spaces, `;`, `,`, or line breaks in a quoted field. |
-| `snmp_credentials`, `ssh_credentials` | Credential names as **Credentials** lists them, tried in the order given, with `;` between two. SSH credentials read neighbors as on the form; SSH discovery stays as the network has it, off for a new one. |
+| `targets`, `exclusions` | Addresses, ranges, blocks, or host names, one after another. Separate them with spaces, `;`, `,`, or line breaks in a quoted field. |
+| `snmp_credentials`, `ssh_credentials` | Credential names as **Credentials** lists them, tried in the order given, with `;` between two. |
 | `schedule` | `off`, minutes (`90`), or `30m`, `6h`, `1d`, `hourly`, `daily`, `weekly`: from 15 minutes to 30 days. |
 
-A field with a comma, a quote, or a line break goes in double quotes, with each quote in it doubled, as a spreadsheet saves it. The networks [export](#exports) is a file Import reads too: its `scheduleEnabled` and `scheduleMinutes` columns set the schedule, and the preview names the columns it does not read, such as `deviceCount`. An update changes only the columns the file has: a file of `name,targets` changes targets alone.
+- **Header:** it names the columns, in any order and any case. `snmp_credentials`, `SNMP credentials`, and `snmpCredentials` are one column.
+- **Quoting:** a field with a comma, a quote, or a line break goes in double quotes, with each quote in it doubled, as a spreadsheet saves it.
+- **SSH credentials** read neighbors, as on the form. SSH discovery stays as the network has it, off for a new one.
+- **An update** changes only the columns the file has. A file of `name,targets` changes targets alone.
+- **The networks [export](#exports)** is a file Import reads too. Its `scheduleEnabled` and `scheduleMinutes` columns set the schedule. The preview names the columns it does not read, such as `deviceCount`.
 
-**From NetBox.** Choose a [NetBox connection](integrations.md#import-networks-from-netbox), optionally a tag that sites must have (its slug, such as `scan`), and the credentials and schedule a new network gets. Each site becomes a network of that name and site, with the site's description, and its prefixes become the targets. A prefix too large to scan (larger than a /16, or an IPv6 block larger than a /112) is left out, and the preview says so. A network made from a site remembers it, and **Networks** marks it `NetBox`: a later import updates its targets as NetBox's prefixes change, even after you rename it in NerdPoll, and keeps its own credentials, schedule, and description. **Active sites and prefixes only** (on by default) leaves out planned, retired, and container ones.
+#### From NetBox
+
+Choose a [NetBox connection](integrations.md#import-networks-from-netbox) and the credentials and schedule a new network gets. You can also name a tag that sites must have, by its slug, such as `scan`.
+
+- Each site becomes a network of that name and site, with the site's description. Its prefixes become the targets.
+- A prefix too large to scan is left out, and the preview says so. That is one larger than a /16, or an IPv6 block larger than a /112.
+- **Active sites and prefixes only** (on by default) leaves out planned, retired, and container ones.
+- A network made from a site remembers it, and **Networks** marks it `NetBox`. A later import updates its targets as NetBox's prefixes change, even after you rename it in NerdPoll. It keeps its own credentials, schedule, and description.
 
 ## Scans
 
-**Scans** lists every scan, newest first: the network, the status, progress, how many devices answered and how many were new, what changed since the scan before (such as `1 device found, 1 link lost`, or **None**; a dash while it runs, and for scans from before change history), when it started, and who or what started it (a user name, or **Schedule**). A running scan's progress shows the time left, from its rate so far (`about 12 min left`); see [How long a scan takes](discovery.md#how-long-a-scan-takes). Filter by network above the list; **Export CSV** downloads every run the filter matches. It refreshes every 4 seconds.
+**Scans** lists every scan, newest first, and refreshes every 4 seconds. Filter by network above the list. **Export CSV** downloads every run the filter matches.
 
 ![The Scans page: each run's status, progress, devices found, start time, and trigger.](images/scans.png)
+
+| Column | What it shows |
+| --- | --- |
+| Network and status | The network scanned, and the scan's status (below). |
+| Progress | How far it is. A running scan shows the time left, from its rate so far (`about 12 min left`). See [How long a scan takes](discovery.md#how-long-a-scan-takes). |
+| Devices | How many answered, and how many were new. |
+| Changes | What changed since the scan before, such as `1 device found, 1 link lost`, or **None**. A dash while it runs, and for scans from before change history. |
+| Started and trigger | When it started, and who or what started it: a user name, or **Schedule**. |
 
 A scan's status is one of:
 
 | Status | Meaning |
 | --- | --- |
-| `queued` | Waiting for a free slot. See **Scans at the same time** in [Settings](#settings-and-outputs). A queued scan stays queued across a restart. |
-| `running` | Probing addresses now. A scan running when NerdPoll stops stays `running` and resumes from its checkpoint when NerdPoll starts again; it is then marked **Resumed** beside its status. See [When NerdPoll restarts during a scan](discovery.md#when-nerdpoll-restarts-during-a-scan). |
+| `queued` | Waiting for a free slot. See **Scans at the same time** in [Settings](#scanning). A queued scan stays queued across a restart. |
+| `running` | Probing addresses now. |
 | `completed` | Finished. Devices that did not answer are marked unreachable, or no management access when they answer TCP. |
 | `failed` | Stopped by an error, such as a network with no usable credential. The scan's page says why. |
 | `cancelled` | Stopped by a user. |
 
-### Scan details
-
-Open a scan for its counters (**Addresses probed**, **Devices answered**, **New devices**; for an AWS network, **Regions read**, **Resources found**, **New resources**; for an Azure network, **Subscriptions read** instead of **Regions read**; for a GCP network, **Projects read**) and its [log](#scan-logs). While it runs, the log updates every 2 seconds and follows the newest lines, and **Cancel scan** stops it after you confirm. Devices it already found are kept. When it is done, **Scan again** starts a new scan of the same network and opens its page.
-
-![A finished scan's page: counters and the log.](images/scan-detail.png)
-
-The log names each device that answered, with its platform and how many interfaces and neighbors it has. It also lists names that did not resolve (and the addresses tried for names with several), devices read over SSH alone and the command set used, neighbor addresses found by ARP or DNS, credentials that failed for a reason other than silence, SSH results, neighbors followed by the crawl, neighbors the crawl did not follow because they are outside its scope or excluded, and devices marked unreachable. It never contains a secret.
-
-### Scan logs
-
-A scan's log is kept line by line, for discovery and crypto scans alike, so a scan of a /16 keeps every line it writes, up to 50,000: its first 45,000 and its newest 5,000. A longer log says how many lines from the middle were not kept; the start (what was scanned, with which credentials) and the end (the summary) always are. A single line longer than 2,000 characters is cut there, ending in `…`.
-
-- **Paged**: 100 lines a page with the shared pager, each with its number and time. While the scan runs, **Follow newest lines** keeps the last page in view; paging back turns it off.
-- **Search** (on Enter, or when you leave the box) finds the lines that contain the text, case ignored, such as an address or a credential's name. The count says how many match: `5 of 1,207 lines match.`
-- **Problems only** keeps the lines that report a failure, a timeout, a refusal, or something not read. Problems are marked in red in every view.
-- **Download log** saves every line kept, each with its UTC time: `nerdpoll-scan-<id>.log`, or `nerdpoll-crypto-scan-<id>.log` from a crypto scan's dialog.
-
-The API gives the lines at `GET /api/scans/:id/log` and `GET /api/crypto/scans/:id/log`; `log` in a scan's own answer is still its newest 500 lines. Scans from before line-by-line logs keep their log as it was, at most 64 KB, and are read the same way. A log goes with its scan when scan history drops it.
-
-A finished scan's page also has **Changes (<n>)**: the summary and the first 50 changes the scan found, or `No changes since the last scan.` **Open on Changes** shows them all on the [Changes](#changes) page.
-
-When the NerdGram sync after a scan changed a diagram, administrators also get **In NerdGram**: the [baseline](nerdgram.md#baselines-in-nerdgrams-history) NerdPoll named for it in NerdGram's history, the one before, what NerdGram found added, removed, and changed between them, and **Open in NerdGram**.
+A scan running when NerdPoll stops stays `running`, and resumes from its checkpoint when NerdPoll starts again. It is then marked **Resumed** beside its status. See [When NerdPoll restarts during a scan](discovery.md#when-nerdpoll-restarts-during-a-scan).
 
 Administrators can always start and cancel scans. Viewers can when **Settings & outputs** allows it.
 
+### Scan details
+
+Open a scan for its counters, its [log](#scan-logs), and what it changed.
+
+![A finished scan's page: counters and the log.](images/scan-detail.png)
+
+| Network | Counters |
+| --- | --- |
+| Devices | **Addresses probed**, **Devices answered**, **New devices** |
+| AWS | **Regions read**, **Resources found**, **New resources** |
+| Azure | **Subscriptions read** instead of **Regions read** |
+| GCP | **Projects read** instead of **Regions read** |
+
+- **While it runs**, the log updates every 2 seconds and follows the newest lines. **Cancel scan** stops it after you confirm. Devices it already found are kept.
+- **When it is done**, **Scan again** starts a new scan of the same network and opens its page.
+- **Changes (<n>)**, on a finished scan, has the summary and the first 50 changes, or `No changes since the last scan.` **Open on Changes** shows them all on the [Changes](#changes) page.
+- **In NerdGram** shows to administrators when the NerdGram sync after the scan changed a diagram. It has:
+  - the [baseline](nerdgram.md#baselines-in-nerdgrams-history) NerdPoll named for it in NerdGram's history, and the one before;
+  - what NerdGram found added, removed, and changed between them, and **Open in NerdGram**.
+
+### Scan logs
+
+The log of a discovery scan names each device that answered, with its platform and how many interfaces and neighbors it has. It also lists:
+
+- names that did not resolve, and the addresses tried for names with several;
+- devices read over SSH alone, and the command set used;
+- credentials that failed for a reason other than silence, and SSH results;
+- neighbor addresses found by ARP or DNS, and neighbors followed by the crawl;
+- neighbors the crawl did not follow, because they are outside its scope or excluded;
+- devices marked unreachable.
+
+A log never contains a secret.
+
+**What is kept.** Logs are kept line by line, for discovery and crypto scans alike:
+
+- A log keeps up to 50,000 lines: its first 45,000 and its newest 5,000. A longer log says how many lines from the middle were not kept.
+- The start (what was scanned, with which credentials) and the end (the summary) are always kept.
+- A single line longer than 2,000 characters is cut there, ending in `…`.
+- A log goes with its scan when scan history drops it.
+
+**Reading it:**
+
+- **Paged**: 100 lines a page with the shared pager, each with its number and time. While the scan runs, **Follow newest lines** keeps the last page in view. Paging back turns it off.
+- **Search** (on Enter, or when you leave the box) finds the lines that contain the text, case ignored, such as an address or a credential's name. The count says how many match: `5 of 1,207 lines match.`
+- **Problems only** keeps the lines that report a failure, a timeout, a refusal, or something not read. Problems are marked in red in every view.
+- **Download log** saves every line kept, each with its UTC time. The file is `nerdpoll-scan-<id>.log`, or `nerdpoll-crypto-scan-<id>.log` from a crypto scan's dialog.
+
+**Over the API**, `GET /api/scans/:id/log` and `GET /api/crypto/scans/:id/log` give the lines. `log` in a scan's own answer is still its newest 500 lines. Scans from before line-by-line logs keep their log as it was, at most 64 KB, and are read the same way.
+
 ## Changes
 
-**Changes** lists what the scans found had changed since the scan before: devices found, moved, or removed, status, OS version, and serial number changes, hardware added, removed, or replaced, configurations changed, interfaces added, removed, up or down, or readdressed, links gained or lost, and routing peers up or down. See [Change history](discovery.md#change-history) for what counts as a change.
+**Changes** lists what the scans found had changed since the scan before. See [Change history](discovery.md#change-history) for what counts as a change.
 
-- **When**: **Since the last scan** (the default: each network's most recent finished scan), **24 hours**, **7 days**, or **All** that is kept (90 days by default; see **Change history** in [Settings](#settings-and-outputs)).
-- **Network** and **Kind** (devices, hardware, configuration, interfaces, links, or routing peers) narrow the list. The choices are in the page's address, so a reload or a bookmark keeps them.
-- A line above the table counts what matches, such as `4 changes: 1 device found, 1 OS version changed, 1 interface added, 1 link gained.`
-- Each row has when (which opens the scan that found it, while scan history keeps it), the network, the device (which opens its page, while NerdPoll holds it), and the change. Losses are shown in red.
-- Opened from a device's **History** or a scan's **Changes**, the page shows a pill, `Device: <name>` or `Scan run <id>`; its **✕** shows every device or scan again.
-- **Export CSV** downloads what the page shows, every page of it, as `nerdpoll-changes.csv`: time, network, device, kind, the change in words, its subject, before and after, and the scan run. The audit log records each export.
+| Kind | What it covers |
+| --- | --- |
+| Devices | Found, moved, or removed, and status, OS version, and serial number changes |
+| Hardware | Parts added, removed, or replaced |
+| Configuration | Configurations changed |
+| Interfaces | Added, removed, up or down, or readdressed |
+| Links | Gained or lost |
+| Routing peers | Up or down |
+
+To narrow the list:
+
+- **When**: **Since the last scan** (the default: each network's most recent finished scan), **24 hours**, **7 days**, or **All** that is kept. That is 90 days by default; see **Change history** in [Settings](#scanning).
+- **Network** and **Kind**. The choices are in the page's address, so a reload or a bookmark keeps them.
+- Opened from a device's **History** or a scan's **Changes**, the page shows a pill, `Device: <name>` or `Scan run <id>`. Its **✕** shows every device or scan again.
+
+A line above the table counts what matches, such as `4 changes: 1 device found, 1 OS version changed, 1 interface added, 1 link gained.` Each row has:
+
+- when, which opens the scan that found it, while scan history keeps it;
+- the network;
+- the device, which opens its page, while NerdPoll holds it;
+- the change, with losses in red.
+
+**Export CSV** downloads what the page shows, every page of it, as `nerdpoll-changes.csv`. It has the time, network, device, kind, the change in words, its subject, before and after, and the scan run. The audit log records each export.
 
 ## Credentials
 
-**Credentials** holds the SNMP communities, SNMPv3 users, SSH logins, gNMI logins and certificates, AWS access keys, Azure service principals, and GCP service accounts that networks use.
+**Credentials** holds what networks sign in with: SNMP communities, SNMPv3 users, SSH logins, gNMI logins and certificates, AWS access keys, Azure service principals, and GCP service accounts.
 
 ![The Credentials page: an AWS, an SNMPv2c, an SNMPv3, and an SSH credential, with what is stored and which networks use each.](images/credentials.png)
 
-- **Add SNMP v2c**, **Add SNMP v3**, **Add SSH**, **Add gNMI**, **Add AWS**, **Add Azure**, and **Add GCP** open the form for that kind. A credential's kind cannot change later.
-- **Export CSV** (administrators) downloads every credential's name, kind, and where it is used, with whether a secret is set, never the secret (see [Exports](#exports)).
-- Each row shows the kind, what is stored (for example `Community stored`), and which networks use it.
-- **Test** tries the credential against one device you name, now, on the master of a [cluster](distributed.md) from the node you choose; for a gNMI credential, on the port you give, by asking for its capabilities. For an AWS credential it signs in to AWS and shows the account and identity; for an Azure credential it signs in to Azure and lists the subscriptions it can read; for a GCP credential it signs in as the service account and counts the VPC networks in its key's project. **Edit** changes it. **Delete** removes it, once no network uses it.
+Each row shows the kind, what is stored (for example `Community stored`), and which networks use it. Administrators can:
+
+- **Add SNMP v2c**, **Add SNMP v3**, **Add SSH**, **Add gNMI**, **Add AWS**, **Add Azure**, or **Add GCP**. A credential's kind cannot change later.
+- **Test** a credential now (below).
+- **Edit** it, or **Delete** it once no network uses it.
+- **Export CSV**: every credential's name, kind, and where it is used, with whether a secret is set, never the secret (see [Exports](#exports)).
+
+What **Test** does depends on the kind:
+
+| Kind | What it does |
+| --- | --- |
+| SNMP and SSH | Tries the credential against one device you name. |
+| gNMI | Asks one device you name for its capabilities, on the port you give. |
+| AWS | Signs in to AWS and shows the account and identity. |
+| Azure | Signs in to Azure and lists the subscriptions it can read. |
+| GCP | Signs in as the service account and counts the VPC networks in its key's project. |
+
+On the master of a [cluster](distributed.md), you also choose the node that contacts the device.
 
 ![Editing an SNMPv3 credential. The passphrase fields say Stored. Leave empty to keep it.](images/credential-snmpv3.png)
 
@@ -403,64 +829,102 @@ See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-
 
 ## Settings and outputs
 
-**Settings & outputs** is for administrators. It lists where NerdPoll sends what it discovers, then who it tells about changes, then what an assistant may read over MCP, then how scans and crypto scans behave, in seven cards. The address stays `/settings`.
+**Settings & outputs** is for administrators. Its address stays `/settings`. It has seven cards:
+
+| Card | What it sets |
+| --- | --- |
+| [NerdGram connections](#nerdgram-connections) | Where NerdPoll sends diagrams |
+| [HTTP feeds](#http-feeds) | Where NerdPoll pushes each network's topology |
+| [NetBox](#netbox) | The NetBox instances NerdPoll keeps up to date |
+| [Webhooks](#webhooks) | Who NerdPoll tells about changes |
+| [MCP server](#mcp-server) | Whether an assistant may read the inventory |
+| [Scanning](#scanning) | How scans behave, and what NerdPoll keeps |
+| [Crypto scans](#crypto-scans) | How hard a crypto scan may push |
 
 ![The Settings page: a NerdGram connection with Test, Sync now, Edit, and Delete, then the HTTP feeds card with two signed feeds, one sent after each scan and one only with Send now.](images/settings.png)
 
-**NerdGram connections**: where NerdPoll sends diagrams.
+### NerdGram connections
 
-- **Add NerdGram**, then **Test**, **Sync now**, **Edit**, and **Delete** on each connection. **Delete** asks first; diagrams already in NerdGram stay.
+**NerdGram connections** is where NerdPoll sends diagrams. [Sending diagrams to NerdGram](nerdgram.md#2-add-the-connection-in-nerdpoll) explains each field.
+
+- **Add NerdGram**, then **Test**, **Sync now**, **Edit**, and **Delete** on each connection. **Delete** asks first. Diagrams already in NerdGram stay.
 - **Sync sends** chooses whether **Sync now** sends every network the connection sends, or one.
-- Pills show when a connection is **Off**, sends **Auto sync after scans**, has **No token**, or uses **Plain HTTP**.
-- Each row sums up the diagrams' layout (`Layer 3 (subnets) · grouped by VRF · top to bottom`) and the networks it sends (`Every network`, or `Only HQ, Branch`). See [Layout](nerdgram.md#layout) and [Which networks a connection sends](nerdgram.md#which-networks-a-connection-sends).
-- After a sync, each network's result is listed with the path it was written to in NerdGram, and **Open in NerdGram** for each diagram NerdGram holds.
-- **Diagrams** lists what the connection has sent: each diagram's path, when it was last sent, its device count, the last result, what NerdGram's checks found in it, how its neighbors compare with its cable maps, how what is in use compares with its IP and VLAN plans, **Show** (the diagram as NerdGram draws it, with **Download SVG** and **Download PNG**), **Open in NerdGram**, and **Download JSON** of what a sync would send now. Below the table, **Cabling** lists each finding by kind, with **Check cabling now**, and **IP and VLAN plans** does the same for the plans, with **Check IP plans now** and, for an administrator, **Open the plan in NerdGram**. See [What NerdPoll has sent](nerdgram.md#what-nerdpoll-has-sent), [NerdGram's checks and pictures](nerdgram.md#nerdgrams-checks-and-pictures), [Cabling checked against neighbors](nerdgram.md#cabling-checked-against-neighbors), and [IP and VLAN plans checked against what is in use](nerdgram.md#ip-and-vlan-plans-checked-against-what-is-in-use).
-- A renamed network or folder moves its diagram in NerdGram at the next sync.
-- **Tag diagrams with NerdPoll facts** (on to start): after each sync, NerdPoll sets `nerdpoll:` tags on each device it drew: its role, vendor, whether it is stale, its worst crypto finding and whether its key exchange is post-quantum, and whether the last scan changed it. Tick the facts you want. It never touches tags you set. See [NerdPoll facts as tags](nerdgram.md#nerdpoll-facts-as-tags).
-- **Baselines to keep** (30 to start; 0 turns it off): after a send that changes a diagram, NerdPoll names that version a baseline in NerdGram's history, and keeps this many of its own per diagram. **Diagrams** shows each diagram's last one. See [Baselines in NerdGram's history](nerdgram.md#baselines-in-nerdgrams-history).
-- A connection can also send a **combined diagram** of networks you choose, drawn once with the links between them; the table shows its name and networks. See [Combined diagrams](nerdgram.md#combined-diagrams).
+- **After a sync**, each network's result is listed with the path it was written to, and **Open in NerdGram** for each diagram NerdGram holds.
 - **Connecting to a NerdGram on another machine** explains NerdGram's host check.
+
+Each row shows:
+
+- pills when the connection is **Off**, sends **Auto sync after scans**, has **No token**, or uses **Plain HTTP**;
+- the diagrams' [layout](nerdgram.md#layout), such as `Layer 3 (subnets) · grouped by VRF · top to bottom`;
+- the [networks it sends](nerdgram.md#which-networks-a-connection-sends): `Every network`, or `Only HQ, Branch`;
+- the name and networks of its [combined diagram](nerdgram.md#combined-diagrams), one drawing of networks you choose with the links between them.
 
 ![The NerdGram connection form: name, address, API token, folder, diagram view, and the switches.](images/nerdgram-form.png)
 
-The fields are in [Sending diagrams to NerdGram](nerdgram.md#2-add-the-connection-in-nerdpoll).
+**Diagrams** lists what the connection has sent: each diagram's path, when it was last sent, its device count, and the last result. See [What NerdPoll has sent](nerdgram.md#what-nerdpoll-has-sent). It also has:
 
-**HTTP feeds**: where NerdPoll pushes each network's topology, for any app that accepts an HTTP POST.
+- what [NerdGram's checks](nerdgram.md#nerdgrams-checks-and-pictures) found in each diagram, and its last baseline;
+- **Show**, the diagram as NerdGram draws it, with **Download SVG** and **Download PNG**;
+- **Open in NerdGram**, and **Download JSON** of what a sync would send now;
+- **Cabling**, how the neighbors compare with NerdGram's cable maps, with **Check cabling now**. See [Cabling checked against neighbors](nerdgram.md#cabling-checked-against-neighbors);
+- **IP and VLAN plans**, how what is in use compares with NerdGram's plans, with **Check IP plans now** and **Open the plan in NerdGram**. See [IP and VLAN plans](nerdgram.md#ip-and-vlan-plans-checked-against-what-is-in-use).
+
+What a connection does in NerdGram:
+
+- **Renames:** a renamed network or folder moves its diagram at the next sync.
+- **Tag diagrams with NerdPoll facts** (on to start) sets `nerdpoll:` tags on each device after each sync. Tick the facts you want: role, vendor, stale, worst crypto finding, post-quantum key exchange, and changed in the last scan. It never touches tags you set. See [NerdPoll facts as tags](nerdgram.md#nerdpoll-facts-as-tags).
+- **Baselines to keep** (30 to start; 0 turns it off): after a send that changes a diagram, NerdPoll names that version a baseline in NerdGram's history. It keeps this many of its own per diagram. See [Baselines in NerdGram's history](nerdgram.md#baselines-in-nerdgrams-history).
+
+### HTTP feeds
+
+**HTTP feeds** push each network's topology to any app that accepts an HTTP POST.
 
 - **Add feed**, then **Send now**, **Send test**, **Deliveries**, **Edit**, and **Delete** on each feed. **Delete** asks first, and deletes the feed's delivery log.
-- Each row shows only the origin of the feed's address, whether it sends after each scan or only with **Send now**, and its networks. Pills show when it is **Off**, **Signed**, or uses **Plain HTTP**, and the row says when it leaves out stale devices.
-- **Send now** sends each of the feed's networks at once; **Send test** sends a small test body that is never retried.
+- **Each row** shows only the origin of the feed's address, whether it sends after each scan or only with **Send now**, and its networks. It says when the feed leaves out stale devices.
+- **Pills** show when it is **Off**, **Signed**, or uses **Plain HTTP**.
+- **Send now** sends each of the feed's networks at once. **Send test** sends a small test body that is never retried.
 - **Deliveries** lists the newest 50 deliveries, with the network, why it was sent, status, attempts, size, and the answer or error.
 
 ![The Add feed form: name, address, signing secret, networks, and the switches.](images/feed-form.png)
 
 See [Push the topology after each scan](integrations.md#push-the-topology-after-each-scan) for the fields, the body, signatures, and retries.
 
-**NetBox**: NetBox instances NerdPoll keeps up to date with devices, interfaces, IP addresses, VLANs, and cables from CDP and LLDP.
+### NetBox
 
-- **Add NetBox**, then **Sync now**, **Dry run**, **Test**, **Edit**, and **Delete** on each connection. **Delete** asks first; nothing in NetBox is changed.
-- Each row shows NetBox's address and version, whether it syncs after each scan or only with **Sync now**, its networks, and its last sync with its result. Pills show when it is **Off**, **Deletes removed devices**, or uses **Plain HTTP**.
+**NetBox** lists the NetBox instances NerdPoll keeps up to date with devices, interfaces, IP addresses, VLANs, and cables from CDP and LLDP.
+
+- **Add NetBox**, then **Sync now**, **Dry run**, **Test**, **Edit**, and **Delete** on each connection. **Delete** asks first. Nothing in NetBox is changed.
+- **Each row** shows NetBox's address and version, whether it syncs after each scan or only with **Sync now**, its networks, and its last sync with its result.
+- **Pills** show when it is **Off**, **Deletes removed devices**, or uses **Plain HTTP**.
 - **Dry run** and **Sync now** open a report: the totals, then a line for each object created, changed, deleted, left in NetBox, in conflict, or refused by NetBox.
 
 ![A NetBox dry run: the totals, then a line for each object a sync would create, with its kind, name, and detail.](images/netbox-dry-run.png)
 
 See [NetBox](integrations.md#netbox) for the token, what NerdPoll writes and never touches, and conflicts.
 
-**Webhooks**: who NerdPoll tells about changes.
+### Webhooks
+
+**Webhooks** are who NerdPoll tells about changes.
 
 - **Add webhook**, then **Send test**, **Deliveries**, **Edit**, and **Delete** on each endpoint. **Delete** asks first, and deletes the endpoint's delivery log.
-- Each row shows only the origin of the endpoint's address, its format (Slack, Microsoft Teams, or JSON), its events, and its last delivery. Pills show when it is **Off**, **Signed**, or uses **Plain HTTP**.
+- **Each row** shows only the origin of the endpoint's address, its format (Slack, Microsoft Teams, or JSON), its events, and its last delivery.
+- **Pills** show when it is **Off**, **Signed**, or uses **Plain HTTP**.
 - **Deliveries** lists the newest 50 deliveries, with status, attempts, and the answer or error.
-- See [Webhooks](webhooks.md) for the events, the formats, signatures, and retries.
 
-**MCP server**: lets an assistant such as Claude answer questions from the inventory, with thirteen tools that only read.
+See [Webhooks](webhooks.md) for the events, the formats, signatures, and retries.
 
-- **Off** until you choose **Turn on**. **Turn off** asks first, and ends the sessions open now.
-- The card shows the address to connect to, with **Copy**, and a ready-made configuration for Claude Code and one for other clients, each with **Copy**. Both read the token from `NERDPOLL_TOKEN`, so no token is on the page or in a file you commit.
-- **The 13 tools** lists what an assistant can ask. Give it a viewer [API token](api.md#api-tokens).
-- See [Ask an assistant over MCP](integrations.md#ask-an-assistant-over-mcp).
+### MCP server
 
-**Scanning**:
+**MCP server** lets an assistant such as Claude answer questions from the inventory, with thirteen tools that only read.
+
+- It is **Off** until you choose **Turn on**. **Turn off** asks first, and ends the sessions open now.
+- The card shows the address to connect to, and a ready-made configuration for Claude Code and one for other clients, each with **Copy**.
+- Both configurations read the token from `NERDPOLL_TOKEN`, so no token is on the page or in a file you commit. Use a viewer [API token](api.md#api-tokens).
+- **The 13 tools** lists what an assistant can ask.
+
+See [Ask an assistant over MCP](integrations.md#ask-an-assistant-over-mcp).
+
+### Scanning
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -470,15 +934,40 @@ See [NetBox](integrations.md#netbox) for the token, what NerdPoll writes and nev
 | **Endpoint retention (days)** | 30 | 1 to 365. An endpoint not seen for this long is deleted after the next completed scan. |
 | **Change history (days)** | 90 | 1 to 3650. Changes the scans found are kept this long, then deleted after the next scan. See [Change history](discovery.md#change-history). |
 | **Delivery log (days)** | 30 | 1 to 365. Delivered and failed webhook and feed deliveries are kept this long. See [The delivery log](webhooks.md#the-delivery-log). |
+| **Configuration backups kept per device** | 50 | 1 to 1000. For networks that [back up configurations](discovery.md#configuration-backups). When a device has more, the oldest go first. |
 | **Let viewers (non-admin users) start and cancel scans** | Off | Viewers still cannot change networks or credentials. |
 
 Choose **Save settings**. The settings take effect at once and are kept in the database.
 
-**Crypto scans**: how hard a [crypto scan](crypto.md) may push, the same every time so the people who watch the network know what to expect: **New connections a second** (20), **Connections open at once** (16), **Connections to one address at once** (2), **Time to answer (ms)** (3000), and **Certificate expiry warning (days)** (30), when a certificate counts as expiring for findings and the overview. **Save crypto limits** saves them. See [Limits and settings](crypto.md#limits-and-settings).
+### Crypto scans
+
+These limits apply to every [crypto scan](crypto.md), and are the same every time. The people who watch the network then know what to expect. **Save crypto limits** saves them. See [Limits and settings](crypto.md#limits-and-settings).
+
+| Setting | Default | Range |
+| --- | --- | --- |
+| **New connections a second** | 20 | 1 to 500, for the whole scan |
+| **Connections open at once** | 16 | 1 to 128, for the whole scan |
+| **Connections to one address at once** | 2 | 1 to 8 |
+| **Time to answer (ms)** | 3000 | 500 to 15000 |
+| **Certificate expiry warning (days)** | 30 | 1 to 365. When a certificate counts as expiring, for findings and the overview. |
 
 ## Cluster
 
-What this NerdPoll is among others: on its own, the master of a cluster, the HA master, or a slave. An administrator makes this one the master, or joins it to a cluster with a token from the master. On the master, the page draws every node with its state, version, address, last contact, the networks it polls, and what it is reading now, warns about a clock that is off or a version that differs, and has **Add a node**, **Rename**, **Remove**, and **Edit**. **High availability** adds an HA master, shows how its copy stands, hands over to it with **Switch over**, and says whether it takes over by itself. On the HA master, the page shows the copy, why it waits, and **Take over**. On a slave it shows the connection to the master, and the menu holds only the pages a slave has. [Webhooks](webhooks.md#events) tell when a node goes offline and when the master changes, and [metrics](monitoring.md#in-a-cluster) count each node's work. See [Distributed nodes](distributed.md).
+**Cluster** says what this NerdPoll is among others: on its own, the master of a cluster, the HA master, or a slave. See [Distributed nodes](distributed.md).
+
+| This NerdPoll is | What the page has |
+| --- | --- |
+| On its own | An administrator makes it the master, or joins it to a cluster with a token from the master. |
+| The master | Every node, drawn with its state, version, address, last contact, the networks it polls, and what it is reading now. |
+| The HA master | The copy, why it waits, and **Take over**. |
+| A slave | Its connection to the master. The menu holds only the pages a slave has. |
+
+On the master:
+
+- The page warns about a clock that is off or a version that differs.
+- **Add a node**, **Rename**, **Remove**, and **Edit** manage the nodes.
+- **High availability** adds an HA master and shows how its copy stands. **Switch over** hands over to it. The card also sets whether it takes over by itself.
+- [Webhooks](webhooks.md#events) tell when a node goes offline and when the master changes. [Metrics](monitoring.md#in-a-cluster) count each node's work.
 
 ## Users
 
@@ -486,28 +975,40 @@ What this NerdPoll is among others: on its own, the master of a cluster, the HA 
 
 ![The Users page: the built-in admin, another administrator, and two viewers, one of whom must change their password, with their 2FA and password states.](images/users.png)
 
-- **Add user** creates an account. **Edit** changes details, role, and **Disabled**; your own role and Disabled, and the built-in admin's, cannot be changed here.
-- **Export CSV** downloads every account's name, contact, role, and state, with no password or MFA secret.
+- **Add user** creates an account.
+- **Edit** changes details, role, and **Disabled**. Your own role and Disabled, and the built-in admin's, cannot be changed here.
 - **Unlock** appears for a locked account.
-- **Reset password** makes a one-time password, shown once in a banner, signs the user out everywhere, and ends a lockout.
+- **Reset password** makes a one-time password, shown once in a banner. It signs the user out everywhere, and ends a lockout.
 - **Reset 2FA** turns off two-factor sign-in for a user who lost their phone, and signs them out everywhere.
-- **Reset password** and **Reset 2FA** are not offered for yourself: use your [profile](#your-profile).
 - **Delete** removes the account, and the API tokens it made. It is not offered for the built-in admin or for yourself.
-- A user who signs in through single sign-on shows **Single sign-on** instead of their two-factor state, and has no **Reset password**: the identity provider keeps their password.
-- **Single sign-on**, under the list, lets people sign in with your identity provider over OpenID Connect, with administrator and viewer groups, **Test**, and the redirect URI to register. See [Single sign-on](users.md#single-sign-on).
+- **Export CSV** downloads every account's name, contact, role, and state, with no password or MFA secret.
 
-Pills show **Built-in**, **Disabled**, **Locked**, **2FA on** or **2FA off**, and **Must change password**. See [Users, roles, and sign-in](users.md#managing-users).
+**Reset password** and **Reset 2FA** are not offered for yourself: use your [profile](#your-profile). Pills show **Built-in**, **Disabled**, **Locked**, **2FA on** or **2FA off**, and **Must change password**. See [Users, roles, and sign-in](users.md#managing-users).
+
+**Single sign-on**, under the list, lets people sign in with your identity provider over OpenID Connect. It has administrator and viewer groups, **Test**, and the redirect URI to register. A user who signs in that way shows **Single sign-on** instead of their two-factor state. They have no **Reset password**, because the identity provider keeps their password. See [Single sign-on](users.md#single-sign-on).
 
 ## API tokens
 
 **API tokens** is for administrators: the tokens scripts use to call the [HTTP API](api.md#api-tokens) without a password.
 
-- **Create token** asks for a **Name**, a **Role** (**Viewer: reads**, **Scan: reads, starts and cancels scans**, or **Administrator: reads and changes configuration**), when it **Expires after** (30, 90, 180, or 365 days; 90 by default), and a **Code from your authenticator app**. It is offered only once you have turned on two-factor sign-in on your profile, and a recovery code does not work.
-- The token is shown once, with **Copy**. NerdPoll keeps only a hash of it; if it is lost, delete it and make another.
-- The list shows each token's name and first 11 characters, its role, who made it and when, when it expires (or **Expired**), and when it was last used, from which address, and how many calls it has made (or **Never used**).
-- **Delete** asks first. The token stops working at once.
+**Create token** is offered only once you have turned on two-factor sign-in on your profile. It asks for:
 
-A token stops working when it expires, is deleted, or when the administrator who made it is disabled, deleted, or no longer an administrator. A token can never reach sign-in, profiles, users, or tokens. See [API tokens](api.md#api-tokens).
+| Field | What to enter |
+| --- | --- |
+| **Name** | What the script does. |
+| **Role** | **Viewer: reads**, **Scan: reads, starts and cancels scans**, or **Administrator: reads and changes configuration**. |
+| **Expires after** | 30, 90, 180, or 365 days. 90 by default. |
+| **Code from your authenticator app** | The current code. A recovery code does not work. |
+
+The token is shown once, with **Copy**. NerdPoll keeps only a hash of it. If it is lost, delete it and make another.
+
+The list shows, for each token:
+
+- its name, first 11 characters, and role;
+- who made it and when, and when it expires (or **Expired**);
+- when it was last used, from which address, and how many calls it has made (or **Never used**).
+
+**Delete** asks first. A token stops working at once when it is deleted or expires, or when the administrator who made it is disabled, deleted, or no longer an administrator. A token can never reach sign-in, profiles, users, or tokens.
 
 A **Viewer** token is enough to read a whole network's devices, interfaces, and links in one call for another tool. See [Using NerdPoll with other tools](integrations.md).
 
@@ -517,7 +1018,7 @@ A **Viewer** token is enough to read a whole network's devices, interfaces, and 
 
 ![The audit log: time, user, action, target, detail, and client address.](images/audit.png)
 
-Each entry has **When**, **User**, **Action** (such as `auth.login`, `network.update`, `scan.start`), **Target**, **Detail**, and the client **Address**. Search by action, user, or target; **Export CSV** downloads every entry the search matches. Secret values are never recorded. The list of what is recorded is in [Audit log](users.md#audit-log).
+Each entry has **When**, **User**, **Action** (such as `auth.login`, `network.update`, `scan.start`), **Target**, **Detail**, and the client **Address**. Search by action, user, or target. **Export CSV** downloads every entry the search matches. Secret values are never recorded. The list of what is recorded is in [Audit log](users.md#audit-log).
 
 ## Your profile
 
@@ -530,12 +1031,12 @@ Open **Profile** from your name at the bottom of the menu.
 
 ## Exports
 
-Every inventory list downloads as a file, with the list's search and filters and every page of it. A CSV file opens in a spreadsheet; a JSON file is for a script. The [API](api.md#routes) serves the same files, so a script with an [API token](#api-tokens) can fetch them too.
+Every inventory list downloads as a file, with the list's search and filters and every page of it. A CSV file opens in a spreadsheet, and a JSON file is for a script. The [API](api.md#routes) serves the same files, so a script with an [API token](#api-tokens) can fetch them too.
 
 | Where | Button | File |
 | --- | --- | --- |
 | **Devices** | **Export**: devices (CSV or JSON), interfaces, endpoints | `nerdpoll-devices.csv`, `.json`, `nerdpoll-interfaces.csv`, `nerdpoll-endpoints.csv` |
-| A device's page | **Export CSV** on Neighbors, Routing peers, Links, VLANs, Interfaces, and Endpoints | `nerdpoll-<device>-<table>.csv`: every row of that table, whatever its filter |
+| A device's page | **Export CSV** on Hardware, Neighbors, Routing peers, Links, VLANs, Interfaces, and Endpoints | `nerdpoll-<device>-<table>.csv`: every row of that table, whatever its filter |
 | **Map** | **Download SVG**, **Download JSON** | The drawing, and the topology it is drawn from |
 | **Networks** | **Export CSV** | `nerdpoll-networks.csv`: each network's kind, site, targets, exclusions, credentials by name, schedule, last scan, device count, and crypto settings |
 | **Scans** | **Export CSV** | `nerdpoll-scans.csv`: every run the network filter matches, newest first |
@@ -546,9 +1047,10 @@ Every inventory list downloads as a file, with the list's search and filters and
 | **Users** (administrators) | **Export CSV** | `nerdpoll-users.csv`: names, contact, role, and state |
 | **Audit log** (administrators) | **Export CSV** | `nerdpoll-audit.csv`: every entry the search matches |
 
-No export holds a secret. The credentials file says only whether a secret is set, never the secret, a cloud key, account, or tenant; the users file holds no password, MFA secret, or recovery code.
-
-A cell that starts with `=`, `+`, `-`, `@`, a tab, or a carriage return gets a leading `'`, so a spreadsheet does not run what a device sent as a formula. A file holds at most 100,000 rows. The audit log records each export, with how many rows it held.
+- **No export holds a secret.** The credentials file says only whether a secret is set, never the secret, a cloud key, account, or tenant. The users file holds no password, MFA secret, or recovery code.
+- **Formulas are defused.** A cell that starts with `=`, `+`, `-`, `@`, a tab, or a carriage return gets a leading `'`. A spreadsheet then does not run what a device sent as a formula.
+- **Limit:** a file holds at most 100,000 rows.
+- **The audit log** records each export, with how many rows it held.
 
 ## Who can use what
 
@@ -557,13 +1059,17 @@ A cell that starts with `=`, `+`, `-`, `@`, a tab, or a carriage return gets a l
 | Dashboard, devices, device details, the map, changes, and their exports | Yes | Yes |
 | Crypto inventory: endpoints, SSH servers, certificates, what discovery knows, crypto scans and their logs | Yes | Yes |
 | Allow, start, and cancel crypto scans | Yes | No |
+| CBOM: read and download it | Yes | Yes |
+| CBOM: set the policy and priorities, take and delete snapshots, import CBOMs | Yes | No |
 | Networks and scans, with their logs | Yes | View |
 | Start and cancel scans | Yes | Only if **Settings & outputs** allows it |
 | Credentials | Yes | Names and kinds only |
 | MIBs: lookup and browse | Yes | Yes |
 | MIBs: import and delete | Yes | No |
 | Add, change, or delete networks, credentials, devices | Yes | No |
-| Settings and outputs (NerdGram connections, HTTP feeds, NetBox, webhooks), users, API tokens, audit log | Yes | No |
+| A device's configuration backups: view masked | Yes | Yes |
+| A device's configuration backups: download with secrets | Yes | No |
+| Settings and outputs (NerdGram connections, HTTP feeds, NetBox, webhooks, the MCP server), users, API tokens, audit log | Yes | No |
 | The cluster: see its nodes | Yes | Yes |
 | The cluster: make one, join, add, rename, and remove nodes, switch over, and take over | Yes | No |
 | Own profile, password, and two-factor sign-in | Yes | Yes |

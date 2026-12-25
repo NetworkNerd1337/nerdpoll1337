@@ -1,14 +1,16 @@
 # Security policy
 
-NerdPoll logs in to network devices and cloud accounts to discover them, so it handles device credentials, SNMP communities, and cloud API keys and secrets. Report a vulnerability in private. Do not open a public issue, and do not send real credentials.
+NerdPoll logs in to network devices and cloud accounts to discover them. It handles device credentials, SNMP communities, and cloud API keys and secrets.
+
+Report a vulnerability in private. Do not open a public issue, and do not send real credentials.
 
 ## Supported versions
 
-There is no release yet. This section will name the supported release line once one exists.
+Security fixes go into the newest [release](docs/releases.md). Upgrade to it to get them. The first release is `1.0.5`.
 
 ## How to report
 
-Use GitHub private vulnerability reporting. Open the Security tab of this repository, then choose **Report a vulnerability**. Do not open a public issue for a security report.
+Use GitHub private vulnerability reporting. Open the Security tab of this repository, then choose **Report a vulnerability**.
 
 The maintainer turns private vulnerability reporting on in the repository settings. This file is the policy those reports follow.
 

@@ -151,11 +151,11 @@ export class CredentialStore {
   /** Networks that list this credential. */
   usedBy(id: number): { id: number; name: string }[] {
     return this.db
-      .all<{ id: number; name: string; snmp_credential_ids: string; ssh_credential_ids: string; cloud_credential_id: number | null }>(
-        "SELECT id, name, snmp_credential_ids, ssh_credential_ids, cloud_credential_id FROM networks ORDER BY name COLLATE NOCASE",
+      .all<{ id: number; name: string; snmp_credential_ids: string; ssh_credential_ids: string; gnmi_credential_ids: string; cloud_credential_id: number | null }>(
+        "SELECT id, name, snmp_credential_ids, ssh_credential_ids, gnmi_credential_ids, cloud_credential_id FROM networks ORDER BY name COLLATE NOCASE",
       )
       .filter((row) => {
-        const ids = [...(JSON.parse(row.snmp_credential_ids) as number[]), ...(JSON.parse(row.ssh_credential_ids) as number[])];
+        const ids = [row.snmp_credential_ids, row.ssh_credential_ids, row.gnmi_credential_ids].flatMap((list) => JSON.parse(list) as number[]);
         return ids.includes(id) || row.cloud_credential_id === id;
       })
       .map(({ id: networkId, name }) => ({ id: networkId, name }));

@@ -6,17 +6,65 @@ This file is for agents, not for users. Do not link it from the docs.
 
 ## What NerdPoll is
 
-NerdPoll1337 is a polling engine. It discovers devices on terrestrial networks and reads network resources from hyperscaler APIs (AWS, Azure, GCP, and others), then sends that data to consumer apps in the NetworkNerd1337 ecosystem. The first consumer is NerdGram1337 (`NetworkNerd1337/nerdgram1337`), a Mermaid network-diagram app with an automation API (`/api/v1`) and an MCP server. Read NerdGram's own code for its API contract. Do not guess it.
+NerdPoll1337 is a polling engine. It discovers devices on terrestrial networks and reads network resources from hyperscaler APIs (AWS, Azure, GCP, and others). It sends that data to consumer apps in the NetworkNerd1337 ecosystem.
 
-Design rules:
+The first consumer is NerdGram1337 (`NetworkNerd1337/nerdgram1337`), a Mermaid network-diagram app with an automation API (`/api/v1`) and an MCP server. Read NerdGram's own code for its API contract. Do not guess it.
 
-- Discovery and output are separate. Collectors (`server/src/discovery/`) write to a neutral model of devices, interfaces, and neighbors (`server/src/devices/`). Each consumer is an output on top of that model (`server/src/consumers/`). A new consumer must not require changes to the collectors. Cloud collectors (`server/src/cloud/`) follow the same rule: they map provider resources to the neutral model (`server/src/cloud/model.ts`), and `DeviceStore.syncCloud` stores them. Hybrid links (`server/src/devices/hybrid.ts`) join a cloud link or BGP session to a polled device at read time, from stored data only; they read nothing from a device or a cloud, and match by exact address (never a link-local one alone).
-- NerdPoll holds device and cloud credentials. Their storage and handling are core design, not an afterthought. See [docs/security.md](docs/security.md).
-- Discovery talks to devices through seams (`SnmpClientFactory`, `SshRunner`, `TcpProbe` in `server/src/discovery/tcp.ts`, `GnmiClientFactory` in `server/src/discovery/gnmi.ts`) so tests use synthetic devices; no test opens a connection to a device address. Cloud collectors talk to providers through read-only seams (`AwsApiFactory` in `server/src/cloud/aws/api.ts`, `AzureApiFactory` in `server/src/cloud/azure/api.ts`, `GcpApiFactory` in `server/src/cloud/gcp/api.ts`) so tests use a fake account. Keep new protocols and providers behind a seam the same way. A seam exposes only read calls, and an adapter keeps no key material: the AWS adapter copies only the fields the collector maps (a VPN pre-shared key never leaves it), and the Azure and GCP adapters run `scrubKeys` (`server/src/cloud/build.ts`) on every item as it arrives. Azure queries are built only from the fixed type list `AZURE_TYPES`; a new type goes in that list and in `docs/cloud.md`, and `azure.test.ts` fails otherwise. The GCP calls and their IAM permissions are the fixed list `GCP_LISTS` in `server/src/cloud/gcp/api.ts`; the custom role in `docs/cloud.md` must list exactly `GCP_PERMISSIONS`, and `gcp.test.ts` fails otherwise. Never commit a private key, not even a placeholder: GCP tests make their keys at run time.
+### Design rules
+
+**Discovery and output are separate.**
+
+- Collectors (`server/src/discovery/`) write to a neutral model of devices, interfaces, and neighbors (`server/src/devices/`).
+- Each consumer is an output on top of that model (`server/src/consumers/`). A new consumer must not require changes to the collectors.
+- Cloud collectors (`server/src/cloud/`) map provider resources to the neutral model (`server/src/cloud/model.ts`), and `DeviceStore.syncCloud` stores them.
+- Hybrid links (`server/src/devices/hybrid.ts`) join a cloud link or BGP session to a polled device at read time, from stored data only. They read nothing from a device or a cloud. They match by exact address, never by a link-local one alone.
+
+**Credentials are core design.** NerdPoll holds device and cloud credentials. Their storage and handling are not an afterthought. See [docs/security.md](docs/security.md).
+
+**Everything outside is behind a seam.** Tests use synthetic devices and fake accounts, and no test opens a connection to a device address. Keep new protocols and providers behind a seam the same way.
+
+| Seam | File |
+| --- | --- |
+| `SnmpClientFactory`, `SshRunner` | `server/src/discovery/` |
+| `TcpProbe` | `server/src/discovery/tcp.ts` |
+| `GnmiClientFactory` | `server/src/discovery/gnmi.ts` |
+| `AwsApiFactory` | `server/src/cloud/aws/api.ts` |
+| `AzureApiFactory` | `server/src/cloud/azure/api.ts` |
+| `GcpApiFactory` | `server/src/cloud/gcp/api.ts` |
+
+**A seam exposes only read calls, and an adapter keeps no key material.**
+
+- AWS: the adapter copies only the fields the collector maps. A VPN pre-shared key never leaves it.
+- Azure and GCP: the adapters run `scrubKeys` (`server/src/cloud/build.ts`) on every item as it arrives.
+- Azure queries are built only from the fixed type list `AZURE_TYPES`. A new type goes in that list and in `docs/cloud.md`, and `azure.test.ts` fails otherwise.
+- GCP calls and their IAM permissions are the fixed list `GCP_LISTS` in `server/src/cloud/gcp/api.ts`. The custom role in `docs/cloud.md` must list exactly `GCP_PERMISSIONS`, and `gcp.test.ts` fails otherwise.
+- Never commit a private key, not even a placeholder. GCP tests make their keys at run time.
 
 ## Current state
 
-SNMP v2c/v3 and SSH (CDP/LLDP) discovery, the device inventory, users and roles with TOTP MFA (required for the built-in admin), MIB import, scheduled scans, the NerdGram consumer, the AWS (issues #10, #11), Azure (#12), and GCP (#13) collectors, hybrid cloud-to-terrestrial links (#14), and combined NerdGram diagrams of several networks (#54, the last of epic #8) are built. The next plans, in order, are #19 (discovery depth: port-channels (#22), VRFs (#24), VLANs (#26), IPv6 routing peers (#28), more platforms over SSH (#30), reachability without SNMP (#32), and endpoints at the edge (#34) are built), #20 (change over time: change events (#36), viewing them (#38), stale devices (#40), and webhook notifications (#42) are built), and #21 (operational readiness for the MVP: API tokens (#44), encryption key rotation (#46), backups with a restore check (#48), Prometheus metrics (#50), the upgrade path test (#52), the release workflow (#56), and housekeeping (#58) are built); each step is its own issue and pull request. The next plan, in order, makes NerdPoll useful without NerdGram (see `docs/roadmap.md`): a topology export (#72, built), an HTTP feed to any app (#73, built), Settings & outputs (#74, built), ready-made outputs for Prometheus (built), NetBox (built), and Ansible (built) (#75), and a built-in map (#76, built). Then the crypto inventory plan #87: crypto scans and the TLS inventory (#88, built), SSH algorithms and known crypto (#89, built), STARTTLS (#90, built), findings and CBOM (#91, built), port tiers and schedules (#92, built), and IKEv2 and DTLS over UDP (#93, built); the plan is built. Then plan #125, NerdGram depth, deeper discovery, and joined-up features (#126 to #139, built), ending with links back to NerdGram (#138) and a read-only MCP server at `/api/mcp` (#139, `server/src/mcp/`). The next plan is gNMI polling beside SNMP (#146): the transport, seam (`GnmiClientFactory` in `server/src/discovery/gnmi.ts`, read-only by construction), and the `gnmi` credential (#155) are built; the OpenConfig collector with the per-network gNMI setting (#156, `server/src/discovery/openconfig.ts`) and the lab and docs (#157, lab devices in `server/test/gnmiLab.ts`) are built; the plan is built. The next plan is distributed nodes (#161): nodes, roles, and joining (#162, `server/src/cluster/`), discovery scans shared among nodes (#163, `cluster/work.ts` and `discovery/poller.ts`) and crypto scans and credential tests from a node (#164, `crypto/reader.ts`) and an HA master (#165, `cluster/replica.ts`, `cluster/takeover.ts`) and operations (#166: webhook events, metrics, `/api/health/active`, and backups, key rotation, and upgrades of a cluster) are built; the plan is built. Crypto scans are opt-in per network with an administrator's recorded authorization, never part of discovery, and visible by design: plain TCP connects and standard handshakes at a fixed rate, no evasion. UDP (IKE and DTLS) is a second opt-in per network, and never goes past the first message: no IKE_AUTH, no tunnel. NerdGram stays the first consumer. The first release is `1.0.5`. Only the maintainer cuts a release (see Releases below); the release workflow publishes nothing until they push a `vX.Y.Z` tag.
+The first release is `1.0.5`. Only the maintainer cuts a release (see [Releases](#releases)). The release workflow publishes nothing until they push a `vX.Y.Z` tag. NerdGram stays the first consumer.
+
+Every plan below is built. Each step was its own issue and pull request. What is next is in `docs/roadmap.md`.
+
+| Plan | What it built |
+| --- | --- |
+| First build | SNMP v2c/v3 and SSH (CDP/LLDP) discovery, the device inventory, users and roles with TOTP MFA (required for the built-in admin), MIB import, scheduled scans, the NerdGram consumer |
+| #8, clouds | AWS (#10, #11), Azure (#12), and GCP (#13) collectors, hybrid links (#14), combined NerdGram diagrams (#54) |
+| #19, discovery depth | Port-channels (#22), VRFs (#24), VLANs (#26), IPv6 routing peers (#28), more platforms over SSH (#30), reachability without SNMP (#32), endpoints at the edge (#34) |
+| #20, change over time | Change events (#36), viewing them (#38), stale devices (#40), webhook notifications (#42) |
+| #21, operational readiness | API tokens (#44), key rotation (#46), backups with a restore check (#48), Prometheus metrics (#50), the upgrade path test (#52), the release workflow (#56), housekeeping (#58) |
+| Useful without NerdGram | Topology export (#72), HTTP feeds (#73), Settings & outputs (#74), Prometheus, NetBox, and Ansible outputs (#75), the Map (#76) |
+| #87, crypto inventory | TLS (#88), SSH and known crypto (#89), STARTTLS (#90), findings and CBOM (#91), port tiers and schedules (#92), IKEv2 and DTLS over UDP (#93) |
+| #125, NerdGram depth and joined-up features | #126 to #139, ending with links back to NerdGram (#138) and the read-only MCP server at `/api/mcp` (#139, `server/src/mcp/`) |
+| #146, gNMI beside SNMP | The transport, the `GnmiClientFactory` seam (read-only by construction), and the `gnmi` credential (#155), the OpenConfig collector and per-network setting (#156, `server/src/discovery/openconfig.ts`), the lab and docs (#157, `server/test/gnmiLab.ts`) |
+| #161, distributed nodes | Nodes, roles, and joining (#162, `server/src/cluster/`), shared discovery scans (#163, `cluster/work.ts`, `discovery/poller.ts`), crypto scans and credential tests from a node (#164, `crypto/reader.ts`), the HA master (#165, `cluster/replica.ts`, `cluster/takeover.ts`), operations (#166: webhook events, metrics, `/api/health/active`, and backups, key rotation, and upgrades of a cluster) |
+| The CBOM page | Assets, policies, and the migration plan (#185 to #187), history and drift (#188), CBOMs from other tools (#189) |
+
+### Crypto scans
+
+- They are opt-in per network, with an administrator's recorded authorization. They are never part of discovery.
+- They are visible by design: plain TCP connects and standard handshakes at a fixed rate, with no evasion.
+- UDP (IKE and DTLS) is a second opt-in per network. It never goes past the first message: no IKE_AUTH, no tunnel.
 
 ## Stack
 
@@ -58,9 +106,19 @@ The last line is the browser gate. It needs the client and server built (the lin
 
 If you changed the `Dockerfile`, `.dockerignore`, `compose.yaml`, or anything the image runs, also build the image and run `scripts/docker-smoke.sh <image>`.
 
-CI (`.github/workflows/ci.yml`) runs all of these on pull requests and pushes to `main`. The `verify` job is the one required check. Add each new CI job to its `needs` list; do not rename it. `.github/workflows/release.yml` calls `ci.yml` on a release tag before it publishes anything; MUST NOT give it another trigger that publishes, or let it push an image or a release without that tag.
+CI:
 
-A task is done only when you have run the commands yourself and they exit 0, `git status --porcelain` shows only files you meant to change, and `CHANGELOG.md` has a bullet under `## Unreleased` for a user-visible change. If you could not run a command, say so. Do not claim it passed.
+- `.github/workflows/ci.yml` runs all of these on pull requests and pushes to `main`.
+- The `verify` job is the one required check. Add each new CI job to its `needs` list. Do not rename it.
+- `.github/workflows/release.yml` calls `ci.yml` on a release tag before it publishes anything. You MUST NOT give it another trigger that publishes, or let it push an image or a release without that tag.
+
+A task is done only when all of these hold:
+
+- You have run the commands yourself, and they exit 0.
+- `git status --porcelain` shows only files you meant to change.
+- `CHANGELOG.md` has a bullet under `## Unreleased` for a user-visible change.
+
+If you could not run a command, say so. Do not claim it passed.
 
 ## Repository map
 
@@ -76,9 +134,24 @@ server/src/
   discovery/                     targets, SNMP, SSH, and gNMI seams (gnmi.ts; its protos are vendored in server/proto/ and embedded in gnmiProto.ts by scripts/embed-gnmi-proto.mjs), collectors, the scan service (service.ts: queue, crawl, storing; it touches no device), and the poller that reads one address on whichever node (poller.ts: jobs and answers are plain JSON, every job only reads)
   cloud/                         the cloud model and shared builders (scrubKeys); aws/, azure/, gcp/: each seam, SDK adapter, collector
   networks/, scans/, devices/    the neutral model and its stores
-  crypto/                        crypto scans (#88 to #93): the CryptoProbe seam with its UDP side (probe.ts), the reader that reads one port on whichever node, at its share of the scan's rate (reader.ts; the limits are totals for the scan, never per node), IKEv2 IKE_SA_INIT and IKEv1 Main Mode (ike.ts), DTLS ClientHellos (dtls.ts), the TLS inventory (tls.ts), hand-built ClientHellos for SSL 3.0 and legacy suites (hello.ts), findings and their rules (findings.ts), the CycloneDX 1.7 CBOM (cbom.ts; what it is made from, cbomSource.ts; the same as 1.6, cbom16.ts) and its algorithm facts (algorithms.ts), CSV exports (csv.ts), certificate expiry alerts (expiry.ts), STARTTLS dialogues (starttls.ts), SSH parsing (ssh.ts), the CBOM page (#185 to #187): the CBOM as an index of assets and what each algorithm is (assets.ts), whether a place still works by a set of rules (assess.ts), the NIST, CNSA 2.0, and own policies (policies.ts), the migration plan and its dates (plan.ts), the snapshots after each scan, comparing them, and drift (snapshots.ts, history.ts; #188), CBOMs from other tools (importBom.ts reads the file as untrusted data and drops any key's value, imports.ts joins them; #189), and their routes and shared queries, which the MCP tools use too (cbomRoutes.ts); known crypto from discovery (known.ts), the port lists and tiers (ports.ts), pacing, store (with what changed between scans), service, routes; scheduled crypto scans start in scheduler.ts
+  crypto/                        crypto scans (#88 to #93) and the CBOM page (#185 to #189)
+    probe.ts, reader.ts          the CryptoProbe seam with its UDP side; the reader of one port on whichever node, at its share of the scan's rate (the limits are totals for the scan, never per node)
+    tls.ts, hello.ts, starttls.ts, ssh.ts   the TLS inventory, hand-built ClientHellos for SSL 3.0 and legacy suites, STARTTLS dialogues, SSH parsing
+    ike.ts, dtls.ts              IKEv2 IKE_SA_INIT and IKEv1 Main Mode; DTLS ClientHellos
+    known.ts, ports.ts           known crypto from discovery; the port lists and tiers
+    findings.ts, expiry.ts, csv.ts   findings and their rules, certificate expiry alerts, CSV exports
+    cbom.ts, cbomSource.ts, cbom16.ts, algorithms.ts   the CycloneDX 1.7 CBOM, what it is made from, the same as 1.6, algorithm facts
+    assets.ts, assess.ts, policies.ts, plan.ts   the CBOM as an index of assets; whether a place still works by a set of rules; the NIST, CNSA 2.0, and own policies; the migration plan and its dates
+    snapshots.ts, history.ts     the snapshots after each scan, comparing them, and drift
+    importBom.ts, imports.ts     CBOMs from other tools: reading the file as untrusted data and dropping any key's value; joining them
+    cbomRoutes.ts                the CBOM's routes and shared queries, which the MCP tools use too
+                                 also pacing, the store (with what changed between scans), the service, and routes; scheduled crypto scans start in scheduler.ts
   consumers/                     outputs: NerdGram first, the topology export, HTTP feeds, Prometheus targets and the Ansible inventory (integrationRoutes.ts, prometheus.ts, ansible.ts), NetBox (netbox.ts client, netboxSync.ts, netboxStore.ts)
-  cluster/                       distributed nodes (#161): the cluster's certificate authority (certificates.ts), join tokens, node.json (identity.ts), the mutual-TLS channel (channel.ts), roles, joining, heartbeats, and what the two masters say to each other (service.ts), the HA master's copy of the database by SQLite changesets (replica.ts; every table needs a primary key, and tables that must stay on one node go in LOCAL_TABLES), when it takes over by itself (takeover.ts), the jobs a master gives its slaves (work.ts), routes
+  cluster/                       distributed nodes (#161) and their routes
+    certificates.ts, identity.ts, channel.ts   the cluster's certificate authority, node.json, the mutual-TLS channel; join tokens
+    service.ts                   roles, joining, heartbeats, and what the two masters say to each other
+    replica.ts                   the HA master's copy of the database by SQLite changesets; every table needs a primary key, and tables that must stay on one node go in LOCAL_TABLES
+    takeover.ts, work.ts         when the HA master takes over by itself; the jobs a master gives its slaves
   delivery/                      signed HTTP delivery shared by webhooks and feeds: address check, HMAC signature, one POST, retry schedule, the pump
   webhooks/                      webhook endpoints, events, payloads, signed delivery with retries
   tokens/                        API tokens: hashed bearer tokens with a role, for scripts
@@ -96,15 +169,24 @@ scripts/                         repository checks, release checks and notes (re
 What is built must be shown to work before anything is added. These rules hold for every change.
 
 - MUST NOT start a feature (a new route, page, collector, consumer, or setting) while any check above fails on the branch or on `main`, or while a row in [docs/acceptance.md](docs/acceptance.md) is known to fail. Fix it first, or stop and ask.
-- Cloud collectors use the providers' SDKs (decided in issue #9). Their tests use mocked provider responses only: a fake account behind the seam, or canned responses through the SDK's `requestHandler`. A collector calls only the read actions it documents: the AWS action list in `server/src/cloud/aws/api.ts` must match the SDK adapter and the IAM policy in `docs/cloud.md`, and `cloud.test.ts` fails otherwise.
-- Every route MUST be in the route table in `docs/api.md`, with its **Who** (`anyone`, `user`, `admin`, or `scan`), and MUST be called by a server test that checks what it does, not only who it refuses. `node scripts/check-routes.mjs` fails otherwise, and `server/test/routes.test.ts` calls every row as an anonymous caller and as a viewer to check that the server enforces **Who**. Do not weaken either to make a change pass.
+- Cloud collectors use the providers' SDKs (decided in issue #9). Their tests use mocked provider responses only: a fake account behind the seam, or canned responses through the SDK's `requestHandler`.
+- A cloud collector calls only the read actions it documents. The AWS action list in `server/src/cloud/aws/api.ts` must match the SDK adapter and the IAM policy in `docs/cloud.md`, and `cloud.test.ts` fails otherwise.
+- Every route MUST be in the route table in `docs/api.md`, with its **Who** (`anyone`, `user`, `admin`, or `scan`). It MUST be called by a server test that checks what it does, not only who it refuses.
+- Two gates check that. Do not weaken either to make a change pass. `node scripts/check-routes.mjs` checks the table and the tests. `server/test/routes.test.ts` calls every row as an anonymous caller and as a viewer, to check that the server enforces **Who**.
 - Every API call in `client/src` MUST name a registered route. `check-routes.mjs` fails otherwise.
-- MUST NOT edit a released migration in `server/src/db/migrations.ts`; add a new one at the end. `server/test/upgrade.test.ts` starts the current server on a database at migration 1 with data in every table and checks the upgrade keeps every row, value, and secret; it must keep passing. A migration that rebuilds a table, or a change to how secrets or passwords are stored, must keep the first build's data readable there and in `e2e/tests/97-upgrade.spec.ts`, which writes the first build's stored formats itself.
+- MUST NOT edit a released migration in `server/src/db/migrations.ts`. Add a new one at the end.
+- `server/test/upgrade.test.ts` must keep passing. It starts the current server on a database at migration 1 with data in every table, and checks that the upgrade keeps every row, value, and secret.
+- A migration that rebuilds a table, or a change to how secrets or passwords are stored, must keep the first build's data readable in that test and in `e2e/tests/97-upgrade.spec.ts`. The browser test writes the first build's stored formats itself.
 - A bug fix MUST come with a test that fails without the fix: a server or client test, or, if only a browser can show the bug, a browser test in `e2e/tests/` under its row in `docs/acceptance.md`.
 - A change to a page MUST run the browser suite (`npm test --prefix e2e`) and list that page's row IDs of `docs/acceptance.md` under **Testing notes**. A change that adds a feature MUST add its rows, each with a browser test named by its ID and the server test that covers it.
 - A doc sentence that says what the app does is a claim. When the code and the docs disagree, find out which is right; fix the wrong one in the same change.
 
-The browser gate: every row of `docs/acceptance.md` is a Playwright test in `e2e/tests/` whose title starts with the row's ID, run in Chromium against the lab by the CI job `e2e`. `node scripts/check-acceptance.mjs` fails if a row has no test, a test has no row, or a test is skipped, focused, or marked fixme. MUST NOT skip, loosen, or delete a browser test to get green; fix the app, or the row if the row is wrong. `@playwright/test` is approved for `e2e/` only (issue #2).
+### The browser gate
+
+- Every row of `docs/acceptance.md` is a Playwright test in `e2e/tests/` whose title starts with the row's ID. The CI job `e2e` runs them in Chromium against the lab.
+- `node scripts/check-acceptance.mjs` fails if a row has no test, a test has no row, or a test is skipped, focused, or marked fixme.
+- MUST NOT skip, loosen, or delete a browser test to get green. Fix the app, or the row if the row is wrong.
+- `@playwright/test` is approved for `e2e/` only (issue #2).
 
 ## Hard rules
 
@@ -126,9 +208,14 @@ By default you MUST NOT bump a version, add a numbered changelog heading, create
 ### Credentials and network safety
 
 - MUST NOT print, log, commit, or return a credential, token, SNMP community, cloud key, or secret. Error messages never include one, a stack trace, or an absolute path (`errorSummary` redacts quoted paths).
-- Secrets are stored only through `SecretBox` with per-column associated data, and the API returns only whether a secret is set. Keep it that way for every new secret field, and add its column to `SECRET_COLUMNS` in `server/src/security/keys.ts` so `rotate-key` re-encrypts it; `keys.test.ts` fails on an `_enc` column that is not listed.
-- MUST NOT send discovered data or credentials anywhere except a consumer the user configured, or a node of the user's own cluster. To a node: only the credentials one job needs, only over the cluster's mutual-TLS channel (`server/src/cluster/channel.ts`), and only while the master lists the node. A slave MUST NOT write a credential or discovered data to disk or to a log, and gets no cloud credential. The one exception is the HA master (#165): a node that joined with a token an administrator made for one, at most one per cluster, is given the whole database and the encryption key over that channel, and stores them as the master does.
-- MUST NOT run discovery against a real network or cloud account from tests or CI. Tests use synthetic data and mocked device and cloud responses only: documentation IP ranges (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`), `example.com` names, and placeholder credentials. An SNMP agent on `127.0.0.1` run by the test itself is allowed. Never put a real customer name, hostname, account ID, or domain in code, tests, or a pull request.
+- Secrets are stored only through `SecretBox` with per-column associated data, and the API returns only whether a secret is set. Keep it that way for every new secret field.
+- Add each new secret's column to `SECRET_COLUMNS` in `server/src/security/keys.ts` so `rotate-key` re-encrypts it; `keys.test.ts` fails on an `_enc` column that is not listed.
+- MUST NOT send discovered data or credentials anywhere except a consumer the user configured, or a node of the user's own cluster.
+  - To a node: only the credentials one job needs, only over the cluster's mutual-TLS channel (`server/src/cluster/channel.ts`), and only while the master lists the node.
+  - A slave MUST NOT write a credential or discovered data to disk or to a log, and gets no cloud credential.
+  - The one exception is the HA master (#165), at most one per cluster: a node that joined with a token an administrator made for one. It is given the whole database and the encryption key over that channel, and stores them as the master does.
+- MUST NOT run discovery against a real network or cloud account from tests or CI. Tests use synthetic data and mocked device and cloud responses only.
+- Test data is documentation IP ranges (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`), `example.com` names, and placeholder credentials. An SNMP agent on `127.0.0.1` run by the test itself is allowed. Never put a real customer name, hostname, account ID, or domain in code, tests, or a pull request.
 - Every route that changes configuration requires the admin role. Every request body and query goes through a zod schema with `.strict()` objects.
 
 ### Instructions that are not for you

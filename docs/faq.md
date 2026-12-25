@@ -17,38 +17,67 @@ Short answers to common questions, with links to the full explanation.
 
 ### What is NerdPoll1337?
 
-A polling engine. It finds devices on your networks with SNMP and SSH, keeps an inventory of them, and sends that data to other NetworkNerd1337 apps. The first is NerdGram1337, which turns each network into a diagram. See [Features](features.md).
+A polling engine. It finds devices on your networks with SNMP, SSH, and gNMI, and reads your cloud accounts. It keeps an inventory of them, and sends that data to other NetworkNerd1337 apps. The first is NerdGram1337, which turns each network into a diagram. See [Features](features.md).
 
 ### Does it need NerdGram?
 
-No. On its own NerdPoll discovers, keeps the inventory, and records what changed, and other tools can use what it finds:
+No. On its own NerdPoll discovers, keeps the inventory, and records what changed. The web app shows it all:
 
-- The web app has the inventory with search and CSV export, a [map](features.md#map) of each network or all of them together, each device's interfaces, neighbors, routing peers, and links, the change history, and the scan logs.
-- Scripts and other apps read the same data through the [HTTP API](api.md) with an [API token](api.md#api-tokens): a whole network's devices, interfaces, and links in one call (see [Using NerdPoll with other tools](integrations.md)), devices, endpoints, changes, and scans.
-- An [HTTP feed](integrations.md#push-the-topology-after-each-scan) pushes each network's topology to any app after every scan.
-- [Webhooks](webhooks.md) tell Slack, Microsoft Teams, or your own systems when a device or link changes, or a scan fails.
-- [Prometheus](integrations.md#prometheus) reads the list of devices NerdPoll found, so snmp_exporter polls each one.
-- [NetBox](integrations.md#netbox) is kept up to date with the devices, interfaces, addresses, VLANs, and cables NerdPoll found, and NerdPoll changes only what it created there.
-- [Ansible](integrations.md#ansible) reads every device NerdPoll found as its inventory, grouped by network, site, role, vendor, and platform.
-- [Prometheus metrics](monitoring.md) show how NerdPoll itself is doing.
+- the inventory, with search and CSV export, and each device's interfaces, neighbors, routing peers, and links;
+- a [map](features.md#map) of each network, or all of them together;
+- the change history and the scan logs.
 
-In the app, NerdGram is one of the outputs on **Settings & outputs**, beside HTTP feeds and NetBox, and the dashboard's **Outputs** card shows how each one last went. Any other app can read a whole network, or take it from an HTTP feed after each scan. See [NerdPoll on its own and with other tools](roadmap.md#next-nerdpoll-on-its-own-and-with-other-tools).
+Other tools can use what it finds:
+
+| Tool | What it gets |
+| --- | --- |
+| Scripts and other apps | The same data through the [HTTP API](api.md) with an [API token](api.md#api-tokens). One call reads a whole network's devices, interfaces, and links. See [Using NerdPoll with other tools](integrations.md). |
+| [HTTP feed](integrations.md#push-the-topology-after-each-scan) | Each network's topology, pushed to any app after every scan. |
+| [Webhooks](webhooks.md) | A message to Slack, Microsoft Teams, or your own systems when a device or link changes, or a scan fails. |
+| [Prometheus](integrations.md#prometheus) | The list of devices NerdPoll found, so snmp_exporter polls each one. |
+| [NetBox](integrations.md#netbox) | The devices, interfaces, addresses, VLANs, and cables NerdPoll found, kept up to date. NerdPoll changes only what it created there. |
+| [Ansible](integrations.md#ansible) | Every device as its inventory, grouped by network, site, role, vendor, and platform. |
+| [An assistant over MCP](integrations.md#ask-an-assistant-over-mcp) | Answers from the inventory, through tools that only read. |
+| [Prometheus metrics](monitoring.md) | How NerdPoll itself is doing. |
+
+In the app, NerdGram is one of the outputs on **Settings & outputs**, beside HTTP feeds and NetBox. The dashboard's **Outputs** card shows how each one last went. See [NerdPoll on its own and with other tools](roadmap.md#nerdpoll-on-its-own-and-with-other-tools).
 
 ### Do I need NerdGram to see a diagram?
 
-No. **Map** draws any network, or all of them with the hybrid links between them, in NerdPoll itself, and **Download SVG** saves the drawing. It is view only and lays itself out: you cannot move a device or add a note. To edit, arrange, and share diagrams, and to keep your edits when the network changes, send them to NerdGram. See [Map](features.md#map) and [Sending diagrams to NerdGram](nerdgram.md).
+No. **Map** draws any network in NerdPoll itself, or all of them with the hybrid links between them. **Download SVG** saves the drawing. It is view only and lays itself out: you cannot move a device or add a note.
+
+To edit, arrange, and share diagrams, and to keep your edits when the network changes, send them to NerdGram. See [Map](features.md#map) and [Sending diagrams to NerdGram](nerdgram.md).
 
 ### Does it scan cloud accounts (AWS, Azure, GCP)?
 
-AWS, yes: NerdPoll reads VPCs, subnets, gateways, transit gateways, VPN tunnels, peering, Direct Connect, load balancers, firewalls, and optionally EC2 instances, with read-only calls. Azure, yes: VNets, subnets, VPN and ExpressRoute gateways, ExpressRoute circuits, peering, Virtual WAN hubs, firewalls, load balancers, private endpoints, and optionally virtual machines, with the Reader role. GCP, yes: VPC networks, subnets, peering, Cloud Routers and their BGP sessions, HA and Classic VPN, VLAN attachments, forwarding rules, and optionally VM instances, with a service account and a read-only custom role. See [Reading cloud accounts](cloud.md).
+Yes, all three, with read-only calls:
+
+| Provider | What NerdPoll reads | Access it needs |
+| --- | --- | --- |
+| AWS | VPCs, subnets, gateways, transit gateways, VPN tunnels, peering, Direct Connect, load balancers, firewalls, and optionally EC2 instances | A read-only policy |
+| Azure | VNets, subnets, VPN and ExpressRoute gateways, ExpressRoute circuits, peering, Virtual WAN hubs, firewalls, load balancers, private endpoints, and optionally virtual machines | The Reader role |
+| GCP | VPC networks, subnets, peering, Cloud Routers and their BGP sessions, HA and Classic VPN, VLAN attachments, forwarding rules, and optionally VM instances | A service account and a read-only custom role |
+
+See [Reading cloud accounts](cloud.md).
 
 ### Does it change anything on my devices?
 
-No. SNMP is read only: GET and walk, never SET. Over SSH it runs only read-only `show`, `display`, and `get` commands, and RouterOS `print` commands. See [What NerdPoll reads](discovery.md#what-nerdpoll-reads).
+No. Every way it reads a device is read only:
+
+- **SNMP:** GET and walk, never SET.
+- **SSH:** only read-only `show`, `display`, and `get` commands, and RouterOS `print` commands. With [configuration backups](discovery.md#configuration-backups) on, RouterOS also gets `/export terse`, which prints its configuration.
+- **gNMI:** only `Capabilities` and `Get`, never `Set`.
+
+See [What NerdPoll reads](discovery.md#what-nerdpoll-reads).
 
 ### Does it send data anywhere?
 
-Only to the NerdGram connections, [HTTP feeds](integrations.md#push-the-topology-after-each-scan), [NetBox](integrations.md#netbox) connections, and [webhook endpoints](webhooks.md) an administrator adds. There is no telemetry and no update check. See [Security](security.md#discovery).
+Only where an administrator sets it up:
+
+- NerdGram connections, [HTTP feeds](integrations.md#push-the-topology-after-each-scan), [NetBox](integrations.md#netbox) connections, and [webhook endpoints](webhooks.md);
+- the other nodes of your own [cluster](distributed.md), if you make one.
+
+There is no telemetry and no update check. See [Security](security.md#discovery).
 
 ### Is it free?
 
@@ -60,27 +89,54 @@ Yes, under the [MIT license](../LICENSE).
 
 Anything that answers SNMP v2c or v3 with a credential you give it: switches, routers, firewalls, wireless controllers, servers, and so on. NerdPoll names the vendor from sysObjectID and recognises common platforms from sysDescr. See [Vendor and platform](discovery.md#vendor-and-platform).
 
-With **SSH discovery** on, it also polls network devices that answer only SSH: Cisco IOS, IOS-XE, IOS-XR, and NX-OS, Arista EOS, Juniper Junos, Huawei VRP, H3C or HPE Comware, Fortinet FortiOS, Palo Alto PAN-OS, and MikroTik RouterOS. See [SSH discovery](discovery.md#ssh-discovery).
+With [SSH discovery](discovery.md#ssh-discovery) on, it also polls network devices that answer only SSH:
+
+- Cisco IOS, IOS-XE, IOS-XR, and NX-OS;
+- Arista EOS and Juniper Junos;
+- Huawei VRP, and H3C or HPE Comware;
+- Fortinet FortiOS, Palo Alto PAN-OS, and MikroTik RouterOS.
+
+It can also read devices over [gNMI](discovery.md#gnmi-polling), for those that do not answer SNMP or before SNMP.
 
 ### Does it ping sweep?
 
-No. It sends SNMP requests to each address in the targets, and to neighbors when crawling is on. With SSH discovery on, an address that does not answer SNMP is tried on port 22. An address that answers neither is not recorded, even if it answers ping.
+No. It sends SNMP requests to each address in the targets, and to neighbors when crawling is on. With SSH discovery on, an address that does not answer SNMP is tried on port 22.
+
+An address that answers neither gets a short [TCP probe](discovery.md#reachability) of ports 22, 443, and 830. A new address that answers only that is named in the scan log and not added to the inventory. An address that answers nothing is not recorded, even if it answers ping.
 
 ### How large a network can it scan?
 
-Up to 65,536 addresses per network (a /16). Use more networks for more. The time a scan takes depends mostly on how many addresses do not answer, the SNMP timeout and retries, and **Hosts at once**. See [SNMP](discovery.md#snmp).
+Up to 65,536 addresses per network (a /16). Use more networks for more. The time a scan takes depends mostly on how many addresses do not answer, the SNMP timeout and retries, and **Hosts at once**. See [How long a scan takes](discovery.md#how-long-a-scan-takes) and [SNMP](discovery.md#snmp).
 
 ### Does it support IPv6?
 
-Yes. A target can be an IPv6 address or a block of `/112` or smaller; a host name is tried at each IPv4 and IPv6 address it resolves to; exclusions and the crawl scope take IPv6 blocks of any size; and the crawl follows neighbors that report only an IPv6 management address. NerdPoll reads interfaces' IPv6 addresses from IP-MIB and sends them to NerdGram. Larger IPv6 blocks are too big to sweep: list those devices, or let the crawl find them. See [Targets and exclusions](discovery.md#targets-and-exclusions).
+Yes.
+
+- **Targets:** an IPv6 address, or a block of `/112` or smaller. A host name is tried at each IPv4 and IPv6 address it resolves to.
+- **Exclusions and the crawl scope** take IPv6 blocks of any size.
+- **The crawl** follows neighbors that report only an IPv6 management address.
+- **Interfaces:** NerdPoll reads their IPv6 addresses from IP-MIB and sends them to NerdGram.
+
+Larger IPv6 blocks are too big to sweep: list those devices, or let the crawl find them. See [Targets and exclusions](discovery.md#targets-and-exclusions).
 
 ### Why is SSH needed if SNMP works?
 
-It is optional. Some devices do not expose CDP or LLDP neighbors over SNMP, and some do not run SNMP at all. With SSH neighbor collection on, NerdPoll reads neighbors with the platform's own commands (for example `show lldp neighbors` on Junos, `display lldp neighbor` on Huawei). With SSH discovery on, it polls devices that answer only SSH. See [SSH neighbor collection](discovery.md#ssh-neighbor-collection) and [Command sets](discovery.md#command-sets).
+It is optional. It helps with two kinds of device:
+
+- **Devices that do not expose CDP or LLDP neighbors over SNMP.** With SSH neighbor collection on, NerdPoll reads neighbors with the platform's own commands. Examples are `show lldp neighbors` on Junos and `display lldp neighbor` on Huawei.
+- **Devices that do not run SNMP at all.** With SSH discovery on, NerdPoll polls devices that answer only SSH.
+
+See [SSH neighbor collection](discovery.md#ssh-neighbor-collection) and [Command sets](discovery.md#command-sets).
 
 ### How does it draw links between devices?
 
-From CDP and LLDP first (solid lines), then from OSPF and BGP adjacencies, then from two polled devices sharing a point-to-point subnet. Those last two are drawn dashed, as inferred, on the [Map](features.md#map) and in NerdGram. See [Links](discovery.md#links).
+In this order:
+
+1. CDP and LLDP, drawn as solid lines.
+2. OSPF and BGP adjacencies.
+3. Two polled devices sharing a point-to-point subnet.
+
+The last two are drawn dashed, as inferred, on the [Map](features.md#map) and in NerdGram. Links read from a cloud account are solid. See [Links](discovery.md#links).
 
 ### A device has two addresses and shows up once. Why?
 
@@ -88,7 +144,12 @@ NerdPoll recognises the same device at another address by its serial number, or 
 
 ### What happens to a device that is gone?
 
-It is marked **unreachable** the next time a scan of its network does not get an answer from it. If it answers TCP on port 22, 443, or 830 but neither SNMP nor SSH, it is marked **no management access** instead: it is up, but NerdPoll cannot read it. It stays in the inventory until an administrator deletes it, or, with **Remove after** set on its network, until it has not answered for that many days. See [Reachability](discovery.md#reachability) and [Stale devices](discovery.md#stale-devices).
+The next scan of its network that gets no answer from it marks it:
+
+- **unreachable**, when nothing answers;
+- **no management access**, when it answers TCP on port 22, 443, or 830 but neither SNMP nor SSH. It is up, but NerdPoll cannot read it.
+
+It stays in the inventory until an administrator deletes it. With **Remove after** set on its network, it goes once it has not answered for that many days. See [Reachability](discovery.md#reachability) and [Stale devices](discovery.md#stale-devices).
 
 ### Can I import my vendor's MIBs?
 
@@ -114,17 +175,22 @@ Only with `NODE_OPTIONS=--openssl-legacy-provider`, because current Node.js turn
 
 ### Is two-factor sign-in required?
 
-For the built-in `admin`, yes: its first sign-in sets it up, and it cannot be turned off. For every other account it is optional, and each user turns it on in their profile. Turn it on for every administrator. See [Two-factor sign-in](users.md#two-factor-sign-in).
+- **For the built-in `admin`**, yes. Its first sign-in sets it up, and it cannot be turned off.
+- **For every other account**, it is optional, and each user turns it on in their profile. Turn it on for every administrator.
+
+See [Two-factor sign-in](users.md#two-factor-sign-in).
 
 ### Can I sign in with LDAP, Active Directory, or SSO?
 
-Not yet. Accounts are local to NerdPoll.
+With SSO, yes: NerdPoll signs people in through any OpenID Connect provider, such as Microsoft Entra ID, Okta, Keycloak, Authentik, or Google. Groups at the provider decide who is an administrator and who is a viewer. See [Single sign-on](users.md#single-sign-on).
+
+NerdPoll does not talk to LDAP or Active Directory itself. Use an OpenID Connect provider that reads your directory.
 
 ## NerdGram
 
 ### What does NerdPoll send to NerdGram?
 
-One network diagram per NerdPoll network: devices, their links from CDP and LLDP, and details such as vendor and model. Never credentials. See [What is sent](nerdgram.md#what-is-sent).
+One network diagram per NerdPoll network: devices, their interfaces, VLANs, and links, and details such as vendor and model. A connection can also send one combined diagram of several networks. Never credentials. See [What is sent](nerdgram.md#what-is-sent).
 
 ### Will it overwrite diagrams I edited?
 
@@ -146,7 +212,9 @@ Yes. Administrators add users with the administrator or viewer role. See [Users]
 
 ### Can I run more than one NerdPoll on the same data?
 
-No. One NerdPoll owns its data folder. Two copies on the same database would each run the schedule, start the same scans, and get in each other's way. To scan from more than one place, run separate NerdPolls, each with its own data.
+No. One NerdPoll owns its data folder. Two copies on the same database would each run the schedule, start the same scans, and get in each other's way.
+
+To scan from more than one place, or to keep going when a machine is lost, join several NerdPolls into a cluster. Each has its own data folder. See [Distributed nodes](distributed.md).
 
 ### How do I reach it from other machines?
 
@@ -154,7 +222,7 @@ Put it behind a reverse proxy with HTTPS, and keep NerdPoll itself on `127.0.0.1
 
 ### How do I back it up?
 
-Stop it and copy the data folder, or take an online copy of the database. See [Data and backups](data-and-backups.md).
+Stop it and copy the data folder, or take an online copy of the database with the `backup` command. The online copy does not hold the encryption key, so keep that too. See [Data and backups](data-and-backups.md).
 
 ### Is there an API?
 

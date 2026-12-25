@@ -6,51 +6,67 @@ Guides for installing NerdPoll1337, using it, and working on it.
 
 ## Pages
 
-Start here:
+### Start here
 
-- [Getting started](getting-started.md). From a fresh install to a scanned network and a diagram in NerdGram, step by step.
-- [Install](install.md). Run NerdPoll with Docker, or with Node.js on the machine, then sign in for the first time.
-- [FAQ](faq.md). Short answers to the questions that come up first, with a link to the page that has the detail.
+| Page | What it covers |
+| --- | --- |
+| [Getting started](getting-started.md) | From a fresh install to a scanned network and a diagram in NerdGram |
+| [Install](install.md) | Docker or Node.js, running as a service, and the first sign-in |
+| [FAQ](faq.md) | Short answers to common first questions |
 
-Using NerdPoll:
+### Using NerdPoll
 
-- [Features](features.md). A tour of every screen: the dashboard, devices, the map, the crypto inventory, the CBOM, networks, scans, credentials, MIBs, settings, users, the audit log, and your profile.
-- [Discovering networks](discovery.md). Credentials, targets, SNMP and SSH, neighbor crawling, schedules, vendor identification, MIBs, and what each scan reads.
-- [Crypto inventory](crypto.md). Allow crypto scans of a network, run one, and read the TLS versions, cipher suites, key exchange groups (post-quantum included), and certificates each address offers, its SSH servers' algorithms and host keys, and the crypto discovery already knows; the ports to scan, with an estimate first, and scheduled crypto scans with what changed; findings and post-quantum readiness; a CycloneDX CBOM, CSV exports, and certificate expiry alerts; what a crypto scan sends, for your security team.
-- [CBOM](cbom.md). The cryptography bill of materials in the app: every asset and what stops if you turn it off, whether NIST's transition, CNSA 2.0, and your own policy allow it, a post-quantum migration plan with dates, priorities, and the upgrades that move the most, its history with what each scan changed, and CBOMs from source code scanners in the same bill.
-- [Reading cloud accounts](cloud.md). AWS: the read-only IAM policy, the credential and network, what each resource becomes, links, and regions that cannot be read. Azure: the Reader role, the service principal, what is read and how it maps, and subscriptions that cannot be read. GCP: the read-only custom role, the service account key, what is read and how it maps, Cloud Router BGP sessions, and projects that cannot be read.
-- [Sending diagrams to NerdGram](nerdgram.md). Connect NerdGram1337, choose a diagram view, and see what is sent.
-- [Using NerdPoll with other tools](integrations.md). Read a whole network's devices, interfaces, and links in one call, with an API token, or have NerdPoll push it after each scan, for scripts, a CMDB, or your own apps; give Prometheus the devices to poll with snmp_exporter; keep NetBox up to date; give Ansible its inventory; let an assistant such as Claude read the inventory over MCP; and what else other tools can use.
-- [Webhooks](webhooks.md). Tell Slack, Microsoft Teams, or your own systems when a device stops answering, a link is lost, or a scan or sync fails, with signed deliveries and retries.
-- [Users, roles, and sign-in](users.md). Administrators and viewers, the built-in admin, profiles, passwords, two-factor sign-in, sessions, and the audit log.
+| Page | What it covers |
+| --- | --- |
+| [Features](features.md) | A tour of every screen |
+| [Discovering networks](discovery.md) | Credentials, targets, SNMP, SSH, gNMI, neighbors, schedules, MIBs, and what a scan reads |
+| [Reading cloud accounts](cloud.md) | AWS, Azure, and GCP: the read-only access each needs, what is read, and how it maps |
+| [Crypto inventory](crypto.md) | Allow and run crypto scans, read the findings, and what a scan sends |
+| [CBOM](cbom.md) | Assets, policies, the post-quantum migration plan, history, and imported CBOMs |
+| [Sending diagrams to NerdGram](nerdgram.md) | Connect NerdGram, choose a view, and see what is sent |
+| [Using NerdPoll with other tools](integrations.md) | The topology export, HTTP feeds, Prometheus, NetBox, Ansible, and assistants over MCP |
+| [Webhooks](webhooks.md) | Tell Slack, Microsoft Teams, or your own systems what changed or failed |
+| [Users, roles, and sign-in](users.md) | Administrators and viewers, passwords, two-factor sign-in, sessions, and the audit log |
 
-Running NerdPoll:
+### Running NerdPoll
 
-- [Configuration](configuration.md). Every environment variable, the settings an administrator changes in the app, logging, and remote access behind a reverse proxy.
-- [Data and backups](data-and-backups.md). What lives in the data folder, how to back it up, check a backup, and restore it, and how to look after and rotate the encryption key.
-- [Distributed nodes](distributed.md). Run several NerdPolls as one: a master that holds the inventory, and slaves at other sites, joined over mutual TLS.
-- [Monitoring](monitoring.md). Watch NerdPoll with Prometheus: a scrape job with a viewer API token, every metric, and example alerts for failing scans, syncs, and cloud reads.
-- [Upgrading](upgrading.md). Take a backup, replace the app, and roll back if you need to.
-- [Troubleshooting](troubleshooting.md). Start-up errors, scans that find nothing, sign-in problems, and NerdGram sync failures.
-- [Security](security.md). How credentials and accounts are protected, and how to run NerdPoll safely. How to report a vulnerability is in the [security policy](../SECURITY.md).
+| Page | What it covers |
+| --- | --- |
+| [Configuration](configuration.md) | Environment variables, settings in the app, logging, and remote access behind a reverse proxy |
+| [Data and backups](data-and-backups.md) | The data folder, backups, checking and restoring them, and the encryption key |
+| [Distributed nodes](distributed.md) | A master, slaves at other sites, and an HA master that can take over |
+| [Monitoring](monitoring.md) | The Prometheus scrape job, every metric, and example alerts |
+| [Upgrading](upgrading.md) | Back up, replace the app, and roll back |
+| [Troubleshooting](troubleshooting.md) | Start-up errors, scans that find nothing, sign-in problems, and failed syncs |
+| [Security](security.md) | How credentials and accounts are protected, and how to run NerdPoll safely |
 
-Reference:
+To report a vulnerability, see the [security policy](../SECURITY.md).
 
-- [HTTP API](api.md). The JSON API the web app uses, for scripts that read the inventory or start scans, and the API tokens they use.
-- [Versions and releases](releases.md). How versions are numbered and where the changes are listed.
-- [Roadmap](roadmap.md). What is built, and what is planned.
-- [Developing](developing.md). The project folders, the npm scripts, the checks, CI, and the technology stack policy.
-- [Acceptance checklist](acceptance.md). Every feature, how to check it in the web app, and the test that covers it. The gate before new features.
+### Reference
+
+| Page | What it covers |
+| --- | --- |
+| [HTTP API](api.md) | Every route, its fields, and API tokens |
+| [Versions and releases](releases.md) | How versions are numbered, and where changes are listed |
+| [Roadmap](roadmap.md) | What is built, and what is planned |
+| [Developing](developing.md) | Project folders, npm scripts, checks, CI, and the technology stack |
+| [Acceptance checklist](acceptance.md) | Every feature, how to check it, and the test that covers it |
 
 ## Adding documentation
 
-A new feature gets a section in the right page, or a new page when it is a whole topic, and a line in Pages above. The README only gets a one-line feature bullet and a link, never the reference detail.
+- A new feature gets a section on the right page. A whole new topic gets its own page and a row in [Pages](#pages).
+- The README gets one line and a link, never the detail.
 
 A pull request does not bump the version. Add the change under `## Unreleased` in `CHANGELOG.md`. See [Versions and releases](releases.md).
 
 ### Writing rules
 
-- Write short, plain sentences. Name buttons, fields, and menu items exactly as the app shows them, in bold: **Scan now**, **Settings & outputs**.
+- **One idea per sentence.** Aim for 10 to 20 words, and stay under about 30.
+- **Short paragraphs.** One to three sentences. Three or more parallel facts are a list, and fields, options, or limits are a table.
+- **Short table cells.** One or two sentences. Longer detail goes in a section, linked from the cell.
+- **Say it once.** Put a fact on the page a reader would open for it, and link to it from the others.
+- **Complete.** Give defaults, limits, and exceptions. Shorter never means leaving out a condition.
+- **Exact names.** Name buttons, fields, and menu items exactly as the app shows them, in bold: **Scan now**, **Settings & outputs**.
 - Use relative links between pages. `node scripts/check-repo.mjs` fails when a relative link or a `#anchor` does not resolve.
 - Examples use synthetic data only: documentation IP ranges (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`), `example.com` names, and placeholder credentials. Never a real host name, address, community, or token.
 - Give each shell command its own code block, so it can be copied on its own.
@@ -58,7 +74,10 @@ A pull request does not bump the version. Add the change under `## Unreleased` i
 
 ### Page template
 
-Every page starts with an H1 and a one-line summary, then a link back to this index. A page with more than about four sections has a Contents list. Sections are H2. Subsections are H3. The page ends with See also, a list of related pages. This index links back to the README. The other pages link here.
+- The page starts with an H1, a one-line summary, and a link back to this index.
+- A page with more than about four sections has a Contents list.
+- Sections are H2. Subsections are H3.
+- The page ends with See also, a list of related pages.
 
 ```text
 # Title
@@ -80,13 +99,17 @@ One sentence that says what the page is.
 - [Related page](related.md)
 ```
 
-Leave out Contents when the page has fewer than about four sections. See also stays.
-
 ### Where a new topic goes
 
-Put the section on the page a reader would open for that topic. Install steps go in [Install](install.md). A setting goes in [Configuration](configuration.md). Something you do on a screen goes in [Features](features.md), with the detail on the topic page: a new discovery source in [Discovering networks](discovery.md), a new consumer on its own page like [Sending diagrams to NerdGram](nerdgram.md), or, for an output to tools other than NerdGram, a section in [Using NerdPoll with other tools](integrations.md). A problem and its fix go in [Troubleshooting](troubleshooting.md).
-
-A cloud source goes in [Reading cloud accounts](cloud.md): AWS, Azure, and GCP today.
+| Topic | Page |
+| --- | --- |
+| An install step | [Install](install.md) |
+| A setting | [Configuration](configuration.md) |
+| Something you do on a screen | [Features](features.md), with the detail on the topic's page |
+| A new discovery source | [Discovering networks](discovery.md) |
+| A cloud source | [Reading cloud accounts](cloud.md) |
+| An output to another tool | [Using NerdPoll with other tools](integrations.md), or its own page if it is as large as [NerdGram's](nerdgram.md) |
+| A problem and its fix | [Troubleshooting](troubleshooting.md) |
 
 ## See also
 
