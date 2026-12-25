@@ -17,7 +17,7 @@ import { TOKEN_EXPIRY_DAYS, TOKEN_ROLES } from "./store.js";
 
 const IdParam = z.coerce.number().int().positive();
 
-const TokenBody = z
+export const TokenBody = z
   .object({
     name: z.string().trim().min(1).max(80),
     role: z.enum(TOKEN_ROLES),

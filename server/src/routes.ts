@@ -20,7 +20,7 @@ import { CHANGE_KINDS, type ChangeKind } from "./devices/changes.js";
 import { parseCustomPorts, portCount, PORT_TIERS, tierLabel, UDP_DATAGRAMS_PER_ADDRESS, UDP_PORTS, type PortTier } from "./crypto/ports.js";
 import { countCryptoAddresses, CryptoScanError, MAX_CRYPTO_HOSTS } from "./crypto/service.js";
 import type { ChangeFilter } from "./changes/store.js";
-import type { InterfaceRow, PublicDevice } from "./devices/store.js";
+import type { InterfaceRow, PartDevice, PublicDevice } from "./devices/store.js";
 import {
   auditTable,
   DEVICE_TABLES,
@@ -51,7 +51,7 @@ const PageQuery = z
 
 // --- networks --------------------------------------------------------------
 
-const NetworkBody = z
+export const NetworkBody = z
   .object({
     name: z.string().trim().min(1).max(80),
     kind: z.enum(["devices", "aws", "azure", "gcp"]).default("devices"),
@@ -103,9 +103,21 @@ const NetworkBody = z
   })
   .strict();
 
-const CryptoScanBody = z.object({ scope: z.enum(["all", "devices"]).default("all") }).strict();
+export const ValidateTargetsBody = z
+  .object({
+    targets: z.string().max(20000),
+    // For the estimate (#108): the form's values as they are, before it is saved.
+    exclusions: z.string().max(20000).default(""),
+    snmpCredentials: z.number().int().min(0).max(64).default(1),
+    snmpTimeoutMs: z.number().int().min(250).max(30000).default(2000),
+    snmpRetries: z.number().int().min(0).max(5).default(1),
+    concurrency: z.number().int().min(1).max(MAX_CONCURRENCY).default(32),
+  })
+  .strict();
+
+export const CryptoScanBody = z.object({ scope: z.enum(["all", "devices"]).default("all") }).strict();
 /** The estimate on the network form, before the network is saved (#92). */
-const CryptoEstimateBody = z
+export const CryptoEstimateBody = z
   .object({
     targets: z.string().max(20000),
     exclusions: z.string().max(20000).default(""),
@@ -117,7 +129,7 @@ const CryptoEstimateBody = z
   .strict();
 
 /** The plan of a crypto scan; a tier and custom ports, to count a choice not yet saved (#92). */
-const CryptoPlanQuery = z
+export const CryptoPlanQuery = z
   .object({
     scope: z.enum(["all", "devices"]).default("all"),
     portTier: z.enum(PORT_TIERS as [PortTier, ...PortTier[]]).optional(),
@@ -277,7 +289,7 @@ function validateCloudNetwork(ctx: AppContext, body: ReturnType<typeof cryptoSet
  * Admins may always scan. Other users may when Settings allows it. An API token
  * may when its role is admin or scan; a viewer token never may.
  */
-function canScan(ctx: AppContext, req: Request): boolean {
+export function mayScan(ctx: AppContext, req: Request): boolean {
   const apiToken = req.auth!.apiToken;
   if (apiToken) return apiToken.role === "admin" || apiToken.role === "scan";
   return req.auth!.user.role === "admin" || ctx.settings.get().allowUserScans;
@@ -286,7 +298,7 @@ function canScan(ctx: AppContext, req: Request): boolean {
 /** A query flag: true or false, as text. */
 const Flag = z.enum(["true", "false"]).transform((value) => value === "true");
 
-const TopologyQuery = z
+export const TopologyQuery = z
   .object({
     omitStale: Flag.default(false),
     endpoints: Flag.default(false),
@@ -300,7 +312,7 @@ const TopologyQuery = z
   })
   .strict();
 
-const CombinedTopologyQuery = TopologyQuery.extend({
+export const CombinedTopologyQuery = TopologyQuery.extend({
   networkIds: z
     .string()
     .regex(/^\d+(,\d+)*$/, "Give network ids separated by commas, such as 1,2,3.")
@@ -310,10 +322,10 @@ const CombinedTopologyQuery = TopologyQuery.extend({
 
 /** Network import from a CSV file (#133): the file's text in a JSON body. */
 // Characters, not bytes: the planner refuses a file over 1 MB with 413, as the docs say.
-const CsvImportBody = z.object({ csv: z.string().max(MAX_IMPORT_BYTES * 2) }).strict();
+export const CsvImportBody = z.object({ csv: z.string().max(MAX_IMPORT_BYTES * 2) }).strict();
 
 /** Network import from NetBox (#133): the connection, which sites, and the credentials and schedule for new networks. */
-const NetboxImportBody = z
+export const NetboxImportBody = z
   .object({
     connectionId: z.number().int().positive(),
     tag: z
@@ -450,20 +462,7 @@ export function networkRoutes(ctx: AppContext): Router {
   router.post(
     "/validate-targets",
     route((req, res) => {
-      const body = parseWith(
-        z
-          .object({
-            targets: z.string().max(20000),
-            // For the estimate (#108): the form's values as they are, before it is saved.
-            exclusions: z.string().max(20000).default(""),
-            snmpCredentials: z.number().int().min(0).max(64).default(1),
-            snmpTimeoutMs: z.number().int().min(250).max(30000).default(2000),
-            snmpRetries: z.number().int().min(0).max(5).default(1),
-            concurrency: z.number().int().min(1).max(MAX_CONCURRENCY).default(32),
-          })
-          .strict(),
-        req.body,
-      );
+      const body = parseWith(ValidateTargetsBody, req.body);
       const parsed = parseTargets(body.targets);
       if (parsed.errors.length > 0) {
         res.json({ hostCount: parsed.hostCount, errors: parsed.errors, estimate: null });
@@ -526,7 +525,7 @@ export function networkRoutes(ctx: AppContext): Router {
   router.post(
     "/:id/scan",
     route((req, res) => {
-      if (!canScan(ctx, req)) httpFail("forbidden", "Starting a scan needs an administrator.");
+      if (!mayScan(ctx, req)) httpFail("forbidden", "Starting a scan needs an administrator.");
       const id = parseWith(IdParam, req.params.id);
       const network = ctx.networks.byId(id) ?? httpFail("not_found", "Network not found.");
       const { run, alreadyRunning } = ctx.discovery.request(id, "manual", req.auth!.user.username);
@@ -660,13 +659,16 @@ function withOverlay(ctx: AppContext, topology: Topology, query: { overlay: "non
 
 // --- scans ------------------------------------------------------------------
 
+export const ScanListQuery = PageQuery.extend({ networkId: z.coerce.number().int().positive().optional() });
+export const ScanExportQuery = z.object({ networkId: z.coerce.number().int().positive().optional() }).strict();
+
 export function scanRoutes(ctx: AppContext): Router {
   const router = Router();
 
   router.get(
     "/",
     route((req, res) => {
-      const query = parseWith(PageQuery.extend({ networkId: z.coerce.number().int().positive().optional() }), req.query);
+      const query = parseWith(ScanListQuery, req.query);
       const { items, total } = ctx.scans.page({ networkId: query.networkId, offset: (query.page - 1) * query.pageSize, limit: query.pageSize });
       res.json({ items: items.map((row) => ctx.scans.toPublic(row)), total, page: query.page, pageSize: query.pageSize });
     }),
@@ -676,7 +678,7 @@ export function scanRoutes(ctx: AppContext): Router {
   router.get(
     "/export.csv",
     route((req, res) => {
-      const query = parseWith(z.object({ networkId: z.coerce.number().int().positive().optional() }).strict(), req.query);
+      const query = parseWith(ScanExportQuery, req.query);
       const { items } = ctx.scans.page({ networkId: query.networkId, offset: 0, limit: EXPORT_MAX });
       ctx.audit.record(req, "scan.export", query.networkId ? String(query.networkId) : "", `${items.length} rows`);
       sendCsv(res, "nerdpoll-scans.csv", scansTable(items.map((row) => ctx.scans.toPublic(row))));
@@ -723,7 +725,7 @@ export function scanRoutes(ctx: AppContext): Router {
   router.post(
     "/:id/cancel",
     route((req, res) => {
-      if (!canScan(ctx, req)) httpFail("forbidden", "Cancelling a scan needs an administrator.");
+      if (!mayScan(ctx, req)) httpFail("forbidden", "Cancelling a scan needs an administrator.");
       const id = parseWith(IdParam, req.params.id);
       const row = ctx.scans.byId(id) ?? httpFail("not_found", "Scan not found.");
       if (!ctx.discovery.cancel(id)) httpFail("conflict", "That scan is not running.");
@@ -737,7 +739,7 @@ export function scanRoutes(ctx: AppContext): Router {
 
 // --- devices ------------------------------------------------------------------
 
-const DeviceQuery = PageQuery.extend({
+export const DeviceQuery = PageQuery.extend({
   search: z.string().trim().max(200).optional(),
   status: z.enum(["up", "reachable", "unreachable"]).optional(),
   networkId: z.coerce.number().int().positive().optional(),
@@ -750,14 +752,16 @@ const DeviceQuery = PageQuery.extend({
   dir: z.enum(["asc", "desc"]).optional(),
 });
 
-const DeviceExportQuery = DeviceQuery.omit({ page: true, pageSize: true }).strict();
+export const DeviceExportQuery = DeviceQuery.omit({ page: true, pageSize: true }).strict();
 
 /** The devices an export holds: those the Devices list's filter and sort match, at most EXPORT_MAX. */
 function exportedDevices(ctx: AppContext, query: z.infer<typeof DeviceExportQuery>): PublicDevice[] {
   return ctx.devices.page({ ...query, page: 1, pageSize: EXPORT_MAX }).items;
 }
 
-const DeviceUpdate = z.object({ role: z.string().trim().max(40).optional(), site: z.string().trim().max(80).optional() }).strict();
+export const DeviceFactsQuery = z.object({ refresh: z.enum(["true", "false"]).optional() }).strict();
+export const ConfigDiffQuery = z.object({ from: IdParam, to: IdParam }).strict();
+export const DeviceUpdate = z.object({ role: z.string().trim().max(40).optional(), site: z.string().trim().max(80).optional() }).strict();
 
 function csvCell(value: unknown): string {
   let text = value === null || value === undefined ? "" : String(value);
@@ -787,7 +791,8 @@ const ChangeFilterQuery = z.object({
   latest: z.enum(["true", "false"]).optional(),
 });
 
-const ChangeQuery = ChangeFilterQuery.extend(PageQuery.shape).strict();
+export const ChangeExportQuery = ChangeFilterQuery.strict();
+export const ChangeQuery = ChangeFilterQuery.extend(PageQuery.shape).strict();
 
 function changeFilter(query: z.infer<typeof ChangeFilterQuery>): ChangeFilter {
   const { kind, latest, ...rest } = query;
@@ -810,7 +815,7 @@ export function changeRoutes(ctx: AppContext): Router {
   router.get(
     "/export.csv",
     route((req, res) => {
-      const query = parseWith(ChangeFilterQuery.strict(), req.query);
+      const query = parseWith(ChangeExportQuery, req.query);
       const { items } = ctx.changes.list(changeFilter(query), 0, CHANGE_EXPORT_MAX);
       const columns = ["at", "networkName", "deviceName", "kind", "description", "subject", "before", "after", "runId"] as const;
       const lines = [columns.join(","), ...items.map((item) => columns.map((column) => csvCell(item[column])).join(","))];
@@ -926,7 +931,7 @@ export function deviceRoutes(ctx: AppContext): Router {
     "/:id/nerdgram",
     route(async (req, res) => {
       const id = parseWith(IdParam, req.params.id);
-      const { refresh } = parseWith(z.object({ refresh: z.enum(["true", "false"]).optional() }).strict(), req.query);
+      const { refresh } = parseWith(DeviceFactsQuery, req.query);
       const { device } = ctx.devices.detail(id);
       const items = await ctx.consumers.deviceFacts(
         { id: device.id, networkId: device.networkId, name: device.name, managementIp: device.managementIp },
@@ -948,7 +953,6 @@ export function deviceRoutes(ctx: AppContext): Router {
   // Configuration backups (#134). Everything but the download is masked; the download is the text as the device
   // printed it, for administrators, and is audited.
   const configDevice = (raw: string) => ctx.devices.byId(parseWith(IdParam, raw)) ?? httpFail("not_found", "Device not found.");
-  const ConfigDiffQuery = z.object({ from: IdParam, to: IdParam }).strict();
 
   router.get(
     "/:id/configs",
@@ -1032,6 +1036,54 @@ export function deviceRoutes(ctx: AppContext): Router {
   return router;
 }
 
+const PartFilter = {
+  search: z.string().trim().max(200).optional(),
+  networkId: z.coerce.number().int().positive().optional(),
+  deviceId: z.coerce.number().int().positive().optional(),
+};
+export const InterfaceQuery = PageQuery.extend({ ...PartFilter, status: z.enum(["up", "down"]).optional() }).strict();
+export const EndpointQuery = PageQuery.extend({
+  ...PartFilter,
+  /** 0: the switch did not say which. */
+  vlan: z.coerce.number().int().min(0).max(4095).optional(),
+  seenSince: IsoTime.optional(),
+}).strict();
+
+const partDevice = (row: PartDevice) => ({ id: row.device_id, name: row.device_name, managementIp: row.device_ip, networkId: row.network_id, networkName: row.network_name });
+
+/** GET /api/interfaces: interfaces across the inventory, each with its device. */
+export function interfaceRoutes(ctx: AppContext): Router {
+  const router = Router();
+  router.get(
+    "/",
+    route((req, res) => {
+      const query = parseWith(InterfaceQuery, req.query);
+      const { items, total } = ctx.devices.interfacePage(query);
+      res.json({ items: items.map((row) => ({ device: partDevice(row), ...publicInterface(row) })), total, page: query.page, pageSize: query.pageSize });
+    }),
+  );
+  return router;
+}
+
+/** GET /api/endpoints: the hosts learned on access ports across the inventory, each with its device. */
+export function endpointRoutes(ctx: AppContext): Router {
+  const router = Router();
+  router.get(
+    "/",
+    route((req, res) => {
+      const query = parseWith(EndpointQuery, req.query);
+      const { items, total } = ctx.devices.endpointPage(query);
+      res.json({
+        items: items.map((row) => ({ device: partDevice(row), interface: row.interface, vlan: row.vlan, mac: row.mac, ips: row.ips, firstSeenAt: row.firstSeenAt, lastSeenAt: row.lastSeenAt })),
+        total,
+        page: query.page,
+        pageSize: query.pageSize,
+      });
+    }),
+  );
+  return router;
+}
+
 /** A device's interfaces, as the device page and the exports show them. */
 function publicInterface(item: InterfaceRow): ExportInterface {
   return {
@@ -1053,7 +1105,7 @@ function publicInterface(item: InterfaceRow): ExportInterface {
   };
 }
 
-const DeviceTableQuery = z.object({ table: z.enum(DEVICE_TABLES) }).strict();
+export const DeviceTableQuery = z.object({ table: z.enum(DEVICE_TABLES) }).strict();
 const TABLE_FILE: Record<(typeof DEVICE_TABLES)[number], string> = {
   interfaces: "interfaces",
   neighbors: "neighbors",
@@ -1119,7 +1171,7 @@ function deviceTables(ctx: AppContext, id: number, detail: ReturnType<AppContext
 
 // --- NerdGram connections ----------------------------------------------------
 
-const ConsumerBody = z
+export const ConsumerBody = z
   .object({
     name: z.string().trim().min(1).max(80),
     baseUrl: z.string().trim().min(1).max(500),
@@ -1194,11 +1246,11 @@ const ConsumerBody = z
   .strict();
 
 /** The cabling checks of one device's diagrams, or every one (#129). */
-const CablingQuery = z.object({ deviceId: z.coerce.number().int().positive().optional() }).strict();
+export const CablingQuery = z.object({ deviceId: z.coerce.number().int().positive().optional() }).strict();
 
-const SyncBody = z.object({ networkId: z.number().int().positive().optional() }).strict();
+export const SyncBody = z.object({ networkId: z.number().int().positive().optional() }).strict();
 /** One network's diagram, or the combined one (#118). */
-const PictureQuery = z.object({ format: z.enum(["svg", "png"]).default("svg") }).strict();
+export const PictureQuery = z.object({ format: z.enum(["svg", "png"]).default("svg") }).strict();
 
 /**
  * A picture NerdGram drew is not trusted: opened on its own, it runs in a sandbox with nothing
@@ -1206,7 +1258,7 @@ const PictureQuery = z.object({ format: z.enum(["svg", "png"]).default("svg") })
  */
 const PICTURE_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox";
 
-const PreviewQuery = z
+export const PreviewQuery = z
   .object({ networkId: z.coerce.number().int().positive().optional(), combined: z.literal("true").optional() })
   .strict()
   .refine((query) => (query.networkId === undefined) !== (query.combined === undefined), { message: "Give networkId or combined=true." });
@@ -1256,6 +1308,14 @@ export function consumerRoutes(ctx: AppContext): Router {
       res.setHeader("Cache-Control", "private, no-store");
       res.setHeader("Content-Disposition", `inline; filename="${picture.filename.replace(/[^A-Za-z0-9 ._-]/g, "_")}"`);
       res.send(picture.body);
+    }),
+  );
+
+  router.get(
+    "/:id",
+    route((req, res) => {
+      const row = ctx.consumers.byId(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "NerdGram connection not found.");
+      res.json({ consumer: ctx.consumers.toPublic(row) });
     }),
   );
 
@@ -1378,6 +1438,9 @@ export function planRoutes(ctx: AppContext): Router {
 
 // --- settings, dashboard, audit --------------------------------------------------
 
+export const AuditQuery = PageQuery.extend({ search: z.string().trim().max(100).optional() });
+export const AuditExportQuery = z.object({ search: z.string().trim().max(100).optional() }).strict();
+
 export function settingsRoutes(ctx: AppContext): Router {
   const router = Router();
   router.get(
@@ -1451,7 +1514,7 @@ export function auditRoutes(ctx: AppContext): Router {
   router.get(
     "/",
     route((req, res) => {
-      const query = parseWith(PageQuery.extend({ search: z.string().trim().max(100).optional() }), req.query);
+      const query = parseWith(AuditQuery, req.query);
       const { items, total } = ctx.audit.page((query.page - 1) * query.pageSize, query.pageSize, query.search ?? "");
       res.json({
         items: items.map((item) => ({
@@ -1475,7 +1538,7 @@ export function auditRoutes(ctx: AppContext): Router {
   router.get(
     "/export.csv",
     route((req, res) => {
-      const query = parseWith(z.object({ search: z.string().trim().max(100).optional() }).strict(), req.query);
+      const query = parseWith(AuditExportQuery, req.query);
       const { items } = ctx.audit.page(0, EXPORT_MAX, query.search ?? "");
       // Recorded after it is read, so the export does not list itself.
       ctx.audit.record(req, "audit.export", "", `${items.length} rows`);

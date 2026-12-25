@@ -2,6 +2,7 @@
  * The Cluster page's API (#162). Anyone signed in may read what this node is
  * and see its nodes; only an administrator signed in to the web interface may
  * change it, never an API token: a join token lets a machine into the cluster.
+ * One change is open to an administrator's token: the switchover to the HA master.
  */
 import { Router } from "express";
 import { z } from "zod";
@@ -22,9 +23,9 @@ const Name = z
   .max(60)
   .regex(/^[^\p{Cc}\p{Cf}]+$/u, "Use printable characters only.");
 
-const MasterBody = z.object({ clusterName: Name, nodeName: Name, address: z.string().trim().min(1).max(300) }).strict();
-const UpdateBody = z.object({ clusterName: Name, address: z.string().trim().min(1).max(300) }).strict();
-const JoinBody = z
+export const MasterBody = z.object({ clusterName: Name, nodeName: Name, address: z.string().trim().min(1).max(300) }).strict();
+export const UpdateBody = z.object({ clusterName: Name, address: z.string().trim().min(1).max(300) }).strict();
+export const JoinBody = z
   .object({
     token: z.string().trim().min(1).max(4000),
     nodeName: Name,
@@ -32,9 +33,9 @@ const JoinBody = z
     address: z.string().trim().max(300).optional(),
   })
   .strict();
-const HaBody = z.object({ autoTakeover: z.boolean() }).strict();
-const NoBody = z.object({}).strict();
-const TokenBody = z
+export const HaBody = z.object({ autoTakeover: z.boolean() }).strict();
+export const NoBody = z.object({}).strict();
+export const TokenBody = z
   .object({
     /** A current six-digit code from the administrator's authenticator app. */
     code: z.string().trim().max(32),
@@ -44,7 +45,7 @@ const TokenBody = z
     replaces: z.string().min(1).max(40).optional(),
   })
   .strict();
-const NodeBody = z.object({ name: Name, address: z.string().trim().min(1).max(300).optional() }).strict();
+export const NodeBody = z.object({ name: Name, address: z.string().trim().min(1).max(300).optional() }).strict();
 
 export const CLUSTER_MFA_NEEDED = "Turn on two-factor sign-in on your Profile to add a node.";
 
@@ -60,7 +61,21 @@ export function clusterRoutes(ctx: AppContext): Router {
     }),
   );
 
-  router.use(requireAdmin, requireSession);
+  router.use(requireAdmin);
+
+  // Before the routes for a signed-in administrator only: planned maintenance is a script's work (#166), and it lets no machine in.
+  router.post(
+    "/switchover",
+    route(async (req, res) => {
+      parseWith(NoBody, req.body ?? {});
+      const from = ctx.cluster.status().node?.name ?? "";
+      const { to } = await ctx.cluster.switchOver(req.auth!.user.username);
+      logger.info("The master role was switched over", { from, to });
+      res.json(ctx.cluster.status());
+    }),
+  );
+
+  router.use(requireSession);
 
   router.post(
     "/master",
@@ -112,17 +127,6 @@ export function clusterRoutes(ctx: AppContext): Router {
       const { autoTakeover } = parseWith(HaBody, req.body);
       ctx.cluster.setAutoTakeover(autoTakeover);
       ctx.audit.record(req, "cluster.auto_takeover", "", autoTakeover ? "on" : "off");
-      res.json(ctx.cluster.status());
-    }),
-  );
-
-  router.post(
-    "/switchover",
-    route(async (req, res) => {
-      parseWith(NoBody, req.body ?? {});
-      const from = ctx.cluster.status().node?.name ?? "";
-      const { to } = await ctx.cluster.switchOver(req.auth!.user.username);
-      logger.info("The master role was switched over", { from, to });
       res.json(ctx.cluster.status());
     }),
   );

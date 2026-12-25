@@ -7,11 +7,11 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireAdmin } from "../auth/middleware.js";
 import type { AppContext } from "../context.js";
-import { parseWith, route } from "../http.js";
+import { httpFail, parseWith, route } from "../http.js";
 
 const IdParam = z.coerce.number().int().positive();
 
-const FeedBody = z
+export const FeedBody = z
   .object({
     name: z.string().trim().min(1).max(80),
     /** Required to create. Empty on update keeps the stored address. */
@@ -29,7 +29,7 @@ const FeedBody = z
   })
   .strict();
 
-const SendBody = z
+export const SendBody = z
   .object({
     /** One network the feed takes. Omitted: every network it takes. */
     networkId: z.number().int().positive().optional(),
@@ -44,6 +44,14 @@ export function feedRoutes(ctx: AppContext): Router {
     "/",
     route((_req, res) => {
       res.json({ items: ctx.feeds.list().map((row) => ctx.feeds.toPublic(row)) });
+    }),
+  );
+
+  router.get(
+    "/:id",
+    route((req, res) => {
+      const row = ctx.feeds.byId(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "Feed not found.");
+      res.json({ feed: ctx.feeds.toPublic(row) });
     }),
   );
 

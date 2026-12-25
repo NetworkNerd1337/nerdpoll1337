@@ -215,7 +215,7 @@ export function oidcAuthRoutes(ctx: AppContext): Router {
   return router;
 }
 
-const TestBody = z.object({ issuer: z.string().trim().min(1).max(500), allowHttp: z.boolean().default(false) }).strict();
+export const TestBody = z.object({ issuer: z.string().trim().min(1).max(500), allowHttp: z.boolean().default(false) }).strict();
 
 export function oidcSettingsRoutes(ctx: AppContext): Router {
   const router = Router();

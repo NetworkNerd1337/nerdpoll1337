@@ -407,6 +407,25 @@ function likeEscape(text: string): string {
   return text.replace(/[\\%_]/g, (match) => `\\${match}`);
 }
 
+/** What narrows a list of interfaces or endpoints across the inventory, and its page. */
+export type PartQuery = { search?: string; networkId?: number; deviceId?: number; page: number; pageSize: number };
+/** The device a row of such a list is of. */
+export type PartDevice = { device_id: number; device_name: string; device_ip: string; network_id: number | null; network_name: string };
+
+function partFilter(query: PartQuery, deviceColumn: string): { where: string[]; params: (string | number)[] } {
+  const where: string[] = [];
+  const params: (string | number)[] = [];
+  if (query.deviceId !== undefined) {
+    where.push(`${deviceColumn} = ?`);
+    params.push(query.deviceId);
+  }
+  if (query.networkId !== undefined) {
+    where.push("d.network_id = ?");
+    params.push(query.networkId);
+  }
+  return { where, params };
+}
+
 export class DeviceStore {
   constructor(private readonly db: Database) {
     // A sortable IP column without a migration: SQLite computes it per query.
@@ -1146,6 +1165,73 @@ export class DeviceStore {
       rows.push(...this.db.all<InterfaceRow>(`SELECT * FROM interfaces WHERE device_id IN (${part.map(() => "?").join(",")}) ORDER BY device_id, if_index`, part));
     }
     return rows;
+  }
+
+  /** Interfaces across the inventory, a page at a time: by device name, then ifIndex. */
+  interfacePage(query: PartQuery & { status?: string }): { items: (InterfaceRow & PartDevice)[]; total: number } {
+    const { where, params } = partFilter(query, "i.device_id");
+    if (query.status) {
+      where.push("i.oper_status = ?");
+      params.push(query.status);
+    }
+    if (query.search) {
+      const like = `%${likeEscape(query.search)}%`;
+      const mac = macSearch(query.search);
+      where.push(
+        `(i.name LIKE ? ESCAPE '\\' OR i.descr LIKE ? ESCAPE '\\' OR i.alias LIKE ? ESCAPE '\\' OR i.vrf LIKE ? ESCAPE '\\' OR i.mac LIKE ? ESCAPE '\\'
+          OR EXISTS (SELECT 1 FROM json_each(i.ipv4) a WHERE json_extract(a.value, '$.address') LIKE ? ESCAPE '\\')
+          OR EXISTS (SELECT 1 FROM json_each(COALESCE(NULLIF(i.ipv6, ''), '[]')) a WHERE json_extract(a.value, '$.address') LIKE ? ESCAPE '\\'))`,
+      );
+      params.push(like, like, like, like, mac ? `%${likeEscape(mac)}%` : like, like, like);
+    }
+    return this.partPage<InterfaceRow>("interfaces i", "i.*", "i.device_id", "i.if_index", where, params, query);
+  }
+
+  /** Endpoints across the inventory, a page at a time: by device name, then port, VLAN, and MAC. */
+  endpointPage(query: PartQuery & { vlan?: number; seenSince?: string }): { items: (PublicEndpoint & PartDevice)[]; total: number } {
+    const { where, params } = partFilter(query, "e.device_id");
+    if (query.vlan !== undefined) {
+      where.push("e.vlan = ?");
+      params.push(query.vlan);
+    }
+    if (query.seenSince) {
+      where.push("e.last_seen_at >= ?");
+      params.push(query.seenSince);
+    }
+    if (query.search) {
+      const like = `%${likeEscape(query.search)}%`;
+      const mac = macSearch(query.search);
+      where.push("(e.interface LIKE ? ESCAPE '\\' OR e.mac LIKE ? ESCAPE '\\' OR e.ips LIKE ? ESCAPE '\\')");
+      params.push(like, mac ? `%${likeEscape(mac)}%` : like, like);
+    }
+    const { items, total } = this.partPage<EndpointRow>("endpoints e", "e.*", "e.device_id", "e.interface, e.vlan, e.mac", where, params, query);
+    return {
+      items: items.map((row) => ({
+        device_id: row.device_id,
+        device_name: row.device_name,
+        device_ip: row.device_ip,
+        network_id: row.network_id,
+        network_name: row.network_name,
+        interface: row.interface,
+        vlan: row.vlan,
+        mac: row.mac,
+        ips: row.ips ? row.ips.split(",") : [],
+        firstSeenAt: row.first_seen_at,
+        lastSeenAt: row.last_seen_at,
+      })),
+      total,
+    };
+  }
+
+  private partPage<T>(table: string, columns: string, deviceColumn: string, order: string, where: string[], params: (string | number)[], query: PartQuery): { items: (T & PartDevice)[]; total: number } {
+    const from = `FROM ${table} JOIN devices d ON d.id = ${deviceColumn} LEFT JOIN networks n ON n.id = d.network_id ${where.length ? `WHERE ${where.join(" AND ")}` : ""}`;
+    const total = this.db.get<{ n: number }>(`SELECT COUNT(*) AS n ${from}`, params)?.n ?? 0;
+    const items = this.db.all<T & PartDevice>(
+      `SELECT ${columns}, d.id AS device_id, COALESCE(NULLIF(d.sys_name, ''), NULLIF(d.hostname, ''), d.management_ip) AS device_name, d.management_ip AS device_ip, d.network_id AS network_id, COALESCE(n.name, '') AS network_name
+       ${from} ORDER BY device_name COLLATE NOCASE, d.id, ${order} LIMIT ? OFFSET ?`,
+      [...params, query.pageSize, (query.page - 1) * query.pageSize],
+    );
+    return { items, total };
   }
 
   endpointsOf(deviceIds: number[]): (PublicEndpoint & { deviceId: number })[] {

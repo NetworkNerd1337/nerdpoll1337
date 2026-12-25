@@ -24,7 +24,8 @@ Guides for installing NerdPoll1337, using it, and working on it.
 | [Crypto inventory](crypto.md) | Allow and run crypto scans, read the findings, and what a scan sends |
 | [CBOM](cbom.md) | Assets, policies, the post-quantum migration plan, history, and imported CBOMs |
 | [Sending diagrams to NerdGram](nerdgram.md) | Connect NerdGram, choose a view, and see what is sent |
-| [Using NerdPoll with other tools](integrations.md) | The topology export, HTTP feeds, Prometheus, NetBox, Ansible, and assistants over MCP |
+| [Using NerdPoll with other tools](integrations.md) | The topology export, HTTP feeds, Prometheus, NetBox, and Ansible |
+| [MCP server](mcp.md) | Connect an assistant such as Claude: setup, every tool, and what it can never do |
 | [Webhooks](webhooks.md) | Tell Slack, Microsoft Teams, or your own systems what changed or failed |
 | [Users, roles, and sign-in](users.md) | Administrators and viewers, passwords, two-factor sign-in, sessions, and the audit log |
 
@@ -46,7 +47,7 @@ To report a vulnerability, see the [security policy](../SECURITY.md).
 
 | Page | What it covers |
 | --- | --- |
-| [HTTP API](api.md) | Every route, its fields, and API tokens |
+| [HTTP API](api.md) | Every route, its fields, API tokens, and the OpenAPI document |
 | [Versions and releases](releases.md) | How versions are numbered, and where changes are listed |
 | [Roadmap](roadmap.md) | What is built, and what is planned |
 | [Developing](developing.md) | Project folders, npm scripts, checks, CI, and the technology stack |

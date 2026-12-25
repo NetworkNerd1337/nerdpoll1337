@@ -332,7 +332,7 @@ This lists what cannot meet NIST's rules at the start of 2036, and what each lac
 curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" 'http://127.0.0.1:8790/api/crypto/cbom/policies/nist?at=2036-01-01&state=fails&pageSize=200' | jq -r '.items[] | "\(.location) \(.device): \(.missing | join(", "))"'
 ```
 
-An assistant such as Claude can ask the same questions over [MCP](integrations.md#ask-an-assistant-over-mcp).
+An assistant such as Claude can ask the same questions over [MCP](mcp.md).
 
 ## The API
 

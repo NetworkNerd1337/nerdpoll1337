@@ -837,7 +837,7 @@ See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-
 | [HTTP feeds](#http-feeds) | Where NerdPoll pushes each network's topology |
 | [NetBox](#netbox) | The NetBox instances NerdPoll keeps up to date |
 | [Webhooks](#webhooks) | Who NerdPoll tells about changes |
-| [MCP server](#mcp-server) | Whether an assistant may read the inventory |
+| [MCP server](#mcp-server) | Whether an assistant may read the inventory, and change it |
 | [Scanning](#scanning) | How scans behave, and what NerdPoll keeps |
 | [Crypto scans](#crypto-scans) | How hard a crypto scan may push |
 
@@ -915,14 +915,15 @@ See [Webhooks](webhooks.md) for the events, the formats, signatures, and retries
 
 ### MCP server
 
-**MCP server** lets an assistant such as Claude answer questions from the inventory, with thirteen tools that only read.
+**MCP server** lets an assistant such as Claude work with the inventory. Its tools only read until you allow changes.
 
 - It is **Off** until you choose **Turn on**. **Turn off** asks first, and ends the sessions open now.
 - The card shows the address to connect to, and a ready-made configuration for Claude Code and one for other clients, each with **Copy**.
-- Both configurations read the token from `NERDPOLL_TOKEN`, so no token is on the page or in a file you commit. Use a viewer [API token](api.md#api-tokens).
-- **The 13 tools** lists what an assistant can ask.
+- Both configurations read the token from `NERDPOLL_TOKEN`, so no token is on the page or in a file you commit. A viewer [API token](api.md#api-tokens) is enough to read.
+- **Allow changes** asks first. An assistant with a scan token can then start scans, and one with an admin token can use every tool. **Stop changes** ends that at once.
+- The list of tools is by area. Each says which token it needs, and whether it changes something.
 
-See [Ask an assistant over MCP](integrations.md#ask-an-assistant-over-mcp).
+See [MCP server](mcp.md) for the setup and every tool.
 
 ### Scanning
 

@@ -4720,13 +4720,14 @@ fieldset textarea {
 /* The MCP server card (#139). */
 .mcp-facts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
   gap: 0.75rem 1.25rem;
   margin: 0 0 1rem;
 }
 
 .mcp-facts > div {
   display: grid;
+  align-content: start;
   gap: 0.3rem;
   min-width: 0;
 }
@@ -4794,17 +4795,69 @@ fieldset textarea {
   margin: 0;
 }
 
+.mcp-changes {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.mcp-tools {
+  margin-top: 1rem;
+}
+
+.mcp-tools h3 {
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+}
+
+.mcp-tools details {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.mcp-tools details + details {
+  margin-top: 0.5rem;
+}
+
 .mcp-tools summary {
   cursor: pointer;
   font-weight: 600;
-  padding: 0.25rem 0;
+  padding: 0.55rem 0.8rem;
+}
+
+.mcp-tools summary .small {
+  margin-left: 0.35rem;
+  font-weight: 400;
 }
 
 .mcp-tools ul {
-  margin: 0.5rem 0 0;
-  padding-left: 1.2rem;
-  display: grid;
-  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mcp-tools li {
+  padding: 0.6rem 0.8rem;
+  border-top: 1px solid var(--line);
+}
+
+.mcp-tools li p {
+  margin: 0.25rem 0 0;
+  max-width: 90ch;
+}
+
+.mcp-tool-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.mcp-tool-head .mono {
+  font-weight: 600;
+  margin-right: 0.25rem;
+  overflow-wrap: anywhere;
 }
 
 /* --- gNMI credentials (#155) ------------------------------------------------- */

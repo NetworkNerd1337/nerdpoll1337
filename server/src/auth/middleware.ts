@@ -31,9 +31,9 @@ declare module "express-serve-static-core" {
 export const BAD_API_TOKEN = "The API token is not valid: it is unknown, expired, or was deleted.";
 
 /**
- * Mounted in front of the routes an API token can never reach: signing in and
- * out, the caller's own profile and two-factor settings, user administration,
- * and API tokens. A token cannot make or change people, passwords, or tokens.
+ * In front of what an API token can never do: signing in and out, the caller's own
+ * profile and two-factor settings, the single sign-on settings,
+ * and anything that changes people or API tokens.
  */
 export function requireSession(req: Request, res: Response, next: NextFunction): void {
   if (req.auth?.apiToken) {
@@ -41,6 +41,27 @@ export function requireSession(req: Request, res: Response, next: NextFunction):
     return;
   }
   next();
+}
+
+/**
+ * Mounted in front of the routes an API token may read but never change: people, API tokens, and most of the cluster.
+ * A token that could make an administrator, another token, or a node would outlive its own deletion.
+ */
+export function requireSessionToChange(req: Request, res: Response, next: NextFunction): void {
+  if (req.method === "GET" || req.method === "HEAD") {
+    next();
+    return;
+  }
+  requireSession(req, res, next);
+}
+
+/**
+ * Requests the MCP server makes for a caller it already knows (mcp/dispatch.ts), each with who that is. Keyed by the
+ * request object, which only code in this process can hold: nothing a client sends reaches it.
+ */
+const known = new WeakMap<Request, AuthInfo>();
+export function actAs(req: Request, auth: AuthInfo): void {
+  known.set(req, auth);
 }
 
 function requestPath(req: Request): string {
@@ -59,6 +80,12 @@ export function authenticate(ctx: AppContext): RequestHandler {
   // misconfigured script from hammering the database.
   const badTokens = new Throttle(30, 60 * 1000);
   return (req, res, next) => {
+    const caller = known.get(req);
+    if (caller) {
+      req.auth = caller;
+      next();
+      return;
+    }
     const match = /^Bearer\s+(np_\S*)\s*$/i.exec(req.headers.authorization ?? "");
     if (match) {
       const ip = clientIp(req);

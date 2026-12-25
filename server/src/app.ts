@@ -4,7 +4,7 @@ import express, { type Express, type NextFunction, type Request, type RequestHan
 import { clusterRoutes } from "./cluster/routes.js";
 import { cbomRoutes } from "./crypto/cbomRoutes.js";
 import { cryptoRoutes } from "./crypto/routes.js";
-import { authenticate, mutationGuard, requireAuth, requireSession } from "./auth/middleware.js";
+import { authenticate, mutationGuard, requireAuth, requireSession, requireSessionToChange } from "./auth/middleware.js";
 import { oidcAuthRoutes, oidcSettingsRoutes } from "./auth/oidcRoutes.js";
 import { authRoutes } from "./auth/routes.js";
 import { feedRoutes } from "./consumers/feedRoutes.js";
@@ -17,7 +17,8 @@ import { metricsRoutes } from "./metrics/routes.js";
 import { mibRoutes } from "./mibs/routes.js";
 import { tokenRoutes } from "./tokens/routes.js";
 import { webhookRoutes } from "./webhooks/routes.js";
-import { auditRoutes, cablingRoutes, changeRoutes, consumerRoutes, dashboardRoutes, deviceRoutes, networkRoutes, planRoutes, scanRoutes, settingsRoutes, topologyRoutes } from "./routes.js";
+import { auditRoutes, cablingRoutes, changeRoutes, consumerRoutes, dashboardRoutes, deviceRoutes, endpointRoutes, interfaceRoutes, networkRoutes, planRoutes, scanRoutes, settingsRoutes, topologyRoutes } from "./routes.js";
+import { openApiDocument } from "./openapi/document.js";
 import { profileRoutes, userAdminRoutes } from "./users/routes.js";
 import { mcpRoutes } from "./mcp/routes.js";
 
@@ -55,7 +56,7 @@ function noStore(_req: Request, res: Response, next: NextFunction): void {
 
 /** What a slave still changes for itself: its own sign-ins and accounts, and its place in the cluster. */
 const OWN_CHANGES = /^\/(auth|profile|users|tokens|cluster)(\/|$)/;
-/** What works on an HA master in standby (#165), whose accounts and settings are the master's: signing in, its place in the cluster, and the MCP server, which only reads. */
+/** What works on an HA master in standby (#165), whose accounts and settings are the master's: signing in, its place in the cluster, and the MCP server, whose tools that change something are refused here like the routes they call. */
 const STANDBY_CHANGES = /^\/(auth|cluster|mcp)(\/|$)/;
 
 /**
@@ -106,14 +107,16 @@ export function createApp(ctx: AppContext): Express {
   api.use("/auth/oidc", requireSession, oidcAuthRoutes(ctx));
   api.use("/auth", authRoutes(ctx));
   api.use("/profile", requireSession, requireAuth, profileRoutes(ctx));
-  api.use("/users", requireSession, requireAuth, userAdminRoutes(ctx));
-  api.use("/tokens", requireSession, requireAuth, tokenRoutes(ctx));
+  api.use("/users", requireSessionToChange, requireAuth, userAdminRoutes(ctx));
+  api.use("/tokens", requireSessionToChange, requireAuth, tokenRoutes(ctx));
   api.use("/cluster", requireAuth, clusterRoutes(ctx));
   api.use("/credentials", requireAuth, credentialRoutes(ctx));
   api.use("/mibs", requireAuth, mibRoutes(ctx));
   api.use("/networks", requireAuth, networkRoutes(ctx));
   api.use("/scans", requireAuth, scanRoutes(ctx));
   api.use("/devices", requireAuth, deviceRoutes(ctx));
+  api.use("/interfaces", requireAuth, interfaceRoutes(ctx));
+  api.use("/endpoints", requireAuth, endpointRoutes(ctx));
   api.use("/changes", requireAuth, changeRoutes(ctx));
   api.use("/topology", requireAuth, topologyRoutes(ctx));
   api.use("/crypto", requireAuth, cbomRoutes(ctx));
@@ -135,6 +138,9 @@ export function createApp(ctx: AppContext): Express {
   api.use("/mcp", requireAuth, mcpRoutes(ctx));
   api.get("/about", requireAuth, (_req, res) => {
     res.json({ version: ctx.config.version, commit: ctx.config.commit, install: ctx.config.install });
+  });
+  api.get("/openapi.json", requireAuth, (_req, res) => {
+    res.json(openApiDocument(ctx.config.version));
   });
 
   api.use((_req, res) => sendError(res, new HttpError("not_found", "No such API route.")));

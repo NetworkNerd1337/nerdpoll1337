@@ -29,6 +29,8 @@ export const SettingsSchema = z
     configBackupsPerDevice: z.number().int().min(1).max(1000),
     /** The MCP server (#139) at /api/mcp: off until an administrator turns it on. */
     mcpEnabled: z.boolean(),
+    /** MCP tools that change something: only while an administrator allows them, and only for a token whose role may. */
+    mcpChanges: z.boolean(),
   })
   .strict();
 
@@ -49,6 +51,7 @@ export const DEFAULT_SETTINGS: Settings = {
   cryptoExpiryWarningDays: 30,
   configBackupsPerDevice: 50,
   mcpEnabled: false,
+  mcpChanges: false,
 };
 
 export class SettingsStore {

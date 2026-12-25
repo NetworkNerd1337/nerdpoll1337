@@ -1,12 +1,13 @@
-// The MCP server (#139): JSON-RPC 2.0 over Streamable HTTP at /api/mcp, read-only tools, off until an
-// administrator turns it on. A viewer token is enough; no token is refused; sessions belong to their caller;
-// each tool answers what the matching REST route answers, never a secret.
+// The MCP server (#139): JSON-RPC 2.0 over Streamable HTTP at /api/mcp, off until an administrator turns it on. A viewer
+// token is enough to read; no token is refused; sessions belong to their caller; the tools that read the store answer
+// what the matching REST route answers. mcpTools.test.ts has the tools that are REST routes, and changes.
 import request from "supertest";
 import { afterEach, describe, expect, it } from "vitest";
 import { MCP_LATEST } from "../src/mcp/protocol.js";
 import { McpSessions } from "../src/mcp/sessions.js";
-import { callTool, MAX_ANSWER_CHARS, toolList } from "../src/mcp/tools.js";
+import { MAX_ANSWER_CHARS } from "../src/mcp/define.js";
 import { listenFakeNerdgram } from "./fakeNerdgram.js";
+import { connect, data, post } from "./mcpClient.js";
 import { adminAgent, apiToken, fakeSnmpFactory, makeTestApp, syntheticDevice, type TestApp } from "./helpers.js";
 
 let test: TestApp | undefined;
@@ -53,37 +54,6 @@ async function setup(on = true) {
   return { admin, network, viewer, adminToken, core, access, app: test.app };
 }
 
-type Client = { id: string; rpc: (method: string, params?: Record<string, unknown>) => Promise<request.Response>; call: (name: string, args?: Record<string, unknown>) => Promise<Record<string, unknown>> };
-
-/** initialize, then notifications/initialized, as a client does; then requests in the session. */
-async function connect(app: TestApp["app"], token: string): Promise<Client> {
-  const init = await post(app, token, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: MCP_LATEST, capabilities: {}, clientInfo: { name: "test-client", version: "1.0" } } });
-  expect(init.status).toBe(200);
-  const id = init.headers["mcp-session-id"] as string;
-  expect(id).toMatch(/^[0-9a-f-]{36}$/);
-  const done = await post(app, token, { jsonrpc: "2.0", method: "notifications/initialized" }, { "Mcp-Session-Id": id, "MCP-Protocol-Version": MCP_LATEST });
-  expect(done.status).toBe(202);
-  let next = 2;
-  const rpc = (method: string, params?: Record<string, unknown>) =>
-    post(app, token, { jsonrpc: "2.0", id: next++, method, ...(params ? { params } : {}) }, { "Mcp-Session-Id": id, "MCP-Protocol-Version": MCP_LATEST });
-  const call = async (name: string, args: Record<string, unknown> = {}) => {
-    const res = await rpc("tools/call", { name, arguments: args });
-    expect(res.status).toBe(200);
-    expect(res.body.error).toBeUndefined();
-    return res.body.result as Record<string, unknown>;
-  };
-  return { id, rpc, call };
-}
-
-function post(app: TestApp["app"], token: string | null, body: unknown, headers: Record<string, string> = {}) {
-  let req = request(app).post("/api/mcp").set("Accept", "application/json, text/event-stream").set("Content-Type", "application/json");
-  if (token) req = req.set("Authorization", `Bearer ${token}`);
-  for (const [name, value] of Object.entries(headers)) req = req.set(name, value);
-  return req.send(JSON.stringify(body));
-}
-
-const data = (result: Record<string, unknown>) => result.structuredContent as Record<string, any>;
-
 describe("MCP server (#139)", () => {
   it("is off until an administrator turns it on, refuses a caller with no token, and takes a viewer token", async () => {
     const { admin, viewer, app } = await setup(false);
@@ -109,7 +79,7 @@ describe("MCP server (#139)", () => {
         protocolVersion: MCP_LATEST,
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: "nerdpoll1337", title: "NerdPoll1337", version: "0.0.0-test" },
-        instructions: expect.stringContaining("Every tool reads; none changes anything."),
+        instructions: expect.stringContaining("Every tool reads; none changes anything, as changes over MCP are off."),
       },
     });
     expect(res.headers["content-type"]).toMatch(/^application\/json/);
@@ -166,18 +136,20 @@ describe("MCP server (#139)", () => {
     expect((await request(app).delete("/api/mcp").set("Authorization", `Bearer ${viewer.secret}`)).status).toBe(400);
   });
 
-  it("lists thirteen read-only tools, each with a JSON Schema for its arguments", async () => {
+  it("lists a viewer only tools that read, each with a JSON Schema for its arguments", async () => {
     const { viewer, app } = await setup();
     const client = await connect(app, viewer.secret);
     const tools = (await client.rpc("tools/list")).body.result.tools as { name: string; inputSchema: Record<string, unknown>; annotations: Record<string, unknown> }[];
-    expect(tools.map((tool) => tool.name)).toEqual(["list_networks", "search_devices", "get_device", "find_address", "list_changes", "get_topology", "crypto_findings", "search_crypto_assets", "get_crypto_asset", "check_crypto_policy", "migration_plan", "list_scans", "nerdgram_diagrams"]);
+    const names = tools.map((tool) => tool.name);
+    expect(names.slice(0, 13)).toEqual(["list_networks", "search_devices", "get_device", "find_address", "list_changes", "get_topology", "crypto_findings", "search_crypto_assets", "get_crypto_asset", "check_crypto_policy", "migration_plan", "list_scans", "nerdgram_diagrams"]);
+    expect(names).toEqual(expect.arrayContaining(["get_overview", "list_interfaces", "list_endpoints", "get_config_backup", "get_scan_log", "list_certificates", "cabling_checks"]));
+    expect(new Set(names).size).toBe(names.length);
     for (const tool of tools) {
       expect(tool.inputSchema.type).toBe("object");
       expect(tool.inputSchema.additionalProperties).toBe(false);
-      expect(tool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: false });
+      expect(tool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: tool.name === "device_in_nerdgram" });
     }
     expect(tools.find((tool) => tool.name === "find_address")!.inputSchema).toMatchObject({ required: ["address"], properties: { address: { type: "string", maxLength: 64 } } });
-    expect(toolList()).toEqual(tools);
   });
 
   it("answers each tool from the inventory, as the REST routes do", async () => {
@@ -190,7 +162,10 @@ describe("MCP server (#139)", () => {
     const found = data(await client.call("search_devices", { query: "core1" }));
     expect(found.total).toBe(1);
     expect(found.items[0]).toMatchObject({ id: core, name: "core1.example.com", managementIp: "192.0.2.1", vendor: "Cisco", networkName: "HQ", status: "up" });
-    expect(data(await client.call("search_devices", { networkId: network, limit: 1 }))).toMatchObject({ total: 2, returned: 1 });
+    const [one, two] = [data(await client.call("search_devices", { networkId: network, limit: 1 })), data(await client.call("search_devices", { networkId: network, limit: 1, page: 2 }))];
+    expect(one).toMatchObject({ total: 2, returned: 1, page: 1 });
+    expect(two).toMatchObject({ total: 2, returned: 1, page: 2 });
+    expect([one.items[0].id, two.items[0].id].sort()).toEqual([core, access].sort());
 
     // get_device is GET /api/devices/:id, by id or by name, with the hardware list.
     const byId = data(await client.call("get_device", { id: core }));
@@ -283,12 +258,10 @@ describe("MCP server (#139)", () => {
     for (let i = 0; i < 60; i++) {
       test!.ctx.db.run("INSERT INTO interfaces (device_id, if_index, name, descr, alias) VALUES ((SELECT id FROM devices ORDER BY id LIMIT 1), ?, ?, ?, ?)", [100 + i, `Port${i} ${"x".repeat(4000)}`, "x".repeat(4000), "x".repeat(4000)]);
     }
-    const capped = callTool(test!.ctx, "get_topology", { networkIds: [network] }, { admin: false });
-    expect(capped.kind).toBe("result");
-    const result = (capped as unknown as { result: { isError: boolean; content: { text: string }[] } }).result;
-    expect(result.isError).toBe(true);
-    expect(result.content[0]!.text).toMatch(new RegExp(`over the ${MAX_ANSWER_CHARS / 1000} KB a tool answers with`));
-    expect(callTool(test!.ctx, "get_topology", { networkIds: [network], omit: ["interfaces"] }, { admin: false })).toMatchObject({ result: { isError: false } });
+    const capped = await client.call("get_topology", { networkIds: [network] });
+    expect(capped.isError).toBe(true);
+    expect((capped.content as { text: string }[])[0]!.text).toMatch(new RegExp(`over the ${MAX_ANSWER_CHARS / 1000} KB a tool answers with`));
+    expect(await client.call("get_topology", { networkIds: [network], omit: ["interfaces"] })).toMatchObject({ isError: false });
   });
 
   it("never answers a secret, and gives NerdGram addresses to administrators only", async () => {

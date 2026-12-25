@@ -34,7 +34,7 @@ const NetworkIds = z
 /** 1.6 for tools that do not read the current version yet (#182). */
 const SpecVersion = z.enum(["1.6", "1.7"]).default("1.7");
 /** `imports=true`: with the CBOMs other tools made (#189). */
-const CbomQuery = z.object({ networkIds: NetworkIds, specVersion: SpecVersion, imports: z.enum(["true", "false"]).default("false") }).strict();
+export const CbomQuery = z.object({ networkIds: NetworkIds, specVersion: SpecVersion, imports: z.enum(["true", "false"]).default("false") }).strict();
 
 const AssetFilter = {
   networkIds: NetworkIds,
@@ -47,13 +47,13 @@ const AssetFilter = {
   source: z.enum(["network", "imported", "both"]).optional(),
   q: z.string().trim().min(1).max(200).optional(),
 };
-const AssetQuery = z.object({ ...Page, ...AssetFilter }).strict();
-const AssetCsvQuery = z.object(AssetFilter).strict();
-const AssetRefQuery = z.object({ networkIds: NetworkIds, ref: z.string().min(1).max(500) }).strict();
+export const AssetQuery = z.object({ ...Page, ...AssetFilter }).strict();
+export const AssetCsvQuery = z.object(AssetFilter).strict();
+export const AssetRefQuery = z.object({ networkIds: NetworkIds, ref: z.string().min(1).max(500) }).strict();
 
 const Day = z.iso.date();
-const PoliciesQuery = z.object({ networkIds: NetworkIds }).strict();
-const PolicyQuery = z.object({ ...Page, networkIds: NetworkIds, at: Day.optional(), state: z.enum(["meets", "partly", "fails", "deprecated"]).optional(), q: z.string().trim().min(1).max(200).optional() }).strict();
+export const PoliciesQuery = z.object({ networkIds: NetworkIds }).strict();
+export const PolicyQuery = z.object({ ...Page, networkIds: NetworkIds, at: Day.optional(), state: z.enum(["meets", "partly", "fails", "deprecated"]).optional(), q: z.string().trim().min(1).max(200).optional() }).strict();
 const PolicyParam = z.enum(["nist", "cnsa", "own"]);
 
 const PlanFilter = {
@@ -65,16 +65,16 @@ const PlanFilter = {
   only: z.enum(["exposed", "priority", "now", "done"]).optional(),
   q: z.string().trim().min(1).max(200).optional(),
 };
-const PlanQuery = z.object({ ...Page, ...PlanFilter }).strict();
-const PlanCsvQuery = z.object(PlanFilter).strict();
+export const PlanQuery = z.object({ ...Page, ...PlanFilter }).strict();
+export const PlanCsvQuery = z.object(PlanFilter).strict();
 const Years = z.number().int().min(0).max(100);
-const NetworkPlanBody = z.object({ priority: z.boolean(), secretYears: Years }).strict();
-const DevicePlanBody = z.object({ priority: z.boolean().nullable(), secretYears: Years.nullable() }).strict();
+export const NetworkPlanBody = z.object({ priority: z.boolean(), secretYears: Years }).strict();
+export const DevicePlanBody = z.object({ priority: z.boolean().nullable(), secretYears: Years.nullable() }).strict();
 
 const Label = z.string().trim().max(120);
-const SnapshotsQuery = z.object({ networkId: IdParam.optional() }).strict();
-const SnapshotBody = z.object({ networkId: z.number().int().positive(), label: Label.default("") }).strict();
-const SnapshotCbomQuery = z.object({ specVersion: SpecVersion }).strict();
+export const SnapshotsQuery = z.object({ networkId: IdParam.optional() }).strict();
+export const SnapshotBody = z.object({ networkId: z.number().int().positive(), label: Label.default("") }).strict();
+export const SnapshotCbomQuery = z.object({ specVersion: SpecVersion }).strict();
 const ChangeFilter = {
   from: IdParam,
   /** A snapshot, or how it is now. */
@@ -84,13 +84,13 @@ const ChangeFilter = {
   quantum: z.enum(QUANTUM_STATUSES).optional(),
   q: z.string().trim().min(1).max(200).optional(),
 };
-const CompareQuery = z.object({ ...Page, ...ChangeFilter }).strict();
-const CompareCsvQuery = z.object(ChangeFilter).strict();
+export const CompareQuery = z.object({ ...Page, ...ChangeFilter }).strict();
+export const CompareCsvQuery = z.object(ChangeFilter).strict();
 
 const ImportName = z.string().trim().min(1, "Give it a name.").max(120);
 /** `deviceId=none` takes the device away; left out, a bill of the same name keeps its own. */
-const ImportQuery = z.object({ name: ImportName, deviceId: z.union([z.literal("none"), IdParam]).optional() }).strict();
-const ImportBody = z.object({ name: ImportName, deviceId: z.number().int().positive().nullable() }).strict();
+export const ImportQuery = z.object({ name: ImportName, deviceId: z.union([z.literal("none"), IdParam]).optional() }).strict();
+export const ImportBody = z.object({ name: ImportName, deviceId: z.number().int().positive().nullable() }).strict();
 
 /** The days a policy is read for: today, and the first day after each of NIST's two dates. */
 export function policyDays(now = new Date()): { at: string; label: string }[] {

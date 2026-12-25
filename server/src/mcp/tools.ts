@@ -11,35 +11,16 @@ import { CHANGE_KINDS, type ChangeKind } from "../devices/changes.js";
 import { macSearch, type PublicDevice } from "../devices/store.js";
 import { HttpError } from "../http.js";
 import { deviceBody } from "../routes.js";
+import { Id, Limit, MAX_ANSWER_CHARS, MAX_ITEMS, Page, slice, tool, ToolError, type ToolCaller, type ToolDefinition } from "./define.js";
+import { ROUTE_TOOLS } from "./routeTools.js";
 
 /**
- * The MCP server's tools (#139). Every one reads, through the same store calls
- * the REST routes make, so a tool answers what the matching route answers, and
- * no more: no credential, token, configuration text, or other secret is
- * reachable. A NerdGram address is null for anyone but an administrator, as on
- * the routes.
+ * The MCP server's tools (#139). The first ones, here, read through the same store calls the REST routes make. The rest,
+ * in routeTools.ts, are REST routes called for the same caller. Either way a tool answers what the matching route
+ * answers and no more, to those the route would answer, and no tool takes or gives a secret. A NerdGram address is null
+ * for anyone but an administrator, as on the routes.
  */
 
-/** The most characters one tool answer holds: about 50,000 tokens for an assistant. */
-export const MAX_ANSWER_CHARS = 200_000;
-/** The most items one list answers with, whatever limit asks. */
-export const MAX_ITEMS = 200;
-
-export type ToolCaller = { admin: boolean };
-
-type ToolDefinition<S extends z.ZodType> = {
-  name: string;
-  title: string;
-  description: string;
-  input: S;
-  run: (ctx: AppContext, args: z.output<S>, caller: ToolCaller) => Record<string, unknown>;
-};
-
-/** A tool's own failure, such as a device that does not exist: an answer with isError, not a protocol error. */
-export class ToolError extends Error {}
-
-const Limit = z.number().int().min(1).max(MAX_ITEMS).default(50).describe(`How many to answer with, at most ${MAX_ITEMS}. Default 50.`);
-const Id = z.number().int().positive();
 const Since = z
   .string()
   .trim()
@@ -100,14 +81,12 @@ function cbomScope(ctx: AppContext, id: number | undefined): string | undefined 
   return id === undefined ? undefined : String(id);
 }
 
-function tool<S extends z.ZodType>(definition: ToolDefinition<S>): ToolDefinition<S> {
-  return definition;
-}
-
-export const TOOLS = [
+const READ_TOOLS = [
   tool({
     name: "list_networks",
     title: "List networks",
+    group: "inventory",
+    who: "user",
     description: "Every network NerdPoll polls: terrestrial networks of devices and cloud accounts. Each with its id (for the other tools), kind, site, device count, and its last and next scan.",
     input: z.object({}).strict(),
     run(ctx) {
@@ -131,6 +110,8 @@ export const TOOLS = [
   tool({
     name: "search_devices",
     title: "Search devices",
+    group: "inventory",
+    who: "user",
     description:
       "Find devices in the inventory. query matches part of a name, management address, vendor, platform, model, serial number (of the device or of a hardware part), location, or site, and an endpoint's MAC or IP address on the device's access ports. Filters narrow by network, status, vendor, and staleness. Answers a summary of each; get_device has the rest.",
     input: z
@@ -141,18 +122,21 @@ export const TOOLS = [
         vendor: z.string().trim().max(100).optional().describe("The vendor, exactly, such as Cisco."),
         stale: z.boolean().optional().describe("true: only devices gone quiet for their network's Stale after days; false: only the others."),
         limit: Limit,
+        page: Page,
       })
       .strict(),
     run(ctx, args) {
-      const page = ctx.devices.page({ search: args.query, networkId: args.networkId, status: args.status, vendor: args.vendor, stale: args.stale, page: 1, pageSize: args.limit });
-      return { items: page.items.map(deviceSummary), total: page.total, returned: page.items.length };
+      const page = ctx.devices.page({ search: args.query, networkId: args.networkId, status: args.status, vendor: args.vendor, stale: args.stale, page: args.page, pageSize: args.limit });
+      return { items: page.items.map(deviceSummary), total: page.total, returned: page.items.length, page: page.page };
     },
   }),
   tool({
     name: "get_device",
     title: "Get a device",
+    group: "inventory",
+    who: "user",
     description:
-      "One device, everything NerdPoll knows: identity, status, its interfaces with addresses, VLANs, CDP and LLDP neighbors, routing peers, links as diagrams draw them, hardware components, and how many endpoints and configuration backups it has. Give its id, or its exact name or management address. Configuration text is never included.",
+      "One device, everything NerdPoll knows: identity, status, its interfaces with addresses, VLANs, CDP and LLDP neighbors, routing peers, links as diagrams draw them, hardware components, and how many endpoints and configuration backups it has. Give its id, or its exact name or management address. get_config_backup has configuration text, masked.",
     input: z
       .object({
         id: Id.optional().describe("The device's id, from search_devices or find_address."),
@@ -170,6 +154,8 @@ export const TOOLS = [
   tool({
     name: "find_address",
     title: "Find an address",
+    group: "inventory",
+    who: "user",
     description:
       "Which device, interface, or switch port holds an IP address or a MAC address: a device's management address, an address or MAC on one of its interfaces, or an endpoint (a host) learned on an access port, with its VLAN and when it was last seen.",
     input: z.object({ address: z.string().trim().min(1).max(64).describe("An IPv4 or IPv6 address, or a MAC in any common form (aa:bb:cc:dd:ee:ff, aa-bb-..., aabb.ccdd.eeff).") }).strict(),
@@ -215,6 +201,8 @@ export const TOOLS = [
   tool({
     name: "list_changes",
     title: "List changes",
+    group: "inventory",
+    who: "user",
     description:
       "What scans found had changed, newest first: devices found, gone, unreachable, back, or stale; links gained and lost; interface, address, VLAN, version, and configuration changes. Narrow by time, network, device (also the device at a link's far end), and kind.",
     input: z
@@ -229,16 +217,19 @@ export const TOOLS = [
           .optional()
           .describe("Only these kinds."),
         limit: Limit,
+        page: Page,
       })
       .strict(),
     run(ctx, args) {
-      const result = ctx.changes.list({ networkId: args.networkId, deviceId: args.deviceId, kinds: args.kinds, since: args.since ? sinceIso(args.since) : undefined }, 0, args.limit);
-      return { items: result.items, total: result.total, returned: result.items.length, counts: result.counts, summary: result.summary };
+      const result = ctx.changes.list({ networkId: args.networkId, deviceId: args.deviceId, kinds: args.kinds, since: args.since ? sinceIso(args.since) : undefined }, (args.page - 1) * args.limit, args.limit);
+      return { items: result.items, total: result.total, returned: result.items.length, page: args.page, counts: result.counts, summary: result.summary };
     },
   }),
   tool({
     name: "get_topology",
     title: "Get the topology",
+    group: "inventory",
+    who: "user",
     description:
       "The topology document of one network, or of several as one (with the hybrid links between cloud and polled devices): devices, interfaces, links, routing peers, VLANs, hardware, and the NerdGram diagrams that draw each network. Leave out the parts you do not need to keep the answer small.",
     input: z
@@ -262,6 +253,8 @@ export const TOOLS = [
   tool({
     name: "crypto_findings",
     title: "Crypto findings",
+    group: "crypto",
+    who: "user",
     description:
       "What crypto scans found wrong, worst first: each rule an endpoint, certificate, SSH server, VPN gateway, or device breaks, such as an old TLS version, a weak cipher, an expiring certificate, or no post-quantum key exchange. Narrow by network, device, severity, rule, or text. Also answers the post-quantum readiness counts.",
     input: z
@@ -275,17 +268,16 @@ export const TOOLS = [
           .describe("One rule's id, such as tls-old-version or no-pq-kex."),
         q: z.string().trim().min(1).max(200).optional().describe("Text in the finding, its place, or its device."),
         limit: Limit,
+        page: Page,
       })
       .strict(),
     run(ctx, args) {
-      const { limit, ...filter } = args;
+      const { limit, page, ...filter } = args;
       const expiringDays = ctx.settings.get().cryptoExpiryWarningDays;
       const { items, counts, byRule } = cryptoFindings(ctx.db, ctx.crypto, filter as Parameters<typeof cryptoFindings>[2], { expiringDays });
       const summary = ctx.crypto.summary(args.networkId, Date.now(), expiringDays);
       return {
-        items: items.slice(0, limit),
-        total: items.length,
-        returned: Math.min(limit, items.length),
+        ...slice(items, { limit, page }),
         counts,
         byRule,
         postQuantum: { tls: summary.postQuantum, ssh: summary.sshPostQuantum, ike: summary.ikePostQuantum },
@@ -296,6 +288,8 @@ export const TOOLS = [
   tool({
     name: "search_crypto_assets",
     title: "Search crypto assets",
+    group: "crypto",
+    who: "user",
     description:
       "The cryptographic bill of materials (CBOM): every algorithm, key, certificate, and protocol version crypto scans saw, the broken ones first, each with whether a quantum computer breaks it, its strength, how many places use it, and its ref for get_crypto_asset. Quantum status: weak is broken or too weak today, vulnerable falls to a quantum computer, partly has post-quantum key exchange and classical signatures, safe does not fall to one.",
     input: z
@@ -308,17 +302,20 @@ export const TOOLS = [
         source: z.enum(["network", "imported", "both"]).optional().describe("network: a crypto scan saw it. imported: a CBOM from another tool, such as a source code scanner, lists it. both: both did."),
         q: z.string().trim().min(1).max(200).optional().describe("Text in the asset's name, type, or family, or in a place it was seen."),
         limit: Limit,
+        page: Page,
       })
       .strict(),
     run(ctx, args) {
-      const { networkId, limit, reused, ...filter } = args;
+      const { networkId, limit, page, reused, ...filter } = args;
       const { items, ...found } = findAssets(cbomIndex(ctx, cbomScope(ctx, networkId)), { ...filter, ...(reused === undefined ? {} : { reused: reused ? "true" : "false" }) });
-      return { items: items.slice(0, limit), total: items.length, returned: Math.min(limit, items.length), ...found };
+      return { ...found, ...slice(items, { limit, page }) };
     },
   }),
   tool({
     name: "get_crypto_asset",
     title: "Get a crypto asset",
+    group: "crypto",
+    who: "user",
     description:
       "One CBOM asset by its ref: where it was seen, the devices that depend on it, what it uses and what uses it, its findings, what each policy says of it, and for an algorithm which endpoints would stop working if it were turned off everywhere.",
     input: z.object({ ref: z.string().min(1).max(500).describe("The ref from search_crypto_assets."), networkId: Id.optional() }).strict(),
@@ -331,6 +328,8 @@ export const TOOLS = [
   tool({
     name: "check_crypto_policy",
     title: "Check a crypto policy",
+    group: "crypto",
+    who: "user",
     description:
       "Whether the cryptography in use is allowed. Without policy: each policy's counts today, in 2031, and in 2036. With policy (nist: NIST's post-quantum transition, cnsa: NSA's CNSA 2.0, own: the administrator's rules): what it does not accept and why, and each endpoint, worst first: fails has nothing the policy allows for something it does, partly passes once turnOff is turned off.",
     input: z
@@ -341,6 +340,7 @@ export const TOOLS = [
         networkId: Id.optional(),
         q: z.string().trim().min(1).max(200).optional().describe("Text in the endpoint's address, device, network, or service, or in what it lacks or must turn off."),
         limit: Limit,
+        page: Page,
       })
       .strict()
       .refine((args) => args.policy || (!args.at && !args.state && !args.q), "Give policy with at, state, or q."),
@@ -348,12 +348,14 @@ export const TOOLS = [
       const index = cbomIndex(ctx, cbomScope(ctx, args.networkId));
       if (!args.policy) return { policies: policySummaries(ctx, index) };
       const { items, ...report } = policyDetail(ctx, index, args.policy, { at: args.at, state: args.state, q: args.q });
-      return { ...report, items: items.slice(0, args.limit), total: items.length, returned: Math.min(args.limit, items.length) };
+      return { ...report, ...slice(items, args) };
     },
   }),
   tool({
     name: "migration_plan",
     title: "Post-quantum migration plan",
+    group: "crypto",
+    who: "user",
     description:
       "What each endpoint has to do to become quantum-safe, in order and by when (by null: now), from NIST IR 8547 and OMB M-26-15, the most urgent first. exposed: traffic recorded today can be read later while its data must still be secret. platforms groups the work by model and software version, with provenOn, the versions where post-quantum key exchange was seen working.",
     input: z
@@ -363,27 +365,32 @@ export const TOOLS = [
         only: z.enum(["exposed", "priority", "now", "done"]).optional(),
         q: z.string().trim().min(1).max(200).optional().describe("Text in the address, service, network, or device."),
         limit: Limit,
+        page: Page,
       })
       .strict(),
     run(ctx, args) {
-      const { networkId, limit, ...filter } = args;
+      const { networkId, limit, page, ...filter } = args;
       const { items, platforms, ...plan } = findPlan(ctx, cbomNetworks(ctx, cbomScope(ctx, networkId)), filter);
-      return { ...plan, platforms: platforms.slice(0, limit), items: items.slice(0, limit), total: items.length, returned: Math.min(limit, items.length) };
+      return { ...plan, platforms: platforms.slice(0, limit), ...slice(items, { limit, page }) };
     },
   }),
   tool({
     name: "list_scans",
     title: "List scans",
+    group: "scans",
+    who: "user",
     description: "Discovery and cloud scans, newest first: when each ran, who or what started it, its status, how many devices it found and how many were new, and what changed.",
-    input: z.object({ networkId: Id.optional(), limit: Limit }).strict(),
+    input: z.object({ networkId: Id.optional(), limit: Limit, page: Page }).strict(),
     run(ctx, args) {
-      const { items, total } = ctx.scans.page({ networkId: args.networkId, offset: 0, limit: args.limit });
-      return { items: items.map((row) => ctx.scans.toPublic(row)), total, returned: items.length };
+      const { items, total } = ctx.scans.page({ networkId: args.networkId, offset: (args.page - 1) * args.limit, limit: args.limit });
+      return { items: items.map((row) => ctx.scans.toPublic(row)), total, returned: items.length, page: args.page };
     },
   }),
   tool({
     name: "nerdgram_diagrams",
     title: "NerdGram diagrams",
+    group: "outputs",
+    who: "user",
     description:
       "Where NerdGram draws each network: each diagram's connection, its path in NerdGram (for NerdGram's own tools), and, for an administrator's token, the address that opens it. A network's own diagram comes first, then each combined diagram it is in.",
     input: z.object({ networkId: Id.optional() }).strict(),
@@ -394,21 +401,42 @@ export const TOOLS = [
       return { items, total: items.length };
     },
   }),
-] as const;
+];
 
-export type ToolName = (typeof TOOLS)[number]["name"];
+export const TOOLS: ToolDefinition[] = [...(READ_TOOLS as unknown as ToolDefinition[]), ...ROUTE_TOOLS];
 
-/** tools/list: each tool's name, title, description, JSON Schema for its arguments, and that it only reads. */
-export function toolList() {
-  return TOOLS.map((item) => {
+/** Why a caller may not use a tool, or null when they may. */
+function refusal(item: ToolDefinition, caller: ToolCaller): string | null {
+  if (caller.groups && !caller.groups.includes(item.group)) return `${item.name} is in the group ${item.group}, which this session did not ask for.`;
+  if (item.effect?.changes && !caller.changes) return `${item.name} changes something, and changes over MCP are off. An administrator allows them in Settings & outputs.`;
+  if (item.who === "admin" && !caller.admin) return `${item.name} needs an administrator, or an API token with the admin role.`;
+  if (item.who === "scan" && !caller.scan) return `${item.name} needs an administrator, or an API token with the scan or admin role.`;
+  return null;
+}
+
+/** Every tool, whoever may use it: what Settings & outputs and docs/mcp.md show. */
+export function allTools() {
+  return TOOLS.map((item) => ({ name: item.name, title: item.title, group: item.group, who: item.who, changes: item.effect?.changes === true, destructive: item.effect?.destructive === true, description: item.description }));
+}
+
+/** tools/list: the tools this caller may use, each with a JSON Schema for its arguments and what it does. */
+export function toolList(caller: ToolCaller) {
+  return TOOLS.filter((item) => refusal(item, caller) === null).map((item) => {
     const schema = z.toJSONSchema(item.input, { io: "input", unrepresentable: "any" }) as Record<string, unknown>;
     delete schema.$schema;
+    const effect = item.effect ?? {};
     return {
       name: item.name,
       title: item.title,
       description: item.description,
       inputSchema: { type: "object", ...schema },
-      annotations: { title: item.title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: {
+        title: item.title,
+        readOnlyHint: !effect.changes,
+        destructiveHint: effect.destructive === true,
+        idempotentHint: !effect.changes || effect.repeatable === true,
+        openWorldHint: effect.reachesOut === true,
+      },
     };
   });
 }
@@ -416,35 +444,36 @@ export function toolList() {
 export type ToolOutcome =
   | { kind: "unknown" }
   | { kind: "invalid"; issues: { path: string; message: string }[] }
-  | { kind: "result"; result: Record<string, unknown> };
+  /** ran: the tool did its work, or tried; false when the caller may not use it. */
+  | { kind: "result"; tool: ToolDefinition; ran: boolean; result: { content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown>; isError: boolean } };
 
-/** tools/call. An unknown tool and bad arguments are protocol errors; a tool's own failure is a result with isError. */
-export function callTool(ctx: AppContext, name: unknown, args: unknown, caller: ToolCaller): ToolOutcome {
+/** tools/call. An unknown tool and bad arguments are protocol errors; a refusal or a tool's own failure is a result with isError. */
+export async function callTool(ctx: AppContext, name: unknown, args: unknown, caller: ToolCaller): Promise<ToolOutcome> {
   const found = TOOLS.find((item) => item.name === name);
   if (!found) return { kind: "unknown" };
+  const refused = refusal(found, caller);
+  if (refused) return { kind: "result", tool: found, ran: false, result: failure(refused) };
   const parsed = found.input.safeParse(args ?? {});
   if (!parsed.success) {
     return { kind: "invalid", issues: parsed.error.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })) };
   }
   let data: Record<string, unknown>;
   try {
-    data = (found.run as (ctx: AppContext, args: unknown, caller: ToolCaller) => Record<string, unknown>)(ctx, parsed.data, caller);
+    data = await found.run(ctx, parsed.data, caller);
   } catch (error) {
-    if (error instanceof ToolError || error instanceof HttpError) return { kind: "result", result: failure(error.message) };
+    if (error instanceof ToolError || error instanceof HttpError) return { kind: "result", tool: found, ran: true, result: failure(error.message) };
     throw error;
   }
   const text = JSON.stringify(data);
   if (text.length > MAX_ANSWER_CHARS) {
-    return {
-      kind: "result",
-      result: failure(
-        `The answer is ${Math.ceil(text.length / 1000)} KB, over the ${MAX_ANSWER_CHARS / 1000} KB a tool answers with. Ask for less: a smaller limit, one network, a filter, or, for get_topology, omit parts.`,
-      ),
-    };
+    // A change was made all the same: say so, or an assistant would make it again.
+    const done = found.effect?.changes ? "It was done, but the answer" : "The answer";
+    const less = found.effect?.changes ? "Read the result with another tool." : "Ask for less: a smaller limit, one network, a filter, or, for get_topology, omit parts.";
+    return { kind: "result", tool: found, ran: true, result: { ...failure(`${done} is ${Math.ceil(text.length / 1000)} KB, over the ${MAX_ANSWER_CHARS / 1000} KB a tool answers with. ${less}`), isError: !found.effect?.changes } };
   }
-  return { kind: "result", result: { content: [{ type: "text", text }], structuredContent: data, isError: false } };
+  return { kind: "result", tool: found, ran: true, result: { content: [{ type: "text", text }], structuredContent: data, isError: false } };
 }
 
-function failure(message: string): Record<string, unknown> {
+function failure(message: string): { content: { type: "text"; text: string }[]; isError: boolean } {
   return { content: [{ type: "text", text: message }], isError: true };
 }

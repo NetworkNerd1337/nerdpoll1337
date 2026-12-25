@@ -40,10 +40,6 @@ Every way on this page reads what NerdPoll has stored. None of them asks a devic
   - [The inventory script](#the-inventory-script)
   - [Use it](#use-it)
 - [Ask an assistant over MCP](#ask-an-assistant-over-mcp)
-  - [Turn it on](#turn-it-on)
-  - [Connect a client](#connect-a-client)
-  - [The tools](#the-tools)
-  - [How it talks](#how-it-talks)
 - [The map](#the-map)
 - [See also](#see-also)
 
@@ -811,105 +807,15 @@ Ansible reads the inventory at the start of every run, from what NerdPoll has st
 
 ## Ask an assistant over MCP
 
-NerdPoll has an [MCP](https://modelcontextprotocol.io) server, so an assistant such as Claude can answer questions from the inventory:
+NerdPoll has an [MCP](https://modelcontextprotocol.io) server at `/api/mcp`, so an assistant such as Claude can work with the inventory:
 
 - "Which switch port is 203.0.113.42 on?"
 - "What changed on core1 this week?"
 - "Which VPN gateways lack post-quantum key exchange?"
 
-The assistant can then hand what it found to NerdGram's own MCP tools, which draw and change diagrams. NerdPoll's tools only read: none changes anything, starts a scan, or reaches a device.
+An administrator turns it on in **Settings & outputs** › **MCP server**. A client signs in with an [API token](api.md#api-tokens), whose role decides its tools. Every tool only reads until an administrator allows changes.
 
-### Turn it on
-
-The MCP server is off until an administrator turns it on: **Settings & outputs** › **MCP server** › **Turn on**. The card shows the address to connect to, `https://<your NerdPoll>/api/mcp`, and ready-made client configurations to copy. **Turn off** ends every open session at once.
-
-A client signs in with an [API token](api.md#api-tokens) in `Authorization: Bearer`, as a script does. Use a **Viewer** token: no tool needs more. An administrator's token adds only each NerdGram diagram's address (`url`), which is otherwise `null`, as on the API.
-
-### Connect a client
-
-Keep the token in an environment variable, not in a file you commit or on a command line. In the shell that starts the client:
-
-```bash
-export NERDPOLL_TOKEN='<the token>'
-```
-
-**Claude Code**, in your project:
-
-```bash
-claude mcp add --transport http --scope project nerdpoll https://nerdpoll.example.com/api/mcp --header 'Authorization: Bearer ${NERDPOLL_TOKEN}'
-```
-
-This writes `.mcp.json` in the project. Claude Code reads it when it starts, and puts in the variable's value then. The file holds the variable's name, not the token, so it can be committed. `/mcp` in Claude Code shows the server and its tools.
-
-**Other clients** that take a server's URL and headers use the same JSON. Some name the top key `servers` instead of `mcpServers`, or ask for the token in their own settings:
-
-```json
-{
-  "mcpServers": {
-    "nerdpoll": {
-      "type": "http",
-      "url": "https://nerdpoll.example.com/api/mcp",
-      "headers": { "Authorization": "Bearer ${NERDPOLL_TOKEN}" }
-    }
-  }
-}
-```
-
-A client that only runs local commands needs a bridge from stdio to HTTP. NerdPoll does not ship one.
-
-### The tools
-
-**Networks and devices**
-
-| Tool | What it answers | Its arguments |
-| --- | --- | --- |
-| `list_networks` | Every network: ID (for the other tools), kind, site, device count, its last and next scan, and whether crypto scans are allowed. | None |
-| `search_devices` | A summary of each device: name, address, network, status, vendor, platform, model, version, serial number, role, site, last seen, and stale since. | `query`, `networkId`, `status`, `vendor`, `stale`, `limit` |
-| `get_device` | One device with its interfaces and their addresses, VLANs, CDP and LLDP neighbors, routing peers, links, and hardware, as [`GET /api/devices/:id`](api.md) gives it. Counts its configuration backups, but never gives configuration text. | `id`, or `name` (its exact name, host name, or management address) |
-| `find_address` | Which device holds an IP or MAC address, as its management address or on an interface. For an endpoint, the switch port and VLAN it was last seen on. | `address`: IPv4, IPv6, or a MAC in any common form |
-| `get_topology` | The [topology document](#read-the-topology) of one network, or of several as one, with hybrid links and each network's NerdGram diagrams. | `networkIds`, `omitStale`, `omit` (any of `interfaces`, `routingPeers`, `vlans`, `components`) |
-| `nerdgram_diagrams` | Where NerdGram draws each network: the connection, and the diagram's path, which NerdGram's own tools open. An administrator's token also gets its address. | `networkId` |
-
-`query` in `search_devices` matches part of a name, address, vendor, platform, model, location, or site. It also matches the serial number of the device or a hardware part, and an endpoint's MAC or IP address.
-
-**Scans and changes**
-
-| Tool | What it answers | Its arguments |
-| --- | --- | --- |
-| `list_changes` | What scans found had changed, newest first, as [Changes](features.md#changes) lists it. | `since` (`24h`, `7d`, `30d`, or an ISO 8601 time), `networkId`, `deviceId`, `kinds`, `limit` |
-| `list_scans` | Scans, newest first: status, devices found and new, and what changed. | `networkId`, `limit` |
-
-**Cryptography**
-
-| Tool | What it answers | Its arguments |
-| --- | --- | --- |
-| `crypto_findings` | What [crypto scans](crypto.md#findings-and-post-quantum-readiness) found wrong, worst first. Adds counts by severity and rule, and post-quantum readiness. | `networkId`, `deviceId`, `severity`, `rule`, `q`, `limit` |
-| `search_crypto_assets` | The [CBOM](cbom.md)'s algorithms, keys, certificates, and protocol versions, the broken ones first. Each has its quantum status, strength, places, and the `ref` the next tool takes. | `kind`, `quantum`, `family`, `reused`, `source` (`network`, `imported`, `both`), `q`, `networkId`, `limit` |
-| `get_crypto_asset` | One asset: where it was seen, the devices that depend on it, what it uses and what uses it, its findings, and what each policy says. For an algorithm, also which endpoints would stop if it were turned off. | `ref`, `networkId` |
-| `check_crypto_policy` | Whether the cryptography in use is allowed by the [NIST transition, CNSA 2.0, or your own policy](cbom.md#policies). | `policy` (`nist`, `cnsa`, `own`), `at` (a day), `state`, `q`, `networkId`, `limit` |
-| `migration_plan` | The [migration plan](cbom.md#the-migration-plan): what each endpoint has to do, in order and by when, the milestones, and the work by model and software version. | `step`, `only` (`exposed`, `priority`, `now`, `done`), `q`, `networkId`, `limit` |
-
-- `search_crypto_assets` covers what crypto scans saw and what an [imported CBOM](cbom.md#cboms-from-other-tools) lists. `source` picks one or both.
-- `check_crypto_policy` without `policy` gives each policy's counts today, in 2031, and in 2036. With `policy`, it gives what the policy does not accept, and each endpoint.
-
-#### Limits on an answer
-
-- **Items:** `limit` is 50 by default and at most 200.
-- **Size:** an answer is at most 200 KB (about 50,000 tokens). A bigger one is refused, with what to ask for instead: a smaller `limit`, one network, a filter, or, for `get_topology`, parts left out.
-- **Arguments:** each tool's arguments come with a JSON Schema in `tools/list`. An argument the schema does not have, or a value out of its range, is refused.
-
-### How it talks
-
-- **Protocol:** MCP over Streamable HTTP at `/api/mcp`, protocol version `2025-11-25`. It also speaks `2025-06-18` and `2025-03-26` to a client that asks for one of them. These are the versions with Streamable HTTP that NerdGram's MCP server speaks.
-- **Methods:** `initialize`, `notifications/initialized`, `ping`, `tools/list`, and `tools/call`. Any other method is error `-32601`. An unknown tool, or arguments its schema refuses, is error `-32602`. A body that is not JSON is `-32700`.
-- **Answers:** each `POST` carries one JSON-RPC message and gets plain JSON back. A notification gets `202` with no body. `GET` answers `405`: there is no event stream, as no tool needs one.
-- **Sessions:** `initialize` answers with an `Mcp-Session-Id`, which the client sends with every request after it. A request without one is `400`. An unknown or ended session is `404`, and the client initializes again. `DELETE /api/mcp` with the header ends a session.
-  - A session belongs to the token, or the signed-in session, that opened it.
-  - It ends after 30 minutes without a request, when NerdPoll restarts, or when the server is turned off.
-  - At most 32 sessions are open at once. One more is refused with `429`.
-- **Limits:** 600 requests a minute for each token. Past that, `429` with `Retry-After`. A bad token counts against the API's own limit for bad tokens.
-- **When it is off:** each `POST` gets `403` and `The MCP server is off. An administrator turns it on in Settings & outputs.`
-- **Audit log:** an `mcp.session` entry when a session opens, naming the token, the protocol version, and the client's name. Another entry when it ends, with how many tools it called. MCP requests are not each logged as `token.use`.
+[MCP server](mcp.md) has the setup, every tool, what an assistant can never do, and how to use it safely.
 
 ## The map
 

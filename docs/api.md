@@ -7,6 +7,7 @@ The JSON API that the web app uses, for scripts that read the inventory or start
 ## Contents
 
 - [Before you start](#before-you-start)
+- [The OpenAPI document](#the-openapi-document)
 - [API tokens](#api-tokens)
   - [Make and use a token](#make-and-use-a-token)
   - [Token roles](#token-roles)
@@ -24,6 +25,7 @@ The JSON API that the web app uses, for scripts that read the inventory or start
   - [See what changed](#see-what-changed)
   - [Translate an OID](#translate-an-oid)
   - [Send a network to NerdGram](#send-a-network-to-nerdgram)
+  - [Read every page from Python](#read-every-page-from-python)
 - [Topology](#topology)
   - [Topology options](#topology-options)
   - [Overlay fields](#overlay-fields)
@@ -36,6 +38,7 @@ The JSON API that the web app uses, for scripts that read the inventory or start
   - [Pages](#pages)
   - [Changing an item](#changing-an-item)
   - [Secrets](#secrets)
+  - [What the API does not do](#what-the-api-does-not-do)
 - [Routes](#routes)
   - [Status and dashboard](#status-and-dashboard)
   - [MCP server](#mcp-server)
@@ -65,6 +68,22 @@ The JSON API that the web app uses, for scripts that read the inventory or start
 - It uses the same sign-in and the same roles as the web app. A viewer can read. Changes to configuration need an administrator. See [Roles](users.md#roles).
 - A script uses an [API token](#api-tokens), or [signs in](#sign-in-from-a-script) with a user name and password and keeps the session cookie.
 - Every call is checked and recorded like a click in the web app. Sign-ins, changes, scans, and CSV exports appear in the [audit log](users.md#audit-log).
+- An assistant such as Claude uses the [MCP server](mcp.md) instead. Its tools answer with the same data.
+
+## The OpenAPI document
+
+`GET /api/openapi.json` describes this API as an [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0) document, for the version of NerdPoll that answers. Any API token or signed-in user can read it.
+
+```bash
+curl -fsS -H "Authorization: Bearer $NERDPOLL_TOKEN" http://127.0.0.1:8790/api/openapi.json -o nerdpoll-openapi.json
+```
+
+Open the file in an API client such as Postman or Insomnia, or make a typed client from it with a generator.
+
+- **Complete:** it has every route on this page. A check in CI fails when one is missing.
+- **Exact:** parameters and bodies come from the schemas the server itself checks requests with. Defaults, limits, and allowed values are in it.
+- **Who:** `x-who` on each operation is this page's **Who** column. An operation whose `security` lists only `session` refuses API tokens.
+- **Answers:** it gives an answer's media type, not its fields. This page has the fields.
 
 ## API tokens
 
@@ -113,7 +132,7 @@ What a token does is recorded under the name `<administrator> via token <prefix>
 | Call | What is written |
 | --- | --- |
 | Any method but `GET` | A `token.use` entry with the method, path, and status, such as `POST /api/networks/3/scan → 202`, whether it was allowed or not. |
-| The MCP server | One `mcp.session` entry when a session opens and one when it ends, and no `token.use` entry. |
+| The MCP server | One `mcp.session` entry when a session opens and one when it ends. One `mcp.call` entry for each tool that changes something. No `token.use` entry. |
 | An export (a CSV, JSON, or CBOM file) | An entry with how many rows it held. |
 | Any other read | Nothing, so a script that polls does not flood the log. |
 
@@ -126,9 +145,11 @@ An API token can never reach these routes. They answer `403` with `{"error":"An 
 - `/api/auth/*` (sign-in, two-factor sign-in, single sign-on, sign-out), except `GET /api/auth/me`.
 - `/api/settings/oidc` and everything under it: the single sign-on settings.
 - `/api/profile` and everything under it: a token cannot change a password or two-factor settings.
-- `/api/users` and everything under it: a token cannot read, create, change, or delete a user.
-- `/api/tokens` and everything under it: a token cannot list, make, or delete tokens.
-- Any change under `/api/cluster`: a token can read the cluster, but cannot make one, join one, or let a node in.
+- Any change under `/api/users`: a token cannot create, change, unlock, or delete a user. An `admin` token can read them.
+- Any change under `/api/tokens`: a token cannot make or delete tokens. An `admin` token can list them, never with the token itself.
+- Any change under `/api/cluster`, except `POST /api/cluster/switchover`. A token can read the cluster, but cannot make one, join one, or let a node in.
+
+An `admin` token may call the switchover so that a maintenance script can move the work to the other master.
 
 ### When a token stops working
 
@@ -421,6 +442,43 @@ Without `networkId`, every network the connection sends is sent. The answer list
 
 A NerdGram failure does not fail the call. It shows as `"ok":false` with the reason in `message`, as **Test** does.
 
+### Read every page from Python
+
+This needs only Python 3 and its standard library. It lists every device's name, address, and version.
+
+```python
+import json
+import os
+import urllib.error
+import urllib.request
+
+BASE = "http://127.0.0.1:8790/api"
+
+
+def get(path):
+    request = urllib.request.Request(BASE + path, headers={"Authorization": f"Bearer {os.environ['NERDPOLL_TOKEN']}"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as error:
+        raise SystemExit(f"{path}: {error.code} {json.load(error)['error']}")
+
+
+def every(path, size=200):
+    page, seen = 1, 0
+    while True:
+        answer = get(f"{path}{'&' if '?' in path else '?'}page={page}&pageSize={size}")
+        yield from answer["items"]
+        seen += len(answer["items"])
+        if not answer["items"] or seen >= answer["total"]:
+            return
+        page += 1
+
+
+for device in every("/devices?status=up"):
+    print(device["name"], device["managementIp"], device["osVersion"], sep="\t")
+```
+
 ## Topology
 
 A whole network in one call: its devices, every interface, the links NerdPoll draws between them, routing peers, VLANs, hardware, and, when you ask, endpoints. A script, a CMDB, or a monitoring system can read the network without calling each device.
@@ -684,6 +742,15 @@ No answer ever contains a stored secret. It says only whether one is set:
 
 When you change a credential, a secret field you leave out keeps its value, `null` clears it, and a string replaces it.
 
+### What the API does not do
+
+| Left out | Do this instead |
+| --- | --- |
+| Backups, checking a backup, and changing the encryption key | Run the commands in [Data and backups](data-and-backups.md) on NerdPoll's own host. They need its files. |
+| Environment variables, such as the port and the data folder | Set them where NerdPoll starts. See [Configuration](configuration.md). |
+| Calls from a web page on another site | Call from a server. NerdPoll sends no CORS headers and refuses a cross-site change. |
+| Events sent to you | Use [webhooks](webhooks.md) or an [HTTP feed](integrations.md#push-the-topology-after-each-scan). |
+
 ## Routes
 
 **Who** is who may call the route:
@@ -712,6 +779,7 @@ The bodies of the create and change routes are the same as the forms in the web 
 | --- | --- | --- |
 | `GET /api/health` | anyone | `{"ok":true,"name":"NerdPoll1337","version":...,"install":...,"active":...,"role":...}`. See [Health fields](#health-fields). |
 | `GET /api/health/active` | anyone | For a load balancer in front of both masters: `200` with `{"ok":true,"active":true}` on a NerdPoll that is in charge, `503` with `false` on an HA master and on a slave. |
+| `GET /api/openapi.json` | user | This API as an [OpenAPI 3.1 document](#the-openapi-document). |
 | `GET /api/about` | user | Version, git commit, and install type. |
 | `GET /api/metrics` | user | Prometheus metrics in the text format 0.0.4, not JSON: scans, devices, NerdGram and NetBox syncs, feed deliveries, cloud reads, crypto, and the process. See [Monitoring](monitoring.md). |
 | `GET /api/dashboard` | user | Counts, recent scans, and each output's last result. See [Dashboard fields](#dashboard-fields). |
@@ -733,11 +801,12 @@ Each output has its id, name, whether it is on, and the time and status of its l
 
 | Method and path | Who | What it does |
 | --- | --- | --- |
-| `POST /api/mcp` | user | The [MCP server](integrations.md#ask-an-assistant-over-mcp): one JSON-RPC message over Streamable HTTP. `403` while it is off. Its thirteen tools only read. |
+| `POST /api/mcp` | user | The [MCP server](mcp.md): one JSON-RPC message over Streamable HTTP. `403` while it is off. `?groups=` at `initialize` [narrows the tools](mcp.md#ask-for-fewer-tools). |
 | `DELETE /api/mcp` | user | Ends the MCP session named by the `Mcp-Session-Id` header, which must be one this caller opened. `204`. |
+| `GET /api/mcp/tools` | user | Every tool: name, title, group, who may use it, whether it changes something, and description. It answers while the server is off. |
 | `GET /api/mcp` | user | `405`: the MCP server opens no event stream. |
 
-A message is `initialize`, `ping`, `tools/list`, `tools/call`, or a notification.
+A message is `initialize`, `ping`, `tools/list`, `tools/call`, or a notification. [Protocol](mcp.md#protocol) has the details.
 
 ### Sign-in and profile
 
@@ -1176,6 +1245,8 @@ Crypto scan logs answer the same way.
 | `GET /api/devices/:id/configs/:configId` | user | `{config}`: one backup, and `text`, the configuration with every secret it recognizes shown as `<masked>`. |
 | `GET /api/devices/:id/configs/:configId/download` | admin | The configuration as the device printed it, secrets included. See [Configuration download](#configuration-download). |
 | `GET /api/devices/:id/endpoints` | user | `{items}`: the hosts learned on the device's access ports, in port order. See [Endpoint fields](#endpoint-fields). |
+| `GET /api/interfaces` | user | Interfaces of every device, each with its `device`. See [Interfaces and endpoints of every device](#interfaces-and-endpoints-of-every-device). |
+| `GET /api/endpoints` | user | Hosts learned on the access ports of every device, each with its `device`. See [Interfaces and endpoints of every device](#interfaces-and-endpoints-of-every-device). |
 | `PATCH /api/devices/:id` | admin | `{role?, site?}`. |
 | `POST /api/devices/:id/clear-host-key` | admin | Forget the pinned SSH host key. |
 | `DELETE /api/devices/:id` | admin | Delete a device. |
@@ -1214,6 +1285,26 @@ Each part has:
 #### Endpoint fields
 
 Each host is `{interface, vlan, mac, ips, firstSeenAt, lastSeenAt}`. `vlan` is 0 when the switch does not say.
+
+#### Interfaces and endpoints of every device
+
+`GET /api/interfaces` and `GET /api/endpoints` answer in [pages](#pages), by device and then in port order. Each item has the [interface fields](#interface-fields) or the [endpoint fields](#endpoint-fields), and `device`: `{id, name, managementIp, networkId, networkName}`.
+
+| Parameter | For | Values |
+| --- | --- | --- |
+| `networkId`, `deviceId` | Both | One network, or one device. |
+| `search` | Interfaces | Part of a name, description, alias, VRF, MAC, or IP address. |
+| `status` | Interfaces | `up` or `down`: the operational status. |
+| `search` | Endpoints | Part of a MAC address, IP address, or port name. |
+| `vlan` | Endpoints | A VLAN ID, or 0 for unknown. |
+| `seenSince` | Endpoints | An ISO 8601 time with an offset or `Z`. Only hosts seen at or after it. |
+
+This finds every port that is down on network 3:
+
+```bash
+curl -fsS -H "Authorization: Bearer $NERDPOLL_TOKEN" 'http://127.0.0.1:8790/api/interfaces?networkId=3&status=down&pageSize=200' \
+  | jq -r '.items[] | "\(.device.name)\t\(.name)\t\(.alias)"'
+```
 
 #### Configuration backup fields
 
@@ -1447,6 +1538,7 @@ The answer is `201`, or `200` when it replaced one.
 | Method and path | Who | What it does |
 | --- | --- | --- |
 | `GET /api/nerdgram` | admin | NerdGram connections. |
+| `GET /api/nerdgram/:id` | admin | One connection, as the list gives it: `{consumer}`. |
 | `POST /api/nerdgram` | admin | Create a connection from the [connection fields](#nerdgram-connection-fields). |
 | `PUT /api/nerdgram/:id` | admin | Change a connection, with the same fields. Leaving out `token` keeps it. Leaving out `combined` removes the combined diagram. |
 | `DELETE /api/nerdgram/:id` | admin | Delete a connection. |
@@ -1652,6 +1744,7 @@ These problems leave the send a success. `message` gives the reason after:
 | Method and path | Who | What it does |
 | --- | --- | --- |
 | `GET /api/webhooks` | admin | Webhook endpoints. Each answers with `urlOrigin` (scheme, host, and port) and `hasSecret`, never the address or the secret. |
+| `GET /api/webhooks/:id` | admin | One endpoint, as the list gives it: `{webhook}`. |
 | `POST /api/webhooks` | admin | Create an endpoint from the [webhook fields](#webhook-fields). |
 | `PUT /api/webhooks/:id` | admin | Change an endpoint. An empty `url` or `secret` keeps the stored one. |
 | `DELETE /api/webhooks/:id` | admin | Delete an endpoint and its delivery log. |
@@ -1686,6 +1779,7 @@ These problems leave the send a success. `message` gives the reason after:
 | Method and path | Who | What it does |
 | --- | --- | --- |
 | `GET /api/feeds` | admin | [HTTP feeds](integrations.md#push-the-topology-after-each-scan), with their last delivery. Each answers with `urlOrigin` (scheme, host, and port) and `hasSecret`, never the address or the secret. |
+| `GET /api/feeds/:id` | admin | One feed, as the list gives it: `{feed}`. |
 | `POST /api/feeds` | admin | Create a feed from the [feed fields](#feed-fields). |
 | `PUT /api/feeds/:id` | admin | Change a feed. An empty `url` or `secret` keeps the stored one. |
 | `DELETE /api/feeds/:id` | admin | Delete a feed and its delivery log. |
@@ -1728,6 +1822,7 @@ The answer is `{ok, message, deliveries, feed}`. A server error or no answer goe
 | Method and path | Who | What it does |
 | --- | --- | --- |
 | `GET /api/netbox` | admin | [NetBox outputs](integrations.md#netbox). Each answers with `baseUrl` and `hasToken`, never the token, and its [last sync](#netbox-connection-fields). |
+| `GET /api/netbox/:id` | admin | One connection, as the list gives it: `{connection}`. |
 | `POST /api/netbox` | admin | Create a connection from the [NetBox connection fields](#netbox-connection-fields). |
 | `PUT /api/netbox/:id` | admin | Change a connection, with the same fields. An empty `url` or `token` keeps the stored one. |
 | `DELETE /api/netbox/:id` | admin | Delete a connection. Nothing in NetBox is changed. |
@@ -1780,7 +1875,8 @@ The answer is `{dryRun, status, message, version, counts, lines, moreLines, conn
 | `changeRetentionDays` | 90 | 1–3650 | Days change history is kept. |
 | `webhookLogDays` | 30 | 1–365 | Days the webhook delivery log is kept. |
 | `configBackupsPerDevice` | 50 | 1–1000 | The [configuration backups](discovery.md#configuration-backups) each device keeps. |
-| `mcpEnabled` | `false` | | Whether the [MCP server](integrations.md#ask-an-assistant-over-mcp) answers. Turning it off ends its open sessions. |
+| `mcpEnabled` | `false` | | Whether the [MCP server](mcp.md) answers. Turning it off ends its open sessions. |
+| `mcpChanges` | `false` | | Whether its [tools that change something](mcp.md#tools-that-change-something) work, for a scan or admin token. |
 
 The [crypto scan limits](crypto.md#limits-and-settings):
 

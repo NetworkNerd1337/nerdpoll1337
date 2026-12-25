@@ -318,7 +318,7 @@ A slave's web interface has **Cluster**, **Users**, **API tokens**, **Audit log*
 Sign in to it with your account on the master. Every page shows the copy, to look at, with a line that names the master.
 
 - **Changes** are refused: the [HTTP API](api.md) answers with `409` and `not_master`.
-- **Reading** works with API tokens, and so does the [MCP server](integrations.md#ask-an-assistant-over-mcp).
+- **Reading** works with API tokens, and so does the [MCP server](mcp.md).
 - **Signing in** is by password and authenticator. [Single sign-on](users.md#single-sign-on) and recovery codes work on the master only.
 - **Audit log:** what people do there is recorded in the master's audit log, with the name of the node.
 - **Polling:** it polls no network, so it is not offered under **Polled by**. "Every node" means the master and the slaves.

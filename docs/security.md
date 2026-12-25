@@ -169,11 +169,16 @@ NerdPoll fetches the key set again for a key ID it does not know, at most once a
 
 ### MCP server
 
-The [MCP server](integrations.md#ask-an-assistant-over-mcp) is off until an administrator turns it on.
+The [MCP server](mcp.md) is off until an administrator turns it on.
 
 - **Access:** it answers only at `/api/mcp`, behind the same sign-in, role check, and cross-site check as the rest of the API. A web page cannot reach it through your browser.
-- **Read-only:** every tool reads, but never a secret or a stored configuration's text. None starts a scan or reaches a device.
-- **Sessions:** a session is bound to the token or sign-in that opened it, ends after 30 minutes idle, and is recorded in the audit log.
+- **Read-only by default:** a tool that changes something works only after an administrator allows changes, and only for a scan or admin token.
+- **Same checks:** a tool is a route of the API, called as the same caller. It can do nothing the token could not do itself.
+- **No secrets:** no tool takes or gives a credential, a token, or an output's address. A stored configuration is read with its secrets masked.
+- **Kept for people:** no tool allows crypto scans, moves the addresses they cover, or changes who has access. See [What no tool does](mcp.md#what-no-tool-does).
+- **Text from devices:** a device's name or banner could try to steer an assistant. The server tells the assistant to treat it as data. That lowers the risk but does not remove it, so allow changes only when you need them.
+- **Targets carry credentials:** a scan offers a network's credentials to every address in its targets. An assistant with an admin token and changes allowed can set those targets. Read them before you agree.
+- **Sessions:** a session is bound to the token or sign-in that opened it, ends after 30 minutes idle, and is recorded in the audit log. So is each call that changes something.
 - **Where the data goes:** what an assistant reads goes to the assistant's model provider. Give it a viewer token, and turn the server off if that is not allowed where you work.
 
 ## Discovery

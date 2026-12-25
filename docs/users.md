@@ -284,7 +284,8 @@ Every [export](features.md#exports) is recorded with how many rows it held:
 | API tokens created and deleted | `token.create`, `token.delete` |
 | Wrong codes when creating a token | `token.create_failed` |
 | Every call a token makes that changes something, with the method, path, and status | `token.use` |
-| [MCP](integrations.md#ask-an-assistant-over-mcp) sessions opened and ended | `mcp.session` |
+| [MCP](mcp.md) sessions opened and ended | `mcp.session` |
+| Every MCP tool called that changes something, and whether it was done, failed, or was refused | `mcp.call` |
 
 What a token does is recorded under `<administrator> via token <prefix>`.
 

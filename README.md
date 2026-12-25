@@ -35,7 +35,7 @@ It then sends that data to your other tools. The first is [NerdGram1337](https:/
 | [NetBox](docs/integrations.md#netbox) | Devices, interfaces, addresses, VLANs, and cables. NerdPoll changes only what it created |
 | [Prometheus](docs/integrations.md#prometheus) | The devices to poll with snmp_exporter |
 | [Ansible](docs/integrations.md#ansible) | An inventory grouped by network, site, role, vendor, and platform |
-| [AI assistants](docs/integrations.md#ask-an-assistant-over-mcp) | Read-only tools over MCP |
+| [AI assistants](docs/mcp.md) | Tools over MCP to read the inventory and, when you allow it, run scans and make changes |
 
 ### Secure your cryptography
 

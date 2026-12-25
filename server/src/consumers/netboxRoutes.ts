@@ -6,11 +6,11 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireAdmin } from "../auth/middleware.js";
 import type { AppContext } from "../context.js";
-import { parseWith, route } from "../http.js";
+import { httpFail, parseWith, route } from "../http.js";
 
 const IdParam = z.coerce.number().int().positive();
 
-const NetboxBody = z
+export const NetboxBody = z
   .object({
     name: z.string().trim().min(1).max(80),
     /** Required to create. Empty on update keeps the stored address. */
@@ -28,7 +28,7 @@ const NetboxBody = z
   })
   .strict();
 
-const NoBody = z.object({}).strict();
+export const NoBody = z.object({}).strict();
 
 export function netboxRoutes(ctx: AppContext): Router {
   const router = Router();
@@ -38,6 +38,14 @@ export function netboxRoutes(ctx: AppContext): Router {
     "/",
     route((_req, res) => {
       res.json({ items: ctx.netbox.list().map((row) => ctx.netbox.toPublic(row)) });
+    }),
+  );
+
+  router.get(
+    "/:id",
+    route((req, res) => {
+      const row = ctx.netbox.byId(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "NetBox connection not found.");
+      res.json({ connection: ctx.netbox.toPublic(row) });
     }),
   );
 

@@ -5,14 +5,14 @@ import type { AppContext } from "../context.js";
 import { httpFail, parseWith, route } from "../http.js";
 import { ENTERPRISES } from "./vendors.js";
 
-const ImportBody = z
+export const ImportBody = z
   .object({
     fileName: z.string().trim().min(1).max(200),
     source: z.string().min(1).max(2 * 1024 * 1024),
   })
   .strict();
 const IdParam = z.coerce.number().int().positive();
-const TranslateQuery = z.object({ oid: z.string().trim().min(1).max(512).optional(), name: z.string().trim().min(1).max(256).optional() }).strict();
+export const TranslateQuery = z.object({ oid: z.string().trim().min(1).max(512).optional(), name: z.string().trim().min(1).max(256).optional() }).strict();
 
 export function mibRoutes(ctx: AppContext): Router {
   const router = Router();

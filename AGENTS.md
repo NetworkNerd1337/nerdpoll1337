@@ -55,9 +55,10 @@ Every plan below is built. Each step was its own issue and pull request. What is
 | #21, operational readiness | API tokens (#44), key rotation (#46), backups with a restore check (#48), Prometheus metrics (#50), the upgrade path test (#52), the release workflow (#56), housekeeping (#58) |
 | Useful without NerdGram | Topology export (#72), HTTP feeds (#73), Settings & outputs (#74), Prometheus, NetBox, and Ansible outputs (#75), the Map (#76) |
 | #87, crypto inventory | TLS (#88), SSH and known crypto (#89), STARTTLS (#90), findings and CBOM (#91), port tiers and schedules (#92), IKEv2 and DTLS over UDP (#93) |
-| #125, NerdGram depth and joined-up features | #126 to #139, ending with links back to NerdGram (#138) and the read-only MCP server at `/api/mcp` (#139, `server/src/mcp/`) |
+| #125, NerdGram depth and joined-up features | #126 to #139, ending with links back to NerdGram (#138) and the MCP server at `/api/mcp` (#139, `server/src/mcp/`) |
 | #146, gNMI beside SNMP | The transport, the `GnmiClientFactory` seam (read-only by construction), and the `gnmi` credential (#155), the OpenConfig collector and per-network setting (#156, `server/src/discovery/openconfig.ts`), the lab and docs (#157, `server/test/gnmiLab.ts`) |
 | #161, distributed nodes | Nodes, roles, and joining (#162, `server/src/cluster/`), shared discovery scans (#163, `cluster/work.ts`, `discovery/poller.ts`), crypto scans and credential tests from a node (#164, `crypto/reader.ts`), the HA master (#165, `cluster/replica.ts`, `cluster/takeover.ts`), operations (#166: webhook events, metrics, `/api/health/active`, and backups, key rotation, and upgrades of a cluster) |
+| The MCP server and API in full | Tools that are REST routes called as the same caller (`mcp/dispatch.ts`), changes behind the `mcpChanges` setting, `GET /api/openapi.json`, `docs/mcp.md` |
 | The CBOM page | Assets, policies, and the migration plan (#185 to #187), history and drift (#188), CBOMs from other tools (#189) |
 
 ### Crypto scans
@@ -156,7 +157,10 @@ server/src/
   webhooks/                      webhook endpoints, events, payloads, signed delivery with retries
   tokens/                        API tokens: hashed bearer tokens with a role, for scripts
   metrics/                       GET /api/metrics: Prometheus text format, written by hand
-  mcp/                           the MCP server at /api/mcp (#139): JSON-RPC over Streamable HTTP written by hand (protocol.ts), sessions, thirteen read-only tools
+  mcp/                           the MCP server at /api/mcp (#139): JSON-RPC over Streamable HTTP written by hand (protocol.ts), sessions
+    define.ts, tools.ts          what a tool is; the first tools, which read the stores; who may use which, tools/list and tools/call
+    routeTools.ts, dispatch.ts   the rest: each is a REST route, called in this process as the same caller
+  openapi/                       GET /api/openapi.json; catalog.ts is generated from docs/api.md and the routes by scripts/embed-api-catalog.mjs
   routes.ts, scheduler.ts        REST routes for the model, the scan scheduler
 server/test/                     Vitest suites with synthetic devices, fake cloud accounts (fakeAws.ts, fakeAzure.ts, fakeGcp.ts), and a fake NetBox (fakeNetbox.ts); lab.ts is the acceptance lab
 e2e/tests/                       the browser gate: one Playwright test per row of docs/acceptance.md; ownServer.ts runs a NerdPoll of a test file's own
@@ -172,6 +176,9 @@ What is built must be shown to work before anything is added. These rules hold f
 - Cloud collectors use the providers' SDKs (decided in issue #9). Their tests use mocked provider responses only: a fake account behind the seam, or canned responses through the SDK's `requestHandler`.
 - A cloud collector calls only the read actions it documents. The AWS action list in `server/src/cloud/aws/api.ts` must match the SDK adapter and the IAM policy in `docs/cloud.md`, and `cloud.test.ts` fails otherwise.
 - Every route MUST be in the route table in `docs/api.md`, with its **Who** (`anyone`, `user`, `admin`, or `scan`). It MUST be called by a server test that checks what it does, not only who it refuses.
+- After you change a route, its schema's name, or its row in `docs/api.md`, run `node scripts/embed-api-catalog.mjs`. `openapi.test.ts` fails while `server/src/openapi/catalog.ts` is out of date.
+- A new route that an assistant could use gets an MCP tool in `server/src/mcp/routeTools.ts`, a row in `docs/mcp.md`, and a call in `mcpTools.test.ts`. That test fails on a tool with no row or no call.
+- MUST NOT make an MCP tool that takes or gives a secret, allows crypto scans or moves the addresses they cover, or changes who has access. `docs/mcp.md` lists what is left out and why. A tool that changes something sets `effect.changes`, so it stays off until an administrator allows changes.
 - Two gates check that. Do not weaken either to make a change pass. `node scripts/check-routes.mjs` checks the table and the tests. `server/test/routes.test.ts` calls every row as an anonymous caller and as a viewer, to check that the server enforces **Who**.
 - Every API call in `client/src` MUST name a registered route. `check-routes.mjs` fails otherwise.
 - MUST NOT edit a released migration in `server/src/db/migrations.ts`. Add a new one at the end.

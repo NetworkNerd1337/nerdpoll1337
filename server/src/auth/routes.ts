@@ -16,14 +16,14 @@ import { Throttle } from "../security/throttle.js";
 import { verifyTotp } from "../security/totp.js";
 import { BUILTIN_ADMIN_USERNAME, toPublicUser, type UserRow } from "../users/store.js";
 
-const LoginBody = z
+export const LoginBody = z
   .object({
     username: z.string().trim().min(1).max(64),
     password: z.string().min(1).max(256),
   })
   .strict();
 
-const MfaBody = z.object({ code: z.string().trim().min(1).max(32) }).strict();
+export const MfaBody = z.object({ code: z.string().trim().min(1).max(32) }).strict();
 
 /** The one message for every failed sign-in, so it does not reveal which part was wrong. */
 const SIGN_IN_FAILED = "Sign-in failed. Check the username and password, or ask an administrator.";

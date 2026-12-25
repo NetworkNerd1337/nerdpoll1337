@@ -662,6 +662,19 @@ export type Settings = {
   configBackupsPerDevice: number;
   /** The MCP server (#139): off until an administrator turns it on. */
   mcpEnabled: boolean;
+  /** Tools of the MCP server that change something: off until an administrator allows them. */
+  mcpChanges: boolean;
+};
+
+/** A tool of the MCP server, as GET /api/mcp/tools gives it. */
+export type McpTool = {
+  name: string;
+  title: string;
+  group: "inventory" | "scans" | "crypto" | "outputs" | "configuration";
+  who: "user" | "scan" | "admin";
+  changes: boolean;
+  destructive: boolean;
+  description: string;
 };
 
 export type WebhookEventName =
