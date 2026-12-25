@@ -512,7 +512,7 @@ test("K35 an SSH server's details list every algorithm, mark post-quantum and le
   await rows.filter({ hasText: "192.0.2.254:22" }).getByRole("button", { name: "Details of 192.0.2.254:22" }).click();
   const pq = page.getByRole("dialog", { name: "192.0.2.254:22 · SSH" });
   await expect(pq.locator(".crypto-algorithm.pill-pq")).toHaveCount(3);
-  await expect(pq.locator(".crypto-algorithm.pill-pq").first()).toContainText("PQmlkem768x25519-sha256");
+  await expect(pq.locator(".crypto-algorithm.pill-pq").first()).toContainText("PQmlkem768nistp256-sha256");
   // The strict key exchange marker is not an algorithm, so it is not listed.
   await expect(pq.locator(".crypto-algorithm", { hasText: "kex-strict" })).toHaveCount(0);
   await expect(pq.locator(".crypto-notes")).toHaveText("ssh-ed25519 not read: No key exchange in common with NerdPoll's SSH client.");

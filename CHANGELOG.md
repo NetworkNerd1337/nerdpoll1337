@@ -6,6 +6,8 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
+- **Added:** SSH to devices uses the post-quantum key exchange `mlkem768x25519-sha256` when the device has it. Every other device connects as before. A crypto scan now also reads the host key of an SSH server that offers nothing else.
+- **Changed:** newer libraries: ssh2 2.0, protobufjs 8, and the AWS SDK.
 - **Upgrade:** an API token with the admin role can now read users (`GET /api/users`) and list tokens, never a token itself, and can start a cluster switchover. Delete admin tokens that should not. A viewer token can now read masked configuration backups over MCP, as it already could over the API.
 - **Added:** the MCP server has 82 tools in place of 13. They cover the whole inventory, scans and their logs, crypto inventory, CBOM history, configuration backups, outputs, and settings. See [MCP server](docs/mcp.md).
   - 27 of them change something, such as starting a scan, adding a network, or sending a diagram to NerdGram. They are off until an administrator chooses **Allow changes**, and need a scan or admin token.

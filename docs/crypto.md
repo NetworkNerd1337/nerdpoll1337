@@ -190,7 +190,7 @@ For each key it records the type, the size (RSA and DSA bits, or the curve), and
 #### What it cannot read from an SSH server
 
 - **A broken KEXINIT**, such as a list that runs past its message or a packet length out of range. The server is recorded as SSH with what went wrong, and the scan moves on.
-- **A host key NerdPoll's SSH client cannot read.** It is listed with the reason. A server that offers only post-quantum key exchange, for example, has none in common with that client. Its algorithms are read but its host key is not.
+- **A host key NerdPoll's SSH client cannot read.** It is listed with the reason. A server that offers only `sntrup761x25519-sha512`, for example, has no key exchange in common with that client. Its algorithms are read but its host key is not.
 - **Host key certificates.** They are listed among the algorithms but not read.
 
 Two markers sit in the key exchange list but are not key exchanges. NerdPoll keeps them as sent and does not count or show them:
@@ -1018,7 +1018,7 @@ Tell the people who run the VPN first. Allowlist the NerdPoll host if their gate
 - **A tunnel between two gateways that are not in a cloud.** Only a cloud VPN tunnel's IKE settings, from the provider's API, are compared with its gateway, under [VPNs checked from both ends](#vpns-checked-from-both-ends).
 - **QUIC** on UDP 443, which needs a QUIC client.
 - **A UDP service that answers only peers it knows**: silence is recorded as silence, never as closed.
-- **The host key of an SSH server that offers only post-quantum key exchange**: NerdPoll's SSH client has none, so the key is listed as not read. Its algorithms are read.
+- **The host key of an SSH server that offers only post-quantum key exchanges NerdPoll does not have.** Its SSH client has `mlkem768x25519-sha256`, and not `sntrup761x25519-sha512`. The key is listed as not read. Its algorithms are read.
 
 The plan is [issue #87](https://github.com/NetworkNerd1337/nerdpoll1337/issues/87).
 

@@ -443,9 +443,9 @@ By default, OpenSSL 3.5's TLS client offers the hybrid key exchange `X25519MLKEM
 
 ### Gaps
 
-**SSH to devices.** The SSH library (ssh2) has no post-quantum key exchange, and most network devices do not offer one yet (`mlkem768x25519-sha256`, `sntrup761x25519-sha512`). NerdPoll turns one on when the library and the devices support it.
+**SSH to devices.** NerdPoll offers the hybrid key exchange `mlkem768x25519-sha256` first. Most network devices do not have it yet, so the connection falls back to X25519, ECDH, or Diffie-Hellman. A device that offers only `sntrup761x25519-sha512` as its post-quantum choice falls back too.
 
-Discovery sessions are short and run only read-only commands, but they do send the device's SSH password. SSH discovery sends it to any target that answers on port 22. Until then:
+Discovery sessions are short and run only read-only commands, but they do send the device's SSH password. SSH discovery sends it to any target that answers on port 22. Until your devices have a post-quantum key exchange:
 
 - prefer SNMPv3 where you can;
 - keep SSH on a management network;

@@ -9,11 +9,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import ssh2 from "ssh2";
 import { ConnectionPacer, eachLimited, WAKE_MS } from "../src/crypto/limiter.js";
 import { CRYPTO_PORTS, portService } from "../src/crypto/ports.js";
-import { classifyTlsError, redirectCryptoProbe } from "../src/crypto/probe.js";
+import { classifyTlsError, netSshHostKey, redirectCryptoProbe } from "../src/crypto/probe.js";
 import { versionLabel } from "../src/crypto/service.js";
 import { snmpKnown } from "../src/crypto/known.js";
 import { describeHostKey, hostKeyFingerprint, hostKeyReads, inventorySsh, isKexMarker, isPostQuantumKex, legacySshAlgorithms, parseKexinit, readHello, softwareOf } from "../src/crypto/ssh.js";
 import { certificateNames, describeCertificate, inventoryTls, isPostQuantumGroup, parseSans } from "../src/crypto/tls.js";
+import { ssh2Runner } from "../src/discovery/ssh.js";
 import { makeCertificate } from "./certs.js";
 import { ed25519HostKey, kexinitPayload, sshPacket, startCryptoLab, type CryptoLab } from "./cryptoLab.js";
 import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, userAgent, type TestApp } from "./helpers.js";
@@ -277,6 +278,38 @@ describe("SSH parsing", () => {
     expect(await inventorySsh(lab.probe, "192.0.2.1", 443, { timeoutMs: 2000, take })).toMatchObject({ ssh: false, connections: 1 });
   });
 
+  it.each([
+    ["one with ML-KEM only", "OpenSSH_10.0", ["mlkem768x25519-sha256"]],
+    ["one with elliptic curves only", "Cisco-1.25", ["ecdh-sha2-nistp256"]],
+    ["one with Diffie-Hellman only", "Cisco-1.25", ["diffie-hellman-group14-sha256"]],
+  ])("runs commands over SSH and reads the host key of %s", async (_name, ident, kex) => {
+    const seen: string[] = [];
+    const server = new ssh2.Server({ hostKeys: [ed25519HostKey()], ident, algorithms: { kex } as unknown as ssh2.ServerConfig["algorithms"] }, (client) => {
+      client.on("error", () => undefined);
+      client.on("handshake", (used) => seen.push(used.kex));
+      client.on("authentication", (request) => (request.method === "password" && request.password === "placeholder-ssh-1" ? request.accept() : request.reject(["password"])));
+      client.on("session", (accept) => {
+        accept().on("exec", (acceptExec, _reject, info) => {
+          const stream = acceptExec();
+          stream.write(`ran ${info.command}`);
+          stream.exit(0);
+          stream.end();
+        });
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const { port } = server.address() as { port: number };
+      const { hostKey, outputs } = await ssh2Runner.run("127.0.0.1", port, { id: 1, name: "Lab", kind: "ssh", username: "nerdpoll", password: "placeholder-ssh-1", privateKey: null, passphrase: null }, ["show version"], "", 5_000);
+      expect(outputs).toEqual({ "show version": "ran show version" });
+      expect(seen).toEqual(kex);
+      const read = await netSshHostKey("127.0.0.1", port, ["ssh-ed25519"], 5_000);
+      expect(read.ok && hostKeyFingerprint(read.key)).toBe(hostKey);
+    } finally {
+      server.close();
+    }
+  });
+
   it("rates the SNMP protection discovery uses, without a secret", () => {
     expect(snmpKnown("v2c", null, null, null)).toMatchObject({ subject: "SNMP v2c", tone: "bad" });
     expect(snmpKnown("v3", "noAuthNoPriv", null, null)).toMatchObject({ tone: "bad" });
@@ -343,7 +376,7 @@ describe("crypto scan pacing and ports", () => {
   });
 
   it("makes lab SSH host keys ssh2 reads every time", () => {
-    // ssh2 makes about one Ed25519 key in 250 that it cannot read; 2,000 without the retry fail almost surely.
+    // ssh2 before 2.0 made about one Ed25519 key in 250 that it could not read; 2,000 without the retry failed almost surely.
     for (let index = 0; index < 2000; index += 1) expect(ssh2.utils.parseKey(ed25519HostKey())).not.toBeInstanceOf(Error);
   });
 
@@ -458,7 +491,7 @@ describe("crypto scans", () => {
     expect(log).toContain("192.0.2.1:443 (core1.example.com) HTTPS: TLS. TLS 1.3, TLS 1.2;");
     expect(log).toContain("certificate core1.example.com, EC P-256");
     expect(log).toMatch(/192\.0\.2\.1:22 \(core1\.example\.com\) SSH: SSH, OpenSSH_9\.6\. \d+ key exchanges, none post-quantum; .*host keys ssh-ed25519 SHA256:/);
-    expect(log).toContain("192.0.2.254:22 (fw1.example.com) SSH: SSH, OpenSSH_10.0. 3 key exchanges, post-quantum mlkem768x25519-sha256, sntrup761x25519-sha512, sntrup761x25519-sha512@openssh.com;");
+    expect(log).toContain("192.0.2.254:22 (fw1.example.com) SSH: SSH, OpenSSH_10.0. 3 key exchanges, post-quantum mlkem768nistp256-sha256, sntrup761x25519-sha512, sntrup761x25519-sha512@openssh.com;");
     expect(log).toContain("ssh-ed25519 not read: no key exchange in common with NerdPoll's SSH client.");
     expect(log).toMatch(/Done: 2 addresses, 5 open ports, 3 speaking TLS, 2 speaking SSH, 0 STARTTLS ports, 3 certificates, \d+ connections\./);
     expect(test!.ctx.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'crypto.scan_start'")!.n).toBe(1);

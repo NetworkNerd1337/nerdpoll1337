@@ -134,9 +134,9 @@ export function sshPacket(payload: Buffer): Buffer {
 }
 
 /**
- * An Ed25519 host key made now, in the OpenSSH format ssh2's server reads. ssh2 makes a key it cannot read
- * itself about once in 250 (`Malformed OpenSSH private key`), which failed a lab start now and then: make
- * another until ssh2 reads it.
+ * An Ed25519 host key made now, in the OpenSSH format ssh2's server reads. ssh2 before 2.0 made a key it could
+ * not read itself about once in 250 (`Malformed OpenSSH private key`), which failed a lab start now and then:
+ * make another until ssh2 reads it.
  */
 export function ed25519HostKey(): string {
   for (let attempt = 0; attempt < 20; attempt += 1) {
@@ -397,8 +397,9 @@ export async function startCryptoLab(): Promise<CryptoLab> {
         // No RSA key: ssh2 offers ssh-rsa (SHA-1 signatures) for one, whatever it is told.
         hostKeys: [hostKeys.ed25519, hostKeys.ecdsa],
         ident: "OpenSSH_9.6",
-        // Nothing past its time: no SHA-1 key exchange or MAC. ssh2 takes a RegExp to remove; its types do not say so.
-        algorithms: { kex: { remove: /sha1/ }, hmac: { remove: /sha1/ } } as unknown as ssh2.ServerConfig["algorithms"],
+        // Nothing past its time, and nothing post-quantum: no SHA-1 key exchange or MAC, and no ML-KEM, which ssh2 2.0
+        // offers by itself. ssh2 takes a RegExp to remove; its types do not say so.
+        algorithms: { kex: { remove: /sha1|mlkem/ }, hmac: { remove: /sha1/ } } as unknown as ssh2.ServerConfig["algorithms"],
       },
     },
     {
@@ -422,7 +423,8 @@ export async function startCryptoLab(): Promise<CryptoLab> {
         Buffer.from("SSH-2.0-OpenSSH_10.0\r\n"),
         sshPacket(
           kexinitPayload({
-            kex: ["mlkem768x25519-sha256", "sntrup761x25519-sha512", "sntrup761x25519-sha512@openssh.com", "kex-strict-s-v00@openssh.com"],
+            // ssh2 has mlkem768x25519-sha256 and none of these, so the host key stays unread.
+            kex: ["mlkem768nistp256-sha256", "sntrup761x25519-sha512", "sntrup761x25519-sha512@openssh.com", "kex-strict-s-v00@openssh.com"],
             hostKey: ["ssh-ed25519"],
             ciphers: ["chacha20-poly1305@openssh.com", "aes256-gcm@openssh.com"],
             macs: ["hmac-sha2-256-etm@openssh.com"],
@@ -430,7 +432,11 @@ export async function startCryptoLab(): Promise<CryptoLab> {
         ),
       ]),
     },
-    { address: "203.0.113.10", port: 22, ssh: { hostKeys: [ed25519HostKey()], ident: "OpenSSH_9.8" } },
+    {
+      address: "203.0.113.10",
+      port: 22,
+      ssh: { hostKeys: [ed25519HostKey()], ident: "OpenSSH_9.8", algorithms: { kex: { remove: /mlkem/ } } as unknown as ssh2.ServerConfig["algorithms"] },
+    },
     { address: "192.0.2.250", port: 22, raw: Buffer.concat([Buffer.from("SSH-2.0-dropbear_2012.55\r\n"), sshPacket(malformed)]) },
     {
       address: "192.0.2.11",
