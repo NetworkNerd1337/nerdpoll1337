@@ -71,7 +71,7 @@ An administrator allows crypto scans per network. See [Crypto inventory](crypto.
 - **Other tools:** a topology export, HTTP feeds, Prometheus, NetBox, and Ansible. See [Using NerdPoll with other tools](integrations.md).
 - **Map:** NerdPoll's own drawing of the network. See [Map](features.md#map).
 - **Webhooks:** signed, retried notifications to Slack, Microsoft Teams, or your own systems. They tell when devices, links, scans, syncs, or cloud reads change or fail. See [Webhooks](webhooks.md).
-- **An MCP server:** an assistant such as Claude can answer questions from the inventory with thirteen read-only tools. See [Ask an assistant over MCP](integrations.md#ask-an-assistant-over-mcp).
+- **An MCP server:** an assistant such as Claude can answer questions from the inventory and, when an administrator allows it, run scans and change networks. See [MCP server](mcp.md).
 - **Links back to NerdGram:** webhooks, feeds, and the topology document link to NerdGram's diagrams.
 
 ### Users, security, and operation
@@ -202,7 +202,7 @@ Plan [#125](https://github.com/NetworkNerd1337/nerdpoll1337/issues/125): use mor
 11. **VPNs from both ends** (built, #136): each cloud tunnel checked against the gateway at its other end.
 12. **Changes and findings on the Map** (built, #137).
 13. **Links back to NerdGram** (built, #138): in webhooks, feeds, and the topology document. See [Links back to NerdGram](nerdgram.md#links-back-to-nerdgram).
-14. **An MCP server** (built, #139): read-only tools for an assistant such as Claude. See [Ask an assistant over MCP](integrations.md#ask-an-assistant-over-mcp).
+14. **An MCP server** (built, #139): tools for an assistant such as Claude. See [MCP server](mcp.md).
 
 The plan is built.
 

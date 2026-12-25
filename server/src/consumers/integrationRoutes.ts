@@ -10,7 +10,7 @@ import { httpFail, parseWith, route } from "../http.js";
 import { ansibleInventory } from "./ansible.js";
 import { prometheusTargets } from "./prometheus.js";
 
-const PrometheusQuery = z
+export const PrometheusQuery = z
   .object({
     networkId: z.coerce.number().int().positive().optional(),
     status: z.enum(["up", "reachable", "unreachable"]).optional(),
@@ -22,7 +22,7 @@ const PrometheusQuery = z
   })
   .strict();
 
-const AnsibleQuery = z
+export const AnsibleQuery = z
   .object({
     networkId: z.coerce.number().int().positive().optional(),
     status: z.enum(["up", "reachable", "unreachable"]).optional(),

@@ -104,11 +104,12 @@ describe("route contract", () => {
 
 /**
  * Routes an API token can never reach, as docs/api.md says: sign-in and out,
- * the caller's profile, user administration, API tokens, the single sign-on settings (#135), and changes to the cluster (#162); GET /api/auth/me excepted.
+ * the caller's profile, the single sign-on settings (#135), and changes to users, API tokens, and the cluster (#162),
+ * but for a switchover; GET /api/auth/me excepted. The OpenAPI document says the same (openapi.test.ts).
  */
 const sessionOnly = (route: DocumentedRoute) =>
-  (/^\/api\/(auth|profile|users|tokens|settings\/oidc)(\/|$)/.test(route.path) && !(route.method === "get" && route.path === "/api/auth/me")) ||
-  (/^\/api\/cluster(\/|$)/.test(route.path) && route.method !== "get");
+  (/^\/api\/(auth|profile|settings\/oidc)(\/|$)/.test(route.path) && !(route.method === "get" && route.path === "/api/auth/me")) ||
+  (/^\/api\/(users|tokens|cluster)(\/|$)/.test(route.path) && route.method !== "get" && route.path !== "/api/cluster/switchover");
 
 describe("route contract for API tokens", () => {
   it("documents the session-only routes in docs/api.md", () => {
@@ -151,6 +152,63 @@ describe("route contract for API tokens", () => {
 });
 
 describe("routes", () => {
+  it("GET /api/interfaces and GET /api/endpoints list every device's, with filters and pages, each with its device", async () => {
+    const { admin, networkId } = await withNetwork("192.0.2.1-2");
+    await admin.post(`/api/networks/${networkId}/scan`).send();
+    await test!.ctx.discovery.idle();
+    const core = test!.ctx.db.get<{ id: number }>("SELECT id FROM devices WHERE sys_name = ?", ["core1.example.com"])!.id;
+    const all = await admin.get("/api/interfaces");
+    expect(all.status).toBe(200);
+    expect(all.body).toMatchObject({ total: 4, page: 1, pageSize: 25 });
+    expect(all.body.items.map((item: { name: string }) => item.name)).toEqual(["Ethernet1", "GigabitEthernet1/0/1", "GigabitEthernet1/0/2", "GigabitEthernet1/0/3"]);
+    expect(all.body.items[1]).toMatchObject({ device: { id: expect.any(Number), name: "core1.example.com", managementIp: "192.0.2.1", networkId, networkName: "Lab" } });
+    // The same interface as the device's own page gives, with its device beside it.
+    const { device: _device, ...first } = all.body.items.find((item: { device: { id: number } }) => item.device.id === core);
+    expect((await admin.get(`/api/devices/${core}`)).body.interfaces).toContainEqual(first);
+    const names = async (query: string) => (await admin.get(`/api/interfaces?${query}`)).body.items.map((item: { name: string }) => item.name);
+    expect(await names("search=Ethernet1/0/3")).toEqual(["GigabitEthernet1/0/3"]);
+    expect(await names("search=192.0.2.2")).toEqual(["Ethernet1"]);
+    expect(await names(`deviceId=${core}`)).toHaveLength(3);
+    expect(await names("networkId=9999")).toEqual([]);
+    test!.ctx.db.run("UPDATE interfaces SET oper_status = 'down' WHERE name = 'GigabitEthernet1/0/2'");
+    expect(await names("status=down")).toEqual(["GigabitEthernet1/0/2"]);
+    expect((await admin.get("/api/interfaces?pageSize=5&page=2")).body).toMatchObject({ items: [], total: 4, page: 2 });
+    expect((await admin.get("/api/interfaces?colour=red")).status).toBe(400);
+
+    for (const [mac, vlan, seen] of [["00:00:5e:00:53:42", 20, "2026-12-20T00:00:00.000Z"], ["00:00:5e:00:53:43", 30, "2026-12-01T00:00:00.000Z"]] as const) {
+      test!.ctx.db.run("INSERT INTO endpoints (device_id, interface, vlan, mac, ips, first_seen_at, last_seen_at) VALUES (?, 'GigabitEthernet1/0/3', ?, ?, ?, ?, ?)", [core, vlan, mac, `203.0.113.${vlan}`, seen, seen]);
+    }
+    const hosts = await admin.get("/api/endpoints");
+    expect(hosts.body).toMatchObject({ total: 2 });
+    const macs = async (query: string) => (await admin.get(`/api/endpoints?${query}`)).body.items.map((item: { mac: string }) => item.mac);
+    expect(await macs("vlan=20")).toEqual(["00:00:5e:00:53:42"]);
+    expect(await macs("search=203.0.113.30")).toEqual(["00:00:5e:00:53:43"]);
+    expect(await macs("seenSince=2026-12-10T00:00:00Z")).toEqual(["00:00:5e:00:53:42"]);
+    expect(hosts.body.items[0]).toMatchObject({ interface: "GigabitEthernet1/0/3", ips: [expect.stringMatching(/^203/)], device: { id: core, name: "core1.example.com" } });
+  });
+
+  it("GET /api/nerdgram/:id, /api/netbox/:id, /api/feeds/:id, and /api/webhooks/:id answer one output as its list does", async () => {
+    const { admin } = await withNetwork("192.0.2.1");
+    const made = [
+      await admin.post("/api/nerdgram").send({ name: "Main", baseUrl: "https://nerdgram.example.com", token: "ngp_placeholder_token", folder: "NerdPoll", allNetworks: true, autoSync: false }),
+      await admin.post("/api/netbox").send({ name: "NetBox", url: "https://netbox.example.com", token: "placeholder-netbox-token" }),
+      await admin.post("/api/feeds").send({ name: "Lake", url: "https://lake.example.com/placeholder-path", allNetworks: true, secret: "placeholder-feed-secret-1" }),
+      await admin.post("/api/webhooks").send({ name: "Alerts", url: "https://hooks.example.com/placeholder-path", events: ["scan.failed"] }),
+    ];
+    expect(made.map((res) => res.status), JSON.stringify(made.map((res) => res.body))).toEqual([201, 201, 201, 201]);
+    for (const [answer, list, key] of [
+      [await admin.get("/api/nerdgram/1"), await admin.get("/api/nerdgram"), "consumer"],
+      [await admin.get("/api/netbox/1"), await admin.get("/api/netbox"), "connection"],
+      [await admin.get("/api/feeds/1"), await admin.get("/api/feeds"), "feed"],
+      [await admin.get("/api/webhooks/1"), await admin.get("/api/webhooks"), "webhook"],
+    ] as const) {
+      expect(answer.status, key).toBe(200);
+      expect(answer.body, key).toEqual({ [key]: list.body.items[0] });
+      expect(answer.text, key).not.toMatch(/placeholder-(netbox|feed|path)|ngp_placeholder/);
+    }
+    expect([(await admin.get("/api/nerdgram/9")).status, (await admin.get("/api/netbox/9")).status, (await admin.get("/api/feeds/9")).status, (await admin.get("/api/webhooks/9")).status]).toEqual([404, 404, 404, 404]);
+  });
+
   it("GET /api/about answers a signed-in user", async () => {
     test = await makeTestApp();
     const admin = await adminAgent(test);

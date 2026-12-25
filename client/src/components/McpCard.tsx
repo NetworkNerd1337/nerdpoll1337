@@ -1,26 +1,20 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { errorText, get, put } from "../lib/api";
-import type { Settings } from "../lib/types";
+import type { McpTool, Settings } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 import { Banner, ConfirmButton, Empty } from "./ui";
 
-/** The tools an assistant gets, as the server's tools/list names them. */
-const TOOLS: { name: string; what: string }[] = [
-  { name: "list_networks", what: "every network, with its devices and last scan" },
-  { name: "search_devices", what: "devices by name, address, serial, vendor, or an endpoint's MAC" },
-  { name: "get_device", what: "one device: interfaces, neighbors, VLANs, peers, links, hardware" },
-  { name: "find_address", what: "which device, interface, or switch port holds an IP or a MAC" },
-  { name: "list_changes", what: "what changed, since a time, by network or device" },
-  { name: "get_topology", what: "one network, or several with hybrid links" },
-  { name: "crypto_findings", what: "what crypto scans found, and post-quantum readiness" },
-  { name: "search_crypto_assets", what: "the CBOM: algorithms, keys, certificates, and protocols in use" },
-  { name: "get_crypto_asset", what: "one of them: where it is, and what stops without it" },
-  { name: "check_crypto_policy", what: "which endpoints meet NIST, CNSA 2.0, or your own policy" },
-  { name: "migration_plan", what: "what each endpoint has to do to become quantum-safe, and by when" },
-  { name: "list_scans", what: "scans, newest first" },
-  { name: "nerdgram_diagrams", what: "where NerdGram draws each network" },
+const GROUPS: { id: McpTool["group"]; label: string }[] = [
+  { id: "inventory", label: "Inventory" },
+  { id: "scans", label: "Scans" },
+  { id: "crypto", label: "Cryptography" },
+  { id: "outputs", label: "Outputs" },
+  { id: "configuration", label: "Configuration" },
 ];
+
+/** The API token a tool needs, in words. */
+const NEEDS: Record<McpTool["who"], string> = { user: "viewer token", scan: "scan token", admin: "admin token" };
 
 /** The address clients connect to: this NerdPoll, as the browser reaches it. */
 export function mcpAddress(origin = window.location.origin): string {
@@ -49,18 +43,20 @@ export function mcpConfigs(address: string): { id: string; label: string; hint: 
 /** The MCP server (#139): on or off, the address, and configurations to copy. */
 export function McpCard() {
   const { data, error, reload } = useLoad(() => get<{ settings: Settings }>("/settings"), []);
+  const tools = useLoad(() => get<{ items: McpTool[] }>("/mcp/tools"), []);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState("");
   const address = mcpAddress();
   const enabled = data?.settings.mcpEnabled ?? false;
+  const changes = data?.settings.mcpChanges ?? false;
 
-  const turn = async (on: boolean) => {
+  const save = async (patch: Partial<Settings>, done: string) => {
     setBusy(true);
     setMessage(null);
     try {
-      await put<{ settings: Settings }>("/settings", { mcpEnabled: on });
-      setMessage({ kind: "ok", text: on ? "The MCP server is on." : "The MCP server is off. Open sessions ended." });
+      await put<{ settings: Settings }>("/settings", patch);
+      setMessage({ kind: "ok", text: done });
       await reload();
     } catch (failure) {
       setMessage({ kind: "error", text: errorText(failure) });
@@ -85,7 +81,7 @@ export function McpCard() {
           <h2 id="mcp-server">MCP server</h2>
           <p className="muted small">
             Lets an assistant such as Claude answer questions from the inventory: which port a host is on, what changed this week, which VPN gateways lack post-quantum
-            key exchange. Every tool reads; none changes anything. A client signs in with an <Link to="/tokens">API token</Link>, and a viewer token is enough.
+            key exchange. A client signs in with an <Link to="/tokens">API token</Link>, whose role decides its tools. A viewer token is enough to read.
           </p>
         </div>
         {data ? (
@@ -94,11 +90,11 @@ export function McpCard() {
               className="btn"
               label="Turn off"
               question="Turn off the MCP server? Assistants connected now lose their session, and no new one opens until an administrator turns it on again."
-              onConfirm={() => turn(false)}
+              onConfirm={() => save({ mcpEnabled: false }, "The MCP server is off. Open sessions ended.")}
               disabled={busy}
             />
           ) : (
-            <button type="button" className="btn btn-primary" onClick={() => void turn(true)} disabled={busy}>
+            <button type="button" className="btn btn-primary" onClick={() => void save({ mcpEnabled: true }, "The MCP server is on.")} disabled={busy}>
               Turn on
             </button>
           )
@@ -118,6 +114,29 @@ export function McpCard() {
                   <span className="dot" aria-hidden="true" />
                   {enabled ? "On" : "Off"}
                 </span>
+              </dd>
+            </div>
+            <div>
+              <dt>Changes</dt>
+              <dd className="mcp-changes">
+                <span className={`pill ${changes ? "pill-warn" : ""}`}>
+                  <span className="dot" aria-hidden="true" />
+                  {changes ? "Allowed" : "Not allowed"}
+                </span>
+                {changes ? (
+                  <button type="button" className="btn btn-small" onClick={() => void save({ mcpChanges: false }, "An assistant can now only read.")} disabled={busy}>
+                    Stop changes
+                  </button>
+                ) : (
+                  <ConfirmButton
+                    className="btn btn-small"
+                    label="Allow changes"
+                    question="Let assistants change things? One with a scan token can start and cancel scans. One with an admin token can also change and delete networks, devices, and settings, and write to NerdGram and NetBox. A viewer token still only reads. Every change is in the audit log under the token's name."
+                    onConfirm={() => save({ mcpChanges: true }, "An assistant with a scan or admin token can now change things.")}
+                    disabled={busy}
+                  />
+                )}
+                <span className="small muted">{changes ? "A client sees the added tools once it connects again." : "Every tool only reads, whatever the token's role."}</span>
               </dd>
             </div>
             <div>
@@ -153,18 +172,45 @@ export function McpCard() {
             Set <span className="mono">NERDPOLL_TOKEN</span> to the token in the shell that starts the client. NerdPoll records each session in the audit log under the
             token's name.
           </p>
-          <details className="mcp-tools">
-            <summary>The {TOOLS.length} tools</summary>
+          <Banner>{tools.error}</Banner>
+          {tools.data ? <Tools items={tools.data.items} changes={changes} /> : null}
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Every tool by group, with the token it needs. One that changes something is marked, and says so while changes are not allowed. */
+function Tools({ items, changes }: { items: McpTool[]; changes: boolean }) {
+  return (
+    <div className="mcp-tools">
+      <h3>The {items.length} tools</h3>
+      {GROUPS.map((group) => {
+        const mine = items.filter((item) => item.group === group.id);
+        const writes = mine.filter((item) => item.changes).length;
+        return (
+          <details key={group.id}>
+            <summary>
+              {group.label}{" "}
+              <span className="small muted">
+                {mine.length - writes} read{writes > 0 ? `, ${writes} change something` : ""}
+              </span>
+            </summary>
             <ul>
-              {TOOLS.map((item) => (
+              {mine.map((item) => (
                 <li key={item.name}>
-                  <span className="mono">{item.name}</span>: {item.what}
+                  <div className="mcp-tool-head">
+                    <span className="mono">{item.name}</span>
+                    <span className="pill">{NEEDS[item.who]}</span>
+                    {item.changes ? <span className={`pill ${changes ? "pill-warn" : ""}`}>{changes ? "changes" : "changes, not allowed"}</span> : null}
+                  </div>
+                  <p className="small muted">{item.description}</p>
                 </li>
               ))}
             </ul>
           </details>
-        </>
-      )}
-    </section>
+        );
+      })}
+    </div>
   );
 }

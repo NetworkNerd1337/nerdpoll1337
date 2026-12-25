@@ -19,7 +19,7 @@ const Page = {
 const Flag = z.enum(["true", "false"]).transform((value) => value === "true");
 const When = z.iso.datetime({ offset: true }).or(z.iso.date());
 
-const EndpointQuery = z
+export const EndpointQuery = z
   .object({
     ...Page,
     networkId: z.coerce.number().int().positive().optional(),
@@ -44,7 +44,7 @@ const EndpointQuery = z
   })
   .strict();
 
-const CertificateQuery = z
+export const CertificateQuery = z
   .object({
     ...Page,
     networkId: z.coerce.number().int().positive().optional(),
@@ -56,7 +56,7 @@ const CertificateQuery = z
   })
   .strict();
 
-const SshQuery = z
+export const SshQuery = z
   .object({
     ...Page,
     networkId: z.coerce.number().int().positive().optional(),
@@ -75,7 +75,7 @@ const SshQuery = z
   })
   .strict();
 
-const KnownQuery = z
+export const KnownQuery = z
   .object({
     ...Page,
     networkId: z.coerce.number().int().positive().optional(),
@@ -84,7 +84,7 @@ const KnownQuery = z
   })
   .strict();
 
-const FindingQuery = z
+export const FindingQuery = z
   .object({
     ...Page,
     pageSize: z.coerce.number().int().min(5).max(500).default(50),
@@ -97,7 +97,7 @@ const FindingQuery = z
   .strict();
 
 /** Cloud tunnels checked against their gateways (#136); status narrows to one kind of match. */
-const TunnelQuery = z
+export const TunnelQuery = z
   .object({
     ...Page,
     networkId: z.coerce.number().int().positive().optional(),
@@ -108,12 +108,12 @@ const TunnelQuery = z
   .strict();
 
 /** A CSV takes a list's filters, without paging: every row that matches. */
-const EndpointCsvQuery = EndpointQuery.omit({ page: true, pageSize: true });
-const CertificateCsvQuery = CertificateQuery.omit({ page: true, pageSize: true });
-const FindingCsvQuery = FindingQuery.omit({ page: true, pageSize: true });
+export const EndpointCsvQuery = EndpointQuery.omit({ page: true, pageSize: true });
+export const CertificateCsvQuery = CertificateQuery.omit({ page: true, pageSize: true });
+export const FindingCsvQuery = FindingQuery.omit({ page: true, pageSize: true });
 
-const ScanQuery = z.object({ ...Page, networkId: z.coerce.number().int().positive().optional() }).strict();
-const SummaryQuery = z.object({ networkId: z.coerce.number().int().positive().optional() }).strict();
+export const ScanQuery = z.object({ ...Page, networkId: z.coerce.number().int().positive().optional() }).strict();
+export const SummaryQuery = z.object({ networkId: z.coerce.number().int().positive().optional() }).strict();
 
 export function sendCsv(res: Response, filename: string, body: string): void {
   res.setHeader("Content-Type", "text/csv; charset=utf-8");

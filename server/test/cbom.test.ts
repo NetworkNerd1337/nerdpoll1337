@@ -272,19 +272,20 @@ describe("the CBOM of a crypto scan", () => {
 
   it("answers an assistant over MCP as the page's routes do", async () => {
     const { callTool } = await import("../src/mcp/tools.js");
-    const ask = (name: string, args: Body = {}): Body => {
-      const outcome = callTool(test.ctx, name, args, { admin: false });
+    const caller = { admin: false, scan: false, changes: false, rest: () => Promise.reject(new Error("These tools read the store.")) };
+    const ask = async (name: string, args: Body = {}): Promise<Body> => {
+      const outcome = await callTool(test.ctx, name, args, caller);
       expect(outcome.kind, name).toBe("result");
       const { result } = outcome as unknown as { result: { isError: boolean; structuredContent: Body } };
       expect(result.isError, name).toBe(false);
       return result.structuredContent;
     };
-    expect(ask("search_crypto_assets", { quantum: "weak", limit: 5 })).toMatchObject({ total: 19, returned: 5, items: (await read.get("/api/crypto/cbom/assets?quantum=weak&pageSize=5")).items });
+    expect(await ask("search_crypto_assets", { quantum: "weak", limit: 5 })).toMatchObject({ total: 19, returned: 5, items: (await read.get("/api/crypto/cbom/assets?quantum=weak&pageSize=5")).items });
     const ref = await refOf("RSA-1024");
-    expect(ask("get_crypto_asset", { ref })).toEqual(await read.get(`/api/crypto/cbom/asset?ref=${encodeURIComponent(ref)}`));
-    expect(ask("check_crypto_policy").policies).toEqual((await read.get("/api/crypto/cbom/policies")).policies);
-    expect(ask("check_crypto_policy", { policy: "nist", state: "fails" }).items).toEqual((await read.get("/api/crypto/cbom/policies/nist?state=fails")).items);
-    expect(ask("migration_plan", { step: "key-size" })).toMatchObject({ total: 2, items: (await read.get("/api/crypto/plan?step=key-size")).items });
+    expect(await ask("get_crypto_asset", { ref })).toEqual(await read.get(`/api/crypto/cbom/asset?ref=${encodeURIComponent(ref)}`));
+    expect((await ask("check_crypto_policy")).policies).toEqual((await read.get("/api/crypto/cbom/policies")).policies);
+    expect((await ask("check_crypto_policy", { policy: "nist", state: "fails" })).items).toEqual((await read.get("/api/crypto/cbom/policies/nist?state=fails")).items);
+    expect(await ask("migration_plan", { step: "key-size" })).toMatchObject({ total: 2, items: (await read.get("/api/crypto/plan?step=key-size")).items });
   });
 
   it("builds the CBOM again only once something in the database changed", async () => {

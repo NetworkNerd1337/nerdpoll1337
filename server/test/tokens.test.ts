@@ -184,7 +184,7 @@ describe("API tokens", () => {
     expect(test!.ctx.audit.page(0, 50).items.find((item) => item.action === "network.create")?.username).toBe(`admin via token ${secret.slice(0, 11)}`);
   });
 
-  it("can never reach sign-in, profiles, users, or tokens", async () => {
+  it("can never reach sign-in or profiles, nor change users or tokens", async () => {
     const { admin, anonymous } = await setup();
     const { secret } = await apiToken(test!, admin, "admin");
     const refused = [
@@ -192,10 +192,9 @@ describe("API tokens", () => {
       anonymous.post("/api/auth/login").set(bearer(secret)).send({ username: "admin", password: "x" }),
       anonymous.get("/api/profile").set(bearer(secret)),
       anonymous.post("/api/profile/password").set(bearer(secret)).send({ currentPassword: "x", newPassword: "y" }),
-      anonymous.get("/api/users").set(bearer(secret)),
-      anonymous.get("/API/Users").set(bearer(secret)),
+      anonymous.post("/API/Users").set(bearer(secret)).send({}),
+      anonymous.put("/api/users/1").set(bearer(secret)).send({ role: "viewer" }),
       anonymous.post("/api/users").set(bearer(secret)).send({ username: "eve", role: "admin", password: "Placeholder-User-Pass-1" }),
-      anonymous.get("/api/tokens").set(bearer(secret)),
       anonymous.post("/api/tokens").set(bearer(secret)).send({ name: "child", role: "admin", code: adminCode(test!) }),
       anonymous.delete("/api/tokens/1").set(bearer(secret)),
     ];
@@ -205,6 +204,14 @@ describe("API tokens", () => {
     }
     expect(test!.ctx.users.byUsername("eve")).toBeUndefined();
     expect(test!.ctx.tokens.list()).toHaveLength(1);
+
+    // An admin token reads who has access; the other roles do not.
+    const viewer = (await apiToken(test!, admin, "viewer")).secret;
+    for (const path of ["/api/users", "/api/users/1", "/api/users/export.csv", "/api/tokens"]) {
+      expect((await anonymous.get(path).set(bearer(secret))).status, path).toBe(200);
+      expect((await anonymous.get(path).set(bearer(viewer))).status, path).toBe(403);
+    }
+    expect((await anonymous.get("/api/tokens").set(bearer(secret))).text).not.toContain(secret);
   });
 
   it("refuses an unknown, expired, or deleted token, even beside a good session", async () => {

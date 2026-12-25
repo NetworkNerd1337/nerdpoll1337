@@ -7,13 +7,13 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireAdmin } from "../auth/middleware.js";
 import type { AppContext } from "../context.js";
-import { parseWith, route } from "../http.js";
+import { httpFail, parseWith, route } from "../http.js";
 import { WEBHOOK_EVENTS } from "./events.js";
 import { WEBHOOK_FORMATS } from "./payload.js";
 
 const IdParam = z.coerce.number().int().positive();
 
-const WebhookBody = z
+export const WebhookBody = z
   .object({
     name: z.string().trim().min(1).max(80),
     /** Required to create. Empty on update keeps the stored address. */
@@ -40,6 +40,14 @@ export function webhookRoutes(ctx: AppContext): Router {
     "/",
     route((_req, res) => {
       res.json({ items: ctx.webhooks.list().map((row) => ctx.webhooks.toPublic(row)) });
+    }),
+  );
+
+  router.get(
+    "/:id",
+    route((req, res) => {
+      const row = ctx.webhooks.byId(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "Webhook not found.");
+      res.json({ webhook: ctx.webhooks.toPublic(row) });
     }),
   );
 

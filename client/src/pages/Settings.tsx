@@ -719,7 +719,7 @@ function AppSettingsCard() {
       setSaveError("");
       try {
         // Only this card's fields: the Crypto scans and MCP server cards save their own.
-        const { cryptoConnectionsPerSecond: _rate, cryptoMaxInFlight: _open, cryptoPerHost: _perHost, cryptoTimeoutMs: _timeout, cryptoExpiryWarningDays: _expiry, mcpEnabled: _mcp, ...mine } = form;
+        const { cryptoConnectionsPerSecond: _rate, cryptoMaxInFlight: _open, cryptoPerHost: _perHost, cryptoTimeoutMs: _timeout, cryptoExpiryWarningDays: _expiry, mcpEnabled: _mcp, mcpChanges: _changes, ...mine } = form;
         const res = await put<{ settings: Settings }>("/settings", mine);
         setForm(res.settings);
         setMessage("Saved settings.");

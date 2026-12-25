@@ -6,6 +6,15 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
+- **Upgrade:** an API token with the admin role can now read users (`GET /api/users`) and list tokens, never a token itself, and can start a cluster switchover. Delete admin tokens that should not. A viewer token can now read masked configuration backups over MCP, as it already could over the API.
+- **Added:** the MCP server has 82 tools in place of 13. They cover the whole inventory, scans and their logs, crypto inventory, CBOM history, configuration backups, outputs, and settings. See [MCP server](docs/mcp.md).
+  - 27 of them change something, such as starting a scan, adding a network, or sending a diagram to NerdGram. They are off until an administrator chooses **Allow changes**, and need a scan or admin token.
+  - A tool does what its route does for the same token, and nothing more. No tool takes or gives a secret.
+  - Lists have pages. `?groups=` on the address offers fewer tools to a client that takes few.
+  - The audit log has each change an assistant asked for, as `mcp.call`.
+- **Added:** `GET /api/openapi.json` describes the whole API as an OpenAPI 3.1 document, made from the schemas the server checks requests with.
+- **Added:** `GET /api/interfaces` and `GET /api/endpoints` list the interfaces and hosts of every device, with filters. `GET /api/nerdgram/:id`, `/api/netbox/:id`, `/api/feeds/:id`, and `/api/webhooks/:id` give one output.
+- **Docs:** a page for the [MCP server](docs/mcp.md): setup, every tool with its arguments, how to use it safely, and troubleshooting. The [HTTP API](docs/api.md) page says what is not in the API and why.
 - **Fixed:** a gNMI credential that a network uses can no longer be deleted, and **Credentials** shows which networks use it. It was listed as unused.
 - **Docs:** every page is rewritten to be easier to scan: short sentences, lists, and tables in place of long paragraphs. The HTTP API page groups its routes by area, with a table of each body's fields, defaults, and limits.
   - Corrected where the pages and the app disagreed, single sign-on in the FAQ and what a crypto scan sends to a VPN gateway among them.

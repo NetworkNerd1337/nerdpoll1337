@@ -174,12 +174,12 @@ const Gnmi = Base.extend({
     .default({}),
 }).strict();
 
-const CredentialBody = z.discriminatedUnion("kind", [SnmpV2c, SnmpV3, Ssh, Aws, Azure, Gcp, Gnmi]);
+export const CredentialBody = z.discriminatedUnion("kind", [SnmpV2c, SnmpV3, Ssh, Aws, Azure, Gcp, Gnmi]);
 const IdParam = z.coerce.number().int().positive();
 /** host is the device to try; a cloud credential needs none. */
 /** How long a test on another node may take: longer than any one protocol's own limit. */
 const TEST_LIMIT_MS = 60_000;
-const TestBody = z.object({ host: z.string().trim().min(1).max(253).optional(), port: z.number().int().min(1).max(65535).optional(), node: z.string().trim().min(1).max(60).optional() }).strict();
+export const TestBody = z.object({ host: z.string().trim().min(1).max(253).optional(), port: z.number().int().min(1).max(65535).optional(), node: z.string().trim().min(1).max(60).optional() }).strict();
 
 function toInput(body: z.infer<typeof CredentialBody>): CredentialInput {
   const base = { name: body.name, kind: body.kind, description: body.description };

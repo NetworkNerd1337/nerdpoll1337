@@ -72,7 +72,7 @@ test("K5 Create token needs a current code, shows the token once with Copy, and 
   expect(await page.locator("main").innerText()).not.toContain(viewerToken.slice(11));
 });
 
-test("K6 a viewer token reads but changes nothing and never reaches users or tokens; the list shows its last use", async () => {
+test("K6 a viewer token reads but changes nothing and never reaches the profile; the list shows its last use", async () => {
   const { page } = tara;
   const viewer = bearer(script, viewerToken);
   const me = await viewer.get("/auth/me");
@@ -82,9 +82,9 @@ test("K6 a viewer token reads but changes nothing and never reaches users or tok
   expect((await viewer.get("/devices")).status).toBe(200);
   const refused = await viewer.post("/networks", { name: "Token network", targets: "192.0.2.99" });
   expect(refused.status).toBe(403);
-  const users = await viewer.get("/users");
-  expect(users.status).toBe(403);
-  expect(users.body.error).toBe("An API token cannot be used here. Sign in to the web interface for this.");
+  const profile = await viewer.get("/profile");
+  expect(profile.status).toBe(403);
+  expect(profile.body.error).toBe("An API token cannot be used here. Sign in to the web interface for this.");
 
   await page.goto("/tokens");
   const row = page.locator("main tbody tr", { hasText: "Inventory export" });

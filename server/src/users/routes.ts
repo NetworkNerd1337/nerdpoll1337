@@ -24,7 +24,7 @@ const phone = z
 const notes = z.string().max(4000);
 const password = z.string().min(1).max(PASSWORD_MAX);
 
-const ProfileBody = z
+export const ProfileBody = z
   .object({
     username: username.optional(),
     firstName: name.optional(),
@@ -35,7 +35,7 @@ const ProfileBody = z
   })
   .strict();
 
-const CreateUserBody = z
+export const CreateUserBody = z
   .object({
     username,
     firstName: name.default(""),
@@ -49,16 +49,16 @@ const CreateUserBody = z
   })
   .strict();
 
-const UpdateUserBody = ProfileBody.extend({
+export const UpdateUserBody = ProfileBody.extend({
   role: z.enum(["admin", "user"]).optional(),
   disabled: z.boolean().optional(),
 }).strict();
 
-const ChangePasswordBody = z.object({ currentPassword: password, newPassword: password }).strict();
-const ResetPasswordBody = z.object({ password: password.optional() }).strict();
-const PasswordOnly = z.object({ password }).strict();
-const CodeOnly = z.object({ code: z.string().trim().min(6).max(32) }).strict();
-const DisableMfaBody = z.object({ password, code: z.string().trim().min(6).max(32) }).strict();
+export const ChangePasswordBody = z.object({ currentPassword: password, newPassword: password }).strict();
+export const ResetPasswordBody = z.object({ password: password.optional() }).strict();
+export const PasswordOnly = z.object({ password }).strict();
+export const CodeOnly = z.object({ code: z.string().trim().min(6).max(32) }).strict();
+export const DisableMfaBody = z.object({ password, code: z.string().trim().min(6).max(32) }).strict();
 
 const IdParam = z.coerce.number().int().positive();
 

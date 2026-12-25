@@ -93,7 +93,8 @@ Administrators change these on **Settings & outputs**. They are stored in the da
 | **Scans at the same time** | 2 | 1 to 8 | More scans wait in a queue. |
 | **Scan history kept per network** | 50 | 5 to 1000 | Older runs and their logs are deleted. |
 | **Let viewers (non-admin users) start and cancel scans** | Off | | Viewers still cannot change networks or credentials. |
-| **MCP server** | Off | | Whether an assistant can read the inventory over MCP at `/api/mcp`. Turning it off ends the sessions open now. See [Ask an assistant over MCP](integrations.md#ask-an-assistant-over-mcp). |
+| **MCP server** | Off | | Whether an assistant can read the inventory over MCP at `/api/mcp`. Turning it off ends the sessions open now. See [MCP server](mcp.md). |
+| **MCP server** › **Changes** | Not allowed | | Whether an assistant with a scan or admin token can also change things. See [Tools that change something](mcp.md#tools-that-change-something). |
 
 The rest of the scan settings are in [Features](features.md#settings-and-outputs), and the crypto scan limits in [Crypto inventory](crypto.md#limits-and-settings).
 

@@ -37,7 +37,7 @@ Other tools can use what it finds:
 | [Prometheus](integrations.md#prometheus) | The list of devices NerdPoll found, so snmp_exporter polls each one. |
 | [NetBox](integrations.md#netbox) | The devices, interfaces, addresses, VLANs, and cables NerdPoll found, kept up to date. NerdPoll changes only what it created there. |
 | [Ansible](integrations.md#ansible) | Every device as its inventory, grouped by network, site, role, vendor, and platform. |
-| [An assistant over MCP](integrations.md#ask-an-assistant-over-mcp) | Answers from the inventory, through tools that only read. |
+| [An assistant over MCP](mcp.md) | Answers from the inventory, and changes when you allow them. |
 | [Prometheus metrics](monitoring.md) | How NerdPoll itself is doing. |
 
 In the app, NerdGram is one of the outputs on **Settings & outputs**, beside HTTP feeds and NetBox. The dashboard's **Outputs** card shows how each one last went. See [NerdPoll on its own and with other tools](roadmap.md#nerdpoll-on-its-own-and-with-other-tools).

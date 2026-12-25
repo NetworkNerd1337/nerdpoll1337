@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { ToolGroup } from "./define.js";
 import type { McpProtocolVersion } from "./protocol.js";
 
 /** Who opened a session: an API token, or a signed-in session of the web interface. */
@@ -12,6 +13,8 @@ export type McpSession = {
   openedAt: number;
   lastUsed: number;
   calls: number;
+  /** The tool groups the client asked for; undefined for every group. */
+  groups?: readonly ToolGroup[];
 };
 
 /** Why a session ended: its client closed it, it sat idle, or an administrator turned the MCP server off. */
@@ -39,10 +42,10 @@ export class McpSessions {
   }
 
   /** A new session, or null when the cap is reached once idle sessions have gone. */
-  open(caller: McpCaller, protocolVersion: McpProtocolVersion, client: string, now = Date.now()): McpSession | null {
+  open(caller: McpCaller, protocolVersion: McpProtocolVersion, client: string, now = Date.now(), groups?: readonly ToolGroup[]): McpSession | null {
     this.sweep(now);
     if (this.#sessions.size >= this.max) return null;
-    const session: McpSession = { id: randomUUID(), caller, protocolVersion, client, openedAt: now, lastUsed: now, calls: 0 };
+    const session: McpSession = { id: randomUUID(), caller, protocolVersion, client, openedAt: now, lastUsed: now, calls: 0, ...(groups ? { groups } : {}) };
     this.#sessions.set(session.id, session);
     return session;
   }
