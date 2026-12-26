@@ -286,14 +286,17 @@ export type PlanFilterValues = { step?: StepId; platform?: string; only?: "expos
 
 /** The migration plan of these networks, with the endpoints that match; its counts are of them all. */
 export function findPlan(ctx: AppContext, networks: CbomNetworks, filter: PlanFilterValues = {}): MigrationPlan {
-  const plan = buildPlan(ctx.db, ctx.crypto, ctx.cryptoPlan, new Set(networks.map((network) => network.id)), { quantumYear: ctx.cryptoPolicy.get().quantumYear });
+  const plan = buildPlan(ctx.db, ctx.crypto, ctx.cryptoPlan, new Set(networks.map((network) => network.id)), {
+    quantumYear: ctx.cryptoPolicy.get().quantumYear,
+    ...(ctx.aiStore.settings().enabled ? { identified: ctx.aiStore.accepted() } : {}),
+  });
   const { step, platform, only } = filter;
   const words = filter.q?.toLowerCase();
   const items = plan.items
     .filter((item) => !step || item.steps.some((each) => each.id === step))
     .filter((item) => platform === undefined || item.platform === platform)
     .filter((item) => !only || (only === "exposed" ? item.exposed : only === "priority" ? item.priority : only === "now" ? item.steps.some((each) => each.by === null) : isDone(item)))
-    .filter((item) => !words || [item.location, item.service, item.networkName, item.device?.name, item.device?.vendor, item.device?.model, item.device?.osVersion].join(" ").toLowerCase().includes(words));
+    .filter((item) => !words || [item.location, item.service, item.networkName, item.device?.name, item.device?.vendor, item.device?.model, item.device?.osVersion, item.identified?.vendor, item.identified?.product, item.identified?.operatingSystem].join(" ").toLowerCase().includes(words));
   return { ...plan, items };
 }
 

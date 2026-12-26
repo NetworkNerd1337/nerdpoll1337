@@ -48,6 +48,7 @@ A tour of every screen in NerdPoll, what it shows, and who can use it.
   - [NetBox](#netbox)
   - [Webhooks](#webhooks)
   - [MCP server](#mcp-server)
+  - [AI identification](#ai-identification)
   - [Scanning](#scanning)
   - [Crypto scans](#crypto-scans)
 - [Cluster](#cluster)
@@ -555,6 +556,7 @@ To take it elsewhere:
 | **Policies** | Every endpoint against NIST's transition and CNSA 2.0, today and at the start of 2031 and 2036, and against rules an administrator sets. Each endpoint that fails says what it lacks or what to turn off. |
 | **Migration plan** | What each endpoint has to do to be post-quantum, in order and by when. It also says which are exposed to someone who records traffic today, and which model and software version to upgrade first. |
 | **History** | A snapshot after every crypto scan, the trend, and what changed between any two snapshots, or one and now. |
+| **Unknown hosts** | While [AI identification](ai.md) is on: the hosts NerdPoll does not poll, what a model suggests each one is, and why. An administrator accepts, corrects, or rejects it. |
 | **Imported** | CBOMs that scanners of source code, containers, or binaries made. Their assets join the network's, held to the same policies. |
 
 - **Details** on an asset says what depends on it and what each policy says of it. For an algorithm, it names the endpoints that would stop if you turned it off.
@@ -829,7 +831,7 @@ See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-
 
 ## Settings and outputs
 
-**Settings & outputs** is for administrators. Its address stays `/settings`. It has seven cards:
+**Settings & outputs** is for administrators. Its address stays `/settings`. It has eight cards:
 
 | Card | What it sets |
 | --- | --- |
@@ -838,6 +840,7 @@ See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-
 | [NetBox](#netbox) | The NetBox instances NerdPoll keeps up to date |
 | [Webhooks](#webhooks) | Who NerdPoll tells about changes |
 | [MCP server](#mcp-server) | Whether an assistant may read the inventory, and change it |
+| [AI identification](#ai-identification) | Whether an AI model may suggest what unknown hosts are |
 | [Scanning](#scanning) | How scans behave, and what NerdPoll keeps |
 | [Crypto scans](#crypto-scans) | How hard a crypto scan may push |
 
@@ -924,6 +927,17 @@ See [Webhooks](webhooks.md) for the events, the formats, signatures, and retries
 - The list of tools is by area. Each says which token it needs, and whether it changes something.
 
 See [MCP server](mcp.md) for the setup and every tool.
+
+### AI identification
+
+**AI identification** lets a model suggest what the hosts are that NerdPoll does not poll.
+
+- It is **Off** until you choose **Set up** and turn it on. While it is off, nothing is sent to any model.
+- The setup has four steps: who answers, how to connect, the model with a test, and what is sent.
+- **Ollama** and other local servers keep the clues on your network. **Anthropic**, **OpenAI**, and **xAI** need your own API key and a confirmation, because the clues leave it.
+- The card shows the provider, the model, where the clues go, when it asks, and the last test.
+
+See [AI identification](ai.md) for the setup of each provider and what is sent.
 
 ### Scanning
 
@@ -1061,6 +1075,7 @@ Every inventory list downloads as a file, with the list's search and filters and
 | Crypto inventory: endpoints, SSH servers, certificates, what discovery knows, crypto scans and their logs | Yes | Yes |
 | Allow, start, and cancel crypto scans | Yes | No |
 | CBOM: read and download it | Yes | Yes |
+| CBOM: unknown hosts, their clues, and suggestions | Yes | View |
 | CBOM: set the policy and priorities, take and delete snapshots, import CBOMs | Yes | No |
 | Networks and scans, with their logs | Yes | View |
 | Start and cancel scans | Yes | Only if **Settings & outputs** allows it |
@@ -1070,7 +1085,7 @@ Every inventory list downloads as a file, with the list's search and filters and
 | Add, change, or delete networks, credentials, devices | Yes | No |
 | A device's configuration backups: view masked | Yes | Yes |
 | A device's configuration backups: download with secrets | Yes | No |
-| Settings and outputs (NerdGram connections, HTTP feeds, NetBox, webhooks, the MCP server), users, API tokens, audit log | Yes | No |
+| Settings and outputs (NerdGram connections, HTTP feeds, NetBox, webhooks, the MCP server, AI identification), users, API tokens, audit log | Yes | No |
 | The cluster: see its nodes | Yes | Yes |
 | The cluster: make one, join, add, rename, and remove nodes, switch over, and take over | Yes | No |
 | Own profile, password, and two-factor sign-in | Yes | Yes |

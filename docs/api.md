@@ -52,6 +52,7 @@ The JSON API that the web app uses, for scripts that read the inventory or start
   - [Topology and integrations](#topology-and-integrations)
   - [Crypto inventory](#crypto-inventory)
   - [CBOM, policies, and migration plan](#cbom-policies-and-migration-plan)
+  - [AI identification](#ai-identification)
   - [NerdGram connections](#nerdgram-connections)
   - [Webhooks](#webhooks)
   - [HTTP feeds](#http-feeds)
@@ -770,6 +771,7 @@ The bodies of the create and change routes are the same as the forms in the web 
 - `server/src/credentials/routes.ts` and `server/src/mibs/routes.ts`
 - `server/src/users/routes.ts`, `server/src/tokens/routes.ts`, and `server/src/auth/oidcStore.ts`
 - `server/src/crypto/routes.ts` and `server/src/crypto/cbomRoutes.ts`
+- `server/src/ai/routes.ts`
 - `server/src/webhooks/routes.ts`, `server/src/consumers/feedRoutes.ts`, `server/src/consumers/integrationRoutes.ts`, and `server/src/consumers/netboxRoutes.ts`
 - `server/src/cluster/routes.ts`
 
@@ -1532,6 +1534,66 @@ The answer is `201`, or `200` when it replaced one.
 | `postQuantumKeyExchange` | `true` when key exchange must be post-quantum. |
 | `maxCertificateDays` | The longest a server's certificate may be valid, up to 3650 days. 0 for any. |
 | `quantumYear` | The year to plan for a quantum computer that breaks RSA and elliptic curves: 2028 to 2060. |
+
+### AI identification
+
+[AI identification](ai.md) names hosts NerdPoll does not poll. It is off until an administrator turns it on. While it is off, the hosts and preview routes answer `409`.
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
+| `GET /api/ai` | user | Whether it is on, the provider and model it asks, and the run under way. |
+| `GET /api/ai/settings` | admin | The settings, and every provider: its address, model, whether a key is stored, and its last test. |
+| `PUT /api/ai/settings` | admin | Change the settings and the chosen provider. A field left out keeps its value. See [AI settings fields](#ai-settings-fields). |
+| `POST /api/ai/models` | admin | The provider's models: `{provider, url, allowHttp, key}`. What is left out is taken as stored. |
+| `POST /api/ai/test` | admin | Ask a provider about a made-up host: the fields of `POST /api/ai/models`, and `model`. Answers `{ok, message, seconds, verdict}`. |
+| `GET /api/ai/hosts` | user | The unknown hosts, [paged](#pages), with their clues and what was suggested. See [Unknown host fields](#unknown-host-fields). |
+| `GET /api/ai/preview` | user | Exactly what a provider is sent about one host: `?networkId=` and `?address=`. Sends nothing. |
+| `POST /api/ai/identify` | admin | Start a run. See [Start a run](#start-a-run). Answers `202`. |
+| `GET /api/ai/runs` | user | The newest 100 runs, [paged](#pages): provider, model, counts, tokens, and why one stopped. |
+| `POST /api/ai/runs/:id/cancel` | admin | Stop the run under way. What it found stays. |
+| `PUT /api/ai/identities/:id` | admin | Decide on a suggestion: `{decision, vendor, product, operatingSystem, type}`. `decision` is `accept` or `reject`. A name given with `accept` corrects the model's. |
+| `POST /api/ai/identities/decide` | admin | Accept or reject several that wait for a decision: `{ids, decision}`, up to 200. |
+| `DELETE /api/ai/identities/:id` | admin | Forget what is stored about one host. It is new again. |
+| `DELETE /api/ai/identities` | admin | Forget every suggestion and decision. |
+
+#### AI settings fields
+
+| Field | What it is |
+| --- | --- |
+| `enabled` | On or off. On needs a provider that is set up. |
+| `provider` | `ollama`, `compatible`, `anthropic`, `openai`, `xai`, or `null`. |
+| `url`, `allowHttp` | A local server's address, and whether plain HTTP to another computer is allowed. Local providers only. |
+| `model` | The chosen provider's model. |
+| `key` | The chosen provider's API key. Empty keeps the stored one. Never returned: `hasKey` says whether one is stored. |
+| `forgetKey` | `true` deletes the stored key. |
+| `confirm` | `true` records that you allow clues to leave your network for this provider. Required for the cloud providers. |
+| `includeNames` | Host and domain names may be sent. `true` by default. |
+| `afterScans` | Ask about new hosts after each crypto scan. `false` by default. |
+| `maxHosts` | The most hosts one run asks about, 1 to 1000. 50 by default. |
+| `timeoutSeconds` | How long to wait for one answer, 10 to 290. 180 by default. |
+
+#### Unknown host fields
+
+The filters are `networkId`, `status`, and `q`. `counts` has the network's hosts of each status, whatever `status` and `q` filter.
+
+| Field | What it is |
+| --- | --- |
+| `address`, `networkId`, `networkName`, `ports` | Where a crypto scan found it, and how many open ports it has. |
+| `device` | The polled device that has this address on an interface, or `null`. |
+| `status` | `new`, `suggested`, `unknown`, `failed`, `accepted`, or `rejected`. |
+| `clues` | Each clue's `id`, `kind`, and `text`, as a provider would be sent it. |
+| `identity` | `null` while `new`. Otherwise its `vendor`, `product`, `operatingSystem`, `type`, `confidence`, `reason`, and the clues it `cited`. |
+| `identity.named` | `true` when the maker or product stands in the cited clues. `false` when the model inferred it. |
+| `identity.outdated` | `true` when the clues are not what they were when the model answered. |
+| `identity.corrected` | `true` when a person changed the name. |
+
+#### Start a run
+
+The body says which hosts: `{hosts: [{networkId, address}]}`, `{networkId}`, or `{}` for every network. A run covers up to `maxHosts`, and `left` in the answer says how many remain.
+
+- Without `hosts`, it asks about hosts nobody has looked at, and those whose last try failed.
+- `again: true` adds those a model looked at and nobody decided on.
+- One run goes on at a time. Another start answers `409`.
 
 ### NerdGram connections
 

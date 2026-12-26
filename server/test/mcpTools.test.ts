@@ -1,6 +1,7 @@
 // The MCP tools that are REST routes, and what decides who may use which: the caller's role, the switch for changes,
 // and the groups a client asked for. One NerdPoll with a scanned network, a crypto scan of the local lab, two
 // configuration backups, a NerdGram, and a NetBox, all synthetic.
+import { FakeAi } from "./fakeAi.js";
 import { readFileSync } from "node:fs";
 import type { Agent } from "supertest";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -68,6 +69,8 @@ beforeAll(async () => {
   expect((await admin.post(`/api/networks/${networkId}/crypto-scan`).send({})).status).toBe(202);
   await test.ctx.cryptoScans.idle();
   coreId = test.ctx.db.get<{ id: number }>("SELECT id FROM devices WHERE sys_name = 'core1.example.com'")!.id;
+  // On, with nothing behind it: the tools that read are compared with their routes, and none asks a model.
+  expect((await admin.put("/api/ai/settings").send({ enabled: true, provider: "ollama", url: "http://127.0.0.1:9", model: "placeholder" })).status).toBe(200);
   const made = [
     await admin.post("/api/nerdgram").send({ name: "Main", baseUrl: nerdgram.url, allowHttp: true, token: NG_TOKEN, folder: "NerdPoll", allNetworks: true, autoSync: false }),
     await admin.post("/api/netbox").send({ name: "NetBox", url: netbox.url, allowHttp: true, token: NETBOX_TOKEN, syncAfterScans: false }),
@@ -206,6 +209,8 @@ describe("MCP tools that read", () => {
       ["list_crypto_scans", { networkId }, `/api/crypto/scans?networkId=${networkId}&${paged}`],
       ["get_crypto_scan", { id: cryptoRun }, `/api/crypto/scans/${cryptoRun}`],
       ["get_crypto_scan_log", { id: cryptoRun, last: true }, `/api/crypto/scans/${cryptoRun}/log?last=true&page=1&pageSize=100`],
+      ["list_unknown_hosts", { networkId }, `/api/ai/hosts?networkId=${networkId}&${paged}`],
+      ["list_identification_runs", {}, `/api/ai/runs?${paged}`],
       ["plan_crypto_scan", { networkId, scope: "devices" }, `/api/networks/${networkId}/crypto-plan?scope=devices`],
       ["list_cbom_snapshots", { networkId }, `/api/crypto/cbom/snapshots?networkId=${networkId}`],
       ["compare_cbom_snapshots", { from: snapshot }, `/api/crypto/cbom/compare?from=${snapshot}&to=now&${paged}`],
@@ -314,6 +319,31 @@ describe("MCP tools that change something", () => {
     expect(data(await assistant.call("cancel_crypto_scan", { id: crypto.scan.id }))).toBeDefined();
     await test.ctx.cryptoScans.idle();
   }, 30_000);
+
+  it("identify unknown hosts only while an administrator has it on, and decide nothing", async () => {
+    await admin.put("/api/ai/settings").send({ enabled: false });
+    expect(text(await assistant.call("list_unknown_hosts"))).toContain("AI identification is off");
+    const ai = new FakeAi();
+    const at = await ai.listen();
+    try {
+      expect((await admin.put("/api/ai/settings").send({ enabled: true, provider: "ollama", url: at.url, model: "qwen4:35b-a3b" })).status).toBe(200);
+      // The scan's one address is a polled device, so a host nobody polls is put beside it.
+      test.ctx.db.run("UPDATE crypto_endpoints SET address = '192.0.2.9' WHERE network_id = ? AND port = 22", [networkId]);
+      const viewer = await connect(test.app, tokens.viewer);
+      expect(data(await viewer.call("list_unknown_hosts", { networkId, status: "new" }))).toMatchObject({ total: 1, items: [{ address: "192.0.2.9", identity: null }] });
+      const { run } = await change("identify_hosts", { networkId });
+      expect(run).toMatchObject({ hosts: 1, provider: "Ollama" });
+      await test.ctx.ai.idle();
+      expect(data(await viewer.call("list_identification_runs"))).toMatchObject({ total: 1, items: [{ id: run.id, status: "completed" }] });
+      used.add("cancel_identification_run");
+      expect(text(await assistant.call("cancel_identification_run", { id: run.id }))).toContain("ended already");
+      expect(data(await viewer.call("list_unknown_hosts", { status: "suggested" })).items[0].identity).toMatchObject({ status: "suggested" });
+    } finally {
+      await admin.put("/api/ai/settings").send({ enabled: false });
+      test.ctx.db.run("UPDATE crypto_endpoints SET address = '192.0.2.1' WHERE network_id = ? AND address = '192.0.2.9'", [networkId]);
+      await at.close();
+    }
+  });
 
   it("make, change, and delete a network, keeping every field that was left out", async () => {
     const made = (await change("create_network", { name: "Branch", targets: "198.51.100.0/30", snmpCredentialIds: [1], description: "Placeholder branch", staleAfterDays: 9 })).network;

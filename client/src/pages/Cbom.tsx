@@ -4,27 +4,37 @@ import { CbomHistoryPanel } from "../components/CbomHistory";
 import { CbomImportsPanel } from "../components/CbomImports";
 import { CbomPoliciesPanel } from "../components/CbomPolicies";
 import { MigrationPlanPanel } from "../components/MigrationPlan";
-import { Banner, ExportMenu, PageHead } from "../components/ui";
+import { UnknownHostsPanel } from "../components/UnknownHosts";
+import { Banner, Empty, ExportMenu, PageHead } from "../components/ui";
 import { get, query } from "../lib/api";
-import type { CbomImport, Network } from "../lib/types";
+import type { AiState, CbomImport, Network } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
-type Tab = "assets" | "policies" | "plan" | "history" | "imported";
+type Tab = "assets" | "policies" | "plan" | "history" | "imported" | "hosts";
 const TABS: { id: Tab; label: string }[] = [
   { id: "assets", label: "Assets" },
   { id: "policies", label: "Policies" },
   { id: "plan", label: "Migration plan" },
   { id: "history", label: "History" },
   { id: "imported", label: "Imported" },
+  // Only while AI identification is on (#199).
+  { id: "hosts", label: "Unknown hosts" },
 ];
 
 /**
  * The cryptography bill of materials (#185): what there is and what depends on it, whether it is allowed (#186),
- * what to change by when (#187), how it changed (#188), and what other tools found (#189). The page's state is in the address, so any view can be linked to.
+ * what to change by when (#187), how it changed (#188), what other tools found (#189), and, while AI identification
+ * is on, what the hosts are that nobody polls (#199). The page's state is in the address, so any view can be linked to.
  */
 export function CbomPage() {
   const [params, setParams] = useSearchParams();
-  const tab = TABS.find((item) => item.id === params.get("tab"))?.id ?? "assets";
+  const ai = useLoad(() => get<AiState>("/ai"), []);
+  const aiOn = ai.data?.enabled === true && ai.data.provider !== null;
+  const asked = params.get("tab");
+  const tabs = TABS.filter((item) => item.id !== "hosts" || aiOn);
+  // A link to a tab that may be there: wait for the answer rather than show another one first.
+  const deciding = asked === "hosts" && ai.loading;
+  const tab = deciding ? "hosts" : (tabs.find((item) => item.id === asked)?.id ?? "assets");
   const networkId = params.get("networkId") ?? "";
   const networks = useLoad(() => get<{ items: Network[] }>("/networks"), []);
   const imports = useLoad(() => get<{ items: CbomImport[] }>("/crypto/cbom/imports"), []);
@@ -80,7 +90,7 @@ export function CbomPage() {
           </div>
         </div>
         <div className="tabs" role="tablist" aria-label="CBOM">
-          {TABS.map((item) => (
+          {tabs.map((item) => (
             <button
               key={item.id}
               type="button"
@@ -92,15 +102,17 @@ export function CbomPage() {
               onClick={() => open(item.id)}
             >
               {item.label}
+              {item.id === "hosts" && ai.data?.run ? <span className="tab-count">running</span> : null}
             </button>
           ))}
         </div>
         <div role="tabpanel" id={`cbom-panel-${tab}`} aria-labelledby={`cbom-tab-${tab}`}>
           {tab === "assets" ? <CbomAssetsPanel params={params} update={update} /> : null}
           {tab === "policies" ? <CbomPoliciesPanel params={params} update={update} /> : null}
-          {tab === "plan" ? <MigrationPlanPanel params={params} update={update} /> : null}
+          {tab === "plan" ? <MigrationPlanPanel params={params} update={update} aiOn={ai.data ? aiOn : null} /> : null}
           {tab === "history" ? <CbomHistoryPanel params={params} update={update} /> : null}
           {tab === "imported" ? <CbomImportsPanel networkId={networkId} update={update} onChange={() => void imports.reload()} /> : null}
+          {tab === "hosts" ? ai.data && aiOn ? <UnknownHostsPanel params={params} update={update} state={ai.data} onState={ai.reload} /> : <Empty>Loading the unknown hosts…</Empty> : null}
         </div>
       </section>
     </>

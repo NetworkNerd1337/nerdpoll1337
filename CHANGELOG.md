@@ -6,7 +6,12 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
-_No unreleased items._
+- **Added:** AI identification. An AI model suggests what the hosts are that crypto scans found and NerdPoll does not poll. It is off until an administrator turns it on. See [AI identification](docs/ai.md).
+  - **Providers:** Ollama and other local servers, or Anthropic, OpenAI, and xAI with your own API key. You choose the model and test it before you save.
+  - **CBOM › Unknown hosts** shows each host's clues, exactly what is sent, and the suggestion. You accept, correct, or reject it.
+  - **The migration plan** then names those hosts under **Move many at once**, and in the new CSV column **Identified as (not polled)**. The column is the last one.
+  - **MCP:** four more tools, 86 in all.
+- **Changed:** `compose.yaml` lets the container reach the computer it runs on as `host.docker.internal`, also on Linux.
 
 ## 1.1.0 - 2026-12-25
 

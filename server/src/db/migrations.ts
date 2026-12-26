@@ -1578,4 +1578,76 @@ CREATE TABLE crypto_imports (
 CREATE INDEX crypto_imports_device ON crypto_imports (device_id);
 `,
   },
+  {
+    id: 52,
+    name: "AI identification of hosts that are not polled",
+    sql: `
+-- AI identification (#199), off until an administrator turns it on. No row: every default.
+CREATE TABLE ai_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  enabled INTEGER NOT NULL DEFAULT 0,
+  provider TEXT NOT NULL DEFAULT '',
+  include_names INTEGER NOT NULL DEFAULT 1,
+  after_scans INTEGER NOT NULL DEFAULT 0,
+  max_hosts INTEGER NOT NULL DEFAULT 50,
+  timeout_seconds INTEGER NOT NULL DEFAULT 180
+);
+-- One row for each provider an administrator set up, with a key of its own: a key never goes to another provider.
+-- confirmed_at: an administrator confirmed that clues may leave the network for it.
+CREATE TABLE ai_providers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL UNIQUE,
+  url TEXT NOT NULL DEFAULT '',
+  allow_http INTEGER NOT NULL DEFAULT 0,
+  model TEXT NOT NULL DEFAULT '',
+  key_enc TEXT,
+  confirmed_at TEXT,
+  confirmed_by TEXT NOT NULL DEFAULT '',
+  tested_at TEXT,
+  test_ok INTEGER NOT NULL DEFAULT 0,
+  test_message TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE ai_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  status TEXT NOT NULL,
+  requested_by TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  model TEXT NOT NULL,
+  hosts INTEGER NOT NULL,
+  done INTEGER NOT NULL DEFAULT 0,
+  suggested INTEGER NOT NULL DEFAULT 0,
+  unknown INTEGER NOT NULL DEFAULT 0,
+  failed INTEGER NOT NULL DEFAULT 0,
+  input_tokens INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  error TEXT NOT NULL DEFAULT '',
+  started_at TEXT NOT NULL,
+  finished_at TEXT
+);
+-- What a model suggested a host is, and what a person decided. Never a fact the crypto inventory goes by.
+-- cited is JSON, the clues it went by as they were; clues_hash tells whether what is known changed since.
+CREATE TABLE ai_identities (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  network_id INTEGER NOT NULL REFERENCES networks (id) ON DELETE CASCADE,
+  address TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('suggested', 'unknown', 'failed', 'accepted', 'rejected')),
+  vendor TEXT NOT NULL DEFAULT '',
+  product TEXT NOT NULL DEFAULT '',
+  operating_system TEXT NOT NULL DEFAULT '',
+  type TEXT NOT NULL DEFAULT 'other',
+  confidence TEXT NOT NULL DEFAULT 'low',
+  named INTEGER NOT NULL DEFAULT 0,
+  reason TEXT NOT NULL DEFAULT '',
+  cited TEXT NOT NULL DEFAULT '[]',
+  clues_hash TEXT NOT NULL DEFAULT '',
+  provider TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  made_at TEXT NOT NULL,
+  corrected INTEGER NOT NULL DEFAULT 0,
+  decided_at TEXT,
+  decided_by TEXT NOT NULL DEFAULT '',
+  UNIQUE (network_id, address)
+);
+`,
+  },
 ];

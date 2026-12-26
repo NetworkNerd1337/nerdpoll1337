@@ -1,3 +1,7 @@
+import type { AiApiFactory } from "./ai/api.js";
+import { httpAiFactory } from "./ai/http.js";
+import { AiService } from "./ai/service.js";
+import { AiStore } from "./ai/store.js";
 import { AuditLog } from "./audit.js";
 import { OidcService } from "./auth/oidcRoutes.js";
 import { OidcStore } from "./auth/oidcStore.js";
@@ -80,6 +84,9 @@ export type AppContext = {
   cryptoSnapshots: SnapshotStore;
   cryptoHistory: CryptoHistory;
   cryptoImports: ImportStore;
+  /** AI identification of hosts that are not polled (#199): its settings and suggestions, and asking. */
+  aiStore: AiStore;
+  ai: AiService;
   /** Tells webhooks when a certificate comes within the expiry warning or expires (#91). */
   certificateExpiry: CertificateExpiry;
   webhooks: WebhookStore;
@@ -93,7 +100,7 @@ export function createContext(
   config: AppConfig,
   db: Database,
   box: SecretBox,
-  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; tcpProbe?: TcpProbe; gnmiFactory?: GnmiClientFactory; cryptoProbe?: CryptoProbe; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory; gcpApi?: GcpApiFactory; clusterTimings?: ClusterTimings; nodeWaitMs?: number } = {},
+  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; tcpProbe?: TcpProbe; gnmiFactory?: GnmiClientFactory; cryptoProbe?: CryptoProbe; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory; gcpApi?: GcpApiFactory; aiApi?: AiApiFactory; clusterTimings?: ClusterTimings; nodeWaitMs?: number } = {},
 ): AppContext {
   const users = new UserStore(db, box);
   const oidc = new OidcStore(db, box);
@@ -229,6 +236,8 @@ export function createContext(
   const cryptoSnapshots = new SnapshotStore(db);
   const cryptoHistory = new CryptoHistory({ db, version: config.version, crypto, settings, policy: cryptoPolicy, snapshots: cryptoSnapshots, notify: (batch) => webhooks.notify(batch) });
   const certificateExpiry = new CertificateExpiry({ db, settings, notify: (batch) => webhooks.notify(batch) });
+  const aiStore = new AiStore(db, box);
+  const ai = new AiService({ db, store: aiStore, crypto, api: seams.aiApi ?? httpAiFactory({ inContainer: config.install === "docker" }), inCharge: () => cluster.active });
   const cryptoScans = new CryptoScanService({
     db,
     store: crypto,
@@ -242,6 +251,7 @@ export function createContext(
       certificateExpiry.check();
       const network = networks.byId(scan.network_id);
       if (network) cryptoHistory.afterScan({ id: network.id, name: network.name });
+      ai.afterScan(scan.network_id);
     },
   });
   const cluster: ClusterService = new ClusterService({
@@ -259,9 +269,10 @@ export function createContext(
     onActive: () => {
       discovery.resumeInterrupted();
       cryptoScans.resumeInterrupted();
+      aiStore.closeInterrupted();
     },
     onPassive: async () => {
-      await Promise.all([discovery.halt(), cryptoScans.halt()]);
+      await Promise.all([discovery.halt(), cryptoScans.halt(), ai.stop()]);
     },
     onEvent: (event) => void webhooks.notify({ network: null, run: null, events: [event] }),
     // The MIBs are read into memory; everything else is read from the database each time.
@@ -271,5 +282,5 @@ export function createContext(
     busy: () => scans.anyActive() || crypto.anyActive(),
     ...(seams.clusterTimings ? { timings: seams.clusterTimings } : {}),
   });
-  return { config, db, box, users, sessions, oidc, oidcService, audit, mcp, credentials, mibs, networks, scans, devices, changes, settings, consumers, feeds, netbox, configs, discovery, crypto, cryptoScans, cryptoPolicy, cryptoPlan: new PlanStore(db), cryptoSnapshots, cryptoHistory, cryptoImports: new ImportStore(db), certificateExpiry, webhooks, tokens, metrics, cluster };
+  return { config, db, box, users, sessions, oidc, oidcService, audit, mcp, credentials, mibs, networks, scans, devices, changes, settings, consumers, feeds, netbox, configs, discovery, crypto, cryptoScans, cryptoPolicy, cryptoPlan: new PlanStore(db), cryptoSnapshots, cryptoHistory, cryptoImports: new ImportStore(db), aiStore, ai, certificateExpiry, webhooks, tokens, metrics, cluster };
 }

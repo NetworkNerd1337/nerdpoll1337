@@ -31,6 +31,7 @@ Every secret below, and every [configuration backup](#configuration-backups), is
 - **SSH and gNMI:** passwords, private keys, and their passphrases.
 - **Cloud:** AWS secret access keys and external IDs, Azure client secrets, and GCP service account private keys.
 - **Outputs:** NerdGram tokens, NetBox API tokens, and the addresses and signing secrets of webhooks and HTTP feeds.
+- **AI identification:** the API key of each provider.
 - **Sign-in:** authenticator secrets, and the single sign-on client secret.
 - **Cluster:** the private key of the cluster's certificate authority.
 
@@ -181,6 +182,18 @@ The [MCP server](mcp.md) is off until an administrator turns it on.
 - **Sessions:** a session is bound to the token or sign-in that opened it, ends after 30 minutes idle, and is recorded in the audit log. So is each call that changes something.
 - **Where the data goes:** what an assistant reads goes to the assistant's model provider. Give it a viewer token, and turn the server off if that is not allowed where you work.
 
+### AI identification
+
+[AI identification](ai.md) is off until an administrator turns it on. While it is off, nothing goes to any model.
+
+- **One place:** questions go only to the provider an administrator set up. NerdPoll follows no redirect to another address.
+- **Leaving your network:** a cloud provider needs a recorded confirmation first. So does an Ollama model that runs in Ollama's cloud.
+- **What is sent:** clues about one host from the crypto inventory, with its address masked. Never a credential, a network's name, or a configuration. **See what is sent** shows the exact text. See [What is sent](ai.md#what-is-sent).
+- **Keys:** encrypted like every other secret, sent only to their own provider, and never returned or logged.
+- **Text from hosts:** a certificate or banner could try to steer the model. The model has no tools and changes nothing. Its answer must fit a fixed form, and a person accepts it before it counts.
+- **Plain HTTP** to another computer needs a choice of its own. The clues, and a key if you set one, cross the network unencrypted.
+- **Local servers:** Ollama has no sign-in. Allow only NerdPoll to reach it. See [Ollama on another computer](ai.md#ollama-on-another-computer).
+
 ## Discovery
 
 ### What NerdPoll sends to devices
@@ -274,7 +287,7 @@ Tell your security team first. Have them allowlist the NerdPoll address rather t
 
 ### Where discovered data goes
 
-Discovered data goes only to the outputs an administrator configured: NerdGram connections, [HTTP feeds](integrations.md#push-the-topology-after-each-scan), [NetBox connections](integrations.md#netbox), and [webhook endpoints](webhooks.md). An assistant you connect to the [MCP server](#mcp-server), or a tool with an API token, reads what you let it. In a [cluster](#distributed-nodes), the HA master holds a copy. NerdPoll sends no telemetry.
+Discovered data goes only to the outputs an administrator configured: NerdGram connections, [HTTP feeds](integrations.md#push-the-topology-after-each-scan), [NetBox connections](integrations.md#netbox), and [webhook endpoints](webhooks.md). [AI identification](#ai-identification), when on, sends clues about unknown hosts to the provider you set up. An assistant you connect to the [MCP server](#mcp-server), or a tool with an API token, reads what you let it. In a [cluster](#distributed-nodes), the HA master holds a copy. NerdPoll sends no telemetry.
 
 #### HTTP feeds
 

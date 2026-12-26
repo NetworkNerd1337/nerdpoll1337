@@ -269,6 +269,9 @@ The session cookie is `HttpOnly` and `SameSite=Strict`, and `Secure` over HTTPS.
 | Your crypto policy, and the migration plan's priorities | `crypto.policy`, `crypto.plan` |
 | Snapshots of the CBOM taken and deleted | `crypto.snapshot`, `crypto.snapshot_delete` |
 | CBOMs from other tools imported, changed, and deleted | `crypto.import`, `crypto.import_update`, `crypto.import_delete` |
+| [AI identification](ai.md) set up, turned on or off, and tested, never the key | `ai.settings`, `ai.test` |
+| Runs that asked a model about hosts, and ones stopped | `ai.identify`, `ai.cancel` |
+| Suggestions accepted, rejected, and forgotten | `ai.accept`, `ai.reject`, `ai.forget` |
 | Configuration backups downloaded unmasked, with the device and the backup, never its text | `config.download` |
 
 Every [export](features.md#exports) is recorded with how many rows it held:
