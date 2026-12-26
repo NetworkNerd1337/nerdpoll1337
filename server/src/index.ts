@@ -88,6 +88,9 @@ async function main(): Promise<void> {
   const cryptoInterrupted = ctx.cluster.active ? ctx.cryptoScans.resumeInterrupted() : 0;
   if (cryptoInterrupted > 0) logger.info("Resuming crypto scans left by the last shutdown", { count: cryptoInterrupted });
 
+  // A question cannot be taken up again: the run says so, and what it learned stays.
+  if (ctx.cluster.active) ctx.aiStore.closeInterrupted();
+
   const stopScheduler = config.scheduler ? startScheduler(ctx) : () => undefined;
   const app = createApp(ctx);
   // Express 5 also calls this on a listen error; the "error" handler below reports that.
@@ -109,7 +112,7 @@ async function main(): Promise<void> {
     const force = setTimeout(() => process.exit(1), 15000);
     force.unref();
     server.close(() => {
-      void Promise.all([ctx.cluster.stop(), ctx.discovery.stop(), ctx.cryptoScans.stop()])
+      void Promise.all([ctx.cluster.stop(), ctx.discovery.stop(), ctx.cryptoScans.stop(), ctx.ai.stop()])
         .catch(() => undefined)
         // A delivery under way finishes; the rest wait in the database for the next start.
         .then(async () => {

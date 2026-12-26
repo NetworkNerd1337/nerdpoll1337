@@ -28,6 +28,9 @@ export type PlanStep = { id: StepId; title: string; detail: string; by: string |
 
 export type PlanDevice = { id: number; name: string; vendor: string; model: string; platform: string; osVersion: string; role: string };
 
+/** What a person accepted that a host is which NerdPoll does not poll (#201). It names the item; no step or date goes by it. */
+export type PlanIdentity = { vendor: string; product: string; operatingSystem: string; type: string };
+
 export type PlanItem = {
   endpointId: number;
   networkId: number;
@@ -36,6 +39,8 @@ export type PlanItem = {
   service: string;
   protocol: "TLS" | "DTLS" | "SSH" | "IKE";
   device: PlanDevice | null;
+  /** What a person accepted that it is, when no polled device has the address. */
+  identified: PlanIdentity | null;
   /** The key of its platform in `platforms`. */
   platform: string;
   priority: boolean;
@@ -51,6 +56,10 @@ export type PlanItem = {
 
 export type PlanPlatform = {
   key: string;
+  /** Hosts that are not polled, by what a person accepted that they are. */
+  identified: boolean;
+  /** The kind of host, when identified. */
+  type: string;
   vendor: string;
   model: string;
   platform: string;
@@ -170,7 +179,10 @@ export function isDone(item: PlanItem): boolean {
   return item.steps.every((each) => each.id === "classical-off");
 }
 
-export function planItems(db: Database, crypto: CryptoStore, settings: PlanSettings, networkIds: ReadonlySet<number>, options: { quantumYear: number; now?: Date }): PlanItem[] {
+/** identified: accepted names of hosts that are not polled, by `networkId address`. */
+export type PlanOptions = { quantumYear: number; now?: Date; identified?: ReadonlyMap<string, PlanIdentity> };
+
+export function planItems(db: Database, crypto: CryptoStore, settings: PlanSettings, networkIds: ReadonlySet<number>, options: PlanOptions): PlanItem[] {
   const now = options.now ?? new Date();
   const networks = new Map(settings.networks.map((network) => [network.id, network]));
   const own = new Map(settings.devices.map((device) => [device.id, device]));
@@ -186,6 +198,8 @@ export function planItems(db: Database, crypto: CryptoStore, settings: PlanSetti
     if (!networkIds.has(endpoint.networkId) || !(endpoint.tls || endpoint.ssh || endpoint.ike)) continue;
     if (endpoint.ssh && !endpoint.sshAlgorithms) continue;
     const device = endpoint.device ? (devices.get(endpoint.device.id) ?? null) : null;
+    const accepted = device ? undefined : options.identified?.get(`${endpoint.networkId} ${endpoint.address}`);
+    const identified = accepted ? { vendor: accepted.vendor, product: accepted.product, operatingSystem: accepted.operatingSystem, type: accepted.type } : null;
     const network = networks.get(endpoint.networkId);
     const mine = device ? own.get(device.id) : undefined;
     const set = mine?.priority ?? network?.priority ?? false;
@@ -204,7 +218,8 @@ export function planItems(db: Database, crypto: CryptoStore, settings: PlanSetti
       service: endpoint.service,
       protocol: endpoint.ike ? "IKE" : endpoint.ssh ? "SSH" : endpoint.transport === "udp" ? "DTLS" : "TLS",
       device,
-      platform: platformKey(device),
+      identified,
+      platform: platformKey(device, identified),
       priority,
       priorityReason: set ? "set" : byData ? "data" : "",
       secretYears,
@@ -233,11 +248,13 @@ function order(a: PlanItem, b: PlanItem): number {
 /** What no polled device runs, as one platform. */
 export const UNKNOWN_PLATFORM = "unknown";
 
-function platformKey(device: PlanDevice | null): string {
+/** Hosts identified as the same thing are one platform of their own, never mixed with polled devices. */
+function platformKey(device: PlanDevice | null, identified: PlanIdentity | null): string {
+  if (identified) return ["identified", identified.vendor, identified.product, identified.operatingSystem, identified.type].join("|").toLowerCase();
   return device ? [device.vendor, device.model, device.osVersion].map((part) => part.trim()).join("|") : UNKNOWN_PLATFORM;
 }
 
-export function buildPlan(db: Database, crypto: CryptoStore, plans: PlanStore, networkIds: ReadonlySet<number>, options: { quantumYear: number; now?: Date }): MigrationPlan {
+export function buildPlan(db: Database, crypto: CryptoStore, plans: PlanStore, networkIds: ReadonlySet<number>, options: PlanOptions): MigrationPlan {
   const items = planItems(db, crypto, plans.settings(), networkIds, options);
   const applies: Record<StepId, (item: PlanItem) => boolean> = {
     "legacy-off": (item) => item.protocol === "TLS" || item.protocol === "DTLS",
@@ -298,12 +315,14 @@ function platformsOf(items: PlanItem[]): PlanPlatform[] {
   }
   return [...groups.entries()]
     .map(([key, mine]) => {
-      const device = mine[0]!.device;
+      const { device, identified } = mine[0]!;
       return {
         key,
-        vendor: device?.vendor ?? "",
-        model: device?.model ?? "",
-        platform: device?.platform ?? "",
+        identified: identified !== null,
+        type: identified?.type ?? "",
+        vendor: device?.vendor ?? identified?.vendor ?? "",
+        model: device?.model ?? identified?.product ?? "",
+        platform: device?.platform ?? identified?.operatingSystem ?? "",
         osVersion: device?.osVersion ?? "",
         devices: new Set(mine.map((item) => item.device?.id ?? item.location.replace(/:\d+(\/udp)?$/, ""))).size,
         endpoints: mine.length,
@@ -344,7 +363,7 @@ function cryptography(endpoint: PublicCryptoEndpoint): { exchange: string; signa
 
 const CSV_HEADER = [
   "Network", "Address", "Service", "Protocol", "Device", "Vendor", "Model", "Operating system", "Operating system version",
-  "Key exchange", "Authentication", "Key length", "Priority system", "Data secret for (years)", "Exposed to later decryption", "Next step", "Due", "All steps", "Services provided",
+  "Key exchange", "Authentication", "Key length", "Priority system", "Data secret for (years)", "Exposed to later decryption", "Next step", "Due", "All steps", "Services provided", "Identified as (not polled)",
 ];
 
 /** The plan as CSV, with the fields of OMB M-23-02's inventory that NerdPoll knows. */
@@ -360,6 +379,7 @@ export function planCsv(items: PlanItem[], endpoint: (id: number) => PublicCrypt
         crypto.exchange, crypto.signature, crypto.keyLength, item.priority ? "yes" : "no", item.secretYears || "", item.exposed ? "yes" : "no",
         next?.title ?? "", next ? (next.by ?? "now") : "", item.steps.map((each) => `${each.title} (${each.by ?? "now"})`).join("; "),
         crypto.signature ? "key exchange, encrypted connection, digital signature" : "key exchange, encrypted connection",
+        item.identified ? [item.identified.vendor, item.identified.product, item.identified.operatingSystem].filter(Boolean).join(" ") || item.identified.type : "",
       ];
     }),
   );

@@ -41,6 +41,7 @@ It then sends that data to your other tools. The first is [NerdGram1337](https:/
 
 - **Crypto inventory:** finds the TLS, SSH, IKE, and DTLS versions, algorithms, and certificates your network offers, and grades them. An administrator must allow it for each network. See [Crypto inventory](docs/crypto.md).
 - **CBOM:** a cryptography bill of materials in CycloneDX. It shows what stops if you turn an algorithm off, checks NIST's transition and CNSA 2.0, and plans the move to post-quantum cryptography. See [CBOM](docs/cbom.md).
+- **AI identification:** off by default. A model on your own computer (Ollama), or at Anthropic, OpenAI, or xAI, suggests what the hosts are that NerdPoll does not poll. You accept or reject each suggestion. See [AI identification](docs/ai.md).
 
 ### Run it safely
 
@@ -74,7 +75,7 @@ Compose builds the image from this checkout, which needs the `docker buildx` plu
 | To | Read |
 | --- | --- |
 | Start | [Getting started](docs/getting-started.md), [Install](docs/install.md), [FAQ](docs/faq.md) |
-| Use it | [Features](docs/features.md), [Discovering networks](docs/discovery.md), [Reading cloud accounts](docs/cloud.md), [Crypto inventory](docs/crypto.md), [CBOM](docs/cbom.md) |
+| Use it | [Features](docs/features.md), [Discovering networks](docs/discovery.md), [Reading cloud accounts](docs/cloud.md), [Crypto inventory](docs/crypto.md), [CBOM](docs/cbom.md), [AI identification](docs/ai.md) |
 | Connect it | [NerdGram](docs/nerdgram.md), [Other tools](docs/integrations.md), [Webhooks](docs/webhooks.md), [HTTP API](docs/api.md) |
 | Run it | [Configuration](docs/configuration.md), [Users and sign-in](docs/users.md), [Data and backups](docs/data-and-backups.md), [Distributed nodes](docs/distributed.md), [Monitoring](docs/monitoring.md), [Upgrading](docs/upgrading.md), [Troubleshooting](docs/troubleshooting.md), [Security](docs/security.md) |
 | Work on it | [Developing](docs/developing.md), [Roadmap](docs/roadmap.md), [Changelog](CHANGELOG.md) |

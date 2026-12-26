@@ -177,6 +177,9 @@ export const APP_ADDRESS = "198.51.100.40";
 /** Where the renewed certificate is served from; no network targets it. */
 const APP_RENEWED_ADDRESS = "198.51.100.41";
 
+/** Hosts nobody polls (#201): a NAS, a firewall, a Linux server, and one that gives nothing away. */
+export const UNKNOWN_HOSTS = { nas: "198.51.100.52", firewall: "198.51.100.53", server: "198.51.100.54", blank: "198.51.100.55" } as const;
+
 /** A service that upgrades plain text to TLS: upgrade does; none offers no STARTTLS; refuse offers it and says no. */
 type StartTlsSpec = { protocol: StartTlsProtocol; mode: "upgrade" | "none" | "refuse"; tls: TlsOptions };
 
@@ -355,6 +358,9 @@ function startTlsServer(spec: StartTlsSpec): Server {
  *    list), a RabbitMQ console on 15671 (only the extended list has it), and a metrics endpoint on 8050 (no list has
  *    it: only a custom range finds it), all TLS 1.2 and 1.3 with one EC P-256 certificate from the lab CA, valid for
  *    three years. changeApp() stops 443 and renews the certificate on 15671.
+ *  - Four hosts outside every network but their own, which answer no SNMP (#201, UNKNOWN_HOSTS): a NAS whose own
+ *    certificate names Synology, a firewall whose certificates name Fortinet, a server whose SSH banner names Ubuntu,
+ *    and one that says nothing of what it is.
  */
 export async function startCryptoLab(): Promise<CryptoLab> {
   const ca = makeCertificate({ commonName: "NerdPoll Lab CA", organization: "Example Lab", isCa: true, key: { type: "rsa", bits: 2048 } });
@@ -381,6 +387,9 @@ export async function startCryptoLab(): Promise<CryptoLab> {
   const rdp = makeCertificate({ commonName: "access2.example.com", key: { type: "rsa", bits: 2048 } });
   const app = makeCertificate({ commonName: "app1.example.com", dnsNames: ["app1.example.com"], issuer: ca, notAfter: new Date(Date.now() + 3 * 365 * DAY) });
   const appRenewed = makeCertificate({ commonName: "app1.example.com", dnsNames: ["app1.example.com"], issuer: ca, notAfter: new Date(Date.now() + 4 * 365 * DAY) });
+  const nas = makeCertificate({ commonName: "synology", organization: "Synology Inc.", dnsNames: ["synology"] });
+  const firewall = makeCertificate({ commonName: "FGT60F-PLACEHOLDER-00012345", organization: "Fortinet" });
+  const blank = makeCertificate({ commonName: "service.example.com", dnsNames: ["service.example.com"] });
   const chain = (leaf: MadeCertificate) => `${leaf.cert}${ca.cert}`;
   const legacy = "@SECLEVEL=0";
 
@@ -437,6 +446,10 @@ export async function startCryptoLab(): Promise<CryptoLab> {
       port: 22,
       ssh: { hostKeys: [ed25519HostKey()], ident: "OpenSSH_9.8", algorithms: { kex: { remove: /mlkem/ } } as unknown as ssh2.ServerConfig["algorithms"] },
     },
+    { address: UNKNOWN_HOSTS.nas, port: 443, tls: { key: nas.key, cert: nas.cert } },
+    ...[443, 10443].map((port) => ({ address: UNKNOWN_HOSTS.firewall, port, tls: { key: firewall.key, cert: firewall.cert } })),
+    { address: UNKNOWN_HOSTS.server, port: 22, ssh: { hostKeys: [ed25519HostKey()], ident: "OpenSSH_9.6p1 Ubuntu-3ubuntu13" } },
+    { address: UNKNOWN_HOSTS.blank, port: 443, tls: { key: blank.key, cert: blank.cert } },
     { address: "192.0.2.250", port: 22, raw: Buffer.concat([Buffer.from("SSH-2.0-dropbear_2012.55\r\n"), sshPacket(malformed)]) },
     {
       address: "192.0.2.11",

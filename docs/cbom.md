@@ -175,7 +175,7 @@ To work through the plan:
 
 - Each tile, step, and platform filters the list under it.
 - **Steps** in a row lists what that endpoint has to do, with what was seen there.
-- **Export CSV** saves the endpoints the filters match. It has the fields OMB M-23-02 asks an inventory for that NerdPoll knows: algorithm, service, key length, vendor, model, and operating system.
+- **Export CSV** saves the endpoints the filters match. **Identified as (not polled)** holds a name accepted on **Unknown hosts**. It has the fields OMB M-23-02 asks an inventory for that NerdPoll knows: algorithm, service, key length, vendor, model, and operating system.
 
 ### The steps
 
@@ -213,6 +213,9 @@ Devices with the same vendor, model, and software version change together. **Mov
 
 - **ML-KEM seen on 17.9.4a** says NerdPoll saw another device of the same vendor and platform, on that version, take ML-KEM for the same protocol. An upgrade to it is likely to be enough.
 - **Not a known device** is one row for all endpoints at no polled device.
+- **Identified, not polled** marks a platform named by [AI identification](ai.md) and accepted by a person. NerdPoll has not read its model or version itself.
+
+To name the hosts under **Not a known device**, choose **Find out what they are**. It opens **Unknown hosts**, or the setup while AI identification is off. Naming hosts changes no asset, finding, or policy result.
 
 ## History
 
@@ -418,6 +421,7 @@ The plan's filters are `networkIds`, `step` (a milestone's `id`), `platform` (a 
 
 ## See also
 
+- [AI identification](ai.md): suggestions for what the hosts are that NerdPoll does not poll.
 - [Crypto inventory](crypto.md): the scans the CBOM is made from, the findings, and what the CycloneDX file holds.
 - [Using NerdPoll with other tools](integrations.md): the MCP tools for the CBOM, the policies, and the plan.
 - [Monitoring](monitoring.md): certificate expiry and findings as metrics.

@@ -15,6 +15,7 @@ What is built, what comes next, and what NerdPoll will not do. This is a plan, n
 - [gNMI polling](#gnmi-polling)
 - [Distributed nodes](#distributed-nodes)
 - [The CBOM](#the-cbom)
+- [AI identification](#ai-identification)
 - [Future ideas (not committed)](#future-ideas-not-committed)
 - [What NerdPoll will not do](#what-nerdpoll-will-not-do)
 - [Suggest something](#suggest-something)
@@ -63,6 +64,7 @@ An administrator allows crypto scans per network. See [Crypto inventory](crypto.
 - **Known from discovery:** SNMP protection, pinned SSH keys, and cloud VPN IKE versions.
 - **Ports and schedules:** the default list, an extended list, your own ports and ranges, or all of them, with an estimate first. Scans can have a schedule of their own, and each lists what changed since the one before.
 - **STARTTLS and findings:** graded findings with post-quantum readiness, a CycloneDX CBOM, CSV exports, and certificate expiry alerts and metrics. See [Findings and post-quantum readiness](crypto.md#findings-and-post-quantum-readiness).
+- **AI identification:** a local or cloud model suggests what hosts are that NerdPoll does not poll, off by default. See [AI identification](ai.md).
 - **IKE and DTLS over UDP:** only on networks that ask for it, and never past the first message. NerdPoll reads what each VPN gateway takes in IKEv2 and IKEv1, ML-KEM included, and DTLS on VPN, Remote Desktop, and CoAP ports. See [UDP: IKE and DTLS](crypto.md#udp-ike-and-dtls).
 
 ### Outputs
@@ -246,6 +248,16 @@ This plan came from a walk through the CBOM as a user, against what NIST, CNSA 2
 
 The plan is built.
 
+## AI identification
+
+A crypto scan finds hosts that NerdPoll does not poll, and the migration plan could not name them. This plan (built, #199) lets an AI model suggest what they are. In order:
+
+1. **Providers** (#200): Ollama, other local servers, Anthropic, OpenAI, and xAI, with a test. Off by default.
+2. **Suggestions** (#201): the clues NerdPoll already holds, one question for each host, and a person who accepts the answer.
+3. **The interface, MCP tools, and guide** (#202). See [AI identification](ai.md).
+
+A model never says what cryptography a host uses. That comes from the scan alone.
+
 ## Future ideas (not committed)
 
 Ideas that may or may not be built, in no order:
@@ -257,7 +269,7 @@ Ideas that may or may not be built, in no order:
 ## What NerdPoll will not do
 
 - **Change devices or cloud resources.** NerdPoll reads. It never sets an SNMP value, runs a configuration command, or writes to a cloud API.
-- **Send data you did not ask it to.** No telemetry, no update check, no third-party services. Data goes only to consumers an administrator configured.
+- **Send data you did not ask it to.** No telemetry, no update check, no third-party services. Data goes only to consumers, and the AI provider if any, that an administrator configured.
 - **Replace a monitoring system.** NerdPoll polls to discover and inventory, not to collect performance counters or raise alerts on thresholds.
 
 ## Suggest something

@@ -160,7 +160,7 @@ The GCP adapter takes a `fetchImplementation`, so its tests answer the token end
 
 `npm run lab --prefix server` runs the real app on `127.0.0.1:8795`, and a fake NerdGram on `8796`. Build the client first (`npm run build --prefix client`).
 
-The lab sends nothing on the network. Behind the seams it has synthetic devices (SNMP, SSH, TCP probe, and gNMI), a fake AWS account, a fake Azure tenant, and a fake GCP service account.
+The lab sends nothing on the network. Behind the seams it has synthetic devices (SNMP, SSH, TCP probe, and gNMI), a fake AWS account, a fake Azure tenant, and a fake GCP service account. A fake AI provider (`server/test/fakeAi.ts`) answers as Ollama, Anthropic, OpenAI, and xAI on the fake NerdGram's port.
 
 Silent addresses wait out the SNMP timeout, as on a real network. A scan of a `/24` takes about 15 seconds: long enough to watch it and cancel it.
 

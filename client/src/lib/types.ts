@@ -1359,6 +1359,8 @@ export type PlanItem = {
   service: string;
   protocol: string;
   device: { id: number; name: string; vendor: string; model: string; platform: string; osVersion: string; role: string } | null;
+  /** A name a person accepted for a host that is not polled (#199). */
+  identified: { vendor: string; product: string; operatingSystem: string; type: AiHostType } | null;
   platform: string;
   priority: boolean;
   priorityReason: "" | "set" | "data";
@@ -1370,6 +1372,9 @@ export type PlanItem = {
 };
 export type PlanPlatform = {
   key: string;
+  /** Accepted names of hosts that are not polled, not a polled platform (#199). */
+  identified: boolean;
+  type: AiHostType | "";
   vendor: string;
   model: string;
   platform: string;
@@ -1392,4 +1397,107 @@ export type MigrationPlan = Paged<PlanItem> & {
 export type PlanSettings = {
   networks: { id: number; name: string; priority: boolean; secretYears: number }[];
   devices: { id: number; name: string; networkId: number; networkName: string; priority: boolean | null; secretYears: number | null }[];
+};
+
+// --- AI identification (#199) -------------------------------------------------------
+
+export type AiKind = "ollama" | "compatible" | "anthropic" | "openai" | "xai";
+export type AiSettings = { enabled: boolean; provider: AiKind | null; includeNames: boolean; afterScans: boolean; maxHosts: number; timeoutSeconds: number };
+export type AiProvider = {
+  kind: AiKind;
+  label: string;
+  /** It runs at an address the administrator gives. */
+  local: boolean;
+  suggested: { id: string; note: string }[];
+  keyUrl: string;
+  url: string;
+  allowHttp: boolean;
+  model: string;
+  hasKey: boolean;
+  leaves: boolean;
+  confirmed: { at: string; by: string } | null;
+  lastTest: { at: string; ok: boolean; message: string } | null;
+};
+export type AiSetup = { settings: AiSettings; providers: AiProvider[] };
+/** remote: Ollama passes this model's questions on to its cloud. */
+export type AiModel = { id: string; detail: string; remote: boolean };
+export type AiHostType =
+  | "router"
+  | "switch"
+  | "firewall"
+  | "vpn-gateway"
+  | "load-balancer"
+  | "wireless"
+  | "server"
+  | "hypervisor"
+  | "storage"
+  | "database"
+  | "mail-server"
+  | "management-controller"
+  | "workstation"
+  | "printer"
+  | "camera"
+  | "phone"
+  | "power"
+  | "building-or-industrial"
+  | "appliance"
+  | "other";
+export type AiClue = { id: string; kind: string; text: string };
+type AiHostName = { vendor: string; product: string; operatingSystem: string; type: AiHostType };
+export type AiVerdict = AiHostName & { known: boolean; confidence: "high" | "medium" | "low"; named: boolean; reason: string; cited: { kind: string; text: string }[] };
+export type AiTestResult = { ok: boolean; message: string; seconds: number; model: string; verdict: AiVerdict | null; clues: AiClue[] };
+export type AiHostStatus = "new" | "suggested" | "unknown" | "failed" | "accepted" | "rejected";
+export type AiIdentity = AiHostName & {
+  id: number;
+  status: Exclude<AiHostStatus, "new">;
+  confidence: "high" | "medium" | "low";
+  /** The maker or the product stands in the clues; false, the model inferred it. */
+  named: boolean;
+  reason: string;
+  cited: { kind: string; text: string }[];
+  provider: string;
+  model: string;
+  madeAt: string;
+  corrected: boolean;
+  decidedAt: string | null;
+  decidedBy: string;
+  name: string;
+  outdated: boolean;
+};
+export type AiHost = {
+  networkId: number;
+  networkName: string;
+  address: string;
+  ports: number;
+  /** A polled device has this address on one of its interfaces. */
+  device: { id: number; name: string } | null;
+  status: AiHostStatus;
+  clues: AiClue[];
+  identity: AiIdentity | null;
+};
+export type AiHosts = Paged<AiHost> & { counts: Record<AiHostStatus, number> };
+export type AiRun = {
+  id: number;
+  status: "running" | "completed" | "cancelled" | "failed";
+  requestedBy: string;
+  provider: string;
+  model: string;
+  hosts: number;
+  done: number;
+  suggested: number;
+  unknown: number;
+  failed: number;
+  inputTokens: number;
+  outputTokens: number;
+  error: string;
+  startedAt: string;
+  finishedAt: string | null;
+};
+/** What everyone signed in may know: whether it is on, and which model answers. */
+export type AiState = {
+  enabled: boolean;
+  provider: { kind: AiKind; label: string; local: boolean; leaves: boolean; model: string } | null;
+  afterScans: boolean;
+  maxHosts: number;
+  run: AiRun | null;
 };

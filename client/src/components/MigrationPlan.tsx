@@ -1,5 +1,6 @@
 import { Fragment, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { HOST_TYPE_LABEL } from "../lib/ai";
 import { errorText, get, put, query } from "../lib/api";
 import { useKeepPage, usePageState } from "../lib/paging";
 import { useSession } from "../lib/session";
@@ -15,7 +16,7 @@ const due = (by: string | null) => (by === null ? "Now" : `By ${dayText(by)}`);
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
 /** What to move to post-quantum cryptography, in what order, by when, and which upgrade moves the most (#187). */
-export function MigrationPlanPanel({ params, update }: { params: URLSearchParams; update: Update }) {
+export function MigrationPlanPanel({ params, update, aiOn }: { params: URLSearchParams; update: Update; /** Whether AI identification is on; null while that is not known. */ aiOn: boolean | null }) {
   const { isAdmin } = useSession();
   const paging = usePageState("");
   const { page, pageSize } = paging;
@@ -72,7 +73,7 @@ export function MigrationPlanPanel({ params, update }: { params: URLSearchParams
         </ol>
       </section>
 
-      <Platforms platforms={data.platforms} chosen={filters.platform || undefined} onChoose={(key) => update({ platform: key, step: undefined, only: undefined })} />
+      <Platforms platforms={data.platforms} chosen={filters.platform || undefined} onChoose={(key) => update({ platform: key, step: undefined, only: undefined })} helper={aiOn ? "/cbom?tab=hosts" : isAdmin && aiOn === false ? "/settings#ai" : null} />
 
       <section className="crypto-section" aria-labelledby="plan-items">
         <h3 id="plan-items">Endpoints ({data.total})</h3>
@@ -182,10 +183,14 @@ function Milestone({ item, active, onClick }: { item: PlanMilestone; active: boo
   );
 }
 
-const platformName = (item: PlanPlatform) => [item.vendor, item.model, item.osVersion].filter(Boolean).join(" ") || "Not a known device";
+const platformTitle = (item: PlanPlatform) => [item.vendor, item.model].filter(Boolean).join(" ") || (item.identified ? item.platform || (item.type ? HOST_TYPE_LABEL[item.type] : "") : "") || "Not a known device";
+const platformName = (item: PlanPlatform) => [platformTitle(item), item.osVersion].filter(Boolean).join(" ");
+/** Under a platform's name: its software, or how NerdPoll knows it. */
+const platformDetail = (item: PlanPlatform) =>
+  item.identified ? [item.type ? HOST_TYPE_LABEL[item.type] : "", platformTitle(item) === item.platform ? "" : item.platform].filter(Boolean).join(" · ") : [item.platform, item.osVersion].filter(Boolean).join(" ") || "Discovery has not polled it";
 
 /** One row per vendor, model, and software version: an upgrade or a template change moves all of its endpoints at once. */
-function Platforms({ platforms, chosen, onChoose }: { platforms: PlanPlatform[]; chosen: string | undefined; onChoose: (key: string | undefined) => void }) {
+function Platforms({ platforms, chosen, onChoose, helper }: { platforms: PlanPlatform[]; chosen: string | undefined; onChoose: (key: string | undefined) => void; /** Where to find out what the unknown hosts are. */ helper: string | null }) {
   const [all, setAll] = useState(false);
   const open = platforms.filter((item) => item.done < item.endpoints);
   if (open.length === 0) return null;
@@ -211,8 +216,18 @@ function Platforms({ platforms, chosen, onChoose }: { platforms: PlanPlatform[];
             {shown.map((item) => (
               <tr key={item.key} className={chosen === item.key ? "chosen" : undefined}>
                 <td>
-                  <strong>{[item.vendor, item.model].filter(Boolean).join(" ") || "Not a known device"}</strong>
-                  <div className="muted small">{[item.platform, item.osVersion].filter(Boolean).join(" ") || "Discovery has not polled it"}</div>
+                  <strong>{platformTitle(item)}</strong>
+                  <div className="muted small">{platformDetail(item)}</div>
+                  {item.identified ? (
+                    <span className="pill" title="A model suggested what these hosts are, and a person accepted it. NerdPoll does not poll them">
+                      Identified, not polled
+                    </span>
+                  ) : null}
+                  {helper && item.key === "unknown" ? (
+                    <Link className="small" to={helper}>
+                      Find out what they are
+                    </Link>
+                  ) : null}
                   {item.provenOn.length ? (
                     <div className="plan-proven small" title="NerdPoll saw another of these devices, on this software, take ML-KEM for the same protocol">
                       ML-KEM seen on {item.provenOn.join(", ")}
@@ -286,7 +301,14 @@ function Items({ items, quantumYear, onDevice }: { items: PlanItem[]; quantumYea
                       <div className="muted small">{[item.service, item.networkName].filter(Boolean).join(" · ")}</div>
                     </td>
                     <td>
-                      {item.device ? <Link to={`/devices/${item.device.id}`}>{item.device.name}</Link> : <span className="muted">—</span>}
+                      {item.device ? <Link to={`/devices/${item.device.id}`}>{item.device.name}</Link> : item.identified ? (
+                        <span title="A model suggested it, and a person accepted it. NerdPoll does not poll this host">
+                          {[item.identified.vendor, item.identified.product].filter(Boolean).join(" ") || item.identified.operatingSystem || HOST_TYPE_LABEL[item.identified.type]}
+                          <span className="muted small ai-line">Identified, not polled</span>
+                        </span>
+                      ) : (
+                        <span className="muted">—</span>
+                      )}
                       <div className="chips tight plan-tags">
                         {item.exposed ? (
                           <span className="pill pill-warn" title={`Its data must stay secret for ${plural(item.secretYears, "year")}, past ${quantumYear}, and its key exchange can be broken then`}>

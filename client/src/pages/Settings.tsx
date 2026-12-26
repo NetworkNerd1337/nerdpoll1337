@@ -3,6 +3,7 @@ import { Banner, ConfirmButton, Empty, ExportLink, Field, Modal, PageHead, Pager
 import { CablingCell, CablingSection } from "../components/Cabling";
 import { PlansCell, PlansSection } from "../components/IpPlans";
 import { DiagramPicture, LintCell } from "../components/DiagramPicture";
+import { AiCard } from "../components/AiCard";
 import { FeedsCard } from "../components/FeedsCard";
 import { McpCard } from "../components/McpCard";
 import { OpenInNerdGram } from "../components/NerdGramLinks";
@@ -18,12 +19,13 @@ import { useLoad } from "../lib/useLoad";
 export function SettingsPage() {
   return (
     <>
-      <PageHead title="Settings & outputs" lead="Where NerdPoll sends what it discovers (NerdGram diagrams, HTTP feeds, and NetBox), who it tells about changes, what assistants may read over MCP, and how scans behave." />
+      <PageHead title="Settings & outputs" lead="Where NerdPoll sends what it discovers (NerdGram diagrams, HTTP feeds, and NetBox), who it tells about changes, what assistants may read over MCP, whether an AI model helps identify hosts, and how scans behave." />
       <ConsumersCard />
       <FeedsCard />
       <NetboxCard />
       <WebhooksCard />
       <McpCard />
+      <AiCard />
       <AppSettingsCard />
       <CryptoSettingsCard />
     </>

@@ -31,6 +31,7 @@ The first consumer is NerdGram1337 (`NetworkNerd1337/nerdgram1337`), a Mermaid n
 | `AwsApiFactory` | `server/src/cloud/aws/api.ts` |
 | `AzureApiFactory` | `server/src/cloud/azure/api.ts` |
 | `GcpApiFactory` | `server/src/cloud/gcp/api.ts` |
+| `AiApiFactory` | `server/src/ai/api.ts` |
 
 **A seam exposes only read calls, and an adapter keeps no key material.**
 
@@ -38,6 +39,7 @@ The first consumer is NerdGram1337 (`NetworkNerd1337/nerdgram1337`), a Mermaid n
 - Azure and GCP: the adapters run `scrubKeys` (`server/src/cloud/build.ts`) on every item as it arrives.
 - Azure queries are built only from the fixed type list `AZURE_TYPES`. A new type goes in that list and in `docs/cloud.md`, and `azure.test.ts` fails otherwise.
 - GCP calls and their IAM permissions are the fixed list `GCP_LISTS` in `server/src/cloud/gcp/api.ts`. The custom role in `docs/cloud.md` must list exactly `GCP_PERMISSIONS`, and `gcp.test.ts` fails otherwise.
+- AI: the adapter (`server/src/ai/http.ts`) lists models and asks one question. It gives a model no tools. No test calls a real provider: `server/test/fakeAi.ts` answers.
 - Never commit a private key, not even a placeholder. GCP tests make their keys at run time.
 
 ## Current state
@@ -60,6 +62,15 @@ Every plan below is built. Each step was its own issue and pull request. What is
 | #161, distributed nodes | Nodes, roles, and joining (#162, `server/src/cluster/`), shared discovery scans (#163, `cluster/work.ts`, `discovery/poller.ts`), crypto scans and credential tests from a node (#164, `crypto/reader.ts`), the HA master (#165, `cluster/replica.ts`, `cluster/takeover.ts`), operations (#166: webhook events, metrics, `/api/health/active`, and backups, key rotation, and upgrades of a cluster) |
 | The MCP server and API in full | Tools that are REST routes called as the same caller (`mcp/dispatch.ts`), changes behind the `mcpChanges` setting, `GET /api/openapi.json`, `docs/mcp.md` |
 | The CBOM page | Assets, policies, and the migration plan (#185 to #187), history and drift (#188), CBOMs from other tools (#189) |
+| #199, AI identification | The providers and settings (#200, `server/src/ai/`), clues, runs, and suggestions (#201), the interface, MCP tools, and `docs/ai.md` (#202) |
+
+### AI identification
+
+- It is off by default. While it is off, NerdPoll works as it does without it, and nothing is sent.
+- It suggests what a host is that NerdPoll does not poll. It MUST NOT decide what cryptography a host uses, and a suggestion stays out of the CBOM's assets, the findings, and the policies.
+- It reads only what is stored. MUST NOT add a probe for it.
+- A suggestion counts only after a person accepts it. No MCP tool accepts one.
+- A provider is sent only the clues `server/src/ai/clues.ts` makes, which the interface shows word for word. A new clue goes in that file, with its masking tested, and in `docs/ai.md`.
 
 ### Crypto scans
 
@@ -147,6 +158,10 @@ server/src/
     importBom.ts, imports.ts     CBOMs from other tools: reading the file as untrusted data and dropping any key's value; joining them
     cbomRoutes.ts                the CBOM's routes and shared queries, which the MCP tools use too
                                  also pacing, the store (with what changed between scans), the service, and routes; scheduled crypto scans start in scheduler.ts
+  ai/                            AI identification (#199): what unpolled hosts are, never their cryptography
+    providers.ts, api.ts, http.ts   the providers and their addresses; the AiApiFactory seam; the adapter for Ollama, OpenAI-compatible servers, Anthropic, OpenAI, and xAI, by fetch
+    clues.ts, question.ts        what is known about a host, masked: all a provider is ever sent; the rules, the answer's form, and checking the answer
+    store.ts, service.ts, routes.ts   settings, keys, hosts, suggestions, and runs; the run itself; the routes
   consumers/                     outputs: NerdGram first, the topology export, HTTP feeds, Prometheus targets and the Ansible inventory (integrationRoutes.ts, prometheus.ts, ansible.ts), NetBox (netbox.ts client, netboxSync.ts, netboxStore.ts)
   cluster/                       distributed nodes (#161) and their routes
     certificates.ts, identity.ts, channel.ts   the cluster's certificate authority, node.json, the mutual-TLS channel; join tokens
@@ -217,7 +232,8 @@ By default you MUST NOT bump a version, add a numbered changelog heading, create
 - MUST NOT print, log, commit, or return a credential, token, SNMP community, cloud key, or secret. Error messages never include one, a stack trace, or an absolute path (`errorSummary` redacts quoted paths).
 - Secrets are stored only through `SecretBox` with per-column associated data, and the API returns only whether a secret is set. Keep it that way for every new secret field.
 - Add each new secret's column to `SECRET_COLUMNS` in `server/src/security/keys.ts` so `rotate-key` re-encrypts it; `keys.test.ts` fails on an `_enc` column that is not listed.
-- MUST NOT send discovered data or credentials anywhere except a consumer the user configured, or a node of the user's own cluster.
+- MUST NOT send discovered data or credentials anywhere except a consumer the user configured, the AI provider an administrator turned on, or a node of the user's own cluster.
+  - To the AI provider: only the masked clues of AI identification (`server/src/ai/clues.ts`), never a credential.
   - To a node: only the credentials one job needs, only over the cluster's mutual-TLS channel (`server/src/cluster/channel.ts`), and only while the master lists the node.
   - A slave MUST NOT write a credential or discovered data to disk or to a log, and gets no cloud credential.
   - The one exception is the HA master (#165), at most one per cluster: a node that joined with a token an administrator made for one. It is given the whole database and the encryption key over that channel, and stores them as the master does.

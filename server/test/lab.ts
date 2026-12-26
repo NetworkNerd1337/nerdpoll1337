@@ -19,6 +19,7 @@ import { gunzipSync } from "node:zlib";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { createContext } from "../src/context.js";
+import { httpAiFactory } from "../src/ai/http.js";
 import { CryptoScanService } from "../src/crypto/service.js";
 import { openDataDatabase } from "../src/db/database.js";
 import { startDueCryptoScans, startScheduler } from "../src/scheduler.js";
@@ -32,6 +33,7 @@ import { SecretBox } from "../src/security/secretBox.js";
 import { fakeAwsFactory, labAwsAccount } from "./fakeAws.js";
 import { fakeAzureFactory, labAzureTenant } from "./fakeAzure.js";
 import { fakeGcpFactory, labGcpAccount } from "./fakeGcp.js";
+import { careful, FakeAi } from "./fakeAi.js";
 import { startCryptoLab } from "./cryptoLab.js";
 import { startGnmiLab } from "./gnmiLab.js";
 import { createFakeNerdgram, type FakeCable, type FakeDiagnostic } from "./fakeNerdgram.js";
@@ -49,6 +51,8 @@ export const LAB_NERDGRAM_TOKEN = "placeholder-lab-token";
 export const LAB_NERDGRAM_READONLY_TOKEN = "placeholder-lab-readonly";
 /** Tokens the lab's fake NetBox accepts: one that can write, one that can only read. */
 export const LAB_NETBOX_TOKEN = "placeholder-lab-netbox-token";
+/** The key the fake Anthropic, OpenAI, and xAI take (#199). */
+export const LAB_AI_KEY = "placeholder-lab-ai-key";
 export const LAB_NETBOX_READONLY_TOKEN = "placeholder-lab-netbox-readonly";
 
 type Spec = Parameters<typeof syntheticDevice>[0];
@@ -636,6 +640,14 @@ const gcpApi = fakeGcpFactory([labGcpAccount()]);
 const cryptoLab = await startCryptoLab();
 // gNMI (#155): fake gNMI devices on 127.0.0.1 answer for 198.51.100.231 (TLS) and 198.51.100.232 (plain text); see gnmiLab.ts.
 const gnmiLab = await startGnmiLab();
+// AI identification (#199): the fake providers of fakeAi.ts answer on the fake NerdGram's port, so no question leaves this computer.
+const LAB_AI = `http://127.0.0.1:${process.env.LAB_NERDGRAM_PORT ?? 8796}`;
+const fakeAi = new FakeAi({ anthropic: LAB_AI_KEY, openai: LAB_AI_KEY, xai: LAB_AI_KEY });
+let aiDelayMs = 0;
+fakeAi.answer = async (question) => {
+  if (aiDelayMs > 0) await new Promise((done) => setTimeout(done, aiDelayMs));
+  return careful(question);
+};
 const ctx = createContext(config, db, new SecretBox(Buffer.alloc(32, 11)), {
   snmpFactory,
   sshRunner,
@@ -646,6 +658,7 @@ const ctx = createContext(config, db, new SecretBox(Buffer.alloc(32, 11)), {
   awsApi,
   azureApi,
   gcpApi,
+  aiApi: httpAiFactory({ hosts: { anthropic: `${LAB_AI}/ai-cloud/anthropic`, openai: `${LAB_AI}/ai-cloud/openai`, xai: `${LAB_AI}/ai-cloud/xai` } }),
 });
 await ctx.users.ensureBuiltinAdmin(dataDir, LAB_ADMIN_PASSWORD);
 const stopScheduler = startScheduler(ctx);
@@ -666,6 +679,8 @@ const stopScheduler = startScheduler(ctx);
 // Under /netbox/ it is also a fake NetBox 4.7 (#75, fakeNetbox.ts): its address is http://127.0.0.1:<port>/netbox.
 // Under /oidc/ it is also an OpenID Connect provider (#135, fakeOidc.ts), issuer http://127.0.0.1:<port>/oidc, client nerdpoll,
 // whose keys are made when the lab starts. It signs in whoever POST /lab/oidc {user, mode} names, without asking.
+// Under /ai/ it is also Ollama and an OpenAI-compatible server (#199, fakeAi.ts): their address is http://127.0.0.1:<port>/ai. Under /ai-cloud/ it is
+// Anthropic, OpenAI, and xAI, which take LAB_AI_KEY. GET /lab/ai lists what they were asked; POST /lab/ai {delayMs} makes each answer take that long.
 const nerdgramPort = Number(process.env.LAB_NERDGRAM_PORT ?? 8796);
 const received: { path: string; event: string; signed: boolean; body: unknown }[] = [];
 const feedReceived: { path: string; event: string; delivery: string; signature: string; gzip: boolean; text: string }[] = [];
@@ -698,6 +713,11 @@ const nerdgram = createServer((req, res) => {
     if (netbox.state.requests.length > 2000) netbox.state.requests.splice(0, 1000);
     return;
   }
+  const ai = /^\/(?:ai|ai-cloud\/(anthropic|openai|xai))(\/.*)$/.exec(req.url ?? "");
+  if (ai) {
+    void fakeAi.handle(req, res, (ai[1] as "anthropic" | undefined) ?? "local", ai[2]!).catch(() => res.destroy());
+    return;
+  }
   const chunks: Buffer[] = [];
   req.on("data", (chunk: Buffer) => chunks.push(chunk));
   req.on("end", () => {
@@ -715,6 +735,11 @@ const nerdgram = createServer((req, res) => {
           tags: Object.fromEntries(paths.map((path) => [path, Object.fromEntries(tags(path))])),
         }),
       );
+      return;
+    }
+    if (url === "/lab/ai") {
+      if (req.method === "POST") aiDelayMs = (JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { delayMs?: number }).delayMs ?? 0;
+      res.end(JSON.stringify({ items: fakeAi.questions().map(({ provider, path, body }) => ({ provider, path, body })) }));
       return;
     }
     // NerdGram's checks (#128): diagnostics lint adds for a diagram, as if someone edited it in NerdGram.

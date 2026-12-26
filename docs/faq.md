@@ -75,9 +75,16 @@ See [What NerdPoll reads](discovery.md#what-nerdpoll-reads).
 Only where an administrator sets it up:
 
 - NerdGram connections, [HTTP feeds](integrations.md#push-the-topology-after-each-scan), [NetBox](integrations.md#netbox) connections, and [webhook endpoints](webhooks.md);
+- the provider of [AI identification](ai.md), if you turn it on. With a model on your own computer, nothing leaves your network;
 - the other nodes of your own [cluster](distributed.md), if you make one.
 
 There is no telemetry and no update check. See [Security](security.md#discovery).
+
+### Does it use AI?
+
+Only if you turn it on. [AI identification](ai.md) asks a model what the hosts are that a crypto scan found and NerdPoll does not poll. The model runs on your own computer with Ollama, or at Anthropic, OpenAI, or xAI with your key. You decide on every suggestion.
+
+An assistant such as Claude can also read the inventory over [MCP](mcp.md). That is separate, and off by default too.
 
 ### Is it free?
 

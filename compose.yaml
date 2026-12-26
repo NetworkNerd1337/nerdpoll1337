@@ -47,6 +47,10 @@ services:
       # The masters of a cluster also need the cluster port open to the other nodes
       # (see docs/distributed.md). Leave it closed otherwise.
       # - "8791:8791"
+    # The computer this container runs on, by name, on Linux as on Docker Desktop. AI
+    # identification uses it to reach a model there (see docs/ai.md).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       NERDPOLL_DATA_DIR: /data
       NERDPOLL_INSTALL: docker

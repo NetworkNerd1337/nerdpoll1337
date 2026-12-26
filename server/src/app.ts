@@ -4,6 +4,7 @@ import express, { type Express, type NextFunction, type Request, type RequestHan
 import { clusterRoutes } from "./cluster/routes.js";
 import { cbomRoutes } from "./crypto/cbomRoutes.js";
 import { cryptoRoutes } from "./crypto/routes.js";
+import { aiRoutes } from "./ai/routes.js";
 import { authenticate, mutationGuard, requireAuth, requireSession, requireSessionToChange } from "./auth/middleware.js";
 import { oidcAuthRoutes, oidcSettingsRoutes } from "./auth/oidcRoutes.js";
 import { authRoutes } from "./auth/routes.js";
@@ -121,6 +122,7 @@ export function createApp(ctx: AppContext): Express {
   api.use("/topology", requireAuth, topologyRoutes(ctx));
   api.use("/crypto", requireAuth, cbomRoutes(ctx));
   api.use("/crypto", requireAuth, cryptoRoutes(ctx));
+  api.use("/ai", requireAuth, aiRoutes(ctx));
   // Before /nerdgram: its routes are for administrators, the cabling checks for anyone signed in (#129).
   api.use("/nerdgram/cabling", requireAuth, cablingRoutes(ctx));
   // The plan checks too (#130).

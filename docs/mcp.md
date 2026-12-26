@@ -47,7 +47,7 @@ Open **Settings & outputs** › **MCP server** and choose **Turn on**. The card 
 
 The server is off until then. **Turn off** ends every open session at once.
 
-![The MCP server card: on, changes allowed, the address, configurations for Claude Code and other clients, and the 82 tools by area, with the scan tools open.](images/mcp.png)
+![The MCP server card: on, changes allowed, the address, configurations for Claude Code and other clients, and the 86 tools by area, with the scan tools open.](images/mcp.png)
 
 ### 2. Make a token
 
@@ -189,8 +189,11 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 | `list_cbom_snapshots` | user | A network's kept CBOMs, or the newest of each network. | `networkId` |
 | `compare_cbom_snapshots` | user | What changed between two snapshots, or between one and now. | **`from`**, `to` (an ID, or `now`), `change`, `kind`, `quantum`, `q`, `limit`, `page` |
 | `list_cbom_imports` | user | [CBOMs from other tools](cbom.md#cboms-from-other-tools). | None |
+| `list_unknown_hosts` | user | [Hosts nobody polls](ai.md), their clues, and what an AI model suggested they are. Needs AI identification on. | `networkId`, `status` (`new`, `suggested`, `unknown`, `failed`, `accepted`, `rejected`), `q`, `limit`, `page` |
+| `list_identification_runs` | user | AI identification's runs, newest first. | `limit`, `page` |
 
 - `check_crypto_policy` without `policy` gives each policy's counts today, in 2031, and in 2036. With `policy`, it gives what the policy does not accept, and each endpoint.
+- In `list_unknown_hosts`, only the status `accepted` is a person's word. Every other name is a model's suggestion.
 - `search_crypto_assets` gives each asset's `ref`, which `get_crypto_asset` takes.
 
 ### Outputs
@@ -251,6 +254,8 @@ An import only says what it would do until `apply` is `true`.
 
 | Tool | Who | What it does | Arguments |
 | --- | --- | --- | --- |
+| `identify_hosts` | admin | Asks the AI provider an administrator set up [what unknown hosts are](ai.md#identify-hosts). Sends it their clues. | `networkId` or `hosts`, `again` |
+| `cancel_identification_run` | admin | Stops the run under way. What it found stays. | **`id`** |
 | `take_cbom_snapshot` | admin | Keeps a network's CBOM as it is now. | **`networkId`**, `label` |
 | `delete_cbom_snapshot` | admin | Deletes a snapshot. | **`id`** |
 | `update_cbom_import` | admin | Renames an imported CBOM, and says which device runs it. | **`id`**, **`name`**, **`deviceId`** (or `null`) |
@@ -292,6 +297,8 @@ These are left out on purpose, whatever the token's role. Do them in NerdPoll, o
 | Clearing a pinned SSH host key | It decides which device NerdPoll trusts |
 | Users, profiles, API tokens, single sign-on, and changes to the cluster | They decide who has access |
 | Turning the MCP server or its changes on, and letting viewers scan | They decide what the assistant itself may do |
+| Choosing the AI provider, its key, and what it may be sent | An administrator decides where clues about your network go |
+| Accepting, correcting, or rejecting what a model says a host is | A person decides, not another model |
 | Uploading a CBOM file | It can be 20 MB. Use the CBOM page or [the API](api.md#import-a-cbom) |
 
 ## Use it safely
