@@ -52,11 +52,23 @@ export function parseCookies(header: string | undefined): Record<string, string>
   return out;
 }
 
-export function readCookie(req: Request, name: string): string | undefined {
-  return parseCookies(req.headers.cookie)[name];
+/**
+ * The cookie's name. Over NerdPoll's own HTTPS (#218) it has a prefix, which the browser ties to HTTPS and this host.
+ * Cookies are shared between http:// and https:// of a host, and a browser refuses to replace a Secure one from a page
+ * over HTTP: with one name for both, nobody could sign in once HTTPS is turned off again.
+ */
+export function cookieName(req: Request, name: string, path = "/"): string {
+  if ((req.socket as { encrypted?: boolean }).encrypted !== true) return name;
+  return `${path === "/" ? "__Host-" : "__Secure-"}${name}`;
+}
+
+export function readCookie(req: Request, name: string, path = "/"): string | undefined {
+  return parseCookies(req.headers.cookie)[cookieName(req, name, path)];
 }
 
 function secureFor(req: Request, config: AppConfig): boolean {
+  // The prefixed names above exist only with it.
+  if ((req.socket as { encrypted?: boolean }).encrypted === true) return true;
   if (config.cookieSecure === "always") return true;
   if (config.cookieSecure === "never") return false;
   return req.secure;
@@ -76,7 +88,7 @@ export function setCookie(
   options: { sameSite?: "Strict" | "Lax"; path?: string } = {},
 ) {
   const parts = [
-    `${name}=${encodeURIComponent(value)}`,
+    `${cookieName(req, name, options.path)}=${encodeURIComponent(value)}`,
     `Path=${options.path ?? "/"}`,
     "HttpOnly",
     `SameSite=${options.sameSite ?? "Strict"}`,
@@ -151,6 +163,11 @@ export class SessionStore {
 
   revoke(token: string): void {
     this.db.run("DELETE FROM sessions WHERE id_hash = ?", [hashToken(token)]);
+  }
+
+  /** Everyone, sign-ins under way too: when HTTPS is turned on or off (#218), what crossed the network before counts no more. */
+  revokeEverySession(): void {
+    this.db.run("DELETE FROM sessions");
   }
 
   revokeHash(idHash: string): void {

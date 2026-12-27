@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { AgentsCard } from "../components/AgentsCard";
+import { HttpsCard } from "../components/HttpsCard";
 import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, Pager, useBusy, When } from "../components/ui";
 import { del, errorText, get, patch, post, put } from "../lib/api";
 import { replaceInDocker, replaceOnSwitch } from "../lib/agents";
@@ -47,6 +48,8 @@ export function ClusterPage() {
       ) : (
         <Master status={data} isAdmin={isAdmin} onDone={done} onFailed={failed} />
       )}
+      {/* Each node has its own certificate, and these have no settings page to put it on. */}
+      {isAdmin && (role === "slave" || role === "standby") ? <HttpsCard /> : null}
     </>
   );
 }

@@ -36,6 +36,9 @@ export function startScheduler(ctx: AppContext): () => void {
   const tick = () => {
     try {
       ctx.sessions.purgeExpired();
+      // Every node has its own certificate (#218). Only the one in charge sends webhooks; the others say it in their log.
+      const expiry = ctx.https.expiryEvent();
+      if (expiry && ctx.cluster.active) ctx.webhooks.notify({ network: null, run: null, events: [expiry] });
       // A slave starts nothing on its own and sends nothing out: the master does (#162).
       if (!ctx.cluster.active) return;
       for (const network of ctx.networks.due()) {

@@ -5,6 +5,7 @@ import { loadConfig, REPO_ROOT } from "./config.js";
 import { createContext } from "./context.js";
 import { openDataDatabase } from "./db/database.js";
 import { errorSummary } from "./http.js";
+import { FrontDoor } from "./https/door.js";
 import { logger } from "./logger.js";
 import { startScheduler } from "./scheduler.js";
 import { assertSupportedNode } from "./runtime.js";
@@ -96,12 +97,13 @@ async function main(): Promise<void> {
 
   const stopScheduler = config.scheduler ? startScheduler(ctx) : () => undefined;
   const app = createApp(ctx);
-  // Express 5 also calls this on a listen error; the "error" handler below reports that.
-  const server = app.listen(config.port, config.host, (error) => {
-    if (error) return;
-    logger.info("NerdPoll1337 is listening", { host: config.host, port: config.port, version: config.version, install: config.install });
+  const server = new FrontDoor(app);
+  // Before the port opens: with HTTPS on, not one request is answered over plain HTTP.
+  ctx.https.open(server);
+  server.listen(config.port, config.host, () => {
+    logger.info("NerdPoll1337 is listening", { host: config.host, port: config.port, https: server.secure, version: config.version, install: config.install });
   });
-  server.on("error", (error) => {
+  server.onError((error) => {
     logger.error("The HTTP server failed", { error: errorSummary(error) });
     process.exit(1);
   });
@@ -132,7 +134,7 @@ async function main(): Promise<void> {
           process.exit(0);
         });
     });
-    server.closeAllConnections?.();
+    server.closeAllConnections();
   };
   process.on("SIGTERM", () => shutdown("SIGTERM"));
   process.on("SIGINT", () => shutdown("SIGINT"));

@@ -14,6 +14,7 @@ import { ADMIN, ADMIN_FIRST_PASSWORD, ADMIN_PASSWORD, NERDGRAM_TOKEN, NERDGRAM_U
 import { OWN_PORT } from "./ports.js";
 
 export const OWN_BASE = `http://127.0.0.1:${OWN_PORT}`;
+const HEALTH = fileURLToPath(new URL("../../server/dist/cli/health.js", import.meta.url));
 const SERVER = fileURLToPath(new URL("../../server/dist/index.js", import.meta.url));
 
 export type Answer = { status: number; body: Record<string, any> };
@@ -26,8 +27,8 @@ export class OwnServer {
   mfaSecret = "";
   recoveryCodes: string[] = [];
 
-  /** Where this one answers: OWN_BASE, unless it runs beside another (98-cluster). */
-  readonly base: string;
+  /** Where this one answers: OWN_BASE, unless it runs beside another (98-cluster). Its https:// address once it takes HTTPS only (77-https). */
+  base: string;
 
   constructor(
     dataDir?: string,
@@ -57,7 +58,10 @@ export class OwnServer {
     this.process = child;
     for (let tries = 0; tries < 100; tries++) {
       if (child.exitCode !== null) throw new Error(`NerdPoll exited with code ${child.exitCode}`);
-      const up = await fetch(`${this.base}/api/health`).then((answer) => answer.ok, () => false);
+      // Over HTTPS as the container's own health check asks: its certificate is one this computer does not trust.
+      const up = this.base.startsWith("https:")
+        ? spawnSync(process.execPath, [HEALTH], { env: this.env() }).status === 0
+        : await fetch(`${this.base}/api/health`).then((answer) => answer.ok, () => false);
       if (up) return;
       await new Promise((done) => setTimeout(done, 200));
     }
@@ -137,7 +141,7 @@ export class OwnServer {
 
   /** Sign in as the admin in a fresh browser context, with the code given for the second step. */
   async signIn(browser: Browser, code: string, slave = false): Promise<{ context: BrowserContext; page: Page; watched: Watch }> {
-    const context = await browser.newContext({ baseURL: this.base, viewport: { width: 1280, height: 800 }, storageState: { cookies: [], origins: [] } });
+    const context = await browser.newContext({ baseURL: this.base, viewport: { width: 1280, height: 800 }, ignoreHTTPSErrors: this.base.startsWith("https:"), storageState: { cookies: [], origins: [] } });
     const page = await context.newPage();
     const watched = watch(page);
     await page.goto("/");

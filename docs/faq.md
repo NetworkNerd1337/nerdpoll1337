@@ -229,7 +229,13 @@ A part of it can. The [polling agent](agent.md) runs in a container on a Cisco C
 
 ### How do I reach it from other machines?
 
-Put it behind a reverse proxy with HTTPS, and keep NerdPoll itself on `127.0.0.1`. See [Remote access](configuration.md#remote-access).
+Turn on [HTTPS](https.md), then [open the port](https.md#open-nerdpoll-to-other-machines). Or put NerdPoll behind a reverse proxy and keep it on `127.0.0.1`. See [Remote access](configuration.md#remote-access).
+
+### Does it use HTTPS?
+
+When you want it to. NerdPoll starts on plain HTTP. Upload a certificate on **Settings & outputs**, and the web interface, the API, and MCP take HTTPS only.
+
+You can make the certificate yourself on macOS, Windows, or Linux. **How to make a certificate** shows the commands. See [HTTPS](https.md).
 
 ### How do I back it up?
 

@@ -103,7 +103,7 @@ describe("MCP tools: who may use which", () => {
     for (const role of ["viewer", "scan", "admin"] as const) expect(await names(role), role).toEqual(expected(role, false));
     expect(await names("viewer")).toEqual(await names("scan"));
     expect((await names("admin")).filter((name) => !expected("viewer", false).includes(name))).toEqual([
-      "list_outputs", "list_deliveries", "nerdgram_diagram_status", "nerdgram_scan_baselines", "preview_nerdgram_sync", "preview_netbox_sync", "list_audit_log",
+      "list_outputs", "list_deliveries", "nerdgram_diagram_status", "nerdgram_scan_baselines", "preview_nerdgram_sync", "preview_netbox_sync", "get_https", "list_audit_log",
     ]);
 
     await allowChanges(true);
@@ -221,6 +221,7 @@ describe("MCP tools that read", () => {
       ["ip_plan_checks", {}, "/api/nerdgram/ipplans"],
       ["list_credentials", {}, "/api/credentials"],
       ["get_settings", {}, "/api/settings"],
+      ["get_https", {}, "/api/https"],
       ["list_mibs", {}, "/api/mibs"],
       ["translate_oid", { oid: "1.3.6.1.2.1.1.5.0" }, "/api/mibs/translate?oid=1.3.6.1.2.1.1.5.0"],
       ["list_deliveries", { kind: "feed", id: 1 }, "/api/feeds/1/deliveries"],

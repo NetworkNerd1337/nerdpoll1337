@@ -15,6 +15,7 @@ import { netboxRoutes } from "./consumers/netboxRoutes.js";
 import type { AppContext } from "./context.js";
 import { credentialRoutes } from "./credentials/routes.js";
 import { errorHandler, HttpError, sendError } from "./http.js";
+import { httpsRoutes } from "./https/routes.js";
 import { metricsRoutes } from "./metrics/routes.js";
 import { mibRoutes } from "./mibs/routes.js";
 import { tokenRoutes } from "./tokens/routes.js";
@@ -40,8 +41,9 @@ const CSP = [
 
 function securityHeaders(req: Request, res: Response, next: NextFunction): void {
   res.setHeader("Content-Security-Policy", CSP);
-  // Only over HTTPS (directly, or through a trusted proxy): tell the browser to keep using it.
-  if (req.secure) res.setHeader("Strict-Transport-Security", "max-age=31536000");
+  // Only through a trusted proxy that speaks HTTPS: tell the browser to keep using it. Not over NerdPoll's own HTTPS (#218),
+  // because the header holds for every port of the host name: it would shut out an app on HTTP beside this one, and NerdPoll itself once HTTPS is off again.
+  if (req.secure && req.headers["x-forwarded-proto"] !== undefined && req.app.get("trust proxy") !== false) res.setHeader("Strict-Transport-Security", "max-age=31536000");
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("X-Frame-Options", "DENY");
@@ -56,10 +58,10 @@ function noStore(_req: Request, res: Response, next: NextFunction): void {
   next();
 }
 
-/** What a slave still changes for itself: its own sign-ins and accounts, and its place in the cluster. */
-const OWN_CHANGES = /^\/(auth|profile|users|tokens|cluster)(\/|$)/;
-/** What works on an HA master in standby (#165), whose accounts and settings are the master's: signing in, its place in the cluster, and the MCP server, whose tools that change something are refused here like the routes they call. */
-const STANDBY_CHANGES = /^\/(auth|cluster|mcp)(\/|$)/;
+/** What a slave still changes for itself: its own sign-ins and accounts, its HTTPS certificate, and its place in the cluster. */
+const OWN_CHANGES = /^\/(auth|profile|users|tokens|cluster|https)(\/|$)/;
+/** What works on an HA master in standby (#165), whose accounts and settings are the master's: signing in, its own HTTPS certificate, its place in the cluster, and the MCP server, whose tools that change something are refused here like the routes they call. */
+const STANDBY_CHANGES = /^\/(auth|cluster|https|mcp)(\/|$)/;
 
 /**
  * A slave (#162) stores nothing and starts nothing of its own: the master does. An HA master (#165) only copies.
@@ -135,6 +137,7 @@ export function createApp(ctx: AppContext): Express {
   api.use("/netbox", requireAuth, netboxRoutes(ctx));
   api.use("/integrations", requireAuth, integrationRoutes(ctx));
   api.use("/settings/oidc", requireSession, requireAuth, oidcSettingsRoutes(ctx));
+  api.use("/https", requireAuth, httpsRoutes(ctx));
   api.use("/settings", requireAuth, settingsRoutes(ctx));
   api.use("/dashboard", requireAuth, dashboardRoutes(ctx));
   api.use("/audit", requireAuth, auditRoutes(ctx));

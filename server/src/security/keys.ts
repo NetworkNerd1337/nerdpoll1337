@@ -13,6 +13,7 @@
 import { hostname } from "node:os";
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
+import { IDENTITY_KEY_CONTEXT } from "../https/store.js";
 import { SecretBox, SecretUnreadableError } from "./secretBox.js";
 
 export type SecretColumn = {
@@ -50,6 +51,7 @@ export const SECRET_COLUMNS: readonly SecretColumn[] = [
   { table: "config_backups", column: "text_enc", key: "id", context: (id) => `config_backups:${id}:text` },
   { table: "oidc_settings", column: "client_secret_enc", key: "id", context: (id) => `oidc_settings:${id}:client_secret` },
   { table: "cluster", column: "ca_key_enc", key: "id", context: (id) => `cluster:${id}:ca_key` },
+  { table: "https_identity", column: "private_key_enc", key: "id", context: IDENTITY_KEY_CONTEXT },
   { table: "key_material", column: "value_enc", key: "name", context: (name) => `key_material:${name}` },
 ];
 

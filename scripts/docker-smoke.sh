@@ -7,7 +7,9 @@
 # container), restarts, and checks that data persisted and secrets stayed
 # encrypted, rotates the encryption key and checks that every secret still
 # works, and backs up beside the running server and checks the backup from
-# the host. Removes only the containers, volume, and temp files it creates.
+# the host. Turns HTTPS on with a certificate made here by openssl, checks
+# that plain HTTP is refused and that the container's own health check follows,
+# and goes back with NERDPOLL_HTTPS=off. Removes only the containers, volume, and temp files it creates.
 #
 #   scripts/docker-smoke.sh nerdpoll1337:local
 #
@@ -36,6 +38,7 @@ case "$SCALE" in ''|*[!0-9]*|0) echo "SMOKE_WAIT_SCALE must be a whole number of
 BASE="http://127.0.0.1:${PORT}"
 JAR="$(mktemp)"
 ROOT_DIR=""
+CERT_DIR=""
 # Placeholders only. Never a real password or community string.
 FIRST_PASSWORD="Placeholder-Smoke-Pass-1"
 NEW_PASSWORD="Placeholder-Smoke-Pass-2"
@@ -45,6 +48,7 @@ cleanup() {
   docker rm -f "$NAME" "$ROOT_NAME" >/dev/null 2>&1 || true
   docker volume rm "$VOLUME" >/dev/null 2>&1 || true
   rm -f "$JAR"
+  if [ -n "$CERT_DIR" ]; then rm -rf "$CERT_DIR"; fi
   if [ -n "$ROOT_DIR" ]; then $SUDO rm -rf "$ROOT_DIR"; fi
 }
 trap cleanup EXIT
@@ -295,6 +299,39 @@ grep -q "It is not a SQLite database" <<<"$OUT" || fail "verify-backup output fo
 rm -f "$BACKUP_COPY"
 api GET /audit | json 'b.items.some((e) => e.action === "backup.create")'
 api GET /health >/dev/null
+
+echo "HTTPS: an uploaded certificate serves everything, plain HTTP is refused, and Docker still sees a healthy container"
+CERT_DIR="$(mktemp -d)"
+printf 'subjectAltName = IP:127.0.0.1,DNS:nerdpoll.example.com\nextendedKeyUsage = serverAuth\n' >"$CERT_DIR/leaf.ext"
+openssl req -x509 -newkey rsa:4096 -nodes -sha256 -days 30 -subj "/CN=Smoke CA" -keyout "$CERT_DIR/ca.key" -out "$CERT_DIR/ca.crt" 2>/dev/null
+openssl req -new -newkey rsa:4096 -nodes -subj "/CN=nerdpoll.example.com" -keyout "$CERT_DIR/leaf.key" -out "$CERT_DIR/leaf.csr" 2>/dev/null
+openssl x509 -req -in "$CERT_DIR/leaf.csr" -CA "$CERT_DIR/ca.crt" -CAkey "$CERT_DIR/ca.key" -CAcreateserial -sha256 -days 30 -extfile "$CERT_DIR/leaf.ext" -out "$CERT_DIR/leaf.crt" 2>/dev/null
+api GET /https | json 'b.https.on === false && b.https.certificate === null'
+api PUT /https "$(node -e '
+const { readFileSync } = require("node:fs");
+const read = (name) => readFileSync(process.argv[1] + "/" + name, "utf8");
+console.log(JSON.stringify({ certificate: read("leaf.crt"), key: read("leaf.key"), authorities: [read("ca.crt")] }));' "$CERT_DIR")" | json 'b.https.on === true && b.https.certificate.key === "RSA 4096"'
+HTTPS_BASE="https://127.0.0.1:${PORT}"
+curl -fsS --cacert "$CERT_DIR/ca.crt" "${HTTPS_BASE}/api/health" | json 'b.ok === true' || fail "HTTPS does not answer with the uploaded certificate"
+if curl -fsS "${HTTPS_BASE}/api/health" >/dev/null 2>&1; then fail "curl trusts a CA it was not given"; fi
+test "$(code_of "${BASE}/api/health")" = "403" || fail "plain HTTP is still answered"
+test "$(code_of "${BASE}/devices")" = "307" || fail "a page over plain HTTP does not move to HTTPS"
+docker exec "$NAME" node /app/server/dist/cli/health.js || fail "the container's health check does not follow to HTTPS"
+docker restart "$NAME" >/dev/null
+for i in $(seq 1 $((40 * SCALE))); do
+  if curl -fsS --cacert "$CERT_DIR/ca.crt" "${HTTPS_BASE}/api/health" >/dev/null 2>&1; then break; fi
+  sleep 1
+done
+wait_docker_health
+curl -fsS --cacert "$CERT_DIR/ca.crt" "${HTTPS_BASE}/api/health" >/dev/null || fail "HTTPS is gone after a restart"
+if docker logs "$NAME" 2>&1 | grep -q "PRIVATE KEY"; then fail "the private key appeared in the container log"; fi
+docker stop "$NAME" >/dev/null
+docker rm "$NAME" >/dev/null
+run_app "$NAME" -v "${VOLUME}:/data" -e NERDPOLL_HTTPS=off
+wait_http || fail "NERDPOLL_HTTPS=off does not bring plain HTTP back"
+docker logs "$NAME" 2>&1 | grep -q "NERDPOLL_HTTPS=off keeps NerdPoll on plain HTTP" || fail "the log does not say that HTTPS is held off"
+rm -rf "$CERT_DIR"
+CERT_DIR=""
 
 echo "a root-owned bind mount stops with a clear message"
 docker stop "$NAME" >/dev/null

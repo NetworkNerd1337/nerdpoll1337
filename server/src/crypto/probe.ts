@@ -3,6 +3,7 @@ import { connect as netConnect, isIP, type Socket } from "node:net";
 import ssh2 from "ssh2";
 import { rootCertificates, connect as tlsConnect, type PeerCertificate, type TLSSocket } from "node:tls";
 import { netTcpProbe, type TcpAnswer, type TcpProbe } from "../discovery/tcp.js";
+import { contextWithoutTrustStore } from "../https/trust.js";
 import { readHello, SSH_BANNER, SSH_IDENT, type SshAlgorithms } from "./ssh.js";
 import { buildClientHello, HELLO_MAX_BYTES, readServerHello, type LegacyVersion } from "./hello.js";
 import { describeSent, STARTTLS_MAX_BYTES, startTlsDialogue, type StartTlsEnd, type StartTlsProtocol } from "./starttls.js";
@@ -166,13 +167,14 @@ export async function netTlsAttempt(host: string, port: number, attempt: TlsAtte
       plain?.destroy();
       resolve(sent ? { ...outcome, sent } : outcome);
     };
+    const tls = { minVersion: attempt.minVersion, maxVersion: attempt.maxVersion, ciphers: attempt.ciphers ?? OFFER_ALL, ...(attempt.groups ? { ecdhCurve: attempt.groups } : {}) };
+    // The trust store (#218) is for what NerdPoll itself connects to. A scan judges a chain without it.
+    const context = extraCa.length ? null : contextWithoutTrustStore(tls);
     const socket = tlsConnect({
       ...(plain ? { socket: plain } : { host, port }),
       servername: attempt.servername && !isIP(attempt.servername) ? attempt.servername : undefined,
-      minVersion: attempt.minVersion,
-      maxVersion: attempt.maxVersion,
-      ciphers: attempt.ciphers ?? OFFER_ALL,
-      ...(attempt.groups ? { ecdhCurve: attempt.groups } : {}),
+      ...tls,
+      ...(context ? { secureContext: context } : {}),
       ...(attempt.alpn?.length ? { ALPNProtocols: attempt.alpn } : {}),
       // NerdPoll reads the certificate; whether it verifies is recorded, never enforced, and no data is sent.
       rejectUnauthorized: false,

@@ -8,13 +8,13 @@
  * restarted, or the HA master was away for too long), it takes a whole copy again.
  *
  * A few tables are a node's own and are never copied: who is signed in to it,
- * whether it runs, and how far its copy is.
+ * whether it runs, how far its copy is, and its own HTTPS certificate (#218).
  */
 import { randomUUID } from "node:crypto";
 import { backup, constants, DatabaseSync, type Session } from "node:sqlite";
 import type { Database } from "../db/database.js";
 
-export const LOCAL_TABLES: ReadonlySet<string> = new Set(["schema_migrations", "sessions", "server_presence", "cluster_replica"]);
+export const LOCAL_TABLES: ReadonlySet<string> = new Set(["schema_migrations", "sessions", "server_presence", "cluster_replica", "https_identity", "https_authorities"]);
 
 /** How often the master looks for changes. */
 export const CUT_MS = 1_000;

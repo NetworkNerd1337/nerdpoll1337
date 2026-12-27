@@ -115,7 +115,7 @@ You can add more than one connection, for example a production NerdGram and a te
 
 ## 3. Test and send
 
-![The Settings page: a NerdGram connection with Test, Sync now, Edit, and Delete, and below it the HTTP feeds card.](images/settings.png)
+![The Settings page: a NerdGram connection with Test, Sync now, Edit, and Delete, and below it the HTTP feeds card.](images/nerdgram-connections.png)
 
 - **Test** calls NerdGram's `whoami` and reports the token's name and scope: `Connected as token "nerdpoll" with read-write scope.` A read-only token is reported as such and cannot send.
 - **Sync now** sends every network the connection sends, or the one chosen in **Sync sends**.
@@ -737,7 +737,13 @@ NerdPoll builds each **Open in NerdGram** link from the address it sends to. A b
 
 NerdPoll trusts the public certificate authorities. For a certificate your own CA signed, give NerdPoll that CA's certificate. Verification stays on.
 
-On Node.js, start NerdPoll with the file's path:
+1. On **Settings & outputs** › **HTTPS**, choose **Add CA certificate**.
+2. Choose the CA's certificate file, then **Trust it**.
+3. Choose **Test** on the NerdGram connection. No restart is needed.
+
+NerdPoll need not use HTTPS itself for this. See [The CA certificates NerdPoll trusts](https.md#the-ca-certificates-nerdpoll-trusts).
+
+You can also name the file in the environment, for a server that is set up by a script. On Node.js:
 
 ```bash
 NODE_EXTRA_CA_CERTS=/etc/ssl/certs/example-ca.pem npm start

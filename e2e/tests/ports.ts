@@ -16,3 +16,5 @@ export const HA_PORT = 8803;
 export const HA_CLUSTER_PORT = 8804;
 // The synthetic switch that a polling agent is installed on (98-cluster-agents.spec.ts).
 export const SWITCH_PORT = 8805;
+// A NerdPoll that turns HTTPS on and off (77-https.spec.ts).
+export const HTTPS_PORT = 8806;

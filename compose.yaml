@@ -26,8 +26,8 @@
 #
 # Inside the container the server listens on 0.0.0.0 (HOST is set in the image).
 # On the host the port is published on 127.0.0.1 only. To reach it from other
-# machines, put it behind a TLS reverse proxy (docs/configuration.md#remote-access)
-# rather than publishing every interface.
+# machines, turn HTTPS on first (docs/https.md), or put it behind a TLS reverse
+# proxy (docs/configuration.md#remote-access).
 #
 # A bind mount instead of the named volume must be writable by uid 1001
 # (gid 1001, user nerdpoll):
@@ -71,6 +71,10 @@ services:
       # credentials cannot be read. To change it, see
       # docs/data-and-backups.md#rotate-the-key.
       NERDPOLL_SECRET_KEY: ${NERDPOLL_SECRET_KEY:-}
+      # HTTPS is turned on in the app, with a certificate (docs/https.md). "off"
+      # keeps plain HTTP whatever the app says: the way back in when a
+      # certificate locks you out.
+      NERDPOLL_HTTPS: ${NERDPOLL_HTTPS:-}
       # Behind an HTTPS reverse proxy, set both:
       #   NERDPOLL_COOKIE_SECURE=true
       #   NERDPOLL_TRUST_PROXY=1

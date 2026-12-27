@@ -6,7 +6,12 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
-_No unreleased items._
+- **Added:** HTTPS in NerdPoll itself, for the web interface, the API, and MCP. It is optional: without a certificate, NerdPoll works over plain HTTP as before. Upload an identity certificate, its key, and the CA certificate on **Settings & outputs** › **HTTPS**, and NerdPoll takes HTTPS only. See [HTTPS](docs/https.md).
+- **Added:** **How to make a certificate** shows the commands for macOS, Windows, and Linux, with your names filled in, and how to trust the certificate on each.
+- **Added:** NerdPoll takes the files each system makes: PEM, DER, PKCS #7, and PFX, with a password or without. RSA keys can have up to 16384 bits. See [Files NerdPoll takes](docs/https.md#files-nerdpoll-takes).
+- **Added:** trusted CA certificates. Upload your own CA, and NerdPoll trusts NerdGram, NetBox, webhook receivers, and other servers with its certificates, without a restart. See [The CA certificates NerdPoll trusts](docs/https.md#the-ca-certificates-nerdpoll-trusts).
+- **Added:** warnings before NerdPoll's own certificate expires: a notice for administrators, the `crypto.certificate_expiring` webhook, and a metric. A script can [renew it](docs/https.md#renew-from-a-script).
+- **Added:** `NERDPOLL_HTTPS=off` starts NerdPoll on plain HTTP when a certificate locks you out. The MCP tool `get_https` says how NerdPoll is served.
 
 ## 1.2.1 - 2026-12-27
 

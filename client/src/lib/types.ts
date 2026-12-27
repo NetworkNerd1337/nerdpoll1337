@@ -1547,3 +1547,20 @@ export type AiState = {
   maxHosts: number;
   run: AiRun | null;
 };
+
+// --- HTTPS (#218) ----------------------------------------------------------------
+
+export type CertificateBrief = { name: string; subject: string; issuer: string; fingerprint: string; notBefore: string; notAfter: string };
+export type CertificateFacts = CertificateBrief & { names: string[]; key: string; selfSigned: boolean; chain: CertificateBrief[]; publicAuthority: boolean };
+export type HttpsStatus = {
+  on: boolean;
+  heldOff: boolean;
+  offByEnvironment: boolean;
+  certificate: (CertificateFacts & { addedAt: string; addedBy: string; daysLeft: number; expired: boolean; expiring: boolean }) | null;
+  authorities: (CertificateBrief & { addedAt: string; addedBy: string; used: boolean })[];
+  reached: "https" | "proxy" | "http";
+  host: string;
+  coversHost: boolean | null;
+};
+export type HttpsField = "certificate" | "key" | "password" | "authorities";
+export type HttpsCheck = { ok: boolean; problems: { field: HttpsField; text: string }[]; refusals: string[]; warnings: string[]; certificate: CertificateFacts | null; adds: CertificateBrief[] };
