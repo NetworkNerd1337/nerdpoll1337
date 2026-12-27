@@ -46,7 +46,7 @@ docker compose up -d
 
 Compose replaces the container with the newest release and keeps the `nerdpoll-data` volume. Without the pull, `docker compose up -d` keeps the version you have. The exception is a `compose.override.yaml` with `pull_policy: always`: then every `docker compose up -d` can upgrade.
 
-On a pinned tag such as `1.2.1`, change the tag in `compose.override.yaml` to the new version first.
+On a pinned tag such as `1.3.0`, change the tag in `compose.override.yaml` to the new version first.
 
 ### Upgrade a build from the checkout
 
@@ -269,6 +269,25 @@ Other notes:
 - **Polling agents** are nodes too. [Update each one](agent.md#update-it) once the master is upgraded.
 
 Going back to `1.2.0` needs the backup you made before the upgrade. See [Roll back](#roll-back).
+
+### 1.3.0
+
+Moving from `1.2.1` needs a backup, and a new `compose.yaml` if you use Docker Compose. The database upgrades itself at the first start. NerdPoll stays on plain HTTP, and nothing changes for browsers, scripts, or MCP clients, until an administrator turns [HTTPS](https.md) on.
+
+**With Docker Compose:** take the new `compose.yaml` before you turn HTTPS on, or add this line under `environment:` in yours. It lets `NERDPOLL_HTTPS=off` reach the container, which is the way back in if a certificate locks you out. See [If you cannot get in over HTTPS](https.md#if-you-cannot-get-in-over-https).
+
+```yaml
+      NERDPOLL_HTTPS: ${NERDPOLL_HTTPS:-}
+```
+
+Other notes:
+
+- **HTTPS through a reverse proxy** keeps working. NerdPoll needs no certificate of its own there.
+- **When you turn HTTPS on,** plain HTTP stops. Change the address in scripts, monitoring, and MCP clients to `https://`. See [Change what connects to NerdPoll](https.md#change-what-connects-to-nerdpoll).
+- **A cluster:** upgrade every node, in the [usual order](#upgrade-a-cluster). Nodes on `1.2.1` get no work from a master on `1.3.0`. Each node has its own certificate for its web interface.
+- **Polling agents** are nodes too. [Update each one](agent.md#update-it) once the master is upgraded.
+
+Going back to `1.2.1` needs the backup you made before the upgrade. See [Roll back](#roll-back).
 
 ### Later releases
 
