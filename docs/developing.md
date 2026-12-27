@@ -26,7 +26,9 @@ client/                   web UI (React, Vite). Built to client/dist and served 
 e2e/                      the browser gate: Playwright tests, one per acceptance row (not in the image)
 scripts/                  repository checks, the dev runner, the Docker smoke test
 docs/                     guides. docs/README.md is the index
-Dockerfile, compose.yaml  the container image and how to run it
+Dockerfile                the container image
+compose.yaml              runs the published image
+compose.build.yaml        merged over it, builds and runs this tree
 CHANGELOG.md              release notes. Pending work goes under ## Unreleased
 SECURITY.md               vulnerability reporting policy
 .github/workflows/ci.yml  runs on pull requests and pushes to main

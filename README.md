@@ -4,7 +4,7 @@ NerdPoll1337 discovers your network and keeps an inventory of it. It polls devic
 
 It then sends that data to your other tools. The first is [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337), where NerdPoll draws your network diagrams and updates them after every scan. NerdPoll is also useful on its own, without NerdGram.
 
-> **Status:** `1.2.0` is the newest release. Each release has a tested upgrade path and a signed multi-architecture image on GHCR. Work since then is in the [changelog](CHANGELOG.md).
+> **Status:** `1.2.1` is the newest release. Each release has a tested upgrade path and a signed multi-architecture image on GHCR. Work since then is in the [changelog](CHANGELOG.md).
 
 ![The NerdPoll dashboard: device counts, then the discovered-devices table with search and filters.](docs/images/dashboard.png)
 
@@ -52,24 +52,28 @@ It then sends that data to your other tools. The first is [NerdGram1337](https:/
 
 ## Quick start
 
-With Docker:
+With Docker, from a folder with this repository's [compose.yaml](compose.yaml):
 
 ```bash
-docker compose up -d --build
+docker compose pull
+```
+
+```bash
+docker compose up -d
 ```
 
 ```bash
 docker compose exec nerdpoll cat /data/initial-admin-password.txt
 ```
 
-The second command prints the first password. Then:
+The last command prints the first password. Then:
 
 1. Open http://127.0.0.1:8790 and sign in as `admin`.
 2. Choose a new password.
 3. Set up two-factor sign-in with an authenticator app on your phone.
 4. Follow [Getting started](docs/getting-started.md) to scan your first network.
 
-Compose builds the image from this checkout, which needs the `docker buildx` plugin. To run the newest release, `ghcr.io/networknerd1337/nerdpoll1337:latest`, instead, see [The published image](docs/install.md#the-published-image). To run it with Node.js or as a service, see [Install](docs/install.md).
+This runs the newest release, `ghcr.io/networknerd1337/nerdpoll1337:latest`. To build the image from a checkout instead, see [Build the image from a checkout](docs/install.md#build-the-image-from-a-checkout). To run it with Node.js or as a service, see [Install](docs/install.md).
 
 ## Documentation
 

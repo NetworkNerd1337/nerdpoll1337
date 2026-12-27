@@ -14,7 +14,7 @@ import { NODE_FILE, nodeRole, rotateIdentity } from "../src/cluster/identity.js"
 import { rotateSecrets } from "../src/security/keys.js";
 import { SecretBox } from "../src/security/secretBox.js";
 import { WEBHOOK_EVENTS } from "../src/webhooks/events.js";
-import { closeNodes, fixedMaster, haMaster, inStep, labNetwork, node, restart, sessionOn, slave, until, type Node } from "./clusterNodes.js";
+import { closeNodes, FAST, fixedMaster, haMaster, inStep, labNetwork, node, restart, sessionOn, slave, until, type Node } from "./clusterNodes.js";
 import { fakeSnmpFactory, syntheticDevice } from "./helpers.js";
 
 const servers: Server[] = [];
@@ -49,6 +49,8 @@ const crash = (each: Node) => each.app.ctx.cluster.stop();
 const role = (each: Node) => each.app.ctx.cluster.role;
 const idOf = (on: Node, name: string) => on.app.ctx.cluster.nodes().find((each) => each.name === name)!.id;
 const quiet = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Nothing in this process runs for so long: no timer, no answer. */
+const standStill = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 describe("what the webhooks are told about a cluster", () => {
   it("a node that goes offline, with the networks only it polls, and once when it is back; a restart of the master repeats nothing", async () => {
@@ -70,6 +72,30 @@ describe("what the webhooks are told about a cluster", () => {
     await restart(second);
     await until("the node that is back is told", () => told.length > 1);
     expect(told[1]).toEqual({ event: "node.back", text: "branch-poller (slave) is back.", subject: "branch-poller", before: "offline", after: "online" });
+  });
+
+  it("nothing when the master itself stood still, as on a computer that slept, and still a node that is gone after it", async () => {
+    const first = await fixedMaster();
+    const third = await slave(first, "branch-poller");
+    await haMaster(first);
+    const told = await endpoint(first);
+    await quiet(800);
+    expect(told).toEqual([]);
+    for (let i = 0; i < 3; i += 1) {
+      standStill(2 * FAST.offlineMs);
+      await quiet(FAST.offlineMs);
+    }
+    expect(told).toEqual([]);
+    await crash(third);
+    standStill(2 * FAST.offlineMs);
+    await until("the offline node is told", () => told.length > 0);
+    // Nor does standing still bring back a node that is gone, or make it look seen lately.
+    const seenAt = () => first.app.ctx.cluster.nodes().find((each) => each.name === "branch-poller")!.lastSeenAt;
+    const before = seenAt();
+    standStill(2 * FAST.offlineMs);
+    await quiet(FAST.offlineMs);
+    expect(told).toMatchObject([{ event: "node.offline", subject: "branch-poller" }]);
+    expect(seenAt()).toBe(before);
   });
 
   it("a takeover, which names the old master, and a switch by an administrator", async () => {

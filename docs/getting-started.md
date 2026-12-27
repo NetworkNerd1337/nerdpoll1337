@@ -36,10 +36,18 @@ The machine must reach the devices on these ports:
 
 ## 1. Install and sign in
 
-With Docker, from a checkout of this repository, start NerdPoll and read the first password:
+With Docker, make a folder for NerdPoll and put [compose.yaml](../compose.yaml) in it. In that folder, start NerdPoll and read the first password:
 
 ```bash
-docker compose up -d --build
+curl -fsSLO https://raw.githubusercontent.com/NetworkNerd1337/nerdpoll1337/main/compose.yaml
+```
+
+```bash
+docker compose pull
+```
+
+```bash
+docker compose up -d
 ```
 
 ```bash

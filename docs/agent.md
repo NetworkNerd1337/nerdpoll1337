@@ -154,7 +154,7 @@ Use this when NerdPoll cannot reach the switch over SSH, or when you want to typ
 3. **Download** the file, and copy it to the switch's SSD. If its SCP server is on, for example:
 
    ```bash
-   scp -O nerdpoll-agent-1.2.0-amd64.tar admin@192.0.2.1:usbflash1:nerdpoll-agent-1.2.0-amd64.tar
+   scp -O nerdpoll-agent-1.2.1-amd64.tar admin@192.0.2.1:usbflash1:nerdpoll-agent-1.2.1-amd64.tar
    ```
 
 4. Type the commands in order. Wait after the install command until `show app-hosting list` says `DEPLOYED`.
@@ -169,7 +169,7 @@ The agent shows among the slaves within a minute of its start. It is not in the 
 For another vendor's device that runs Docker containers, or any x86-64 machine. Choose **Install an agent**, then **Run it on a Docker host**. The commands look like this:
 
 ```bash
-docker load -i nerdpoll-agent-1.2.0-amd64.tar
+docker load -i nerdpoll-agent-1.2.1-amd64.tar
 ```
 
 ```bash
@@ -177,7 +177,7 @@ docker run -d --name nerdpoll-agent --restart unless-stopped --memory 1g \
   -v nerdpoll-agent:/data \
   -e NERDPOLL_NODE_NAME=site-7 \
   -e NERDPOLL_JOIN_1=npj_... \
-  nerdpoll-agent:1.2.0
+  nerdpoll-agent:1.2.1
 ```
 
 On a device that manages containers in its own way, give it the same three things:

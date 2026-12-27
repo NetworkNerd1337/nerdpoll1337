@@ -128,7 +128,8 @@ json() {
   node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const v=JSON.parse(s);const r=new Function("b","return ("+process.argv[1]+")")(v);if(r===false)process.exit(1);if(r!==true&&r!==undefined)console.log(r)})' "$1"
 }
 
-docker compose config --quiet
+docker compose -f compose.yaml config --quiet
+docker compose -f compose.yaml -f compose.build.yaml config --quiet
 echo "compose config ok"
 
 run_app "$NAME" -v "${VOLUME}:/data" -e NERDPOLL_ADMIN_PASSWORD="$FIRST_PASSWORD"

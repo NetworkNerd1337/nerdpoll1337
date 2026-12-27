@@ -204,7 +204,8 @@ const AuditBody = z.object({
   ip: z.string().max(64),
 });
 
-type Live = { at: number; persistedAt: number; version: string; ip: string; skewSeconds: number; reaches: boolean; misses: string[]; away: boolean };
+/** What was last heard from a node. pausedMs: how long this node itself stood still since, which is not the other's silence. */
+type Live = { at: number; persistedAt: number; pausedMs: number; version: string; ip: string; skewSeconds: number; reaches: boolean; misses: string[]; away: boolean };
 
 export type ClusterDeps = {
   config: AppConfig;
@@ -447,10 +448,17 @@ export class ClusterService {
   /** Look for slaves that stopped answering: three heartbeats missed is offline, and their addresses go to other nodes. */
   #watchNodes(): void {
     if (this.#watch) clearInterval(this.#watch);
+    const every = Math.max(50, this.#timings.offlineMs / 8);
+    let last = Date.now();
     this.#watch = setInterval(() => {
+      const now = Date.now();
+      // This node itself stood still (a computer that slept, a paused virtual machine): it could hear nobody, so that time is no node's silence.
+      const still = now - last - every;
+      if (still > 2 * every) for (const live of this.#live.values()) live.pausedMs += still;
+      last = now;
       this.#noteOnline();
-      this.#tellAway(Date.now());
-    }, Math.max(50, this.#timings.offlineMs / 8));
+      this.#tellAway(now);
+    }, every);
     this.#watch.unref();
   }
 
@@ -714,7 +722,7 @@ export class ClusterService {
     }
     const now = Date.now();
     this.#joinedWith.set(ask.tokenId, id);
-    this.#live.set(id, { at: now, persistedAt: now, version: ask.version, ip, skewSeconds: 0, reaches: true, misses: [], away: false });
+    this.#live.set(id, { at: now, persistedAt: now, pausedMs: 0, version: ask.version, ip, skewSeconds: 0, reaches: true, misses: [], away: false });
     this.#noteOnline();
     this.#tendStandby();
     logger.info(replaced ? "Another machine took a node's place" : "A node joined the cluster", { node: name, role, ip });
@@ -748,8 +756,8 @@ export class ClusterService {
     const now = Date.now();
     const before = this.#live.get(node.id);
     const sent = Date.parse(beat.data.time);
-    const live: Live = { at: now, persistedAt: before?.persistedAt ?? 0, version: beat.data.version, ip: peer.ip, skewSeconds: Number.isFinite(sent) ? Math.round((sent - now) / 1000) : 0, reaches: beat.data.reaches, misses: beat.data.misses, away: false };
-    if (!before || now - before.at > this.#timings.offlineMs) logger.info("A node is online", { node: node.name });
+    const live: Live = { at: now, persistedAt: before?.persistedAt ?? 0, pausedMs: 0, version: beat.data.version, ip: peer.ip, skewSeconds: Number.isFinite(sent) ? Math.round((sent - now) / 1000) : 0, reaches: beat.data.reaches, misses: beat.data.misses, away: false };
+    if (!before || now - before.at - before.pausedMs > this.#timings.offlineMs) logger.info("A node is online", { node: node.name });
     const inCharge = this.role === "master";
     const { epoch: own } = this.store.cluster()!;
     const believed = beat.data.epoch <= own + MAX_EPOCHS_AHEAD;
@@ -1671,7 +1679,7 @@ export class ClusterService {
     if (node.id === this.#identity?.nodeId) return "online";
     if (this.role === "standby" && node.id === this.#activeMaster()?.id) return this.#contact.reachable ? "online" : "offline";
     const live = this.#live.get(node.id);
-    if (!live || now - live.at > this.#timings.offlineMs) return "offline";
+    if (!live || now - live.at - live.pausedMs > this.#timings.offlineMs) return "offline";
     if (live.away) return "away";
     return live.version === this.deps.config.version ? "online" : "version";
   }

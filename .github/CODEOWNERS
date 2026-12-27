@@ -21,6 +21,7 @@
 /Dockerfile @NetworkNerd1337
 /.dockerignore @NetworkNerd1337
 /compose.yaml @NetworkNerd1337
+/compose.build.yaml @NetworkNerd1337
 
 # Secret storage, sign-in, and sessions.
 /server/src/security/ @NetworkNerd1337

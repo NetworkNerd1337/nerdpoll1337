@@ -6,10 +6,16 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
-Improvements to the NerdGram connection.
+_No unreleased items._
 
-- **Upgrade:** make a [backup](docs/data-and-backups.md) first. The database upgrades itself at the first start.
-- **Added:** **Address for links** on a NerdGram connection. Links to NerdGram open there when a browser cannot use the address NerdPoll sends to, as with both apps in Docker. In the API it is `linkUrl`. See [Links when the addresses differ](docs/nerdgram.md#links-when-the-addresses-differ).
+## 1.2.1 - 2026-12-27
+
+Fixes for the Docker Compose file, the NerdGram connection, and clusters.
+
+- **Upgrade:** make a [backup](docs/data-and-backups.md) first. The database upgrades itself at the first start, and `1.2.0` does not start on it afterwards. In a cluster, upgrade every node, polling agents too. See [Upgrading](docs/upgrading.md#121).
+- **Upgrade:** if you build the Docker image from a checkout, the command is now `docker compose -f compose.yaml -f compose.build.yaml up -d --build`. See [Build the image from a checkout](docs/install.md#build-the-image-from-a-checkout).
+- **Fixed:** `compose.yaml` runs the published image, so `docker compose pull` and `docker compose up -d` are the whole install. It built from source before, which needed a checkout and the `docker buildx` plugin. Building is now in its own file, `compose.build.yaml`.
+- **Fixed:** **Open in NerdGram** and every other link to NerdGram work when a browser cannot use the address NerdPoll sends to, as with both apps in Docker. Fill in the new **Address for links** on the connection. In the API it is `linkUrl`. See [Links when the addresses differ](docs/nerdgram.md#links-when-the-addresses-differ).
 - **Changed:** when NerdGram cannot be reached, NerdPoll says why in words: nothing listens there, the name does not resolve, the certificate is not trusted, and others. It said only `fetch failed` before. See [Why NerdGram cannot be reached](docs/nerdgram.md#why-nerdgram-cannot-be-reached).
 - **Changed:** a sync counts networks with nothing to draw apart from those it sent.
 - **Fixed:** the pictures of diagrams, and their SVG downloads, had light lines on white and could not be read. They now have a page color that fits.
@@ -18,6 +24,7 @@ Improvements to the NerdGram connection.
 - **Fixed:** a sync to an address where another app answers fails, and no longer counts as sent.
 - **Fixed:** with a NerdGram older than 3.5.0, a sync says that it cannot tag devices, and which version can.
 - **Fixed:** names in the **Baseline** column no longer break inside a word, and one device is `1 device`.
+- **Fixed:** the master of a cluster no longer reports every node offline, and then back, after its own computer slept or its virtual machine was paused.
 - **Docs:** [Sending diagrams to NerdGram](docs/nerdgram.md) has the NerdGram version each step needs, a Docker Compose setup that survives updates, and how to use a private certificate authority.
 
 ## 1.2.0 - 2026-12-27

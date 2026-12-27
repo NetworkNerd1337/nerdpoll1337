@@ -45,7 +45,7 @@ The first consumer is NerdGram1337 (`NetworkNerd1337/nerdgram1337`), a Mermaid n
 
 ## Current state
 
-The newest release is `1.2.0`. Only the maintainer cuts a release (see [Releases](#releases)). The release workflow publishes nothing until they push a `vX.Y.Z` tag. NerdGram stays the first consumer.
+The newest release is `1.2.1`. Only the maintainer cuts a release (see [Releases](#releases)). The release workflow publishes nothing until they push a `vX.Y.Z` tag. NerdGram stays the first consumer.
 
 Every plan below is built. Each step was its own issue and pull request. What is next is in `docs/roadmap.md`.
 
@@ -125,7 +125,7 @@ npm ci --prefix e2e && npm run typecheck --prefix e2e && npm run lint --prefix e
 
 The last line is the browser gate. It needs the client and server built (the line above does it) and Chromium (`npx playwright install chromium` in `e2e/` once).
 
-If you changed the `Dockerfile`, `.dockerignore`, `compose.yaml`, or anything the image runs, also build the image and run `scripts/docker-smoke.sh <image>` and `scripts/agent-smoke.sh <image>`.
+If you changed the `Dockerfile`, `.dockerignore`, `compose.yaml`, `compose.build.yaml`, or anything the image runs, also build the image and run `scripts/docker-smoke.sh <image>` and `scripts/agent-smoke.sh <image>`.
 
 CI:
 

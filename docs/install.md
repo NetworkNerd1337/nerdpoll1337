@@ -13,7 +13,9 @@ Run NerdPoll with Docker, or with Node.js on the machine, then sign in for the f
   - [A folder on the host instead of the volume](#a-folder-on-the-host-instead-of-the-volume)
   - [Set options for the container](#set-options-for-the-container)
   - [The published image](#the-published-image)
+  - [Pin a version](#pin-a-version)
   - [Verify the image](#verify-the-image)
+  - [Build the image from a checkout](#build-the-image-from-a-checkout)
 - [Node.js](#nodejs)
   - [Run it as a service](#run-it-as-a-service)
 - [First sign-in](#first-sign-in)
@@ -61,27 +63,29 @@ Both serve the web UI and the API on one port and keep everything in one data fo
 
 Install Docker Engine and the Compose plugin from [docs.docker.com](https://docs.docker.com/engine/install/). On Ubuntu and Debian those are the `docker-ce` and `docker-compose-plugin` packages from Docker's apt repository.
 
-You can run it in one of two ways:
-
-- **Run a release.** You need nothing more. See [The published image](#the-published-image).
-- **Build the image from a checkout**, as below. You also need BuildKit, the `docker buildx` plugin. It comes with Docker Desktop, and on Ubuntu and Debian it is the `docker-buildx-plugin` package. Without it the build stops with `the --mount option requires BuildKit`.
-
-Get the code and start the container:
+Make a folder for NerdPoll and download its Compose file into it. A checkout of this repository has the file too.
 
 ```bash
-git clone https://github.com/NetworkNerd1337/nerdpoll1337.git
+mkdir nerdpoll && cd nerdpoll
 ```
 
 ```bash
-cd nerdpoll1337
+curl -fsSLO https://raw.githubusercontent.com/NetworkNerd1337/nerdpoll1337/main/compose.yaml
+```
+
+Then fetch the newest release and start it:
+
+```bash
+docker compose pull
 ```
 
 ```bash
-docker compose up -d --build
+docker compose up -d
 ```
 
-Compose builds `nerdpoll1337:local` from this checkout. The container is named `nerdpoll1337`, and it:
+The container is named `nerdpoll1337`, and it:
 
+- runs the [published image](#the-published-image), `ghcr.io/networknerd1337/nerdpoll1337:latest`;
 - listens on `127.0.0.1:8790` on the host only;
 - runs as uid 1001 with a read-only root file system, no Linux capabilities, and `no-new-privileges`;
 - keeps its data in the named volume `nerdpoll-data`, mounted at `/data`;
@@ -103,7 +107,16 @@ Then go to [First sign-in](#first-sign-in).
 
 ### A folder on the host instead of the volume
 
-To keep the data in a folder you choose, replace the volume in `compose.yaml` with a bind mount, for example `- /srv/nerdpoll-data:/data`. The folder must be owned by uid 1001:
+To keep the data in a folder you choose, mount it at `/data` in a `compose.override.yaml` next to `compose.yaml`. It takes the place of the volume:
+
+```yaml
+services:
+  nerdpoll:
+    volumes:
+      - /srv/nerdpoll-data:/data
+```
+
+The folder must be owned by uid 1001:
 
 ```bash
 sudo mkdir -p /srv/nerdpoll-data
@@ -143,38 +156,29 @@ Every variable is listed in [Configuration](configuration.md#environment-variabl
 
 ### The published image
 
-Each release is published as `ghcr.io/networknerd1337/nerdpoll1337`, for linux/amd64 and linux/arm64. The newest release is `1.2.0`. See [Releases](releases.md).
+Each release is published as `ghcr.io/networknerd1337/nerdpoll1337`, for linux/amd64 and linux/arm64. The newest release is `1.2.1`. See [Releases](releases.md).
 
 | Tag | What it names |
 | --- | --- |
 | `latest` | The newest release. It never names a build of `main` between releases. |
 | `1.2` | The newest patch release of 1.2. |
-| `1.2.0` | That release. It never moves. |
+| `1.2.1` | That release. It never moves. |
 
-To run the newest release instead of building, put the `latest` tag in a `compose.override.yaml` next to `compose.yaml`, then pull and start it:
+`compose.yaml` runs `latest`. Docker keeps the `latest` it has until you run `docker compose pull`, so a restart, a reboot, or `docker compose up -d` does not change the version.
+
+**Back up before each `docker compose pull`.** A newer release upgrades the database at its first start, and going back means restoring that backup. See [Upgrading](upgrading.md#upgrade-the-published-image).
+
+### Pin a version
+
+To choose when you move to a new release, name a tag that moves less, `1.2` or `1.2.1`, in `compose.override.yaml`:
 
 ```yaml
 services:
   nerdpoll:
-    image: ghcr.io/networknerd1337/nerdpoll1337:latest
-    pull_policy: always
+    image: ghcr.io/networknerd1337/nerdpoll1337:1.2.1
 ```
 
-```bash
-docker compose pull nerdpoll
-```
-
-```bash
-docker compose up -d
-```
-
-The image is the same one `compose.yaml` builds, with the same user, read-only root, and health check.
-
-**Back up before each `docker compose up -d`.** With `pull_policy: always`, that command checks for a newer release and moves to it. A newer release upgrades the database at its first start, and going back means restoring that backup. See [Upgrading](upgrading.md#upgrade-the-published-image).
-
-A restart by Docker, after a reboot or a crash, keeps the image you have.
-
-To choose when you upgrade, put a tag that moves less, `1.2` or `1.2.0`, in place of `latest`.
+Then run `docker compose pull` and `docker compose up -d`.
 
 ### Verify the image
 
@@ -189,22 +193,49 @@ The release notes give its digest.
 With [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) 2 or later:
 
 ```bash
-cosign verify ghcr.io/networknerd1337/nerdpoll1337:1.2.0 \
-  --certificate-identity "https://github.com/NetworkNerd1337/nerdpoll1337/.github/workflows/release.yml@refs/tags/v1.2.0" \
+cosign verify ghcr.io/networknerd1337/nerdpoll1337:1.2.1 \
+  --certificate-identity "https://github.com/NetworkNerd1337/nerdpoll1337/.github/workflows/release.yml@refs/tags/v1.2.1" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
 With the [GitHub CLI](https://cli.github.com/):
 
 ```bash
-gh attestation verify oci://ghcr.io/networknerd1337/nerdpoll1337:1.2.0 --repo NetworkNerd1337/nerdpoll1337
+gh attestation verify oci://ghcr.io/networknerd1337/nerdpoll1337:1.2.1 --repo NetworkNerd1337/nerdpoll1337
 ```
 
 Both print what they checked and exit with an error if the image does not match. To list the packages in the image from its SBOM:
 
 ```bash
-docker buildx imagetools inspect ghcr.io/networknerd1337/nerdpoll1337:1.2.0 --format '{{ json .SBOM }}'
+docker buildx imagetools inspect ghcr.io/networknerd1337/nerdpoll1337:1.2.1 --format '{{ json .SBOM }}'
 ```
+
+### Build the image from a checkout
+
+`compose.build.yaml` builds the image from the code you have, as `nerdpoll1337:local`, in place of the published one. You need BuildKit, the `docker buildx` plugin. It comes with Docker Desktop, and on Ubuntu and Debian it is the `docker-buildx-plugin` package.
+
+```bash
+git clone https://github.com/NetworkNerd1337/nerdpoll1337.git
+```
+
+```bash
+cd nerdpoll1337
+```
+
+```bash
+docker compose -f compose.yaml -f compose.build.yaml up -d --build
+```
+
+Every `docker compose` command in these guides then needs both files, or it uses the published image. To set that once, name them in a `.env` file next to `compose.yaml`:
+
+```bash
+echo 'COMPOSE_FILE=compose.yaml:compose.build.yaml' >> .env
+```
+
+After that, plain commands such as `docker compose up -d --build` use your build.
+
+- **With a `compose.override.yaml`:** add it at the end, as in `COMPOSE_FILE=compose.yaml:compose.build.yaml:compose.override.yaml`. Compose reads that file by itself only when you name no others.
+- **On Windows:** separate the names with `;`.
 
 ## Node.js
 
@@ -417,7 +448,7 @@ Another administrator can do the same for any other account from **Users**: **Re
 `GET /api/health` answers without signing in:
 
 ```json
-{ "ok": true, "name": "NerdPoll1337", "version": "1.2.0", "install": "docker", "active": true }
+{ "ok": true, "name": "NerdPoll1337", "version": "1.2.1", "install": "docker", "active": true }
 ```
 
 The image's Docker health check calls it every 15 seconds. Use it for a load balancer or a monitoring probe too.

@@ -34,30 +34,30 @@ Releases are tagged `vX.Y.Z`. Move a checkout to the new tag, or Docker to the n
 
 ### Upgrade the published image
 
-If you run the [published image](install.md#the-published-image) on the `latest` tag, make the backup first, then from the folder with `compose.yaml`:
+`compose.yaml` runs the [published image](install.md#the-published-image) on the `latest` tag. Make the backup first, then from the folder with `compose.yaml`:
 
 ```bash
-docker compose pull nerdpoll
+docker compose pull
 ```
 
 ```bash
 docker compose up -d
 ```
 
-Compose replaces the container with the newest release and keeps the `nerdpoll-data` volume. With `pull_policy: always`, any `docker compose up -d` does this, so make the backup before every one.
+Compose replaces the container with the newest release and keeps the `nerdpoll-data` volume. Without the pull, `docker compose up -d` keeps the version you have. The exception is a `compose.override.yaml` with `pull_policy: always`: then every `docker compose up -d` can upgrade.
 
-On a pinned tag such as `1.2.0`, change the tag in `compose.override.yaml` to the new version first.
+On a pinned tag such as `1.2.1`, change the tag in `compose.override.yaml` to the new version first.
 
 ### Upgrade a build from the checkout
 
-From the folder with `compose.yaml`:
+This is for an image you [build yourself](install.md#build-the-image-from-a-checkout). From the checkout:
 
 ```bash
 git pull --ff-only
 ```
 
 ```bash
-docker compose up -d --build
+docker compose -f compose.yaml -f compose.build.yaml up -d --build
 ```
 
 Compose builds the new image, replaces the container, and keeps the `nerdpoll-data` volume.
@@ -194,7 +194,7 @@ It changes nothing when it refuses. Rolling back therefore means [restoring a ba
    - This step is needed. The old version refuses to start on the database the newer one changed (`This database was changed by a newer NerdPoll`).
    - If you [rotated the key](data-and-backups.md#rotate-the-key) after that backup, restore the key it was made with too.
    - With Docker, leave out the last command, `docker compose start`. It would start the newer version, which upgrades the database again.
-5. Start NerdPoll. With Docker, use `docker compose up -d --build` for a checkout, or `docker compose up -d` for the published image.
+5. Start NerdPoll. With Docker, use `docker compose up -d` for the published image, or `docker compose -f compose.yaml -f compose.build.yaml up -d --build` for a checkout. A checkout from before `1.2.1` has no `compose.build.yaml`: use `docker compose up -d --build` there.
 
 Anything that changed after the backup, such as scans and new devices, is lost. Run the scans again.
 
@@ -248,6 +248,25 @@ Two notes:
 - **Ollama on the Docker host, on Linux:** take the new `compose.yaml` too. It lets the container reach the host as `host.docker.internal`.
 
 Going back to `1.1.0` needs the backup you made before the upgrade. See [Roll back](#roll-back).
+
+### 1.2.1
+
+Moving from `1.2.0` needs a backup, and one change if you build the Docker image yourself. The database upgrades itself at the first start, and your NerdGram connections keep working as they are.
+
+**If you build the image from a checkout:** `compose.yaml` now runs the published image, and `docker compose up -d --build` no longer builds. Use both files instead, or name them once in `.env`. See [Build the image from a checkout](install.md#build-the-image-from-a-checkout).
+
+```bash
+docker compose -f compose.yaml -f compose.build.yaml up -d --build
+```
+
+Other notes:
+
+- **The published image:** a `compose.override.yaml` that names it is no longer needed, and still works. Without `pull_policy: always`, only `docker compose pull` moves you to a new release.
+- **Both apps in Docker:** if you joined them with `docker network connect`, move that into `compose.override.yaml`, and fill in **Address for links**. See [Both in Docker on one host](nerdgram.md#both-in-docker-on-one-host).
+- **A cluster:** upgrade every node, in the [usual order](#upgrade-a-cluster). Nodes on `1.2.0` get no work from a master on `1.2.1`.
+- **Polling agents** are nodes too. [Update each one](agent.md#update-it) once the master is upgraded.
+
+Going back to `1.2.0` needs the backup you made before the upgrade. See [Roll back](#roll-back).
 
 ### Later releases
 
