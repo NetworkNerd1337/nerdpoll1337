@@ -243,6 +243,7 @@ describe("MCP tools that read", () => {
       ["get_overview", {}],
       ["estimate_scan", { targets: "192.0.2.0/24\nnot a target!" }],
       ["get_cluster", {}],
+      ["list_polling_agents", {}],
       ["device_in_nerdgram", { deviceId: coreId }],
       ["list_outputs", {}],
       ["preview_nerdgram_sync", { id: 1, networkId }],

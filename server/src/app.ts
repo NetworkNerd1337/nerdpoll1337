@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import express, { type Express, type NextFunction, type Request, type RequestHandler, type Response } from "express";
+import { agentRoutes } from "./agent/routes.js";
 import { clusterRoutes } from "./cluster/routes.js";
 import { cbomRoutes } from "./crypto/cbomRoutes.js";
 import { cryptoRoutes } from "./crypto/routes.js";
@@ -111,6 +112,7 @@ export function createApp(ctx: AppContext): Express {
   api.use("/users", requireSessionToChange, requireAuth, userAdminRoutes(ctx));
   api.use("/tokens", requireSessionToChange, requireAuth, tokenRoutes(ctx));
   api.use("/cluster", requireAuth, clusterRoutes(ctx));
+  api.use("/agents", requireAuth, agentRoutes(ctx));
   api.use("/credentials", requireAuth, credentialRoutes(ctx));
   api.use("/mibs", requireAuth, mibRoutes(ctx));
   api.use("/networks", requireAuth, networkRoutes(ctx));

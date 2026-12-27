@@ -114,6 +114,8 @@ The nodes of a [cluster](distributed.md) work together only when they all run th
 2. **The master**, right after. The slaves keep trying until it is back, and the HA master takes a whole new copy.
 3. **The slaves**, in any order. Until it is upgraded, a slave shows **Other version** and is given no work. A network that only it polls waits: its scans fail and say so, and its devices keep the state they had.
 
+4. **The [polling agents](agent.md#update-it)**, from the upgraded master. **Update** in the list under **Polling agents** does it over SSH.
+
 Back up the master before you start. If the master does not come back after its upgrade, **Take over** on the HA master makes it the master, with the copy it had when you upgraded it.
 
 Do not upgrade the master first: with it stopped for more than 30 seconds, the HA master takes over with the old version, and the upgraded one cannot copy from it.

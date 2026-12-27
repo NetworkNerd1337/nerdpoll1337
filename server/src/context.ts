@@ -1,3 +1,8 @@
+import { join } from "node:path";
+import { AgentInstaller, type InstallerTimings } from "./agent/installer.js";
+import { AgentPackage, findRuntime } from "./agent/package.js";
+import { ssh2Access, type DeviceAccess } from "./agent/session.js";
+import { InstallStore } from "./agent/store.js";
 import type { AiApiFactory } from "./ai/api.js";
 import { httpAiFactory } from "./ai/http.js";
 import { AiService } from "./ai/service.js";
@@ -13,7 +18,7 @@ import { azureSdkFactory } from "./cloud/azure/sdk.js";
 import type { GcpApiFactory } from "./cloud/gcp/api.js";
 import { gcpSdkFactory } from "./cloud/gcp/sdk.js";
 import { ClusterService, type ClusterTimings } from "./cluster/service.js";
-import type { AppConfig } from "./config.js";
+import { REPO_ROOT, type AppConfig } from "./config.js";
 import { ApiTokenStore } from "./tokens/store.js";
 import { WebhookStore } from "./webhooks/store.js";
 import { FeedStore } from "./consumers/feeds.js";
@@ -94,13 +99,17 @@ export type AppContext = {
   metrics: Metrics;
   /** What this installation is among distributed nodes (#162): standalone, the master, or a slave. */
   cluster: ClusterService;
+  /** Polling agents on network devices (#204): their file, and installing it on a switch. */
+  agentFile: AgentPackage;
+  agentInstalls: InstallStore;
+  agents: AgentInstaller;
 };
 
 export function createContext(
   config: AppConfig,
   db: Database,
   box: SecretBox,
-  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; tcpProbe?: TcpProbe; gnmiFactory?: GnmiClientFactory; cryptoProbe?: CryptoProbe; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory; gcpApi?: GcpApiFactory; aiApi?: AiApiFactory; clusterTimings?: ClusterTimings; nodeWaitMs?: number } = {},
+  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; tcpProbe?: TcpProbe; gnmiFactory?: GnmiClientFactory; cryptoProbe?: CryptoProbe; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory; gcpApi?: GcpApiFactory; aiApi?: AiApiFactory; clusterTimings?: ClusterTimings; agentFile?: AgentPackage; deviceAccess?: DeviceAccess; installerTimings?: InstallerTimings; nodeWaitMs?: number } = {},
 ): AppContext {
   const users = new UserStore(db, box);
   const oidc = new OidcStore(db, box);
@@ -270,9 +279,10 @@ export function createContext(
       discovery.resumeInterrupted();
       cryptoScans.resumeInterrupted();
       aiStore.closeInterrupted();
+      agentInstalls.closeInterrupted();
     },
     onPassive: async () => {
-      await Promise.all([discovery.halt(), cryptoScans.halt(), ai.stop()]);
+      await Promise.all([discovery.halt(), cryptoScans.halt(), ai.stop(), agents.stop()]);
     },
     onEvent: (event) => void webhooks.notify({ network: null, run: null, events: [event] }),
     // The MIBs are read into memory; everything else is read from the database each time.
@@ -282,5 +292,8 @@ export function createContext(
     busy: () => scans.anyActive() || crypto.anyActive(),
     ...(seams.clusterTimings ? { timings: seams.clusterTimings } : {}),
   });
-  return { config, db, box, users, sessions, oidc, oidcService, audit, mcp, credentials, mibs, networks, scans, devices, changes, settings, consumers, feeds, netbox, configs, discovery, crypto, cryptoScans, cryptoPolicy, cryptoPlan: new PlanStore(db), cryptoSnapshots, cryptoHistory, cryptoImports: new ImportStore(db), aiStore, ai, certificateExpiry, webhooks, tokens, metrics, cluster };
+  const agentFile = seams.agentFile ?? new AgentPackage({ version: config.version, runtime: config.agentRuntime ?? findRuntime(REPO_ROOT, config.install), app: REPO_ROOT, dist: join(REPO_ROOT, "server", "dist") });
+  const agentInstalls = new InstallStore(db);
+  const agents: AgentInstaller = new AgentInstaller({ store: agentInstalls, cluster, credentials, devices, audit, file: agentFile, access: seams.deviceAccess ?? ssh2Access, ...(seams.installerTimings ? { timings: seams.installerTimings } : {}) });
+  return { config, db, box, users, sessions, oidc, oidcService, audit, mcp, credentials, mibs, networks, scans, devices, changes, settings, consumers, feeds, netbox, configs, discovery, crypto, cryptoScans, cryptoPolicy, cryptoPlan: new PlanStore(db), cryptoSnapshots, cryptoHistory, cryptoImports: new ImportStore(db), aiStore, ai, certificateExpiry, webhooks, tokens, metrics, cluster, agentFile, agentInstalls, agents };
 }

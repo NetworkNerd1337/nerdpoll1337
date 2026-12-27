@@ -21,6 +21,9 @@ export type ClusterRow = {
   created_at: string;
 };
 
+/** A polling agent (#205) is a slave without the rest of NerdPoll. Empty for a whole one. */
+export type NodeKind = "" | "agent";
+
 export type NodeRow = {
   id: string;
   name: string;
@@ -34,6 +37,7 @@ export type NodeRow = {
   joined_at: string;
   /** Whether the webhooks were told that it is offline (#166). */
   told_offline: number;
+  kind: NodeKind;
 };
 
 export type JoinTokenRow = {
@@ -142,9 +146,9 @@ export class ClusterStore {
     }
   }
 
-  addNode(node: { id: string; name: string; role: NodeRole; address: string; publicKeyHash: string; version: string }): void {
+  addNode(node: { id: string; name: string; role: NodeRole; address: string; publicKeyHash: string; version: string; kind?: NodeKind }): void {
     const now = nowIso();
-    this.db.run("INSERT INTO cluster_nodes (id, name, role, address, public_key_sha256, version, last_seen_at, joined_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [
+    this.db.run("INSERT INTO cluster_nodes (id, name, role, address, public_key_sha256, version, last_seen_at, joined_at, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [
       node.id,
       node.name,
       node.role,
@@ -153,6 +157,7 @@ export class ClusterStore {
       node.version,
       now,
       now,
+      node.kind ?? "",
     ]);
   }
 
@@ -169,9 +174,9 @@ export class ClusterStore {
   }
 
   /** Another machine is this node from now on: the old one's key is good for nothing any more. */
-  replaceNode(id: string, publicKeyHash: string, version: string): void {
+  replaceNode(id: string, publicKeyHash: string, version: string, kind: NodeKind = ""): void {
     const now = nowIso();
-    this.db.run("UPDATE cluster_nodes SET public_key_sha256 = ?, version = ?, last_seen_at = ?, joined_at = ? WHERE id = ?", [publicKeyHash, version, now, now, id]);
+    this.db.run("UPDATE cluster_nodes SET public_key_sha256 = ?, version = ?, last_seen_at = ?, joined_at = ?, kind = ? WHERE id = ?", [publicKeyHash, version, now, now, kind, id]);
   }
 
   removeNode(id: string): void {

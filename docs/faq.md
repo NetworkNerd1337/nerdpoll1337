@@ -223,6 +223,10 @@ No. One NerdPoll owns its data folder. Two copies on the same database would eac
 
 To scan from more than one place, or to keep going when a machine is lost, join several NerdPolls into a cluster. Each has its own data folder. See [Distributed nodes](distributed.md).
 
+### Can it run on a switch?
+
+A part of it can. The [polling agent](agent.md) runs in a container on a Cisco Catalyst 9000 and polls for a master elsewhere. The full NerdPoll needs a server.
+
 ### How do I reach it from other machines?
 
 Put it behind a reverse proxy with HTTPS, and keep NerdPoll itself on `127.0.0.1`. See [Remote access](configuration.md#remote-access).

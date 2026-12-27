@@ -194,6 +194,15 @@ const scans: ToolDefinition[] = [
     answer: ({ joinTokens: _tokens, ...body }) => body,
   }),
   routeTool({
+    name: "list_polling_agents",
+    title: "List polling agents",
+    group: "scans",
+    who: "user",
+    description: "The polling agents NerdPoll installed on network devices: which switch each runs on, its version and whether an update waits, and whether its node is online. Agents installed by hand are nodes in get_cluster only.",
+    input: Nothing,
+    call: () => ({ method: "GET", path: "/agents" }),
+  }),
+  routeTool({
     name: "start_scan",
     title: "Start a scan",
     group: "scans",

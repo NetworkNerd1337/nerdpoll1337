@@ -59,6 +59,7 @@ The JSON API that the web app uses, for scripts that read the inventory or start
   - [NetBox](#netbox)
   - [Settings](#settings)
   - [Cluster](#cluster)
+  - [Polling agents](#polling-agents)
   - [Audit log](#audit-log)
 - [See also](#see-also)
 
@@ -149,6 +150,7 @@ An API token can never reach these routes. They answer `403` with `{"error":"An 
 - Any change under `/api/users`: a token cannot create, change, unlock, or delete a user. An `admin` token can read them.
 - Any change under `/api/tokens`: a token cannot make or delete tokens. An `admin` token can list them, never with the token itself.
 - Any change under `/api/cluster`, except `POST /api/cluster/switchover`. A token can read the cluster, but cannot make one, join one, or let a node in.
+- Everything under `/api/agents`, except `GET /api/agents` and `GET /api/agents/package`. A token can list the polling agents, and an `admin` token can fetch their file. It cannot install, update, or remove one.
 
 An `admin` token may call the switchover so that a maintenance script can move the work to the other master.
 
@@ -773,7 +775,7 @@ The bodies of the create and change routes are the same as the forms in the web 
 - `server/src/crypto/routes.ts` and `server/src/crypto/cbomRoutes.ts`
 - `server/src/ai/routes.ts`
 - `server/src/webhooks/routes.ts`, `server/src/consumers/feedRoutes.ts`, `server/src/consumers/integrationRoutes.ts`, and `server/src/consumers/netboxRoutes.ts`
-- `server/src/cluster/routes.ts`
+- `server/src/cluster/routes.ts` and `server/src/agent/routes.ts`
 
 ### Status and dashboard
 
@@ -2039,6 +2041,62 @@ In `ha`:
 | `replaces` | | The id of a slave whose place the machine takes, with its name and networks. See [Replace a slave](distributed.md#replace-a-slave). |
 
 The token is in this answer only. It works once and expires after an hour. It needs two-factor sign-in turned on, and answers `403` without it. There are 5 code attempts a minute.
+
+### Polling agents
+
+The [polling agent](agent.md) runs on a switch and works as a slave of the cluster. An API token reaches only the first two routes. The others change a switch or let a machine into the cluster, so they take an administrator's own session.
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
+| `GET /api/agents` | user | The agent's file and the agents NerdPoll installed: `{file, problem, installs}`. See [Agent fields](#agent-fields). |
+| `GET /api/agents/package` | admin | The agent's file, as a `docker save` archive. |
+| `POST /api/agents/commands` | admin | The commands to install one by hand, with a new join token: `{platform, settings or name, code}`. Answers `201`. See [Commands to type yourself](#commands-to-type-yourself). |
+| `POST /api/agents/check` | admin | Read a switch and say what an installation would change: `{address, credentialId, settings}`. Changes nothing. See [Check, then install](#check-then-install). |
+| `POST /api/agents` | admin | Install an agent on a switch: the fields of the check, `plan`, and `code`. Answers `201` at once; the work goes on. |
+| `GET /api/agents/:id` | admin | One agent, with the log of the last work on its switch. |
+| `POST /api/agents/:id/check` | admin | What an update or a removal would change: `{action, credentialId, save?, allowUnsigned?}`. Changes nothing. |
+| `POST /api/agents/:id/change` | admin | Update or remove it: the fields of that check, `plan`, and `code`. |
+| `DELETE /api/agents/:id` | admin | Forget the entry, for a switch that is gone. It changes neither the switch nor the cluster. |
+
+#### Agent fields
+
+`file` is `{name, image, version, arch, size, sha256}`, or `null` when this installation cannot make the file. `problem` then says why. Each entry of `installs` has:
+
+| Field | What it holds |
+| --- | --- |
+| `name`, `address`, `device` | The node's name, the switch's address, and its model and version. |
+| `credentialId` | The SSH credential used last, or `null` when it was deleted. |
+| `settings` | The agent's own address, port, and VLAN, as below. |
+| `version`, `outdated` | The version installed, and whether it differs from this NerdPoll's. |
+| `status` | `working`, `installed`, or `failed`. `error` says why it failed. |
+| `action` | What was done last: `install`, `update`, or `remove`. |
+| `node` | Its node in the cluster, `{id, name, state}`, or `null`. |
+| `startedBy`, `startedAt`, `finishedAt` | Who started the last work, and when. |
+
+#### Commands to type yourself
+
+`platform` is `iosxe`, with the `settings` below, or `docker`, with the node's `name`. The answer is `{steps, expiresAt, warning}`. Each step has a `title` and its `commands`. The commands hold a join token: it works once and expires after an hour.
+
+#### Check, then install
+
+The `settings` of an agent on a switch:
+
+| Field | Default | What it is |
+| --- | --- | --- |
+| `name` | Required | The node's name: letters, digits, dots, dashes, and underscores. |
+| `port` | Required | `app` for the application port, `management` for the management port. |
+| `vlan` | `null` | The VLAN of the agent, on the application port. |
+| `address`, `prefix`, `gateway` | Required | The agent's own IPv4 address, its prefix length, and its gateway. |
+| `dns` | Empty | A DNS server. Required when the master is known by name. |
+| `allowUnsigned` | `false` | Let the switch run applications that are not signed. |
+| `save` | `true` | Save the switch's configuration at the end. |
+
+- **`address`:** the switch's address, with a port if SSH is not on 22.
+- **`credentialId`:** an SSH credential with privilege 15.
+- **The check answers** `{ready, facts, findings, hostKey, hostKeyKnown, file, steps, plan}`. A finding with the level `problem` stops the installation.
+- **`plan`** stands for the steps you were shown. The installation answers `409` when the switch would now need other steps.
+- **`code`** is a current six-digit code from your authenticator app, with the same limits as for a [join token](#join-tokens).
+- Ask `GET /api/agents/:id` until `status` is not `working`. A removed agent answers `404`.
 
 ### Audit log
 

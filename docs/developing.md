@@ -39,6 +39,16 @@ The server keeps discovery and output apart:
 
 A new consumer needs no change to the collectors.
 
+### The polling agent
+
+`server/src/agent/` holds the [polling agent](agent.md) and its installer:
+
+- **`main.ts`** is the agent's process. Its file holds this module and what it imports, so keep its imports few.
+- **`package.ts`** makes the file, a Docker archive, without Docker.
+- **`iosxe.ts`** reads a Catalyst's answers and writes its commands. **`installer.ts`** runs them, through the seam in **`session.ts`**.
+
+From source, NerdPoll lacks the x86-64 runtime the file needs. To make a real file, [add it once](agent.md#the-agents-file) in `agent-runtime/`, which git ignores. The tests use a stand-in.
+
 ## Run it from source
 
 You need Node.js 24 LTS (24.11.0 or later) and npm 11 or later.
@@ -86,6 +96,7 @@ npm start
 | `npm run build --prefix server` (and `client`) | The production build. |
 | `npm test --prefix e2e` | The browser gate: every acceptance row in Chromium. See [Browser tests](#browser-tests). |
 | `scripts/docker-smoke.sh <image>` | Runs a built image read-only as uid 1001: sign-in, the forced password change, an encrypted credential, a loopback SNMP scan, restart, and an unwritable data directory. |
+| `scripts/agent-smoke.sh <image>` | Makes the [polling agent's](agent.md) file in a built image, loads it into Docker, and joins a master with it. Checks that it runs as uid 1001 and opens no port. |
 
 ### Repository scripts
 
@@ -123,7 +134,7 @@ Build the client and the server first. Install the suite with `npm ci --prefix e
 
 - The suite runs against a lab it starts on ports 8797 and 8798.
 - The key rotation, backup, and upgrade rows also start a NerdPoll of their own (`e2e/tests/ownServer.ts`) from `server/dist` on port 8799.
-- The cluster rows start several of them, as a cluster, on ports 8799 to 8804.
+- The cluster rows start several of them, as a cluster, on ports 8799 to 8804. A synthetic switch on 8805 takes the polling agent.
 - `npm run typecheck --prefix e2e` and `npm run lint --prefix e2e` check the suite itself.
 
 ## Functional gates
@@ -172,13 +183,13 @@ The sign-in, community, targets, and NerdGram tokens are in [The lab](acceptance
 
 - **repo checks** runs the four repository scripts.
 - **server / client (node 24)** run `npm ci`, `npm audit signatures`, `npm audit --omit=dev --audit-level=high`, typecheck, lint, test, and build.
-- **docker image** builds the image and runs `scripts/docker-smoke.sh`.
+- **docker image** builds the image and runs `scripts/docker-smoke.sh` and `scripts/agent-smoke.sh`.
 - **browser acceptance** installs the server, client, and `e2e/` from their lockfiles, and builds the client and the server. It installs Chromium, checks the suite's types and lint, and runs every acceptance row in the browser against the lab.
 - **verify** passes only when every job it `needs` succeeded. The branch ruleset requires this one check by name, so a new job goes into its `needs` list and the required check never changes.
 
 `ci.yml` can also be called by another workflow. `.github/workflows/release.yml` calls it on a release tag. It then builds, smoke-tests, signs, and publishes the image and the GitHub Release. See [What the release workflow does](releases.md#what-the-release-workflow-does).
 
-The release workflow also runs on some pull requests, without publishing: those that change the workflow, the `Dockerfile`, `.dockerignore`, `scripts/release-notes.mjs`, or `scripts/docker-smoke.sh`.
+The release workflow also runs on some pull requests, without publishing: those that change the workflow, the `Dockerfile`, `.dockerignore`, `scripts/release-notes.mjs`, or the smoke tests.
 
 ## Technology stack
 

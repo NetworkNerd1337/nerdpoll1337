@@ -34,7 +34,7 @@ import { callJoin, ChannelCallError, ChannelClient, ChannelRefusal, ChannelServe
 import { loadIdentity, removeIdentity, rotateIdentity, saveIdentity, type KnownMaster, type NodeIdentity } from "./identity.js";
 import { readJoinToken, writeJoinToken, type JoinToken } from "./joinToken.js";
 import { applyChanges, ChangeFeed, CopyDiffersError, CUT_MS, forgetPosition, keepCopy, loadCopy, position } from "./replica.js";
-import { ClusterStore, newNodeId, type NodeRow } from "./store.js";
+import { ClusterStore, newNodeId, type NodeRow, type NodeKind } from "./store.js";
 import { takeoverVerdict, type Verdict } from "./takeover.js";
 import { AnswersBody, WorkAsk, WorkBoard, Worker, type WorkAnswer, type WorkNode } from "./work.js";
 
@@ -82,6 +82,8 @@ export type PublicNode = {
   id: string;
   name: string;
   role: NodeRole;
+  /** A polling agent (#205): a slave without the rest of NerdPoll, on a network device or elsewhere. */
+  agent: boolean;
   self: boolean;
   /** Of the masters, the one in charge now. The other is the HA master. */
   active: boolean;
@@ -142,6 +144,9 @@ export type ClusterStatus = {
   defaults: { nodeName: string; port: number; address: string };
 };
 
+/** A value this version does not know counts as a whole NerdPoll. */
+const NodeKindSchema = z.enum(["", "agent"]).catch("").default("");
+
 const JoinBody = z.object({
   tokenId: z.string().max(40),
   secret: z.string().max(100),
@@ -150,6 +155,8 @@ const JoinBody = z.object({
   publicKey: z.string().max(400),
   /** Where the other nodes reach it: only an HA master has one. */
   address: z.string().max(300).default(""),
+  /** "agent" for a polling agent (#205): a slave without the rest of NerdPoll. */
+  kind: NodeKindSchema,
 });
 
 const MasterList = z.array(z.object({ id: z.string(), name: z.string(), address: z.string() })).min(1);
@@ -204,6 +211,8 @@ export type ClusterDeps = {
   db: Database;
   box: SecretBox;
   audit: AuditLog;
+  /** "agent" in the polling agent (#205), which can only be a slave. */
+  kind?: NodeKind;
   /** Whether a scan is queued or running here. */
   busy: () => boolean;
   networks: NetworkStore;
@@ -267,6 +276,8 @@ export class ClusterService {
   /** On a slave: the calls to the masters that are not in charge, and which of them do not answer. */
   #others: NodeJS.Timeout | null = null;
   #misses = new Set<string>();
+
+  #joinedWith = new Map<string, string>();
 
   constructor(private readonly deps: ClusterDeps) {
     this.store = new ClusterStore(deps.db, deps.box);
@@ -669,6 +680,7 @@ export class ClusterService {
     };
     const asked = this.store.checkJoinToken(ask.tokenId, ask.secret);
     if (!asked) throw refused();
+    if (asked.role === "master" && ask.kind === "agent") throw new ChannelRefusal("invalid", "A polling agent can only be a slave. The token is for the HA master.");
     const address = asked.role === "master" ? parseAddress(ask.address, this.deps.config.clusterPort) : null;
     if (asked.role === "master") {
       const other = this.#otherMaster();
@@ -684,13 +696,13 @@ export class ClusterService {
       const old = token.replaces ? this.store.node(token.replaces) : undefined;
       if (token.replaces && !old) throw refused();
       if (old) {
-        this.store.replaceNode(old.id, publicKeyHash(ask.publicKey), ask.version);
+        this.store.replaceNode(old.id, publicKeyHash(ask.publicKey), ask.version, ask.kind);
         this.deps.audit.record(null, "cluster.node_replaced", old.name, `slave, now the machine at ${ip}, with the join token ${token.created_by} made`);
         return { id: old.id, role: old.role, name: old.name, replaced: true };
       }
       const id = newNodeId();
       const free = this.store.freeName(ask.name.trim() || "node");
-      this.store.addNode({ id, name: free, role: token.role, address: address ? formatAddress(address) : "", publicKeyHash: publicKeyHash(ask.publicKey), version: ask.version });
+      this.store.addNode({ id, name: free, role: token.role, address: address ? formatAddress(address) : "", publicKeyHash: publicKeyHash(ask.publicKey), version: ask.version, kind: ask.kind });
       this.deps.audit.record(null, "cluster.node_joined", free, `${token.role === "master" ? "HA master" : "slave"}, from ${ip}, with the join token ${token.created_by} made`);
       return { id, role: token.role, name: free, replaced: false };
     });
@@ -701,6 +713,7 @@ export class ClusterService {
       this.#server?.drop(id);
     }
     const now = Date.now();
+    this.#joinedWith.set(ask.tokenId, id);
     this.#live.set(id, { at: now, persistedAt: now, version: ask.version, ip, skewSeconds: 0, reaches: true, misses: [], away: false });
     this.#noteOnline();
     this.#tendStandby();
@@ -805,6 +818,11 @@ export class ClusterService {
     const authority = fingerprint(new X509Certificate(this.#identity!.authority).raw);
     const token = writeJoinToken({ addresses: this.#masters().map((master) => master.address), authority, id: row.id, secret, role });
     return { token, expiresAt: row.expires_at, id: row.id, replaces: old?.name ?? "" };
+  }
+
+  /** The node that joined with this token, since this process started. */
+  joinedWith(tokenId: string): string | undefined {
+    return this.#joinedWith.get(tokenId);
   }
 
   withdrawJoinToken(id: string): void {
@@ -1423,7 +1441,7 @@ export class ClusterService {
       const master = parseAddress(text);
       if (!master) continue;
       try {
-        const reply = await callJoin(master, token.authority, { tokenId: token.id, secret: token.secret, name, version: config.version, publicKey: keys.publicKeyDer, address }, this.#timings.callMs);
+        const reply = await callJoin(master, token.authority, { tokenId: token.id, secret: token.secret, name, version: config.version, publicKey: keys.publicKeyDer, address, ...(this.deps.kind ? { kind: this.deps.kind } : {}) }, this.#timings.callMs);
         const answer = JoinAnswer.safeParse(reply.answer);
         if (!answer.success) throw new ChannelCallError("untrusted", `${formatAddress(master)} answered in a way this version does not know. Run the same version on every node.`);
         const { data } = answer;
@@ -1678,6 +1696,7 @@ export class ClusterService {
         id: node.id,
         name: node.name,
         role: node.role,
+        agent: node.kind === "agent",
         self,
         active: node.id === inCharge,
         // Only a master that this one reaches: about one that is down for everybody, there is nothing to open.

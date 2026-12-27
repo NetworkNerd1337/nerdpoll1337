@@ -13,6 +13,7 @@ Run several NerdPolls as one: a master with the inventory, an HA master with a c
 - [Add a slave](#add-a-slave)
   - [One that is already running](#one-that-is-already-running)
   - [A new one in Docker](#a-new-one-in-docker)
+  - [One inside a switch](#one-inside-a-switch)
 - [Choose which nodes poll a network](#choose-which-nodes-poll-a-network)
 - [Add an HA master](#add-an-ha-master)
   - [When the HA master takes over](#when-the-ha-master-takes-over)
@@ -128,6 +129,10 @@ With Compose, put `NERDPOLL_JOIN` and `NERDPOLL_NODE_NAME` in the `.env` next to
 - **It joins by itself** at its first start, and nobody has to sign in to it. If the master does not answer yet, it keeps trying.
 - **`NERDPOLL_JOIN` is ignored** once it has joined, so the container can keep it.
 - **Keep the volume.** It holds the node's place in the cluster. Without it, a new container must join again with a new token.
+
+### One inside a switch
+
+The [polling agent](agent.md) is a slave without a web page, small enough for a container on a Cisco Catalyst switch or any x86-64 Docker host. NerdPoll can install it over SSH. Use it at a site with a switch and no server.
 
 ## Choose which nodes poll a network
 
@@ -333,6 +338,7 @@ When a slave's machine is lost, or gets new hardware, another machine can take i
 
 - **The old machine** goes on working until the new one joins. From then on the master refuses it, and its **Cluster** page says that it was removed. Choose **Leave the cluster** there to use it for something else.
 - **The new machine** starts with users and passwords of its own, as every new slave does.
+- **A [polling agent](agent.md#update-it)** you installed by hand is updated this way: the dialog shows the commands for the switch and for Docker.
 - **An HA master** is not replaced this way. **Remove** the old one and [add another](#add-an-ha-master). It polls nothing, so there is nothing else to change.
 
 ## Rename, remove, and leave
@@ -455,6 +461,7 @@ See [Security](security.md#distributed-nodes) for more on what crosses the netwo
 
 ## See also
 
+- [Polling agent for network devices](agent.md)
 - [Install](install.md)
 - [Configuration](configuration.md)
 - [Monitoring](monitoring.md#in-a-cluster)

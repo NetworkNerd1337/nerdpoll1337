@@ -19,6 +19,9 @@ on:
       - .dockerignore
       - scripts/release-notes.mjs
       - scripts/docker-smoke.sh
+      - scripts/agent-smoke.sh
+      - scripts/agent-smoke-master.mjs
+      - scripts/agent-info.mjs
 
 permissions:
   contents: read
@@ -115,6 +118,9 @@ jobs:
       - name: Smoke test linux/amd64
         run: scripts/docker-smoke.sh nerdpoll1337:amd64
 
+      - name: Polling agent smoke test
+        run: scripts/agent-smoke.sh nerdpoll1337:amd64
+
       - name: Build linux/arm64
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -133,6 +139,12 @@ jobs:
           DOCKER_DEFAULT_PLATFORM: linux/arm64
           SMOKE_WAIT_SCALE: "4"
         run: scripts/docker-smoke.sh nerdpoll1337:arm64
+
+      # The image for ARM makes the same x86-64 agent, from the runtime it carries.
+      - name: The agent's file is the same from both images
+        run: |
+          made() { docker run --rm --platform "$1" -v "$PWD/scripts/agent-info.mjs:/smoke/info.mjs:ro" --entrypoint node "$2" --disable-warning=ExperimentalWarning /smoke/info.mjs; }
+          test "$(made linux/amd64 nerdpoll1337:amd64)" = "$(made linux/arm64 nerdpoll1337:arm64)"
 
       - name: Sign in to GHCR
         if: github.event_name == 'push'

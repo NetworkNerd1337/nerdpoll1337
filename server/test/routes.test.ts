@@ -105,11 +105,13 @@ describe("route contract", () => {
 /**
  * Routes an API token can never reach, as docs/api.md says: sign-in and out,
  * the caller's profile, the single sign-on settings (#135), and changes to users, API tokens, and the cluster (#162),
- * but for a switchover; GET /api/auth/me excepted. The OpenAPI document says the same (openapi.test.ts).
+ * but for a switchover; GET /api/auth/me excepted. Of the polling agents (#204), it reaches the list and the file. The OpenAPI document says the same (openapi.test.ts).
  */
 const sessionOnly = (route: DocumentedRoute) =>
   (/^\/api\/(auth|profile|settings\/oidc)(\/|$)/.test(route.path) && !(route.method === "get" && route.path === "/api/auth/me")) ||
-  (/^\/api\/(users|tokens|cluster)(\/|$)/.test(route.path) && route.method !== "get" && route.path !== "/api/cluster/switchover");
+  (/^\/api\/(users|tokens|cluster)(\/|$)/.test(route.path) && route.method !== "get" && route.path !== "/api/cluster/switchover") ||
+  (route.path.startsWith("/api/agents") && !["/api/agents", "/api/agents/package"].includes(route.path)) ||
+  (route.path === "/api/agents" && route.method !== "get");
 
 describe("route contract for API tokens", () => {
   it("documents the session-only routes in docs/api.md", () => {

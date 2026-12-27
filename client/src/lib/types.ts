@@ -33,6 +33,8 @@ export type ClusterNode = {
   id: string;
   name: string;
   role: "master" | "slave";
+  /** A polling agent on a network device (#204), not a whole NerdPoll. */
+  agent: boolean;
   self: boolean;
   /** Of the masters, the one in charge now. The other is the HA master (#165). */
   active: boolean;
@@ -50,6 +52,48 @@ export type ClusterNode = {
   jobs: number;
   /** The networks it polls; `only` when no other node does. */
   networks: { id: number; name: string; only: boolean }[];
+};
+
+/** The polling agents (#204): the file, and the ones NerdPoll installed. */
+export type AgentFile = { name: string; image: string; version: string; arch: string; size: number; sha256: string };
+export type AgentSettings = {
+  name: string;
+  port: "app" | "management";
+  vlan: number | null;
+  address: string;
+  prefix: number;
+  gateway: string;
+  dns: string;
+  allowUnsigned: boolean;
+  save: boolean;
+};
+export type AgentInstall = {
+  id: number;
+  name: string;
+  address: string;
+  device: string;
+  credentialId: number | null;
+  settings: Omit<AgentSettings, "name">;
+  version: string;
+  outdated: boolean;
+  status: "working" | "installed" | "failed";
+  action: "install" | "update" | "remove";
+  error: string;
+  node: { id: string; name: string; state: ClusterNode["state"] } | null;
+  startedBy: string;
+  startedAt: string;
+  finishedAt: string | null;
+};
+export type AgentStep = { title: string; commands: string[] };
+export type AgentCheck = {
+  ready: boolean;
+  facts: { hostname: string; model: string; version: string };
+  findings: { level: "ok" | "warning" | "problem"; title: string; detail: string }[];
+  hostKey: string;
+  hostKeyKnown: boolean;
+  steps: AgentStep[];
+  plan: string;
+  file: AgentFile;
 };
 
 export type ClusterStatus = {

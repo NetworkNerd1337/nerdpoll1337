@@ -14,3 +14,5 @@ export const AGENT_PORT = 8802;
 // The HA master of a cluster, and its cluster port (98-cluster-ha.spec.ts).
 export const HA_PORT = 8803;
 export const HA_CLUSTER_PORT = 8804;
+// The synthetic switch that a polling agent is installed on (98-cluster-agents.spec.ts).
+export const SWITCH_PORT = 8805;

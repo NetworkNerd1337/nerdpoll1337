@@ -106,8 +106,8 @@ test("K64 Settings & outputs turns the MCP server on and off, and gives its addr
   // No token is on the page: only the variable's name.
   expect(await mcp.textContent()).not.toContain("np_");
 
-  await expect(mcp.getByRole("heading", { name: "The 86 tools" })).toBeVisible();
-  await expect(mcp.locator(".mcp-tools li")).toHaveCount(86);
+  await expect(mcp.getByRole("heading", { name: "The 87 tools" })).toBeVisible();
+  await expect(mcp.locator(".mcp-tools li")).toHaveCount(87);
   await mcp.locator(".mcp-tools summary", { hasText: "Inventory" }).click();
   await expect(mcp.locator(".mcp-tools li:visible").first()).toContainText("list_networks");
   await expect(mcp.locator(".mcp-tools li:visible").first()).toContainText("viewer token");
@@ -140,7 +140,7 @@ test("K65 a viewer token talks MCP: it initializes, lists only tools that read, 
   const tools = (await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" }, session)).body!.result.tools as { name: string; annotations: { readOnlyHint: boolean } }[];
   expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["get_overview", "search_devices", "find_address", "list_interfaces", "get_config_backup", "crypto_findings"]));
   expect(tools.filter((tool) => /^(list_audit_log|list_outputs|start_|delete_)/.test(tool.name))).toEqual([]);
-  expect((await (await open(token, "?groups=scans")).tools()).map((tool) => tool.name)).toEqual(["list_scans", "get_scan", "get_scan_log", "estimate_scan", "get_cluster"]);
+  expect((await (await open(token, "?groups=scans")).tools()).map((tool) => tool.name)).toEqual(["list_scans", "get_scan", "get_scan_log", "estimate_scan", "get_cluster", "list_polling_agents"]);
   expect(tools.every((tool) => tool.annotations.readOnlyHint)).toBe(true);
 
   // search_devices answers what the Devices list shows for core1.

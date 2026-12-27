@@ -89,7 +89,10 @@ async function main(): Promise<void> {
   if (cryptoInterrupted > 0) logger.info("Resuming crypto scans left by the last shutdown", { count: cryptoInterrupted });
 
   // A question cannot be taken up again: the run says so, and what it learned stays.
-  if (ctx.cluster.active) ctx.aiStore.closeInterrupted();
+  if (ctx.cluster.active) {
+    ctx.aiStore.closeInterrupted();
+    ctx.agentInstalls.closeInterrupted();
+  }
 
   const stopScheduler = config.scheduler ? startScheduler(ctx) : () => undefined;
   const app = createApp(ctx);
@@ -112,7 +115,7 @@ async function main(): Promise<void> {
     const force = setTimeout(() => process.exit(1), 15000);
     force.unref();
     server.close(() => {
-      void Promise.all([ctx.cluster.stop(), ctx.discovery.stop(), ctx.cryptoScans.stop(), ctx.ai.stop()])
+      void Promise.all([ctx.cluster.stop(), ctx.discovery.stop(), ctx.cryptoScans.stop(), ctx.ai.stop(), ctx.agents.stop()])
         .catch(() => undefined)
         // A delivery under way finishes; the rest wait in the database for the next start.
         .then(async () => {

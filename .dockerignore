@@ -33,3 +33,4 @@ docs
 *.log
 .DS_Store
 **/Thumbs.db
+agent-runtime

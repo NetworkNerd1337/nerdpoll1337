@@ -198,7 +198,7 @@ The [MCP server](mcp.md) is off until an administrator turns it on.
 
 ### What NerdPoll sends to devices
 
-NerdPoll only reads.
+Discovery only reads. The one thing NerdPoll ever changes on a device is a [polling agent](#polling-agents) that an administrator installs, updates, or removes.
 
 - **SNMP** is GET and walk; it never sets a value.
 - **SSH** runs only read-only `show`, `display`, and `get` commands, and RouterOS `print` commands, chosen for the device's platform. A RouterOS [configuration backup](#configuration-backups) uses `/export terse`. A test checks every command NerdPoll can send against that rule. See [Command sets](discovery.md#command-sets).
@@ -388,6 +388,21 @@ They go only over the cluster connection, and only to a node an administrator le
 A slave holds them in memory while it reads the device, and writes them to no file, database, or log. It drops them when the job ends or the master cancels it. What a slave reads goes back to the master alone, and is stored only there.
 
 Choose for a network only nodes you trust with its credentials: whoever controls a slave can read what it is given.
+
+### Polling agents
+
+A [polling agent](agent.md) on a switch is a slave, with the same limits. It opens no port, and its data folder holds only its certificate, its key, and how it stands.
+
+Installing one is the only case where NerdPoll changes a network device:
+
+- **Who:** an administrator signed in with two-factor sign-in, with a fresh code for each installation, update, and removal. An API token cannot, and no [MCP](#mcp-server) tool exists for it.
+- **What:** NerdPoll shows every command before it sends one. It sends nothing when the switch would now need other commands than those.
+- **With which account:** an SSH credential you choose each time. Keep it apart from the read-only one that polls, and delete it afterwards if you like.
+- **Host key:** pinned at the first check, as for all [SSH](#ssh).
+- **The join token** stands in the switch's configuration. It works once, for an hour, and is worth nothing after that. The log shows `<join token>` in its place.
+- **Signatures:** the agent is not signed by Cisco. A switch that checks signatures refuses it unless you let NerdPoll turn that check off, which applies to every application on the switch.
+
+Each step is in the [audit log](users.md#cluster), as `agent.` entries.
 
 ### What an HA master gets
 

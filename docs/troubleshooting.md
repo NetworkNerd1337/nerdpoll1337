@@ -332,6 +332,7 @@ The report of **Test**, **Dry run**, or **Sync now**, and the connection's last 
 | A node flips between **Online** and **Offline** | The path between them drops traffic. A node is **Offline** after 16 seconds without a heartbeat. | Fix the path between them. |
 | Your password does not work on one node | A slave has accounts of its own, and its sign-in page says so. The HA master takes the accounts of the master. | On a slave, use one of its own accounts. On the HA master, use the master's. |
 | A scan finds nothing, or every device of a network turned unreachable after a takeover | The node that polls it may not reach it. | Choose one that does under [**Polled by**](distributed.md#choose-which-nodes-poll-a-network). |
+| A polling agent on a switch was not installed, or does not join | The reason is on its entry under **Polling agents**, and in its **Log**. | See [When something fails](agent.md#when-something-fails). |
 
 ### The HA master
 

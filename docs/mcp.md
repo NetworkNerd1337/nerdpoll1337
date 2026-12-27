@@ -47,7 +47,7 @@ Open **Settings & outputs** › **MCP server** and choose **Turn on**. The card 
 
 The server is off until then. **Turn off** ends every open session at once.
 
-![The MCP server card: on, changes allowed, the address, configurations for Claude Code and other clients, and the 86 tools by area, with the scan tools open.](images/mcp.png)
+![The MCP server card: on, changes allowed, the address, configurations for Claude Code and other clients, and the 87 tools by area, with the scan tools open.](images/mcp.png)
 
 ### 2. Make a token
 
@@ -162,6 +162,7 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 | `get_scan_log` | user | A scan's log, line by line. | **`id`**, `q`, `problems`, `last`, `limit` (10 to 500), `page` |
 | `estimate_scan` | user | How many addresses a list of targets covers, lines it cannot read, and how long a scan takes. Sends nothing. | **`targets`**, `exclusions`, `snmpCredentials`, `snmpTimeoutMs`, `snmpRetries`, `concurrency` |
 | `get_cluster` | user | Each [distributed node](distributed.md): role, state, version, and what it is doing. | None |
+| `list_polling_agents` | user | The [polling agents](agent.md) NerdPoll installed on switches: where each runs, its version, and whether it is online. | None |
 
 ### Cryptography
 
@@ -296,6 +297,7 @@ These are left out on purpose, whatever the token's role. Do them in NerdPoll, o
 | Trying a credential on an address the assistant types in | `test_credential` takes a device from the inventory. New addresses go in a network's targets, which NerdPoll shows and records |
 | Clearing a pinned SSH host key | It decides which device NerdPoll trusts |
 | Users, profiles, API tokens, single sign-on, and changes to the cluster | They decide who has access |
+| Installing, updating, or removing a [polling agent](agent.md) | It changes the configuration of a switch, and lets a machine into the cluster |
 | Turning the MCP server or its changes on, and letting viewers scan | They decide what the assistant itself may do |
 | Choosing the AI provider, its key, and what it may be sent | An administrator decides where clues about your network go |
 | Accepting, correcting, or rejecting what a model says a host is | A person decides, not another model |
