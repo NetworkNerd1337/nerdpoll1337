@@ -35,6 +35,36 @@ export function normalizeBaseUrl(raw: string): string {
   return url.toString().replace(/\/+$/, "");
 }
 
+const CONNECTION_WORDS: Record<string, string> = {
+  ECONNREFUSED: "nothing listens there",
+  EHOSTUNREACH: "there is no route to it",
+  ENETUNREACH: "there is no route to it",
+  ETIMEDOUT: "nothing answered",
+  UND_ERR_CONNECT_TIMEOUT: "nothing answered",
+  ECONNRESET: "the connection was closed",
+  UND_ERR_SOCKET: "the connection was closed",
+  ENOTFOUND: "the name does not resolve",
+  EAI_AGAIN: "the name does not resolve",
+  CERT_HAS_EXPIRED: "its certificate has expired",
+  ERR_TLS_CERT_ALTNAME_INVALID: "its certificate is for another name",
+  ERR_SSL_WRONG_VERSION_NUMBER: "it does not speak HTTPS on that port",
+  ERR_SSL_PACKET_LENGTH_TOO_LONG: "it does not speak HTTPS on that port",
+};
+
+/** Why a request got no answer, in words (#214). fetch itself says only "fetch failed"; the reason is its cause. */
+export function connectionProblem(error: unknown): string {
+  if (!(error instanceof Error)) return "the request failed";
+  if (error.name === "TimeoutError") return "the request timed out";
+  // A name with several addresses fails with one error for each.
+  const cause = error.cause as { code?: unknown; message?: unknown; errors?: { code?: unknown }[] } | undefined;
+  const code = String(cause?.code ?? cause?.errors?.[0]?.code ?? "");
+  if (Object.hasOwn(CONNECTION_WORDS, code)) return CONNECTION_WORDS[code]!;
+  if (cause?.message === "unexpected redirect") return "it redirects to another address, which NerdPoll does not follow. Use the address it redirects to, such as https:// instead of http://";
+  if (cause?.message === "bad port") return "web clients never use that port";
+  if (/CERT|SELF_SIGNED|ISSUER|VERIFY/.test(code)) return `its certificate is not trusted (${code})`;
+  return code ? `the connection failed (${code})` : "the connection failed";
+}
+
 async function send(baseUrl: string, token: string, method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body: unknown, accept: string): Promise<Response> {
   try {
     return await fetch(`${baseUrl}${path}`, {
@@ -50,8 +80,7 @@ async function send(baseUrl: string, token: string, method: "GET" | "POST" | "PA
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch (error) {
-    const reason = error instanceof Error ? (error.name === "TimeoutError" ? "the request timed out" : error.message) : String(error);
-    throw new NerdGramError(`Could not reach NerdGram at ${baseUrl}: ${reason}.`, 0);
+    throw new NerdGramError(`Could not reach NerdGram at ${baseUrl}: ${connectionProblem(error)}.`, 0);
   }
 }
 
@@ -125,7 +154,9 @@ export async function upsertNetworkDiagram(baseUrl: string, token: string, path:
     direction: layout.direction,
     includeDown: layout.includeDown,
     text: JSON.stringify(document),
-  })) as { mermaid?: unknown } | undefined;
+  })) as { path?: unknown; mermaid?: unknown } | undefined;
+  // Every NerdGram names the diagram it wrote. An answer without it is another app's, and nothing was written (#213).
+  if (typeof json?.path !== "string") throw new NerdGramError("The answer did not name the diagram, so another app may answer at this address. Check the address.", 502);
   return { mermaid: typeof json?.mermaid === "string" ? json.mermaid : null };
 }
 
@@ -302,7 +333,7 @@ export async function checkNeighbors(baseUrl: string, token: string, path: strin
     // NerdGram answers a missing map and a route it does not have both with 404: only its message tells them apart.
     if (error instanceof NerdGramError && error.status === 404) {
       throw new NerdGramError(
-        /cable map/i.test(error.message) ? `NerdGram has no cable map ${path}.` : "This NerdGram cannot check cable maps against neighbors. Update it to a release after 3.5.2.",
+        /cable map/i.test(error.message) ? `NerdGram has no cable map ${path}.` : "This NerdGram cannot check cable maps against neighbors. Update it to 3.5.3 or later.",
         404,
         error.code,
       );

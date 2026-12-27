@@ -1204,6 +1204,8 @@ export const ConsumerBody = z
     includeDown: z.boolean().default(false),
     /** An http:// address sends the token in clear text, so it must be chosen. */
     allowHttp: z.boolean().default(false),
+    /** Where people open NerdGram, when it is not baseUrl (#215). Links only: no token or data is sent there. */
+    linkUrl: z.string().trim().max(500).default(""),
     /** NerdGram baselines NerdPoll keeps per diagram, its own only; 0 names none (#126). */
     baselineKeep: z.number().int().min(0).max(100).default(30),
     tagFacts: z.array(z.enum(TAG_FACTS)).max(TAG_FACTS.length).default([...TAG_FACTS]),
@@ -1277,7 +1279,13 @@ export function consumerRoutes(ctx: AppContext): Router {
     if (baseUrl.startsWith("http:") && !body.allowHttp) {
       httpFail("invalid", "baseUrl: Use an https:// address, or turn on Allow plain HTTP for this connection.");
     }
-    return { ...body, baseUrl };
+    let linkUrl = "";
+    try {
+      if (body.linkUrl) linkUrl = normalizeBaseUrl(body.linkUrl);
+    } catch (error) {
+      httpFail("invalid", `linkUrl: ${error instanceof Error && !(error instanceof TypeError) ? error.message : "Enter a valid address."}`);
+    }
+    return { ...body, baseUrl, linkUrl };
   };
 
   router.get(

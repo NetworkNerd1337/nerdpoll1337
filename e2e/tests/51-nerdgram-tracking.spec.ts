@@ -40,7 +40,7 @@ test("G10 Sync now links each sent diagram to NerdGram, and Diagrams lists what 
   const card = connections(page);
   const row = card.locator("tbody tr", { hasText: CONNECTION });
   await row.getByRole("button", { name: "Sync now" }).click();
-  await expect(card.locator(".banner-ok")).toHaveText(`Sent 2 networks to ${CONNECTION}.`);
+  await expect(card.locator(".banner-ok")).toHaveText(`Sent 1 network to ${CONNECTION}. Skipped 1 network with nothing to draw.`);
   const sent = card.locator("ul li", { hasText: "HQ devices →" });
   await expect(sent).toContainText(new RegExp(`HQ devices → ${HQ_PATH}: Sent \\d+ devices\\.`));
   const open = sent.getByRole("link", { name: "Open HQ devices in NerdGram" });

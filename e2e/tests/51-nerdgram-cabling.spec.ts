@@ -82,7 +82,7 @@ test("G16 A connection names its cable maps; a sync says how the neighbors compa
   // Sync now: the result says how the neighbors compared with the map.
   await row.getByRole("button", { name: "Sync now" }).click();
   const sent = card.locator("ul li", { hasText: `${NETWORK} →` });
-  await expect(sent).toContainText(`${NETWORK} → ${PATH}: Sent 1 devices.`);
+  await expect(sent).toContainText(`${NETWORK} → ${PATH}: Sent 1 device.`);
   await expect(sent).toContainText(`Cabling against ${MAP}: 1 matched, 2 differences, 1 recorded cable not seen.`);
 
   // Diagrams: a Cabling column, then a Cabling section with each finding, by kind.

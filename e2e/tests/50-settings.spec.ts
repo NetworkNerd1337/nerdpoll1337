@@ -1,4 +1,4 @@
-import { NERDGRAM_READONLY_TOKEN, NERDGRAM_TOKEN, NERDGRAM_URL, api, answerYes, ensureHqDevices, expect, test } from "./lab.js";
+import { NERDGRAM_READONLY_TOKEN, NERDGRAM_TOKEN, NERDGRAM_URL, api, answerYes, ensureHqDevices, expect, syncSummary, test } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -63,9 +63,10 @@ test("G2 Test reports the token's name and scope; a read-only token is reported 
 test("G3 Sync now lists each network's result and path", async ({ page }) => {
   await page.goto("/settings");
   const card = connections(page);
-  const networks = (await api(page.request).get("/networks")).body.items as { id: number; name: string }[];
+  const client = api(page.request);
+  const networks = (await client.get("/networks")).body.items as { id: number; name: string }[];
   await card.locator("tbody tr", { hasText: "Lab NerdGram" }).getByRole("button", { name: "Sync now" }).click();
-  await expect(card.locator(".banner-ok")).toHaveText(`Sent ${networks.length} network${networks.length === 1 ? "" : "s"} to Lab NerdGram.`);
+  await expect(card.locator(".banner-ok")).toHaveText(await syncSummary(client, networks, "Lab NerdGram"));
   const results = card.locator("ul li");
   await expect(results).toHaveCount(networks.length);
   const hq = results.filter({ hasText: "HQ devices →" });
@@ -74,7 +75,6 @@ test("G3 Sync now lists each network's result and path", async ({ page }) => {
   await expect(card.locator("tbody tr", { hasText: "Lab NerdGram" })).toContainText("ok");
   // The read-only connection's sync fails for every network with devices and
   // says why; a network with no devices yet is skipped.
-  const client = api(page.request);
   let withDevices = 0;
   for (const network of networks) if ((await client.get(`/devices?networkId=${network.id}`)).body.total > 0) withDevices += 1;
   await card.locator("tbody tr", { hasText: "Read-only NerdGram" }).getByRole("button", { name: "Sync now" }).click();

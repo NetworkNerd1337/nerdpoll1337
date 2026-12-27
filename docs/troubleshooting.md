@@ -294,7 +294,8 @@ The connection's status on **Settings & outputs** and the result of **Test** nam
 
 | Message or symptom | Cause | Fix |
 | --- | --- | --- |
-| `Could not reach NerdGram at ...` | Wrong address, NerdGram not running, or NerdPoll in Docker trying `127.0.0.1`, which is the container itself. | See [NerdGram on another machine or in Docker](nerdgram.md#nerdgram-on-another-machine-or-in-docker). |
+| `Could not reach NerdGram at ...` | The end of the message says why, such as `nothing listens there`. In Docker, `127.0.0.1` is the container itself. | See [Why NerdGram cannot be reached](nerdgram.md#why-nerdgram-cannot-be-reached). |
+| **Open in NerdGram** opens a page the browser cannot find | The connection uses an address only NerdPoll knows, such as a container name. | Fill in [Address for links](nerdgram.md#links-when-the-addresses-differ). |
 | `NerdGram answered 401` | The token is wrong or revoked. | Enter a new token. |
 | `NerdGram answered 403` | The token is read-only, or NerdGram does not accept the host name NerdPoll used. | Use a read-write token, or add the host name to `NERDGRAM_ALLOWED_HOSTS`. |
 | `NerdGram answered 409` | A diagram that you drew by hand already uses that path. | Rename or move it in NerdGram, or choose another **Folder in NerdGram**. |

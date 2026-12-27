@@ -3337,6 +3337,9 @@ td.actions .open-nerdgram + .btn {
 
 .diagrams-table .baseline-name {
   display: inline-block;
+  /* Wide enough for its longest part, NerdPoll scan 1234, so a name never breaks inside a word (#213). */
+  min-width: 9.5rem;
+  overflow-wrap: break-word;
   margin-bottom: 0.2rem;
 }
 
@@ -3423,17 +3426,15 @@ td.actions .open-nerdgram + .btn {
   padding: 1rem;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: #ffffff;
+  background: var(--bg-muted);
 }
 
+/* The picture brings its own page (#211), dark for NerdGram's dark themes; the frame is NerdPoll's. */
 .diagram-picture-frame img {
   display: block;
+  border-radius: 6px;
   max-width: 100%;
   height: auto;
-}
-
-.diagram-picture-frame .muted {
-  color: #5a675f;
 }
 
 .diagram-picture p {

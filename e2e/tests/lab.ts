@@ -318,3 +318,12 @@ export function bearer(request: APIRequestContext, token: string) {
   };
   return { get: (path: string) => call("GET", path), post: (path: string, data: unknown = {}) => call("POST", path, data) };
 }
+
+/** What the line after **Sync now** says when every one of these networks was sent (#213): one with no devices has nothing to draw. */
+export async function syncSummary(client: Api, networks: { id: number }[], name: string, combined = false): Promise<string> {
+  const count = (value: number) => `${value} network${value === 1 ? "" : "s"}`;
+  let sent = 0;
+  for (const network of networks) if ((await client.get(`/devices?networkId=${network.id}`)).body.total > 0) sent += 1;
+  const left = networks.length - sent;
+  return `Sent ${count(sent)}${combined ? " and the combined diagram" : ""} to ${name}.${left > 0 ? ` Skipped ${count(left)} with nothing to draw.` : ""}`;
+}

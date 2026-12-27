@@ -70,7 +70,7 @@ test("G14 A NerdGram connection tags diagrams with the NerdPoll facts it chooses
   // Sync now: the result says how many devices it tagged, and NerdGram holds the tags.
   await row.getByRole("button", { name: "Sync now" }).click();
   const sent = card.locator("ul li", { hasText: `${NETWORK} →` });
-  await expect(sent).toContainText(`${NETWORK} → ${PATH}: Sent 1 devices. Tagged 1 device with NerdPoll facts.`);
+  await expect(sent).toContainText(`${NETWORK} → ${PATH}: Sent 1 device. Tagged 1 device with NerdPoll facts.`);
   const held = await tags(page);
   expect(held).toContain("nerdpoll:vendor=Juniper%20Networks");
   // The first scan found tg-rtr1, so it changed.

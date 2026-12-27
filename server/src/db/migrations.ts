@@ -1682,4 +1682,12 @@ CREATE TABLE agent_installs (
 );
 `,
   },
+  {
+    id: 54,
+    name: "Where links to NerdGram point",
+    sql: `
+-- The address people open NerdGram at, when it is not the one NerdPoll sends to (#215). '' uses base_url. Nothing is sent there.
+ALTER TABLE consumers ADD COLUMN link_url TEXT NOT NULL DEFAULT '';
+`,
+  },
 ];

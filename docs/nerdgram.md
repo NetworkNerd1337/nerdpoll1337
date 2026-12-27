@@ -4,12 +4,13 @@ How NerdPoll turns each discovered network into a network diagram in NerdGram133
 
 [Back to the documentation index](README.md)
 
-NerdPoll sends to [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337) through NerdGram's automation API. You need NerdGram 3.2 or later. Some checks need a newer one, and their sections say which.
+NerdPoll sends to [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337) through NerdGram's automation API. You need NerdGram 3.2.5 or later. Some steps need a [newer one](#nerdgram-versions).
 
 NerdGram is the first consumer of NerdPoll's inventory. Other NetworkNerd1337 apps can be added the same way.
 
 ## Contents
 
+- [NerdGram versions](#nerdgram-versions)
 - [1. Create a token in NerdGram](#1-create-a-token-in-nerdgram)
 - [2. Add the connection in NerdPoll](#2-add-the-connection-in-nerdpoll)
 - [3. Test and send](#3-test-and-send)
@@ -34,6 +35,18 @@ NerdGram is the first consumer of NerdPoll's inventory. Other NetworkNerd1337 ap
 - [NerdGram on another machine or in Docker](#nerdgram-on-another-machine-or-in-docker)
 - [When a sync fails](#when-a-sync-fails)
 
+## NerdGram versions
+
+An older NerdGram still gets its diagrams. Only the step it cannot do is left out, and the result says so.
+
+| What NerdPoll does | NerdGram |
+| --- | --- |
+| Send diagrams, move renamed ones, name baselines, run NerdGram's checks, and show pictures | 3.2.5 or later |
+| [Check IP and VLAN plans](#ip-and-vlan-plans-checked-against-what-is-in-use) named on the connection | 3.2.10 or later |
+| [Tag devices](#nerdpoll-facts-as-tags), and find the cable maps and IP plans a diagram links | 3.5.0 or later |
+| [Look devices up](#nerdgram-facts-on-a-device-page) in racks and documents | 3.5.1 or later |
+| [Check cabling](#cabling-checked-against-neighbors) | 3.5.3 or later |
+
 ## 1. Create a token in NerdGram
 
 The token needs the **read-write** scope.
@@ -51,7 +64,7 @@ Name it after NerdPoll, so NerdGram's own logs show which tool wrote each diagra
 
 As an administrator, open **Settings & outputs**, then **Add NerdGram**.
 
-![The NerdGram connection form: name, address, API token, folder, diagram view, and the switches.](images/nerdgram-form.png)
+![The NerdGram connection form: name, address, address for links, API token, folder, diagram view, and the switches.](images/nerdgram-form.png)
 
 You can add more than one connection, for example a production NerdGram and a test one. Each is sent to on its own.
 
@@ -60,12 +73,13 @@ You can add more than one connection, for example a production NerdGram and a te
 | Field | What to enter |
 | --- | --- |
 | **Name** | A unique label, such as `NerdGram`. |
-| **NerdGram address** | The address you open NerdGram at, without `/api`, such as `https://nerdgram.example.com`. For a NerdGram on the same machine, `http://127.0.0.1:8787`. |
+| **NerdGram address** | Where NerdPoll reaches NerdGram, without `/api`, such as `https://nerdgram.example.com`. For a NerdGram on the same machine, `http://127.0.0.1:8787`. |
+| **Address for links** | Empty by default. Fill it in when your browser opens NerdGram at another address than NerdPoll does. See [Links when the addresses differ](#links-when-the-addresses-differ). |
 | **API token** | The token from step 1. It is encrypted at once and never shown again. |
 | **Allow plain HTTP for this connection** | Off by default. An `http://` address needs it. |
 | **Enabled** | On by default. Off keeps the connection without sending anything, by hand or after scans. |
 
-- **Address:** only `http://` and `https://` are accepted, with no user name or password in the address. A `?query`, a `#fragment`, and a trailing `/` are dropped.
+- **Both addresses:** only `http://` and `https://` are accepted, with no user name or password in the address. A `?query`, a `#fragment`, and a trailing `/` are dropped.
 - **Replacing the token:** edit the connection and enter a new one. The field says `A token is stored. Leave empty to keep it.`
 - **Plain HTTP:** the read-write token and the whole network cross the network unencrypted. Use it only for a NerdGram on this machine or a network you control. The connection's row shows **Plain HTTP**.
 - **Older connections:** one saved with an `http://` address before this option existed has it on, so it keeps working.
@@ -124,17 +138,20 @@ A failed send is logged and shown on the connection. It never fails the scan.
 | Result | Meaning |
 | --- | --- |
 | `Sent 9 devices.` | The diagram is in NerdGram. |
+| `Unchanged in NerdGram.` | The diagram was sent, and is the same as before. |
 | `Sent 8 devices. Left out 1 stale.` | The network leaves [stale devices](discovery.md#stale-devices) out of outputs. The rest were sent. |
 | `Skipped: no devices discovered yet.` | There is nothing to draw. Scan the network first. |
 | `Skipped: every device is stale.` | The network leaves stale devices out, and every device is stale. |
 
 An error stands in the same place: see [When a sync fails](#when-a-sync-fails). A [combined diagram](#combined-diagrams) is sent after the networks, as the last line.
 
+The line above the list sums it up: `Sent 3 networks to NerdGram. Skipped 1 network with nothing to draw.`
+
 The connection shows when it last sent and how that went: `ok`, `partial` (some networks failed), or `failed`. The dashboard shows the same.
 
 ## What a sync does, in order
 
-NerdPoll takes these steps for each diagram:
+NerdPoll takes steps 1 to 4 for each diagram in turn. Once every diagram is sent, it takes steps 5 to 7 for each. A link from one diagram to another is then never reported as broken only because the other had not been sent yet.
 
 | Step | What NerdPoll does | Writes to NerdGram |
 | --- | --- | --- |
@@ -363,7 +380,7 @@ NerdGram keeps the earlier versions of each diagram in its history. A version wi
 
 After a send that changed a diagram, NerdPoll names that version a baseline. The network as each scan found it then stays in NerdGram, and NerdGram can compare any two.
 
-- **Its name** says where it came from: `NerdPoll scan 42 · 2026-05-04 09:30:12 UTC` after a scan, `NerdPoll sync · 2026-05-04 09:31:40 UTC` after **Sync now**. Its note says how many devices were sent.
+- **Its name** says where it came from: `NerdPoll scan 42 · 2026-05-04 09:30:12 UTC` after a scan, `NerdPoll sync · 2026-05-04 09:31:40 UTC` after **Sync now**. Its note says how many devices were sent. A second one in the same second gets ` (2)` after its name.
 - **No change, no baseline.** A send that left NerdGram's diagram as it was says `Unchanged in NerdGram.`
 - **Your own baselines** are never touched. Name them in NerdGram (`Before the core swap`), and NerdGram compares them with NerdPoll's like any other.
 
@@ -430,12 +447,13 @@ If NerdGram still refuses, or someone has the diagram open (`423`), the send sti
 
 ## NerdGram's checks and pictures
 
-A sync can work while the diagram still has problems: a click link to a diagram that is gone, a node someone emptied, or text Mermaid cannot read. After each send, NerdPoll asks NerdGram to check the diagram (`GET /api/v1/lint`). These are the same checks as **Diagram checks** in NerdGram's editor.
+A sync can work while the diagram still has problems: a click link to a diagram that is gone, a node someone emptied, or text Mermaid cannot read. Once every diagram is sent, NerdPoll asks NerdGram to check the diagram (`GET /api/v1/lint`). These are the same checks as **Diagram checks** in NerdGram's editor.
 
 - **The result** says what was found: `Sent 12 devices. NerdGram's checks found 1 error and 2 warnings.` A clean diagram adds nothing.
 - **The Checks column** of **Diagrams** says `No problems`, or shows a pill for the errors and one for the warnings. Below them are the first five messages, errors first, each with its line in the diagram.
 - **Before the first check**, the column says `Not checked yet`.
 - **Open in NerdGram** shows the rest, with NerdGram's own fixes.
+- **A device with no link** gives a warning, `unconnected-node`. That is common in a small network, or one whose neighbors NerdPoll cannot read.
 - **If the checks fail**, the send still counts as sent. Its result says `Could not run NerdGram's checks:` and why, and **Diagrams** keeps what the last checks found.
 - **No webhook** is sent for what the checks find.
 
@@ -445,7 +463,7 @@ A sync can work while the diagram still has problems: a click link to a diagram 
 
 - **How current it is:** NerdPoll keeps each picture for 10 minutes, or until a sync changes the diagram. An edit made in NerdGram may not show until then. **Open in NerdGram** always shows the diagram as it is.
 - **Limit:** NerdGram draws at most 30 pictures a minute for a token. Past that, **Show** says `NerdGram is busy; try again in <n> seconds.`
-- **Colors:** the picture sits on white in both themes, since it brings its own colors.
+- **Colors:** the picture has NerdGram's colors in both of NerdPoll's themes. NerdGram leaves the page color out of an SVG, so NerdPoll adds one: dark behind light lines, white behind dark ones. **Download SVG** has it too.
 
 NerdPoll does not trust the picture, because it comes from another app:
 
@@ -457,7 +475,7 @@ NerdPoll does not trust the picture, because it comes from another app:
 
 A NerdGram cable map records which port is cabled to which. The neighbors NerdPoll discovers say what each port actually sees. After each send, NerdPoll gives NerdGram the neighbors of the devices it drew (`POST /api/v1/cablemaps/check-neighbors`), and NerdGram compares the two.
 
-NerdGram follows patch panels in the map to the device at the far end. This needs a NerdGram release after 3.5.2, and a token with the read scope or more.
+NerdGram follows patch panels in the map to the device at the far end. This needs NerdGram 3.5.3 or later, and a token with the read scope or more.
 
 ### Which maps are checked
 
@@ -612,7 +630,8 @@ A diagram leads to the others NerdPoll sends with the same connection. NerdGram 
 
 - In a network's own diagram, a device at the edge that NerdPoll holds in another network opens that network's diagram. An example is the router at the far end of a cloud VPN, in the AWS account's diagram.
 - In a [combined diagram](#combined-diagrams), every device opens its own network's diagram.
-- Only networks the connection sends are linked, under their path now. A network whose name gives the same path as another's is not linked.
+- Only networks the connection sends are linked. A network whose name gives the same path as another's is not.
+- Only a diagram that is there is linked: one that goes in the same sync, or one NerdGram already holds. A network you have never sent is linked from the sync after its first.
 
 ## Links back to NerdGram
 
@@ -656,25 +675,88 @@ Use `http://127.0.0.1:8787` and tick **Allow plain HTTP for this connection**. T
 
 ### Both in Docker on one host
 
-A container cannot reach the other's `127.0.0.1`. Put both on one Docker network and use the container name:
+A container cannot reach the other's `127.0.0.1`. Put both on one Docker network, where each finds the other by its container name.
+
+1. Make the network, once:
+
+   ```bash
+   docker network create nerdnet
+   ```
+
+2. Next to NerdGram's `compose.yaml`, make a `compose.override.yaml`. It joins the network, and allows the name NerdPoll uses:
+
+   ```yaml
+   services:
+     nerdgram:
+       networks: [default, nerdnet]
+       environment:
+         NERDGRAM_ALLOWED_HOSTS: nerdgram1337
+
+   networks:
+     nerdnet:
+       external: true
+   ```
+
+3. Next to NerdPoll's `compose.yaml`, make one too. If you already have one, add the `networks` parts to it:
+
+   ```yaml
+   services:
+     nerdpoll:
+       networks: [default, nerdnet]
+
+   networks:
+     nerdnet:
+       external: true
+   ```
+
+4. In each of the two folders, apply it:
+
+   ```bash
+   docker compose up -d
+   ```
+
+5. On NerdPoll's connection, enter:
+
+   | Field | Value |
+   | --- | --- |
+   | **NerdGram address** | `http://nerdgram1337:8787` |
+   | **Address for links** | `http://127.0.0.1:8787`, or the address your browser opens NerdGram at |
+   | **Allow plain HTTP for this connection** | Ticked. The traffic stays on the Docker host. |
+
+6. Choose **Test**.
+
+`docker network connect nerdnet nerdgram1337` joins a running container without the files. It lasts only until Compose makes the container anew, as an update does.
+
+### Links when the addresses differ
+
+NerdPoll builds each **Open in NerdGram** link from the address it sends to. A browser cannot open that address when only NerdPoll knows it, as with a container name.
+
+**Address for links** is then where the links open instead. It is used for every link: in the results, **Diagrams**, **Networks**, device pages, webhooks, feeds, and the topology export. NerdPoll sends no token and no data to it.
+
+### NerdGram with a private CA
+
+NerdPoll trusts the public certificate authorities. For a certificate your own CA signed, give NerdPoll that CA's certificate. Verification stays on.
+
+On Node.js, start NerdPoll with the file's path:
 
 ```bash
-docker network create nerdnet
+NODE_EXTRA_CA_CERTS=/etc/ssl/certs/example-ca.pem npm start
 ```
 
-```bash
-docker network connect nerdnet nerdgram1337
+As a systemd service, add `Environment=NODE_EXTRA_CA_CERTS=/etc/ssl/certs/example-ca.pem` to the unit.
+
+In Docker, mount the file and name it in `compose.override.yaml`:
+
+```yaml
+services:
+  nerdpoll:
+    environment:
+      NODE_EXTRA_CA_CERTS: /etc/nerdpoll/ca.pem
+    volumes:
+      - ./ca.pem:/etc/nerdpoll/ca.pem:ro
 ```
 
-```bash
-docker network connect nerdnet nerdpoll1337
-```
-
-Then:
-
-1. Use `http://nerdgram1337:8787` as the NerdGram address.
-2. Tick **Allow plain HTTP for this connection**. The traffic stays on the Docker host.
-3. Set `NERDGRAM_ALLOWED_HOSTS=nerdgram1337` on NerdGram.
+The file must be readable by every user, because the container runs as uid 1001. NerdPoll reads it at its start.
 
 ## When a sync fails
 
@@ -686,16 +768,34 @@ A failed sync never fails the scan. The scan's devices are kept, and the next sy
 
 | Message | Fix |
 | --- | --- |
-| `Could not reach NerdGram at ...` | Check the address, that NerdGram is running, and that this machine or container can reach it. `the request timed out` means nothing answered within 20 seconds. |
+| `Could not reach NerdGram at ...` | The end of the message says why. See [Why NerdGram cannot be reached](#why-nerdgram-cannot-be-reached). |
 | `NerdGram answered 401 ... Check the API token.` | The token is wrong or was revoked. Create a new one and edit the connection. |
 | `NerdGram answered 403 ... The token needs the read-write scope.` | Create a read-write token. |
 | `NerdGram answered 403 ... Add this address to NERDGRAM_ALLOWED_HOSTS on the NerdGram server.` | NerdGram does not accept the host name NerdPoll used. See [Another machine](#another-machine). |
 | `NerdGram answered 404 ...` | The address ends in `/api`, points at another app, or NerdGram is older than the automation API (`/api/v1`). Use the address you open NerdGram at, and update NerdGram if it is old. |
 | `NerdGram did not return a token scope.` | Another app answers at this address, or a proxy in front of NerdGram changed the answer. Check the address. |
+| `The answer did not name the diagram, so another app may answer at this address.` | Nothing was sent. Check the address. |
 | `This NerdGram connection is turned off.` | Turn on **Enabled** on the connection. |
 | `This connection has no API token.` | Edit the connection and enter a token. |
 | `baseUrl: Use an https:// address, or turn on Allow plain HTTP for this connection.` | Use NerdGram's `https://` address. For a NerdGram on this machine or a network you control, you can tick **Allow plain HTTP for this connection** instead. |
 | `A stored secret cannot be decrypted with the current secret key.` | The encryption key changed. Enter the token again. See [Data and backups](data-and-backups.md#the-encryption-key). |
+
+### Why NerdGram cannot be reached
+
+| The message ends with | Fix |
+| --- | --- |
+| `nothing listens there` | NerdGram is not running, or the port is wrong. In a container, `127.0.0.1` is the container itself: see [Both in Docker on one host](#both-in-docker-on-one-host). |
+| `the name does not resolve` | The name is misspelled, or this machine's DNS does not know it. Two containers find each other by name only on a Docker network they share. |
+| `there is no route to it` | The address is on a network this machine cannot reach. |
+| `the request timed out`, `nothing answered` | A firewall drops the traffic, or NerdGram is overloaded. NerdPoll waits 20 seconds. |
+| `the connection was closed` | Something between the two ended it, often a proxy. |
+| `it redirects to another address` | Use the address it redirects to, usually `https://` instead of `http://`. NerdPoll never follows a redirect with the token. |
+| `it does not speak HTTPS on that port` | The port serves plain HTTP. Use NerdGram's HTTPS port, or an `http://` address. |
+| `its certificate is not trusted (...)` | A private CA signed it, or its server leaves out the intermediate certificate. See [NerdGram with a private CA](#nerdgram-with-a-private-ca). |
+| `its certificate has expired` | Renew NerdGram's certificate. |
+| `its certificate is for another name` | Use the name in the certificate as the address. |
+| `web clients never use that port` | Node.js refuses a few ports, such as 25 and 6000, as browsers do. Give NerdGram another port. |
+| `the connection failed (...)` | The code in brackets is Node.js's own. NerdGram's own log may say more. |
 
 ### Networks and diagrams
 
@@ -705,6 +805,7 @@ A failed sync never fails the scan. The scan's devices are kept, and the next sy
 | `The network ... has the same diagram, ... Rename one of them.` | Two networks' names give one diagram path. Rename one network. See [Where diagrams go](#where-diagrams-go). |
 | `The network ... has the same diagram, so the combined diagram was not sent.` | A network has the combined diagram's name. Rename one of them. See [Combined diagrams](#combined-diagrams). |
 | `networkId: This connection does not send ...` | The connection sends only the networks it was given. Edit it and tick the network, or choose another under **Sync sends**. |
+| `Could not set NerdPoll tags: This NerdGram cannot tag devices.` | The diagram was sent. NerdGram is older than 3.5.0. Update it, or untick **Tag diagrams with NerdPoll facts**. |
 
 ### Cabling and IP plan checks
 
@@ -713,7 +814,7 @@ The send itself worked when you see one of these:
 | Message | Fix |
 | --- | --- |
 | `Could not check cabling against <map>: NerdGram has no cable map <map>.` | The map's path is wrong, or it was moved. Fix **Cable maps** on the connection, or the link in the diagram. |
-| `Could not check cabling against <map>: This NerdGram cannot check cable maps against neighbors.` | NerdGram is older than the neighbor check. Update NerdGram, or turn off **Check cabling against NerdGram's cable maps**. |
+| `Could not check cabling against <map>: This NerdGram cannot check cable maps against neighbors.` | NerdGram is older than 3.5.3. Update NerdGram, or turn off **Check cabling against NerdGram's cable maps**. |
 | `Could not check cabling: No device in this diagram has a CDP or LLDP neighbor with both ports named.` | There is nothing to compare. Check that CDP or LLDP is on, and that a scan reads it. |
 | `Could not check IP plan <plan>: NerdGram has no IP and VLAN plan <plan>.` | The plan's path is wrong, or it was moved. Fix **IP plans** on the connection, or the link in the diagram. |
 | `Could not check IP plan <plan>: This NerdGram cannot read IP and VLAN plans.` | NerdGram is older than 3.2.10. Update NerdGram, or turn off **Check what is in use against NerdGram's IP and VLAN plans**. |

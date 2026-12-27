@@ -11,7 +11,8 @@
 //   tag line for each node inside the block, as NerdGram does;
 // - lint answers {path, diagnostics}: a click link to a diagram it does not hold is broken-click, as
 //   NerdGram's own rule says, plus any diagnostics a test sets for the path (#128);
-// - render answers the diagram as SVG or PNG; its SVG carries a script, so a test can show it never runs,
+// - render answers the diagram as SVG or PNG; its SVG has no page color and light ink, as NerdGram's default
+//   theme draws it (#211), and carries a script, so a test can show it never runs,
 //   and renderBusy answers 429 rate_limited with Retry-After, as NerdGram does past 30 renders a minute;
 // - cablemaps/check-neighbors compares a cable map with CDP or LLDP detail text (#129): a prompt line
 //   names the device, each neighbor is looked up by its port, and the cable's other end is compared:
@@ -57,6 +58,8 @@ export type FakeNerdgramState = {
   lint: Map<string, FakeDiagnostic[]>;
   /** How many render calls to answer 429 rate_limited. */
   renderBusy: number;
+  /** The color its pictures' lines are drawn in: light, as in NerdGram's default theme. */
+  ink: string;
   /** How many lint calls to answer 500, as a NerdGram whose checks broke. */
   lintFails: number;
   /** How many pictures it drew. */
@@ -117,7 +120,7 @@ export function nerdgramNodeId(name: string, taken: Set<string>): string {
 
 /** The Mermaid text the fake writes for network JSON: one node per device, one line per link; the layered view tags each node l2 inside the block. */
 export function mermaidOf(text: string, direction = "LR", view = "l2"): string {
-  const doc = JSON.parse(text) as { devices?: { name: string }[]; links?: { a: { device: string }; b: { device: string }; inferred?: boolean }[] };
+  const doc = JSON.parse(text) as { devices?: { name: string; diagram?: string }[]; links?: { a: { device: string }; b: { device: string }; inferred?: boolean }[] };
   const taken = new Set<string>();
   const ids = new Map<string, string>();
   const lines = [`flowchart ${direction}`, BEGIN];
@@ -131,6 +134,8 @@ export function mermaidOf(text: string, direction = "LR", view = "l2"): string {
     const b = ids.get(link.b.device.toLowerCase());
     if (a && b) lines.push(`  ${a} ${link.inferred ? "-.-" : "---"} ${b}`);
   }
+  // A device with a diagram gets a click link to it, as NerdGram writes one.
+  for (const device of doc.devices ?? []) if (device.diagram) lines.push(`  click ${ids.get(device.name.toLowerCase())} "nerdgram:${device.diagram}" "${device.name.replace(/"/g, "")}"`);
   if (view === "layered") for (const id of ids.values()) lines.push(`%% nerdgram:tag ${id} l2`);
   lines.push(END);
   return `${lines.join("\n")}\n`;
@@ -221,6 +226,7 @@ export function createFakeNerdgram(options: { tokens: Record<string, NerdGramSco
     conflicts: 0,
     lint: new Map(),
     renderBusy: 0,
+    ink: "#d3d3d3",
     lintFails: 0,
     renders: 0,
     cableMaps: new Map(),
@@ -385,7 +391,7 @@ export function createFakeNerdgram(options: { tokens: Record<string, NerdGramSco
     } else if (method === "GET" && route === "/lint") {
       const lines = file.text.split("\n");
       const broken = lines.flatMap((line, index) => {
-        const match = /^\s*click (\S+) "([^"]+\.mmd)"/.exec(line);
+        const match = /^\s*click (\S+) "(?:nerdgram:)?([^"]+\.mmd)"/.exec(line);
         if (!match || files.has(match[2]!)) return [];
         const name = match[2]!.split("/").pop();
         const message = `${name} isn't in this library. Use Link to diagram to pick a diagram in this library, or Repair links if the file was renamed.`;
@@ -416,7 +422,7 @@ export function createFakeNerdgram(options: { tokens: Record<string, NerdGramSco
           res.end(
             `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="${height}" viewBox="0 0 320 ${height}">` +
               `<title>${escape(path)}</title><script>try{parent.__nerdgramPictureScript=1;window.__nerdgramPictureScript=1}catch(e){}</script>` +
-              `<rect width="320" height="${height}" fill="#ffffff"/>` +
+              `<g class="edgePaths" fill="none" stroke="${state.ink}"><path d="M10,10L10,${height - 10}"/></g><g fill="#cccccc"><text x="30" y="14" font-size="11">${escape(path)}</text></g>` +
               labels.map((label, index) => `<rect x="20" y="${20 + index * 30}" width="280" height="24" rx="6" fill="#e8f0fe" stroke="#3367d6"/><text x="30" y="${37 + index * 30}" font-family="sans-serif" font-size="13">${escape(label)}</text>`).join("") +
               `</svg>`,
           );
