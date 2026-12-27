@@ -301,6 +301,8 @@ export type DeviceQuery = {
   vendor?: string;
   /** true: only stale devices; false: only devices that are not stale. */
   stale?: boolean;
+  /** Only devices first found within this many hours. */
+  newWithinHours?: number;
   sort?: "name" | "ip" | "vendor" | "platform" | "model" | "status" | "lastSeen" | "network";
   dir?: "asc" | "desc";
 };
@@ -1068,6 +1070,10 @@ export class DeviceStore {
       params.push(query.vendor);
     }
     if (query.stale !== undefined) where.push(query.stale ? "d.stale_since IS NOT NULL" : "d.stale_since IS NULL");
+    if (query.newWithinHours) {
+      where.push("d.first_seen_at >= ?");
+      params.push(new Date(Date.now() - query.newWithinHours * 3600_000).toISOString());
+    }
     const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
     const total =
       this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM (SELECT *, ip_sort_key(management_ip) AS ip_sort FROM devices) d ${clause}`, params)?.n ?? 0;

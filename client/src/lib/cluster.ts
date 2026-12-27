@@ -67,7 +67,7 @@ export function removeQuestion(node: ClusterNode): string {
 }
 
 /** "12 reads under way", or "Idle". A read is one address of a discovery scan, or one port of a crypto scan. */
-export const jobsText = (jobs: number): string => (jobs === 0 ? "Idle" : `${jobs.toLocaleString("en-US")} read${jobs === 1 ? "" : "s"} under way`);
+export const jobsText = (jobs: number): string => (jobs === 0 ? "Idle" : `${jobs.toLocaleString()} read${jobs === 1 ? "" : "s"} under way`);
 
 /** What a node does now, for its tile. Nobody knows what one that does not answer does. */
 export function nowText(node: ClusterNode): string {

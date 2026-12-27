@@ -7,6 +7,16 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 ## Unreleased
 
 - **Changed:** The landing page now shows what NerdPoll does today: everything it reads and every tool it feeds, the CBOM with NIST's dates for common algorithms, the polling agent for Cisco Catalyst switches, and how to run it safely. The sign-in form comes right after the headline on a phone. See [Landing page and sign-in](docs/features.md#landing-page-and-sign-in).
+- **Changed:** a shorter menu, in the pattern of NerdGram1337. It has three sections, **Workspace**, **Discovery**, and **Cryptography**, with counts beside **Devices** and **Networks**. Each section folds to a row of icons. **Settings & outputs**, **Cluster**, **Users**, **API tokens**, and **Audit log** are now tabs behind **Settings** at the foot. See [The menu](docs/features.md#the-menu).
+- **Added:** drag the menu's edge to make it wider or narrower, or use the arrow keys. Your browser remembers the width.
+- **Added:** **Find a device** in the menu searches the inventory from any page.
+- **Changed:** the cards on **Settings & outputs** fold to their name and state, with a link to each above them. An address such as `/settings#nerdgram` opens one card. See [Settings and outputs](docs/features.md#settings-and-outputs).
+- **Changed:** the dashboard's tiles open the devices, networks, or scans they count, and its sections fold. See [Dashboard](docs/features.md#dashboard).
+- **Added:** the filter **New in 24 hours** on **Devices**, `newWithinHours` in the API, and the same in the MCP tool `search_devices`. See [Device filters](docs/api.md#device-filters).
+- **Changed:** **Add credential** is one menu with a line on each kind, in place of seven buttons. See [Credentials](docs/features.md#credentials).
+- **Changed:** the same thing looks and works the same on every page: copy and download buttons, exports, filters, dates, folding sections, and empty values. **Download CSV** on **Crypto inventory** is now **Export CSV**.
+- **Fixed:** selects, check boxes, radio buttons, and file boxes follow the light and the dark theme. They had the browser's own look before.
+- **Fixed:** on a phone, tables no longer squeeze their columns into tall rows, and the open menu keeps the keyboard's focus and gives it back when it closes.
 
 ## 1.3.0 - 2026-12-27
 

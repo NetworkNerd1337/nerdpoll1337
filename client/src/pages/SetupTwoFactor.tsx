@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Brand } from "../components/Brand";
-import { Banner, Field, useBusy } from "../components/ui";
+import { Banner, CopyButton, Field, useBusy } from "../components/ui";
 import { errorText, post } from "../lib/api";
 import { qrDataUrl } from "../lib/qr";
 import { useSession } from "../lib/session";
@@ -123,9 +123,7 @@ export function SetupTwoFactorPage() {
               ))}
             </div>
             <div className="form-actions">
-              <button type="button" className="btn" onClick={() => void navigator.clipboard?.writeText(codes.join("\n"))}>
-                Copy
-              </button>
+              <CopyButton text={codes.join("\n")} />
               <button type="button" className="btn btn-primary" onClick={() => done && setUser(done)}>
                 I saved them, continue
               </button>

@@ -62,7 +62,7 @@ Name it after NerdPoll, so NerdGram's own logs show which tool wrote each diagra
 
 ## 2. Add the connection in NerdPoll
 
-As an administrator, open **Settings & outputs**, then **Add NerdGram**.
+As an administrator, open **Settings & outputs** › **NerdGram connections** and choose **Add NerdGram**.
 
 ![The NerdGram connection form: name, address, address for links, API token, folder, diagram view, and the switches.](images/nerdgram-form.png)
 

@@ -70,7 +70,7 @@ test.describe("hardware inventory", () => {
     await card.getByLabel("Show one kind of hardware").selectOption({ label: "Optic" });
     await expect(rows).toHaveCount(2);
     await expect(rows.first()).toContainText("in Network Module 1");
-    await card.getByLabel("Show one kind of hardware").selectOption({ label: "Every kind" });
+    await card.getByLabel("Show one kind of hardware").selectOption({ label: "Any kind" });
     await card.getByLabel("Filter hardware").fill("PWR-650");
     await expect(rows).toHaveCount(2);
     await card.getByLabel("Filter hardware").fill("no such part");

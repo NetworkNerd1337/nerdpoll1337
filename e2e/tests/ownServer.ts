@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { APIRequestContext, Browser, BrowserContext, Page, PlaywrightWorkerArgs } from "@playwright/test";
-import { ADMIN, ADMIN_FIRST_PASSWORD, ADMIN_PASSWORD, NERDGRAM_TOKEN, NERDGRAM_URL, expect, totp, watch, type Watch } from "./lab.js";
+import { ADMIN, ADMIN_FIRST_PASSWORD, ADMIN_PASSWORD, NERDGRAM_TOKEN, NERDGRAM_URL, expect, totp, watch, type Watch, openSettings } from "./lab.js";
 import { OWN_PORT } from "./ports.js";
 
 export const OWN_BASE = `http://127.0.0.1:${OWN_PORT}`;
@@ -153,7 +153,7 @@ export class OwnServer {
     await page.getByRole("button", { name: "Verify" }).click();
     // A slave has no dashboard: it opens on its Cluster page.
     await page.waitForURL(slave ? "**/cluster" : "**/dashboard");
-    await expect(page.locator("h1")).toHaveText(slave ? "Cluster" : "Hello, admin");
+    await expect(page.locator("h1")).toHaveText(slave ? "Cluster" : "Dashboard");
     return { context, page, watched };
   }
 }
@@ -168,7 +168,7 @@ export function ownApi(request: APIRequestContext, base = OWN_BASE) {
 
 /** On the Settings page: NerdGram **Test** on the own connection, and **Send test** on the named webhook, each as it should answer. */
 export async function settingsStillWork(page: Page, webhookName: string): Promise<void> {
-  await page.goto("/settings");
+  await openSettings(page);
   const nerdgram = page.locator("section", { has: page.locator("h2", { hasText: "NerdGram connections" }) });
   await nerdgram.locator("tbody tr", { hasText: "Own NerdGram" }).getByRole("button", { name: "Test" }).click();
   await expect(nerdgram.locator(".banner-ok")).toHaveText('Connected as token "lab" with read-write scope.');

@@ -1,6 +1,6 @@
 // An AWS account, read through the lab's fake AWS seam: one account whose
 // us-east-1 reads and whose eu-west-1 refuses. Nothing leaves the machine.
-import { api, expect, test, type Api } from "./lab.js";
+import { api, expect, test, type Api, addCredential } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -35,7 +35,7 @@ const section = (page: import("@playwright/test").Page, heading: string) => page
 
 test("A1 Add AWS saves an access key with a label on every field, shows only the key ID, and Run test signs in without asking for a host", async ({ page }) => {
   await page.goto("/credentials");
-  await page.getByRole("button", { name: "Add AWS" }).click();
+  await addCredential(page, "Add AWS");
   const modal = page.locator(".modal");
   expect(await unlabeled(page)).toEqual([]);
   await modal.getByLabel("Name", { exact: true }).fill("Lab AWS");

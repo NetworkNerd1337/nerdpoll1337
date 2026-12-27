@@ -77,32 +77,51 @@ A failed sign-in always says `Sign-in failed. Check the username and password, o
 
 ## The menu
 
-The menu on the left has two groups.
+The menu on the left has three sections, and **Settings** under them.
 
-| Item | What it opens | Who sees it |
+![The menu in the dark theme: Find a device, the sections Workspace, Discovery, and Cryptography, and the appearance switch, Settings, the profile, and Sign out at its foot.](images/dashboard-dark.png)
+
+| Section | Item | What it opens |
 | --- | --- | --- |
-| **Dashboard** | Totals, the first page of devices, recent scans, vendors, and each output's last result | Everyone |
-| **Devices** | The full device inventory | Everyone |
-| **Map** | A drawing of one network, or all of them together | Everyone |
-| **Crypto inventory** | The TLS, SSH, and certificates crypto scans found, and the crypto discovery already knows | Everyone |
-| **CBOM** | Every cryptographic asset, the policies, the post-quantum migration plan, its history, and CBOMs from other tools | Everyone |
-| **Networks** | The networks NerdPoll scans | Everyone |
-| **Scans** | Every scan, with progress and logs | Everyone |
-| **Changes** | What each scan found had changed | Everyone |
-| **Credentials** | SNMP, SSH, gNMI, and cloud credential sets | Everyone. Viewers see names and kinds only. |
-| **MIBs & vendors** | OID lookup, loaded MIBs, MIB import, vendor identification | Everyone |
-| **Settings & outputs** | HTTPS, NerdGram connections, HTTP feeds, NetBox, webhooks, the MCP server, and scan settings | Administrators |
-| **Cluster** | This NerdPoll's place among [distributed nodes](distributed.md) | Everyone |
-| **Users** | User accounts | Administrators |
-| **API tokens** | Tokens that let scripts call the API | Administrators |
-| **Audit log** | Who did what | Administrators |
+| **Workspace** | **Dashboard** | Totals, the first page of devices, recent scans, vendors, and each output's last result |
+| | **Devices** | The full device inventory |
+| | **Map** | A drawing of one network, or all of them together |
+| | **Changes** | What each scan found had changed |
+| **Discovery** | **Networks** | The networks NerdPoll scans |
+| | **Scans** | Every scan, with progress and logs |
+| | **Credentials** | SNMP, SSH, gNMI, and cloud credential sets. Viewers see names and kinds only. |
+| | **MIBs & vendors** | OID lookup, loaded MIBs, MIB import, vendor identification |
+| **Cryptography** | **Crypto inventory** | The TLS, SSH, and certificates crypto scans found, and the crypto discovery already knows |
+| | **CBOM** | Every cryptographic asset, the policies, the post-quantum migration plan, its history, and CBOMs from other tools |
 
-At the bottom are your name and role, which open [your profile](#your-profile), the appearance switch, and **Sign out**.
+The numbers beside **Devices** and **Networks** say how many there are. **Scans** has one while scans run.
+
+- **Find a device**, above the sections, searches the inventory from any page. Type a name, an address, or a serial number and press Enter. It matches what [the search on Devices](#search-filters-and-sorting) matches.
+- **The arrow beside a section's title** turns its names into a row of icons, and back. Point at an icon for its name.
+- **The menu's edge** changes its width. Drag it, or select it and press the arrow keys, with Shift for bigger steps. Home, or a double-click, brings back the usual width. The menu takes half the window at most.
+
+This browser remembers the width and what is folded.
+
+At the foot are the appearance switch, **Settings**, your name, which opens [your profile](#your-profile), and **Sign out**.
+
+### The settings pages
+
+**Settings** opens five pages with tabs from one to the next:
+
+| Tab | What it holds | Who sees it |
+| --- | --- | --- |
+| [**Settings & outputs**](#settings-and-outputs) | HTTPS, NerdGram connections, HTTP feeds, NetBox, webhooks, the MCP server, AI identification, and scan settings | Administrators |
+| **Cluster** | This NerdPoll's place among [distributed nodes](distributed.md) | Everyone |
+| [**Users**](#users) | User accounts | Administrators |
+| [**API tokens**](#api-tokens) | Tokens that let scripts call the API | Administrators |
+| [**Audit log**](#audit-log) | Who did what | Administrators |
+
+A viewer has only **Cluster**, so the menu shows **Cluster** in place of **Settings**.
 
 In a cluster, the menu depends on the node:
 
-- **On a slave** it holds only **Cluster**, **Users**, **API tokens**, and **Audit log**.
-- **On the HA master** it holds the pages a viewer has. A line on every page says which master it copies.
+- **On a slave** it holds only **Cluster**, **Users**, **API tokens**, and **Audit log**, with no tabs over them.
+- **On the HA master** it holds what a viewer has. A line on every page says which master it copies.
 
 ### Appearance
 
@@ -112,7 +131,9 @@ Choose **Light**, **Dark**, or **Auto** (follow the operating system). The choic
 
 ### Small screens
 
-On a phone or a narrow window the menu folds into a **Menu** button at the top. It closes when you choose a page, tap outside it, or press Escape.
+On a phone or a narrow window the menu folds into a **Menu** button at the top. It closes when you choose a page, tap ✕ or outside it, or press Escape.
+
+A wide table keeps its columns readable and scrolls sideways in its own box.
 
 ### Questions before an action
 
@@ -149,11 +170,11 @@ Also:
 
 ## Dashboard
 
-The dashboard greets you by first name and shows what NerdPoll has found and what it is doing now. It refreshes every 10 seconds.
+The dashboard greets you by first name. It shows what NerdPoll has found and what it is doing now. It refreshes every 10 seconds.
 
 ![The dashboard: device counts, then the discovered-devices table with search and filters.](images/dashboard.png)
 
-The counts at the top:
+The counts at the top. Select one to open the list it counts:
 
 | Count | What it means |
 | --- | --- |
@@ -165,11 +186,11 @@ The counts at the top:
 | **Networks** | How many networks there are, and how many are scheduled. |
 | **Scans running** | Scans in progress now. |
 
-Below them:
+Below them are four sections. Each folds to its title, and this browser remembers which you folded:
 
 - **Discovered devices**: the same table as [Devices](#devices), 10 rows to a page. **Open device inventory** goes to the full page.
 - **Recent scans**: the last eight runs, with their status, how many devices answered, and when. Select one to open it.
-- **Vendors** and **Platforms**: how many devices of each.
+- **Vendors and platforms**: how many devices of each.
 - **Outputs**: each NerdGram connection, then each HTTP feed, then each NetBox connection. Each shows whether it is on, when it last synced or sent, and how that went. Administrators get **Manage outputs**. With no output yet, it says so and links to **Settings & outputs**.
 
 Before any network exists, a banner says what to do first: add a credential, define a network, then scan. A viewer sees `No networks are defined yet. An administrator sets them up.` instead.
@@ -178,7 +199,7 @@ Before any network exists, a banner says what to do first: add a credential, def
 
 **Devices** is the whole inventory: every device NerdPoll has discovered on any network. The table refreshes every 15 seconds, so a running scan fills it as you watch.
 
-![The Devices page: search, status, vendor, and network filters, Export CSV, and the sortable table.](images/devices.png)
+![The Devices page: search, status, vendor, and network filters, the Export menu, and the sortable table.](images/devices.png)
 
 | Column | What it shows |
 | --- | --- |
@@ -203,7 +224,7 @@ A [stale](discovery.md#stale-devices) device's row is dimmed, with a `stale` pil
 
 To narrow and order the list:
 
-- **Any status** takes **Up**, **No management access**, **Unreachable**, or **Stale**. **Any vendor** and **Any network** work the same way.
+- **Any status** takes **Up**, **No management access**, **Unreachable**, **Stale**, or **New in 24 hours**. **Any vendor** and **All networks** work the same way.
 - Select a column heading to sort by it. Select it again to reverse. **Last seen** sorts newest first, and IP addresses sort numerically.
 - The pager under the table moves between pages and sets how many rows a page shows. See [Long lists](#long-lists).
 
@@ -355,7 +376,7 @@ When a diagram was [checked against an IP and VLAN plan](nerdgram.md#ip-and-vlan
 
 **Map** draws your networks as NerdPoll found them. It uses the same [topology export](integrations.md#read-the-topology) scripts read, so it needs no NerdGram. It is view only: to lay out, edit, and share diagrams, see [Sending diagrams to NerdGram](nerdgram.md).
 
-![The Map with every network together: AWS, Azure, and GCP gateways in the top layer, the WAN routers below them joined to the transit gateway by IPsec tunnels, dashed OSPF and BGP links between the routers, and switches and load balancers in the layers underneath.](images/map.png)
+![The Map with every network together: the AWS gateways in the top layer, the WAN routers below them joined to the transit gateway by IPsec tunnels, dashed OSPF and BGP links between the routers, and switches and load balancers in the layers underneath.](images/map.png)
 
 - **Network:** choose one, or **All networks** to draw every network in one picture with the [hybrid links](cloud.md#hybrid-links) between them. That takes the first 200 networks, by name.
 - **Site** narrows it to one site's devices.
@@ -543,7 +564,7 @@ Under it are the tabs. Most have filters and a search, and **Details** on each r
 To take it elsewhere:
 
 - **Download CBOM** saves the inventory of one network or all as a [CycloneDX 1.7 CBOM](crypto.md#cbom) (or 1.6), for tools that track cryptography.
-- **Download CSV**, on the Endpoints, Certificates, and Findings tabs, saves the rows their filters match.
+- **Export CSV**, on the Endpoints, Certificates, and Findings tabs, saves the rows their filters match.
 - A [webhook](crypto.md#certificate-expiry-alerts-and-metrics) tells you when a certificate comes within the warning or expires.
 - The [metrics](monitoring.md#metrics) carry each certificate's expiry and the findings by severity.
 
@@ -614,7 +635,7 @@ As you type targets, it shows how many addresses they add up to, and how long a 
 
 ![The network form: name, site, description, targets, exclusions, and the SNMP credentials to try.](images/network-form.png)
 
-![The rest of the network form: SNMP timing, SSH neighbor collection and SSH discovery, and the neighbor crawl with its scope.](images/network-form-options.png)
+![The rest of the network form: SSH neighbor collection and SSH discovery, gNMI, and the neighbor crawl with its scope.](images/network-form-options.png)
 
 **Stale devices** is on every kind of network. See [Stale devices](discovery.md#stale-devices).
 
@@ -794,7 +815,7 @@ A line above the table counts what matches, such as `4 changes: 1 device found, 
 
 Each row shows the kind, what is stored (for example `Community stored`), and which networks use it. Administrators can:
 
-- **Add SNMP v2c**, **Add SNMP v3**, **Add SSH**, **Add gNMI**, **Add AWS**, **Add Azure**, or **Add GCP**. A credential's kind cannot change later.
+- **Add credential**. The menu says what each kind is: **Add SNMP v2c**, **Add SNMP v3**, **Add SSH**, **Add gNMI**, **Add AWS**, **Add Azure**, or **Add GCP**. A credential's kind cannot change later.
 - **Test** a credential now (below).
 - **Edit** it, or **Delete** it once no network uses it.
 - **Export CSV**: every credential's name, kind, and where it is used, with whether a secret is set, never the secret (see [Exports](#exports)).
@@ -832,7 +853,7 @@ See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-
 
 ## Settings and outputs
 
-**Settings & outputs** is for administrators. Its address stays `/settings`. It has nine cards:
+**Settings & outputs** is for administrators. Choose **Settings** in the menu. Its nine cards start folded, each with its state beside its name:
 
 | Card | What it sets |
 | --- | --- |
@@ -846,7 +867,11 @@ See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-
 | [Scanning](#scanning) | How scans behave, and what NerdPoll keeps |
 | [Crypto scans](#crypto-scans) | How hard a crypto scan may push |
 
-![The Settings page: the HTTPS card on plain HTTP with How to make a certificate, Upload a certificate, and Generate my own certificate, the trusted CA certificates, and the NerdGram connections card.](images/settings.png)
+- Select a card's name to open or fold it. **Expand all** and **Collapse all** do it for every card. This browser remembers which are open.
+- The links above the cards stay in view as you scroll. Each opens its card and goes to it.
+- An address with a card's name opens that card, for a bookmark or a link: `/settings#nerdgram`. The names are `https`, `nerdgram`, `feeds`, `netbox`, `webhooks`, `mcp`, `ai`, `scanning`, and `crypto-scans`.
+
+![Settings & outputs: the tabs of the settings pages, the links to each card, and the cards folded to their names, states, and one line each.](images/settings.png)
 
 ### HTTPS
 
@@ -1078,7 +1103,7 @@ Every inventory list downloads as a file, with the list's search and filters and
 | **Scans** | **Export CSV** | `nerdpoll-scans.csv`: every run the network filter matches, newest first |
 | **Changes** | **Export CSV** | `nerdpoll-changes.csv` |
 | **CBOM** | **Export CSV** on Assets, Migration plan, and History, **Download CBOM**, **Download** on a snapshot | See [CBOM](cbom.md) |
-| **Crypto inventory** | **Download CSV** on each list, **Download CBOM** | See [CBOM and CSV exports](crypto.md#cbom-and-csv-exports) |
+| **Crypto inventory** | **Export CSV** on each list, **Download CBOM** | See [CBOM and CSV exports](crypto.md#cbom-and-csv-exports) |
 | **Credentials** (administrators) | **Export CSV** | `nerdpoll-credentials.csv`: names, kinds, an SNMPv3 or SSH user name, SNMPv3 protocols, whether a secret is set, and the networks that use each |
 | **Users** (administrators) | **Export CSV** | `nerdpoll-users.csv`: names, contact, role, and state |
 | **Audit log** (administrators) | **Export CSV** | `nerdpoll-audit.csv`: every entry the search matches |

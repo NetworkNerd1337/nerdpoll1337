@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { ADMIN_PASSWORD, expect, NERDGRAM_TOKEN, NERDGRAM_URL, test } from "./lab.js";
+import { ADMIN_PASSWORD, expect, NERDGRAM_TOKEN, NERDGRAM_URL, test, openSettings } from "./lab.js";
 import { OwnServer } from "./ownServer.js";
 
 test.describe.configure({ mode: "serial" });
@@ -118,7 +118,7 @@ test("K15 NerdPoll started on the first build's database upgrades it: the admin 
   await expect(page.locator("tbody tr", { hasText: "Old community" })).toContainText("SNMP v2c");
 
   // The NerdGram token the first build encrypted still works.
-  await page.goto("/settings");
+  await openSettings(page);
   const nerdgram = page.locator("section", { has: page.locator("h2", { hasText: "NerdGram connections" }) });
   await nerdgram.locator("tbody tr", { hasText: "Old NerdGram" }).getByRole("button", { name: "Test" }).click();
   await expect(nerdgram.locator(".banner-ok")).toHaveText('Connected as token "lab" with read-write scope.');

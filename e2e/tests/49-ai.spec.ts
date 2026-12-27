@@ -3,7 +3,7 @@
 // computer. Four hosts nobody polls are in a network of their own, "Unknown floor". The file turns the feature off,
 // forgets every suggestion, and deletes the network at the end.
 import type { Page } from "@playwright/test";
-import { NERDGRAM_URL, answerYes, api, ensureNetwork, ensureUser, ensureV2c, expect, signedIn, test, type Api } from "./lab.js";
+import { NERDGRAM_URL, answerYes, api, ensureNetwork, ensureUser, ensureV2c, expect, signedIn, test, type Api, openSettings } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -93,7 +93,7 @@ test("K83 AI identification is off until an administrator sets it up with Ollama
 
 test("K84 Unknown hosts shows what is sent, asks about each host, and a person accepts, corrects, or rejects each suggestion", async ({ page }) => {
   const client = api(page.request);
-  await page.goto("/settings");
+  await openSettings(page);
   await card(page).getByRole("link", { name: "Unknown hosts" }).click();
   await expect(page.getByRole("tab", { name: "Unknown hosts" })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("combobox", { name: "Network" }).selectOption({ label: "Unknown floor" });

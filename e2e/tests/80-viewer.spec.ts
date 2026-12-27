@@ -20,12 +20,17 @@ test.beforeAll(async ({ browser }) => {
 test.afterAll(async () => viewer.context.close());
 test.afterEach(() => expect(viewer.watched.problems, "problems seen in the browser").toEqual([]));
 
-test("R1 a viewer has no Users, API tokens, Audit log, or Settings & outputs, and those addresses go to the dashboard", async () => {
+test("R1 a viewer has no Users, API tokens, Audit log, or Settings, and those addresses go to the dashboard", async () => {
   const { page } = viewer;
   await page.goto("/dashboard");
-  const nav = page.locator("#sidebar nav, #sidebar").first();
+  const nav = page.locator("#sidebar");
   await expect(nav.getByRole("link", { name: "Devices" })).toBeVisible();
-  for (const label of ["Users", "API tokens", "Audit log", "Settings & outputs"]) await expect(nav.getByRole("link", { name: label })).toHaveCount(0);
+  for (const label of ["Users", "API tokens", "Audit log", "Settings"]) await expect(nav.getByRole("link", { name: label })).toHaveCount(0);
+  // Cluster is the one settings page a viewer has, so its link stands in for Settings, and it has no tabs over it.
+  await nav.getByRole("link", { name: "Cluster" }).click();
+  await expect(page.locator("h1")).toHaveText("Cluster");
+  await expect(page.getByRole("navigation", { name: "Settings pages" })).toHaveCount(0);
+  await page.goto("/dashboard");
   // The dashboard's Outputs card shows each output's last result, but nothing to manage.
   const outputs = page.locator("section", { has: page.locator("h2", { hasText: "Outputs" }) });
   await expect(outputs).toBeVisible();

@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { ChangeTable } from "../components/ChangeTable";
 import { LogView } from "../components/LogView";
 import { OpenInNerdGram } from "../components/NerdGramLinks";
-import { Banner, ExportLink, ConfirmButton, Empty, PageHead, Pager, ResumedTag, StatusPill, When, useBusy } from "../components/ui";
+import { Banner, ExportLink, ConfirmButton, Empty, PageHead, Pager, ResumedTag, StatusPill, When, useBusy, Dash } from "../components/ui";
 import { errorText, get, post, query } from "../lib/api";
 import { useSession } from "../lib/session";
 import { useKeepPage, usePageState } from "../lib/paging";
@@ -29,7 +29,7 @@ function Progress({ run }: { run: ScanRun }) {
 
 /** A run's changes in a few words: its summary, "None", or a dash before it has any. */
 function changeText(run: ScanRun) {
-  if (run.changeCount === null) return <span className="muted">—</span>;
+  if (run.changeCount === null) return <Dash />;
   return run.changeCount === 0 ? <span className="muted">None</span> : run.changeSummary;
 }
 

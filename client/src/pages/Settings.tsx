@@ -1,36 +1,79 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { Banner, ConfirmButton, Empty, ExportLink, Field, Modal, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
 import { CablingCell, CablingSection } from "../components/Cabling";
 import { PlansCell, PlansSection } from "../components/IpPlans";
 import { DiagramPicture, LintCell } from "../components/DiagramPicture";
 import { AiCard } from "../components/AiCard";
 import { FeedsCard } from "../components/FeedsCard";
+import { FoldCard, ListStatus } from "../components/FoldCard";
 import { HttpsCard } from "../components/HttpsCard";
 import { McpCard } from "../components/McpCard";
 import { OpenInNerdGram } from "../components/NerdGramLinks";
 import { NetboxCard } from "../components/NetboxCard";
 import { WebhooksCard } from "../components/WebhooksCard";
 import { del, errorText, get, post, put } from "../lib/api";
+import { setOpen } from "../lib/fold";
 import { DIRECTION_LABEL, GROUP_LABEL, GROUPS_FOR_VIEW, TAG_FACT_LABEL, VIEW_LABEL, cableMapList, planListFrom, sentText, groupForView, layoutSummary, networksSummary, tagsSummary } from "../lib/nerdgram";
 import { usePaged } from "../lib/paging";
 import { TAG_FACTS, type CableCheck, type Consumer, type PlanCheck, type NerdGramDiagram, type Network, type Settings, type SyncResult, type TagFact } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
-
 export function SettingsPage() {
   return (
     <>
       <PageHead title="Settings & outputs" lead="How browsers and scripts reach NerdPoll (HTTPS), where NerdPoll sends what it discovers (NerdGram diagrams, HTTP feeds, and NetBox), who it tells about changes, what assistants may read over MCP, whether an AI model helps identify hosts, and how scans behave." />
-      <HttpsCard />
-      <ConsumersCard />
-      <FeedsCard />
-      <NetboxCard />
-      <WebhooksCard />
-      <McpCard />
-      <AiCard />
-      <AppSettingsCard />
-      <CryptoSettingsCard />
+      <CardLinks />
+      <div className="settings-cards">
+        <HttpsCard on="settings" />
+        <ConsumersCard />
+        <FeedsCard />
+        <NetboxCard />
+        <WebhooksCard />
+        <McpCard />
+        <AiCard />
+        <AppSettingsCard />
+        <CryptoSettingsCard />
+      </div>
     </>
+  );
+}
+
+/** The cards on this page, by their anchor in the address. */
+const CARDS = [
+  { id: "https", label: "HTTPS" },
+  { id: "nerdgram", label: "NerdGram" },
+  { id: "feeds", label: "Feeds" },
+  { id: "netbox", label: "NetBox" },
+  { id: "webhooks", label: "Webhooks" },
+  { id: "mcp", label: "MCP" },
+  { id: "ai", label: "AI" },
+  { id: "scanning", label: "Scanning" },
+  { id: "crypto-scans", label: "Crypto scans" },
+];
+
+/** Stays in view over the cards (#231): a link opens its card and goes to it. */
+function CardLinks() {
+  const { hash } = useLocation();
+  const folds = CARDS.map((card) => `settings.${card.id}`);
+  return (
+    <div className="settings-nav">
+      <nav className="settings-nav-links" aria-label="On this page">
+        {CARDS.map((card) => (
+          <Link key={card.id} to={{ hash: card.id }} aria-current={hash === `#${card.id}` ? "true" : undefined}>
+            {card.label}
+          </Link>
+        ))}
+      </nav>
+      <div className="row settings-nav-all">
+        <button type="button" className="btn btn-small" onClick={() => setOpen(folds, true)}>
+          Expand all
+        </button>
+        <button type="button" className="btn btn-small" onClick={() => setOpen(folds, false)}>
+          Collapse all
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -96,18 +139,19 @@ function ConsumersCard() {
   };
 
   return (
-    <section className="card">
-      <div className="card-head">
-        <div>
-          <h2>NerdGram connections</h2>
-          <p className="muted small">
-            Each discovered network becomes a generated network diagram in NerdGram1337. Use a NerdGram automation token with the read-write scope.
-          </p>
-        </div>
+    <FoldCard
+      id="nerdgram"
+      fold="settings.nerdgram"
+      title="NerdGram connections"
+      summary="Draw each network as a diagram in NerdGram1337."
+      status={<ListStatus items={data?.items.map((item) => ({ enabled: item.enabled, failed: item.lastSyncStatus === "failed" }))} />}
+      about="Each discovered network becomes a generated network diagram in NerdGram1337. Use a NerdGram automation token with the read-write scope."
+      actions={
         <button type="button" className="btn btn-primary" onClick={() => setEditing("new")}>
           Add NerdGram
         </button>
-      </div>
+      }
+    >
       <Banner>{error}</Banner>
       {message ? <Banner kind={message.kind}>{message.text}</Banner> : null}
       {results.length ? (
@@ -243,7 +287,7 @@ function ConsumersCard() {
           }}
         />
       ) : null}
-    </section>
+    </FoldCard>
   );
 }
 
@@ -343,7 +387,7 @@ function DiagramsDialog({ consumer, networks, onClose }: { consumer: Consumer; n
                     {item.sentAt ? (
                       <button
                         type="button"
-                        className="btn small"
+                        className="btn btn-small"
                         aria-pressed={shown?.id === item.id}
                         aria-label={`Show ${item.networkName} as NerdGram draws it`}
                         onClick={() => setShown(shown?.id === item.id ? null : item)}
@@ -722,15 +766,9 @@ function AppSettingsCard() {
     if (data) setForm(data.settings);
   }, [data]);
   const { busy, run } = useBusy();
-  if (!form)
-    return (
-      <section className="card">
-        <h2>Scanning</h2>
-        {error ? <Banner>{error}</Banner> : <Empty>Loading settings…</Empty>}
-      </section>
-    );
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (!form) return;
     void run(async () => {
       setMessage("");
       setSaveError("");
@@ -746,45 +784,48 @@ function AppSettingsCard() {
     });
   };
   return (
-    <section className="card">
-      <h2>Scanning</h2>
-      <Banner>{saveError}</Banner>
+    <FoldCard id="scanning" fold="settings.scanning" title="Scanning" summary="How scans behave, and what NerdPoll keeps." about="How scans behave, and what NerdPoll keeps.">
+      <Banner>{error || saveError}</Banner>
       <Banner kind="ok">{message}</Banner>
-      <form onSubmit={submit}>
-        <div className="form-grid">
-          <Field label="Scans at the same time" hint="Other scans wait in a queue.">
-            <input type="number" min={1} max={8} value={form.maxConcurrentScans} onChange={(event) => setForm({ ...form, maxConcurrentScans: Number(event.target.value) })} />
-          </Field>
-          <Field label="Scan history kept per network">
-            <input type="number" min={5} max={1000} value={form.scanHistoryPerNetwork} onChange={(event) => setForm({ ...form, scanHistoryPerNetwork: Number(event.target.value) })} />
-          </Field>
-          <Field label="Endpoints kept per device" hint="For networks that collect endpoints. A switch with more keeps the first, in port order.">
-            <input type="number" min={100} max={50000} value={form.endpointsPerDevice} onChange={(event) => setForm({ ...form, endpointsPerDevice: Number(event.target.value) })} />
-          </Field>
-          <Field label="Endpoint retention (days)" hint="An endpoint not seen for this long is deleted after the next scan.">
-            <input type="number" min={1} max={365} value={form.endpointRetentionDays} onChange={(event) => setForm({ ...form, endpointRetentionDays: Number(event.target.value) })} />
-          </Field>
-          <Field label="Change history (days)" hint="Changes the scans found are kept this long, then deleted after the next scan.">
-            <input type="number" min={1} max={3650} value={form.changeRetentionDays} onChange={(event) => setForm({ ...form, changeRetentionDays: Number(event.target.value) })} />
-          </Field>
-          <Field label="Delivery log (days)" hint="Delivered and failed webhook and feed deliveries are kept this long.">
-            <input type="number" min={1} max={365} value={form.webhookLogDays} onChange={(event) => setForm({ ...form, webhookLogDays: Number(event.target.value) })} />
-          </Field>
-          <Field label="Configuration backups kept per device" hint="For networks that back up configurations. When a device has more, the oldest go first.">
-            <input type="number" min={1} max={1000} value={form.configBackupsPerDevice} onChange={(event) => setForm({ ...form, configBackupsPerDevice: Number(event.target.value) })} />
-          </Field>
-          <label className="check wide">
-            <input type="checkbox" checked={form.allowUserScans} onChange={(event) => setForm({ ...form, allowUserScans: event.target.checked })} />
-            <span>Let viewers (non-admin users) start and cancel scans. Only administrators can change networks and credentials either way.</span>
-          </label>
-        </div>
-        <div className="form-actions">
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            Save settings
-          </button>
-        </div>
-      </form>
-    </section>
+      {!form ? (
+        error ? null : <Empty>Loading settings…</Empty>
+      ) : (
+        <form onSubmit={submit}>
+          <div className="form-grid">
+            <Field label="Scans at the same time" hint="Other scans wait in a queue.">
+              <input type="number" min={1} max={8} value={form.maxConcurrentScans} onChange={(event) => setForm({ ...form, maxConcurrentScans: Number(event.target.value) })} />
+            </Field>
+            <Field label="Scan history kept per network">
+              <input type="number" min={5} max={1000} value={form.scanHistoryPerNetwork} onChange={(event) => setForm({ ...form, scanHistoryPerNetwork: Number(event.target.value) })} />
+            </Field>
+            <Field label="Endpoints kept per device" hint="For networks that collect endpoints. A switch with more keeps the first, in port order.">
+              <input type="number" min={100} max={50000} value={form.endpointsPerDevice} onChange={(event) => setForm({ ...form, endpointsPerDevice: Number(event.target.value) })} />
+            </Field>
+            <Field label="Endpoint retention (days)" hint="An endpoint not seen for this long is deleted after the next scan.">
+              <input type="number" min={1} max={365} value={form.endpointRetentionDays} onChange={(event) => setForm({ ...form, endpointRetentionDays: Number(event.target.value) })} />
+            </Field>
+            <Field label="Change history (days)" hint="Changes the scans found are kept this long, then deleted after the next scan.">
+              <input type="number" min={1} max={3650} value={form.changeRetentionDays} onChange={(event) => setForm({ ...form, changeRetentionDays: Number(event.target.value) })} />
+            </Field>
+            <Field label="Delivery log (days)" hint="Delivered and failed webhook and feed deliveries are kept this long.">
+              <input type="number" min={1} max={365} value={form.webhookLogDays} onChange={(event) => setForm({ ...form, webhookLogDays: Number(event.target.value) })} />
+            </Field>
+            <Field label="Configuration backups kept per device" hint="For networks that back up configurations. When a device has more, the oldest go first.">
+              <input type="number" min={1} max={1000} value={form.configBackupsPerDevice} onChange={(event) => setForm({ ...form, configBackupsPerDevice: Number(event.target.value) })} />
+            </Field>
+            <label className="check wide">
+              <input type="checkbox" checked={form.allowUserScans} onChange={(event) => setForm({ ...form, allowUserScans: event.target.checked })} />
+              <span>Let viewers (non-admin users) start and cancel scans. Only administrators can change networks and credentials either way.</span>
+            </label>
+          </div>
+          <div className="form-actions">
+            <button type="submit" className="btn btn-primary" disabled={busy}>
+              Save settings
+            </button>
+          </div>
+        </form>
+      )}
+    </FoldCard>
   );
 }
 
@@ -803,16 +844,10 @@ function CryptoSettingsCard() {
     }
   }, [data]);
   const { busy, run } = useBusy();
-  if (!form)
-    return (
-      <section className="card">
-        <h2>Crypto scans</h2>
-        {error ? <Banner>{error}</Banner> : <Empty>Loading settings…</Empty>}
-      </section>
-    );
-  const set = (key: keyof CryptoLimits, value: string) => setForm({ ...form, [key]: Number(value) });
+  const set = (key: keyof CryptoLimits, value: string) => form && setForm({ ...form, [key]: Number(value) });
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (!form) return;
     void run(async () => {
       setMessage("");
       setSaveError("");
@@ -827,38 +862,43 @@ function CryptoSettingsCard() {
     });
   };
   return (
-    <section className="card" aria-labelledby="crypto-settings">
-      <h2 id="crypto-settings">Crypto scans</h2>
-      <p className="muted small">
-        Fixed limits for every crypto scan, so the people who watch the network know what to expect. The same rate every time: no bursts and no random
-        timing. A slower rate is gentler on firewalls and takes longer.
-      </p>
-      <Banner>{saveError}</Banner>
+    <FoldCard
+      id="crypto-scans"
+      fold="settings.crypto-scans"
+      title="Crypto scans"
+      summary="How hard a crypto scan may push."
+      about="Fixed limits for every crypto scan, so the people who watch the network know what to expect. The same rate every time: no bursts and no random timing. A slower rate is gentler on firewalls and takes longer."
+    >
+      <Banner>{error || saveError}</Banner>
       <Banner kind="ok">{message}</Banner>
-      <form onSubmit={submit}>
-        <div className="form-grid">
-          <Field label="New connections a second" hint="For the whole scan. 1 to 500.">
-            <input type="number" min={1} max={500} value={form.cryptoConnectionsPerSecond} onChange={(event) => set("cryptoConnectionsPerSecond", event.target.value)} />
-          </Field>
-          <Field label="Connections open at once" hint="For the whole scan. 1 to 128.">
-            <input type="number" min={1} max={128} value={form.cryptoMaxInFlight} onChange={(event) => set("cryptoMaxInFlight", event.target.value)} />
-          </Field>
-          <Field label="Connections to one address at once" hint="1 to 8. Keeps a single device from being flooded.">
-            <input type="number" min={1} max={8} value={form.cryptoPerHost} onChange={(event) => set("cryptoPerHost", event.target.value)} />
-          </Field>
-          <Field label="Time to answer (ms)" hint="For a connection or a handshake. 500 to 15000.">
-            <input type="number" min={500} max={15000} step={100} value={form.cryptoTimeoutMs} onChange={(event) => set("cryptoTimeoutMs", event.target.value)} />
-          </Field>
-          <Field label="Certificate expiry warning (days)" hint="1 to 365. A certificate that expires within this many days is a finding and counts as expiring.">
-            <input type="number" min={1} max={365} value={form.cryptoExpiryWarningDays} onChange={(event) => set("cryptoExpiryWarningDays", event.target.value)} />
-          </Field>
-        </div>
-        <div className="form-actions">
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            Save crypto limits
-          </button>
-        </div>
-      </form>
-    </section>
+      {!form ? (
+        error ? null : <Empty>Loading settings…</Empty>
+      ) : (
+        <form onSubmit={submit}>
+          <div className="form-grid">
+            <Field label="New connections a second" hint="For the whole scan. 1 to 500.">
+              <input type="number" min={1} max={500} value={form.cryptoConnectionsPerSecond} onChange={(event) => set("cryptoConnectionsPerSecond", event.target.value)} />
+            </Field>
+            <Field label="Connections open at once" hint="For the whole scan. 1 to 128.">
+              <input type="number" min={1} max={128} value={form.cryptoMaxInFlight} onChange={(event) => set("cryptoMaxInFlight", event.target.value)} />
+            </Field>
+            <Field label="Connections to one address at once" hint="1 to 8. Keeps a single device from being flooded.">
+              <input type="number" min={1} max={8} value={form.cryptoPerHost} onChange={(event) => set("cryptoPerHost", event.target.value)} />
+            </Field>
+            <Field label="Time to answer (ms)" hint="For a connection or a handshake. 500 to 15000.">
+              <input type="number" min={500} max={15000} step={100} value={form.cryptoTimeoutMs} onChange={(event) => set("cryptoTimeoutMs", event.target.value)} />
+            </Field>
+            <Field label="Certificate expiry warning (days)" hint="1 to 365. A certificate that expires within this many days is a finding and counts as expiring.">
+              <input type="number" min={1} max={365} value={form.cryptoExpiryWarningDays} onChange={(event) => set("cryptoExpiryWarningDays", event.target.value)} />
+            </Field>
+          </div>
+          <div className="form-actions">
+            <button type="submit" className="btn btn-primary" disabled={busy}>
+              Save crypto limits
+            </button>
+          </div>
+        </form>
+      )}
+    </FoldCard>
   );
 }

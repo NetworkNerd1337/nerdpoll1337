@@ -1,18 +1,18 @@
 import { useState, type FormEvent, type PointerEvent } from "react";
 import { errorText, get, post, del, query } from "../lib/api";
-import { dateTime } from "../lib/format";
+import { dateTime, dayOf } from "../lib/format";
 import { useKeepPage, usePageState } from "../lib/paging";
 import { useSession } from "../lib/session";
 import type { AssetKind, CbomChange, CbomComparison, CbomSnapshot, SnapshotCounts } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 import { ChipRow, KINDS, QUANTUM, QuantumPill } from "./CbomBits";
-import { Banner, ConfirmButton, Empty, ExportLink, Field, Modal, Pager, useBusy, When } from "./ui";
+import { Banner, ConfirmButton, Dash, DownloadLink, Empty, ExportLink, Field, Modal, Pager, useBusy, When } from "./ui";
 
 type Update = (changes: Record<string, string | undefined>) => void;
 
 const share = (part: number, whole: number) => (whole === 0 ? 0 : Math.round((part / whole) * 100));
 const able = (counts: SnapshotCounts) => counts.endpoints - counts.policies.nist.fails;
-const PlainShare = ({ part, whole }: { part: number; whole: number }) => (whole === 0 ? <span className="muted">—</span> : <span title={`${part} of ${whole} endpoints`}>{share(part, whole)}%</span>);
+const PlainShare = ({ part, whole }: { part: number; whole: number }) => (whole === 0 ? <Dash /> : <span title={`${part} of ${whole} endpoints`}>{share(part, whole)}%</span>);
 
 /** The CBOM over time (#188): the trend, what changed between two snapshots, and the snapshots. */
 export function CbomHistoryPanel({ params, update }: { params: URLSearchParams; update: Update }) {
@@ -158,9 +158,7 @@ function NetworkHistory({ networkId, params, update }: { networkId: string; para
                             <button type="button" className="btn btn-small" aria-label={`Compare the snapshot of ${dateTime(item.takenAt)} with now`} onClick={() => update({ from: String(item.id), to: "now", change: undefined })}>
                               Compare
                             </button>
-                            <a className="btn btn-small" href={`/api/crypto/cbom/snapshots/${item.id}/cbom`} download aria-label={`Download the CBOM of ${dateTime(item.takenAt)}`}>
-                              Download
-                            </a>
+                            <DownloadLink small href={`/api/crypto/cbom/snapshots/${item.id}/cbom`} name={`Download the CBOM of ${dateTime(item.takenAt)}`} />
                           </>
                         ) : (
                           <span className="muted small" title="The newest 30 scans of a network are kept whole">
@@ -270,7 +268,7 @@ function Trend({ title, points, value, detail, percent, better }: { title: strin
     for (let index = 1; index < points.length; index++) if (Math.abs(x(index) - wanted) < Math.abs(x(nearest) - wanted)) nearest = index;
     setAt(nearest);
   };
-  const day = (index: number) => new Date(times[index]!).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  const day = (index: number) => dayOf(new Date(times[index]!).toISOString());
   return (
     <figure className="trend">
       <figcaption>
@@ -387,7 +385,7 @@ function Changes({ from, to, whole, params, update }: { from: CbomSnapshot; to: 
           onBlur={() => text.trim() !== filters.q && update({ q: text.trim() })}
         />
         <select className="input" aria-label="Kind" value={filters.kind} onChange={(event) => update({ kind: event.target.value })}>
-          <option value="">Every kind</option>
+          <option value="">Any kind</option>
           {KINDS.map((kind) => (
             <option key={kind.id} value={kind.id}>
               {kind.label}

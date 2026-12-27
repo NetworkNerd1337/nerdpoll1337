@@ -4,7 +4,7 @@
 // device page show where they differ.
 // This file adds its own network and connection, and deletes both at the end.
 import type { Page } from "@playwright/test";
-import { NERDGRAM_TOKEN, NERDGRAM_URL, answerYes, api, ensureNetwork, ensureV2c, expect, scan, test } from "./lab.js";
+import { NERDGRAM_TOKEN, NERDGRAM_URL, answerYes, api, ensureNetwork, ensureV2c, expect, scan, test, openSettings } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -70,7 +70,7 @@ test.beforeAll(async ({ browser }) => {
 
 test("G18 A connection names its IP plans; a sync says how what is in use compared, Diagrams lists each finding by kind with a link to the plan, and Check IP plans now checks again", async ({ page }) => {
   expect((await plan(page, "USERS")).ok()).toBe(true);
-  await page.goto("/settings");
+  await openSettings(page);
   const card = connections(page);
   const row = card.locator("tbody tr", { hasText: CONNECTION });
 
@@ -192,7 +192,7 @@ test("G19 A device page lists how its addresses and VLANs differ from the IP and
 
   // Leave the lab as the files after this one expect.
   expect((await page.request.post(`${NERDGRAM_URL}/lab/nerdgram/ipplan`, { data: { path: PLAN } })).ok()).toBe(true);
-  await page.goto("/settings");
+  await openSettings(page);
   const card = connections(page);
   const row = card.locator("tbody tr", { hasText: CONNECTION });
   await row.getByRole("button", { name: "Delete" }).click();

@@ -3,8 +3,8 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { FindingsOverview, FindingsPanel, Readiness } from "../components/CryptoFindings";
 import { LogView } from "../components/LogView";
-import { CertificateCell, CertificateDetail, CsvLink, EndpointDetail, HostKeysCell, IkeCell, IkeVersionChips, NegotiatedCell, SshCell, StartTlsPill, UdpPill, VersionChips, withoutPaging } from "../components/CryptoBits";
-import { Banner, ConfirmButton, Empty, ExportMenu, Modal, PageHead, Pager, ResumedTag, StatusPill, When } from "../components/ui";
+import { CertificateCell, CertificateDetail, EndpointDetail, HostKeysCell, IkeCell, IkeVersionChips, NegotiatedCell, SshCell, StartTlsPill, UdpPill, VersionChips, withoutPaging } from "../components/CryptoBits";
+import { Banner, ConfirmButton, Dash, DownloadLink, Empty, ExportLink, ExportMenu, Modal, PageHead, Pager, ResumedTag, StatusPill, When } from "../components/ui";
 import { errorText, get, post, query } from "../lib/api";
 import { expiryText, expiryTone, keyText, keyTone, pillClass, place, sanText, signatureText, signatureTone, tierTitle, v1Text, v1Tone, ALL_VERSIONS, DTLS_VERSIONS, versionLabel } from "../lib/crypto";
 import { dateTime, timeLeft } from "../lib/format";
@@ -515,7 +515,7 @@ function EndpointsPanel({ params, update }: PanelProps) {
             Clear filters
           </button>
         ) : null}
-        <CsvLink href={`/api/crypto/endpoints.csv${query(withoutPaging(search))}`} what="endpoints" />
+        <ExportLink end href={`/api/crypto/endpoints.csv${query(withoutPaging(search))}`} title="Every endpoint the filters match, not only this page" />
       </div>
       {filters.address || filters.deviceId || filters.postQuantum || filters.trusted ? (
         <p className="muted small crypto-filter-note">
@@ -567,7 +567,7 @@ function EndpointsPanel({ params, update }: PanelProps) {
                     <EndpointWhere endpoint={endpoint} allNetworks={!filters.networkId} />
                   </td>
                   <td>
-                    {endpoint.ike ? <IkeVersionChips ike={endpoint.ike} /> : endpoint.tls ? <VersionChips versions={endpoint.tlsVersions} /> : <span className="muted">—</span>}
+                    {endpoint.ike ? <IkeVersionChips ike={endpoint.ike} /> : endpoint.tls ? <VersionChips versions={endpoint.tlsVersions} /> : <Dash />}
                   </td>
                   <td>
                     <NegotiatedCell endpoint={endpoint} />
@@ -822,7 +822,7 @@ function IkeGatewaysPanel({ params, update }: PanelProps) {
             Clear filters
           </button>
         ) : null}
-        <CsvLink href={`/api/crypto/endpoints.csv${query(withoutPaging(search))}`} what="IKE endpoints" />
+        <ExportLink end href={`/api/crypto/endpoints.csv${query(withoutPaging(search))}`} title="Every IKE endpoint the filters match, not only this page" />
       </div>
       <p className="muted small crypto-filter-note">
         Read only when a network&apos;s crypto scans also probe UDP. NerdPoll sends the first message of IKE and stops at the gateway&apos;s answer: never IKE_AUTH,
@@ -923,7 +923,7 @@ function KnownPanel({ params, update }: PanelProps) {
           Read from what discovery stored: no crypto scan, and never a secret. A community string or passphrase is not shown, only how it protects.
         </p>
         <select className="input" aria-label="Kind" value={filters.kind} onChange={(event) => update({ kind: event.target.value })}>
-          <option value="">Everything</option>
+          <option value="">Any kind</option>
           {KNOWN_KINDS.map((kind) => (
             <option key={kind.value} value={kind.value}>
               {kind.label}
@@ -1046,7 +1046,7 @@ function CertificatesPanel({ params, update }: PanelProps) {
             Clear filters
           </button>
         ) : null}
-        <CsvLink href={`/api/crypto/certificates.csv${query(withoutPaging(search))}`} what="certificates" />
+        <ExportLink end href={`/api/crypto/certificates.csv${query(withoutPaging(search))}`} title="Every certificate the filters match, not only this page" />
       </div>
       <Banner>{error}</Banner>
       {!data ? (
@@ -1097,9 +1097,7 @@ function CertificatesPanel({ params, update }: PanelProps) {
                     <button type="button" className="btn btn-small" onClick={() => setOpen(cert.id)} aria-label={`Details of ${cert.commonName || "certificate"}`}>
                       Details
                     </button>
-                    <a className="btn btn-small" href={`/api/crypto/certificates/${cert.id}/pem`} download aria-label={`Download ${cert.commonName || "certificate"} as PEM`}>
-                      Download
-                    </a>
+                    <DownloadLink small href={`/api/crypto/certificates/${cert.id}/pem`} name={`Download ${cert.commonName || "certificate"} as PEM`} />
                   </td>
                 </tr>
               ))}

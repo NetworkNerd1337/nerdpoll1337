@@ -66,6 +66,7 @@ Every plan below is built. Each step was its own issue and pull request. What is
 | #199, AI identification | The providers and settings (#200, `server/src/ai/`), clues, runs, and suggestions (#201), the interface, MCP tools, and `docs/ai.md` (#202) |
 | #204, the polling agent | The agent, its file, and the image (#205, `server/src/agent/`), download and commands (#206), installation over SSH on Cisco Catalyst (#207), the interface and `docs/agent.md` (#208) |
 | #218, HTTPS | Certificates, keys, and the trust store (#219, `server/src/https/`), the one listener for HTTP and TLS (#220), the card and the certificate guide (#221), expiry warnings, metrics, and `docs/https.md` (#222). Restart help (#226), generated certificates and their renewal (#223, `https/generate.ts`), the daily expiry check and the dashboard warning (#224) |
+| #231 to #234, the interface | The menu, the settings pages, and the dashboard in NerdGram's pattern (`components/Sidebar.tsx`, `lib/menu.ts`, `components/FoldCard.tsx`), one look for the same feature on every page |
 
 ### Polling agents
 
@@ -86,6 +87,14 @@ Every plan below is built. Each step was its own issue and pull request. What is
 - The restart commands are in `client/src/lib/restart.ts`, and `docs/install.md` and `docs/https.md` show the same ones: `client/test/restart.test.ts` fails when they differ. Run a command before you add it.
 - The certificate and the trust store are each node's own (`LOCAL_TABLES`).
 - Tests make their keys and certificates at run time.
+
+### The interface
+
+- The same feature looks and works the same on every page. Use the shared parts in `client/src/components/ui.tsx` (`CopyButton`, `DownloadLink`, `ExportLink`, `ExportMenu`, `ChoiceMenu`, `Dash`), the themed dialogs, and `lib/format.ts` for dates. `client/test/look.test.ts` fails on a hand-made one.
+- Write a color only in the light and dark themes at the top of `client/src/index.css`, as a variable. Check a changed page in both themes and at 390 pixels.
+- A new page goes in `lib/menu.ts`: in a section of the menu if people work in it, or among the settings pages if an administrator sets something up there.
+- A new settings card is a `FoldCard` with a state that shows while it is closed.
+- What the menu or the cards remember stays in the browser (`lib/fold.ts`, `lib/sidebarWidth.ts`).
 
 ### AI identification
 

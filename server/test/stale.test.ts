@@ -394,3 +394,23 @@ describe("migration 15", () => {
     db.close();
   });
 });
+
+describe("newWithinHours (#231)", () => {
+  it("lists and exports only the devices first found within the hours, as the dashboard counts them", async () => {
+    const { admin, credentialId } = await setup({ [SW1]: sw(1), [SW2]: sw(2) });
+    const network = await admin.post("/api/networks").send(networkBody(credentialId));
+    await scan(admin, network.body.network.id);
+    const names = async (hours: string) => ((await admin.get(`/api/devices?newWithinHours=${hours}`)).body.items as { sysName: string }[]).map((item) => item.sysName).sort();
+    expect(await names("24")).toEqual(["sw51.example.com", "sw52.example.com"]);
+    test!.ctx.db.run("UPDATE devices SET first_seen_at = ? WHERE management_ip = ?", [new Date(Date.now() - 3 * DAY).toISOString(), SW1]);
+    expect(await names("24")).toEqual(["sw52.example.com"]);
+    expect(await names("72")).toEqual(["sw52.example.com"]);
+    expect(await names("73")).toHaveLength(2);
+    expect((await admin.get("/api/dashboard")).body.devices.newLast24h).toBe(1);
+
+    const csv = (await admin.get("/api/devices/export.csv?newWithinHours=24")).text;
+    expect(csv).toContain("sw52.example.com");
+    expect(csv).not.toContain("sw51.example.com");
+    for (const bad of ["0", "8761", "1.5", "day"]) expect((await admin.get(`/api/devices?newWithinHours=${bad}`)).status, bad).toBe(400);
+  });
+});

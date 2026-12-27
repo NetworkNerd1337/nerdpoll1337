@@ -1,14 +1,14 @@
 import { Fragment, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { HOST_TYPE_LABEL } from "../lib/ai";
+import { dayText } from "../lib/format";
 import { errorText, get, put, query } from "../lib/api";
 import { useKeepPage, usePageState } from "../lib/paging";
 import { useSession } from "../lib/session";
 import type { MigrationPlan, OwnPolicy, PlanItem, PlanMilestone, PlanPlatform, PlanSettings } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
-import { dayText } from "./CbomBits";
 import { EndpointDetail } from "./CryptoBits";
-import { Banner, Empty, ExportLink, Field, Modal, Pager } from "./ui";
+import { Banner, Empty, ExportLink, Field, Modal, Pager, Dash } from "./ui";
 
 type Update = (changes: Record<string, string | undefined>) => void;
 
@@ -307,7 +307,7 @@ function Items({ items, quantumYear, onDevice }: { items: PlanItem[]; quantumYea
                           <span className="muted small ai-line">Identified, not polled</span>
                         </span>
                       ) : (
-                        <span className="muted">—</span>
+                        <Dash />
                       )}
                       <div className="chips tight plan-tags">
                         {item.exposed ? (
@@ -332,7 +332,7 @@ function Items({ items, quantumYear, onDevice }: { items: PlanItem[]; quantumYea
                         <span className="pill pill-ok">Ready</span>
                       )}
                     </td>
-                    <td className="nowrap">{next ? next.by === null ? <span className="pill pill-bad">Now</span> : dayText(next.by) : <span className="muted">—</span>}</td>
+                    <td className="nowrap">{next ? next.by === null ? <span className="pill pill-bad">Now</span> : dayText(next.by) : <Dash />}</td>
                     <td className="actions">
                       {next || (item.device && onDevice) ? (
                         <button type="button" className="btn btn-small" aria-expanded={open} aria-label={`${open ? "Hide" : "Show"} the steps of ${item.location}`} onClick={() => setOpenRow(open ? null : item.endpointId)}>

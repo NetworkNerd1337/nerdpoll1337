@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { get, query } from "../lib/api";
+import { dayText } from "../lib/format";
 import { useKeepPage, usePageState } from "../lib/paging";
 import type { CbomAssetDetail, CbomAssets, FindingSeverity } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
-import { dayText, KINDS, PolicyStatusPill, QUANTUM, QuantumPill, ShareBar } from "./CbomBits";
+import { KINDS, PolicyStatusPill, QUANTUM, QuantumPill, ShareBar } from "./CbomBits";
 import { SeverityPill } from "./CryptoFindings";
-import { Banner, Empty, ExportLink, Modal, Pager } from "./ui";
+import { Banner, Empty, ExportLink, Modal, Pager, Dash } from "./ui";
 
 type Update = (changes: Record<string, string | undefined>) => void;
 
@@ -67,7 +68,7 @@ export function CbomAssetsPanel({ params, update }: { params: URLSearchParams; u
           onBlur={() => text.trim() !== filters.q && update({ q: text.trim() })}
         />
         <select className="input" aria-label="Kind" value={filters.kind} onChange={(event) => update({ kind: event.target.value })}>
-          <option value="">Every kind</option>
+          <option value="">Any kind</option>
           {KINDS.map((kind) => (
             <option key={kind.id} value={kind.id}>
               {kind.label} ({data?.counts.kinds[kind.id] ?? 0})
@@ -154,7 +155,7 @@ export function CbomAssetsPanel({ params, update }: { params: URLSearchParams; u
                   <td>
                     <QuantumPill status={item.quantum} />
                   </td>
-                  <td className="nowrap">{item.strength === null ? <span className="muted">—</span> : `${item.strength} bits`}</td>
+                  <td className="nowrap">{item.strength === null ? <Dash /> : `${item.strength} bits`}</td>
                   <td>{item.places}</td>
                   <td className="actions">
                     <button type="button" className="btn btn-small" onClick={() => open(item.ref)} aria-label={`Details of ${item.name}`}>

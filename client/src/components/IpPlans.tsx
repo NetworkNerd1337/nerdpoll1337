@@ -160,7 +160,7 @@ export function PlansSection({ consumer, checks, canCheck, onChecked }: { consum
           </p>
         </div>
         {canCheck && consumer.planCheck ? (
-          <button type="button" className="btn small" onClick={() => void check()} disabled={busy}>
+          <button type="button" className="btn btn-small" onClick={() => void check()} disabled={busy}>
             {busy ? "Checking…" : "Check IP plans now"}
           </button>
         ) : null}

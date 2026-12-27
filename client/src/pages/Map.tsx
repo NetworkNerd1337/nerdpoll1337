@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { dateTime } from "../lib/format";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Banner, ExportLink, Empty, PageHead, Pager, StatusPill } from "../components/ui";
+import { Banner, Dash, DownloadIcon, Empty, ExportLink, PageHead, Pager, StatusPill } from "../components/ui";
 import { get, query } from "../lib/api";
 import { KIND_TEXT, MAP_LIMIT, bends, layout, linkText, mapModel, type MapIcon, type MapLink, type MapNode, type MapTopology } from "../lib/mapLayout";
 import {
@@ -38,7 +39,7 @@ const STATUS_TEXT: Record<MapNode["status"], string> = {
 /** The short note under a device's name: it has to fit between two devices. The full text is in its title. */
 const NOTE: Record<MapNode["status"], string> = { up: "", reachable: "no access", unreachable: "unreachable", neighbor: "not polled" };
 
-/** The badge on each device: its status as a shape as well as a colour. */
+/** The badge on each device: its status as a shape as well as a color. */
 const BADGE: Record<MapNode["status"], string> = { up: "✓", reachable: "!", unreachable: "✕", neighbor: "" };
 
 export function MapPage() {
@@ -206,7 +207,7 @@ export function MapPage() {
 }
 
 const OVERLAY_HINT: Record<OverlayKind, string> = {
-  none: "Colour the map by what changed, or by what crypto scans found.",
+  none: "Color the map by what changed, or by what crypto scans found.",
   changes: "What each scan found had changed. Click a device to list its changes.",
   crypto: "Each device by its worst crypto finding. Click a device to list its findings.",
 };
@@ -305,7 +306,7 @@ function OverlayDetail({
                 <li key={item.id}>
                   <span>{item.description}</span>
                   <time className="small muted" dateTime={item.at}>
-                    {new Date(item.at).toLocaleString()}
+                    {dateTime(item.at)}
                   </time>
                 </li>
               ))}
@@ -492,7 +493,8 @@ function Drawing({
         <button type="button" className="btn btn-small" onClick={() => setView(full)}>
           Fit to screen
         </button>
-        <button type="button" className="btn btn-small" onClick={download}>
+        <button type="button" className="btn btn-small btn-icon" onClick={download}>
+          <DownloadIcon />
           Download SVG
         </button>
         <span className="small muted">Drag or use the arrow keys to move, the wheel, a pinch, or + and − to zoom, 0 to fit.</span>
@@ -612,7 +614,7 @@ function Drawing({
   );
 }
 
-/** The overlay's legend: each key drawn with the badge and outline the map uses, so colour is never the only cue. */
+/** The overlay's legend: each key drawn with the badge and outline the map uses, so color is never the only cue. */
 function OverlayLegend({ kind }: { kind: OverlayKind }) {
   return (
     <ul className="map-legend map-legend-overlay small" aria-label={`${kind === "changes" ? "Changes" : "Crypto"} legend`}>
@@ -678,7 +680,7 @@ function MapTables({ model, marks, kind }: { model: { nodes: MapNode[]; links: M
   const column = kind === "changes" ? "Change" : "Crypto";
   const markText = (id: string) => {
     const mark = marks?.nodes.get(id);
-    return mark ? <span className={`map-table-mark ov-key-${mark.mark}`}>{mark.note}</span> : <span className="muted">—</span>;
+    return mark ? <span className={`map-table-mark ov-key-${mark.mark}`}>{mark.note}</span> : <Dash />;
   };
   const name = (id: string) => {
     const node = names.get(id);
@@ -703,8 +705,8 @@ function MapTables({ model, marks, kind }: { model: { nodes: MapNode[]; links: M
             {nodePages.shown.map((node) => (
               <tr key={node.id} className={node.stale ? "stale" : undefined}>
                 <td>{name(node.id)}</td>
-                <td>{node.role || <span className="muted">—</span>}</td>
-                <td>{node.site || <span className="muted">—</span>}</td>
+                <td>{node.role || <Dash />}</td>
+                <td>{node.site || <Dash />}</td>
                 <td>
                   {node.status === "neighbor" ? <span className="muted">{node.elsewhere ? "in a network not drawn" : "neighbor, not polled"}</span> : <StatusPill status={node.status} />}
                   {node.stale ? <span className="pill pill-warn">stale</span> : null}
@@ -859,7 +861,7 @@ const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").re
 
 /**
  * The drawing as a file that stands alone: the whole map, not the part in
- * view, on a white background, with its colours written in, since the page's
+ * view, on a white background, with its colors written in, since the page's
  * theme does not travel with it. Nothing is fetched from anywhere.
  */
 function standalone(element: SVGSVGElement, full: View, title: string, kind: OverlayKind = "none"): string {
@@ -934,7 +936,7 @@ function svgLegend(kind: OverlayKind, full: View): { group: SVGGElement; height:
   return { group, height: 52 + Math.ceil(keys.length / perRow) * 24 };
 }
 
-/** The light theme's colours, for the downloaded file. Keep in step with the .map rules in index.css. */
+/** The light theme's colors, for the downloaded file. Keep in step with the .map rules in index.css. */
 const STANDALONE_STYLE = `
 text { font-family: "IBM Plex Sans", "Segoe UI", sans-serif; }
 .map-band { fill: #5a675f; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }

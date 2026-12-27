@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Banner, Empty, When, useBusy } from "./ui";
+import { Banner, Empty, When, useBusy, Dash } from "./ui";
 import { errorText, get } from "../lib/api";
 import type { Device, DeviceFacts, FactDocument, FactDocumentKind, FactRack, FactRow, ImpactFacts } from "../lib/types";
 
@@ -121,9 +121,9 @@ function Impact({ impact, url }: { impact: ImpactFacts; url: string | null }) {
               {impact.circuits.map((circuit) => (
                 <tr key={circuit.id}>
                   <td className="mono">{circuit.id}</td>
-                  <td>{circuit.carrier || "—"}</td>
-                  <td>{circuit.status || "—"}</td>
-                  <td className="small">{[circuit.a, circuit.z].filter(Boolean).join(" → ") || "—"}</td>
+                  <td>{circuit.carrier || <Dash />}</td>
+                  <td>{circuit.status || <Dash />}</td>
+                  <td className="small">{[circuit.a, circuit.z].filter(Boolean).join(" → ") || <Dash />}</td>
                   <td className="small">{circuit.why}</td>
                 </tr>
               ))}

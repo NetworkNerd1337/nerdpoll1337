@@ -3,7 +3,7 @@
 // changed since the scan before.
 import type { Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { api, ensureNetwork, ensureV2c, expect, scan, test, type Api } from "./lab.js";
+import { api, ensureNetwork, ensureV2c, expect, scan, test, type Api, openSettings } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -51,7 +51,7 @@ test("X2 Settings saves Change history (days), and the server refuses values out
   const client = api(page.request);
   const before = (await client.get("/settings")).body.settings;
   expect(before.changeRetentionDays).toBe(90);
-  await page.goto("/settings");
+  await openSettings(page);
   const card = page.locator("section", { has: page.locator("h2", { hasText: "Scanning" }) });
   await expect(card.getByLabel("Change history (days)")).toHaveValue("90");
   await card.getByLabel("Change history (days)").fill("365");
@@ -112,7 +112,7 @@ test("X4 the Changes page shows the changes since the last scan, in 24 hours, or
   await expect(page.getByLabel("Kind")).toHaveValue("links");
   await expect(changeCells(page)).toHaveCount(1);
 
-  await page.getByLabel("Kind").selectOption({ label: "All changes" });
+  await page.getByLabel("Kind").selectOption({ label: "Any kind" });
   await page.getByRole("button", { name: "7 days" }).click();
   await expect(page.locator(".change-summary")).toHaveText("4 changes: 1 device found, 1 OS version changed, 1 interface added, 1 link gained.");
   await page.locator("tbody tr").first().getByRole("link", { name: "chg-sw1.example.com" }).click();

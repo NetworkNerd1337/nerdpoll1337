@@ -4,7 +4,7 @@
 // and removes it after 60, so the second scan marks it stale and the third
 // removes it. age-sw2 (198.51.100.222) always answers. Runs after the
 // NerdGram rows (50-settings), which need an empty connection list at first.
-import { api, ensureNetwork, ensureV2c, expect, scan, test, type Api } from "./lab.js";
+import { api, ensureNetwork, ensureV2c, expect, scan, test, type Api, openSettings } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -98,7 +98,7 @@ test("Y2 a device silent past Stale after is marked stale: the scan log says so,
 
 test("Y3 a NerdGram sync leaves the stale device out of a network that says so, and says how many it left out", async ({ page }) => {
   await scanned(api(page.request), 2);
-  await page.goto("/settings");
+  await openSettings(page);
   const card = page.locator("section", { has: page.locator("h2", { hasText: "NerdGram connections" }) });
   await card.locator("tbody tr", { hasText: "Lab NerdGram" }).getByRole("button", { name: "Sync now" }).click();
   await expect(card.locator(".banner-ok")).toBeVisible();

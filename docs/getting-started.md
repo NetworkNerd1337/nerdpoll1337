@@ -75,7 +75,7 @@ See [Users, roles, and sign-in](users.md).
 
 ## 3. Add a credential
 
-1. Open **Credentials** and choose **Add SNMP v3** (or **Add SNMP v2c**).
+1. Open **Credentials** and choose **Add credential**, then **Add SNMP v3** (or **Add SNMP v2c**).
 2. For SNMPv3, enter the user name. Choose **authPriv**, **SHA256** (or stronger), and **AES-128** (or AES-256), and enter both passphrases.
 3. Choose **Save credential**. The passphrases are encrypted at once and never shown again.
 4. Choose **Test** on the new credential and enter one device's address.
@@ -114,7 +114,7 @@ When the first scan looks right, edit the network and turn on **Scan on a schedu
 ## 7. Send it to NerdGram
 
 1. In NerdGram, create an automation token with the **read-write** scope (**Settings**, **Automation tokens**).
-2. In NerdPoll, open **Settings & outputs**, choose **Add NerdGram**, and enter NerdGram's address and the token.
+2. In NerdPoll, open **Settings & outputs** › **NerdGram connections**, choose **Add NerdGram**, and enter NerdGram's address and the token.
 3. If the address starts with `http://`, tick **Allow plain HTTP for this connection**. Do so only for a NerdGram on the same machine or a network you control. With both in Docker, follow [Both in Docker on one host](nerdgram.md#both-in-docker-on-one-host).
 4. Leave **Send a network's diagram after each completed scan** on, and choose **Save connection**.
 5. Choose **Test**, then **Sync now**.

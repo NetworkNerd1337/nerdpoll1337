@@ -109,7 +109,8 @@ test("S7 the built-in admin must set up two-factor sign-in next, before any othe
 });
 
 test("S3 the dashboard greets the built-in admin by user name", async () => {
-  await expect(page.locator("h1")).toHaveText("Hello, admin");
+  await expect(page.locator("h1")).toHaveText("Dashboard");
+  await expect(page.locator(".page-head")).toContainText("Hello, admin.");
 });
 
 test("D1 an empty dashboard says what to do first, and that no output is set up yet", async () => {
@@ -123,7 +124,7 @@ test("D1 an empty dashboard says what to do first, and that no output is set up 
   );
   await outputs.getByRole("link", { name: "Settings & outputs" }).click();
   await expect(page.locator("h1")).toHaveText("Settings & outputs");
-  await expect(page.locator("#sidebar").getByRole("link", { name: "Settings & outputs" })).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("#sidebar").getByRole("link", { name: "Settings", exact: true })).toHaveAttribute("aria-current", "page");
   await page.goto("/dashboard");
 });
 

@@ -4,6 +4,7 @@ import { dateTime } from "../lib/format";
 import { usePaged } from "../lib/paging";
 import type { Feed, FeedDelivery, Network } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
+import { FoldCard, ListStatus } from "./FoldCard";
 import { Banner, ConfirmButton, Empty, Field, Modal, Pager, StatusPill, When } from "./ui";
 
 /** 1234 → 1.2 KB. */
@@ -59,19 +60,19 @@ export function FeedsCard() {
   };
 
   return (
-    <section className="card" aria-labelledby="feeds-title">
-      <div className="card-head">
-        <div>
-          <h2 id="feeds-title">HTTP feeds</h2>
-          <p className="muted small">
-            Send any app the whole network: after each completed scan, NerdPoll posts the network's topology (its devices, interfaces, links, routing peers, and VLANs) as JSON to
-            the address you give, signed if you add a secret.
-          </p>
-        </div>
+    <FoldCard
+      id="feeds"
+      fold="settings.feeds"
+      title="HTTP feeds"
+      summary="Send each network's topology to another app after every scan."
+      status={<ListStatus items={data?.items.map((item) => ({ enabled: item.enabled, failed: item.lastDeliveryStatus === "failed" }))} />}
+      about="Send any app the whole network: after each completed scan, NerdPoll posts the network's topology (its devices, interfaces, links, routing peers, and VLANs) as JSON to the address you give, signed if you add a secret."
+      actions={
         <button type="button" className="btn btn-primary" onClick={() => setEditing("new")}>
           Add feed
         </button>
-      </div>
+      }
+    >
       <Banner>{error}</Banner>
       {message ? <Banner kind={message.kind}>{message.text}</Banner> : null}
       {!data ? (
@@ -154,7 +155,7 @@ export function FeedsCard() {
         />
       ) : null}
       {viewing ? <DeliveriesDialog feed={viewing} onClose={() => setViewing(null)} /> : null}
-    </section>
+    </FoldCard>
   );
 }
 

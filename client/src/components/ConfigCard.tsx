@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Banner, ConfirmDialog, Empty, When } from "./ui";
+import { Banner, ConfirmDialog, DownloadIcon, Empty, When } from "./ui";
 import { errorText, get, getBlob } from "../lib/api";
 import { dateTime } from "../lib/format";
 import { useSession } from "../lib/session";
@@ -183,7 +183,8 @@ export function ConfigCard({ deviceId, deviceName }: { deviceId: number; deviceN
                     <td className="mono small">{changeText(item)}</td>
                     {isAdmin ? (
                       <td>
-                        <button type="button" className="btn btn-small" onClick={() => setDownloading(item)} aria-label={`Download backup ${item.id} unmasked`}>
+                        <button type="button" className="btn btn-small btn-icon" onClick={() => setDownloading(item)} aria-label={`Download backup ${item.id} unmasked`}>
+                          <DownloadIcon />
                           Download
                         </button>
                       </td>

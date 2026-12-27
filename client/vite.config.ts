@@ -22,5 +22,7 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["test/**/*.test.ts", "test/**/*.test.tsx"],
+    // look.test.ts reads the stylesheet's text.
+    css: { include: [/index\.css/] },
   },
 });

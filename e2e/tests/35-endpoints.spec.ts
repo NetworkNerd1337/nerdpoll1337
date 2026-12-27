@@ -4,7 +4,7 @@
 // core1's ARP table names one of the hosts (server/test/lab.ts). The last test
 // turns collection off again, so later files see "HQ devices" as before. (Not
 // the HQ network: scanning it would take the devices from "HQ devices".)
-import { api, ensureHqDevices, expect, test, waitForRun, type Api } from "./lab.js";
+import { api, ensureHqDevices, expect, test, waitForRun, type Api, openSettings } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -96,7 +96,7 @@ test("J3 Devices search finds the switch by an endpoint's MAC, in any form, or I
 test("J4 Settings saves Endpoints kept per device and Endpoint retention, and refuses values out of range", async ({ page }) => {
   const client = api(page.request);
   const before = (await client.get("/settings")).body.settings;
-  await page.goto("/settings");
+  await openSettings(page);
   const card = page.locator("section", { has: page.locator("h2", { hasText: "Scanning" }) });
   await expect(card.getByLabel("Endpoints kept per device")).toHaveValue(String(before.endpointsPerDevice));
   await card.getByLabel("Endpoints kept per device").fill("5000");

@@ -456,7 +456,7 @@ A scheduled crypto scan is as visible as one started by hand. Tell your security
 
 ## Read the inventory
 
-**Crypto inventory** is in the menu after **Map**. Every user can read it. The page has an **Overview**, then these tabs: **Findings**, the first, **Endpoints**, **SSH**, **VPN (IKE)**, **Certificates**, **From discovery**, and **Crypto scans**.
+**Crypto inventory** is in the menu under **Cryptography**. Every user can read it. The page has an **Overview**, then these tabs: **Findings**, the first, **Endpoints**, **SSH**, **VPN (IKE)**, **Certificates**, **From discovery**, and **Crypto scans**.
 
 The page's address keeps its tab and filters, so a filtered view can be bookmarked or shared.
 
@@ -544,7 +544,7 @@ Filter by key exchange, legacy algorithms or not, host key type, and text (addre
 - each host key with its whole fingerprint, and why any key could not be read
 - whether the server still presents the key discovery pinned
 
-![The SSH tab: five servers. OpenSSH_9.6 with ECDSA P-384 and Ed25519 keys; Cisco-1.25 offering seven legacy algorithms and a 1024-bit RSA key in red; dropbear, whose KEXINIT is malformed; OpenSSH_10.0 with post-quantum key exchange only, its key not read; and OpenSSH_9.8 on edge1, offering two legacy algorithms.](images/crypto-ssh.png)
+![The SSH tab: four servers. OpenSSH_9.6 with ECDSA P-384 and Ed25519 keys; Cisco-1.25 offering seven legacy algorithms and a 1024-bit RSA key in red; dropbear, whose KEXINIT is malformed; and OpenSSH_10.0 with post-quantum key exchange only, its key not read.](images/crypto-ssh.png)
 
 ### Certificates
 
@@ -868,7 +868,7 @@ jq -r '.components[] | select(.cryptoProperties.algorithmProperties.nistQuantumS
 
 ### CSV
 
-The **Endpoints**, **Certificates**, and **Findings** tabs each have **Download CSV**, at the end of their filters. It saves every row the filters match (at most 100,000), not only the page shown. The file is for a spreadsheet: UTF-8, comma-separated, with a header row.
+The **Endpoints**, **Certificates**, and **Findings** tabs each have **Export CSV**, at the end of their filters. It saves every row the filters match (at most 100,000), not only the page shown. The file is for a spreadsheet: UTF-8, comma-separated, with a header row.
 
 A field that starts with `=`, `+`, `-`, `@`, a tab, or a carriage return gets a leading `'`. So a spreadsheet never reads what a device sent as a formula.
 

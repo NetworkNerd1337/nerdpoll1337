@@ -8,7 +8,7 @@ import { ConfigCard } from "../components/ConfigCard";
 import { HardwareCard } from "../components/HardwareCard";
 import { ChangeTable } from "../components/ChangeTable";
 import { CertificateCell, EndpointDetail, HostKeysCell, NegotiatedCell, VersionChips } from "../components/CryptoBits";
-import { Banner, ExportLink, ConfirmButton, Empty, Field, Modal, PageHead, Pager, StatusPill, When, useBusy } from "../components/ui";
+import { Banner, ExportLink, ConfirmButton, Empty, Field, Modal, PageHead, Pager, StatusPill, When, useBusy, Dash } from "../components/ui";
 import { del, errorText, get, patch, post, query } from "../lib/api";
 import { pillClass, place } from "../lib/crypto";
 import { carriesVlan, dateTime, duration, isLinkLocal, peerProtocol, relativeTime, speed, switchportText } from "../lib/format";
@@ -153,40 +153,40 @@ export function DeviceDetailPage() {
           <h2>Identity</h2>
           <dl className="facts">
             <dt>{isCloud ? "Name" : "sysName"}</dt>
-            <dd>{device.sysName || "—"}</dd>
+            <dd>{device.sysName || <Dash />}</dd>
             <dt>Vendor</dt>
-            <dd>{device.vendor || "—"}</dd>
+            <dd>{device.vendor || <Dash />}</dd>
             <dt>Platform</dt>
-            <dd>{device.platform || "—"}</dd>
+            <dd>{device.platform || <Dash />}</dd>
             {isCloud ? null : (
               <>
                 <dt>Version</dt>
-                <dd>{device.osVersion || "—"}</dd>
+                <dd>{device.osVersion || <Dash />}</dd>
               </>
             )}
             <dt>Model</dt>
-            <dd>{device.model || "—"}</dd>
+            <dd>{device.model || <Dash />}</dd>
             {isCloud ? null : (
               <>
                 <dt>Serial</dt>
-                <dd className="mono">{device.serial || "—"}</dd>
+                <dd className="mono">{device.serial || <Dash />}</dd>
                 <dt>sysObjectID</dt>
                 <dd className="mono">
-                  {device.sysObjectId || "—"}
+                  {device.sysObjectId || <Dash />}
                   {device.sysObjectName ? <div className="muted">{device.sysObjectName}</div> : null}
                 </dd>
               </>
             )}
             <dt>Role</dt>
-            <dd>{device.role || "—"}</dd>
+            <dd>{device.role || <Dash />}</dd>
             <dt>Site</dt>
-            <dd>{device.site || "—"}</dd>
+            <dd>{device.site || <Dash />}</dd>
             {isCloud ? null : (
               <>
                 <dt>Location</dt>
-                <dd>{device.sysLocation || "—"}</dd>
+                <dd>{device.sysLocation || <Dash />}</dd>
                 <dt>Contact</dt>
-                <dd>{device.sysContact || "—"}</dd>
+                <dd>{device.sysContact || <Dash />}</dd>
               </>
             )}
           </dl>
@@ -195,7 +195,7 @@ export function DeviceDetailPage() {
           <h2>Polling</h2>
           <dl className="facts">
             <dt>Network</dt>
-            <dd>{device.networkName || "—"}</dd>
+            <dd>{device.networkName || <Dash />}</dd>
             <dt>Read by</dt>
             <dd>
               {READ_BY[device.polledVia] ?? device.polledVia}
@@ -206,13 +206,13 @@ export function DeviceDetailPage() {
                 {device.polledVia === "gnmi" ? (
                   <>
                     <dt>gNMI</dt>
-                    <dd>{device.gnmiCredentialName ? `with ${device.gnmiCredentialName}` : "—"}</dd>
+                    <dd>{device.gnmiCredentialName ? `with ${device.gnmiCredentialName}` : <Dash />}</dd>
                   </>
                 ) : (
                   <>
                     <dt>SNMP</dt>
                     <dd>
-                      {device.snmpVersion || "—"}
+                      {device.snmpVersion || <Dash />}
                       {device.snmpCredentialName ? ` with ${device.snmpCredentialName}` : ""}
                     </dd>
                   </>
@@ -246,7 +246,7 @@ export function DeviceDetailPage() {
               <>
                 <dt>SSH host key</dt>
                 <dd className="mono">
-                  {device.sshHostKey || "—"}
+                  {device.sshHostKey || <Dash />}
                   {device.sshHostKey && isAdmin ? (
                     <div>
                       <ConfirmButton
@@ -309,12 +309,12 @@ export function DeviceDetailPage() {
                         item.remoteName || item.remoteChassisId || "—"
                       )}
                     </td>
-                    <td>{item.remoteInterface || "—"}</td>
+                    <td>{item.remoteInterface || <Dash />}</td>
                     <td className="mono">
-                      {item.remoteIp || "—"}
+                      {item.remoteIp || <Dash />}
                       {item.remoteIpSource ? <div className="muted small">found by {item.remoteIpSource === "arp" ? "ARP" : "DNS"}</div> : null}
                     </td>
-                    <td className="small">{item.remotePlatform || "—"}</td>
+                    <td className="small">{item.remotePlatform || <Dash />}</td>
                     <td>
                       <span className="pill">
                         {item.protocol.toUpperCase()} · {item.source.toUpperCase()}
@@ -356,15 +356,15 @@ export function DeviceDetailPage() {
                 {peerPages.shown.map((item, index) => (
                   <tr key={index}>
                     <td>{peerProtocol(item)}</td>
-                    <td>{item.localInterface || "—"}</td>
+                    <td>{item.localInterface || <Dash />}</td>
                     <td className="mono">
-                      {item.knownDeviceId && item.remoteAddress ? <Link to={`/devices/${item.knownDeviceId}`}>{item.remoteAddress}</Link> : item.remoteAddress || "—"}
+                      {item.knownDeviceId && item.remoteAddress ? <Link to={`/devices/${item.knownDeviceId}`}>{item.remoteAddress}</Link> : item.remoteAddress || <Dash />}
                       {isLinkLocal(item.remoteAddress) ? <span className="small"> link-local</span> : null}
                     </td>
-                    {hasPeerVrf ? <td className="small">{item.vrf || "—"}</td> : null}
-                    <td className="mono">{item.knownDeviceId && !item.remoteAddress ? <Link to={`/devices/${item.knownDeviceId}`}>{item.remoteId}</Link> : item.remoteId || "—"}</td>
-                    {hasLocalId ? <td className="mono">{item.localId || "—"}</td> : null}
-                    <td>{item.remoteAs ?? "—"}</td>
+                    {hasPeerVrf ? <td className="small">{item.vrf || <Dash />}</td> : null}
+                    <td className="mono">{item.knownDeviceId && !item.remoteAddress ? <Link to={`/devices/${item.knownDeviceId}`}>{item.remoteId}</Link> : item.remoteId || <Dash />}</td>
+                    {hasLocalId ? <td className="mono">{item.localId || <Dash />}</td> : null}
+                    <td>{item.remoteAs ?? <Dash />}</td>
                     <td>
                       <StatusPill status={item.up ? "up" : "down"} /> <span className="small">{item.state}</span>
                     </td>
@@ -423,7 +423,7 @@ export function DeviceDetailPage() {
                         <div className="muted small">{item.members.map((pair) => pair.remoteInterface).join(", ")}</div>
                       ) : null}
                     </td>
-                    <td className="small">{item.label || "—"}</td>
+                    <td className="small">{item.label || <Dash />}</td>
                   </tr>
                 ))}
               </tbody>
@@ -457,9 +457,9 @@ export function DeviceDetailPage() {
                   return (
                     <tr key={vlan.id}>
                       <td className="mono">{vlan.id}</td>
-                      <td>{vlan.name || "—"}</td>
-                      <td className="small">{access.map((item) => item.name).join(", ") || "—"}</td>
-                      <td className="small">{trunks.map((item) => item.name).join(", ") || "—"}</td>
+                      <td>{vlan.name || <Dash />}</td>
+                      <td className="small">{access.map((item) => item.name).join(", ") || <Dash />}</td>
+                      <td className="small">{trunks.map((item) => item.name).join(", ") || <Dash />}</td>
                     </tr>
                   );
                 })}
@@ -518,24 +518,24 @@ export function DeviceDetailPage() {
                 <tr key={item.ifIndex}>
                   <td className="muted">{item.ifIndex}</td>
                   <td>{item.name}</td>
-                  <td className="small">{item.alias || (item.descr !== item.name ? item.descr : "") || "—"}</td>
+                  <td className="small">{item.alias || (item.descr !== item.name ? item.descr : "") || <Dash />}</td>
                   <td>
                     <StatusPill status={item.adminStatus === "down" ? "disabled" : item.operStatus} />
                   </td>
                   <td>{speed(item.speedMbps)}</td>
-                  <td className="mono small">{[...item.ipv4, ...item.ipv6].map((address) => `${address.address}/${address.prefix}`).join(", ") || "—"}</td>
-                  {hasVrf ? <td className="small">{item.vrf || "—"}</td> : null}
+                  <td className="mono small">{[...item.ipv4, ...item.ipv6].map((address) => `${address.address}/${address.prefix}`).join(", ") || <Dash />}</td>
+                  {hasVrf ? <td className="small">{item.vrf || <Dash />}</td> : null}
                   {hasBundles ? (
                     <td className="small">
                       {item.memberOf
                         ? `Member of ${item.memberOf}`
                         : bundleSizes.has(item.name)
                           ? `${bundleSizes.get(item.name)} member${bundleSizes.get(item.name) === 1 ? "" : "s"}`
-                          : "—"}
+                          : <Dash />}
                     </td>
                   ) : null}
                   {hasSwitchports ? <td className="small">{switchportText(item.switchport, vlanNames)}</td> : null}
-                  <td className="mono small">{item.mac || "—"}</td>
+                  <td className="mono small">{item.mac || <Dash />}</td>
                   {hasCabling ? (
                     <td className="small">
                       <PortCabling findings={portFindings.get(item.name.toLowerCase()) ?? []} />
@@ -640,9 +640,9 @@ function EndpointsCard({ deviceId, count }: { deviceId: number; count: number })
             {edgePages.shown.map((item) => (
               <tr key={`${item.mac}/${item.vlan}`}>
                 <td>{item.interface}</td>
-                <td className="mono">{item.vlan || "—"}</td>
+                <td className="mono">{item.vlan || <Dash />}</td>
                 <td className="mono small">{item.mac}</td>
-                <td className="mono small">{item.ips.join(", ") || "—"}</td>
+                <td className="mono small">{item.ips.join(", ") || <Dash />}</td>
                 <td className="small" title={`First seen ${dateTime(item.firstSeenAt)}`}>
                   {relativeTime(item.lastSeenAt)}
                 </td>
@@ -668,9 +668,9 @@ function CloudCard({ device, cloud }: { device: Device; cloud: CloudDetails }) {
         <dt>Resource ID</dt>
         <dd className="mono">{device.cloudResourceId}</dd>
         <dt>{device.polledVia === "azure" ? "Subscription" : device.polledVia === "gcp" ? "Project" : "Account"}</dt>
-        <dd className="mono">{device.cloudAccount || "—"}</dd>
+        <dd className="mono">{device.cloudAccount || <Dash />}</dd>
         <dt>{device.polledVia === "azure" ? "Location" : device.polledVia === "gcp" ? "Region or zone" : "Region"}</dt>
-        <dd>{device.cloudRegion || "—"}</dd>
+        <dd>{device.cloudRegion || <Dash />}</dd>
         {facts.map(([key, value]) => (
           <Fragment key={key}>
             <dt>{key}</dt>
@@ -695,9 +695,9 @@ function CloudCard({ device, cloud }: { device: Device; cloud: CloudDetails }) {
                 {routePages.shown.map((route, index) => (
                   <tr key={index}>
                     <td className="small">{route.table}</td>
-                    <td className="mono small">{route.destination || "—"}</td>
-                    <td className="mono small">{route.target || "—"}</td>
-                    <td className="small">{route.state || "—"}</td>
+                    <td className="mono small">{route.destination || <Dash />}</td>
+                    <td className="mono small">{route.target || <Dash />}</td>
+                    <td className="small">{route.state || <Dash />}</td>
                   </tr>
                 ))}
               </tbody>
@@ -823,7 +823,7 @@ function CryptographyCard({ deviceId }: { deviceId: number }) {
                       <span className="mono">{endpoint.port}</span>
                       <div className="muted small">{endpoint.service}</div>
                     </td>
-                    <td>{endpoint.tls ? <VersionChips versions={endpoint.tlsVersions} /> : <span className="muted">—</span>}</td>
+                    <td>{endpoint.tls ? <VersionChips versions={endpoint.tlsVersions} /> : <Dash />}</td>
                     <td>
                       <NegotiatedCell endpoint={endpoint} />
                     </td>

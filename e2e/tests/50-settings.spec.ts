@@ -1,4 +1,4 @@
-import { NERDGRAM_READONLY_TOKEN, NERDGRAM_TOKEN, NERDGRAM_URL, api, answerYes, ensureHqDevices, expect, syncSummary, test } from "./lab.js";
+import { NERDGRAM_READONLY_TOKEN, NERDGRAM_TOKEN, NERDGRAM_URL, api, answerYes, ensureHqDevices, expect, syncSummary, test, openSettings } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -11,7 +11,7 @@ test.beforeAll(async ({ browser }) => {
 const connections = (page: import("@playwright/test").Page) => page.locator("section", { has: page.locator("h2", { hasText: "NerdGram connections" }) });
 
 test("G1 Add NerdGram saves a connection, never shows the token again, and refuses a bad folder", async ({ page }) => {
-  await page.goto("/settings");
+  await openSettings(page);
   await expect(connections(page).locator(".empty")).toHaveText("No NerdGram connection yet. Add one so NerdPoll knows where to send diagrams.");
   await page.getByRole("button", { name: "Add NerdGram" }).click();
   const modal = page.locator(".modal");
@@ -52,7 +52,7 @@ test("G2 Test reports the token's name and scope; a read-only token is reported 
   const client = api(page.request);
   const created = await client.post("/nerdgram", { name: "Read-only NerdGram", baseUrl: NERDGRAM_URL, allowHttp: true, token: NERDGRAM_READONLY_TOKEN, folder: "NerdPoll" });
   expect(created.status).toBe(201);
-  await page.goto("/settings");
+  await openSettings(page);
   const card = connections(page);
   await card.locator("tbody tr", { hasText: "Lab NerdGram" }).getByRole("button", { name: "Test" }).click();
   await expect(card.locator(".banner-ok")).toHaveText('Connected as token "lab" with read-write scope.');
@@ -61,7 +61,7 @@ test("G2 Test reports the token's name and scope; a read-only token is reported 
 });
 
 test("G3 Sync now lists each network's result and path", async ({ page }) => {
-  await page.goto("/settings");
+  await openSettings(page);
   const card = connections(page);
   const client = api(page.request);
   const networks = (await client.get("/networks")).body.items as { id: number; name: string }[];
@@ -85,7 +85,7 @@ test("G3 Sync now lists each network's result and path", async ({ page }) => {
 
 test("G4 Delete on a connection asks first and says diagrams in NerdGram stay", async ({ page }) => {
   const asked: string[] = [];
-  await page.goto("/settings");
+  await openSettings(page);
   const card = connections(page);
   await card.locator("tbody tr", { hasText: "Read-only NerdGram" }).getByRole("button", { name: "Delete" }).click();
   asked.push(await answerYes(page));
@@ -97,7 +97,7 @@ test("G4 Delete on a connection asks first and says diagrams in NerdGram stay", 
 test("G5 Scanning saves its settings and says Saved settings.", async ({ page }) => {
   const client = api(page.request);
   const before = (await client.get("/settings")).body.settings;
-  await page.goto("/settings");
+  await openSettings(page);
   const card = page.locator("section", { has: page.locator("h2", { hasText: "Scanning" }) });
   await card.getByLabel("Scans at the same time").fill("3");
   await card.getByLabel("Scan history kept per network").fill("150");

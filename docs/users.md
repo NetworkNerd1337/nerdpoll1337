@@ -72,7 +72,7 @@ Usernames are 3 to 64 letters, digits, dots, dashes, or underscores, and are not
 
 ## Your profile
 
-Open **Profile** from your name at the bottom of the menu.
+Your name at the bottom of the menu opens **Profile**.
 
 - **Details**: first name, last name, username, email address, phone number, and notes. **Save details**.
 - **Password**: enter the current one and the new one twice, then **Change password**. Your other sessions are signed out.

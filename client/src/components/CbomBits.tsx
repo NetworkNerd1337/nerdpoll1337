@@ -39,11 +39,6 @@ export function PolicyStatusPill({ status }: { status: PolicyStatus }) {
   return <span className={`pill ${STATUS[status].tone}`}>{STATUS[status].label}</span>;
 }
 
-/** `2031-01-01` as "January 1, 2031": a calendar day, so never moved by the reader's time zone. */
-export function dayText(day: string): string {
-  return new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" });
-}
-
 export type BarPart = { id: string; label: string; value: number; className: string };
 
 /** A share of a whole as one bar: its parts in order, a gap between them, and each part's count on hover. The legend is beside it, never here. */

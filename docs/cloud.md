@@ -144,7 +144,7 @@ An external ID guards against the confused-deputy problem. Choose a random value
 
 ## 2. Add the AWS credential
 
-On **Credentials**, choose **Add AWS**.
+On **Credentials**, choose **Add credential**, then **Add AWS**.
 
 | Field | What to enter |
 | --- | --- |
@@ -290,7 +290,7 @@ The output has three values the credential needs:
 
 ## Azure 2. Add the Azure credential
 
-On **Credentials**, choose **Add Azure**.
+On **Credentials**, choose **Add credential**, then **Add Azure**.
 
 | Field | What to enter |
 | --- | --- |
@@ -460,7 +460,7 @@ A predefined role such as Compute Network Viewer (`roles/compute.networkViewer`)
 
 ## GCP 2. Add the GCP credential
 
-On **Credentials**, choose **Add GCP**, and paste the whole key file into **Service account key (JSON)**. NerdPoll checks that it is a service account key and keeps three of its fields:
+On **Credentials**, choose **Add credential**, then **Add GCP**, and paste the whole key file into **Service account key (JSON)**. NerdPoll checks that it is a service account key and keeps three of its fields:
 
 - `client_email`: the service account, shown on the Credentials page.
 - `project_id`: the key's project, shown on the Credentials page and used by **Test**.

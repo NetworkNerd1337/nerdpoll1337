@@ -1,17 +1,17 @@
 import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { dayOf } from "../lib/format";
 import { del, errorText, get, patch, post, put } from "../lib/api";
 import { addressOver, expiryText, fileToBase64, holdJump, HTTPS_CHANGED, KEYS, readNames, type KeyChoice } from "../lib/https";
 import type { CertificateBrief, HttpsCheck, HttpsField, HttpsStatus } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
+import { FoldCard } from "./FoldCard";
 import { AuthorityIcon, CertificateIcon, HttpsGuide, KeyIcon, LockIcon, TrustGuide } from "./HttpsGuide";
 import { InfoTip } from "./InfoTip";
 import { RestartHelp } from "./RestartHelp";
-import { Banner, ConfirmButton, Empty, Field, Modal, useBusy, When } from "./ui";
+import { Banner, ConfirmButton, DownloadLink, Empty, Field, Modal, useBusy, When } from "./ui";
 
 type Answer = { https: HttpsStatus };
 const idOf = (fingerprint: string) => fingerprint.replaceAll(":", "").toLowerCase();
-const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
-
 /** What the words of the workflow mean, in a sentence or two. */
 const MEANS = {
   "Identity certificate": "Says which names and addresses NerdPoll has. Browsers compare it with the address they opened. It is public.",
@@ -23,8 +23,23 @@ const MEANS = {
 } as const;
 const Means = ({ word }: { word: keyof typeof MEANS }) => <InfoTip about={word}>{MEANS[word]}</InfoTip>;
 
+/** On, and for how long yet: a folded card must not hide a certificate that runs out. */
+function Connected({ status }: { status: HttpsStatus }) {
+  if (!status.on) return <span className="pill">{status.heldOff ? "Held off" : "Plain HTTP"}</span>;
+  const expiry = status.certificate ? expiryText(status.certificate) : null;
+  return (
+    <>
+      <span className="pill pill-ok">
+        <span className="dot" aria-hidden="true" />
+        On
+      </span>
+      {expiry && expiry.pill !== "pill-ok" ? <span className={`pill ${expiry.pill}`}>{expiry.label}</span> : null}
+    </>
+  );
+}
+
 /** HTTPS for the whole application (#218): on or off, the certificate, and the trust store. */
-export function HttpsCard() {
+export function HttpsCard({ on }: { /** The page it is on: a slave and an HA master have it on Cluster. */ on: "settings" | "cluster" }) {
   const { data, error, setData } = useLoad(() => get<Answer>("/https"), []);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [setup, setSetup] = useState(false);
@@ -34,12 +49,7 @@ export function HttpsCard() {
   const [restart, setRestart] = useState<"restart" | "rescue" | null>(null);
   /** The port changed its protocol: this page's address no longer works. */
   const [moved, setMoved] = useState<"https" | "http" | null>(null);
-  const card = useRef<HTMLElement>(null);
   const status = data?.https;
-  const ready = status !== undefined;
-  useEffect(() => {
-    if (ready && window.location.hash === "#https") card.current?.scrollIntoView?.({ block: "start" });
-  }, [ready]);
   useEffect(() => () => holdJump(false), []);
   // The warning on the same page asks again (#224).
   const fingerprint = status?.certificate?.fingerprint;
@@ -80,15 +90,17 @@ export function HttpsCard() {
   const root = certificate ? (certificate.chain.at(-1) ?? certificate) : null;
   const expiry = certificate ? expiryText(certificate) : null;
   return (
-    <section className="card https-card" id="https" aria-labelledby="https-title" ref={card}>
-      <div className="card-head">
-        <div>
-          <h2 id="https-title">HTTPS</h2>
-          <p className="muted small">
-            Encrypts the web interface, the API, and MCP. With a certificate, NerdPoll takes HTTPS only. Without one, it stays on plain HTTP.
-          </p>
-        </div>
-        <div className="row https-actions">
+    <FoldCard
+      id="https"
+      fold={`${on}.https`}
+      title="HTTPS"
+      summary="Encrypt the web interface, the API, and MCP, with a certificate of your own or one NerdPoll makes."
+      status={status ? <Connected status={status} /> : null}
+      defaultOpen={on === "cluster"}
+      className="https-card"
+      about="Encrypts the web interface, the API, and MCP. With a certificate, NerdPoll takes HTTPS only. Without one, it stays on plain HTTP."
+      actions={
+        <>
           <button type="button" className="btn" onClick={() => setGuide("make")}>
             How to make a certificate
           </button>
@@ -118,8 +130,9 @@ export function HttpsCard() {
               onConfirm={() => act(() => post<Answer>("/https/off"), "HTTPS is turned off.")}
             />
           ) : null}
-        </div>
-      </div>
+        </>
+      }
+    >
       <Banner>{error}</Banner>
       {message ? <Banner kind={message.kind}>{message.text}</Banner> : null}
       {!status ? (
@@ -199,14 +212,14 @@ export function HttpsCard() {
                       label="Renew"
                       className={`btn btn-small${certificate.expiring || certificate.expired ? " btn-primary" : ""}`}
                       question={`Make a new certificate for the same names, with the same kind of key? ${status.on ? "It is used at once, and nobody is signed out. " : ""}Browsers warn once more, and a computer or script that trusts this certificate needs the new one.`}
-                      onConfirm={() => act(() => post<Answer>("/https/renew"), (answer) => `Renewed. The new certificate is good until ${day(answer.https.certificate!.notAfter)}.`)}
+                      onConfirm={() => act(() => post<Answer>("/https/renew"), (answer) => `Renewed. The new certificate is good until ${dayOf(answer.https.certificate!.notAfter)}.`)}
                     />
                   ) : null}
                   {certificate.publicAuthority ? null : (
                     <>
-                      <a className="btn btn-small" href={`/api/https/authorities/${idOf(root.fingerprint)}`} download>
+                      <DownloadLink small href={`/api/https/authorities/${idOf(root.fingerprint)}`}>
                         {certificate.selfSigned ? "Download certificate" : "Download CA certificate"}
-                      </a>
+                      </DownloadLink>
                       <button type="button" className="btn btn-small" onClick={() => setGuide("trust")}>
                         How to trust it
                       </button>
@@ -248,14 +261,12 @@ export function HttpsCard() {
                     <div className="https-authority-text">
                       <strong className="https-break">{item.name}</strong>
                       <span className="small muted">
-                        Until {day(item.notAfter)}. Added <When at={item.addedAt} /> by {item.addedBy}.
+                        Until {dayOf(item.notAfter)}. Added <When at={item.addedAt} /> by {item.addedBy}.
                       </span>
                     </div>
                     {item.used ? <span className="pill pill-accent">Signed NerdPoll's certificate</span> : null}
                     <span className="row https-authority-actions">
-                      <a className="btn btn-small" href={`/api/https/authorities/${idOf(item.fingerprint)}`} download aria-label={`Download ${item.name}`}>
-                        Download
-                      </a>
+                      <DownloadLink small href={`/api/https/authorities/${idOf(item.fingerprint)}`} name={`Download ${item.name}`} />
                       {item.used ? null : (
                         <ConfirmButton
                           label="Remove"
@@ -313,7 +324,7 @@ export function HttpsCard() {
       ) : guide ? (
         <HttpsGuide start={guide} onClose={() => setGuide(null)} />
       ) : null}
-    </section>
+    </FoldCard>
   );
 }
 
@@ -650,7 +661,7 @@ function SetupDialog({ status, onClose, onGuide, onRestart, onRescue, onDone }: 
                   </div>
                   <div>
                     <dt>Valid until</dt>
-                    <dd>{day(check.certificate.notAfter)}</dd>
+                    <dd>{dayOf(check.certificate.notAfter)}</dd>
                   </div>
                 </dl>
                 {check.refusals.length ? (

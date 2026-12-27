@@ -10,7 +10,7 @@ import { X509Certificate } from "node:crypto";
 import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { makeCertificate, type CertificateOptions } from "../../server/test/certs.js";
 import { makePfx } from "../../server/test/pfx.js";
-import { expect, test, type Watch } from "./lab.js";
+import { expect, test, type Watch, openSettings } from "./lab.js";
 import { OwnServer } from "./ownServer.js";
 import { HTTPS_PORT } from "./ports.js";
 
@@ -45,7 +45,7 @@ async function answer(): Promise<string> {
 async function signIn(browser: Parameters<OwnServer["signIn"]>[0], code: string) {
   await current?.context.close();
   current = await server.signIn(browser, code);
-  await current.page.goto("/settings");
+  await openSettings(current.page);
   await expect(card().getByRole("group", { name: "Connection" })).toBeVisible();
 }
 
@@ -295,7 +295,7 @@ test("G27 a PFX file asks for its password; replacing signs nobody out; the dash
   await expect(card().locator(".banner-ok")).toHaveText("The new certificate is in use. Nobody was signed out.");
   await expect(card().locator(".https-identity .pill-warn")).toContainText("10 days left");
   await page.goto("/dashboard");
-  await expect(page.locator("h1")).toHaveText("Hello, admin");
+  await expect(page.locator("h1")).toHaveText("Dashboard");
   const notice = page.getByRole("status").filter({ hasText: "The HTTPS certificate expires in 10 days" });
   await notice.getByRole("link", { name: "Replace certificate" }).click();
   await page.waitForURL("**/settings#https");
@@ -309,10 +309,10 @@ test("G27 a PFX file asks for its password; replacing signs nobody out; the dash
   await replace.click();
   await expect(card().locator(".banner-ok")).toBeVisible();
   await page.goto("/dashboard");
-  await expect(page.locator("h1")).toHaveText("Hello, admin");
+  await expect(page.locator("h1")).toHaveText("Dashboard");
   await page.waitForLoadState("networkidle");
   await expect(notice).toHaveCount(0);
-  await page.goto("/settings");
+  await openSettings(page);
 });
 
 test("G28 a certificate that browsers turn down says why, and wants a confirmation", async () => {
@@ -375,7 +375,7 @@ test("G30 HTTPS turns off and on again with the stored certificate; NERDPOLL_HTT
   try {
     await current.context.close();
     current = await rescued.signIn(browser, server.recoveryCodes.pop()!);
-    await current.page.goto("/settings");
+    await openSettings(current.page);
     await expect(card().locator(".banner-warn")).toContainText("NERDPOLL_HTTPS=off keeps NerdPoll on plain HTTP");
     await card().getByRole("button", { name: "Turn off HTTPS" }).click();
     expect(await answer()).toContain("Turn off HTTPS?");
@@ -498,7 +498,7 @@ test("G34 the dashboard warns from 60 days before the expiry; dismissed, it stay
     const [response] = await Promise.all([asked(), page.reload()]);
     // The same look at the expiry: a page load makes no new one.
     expect(await response.json()).toEqual(first);
-    await expect(page.locator("h1")).toHaveText("Hello, admin");
+    await expect(page.locator("h1")).toHaveText("Dashboard");
     await expect(toast()).toHaveCount(0);
   }
 
@@ -524,7 +524,7 @@ test("G34 the dashboard warns from 60 days before the expiry; dismissed, it stay
     await dialog().getByRole("button", { name: "Generate certificate" }).click();
     await expect(card().locator(".banner-ok")).toHaveText("The new certificate is in use. Nobody was signed out.");
     await Promise.all([asked(), page.goto("/dashboard")]);
-    await expect(page.locator("h1")).toHaveText("Hello, admin");
+    await expect(page.locator("h1")).toHaveText("Dashboard");
     await expect(toast()).toHaveCount(0);
   } finally {
     await watching.stop();

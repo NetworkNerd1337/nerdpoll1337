@@ -45,7 +45,7 @@ export function ExpiryToast({ to }: { to: string }) {
             <strong>{warning.title}</strong>
             <p className="small">{warning.text}</p>
             <div className="row">
-              <Link className="btn btn-small btn-primary" to={to} onClick={() => document.getElementById("https")?.scrollIntoView({ block: "start" })}>
+              <Link className="btn btn-small btn-primary" to={to}>
                 {warning.action}
               </Link>
               <button type="button" className="btn btn-small" onClick={dismiss}>

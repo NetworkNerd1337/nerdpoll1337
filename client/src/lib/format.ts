@@ -11,13 +11,23 @@ export function relativeTime(iso: string | null | undefined, now = Date.now()): 
   if (abs < 3600) return say(Math.round(abs / 60), "min");
   if (abs < 86400) return say(Math.round(abs / 3600), "h");
   if (abs < 7 * 86400) return say(Math.round(abs / 86400), abs < 1.5 * 86400 ? "day" : "days");
-  return new Date(then).toLocaleDateString();
+  return dayOf(iso);
 }
 
 export function dateTime(iso: string | null | undefined): string {
   if (!iso) return "—";
   const value = new Date(iso);
   return Number.isNaN(value.getTime()) ? "—" : value.toLocaleString();
+}
+
+/** A date without its time, "Mar 5, 2027", in the reader's language: the one way the interface writes a day. */
+export function dayOf(iso: string, timeZone?: string): string {
+  return new Date(iso).toLocaleDateString(undefined, { timeZone, year: "numeric", month: "short", day: "numeric" });
+}
+
+/** A calendar day, `2031-01-01`, written the same: never moved by the reader's time zone. */
+export function dayText(day: string): string {
+  return dayOf(`${day}T00:00:00Z`, "UTC");
 }
 
 export function duration(seconds: number | null | undefined): string {

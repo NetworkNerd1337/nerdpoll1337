@@ -1,7 +1,7 @@
 // Azure subscriptions, read through the lab's fake Azure seam: one tenant with
 // a subscription that reads and one whose reads are refused. Nothing leaves
 // the machine.
-import { api, expect, test, type Api } from "./lab.js";
+import { api, expect, test, type Api, addCredential } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -36,7 +36,7 @@ const section = (page: import("@playwright/test").Page, heading: string) => page
 
 test("Z1 Add Azure saves a service principal with a label on every field, shows the tenant and application IDs but not the secret, and Run test lists the subscriptions", async ({ page }) => {
   await page.goto("/credentials");
-  await page.getByRole("button", { name: "Add Azure" }).click();
+  await addCredential(page, "Add Azure");
   const modal = page.locator(".modal");
   expect(await unlabeled(page)).toEqual([]);
   await modal.getByLabel("Name", { exact: true }).fill("Lab Azure");

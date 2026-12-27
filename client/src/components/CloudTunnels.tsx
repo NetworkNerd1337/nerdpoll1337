@@ -18,7 +18,7 @@ const PROVIDERS: Record<string, string> = { aws: "AWS", azure: "Azure", gcp: "GC
 const ORDER: FindingSeverity[] = ["critical", "high", "medium", "low"];
 
 export const TUNNEL_STATUSES: { value: string; label: string }[] = [
-  { value: "", label: "Every tunnel" },
+  { value: "", label: "Any tunnel" },
   { value: "findings", label: "With findings" },
   { value: "matched", label: "Gateway scanned" },
   { value: "not_scanned", label: "Gateway not scanned" },

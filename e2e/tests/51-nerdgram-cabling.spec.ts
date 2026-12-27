@@ -3,7 +3,7 @@
 // the diagram links, or the connection names. Diagrams and each device page show where they differ.
 // This file adds its own network and connection, and deletes both at the end.
 import type { Page } from "@playwright/test";
-import { NERDGRAM_TOKEN, NERDGRAM_URL, answerYes, api, ensureNetwork, ensureV2c, expect, scan, test } from "./lab.js";
+import { NERDGRAM_TOKEN, NERDGRAM_URL, answerYes, api, ensureNetwork, ensureV2c, expect, scan, test, openSettings } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -56,7 +56,7 @@ test.beforeAll(async ({ browser }) => {
 
 test("G16 A connection names its cable maps; a sync says how the neighbors compared, Diagrams lists each finding by kind, and Check cabling now checks again", async ({ page }) => {
   expect((await wiring(page, { device: "cb-sw2", port: "Gi0/2" })).ok()).toBe(true);
-  await page.goto("/settings");
+  await openSettings(page);
   const card = connections(page);
   const row = card.locator("tbody tr", { hasText: CONNECTION });
 
@@ -150,7 +150,7 @@ test("G17 A device page has a Cabling column: each port whose neighbor differs f
   await expect(port("GigabitEthernet1/0/4").locator(".pill")).toHaveClass(/pill-warn/);
 
   // Leave the lab as the files after this one expect.
-  await page.goto("/settings");
+  await openSettings(page);
   const card = connections(page);
   const row = card.locator("tbody tr", { hasText: CONNECTION });
   await row.getByRole("button", { name: "Delete" }).click();

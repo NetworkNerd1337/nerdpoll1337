@@ -167,6 +167,10 @@ describe("MCP server (#139)", () => {
     expect(two).toMatchObject({ total: 2, returned: 1, page: 2 });
     expect([one.items[0].id, two.items[0].id].sort()).toEqual([core, access].sort());
 
+    expect(data(await client.call("search_devices", { newWithinHours: 24 })).total).toBe(2);
+    test!.ctx.db.run("UPDATE devices SET first_seen_at = ? WHERE id = ?", [new Date(Date.now() - 2 * 86_400_000).toISOString(), access]);
+    expect(data(await client.call("search_devices", { newWithinHours: 24 })).items.map((item: { id: number }) => item.id)).toEqual([core]);
+
     // get_device is GET /api/devices/:id, by id or by name, with the hardware list.
     const byId = data(await client.call("get_device", { id: core }));
     const route = (await admin.get(`/api/devices/${core}`)).body;

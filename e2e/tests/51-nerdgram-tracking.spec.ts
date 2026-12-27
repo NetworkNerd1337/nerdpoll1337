@@ -4,7 +4,7 @@
 // NerdGram. This file adds its own connection and deletes it at the end.
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
-import { NERDGRAM_TOKEN, NERDGRAM_URL, answerYes, api, ensureHqDevices, ensureNetwork, ensureV2c, expect, test } from "./lab.js";
+import { NERDGRAM_TOKEN, NERDGRAM_URL, answerYes, api, ensureHqDevices, ensureNetwork, ensureV2c, expect, test, openSettings } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -36,7 +36,7 @@ test.beforeAll(async ({ browser }) => {
 });
 
 test("G10 Sync now links each sent diagram to NerdGram, and Diagrams lists what the connection sent with the JSON a sync would send", async ({ page }) => {
-  await page.goto("/settings");
+  await openSettings(page);
   const card = connections(page);
   const row = card.locator("tbody tr", { hasText: CONNECTION });
   await row.getByRole("button", { name: "Sync now" }).click();
@@ -95,7 +95,7 @@ test("G11 Networks shows where each network stands in NerdGram, and a new folder
   await expect(line("Never scanned")).toContainText("Nothing to send yet");
 
   // A new folder: the next Sync now renames the diagram in NerdGram, then sends to it.
-  await page.goto("/settings");
+  await openSettings(page);
   const card = connections(page);
   const row = card.locator("tbody tr", { hasText: CONNECTION });
   await row.getByRole("button", { name: "Edit" }).click();
@@ -116,7 +116,7 @@ test("G11 Networks shows where each network stands in NerdGram, and a new folder
   await expect(line("HQ devices").getByRole("link")).toHaveAttribute("href", editorUrl(MOVED_PATH));
 
   // Leave the settings as the files after this one expect.
-  await page.goto("/settings");
+  await openSettings(page);
   await connections(page).locator("tbody tr", { hasText: CONNECTION }).getByRole("button", { name: "Delete" }).click();
   await answerYes(page);
   await expect(connections(page).locator(".banner-ok")).toHaveText(`Deleted ${CONNECTION}.`);

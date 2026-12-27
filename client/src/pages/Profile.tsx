@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ProfileFields, type ProfileForm } from "../components/ProfileFields";
-import { Banner, ConfirmButton, Empty, Field, PageHead, Pager, When, useBusy } from "../components/ui";
+import { Banner, ConfirmButton, CopyButton, Dash, Empty, Field, PageHead, Pager, useBusy, When } from "../components/ui";
 import { errorText, get, post, put } from "../lib/api";
 import { qrDataUrl } from "../lib/qr";
 import { useSession } from "../lib/session";
@@ -287,9 +287,7 @@ function MfaCard({ user, recoveryCodesLeft, onChanged }: { user: User; recoveryC
             ))}
           </div>
           <div className="row">
-            <button type="button" className="btn" onClick={() => void navigator.clipboard?.writeText(codes.join("\n"))}>
-              Copy
-            </button>
+            <CopyButton text={codes.join("\n")} />
             <button type="button" className="btn btn-primary" onClick={() => { setCodes([]); setStage("idle"); }}>
               I saved them
             </button>
@@ -365,9 +363,9 @@ function SessionsCard() {
             {paged.shown.map((item, index) => (
               <tr key={index}>
                 <td className="small">
-                  {item.current ? <span className="pill pill-accent">This browser</span> : null} {item.userAgent.slice(0, 90) || "—"}
+                  {item.current ? <span className="pill pill-accent">This browser</span> : null} {item.userAgent.slice(0, 90) || <Dash />}
                 </td>
-                <td className="mono small">{item.ip || "—"}</td>
+                <td className="mono small">{item.ip || <Dash />}</td>
                 <td className="small">
                   <When at={item.createdAt} />
                 </td>

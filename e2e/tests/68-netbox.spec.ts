@@ -3,7 +3,7 @@
 // the NetBox rules a sync depends on. The rows read it back through NetBox's own
 // REST API with the lab token, and delete their connection at the end.
 import type { APIRequestContext, Page } from "@playwright/test";
-import { NERDGRAM_URL, answerYes, api, ensureHqDevices, expect, test } from "./lab.js";
+import { NERDGRAM_URL, answerYes, api, ensureHqDevices, expect, test, openSettings } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -38,7 +38,7 @@ async function polled(page: Page, networkId: number): Promise<Map<string, number
 
 test("K23 Add NetBox refuses plain HTTP until it is allowed, never shows the token again, and Test reads NetBox's version", async ({ page }) => {
   await ensureHqDevices(api(page.request));
-  await page.goto("/settings");
+  await openSettings(page);
   await expect(card(page).locator(".empty")).toHaveText("No NetBox connection yet. Add one to keep a NetBox up to date with what NerdPoll discovers.");
   await card(page).getByRole("button", { name: "Add NetBox" }).click();
   const modal = page.locator(".modal");
@@ -96,7 +96,7 @@ test("K24 Dry run lists what a sync would create and writes nothing; Sync now wr
   const networkId = await ensureHqDevices(api(page.request));
   const devices = await polled(page, networkId);
   const sites = new Map([...(await polledDevices(page, networkId))].map(([name, item]) => [name, item.site || "HQ"]));
-  await page.goto("/settings");
+  await openSettings(page);
   const lab = row(page, "Lab NetBox");
   await lab.getByRole("button", { name: "Edit" }).click();
   const modal = page.locator(".modal");
@@ -165,7 +165,7 @@ test("K25 a device someone else made in NetBox with an HQ device's name is a con
   });
   expect(theirs.status()).toBe(201);
 
-  await page.goto("/settings");
+  await openSettings(page);
   await row(page, "Lab NetBox").getByRole("button", { name: "Dry run" }).click();
   const report = page.locator(".modal");
   await expect(report.locator(".banner").first()).toHaveText(/^Would create 0, change 1, and leave \d+ as they are\.$/);
@@ -194,7 +194,7 @@ test("K25 a device someone else made in NetBox with an HQ device's name is a con
 });
 
 test("K26 Delete asks first, leaves NetBox as it is, and the audit log has the sync and never the token", async ({ page }) => {
-  await page.goto("/settings");
+  await openSettings(page);
   const before = (await netbox<NbDevice>(page.request, "/api/dcim/devices/")).length;
   await row(page, "Lab NetBox").getByRole("button", { name: "Delete" }).click();
   expect(await answerYes(page)).toBe("Delete the NetBox connection Lab NetBox? Nothing in NetBox is changed.");

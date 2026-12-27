@@ -158,7 +158,7 @@ test("K73 Policies says what NIST's transition and CNSA 2.0 allow today, in 2031
   await nist.locator(".policy-day").nth(2).click();
   await expect(panel(page).getByRole("status")).toContainText(`NIST transition at the start of 2036: ${total} of ${total} endpoints cannot meet it`);
   const curve = rows(page, "policy-issues").filter({ hasText: "ECDSA-secp256r1" }).first();
-  await expect(curve).toContainText("from January 1, 2036");
+  await expect(curve).toContainText("from Jan 1, 2036");
   // What it does not accept opens as an asset.
   await curve.getByRole("button").click();
   await expect(page.getByRole("tab", { name: "Assets" })).toHaveAttribute("aria-selected", "true");
@@ -217,8 +217,8 @@ test("K75 Migration plan orders the steps with their dates, groups the work by s
     "Turn off key exchange without ML-KEM",
   ]);
   await expect(steps.nth(0)).toContainText("Now");
-  await expect(steps.nth(2)).toContainText("By January 2, 2030");
-  await expect(steps.nth(3)).toContainText("By December 31, 2035");
+  await expect(steps.nth(2)).toContainText("By Jan 2, 2030");
+  await expect(steps.nth(3)).toContainText("By Dec 31, 2035");
 
   // The tile's five, then the step's two.
   const tiles = page.getByRole("group", { name: "The plan at a glance" });
@@ -275,7 +275,7 @@ test("K76 a network's data that must stay secret past the quantum computer shows
   await expect(panel(page).getByRole("heading", { name: `Endpoints (${summary.exposed})` })).toBeVisible();
   await expect(rows(page, "plan-items").first()).toContainText("Exposed");
   await expect(rows(page, "plan-items").first()).toContainText("Priority");
-  await expect(panel(page).locator(".plan-step", { hasText: "Turn on ML-KEM key exchange" })).toContainText(/priority systems: \d+ of \d+, by December 31, 2030/);
+  await expect(panel(page).locator(".plan-step", { hasText: "Turn on ML-KEM key exchange" })).toContainText(/priority systems: \d+ of \d+, by Dec 31, 2030/);
 
   // core1's SSH has no ML-KEM; its own data is not secret for long.
   const core = rows(page, "plan-items").filter({ hasText: "192.0.2.1:22" });

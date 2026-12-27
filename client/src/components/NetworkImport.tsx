@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { CredentialPicker } from "./CredentialPicker";
-import { Banner, Empty, Field, Modal, useBusy } from "./ui";
+import { Banner, Dash, DownloadLink, Empty, Field, Modal, useBusy } from "./ui";
 import { errorText, get, post } from "../lib/api";
 import type { Credential, ImportAction, ImportPlan, ImportRow, NetboxConnection } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
@@ -65,8 +65,8 @@ function PlanTable({ plan, source }: { plan: ImportPlan; source: "csv" | "netbox
                   <strong>{row.name || <span className="muted">no name</span>}</strong>
                   {row.netboxSite && row.netboxSite.name !== row.name ? <div className="muted small">NetBox site {row.netboxSite.name}</div> : null}
                 </td>
-                <td>{row.site || <span className="muted">—</span>}</td>
-                <td className="mono small">{row.hostCount || <span className="muted">—</span>}</td>
+                <td>{row.site || <Dash />}</td>
+                <td className="mono small">{row.hostCount || <Dash />}</td>
                 <td>
                   <span className={`pill ${ACTION[row.action].pill}`}>{ACTION[row.action].label}</span>
                   {row.reason ? <div className={`small import-reason ${row.action === "error" ? "change-loss" : "muted"}`}>{row.reason}</div> : null}
@@ -180,9 +180,9 @@ export function NetworkImport({ onClose, onDone }: { onClose: () => void; onDone
               </Field>
               <div className="field import-template">
                 <span>Template</span>
-                <a className="btn btn-small" href={template} download="nerdpoll-networks-template.csv">
+                <DownloadLink small href={template} filename="nerdpoll-networks-template.csv">
                   Download template
-                </a>
+                </DownloadLink>
               </div>
               <div className="wide">
                 <Field label="CSV text">

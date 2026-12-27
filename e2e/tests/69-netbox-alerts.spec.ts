@@ -3,7 +3,7 @@
 // (68-netbox), which delete their endpoints and connection at the end. This
 // file adds its own endpoint and connection, and deletes them at the end.
 import type { Page } from "@playwright/test";
-import { NERDGRAM_URL, api, ensureHqDevices, expect, test } from "./lab.js";
+import { NERDGRAM_URL, api, ensureHqDevices, expect, test, openSettings } from "./lab.js";
 
 const NETBOX_URL = `${NERDGRAM_URL}/netbox`;
 const NETBOX_TOKEN = "placeholder-lab-netbox-token";
@@ -30,7 +30,7 @@ test("O7 a NetBox sync that NetBox refuses is told to an endpoint that chose it 
   await ensureHqDevices(client);
 
   // The endpoint, from the form: the NetBox event is offered, and ticked for a new endpoint.
-  await page.goto("/settings");
+  await openSettings(page);
   const hooks = page.locator("section", { has: page.locator("h2", { hasText: "Webhooks" }) });
   await hooks.getByRole("button", { name: "Add webhook" }).click();
   const modal = page.locator(".modal");

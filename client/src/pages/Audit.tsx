@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Banner, ExportLink, Empty, PageHead, Pager } from "../components/ui";
+import { Banner, ExportLink, Empty, PageHead, Pager, Dash } from "../components/ui";
 import { get, query } from "../lib/api";
 import { dateTime } from "../lib/format";
 import { useKeepPage, usePageState } from "../lib/paging";
@@ -52,13 +52,13 @@ export function AuditPage() {
               {(data?.items ?? []).map((entry) => (
                 <tr key={entry.id}>
                   <td className="small nowrap">{dateTime(entry.at)}</td>
-                  <td>{entry.username || "—"}</td>
+                  <td>{entry.username || <Dash />}</td>
                   <td>
                     <span className={`pill${/failed/.test(entry.action) ? " pill-bad" : ""}`}>{entry.action}</span>
                   </td>
-                  <td>{entry.target || "—"}</td>
-                  <td className="small">{entry.detail || "—"}</td>
-                  <td className="mono small">{entry.ip || "—"}</td>
+                  <td>{entry.target || <Dash />}</td>
+                  <td className="small">{entry.detail || <Dash />}</td>
+                  <td className="mono small">{entry.ip || <Dash />}</td>
                 </tr>
               ))}
             </tbody>

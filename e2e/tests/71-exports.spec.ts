@@ -43,8 +43,8 @@ test("K52 Devices' Export menu downloads the filtered devices as CSV and JSON, t
   await expect(button).toHaveAttribute("aria-expanded", "true");
   const menu = page.getByRole("list", { name: "Export" });
   await expect(menu.getByRole("link")).toHaveCount(4);
-  await expect(menu.locator(".export-menu-label")).toHaveText(["Devices", "Devices", "Interfaces", "Endpoints"]);
-  await expect(menu.locator(".export-menu-format")).toHaveText(["CSV", "JSON", "CSV", "CSV"]);
+  await expect(menu.locator(".choice-menu-label")).toHaveText(["Devices", "Devices", "Interfaces", "Endpoints"]);
+  await expect(menu.locator(".choice-menu-tag")).toHaveText(["CSV", "JSON", "CSV", "CSV"]);
   // The menu fits in the page and Escape closes it, back on its button.
   const box = (await menu.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);

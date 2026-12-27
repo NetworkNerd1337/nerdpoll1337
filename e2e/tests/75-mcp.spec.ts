@@ -4,7 +4,7 @@
 // MCP, and K82 reads the API's own description. The rows turn the server off and delete the tokens at the end.
 import { readFileSync } from "node:fs";
 import { request as playwrightRequest, type APIRequestContext, type Page } from "@playwright/test";
-import { answerYes, api, bearer, ensureHqDevices, ensureV2c, expect, scan, test, tokenAdmin } from "./lab.js";
+import { answerYes, api, bearer, ensureHqDevices, ensureV2c, expect, scan, test, tokenAdmin, openSettings } from "./lab.js";
 import { BASE_URL } from "./ports.js";
 
 test.describe.configure({ mode: "serial" });
@@ -75,7 +75,7 @@ test("K64 Settings & outputs turns the MCP server on and off, and gives its addr
   const { page } = tara;
   await tara.client.put("/settings", { mcpEnabled: false, mcpChanges: false });
   await tara.context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE_URL });
-  await page.goto("/settings");
+  await openSettings(page);
   const mcp = card(page);
   await expect(mcp.getByRole("heading", { name: "MCP server", level: 2 })).toBeVisible();
   await expect(mcp.locator(".mcp-facts .pill").first()).toHaveText("Off");
@@ -178,7 +178,7 @@ test("K81 Allow changes lets an admin token make, scan, and delete a network ove
   const { page, client } = tara;
   const credentialId = await ensureV2c(client);
   await client.put("/settings", { mcpEnabled: true, mcpChanges: false });
-  await page.goto("/settings");
+  await openSettings(page);
   const mcp = card(page);
   const state = mcp.locator(".mcp-changes .pill");
   await expect(state).toHaveText("Not allowed");
@@ -220,7 +220,7 @@ test("K81 Allow changes lets an admin token make, scan, and delete a network ove
   await page.getByLabel("Search the audit log").fill("network.create");
   await expect(page.locator("main tbody tr", { hasText: "MCP branch" }).first()).toContainText(`tara via token ${admin.prefix}`);
 
-  await page.goto("/settings");
+  await openSettings(page);
   await mcp.getByRole("button", { name: "Stop changes" }).click();
   await expect(mcp.locator(".banner-ok")).toHaveText("An assistant can now only read.");
   await expect(state).toHaveText("Not allowed");

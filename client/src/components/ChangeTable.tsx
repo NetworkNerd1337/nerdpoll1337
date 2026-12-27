@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { When } from "./ui";
+import { When, Dash } from "./ui";
 import type { Change, ChangeKind } from "../lib/types";
 
 /** The kinds of change in groups, for the Changes page's Kind filter. */
@@ -40,9 +40,9 @@ export function ChangeTable({ items, showNetwork = true, showDevice = true }: { 
                   <When at={change.at} />
                 )}
               </td>
-              {showNetwork ? <td className="small">{change.networkName || <span className="muted">—</span>}</td> : null}
+              {showNetwork ? <td className="small">{change.networkName || <Dash />}</td> : null}
               {showDevice ? (
-                <td>{change.deviceId !== null ? <Link to={`/devices/${change.deviceId}`}>{change.deviceName}</Link> : change.deviceName || <span className="muted">—</span>}</td>
+                <td>{change.deviceId !== null ? <Link to={`/devices/${change.deviceId}`}>{change.deviceName}</Link> : change.deviceName || <Dash />}</td>
               ) : null}
               <td className={LOSSES.has(change.kind) ? "change-loss" : undefined}>{change.description}</td>
             </tr>

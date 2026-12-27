@@ -4,8 +4,8 @@ import { get, query } from "../lib/api";
 import { useKeepPage, usePageState } from "../lib/paging";
 import type { CryptoFindings, CryptoSummary, FindingCounts, FindingSeverity, KeyTypeCount } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
-import { CsvLink, EndpointDetail, withoutPaging } from "./CryptoBits";
-import { Banner, Empty, Pager } from "./ui";
+import { EndpointDetail, withoutPaging } from "./CryptoBits";
+import { Banner, Empty, ExportLink, Pager } from "./ui";
 
 /** Crypto findings and post-quantum readiness (#91), for the Crypto inventory page. */
 
@@ -18,7 +18,7 @@ export const SEVERITIES: { id: FindingSeverity; label: string; detail: string }[
 
 type Show = (tab: "findings" | "endpoints" | "ssh" | "ike" | "certificates", filters?: Record<string, string>) => void;
 
-/** The severity pill: a dot and the word, in the severity's colour in either theme. */
+/** The severity pill: a dot and the word, in the severity's color in either theme. */
 export function SeverityPill({ severity }: { severity: FindingSeverity }) {
   return <span className={`pill severity severity-${severity}`}>{SEVERITIES.find((item) => item.id === severity)?.label ?? severity}</span>;
 }
@@ -208,7 +208,7 @@ export function FindingsPanel({ params, update, show }: PanelProps) {
           onBlur={() => text.trim() !== filters.q && update({ q: text.trim() })}
         />
         <select className="input" aria-label="Rule" value={filters.rule} onChange={(event) => update({ rule: event.target.value })}>
-          <option value="">Every rule</option>
+          <option value="">Any rule</option>
           {rules.map((rule) => (
             <option key={rule.id} value={rule.id}>
               {rule.title} ({data?.byRule[rule.id] ?? 0})
@@ -227,7 +227,7 @@ export function FindingsPanel({ params, update, show }: PanelProps) {
             Clear filters
           </button>
         ) : null}
-        <CsvLink href={`/api/crypto/findings.csv${query(withoutPaging(search))}`} what="findings" />
+        <ExportLink end href={`/api/crypto/findings.csv${query(withoutPaging(search))}`} title="Every finding the filters match, not only this page" />
       </div>
       <Banner>{error}</Banner>
       {!data ? (

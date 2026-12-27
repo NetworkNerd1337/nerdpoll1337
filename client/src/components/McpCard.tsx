@@ -3,7 +3,8 @@ import { Link } from "react-router-dom";
 import { errorText, get, put } from "../lib/api";
 import type { McpTool, Settings } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
-import { Banner, ConfirmButton, Empty } from "./ui";
+import { FoldCard, OnOff } from "./FoldCard";
+import { Banner, ConfirmButton, CopyButton, Empty } from "./ui";
 
 const GROUPS: { id: McpTool["group"]; label: string }[] = [
   { id: "inventory", label: "Inventory" },
@@ -46,7 +47,6 @@ export function McpCard() {
   const tools = useLoad(() => get<{ items: McpTool[] }>("/mcp/tools"), []);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState("");
   const address = mcpAddress();
   const enabled = data?.settings.mcpEnabled ?? false;
   const changes = data?.settings.mcpChanges ?? false;
@@ -65,26 +65,22 @@ export function McpCard() {
     }
   };
 
-  const copy = async (id: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(id);
-    } catch {
-      setMessage({ kind: "error", text: "Copy did not work here. Select the text and copy it by hand." });
-    }
-  };
-
   return (
-    <section className="card mcp-card" aria-labelledby="mcp-server">
-      <div className="card-head">
-        <div>
-          <h2 id="mcp-server">MCP server</h2>
-          <p className="muted small">
-            Lets an assistant such as Claude answer questions from the inventory: which port a host is on, what changed this week, which VPN gateways lack post-quantum
-            key exchange. A client signs in with an <Link to="/tokens">API token</Link>, whose role decides its tools. A viewer token is enough to read.
-          </p>
-        </div>
-        {data ? (
+    <FoldCard
+      id="mcp"
+      fold="settings.mcp"
+      title="MCP server"
+      summary="Let an assistant such as Claude answer questions from the inventory."
+      status={data ? <OnOff on={enabled} /> : null}
+      className="mcp-card"
+      about={
+        <>
+          Lets an assistant such as Claude answer questions from the inventory: which port a host is on, what changed this week, which VPN gateways lack post-quantum
+          key exchange. A client signs in with an <Link to="/tokens">API token</Link>, whose role decides its tools. A viewer token is enough to read.
+        </>
+      }
+      actions={
+        data ? (
           enabled ? (
             <ConfirmButton
               className="btn"
@@ -98,8 +94,9 @@ export function McpCard() {
               Turn on
             </button>
           )
-        ) : null}
-      </div>
+        ) : null
+      }
+    >
       <Banner>{error}</Banner>
       {message ? <Banner kind={message.kind}>{message.text}</Banner> : null}
       {!data ? (
@@ -143,9 +140,7 @@ export function McpCard() {
               <dt>Address</dt>
               <dd className="mcp-address">
                 <code aria-label="MCP server address">{address}</code>
-                <button type="button" className="btn btn-small" onClick={() => void copy("address", address)}>
-                  {copied === "address" ? "Copied" : "Copy"}
-                </button>
+                <CopyButton small text={address} />
               </dd>
             </div>
             <div>
@@ -159,9 +154,7 @@ export function McpCard() {
               <div key={config.id} className="mcp-config">
                 <div className="mcp-config-head">
                   <h3 id={`mcp-${config.id}`}>{config.label}</h3>
-                  <button type="button" className="btn btn-small" onClick={() => void copy(config.id, config.text)} aria-label={`Copy the ${config.label} configuration`}>
-                    {copied === config.id ? "Copied" : "Copy"}
-                  </button>
+                  <CopyButton small text={config.text} name={`Copy the ${config.label} configuration`} />
                 </div>
                 <pre aria-labelledby={`mcp-${config.id}`}>{config.text}</pre>
                 <p className="small muted">{config.hint}</p>
@@ -176,7 +169,7 @@ export function McpCard() {
           {tools.data ? <Tools items={tools.data.items} changes={changes} /> : null}
         </>
       )}
-    </section>
+    </FoldCard>
   );
 }
 
