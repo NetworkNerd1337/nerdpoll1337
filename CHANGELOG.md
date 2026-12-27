@@ -6,7 +6,14 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
-- **Changed:** The landing page now shows what NerdPoll does today: everything it reads and every tool it feeds, the CBOM with NIST's dates for common algorithms, the polling agent for Cisco Catalyst switches, and how to run it safely. The sign-in form comes right after the headline on a phone. See [Landing page and sign-in](docs/features.md#landing-page-and-sign-in).
+_No unreleased items._
+
+## 1.3.1 - 2026-12-27
+
+A shorter menu and a clearer dashboard, one look on every page, and a new landing page.
+
+- **Upgrade:** in a cluster, upgrade every node, polling agents too. Nothing else needs action. See [Upgrading](docs/upgrading.md#131).
+- **Changed:** the landing page now shows what NerdPoll does today: everything it reads and every tool it feeds, the CBOM with NIST's dates for common algorithms, the polling agent for Cisco Catalyst switches, and how to run it safely. The sign-in form comes right after the headline on a phone. See [Landing page and sign-in](docs/features.md#landing-page-and-sign-in).
 - **Changed:** a shorter menu, in the pattern of NerdGram1337. It has three sections, **Workspace**, **Discovery**, and **Cryptography**, with counts beside **Devices** and **Networks**. Each section folds to a row of icons. **Settings & outputs**, **Cluster**, **Users**, **API tokens**, and **Audit log** are now tabs behind **Settings** at the foot. See [The menu](docs/features.md#the-menu).
 - **Added:** drag the menu's edge to make it wider or narrower, or use the arrow keys. Your browser remembers the width.
 - **Added:** **Find a device** in the menu searches the inventory from any page.
