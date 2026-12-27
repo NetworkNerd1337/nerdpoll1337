@@ -62,9 +62,9 @@ A tour of every screen in NerdPoll, what it shows, and who can use it.
 
 ## Landing page and sign-in
 
-Everyone who is not signed in sees the landing page: what NerdPoll does, and the sign-in form. There is no self-registration. An administrator creates every account, or turns on [single sign-on](users.md#single-sign-on).
+Everyone who is not signed in sees the landing page: the sign-in form, and under it what NerdPoll does. That part is the same on every NerdPoll and shows nothing of yours. There is no self-registration. An administrator creates every account, or turns on [single sign-on](users.md#single-sign-on).
 
-![The landing page: the NetworkNerd1337 mascot, the headline, four feature cards, and the sign-in form.](images/landing.png)
+![The landing page: the NetworkNerd1337 mascot, the headline, the sign-in form, and the start of the drawing of what NerdPoll reads and feeds.](images/landing.png)
 
 1. Enter your **Username** and **Password**, then **Sign in**.
 2. If your account has two-factor sign-in, enter the six-digit **Authentication code** from your app, or one of your recovery codes. Choose **Verify**.

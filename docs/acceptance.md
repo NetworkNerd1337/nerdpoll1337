@@ -391,6 +391,7 @@ The fake NerdGram is also a webhook endpoint:
 | ID | Check | Server test |
 | --- | --- | --- |
 | S1 | The landing page shows the sign-in form. A wrong password, or an unknown user, says `Sign-in failed. Check the username and password, or ask an administrator.` and nothing more. | auth › gives one message for unknown users and wrong passwords |
+| S8 | Under the sign-in form, the landing page says what NerdPoll reads and what it feeds. It shows NIST's dates for five algorithms, the polling agent on a switch, and lists under **Discover**, **See**, and **Run it safely**.<br>It does not show NerdPoll's version.<br>At 390 pixels wide nothing is cut off, and the sign-in form comes before all of it. | — |
 | S2 | The first sign-in as admin goes to **Change password**. No other page opens until the password is changed. | auth › forces the first password change<br>smoke |
 | S7 | After the password change, the built-in admin goes to **Set up two-factor sign-in**. No other page opens until it is on.<br>First, confirm the password. Then scan the QR code, or enter the key by hand. The cursor is in the code box, and a wrong code says so.<br>Last, save the 10 recovery codes, which show once. | auth › must set up two-factor sign-in after the password change<br>auth › sets it up again after another administrator resets it |
 | S3 | After two-factor setup, the dashboard says **Hello, admin** (or your first name once set). | — |

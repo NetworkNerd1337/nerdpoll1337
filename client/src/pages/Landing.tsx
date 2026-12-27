@@ -1,19 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AppearanceToggle } from "../components/AppearanceToggle";
 import { Brand } from "../components/Brand";
+import { LandingTour } from "../components/LandingTour";
 import { Banner, Field } from "../components/ui";
 import { errorText, get, post } from "../lib/api";
 import { accountsText } from "../lib/cluster";
 import { useSession } from "../lib/session";
 import { codeStepEnded, keepSignInNotice, recoveryWarning } from "../lib/signIn";
 import type { OidcPublic, User } from "../lib/types";
-
-const FEATURES = [
-  { title: "SNMP v2c & v3 discovery", text: "Walks system, interface, address, ENTITY, LLDP, and CDP tables on any vendor." },
-  { title: "SSH discovery", text: "Polls devices without SNMP, and reads neighbors with each vendor's own commands, with pinned host keys." },
-  { title: "Scheduled & on-demand scans", text: "Define networks by CIDR, range, or name, then scan now or on a schedule." },
-  { title: "Diagrams in NerdGram", text: "Sends what it finds to NerdGram1337, so your diagrams stay current on their own." },
-];
 
 /** What a single sign-on refusal (#135) means, from the `sso` the server puts in the address. */
 export const SSO_REFUSALS: Record<string, string> = {
@@ -41,6 +35,7 @@ function PulseMap() {
   return (
     <svg className="pulse-map" viewBox="0 0 340 112" aria-hidden="true">
       {nodes.map((node, i) => (i === 2 ? null : <line key={`l${i}`} x1={hub.x} y1={hub.y} x2={node.x} y2={node.y} />))}
+      {nodes.map((node, i) => (i === 2 ? null : <line key={`a${i}`} className={`answer answer-${i}`} pathLength={100} x1={node.x} y1={node.y} x2={hub.x} y2={hub.y} />))}
       <line x1={40} y1={30} x2={40} y2={82} />
       <line x1={300} y1={22} x2={300} y2={90} />
       {nodes.map((node, i) => (
@@ -145,17 +140,9 @@ export function LandingPage() {
             Know every device. <em>Keep every diagram current.</em>
           </h1>
           <p className="hero-lead">
-            NerdPoll1337 is the polling engine for your networks. It discovers and interrogates devices over SNMP and SSH, keeps an
-            inventory of what it finds, and feeds NerdGram1337 so your network diagrams build and maintain themselves.
+            NerdPoll1337 discovers your network and the clouds it connects to. It keeps one inventory of the devices, the links between
+            them, and the cryptography they use, then feeds NerdGram1337 and the tools you already run.
           </p>
-          <div className="features">
-            {FEATURES.map((feature) => (
-              <div className="feature" key={feature.title}>
-                <strong>{feature.title}</strong>
-                <span>{feature.text}</span>
-              </div>
-            ))}
-          </div>
         </section>
         <section className="card login-card" aria-labelledby="login-title">
           <h2 id="login-title">{step === "password" ? "Sign in" : "Two-factor check"}</h2>
@@ -225,8 +212,9 @@ export function LandingPage() {
             </form>
           )}
         </section>
+        <LandingTour />
       </main>
-      <footer className="landing-foot">NerdPoll1337 · discovery and polling for NerdGram1337 · by NetworkNerd1337</footer>
+      <footer className="landing-foot">NerdPoll1337 · network discovery, inventory, and cryptography · by NetworkNerd1337</footer>
     </div>
   );
 }

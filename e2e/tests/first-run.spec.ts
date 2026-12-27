@@ -25,6 +25,46 @@ test("S1 a wrong password and an unknown user get the same message", async () =>
   await expect(banner).toHaveText("Sign-in failed. Check the username and password, or ask an administrator.");
 });
 
+test("S8 the landing page says what NerdPoll does, under the sign-in form, and fits a phone", async ({ browser }) => {
+  const anonymous = await browser.newPage();
+  const watched = watch(anonymous);
+  await anonymous.goto("/");
+  const tour = anonymous.locator(".tour");
+  await expect(tour.locator(".flow-side", { hasText: "It reads" }).locator("li strong")).toHaveText([
+    "SNMP v2c and v3",
+    "SSH",
+    "gNMI",
+    "AWS, Azure, and Google Cloud",
+    "Agents on your switches",
+    "TLS, SSH, IKE, and DTLS",
+  ]);
+  await expect(tour.locator(".flow-side", { hasText: "It feeds" }).locator("li strong")).toHaveText([
+    "NerdGram1337",
+    "NetBox",
+    "Prometheus and Ansible",
+    "Slack, Teams, and your own apps",
+    "AI assistants and scripts",
+    "CycloneDX CBOM",
+  ]);
+  await expect(tour.getByRole("row", { name: /^RSA-2048/ }).getByRole("cell")).toHaveText(["Allowed", "Deprecated", "Not allowed"]);
+  await expect(tour.getByRole("row", { name: /^X25519MLKEM768/ }).getByRole("cell")).toHaveText(["Allowed", "Allowed", "Allowed"]);
+  await expect(tour.locator("tbody tr")).toHaveCount(5);
+  await expect(tour.getByRole("img", { name: /^A polling agent in a container on a switch\./ })).toBeVisible();
+  for (const name of ["Discover", "See", "Run it safely"]) await expect(tour.getByRole("heading", { name, exact: true })).toBeVisible();
+  const { version } = (await (await anonymous.request.get("/api/health")).json()) as { version: string };
+  expect(version).toMatch(/\d/);
+  await expect(anonymous.locator("body")).not.toContainText(version);
+
+  await anonymous.setViewportSize({ width: 390, height: 844 });
+  expect(await anonymous.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  const table = await tour.locator(".tour-nist").evaluate((box) => box.scrollWidth - box.clientWidth);
+  expect(table, "the algorithms' table is wider than its box").toBeLessThanOrEqual(0);
+  const form = (await anonymous.locator(".login-card").boundingBox())!;
+  expect(form.y + form.height).toBeLessThanOrEqual((await tour.boundingBox())!.y);
+  expect(watched.problems).toEqual([]);
+  await anonymous.close();
+});
+
 test("S2 the first sign-in forces a password change before any other page", async () => {
   await page.getByLabel("Username").fill(ADMIN);
   await page.getByLabel("Password").fill(ADMIN_FIRST_PASSWORD);
