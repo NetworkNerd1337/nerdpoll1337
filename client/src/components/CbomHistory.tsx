@@ -152,7 +152,7 @@ function NetworkHistory({ networkId, params, update }: { networkId: string; para
                         <div className="muted small nowrap-text">{dateTime(item.takenAt)}</div>
                       </td>
                       <Figures counts={item.counts} />
-                      <td className="actions">
+                      <td className="actions wrap">
                         {item.whole ? (
                           <>
                             <button type="button" className="btn btn-small" aria-label={`Compare the snapshot of ${dateTime(item.takenAt)} with now`} onClick={() => update({ from: String(item.id), to: "now", change: undefined })}>
