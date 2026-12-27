@@ -6,6 +6,13 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
+_No unreleased items._
+
+## 1.3.0 - 2026-12-27
+
+HTTPS for the whole application, with a certificate you generate in one click or bring yourself.
+
+- **Upgrade:** make a [backup](docs/data-and-backups.md) first. The database upgrades itself at the first start, and `1.2.1` does not start on it afterwards. In a cluster, upgrade every node, polling agents too. See [Upgrading](docs/upgrading.md#130).
 - **Upgrade:** with Docker Compose, take the new `compose.yaml`, or add `NERDPOLL_HTTPS: ${NERDPOLL_HTTPS:-}` under `environment:` in yours. Without it, `NERDPOLL_HTTPS=off` does not reach the container. See [If you cannot get in over HTTPS](docs/https.md#if-you-cannot-get-in-over-https).
 - **Added:** HTTPS in NerdPoll itself, for the web interface, the API, and MCP. It is optional: without a certificate, NerdPoll works over plain HTTP as before. Generate a certificate or upload your own on **Settings & outputs** › **HTTPS**, and NerdPoll takes HTTPS only. See [HTTPS](docs/https.md).
 - **Added:** **Generate my own certificate** turns HTTPS on without a CA or any file. NerdPoll makes a self-signed certificate for the names you open it at, and encrypts its key. Browsers warn until you accept it once. See [Generate a certificate](docs/https.md#generate-a-certificate).
