@@ -46,7 +46,7 @@ docker compose up -d
 
 Compose replaces the container with the newest release and keeps the `nerdpoll-data` volume. With `pull_policy: always`, any `docker compose up -d` does this, so make the backup before every one.
 
-On a pinned tag such as `1.1.0`, change the tag in `compose.override.yaml` to the new version first.
+On a pinned tag such as `1.2.0`, change the tag in `compose.override.yaml` to the new version first.
 
 ### Upgrade a build from the checkout
 
@@ -113,7 +113,6 @@ The nodes of a [cluster](distributed.md) work together only when they all run th
 1. **The HA master**, if there is one. Until the master runs the new version too, it copies nothing and does not take over by itself. **High availability** on the master says so.
 2. **The master**, right after. The slaves keep trying until it is back, and the HA master takes a whole new copy.
 3. **The slaves**, in any order. Until it is upgraded, a slave shows **Other version** and is given no work. A network that only it polls waits: its scans fail and say so, and its devices keep the state they had.
-
 4. **The [polling agents](agent.md#update-it)**, from the upgraded master. **Update** in the list under **Polling agents** does it over SSH.
 
 Back up the master before you start. If the master does not come back after its upgrade, **Take over** on the HA master makes it the master, with the copy it had when you upgraded it.
@@ -235,6 +234,20 @@ Check these before you upgrade:
 | Gave out an API token with the admin role | It can now read users (names, emails, and phone numbers) and list API tokens, never a token itself. Delete one that should not. |
 
 Going back to `1.0.5` needs the backup you made before the upgrade. See [Roll back](#roll-back).
+
+### 1.2.0
+
+Moving from `1.1.0` needs no action beyond a backup. The database upgrades itself at the first start, and everything keeps working. The two new features do nothing until you use them:
+
+- **[AI identification](ai.md)** is off, and sends nothing, until an administrator turns it on.
+- **[Polling agents](agent.md):** NerdPoll changes no switch until an administrator installs an agent on one. The agent has not been tried on a physical Catalyst, so start with a switch outside production.
+
+Two notes:
+
+- **A cluster:** upgrade every node, in the [usual order](#upgrade-a-cluster). Nodes on `1.1.0` get no work from a master on `1.2.0`.
+- **Ollama on the Docker host, on Linux:** take the new `compose.yaml` too. It lets the container reach the host as `host.docker.internal`.
+
+Going back to `1.1.0` needs the backup you made before the upgrade. See [Roll back](#roll-back).
 
 ### Later releases
 
