@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { del, errorText, get, post, put } from "../lib/api";
-import { addressOver, expiryText, fileToBase64, holdJump } from "../lib/https";
+import { del, errorText, get, patch, post, put } from "../lib/api";
+import { addressOver, expiryText, fileToBase64, holdJump, HTTPS_CHANGED, KEYS, readNames, type KeyChoice } from "../lib/https";
 import type { CertificateBrief, HttpsCheck, HttpsField, HttpsStatus } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
-import { AuthorityIcon, CertificateIcon, HttpsGuide, KeyIcon, LockIcon } from "./HttpsGuide";
+import { AuthorityIcon, CertificateIcon, HttpsGuide, KeyIcon, LockIcon, TrustGuide } from "./HttpsGuide";
 import { InfoTip } from "./InfoTip";
 import { RestartHelp } from "./RestartHelp";
 import { Banner, ConfirmButton, Empty, Field, Modal, useBusy, When } from "./ui";
@@ -28,6 +28,7 @@ export function HttpsCard() {
   const { data, error, setData } = useLoad(() => get<Answer>("/https"), []);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [setup, setSetup] = useState(false);
+  const [generate, setGenerate] = useState(false);
   const [guide, setGuide] = useState<"make" | "trust" | null>(null);
   const [adding, setAdding] = useState(false);
   const [restart, setRestart] = useState<"restart" | "rescue" | null>(null);
@@ -40,6 +41,21 @@ export function HttpsCard() {
     if (ready && window.location.hash === "#https") card.current?.scrollIntoView?.({ block: "start" });
   }, [ready]);
   useEffect(() => () => holdJump(false), []);
+  // The warning on the same page asks again (#224).
+  const fingerprint = status?.certificate?.fingerprint;
+  useEffect(() => {
+    window.dispatchEvent(new Event(HTTPS_CHANGED));
+  }, [fingerprint, status?.on]);
+
+  /** A new certificate, uploaded or made here. */
+  const installed = (answer: Answer) => {
+    setData(answer);
+    if (answer.https.on && !status?.on) setMoved("https");
+    else {
+      holdJump(false);
+      setMessage({ kind: "ok", text: answer.https.on ? "The new certificate is in use. Nobody was signed out." : "The certificate is stored. HTTPS starts once NERDPOLL_HTTPS=off is removed." });
+    }
+  };
 
   const act = async (action: () => Promise<Answer>, done: string | ((answer: Answer) => string)) => {
     setMessage(null);
@@ -77,9 +93,14 @@ export function HttpsCard() {
             How to make a certificate
           </button>
           {status ? (
-            <button type="button" className={certificate ? "btn" : "btn btn-primary"} onClick={() => setSetup(true)}>
-              {certificate ? "Replace certificate" : "Turn on HTTPS"}
-            </button>
+            <>
+              <button type="button" className="btn" onClick={() => setSetup(true)}>
+                {certificate ? "Replace certificate" : "Upload a certificate"}
+              </button>
+              <button type="button" className={certificate ? "btn" : "btn btn-primary"} onClick={() => setGenerate(true)}>
+                Generate my own certificate
+              </button>
+            </>
           ) : null}
           {status && certificate && !status.on && !status.heldOff ? (
             <ConfirmButton
@@ -142,7 +163,7 @@ export function HttpsCard() {
                     <dd>{certificate.key}</dd>
                   </div>
                   <div>
-                    <dt>Added</dt>
+                    <dt>{certificate.generated ? "Made" : "Added"}</dt>
                     <dd>
                       <When at={certificate.addedAt} /> by {certificate.addedBy}
                     </dd>
@@ -156,11 +177,35 @@ export function HttpsCard() {
                     </dd>
                   </div>
                 </dl>
+                {certificate.generated ? (
+                  <label className="check https-auto-renew">
+                    <input
+                      type="checkbox"
+                      checked={certificate.autoRenew}
+                      onChange={(event) => {
+                        const autoRenew = event.target.checked;
+                        void act(() => patch<Answer>("/https", { autoRenew }), autoRenew ? "NerdPoll renews this certificate by itself." : "NerdPoll no longer renews this certificate by itself.");
+                      }}
+                    />
+                    <span>
+                      <strong>Renew automatically</strong>
+                      <span className="small muted">NerdPoll makes the next certificate 60 days before this one expires. Browsers then warn once more.</span>
+                    </span>
+                  </label>
+                ) : null}
                 <div className="row">
+                  {certificate.generated ? (
+                    <ConfirmButton
+                      label="Renew"
+                      className={`btn btn-small${certificate.expiring || certificate.expired ? " btn-primary" : ""}`}
+                      question={`Make a new certificate for the same names, with the same kind of key? ${status.on ? "It is used at once, and nobody is signed out. " : ""}Browsers warn once more, and a computer or script that trusts this certificate needs the new one.`}
+                      onConfirm={() => act(() => post<Answer>("/https/renew"), (answer) => `Renewed. The new certificate is good until ${day(answer.https.certificate!.notAfter)}.`)}
+                    />
+                  ) : null}
                   {certificate.publicAuthority ? null : (
                     <>
                       <a className="btn btn-small" href={`/api/https/authorities/${idOf(root.fingerprint)}`} download>
-                        Download CA certificate
+                        {certificate.selfSigned ? "Download certificate" : "Download CA certificate"}
                       </a>
                       <button type="button" className="btn btn-small" onClick={() => setGuide("trust")}>
                         How to trust it
@@ -170,13 +215,13 @@ export function HttpsCard() {
                   {!status.on && !status.heldOff ? (
                     <ConfirmButton
                       label="Delete certificate"
-                      question={`Delete the certificate ${certificate.name} and its private key from NerdPoll? To turn HTTPS on again, you upload a certificate.`}
+                      question={`Delete the certificate ${certificate.name} and its private key from NerdPoll? To turn HTTPS on again, you generate or upload a certificate.`}
                       onConfirm={() => act(() => del<Answer>("/https/certificate"), "Deleted the certificate and its private key.")}
                     />
                   ) : null}
                 </div>
               </div>
-              <Chain leaf={certificate} chain={certificate.chain} publicAuthority={certificate.publicAuthority} />
+              <Chain leaf={certificate} chain={certificate.chain} publicAuthority={certificate.publicAuthority} generated={certificate.generated} />
             </div>
           ) : null}
           <div className="https-trust">
@@ -235,12 +280,18 @@ export function HttpsCard() {
           onRescue={() => setRestart("rescue")}
           onDone={(answer) => {
             setSetup(false);
-            setData(answer);
-            if (answer.https.on && !status.on) setMoved("https");
-            else {
-              holdJump(false);
-              setMessage({ kind: "ok", text: answer.https.on ? "The new certificate is in use. Nobody was signed out." : "The certificate is stored. HTTPS starts once NERDPOLL_HTTPS=off is removed." });
-            }
+            installed(answer);
+          }}
+        />
+      ) : null}
+      {generate && status ? (
+        <GenerateDialog
+          status={status}
+          onClose={() => setGenerate(false)}
+          onRescue={() => setRestart("rescue")}
+          onDone={(answer) => {
+            setGenerate(false);
+            installed(answer);
           }}
         />
       ) : null}
@@ -257,7 +308,11 @@ export function HttpsCard() {
       ) : null}
       {moved ? <MovedDialog to={moved} certificate={certificate} onGuide={() => setGuide("trust")} onRescue={() => setRestart("rescue")} /> : null}
       {restart ? <RestartHelp key={restart} runs={status?.runs} start={restart} onClose={() => setRestart(null)} /> : null}
-      {guide ? <HttpsGuide start={guide} onClose={() => setGuide(null)} /> : null}
+      {guide === "trust" && certificate?.selfSigned ? (
+        <TrustGuide name={certificate.name} download={`/api/https/authorities/${idOf(certificate.fingerprint)}`} onClose={() => setGuide(null)} />
+      ) : guide ? (
+        <HttpsGuide start={guide} onClose={() => setGuide(null)} />
+      ) : null}
     </section>
   );
 }
@@ -307,15 +362,15 @@ function Notes({ status, onRestart }: { status: HttpsStatus; onRestart: () => vo
     <>
       {status.heldOff ? (
         <Banner kind="warn">
-          HTTPS is turned on, but <code>NERDPOLL_HTTPS=off</code> keeps NerdPoll on plain HTTP. Upload a working certificate or turn HTTPS off, then remove the variable and start NerdPoll without it. {how}
+          HTTPS is turned on, but <code>NERDPOLL_HTTPS=off</code> keeps NerdPoll on plain HTTP. Generate or upload a certificate that works, or turn HTTPS off, then remove the variable and start NerdPoll without it. {how}
         </Banner>
       ) : status.offByEnvironment ? (
         <Banner kind="info">
-          <code>NERDPOLL_HTTPS=off</code> is set, so HTTPS stays off. You can upload a certificate now. It is used once NerdPoll starts without the variable. {how}
+          <code>NERDPOLL_HTTPS=off</code> is set, so HTTPS stays off. You can generate or upload a certificate now. It is used once NerdPoll starts without the variable. {how}
         </Banner>
       ) : null}
-      {status.on && status.certificate?.expired ? <Banner kind="error">The certificate has expired, so browsers warn everyone. Replace it.</Banner> : null}
-      {status.on && status.certificate?.expiring ? <Banner kind="warn">The certificate expires soon. Replace it before then: nobody is signed out.</Banner> : null}
+      {status.on && status.certificate?.expired ? <Banner kind="error">The certificate has expired, so browsers warn everyone. {status.certificate.generated ? "Renew" : "Replace"} it.</Banner> : null}
+      {status.on && status.certificate?.expiring ? <Banner kind="warn">The certificate expires soon. {status.certificate.generated ? "Renew" : "Replace"} it before then: nobody is signed out.</Banner> : null}
       {status.on && status.coversHost === false && status.reached === "https" ? (
         <Banner kind="warn">You opened NerdPoll at {status.host}, and the certificate is not for that name. Browsers warn there.</Banner>
       ) : null}
@@ -324,7 +379,7 @@ function Notes({ status, onRestart }: { status: HttpsStatus; onRestart: () => vo
 }
 
 /** From the certificate up to the CA that computers must trust. */
-function Chain({ leaf, chain, publicAuthority }: { leaf: CertificateBrief; chain: CertificateBrief[]; publicAuthority: boolean }) {
+function Chain({ leaf, chain, publicAuthority, generated = false }: { leaf: CertificateBrief; chain: CertificateBrief[]; publicAuthority: boolean; generated?: boolean }) {
   const all = chain.toReversed();
   const top = all[0];
   return (
@@ -350,7 +405,7 @@ function Chain({ leaf, chain, publicAuthority }: { leaf: CertificateBrief; chain
           </span>
           <div>
             <strong className="https-break">{leaf.name}</strong>
-            <span className="small muted">{chain.length ? "NerdPoll's certificate" : "Signed by itself. Computers must trust it"}</span>
+            <span className="small muted">{chain.length ? "NerdPoll's certificate" : generated ? "NerdPoll made and signed it itself. Browsers warn until you accept it" : "Signed by itself. Computers must trust it"}</span>
           </div>
         </li>
       </ol>
@@ -675,6 +730,97 @@ function SetupDialog({ status, onClose, onGuide, onRestart, onRescue, onDone }: 
   );
 }
 
+/** One button to HTTPS: NerdPoll makes the certificate and its key (#223). */
+function GenerateDialog({ status, onClose, onRescue, onDone }: { status: HttpsStatus; onClose: () => void; onRescue: () => void; onDone: (answer: Answer) => void }) {
+  const before = status.certificate?.generated ? status.certificate : null;
+  const [typed, setTyped] = useState(() => (before?.names ?? status.suggestedNames).join(", "));
+  const [key, setKey] = useState<KeyChoice>("rsa-4096");
+  const [autoRenew, setAutoRenew] = useState(before?.autoRenew ?? false);
+  const [error, setError] = useState("");
+  const { busy, submit } = useBusy();
+  const { names, bad } = readNames(typed);
+  const turnsOn = !status.on && !status.offByEnvironment;
+  const here = window.location.hostname.replace(/^\[|\]$/g, "");
+  const save = submit(async () => {
+    setError("");
+    holdJump(true);
+    try {
+      onDone(await post<Answer>("/https/generate", { names, key, autoRenew }));
+    } catch (failure) {
+      holdJump(false);
+      setError(errorText(failure));
+    }
+  });
+  return (
+    <Modal title="Generate my own certificate" onClose={onClose}>
+      <form className="https-setup https-generate" onSubmit={save}>
+        <p className="muted">NerdPoll makes a certificate and its private key and signs it itself. You need no CA and no files.</p>
+        <Field label="Names and addresses people open NerdPoll at" hint="What can stand in the browser's address, with commas between. NerdPoll filled in what it knows.">
+          <textarea rows={3} value={typed} onChange={(event) => setTyped(event.target.value)} spellCheck={false} autoComplete="off" aria-invalid={bad.length > 0 || names.length === 0 || undefined} />
+        </Field>
+        {bad.length > 0 || names.length === 0 ? (
+          <p className="https-inline-problem" role="alert">
+            {bad.length > 0 ? `Not a host name or an address: ${bad.join(", ")}` : "Enter at least one name or address."}
+          </p>
+        ) : !names.includes(here) ? (
+          <p className="small muted" role="status">
+            You opened NerdPoll at {here}, which is not in the list.
+          </p>
+        ) : null}
+        <Field label="Key" hint={key === "rsa-8192" ? "This key can take a minute to make." : undefined}>
+          <select value={key} onChange={(event) => setKey(event.target.value as KeyChoice)}>
+            {KEYS.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <label className="check https-auto-renew">
+          <input type="checkbox" checked={autoRenew} onChange={(event) => setAutoRenew(event.target.checked)} />
+          <span>
+            <strong>Renew automatically</strong>
+            <span className="small muted">The certificate is good for a little over two years. NerdPoll makes the next one 60 days before the end.</span>
+          </span>
+        </label>
+        <div className="https-what">
+          <h3>What to expect</h3>
+          <ul>
+            <li>Browsers warn the first time, because no CA vouches for the certificate. Choose Advanced and go on. The connection is encrypted.</li>
+            <li>Scripts, monitoring, and MCP clients must be given the certificate, or told to accept it. You can download it here afterwards.</li>
+            {turnsOn ? (
+              <>
+                <li>HTTPS starts at once. Everyone is signed out, and plain HTTP stops working.</li>
+                {status.reached === "proxy" ? (
+                  <li>
+                    You reach NerdPoll through a reverse proxy. It must connect to NerdPoll over <code>https://</code> too, or it gets an error.
+                  </li>
+                ) : null}
+                <li>
+                  If you get locked out, start NerdPoll with <code>NERDPOLL_HTTPS=off</code>.{" "}
+                  <button type="button" className="text-link" onClick={onRescue}>
+                    How to do that
+                  </button>
+                </li>
+              </>
+            ) : null}
+            {status.on ? <li>It takes the place of {status.certificate?.name} at once. Nobody is signed out.</li> : null}
+          </ul>
+        </div>
+        <Banner>{error}</Banner>
+        <div className="form-actions">
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy || bad.length > 0 || names.length === 0}>
+            {busy ? "Making the certificate…" : turnsOn ? "Generate and turn on HTTPS" : "Generate certificate"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 function AuthorityDialog({ onClose, onDone }: { onClose: () => void; onDone: (answer: Answer & { added: CertificateBrief[] }) => void }) {
   const [files, setFiles] = useState<Chosen[]>([]);
   const [error, setError] = useState("");
@@ -690,10 +836,13 @@ function AuthorityDialog({ onClose, onDone }: { onClose: () => void; onDone: (an
   return (
     <Modal title="Add CA certificate" onClose={onClose}>
       <form className="https-setup" onSubmit={save}>
-        <p className="muted">For a NerdGram, NetBox, or other server whose certificate a private CA signed. NerdPoll trusts it from then on.</p>
+        <p className="muted">
+          For a NerdGram, NetBox, or other server whose certificate a private CA signed. When the server signed its certificate itself, add that certificate here. NerdPoll trusts it from
+          then on.
+        </p>
         <FileSlot
           title="CA certificate"
-          hint=".crt, .cer, .pem, or .p7b. Never the CA's key"
+          hint="A CA's certificate, or a server's self-signed one: .crt, .cer, .pem, or .p7b. Never the key"
           icon={<AuthorityIcon />}
           files={files}
           multiple
@@ -737,7 +886,9 @@ function MovedDialog({ to, certificate, onGuide, onRescue }: { to: "https" | "ht
         </p>
         {on && certificate && !certificate.publicAuthority ? (
           <p className="muted small">
-            A computer that does not trust {certificate.chain.at(-1)?.name ?? "this certificate"} yet shows a warning first. The connection is encrypted all the same.
+            {certificate.selfSigned
+              ? "The browser warns first, because NerdPoll signed its certificate itself. Choose Advanced and go on to the page. The connection is encrypted all the same."
+              : `A computer that does not trust ${certificate.chain.at(-1)?.name ?? "this certificate"} yet shows a warning first. The connection is encrypted all the same.`}
           </p>
         ) : null}
         <p className="muted small">
@@ -757,7 +908,7 @@ function MovedDialog({ to, certificate, onGuide, onRescue }: { to: "https" | "ht
       <div className="form-actions">
         {on && certificate && !certificate.publicAuthority ? (
           <button type="button" className="btn" onClick={onGuide}>
-            How to trust the CA
+            {certificate.selfSigned ? "About the warning" : "How to trust the CA"}
           </button>
         ) : null}
         <button type="button" className="btn btn-primary" onClick={go}>

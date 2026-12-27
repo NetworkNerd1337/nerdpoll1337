@@ -35,6 +35,7 @@ describe("the OpenAPI document", () => {
       "POST /api/feeds/:id/test",
       "POST /api/https/off",
       "POST /api/https/on",
+      "POST /api/https/renew",
       "POST /api/mcp",
       "POST /api/nerdgram/:id/cabling/check",
       "POST /api/nerdgram/:id/ipplans/check",

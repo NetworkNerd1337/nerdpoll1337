@@ -71,7 +71,7 @@ claude mcp add --transport http --scope project nerdpoll https://nerdpoll.exampl
 
 This writes `.mcp.json` in the project. Claude Code reads it when it starts, and puts in the variable's value then. The file holds the variable's name, not the token, so it can be committed. `/mcp` in Claude Code shows the server and its tools.
 
-If NerdPoll's certificate comes from [your own CA](https.md), tell Claude Code to trust it before you start it:
+If NerdPoll's certificate comes from [your own CA](https.md), or NerdPoll [generated it](https.md#open-nerdpoll-without-the-warning), tell Claude Code to trust it before you start it. For a generated certificate, name the downloaded certificate in place of `ca.crt`:
 
 ```bash
 export NODE_EXTRA_CA_CERTS="$HOME/nerdpoll-https/ca.crt"

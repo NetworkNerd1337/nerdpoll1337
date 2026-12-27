@@ -60,7 +60,7 @@ To monitor your network's devices themselves, Prometheus can also read NerdPoll'
          - targets: ["nerdpoll.example.com"]
    ```
 
-   With [HTTPS](https.md) in NerdPoll and a certificate from your own CA, give Prometheus the CA certificate:
+   With [HTTPS](https.md) in NerdPoll and a certificate from your own CA, give Prometheus the CA certificate. For one that NerdPoll [generated](https.md#generate-a-certificate), give it that certificate, and again after each renewal:
 
    ```yaml
        tls_config:
@@ -281,7 +281,7 @@ groups:
       - alert: NerdPollOwnCertificateExpiring
         expr: nerdpoll_https_certificate_expiry_timestamp_seconds - time() < 14 * 86400
         annotations:
-          summary: "NerdPoll's own certificate {{ $labels.subject }} expires within two weeks. Replace it under Settings & outputs, HTTPS."
+          summary: "NerdPoll's own certificate {{ $labels.subject }} expires within two weeks. Renew or replace it under Settings & outputs, HTTPS."
       - alert: NerdPollCryptoCritical
         expr: nerdpoll_crypto_findings{severity="critical"} > 0
         annotations:

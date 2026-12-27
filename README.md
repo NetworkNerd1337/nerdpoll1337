@@ -47,7 +47,7 @@ It then sends that data to your other tools. The first is [NerdGram1337](https:/
 ### Run it safely
 
 - **Credentials:** every stored secret is encrypted and never shown again. API tokens are kept only as a hash. You can [rotate the encryption key](docs/data-and-backups.md#rotate-the-key) without entering secrets again. See [Security](docs/security.md).
-- **HTTPS:** optional. Upload a certificate, and the web interface, the API, and MCP take HTTPS only. A guide shows how to make one on macOS, Windows, and Linux. See [HTTPS](docs/https.md).
+- **HTTPS:** optional. Generate a certificate with one button or upload your own, and the web interface, the API, and MCP take HTTPS only. A guide shows how to make one on macOS, Windows, and Linux. See [HTTPS](docs/https.md).
 - **Access:** administrators and read-only viewers, two-factor sign-in, and an audit log. See [Users, roles, and sign-in](docs/users.md).
 - **Operations:** [Prometheus metrics](docs/monitoring.md), and backups you can [check before you need them](docs/data-and-backups.md#verify-a-backup).
 

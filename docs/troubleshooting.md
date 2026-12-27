@@ -124,11 +124,11 @@ The sign-in page says why a sign-in through the provider was refused. The audit 
 | --- | --- | --- |
 | The page does not open at `https://` | HTTPS is not on, or the browser asks another port. | Try `http://` with the same port. See [HTTPS](https.md#how-it-works). |
 | A script or MCP client gets `403` with the code `https_required` | HTTPS is on, and the client's address starts with `http://`. | Change it to `https://`. See [Change what connects to NerdPoll](https.md#change-what-connects-to-nerdpoll). |
-| The browser says the connection is not private | This computer does not trust your CA, the name is not in the certificate, or it has expired. | See [When something is wrong](https.md#when-something-is-wrong). |
-| `unable to verify the first certificate`, or `unable to get local issuer certificate` | The client does not know your CA. | Give it the CA certificate: `--cacert` for `curl`, `NODE_EXTRA_CA_CERTS` for Node.js, `ca_file` for Prometheus. |
+| The browser says the connection is not private | NerdPoll generated the certificate itself, this computer does not trust your CA, the name is not in the certificate, or it has expired. | See [When something is wrong](https.md#when-something-is-wrong). |
+| `unable to verify the first certificate`, or `unable to get local issuer certificate` | The client does not know your CA, or the certificate NerdPoll generated. | Give it that certificate: `--cacert` for `curl`, `NODE_EXTRA_CA_CERTS` for Node.js, `ca_file` for Prometheus. |
 | You cannot get in over HTTPS at all | The certificate does not suit any browser you have. | Start with `NERDPOLL_HTTPS=off`. See [If you cannot get in over HTTPS](https.md#if-you-cannot-get-in-over-https). |
 | A changed variable, such as `NERDPOLL_HTTPS=off`, does nothing in Docker | The container was restarted, and kept its old settings. Or `compose.yaml` does not pass the variable on. | Run `docker compose up -d`. See [Restart NerdPoll](install.md#with-docker-compose). |
-| NerdPoll stops at start and names the HTTPS private key | The encryption key is not the one the key was stored with. | Bring back the right [encryption key](data-and-backups.md#if-the-key-is-lost-or-changed), or start with `NERDPOLL_HTTPS=off` and upload the certificate again. |
+| NerdPoll stops at start and names the HTTPS private key | The encryption key is not the one the key was stored with. | Bring back the right [encryption key](data-and-backups.md#if-the-key-is-lost-or-changed), or start with `NERDPOLL_HTTPS=off` and upload or generate a certificate again. |
 
 The upload's own messages are in [When something is wrong](https.md#when-something-is-wrong).
 

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { copyText, guideFor, KEYS, osOf, readNames, startNames, SYSTEMS, type GuideStep, type KeyChoice, type Os } from "../lib/https";
+import { certificateFile, copyText, guideFor, KEYS, osOf, readNames, startNames, SYSTEMS, trustOwn, type GuideStep, type KeyChoice, type Os } from "../lib/https";
 import { Field, Modal } from "./ui";
 
 const ICON = { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
@@ -243,6 +243,70 @@ export function HttpsGuide({ onClose, start = "make" }: { onClose: () => void; s
             </ol>
           </section>
         </div>
+        <div className="form-actions">
+          <button type="button" className="btn btn-primary" onClick={onClose}>
+            Done
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/** For a certificate NerdPoll made: accept the warning, or end it for good on a computer. */
+export function TrustGuide({ name, download, onClose }: { name: string; download: string; onClose: () => void }) {
+  const [os, setOs] = useState<Os>(() => osOf(navigator.userAgent));
+  const id = useId();
+  const system = SYSTEMS.find((item) => item.id === os)!;
+  return (
+    <Modal title="Open NerdPoll without the warning" onClose={onClose} wide>
+      <div className="https-guide">
+        <section className="https-what" aria-label="Accept the warning">
+          <h3>Accept the warning once</h3>
+          <p className="small">
+            NerdPoll signed its certificate itself, so browsers do not know it and warn. The connection is encrypted all the same. Choose <strong>Advanced</strong>, then go on to the page.
+            For most people that is all.
+          </p>
+        </section>
+        <section aria-labelledby={`${id}-trust`}>
+          <h3 id={`${id}-trust`}>Or trust the certificate on a computer</h3>
+          <p className="muted small">The browser then opens NerdPoll without a warning, until the certificate is renewed. In Firefox, and on phones and tablets, accept the warning instead.</p>
+          <div className="tabs" role="tablist" aria-label="System">
+            {SYSTEMS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                id={`${id}-${item.id}`}
+                aria-selected={os === item.id}
+                aria-controls={`${id}-panel`}
+                className={`tab${os === item.id ? " active" : ""}`}
+                onClick={() => setOs(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${os}`} className="https-guide-panel">
+            <ol className="https-steps">
+              <li className="https-step">
+                <span className="https-step-number" aria-hidden="true">
+                  1
+                </span>
+                <div className="https-step-body">
+                  <h4>Download the certificate</h4>
+                  <p className="small muted">Save it in your Downloads folder. It holds no secret.</p>
+                  <a className="btn btn-small" href={download} download>
+                    Download certificate
+                  </a>
+                </div>
+              </li>
+              {trustOwn(os, certificateFile(name)).map((step, at) => (
+                <Step key={step.title} step={step} number={at + 2} shell={system.shell} />
+              ))}
+            </ol>
+          </div>
+        </section>
         <div className="form-actions">
           <button type="button" className="btn btn-primary" onClick={onClose}>
             Done

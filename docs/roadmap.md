@@ -282,6 +282,9 @@ NerdPoll needed a reverse proxy for HTTPS. This plan (built, #218) puts it in Ne
 3. **The interface** (#221): the **HTTPS** card, and a guide with the commands for each system.
 4. **Operation and the docs** (#222): expiry warnings, metrics, the health check, and an MCP tool. See [HTTPS](https.md).
 
+5. **Generated certificates** (#223): one button makes the certificate, and NerdPoll can renew it by itself.
+6. **A warning on the dashboard** (#224) from 60 days before the expiry.
+
 It stays optional. Without a certificate, NerdPoll works over plain HTTP as before.
 
 ## Future ideas (not committed)

@@ -1,7 +1,20 @@
 import type { AppContext } from "./context.js";
 import { tierLabel } from "./crypto/ports.js";
 import { errorSummary } from "./http.js";
+import { madeOf } from "./https/routes.js";
 import { logger } from "./logger.js";
+
+/** Looks at the expiry of NerdPoll's own certificate once a day, and renews it when it renews by itself (#223, #224). */
+export async function checkOwnCertificate(ctx: AppContext, now = Date.now()): Promise<void> {
+  try {
+    const renewed = await ctx.https.daily(now);
+    if (!renewed) return;
+    ctx.audit.record(null, "https.renew", renewed.name, `by itself; ${madeOf(renewed)}`);
+    logger.info("Renewed the HTTPS certificate NerdPoll made", { name: renewed.name, until: renewed.notAfter });
+  } catch (error) {
+    logger.error("The HTTPS certificate could not be renewed. NerdPoll tries again in a day", { error: errorSummary(error) });
+  }
+}
 
 const TICK_MS = 30 * 1000;
 
@@ -27,7 +40,7 @@ export function startDueCryptoScans(ctx: AppContext, now = new Date()): number {
 }
 
 /**
- * Starts scans whose schedule is due, and crypto scans whose own schedule is due, purges expired sessions, tells webhooks of
+ * Starts scans whose schedule is due, and crypto scans whose own schedule is due, purges expired sessions, looks at this node's own certificate once a day, tells webhooks of
  * certificates that came within the expiry warning or expired, sends webhook and
  * feed deliveries whose retry is due, and deletes old delivery records.
  * A due network that is already scanning is skipped; its next run moves forward.
@@ -36,6 +49,7 @@ export function startScheduler(ctx: AppContext): () => void {
   const tick = () => {
     try {
       ctx.sessions.purgeExpired();
+      void checkOwnCertificate(ctx);
       // Every node has its own certificate (#218). Only the one in charge sends webhooks; the others say it in their log.
       const expiry = ctx.https.expiryEvent();
       if (expiry && ctx.cluster.active) ctx.webhooks.notify({ network: null, run: null, events: [expiry] });

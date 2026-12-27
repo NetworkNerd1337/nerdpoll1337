@@ -148,14 +148,15 @@ NerdPoll fetches the key set again for a key ID it does not know, at most once a
 
 ### HTTPS
 
-NerdPoll runs on plain HTTP until an administrator uploads a certificate. From then on the web interface, the API, and MCP take HTTPS only. See [HTTPS](https.md).
+NerdPoll runs on plain HTTP until an administrator generates or uploads a certificate. From then on the web interface, the API, and MCP take HTTPS only. See [HTTPS](https.md).
 
 - **No way around it:** over plain HTTP, a page moves to `https://`, and every API and MCP request is refused. NerdPoll never falls back to HTTP by itself, not even with an expired certificate.
 - **If the private key cannot be read** at start, NerdPoll stops with a message. It does not start on HTTP instead.
 - **Protocols:** TLS 1.2 and 1.3. TLS 1.3 offers the post-quantum key exchange `X25519MLKEM768`.
+- **A generated certificate** encrypts as well as any other. Nobody vouches for it, so compare the SHA-256 fingerprint the first time. It is no CA, so trusting it does not let NerdPoll vouch for other servers. Its key is made here, stored encrypted, and never shown.
 - **Sessions** from before end when HTTPS is turned on or off.
 - **A token sent over plain HTTP** has already crossed the network when NerdPoll refuses it. Make a new one if that network is not yours.
-- **Who can change it:** administrators, and scripts with an administrator's token. No MCP tool can. Every change is in the audit log as `https.on`, `https.off`, `https.replace`, `https.certificate_delete`, `https.trust`, or `https.distrust`.
+- **Who can change it:** administrators, and scripts with an administrator's token. No MCP tool can. Every change is in the audit log as `https.generate`, `https.renew`, `https.auto_renew`, `https.on`, `https.off`, `https.replace`, `https.certificate_delete`, `https.trust`, or `https.distrust`.
 - **`NERDPOLL_HTTPS=off`** turns it off from outside the app. Whoever can set it can restart NerdPoll on this machine anyway.
 
 ### Requests

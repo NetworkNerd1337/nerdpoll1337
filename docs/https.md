@@ -1,23 +1,28 @@
 # HTTPS
 
-Encrypt the web interface, the API, and MCP with a certificate you upload.
+Encrypt the web interface, the API, and MCP, with a certificate NerdPoll makes for you or one you upload.
 
 [Back to the documentation index](README.md)
 
 ## Contents
 
 - [How it works](#how-it-works)
-- [What you need](#what-you-need)
+- [Generate or upload](#generate-or-upload)
+- [Generate a certificate](#generate-a-certificate)
+  - [Open NerdPoll without the warning](#open-nerdpoll-without-the-warning)
+- [What you need to upload](#what-you-need-to-upload)
 - [Make a certificate](#make-a-certificate)
   - [On macOS](#on-macos)
   - [On Windows](#on-windows)
   - [On Linux](#on-linux)
   - [With a public or company CA](#with-a-public-or-company-ca)
-- [Turn on HTTPS](#turn-on-https)
+- [Upload the certificate](#upload-the-certificate)
 - [Trust the CA on your computers](#trust-the-ca-on-your-computers)
 - [Open NerdPoll to other machines](#open-nerdpoll-to-other-machines)
 - [Change what connects to NerdPoll](#change-what-connects-to-nerdpoll)
-- [Replace the certificate](#replace-the-certificate)
+- [Before the certificate expires](#before-the-certificate-expires)
+  - [Renew a generated certificate](#renew-a-generated-certificate)
+  - [Replace an uploaded certificate](#replace-an-uploaded-certificate)
   - [Renew from a script](#renew-from-a-script)
 - [Turn off HTTPS](#turn-off-https)
   - [If you cannot get in over HTTPS](#if-you-cannot-get-in-over-https)
@@ -32,7 +37,7 @@ Encrypt the web interface, the API, and MCP with a certificate you upload.
 
 ## How it works
 
-NerdPoll starts on plain HTTP. HTTPS is your choice, and it takes one upload.
+NerdPoll starts on plain HTTP. HTTPS is your choice, and it takes one button.
 
 | | Without a certificate | With a certificate |
 | --- | --- | --- |
@@ -41,13 +46,82 @@ NerdPoll starts on plain HTTP. HTTPS is your choice, and it takes one upload.
 | A request over plain HTTP | Answered | Pages move to `https://`. The API and MCP answer `403` with the code `https_required`. |
 
 - **One port.** The port does not change. NerdPoll never answers the application over HTTP and HTTPS at the same time.
-- **At once.** HTTPS starts with the next connection, without a restart. Scans go on.
+- **At once.** HTTPS starts with the next connection, [without a restart](install.md#restart-nerdpoll). Scans go on.
 - **TLS 1.2 and 1.3 only.** TLS 1.3 connections use a post-quantum key exchange when the browser offers one.
 - **The private key** is stored encrypted, like every other secret. NerdPoll never shows it again.
 
-![The HTTPS card: HTTPS is on, the certificate in use with its names and expiry, its chain of trust, and the trusted CA certificates.](images/https-card.png)
+![The HTTPS card: HTTPS is on, the certificate in use with its names, key, fingerprint, and expiry, and its chain of trust.](images/https-card.png)
 
-## What you need
+## Generate or upload
+
+| | **Generate my own certificate** | **Upload a certificate** |
+| --- | --- | --- |
+| Best for | A quick start, and people who accept the browser's warning once | Many computers, and companies with a CA |
+| What you need | Nothing | The certificate, its key, and the CA certificate |
+| Who signs it | NerdPoll, with the certificate's own key | Your CA, your company's, or a public one |
+| Browsers | Warn the first time | Open NerdPoll without a warning, once the computer trusts the CA |
+| The connection | Encrypted | Encrypted |
+| Renewal | One button, or by itself | You upload the next one |
+
+Either one can take the place of the other at any time.
+
+## Generate a certificate
+
+1. Open **Settings & outputs** and choose **Generate my own certificate** on the **HTTPS** card.
+2. Check the names. NerdPoll fills in the address in your browser, this computer's name and addresses, `localhost`, and `127.0.0.1`. Add every other name people type to open it.
+3. Choose the key. **RSA 4096** works everywhere. RSA 8192 can take a minute to make.
+4. Tick **Renew automatically** if NerdPoll should [make the next one by itself](#renew-a-generated-certificate).
+5. Choose **Generate and turn on HTTPS**. NerdPoll makes the certificate and tests a connection with it. If that fails, nothing changes.
+6. Choose **Open NerdPoll over HTTPS**, accept the browser's warning, and sign in again.
+
+![The dialog that generates a certificate: the names NerdPoll filled in, the key, automatic renewal, and what to expect.](images/https-generate.png)
+
+- **In a container,** NerdPoll does not know the name and addresses of the computer it runs on. Add them to the list.
+- **The certificate** is good for 824 days, a little over two years. Apple's software takes no more than 825 in all.
+- **The private key** is made in NerdPoll and stored encrypted. Nobody can download it.
+- **It is no CA.** Whoever trusts it trusts this one NerdPoll, and nothing else.
+
+Everyone is signed out, as with an uploaded certificate. See [what happens then](#upload-the-certificate).
+
+### Open NerdPoll without the warning
+
+Browsers warn about a generated certificate, because no CA vouches for it. Choose **Advanced** and go on to the page. Most browsers remember that for a while.
+
+To be sure that it is NerdPoll you see, compare the SHA-256 fingerprint in the browser with the one on the card.
+
+**Firefox**, and browsers on phones and tablets: accept the warning.
+
+To end the warning in other browsers on a computer, choose **Download certificate** on the card and trust the file. The commands are for a certificate with the name `nerdpoll.example.com`:
+
+**macOS**, for Safari and Chrome:
+
+```bash
+sudo security add-trusted-cert -d -r trustRoot \
+  -k /Library/Keychains/System.keychain ~/Downloads/nerdpoll.example.com.crt
+```
+
+**Windows**, in PowerShell as administrator, for Chrome and Edge:
+
+```powershell
+Import-Certificate -FilePath "$HOME\Downloads\nerdpoll.example.com.crt" -CertStoreLocation Cert:\LocalMachine\Root
+```
+
+**Ubuntu and Debian**, for `curl` and other programs:
+
+```bash
+sudo cp ~/Downloads/nerdpoll.example.com.crt /usr/local/share/ca-certificates/
+sudo update-ca-certificates
+```
+
+**Chrome on Linux** keeps a list of its own: open `chrome://certificate-manager` and import the file as a trusted certificate.
+
+A script can be given the file as well: `curl --cacert nerdpoll.example.com.crt https://…`. After a renewal, computers and scripts need the new file.
+
+**How to trust it** on the card shows the same commands.
+
+The other settings of what connects to NerdPoll change as with any certificate. See [Change what connects to NerdPoll](#change-what-connects-to-nerdpoll).
+
+## What you need to upload
 
 | File | What it is |
 | --- | --- |
@@ -57,7 +131,7 @@ NerdPoll starts on plain HTTP. HTTPS is your choice, and it takes one upload.
 
 A Windows `.pfx` file holds the first two in one file.
 
-You can make all of them yourself in a few minutes. NerdPoll does not make them for you, so the key of your CA never has to be on this server.
+You can make all of them yourself in a few minutes. NerdPoll never needs the key of your CA, so keep that key off this server.
 
 ## Make a certificate
 
@@ -258,9 +332,9 @@ A certificate from a public CA, such as Let's Encrypt, or from your company's CA
 - **Let's Encrypt with certbot:** upload `fullchain.pem` as the **Identity certificate** and `privkey.pem` as the **Private key**. Leave the CA box empty. Browsers trust it already.
 - **A company CA:** ask for a server certificate with a Subject Alternative Name for each name and address. Upload it with its key and the CA certificates, those in between included.
 
-## Turn on HTTPS
+## Upload the certificate
 
-1. Open **Settings & outputs** and choose **Turn on HTTPS** on the **HTTPS** card.
+1. Open **Settings & outputs** and choose **Upload a certificate** on the **HTTPS** card.
 2. Drop each file in its box, or choose **Drop a file here, or browse**.
 3. Enter the password, if NerdPoll asks for one. It is used once and not stored.
 4. Read the result. NerdPoll checks the files as you add them, and shows the names, the key, and the chain of trust.
@@ -277,6 +351,8 @@ What happens then:
 - [API tokens](api.md#api-tokens) keep working. If they crossed a network over plain HTTP before, make new ones.
 
 ## Trust the CA on your computers
+
+This is for an uploaded certificate. For one that NerdPoll made, see [Open NerdPoll without the warning](#open-nerdpoll-without-the-warning).
 
 A browser that does not know your CA shows a warning. The connection is encrypted all the same. To end the warning, trust the CA once on each computer.
 
@@ -342,19 +418,44 @@ NerdPoll has no second port for `http://`. It does not listen on port 80.
 | A load balancer or probe | `https://` for [the health check](install.md#health-check) |
 | [A reverse proxy](#behind-a-reverse-proxy) | Its connection to NerdPoll must use `https://`. |
 
-The container's own health check needs no change. A certificate from a public CA needs no CA file anywhere.
+The container's own health check needs no change. A certificate from a public CA needs no CA file anywhere. For a [generated certificate](#open-nerdpoll-without-the-warning), the certificate itself takes the place of the CA file.
 
-## Replace the certificate
+## Before the certificate expires
 
 A certificate expires. NerdPoll tells you before it does:
 
-- The card shows the days left, and administrators see a notice on every page.
+- **On the dashboard**, administrators see a warning from 60 days before, with the days left and a button that leads to the renewal. On a [slave](distributed.md), it is on the **Cluster** page.
+- **The card** shows the days left at any time.
 - A [webhook](webhooks.md) with the event `crypto.certificate_expiring` is sent once when the expiry comes near, and once when the certificate has expired.
 - The [metric](monitoring.md#metrics) `nerdpoll_https_certificate_expiry_timestamp_seconds` holds the date.
 
-The notice comes 30 days before, or as set in **Certificate expiry warning** under [the crypto scan settings](crypto.md#limits-and-settings).
+![The warning on the dashboard: how many days are left, Renew certificate, and Dismiss.](images/https-expiry.png)
 
-To replace it:
+**About the warning on the dashboard:**
+
+- NerdPoll looks at the expiry once a day, and at once when the certificate changes. Loading a page does not look again.
+- **Dismiss** puts the warning away in this browser, for page loads and new sign-ins too.
+- It comes back after the next daily look, as long as 60 days or less are left.
+- A certificate with more than 60 days left ends it.
+
+The webhook comes 30 days before, or as set in **Certificate expiry warning** under [the crypto scan settings](crypto.md#limits-and-settings).
+
+After it expires, NerdPoll keeps using the certificate. It never goes back to plain HTTP by itself.
+
+### Renew a generated certificate
+
+Choose **Renew** on the card. NerdPoll makes a new certificate for the same names, with the same kind of key, and uses it at once. Nobody is signed out.
+
+With **Renew automatically**, NerdPoll does that by itself 60 days before the expiry:
+
+- It works while HTTPS is on. It is off until you turn it on, because browsers warn once more after each renewal, and computers and scripts that trust the old certificate need the new one.
+- Each renewal is in the [audit log](users.md#audit-log) as `https.renew`.
+- If a renewal fails, NerdPoll tries again every day, and the warning on the dashboard says so.
+- It applies to generated certificates only.
+
+To change the names or the key, choose **Generate my own certificate** again.
+
+### Replace an uploaded certificate
 
 1. Make a new certificate. With your own CA, run only the step **Make NerdPoll's certificate** again, in the same folder. Your computers trust it already.
    On Windows, a new PowerShell window no longer knows the CA. Get it back first, and run the export step again after:
@@ -367,11 +468,20 @@ To replace it:
 
 Nobody is signed out. Connections that are open finish with the old certificate.
 
-After it expires, NerdPoll keeps using it. It never goes back to plain HTTP by itself.
-
 ### Renew from a script
 
-An administrator's [API token](api.md#api-tokens) can replace the certificate too. This needs `curl` and `jq`:
+An administrator's [API token](api.md#api-tokens) can do it too.
+
+**A generated certificate:** this makes the next one. `--cacert` names the certificate from before, as [downloaded](#open-nerdpoll-without-the-warning).
+
+```bash
+curl --fail-with-body --cacert nerdpoll.example.com.crt -X POST "$NERDPOLL_URL/api/https/renew" \
+  -H "Authorization: Bearer $NERDPOLL_TOKEN"
+```
+
+Download the new certificate then. Everything that trusted the old one needs it, this script too.
+
+**An uploaded certificate:** this sends the new files. It needs `curl` and `jq`:
 
 ```bash
 jq -n --rawfile certificate nerdpoll.crt --rawfile key nerdpoll.key \
@@ -390,7 +500,7 @@ See [the API](api.md#https) for every field and answer.
 Choose **Turn off HTTPS** on the card. NerdPoll goes back to plain HTTP at once, and everyone is signed out.
 
 - The certificate stays stored. **Turn on HTTPS** uses it again.
-- **Delete certificate** removes it and its private key.
+- **Delete certificate** removes it and its private key. It is there while HTTPS is off.
 
 ### If you cannot get in over HTTPS
 
@@ -398,7 +508,7 @@ Start NerdPoll with `NERDPOLL_HTTPS=off`. It is then on plain HTTP, whatever the
 
 1. Start it with the variable, as below for the way you run it.
 2. Open its `http://` address and sign in.
-3. On the **HTTPS** card, replace the certificate with one that works, or turn HTTPS off.
+3. On the **HTTPS** card, generate or upload a certificate that works, or turn HTTPS off.
 4. Start it without the variable.
 
 The app shows the same steps under **When and how to restart** on the card. [Restart NerdPoll](install.md#restart-nerdpoll) has the commands for other changes.
@@ -510,15 +620,16 @@ npm start
 
 ## The CA certificates NerdPoll trusts
 
-NerdPoll also opens connections itself: to NerdGram, NetBox, webhooks, HTTP feeds, your identity provider, and an AI server. It trusts the public CAs. For a server whose certificate your own CA signed, add that CA:
+NerdPoll also opens connections itself: to NerdGram, NetBox, webhooks, HTTP feeds, your identity provider, and an AI server. It trusts the public CAs. For a server whose certificate your own CA signed, add that CA. For a server that signed its certificate itself, add that certificate:
 
 1. On the **HTTPS** card, choose **Add CA certificate**.
 2. Choose the file. It can hold several certificates.
 3. Choose **Trust it**. It counts for the next connection, without a restart.
 
 - HTTPS does not need to be on for this.
-- The CA of NerdPoll's own certificate is added when you turn HTTPS on. It stays while the certificate is in use.
+- The CA of an uploaded certificate is added with it. It stays while the certificate is in use.
 - **Remove** stops trusting a CA.
+- **A self-signed server certificate** stops working when that server renews it. Add the new one then. NerdPoll never trusts a certificate that you did not add.
 - `NODE_EXTRA_CA_CERTS` still works, beside this list.
 - [gNMI](discovery.md#gnmi-polling) credentials keep their own CA, and [crypto scans](crypto.md) judge certificates by the public CAs alone.
 
@@ -565,7 +676,7 @@ You can keep a reverse proxy, with or without HTTPS in NerdPoll:
 - **HTTPS in the proxy only** works as before. NerdPoll stays on plain HTTP behind it. See [Remote access](configuration.md#remote-access).
 - **HTTPS in both:** the proxy must connect to NerdPoll over `https://`. Until you change that, visitors get an error that says so.
 
-nginx, with your CA's certificate on the proxy's machine:
+nginx, with your CA's certificate on the proxy's machine. For a generated certificate, use that certificate as the file:
 
 ```nginx
 location / {
@@ -598,7 +709,7 @@ The certificate must be for the address the proxy connects to.
 Each node of a [cluster](distributed.md) has its own certificate, and turns HTTPS on for itself.
 
 - **On the master**, the card is on **Settings & outputs**. **On an HA master and a slave**, it is on their **Cluster** page.
-- **A certificate is never copied** between nodes, not even to the HA master. Give both masters one before you need the second.
+- **A certificate is never copied** between nodes, not even to the HA master. Give both masters one before you need the second, uploaded or [generated](#generate-a-certificate).
 - **The trust store** is each node's own as well. Add the same CAs on the HA master, so that outputs work after a takeover.
 - **The cluster port** is not affected. Nodes always talk to each other over TLS, with certificates of the cluster's own.
 - **A polling agent** has no web interface, so it needs no certificate.
@@ -607,8 +718,8 @@ Each node of a [cluster](distributed.md) has its own certificate, and turns HTTP
 
 | Message or symptom | What to do |
 | --- | --- |
-| The browser warns that the certificate is not trusted | [Trust the CA](#trust-the-ca-on-your-computers) on this computer. |
-| The browser warns that the name does not match | The certificate is not for the name you typed. Make one that lists it. |
+| The browser warns that the certificate is not trusted | [Trust the CA](#trust-the-ca-on-your-computers) on this computer. For a generated certificate, [accept the warning or trust it](#open-nerdpoll-without-the-warning). |
+| The browser warns that the name does not match | The certificate is not for the name you typed. Make or generate one that lists it. |
 | `The private key does not belong to the certificate …` | The files are from two different runs. Upload the `.crt` and `.key` made together. |
 | `The certificate was signed by …, which is not here.` | Add that CA's certificate in the CA box. |
 | `The certificate was signed by another CA of the name …` | You made the CA more than once. Upload the one that signed this certificate, or make the certificate again. |
@@ -616,7 +727,7 @@ Each node of a [cluster](distributed.md) has its own certificate, and turns HTTP
 | `This is a certificate request (CSR), not a certificate.` | Upload the `.crt`, not the `.csr`. |
 | `The certificate has no Subject Alternative Name …` | Browsers ignore the common name. Make it again with the names listed. |
 | A script gets `403` with `https_required` | Change its address to `https://`. |
-| A script reports an unknown issuer | Give it the CA certificate, such as `curl --cacert ca.crt`. |
+| A script reports an unknown issuer | Give it the CA certificate, such as `curl --cacert ca.crt`. For a generated certificate, give it that certificate. |
 | A reverse proxy answers `502` and names `https://` | [Point it at](#behind-a-reverse-proxy) `https://`. |
 | You cannot sign in at all | [Start with `NERDPOLL_HTTPS=off`](#if-you-cannot-get-in-over-https). |
 

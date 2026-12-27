@@ -73,7 +73,7 @@ The image also sets `NERDPOLL_INSTALL=docker` and `NERDPOLL_COMMIT` (the git com
 
 - scheduled discovery and crypto scans;
 - ending expired sessions;
-- certificate expiry warnings, for NerdPoll's own certificate too;
+- certificate expiry warnings, and the daily look at NerdPoll's own certificate with its automatic renewal;
 - retries of webhook and HTTP feed deliveries;
 - pruning their delivery logs.
 
@@ -129,7 +129,7 @@ The master of a [cluster](distributed.md) also listens on `NERDPOLL_CLUSTER_PORT
 
 There are two ways to reach NerdPoll over HTTPS from other machines:
 
-- **HTTPS in NerdPoll:** upload a certificate, then open the port. Nothing else to run. See [HTTPS](https.md).
+- **HTTPS in NerdPoll:** generate or upload a certificate, then open the port. Nothing else to run. See [HTTPS](https.md).
 - **A reverse proxy** that terminates TLS. It suits you if you have one already, or if it should get certificates by itself.
 
 NerdPoll has its own sign-in, but it should still not face the internet directly. Let only the networks that need it reach it.

@@ -1,6 +1,7 @@
 // HTTPS (#218). These rows run a NerdPoll of their own (ownServer.ts), because turning HTTPS on moves the whole
 // port. The certificate is made by running the commands the guide shows for Linux, as an administrator would.
 import { spawnSync } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { request as httpsRequest } from "node:https";
 import { tmpdir } from "node:os";
@@ -118,7 +119,7 @@ test("G24 the card says plain HTTP; the guide shows the commands for macOS, Wind
   }
   await dialog().getByRole("button", { name: "Done" }).click();
   await fits(page);
-  await card().getByRole("button", { name: "Turn on HTTPS" }).click();
+  await card().getByRole("button", { name: "Upload a certificate" }).click();
   await fitsIn(dialog());
   await dialog().getByRole("button", { name: "Cancel" }).click();
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -160,7 +161,7 @@ test("G31 the restart help opens on the way NerdPoll runs, shows each way's comm
   await dialog().getByRole("button", { name: "Done" }).click();
 
   // From the dialog that turns HTTPS on, the way back in comes first. The dialog below stays open.
-  await card().getByRole("button", { name: "Turn on HTTPS" }).click();
+  await card().getByRole("button", { name: "Upload a certificate" }).click();
   await dialog().getByRole("button", { name: "How to do that" }).click();
   await expect(dialog().getByRole("tabpanel").getByRole("heading", { level: 3 }).first()).toHaveText("Locked out? Go back to plain HTTP");
   await page.keyboard.press("Escape");
@@ -181,7 +182,7 @@ test("G32 the words of HTTPS explain themselves by pointer, by touch, and by key
   await page.mouse.move(0, 0);
   await expect(tip).toHaveCount(0);
 
-  await card().getByRole("button", { name: "Turn on HTTPS" }).click();
+  await card().getByRole("button", { name: "Upload a certificate" }).click();
   const key = dialog().getByRole("button", { name: "What is this: Private key" });
   await key.click();
   await expect(tip).toContainText("The secret half of the certificate");
@@ -208,7 +209,7 @@ test("G32 the words of HTTPS explain themselves by pointer, by touch, and by key
 });
 
 test("G25 the files are checked before anything changes; with the certificate, its key, and its CA, HTTPS turns on", async () => {
-  await card().getByRole("button", { name: "Turn on HTTPS" }).click();
+  await card().getByRole("button", { name: "Upload a certificate" }).click();
   const turnOn = dialog().getByRole("button", { name: "Turn on HTTPS" });
   await expect(turnOn).toBeDisabled();
   await choose("Identity certificate", made("nerdpoll.crt"));
@@ -278,7 +279,7 @@ test("G26 plain HTTP is refused, an open page and the old address move to HTTPS,
 const root = makeCertificate({ commonName: "Example Root CA", isCa: true });
 const identity = (options: Partial<CertificateOptions> = {}) => makeCertificate({ commonName: "nerdpoll.example.com", dnsNames: ["nerdpoll.example.com"], ipAddresses: ["127.0.0.1"], issuer: root, ...options });
 
-test("G27 a PFX file asks for its password; replacing signs nobody out; pages warn before the certificate expires", async () => {
+test("G27 a PFX file asks for its password; replacing signs nobody out; the dashboard warns before the certificate expires", async () => {
   const { page } = current;
   const soon = identity({ notAfter: new Date(Date.now() + 10.5 * 86_400_000) });
   await card().getByRole("button", { name: "Replace certificate" }).click();
@@ -295,8 +296,8 @@ test("G27 a PFX file asks for its password; replacing signs nobody out; pages wa
   await expect(card().locator(".https-identity .pill-warn")).toContainText("10 days left");
   await page.goto("/dashboard");
   await expect(page.locator("h1")).toHaveText("Hello, admin");
-  const notice = page.locator(".banner-warn", { hasText: "NerdPoll's HTTPS certificate expires in 10 days." });
-  await notice.getByRole("link", { name: "Replace it" }).click();
+  const notice = page.getByRole("status").filter({ hasText: "The HTTPS certificate expires in 10 days" });
+  await notice.getByRole("link", { name: "Replace certificate" }).click();
   await page.waitForURL("**/settings#https");
 
   const later = identity();
@@ -385,5 +386,147 @@ test("G30 HTTPS turns off and on again with the stored certificate; NERDPOLL_HTT
     await expect(card().locator(".https-identity")).toHaveCount(0);
   } finally {
     await rescued.stop();
+  }
+});
+
+test("G33 NerdPoll generates its own certificate: one dialog turns HTTPS on, Chromium opens it after the warning, and it renews", async ({ browser, playwright }) => {
+  server.base = HTTP;
+  await server.start();
+  await signIn(browser, await server.nextCode());
+  await card().getByRole("button", { name: "Generate my own certificate" }).click();
+  const names = dialog().getByLabel("Names and addresses people open NerdPoll at");
+  await expect(names).toHaveValue(/^127\.0\.0\.1, .*localhost/);
+  await expect(dialog().getByRole("combobox")).toHaveValue("rsa-4096");
+  const make = dialog().getByRole("button", { name: "Generate and turn on HTTPS" });
+  await names.fill('nerdpoll.example.com, bad"name');
+  await expect(dialog().getByRole("alert")).toHaveText('Not a host name or an address: bad"name');
+  await expect(make).toBeDisabled();
+  await names.fill("nerdpoll.example.com, 192.0.2.10");
+  await expect(dialog().getByRole("status")).toContainText("You opened NerdPoll at 127.0.0.1, which is not in the list.");
+  await names.fill("nerdpoll.example.com, 192.0.2.10, localhost, 127.0.0.1");
+  await expect(dialog()).toContainText("Browsers warn the first time");
+  await current.page.setViewportSize({ width: 390, height: 844 });
+  await fitsIn(dialog());
+  await current.page.setViewportSize({ width: 1280, height: 800 });
+  await make.click();
+  await expect(current.page.getByRole("heading", { name: "HTTPS is on" })).toBeVisible({ timeout: 60_000 });
+  await expect(dialog()).toContainText("The browser warns first, because NerdPoll signed its certificate itself.");
+  await dialog().getByRole("button", { name: "About the warning" }).click();
+  await expect(dialog().getByRole("heading", { name: "Accept the warning once" })).toBeVisible();
+  await dialog().getByRole("button", { name: "Done" }).click();
+
+  // The lab's browser takes any certificate. This one asks, as a visitor's does. Its headless shell has no warning page, so the full browser is used.
+  const strict = await playwright.chromium.launch({ channel: "chromium" });
+  try {
+    const visitor = await strict.newPage({ ignoreHTTPSErrors: false });
+    await expect(visitor.goto(HTTPS)).rejects.toThrow("ERR_CERT_AUTHORITY_INVALID");
+    await visitor.locator("#details-button").click();
+    await visitor.locator("#proceed-link").click();
+    await expect(visitor.getByLabel("Username")).toBeVisible();
+  } finally {
+    await strict.close();
+  }
+
+  server.base = HTTPS;
+  await signIn(browser, server.recoveryCodes.pop()!);
+  const facts = card().locator(".https-identity");
+  await expect(facts).toContainText("RSA 4096");
+  await expect(facts).toContainText("192.0.2.10");
+  await expect(facts).toContainText("NerdPoll made and signed it itself");
+  const download = async () => {
+    const file = current.page.waitForEvent("download");
+    await card().getByRole("link", { name: "Download certificate" }).click();
+    expect((await file).suggestedFilename()).toBe("nerdpoll.example.com.crt");
+    return readFileSync(await (await file).path(), "utf8");
+  };
+  const old = await download();
+  expect(await trusting(old)).toBe(200);
+  await card().getByRole("button", { name: "How to trust it" }).click();
+  await dialog().getByRole("tab", { name: "macOS" }).click();
+  await expect(dialog().getByLabel("Commands: Trust it on this Mac", { exact: true })).toContainText("~/Downloads/nerdpoll.example.com.crt");
+  await current.page.setViewportSize({ width: 390, height: 844 });
+  await fitsIn(dialog());
+  await dialog().getByRole("button", { name: "Done" }).click();
+  await fits(current.page);
+  await current.page.setViewportSize({ width: 1280, height: 800 });
+
+  await card().getByRole("button", { name: "Renew", exact: true }).click();
+  expect(await answer()).toContain("Make a new certificate for the same names, with the same kind of key?");
+  await expect(card().locator(".banner-ok")).toContainText("Renewed. The new certificate is good until", { timeout: 60_000 });
+  const renewed = await download();
+  expect(new X509Certificate(renewed).subjectAltName).toBe(new X509Certificate(old).subjectAltName);
+  expect(await trusting(renewed)).toBe(200);
+  await expect(trusting(old)).rejects.toThrow();
+  const auto = card().getByLabel(/^Renew automatically/);
+  await expect(auto).not.toBeChecked();
+  await auto.click();
+  await expect(card().locator(".banner-ok")).toHaveText("NerdPoll renews this certificate by itself.");
+  await current.page.reload();
+  await expect(auto).toBeChecked();
+});
+
+test("G34 the dashboard warns from 60 days before the expiry; dismissed, it stays away until the next daily look, and a new certificate ends it", async () => {
+  const { page } = current;
+  const soon = identity({ notAfter: new Date(Date.now() + 40.5 * 86_400_000) });
+  await card().getByRole("button", { name: "Replace certificate" }).click();
+  await choose("Identity certificate", upload("nerdpoll.crt", soon.cert));
+  await choose("Private key", upload("nerdpoll.key", soon.key));
+  await choose("CA certificate", upload("ca.crt", root.cert));
+  await dialog().getByRole("button", { name: "Replace certificate" }).click();
+  await expect(card().locator(".banner-ok")).toHaveText("The new certificate is in use. Nobody was signed out.");
+  const toast = () => current.page.locator(".toast");
+  await page.goto("/dashboard");
+  await expect(toast()).toContainText("The HTTPS certificate expires in 40 days");
+  await expect(page.getByRole("status").filter({ has: toast() })).toHaveCount(1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fits(page);
+  const box = (await toast().boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  // Only the dashboard has it.
+  await page.goto("/devices");
+  await expect(page.locator("h1")).toHaveText("Devices");
+  await expect(toast()).toHaveCount(0);
+
+  await page.goto("/dashboard");
+  const asked = () => page.waitForResponse((response) => response.url().endsWith("/api/https/expiry"));
+  const first = await (await asked()).json();
+  await toast().getByRole("button", { name: "Dismiss" }).click();
+  await expect(toast()).toHaveCount(0);
+  for (let load = 0; load < 2; load++) {
+    const [response] = await Promise.all([asked(), page.reload()]);
+    // The same look at the expiry: a page load makes no new one.
+    expect(await response.json()).toEqual(first);
+    await expect(page.locator("h1")).toHaveText("Hello, admin");
+    await expect(toast()).toHaveCount(0);
+  }
+
+  // A day later. NerdPoll looks again by itself, two seconds after it starts.
+  await server.stop();
+  const watching = new OwnServer(server.dataDir, { port: HTTPS_PORT, env: { NERDPOLL_SCHEDULER: "on" } });
+  watching.inherit(server);
+  watching.base = HTTPS;
+  const db = new DatabaseSync(join(server.dataDir, "nerdpoll.db"));
+  db.prepare("UPDATE https_identity SET checked_at = ?").run(new Date(Date.now() - 25 * 3_600_000).toISOString());
+  db.close();
+  await watching.start();
+  try {
+    await expect(async () => {
+      await page.reload();
+      await expect(toast()).toContainText("expires in 40 days", { timeout: 1_500 });
+    }).toPass({ timeout: 20_000 });
+
+    await toast().getByRole("link", { name: "Replace certificate" }).click();
+    await page.waitForURL("**/settings#https");
+    await card().getByRole("button", { name: "Generate my own certificate" }).click();
+    await dialog().getByRole("combobox").selectOption("ec-256");
+    await dialog().getByRole("button", { name: "Generate certificate" }).click();
+    await expect(card().locator(".banner-ok")).toHaveText("The new certificate is in use. Nobody was signed out.");
+    await Promise.all([asked(), page.goto("/dashboard")]);
+    await expect(page.locator("h1")).toHaveText("Hello, admin");
+    await expect(toast()).toHaveCount(0);
+  } finally {
+    await watching.stop();
   }
 });

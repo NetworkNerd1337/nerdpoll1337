@@ -15,12 +15,15 @@ import type { SessionStore } from "../security/sessions.js";
 import type { SettingsStore } from "../settings/store.js";
 import type { WebhookEvent } from "../webhooks/events.js";
 import type { FrontDoor } from "./door.js";
+import { choiceOf, readName, selfSignedCertificate, type KeyChoice } from "./generate.js";
 import { keysOf, tryHandshake } from "./handshake.js";
-import { briefOf, covers, factsOf, nameOf, readAuthorities, readUpload, type CertificateBrief, type CertificateFacts, type Problem, type Upload } from "./material.js";
+import { briefOf, covers, factsOf, nameOf, namesOf, readAuthorities, readUpload, type CertificateBrief, type CertificateFacts, type Material, type Problem, type Upload } from "./material.js";
 import type { HttpsStore, IdentityRow } from "./store.js";
 import { trustAuthorities } from "./trust.js";
 
 const DAY = 86_400_000;
+/** From this many days on, the dashboard warns, and a certificate that renews by itself does (#223, #224). */
+export const NOTICE_DAYS = 60;
 
 export type HttpsStatus = {
   /** Every request goes over HTTPS now. */
@@ -29,9 +32,12 @@ export type HttpsStatus = {
   heldOff: boolean;
   /** NERDPOLL_HTTPS is off for this process. */
   offByEnvironment: boolean;
-  certificate: (CertificateFacts & { addedAt: string; addedBy: string; daysLeft: number; expired: boolean; expiring: boolean }) | null;
+  certificate: (CertificateFacts & { addedAt: string; addedBy: string; daysLeft: number; expired: boolean; expiring: boolean; /** NerdPoll made it. */ generated: boolean; autoRenew: boolean }) | null;
   authorities: (CertificateBrief & { addedAt: string; addedBy: string; /** NerdPoll's own certificate leads to it. */ used: boolean })[];
 };
+
+/** What the last look at the expiry found, for the warning on the dashboard. */
+export type ExpiryResult = { checkedAt: string; notAfter: string; name: string; daysLeft: number; expired: boolean; /** Time to warn. */ due: boolean; generated: boolean; autoRenew: boolean };
 
 export type CheckResult = { ok: boolean; problems: Problem[]; /** Why browsers turn it down. It can be used with `anyway`. */ refusals: string[]; warnings: string[]; certificate: CertificateFacts | null; adds: CertificateBrief[] };
 
@@ -41,6 +47,8 @@ const pemOf = (text: string): X509Certificate => new X509Certificate(text);
 
 export class HttpsService {
   #door: FrontDoor | null = null;
+  /** A certificate is being made. Two at once would undo each other. */
+  #making = false;
 
   constructor(private readonly deps: Deps) {}
 
@@ -70,20 +78,19 @@ export class HttpsService {
     try {
       door.setKeys({ cert: row.certificate + row.intermediates, key: this.deps.store.privateKey(row) });
     } catch (error) {
-      throw new Error("The private key of the HTTPS certificate cannot be used: it was saved with another secret key, or is damaged. Restore the secret key, or start with NERDPOLL_HTTPS=off and upload the certificate again.", { cause: error });
+      throw new Error("The private key of the HTTPS certificate cannot be used: it was saved with another secret key, or is damaged. Restore the secret key, or start with NERDPOLL_HTTPS=off and generate or upload a certificate again.", { cause: error });
     }
   }
 
   status(now = Date.now()): HttpsStatus {
     const row = this.deps.store.identity();
     const root = row ? pemOf(row.root).fingerprint256 : "";
-    const warnDays = this.deps.settings.get().cryptoExpiryWarningDays;
     let certificate: HttpsStatus["certificate"] = null;
     if (row) {
       const facts = this.#facts(row);
       const daysLeft = Math.floor((Date.parse(facts.notAfter) - now) / DAY);
       const expired = Date.parse(facts.notAfter) <= now;
-      certificate = { ...facts, addedAt: row.added_at, addedBy: row.added_by, daysLeft: Math.max(daysLeft, 0), expired, expiring: !expired && daysLeft <= warnDays };
+      certificate = { ...facts, addedAt: row.added_at, addedBy: row.added_by, daysLeft: Math.max(daysLeft, 0), expired, expiring: !expired && daysLeft <= NOTICE_DAYS, generated: row.generated === 1, autoRenew: row.auto_renew === 1 };
     }
     return {
       on: this.#wanted(row),
@@ -125,28 +132,132 @@ export class HttpsService {
     if (!material) httpFail("invalid", problems[0]!.text, { problems });
     const failed = await tryHandshake(material);
     if (failed) httpFail("invalid", failed, { problems: [{ field: "certificate", text: failed }] });
+    if (this.#making) httpFail("conflict", "NerdPoll is making a certificate. Try again in a moment.");
     if (refusals.length > 0 && !anyway) httpFail("invalid", `${refusals[0]} To use it all the same, confirm it.`, { refusals });
+    return { replaced: this.#use(material, by), warnings: [...refusals, ...warnings] };
+  }
+
+  /** Store a certificate that passed the test connection, and serve with it. Whether HTTPS was on before. */
+  #use(material: Material, by: string, options: { generated?: boolean; autoRenew?: boolean; enabled?: boolean } = {}): boolean {
     const before = this.on;
     this.deps.db.transaction(() => {
-      this.deps.store.saveIdentity(material, by);
+      this.deps.store.saveIdentity(material, by, options);
       for (const authority of material.authorities) this.deps.store.addAuthority(authority.fingerprint256, authority.toString(), by);
       if (!before && this.on) this.deps.sessions.revokeEverySession();
+      this.checkExpiry();
     });
     this.loadTrust();
     if (this.on) this.#door?.setKeys(keysOf(material));
-    return { replaced: before, warnings: [...refusals, ...warnings] };
+    return before;
+  }
+
+  async #make(names: string[], key: KeyChoice): Promise<Material> {
+    const material = await selfSignedCertificate(names, key);
+    const failed = await tryHandshake(material);
+    if (failed) httpFail("invalid", failed);
+    return material;
+  }
+
+  async #once<T>(work: () => Promise<T>): Promise<T> {
+    if (this.#making) httpFail("conflict", "NerdPoll is making a certificate already. Wait until it is done.");
+    this.#making = true;
+    try {
+      return await work();
+    } finally {
+      this.#making = false;
+    }
+  }
+
+  /** Make a certificate signed by itself, and serve with it (#223). */
+  async generate(request: { names: string[]; key: KeyChoice; autoRenew?: boolean }, by: string): Promise<{ replaced: boolean }> {
+    const bad = request.names.find((name) => readName(name) === null);
+    if (bad !== undefined) httpFail("invalid", `${bad.slice(0, 100)} is not a host name or an address.`);
+    const names = [...new Set(request.names.map((name) => readName(name)!))];
+    return this.#once(async () => {
+      const material = await this.#make(names, request.key);
+      return { replaced: this.#use(material, by, { generated: true, autoRenew: request.autoRenew ?? this.deps.store.identity()?.auto_renew === 1 }) };
+    });
+  }
+
+  /** A new certificate for the same names with the same kind of key, for one NerdPoll made. HTTPS stays on or off as it is. */
+  async renew(by: string): Promise<void> {
+    const row = this.#generated();
+    const old = pemOf(row.certificate);
+    await this.#once(async () => {
+      const material = await this.#make(namesOf(old), choiceOf(old.publicKey));
+      // Turned on or off, or deleted, while the key was made.
+      const now = this.deps.store.identity();
+      if (now?.certificate !== row.certificate) httpFail("conflict", "The certificate changed in the meantime.");
+      this.#use(material, by, { generated: true, autoRenew: now.auto_renew === 1, enabled: now.enabled === 1 });
+    });
+  }
+
+  #generated(): IdentityRow {
+    const row = this.deps.store.identity() ?? httpFail("conflict", "There is no certificate to renew. Generate or upload one first.");
+    if (row.generated !== 1) httpFail("conflict", "This certificate was uploaded, so NerdPoll cannot renew it. Upload a new one, or generate one.");
+    return row;
+  }
+
+  setAutoRenew(on: boolean): void {
+    const row = this.#generated();
+    this.deps.store.setAutoRenew(on);
+    // Late already: the scheduler looks again at once, and renews it.
+    if (on && row.checked_days <= NOTICE_DAYS) this.deps.store.setChecked("", 0);
+  }
+
+  /** Look at the expiry and keep what was found. Pages read what is kept (#224). */
+  checkExpiry(now = Date.now()): void {
+    const row = this.deps.store.identity();
+    if (row) this.deps.store.setChecked(new Date(now).toISOString(), Math.floor((Date.parse(pemOf(row.certificate).validTo) - now) / DAY));
+  }
+
+  /** What the last look found; null while HTTPS is off, or before the first. */
+  expiry(): ExpiryResult | null {
+    const row = this.deps.store.identity();
+    if (!row || !this.#wanted(row) || row.checked_at === "") return null;
+    const certificate = pemOf(row.certificate);
+    return {
+      checkedAt: row.checked_at,
+      notAfter: new Date(certificate.validTo).toISOString(),
+      name: nameOf(certificate),
+      daysLeft: Math.max(row.checked_days, 0),
+      expired: row.checked_days < 0,
+      due: row.checked_days <= NOTICE_DAYS,
+      generated: row.generated === 1,
+      autoRenew: row.auto_renew === 1,
+    };
+  }
+
+  /**
+   * Once a day: look at the expiry, and renew a certificate that renews by itself. The scheduler asks more often, and
+   * most times there is nothing to do. The certificate it made, or null.
+   */
+  async daily(now = Date.now()): Promise<HttpsStatus["certificate"]> {
+    const row = this.deps.store.identity();
+    // A clock that was set back must not put the next look off.
+    const age = row ? now - Date.parse(row.checked_at) : 0;
+    if (!row) return null;
+    // The hour it expires is worth a look of its own.
+    const over = row.checked_days >= 0 && Date.parse(pemOf(row.certificate).validTo) <= now;
+    if (age >= 0 && age < DAY && !over) return null;
+    this.checkExpiry(now);
+    const { checked_days: left, generated, auto_renew: auto, enabled } = this.deps.store.identity()!;
+    if (this.#making || !generated || !auto || !enabled || left > NOTICE_DAYS) return null;
+    await this.renew("NerdPoll");
+    return this.status().certificate;
   }
 
   /** Turn HTTPS on with the certificate that is stored. */
   turnOn(): void {
-    const row = this.deps.store.identity() ?? httpFail("conflict", "Upload a certificate first.");
+    const row = this.deps.store.identity() ?? httpFail("conflict", "Generate or upload a certificate first.");
     if (row.enabled === 1) return;
-    if (Date.parse(pemOf(row.certificate).validTo) <= Date.now()) httpFail("conflict", "The stored certificate has expired. Upload a new one.");
+    if (Date.parse(pemOf(row.certificate).validTo) <= Date.now()) httpFail("conflict", row.generated === 1 ? "The stored certificate has expired. Renew it first." : "The stored certificate has expired. Upload a new one.");
     const key = this.deps.store.privateKey(row);
     this.deps.db.transaction(() => {
       this.deps.store.setEnabled(true);
       if (this.on) this.deps.sessions.revokeEverySession();
     });
+    this.checkExpiry();
     if (this.on) this.#door?.setKeys({ cert: row.certificate + row.intermediates, key });
   }
 
@@ -202,15 +313,19 @@ export class HttpsService {
     if (!row || !this.#wanted(row)) return null;
     const certificate = pemOf(row.certificate);
     const end = Date.parse(certificate.validTo);
-    const stage = end <= now ? "expired" : end - now < this.deps.settings.get().cryptoExpiryWarningDays * DAY ? "expiring" : "";
+    const warnDays = this.deps.settings.get().cryptoExpiryWarningDays;
+    // One that renews by itself is worth telling of only when that did not work for two days.
+    const near = row.auto_renew === 1 ? Math.min(warnDays, NOTICE_DAYS - 2) : warnDays;
+    const stage = end <= now ? "expired" : end - now < near * DAY ? "expiring" : "";
     if (stage === row.told) return null;
     this.deps.store.setTold(stage);
     if (stage === "") return null;
     const date = new Date(end).toISOString().slice(0, 10);
     const days = Math.max(0, Math.ceil((end - now) / DAY));
     const when = stage === "expired" ? `expired ${date}` : `expires ${date}, in ${days} day${days === 1 ? "" : "s"}`;
-    logger.warn(`NerdPoll's own HTTPS certificate ${when}. Replace it under Settings & outputs, HTTPS.`);
-    return { event: "crypto.certificate_expiring", text: `NerdPoll's own HTTPS certificate ${nameOf(certificate)}: ${when}. Replace it under Settings & outputs, HTTPS.`, subject: nameOf(certificate), after: date };
+    const what = row.generated === 1 ? "Renew" : "Replace";
+    logger.warn(`NerdPoll's own HTTPS certificate ${when}. ${what} it under Settings & outputs, HTTPS.`);
+    return { event: "crypto.certificate_expiring", text: `NerdPoll's own HTTPS certificate ${nameOf(certificate)}: ${when}. ${what} it under Settings & outputs, HTTPS.`, subject: nameOf(certificate), after: date };
   }
 }
 

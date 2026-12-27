@@ -56,6 +56,7 @@ From source, NerdPoll lacks the x86-64 runtime the file needs. To make a real fi
 `server/src/https/` turns [HTTPS](https.md) on and holds the trust store:
 
 - **`material.ts`** reads the uploaded files and builds the chain. **`pkcs12.ts`**, **`pbe.ts`**, and **`rc2.ts`** open PFX files and encrypted keys, the old kinds too.
+- **`generate.ts`** makes the self-signed certificate.
 - **`handshake.ts`** makes a real connection to itself with the certificate. Only that decides whether NerdPoll takes it.
 - **`door.ts`** is the one listener. It looks at the first byte of each connection, and gives it to the HTTP or the TLS side.
 - **`trust.ts`** adds the trusted CAs for every outbound connection.

@@ -846,21 +846,23 @@ See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-
 | [Scanning](#scanning) | How scans behave, and what NerdPoll keeps |
 | [Crypto scans](#crypto-scans) | How hard a crypto scan may push |
 
-![The Settings page: the HTTPS card on plain HTTP with Turn on HTTPS and How to make a certificate, the trusted CA certificates, and the NerdGram connections card.](images/settings.png)
+![The Settings page: the HTTPS card on plain HTTP with How to make a certificate, Upload a certificate, and Generate my own certificate, the trusted CA certificates, and the NerdGram connections card.](images/settings.png)
 
 ### HTTPS
 
 NerdPoll is on plain HTTP until you turn HTTPS on here. From then on the web interface, the API, and MCP take HTTPS only. See [HTTPS](https.md).
 
-- **Turn on HTTPS** takes the identity certificate, its private key, and the CA certificate. NerdPoll checks the files as you add them, and shows what they are for and whether they fit together.
+- **Generate my own certificate** turns HTTPS on without any file. NerdPoll makes the certificate, for the names it knows and those you add. Browsers warn until you accept it. See [Generate or upload](https.md#generate-or-upload).
+- **Upload a certificate** takes the identity certificate, its private key, and the CA certificate. NerdPoll checks the files as you add them, and shows what they are for and whether they fit together.
 - **How to make a certificate** opens a guide with a picture and the commands for macOS, Windows, and Linux. It fills in your names, and each command has a **Copy** button.
-- **The certificate** shows its names, key, expiry, and chain of trust. **Replace certificate**, **Turn off HTTPS**, and **Download CA certificate** are below it.
-- **Trusted CA certificates** lists the CAs NerdPoll trusts when it connects to NerdGram, NetBox, and other servers. **Add CA certificate** adds one.
+- **The certificate** shows its names, key, expiry, and chain of trust. **Replace certificate** and **Turn off HTTPS** are above it, and **Download CA certificate** is below it.
+- **Renew** makes a new certificate in place of a generated one, for the same names. **Renew automatically** does it 60 days before the expiry.
+- **Trusted CA certificates** lists the CAs NerdPoll trusts when it connects to NerdGram, NetBox, and other servers. **Add CA certificate** adds one, or the certificate of a server that signed it itself.
 - **When and how to restart** says what counts at once and what needs a restart. It opens on the way this NerdPoll runs: Docker Compose, Docker, a Linux service, or Node.js in a terminal. Each has its commands with **Copy**, what they keep, and the way back in when HTTPS locks you out. See [Restart NerdPoll](install.md#restart-nerdpoll).
 - **The circled i** beside a word, such as **Chain of trust**, says what it means. Point at it, tap it, or reach it with Tab. Escape closes it.
-- **Before it expires**, administrators see a notice on every page, with **Replace it**.
+- **From 60 days before it expires**, administrators see a warning on the **Dashboard**, with **Renew certificate** or **Replace certificate**. **Dismiss** puts it away until the next daily look. See [Before the certificate expires](https.md#before-the-certificate-expires).
 
-![The HTTPS card: HTTPS is on, the certificate in use with its names and expiry, its chain of trust, and the trusted CA certificates.](images/https-card.png)
+![The HTTPS card: HTTPS is on, the certificate in use with its names, key, fingerprint, and expiry, and its chain of trust.](images/https-card.png)
 
 ### NerdGram connections
 

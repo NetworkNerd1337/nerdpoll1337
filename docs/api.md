@@ -1937,6 +1937,10 @@ These routes turn [HTTPS](https.md) on and off and keep the trust store. They wo
 | Method and path | Who | What it does |
 | --- | --- | --- |
 | `GET /api/https` | admin | Whether HTTPS is on, the certificate, and the trust store. See [HTTPS fields](#https-fields). |
+| `GET /api/https/expiry` | admin | `{expiry}`: what the daily look at the expiry found, or `null` while HTTPS is off. It never looks again itself. See [Expiry fields](#https-expiry-fields). |
+| `POST /api/https/generate` | admin | `{names, key, autoRenew}`: make a self-signed certificate, and serve HTTPS with it. `names` holds up to 50 host names and addresses. `key` is `rsa-4096` (the default), `rsa-2048`, `rsa-8192`, `ec-256`, or `ec-384`. Turning HTTPS on signs everyone out. Replacing a certificate does not. |
+| `POST /api/https/renew` | admin | Make a new certificate in place of a generated one, for the same names with the same kind of key. HTTPS stays on or off as it was. `409` for an uploaded certificate. |
+| `PATCH /api/https` | admin | `{autoRenew}`: whether NerdPoll renews its generated certificate by itself, 60 days before the expiry. `409` for an uploaded certificate. |
 | `POST /api/https/check` | admin | Read the [files](#https-files) and make a test connection with them. Changes nothing. Answers `{check}`. |
 | `PUT /api/https` | admin | Store the [files](#https-files), and serve HTTPS with them from the next connection on. Turning HTTPS on signs everyone out. Replacing a certificate does not. |
 | `POST /api/https/on` | admin | Turn HTTPS on again with the stored certificate. Signs everyone out. |
@@ -1973,11 +1977,24 @@ A check answers with:
 | --- | --- |
 | `on` | `true` while NerdPoll takes HTTPS only. |
 | `heldOff`, `offByEnvironment` | `NERDPOLL_HTTPS=off` is set. `heldOff` is `true` when HTTPS would be on without it. |
-| `certificate` | `null`, or its `name`, `names`, `issuer`, `key`, `fingerprint`, dates, `chain`, `daysLeft`, `expiring`, `expired`, `addedAt`, and `addedBy`. |
+| `certificate` | `null`, or its `name`, `names`, `issuer`, `key`, `fingerprint`, dates, `chain`, `daysLeft`, `expiring` (60 days or less left), `expired`, `addedAt`, `addedBy`, `generated` (NerdPoll made it), and `autoRenew`. |
 | `authorities` | The trust store. `used` marks the CA of NerdPoll's own certificate. |
 | `reached` | How this request came: `https`, `proxy` (through a proxy that speaks HTTPS), or `http`. |
 | `runs` | How NerdPoll runs, as far as it knows: `docker`, `service` (started by systemd), or `terminal`. |
 | `host`, `coversHost` | The host name of this request, and whether the certificate is for it. |
+| `suggestedNames` | The names and addresses NerdPoll knows for itself, to generate a certificate with. |
+
+#### HTTPS expiry fields
+
+NerdPoll looks once a day, and at once when the certificate changes.
+
+| Field | What it holds |
+| --- | --- |
+| `checkedAt` | When it last looked. |
+| `daysLeft`, `expired` | What was left then. |
+| `due` | `true` with 60 days or less left: time to warn. |
+| `name`, `notAfter` | The certificate and its expiry. |
+| `generated`, `autoRenew` | Whether NerdPoll made it, and renews it by itself. |
 
 #### Scan settings
 

@@ -1556,13 +1556,17 @@ export type HttpsStatus = {
   on: boolean;
   heldOff: boolean;
   offByEnvironment: boolean;
-  certificate: (CertificateFacts & { addedAt: string; addedBy: string; daysLeft: number; expired: boolean; expiring: boolean }) | null;
+  certificate: (CertificateFacts & { addedAt: string; addedBy: string; daysLeft: number; expired: boolean; expiring: boolean; /** NerdPoll made it (#223). */ generated: boolean; autoRenew: boolean }) | null;
   authorities: (CertificateBrief & { addedAt: string; addedBy: string; used: boolean })[];
   reached: "https" | "proxy" | "http";
   /** How NerdPoll runs, as far as it knows: in a container, under systemd, or neither. */
   runs: "docker" | "service" | "terminal";
   host: string;
+  /** The names a certificate made by NerdPoll starts with. */
+  suggestedNames: string[];
   coversHost: boolean | null;
 };
+/** What the server's daily look at the certificate found (#224). */
+export type HttpsExpiry = { checkedAt: string; notAfter: string; name: string; daysLeft: number; expired: boolean; due: boolean; generated: boolean; autoRenew: boolean };
 export type HttpsField = "certificate" | "key" | "password" | "authorities";
 export type HttpsCheck = { ok: boolean; problems: { field: HttpsField; text: string }[]; refusals: string[]; warnings: string[]; certificate: CertificateFacts | null; adds: CertificateBrief[] };
