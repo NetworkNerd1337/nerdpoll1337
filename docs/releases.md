@@ -27,7 +27,7 @@ Releases use semantic versions, `X.Y.Z`:
 
 The root `package.json` `version` is the version of the tree you have. `server/package.json` and `client/package.json` carry the same number.
 
-A git tag and a GitHub Release use the same numbers with a leading `v`, such as `v1.2.0`. A release may also have a code name, written in its changelog heading.
+A git tag and a GitHub Release use the same numbers with a leading `v`, such as `v1.2.1`. A release may also have a code name, written in its changelog heading.
 
 ## Where the version is shown
 
@@ -42,9 +42,9 @@ A git tag and a GitHub Release use the same numbers with a leading `v`, such as 
 
 ## Current state
 
-The newest release is `1.2.0`. There are two ways to get an image (see [Install](install.md)):
+The newest release is `1.2.1`. There are two ways to get an image (see [Install](install.md)):
 
-- **Published:** `ghcr.io/networknerd1337/nerdpoll1337:1.2.0`. `latest` names it until the next release.
+- **Published:** `ghcr.io/networknerd1337/nerdpoll1337:1.2.1`. `latest` names it until the next release.
 - **Built from your checkout:** Compose builds `nerdpoll1337:local`.
 
 From here on the numbers follow [Version numbers](#version-numbers). A change that needs action from you, such as a change to the HTTP API, raises the major version.

@@ -6,10 +6,14 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
-Improvements to the NerdGram connection.
+_No unreleased items._
 
-- **Upgrade:** make a [backup](docs/data-and-backups.md) first. The database upgrades itself at the first start.
-- **Added:** **Address for links** on a NerdGram connection. Links to NerdGram open there when a browser cannot use the address NerdPoll sends to, as with both apps in Docker. In the API it is `linkUrl`. See [Links when the addresses differ](docs/nerdgram.md#links-when-the-addresses-differ).
+## 1.2.1 - 2026-12-27
+
+Fixes for the NerdGram connection.
+
+- **Upgrade:** make a [backup](docs/data-and-backups.md) first. The database upgrades itself at the first start, and `1.2.0` does not start on it afterwards. In a cluster, upgrade every node, polling agents too. See [Upgrading](docs/upgrading.md#121).
+- **Fixed:** **Open in NerdGram** and every other link to NerdGram work when a browser cannot use the address NerdPoll sends to, as with both apps in Docker. Fill in the new **Address for links** on the connection. In the API it is `linkUrl`. See [Links when the addresses differ](docs/nerdgram.md#links-when-the-addresses-differ).
 - **Changed:** when NerdGram cannot be reached, NerdPoll says why in words: nothing listens there, the name does not resolve, the certificate is not trusted, and others. It said only `fetch failed` before. See [Why NerdGram cannot be reached](docs/nerdgram.md#why-nerdgram-cannot-be-reached).
 - **Changed:** a sync counts networks with nothing to draw apart from those it sent.
 - **Fixed:** the pictures of diagrams, and their SVG downloads, had light lines on white and could not be read. They now have a page color that fits.

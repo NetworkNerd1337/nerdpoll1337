@@ -46,7 +46,7 @@ docker compose up -d
 
 Compose replaces the container with the newest release and keeps the `nerdpoll-data` volume. With `pull_policy: always`, any `docker compose up -d` does this, so make the backup before every one.
 
-On a pinned tag such as `1.2.0`, change the tag in `compose.override.yaml` to the new version first.
+On a pinned tag such as `1.2.1`, change the tag in `compose.override.yaml` to the new version first.
 
 ### Upgrade a build from the checkout
 
@@ -248,6 +248,18 @@ Two notes:
 - **Ollama on the Docker host, on Linux:** take the new `compose.yaml` too. It lets the container reach the host as `host.docker.internal`.
 
 Going back to `1.1.0` needs the backup you made before the upgrade. See [Roll back](#roll-back).
+
+### 1.2.1
+
+Moving from `1.2.0` needs no action beyond a backup. The database upgrades itself at the first start, and your NerdGram connections keep working as they are.
+
+Three notes:
+
+- **Both apps in Docker:** if you joined them with `docker network connect`, move that into `compose.override.yaml`, and fill in **Address for links**. See [Both in Docker on one host](nerdgram.md#both-in-docker-on-one-host).
+- **A cluster:** upgrade every node, in the [usual order](#upgrade-a-cluster). Nodes on `1.2.0` get no work from a master on `1.2.1`.
+- **Polling agents** are nodes too. [Update each one](agent.md#update-it) once the master is upgraded.
+
+Going back to `1.2.0` needs the backup you made before the upgrade. See [Roll back](#roll-back).
 
 ### Later releases
 
