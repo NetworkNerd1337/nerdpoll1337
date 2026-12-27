@@ -80,6 +80,7 @@ Every plan below is built. Each step was its own issue and pull request. What is
 - Once it is on, nothing of the application is answered over plain HTTP. MUST NOT add a fallback, not for an expired certificate either. `NERDPOLL_HTTPS=off` is the one way back in from outside.
 - A real handshake on loopback (`handshake.ts`) decides what NerdPoll takes, not a list of key types. A certificate only browsers refuse needs `anyway`.
 - NerdPoll makes no certificate and never asks for a CA's private key. The guide's commands are in `client/src/lib/https.ts`, and `docs/https.md` shows the same ones: `client/test/https.test.ts` fails when they differ.
+- The restart commands are in `client/src/lib/restart.ts`, and `docs/install.md` and `docs/https.md` show the same ones: `client/test/restart.test.ts` fails when they differ. Run a command before you add it.
 - The certificate and the trust store are each node's own (`LOCAL_TABLES`).
 - Tests make their keys and certificates at run time.
 

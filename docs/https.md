@@ -20,6 +20,7 @@ Encrypt the web interface, the API, and MCP with a certificate you upload.
 - [Replace the certificate](#replace-the-certificate)
   - [Renew from a script](#renew-from-a-script)
 - [Turn off HTTPS](#turn-off-https)
+  - [If you cannot get in over HTTPS](#if-you-cannot-get-in-over-https)
 - [The CA certificates NerdPoll trusts](#the-ca-certificates-nerdpoll-trusts)
 - [Files NerdPoll takes](#files-nerdpoll-takes)
   - [Keys and signatures](#keys-and-signatures)
@@ -391,12 +392,121 @@ Choose **Turn off HTTPS** on the card. NerdPoll goes back to plain HTTP at once,
 - The certificate stays stored. **Turn on HTTPS** uses it again.
 - **Delete certificate** removes it and its private key.
 
-**If you cannot get in over HTTPS**, start NerdPoll with `NERDPOLL_HTTPS=off`. It is then on plain HTTP, whatever the app says:
+### If you cannot get in over HTTPS
 
-1. Set the variable. For Docker Compose, put `NERDPOLL_HTTPS=off` in the `.env` file next to `compose.yaml`.
-2. Restart NerdPoll and sign in at its `http://` address.
-3. Upload a certificate that works, or turn HTTPS off.
-4. Remove the variable and restart again.
+Start NerdPoll with `NERDPOLL_HTTPS=off`. It is then on plain HTTP, whatever the app says:
+
+1. Start it with the variable, as below for the way you run it.
+2. Open its `http://` address and sign in.
+3. On the **HTTPS** card, replace the certificate with one that works, or turn HTTPS off.
+4. Start it without the variable.
+
+The app shows the same steps under **When and how to restart** on the card. [Restart NerdPoll](install.md#restart-nerdpoll) has the commands for other changes.
+
+#### Docker Compose
+
+Your `compose.yaml` must pass the variable on. The file of release 1.2.1 and older does not. Look for this line under `environment:`, and add it if it is missing:
+
+```yaml
+      NERDPOLL_HTTPS: ${NERDPOLL_HTTPS:-}
+```
+
+In the folder that holds `compose.yaml`:
+
+```bash
+printf '\nNERDPOLL_HTTPS=off\n' >> .env
+docker compose up -d
+```
+
+In Windows PowerShell:
+
+```powershell
+Add-Content .env "`nNERDPOLL_HTTPS=off"
+docker compose up -d
+```
+
+A restart, or a stop and start, is not enough: the container keeps its old settings. `up -d` makes a new one and keeps the data.
+
+To go back to HTTPS, delete the line `NERDPOLL_HTTPS=off` from `.env`, then run:
+
+```bash
+docker compose up -d
+```
+
+#### docker run
+
+The old container is put aside, and a new one uses the same data. Use the options you started NerdPoll with. First [see where the data is](install.md#with-docker-run).
+
+```bash
+docker stop nerdpoll1337
+docker rename nerdpoll1337 nerdpoll1337-old
+docker run -d --name nerdpoll1337 --restart unless-stopped \
+  -p 127.0.0.1:8790:8790 -v nerdpoll-data:/data \
+  -e NERDPOLL_HTTPS=off \
+  ghcr.io/networknerd1337/nerdpoll1337:latest
+```
+
+In Windows PowerShell:
+
+```powershell
+docker stop nerdpoll1337
+docker rename nerdpoll1337 nerdpoll1337-old
+docker run -d --name nerdpoll1337 --restart unless-stopped `
+  -p 127.0.0.1:8790:8790 -v nerdpoll-data:/data `
+  -e NERDPOLL_HTTPS=off `
+  ghcr.io/networknerd1337/nerdpoll1337:latest
+```
+
+To go back to HTTPS, start the old container again. It does not have the variable:
+
+```bash
+docker stop nerdpoll1337
+docker rm nerdpoll1337
+docker rename nerdpoll1337-old nerdpoll1337
+docker start nerdpoll1337
+```
+
+#### Linux service
+
+For NerdPoll [under systemd](install.md#run-it-as-a-service). The variable goes in a small file beside the service's own:
+
+```bash
+sudo mkdir -p /etc/systemd/system/nerdpoll.service.d
+printf '[Service]\nEnvironment=NERDPOLL_HTTPS=off\n' |
+  sudo tee /etc/systemd/system/nerdpoll.service.d/https-off.conf
+sudo systemctl daemon-reload
+sudo systemctl restart nerdpoll
+```
+
+To go back to HTTPS:
+
+```bash
+sudo rm /etc/systemd/system/nerdpoll.service.d/https-off.conf
+sudo systemctl daemon-reload
+sudo systemctl restart nerdpoll
+```
+
+#### In a terminal
+
+Press Ctrl+C in the window NerdPoll runs in. Then:
+
+```bash
+NERDPOLL_HTTPS=off npm start
+```
+
+In Windows PowerShell:
+
+```powershell
+$env:NERDPOLL_HTTPS = "off"
+npm start
+```
+
+To go back to HTTPS, press Ctrl+C and start it as usual with `npm start`. In PowerShell, take the variable away first:
+
+```powershell
+Remove-Item Env:NERDPOLL_HTTPS
+npm start
+```
 
 ## The CA certificates NerdPoll trusts
 
@@ -508,7 +618,7 @@ Each node of a [cluster](distributed.md) has its own certificate, and turns HTTP
 | A script gets `403` with `https_required` | Change its address to `https://`. |
 | A script reports an unknown issuer | Give it the CA certificate, such as `curl --cacert ca.crt`. |
 | A reverse proxy answers `502` and names `https://` | [Point it at](#behind-a-reverse-proxy) `https://`. |
-| You cannot sign in at all | [Start with `NERDPOLL_HTTPS=off`](#turn-off-https). |
+| You cannot sign in at all | [Start with `NERDPOLL_HTTPS=off`](#if-you-cannot-get-in-over-https). |
 
 ## See also
 

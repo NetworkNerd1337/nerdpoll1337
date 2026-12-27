@@ -46,6 +46,8 @@ export function httpsRoutes(ctx: AppContext): Router {
       reached: encrypted(req) ? "https" : req.secure ? "proxy" : "http",
       host: req.hostname ?? "",
       coversHost: ctx.https.coversHost(req.hostname ?? ""),
+      /** How NerdPoll runs, as far as it knows. */
+      runs: ctx.config.install === "docker" ? "docker" : ctx.config.service ? "service" : "terminal",
     },
   });
 

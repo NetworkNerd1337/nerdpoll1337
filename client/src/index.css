@@ -7294,6 +7294,178 @@ button.cbom-chip:hover {
   line-height: 1.5;
 }
 
+.https-step.single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.https-step.single h4 {
+  line-height: 1.4;
+}
+
+.https-step.single h4 + p {
+  margin-top: -0.35rem;
+}
+
+.https-slot-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.https-restart {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.6rem;
+  margin: 0 0 1rem;
+}
+
+.https-setup > .https-restart {
+  margin: 0;
+}
+
+/* Reads as a link and acts on this page. */
+.text-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  cursor: pointer;
+}
+
+.banner .text-link {
+  color: inherit;
+  font-weight: 600;
+}
+
+.text-link:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* A short explanation beside a word (#226). */
+.info-tip {
+  display: inline-grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-soft);
+  vertical-align: middle;
+  cursor: help;
+}
+
+.info-tip svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.info-tip:hover,
+.info-tip:focus-visible,
+.info-tip[aria-describedby] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.info-tip-text {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: calc(var(--z-modal) + 1);
+  width: max-content;
+  max-width: min(20rem, calc(100vw - 16px));
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  font-size: 0.86rem;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+/* When and how to restart (#226). */
+.restart-when {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.restart-when section {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.85rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.restart-when h3 {
+  margin: 0.35rem 0 0.45rem;
+}
+
+.restart-when ul {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding-left: 1.1rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.restart-when-icon {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+}
+
+.restart-when-icon svg {
+  width: 1.3rem;
+  height: 1.3rem;
+}
+
+.restart-when .ok .restart-when-icon {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.restart-when .need .restart-when-icon {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.restart-where {
+  margin: 0;
+  padding: 0.7rem 0.95rem;
+  border-radius: 10px;
+  background: var(--bg-muted);
+  line-height: 1.5;
+}
+
+.restart-keeps tbody th {
+  background: none;
+  font-weight: 400;
+  white-space: normal;
+}
+
+.restart-keeps tbody tr:last-child th {
+  border-bottom: 0;
+}
+
+.restart-keeps .danger td:last-child {
+  color: var(--danger);
+  font-weight: 600;
+}
+
 /* Text on its way to the clipboard. */
 .copy-area {
   position: fixed;
@@ -7308,8 +7480,44 @@ button.cbom-chip:hover {
   .https-identity,
   .https-preview,
   .https-slots,
-  .https-guide-form {
+  .https-guide-form,
+  .restart-when {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Each command with what it keeps under it: three columns do not fit a phone. */
+  .restart-keeps thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .restart-keeps tr,
+  .restart-keeps tbody th,
+  .restart-keeps td {
+    display: block;
+  }
+
+  .restart-keeps tbody th {
+    padding-bottom: 0.2rem;
+    border-bottom: 0;
+  }
+
+  .restart-keeps td {
+    padding-top: 0.1rem;
+  }
+
+  .restart-keeps td:not(:last-child) {
+    padding-bottom: 0.1rem;
+    border-bottom: 0;
+  }
+
+  .restart-keeps td::before {
+    content: attr(data-label) ": ";
+    color: var(--ink-soft);
+    font-weight: 400;
   }
 
   .https-chain-box {

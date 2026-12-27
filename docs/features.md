@@ -856,6 +856,8 @@ NerdPoll is on plain HTTP until you turn HTTPS on here. From then on the web int
 - **How to make a certificate** opens a guide with a picture and the commands for macOS, Windows, and Linux. It fills in your names, and each command has a **Copy** button.
 - **The certificate** shows its names, key, expiry, and chain of trust. **Replace certificate**, **Turn off HTTPS**, and **Download CA certificate** are below it.
 - **Trusted CA certificates** lists the CAs NerdPoll trusts when it connects to NerdGram, NetBox, and other servers. **Add CA certificate** adds one.
+- **When and how to restart** says what counts at once and what needs a restart. It opens on the way this NerdPoll runs: Docker Compose, Docker, a Linux service, or Node.js in a terminal. Each has its commands with **Copy**, what they keep, and the way back in when HTTPS locks you out. See [Restart NerdPoll](install.md#restart-nerdpoll).
+- **The circled i** beside a word, such as **Chain of trust**, says what it means. Point at it, tap it, or reach it with Tab. Escape closes it.
 - **Before it expires**, administrators see a notice on every page, with **Replace it**.
 
 ![The HTTPS card: HTTPS is on, the certificate in use with its names and expiry, its chain of trust, and the trusted CA certificates.](images/https-card.png)
