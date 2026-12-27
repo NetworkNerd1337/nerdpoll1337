@@ -326,7 +326,7 @@ describe("cabling checked after each sync (#129)", () => {
     // A NerdGram from before check-neighbors answers it as an unknown route: NerdPoll says to update it, not that the map is gone.
     nerdgram!.state.checksNeighbors = false;
     checked = (await admin.post(`/api/nerdgram/${id}/cabling/check`).send({})).body;
-    expect(checked.items[0]).toMatchObject({ mapPath: MAP, matched: 1, error: "This NerdGram cannot check cable maps against neighbors. Update it to a release after 3.5.2." });
+    expect(checked.items[0]).toMatchObject({ mapPath: MAP, matched: 1, error: "This NerdGram cannot check cable maps against neighbors. Update it to 3.5.3 or later." });
     nerdgram!.state.checksNeighbors = true;
 
     // A map the diagram links wins over the connection's, and a map no longer used keeps no result.

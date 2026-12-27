@@ -3,6 +3,7 @@
 // it sends. The lab's NerdGram keeps what it is sent, with the layout
 // (GET /lab/diagrams). This file adds its own connection and deletes it, so the
 // files after it find the settings as they were.
+import { createServer, type AddressInfo } from "node:net";
 import type { Page } from "@playwright/test";
 import { NERDGRAM_TOKEN, NERDGRAM_URL, answerYes, api, ensureHqDevices, ensureNetwork, ensureV2c, expect, test } from "./lab.js";
 
@@ -107,4 +108,66 @@ test("G9 Sync now sends only the connection's networks, with its layout, and ref
   await row.getByRole("button", { name: "Delete" }).click();
   await answerYes(page);
   await expect(card.locator(".banner-ok")).toHaveText(`Deleted ${CONNECTION}.`);
+});
+
+test("G22 A NerdGram connection's Address for links is where its links open, and nothing is sent there", async ({ page }) => {
+  await page.goto("/settings");
+  const card = connections(page);
+  await page.getByRole("button", { name: "Add NerdGram" }).click();
+  const modal = page.locator(".modal");
+  await modal.getByLabel("Name", { exact: true }).fill("Links NerdGram");
+  await modal.getByLabel("NerdGram address").fill(NERDGRAM_URL);
+  await modal.getByLabel("Allow plain HTTP for this connection").check();
+  await modal.getByLabel("API token").fill(NERDGRAM_TOKEN);
+  await modal.getByLabel("Folder in NerdGram").fill("Links");
+  const links = modal.getByLabel("Address for links");
+  await expect(links).toHaveValue("");
+  await modal.locator("fieldset", { hasText: "Networks to send" }).getByLabel("Only the networks I choose").check();
+  await modal.locator("fieldset", { hasText: "Networks to send" }).getByLabel("HQ devices", { exact: true }).check();
+
+  await links.fill("ftp://nerdgram.example.com");
+  await modal.getByRole("button", { name: "Save connection" }).click();
+  await expect(modal.locator(".banner-error")).toHaveText(/^linkUrl: /);
+  await links.fill("https://nerdgram.example.com/");
+  await modal.getByRole("button", { name: "Save connection" }).click();
+  await expect(modal).toHaveCount(0);
+
+  // The diagram goes to the connection's own address; the link opens the other.
+  const row = card.locator("tbody tr", { hasText: "Links NerdGram" });
+  await expect(row).toContainText("Links open https://nerdgram.example.com");
+  await row.getByRole("button", { name: "Sync now" }).click();
+  await expect(card.locator(".banner-ok")).toHaveText("Sent 1 network to Links NerdGram.");
+  await expect(card.locator("ul li").getByRole("link", { name: "Open HQ devices in NerdGram" })).toHaveAttribute("href", "https://nerdgram.example.com/edit/Links/HQ%20devices.mmd");
+  const items = (await (await page.request.get(`${NERDGRAM_URL}/lab/diagrams`)).json()).items as { path: string }[];
+  expect(items.some((item) => item.path === "Links/HQ devices.mmd")).toBe(true);
+
+  // Emptied, links use the connection's address again.
+  await row.getByRole("button", { name: "Edit" }).click();
+  await expect(links).toHaveValue("https://nerdgram.example.com");
+  await links.fill("");
+  await modal.getByRole("button", { name: "Save connection" }).click();
+  await expect(modal).toHaveCount(0);
+  await row.getByRole("button", { name: "Diagrams" }).click();
+  await expect(modal.getByRole("link", { name: /Open.*NerdGram/ }).first()).toHaveAttribute("href", `${NERDGRAM_URL}/edit/Links/HQ%20devices.mmd`);
+  await modal.locator(".form-actions").getByRole("button", { name: "Close" }).click();
+
+  await row.getByRole("button", { name: "Delete" }).click();
+  await answerYes(page);
+  await expect(card.locator(".banner-ok")).toHaveText("Deleted Links NerdGram.");
+});
+
+test("G23 Test says in words why NerdGram could not be reached", async ({ page }) => {
+  // A port that was free a moment ago: nothing listens there.
+  const free = createServer();
+  await new Promise<void>((resolve) => free.listen(0, "127.0.0.1", resolve));
+  const baseUrl = `http://127.0.0.1:${(free.address() as AddressInfo).port}`;
+  await new Promise<void>((resolve) => free.close(() => resolve()));
+  const created = await api(page.request).post("/nerdgram", { name: "Down NerdGram", baseUrl, allowHttp: true, token: NERDGRAM_TOKEN, autoSync: false });
+  expect(created.status).toBe(201);
+  await page.goto("/settings");
+  const card = connections(page);
+  const row = card.locator("tbody tr", { hasText: "Down NerdGram" });
+  await row.getByRole("button", { name: "Test" }).click();
+  await expect(card.locator(".banner-error")).toContainText(`Could not reach NerdGram at ${baseUrl}: nothing listens there.`);
+  expect((await api(page.request).del(`/nerdgram/${created.body.consumer.id}`)).status).toBeLessThan(300);
 });

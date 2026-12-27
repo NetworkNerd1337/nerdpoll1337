@@ -111,8 +111,8 @@ describe("diagrams sent to NerdGram (#118)", () => {
     const first = (await admin.post(`/api/nerdgram/${id}/sync`).send({})).body.results as Result[];
     expect(first).toEqual([
       { networkId: empty, networkName: "Empty", path: "NerdPoll/Empty.mmd", ok: true, message: "Skipped: no devices discovered yet." },
-      { networkId: hq, networkName: "HQ", path: "NerdPoll/HQ.mmd", ok: true, message: "Sent 1 devices.", url: link("NerdPoll/HQ.mmd"), lint: { errors: 0, warnings: 0, messages: [] } },
-      { networkId: lab, networkName: "Lab", path: "NerdPoll/Lab.mmd", ok: true, message: "Sent 1 devices.", url: link("NerdPoll/Lab.mmd"), lint: { errors: 0, warnings: 0, messages: [] } },
+      { networkId: hq, networkName: "HQ", path: "NerdPoll/HQ.mmd", ok: true, message: "Sent 1 device.", url: link("NerdPoll/HQ.mmd"), lint: { errors: 0, warnings: 0, messages: [] } },
+      { networkId: lab, networkName: "Lab", path: "NerdPoll/Lab.mmd", ok: true, message: "Sent 1 device.", url: link("NerdPoll/Lab.mmd"), lint: { errors: 0, warnings: 0, messages: [] } },
       { networkId: null, networkName: "Everything", path: "NerdPoll/Everything.mmd", ok: true, message: "Sent 2 devices from 2 networks.", combined: true, url: link("NerdPoll/Everything.mmd"), lint: { errors: 0, warnings: 0, messages: [] } },
     ]);
     let diagrams = (await admin.get("/api/nerdgram/diagrams")).body.items as Diagram[];
@@ -122,7 +122,7 @@ describe("diagrams sent to NerdGram (#118)", () => {
       ["Lab", "NerdPoll/Lab.mmd", "ok", 1, true, false],
       ["Everything", "NerdPoll/Everything.mmd", "ok", 2, true, true],
     ]);
-    expect(diagrams[1]).toMatchObject({ consumerName: "Main", networkId: hq, url: link("NerdPoll/HQ.mmd"), message: "Sent 1 devices." });
+    expect(diagrams[1]).toMatchObject({ consumerName: "Main", networkId: hq, url: link("NerdPoll/HQ.mmd"), message: "Sent 1 device." });
     expect(diagrams[1]!.sentAt).not.toBeNull();
     expect(diagrams[0]!.sentAt).toBeNull();
     // Viewers cannot list them: they hold the NerdGram address.
@@ -141,7 +141,7 @@ describe("diagrams sent to NerdGram (#118)", () => {
       networkName: "HQ campus",
       path: "NerdPoll/HQ campus.mmd",
       ok: true,
-      message: "Renamed NerdPoll/HQ.mmd to NerdPoll/HQ campus.mmd in NerdGram. Sent 1 devices.",
+      message: "Renamed NerdPoll/HQ.mmd to NerdPoll/HQ campus.mmd in NerdGram. Sent 1 device.",
       url: link("NerdPoll/HQ campus.mmd"),
       lint: { errors: 0, warnings: 0, messages: [] },
     });
@@ -154,8 +154,8 @@ describe("diagrams sent to NerdGram (#118)", () => {
     const third = (await admin.post(`/api/nerdgram/${id}/sync`).send({})).body.results as Result[];
     expect(third.map((result) => result.message)).toEqual([
       "Skipped: no devices discovered yet.",
-      "Renamed NerdPoll/HQ campus.mmd to Sites/HQ campus.mmd in NerdGram. Sent 1 devices.",
-      "Renamed NerdPoll/Lab.mmd to Sites/Lab.mmd in NerdGram. Sent 1 devices.",
+      "Renamed NerdPoll/HQ campus.mmd to Sites/HQ campus.mmd in NerdGram. Sent 1 device.",
+      "Renamed NerdPoll/Lab.mmd to Sites/Lab.mmd in NerdGram. Sent 1 device.",
       "Renamed NerdPoll/Everything.mmd to Sites/Everything.mmd in NerdGram. Sent 2 devices from 2 networks.",
     ]);
     expect([...nerdgram.files].sort()).toEqual(["Sites/Everything.mmd", "Sites/HQ campus.mmd", "Sites/Lab.mmd"]);
@@ -168,14 +168,14 @@ describe("diagrams sent to NerdGram (#118)", () => {
     const labNetwork = (await admin.get(`/api/networks/${lab}`)).body.network;
     await admin.put(`/api/networks/${lab}`).send({ ...networkBody(labNetwork), name: "Lab east" });
     const gone = (await admin.post(`/api/nerdgram/${id}/sync`).send({ networkId: lab })).body.results as Result[];
-    expect(gone[0]!.message).toBe("Sites/Lab.mmd was no longer in NerdGram. Sent 1 devices.");
+    expect(gone[0]!.message).toBe("Sites/Lab.mmd was no longer in NerdGram. Sent 1 device.");
     expect(nerdgram.files.has("Sites/Lab east.mmd")).toBe(true);
 
     // The new path taken in NerdGram: the old diagram is left, and the new one sent.
     nerdgram.files.add("Sites/Lab west.mmd");
     await admin.put(`/api/networks/${lab}`).send({ ...networkBody(labNetwork), name: "Lab west" });
     const taken = (await admin.post(`/api/nerdgram/${id}/sync`).send({ networkId: lab })).body.results as Result[];
-    expect(taken[0]!.message).toBe("Sites/Lab west.mmd was already in NerdGram, so Sites/Lab east.mmd was left as it was. Sent 1 devices.");
+    expect(taken[0]!.message).toBe("Sites/Lab west.mmd was already in NerdGram, so Sites/Lab east.mmd was left as it was. Sent 1 device.");
     expect(nerdgram.files.has("Sites/Lab east.mmd")).toBe(true);
 
     // A diagram someone has open in NerdGram is not renamed, and nothing is sent: the next sync tries again.
@@ -195,7 +195,7 @@ describe("diagrams sent to NerdGram (#118)", () => {
     expect(hqRecord).toMatchObject({ path: "Sites/HQ campus.mmd", status: "failed", url: link("Sites/HQ campus.mmd") });
     nerdgram.locked.clear();
     const unlocked = (await admin.post(`/api/nerdgram/${id}/sync`).send({ networkId: hq })).body.results as Result[];
-    expect(unlocked[0]!.message).toBe("Renamed Sites/HQ campus.mmd to Sites/HQ north.mmd in NerdGram. Sent 1 devices.");
+    expect(unlocked[0]!.message).toBe("Renamed Sites/HQ campus.mmd to Sites/HQ north.mmd in NerdGram. Sent 1 device.");
     hqRecord = ((await admin.get("/api/nerdgram/diagrams")).body.items as Diagram[]).find((item) => item.networkId === hq)!;
     expect(hqRecord).toMatchObject({ path: "Sites/HQ north.mmd", status: "ok" });
 

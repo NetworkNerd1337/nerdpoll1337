@@ -2,6 +2,7 @@
 // diagram it wrote and shows what was found; Diagrams shows each diagram as NerdGram draws it,
 // as an image only, so a script in the SVG never runs. This file adds its own network and
 // connection, and deletes both at the end.
+import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { NERDGRAM_TOKEN, NERDGRAM_URL, answerYes, api, ensureNetwork, ensureV2c, expect, scan, test } from "./lab.js";
 
@@ -54,7 +55,7 @@ test("G15 A sync says what NerdGram's checks found, and Diagrams lists them and 
   const card = connections(page);
   const row = card.locator("tbody tr", { hasText: CONNECTION });
   await row.getByRole("button", { name: "Sync now" }).click();
-  await expect(card.locator("ul li", { hasText: `${NETWORK} →` })).toContainText(`${NETWORK} → ${PATH}: Sent 1 devices. NerdGram's checks found 1 error and 2 warnings.`);
+  await expect(card.locator("ul li", { hasText: `${NETWORK} →` })).toContainText(`${NETWORK} → ${PATH}: Sent 1 device. NerdGram's checks found 1 error and 2 warnings.`);
 
   // Diagrams: a Checks column with a pill for each kind, then the messages, the error first, with their lines.
   await row.getByRole("button", { name: "Diagrams" }).click();
@@ -87,15 +88,19 @@ test("G15 A sync says what NerdGram's checks found, and Diagrams lists them and 
   // Download SVG and PNG save the picture under the diagram's name.
   const [svg] = await Promise.all([page.waitForEvent("download"), picture.getByRole("button", { name: "Download SVG" }).click()]);
   expect(svg.suggestedFilename()).toBe(`${NETWORK}.svg`);
+  // NerdGram draws light lines for a dark page and leaves the page out; NerdPoll puts it in, so any viewer shows them.
+  expect(readFileSync(await svg.path(), "utf8")).toMatch(/^<svg [^>]*><rect x="0" y="0" width="320" height="\d+" fill="#333333"\/>/);
   const [png] = await Promise.all([page.waitForEvent("download"), picture.getByRole("button", { name: "Download PNG" }).click()]);
   expect(png.suggestedFilename()).toBe(`${NETWORK}.png`);
 
-  // In the dark theme the messages keep their contrast, and the picture stays on white paper.
+  // In the dark theme the messages keep their contrast, and the picture's frame takes the theme's color.
   const theme = await page.evaluate(() => document.documentElement.getAttribute("data-theme"));
   await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
   const colors = await checks.locator(".lint-list li").first().evaluate((item) => ({ ink: getComputedStyle(item).color, background: getComputedStyle(item).backgroundColor }));
   expect(colors.ink).not.toBe(colors.background);
-  expect(await picture.locator(".diagram-picture-frame").evaluate((frame) => getComputedStyle(frame).backgroundColor)).toBe("rgb(255, 255, 255)");
+  const frame = await picture.locator(".diagram-picture-frame").evaluate((item) => getComputedStyle(item).backgroundColor);
+  expect(frame).not.toBe("rgb(255, 255, 255)");
+  expect(frame).not.toBe("rgba(0, 0, 0, 0)");
   // Nothing overlaps: the picture's buttons sit beside its heading, inside the panel's padding.
   const panel = (await picture.boundingBox())!;
   const head = (await picture.getByRole("heading").boundingBox())!;

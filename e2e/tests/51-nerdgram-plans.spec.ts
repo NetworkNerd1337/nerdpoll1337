@@ -98,7 +98,7 @@ test("G18 A connection names its IP plans; a sync says how what is in use compar
   // Sync now: the result says how what is in use compared with the plan.
   await row.getByRole("button", { name: "Sync now" }).click();
   const sent = card.locator("ul li", { hasText: `${NETWORK} →` });
-  await expect(sent).toContainText(`${NETWORK} → ${PATH}: Sent 1 devices.`);
+  await expect(sent).toContainText(`${NETWORK} → ${PATH}: Sent 1 device.`);
   await expect(sent).toContainText(`IP plan ${PLAN}: 4 addresses and 4 VLANs compared, 5 differences, 2 planned but not seen.`);
 
   // Diagrams: an IP plans column, then a section with each finding, by kind.

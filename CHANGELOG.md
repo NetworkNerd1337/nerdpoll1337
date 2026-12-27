@@ -6,7 +6,19 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
-_No unreleased items._
+Improvements to the NerdGram connection.
+
+- **Upgrade:** make a [backup](docs/data-and-backups.md) first. The database upgrades itself at the first start.
+- **Added:** **Address for links** on a NerdGram connection. Links to NerdGram open there when a browser cannot use the address NerdPoll sends to, as with both apps in Docker. In the API it is `linkUrl`. See [Links when the addresses differ](docs/nerdgram.md#links-when-the-addresses-differ).
+- **Changed:** when NerdGram cannot be reached, NerdPoll says why in words: nothing listens there, the name does not resolve, the certificate is not trusted, and others. It said only `fetch failed` before. See [Why NerdGram cannot be reached](docs/nerdgram.md#why-nerdgram-cannot-be-reached).
+- **Changed:** a sync counts networks with nothing to draw apart from those it sent.
+- **Fixed:** the pictures of diagrams, and their SVG downloads, had light lines on white and could not be read. They now have a page color that fits.
+- **Fixed:** the first sync to a NerdGram could report broken links between its own diagrams. NerdPoll now sends every diagram before it checks any, and links only to diagrams that are there.
+- **Fixed:** two syncs in the same second no longer fail to name the second baseline.
+- **Fixed:** a sync to an address where another app answers fails, and no longer counts as sent.
+- **Fixed:** with a NerdGram older than 3.5.0, a sync says that it cannot tag devices, and which version can.
+- **Fixed:** names in the **Baseline** column no longer break inside a word, and one device is `1 device`.
+- **Docs:** [Sending diagrams to NerdGram](docs/nerdgram.md) has the NerdGram version each step needs, a Docker Compose setup that survives updates, and how to use a private certificate authority.
 
 ## 1.2.0 - 2026-12-27
 

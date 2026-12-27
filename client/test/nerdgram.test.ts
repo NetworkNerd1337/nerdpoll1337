@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CABLE_KINDS, GROUPS_FOR_VIEW, PLAN_KIND_LABEL, PLAN_KINDS, TAG_FACT_LABEL, cableMapList, cablingSummary, groupForView, layoutSummary, lintSummary, networksSummary, planListFrom, planSummary, tagsSummary } from "../src/lib/nerdgram";
+import { CABLE_KINDS, GROUPS_FOR_VIEW, PLAN_KIND_LABEL, PLAN_KINDS, TAG_FACT_LABEL, cableMapList, cablingSummary, groupForView, layoutSummary, lintSummary, networksSummary, planListFrom, planSummary, sentText, tagsSummary } from "../src/lib/nerdgram";
 import { TAG_FACTS, type Network } from "../src/lib/types";
 
 const net = (id: number, name: string) => ({ id, name }) as Network;
@@ -92,5 +92,21 @@ describe("IP and VLAN plans checked against what is in use (#130)", () => {
   it("lists the kinds in the server's order, with only planned-but-unseen rows as a warning", () => {
     expect(PLAN_KINDS).toEqual(["no-subnet", "vrf", "prefix-length", "gateway", "duplicate", "host", "vlan-missing", "vlan-name", "unseen"]);
     expect(PLAN_KINDS.filter((kind) => PLAN_KIND_LABEL[kind].tone === "warn")).toEqual(["unseen"]);
+  });
+});
+
+describe("what Sync now says (#213)", () => {
+  const sent = { message: "Sent 2 devices." };
+  const skipped = { message: "Skipped: no devices discovered yet." };
+
+  it("counts the networks sent, and those skipped apart", () => {
+    expect(sentText([sent], "Main")).toBe("Sent 1 network to Main.");
+    expect(sentText([sent, sent, skipped], "Main")).toBe("Sent 2 networks to Main. Skipped 1 network with nothing to draw.");
+    expect(sentText([skipped, skipped], "Main")).toBe("Sent 0 networks to Main. Skipped 2 networks with nothing to draw.");
+  });
+
+  it("names the combined diagram only when it was sent", () => {
+    expect(sentText([sent, { ...sent, combined: true }], "Main")).toBe("Sent 1 network and the combined diagram to Main.");
+    expect(sentText([sent, { ...skipped, combined: true }], "Main")).toBe("Sent 1 network to Main.");
   });
 });

@@ -10,6 +10,7 @@ import type { SecretBox } from "../security/secretBox.js";
 import { buildNetworkJson, type DiagramLinks, type NetworkJson } from "./networkJson.js";
 import { cablingSummary, findingKey, isDifference, mergeChecks, neighborOutputs, type CableFinding, type CableProtocol, type NeighborCheck } from "./nerdgramCabling.js";
 import { lookUpDevice, withoutUrls, type DeviceFacts, type FactDevice } from "./nerdgramDeviceFacts.js";
+import { withPage } from "./nerdgramPicture.js";
 import { comparePlan, planFindingKey, planSummary, type PlanFacts, type PlanFinding } from "./nerdgramPlans.js";
 import { DEFAULT_TAG_FACTS, deviceRefs, deviceTags, parseTagFacts, planTagChanges, TAG_BATCH, withoutOwnTags, type CryptoFacts, type TagFact } from "./nerdgramTags.js";
 import {
@@ -65,6 +66,8 @@ export type ConsumerRow = {
   direction: Direction;
   include_down: number;
   allow_http: number;
+  /** Where people open NerdGram, for links only (#215); '' uses base_url. */
+  link_url: string;
   /** How many of its own NerdGram baselines it keeps per diagram; 0 names none (#126). */
   baseline_keep: number;
   /** The facts it sets as nerdpoll: tags on diagrams, comma separated; empty sets none (#127). */
@@ -106,6 +109,8 @@ export type PublicConsumer = {
   direction: Direction;
   includeDown: boolean;
   allowHttp: boolean;
+  /** Where links to NerdGram point, "" for baseUrl (#215). Nothing is ever sent there. */
+  linkUrl: string;
   baselineKeep: number;
   tagFacts: TagFact[];
   cableCheck: boolean;
@@ -131,6 +136,7 @@ export type ConsumerInput = {
   direction: Direction;
   includeDown: boolean;
   allowHttp: boolean;
+  linkUrl?: string;
   baselineKeep?: number;
   tagFacts?: TagFact[];
   cableCheck?: boolean;
@@ -307,6 +313,8 @@ export type PublicDiagram = {
 };
 
 /** A document ready to send, with the data it was built from, or why there is none. */
+/** One diagram's send, and the checks to run once the sync has sent every diagram. */
+type Sent = { result: SyncResult; check?: () => Promise<SyncResult> };
 type Prepared = { document: NetworkJson; devices: number; left: number; facts: FactsInput; data: NetworkData } | { skip: string };
 
 type CableCheckRow = {
@@ -380,6 +388,21 @@ function parseLintMessages(text: string): LintMessage[] {
 
 const sameDiagram = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
+/** The address links to NerdGram start with: the connection's own for links (#215), else the one NerdPoll sends to. */
+const linkBase = (row: { base_url: string; link_url: string }) => row.link_url || row.base_url;
+
+/** A connection's last sync when nothing failed: what was sent, and how many networks had nothing to send (#213). */
+function sentSummary(results: readonly SyncResult[]): string {
+  const skipped = (result: SyncResult) => result.message.startsWith("Skipped:");
+  const networks = (count: number) => `${count} network${count === 1 ? "" : "s"}`;
+  const own = results.filter((result) => !result.combined);
+  const sent = own.filter((result) => !skipped(result)).length;
+  const combined = results.find((result) => result.combined && !skipped(result));
+  const parts = [...(sent > 0 || !combined ? [networks(sent)] : []), ...(combined ? [`the combined diagram ${combined.networkName}`] : [])];
+  const left = own.length - sent;
+  return `Sent ${parts.join(" and ")}.${left > 0 ? ` Skipped ${networks(left)} with nothing to draw.` : ""}`;
+}
+
 /** What went wrong, for a result: summed up without a stack or a path, and NerdGram's message without the error's name and code. */
 /** How long a device's NerdGram facts are kept, how soon Refresh may ask again, and how many devices are kept (#131). */
 const FACTS_KEEP_MS = 5 * 60_000;
@@ -450,6 +473,7 @@ export class ConsumerStore {
       direction: row.direction,
       includeDown: row.include_down === 1,
       allowHttp: row.allow_http === 1,
+      linkUrl: row.link_url,
       baselineKeep: row.baseline_keep,
       tagFacts: parseTagFacts(row.tag_facts),
       cableCheck: row.cable_check === 1,
@@ -521,8 +545,8 @@ export class ConsumerStore {
       const now = nowIso();
       const { lastInsertRowid: id } = this.db.run(
         `INSERT INTO consumers (kind, name, base_url, enabled, auto_sync, folder, view, combined_name, combined_network_ids,
-           all_networks, network_ids, group_by, direction, include_down, allow_http, baseline_keep, tag_facts, cable_check, cable_maps, plan_check, ip_plans, created_at, updated_at)
-         VALUES ('nerdgram', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           all_networks, network_ids, group_by, direction, include_down, allow_http, baseline_keep, tag_facts, cable_check, cable_maps, plan_check, ip_plans, link_url, created_at, updated_at)
+         VALUES ('nerdgram', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           input.name,
           input.baseUrl,
@@ -544,6 +568,7 @@ export class ConsumerStore {
           JSON.stringify(input.cableMaps ?? []),
           input.planCheck === false ? 0 : 1,
           JSON.stringify(input.ipPlans ?? []),
+          input.linkUrl ?? "",
           now,
           now,
         ],
@@ -562,7 +587,7 @@ export class ConsumerStore {
     const [combinedName, combinedIds] = this.combinedColumns(input);
     this.db.run(
       `UPDATE consumers SET name = ?, base_url = ?, enabled = ?, auto_sync = ?, folder = ?, view = ?, combined_name = ?, combined_network_ids = ?,
-         all_networks = ?, network_ids = ?, group_by = ?, direction = ?, include_down = ?, allow_http = ?, baseline_keep = ?, tag_facts = ?, cable_check = ?, cable_maps = ?, plan_check = ?, ip_plans = ?, updated_at = ? WHERE id = ?`,
+         all_networks = ?, network_ids = ?, group_by = ?, direction = ?, include_down = ?, allow_http = ?, baseline_keep = ?, tag_facts = ?, cable_check = ?, cable_maps = ?, plan_check = ?, ip_plans = ?, link_url = ?, updated_at = ? WHERE id = ?`,
       [
         input.name,
         input.baseUrl,
@@ -584,6 +609,7 @@ export class ConsumerStore {
         JSON.stringify(input.cableMaps ?? []),
         input.planCheck === false ? 0 : 1,
         JSON.stringify(input.ipPlans ?? []),
+        input.linkUrl ?? "",
         nowIso(),
         id,
       ],
@@ -680,8 +706,10 @@ export class ConsumerStore {
    * Click-through between diagrams (#118): a device that belongs to a network
    * this connection sends, other than the one being drawn, opens that network's
    * diagram. own: a combined diagram links its own devices too.
+   * Only a diagram there is to open is linked (#212): one that goes in the same sync (going), at the path it
+   * goes to, or one NerdGram holds, where it holds it. Any other link would be broken in NerdGram.
    */
-  private links(row: ConsumerRow, drawing: number | null): DiagramLinks {
+  private links(row: ConsumerRow, drawing: number | null, going: ReadonlySet<number>): DiagramLinks {
     const owner = this.owners(row);
     const networkOf = new Map<number, number | null>();
     return {
@@ -695,7 +723,10 @@ export class ConsumerStore {
         const network = this.networks.byId(networkId);
         if (!network) return undefined;
         const path = diagramPath(row.folder, network.name);
-        return owner.get(path.toLowerCase()) === network.name ? path : undefined;
+        if (owner.get(path.toLowerCase()) !== network.name) return undefined;
+        if (going.has(networkId)) return path;
+        const record = this.diagramRow(row.id, networkId);
+        return record?.sent_at ? record.path : undefined;
       },
     };
   }
@@ -711,19 +742,24 @@ export class ConsumerStore {
     return owner;
   }
 
-  /** The network JSON for one network's own diagram, as a sync sends it. */
-  private prepareNetwork(row: ConsumerRow, network: NetworkRow): Prepared {
+  /** Whether a network has a device to draw: a sync skips one that has none, or only stale ones it leaves out. */
+  private draws(network: NetworkRow): boolean {
+    return this.db.get("SELECT 1 FROM devices WHERE network_id = ? AND (? = 0 OR stale_since IS NULL) LIMIT 1", [network.id, network.omit_stale]) !== undefined;
+  }
+
+  /** The network JSON for one network's own diagram, as a sync sends it. going: the networks that sync sends. */
+  private prepareNetwork(row: ConsumerRow, network: NetworkRow, going: ReadonlySet<number> = new Set()): Prepared {
     const all = this.devices.forNetwork(network.id);
     if (all.devices.length === 0) return { skip: "Skipped: no devices discovered yet." };
     // The network may leave its stale devices out of diagrams (#40).
     const { data, left } = network.omit_stale === 1 ? withoutStale(all) : { data: all, left: 0 };
     if (data.devices.length === 0) return { skip: "Skipped: every device is stale." };
     const names = new Map<number, string>();
-    return { document: buildNetworkJson(data, this.links(row, network.id), names), devices: data.devices.length, left, facts: { rows: data.devices, names }, data };
+    return { document: buildNetworkJson(data, this.links(row, network.id, going), names), devices: data.devices.length, left, facts: { rows: data.devices, names }, data };
   }
 
   /** The network JSON for the combined diagram. A stale device is left out when its own network leaves stale devices out. */
-  private prepareCombined(row: ConsumerRow, combined: Combined): Prepared & { from?: number } {
+  private prepareCombined(row: ConsumerRow, combined: Combined, going: ReadonlySet<number> = new Set()): Prepared & { from?: number } {
     if (combined.networkIds.length === 0) return { skip: "Skipped: none of its networks exist any more." };
     const all = this.devices.forNetworks(combined.networkIds);
     if (all.devices.length === 0) return { skip: "Skipped: no devices discovered yet." };
@@ -732,7 +768,12 @@ export class ConsumerStore {
     if (data.devices.length === 0) return { skip: "Skipped: every device is stale." };
     const from = new Set(data.devices.map((device) => device.network_id)).size;
     const names = new Map<number, string>();
-    return { document: buildNetworkJson(data, this.links(row, null), names), devices: data.devices.length, left, from, facts: { rows: data.devices, names }, data };
+    return { document: buildNetworkJson(data, this.links(row, null, going), names), devices: data.devices.length, left, from, facts: { rows: data.devices, names }, data };
+  }
+
+  /** The networks whose diagrams go in one sync. */
+  private going(networks: readonly NetworkRow[]): Set<number> {
+    return new Set(networks.filter((network) => this.draws(network)).map((network) => network.id));
   }
 
   /**
@@ -743,15 +784,17 @@ export class ConsumerStore {
     const row = this.byId(id) ?? httpFail("not_found", "NerdGram connection not found.");
     let path: string;
     let prepared: Prepared;
+    // As Sync now sends it: with every network of the connection.
+    const going = this.going(this.networks.list().filter((network) => this.covers(row, network.id)));
     if ("combined" in target) {
       const combined = this.combinedOf(row) ?? httpFail("not_found", "This connection has no combined diagram.");
       path = diagramPath(row.folder, combined.name);
-      prepared = this.prepareCombined(row, combined);
+      prepared = this.prepareCombined(row, combined, going);
     } else {
       const network = this.networks.byId(target.networkId) ?? httpFail("not_found", "Network not found.");
       if (!this.covers(row, network.id)) httpFail("invalid", `networkId: This connection does not send ${network.name}. Edit it to add the network.`);
       path = diagramPath(row.folder, network.name);
-      prepared = this.prepareNetwork(row, network);
+      prepared = this.prepareNetwork(row, network, going);
     }
     if ("skip" in prepared) httpFail("conflict", `Nothing to send: ${prepared.skip.replace(/^Skipped: /, "")}`);
     return { filename: `${fileStem(path.split("/").pop()!.replace(/\.mmd$/, ""), "network")}.network.json`, document: prepared.document };
@@ -759,8 +802,8 @@ export class ConsumerStore {
 
   /** Every diagram NerdPoll has sent, or tried to, by connection, then network name; a combined diagram after its connection's networks. */
   diagrams(): PublicDiagram[] {
-    const rows = this.db.all<DiagramRow & { consumer_name: string; base_url: string; network_name: string | null; combined_name: string }>(
-      `SELECT d.*, c.name AS consumer_name, c.base_url, c.combined_name, n.name AS network_name
+    const rows = this.db.all<DiagramRow & { consumer_name: string; base_url: string; link_url: string; network_name: string | null; combined_name: string }>(
+      `SELECT d.*, c.name AS consumer_name, c.base_url, c.link_url, c.combined_name, n.name AS network_name
          FROM nerdgram_diagrams d JOIN consumers c ON c.id = d.consumer_id LEFT JOIN networks n ON n.id = d.network_id
         ORDER BY c.name COLLATE NOCASE, d.network_id IS NULL, n.name COLLATE NOCASE`,
     );
@@ -772,7 +815,7 @@ export class ConsumerStore {
       networkName: row.network_name ?? (row.combined_name || "Combined diagram"),
       combined: row.network_id === null,
       path: row.path,
-      url: row.sent_at ? diagramUrl(row.base_url, row.path) : null,
+      url: row.sent_at ? diagramUrl(linkBase(row), row.path) : null,
       devices: row.devices,
       status: row.status,
       message: row.message,
@@ -816,6 +859,8 @@ export class ConsumerStore {
       if (error instanceof NerdGramError && error.status === 404) httpFail("not_found", `NerdGram no longer has ${record.path}. Sync it again, or look for it in NerdGram.`);
       httpFail("upstream", failure(error));
     }
+    // NerdGram leaves the page out of an SVG, and its light lines cannot be read without it (#211).
+    if (format === "svg") drawn = { ...drawn, body: Buffer.from(withPage(drawn.body.toString("utf8")), "utf8") };
     for (const stored of this.pictures.keys()) if (stored.startsWith(`${record.id}:${format}:`)) this.pictures.delete(stored);
     if (this.pictures.size >= PICTURE_CACHE) this.pictures.delete(this.pictures.keys().next().value!);
     if (drawn.body.length <= 4 * 1024 * 1024) this.pictures.set(key, { at: now, ...drawn });
@@ -844,23 +889,26 @@ export class ConsumerStore {
     const withCombined = combined !== null && (networkId === undefined || combined.networkIds.includes(networkId));
     if (networks.length === 0 && !withCombined && !fromScan) httpFail("invalid", "This connection has no network to send. Edit it and choose one.");
     const owner = this.owners(row);
-    const results: SyncResult[] = [];
+    const going = this.going(networks);
+    // Every diagram is sent before any is checked, so a link between two of them is there to be found (#212).
+    const sends: Sent[] = [];
     for (const network of networks) {
       const path = diagramPath(row.folder, network.name);
       const first = owner.get(path.toLowerCase());
-      const result = await this.send(row, token, network.id, network.name, path, scanId, () =>
-        first !== undefined && first !== network.name ? { error: `The network ${first} has the same diagram, ${path}. Rename one of them.` } : this.prepareNetwork(row, network),
+      const sent = await this.send(row, token, network.id, network.name, path, scanId, () =>
+        first !== undefined && first !== network.name ? { error: `The network ${first} has the same diagram, ${path}. Rename one of them.` } : this.prepareNetwork(row, network, going),
       );
-      results.push(result);
+      sends.push(sent);
     }
-    if (withCombined) results.push(await this.sendCombined(row, token, combined, scanId));
+    if (withCombined) sends.push(await this.sendCombined(row, token, combined, scanId, going));
+    const results: SyncResult[] = [];
+    for (const sent of sends) results.push(sent.check ? await sent.check() : sent.result);
     if (results.length === 0) return results;
     const failed = results.filter((result) => !result.ok);
     const status = failed.length === 0 ? "ok" : failed.length === results.length ? "failed" : "partial";
-    const sent = results.filter((result) => !result.combined).length;
     const message =
       failed.length === 0
-        ? `Sent ${sent} network${sent === 1 ? "" : "s"}${results.some((result) => result.combined) ? ` and the combined diagram ${combined!.name}` : ""}.`
+        ? sentSummary(results)
         : failed.map((result) => `${result.networkName}: ${result.message}`).join(" ");
     this.db.run("UPDATE consumers SET last_sync_at = ?, last_sync_status = ?, last_sync_message = ? WHERE id = ?", [
       nowIso(),
@@ -887,22 +935,24 @@ export class ConsumerStore {
    * The combined diagram: the chosen networks' devices as one network, so a
    * device is drawn once and links between the networks end on real devices.
    */
-  private async sendCombined(row: ConsumerRow, token: string, combined: Combined, scanId: number | null): Promise<SyncResult> {
+  private async sendCombined(row: ConsumerRow, token: string, combined: Combined, scanId: number | null, going: ReadonlySet<number>): Promise<Sent> {
     const path = diagramPath(row.folder, combined.name);
     const clash = this.networks.list().find((network) => sameDiagram(diagramPath(row.folder, network.name), path));
     let from = 0;
-    const result = await this.send(row, token, null, combined.name, path, scanId, () => {
+    const sent = await this.send(row, token, null, combined.name, path, scanId, () => {
       if (clash) return { error: `The network ${clash.name} has the same diagram, so the combined diagram was not sent. Give it another name.` };
-      const prepared = this.prepareCombined(row, combined);
+      const prepared = this.prepareCombined(row, combined, going);
       from = prepared.from ?? 0;
       return prepared;
     }, () => ` from ${from} network${from === 1 ? "" : "s"}`);
-    return { ...result, combined: true };
+    const { check } = sent;
+    return { result: { ...sent.result, combined: true }, ...(check ? { check: async () => ({ ...(await check()), combined: true }) } : {}) };
   }
 
   /**
    * Send one diagram: prepare it, move the one NerdGram holds when its path
-   * changed, send it, and remember what happened.
+   * changed, send it, tag it, name its baseline, and remember what happened. What it
+   * returns to check compares it in NerdGram, once the sync has sent every diagram.
    */
   private async send(
     row: ConsumerRow,
@@ -913,11 +963,12 @@ export class ConsumerStore {
     scanId: number | null,
     prepare: () => Prepared | { error: string },
     from: () => string = () => "",
-  ): Promise<SyncResult> {
+  ): Promise<Sent> {
     const record = this.diagramRow(row.id, networkId);
-    const result = (ok: boolean, message: string, url?: string): SyncResult => ({ networkId, networkName: name, path, ok, message, ...(url ? { url } : {}) });
+    const outcome = (ok: boolean, message: string, url?: string): SyncResult => ({ networkId, networkName: name, path, ok, message, ...(url ? { url } : {}) });
+    const result = (ok: boolean, message: string, url?: string): Sent => ({ result: outcome(ok, message, url) });
     /** The diagram NerdGram already holds, when nothing new was sent. */
-    const held = () => (record?.sent_at ? diagramUrl(row.base_url, record.path) : undefined);
+    const held = () => (record?.sent_at ? diagramUrl(linkBase(row), record.path) : undefined);
     const prepared = prepare();
     if ("error" in prepared) {
       this.remember(row.id, networkId, this.heldAt(record, path), "failed", prepared.error, null);
@@ -941,25 +992,47 @@ export class ConsumerStore {
       this.remember(row.id, networkId, moved.note.startsWith("Renamed") ? path : this.heldAt(record, path), "failed", message, null);
       return result(false, message);
     }
-    const sent = `${moved.note}Sent ${prepared.devices} devices${from()}.${prepared.left > 0 ? ` Left out ${prepared.left} stale.` : ""}`;
+    const count = `${prepared.devices} device${prepared.devices === 1 ? "" : "s"}`;
+    const sent = `${moved.note}Sent ${count}${from()}.${prepared.left > 0 ? ` Left out ${prepared.left} stale.` : ""}`;
     this.remember(row.id, networkId, path, "ok", sent, prepared.devices);
     const diagram = this.diagramRow(row.id, networkId)!;
     const tagged = await this.tag(row, token, diagram, path, prepared.facts);
     // NerdPoll's own tags are left out: they alone never make a diagram changed (#127).
     const hash = written.mermaid === null ? null : createHash("sha256").update(withoutOwnTags(written.mermaid)).digest("hex");
-    const named = await this.baseline(row, token, diagram, path, hash, scanId, `${prepared.devices} devices`);
-    const checked = await this.lint(row, token, diagram, path);
-    // Both checks use the documents the diagram links: read once, from the tags just read when there were.
-    const linked = tagged.linked ?? (row.cable_check === 1 || row.plan_check === 1 ? await this.linkedDocuments(row, token, path) : undefined);
-    const where = networkId === null ? null : { id: networkId, name };
-    const cabled = await this.cabling(row, token, diagram, path, prepared, where, linked);
-    const planned = await this.planCheck(row, token, diagram, path, prepared, where, linked);
-    const message = `${sent}${tagged.note}${named.note}${checked.note}${cabled.note}${planned.note}`;
-    if (tagged.note || named.note || checked.note || cabled.note || planned.note) this.db.run("UPDATE nerdgram_diagrams SET message = ? WHERE consumer_id = ? AND IFNULL(network_id, 0) = ?", [message.slice(0, 1000), row.id, networkId ?? 0]);
-    return {
-      ...result(true, message, diagramUrl(row.base_url, path)),
+    const named = await this.baseline(row, token, diagram, path, hash, scanId, count);
+    const keep = (message: string) => this.db.run("UPDATE nerdgram_diagrams SET message = ? WHERE id = ?", [message.slice(0, 1000), diagram.id]);
+    const done = `${sent}${tagged.note}${named.note}`;
+    keep(done);
+    const so = {
+      ...outcome(true, done, diagramUrl(linkBase(row), path)),
       ...(named.baseline ? { baseline: named.baseline } : {}),
       ...(tagged.tags ? { tags: tagged.tags } : {}),
+    };
+    return { result: so, check: () => this.check(row, token, diagram, networkId === null ? null : { id: networkId, name }, prepared, tagged.linked, so, keep) };
+  }
+
+  /** The three checks of a diagram just sent: NerdGram's own, its cabling, and its IP plans. Adds what they found to the result. */
+  private async check(
+    row: ConsumerRow,
+    token: string,
+    diagram: DiagramRow,
+    where: { id: number; name: string } | null,
+    prepared: { data: NetworkData; facts: FactsInput },
+    known: LinkedDocuments | undefined,
+    so: SyncResult,
+    keep: (message: string) => void,
+  ): Promise<SyncResult> {
+    const { path } = so;
+    const checked = await this.lint(row, token, diagram, path);
+    // Both checks use the documents the diagram links: read once, from the tags just read when there were.
+    const linked = known ?? (row.cable_check === 1 || row.plan_check === 1 ? await this.linkedDocuments(row, token, path) : undefined);
+    const cabled = await this.cabling(row, token, diagram, path, prepared, where, linked);
+    const planned = await this.planCheck(row, token, diagram, path, prepared, where, linked);
+    const message = `${so.message}${checked.note}${cabled.note}${planned.note}`;
+    keep(message);
+    return {
+      ...so,
+      message,
       ...(checked.lint ? { lint: checked.lint } : {}),
       ...(cabled.cabling ? { cabling: cabled.cabling } : {}),
       ...(planned.plans ? { plans: planned.plans } : {}),
@@ -1232,7 +1305,7 @@ export class ConsumerStore {
       totals.unseen += compared.unseen;
       if (fresh.length > 0) {
         try {
-          this.onPlanDiffers?.(row.name, network, { path: plan, name, url: ipPlanUrl(row.base_url, plan) }, fresh);
+          this.onPlanDiffers?.(row.name, network, { path: plan, name, url: ipPlanUrl(linkBase(row), plan) }, fresh);
         } catch (error) {
           logger.warn("webhook events not queued", { error: errorSummary(error) });
         }
@@ -1296,8 +1369,8 @@ export class ConsumerStore {
       const device = this.db.get<{ network_id: number | null }>("SELECT network_id FROM devices WHERE id = ?", [deviceId]) ?? httpFail("not_found", "Device not found.");
       networkId = device.network_id;
     }
-    const rows = this.db.all<PlanCheckRow & { consumer_id: number; network_id: number | null; path: string; base_url: string; consumer_name: string; combined_name: string; combined_network_ids: string; network_name: string | null }>(
-      `SELECT k.*, d.consumer_id, d.network_id, d.path, c.base_url, c.name AS consumer_name, c.combined_name, c.combined_network_ids, n.name AS network_name
+    const rows = this.db.all<PlanCheckRow & { consumer_id: number; network_id: number | null; path: string; base_url: string; link_url: string; consumer_name: string; combined_name: string; combined_network_ids: string; network_name: string | null }>(
+      `SELECT k.*, d.consumer_id, d.network_id, d.path, c.base_url, c.link_url, c.name AS consumer_name, c.combined_name, c.combined_network_ids, n.name AS network_name
          FROM nerdgram_plan_checks k JOIN nerdgram_diagrams d ON d.id = k.diagram_id JOIN consumers c ON c.id = d.consumer_id
          LEFT JOIN networks n ON n.id = d.network_id
         ORDER BY c.name COLLATE NOCASE, d.network_id IS NULL, n.name COLLATE NOCASE, k.plan_path`,
@@ -1321,7 +1394,7 @@ export class ConsumerStore {
         diagramPath: item.path,
         planPath: item.plan_path,
         planName: item.plan_name,
-        planUrl: withUrls ? ipPlanUrl(item.base_url, item.plan_path) : null,
+        planUrl: withUrls ? ipPlanUrl(linkBase(item), item.plan_path) : null,
         checkedAt: item.checked_at,
         attemptedAt: item.attempted_at,
         addresses: item.addresses,
@@ -1420,6 +1493,11 @@ export class ConsumerStore {
         }
       }
     } catch (error) {
+      // The diagram was just sent, so what is missing is the route: a NerdGram before 3.5.0, which took no tag (#213).
+      if (error instanceof NerdGramError && error.status === 404) {
+        this.db.run("UPDATE nerdgram_diagrams SET tagged = 0 WHERE id = ?", [diagram.id]);
+        return { note: on.length === 0 ? "" : " Could not set NerdPoll tags: This NerdGram cannot tag devices. Update it to 3.5.0 or later, or untick Tag diagrams with NerdPoll facts." };
+      }
       return { note: ` Could not set NerdPoll tags: ${failure(error)}` };
     }
     if (on.length === 0) this.db.run("UPDATE nerdgram_diagrams SET tagged = 0 WHERE id = ?", [diagram.id]);
@@ -1451,7 +1529,15 @@ export class ConsumerStore {
     const name = scanId === null ? `NerdPoll sync · ${stamp}` : `NerdPoll scan ${scanId} · ${stamp}`;
     let named: { id: string; name: string; createdAt: string };
     try {
-      named = await nameBaseline(row.base_url, token, path, name, `Sent by NerdPoll: ${what}.`);
+      for (let copy = 1; ; copy++) {
+        try {
+          named = await nameBaseline(row.base_url, token, path, copy === 1 ? name : `${name} (${copy})`, `Sent by NerdPoll: ${what}.`);
+          break;
+        } catch (error) {
+          // Another change in the same second has the name.
+          if (!(copy < 5 && error instanceof NerdGramError && error.code === "baseline_exists")) throw error;
+        }
+      }
     } catch (error) {
       if (error instanceof NerdGramError && error.code === "baseline_limit") {
         return { note: " NerdGram holds as many baselines of this diagram as it allows, so none was named. Remove some in NerdGram, or lower Baselines to keep." };
@@ -1489,8 +1575,8 @@ export class ConsumerStore {
    * Only addresses an administrator set up as connections: NerdPoll adds no destination.
    */
   diagramLinks(networkId: number): NerdgramLink[] {
-    const rows = this.db.all<{ consumer_id: number; network_id: number | null; path: string; name: string; base_url: string }>(
-      `SELECT d.consumer_id, d.network_id, d.path, c.name, c.base_url
+    const rows = this.db.all<{ consumer_id: number; network_id: number | null; path: string; name: string; base_url: string; link_url: string }>(
+      `SELECT d.consumer_id, d.network_id, d.path, c.name, c.base_url, c.link_url
          FROM nerdgram_diagrams d JOIN consumers c ON c.id = d.consumer_id
         WHERE c.enabled = 1 AND d.sent_at IS NOT NULL AND (d.network_id = ? OR d.network_id IS NULL)
         ORDER BY c.name COLLATE NOCASE, c.id, d.network_id IS NULL, d.id`,
@@ -1501,7 +1587,7 @@ export class ConsumerStore {
       const row = this.byId(item.consumer_id);
       if (!row) continue;
       const draws = item.network_id === null ? (this.combinedOf(row)?.networkIds.includes(networkId) ?? false) : this.covers(row, networkId);
-      if (draws) out.push({ connection: item.name, path: item.path, url: diagramUrl(item.base_url, item.path) });
+      if (draws) out.push({ connection: item.name, path: item.path, url: diagramUrl(linkBase(item), item.path) });
     }
     return out;
   }
@@ -1510,7 +1596,7 @@ export class ConsumerStore {
   heldDiagramLink(consumerId: number, networkId: number | null): NerdgramLink | null {
     const row = this.byId(consumerId);
     const record = row ? this.diagramRow(consumerId, networkId) : undefined;
-    return row && record?.sent_at ? { connection: row.name, path: record.path, url: diagramUrl(row.base_url, record.path) } : null;
+    return row && record?.sent_at ? { connection: row.name, path: record.path, url: diagramUrl(linkBase(row), record.path) } : null;
   }
 
   /** One diagram NerdGram holds, for a webhook test delivery to link (#138): the first network's by name, its own diagram first. */
@@ -1549,7 +1635,7 @@ export class ConsumerStore {
           out.push({ consumerId: row.id, consumerName: row.name, checkedAt: nowIso(), cached: false, error: failure(error), racks: [], documents: [], more: 0 });
           continue;
         }
-        facts = await lookUpDevice(row.base_url, token, device, { id: row.id, name: row.name }, nowIso());
+        facts = await lookUpDevice(row.base_url, token, device, { id: row.id, name: row.name, linkUrl: linkBase(row) }, nowIso());
         this.facts.set(key, { at: Date.now(), stamp: `${row.updated_at}\n${row.base_url}`, facts });
         if (this.facts.size > FACTS_CACHE_MAX) this.facts.delete(this.facts.keys().next().value!);
       }
@@ -1588,7 +1674,7 @@ export class ConsumerStore {
         networkName: item.network_id === null ? row.combined_name || "Combined diagram" : (this.networks.byId(item.network_id)?.name ?? ""),
         combined: item.network_id === null,
         path: item.path,
-        url: diagramUrl(row.base_url, item.path),
+        url: diagramUrl(linkBase(row), item.path),
         baseline: { name: item.name, createdAt: item.created_at },
         previous: previous ? { name: previous.name, createdAt: previous.created_at } : null,
         diff,

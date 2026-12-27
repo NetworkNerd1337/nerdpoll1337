@@ -456,6 +456,8 @@ export type Consumer = {
   direction: "LR" | "TD";
   includeDown: boolean;
   allowHttp: boolean;
+  /** Where links to NerdGram point, "" for baseUrl (#215). */
+  linkUrl: string;
   /** NerdGram baselines NerdPoll keeps per diagram, its own only; 0 names none (#126). */
   baselineKeep: number;
   /** The facts NerdPoll sets as nerdpoll: tags on each device of a diagram after a sync; none: no tags (#127). */

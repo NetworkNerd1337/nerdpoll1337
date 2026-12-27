@@ -101,7 +101,7 @@ export function mergeFound(byName: FindAnswer, byAddress: FindAnswer, names: rea
 const NO_ANSWER: FindAnswer = { documents: [], truncated: false };
 
 /** Ask NerdGram what it knows about one device. Never throws: a failure is the result's error. */
-export async function lookUpDevice(baseUrl: string, token: string, device: FactDevice, consumer: { id: number; name: string }, now: string): Promise<DeviceFacts> {
+export async function lookUpDevice(baseUrl: string, token: string, device: FactDevice, consumer: { id: number; name: string; linkUrl: string }, now: string): Promise<DeviceFacts> {
   const facts: DeviceFacts = { consumerId: consumer.id, consumerName: consumer.name, checkedAt: now, cached: false, error: "", racks: [], documents: [], more: 0 };
   const names = lookupNames(device);
   const address = device.managementIp.trim();
@@ -110,7 +110,7 @@ export async function lookUpDevice(baseUrl: string, token: string, device: FactD
     const byName = query.length >= 2 ? await findValue(baseUrl, token, query, FACT_DOCUMENT_KINDS) : NO_ANSWER;
     const byAddress = address ? await findValue(baseUrl, token, address, FACT_DOCUMENT_KINDS) : NO_ANSWER;
     const found = mergeFound(byName, byAddress, names);
-    facts.documents = found.documents.map((doc) => ({ ...doc, url: libraryUrl(baseUrl, doc.kind, doc.path) }));
+    facts.documents = found.documents.map((doc) => ({ ...doc, url: libraryUrl(consumer.linkUrl, doc.kind, doc.path) }));
     facts.more = found.more;
   } catch (error) {
     facts.error = failure(error);
@@ -124,13 +124,13 @@ export async function lookUpDevice(baseUrl: string, token: string, device: FactD
       // Several rows: the one that also holds the device's address, when exactly one does.
       const exact = rows.length > 1 ? rows.filter((row) => address !== "" && row.mgmtAddress.split(/[\s/]/)[0] === address && names.some((n) => n.toLowerCase() === row.name.toLowerCase())) : rows;
       const chosen = exact.length === 1 ? exact : rows;
-      rack.rows = chosen.map((row) => ({ ...row, impactUrl: row.id ? impactUrl(baseUrl, doc.path, row.id) : null }));
+      rack.rows = chosen.map((row) => ({ ...row, impactUrl: row.id ? impactUrl(consumer.linkUrl, doc.path, row.id) : null }));
       // A rack elevation that names the device only outside its device rows (a port's description, say) is listed with the documents.
       if (chosen.length === 0) continue;
       if (chosen.length > 1) {
         rack.ambiguous = true;
       } else if (chosen[0]!.id) {
-        rack.impactUrl = impactUrl(baseUrl, doc.path, chosen[0]!.id);
+        rack.impactUrl = impactUrl(consumer.linkUrl, doc.path, chosen[0]!.id);
         rack.impact = await deviceImpact(baseUrl, token, doc.path, chosen[0]!.id);
       }
     } catch (error) {

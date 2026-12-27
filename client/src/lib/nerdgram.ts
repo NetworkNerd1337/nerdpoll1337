@@ -22,6 +22,16 @@ export function groupForView(view: Consumer["view"], groupBy: ConsumerGroupBy): 
   return GROUPS_FOR_VIEW[view].includes(groupBy) ? groupBy : "";
 }
 
+/** What a sync that failed nowhere did (#213): the networks sent, and apart from them those with nothing to draw. */
+export function sentText(results: { combined?: boolean; message: string }[], name: string): string {
+  const skipped = (result: { message: string }) => result.message.startsWith("Skipped:");
+  const networks = (count: number) => `${count} network${count === 1 ? "" : "s"}`;
+  const own = results.filter((result) => !result.combined);
+  const left = own.filter(skipped).length;
+  const combined = results.some((result) => result.combined && !skipped(result));
+  return `Sent ${networks(own.length - left)}${combined ? " and the combined diagram" : ""} to ${name}.${left > 0 ? ` Skipped ${networks(left)} with nothing to draw.` : ""}`;
+}
+
 /** How a connection's diagrams are drawn, for its row: `Layer 2 (links) · grouped by site · left to right`. */
 export function layoutSummary(consumer: Pick<Consumer, "view" | "groupBy" | "direction" | "includeDown">): string {
   const parts = [VIEW_LABEL[consumer.view]];

@@ -58,12 +58,12 @@ test("G12 Baselines to keep is saved with the connection; Sync now names a NerdG
   // The first send creates the diagram: NerdPoll names it.
   await row.getByRole("button", { name: "Sync now" }).click();
   const sent = card.locator("ul li", { hasText: `${NETWORK} →` });
-  await expect(sent).toContainText(new RegExp(`Sent 1 devices\\. Named NerdGram baseline "NerdPoll sync · ${STAMP}"\\.`));
+  await expect(sent).toContainText(new RegExp(`Sent 1 device\\. Named NerdGram baseline "NerdPoll sync · ${STAMP}"\\.`));
   expect(await baselines(page)).toEqual([expect.stringMatching(new RegExp(`^NerdPoll sync · ${STAMP}$`))]);
 
   // Nothing changed since: nothing named.
   await row.getByRole("button", { name: "Sync now" }).click();
-  await expect(sent).toContainText("Sent 1 devices. Unchanged in NerdGram.");
+  await expect(sent).toContainText("Sent 1 device. Unchanged in NerdGram.");
   expect(await baselines(page)).toHaveLength(1);
 
   await row.getByRole("button", { name: "Diagrams" }).click();

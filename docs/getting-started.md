@@ -24,7 +24,7 @@ You need:
 - **A machine that can reach your devices.** NerdPoll only sends requests out. Devices never connect to it.
 - **Docker with Compose**, or Node.js 24 LTS (24.11.0 or later). See [Install](install.md).
 - **A read-only SNMP account on your devices**: an SNMPv3 user (preferred) or an SNMPv2c community. See [Prepare your devices](discovery.md#prepare-your-devices).
-- **Optional:** a running [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337) 3.2 or later, if you want diagrams.
+- **Optional:** a running [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337) 3.2.5 or later, if you want diagrams.
 
 The machine must reach the devices on these ports:
 
@@ -107,7 +107,7 @@ When the first scan looks right, edit the network and turn on **Scan on a schedu
 
 1. In NerdGram, create an automation token with the **read-write** scope (**Settings**, **Automation tokens**).
 2. In NerdPoll, open **Settings & outputs**, choose **Add NerdGram**, and enter NerdGram's address and the token.
-3. If the address starts with `http://`, tick **Allow plain HTTP for this connection**. Do so only for a NerdGram on the same machine or a network you control.
+3. If the address starts with `http://`, tick **Allow plain HTTP for this connection**. Do so only for a NerdGram on the same machine or a network you control. With both in Docker, follow [Both in Docker on one host](nerdgram.md#both-in-docker-on-one-host).
 4. Leave **Send a network's diagram after each completed scan** on, and choose **Save connection**.
 5. Choose **Test**, then **Sync now**.
 

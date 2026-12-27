@@ -73,11 +73,11 @@ describe("NerdGram baselines (#126)", () => {
     expect(items[0]!.baseline.name).toBe(names()[0]);
     expect(items[0]!.url).toBe(`${nerdgram!.url}/edit/NerdPoll/HQ.mmd`);
     // The baseline's note says what NerdPoll sent.
-    expect(nerdgram!.state.files.get(path)!.revisions.at(-1)!.note).toBe("Sent by NerdPoll: 1 devices.");
+    expect(nerdgram!.state.files.get(path)!.revisions.at(-1)!.note).toBe("Sent by NerdPoll: 1 device.");
 
     // Sync now with nothing changed: NerdGram's text is the same, so no baseline.
     const same = (await admin.post(`/api/nerdgram/${id}/sync`).send({})).body.results as Result[];
-    expect(same[0]).toMatchObject({ ok: true, message: "Sent 1 devices. Unchanged in NerdGram." });
+    expect(same[0]).toMatchObject({ ok: true, message: "Sent 1 device. Unchanged in NerdGram." });
     expect(same[0]!.baseline).toBeUndefined();
     expect(names()).toHaveLength(1);
 

@@ -10,7 +10,7 @@ import { OpenInNerdGram } from "../components/NerdGramLinks";
 import { NetboxCard } from "../components/NetboxCard";
 import { WebhooksCard } from "../components/WebhooksCard";
 import { del, errorText, get, post, put } from "../lib/api";
-import { DIRECTION_LABEL, GROUP_LABEL, GROUPS_FOR_VIEW, TAG_FACT_LABEL, VIEW_LABEL, cableMapList, planListFrom, groupForView, layoutSummary, networksSummary, tagsSummary } from "../lib/nerdgram";
+import { DIRECTION_LABEL, GROUP_LABEL, GROUPS_FOR_VIEW, TAG_FACT_LABEL, VIEW_LABEL, cableMapList, planListFrom, sentText, groupForView, layoutSummary, networksSummary, tagsSummary } from "../lib/nerdgram";
 import { usePaged } from "../lib/paging";
 import { TAG_FACTS, type CableCheck, type Consumer, type PlanCheck, type NerdGramDiagram, type Network, type Settings, type SyncResult, type TagFact } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
@@ -64,14 +64,13 @@ function ConsumersCard() {
       const res = await post<{ results: SyncResult[] }>(`/nerdgram/${consumer.id}/sync`, syncNetwork ? { networkId: Number(syncNetwork) } : {});
       setResults(res.results);
       const failed = res.results.filter((item) => !item.ok).length;
-      const sent = res.results.filter((item) => !item.combined).length;
-      const combined = res.results.some((item) => item.combined) ? " and the combined diagram" : "";
+      const combined = res.results.some((item) => item.combined);
       setMessage(
         res.results.length === 0
           ? { kind: "error", text: "There are no networks to send yet." }
           : {
               kind: failed ? "error" : "ok",
-              text: failed ? `${failed} of ${res.results.length} ${combined ? "diagrams" : "networks"} failed.` : `Sent ${sent} network${sent === 1 ? "" : "s"}${combined} to ${consumer.name}.`,
+              text: failed ? `${failed} of ${res.results.length} ${combined ? "diagrams" : "networks"} failed.` : sentText(res.results, consumer.name),
             },
       );
       await reload();
@@ -166,7 +165,14 @@ function ConsumersCard() {
                         {consumer.allowHttp ? <span className="pill pill-warn">Plain HTTP</span> : null}
                       </div>
                     </td>
-                    <td className="mono small">{consumer.baseUrl}</td>
+                    <td className="small">
+                      <span className="mono">{consumer.baseUrl}</span>
+                      {consumer.linkUrl ? (
+                        <div className="muted">
+                          Links open <span className="mono">{consumer.linkUrl}</span>
+                        </div>
+                      ) : null}
+                    </td>
                     <td className="small">
                       <span className="mono">{consumer.folder || "(top level)"}/</span>
                       <div className="muted">{layoutSummary(consumer)}</div>
@@ -300,7 +306,7 @@ function DiagramsDialog({ consumer, networks, onClose }: { consumer: Consumer; n
                     {item.sentAt ? (
                       <>
                         <When at={item.sentAt} />
-                        <div className="muted">{item.devices} devices</div>
+                        <div className="muted">{`${item.devices} device${item.devices === 1 ? "" : "s"}`}</div>
                       </>
                     ) : (
                       <span className="muted">Never</span>
@@ -394,6 +400,7 @@ function ConsumerForm({
 }) {
   const [name, setName] = useState(consumer?.name ?? "NerdGram");
   const [baseUrl, setBaseUrl] = useState(consumer?.baseUrl ?? "https://nerdgram.example.com");
+  const [linkUrl, setLinkUrl] = useState(consumer?.linkUrl ?? "");
   const [token, setToken] = useState("");
   const [enabled, setEnabled] = useState(consumer?.enabled ?? true);
   const [autoSync, setAutoSync] = useState(consumer?.autoSync ?? true);
@@ -428,6 +435,7 @@ function ConsumerForm({
     const body = {
       name,
       baseUrl,
+      linkUrl,
       enabled,
       autoSync,
       folder,
@@ -466,9 +474,14 @@ function ConsumerForm({
           <Field label="Name">
             <input value={name} onChange={(event) => setName(event.target.value)} required maxLength={80} />
           </Field>
-          <Field label="NerdGram address" hint="The address you open NerdGram at, without /api. Use https:// unless NerdGram is on this machine or a network you control.">
+          <Field label="NerdGram address" hint="Where NerdPoll reaches NerdGram, without /api. Use https:// unless NerdGram is on this machine or a network you control.">
             <input type="url" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} required maxLength={500} />
           </Field>
+          <div className="wide">
+            <Field label="Address for links" hint="Only when your browser opens NerdGram at another address, as with both in Docker: http://127.0.0.1:8787. Leave empty to use the address above. Nothing is sent to it.">
+              <input type="url" value={linkUrl} onChange={(event) => setLinkUrl(event.target.value)} maxLength={500} />
+            </Field>
+          </div>
           <div className="wide">
             <Field
               label="API token"

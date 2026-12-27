@@ -102,7 +102,7 @@ test("Y3 a NerdGram sync leaves the stale device out of a network that says so, 
   const card = page.locator("section", { has: page.locator("h2", { hasText: "NerdGram connections" }) });
   await card.locator("tbody tr", { hasText: "Lab NerdGram" }).getByRole("button", { name: "Sync now" }).click();
   await expect(card.locator(".banner-ok")).toBeVisible();
-  await expect(card.locator("ul li", { hasText: "Ageing →" })).toContainText("Sent 1 devices. Left out 1 stale.");
+  await expect(card.locator("ul li", { hasText: "Ageing →" })).toContainText("Sent 1 device. Left out 1 stale.");
 });
 
 test("Y4 a device silent past Remove after is removed by the next completed scan, and Changes keeps why", async ({ page }) => {

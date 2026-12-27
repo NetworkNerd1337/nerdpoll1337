@@ -862,7 +862,7 @@ Each row shows:
 - the [networks it sends](nerdgram.md#which-networks-a-connection-sends): `Every network`, or `Only HQ, Branch`;
 - the name and networks of its [combined diagram](nerdgram.md#combined-diagrams), one drawing of networks you choose with the links between them.
 
-![The NerdGram connection form: name, address, API token, folder, diagram view, and the switches.](images/nerdgram-form.png)
+![The NerdGram connection form: name, address, address for links, API token, folder, diagram view, and the switches.](images/nerdgram-form.png)
 
 **Diagrams** lists what the connection has sent: each diagram's path, when it was last sent, its device count, and the last result. See [What NerdPoll has sent](nerdgram.md#what-nerdpoll-has-sent). It also has:
 

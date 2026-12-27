@@ -1622,6 +1622,7 @@ The body says which hosts: `{hosts: [{networkId, address}]}`, `{networkId}`, or 
 | --- | --- | --- |
 | `name` | Required | Unique, at most 80 characters. |
 | `baseUrl` | Required | NerdGram's address. Its query and `#fragment` are dropped. |
+| `linkUrl` | `""` | Where links to NerdGram open, when that is not `baseUrl`. Nothing is sent to it. See [Links when the addresses differ](nerdgram.md#links-when-the-addresses-differ). |
 | `token` | Required to create | The NerdGram API token. |
 | `allowHttp` | `false` | Must be `true` for an `http://` `baseUrl`. |
 | `enabled` | `true` | Whether the connection is on. |
@@ -1674,7 +1675,7 @@ A path in `cableMaps` or `ipPlans` cannot contain `..` or control characters.
 
 #### Diagram pictures
 
-NerdPoll fetches the picture with the connection's token. It keeps it for 10 minutes per text NerdGram last wrote, so showing it again costs none of NerdGram's 30 renders a minute.
+NerdPoll fetches the picture with the connection's token. An SVG gets a page color behind NerdGram's drawing, which NerdGram leaves out. It keeps it for 10 minutes per text NerdGram last wrote, so showing it again costs none of NerdGram's 30 renders a minute.
 
 It is served as `image/svg+xml` or `image/png` with these headers, so a script in the SVG never runs:
 

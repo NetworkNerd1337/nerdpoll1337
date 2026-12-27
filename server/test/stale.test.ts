@@ -345,7 +345,7 @@ describe("leaving stale devices out of NerdGram", () => {
     agents[SW1] = sw(1, false);
     lastSeen(SW2, 31);
     await scan(admin, networkId);
-    expect(await sync()).toBe("Sent 1 devices. Left out 1 stale.");
+    expect(await sync()).toBe("Sent 1 device. Left out 1 stale.");
     expect(nerdgram.documents.at(-1)).toEqual({ path: "NerdPoll/Ageing.mmd", devices: ["sw51"], links: 0 });
 
     // Without omitStale the stale device is sent.

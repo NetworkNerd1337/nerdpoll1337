@@ -17,6 +17,7 @@ import { fakeAwsFactory, LAB_AWS_ACCESS_KEY_ID, LAB_AWS_IDS, LAB_AWS_SECRET, lab
 import { fakeAzureFactory, LAB_AZURE_CLIENT, LAB_AZURE_SECRET, LAB_AZURE_TENANT, labAzureTenant } from "./fakeAzure.js";
 import { fakeGcpFactory, gcpKeyFile, labGcpAccount, LAB_GCP_PROJECT, placeholderKeyPair } from "./fakeGcp.js";
 import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, type TestApp } from "./helpers.js";
+import { listenFakeNerdgram } from "./fakeNerdgram.js";
 
 let test: TestApp | undefined;
 let nerdgramServer: Server | undefined;
@@ -583,6 +584,52 @@ describe("topology export (#72)", () => {
   });
 });
 
+describe("links from one diagram to another (#118, #212)", () => {
+  it("lead only to diagrams there are, and are checked once every diagram is sent", async () => {
+    const { admin, networks, scan } = await setup();
+    await scan(networks.wan);
+    await scan(networks.aws);
+    const nerdgram = await listenFakeNerdgram({ [NERDGRAM_TOKEN]: "read-write" });
+    try {
+      const make = async (name: string, folder: string) => {
+        const body = { name, baseUrl: nerdgram.url, allowHttp: true, token: NERDGRAM_TOKEN, folder, autoSync: false, baselineKeep: 0, tagFacts: [], cableCheck: false, planCheck: false };
+        const id = (await admin.post("/api/nerdgram").send(body)).body.consumer.id as number;
+        return async (networkId?: number) =>
+          (await admin.post(`/api/nerdgram/${id}/sync`).send(networkId ? { networkId } : {})).body.results as { networkName: string; message: string; lint?: { warnings: number } }[];
+      };
+      const text = (path: string) => nerdgram.state.files.get(path)!.text;
+
+      // The first sync of all: AWS goes before WAN, which it links. NerdGram's checks find both.
+      const all = await make("All", "All");
+      const results = await all();
+      expect(text("All/AWS.mmd")).toContain('click wan-rtr1 "nerdgram:All/WAN.mmd"');
+      expect(text("All/WAN.mmd")).toContain('click core-tgw "nerdgram:All/AWS.mmd"');
+      for (const result of results.filter((item) => item.networkName === "AWS" || item.networkName === "WAN")) {
+        expect(result.message).toMatch(/^Sent \d+ devices\.$/);
+        expect(result.lint).toMatchObject({ warnings: 0 });
+      }
+
+      // One at a time: a diagram NerdGram does not hold is not linked until it is sent.
+      const one = await make("One", "One");
+      expect((await one(networks.aws))[0]!.lint).toMatchObject({ warnings: 0 });
+      expect(text("One/AWS.mmd")).not.toContain("click ");
+      await one(networks.wan);
+      expect(text("One/WAN.mmd")).toContain('click core-tgw "nerdgram:One/AWS.mmd"');
+      await one(networks.aws);
+      expect(text("One/AWS.mmd")).toContain('click wan-rtr1 "nerdgram:One/WAN.mmd"');
+
+      // A renamed network is linked where NerdGram holds its diagram, and at the new path once it moves.
+      test!.ctx.db.run("UPDATE networks SET name = 'WAN edge' WHERE id = ?", [networks.wan]);
+      expect((await one(networks.aws))[0]!.lint).toMatchObject({ warnings: 0 });
+      expect(text("One/AWS.mmd")).toContain('click wan-rtr1 "nerdgram:One/WAN.mmd"');
+      await one();
+      expect(text("One/AWS.mmd")).toContain('click wan-rtr1 "nerdgram:One/WAN edge.mmd"');
+    } finally {
+      await nerdgram.close();
+    }
+  });
+});
+
 describe("combined diagrams", () => {
   it("draw each device of several networks once, with hybrid links between real devices, sent on sync and after a scan", async () => {
     const { admin, networks, scan } = await setup();
@@ -613,7 +660,7 @@ describe("combined diagrams", () => {
       url: `${nerdgram.url}/edit/NerdPoll/WAN%20and%20AWS.mmd`,
       lint: { errors: 0, warnings: 0, messages: [] },
     });
-    expect(sync.body.consumer).toMatchObject({ lastSyncStatus: "ok", lastSyncMessage: "Sent 4 networks and the combined diagram WAN and AWS." });
+    expect(sync.body.consumer).toMatchObject({ lastSyncStatus: "ok", lastSyncMessage: "Sent 3 networks and the combined diagram WAN and AWS. Skipped 1 network with nothing to draw." });
 
     const combined = nerdgram.diagrams.find((diagram) => diagram.path === "NerdPoll/WAN and AWS.mmd")!;
     const own = nerdgram.diagrams.find((diagram) => diagram.path === "NerdPoll/WAN.mmd")!;
