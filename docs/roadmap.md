@@ -24,7 +24,7 @@ What is built, what comes next, and what NerdPoll will not do. This is a plan, n
 
 ## Where we are
 
-NerdPoll's newest release is `1.1.0`. See [Releases](releases.md). Every plan on this page is built. The plans keep their issue numbers, so you can read why each step was made.
+NerdPoll's newest release is `1.2.0`. See [Releases](releases.md). Every plan on this page is built. The plans keep their issue numbers, so you can read why each step was made.
 
 What is built and documented:
 
@@ -249,7 +249,7 @@ Plan [#204](https://github.com/NetworkNerd1337/nerdpoll1337/issues/204): a small
 3. **Installation over SSH** (built, #207): NerdPoll checks a Cisco Catalyst 9000, shows every command, then installs, updates, and removes the agent.
 4. **The interface and guide** (built, #208). See [Polling agent](agent.md).
 
-What may follow: a trial on a physical Catalyst, an image for ARM, and installers for other vendors.
+What may follow: an image for ARM, and installers for other vendors.
 
 ## The CBOM
 

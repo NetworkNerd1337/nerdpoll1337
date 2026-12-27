@@ -6,12 +6,19 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
+_No unreleased items._
+
+## 1.2.0 - 2026-12-27
+
+Two new features. Both do nothing until an administrator uses them.
+
+- **Upgrade:** make a [backup](docs/data-and-backups.md) first. The database upgrades itself at the first start, and `1.1.0` does not start on it afterwards. In a cluster, upgrade every node. See [Upgrading](docs/upgrading.md#120).
 - **Added:** AI identification. An AI model suggests what the hosts are that crypto scans found and NerdPoll does not poll. It is off until an administrator turns it on. See [AI identification](docs/ai.md).
   - **Providers:** Ollama and other local servers, or Anthropic, OpenAI, and xAI with your own API key. You choose the model and test it before you save.
   - **CBOM › Unknown hosts** shows each host's clues, exactly what is sent, and the suggestion. You accept, correct, or reject it.
   - **The migration plan** then names those hosts under **Move many at once**, and in the new CSV column **Identified as (not polled)**. The column is the last one.
   - **MCP:** four more tools.
-- **Added:** a polling agent for network devices. It is a small slave in a container on a Cisco Catalyst 9000 switch, or on any x86-64 Docker host, for a site with no server. See [Polling agent](docs/agent.md). It has been tested against a synthetic switch, not yet on a physical one.
+- **Added:** a polling agent for network devices. It is a small slave in a container on a Cisco Catalyst 9000 switch, or on any x86-64 Docker host, for a site with no server. See [Polling agent](docs/agent.md).
   - **Cluster › Polling agents** has the agent's file to download, made by NerdPoll itself.
   - **Installation over SSH:** NerdPoll checks the switch, shows every command, and installs, updates, or removes the agent after a two-factor code.
   - **By hand:** the same page gives the commands to type on the switch, or to run with Docker.

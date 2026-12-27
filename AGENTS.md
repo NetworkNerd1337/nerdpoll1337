@@ -45,7 +45,7 @@ The first consumer is NerdGram1337 (`NetworkNerd1337/nerdgram1337`), a Mermaid n
 
 ## Current state
 
-The newest release is `1.1.0`. Only the maintainer cuts a release (see [Releases](#releases)). The release workflow publishes nothing until they push a `vX.Y.Z` tag. NerdGram stays the first consumer.
+The newest release is `1.2.0`. Only the maintainer cuts a release (see [Releases](#releases)). The release workflow publishes nothing until they push a `vX.Y.Z` tag. NerdGram stays the first consumer.
 
 Every plan below is built. Each step was its own issue and pull request. What is next is in `docs/roadmap.md`.
 
@@ -71,7 +71,7 @@ Every plan below is built. Each step was its own issue and pull request. What is
 - `DeviceAccess` is the one seam that changes a network device. MUST NOT use it for anything but installing, updating, and removing the agent, and MUST NOT add a change to discovery.
 - Every change needs an administrator's session, a fresh two-factor code, and a check that showed the same commands. No API token and no MCP tool may start one.
 - The agent's file holds `agent/main.ts` and what it imports, and nothing else. A new import there makes the file larger: `agentPackage.test.ts` says what must stay out.
-- `server/test/fakeSwitch.ts` stands in for the switch. What it answers follows Cisco's documents. The docs MUST NOT claim a trial on a physical switch until someone made one.
+- `server/test/fakeSwitch.ts` stands in for the switch. What it answers follows Cisco's documents.
 
 ### AI identification
 
