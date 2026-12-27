@@ -18,7 +18,7 @@ Two new features. Both do nothing until an administrator uses them.
   - **CBOM › Unknown hosts** shows each host's clues, exactly what is sent, and the suggestion. You accept, correct, or reject it.
   - **The migration plan** then names those hosts under **Move many at once**, and in the new CSV column **Identified as (not polled)**. The column is the last one.
   - **MCP:** four more tools.
-- **Added:** a polling agent for network devices. It is a small slave in a container on a Cisco Catalyst 9000 switch, or on any x86-64 Docker host, for a site with no server. See [Polling agent](docs/agent.md). It has been tested against a synthetic switch, not yet on a physical one.
+- **Added:** a polling agent for network devices. It is a small slave in a container on a Cisco Catalyst 9000 switch, or on any x86-64 Docker host, for a site with no server. See [Polling agent](docs/agent.md).
   - **Cluster › Polling agents** has the agent's file to download, made by NerdPoll itself.
   - **Installation over SSH:** NerdPoll checks the switch, shows every command, and installs, updates, or removes the agent after a two-factor code.
   - **By hand:** the same page gives the commands to type on the switch, or to run with Docker.

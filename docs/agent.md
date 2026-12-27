@@ -4,8 +4,6 @@ A small NerdPoll slave that runs in a container on a network device, such as a C
 
 [Back to the documentation index](README.md)
 
-> The agent and its installer are tested against a synthetic switch and with Docker. They have not been tried on a physical Catalyst. Try them on a switch outside production first, and [report](troubleshooting.md#report-a-problem) what differs.
-
 ## Contents
 
 - [What it is](#what-it-is)

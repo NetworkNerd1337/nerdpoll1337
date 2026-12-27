@@ -240,7 +240,7 @@ Going back to `1.0.5` needs the backup you made before the upgrade. See [Roll ba
 Moving from `1.1.0` needs no action beyond a backup. The database upgrades itself at the first start, and everything keeps working. The two new features do nothing until you use them:
 
 - **[AI identification](ai.md)** is off, and sends nothing, until an administrator turns it on.
-- **[Polling agents](agent.md):** NerdPoll changes no switch until an administrator installs an agent on one. The agent has not been tried on a physical Catalyst, so start with a switch outside production.
+- **[Polling agents](agent.md):** NerdPoll changes no switch until an administrator installs an agent on one.
 
 Two notes:
 
