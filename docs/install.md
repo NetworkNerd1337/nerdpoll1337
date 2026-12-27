@@ -18,6 +18,11 @@ Run NerdPoll with Docker, or with Node.js on the machine, then sign in for the f
   - [Build the image from a checkout](#build-the-image-from-a-checkout)
 - [Node.js](#nodejs)
   - [Run it as a service](#run-it-as-a-service)
+- [Restart NerdPoll](#restart-nerdpoll)
+  - [With Docker Compose](#with-docker-compose)
+  - [With docker run](#with-docker-run)
+  - [As a Linux service](#as-a-linux-service)
+  - [In a terminal](#in-a-terminal)
 - [First sign-in](#first-sign-in)
 - [Next steps](#next-steps)
 - [Locked out of the admin account](#locked-out-of-the-admin-account)
@@ -133,7 +138,7 @@ If it is not, the container stops at start with `The data directory is not writa
 `compose.yaml` passes these variables from your shell, or from a `.env` file next to it:
 
 - **Accounts and secrets:** `NERDPOLL_ADMIN_PASSWORD`, `NERDPOLL_RESET_ADMIN`, and `NERDPOLL_SECRET_KEY`.
-- **HTTPS:** `NERDPOLL_HTTPS`. See [Turn off HTTPS](https.md#turn-off-https).
+- **HTTPS:** `NERDPOLL_HTTPS`. See [If you cannot get in over HTTPS](https.md#if-you-cannot-get-in-over-https).
 - **Reverse proxy:** `NERDPOLL_COOKIE_SECURE` and `NERDPOLL_TRUST_PROXY`.
 - **Cluster:** `NERDPOLL_NODE_NAME`, `NERDPOLL_JOIN`, and `NERDPOLL_CLUSTER_ADDRESS`.
 
@@ -375,6 +380,135 @@ journalctl -u nerdpoll -f
 
 Put other variables in the unit as more `Environment=` lines, or in an `EnvironmentFile=` readable only by root. Keep `NERDPOLL_SECRET_KEY` and `NERDPOLL_ADMIN_PASSWORD` out of world-readable files.
 
+## Restart NerdPoll
+
+Most changes in the app count at once. What NerdPoll reads as it starts needs a restart.
+
+| Change | Restart |
+| --- | --- |
+| A setting in the app, [HTTPS](https.md) on or off, a new certificate, a trusted CA certificate | No |
+| An environment variable, such as `NERDPOLL_HTTPS` | Yes |
+| The port or the address NerdPoll listens on | Yes |
+
+- Nobody is signed out by a restart, and the data stays.
+- Scans that run [go on where they stopped](discovery.md#when-nerdpoll-restarts-during-a-scan).
+- The app shows these commands too: **Settings & outputs** › **HTTPS** › **When and how to restart**.
+
+![Restart NerdPoll in the app: what needs no restart and what does, a tab for each way of running NerdPoll, and the commands for Docker Compose.](images/restart-help.png)
+
+### With Docker Compose
+
+Run these in the folder that holds `compose.yaml`. To restart the container:
+
+```bash
+docker compose restart
+```
+
+**After you change a variable or the port**, in `compose.yaml`, `compose.override.yaml`, or `.env`, use `up -d` instead. It makes a new container with the new setting and keeps the data. A restart, or a stop and start, goes on with the old setting.
+
+```bash
+docker compose up -d
+```
+
+What each command keeps:
+
+| Command | Container | Data |
+| --- | --- | --- |
+| `docker compose restart` | Kept | Kept |
+| `docker compose stop`, then `start` | Kept | Kept |
+| `docker compose up -d` | New, if a setting changed | Kept |
+| `docker compose down` | Deleted. `up -d` makes a new one | Kept in the volume `nerdpoll-data` |
+| `docker compose down -v` | Deleted | Deleted for good |
+
+In Docker Desktop, the restart, stop, and start buttons under **Containers** do the same as the first two rows. A changed setting needs `docker compose up -d` there too.
+
+### With docker run
+
+For a container you started with `docker run`. Put its name in place of `nerdpoll1337`, if you gave it another. To restart it:
+
+```bash
+docker restart nerdpoll1337
+```
+
+**After you change a variable or the port**, you need a new container, because a container keeps the settings it was made with.
+
+1. See where the data is. The answer must name a volume or a folder for `/data`. If it does not, the data is lost with the container: make a [backup](data-and-backups.md) first.
+
+```bash
+docker inspect --format '{{json .Mounts}}' nerdpoll1337
+```
+
+2. Put the old container aside:
+
+```bash
+docker stop nerdpoll1337
+docker rename nerdpoll1337 nerdpoll1337-old
+```
+
+3. Make a new one. Use the options you started NerdPoll with, and change the one you need: `-e` for a variable, `-p` for the port.
+
+```bash
+docker run -d --name nerdpoll1337 --restart unless-stopped \
+  -p 127.0.0.1:8790:8790 -v nerdpoll-data:/data \
+  ghcr.io/networknerd1337/nerdpoll1337:latest
+```
+
+In Windows PowerShell:
+
+```powershell
+docker run -d --name nerdpoll1337 --restart unless-stopped `
+  -p 127.0.0.1:8790:8790 -v nerdpoll-data:/data `
+  ghcr.io/networknerd1337/nerdpoll1337:latest
+```
+
+Once it works, `docker rm nerdpoll1337-old` deletes the old one.
+
+What each command keeps:
+
+| Command | Container | Data |
+| --- | --- | --- |
+| `docker restart` | Kept | Kept |
+| `docker stop`, then `docker start` | Kept | Kept |
+| `docker rm` | Deleted | Kept, when it is in a named volume or a folder |
+| `docker volume rm nerdpoll-data` | Kept | Deleted for good |
+
+### As a Linux service
+
+For NerdPoll [under systemd](#run-it-as-a-service):
+
+```bash
+sudo systemctl restart nerdpoll
+```
+
+**After you change a variable or the port**, restart it the same way. To change one, open the service's settings. Under `[Service]`, write one line for each variable, such as `Environment=PORT=8443`:
+
+```bash
+sudo systemctl edit nerdpoll
+```
+
+### In a terminal
+
+Press Ctrl+C in the window NerdPoll runs in, and wait until it has stopped. Then start it in its project folder:
+
+```bash
+npm start
+```
+
+**To change a variable or the port**, put it in front of the command. It counts for this start only:
+
+```bash
+PORT=8443 npm start
+```
+
+In Windows PowerShell:
+
+```powershell
+$env:PORT = "8443"
+npm start
+```
+
+Started by another program, such as launchd or pm2? Set the variable and restart NerdPoll there.
+
 ## First sign-in
 
 NerdPoll creates one built-in administrator, `admin`, at first start. It cannot be deleted, disabled, or made a viewer.
@@ -417,7 +551,7 @@ To move `admin` to a new phone, another administrator chooses **Reset 2FA** for 
 
 If the built-in admin's password, authenticator, and recovery codes are all lost, someone with access to the host can reset it.
 
-1. Set `NERDPOLL_RESET_ADMIN` to any new value, for example today's date, and restart NerdPoll.
+1. Set `NERDPOLL_RESET_ADMIN` to any new value, for example today's date, and [start NerdPoll with it](#restart-nerdpoll).
 2. NerdPoll resets the account at start, and the audit log records it as `admin.reset_at_startup`:
    - The admin gets a new one-time password: `NERDPOLL_ADMIN_PASSWORD` if it is set, otherwise a new `initial-admin-password.txt`.
    - Two-factor sign-in is turned off.

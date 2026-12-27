@@ -1559,6 +1559,8 @@ export type HttpsStatus = {
   certificate: (CertificateFacts & { addedAt: string; addedBy: string; daysLeft: number; expired: boolean; expiring: boolean }) | null;
   authorities: (CertificateBrief & { addedAt: string; addedBy: string; used: boolean })[];
   reached: "https" | "proxy" | "http";
+  /** How NerdPoll runs, as far as it knows: in a container, under systemd, or neither. */
+  runs: "docker" | "service" | "terminal";
   host: string;
   coversHost: boolean | null;
 };

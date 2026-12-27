@@ -1976,6 +1976,7 @@ A check answers with:
 | `certificate` | `null`, or its `name`, `names`, `issuer`, `key`, `fingerprint`, dates, `chain`, `daysLeft`, `expiring`, `expired`, `addedAt`, and `addedBy`. |
 | `authorities` | The trust store. `used` marks the CA of NerdPoll's own certificate. |
 | `reached` | How this request came: `https`, `proxy` (through a proxy that speaks HTTPS), or `http`. |
+| `runs` | How NerdPoll runs, as far as it knows: `docker`, `service` (started by systemd), or `terminal`. |
 | `host`, `coversHost` | The host name of this request, and whether the certificate is for it. |
 
 #### Scan settings

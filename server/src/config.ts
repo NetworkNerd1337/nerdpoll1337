@@ -39,6 +39,8 @@ export type AppConfig = {
   version: string;
   commit: string;
   install: "docker" | "node";
+  /** systemd started this process. It decides only what the interface shows first about a restart (#226). */
+  service: boolean;
 };
 
 function intFrom(value: string | undefined, fallback: number, min: number, max: number): number {
@@ -99,5 +101,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = "0.0.
     version: blankToUndefined(env.NERDPOLL_VERSION) ?? version,
     commit: blankToUndefined(env.NERDPOLL_COMMIT) ?? "",
     install: env.NERDPOLL_INSTALL === "docker" ? "docker" : "node",
+    // systemd 248 and later name the process they start. INVOCATION_ID alone is also in every terminal of a desktop under systemd.
+    service: env.SYSTEMD_EXEC_PID !== undefined && [process.pid, process.ppid].map(String).includes(env.SYSTEMD_EXEC_PID),
   };
 }

@@ -73,7 +73,7 @@ function WayPicture() {
   );
 }
 
-function Commands({ code, shell, label }: { code: string; shell: string; label: string }) {
+export function Commands({ code, shell, label }: { code: string; shell: string; label: string }) {
   const [state, setState] = useState<"" | "copied" | "failed">("");
   const copy = async () => {
     const done = await copyText(code);
@@ -101,16 +101,19 @@ function Commands({ code, shell, label }: { code: string; shell: string; label: 
   );
 }
 
-function Step({ step, number, shell }: { step: GuideStep; number: number; shell: string }) {
+export function Step({ step, number, shell }: { step: GuideStep & { /** The same in Windows PowerShell. */ windows?: string }; number?: number; shell: string }) {
   return (
-    <li className="https-step">
-      <span className="https-step-number" aria-hidden="true">
-        {number}
-      </span>
+    <li className={`https-step${number === undefined ? " single" : ""}`}>
+      {number === undefined ? null : (
+        <span className="https-step-number" aria-hidden="true">
+          {number}
+        </span>
+      )}
       <div className="https-step-body">
         <h4>{step.title}</h4>
         <p className="muted small">{step.text}</p>
-        {step.code ? <Commands code={step.code} shell={shell} label={step.title} /> : null}
+        {step.code ? <Commands code={step.code} shell={step.windows ? "macOS and Linux" : shell} label={step.title} /> : null}
+        {step.windows ? <Commands code={step.windows} shell="Windows PowerShell" label={`${step.title}, in Windows PowerShell`} /> : null}
         {step.makes ? (
           <ul className="https-makes" aria-label="Files this makes">
             {step.makes.map((item) => (

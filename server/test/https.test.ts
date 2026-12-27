@@ -85,9 +85,28 @@ describe("without a certificate", () => {
     expect(door.secure).toBe(false);
     expect((await call(port, "/api/health")).body).toMatchObject({ ok: true });
     const { body } = await admin.get("/api/https");
-    expect(body.https).toEqual({ on: false, heldOff: false, offByEnvironment: false, certificate: null, authorities: [], reached: "http", host: "127.0.0.1", coversHost: null });
+    expect(body.https).toEqual({ on: false, heldOff: false, offByEnvironment: false, certificate: null, authorities: [], reached: "http", host: "127.0.0.1", coversHost: null, runs: "terminal" });
     expect((await admin.post("/api/https/on").send()).body.error).toBe("Upload a certificate first.");
     expect((await admin.delete("/api/https/certificate").send()).status).toBe(404);
+  });
+});
+
+describe("the restart help", () => {
+  it("says how NerdPoll runs, for the restart help", async () => {
+    const runs = async (env: NodeJS.ProcessEnv) => {
+      test = await makeTestApp();
+      const { install, service } = loadConfig(env);
+      Object.assign(test.ctx.config, { install, service });
+      const { body } = await (await adminAgent(test)).get("/api/https");
+      await test.close();
+      test = undefined;
+      return body.https.runs as string;
+    };
+    expect(await runs({})).toBe("terminal");
+    // Both are set in every terminal of a desktop under systemd, with the number of another process.
+    expect(await runs({ INVOCATION_ID: "placeholder", SYSTEMD_EXEC_PID: "1" })).toBe("terminal");
+    expect(await runs({ SYSTEMD_EXEC_PID: String(process.pid) })).toBe("service");
+    expect(await runs({ NERDPOLL_INSTALL: "docker" })).toBe("docker");
   });
 });
 

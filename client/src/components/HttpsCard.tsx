@@ -4,11 +4,24 @@ import { addressOver, expiryText, fileToBase64, holdJump } from "../lib/https";
 import type { CertificateBrief, HttpsCheck, HttpsField, HttpsStatus } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 import { AuthorityIcon, CertificateIcon, HttpsGuide, KeyIcon, LockIcon } from "./HttpsGuide";
+import { InfoTip } from "./InfoTip";
+import { RestartHelp } from "./RestartHelp";
 import { Banner, ConfirmButton, Empty, Field, Modal, useBusy, When } from "./ui";
 
 type Answer = { https: HttpsStatus };
 const idOf = (fingerprint: string) => fingerprint.replaceAll(":", "").toLowerCase();
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+
+/** What the words of the workflow mean, in a sentence or two. */
+const MEANS = {
+  "Identity certificate": "Says which names and addresses NerdPoll has. Browsers compare it with the address they opened. It is public.",
+  "Private key": "The secret half of the certificate. It proves that the certificate is NerdPoll's own. NerdPoll stores it encrypted and never shows it again.",
+  "CA certificate": "Belongs to the certificate authority (CA) that signed the identity certificate. A computer that trusts the CA trusts NerdPoll. It is public.",
+  "Chain of trust": "Who vouches for whom. The one at the top signed the next, down to NerdPoll's certificate. A browser that trusts the top trusts them all.",
+  "Trusted CA certificates": "The trust store of NerdPoll itself, for servers it connects to. It does not change what your browser trusts.",
+  "SHA-256 fingerprint": "A short sum of the whole certificate. Compare it with the one the browser shows, to be sure you see this certificate and not another.",
+} as const;
+const Means = ({ word }: { word: keyof typeof MEANS }) => <InfoTip about={word}>{MEANS[word]}</InfoTip>;
 
 /** HTTPS for the whole application (#218): on or off, the certificate, and the trust store. */
 export function HttpsCard() {
@@ -17,6 +30,7 @@ export function HttpsCard() {
   const [setup, setSetup] = useState(false);
   const [guide, setGuide] = useState<"make" | "trust" | null>(null);
   const [adding, setAdding] = useState(false);
+  const [restart, setRestart] = useState<"restart" | "rescue" | null>(null);
   /** The port changed its protocol: this page's address no longer works. */
   const [moved, setMoved] = useState<"https" | "http" | null>(null);
   const card = useRef<HTMLElement>(null);
@@ -92,7 +106,13 @@ export function HttpsCard() {
       ) : (
         <>
           <Connection status={status} />
-          <Notes status={status} />
+          <Notes status={status} onRestart={() => setRestart("restart")} />
+          <p className="https-restart small muted">
+            <span>Changes here count at once. NerdPoll does not need a restart.</span>
+            <button type="button" className="text-link" onClick={() => setRestart("restart")}>
+              When and how to restart
+            </button>
+          </p>
           {certificate && root && expiry ? (
             <div className="https-identity">
               <div className="https-identity-main">
@@ -128,7 +148,9 @@ export function HttpsCard() {
                     </dd>
                   </div>
                   <div>
-                    <dt>SHA-256 fingerprint</dt>
+                    <dt>
+                      SHA-256 fingerprint <Means word="SHA-256 fingerprint" />
+                    </dt>
                     <dd>
                       <code className="https-print">{certificate.fingerprint}</code>
                     </dd>
@@ -160,7 +182,9 @@ export function HttpsCard() {
           <div className="https-trust">
             <div className="https-trust-head">
               <div>
-                <h3>Trusted CA certificates</h3>
+                <h3>
+                  Trusted CA certificates <Means word="Trusted CA certificates" />
+                </h3>
                 <p className="muted small">NerdPoll trusts these beside the public CAs when it connects to NerdGram, NetBox, a webhook, single sign-on, or an AI server.</p>
               </div>
               <button type="button" className="btn btn-small" onClick={() => setAdding(true)}>
@@ -207,6 +231,8 @@ export function HttpsCard() {
           status={status}
           onClose={() => setSetup(false)}
           onGuide={() => setGuide("make")}
+          onRestart={() => setRestart("restart")}
+          onRescue={() => setRestart("rescue")}
           onDone={(answer) => {
             setSetup(false);
             setData(answer);
@@ -229,7 +255,8 @@ export function HttpsCard() {
           }}
         />
       ) : null}
-      {moved ? <MovedDialog to={moved} certificate={certificate} onGuide={() => setGuide("trust")} /> : null}
+      {moved ? <MovedDialog to={moved} certificate={certificate} onGuide={() => setGuide("trust")} onRescue={() => setRestart("rescue")} /> : null}
+      {restart ? <RestartHelp key={restart} runs={status?.runs} start={restart} onClose={() => setRestart(null)} /> : null}
       {guide ? <HttpsGuide start={guide} onClose={() => setGuide(null)} /> : null}
     </section>
   );
@@ -270,16 +297,21 @@ function Connection({ status }: { status: HttpsStatus }) {
   );
 }
 
-function Notes({ status }: { status: HttpsStatus }) {
+function Notes({ status, onRestart }: { status: HttpsStatus; onRestart: () => void }) {
+  const how = (
+    <button type="button" className="text-link" onClick={onRestart}>
+      How to do that
+    </button>
+  );
   return (
     <>
       {status.heldOff ? (
         <Banner kind="warn">
-          HTTPS is turned on, but <code>NERDPOLL_HTTPS=off</code> keeps NerdPoll on plain HTTP. Upload a working certificate or turn HTTPS off, then remove the variable and restart.
+          HTTPS is turned on, but <code>NERDPOLL_HTTPS=off</code> keeps NerdPoll on plain HTTP. Upload a working certificate or turn HTTPS off, then remove the variable and start NerdPoll without it. {how}
         </Banner>
       ) : status.offByEnvironment ? (
         <Banner kind="info">
-          <code>NERDPOLL_HTTPS=off</code> is set, so HTTPS stays off. You can upload a certificate now. It is used once the variable is removed and NerdPoll restarted.
+          <code>NERDPOLL_HTTPS=off</code> is set, so HTTPS stays off. You can upload a certificate now. It is used once NerdPoll starts without the variable. {how}
         </Banner>
       ) : null}
       {status.on && status.certificate?.expired ? <Banner kind="error">The certificate has expired, so browsers warn everyone. Replace it.</Banner> : null}
@@ -297,7 +329,9 @@ function Chain({ leaf, chain, publicAuthority }: { leaf: CertificateBrief; chain
   const top = all[0];
   return (
     <div className="https-chain-box">
-      <h3>Chain of trust</h3>
+      <h3>
+        Chain of trust <Means word="Chain of trust" />
+      </h3>
       <ol className="https-chain" aria-label="Chain of trust, from the top">
         {all.map((item) => (
           <li key={item.fingerprint}>
@@ -333,6 +367,7 @@ const MAX_FILE = 512 * 1024;
 
 function FileSlot({
   title,
+  about,
   hint,
   icon,
   files,
@@ -343,6 +378,8 @@ function FileSlot({
   onRemove,
 }: {
   title: string;
+  /** What the word means. */
+  about?: ReactNode;
   hint: string;
   icon: ReactNode;
   files: Chosen[];
@@ -384,7 +421,10 @@ function FileSlot({
       onDrop={drop}
     >
       <span className="https-slot-icon">{icon}</span>
-      <strong id={`${id}-title`}>{title}</strong>
+      <span className="https-slot-title">
+        <strong id={`${id}-title`}>{title}</strong>
+        {about}
+      </span>
       <span className="small muted https-slot-hint">{hint}</span>
       {files.length ? (
         <ul className="https-chosen">
@@ -413,7 +453,9 @@ function FileSlot({
 
 const without = (files: Chosen[], at: number) => files.filter((_, index) => index !== at);
 
-function SetupDialog({ status, onClose, onGuide, onDone }: { status: HttpsStatus; onClose: () => void; onGuide: () => void; onDone: (answer: Answer) => void }) {
+type SetupProps = { status: HttpsStatus; onClose: () => void; onGuide: () => void; onRestart: () => void; onRescue: () => void; onDone: (answer: Answer) => void };
+
+function SetupDialog({ status, onClose, onGuide, onRestart, onRescue, onDone }: SetupProps) {
   const [certificate, setCertificate] = useState<Chosen[]>([]);
   const [key, setKey] = useState<Chosen[]>([]);
   const [authorities, setAuthorities] = useState<Chosen[]>([]);
@@ -494,6 +536,7 @@ function SetupDialog({ status, onClose, onGuide, onDone }: { status: HttpsStatus
         <div className="https-slots">
           <FileSlot
             title="Identity certificate"
+            about={<Means word="Identity certificate" />}
             hint=".crt, .cer, .pem, .p7b, or a .pfx or .p12 with the key inside"
             icon={<CertificateIcon />}
             files={certificate}
@@ -504,6 +547,7 @@ function SetupDialog({ status, onClose, onGuide, onDone }: { status: HttpsStatus
           />
           <FileSlot
             title="Private key"
+            about={<Means word="Private key" />}
             hint=".key or .pem. Leave it empty when the key is in the .pfx file"
             icon={<KeyIcon />}
             files={key}
@@ -514,6 +558,7 @@ function SetupDialog({ status, onClose, onGuide, onDone }: { status: HttpsStatus
           />
           <FileSlot
             title="CA certificate"
+            about={<Means word="CA certificate" />}
             hint="Who signed it. With CAs in between, add them all"
             icon={<AuthorityIcon />}
             files={authorities}
@@ -584,6 +629,12 @@ function SetupDialog({ status, onClose, onGuide, onDone }: { status: HttpsStatus
           <div className="https-what">
             <h3>What happens then</h3>
             <ul>
+              <li>
+                HTTPS starts at once. NerdPoll does not restart, and scans go on.{" "}
+                <button type="button" className="text-link" onClick={onRestart}>
+                  When and how to restart
+                </button>
+              </li>
               <li>Everyone is signed out, and signs in again over HTTPS.</li>
               <li>
                 Plain HTTP stops working at once. Scripts, monitoring, and MCP clients need <code>https://</code> in their address, and must trust your CA.
@@ -594,11 +645,22 @@ function SetupDialog({ status, onClose, onGuide, onDone }: { status: HttpsStatus
                 </li>
               ) : null}
               <li>
-                If you get locked out, start NerdPoll with <code>NERDPOLL_HTTPS=off</code>. It is then back on plain HTTP.
+                If you get locked out, start NerdPoll with <code>NERDPOLL_HTTPS=off</code>. It is then back on plain HTTP.{" "}
+                <button type="button" className="text-link" onClick={onRescue}>
+                  How to do that
+                </button>
               </li>
             </ul>
           </div>
         )}
+        {replacing ? (
+          <p className="https-restart small muted">
+            <span>The new certificate counts at once, without a restart. Nobody is signed out.</span>
+            <button type="button" className="text-link" onClick={onRestart}>
+              When and how to restart
+            </button>
+          </p>
+        ) : null}
         <Banner>{error}</Banner>
         <div className="form-actions">
           <button type="button" className="btn" onClick={onClose}>
@@ -660,7 +722,7 @@ function AuthorityDialog({ onClose, onDone }: { onClose: () => void; onDone: (an
 }
 
 /** The page's own address stopped working with the change. This says where to go, before anything else does. */
-function MovedDialog({ to, certificate, onGuide }: { to: "https" | "http"; certificate: HttpsStatus["certificate"]; onGuide: () => void }) {
+function MovedDialog({ to, certificate, onGuide, onRescue }: { to: "https" | "http"; certificate: HttpsStatus["certificate"]; onGuide: () => void; onRescue: () => void }) {
   const address = addressOver(to, { host: window.location.host, pathname: "/", search: "", hash: "" });
   const go = () => window.location.assign(address);
   const on = to === "https";
@@ -683,6 +745,14 @@ function MovedDialog({ to, certificate, onGuide }: { to: "https" | "http"; certi
             ? "Change the address in scripts, monitoring, and MCP clients, and the redirect URI at your single sign-on provider. If API tokens crossed the network over plain HTTP before, make new ones."
             : "Scripts, monitoring, MCP clients, and the single sign-on redirect URI need http:// in their address again."}
         </p>
+        {on ? (
+          <p className="muted small">
+            NerdPoll did not have to restart. If no browser opens it over HTTPS, you can go back.{" "}
+            <button type="button" className="text-link" onClick={onRescue}>
+              How to get back in
+            </button>
+          </p>
+        ) : null}
       </div>
       <div className="form-actions">
         {on && certificate && !certificate.publicAuthority ? (

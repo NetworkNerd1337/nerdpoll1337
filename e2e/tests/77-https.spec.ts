@@ -124,6 +124,89 @@ test("G24 the card says plain HTTP; the guide shows the commands for macOS, Wind
   await page.setViewportSize({ width: 1280, height: 800 });
 });
 
+test("G31 the restart help opens on the way NerdPoll runs, shows each way's commands, what they keep, and the way back in", async () => {
+  const { page, context } = current;
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: HTTP });
+  await card().getByRole("button", { name: "When and how to restart" }).click();
+  await expect(dialog().getByRole("heading", { name: "Restart NerdPoll" })).toBeVisible();
+  await expect(dialog().getByRole("region", { name: "No restart needed" })).toContainText("Turning HTTPS on or off");
+  await expect(dialog().getByRole("region", { name: "Restart needed", exact: true })).toContainText("An environment variable, such as NERDPOLL_HTTPS");
+  // This one runs from node, not in a container.
+  await expect(dialog().getByRole("tab", { selected: true })).toHaveText("Node.js in a terminal");
+  const commands = (step: string) => dialog().getByLabel(`Commands: ${step}`, { exact: true });
+  await expect(commands("Start NerdPoll on plain HTTP")).toHaveText("NERDPOLL_HTTPS=off npm start");
+  await expect(commands("Start NerdPoll on plain HTTP, in Windows PowerShell")).toContainText('$env:NERDPOLL_HTTPS = "off"');
+
+  await dialog().getByRole("tab", { name: "Docker Compose" }).click();
+  await expect(commands("Restart the container")).toHaveText("docker compose restart");
+  await expect(commands("Start it with the new setting")).toHaveText("docker compose up -d");
+  await dialog().getByRole("button", { name: "Copy the commands: Start it with the new setting" }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("docker compose up -d");
+  const keeps = (command: string) => dialog().getByRole("row").filter({ has: page.getByRole("rowheader", { name: command, exact: true }) }).getByRole("cell");
+  await expect(keeps("docker compose restart")).toHaveText(["Kept", "Kept"]);
+  await expect(keeps("docker compose down")).toHaveText([/Deleted/, /Kept in the volume/]);
+  await expect(keeps("docker compose down -v")).toHaveText(["Deleted", "Deleted for good"]);
+  await dialog().getByRole("tab", { name: "Docker", exact: true }).click();
+  await expect(commands("Restart the container")).toHaveText("docker restart nerdpoll1337");
+  await dialog().getByRole("tab", { name: "Linux service" }).click();
+  await expect(commands("Start NerdPoll on plain HTTP")).toContainText("sudo systemctl daemon-reload");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const way of ["Docker Compose", "Docker", "Linux service", "Node.js in a terminal"]) {
+    await dialog().getByRole("tab", { name: way, exact: true }).click();
+    await fitsIn(dialog());
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await dialog().getByRole("button", { name: "Done" }).click();
+
+  // From the dialog that turns HTTPS on, the way back in comes first. The dialog below stays open.
+  await card().getByRole("button", { name: "Turn on HTTPS" }).click();
+  await dialog().getByRole("button", { name: "How to do that" }).click();
+  await expect(dialog().getByRole("tabpanel").getByRole("heading", { level: 3 }).first()).toHaveText("Locked out? Go back to plain HTTP");
+  await page.keyboard.press("Escape");
+  await expect(dialog().getByRole("heading", { name: "Turn on HTTPS" })).toBeVisible();
+  await dialog().getByRole("button", { name: "Cancel" }).click();
+});
+
+test("G32 the words of HTTPS explain themselves by pointer, by touch, and by keyboard, and Escape closes only the explanation", async () => {
+  const { page } = current;
+  const tip = page.getByRole("tooltip");
+  const store = card().getByRole("button", { name: "What is this: Trusted CA certificates" });
+  await store.hover();
+  await expect(tip).toContainText("The trust store of NerdPoll itself");
+  // It stays while the pointer is on it.
+  await tip.hover();
+  await page.waitForTimeout(300);
+  await expect(tip).toBeVisible();
+  await page.mouse.move(0, 0);
+  await expect(tip).toHaveCount(0);
+
+  await card().getByRole("button", { name: "Turn on HTTPS" }).click();
+  const key = dialog().getByRole("button", { name: "What is this: Private key" });
+  await key.click();
+  await expect(tip).toContainText("The secret half of the certificate");
+  await expect(key).toHaveAccessibleDescription(/The secret half of the certificate/);
+  await page.keyboard.press("Escape");
+  await expect(tip).toHaveCount(0);
+  await expect(dialog().getByRole("heading", { name: "Turn on HTTPS" })).toBeVisible();
+  await page.mouse.move(0, 0);
+  await dialog().getByRole("button", { name: "How to make a certificate" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(dialog().getByRole("button", { name: "What is this: Identity certificate" })).toBeFocused();
+  await expect(tip).toContainText("which names and addresses NerdPoll has");
+
+  // On a phone, no part of it is off the screen.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dialog().getByRole("button", { name: "What is this: CA certificate" }).click();
+  await expect(tip).toContainText("certificate authority");
+  const box = (await tip.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  await page.keyboard.press("Escape");
+  await dialog().getByRole("button", { name: "Cancel" }).click();
+  await page.setViewportSize({ width: 1280, height: 800 });
+});
+
 test("G25 the files are checked before anything changes; with the certificate, its key, and its CA, HTTPS turns on", async () => {
   await card().getByRole("button", { name: "Turn on HTTPS" }).click();
   const turnOn = dialog().getByRole("button", { name: "Turn on HTTPS" });

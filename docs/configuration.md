@@ -23,7 +23,7 @@ Every environment variable, the settings an administrator changes in the app, lo
 
 | Kind | Where | When it applies |
 | --- | --- | --- |
-| How NerdPoll runs: port, data folder, keys, cookies, sessions | Environment variables | At start. Restart after a change. |
+| How NerdPoll runs: port, data folder, keys, cookies, sessions | Environment variables | At start. [Restart NerdPoll](install.md#restart-nerdpoll) after a change; in Docker that means a new container. |
 | [HTTPS](https.md), how scans behave, and the outputs: NerdGram connections, HTTP feeds, NetBox, webhooks | **Settings & outputs** in the app, stored in the database | At once |
 | Networks, credentials, users, MIBs | Their pages in the app, stored in the database | At once |
 
@@ -38,7 +38,7 @@ Every environment variable, the settings an administrator changes in the app, lo
 | `NERDPOLL_NEW_SECRET_KEY` | unset | The new key, in the same form, when you rotate a key kept in `NERDPOLL_SECRET_KEY`. Read only by the `rotate-key` command, never by the server. See [Rotate the key](data-and-backups.md#rotate-the-key). |
 | `NERDPOLL_ADMIN_PASSWORD` | unset | The built-in admin's password at first start, and after a reset. Must meet the [password rules](users.md#passwords). Unset: a random one is written to `initial-admin-password.txt`. |
 | `NERDPOLL_RESET_ADMIN` | unset | Any new value resets the built-in admin at the next start. Each value works once. See [Locked out](install.md#locked-out-of-the-admin-account). |
-| `NERDPOLL_HTTPS` | `auto` | `auto`: HTTPS when an administrator turned it on in the app. `off`: plain HTTP, whatever the app says. The [way back in](https.md#turn-off-https) when a certificate locks you out. |
+| `NERDPOLL_HTTPS` | `auto` | `auto`: HTTPS when an administrator turned it on in the app. `off`: plain HTTP, whatever the app says. The [way back in](https.md#if-you-cannot-get-in-over-https) when a certificate locks you out. |
 | `NERDPOLL_COOKIE_SECURE` | `auto` | When to mark the session cookie `Secure`. `auto`: when the request came over HTTPS. `true` or `always`: always. `false` or `never`: never. |
 | `NERDPOLL_TRUST_PROXY` | `false` | Whether to trust `X-Forwarded-*` headers. Use `1` for one reverse proxy. See [Proxy trust values](#proxy-trust-values). |
 | `NERDPOLL_SESSION_IDLE_MINUTES` | `30` | Sign out after this long without activity, 5 to 1440. |
