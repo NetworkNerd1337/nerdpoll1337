@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { getBlob, errorText } from "../lib/api";
 import { lintSummary } from "../lib/nerdgram";
 import type { DiagramLint, NerdGramDiagram } from "../lib/types";
-import { Banner } from "./ui";
+import { Banner, DownloadIcon } from "./ui";
 
 /**
  * What NerdGram's checks found in a diagram (#128): a pill per kind, then the first messages
@@ -92,13 +92,15 @@ export function DiagramPicture({ diagram, onClose }: { diagram: NerdGramDiagram;
           <div className="mono small muted">{diagram.path}</div>
         </div>
         <div className="actions">
-          <button type="button" className="btn small" onClick={() => void save("svg")} disabled={saving !== ""}>
+          <button type="button" className="btn btn-small btn-icon" onClick={() => void save("svg")} disabled={saving !== ""}>
+            <DownloadIcon />
             {saving === "svg" ? "Saving…" : "Download SVG"}
           </button>
-          <button type="button" className="btn small" onClick={() => void save("png")} disabled={saving !== ""}>
+          <button type="button" className="btn btn-small btn-icon" onClick={() => void save("png")} disabled={saving !== ""}>
+            <DownloadIcon />
             {saving === "png" ? "Saving…" : "Download PNG"}
           </button>
-          <button type="button" className="btn small" onClick={onClose}>
+          <button type="button" className="btn btn-small" onClick={onClose}>
             Hide
           </button>
         </div>

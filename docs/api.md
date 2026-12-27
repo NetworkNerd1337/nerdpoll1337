@@ -1265,6 +1265,7 @@ Crypto scan logs answer the same way.
 | `status` | `up`, `reachable`, or `unreachable`. |
 | `stale` | `true` or `false`. |
 | `networkId`, `vendor` | One network, or one vendor. |
+| `newWithinHours` | Only devices first found within this many hours: 1 to 8760. `24` lists what the dashboard counts as **New in 24 hours**. |
 | `sort` | `name` (the default), `ip`, `vendor`, `platform`, `model`, `status`, `lastSeen`, or `network`. |
 | `dir` | `asc` (the default) or `desc`. |
 

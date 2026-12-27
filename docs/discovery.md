@@ -103,7 +103,7 @@ The account needs read-only commands, and nothing else if the platform allows it
 
 ## 1. Add credentials
 
-Open **Credentials** and add the sets your devices accept: **Add SNMP v2c**, **Add SNMP v3**, **Add SSH**, or **Add gNMI**.
+Open **Credentials** and use **Add credential** for the sets your devices accept: **Add SNMP v2c**, **Add SNMP v3**, **Add SSH**, or **Add gNMI**.
 
 NerdPoll encrypts every secret before it is stored and never shows it again. An edit form shows only whether a secret is set. See [Stored credentials](security.md#stored-credentials).
 

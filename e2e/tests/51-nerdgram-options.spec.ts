@@ -5,7 +5,7 @@
 // files after it find the settings as they were.
 import { createServer, type AddressInfo } from "node:net";
 import type { Page } from "@playwright/test";
-import { NERDGRAM_TOKEN, NERDGRAM_URL, answerYes, api, ensureHqDevices, ensureNetwork, ensureV2c, expect, test } from "./lab.js";
+import { NERDGRAM_TOKEN, NERDGRAM_URL, answerYes, api, ensureHqDevices, ensureNetwork, ensureV2c, expect, test, openSettings } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -24,7 +24,7 @@ test.beforeAll(async ({ browser }) => {
 });
 
 test("G8 A NerdGram connection needs Allow plain HTTP for an http:// address, and saves its layout and the networks it sends", async ({ page }) => {
-  await page.goto("/settings");
+  await openSettings(page);
   await page.getByRole("button", { name: "Add NerdGram" }).click();
   const modal = page.locator(".modal");
   // A new connection suggests an https:// address.
@@ -84,7 +84,7 @@ test("G8 A NerdGram connection needs Allow plain HTTP for an http:// address, an
 });
 
 test("G9 Sync now sends only the connection's networks, with its layout, and refuses one it does not send", async ({ page }) => {
-  await page.goto("/settings");
+  await openSettings(page);
   const card = connections(page);
   const row = card.locator("tbody tr", { hasText: CONNECTION });
   await row.getByRole("button", { name: "Sync now" }).click();
@@ -111,7 +111,7 @@ test("G9 Sync now sends only the connection's networks, with its layout, and ref
 });
 
 test("G22 A NerdGram connection's Address for links is where its links open, and nothing is sent there", async ({ page }) => {
-  await page.goto("/settings");
+  await openSettings(page);
   const card = connections(page);
   await page.getByRole("button", { name: "Add NerdGram" }).click();
   const modal = page.locator(".modal");
@@ -164,7 +164,7 @@ test("G23 Test says in words why NerdGram could not be reached", async ({ page }
   await new Promise<void>((resolve) => free.close(() => resolve()));
   const created = await api(page.request).post("/nerdgram", { name: "Down NerdGram", baseUrl, allowHttp: true, token: NERDGRAM_TOKEN, autoSync: false });
   expect(created.status).toBe(201);
-  await page.goto("/settings");
+  await openSettings(page);
   const card = connections(page);
   const row = card.locator("tbody tr", { hasText: "Down NerdGram" });
   await row.getByRole("button", { name: "Test" }).click();

@@ -3,6 +3,7 @@ import { del, errorText, get, post, put } from "../lib/api";
 import { dateTime } from "../lib/format";
 import { usePaged } from "../lib/paging";
 import type { NerdgramLink, Webhook, WebhookDelivery, WebhookEventName, WebhookFormat } from "../lib/types";
+import { FoldCard, ListStatus } from "./FoldCard";
 import { OpenInNerdGram } from "./NerdGramLinks";
 import { useLoad } from "../lib/useLoad";
 import { Banner, ConfirmButton, Empty, Field, Modal, Pager, StatusPill, When } from "./ui";
@@ -73,19 +74,19 @@ export function WebhooksCard() {
   };
 
   return (
-    <section className="card" aria-labelledby="webhooks-title">
-      <div className="card-head">
-        <div>
-          <h2 id="webhooks-title">Webhooks</h2>
-          <p className="muted small">
-            Tell a chat channel or another system when something changes: a device stops answering, a link is lost, a certificate is about to expire, or a scan, a NerdGram sync, or a feed delivery fails. NerdPoll
-            sends one message per scan with every event the endpoint chose.
-          </p>
-        </div>
+    <FoldCard
+      id="webhooks"
+      fold="settings.webhooks"
+      title="Webhooks"
+      summary="Tell a chat channel or another system when something changes."
+      status={<ListStatus items={data?.items.map((item) => ({ enabled: item.enabled, failed: item.lastDeliveryStatus === "failed" }))} />}
+      about="Tell a chat channel or another system when something changes: a device stops answering, a link is lost, a certificate is about to expire, or a scan, a NerdGram sync, or a feed delivery fails. NerdPoll sends one message per scan with every event the endpoint chose."
+      actions={
         <button type="button" className="btn btn-primary" onClick={() => setEditing("new")}>
           Add webhook
         </button>
-      </div>
+      }
+    >
       <Banner>{error}</Banner>
       {message ? <Banner kind={message.kind}>{message.text}</Banner> : null}
       {!data ? (
@@ -161,7 +162,7 @@ export function WebhooksCard() {
         />
       ) : null}
       {viewing ? <DeliveriesDialog webhook={viewing} onClose={() => setViewing(null)} /> : null}
-    </section>
+    </FoldCard>
   );
 }
 

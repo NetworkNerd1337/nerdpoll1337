@@ -1,5 +1,5 @@
 import { Fragment, useId, useState, type FormEvent } from "react";
-import { Banner, ExportLink, ConfirmButton, Empty, Field, Modal, PageHead, Pager, When } from "../components/ui";
+import { Banner, ChoiceMenu, ExportLink, ConfirmButton, Empty, Field, Modal, PageHead, Pager, When, Dash } from "../components/ui";
 import { del, errorText, get, post, put } from "../lib/api";
 import { KIND_LABEL } from "../lib/format";
 import { useSession } from "../lib/session";
@@ -11,6 +11,17 @@ const AUTH = ["sha", "sha256", "sha384", "sha512", "sha224", "md5"];
 const PRIV = ["aes", "aes256b", "aes256r", "des"];
 const AUTH_LABEL: Record<string, string> = { sha: "SHA (SHA-1)", sha256: "SHA256", sha384: "SHA384", sha512: "SHA512", sha224: "SHA224", md5: "MD5 (legacy)" };
 const PRIV_LABEL: Record<string, string> = { aes: "AES-128", aes256b: "AES-256 (Blumenthal)", aes256r: "AES-256 (Reeder / Cisco)", des: "DES (legacy)" };
+
+/** What Add credential offers, in this order. */
+const KINDS: { kind: CredentialKind; detail: string }[] = [
+  { kind: "snmp_v2c", detail: "A community string, for older devices." },
+  { kind: "snmp_v3", detail: "A user with authentication and privacy keys." },
+  { kind: "ssh", detail: "A login with a password or a private key." },
+  { kind: "gnmi", detail: "A login or a client certificate, for devices that speak gNMI." },
+  { kind: "aws", detail: "An access key, with a role to assume if you use one." },
+  { kind: "azure", detail: "A service principal: tenant, application, client secret." },
+  { kind: "gcp", detail: "A service account's JSON key." },
+];
 
 export function CredentialsPage() {
   const { isAdmin } = useSession();
@@ -46,27 +57,7 @@ export function CredentialsPage() {
         {isAdmin ? (
           <>
             <ExportLink href="/api/credentials/export.csv" title="Names, kinds, and where each is used. Whether a secret is set, never the secret." />
-            <button type="button" className="btn" onClick={() => setEditing("snmp_v2c")}>
-              Add SNMP v2c
-            </button>
-            <button type="button" className="btn" onClick={() => setEditing("snmp_v3")}>
-              Add SNMP v3
-            </button>
-            <button type="button" className="btn" onClick={() => setEditing("ssh")}>
-              Add SSH
-            </button>
-            <button type="button" className="btn" onClick={() => setEditing("gnmi")}>
-              Add gNMI
-            </button>
-            <button type="button" className="btn" onClick={() => setEditing("aws")}>
-              Add AWS
-            </button>
-            <button type="button" className="btn" onClick={() => setEditing("azure")}>
-              Add Azure
-            </button>
-            <button type="button" className="btn" onClick={() => setEditing("gcp")}>
-              Add GCP
-            </button>
+            <ChoiceMenu label="Add credential" primary choices={KINDS.map(({ kind, detail }) => ({ label: `Add ${KIND_LABEL[kind]}`, detail, onChoose: () => setEditing(kind) }))} />
           </>
         ) : null}
       </PageHead>
@@ -545,7 +536,7 @@ function TestCredential({ credential, onClose }: { credential: Credential; onClo
           {Object.entries(result.details).map(([key, value]) => (
             <Fragment key={key}>
               <dt>{key}</dt>
-              <dd className="mono">{value || "—"}</dd>
+              <dd className="mono">{value || <Dash />}</dd>
             </Fragment>
           ))}
         </dl>

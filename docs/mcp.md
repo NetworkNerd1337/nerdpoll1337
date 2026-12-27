@@ -146,7 +146,7 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 | `get_overview` | user | The dashboard: counts, the newest scans, each output's last result, and NerdPoll's version. A good first call. | None |
 | `list_networks` | user | Every network: ID, kind, site, device count, last and next scan, and whether crypto scans are allowed. | None |
 | `get_network` | user | One network's [whole configuration](api.md#network-fields). Credentials are IDs only. | **`id`** |
-| `search_devices` | user | A summary of each device that matches. | `query`, `networkId`, `status`, `vendor`, `stale`, `limit`, `page` |
+| `search_devices` | user | A summary of each device that matches. | `query`, `networkId`, `status`, `vendor`, `stale`, `newWithinHours`, `limit`, `page` |
 | `get_device` | user | One device: interfaces, VLANs, neighbors, routing peers, links, and hardware. | `id`, or `name`: its exact name, host name, or management address |
 | `find_address` | user | Which device, interface, or switch port holds an IP or MAC address. | **`address`**: IPv4, IPv6, or a MAC in any common form |
 | `list_interfaces` | user | [Interfaces of every device](api.md#interfaces-and-endpoints-of-every-device), such as each port that is down. | `search`, `networkId`, `deviceId`, `status` (`up`, `down`), `limit`, `page` |

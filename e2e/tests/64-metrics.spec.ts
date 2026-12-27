@@ -5,7 +5,7 @@
 // connection they make.
 import { request as playwrightRequest, type APIRequestContext } from "@playwright/test";
 import { BASE_URL } from "./ports.js";
-import { NERDGRAM_TOKEN, NERDGRAM_URL, api, answerYes, ensureCryptoScanned, ensureHqDevices, ensureNetwork, expect, scan, test, tokenAdmin, type Api } from "./lab.js";
+import { NERDGRAM_TOKEN, NERDGRAM_URL, api, answerYes, ensureCryptoScanned, ensureHqDevices, ensureNetwork, expect, scan, test, tokenAdmin, type Api, openSettings } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -122,7 +122,7 @@ test("K14 Sync now shows in the NerdGram metrics, a sync that works as ok and on
   expect(before.get(`nerdpoll_consumer_syncs_total{consumer="Unreachable NerdGram",result="${deadResult}"}`)).toBe(0);
   expect(before.has('nerdpoll_consumer_last_sync_success{consumer="Unreachable NerdGram"}')).toBe(false);
 
-  await page.goto("/settings");
+  await openSettings(page);
   const card = page.locator("section", { has: page.locator("h2", { hasText: "NerdGram connections" }) });
   await card.locator("tbody tr", { hasText: "Lab NerdGram" }).getByRole("button", { name: "Sync now" }).click();
   await expect(card.locator(".banner-ok")).toContainText("to Lab NerdGram.");

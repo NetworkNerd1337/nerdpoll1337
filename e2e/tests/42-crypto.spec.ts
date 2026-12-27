@@ -9,7 +9,7 @@
 // the limits back at the end.
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
-import { answerYes, api, confirmDialog, ensureHqDevices, ensureNetwork, ensureUser, ensureV2c, expect, networkBody, scan, signedIn, test, type Api } from "./lab.js";
+import { answerYes, api, confirmDialog, ensureHqDevices, ensureNetwork, ensureUser, ensureV2c, expect, networkBody, scan, signedIn, test, type Api, openSettings } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -150,7 +150,7 @@ test("K51 before a network's first crypto scan, the overview shows how to start,
 });
 
 test("K29 Settings sets the crypto scan limits; Crypto scan shows what it will send, and its log says what it found", async ({ page }) => {
-  await page.goto("/settings");
+  await openSettings(page);
   const card = page.locator("section.card", { has: page.getByRole("heading", { name: "Crypto scans", exact: true }) });
   await expect(card).toContainText("no bursts and no random timing");
   const rate = card.getByLabel("New connections a second");
@@ -776,7 +776,7 @@ test("K40 the overview's post-quantum readiness counts key exchange and the key 
   await expect(page).toHaveURL(/postQuantum=false/);
 
   // The expiry warning: fw1's certificate expires in about 20 days, so a 10-day window leaves it out.
-  await page.goto("/settings");
+  await openSettings(page);
   const limits = page.locator("section.card", { has: page.getByRole("heading", { name: "Crypto scans" }) });
   const days = limits.getByLabel("Certificate expiry warning (days)");
   await expect(days).toHaveValue("30");
@@ -787,7 +787,7 @@ test("K40 the overview's post-quantum readiness counts key exchange and the key 
   const tls = page.getByRole("group", { name: "TLS" });
   await expect(tls.getByRole("button", { name: /^Expire within 10 days: 0\./ })).toBeVisible();
   await expect(page.getByRole("group", { name: "Severity" }).getByRole("button", { name: /^Medium/ })).toHaveText("Medium 6");
-  await page.goto("/settings");
+  await openSettings(page);
   await days.fill("30");
   await limits.getByRole("button", { name: "Save crypto limits" }).click();
   await expect(limits.locator(".banner-ok")).toHaveText("Saved the crypto scan limits.");
@@ -795,7 +795,7 @@ test("K40 the overview's post-quantum readiness counts key exchange and the key 
   await expect(page.getByRole("group", { name: "TLS" }).getByRole("button", { name: /^Expire within 30 days: 1\./ })).toBeVisible();
 });
 
-test("K41 Download CBOM saves a CycloneDX 1.7 CBOM of the network chosen, or 1.6, and Download CSV saves every row a list's filters match", async ({ page }) => {
+test("K41 Download CBOM saves a CycloneDX 1.7 CBOM of the network chosen, or 1.6, and Export CSV saves every row a list's filters match", async ({ page }) => {
   await page.goto(`/crypto?networkId=${networkId}`);
   const overview = page.getByRole("region", { name: "Overview" });
   const menu = overview.getByRole("button", { name: "Download CBOM" });
@@ -840,22 +840,21 @@ test("K41 Download CBOM saves a CycloneDX 1.7 CBOM of the network chosen, or 1.6
   await menu.click();
   await expect(cbomLink).toHaveAttribute("href", "/api/crypto/cbom");
 
-  const csv = async (label: string) => {
-    const link = page.getByRole("link", { name: label });
-    await expect(link).toHaveText("Download CSV");
+  const csv = async () => {
+    const link = page.getByRole("tabpanel").getByRole("link", { name: "Export CSV" });
     const [file] = await Promise.all([page.waitForEvent("download"), link.click()]);
     return { name: file.suggestedFilename(), lines: readFileSync(await file.path(), "utf8").split("\r\n").filter(Boolean) };
   };
   // Findings: Critical, as the list shows it, not only one page.
   await page.goto(`/crypto?networkId=${networkId}&severity=critical`);
   await expect(page.locator("main .findings-table tbody tr.finding-row")).toHaveCount(2);
-  const findings = await csv("Download the findings as CSV");
+  const findings = await csv();
   expect(findings.name).toBe("nerdpoll-crypto-findings.csv");
   expect(findings.lines[0]).toBe("severity,rule,title,about,detail,network,device,certificate_fingerprint_sha256,fix,source");
   expect(findings.lines.slice(1).map((line) => line.split(",").slice(0, 2).join(" "))).toEqual(["critical tls-ssl3", "critical certificate-expired"]);
   // Endpoints that take SSL 3.0, TLS 1.0, or 1.1.
   await page.goto(`/crypto?tab=endpoints&networkId=${networkId}&tlsVersion=legacy`);
-  const endpoints = await csv("Download the endpoints as CSV");
+  const endpoints = await csv();
   expect(endpoints.name).toBe("nerdpoll-crypto-endpoints.csv");
   expect(endpoints.lines[0]).toMatch(/^network,device,address,port,transport,service,protocol,starttls,tls_versions,/);
   expect(endpoints.lines).toHaveLength(5);
@@ -865,7 +864,7 @@ test("K41 Download CBOM saves a CycloneDX 1.7 CBOM of the network chosen, or 1.6
   }
   // Expired certificates: access1's, with its days left below zero.
   await page.goto(`/crypto?tab=certificates&networkId=${networkId}&expires=expired`);
-  const certificates = await csv("Download the certificates as CSV");
+  const certificates = await csv();
   expect(certificates.name).toBe("nerdpoll-crypto-certificates.csv");
   expect(certificates.lines).toHaveLength(2);
   expect(certificates.lines[1]).toMatch(/^access1\.example\.com,CN=access1\.example\.com,/);

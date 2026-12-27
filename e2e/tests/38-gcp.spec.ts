@@ -3,7 +3,7 @@
 // at run time; the lab's fake signs in with any RSA key for its service
 // account. Nothing leaves the machine.
 import { generateKeyPairSync } from "node:crypto";
-import { api, expect, test, type Api } from "./lab.js";
+import { api, expect, test, type Api, addCredential } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -45,7 +45,7 @@ const section = (page: import("@playwright/test").Page, heading: string) => page
 
 test("Q1 Add GCP takes a pasted service account key with a label on every field, refuses what is not one, shows the service account and project but never the key, and Run test lists the project's networks", async ({ page }) => {
   await page.goto("/credentials");
-  await page.getByRole("button", { name: "Add GCP" }).click();
+  await addCredential(page, "Add GCP");
   const modal = page.locator(".modal");
   expect(await unlabeled(page)).toEqual([]);
   await modal.getByLabel("Name", { exact: true }).fill("Lab GCP");

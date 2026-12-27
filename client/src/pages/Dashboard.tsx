@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { DeviceTable } from "../components/DeviceTable";
+import { FoldCard } from "../components/FoldCard";
 import { Banner, Empty, PageHead, StatusPill, When } from "../components/ui";
 import { get } from "../lib/api";
 import { useSession } from "../lib/session";
@@ -24,6 +25,9 @@ function Bars({ rows }: { rows: { label: string; count: number }[] }) {
   );
 }
 
+/** How many, beside a section's title. */
+const count = (total: number | undefined) => (total === undefined ? null : <span className="nav-count">{total.toLocaleString()}</span>);
+
 export function DashboardPage() {
   const { user, isAdmin } = useSession();
   const { data, error } = useLoad(() => get<Dashboard>("/dashboard"), [], 10000);
@@ -33,7 +37,7 @@ export function DashboardPage() {
 
   return (
     <>
-      <PageHead title={`Hello${greetName ? `, ${greetName}` : ""}`} lead="What NerdPoll has discovered, and what it is doing now.">
+      <PageHead title="Dashboard" lead={`${greetName ? `Hello, ${greetName}. ` : ""}What NerdPoll has discovered, and what it is doing now.`}>
         <Link className="btn" to="/networks">
           Networks
         </Link>
@@ -55,54 +59,64 @@ export function DashboardPage() {
         </Banner>
       ) : null}
       <div className="stats">
-        <div className="stat accent">
+        <Link className="stat accent" to="/devices">
           <strong>{data?.devices.total ?? "—"}</strong>
           <span>Devices discovered</span>
-        </div>
-        <div className="stat">
+        </Link>
+        <Link className="stat" to="/devices?status=up">
           <strong>{data?.devices.up ?? "—"}</strong>
           <span>Answering</span>
-        </div>
-        <div className={`stat${data?.devices.reachable ? " warn" : ""}`}>
+        </Link>
+        <Link className={`stat${data?.devices.reachable ? " warn" : ""}`} to="/devices?status=reachable">
           <strong>{data?.devices.reachable ?? "—"}</strong>
           <span>No management access</span>
-        </div>
-        <div className={`stat${data?.devices.unreachable ? " bad" : ""}`}>
+        </Link>
+        <Link className={`stat${data?.devices.unreachable ? " bad" : ""}`} to="/devices?status=unreachable">
           <strong>{data?.devices.unreachable ?? "—"}</strong>
           <span>Unreachable</span>
-        </div>
-        <div className="stat">
+        </Link>
+        <Link className="stat" to="/devices?status=new">
           <strong>{data?.devices.newLast24h ?? "—"}</strong>
           <span>New in 24 hours</span>
-        </div>
-        <div className="stat">
+        </Link>
+        <Link className="stat" to="/networks">
           <strong>{data ? `${data.networks}` : "—"}</strong>
           <span>Networks ({data?.scheduled ?? 0} scheduled)</span>
-        </div>
-        <div className="stat">
+        </Link>
+        <Link className="stat" to="/scans">
           <strong>{data?.activeScans ?? "—"}</strong>
           <span>Scans running</span>
-        </div>
+        </Link>
       </div>
 
-      <section className="card" aria-labelledby="devices-title">
-        <div className="card-head">
-          <h2 id="devices-title">Discovered devices</h2>
+      <FoldCard
+        id="dashboard-devices"
+        fold="dashboard.devices"
+        defaultOpen
+        title="Discovered devices"
+        status={count(data?.devices.total)}
+        actions={
           <Link to="/devices" className="btn btn-small">
             Open device inventory
           </Link>
-        </div>
+        }
+      >
         <DeviceTable />
-      </section>
+      </FoldCard>
 
       <div className="grid-2 gap-top">
-        <section className="card">
-          <div className="card-head">
-            <h2>Recent scans</h2>
+        <FoldCard
+          id="dashboard-scans"
+          fold="dashboard.scans"
+          defaultOpen
+          title="Recent scans"
+          status={data?.activeScans ? <span className="pill pill-accent">{data.activeScans} running</span> : null}
+          actions={
             <Link to="/scans" className="btn btn-small">
               All scans
             </Link>
-          </div>
+          }
+        >
           {!data && !error ? <Empty>Loading scans…</Empty> : null}
           {data && data.recentScans.length === 0 ? <Empty>No scans yet.</Empty> : null}
           <div className="table-wrap" hidden={!data || data.recentScans.length === 0}>
@@ -128,26 +142,29 @@ export function DashboardPage() {
               </tbody>
             </table>
           </div>
-        </section>
-        <section className="card">
-          <div className="card-head">
-            <h2>Vendors</h2>
-          </div>
+        </FoldCard>
+        <FoldCard id="dashboard-vendors" fold="dashboard.vendors" defaultOpen title="Vendors and platforms">
+          <h3>Vendors</h3>
           <Bars rows={(data?.devices.vendors ?? []).map((row) => ({ label: row.vendor, count: row.count }))} />
           <h3 className="gap-top">Platforms</h3>
           <Bars rows={(data?.devices.platforms ?? []).map((row) => ({ label: row.platform, count: row.count }))} />
-        </section>
+        </FoldCard>
       </div>
 
-      <section className="card">
-        <div className="card-head">
-          <h2>Outputs</h2>
-          {isAdmin ? (
+      <FoldCard
+        id="dashboard-outputs"
+        fold="dashboard.outputs"
+        defaultOpen
+        title="Outputs"
+        status={count(data ? data.consumers.length + data.feeds.length + data.netbox.length : undefined)}
+        actions={
+          isAdmin ? (
             <Link to="/settings" className="btn btn-small">
               Manage outputs
             </Link>
-          ) : null}
-        </div>
+          ) : null
+        }
+      >
         {data && data.consumers.length === 0 && data.feeds.length === 0 && data.netbox.length === 0 ? (
           <p className="muted">
             No output yet.{" "}
@@ -197,7 +214,7 @@ export function DashboardPage() {
             ))}
           </ul>
         )}
-      </section>
+      </FoldCard>
     </>
   );
 }

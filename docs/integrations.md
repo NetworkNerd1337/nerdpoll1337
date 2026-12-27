@@ -56,7 +56,7 @@ Every way on this page reads what NerdPoll has stored. None of them asks a devic
 | Prometheus and snmp_exporter to poll every device NerdPoll found | Prometheus HTTP service discovery | [Prometheus](#prometheus) |
 | NetBox kept up to date with devices, interfaces, addresses, VLANs, and cables | A NetBox output | [NetBox](#netbox) |
 | Ansible to run playbooks against every device NerdPoll found | The Ansible dynamic inventory | [Ansible](#ansible) |
-| The TLS and SSH your network offers, as a CycloneDX 1.7 or 1.6 CBOM, or as CSV for a spreadsheet | **Download CBOM** and **Download CSV** on Crypto inventory, or `GET /api/crypto/cbom` | [Crypto inventory](crypto.md#cbom-and-csv-exports) |
+| The TLS and SSH your network offers, as a CycloneDX 1.7 or 1.6 CBOM, or as CSV for a spreadsheet | **Download CBOM** and **Export CSV** on Crypto inventory, or `GET /api/crypto/cbom` | [Crypto inventory](crypto.md#cbom-and-csv-exports) |
 | A pipeline to fail when cryptography your policy does not allow is in use | `GET /api/crypto/cbom/policies/own` | [Check a policy from a script](cbom.md#check-a-policy-from-a-script) |
 | The CBOM a source code or container scanner makes, beside what your network offers | `POST /api/crypto/cbom/imports` | [CBOMs from other tools](cbom.md#cboms-from-other-tools) |
 | An assistant such as Claude to answer questions from the inventory | The MCP server | [Ask an assistant over MCP](#ask-an-assistant-over-mcp) |
@@ -147,7 +147,7 @@ Use a feed for a CMDB, an inventory database, or your own service that should al
 
 ### Add a feed
 
-As an administrator, open **Settings & outputs**, then **HTTP feeds**, **Add feed**.
+As an administrator, open **Settings & outputs** › **HTTP feeds** and choose **Add feed**.
 
 | Field | What to enter |
 | --- | --- |
@@ -499,7 +499,7 @@ Notes on permissions:
 
 ### Add the connection
 
-1. Open **Settings & outputs** and choose **Add NetBox** in the **NetBox** card.
+1. Open **Settings & outputs** › **NetBox** and choose **Add NetBox**.
 2. Enter a **Name**, the **NetBox address**, and the **API token**. The address is the one you open NetBox at, such as `https://netbox.example.com`, with or without `/api` at the end.
 3. Choose the **Networks** it syncs: every network, including ones added later (the default), or only the ones you tick.
 4. Leave **Sync after scans** on to sync after each completed scan of one of those networks. Turn it off to sync only with **Sync now**.

@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type FormEvent } from "react";
-import { Banner, ConfirmButton, Empty, PageHead, Pager, StatusPill } from "../components/ui";
+import { Banner, ConfirmButton, Empty, PageHead, Pager, StatusPill, Dash } from "../components/ui";
 import { del, errorText, get, post, query } from "../lib/api";
 import { relativeTime } from "../lib/format";
 import { useSession } from "../lib/session";
@@ -159,7 +159,7 @@ export function MibsPage() {
                     </td>
                     <td className="mono small">{mib.fileName}</td>
                     <td>{mib.objectCount}</td>
-                    <td className="small">{mib.imports.join(", ") || "—"}</td>
+                    <td className="small">{mib.imports.join(", ") || <Dash />}</td>
                     <td>
                       <StatusPill status={mib.loaded ? "ok" : "failed"} />
                       {mib.error ? <div className="small muted">{mib.error}</div> : null}

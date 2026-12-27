@@ -4,7 +4,7 @@
 // the other end is an edge device; in the combined one both are real devices,
 // each drawn once. The lab's NerdGram keeps what it is sent (GET /lab/diagrams).
 import type { APIRequestContext, Page } from "@playwright/test";
-import { NERDGRAM_TOKEN, NERDGRAM_URL, api, answerYes, expect, syncSummary, test } from "./lab.js";
+import { NERDGRAM_TOKEN, NERDGRAM_URL, api, answerYes, expect, syncSummary, test, openSettings } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -34,7 +34,7 @@ test("G6 A connection's combined diagram of WAN and AWS prod is sent by Sync now
   const aws = networks.find((network) => network.name === "AWS prod")!;
   expect(wan && aws, "the WAN and AWS prod networks").toBeTruthy();
 
-  await page.goto("/settings");
+  await openSettings(page);
   await page.getByRole("button", { name: "Add NerdGram" }).click();
   const modal = page.locator(".modal");
   await modal.getByLabel("Name", { exact: true }).fill(CONNECTION);
@@ -107,7 +107,7 @@ test("G6 A connection's combined diagram of WAN and AWS prod is sent by Sync now
 
 test("G7 A combined diagram named like a network is refused, and turning it off removes it", async ({ page }) => {
   const client = api(page.request);
-  await page.goto("/settings");
+  await openSettings(page);
   const card = connections(page);
   const row = card.locator("tbody tr", { hasText: CONNECTION });
   await row.getByRole("button", { name: "Edit" }).click();

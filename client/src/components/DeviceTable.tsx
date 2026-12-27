@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { get, query } from "../lib/api";
 import { dateTime } from "../lib/format";
 import { useKeepPage, usePageState } from "../lib/paging";
 import type { DevicePage, Network } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
-import { Banner, Empty, ExportMenu, Pager, StatusPill, When } from "./ui";
+import { Banner, Empty, ExportMenu, Pager, StatusPill, When, Dash } from "./ui";
 
 type Sort = "name" | "ip" | "vendor" | "platform" | "model" | "status" | "lastSeen" | "network";
 
@@ -20,6 +20,12 @@ const COLUMNS: { key: Sort; label: string }[] = [
   { key: "lastSeen", label: "Last seen" },
 ];
 
+/** The filters an address holds, as one text to compare. */
+function filtersIn(address: string): string {
+  const params = new URLSearchParams(address);
+  return JSON.stringify(["search", "status", "vendor", "networkId"].map((name) => (params.get(name) ?? "").trim()));
+}
+
 /**
  * The paginated discovered-devices table: search, status, vendor, and network
  * filters, sortable columns, and page size. The dashboard and the Devices page share it.
@@ -27,7 +33,7 @@ const COLUMNS: { key: Sort; label: string }[] = [
 export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string; showExport?: boolean }) {
   // On a page of its own the address holds the filters too, so a link such as /devices?search=core1 opens them.
   const inAddress = pageKey !== undefined;
-  const [, setParams] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const initial = (name: string) => (inAddress ? (new URLSearchParams(window.location.search).get(name) ?? "") : "");
   const [search, setSearch] = useState(() => initial("search"));
   const [debounced, setDebounced] = useState(() => initial("search").trim());
@@ -43,18 +49,34 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
     const timer = window.setTimeout(() => setDebounced(search.trim()), 250);
     return () => window.clearTimeout(timer);
   }, [search]);
+  // The address and the filters follow each other: a filter chosen here goes into the address, and an address that
+  // changes under the page (the menu's Find a device, Back) sets the filters.
+  const written = useRef(filtersIn(window.location.search));
   useEffect(() => {
     if (!inAddress) return;
     const next = new URLSearchParams(window.location.search);
+    const there = filtersIn(window.location.search);
+    if (there !== written.current) {
+      written.current = there;
+      setSearch(next.get("search") ?? "");
+      setDebounced((next.get("search") ?? "").trim());
+      setStatus(next.get("status") ?? "");
+      setVendor(next.get("vendor") ?? "");
+      setNetworkId(next.get("networkId") ?? "");
+      return;
+    }
     for (const [name, value] of Object.entries({ search: debounced, status, vendor, networkId })) {
       if (value) next.set(name, value);
       else next.delete(name);
     }
-    if (next.toString() !== new URLSearchParams(window.location.search).toString()) setParams(next, { replace: true });
-  }, [inAddress, debounced, status, vendor, networkId, setParams]);
+    const wanted = filtersIn(next.toString());
+    if (wanted === there) return;
+    written.current = wanted;
+    setParams(next, { replace: true });
+  }, [inAddress, debounced, status, vendor, networkId, params, setParams]);
 
-  // "stale" is a filter of its own on the server, not a status.
-  const filters = { search: debounced, status: status === "stale" ? "" : status, stale: status === "stale" ? "true" : "", vendor, networkId, sort, dir };
+  // "stale" and "new" are filters of their own on the server, not a status.
+  const filters = { search: debounced, status: status === "stale" || status === "new" ? "" : status, stale: status === "stale" ? "true" : "", newWithinHours: status === "new" ? "24" : "", vendor, networkId, sort, dir };
   const { data, error, loading } = useLoad(
     () => get<DevicePage>(`/devices${query({ ...filters, page, pageSize })}`),
     [debounced, status, vendor, networkId, sort, dir, page, pageSize],
@@ -88,6 +110,7 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
           <option value="reachable">No management access</option>
           <option value="unreachable">Unreachable</option>
           <option value="stale">Stale</option>
+          <option value="new">New in 24 hours</option>
         </select>
         <select className="input" aria-label="Vendor" value={vendor} onChange={(event) => setVendor(event.target.value)}>
           <option value="">Any vendor</option>
@@ -98,7 +121,7 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
           ))}
         </select>
         <select className="input" aria-label="Network" value={networkId} onChange={(event) => setNetworkId(event.target.value)}>
-          <option value="">Any network</option>
+          <option value="">All networks</option>
           {(networks.data?.items ?? []).map((network) => (
             <option key={network.id} value={network.id}>
               {network.name}
@@ -107,6 +130,7 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
         </select>
         {showExport ? (
           <ExportMenu
+            end
             choices={[
               { label: "Devices", format: "CSV", detail: "One row a device, every page of the list as it is filtered.", href: `/api/devices/export.csv${query(filters)}` },
               { label: "Devices", format: "JSON", detail: "Every field of the same devices, for a script.", href: `/api/devices/export.json${query(filters)}` },
@@ -138,7 +162,7 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
                   <Link to={`/devices/${device.id}`}>{device.name}</Link>
                   {device.role ? <div className="muted small">{device.role}</div> : null}
                 </td>
-                <td className="mono">{device.managementIp || "—"}</td>
+                <td className="mono">{device.managementIp || <Dash />}</td>
                 <td>
                   <StatusPill status={device.status} />
                   {device.staleSince ? (
@@ -147,9 +171,9 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
                     </span>
                   ) : null}
                 </td>
-                <td>{device.vendor || "—"}</td>
+                <td>{device.vendor || <Dash />}</td>
                 <td className="break-any">
-                  {device.platform || "—"}
+                  {device.platform || <Dash />}
                   {device.osVersion || device.polledVia === "gnmi" ? (
                     <div className="muted small platform-meta">
                       {device.osVersion ? <span>{device.osVersion}</span> : null}
@@ -161,8 +185,8 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
                     </div>
                   ) : null}
                 </td>
-                <td className="break-any">{device.model || device.sysObjectName || "—"}</td>
-                <td>{device.networkName || "—"}</td>
+                <td className="break-any">{device.model || device.sysObjectName || <Dash />}</td>
+                <td>{device.networkName || <Dash />}</td>
                 <td>
                   <When at={device.lastSeenAt} />
                 </td>

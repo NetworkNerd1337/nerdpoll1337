@@ -748,6 +748,7 @@ export const DeviceQuery = PageQuery.extend({
     .enum(["true", "false"])
     .transform((value) => value === "true")
     .optional(),
+  newWithinHours: z.coerce.number().int().min(1).max(8760).optional(),
   sort: z.enum(["name", "ip", "vendor", "platform", "model", "status", "lastSeen", "network"]).optional(),
   dir: z.enum(["asc", "desc"]).optional(),
 });

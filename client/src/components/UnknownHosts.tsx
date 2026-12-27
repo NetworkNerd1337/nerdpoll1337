@@ -492,8 +492,8 @@ function Runs({ newest }: { newest: number }) {
                       {run.error ? <div className="muted">{run.error}</div> : null}
                     </td>
                     <td className="small nowrap">
-                      {run.inputTokens.toLocaleString("en-US")} in
-                      <div>{run.outputTokens.toLocaleString("en-US")} out</div>
+                      {run.inputTokens.toLocaleString()} in
+                      <div>{run.outputTokens.toLocaleString()} out</div>
                     </td>
                   </tr>
                 ))}

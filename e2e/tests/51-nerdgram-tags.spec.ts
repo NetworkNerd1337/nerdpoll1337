@@ -3,7 +3,7 @@
 // takes its own off when they are turned off. This file adds its own network and
 // connection, and deletes both at the end.
 import type { Page } from "@playwright/test";
-import { NERDGRAM_TOKEN, NERDGRAM_URL, answerYes, api, ensureNetwork, ensureV2c, expect, scan, test } from "./lab.js";
+import { NERDGRAM_TOKEN, NERDGRAM_URL, answerYes, api, ensureNetwork, ensureV2c, expect, scan, test, openSettings } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -41,7 +41,7 @@ test.beforeAll(async ({ browser }) => {
 });
 
 test("G14 A NerdGram connection tags diagrams with the NerdPoll facts it chooses, and takes its own tags off when tagging is turned off", async ({ page }) => {
-  await page.goto("/settings");
+  await openSettings(page);
   const card = connections(page);
   const row = card.locator("tbody tr", { hasText: CONNECTION });
   await expect(row).toContainText("nerdpoll: tags: role, vendor, stale, crypto, changed");

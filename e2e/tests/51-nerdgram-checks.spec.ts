@@ -4,7 +4,7 @@
 // connection, and deletes both at the end.
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
-import { NERDGRAM_TOKEN, NERDGRAM_URL, answerYes, api, ensureNetwork, ensureV2c, expect, scan, test } from "./lab.js";
+import { NERDGRAM_TOKEN, NERDGRAM_URL, answerYes, api, ensureNetwork, ensureV2c, expect, scan, test, openSettings } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -51,7 +51,7 @@ test("G15 A sync says what NerdGram's checks found, and Diagrams lists them and 
   });
   expect(lint.ok()).toBe(true);
 
-  await page.goto("/settings");
+  await openSettings(page);
   const card = connections(page);
   const row = card.locator("tbody tr", { hasText: CONNECTION });
   await row.getByRole("button", { name: "Sync now" }).click();

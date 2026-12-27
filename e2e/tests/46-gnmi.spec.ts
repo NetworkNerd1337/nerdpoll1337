@@ -3,7 +3,7 @@
 // Arista switch in OpenConfig, gnmi1.example.com, whose LLDP neighbor is br-rtr1 (198.51.100.1, an SNMP router).
 // 198.51.100.233 is leaf2.example.com, a Nokia SR Linux leaf that answers SNMP and gNMI (TLS on 57400) both.
 // Nothing leaves the machine.
-import { api, ensureNetwork, ensureV2c, expect, NERDGRAM_URL, scan, waitForRun, type Api, test } from "./lab.js";
+import { api, ensureNetwork, ensureV2c, expect, NERDGRAM_URL, scan, waitForRun, type Api, test, addCredential } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -29,7 +29,7 @@ test("K66 Add gNMI checks the device's certificate against the lab's CA, tests b
   const ca = await pem("/lab/gnmi/ca");
   const otherCa = await pem("/lab/gnmi/other-ca");
   await page.goto("/credentials");
-  await page.getByRole("button", { name: "Add gNMI" }).click();
+  await addCredential(page, "Add gNMI");
   const modal = page.locator(".modal");
   await expect(modal.locator(".modal-head")).toContainText("Add gNMI credential");
   expect(await unlabeled(page)).toEqual([]);
@@ -88,7 +88,7 @@ test("K66 Add gNMI checks the device's certificate against the lab's CA, tests b
   await expect(modal).toHaveCount(0);
 
   // Plain text: asked for in so many words, with a warning, and without the certificate fields.
-  await page.getByRole("button", { name: "Add gNMI" }).click();
+  await addCredential(page, "Add gNMI");
   await modal.getByLabel("Name", { exact: true }).fill("Lab gNMI plain");
   await modal.getByLabel("gNMI user name").fill(USER);
   await modal.getByLabel("Password", { exact: true }).fill(PASSWORD);

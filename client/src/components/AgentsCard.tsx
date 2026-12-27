@@ -3,7 +3,7 @@ import { agentSettings, agentState, allCommands, EMPTY_AGENT, masterByName, mega
 import { ApiError, del, errorText, get, post } from "../lib/api";
 import type { AgentCheck, AgentFile, AgentInstall, AgentStep, Credential } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
-import { Banner, ConfirmButton, Empty, Field, Modal, useBusy, When } from "./ui";
+import { Banner, ConfirmButton, CopyButton, DownloadLink, Empty, Field, Modal, useBusy, When } from "./ui";
 
 type Agents = { file: AgentFile | null; problem: string; installs: AgentInstall[] };
 type Open = { kind: "install" } | { kind: "work"; id: number } | { kind: "update" | "remove"; agent: AgentInstall };
@@ -61,9 +61,7 @@ export function AgentsCard({ isAdmin, mfa, master }: { isAdmin: boolean; mfa: bo
             </span>
           </div>
           {isAdmin ? (
-            <a className="btn" href="/api/agents/package" download={file.name}>
-              Download
-            </a>
+            <DownloadLink href="/api/agents/package" filename={file.name} />
           ) : null}
         </div>
       ) : null}
@@ -366,21 +364,10 @@ function Steps({ steps, copy }: { steps: AgentStep[]; copy?: (step: AgentStep) =
 
 /** The commands to type by hand. They hold a join token, so they are shown once. */
 function CommandsDialog({ file, way, steps, warning, onClose }: { file: AgentFile; way: Way; steps: AgentStep[]; warning: string; onClose: () => void }) {
-  const [copied, setCopied] = useState("");
-  const [error, setError] = useState("");
-  const copy = async (what: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(what);
-    } catch {
-      setError("Copy did not work here. Select the text and copy it by hand.");
-    }
-  };
   return (
     <Modal title="Commands for the agent" onClose={onClose} wide>
       <Banner kind="ok">The commands are ready. Copy them now: they hold a join token, which is not shown again. It works once, for an hour.</Banner>
       {warning ? <Banner kind="warn">{warning}</Banner> : null}
-      <Banner>{error}</Banner>
       <ol className="agent-steps">
         <li>
           <div className="agent-step-head">
@@ -388,25 +375,19 @@ function CommandsDialog({ file, way, steps, warning, onClose }: { file: AgentFil
               Download <span className="mono">{file.name}</span>{" "}
               {way === "docker" ? "and copy it to that machine" : "and copy it to the switch's SSD: usbflash1: on a Catalyst 9300, disk0: on the others. Change the name of the disk in the commands if yours is another"}
             </span>
-            <a className="btn btn-small" href="/api/agents/package" download={file.name}>
-              Download
-            </a>
+            <DownloadLink small href="/api/agents/package" filename={file.name} />
           </div>
         </li>
       </ol>
       <Steps
         steps={steps}
         copy={(step) => (
-          <button type="button" className="btn btn-small" onClick={() => void copy(step.title, step.commands.join("\n"))} aria-label={`Copy: ${step.title}`}>
-            {copied === step.title ? "Copied" : "Copy"}
-          </button>
+          <CopyButton small text={step.commands.join("\n")} name={`Copy: ${step.title}`} />
         )}
       />
       <p className="muted small agent-after">The agent shows among the slaves within a minute of its start.</p>
       <div className="form-actions">
-        <button type="button" className="btn" onClick={() => void copy("all", allCommands(steps))}>
-          {copied === "all" ? "Copied" : "Copy every command"}
-        </button>
+        <CopyButton text={allCommands(steps)}>Copy every command</CopyButton>
         <button type="button" className="btn btn-primary" onClick={onClose}>
           Done
         </button>

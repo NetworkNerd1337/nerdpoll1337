@@ -73,7 +73,8 @@ test.afterAll(async () => {
 
 test("L2 a new NerdPoll works on its own; Make this the master opens the cluster port and shows the master", async () => {
   const { page } = onMaster;
-  await page.getByRole("link", { name: "Cluster" }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("navigation", { name: "Settings pages" }).getByRole("link", { name: "Cluster" }).click();
   await expect(page.getByRole("heading", { name: "This NerdPoll works on its own" })).toBeVisible();
   const card = page.locator("section", { has: page.getByRole("heading", { name: "Make this the master" }) });
   await expect(card.getByLabel("This node's name")).toHaveValue("poller1");
@@ -116,7 +117,8 @@ test("L3 Add a node asks for a two-factor code, shows the join token once with a
 
 test("L4 a second NerdPoll joins with the token: it becomes a slave with only its own pages, refuses changes, and the master shows it online", async () => {
   const { page } = onSlave;
-  await page.getByRole("link", { name: "Cluster" }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("navigation", { name: "Settings pages" }).getByRole("link", { name: "Cluster" }).click();
   const card = page.locator("section", { has: page.getByRole("heading", { name: "Join a cluster" }) });
   await card.getByLabel("Join token").fill("not a token");
   await card.getByRole("button", { name: "Join as a slave" }).click();

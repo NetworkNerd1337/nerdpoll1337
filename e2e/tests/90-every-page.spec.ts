@@ -1,7 +1,7 @@
 // Rules that hold on every page: loading and empty states, banners, busy
 // buttons, dialogs, destructive actions, and a clean console.
 import type { Page, Request } from "@playwright/test";
-import { api, confirmDialog, ensureHqDevices, ensureUser, expect, signedIn, test, tokenAdmin, type Api } from "./lab.js";
+import { api, confirmDialog, ensureHqDevices, ensureUser, expect, signedIn, test, tokenAdmin, type Api, addCredential, visit } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -53,7 +53,7 @@ test("E1 every page shows Loading while it loads, and an empty state when there 
     },
   );
   for (const path of pages()) {
-    await page.goto(path);
+    await visit(page, path);
     await expect(page.locator("main .empty").filter({ hasText: /^Loading .+…$/ }).first(), path).toBeVisible();
     await expect(page.locator("main .empty").filter({ hasText: /^Loading / }), path).toHaveCount(0, { timeout: 15_000 });
   }
@@ -128,7 +128,7 @@ test("E1 every page shows Loading while it loads, and an empty state when there 
     ["/cbom?tab=history", "No snapshot yet. Every crypto scan that completes keeps one, so the history of a network starts with its next scan."],
     ["/cbom?tab=imported", "No CBOM from another tool yet. A crypto scan sees what the network shows; a source code or container scanner sees what the software uses inside. Import its CycloneDX file to have both in one bill, held to the same policies."],
   ] as const) {
-    await page.goto(path);
+    await visit(page, path);
     await expect(page.locator("main .empty", { hasText: text }), path).toBeVisible();
   }
   await page.unrouteAll({ behavior: "wait" });
@@ -193,7 +193,7 @@ test("E3 a button that sends a request is disabled until it returns, so a double
   // A dialog's save button.
   const created = await slowAndCount(page, "POST", /^\/api\/credentials$/);
   await page.goto("/credentials");
-  await page.getByRole("button", { name: "Add SNMP v2c" }).click();
+  await addCredential(page, "Add SNMP v2c");
   const modal = page.locator(".modal");
   await modal.getByLabel("Name").fill("Double click");
   await modal.getByLabel("Community string").fill("placeholder-double");
@@ -258,7 +258,8 @@ async function checkDialog(page: Page, open: () => Promise<void>, name: string) 
 
 test("E4 every dialog focuses its first field, keeps Tab inside, and closes on Escape, the backdrop, or ✕", async ({ page }) => {
   const click = (path: string, button: string, row?: string) => async () => {
-    if (new URL(page.url()).pathname !== path) await page.goto(path);
+    if (new URL(page.url()).pathname !== path) await visit(page, path);
+    if (path === "/credentials" && button.startsWith("Add ")) return addCredential(page, button);
     const scope = row ? page.locator("tbody tr", { hasText: row }) : page.locator("main");
     await scope.getByRole("button", { name: button, exact: true }).click();
   };
@@ -294,7 +295,7 @@ test("E5 every destructive action asks first in NerdPoll's own dialog, says Dele
   const paths = ["/networks", "/credentials", "/mibs", "/settings", "/users", "/tokens", `/devices/${deviceId}`];
   for (const [index, path] of paths.entries()) {
     const way = ways[index % ways.length]!;
-    await page.goto(path);
+    await visit(page, path);
     await expect(page.locator("main h1")).toBeVisible();
     await page.waitForLoadState("networkidle");
     const labels = (await page.locator("main").getByRole("button").allInnerTexts()).map((text) => text.trim()).filter((text) => destructive.test(text));
@@ -417,7 +418,7 @@ async function lookProblems(page: Page): Promise<string[]> {
 test("E8 the same thing looks the same on every page: times, tables, filters, heading buttons, and dialog buttons", async ({ page }) => {
   const problems: string[] = [];
   for (const path of [...pages(), "/cbom?tab=policies", "/cbom?tab=plan", `/cbom?tab=history&networkId=${networkId}`, "/cbom?tab=imported"]) {
-    await page.goto(path);
+    await visit(page, path);
     await expect(page.locator("main h1"), path).toBeVisible();
     await page.waitForLoadState("networkidle");
     await expect(page.locator("main .empty", { hasText: /^Loading/ }), path).toHaveCount(0);
@@ -447,9 +448,10 @@ test("E8 the same thing looks the same on every page: times, tables, filters, he
     ["/cbom?tab=imported", "Import a CBOM"],
   ];
   for (const [path, button, row] of dialogs) {
-    await page.goto(path);
+    await visit(page, path);
     const scope = row ? page.locator("tbody tr", { hasText: row }) : page.locator("main");
-    await scope.getByRole("button", { name: button, exact: true }).click();
+    if (path === "/credentials" && !row) await addCredential(page, button);
+    else await scope.getByRole("button", { name: button, exact: true }).click();
     const submit = page.locator(".modal button[type=submit]");
     await expect(submit, `${path} ${button}`).toHaveCount(1);
     const words = (await submit.innerText()).trim();
@@ -457,10 +459,9 @@ test("E8 the same thing looks the same on every page: times, tables, filters, he
     await page.keyboard.press("Escape");
     await expect(page.locator(".modal")).toHaveCount(0);
   }
-  // Credentials offers six equal choices to add: none is singled out as the main one. Beside them, its export.
+  // Credentials has one menu with a form for each kind. Beside it, its export.
   await page.goto("/credentials");
-  await expect(page.locator(".page-head button.btn")).toHaveText(["Add SNMP v2c", "Add SNMP v3", "Add SSH", "Add gNMI", "Add AWS", "Add Azure", "Add GCP"]);
-  await expect(page.locator(".page-head .btn-primary")).toHaveCount(0);
+  await expect(page.locator(".page-head button.btn")).toHaveText(["Add credential"]);
   await expect(page.locator(".page-head a.btn")).toHaveText(["Export CSV"]);
   expect(problems).toEqual([]);
 });

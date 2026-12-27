@@ -3,6 +3,7 @@ import { del, errorText, get, post, put } from "../lib/api";
 import { usePaged } from "../lib/paging";
 import type { NetboxAction, NetboxConnection, NetboxReport, Network } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
+import { FoldCard, ListStatus } from "./FoldCard";
 import { Banner, ConfirmButton, Empty, Field, Modal, Pager, StatusPill, When } from "./ui";
 
 /** Which networks a connection syncs, by name. */
@@ -81,19 +82,19 @@ export function NetboxCard() {
   };
 
   return (
-    <section className="card" aria-labelledby="netbox-title">
-      <div className="card-head">
-        <div>
-          <h2 id="netbox-title">NetBox</h2>
-          <p className="muted small">
-            Keep NetBox in step with what NerdPoll discovers: devices, interfaces, IP addresses, VLANs, and cables from CDP and LLDP. NerdPoll changes only what it created, and
-            marks each with the tag nerdpoll. Run a dry run first to see what a sync would write.
-          </p>
-        </div>
+    <FoldCard
+      id="netbox"
+      fold="settings.netbox"
+      title="NetBox"
+      summary="Keep a NetBox in step with what NerdPoll discovers."
+      status={<ListStatus items={data?.items.map((item) => ({ enabled: item.enabled, failed: item.lastSyncStatus === "failed" }))} />}
+      about="Keep NetBox in step with what NerdPoll discovers: devices, interfaces, IP addresses, VLANs, and cables from CDP and LLDP. NerdPoll changes only what it created, and marks each with the tag nerdpoll. Run a dry run first to see what a sync would write."
+      actions={
         <button type="button" className="btn btn-primary" onClick={() => setEditing("new")}>
           Add NetBox
         </button>
-      </div>
+      }
+    >
       <Banner>{error}</Banner>
       {message ? <Banner kind={message.kind}>{message.text}</Banner> : null}
       {!data ? (
@@ -176,7 +177,7 @@ export function NetboxCard() {
         />
       ) : null}
       {report ? <ReportDialog name={report.name} report={report.report} onClose={() => setReport(null)} /> : null}
-    </section>
+    </FoldCard>
   );
 }
 

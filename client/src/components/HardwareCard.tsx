@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Banner, Empty, ExportLink, When } from "./ui";
+import { Banner, Empty, ExportLink, When, Dash } from "./ui";
 import { get } from "../lib/api";
 import { dateTime } from "../lib/format";
 import type { Component, ComponentClass } from "../lib/types";
@@ -104,7 +104,7 @@ export function HardwareCard({ deviceId, count, gnmi = false }: { deviceId: numb
         <h2 id="device-hardware">Hardware ({count})</h2>
         <div className="toolbar">
           <select className="input" value={kind} onChange={(event) => setKind(event.target.value as ComponentClass | "")} aria-label="Show one kind of hardware">
-            <option value="">Every kind</option>
+            <option value="">Any kind</option>
             {present.map((value) => (
               <option key={value} value={value}>
                 {CLASS_LABEL[value][0]}
@@ -144,12 +144,12 @@ export function HardwareCard({ deviceId, count, gnmi = false }: { deviceId: numb
                   {filtered && parentName ? <div className="muted small hw-descr">in {parentName}</div> : null}
                 </td>
                 <td>
-                  {item.model || <span className="muted">—</span>}
+                  {item.model || <Dash />}
                   {item.manufacturer ? <div className="muted small">{item.manufacturer}</div> : null}
                 </td>
-                <td className="mono small">{item.serial || <span className="muted">—</span>}</td>
-                <td className="small">{revisions(item) || <span className="muted">—</span>}</td>
-                <td className="small">{item.fru === null ? <span className="muted">—</span> : item.fru ? "Yes" : "No"}</td>
+                <td className="mono small">{item.serial || <Dash />}</td>
+                <td className="small">{revisions(item) || <Dash />}</td>
+                <td className="small">{item.fru === null ? <Dash /> : item.fru ? "Yes" : "No"}</td>
                 <td className="small" aria-label={`First seen ${dateTime(item.firstSeenAt)}, last seen ${dateTime(item.lastSeenAt)}`}>
                   <When at={item.firstSeenAt} />
                 </td>

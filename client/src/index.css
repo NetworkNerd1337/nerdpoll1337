@@ -29,7 +29,7 @@
   /* UDP endpoints in the crypto inventory, IKE and DTLS (#93): 5.3:1 on its soft background, 6.2:1 on the card. */
   --udp: #0f6b6b;
   --udp-soft: #dcf2f0;
-  /* Crypto finding severities (#91): each text colour is at least 4.5:1 on its soft background and on the card. */
+  /* Crypto finding severities (#91): each text color is at least 4.5:1 on its soft background and on the card. */
   --sev-critical: #9b1c24;
   --sev-critical-soft: #fbe3e5;
   --sev-high: #94440c;
@@ -39,6 +39,16 @@
   --sev-low: #2f6f8f;
   --sev-low-soft: #d7ebf4;
   --shadow: 0 10px 30px rgba(28, 36, 32, 0.08);
+  --shadow-small: 0 1px 4px rgba(0, 0, 0, 0.12);
+  /* Behind a dialog, and behind the menu on a phone. */
+  /* The ground a picture NerdGram drew stands on: paper in both themes. */
+  --paper: #ffffff;
+  /* The arrow of a select box, in the soft ink. */
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%235a675f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 6 8 10.5 12.5 6'/%3E%3C/svg%3E");
+  /* What a check box and an arrow are cut from: the shape alone, the color comes from the rule. */
+  --shape-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.5 8.5 3 3 6-7'/%3E%3C/svg%3E");
+  --shape-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3.5 10.5 8 6 12.5'/%3E%3C/svg%3E");
+  --backdrop: rgba(10, 14, 18, 0.45);
   --radius: 14px;
   --font-display: "Fraunces", Georgia, serif;
   --font-sans: "IBM Plex Sans", "Segoe UI", sans-serif;
@@ -90,6 +100,9 @@ html[data-theme="dark"] {
   --sev-low: #8eb6ff;
   --sev-low-soft: #1c3048;
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  --shadow-small: 0 1px 4px rgba(0, 0, 0, 0.5);
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2391a0b4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 6 8 10.5 12.5 6'/%3E%3C/svg%3E");
+  --backdrop: rgba(3, 5, 8, 0.6);
   color-scheme: dark;
   background:
     radial-gradient(1200px 500px at 10% -10%, rgba(28, 58, 84, 0.45), transparent 55%),
@@ -300,7 +313,7 @@ textarea {
 }
 
 .input,
-.field input:not([type="checkbox"]),
+.field input:not([type="checkbox"], [type="radio"]),
 .field select,
 .field textarea {
   width: 100%;
@@ -309,6 +322,177 @@ textarea {
   border: 1px solid var(--field-line);
   border-radius: 10px;
   background: var(--bg-elevated);
+}
+
+/* A select box keeps the theme: its own arrow, never the browser's. */
+select {
+  appearance: none;
+}
+
+select.input,
+.field select {
+  padding-right: 2rem;
+  background-image: var(--select-arrow);
+  background-repeat: no-repeat;
+  background-position: right 0.7rem center;
+  background-size: 0.8rem;
+}
+
+/* An input that offers a list: the same arrow, over the browser's own, which still opens it. */
+input[list],
+.field input[list] {
+  background-image: var(--select-arrow);
+  background-repeat: no-repeat;
+  background-position: right 0.7rem center;
+  background-size: 0.8rem;
+}
+
+input[list]::-webkit-calendar-picker-indicator {
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* A file box: the browser's button in the shape of every other one. */
+input[type="file"] {
+  color: var(--ink-soft);
+  font-size: 0.88rem;
+}
+
+.field input[type="file"] {
+  padding: 0.3rem 0.4rem;
+}
+
+input[type="file"]::file-selector-button {
+  min-height: 1.9rem;
+  margin-right: 0.7rem;
+  padding: 0.2rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+input[type="file"]:hover::file-selector-button {
+  border-color: var(--accent);
+}
+
+/* Check boxes and radio buttons in the theme's colors. --mark is what a chosen one is filled with. */
+input[type="checkbox"],
+input[type="radio"] {
+  --mark: var(--accent);
+  appearance: none;
+  flex: none;
+  display: inline-grid;
+  place-content: center;
+  width: 1.05rem;
+  height: 1.05rem;
+  margin: 0;
+  border: 1px solid var(--field-line);
+  border-radius: 5px;
+  background: var(--bg-elevated);
+  cursor: pointer;
+}
+
+input[type="radio"] {
+  border-radius: 50%;
+}
+
+input[type="checkbox"]::before,
+input[type="radio"]::before {
+  content: "";
+  width: 0.8rem;
+  height: 0.8rem;
+  background: var(--accent-ink);
+  opacity: 0;
+}
+
+input[type="checkbox"]::before {
+  -webkit-mask: var(--shape-check) center / contain no-repeat;
+  mask: var(--shape-check) center / contain no-repeat;
+}
+
+input[type="radio"]::before {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+}
+
+input[type="checkbox"]:checked,
+input[type="radio"]:checked {
+  border-color: var(--mark);
+  background: var(--mark);
+}
+
+input[type="checkbox"]:checked::before,
+input[type="radio"]:checked::before {
+  opacity: 1;
+}
+
+input[type="checkbox"]:disabled,
+input[type="radio"]:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* The system's own colors, where they are asked for: a mask would vanish there. */
+@media (forced-colors: active) {
+  input[type="checkbox"],
+  input[type="radio"] {
+    appearance: auto;
+  }
+
+  input[type="checkbox"]::before,
+  input[type="radio"]::before {
+    content: none;
+  }
+}
+
+/* What opens in place under its own line: the same chevron and frame on every page. */
+details {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 0.85rem;
+  border-radius: 10px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary::before {
+  content: "";
+  flex: none;
+  width: 0.8rem;
+  height: 0.8rem;
+  background: var(--ink-soft);
+  -webkit-mask: var(--shape-chevron) center / contain no-repeat;
+  mask: var(--shape-chevron) center / contain no-repeat;
+  transition: transform 0.15s ease;
+}
+
+details[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+summary:hover {
+  color: var(--accent);
+}
+
+details > :not(summary) {
+  margin: 0.2rem 0.85rem 0.85rem;
 }
 
 .field textarea {
@@ -327,7 +511,6 @@ textarea {
 
 .check input {
   margin-top: 0.25rem;
-  accent-color: var(--accent);
 }
 
 .form-grid {
@@ -498,9 +681,10 @@ td.nowrap {
 
 /* --- app shell ----------------------------------------------------------------- */
 
+/* The sidebar's width is set on the shell (lib/useSidebarWidth.ts), and the divider lies over its edge. */
 .shell {
   display: grid;
-  grid-template-columns: 250px 1fr;
+  grid-template-columns: var(--sidebar-width, 264px) 8px minmax(0, 1fr);
   min-height: 100vh;
 }
 
@@ -508,97 +692,308 @@ td.nowrap {
   position: sticky;
   top: 0;
   height: 100vh;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 1rem;
-  padding: 1rem 0.85rem;
   background: color-mix(in srgb, var(--bg-sidebar) 88%, transparent);
-  border-right: 1px solid var(--line);
+}
+
+.sidebar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.9rem 0.85rem 0.6rem;
+}
+
+.sidebar-head .brand-text {
+  min-width: 0;
+}
+
+.sidebar-head .brand-text > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0.25rem 0.85rem 1rem;
   overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Between the sidebar and the page: a hairline that takes the accent color under the pointer. */
+.sidebar-divider {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  cursor: col-resize;
+  touch-action: none;
+  background: linear-gradient(to right, var(--line) 1px, transparent 1px);
+}
+
+.sidebar-divider:hover,
+.sidebar-divider:focus-visible,
+.sidebar-divider.is-dragging {
+  background: linear-gradient(to right, var(--accent) 3px, transparent 3px);
+}
+
+.sidebar-divider:focus-visible {
+  outline-offset: -2px;
+}
+
+body.is-col-resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.nav-search {
+  position: relative;
+  margin-bottom: 0.9rem;
+}
+
+.nav-search .nav-icon {
+  position: absolute;
+  top: 50%;
+  left: 0.65rem;
+  color: var(--ink-soft);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.nav-search .input {
+  min-height: 2.1rem;
+  padding: 0.3rem 0.6rem 0.3rem 2.05rem;
+  font-size: 0.9rem;
 }
 
 .nav {
   display: flex;
   flex-direction: column;
-  gap: 0.15rem;
+  gap: 1rem;
 }
 
 .nav-heading {
-  margin: 0.75rem 0.6rem 0.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0 0.2rem 0.25rem 0.55rem;
+  color: var(--accent);
   font-size: 0.72rem;
-  text-transform: uppercase;
+  font-weight: 600;
   letter-spacing: 0.08em;
-  color: var(--ink-soft);
+  text-transform: uppercase;
 }
 
-.nav a {
+.nav-fold {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.nav-fold:hover {
+  background: var(--bg-muted);
+  color: var(--ink);
+}
+
+/* The one chevron: right when folded, down when open. */
+.chevron {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.15s ease;
+}
+
+[aria-expanded="true"] > .chevron {
+  transform: rotate(90deg);
+}
+
+.nav-links {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.nav-links a {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  padding: 0.45rem 0.7rem;
-  border-radius: 10px;
+  min-height: 1.95rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 8px;
   color: var(--ink);
+  font-size: 0.92rem;
   text-decoration: none;
 }
 
-.nav a:hover {
+.nav-links a:hover {
   background: var(--bg-muted);
 }
 
-.nav a.active {
+.nav-links a.active {
   background: var(--accent-soft);
   color: var(--accent);
   font-weight: 600;
 }
 
+.nav-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .nav-icon {
-  width: 1.1rem;
-  text-align: center;
-  font-family: var(--font-mono);
-  opacity: 0.8;
+  flex: none;
+  width: 1.05rem;
+  height: 1.05rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.35;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* How many, in a small round frame: at the end of a menu row, and beside a card's title. */
+.nav-count {
+  padding: 0 0.45rem;
+  border-radius: 999px;
+  background: var(--bg-muted);
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+
+.nav-links .nav-count {
+  margin-left: auto;
+}
+
+.nav-links .active .nav-count {
+  background: var(--bg-elevated);
+  color: var(--accent);
+}
+
+.nav-count.is-live {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* A section shown as icons: its names stay for a screen reader and on hover. */
+.nav-section.is-icons .nav-links {
+  flex-flow: row wrap;
+  gap: 0.25rem;
+}
+
+.nav-section.is-icons .nav-links a {
+  position: relative;
+  justify-content: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  padding: 0;
+}
+
+.nav-section.is-icons .nav-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+.nav-section.is-icons .nav-count {
+  display: none;
 }
 
 .sidebar-foot {
-  margin-top: auto;
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
+  gap: 0.5rem;
+  padding: 0.7rem 0.85rem;
+  border-top: 1px solid var(--line);
 }
 
-.user-chip {
+.sidebar-foot .segmented {
   display: flex;
+}
+
+.sidebar-foot .segmented button {
+  flex: 1 1 0;
+}
+
+.foot-links {
+  display: flex;
+  gap: 0.15rem;
+}
+
+.foot-links > * {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
   align-items: center;
-  gap: 0.6rem;
-  padding: 0.5rem 0.6rem;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--bg-elevated);
-  color: inherit;
+  gap: 0.2rem;
+  min-width: 0;
+  padding: 0.4rem 0.25rem;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+  line-height: 1.3;
   text-decoration: none;
+  cursor: pointer;
+}
+
+.foot-links > *:hover {
+  background: var(--bg-muted);
+  color: var(--ink);
+}
+
+.foot-links > [aria-current="page"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.foot-links .nav-icon,
+.foot-links .avatar {
+  width: 1.4rem;
+  height: 1.4rem;
+}
+
+.foot-links .nav-icon {
+  padding: 0.1rem;
+}
+
+.foot-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .avatar {
   display: grid;
   place-items: center;
-  width: 2rem;
-  height: 2rem;
+  flex: none;
   border-radius: 50%;
   background: var(--peach-soft);
   color: var(--ink);
+  font-size: 0.62rem;
   font-weight: 600;
-  font-size: 0.85rem;
-  flex: none;
-}
-
-.chip-text {
-  min-width: 0;
-}
-
-.chip-text span {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .segmented {
@@ -711,9 +1106,10 @@ tr.stale td {
   display: none;
 }
 
-@media (max-width: 900px) {
+/* The same width as NARROW in lib/sidebarWidth.ts: from here down the sidebar is a drawer. */
+@media (max-width: 960px) {
   .shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     /* The bar keeps its height when the page is short. */
     grid-template-rows: auto 1fr;
   }
@@ -721,12 +1117,23 @@ tr.stale td {
   .sidebar {
     position: fixed;
     inset: 0 auto 0 0;
-    width: 270px;
+    height: auto;
+    width: min(18.5rem, calc(100vw - 3rem));
     z-index: var(--z-modal);
+    visibility: hidden;
     transform: translateX(-100%);
-    transition: transform 0.18s ease;
+    transition:
+      transform 0.18s ease,
+      visibility 0.18s;
     box-shadow: var(--shadow);
     background: var(--bg-sidebar);
+  }
+
+  /* Visible at once, so it can take the focus as it slides in. */
+  .sidebar.open {
+    visibility: visible;
+    transform: none;
+    transition: transform 0.18s ease;
   }
 
   .sidebar-backdrop {
@@ -734,14 +1141,22 @@ tr.stale td {
     position: fixed;
     inset: 0;
     z-index: calc(var(--z-modal) - 1);
-    border: 0;
-    padding: 0;
-    background: rgb(0 0 0 / 45%);
-    cursor: pointer;
+    background: var(--backdrop);
   }
 
-  .sidebar.open {
-    transform: none;
+  /* Room for a finger. */
+  .nav-links a {
+    min-height: 2.5rem;
+  }
+
+  .nav-section.is-icons .nav-links a {
+    width: 2.6rem;
+    height: 2.6rem;
+  }
+
+  .nav-fold {
+    width: 2.2rem;
+    height: 2.2rem;
   }
 
   .mobile-bar {
@@ -787,10 +1202,139 @@ tr.stale td {
   margin: 0;
 }
 
+/* What a card is for, under its title, the same on every card. */
+.card-head h2 + p,
+.card-head h3 + p {
+  margin: 0.3rem 0 0;
+  max-width: 90ch;
+}
+
+/* A card that folds to its heading (components/FoldCard.tsx). */
+.card.fold {
+  scroll-margin-top: 1rem;
+}
+
+.card.fold > .card-head {
+  align-items: flex-start;
+}
+
+.card.is-folded {
+  padding-top: 0.75rem;
+  padding-bottom: 0.75rem;
+}
+
+.card.is-folded > .card-head {
+  margin-bottom: 0;
+}
+
+.fold-head {
+  position: relative;
+}
+
+.fold-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.6rem;
+}
+
+/* The chevron stands left of the title, so the text under it lines up with the title. */
+.fold-head > p {
+  margin: 0.15rem 0 0 1.55rem;
+  max-width: 90ch;
+}
+
+.fold-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.15rem 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fold-toggle > .chevron {
+  color: var(--ink-soft);
+}
+
+.fold-toggle:hover,
+.fold-toggle:hover > .chevron {
+  color: var(--accent);
+}
+
+/* Folded, its whole heading opens it. */
+.is-folded .fold-toggle::after {
+  content: "";
+  position: absolute;
+  inset: -0.3rem;
+}
+
+.fold-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* The settings page's own links: they stay in view while its cards scroll by. */
+.settings-nav {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0 -0.35rem 1rem;
+  padding: 0.5rem 0.35rem;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(6px);
+}
+
+.settings-nav-links {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 0.1rem;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.settings-nav-links a {
+  flex: none;
+  padding: 0.25rem 0.6rem;
+  border-radius: 8px;
+  color: var(--ink-soft);
+  font-size: 0.88rem;
+  text-decoration: none;
+}
+
+.settings-nav-links a:hover {
+  background: var(--bg-muted);
+  color: var(--ink);
+}
+
+.settings-nav-links a[aria-current="true"] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.settings-cards .card.fold {
+  scroll-margin-top: 4.25rem;
+}
+
+.settings-cards .card + .card {
+  margin-top: 0.6rem;
+}
+
 .grid-2 {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: 1rem;
+  align-items: start;
   margin-bottom: 1rem;
 }
 
@@ -824,6 +1368,17 @@ tr.stale td {
   font-size: 1.75rem;
   font-weight: 650;
   line-height: 1.1;
+}
+
+/* A total that opens the list it counts. */
+a.stat {
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 0.15s ease;
+}
+
+a.stat:hover {
+  border-color: var(--accent);
 }
 
 .stat span {
@@ -900,6 +1455,10 @@ td.actions {
   white-space: nowrap;
 }
 
+td.actions .btn {
+  vertical-align: middle;
+}
+
 td.actions .btn + .btn {
   margin-left: 0.35rem;
 }
@@ -924,6 +1483,32 @@ td.actions.wrap .btn {
   margin: 0.15rem 0 0.15rem 0.35rem;
 }
 
+/* On a narrow window a table keeps columns one can read, and scrolls sideways in its frame. */
+@media (max-width: 960px) {
+  .table-wrap > table {
+    width: max-content;
+    min-width: 100%;
+  }
+
+  .table-wrap > table :is(td, th) {
+    max-width: 18rem;
+  }
+
+  td.actions,
+  td.actions.wrap {
+    white-space: nowrap;
+  }
+
+  td.actions.stacked > .btn {
+    display: inline-flex;
+    width: auto;
+  }
+
+  td.actions.stacked > .btn + .btn {
+    margin: 0 0 0 0.35rem;
+  }
+}
+
 /* The same moment on every page: "3 min ago", never broken over two lines. */
 .when {
   white-space: nowrap;
@@ -942,26 +1527,34 @@ td.actions.wrap .btn {
 
 /* The one pagination control (#103): count, Previous, page numbers, Next, and Per page. */
 /* Exports (#104): a download, or several behind one button. */
-.btn-export svg {
+.btn-icon svg {
   flex: none;
   color: var(--accent);
 }
 
-.export-menu {
+.btn-primary.btn-icon svg {
+  color: inherit;
+}
+
+.choice-menu {
   position: relative;
   display: inline-flex;
 }
 
-.export-menu .btn[aria-expanded="true"] {
+.choice-menu .btn-primary .choice-menu-caret {
+  color: inherit;
+}
+
+.choice-menu .btn:not(.btn-primary)[aria-expanded="true"] {
   border-color: var(--accent);
   background: var(--accent-soft);
 }
 
-.btn-export .export-menu-caret {
+.choice-menu-caret {
   color: var(--ink-soft);
 }
 
-.export-menu-list {
+.choice-menu-list {
   position: absolute;
   top: calc(100% + 0.4rem);
   right: 0;
@@ -976,7 +1569,17 @@ td.actions.wrap .btn {
   box-shadow: var(--shadow);
 }
 
-.export-menu-list a {
+.choice-menu-list button {
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.choice-menu-list a,
+.choice-menu-list button {
   display: grid;
   gap: 0.15rem;
   padding: 0.55rem 0.7rem;
@@ -985,24 +1588,26 @@ td.actions.wrap .btn {
   text-decoration: none;
 }
 
-.export-menu-list a:hover,
-.export-menu-list a:focus-visible {
+.choice-menu-list a:hover,
+.choice-menu-list a:focus-visible,
+.choice-menu-list button:hover,
+.choice-menu-list button:focus-visible {
   background: var(--accent-soft);
   outline: none;
 }
 
-.export-menu-head {
+.choice-menu-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
 }
 
-.export-menu-label {
+.choice-menu-label {
   font-weight: 600;
 }
 
-.export-menu-format {
+.choice-menu-tag {
   padding: 0.05rem 0.45rem;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -1012,7 +1617,7 @@ td.actions.wrap .btn {
   letter-spacing: 0.04em;
 }
 
-.export-menu-detail {
+.choice-menu-detail {
   color: var(--ink-soft);
   font-size: 0.82rem;
   line-height: 1.35;
@@ -1261,7 +1866,7 @@ dl.facts dd {
   display: grid;
   place-items: center;
   padding: 1rem;
-  background: rgba(10, 14, 18, 0.45);
+  background: var(--backdrop);
 }
 
 .modal {
@@ -1900,7 +2505,7 @@ dl.facts dd {
   width: 200px;
   height: 200px;
   image-rendering: pixelated;
-  background: #fff;
+  background: var(--paper);
   padding: 8px;
   border-radius: 10px;
   border: 1px solid var(--line);
@@ -1982,9 +2587,6 @@ dl.facts dd {
   color: var(--accent);
 }
 
-.chip-option input {
-  accent-color: var(--accent);
-}
 
 .chip-text {
   min-width: 0;
@@ -2012,7 +2614,7 @@ dl.facts dd {
 }
 
 /* The Map (#76): a view-only drawing of one or more networks. Hand-written SVG.
-   The downloaded file writes these colours in (STANDALONE_STYLE in pages/Map.tsx). */
+   The downloaded file writes these colors in (STANDALONE_STYLE in pages/Map.tsx). */
 .map-summary {
   margin: 0 0 0.6rem;
 }
@@ -2263,7 +2865,7 @@ svg.map text {
 }
 
 /* --- the crypto inventory (#88) ----------------------------------------------
-   Every colour is a theme variable, so light and dark keep their contrast. */
+   Every color is a theme variable, so light and dark keep their contrast. */
 
 .text-bad {
   color: var(--danger);
@@ -2510,7 +3112,8 @@ svg.map text {
   margin: -0.2rem 0 1rem;
   padding: 0.25rem;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  /* Round ends on one line, and round corners when the tabs need two. */
+  border-radius: 1.4rem;
   background: var(--bg-muted);
   width: fit-content;
   max-width: 100%;
@@ -2521,7 +3124,7 @@ svg.map text {
   align-items: center;
   gap: 0.45rem;
   min-height: 2.1rem;
-  padding: 0.3rem 1rem;
+  padding: 0.3rem 0.8rem;
   border: 0;
   border-radius: 999px;
   background: transparent;
@@ -2538,7 +3141,16 @@ svg.map text {
 .tab.active {
   background: var(--bg-elevated);
   color: var(--ink);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--shadow-small);
+}
+
+/* The settings pages, as tabs over each of them. */
+.area-tabs {
+  margin: 0 0 1.2rem;
+}
+
+.area-tabs .tab {
+  text-decoration: none;
 }
 
 .tab-count {
@@ -2989,7 +3601,6 @@ svg.map text {
 
 .scope-option input {
   margin-top: 0.3rem;
-  accent-color: var(--accent);
 }
 
 .scope-option > span {
@@ -3128,7 +3739,6 @@ svg.map text {
 
 .crypto-changes h3 {
   margin: 0 0 0.6rem;
-  font-size: 0.95rem;
 }
 
 .crypto-changes p {
@@ -3185,7 +3795,7 @@ svg.map text {
   gap: 0.4rem;
 }
 
-/* Crypto findings (#91): severity in four colours, with a dot so the word never stands on colour alone. */
+/* Crypto findings (#91): severity in four colors, with a dot so the word never stands on color alone. */
 .severity-critical {
   --sev: var(--sev-critical);
   --sev-soft: var(--sev-critical-soft);
@@ -3492,7 +4102,7 @@ svg.map text {
 }
 
 .crypto-ports .udp-option input {
-  accent-color: var(--udp);
+  --mark: var(--udp);
 }
 
 .crypto-plan-numbers > .udp-count {
@@ -3796,7 +4406,6 @@ td.actions .open-nerdgram + .btn {
 
 .diagram-picture-head h3 {
   margin: 0 0 0.2rem;
-  font-size: 1rem;
 }
 
 .diagram-picture-head .actions {
@@ -4565,21 +5174,6 @@ td.actions .open-nerdgram + .btn {
   color: var(--ink-soft);
 }
 
-.sso-advanced {
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 0.7rem 1rem;
-}
-
-.sso-advanced > summary {
-  cursor: pointer;
-  font-weight: 600;
-}
-
-.sso-advanced[open] > summary {
-  margin-bottom: 0.9rem;
-}
-
 .sso-advanced textarea,
 fieldset textarea {
   width: 100%;
@@ -4777,8 +5371,8 @@ fieldset textarea {
 
 /* --- Map overlays (#137) ------------------------------------------------------
    Changes and crypto findings over the same layout. Each mark is a ring, a
-   badge with a letter or sign, and a colour, so colour is never the only cue;
-   every colour is a theme variable, so light and dark keep their contrast. */
+   badge with a letter or sign, and a color, so color is never the only cue;
+   every color is a theme variable, so light and dark keep their contrast. */
 
 .map-overlay-bar {
   align-items: center;
@@ -5173,7 +5767,6 @@ fieldset textarea {
 
 .mcp-config-head h3 {
   margin: 0;
-  font-size: 0.95rem;
 }
 
 .mcp-config pre {
@@ -5198,30 +5791,13 @@ fieldset textarea {
 
 .mcp-tools h3 {
   margin: 0 0 0.5rem;
-  font-size: 0.95rem;
-}
-
-.mcp-tools details {
-  border: 1px solid var(--line);
-  border-radius: 8px;
 }
 
 .mcp-tools details + details {
   margin-top: 0.5rem;
 }
 
-.mcp-tools summary {
-  cursor: pointer;
-  font-weight: 600;
-  padding: 0.55rem 0.8rem;
-}
-
-.mcp-tools summary .small {
-  margin-left: 0.35rem;
-  font-weight: 400;
-}
-
-.mcp-tools ul {
+.mcp-tools details > ul {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -6603,7 +7179,6 @@ button.cbom-chip:hover {
   align-items: center;
   gap: 0.6rem;
   margin: 0;
-  font-size: 1.05rem;
 }
 
 .ai-step-number {
@@ -6666,7 +7241,6 @@ button.cbom-chip:hover {
   top: 0.95rem;
   right: 0.95rem;
   margin: 0;
-  accent-color: var(--accent);
 }
 
 .ai-tile:focus-within {
@@ -6873,7 +7447,6 @@ button.cbom-chip:hover {
   width: 0.95rem;
   height: 0.95rem;
   margin: 0.25rem 0 0;
-  accent-color: var(--accent);
 }
 
 .ai-line {
@@ -6944,18 +7517,6 @@ button.cbom-chip:hover {
 
 .ai-runs {
   margin-top: 1.2rem;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-}
-
-.ai-runs summary {
-  cursor: pointer;
-  padding: 0.6rem 0.9rem;
-  font-weight: 600;
-}
-
-.ai-runs > :not(summary) {
-  margin: 0.4rem 0.9rem 0.9rem;
 }
 
 .ai-preview {
@@ -6965,7 +7526,6 @@ button.cbom-chip:hover {
 
 .ai-preview h3 {
   margin: 0.5rem 0 0;
-  font-size: 0.95rem;
 }
 
 .ai-preview pre {
@@ -6990,20 +7550,10 @@ button.cbom-chip:hover {
 
 /* --- HTTPS (#218) -------------------------------------------------------------- */
 
-.https-card {
-  scroll-margin-top: 1rem;
-}
-
 .https-card h3,
 .https-setup h3,
 .https-guide h3 {
   margin: 0 0 0.6rem;
-  font-size: 1rem;
-}
-
-.https-actions {
-  flex-wrap: wrap;
-  justify-content: flex-end;
 }
 
 .https-break {

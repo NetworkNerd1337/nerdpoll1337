@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { errorText, get, put, query } from "../lib/api";
+import { dayText } from "../lib/format";
 import { useKeepPage, usePageState } from "../lib/paging";
 import { useSession } from "../lib/session";
 import type { OwnPolicy, PolicyDay, PolicyId, PolicyPlace, PolicyReport, PolicySummary } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
-import { ChipRow, dayText, PolicyStatusPill, ShareBar } from "./CbomBits";
+import { ChipRow, PolicyStatusPill, ShareBar } from "./CbomBits";
 import { Banner, Empty, Field, Modal, Pager } from "./ui";
 
 type Update = (changes: Record<string, string | undefined>) => void;
@@ -238,7 +239,7 @@ function PolicyDetail({ policy, name, day, networkIds, params, update }: { polic
             onBlur={() => text.trim() !== q && update({ q: text.trim() })}
           />
           <select className="input" aria-label="Result" value={state} onChange={(event) => update({ state: event.target.value })}>
-            <option value="">Every result</option>
+            <option value="">Any result</option>
             {STATES.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.label} ({counts[item.id]})

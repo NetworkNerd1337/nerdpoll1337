@@ -67,6 +67,21 @@ export const test = base.extend<{ watched: Watch }>({
   ],
 });
 
+/** The Settings page with every card open: each is folded to its heading until someone opens it (#231). */
+export async function openSettings(page: Page): Promise<void> {
+  await page.goto("/settings");
+  await page.getByRole("button", { name: "Expand all" }).click();
+}
+
+/** Open a page as a test that uses all of it does: Settings with its cards open. */
+export const visit = (page: Page, path: string): Promise<unknown> => (path === "/settings" ? openSettings(page) : page.goto(path));
+
+/** On Credentials: the form of one kind, from the Add credential menu. `kind` as in "Add SSH". */
+export async function addCredential(page: Page, kind: string): Promise<void> {
+  await page.getByRole("button", { name: "Add credential" }).click();
+  await page.getByRole("list", { name: "Add credential" }).getByRole("button", { name: new RegExp(`^${kind}(?! v3 )`) }).click();
+}
+
 /** JSON API calls with the context's session, as the web app makes them. */
 export function api(request: APIRequestContext) {
   const call = async (method: string, path: string, data?: unknown) => {

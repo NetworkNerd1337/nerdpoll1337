@@ -80,14 +80,14 @@ export function ChangesPage() {
             ))}
           </select>
           <select className="input" aria-label="Kind" value={group} onChange={(event) => choose("kind", event.target.value)}>
-            <option value="">All changes</option>
+            <option value="">Any kind</option>
             {CHANGE_GROUPS.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.label}
               </option>
             ))}
           </select>
-          <ExportLink href={`/api/changes/export.csv${query(filters(range, networkId, group, deviceId, runId))}`} />
+          <ExportLink end href={`/api/changes/export.csv${query(filters(range, networkId, group, deviceId, runId))}`} />
         </div>
         {deviceId || runId ? (
           <p className="row small">

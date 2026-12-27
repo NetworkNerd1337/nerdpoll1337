@@ -67,7 +67,7 @@ Either one can take the place of the other at any time.
 
 ## Generate a certificate
 
-1. Open **Settings & outputs** and choose **Generate my own certificate** on the **HTTPS** card.
+1. Open **Settings & outputs** › **HTTPS** and choose **Generate my own certificate**.
 2. Check the names. NerdPoll fills in the address in your browser, this computer's name and addresses, `localhost`, and `127.0.0.1`. Add every other name people type to open it.
 3. Choose the key. **RSA 4096** works everywhere. RSA 8192 can take a minute to make.
 4. Tick **Renew automatically** if NerdPoll should [make the next one by itself](#renew-a-generated-certificate).
@@ -334,7 +334,7 @@ A certificate from a public CA, such as Let's Encrypt, or from your company's CA
 
 ## Upload the certificate
 
-1. Open **Settings & outputs** and choose **Upload a certificate** on the **HTTPS** card.
+1. Open **Settings & outputs** › **HTTPS** and choose **Upload a certificate**.
 2. Drop each file in its box, or choose **Drop a file here, or browse**.
 3. Enter the password, if NerdPoll asks for one. It is used once and not stored.
 4. Read the result. NerdPoll checks the files as you add them, and shows the names, the key, and the chain of trust.
@@ -429,7 +429,7 @@ A certificate expires. NerdPoll tells you before it does:
 - A [webhook](webhooks.md) with the event `crypto.certificate_expiring` is sent once when the expiry comes near, and once when the certificate has expired.
 - The [metric](monitoring.md#metrics) `nerdpoll_https_certificate_expiry_timestamp_seconds` holds the date.
 
-![The warning on the dashboard: how many days are left, Renew certificate, and Dismiss.](images/https-expiry.png)
+![The warning on the dashboard: how many days are left, Replace certificate, and Dismiss.](images/https-expiry.png)
 
 **About the warning on the dashboard:**
 

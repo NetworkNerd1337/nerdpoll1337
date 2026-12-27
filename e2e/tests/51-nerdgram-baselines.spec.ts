@@ -3,7 +3,7 @@
 // comparison of its baseline with the one before. This file adds its own network
 // and connection, and deletes both at the end.
 import type { Page } from "@playwright/test";
-import { NERDGRAM_TOKEN, NERDGRAM_URL, answerYes, api, ensureNetwork, ensureV2c, expect, networkBody, scan, test } from "./lab.js";
+import { NERDGRAM_TOKEN, NERDGRAM_URL, answerYes, api, ensureNetwork, ensureV2c, expect, networkBody, scan, test, openSettings } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -42,7 +42,7 @@ test.beforeAll(async ({ browser }) => {
 });
 
 test("G12 Baselines to keep is saved with the connection; Sync now names a NerdGram baseline when the diagram changed, and Diagrams shows it", async ({ page }) => {
-  await page.goto("/settings");
+  await openSettings(page);
   const card = connections(page);
   const row = card.locator("tbody tr", { hasText: CONNECTION });
   await row.getByRole("button", { name: "Edit" }).click();
@@ -109,7 +109,7 @@ test("G13 A scan whose sync changed a diagram shows In NerdGram: its baseline, t
   await expect(page.locator("section.in-nerdgram")).toHaveCount(0);
 
   // Leave the lab as the files after this one expect.
-  await page.goto("/settings");
+  await openSettings(page);
   await connections(page).locator("tbody tr", { hasText: CONNECTION }).getByRole("button", { name: "Delete" }).click();
   await answerYes(page);
   await expect(connections(page).locator(".banner-ok")).toHaveText(`Deleted ${CONNECTION}.`);

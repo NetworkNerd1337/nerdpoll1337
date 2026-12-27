@@ -1,5 +1,6 @@
 // HTTPS (#218): the files an administrator chooses, and the guide that shows how to make them on each system.
 import type { HttpsExpiry, HttpsStatus } from "./types";
+import { dayOf } from "./format";
 
 /** A file as the API takes it. */
 export async function fileToBase64(file: Blob): Promise<string> {
@@ -25,33 +26,10 @@ export function jumpToHttps(): void {
   window.location.replace(addressOver("https"));
 }
 
-/** navigator.clipboard exists only over HTTPS and on this computer: whoever needs this page most does not have it. */
-export async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.className = "copy-area";
-    // Inside the dialog, when one is open: focus must not leave it.
-    const place = [...document.querySelectorAll(".modal")].at(-1) ?? document.body;
-    const back = document.activeElement as HTMLElement | null;
-    place.append(area);
-    area.select();
-    const done = document.execCommand("copy");
-    area.remove();
-    back?.focus();
-    return done;
-  }
-}
-
-const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
-
 export function expiryText(certificate: NonNullable<HttpsStatus["certificate"]>): { label: string; pill: string } {
-  if (certificate.expired) return { label: `Expired ${day(certificate.notAfter)}`, pill: "pill-bad" };
+  if (certificate.expired) return { label: `Expired ${dayOf(certificate.notAfter)}`, pill: "pill-bad" };
   const left = certificate.daysLeft === 1 ? "1 day left" : `${certificate.daysLeft} days left`;
-  return { label: `${day(certificate.notAfter)}, ${left}`, pill: certificate.expiring ? "pill-warn" : "pill-ok" };
+  return { label: `${dayOf(certificate.notAfter)}, ${left}`, pill: certificate.expiring ? "pill-warn" : "pill-ok" };
 }
 
 // --- the warning on the dashboard (#224) ------------------------------------------
@@ -64,9 +42,9 @@ export function expiryWarning(expiry: HttpsExpiry | null): ExpiryWarning | null 
   const { daysLeft, expired, generated, autoRenew } = expiry;
   const action = generated ? "Renew certificate" : "Replace certificate";
   const failed = autoRenew ? " NerdPoll could not renew it by itself, and tries again every day." : "";
-  if (expired) return { title: "The HTTPS certificate has expired", text: `It expired on ${day(expiry.notAfter)}. Browsers warn everyone who opens NerdPoll.${failed}`, action, expired };
+  if (expired) return { title: "The HTTPS certificate has expired", text: `It expired on ${dayOf(expiry.notAfter)}. Browsers warn everyone who opens NerdPoll.${failed}`, action, expired };
   const when = daysLeft === 0 ? "in less than a day" : daysLeft === 1 ? "in 1 day" : `in ${daysLeft} days`;
-  return { title: `The HTTPS certificate expires ${when}`, text: `It is good until ${day(expiry.notAfter)}. ${generated ? "Renew" : "Replace"} it before then: nobody is signed out.${failed}`, action, expired };
+  return { title: `The HTTPS certificate expires ${when}`, text: `It is good until ${dayOf(expiry.notAfter)}. ${generated ? "Renew" : "Replace"} it before then: nobody is signed out.${failed}`, action, expired };
 }
 
 const DISMISSED = "nerdpoll-https-expiry-dismissed";

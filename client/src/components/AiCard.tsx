@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { isReady, leavesNetwork, LOCAL_ADDRESSES, needsHttpSwitch } from "../lib/ai";
 import { del, errorText, get, post, put } from "../lib/api";
 import type { AiKind, AiModel, AiProvider, AiSettings, AiSetup, AiTestResult } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
+import { FoldCard, OnOff } from "./FoldCard";
 import { VerdictLine } from "./AiBits";
-import { Banner, ConfirmButton, Empty, Field, Modal, useBusy, When } from "./ui";
+import { Banner, ConfirmButton, CopyButton, Empty, Field, Modal, useBusy, When } from "./ui";
 
 export const AI_DOCS = "https://github.com/NetworkNerd1337/nerdpoll1337/blob/main/docs/ai.md";
 
@@ -24,12 +25,6 @@ export function AiCard() {
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const { busy, run } = useBusy();
   const [testing, setTesting] = useState(false);
-  const card = useRef<HTMLElement>(null);
-  const loaded = data !== undefined;
-  // From a link on the CBOM page.
-  useEffect(() => {
-    if (loaded && window.location.hash === "#ai") card.current?.scrollIntoView?.({ block: "start" });
-  }, [loaded]);
 
   const settings = data?.settings;
   const provider = data?.providers.find((item) => item.kind === settings?.provider);
@@ -65,18 +60,23 @@ export function AiCard() {
     });
 
   return (
-    <section className="card ai-card" id="ai" ref={card} aria-labelledby="ai-title">
-      <div className="card-head">
-        <div>
-          <h2 id="ai-title">AI identification</h2>
-          <p className="muted small">
-            Crypto scans find hosts that NerdPoll does not poll. An AI model can suggest what each one is, from the certificates, banners, and names already stored. You decide which suggestions to keep.{" "}
-            <a href={AI_DOCS} target="_blank" rel="noreferrer">
-              Setup guide
-            </a>
-          </p>
-        </div>
-        {data ? (
+    <FoldCard
+      id="ai"
+      fold="settings.ai"
+      title="AI identification"
+      summary="Let an AI model suggest what the hosts are that NerdPoll does not poll."
+      status={data ? <OnOff on={enabled} /> : null}
+      className="ai-card"
+      about={
+        <>
+          Crypto scans find hosts that NerdPoll does not poll. An AI model can suggest what each one is, from the certificates, banners, and names already stored. You decide which suggestions to keep.{" "}
+          <a href={AI_DOCS} target="_blank" rel="noreferrer">
+          Setup guide
+          </a>
+        </>
+      }
+      actions={
+        data ? (
           enabled ? (
             <ConfirmButton
               className="btn"
@@ -94,8 +94,9 @@ export function AiCard() {
               Set up
             </button>
           )
-        ) : null}
-      </div>
+        ) : null
+      }
+    >
       <Banner>{error}</Banner>
       {message ? <Banner kind={message.kind}>{message.text}</Banner> : null}
       {!data || !settings ? (
@@ -209,7 +210,7 @@ export function AiCard() {
           }}
         />
       ) : null}
-    </section>
+    </FoldCard>
   );
 }
 
@@ -219,23 +220,10 @@ export function WherePill({ leaves }: { leaves: boolean }) {
 
 /** A command to run, with a button that copies it. */
 function Command({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
   return (
     <span className="ai-command">
       <code>{text}</code>
-      <button
-        type="button"
-        className="btn btn-small"
-        aria-label={`Copy ${text}`}
-        onClick={() =>
-          navigator.clipboard?.writeText(text).then(
-            () => setCopied(true),
-            () => setCopied(false),
-          )
-        }
-      >
-        {copied ? "Copied" : "Copy"}
-      </button>
+      <CopyButton small text={text} name={`Copy ${text}`} />
     </span>
   );
 }

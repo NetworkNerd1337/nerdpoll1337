@@ -1,108 +1,79 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
-import { initials } from "../lib/format";
-import { slaveHasPage } from "../lib/cluster";
+import { inSettings, settingsPages } from "../lib/menu";
 import { useSession } from "../lib/session";
 import { takeSignInNotice } from "../lib/signIn";
-import { AppearanceToggle } from "./AppearanceToggle";
+import { useNarrow, useSidebarWidth } from "../lib/useSidebarWidth";
 import { Brand } from "./Brand";
 import { ExpiryToast } from "./ExpiryToast";
+import { Sidebar } from "./Sidebar";
+import { SidebarDivider } from "./SidebarDivider";
 
-type Item = { to: string; label: string; icon: string; admin?: boolean };
-
-const MAIN: Item[] = [
-  { to: "/dashboard", label: "Dashboard", icon: "◎" },
-  { to: "/devices", label: "Devices", icon: "▦" },
-  { to: "/map", label: "Map", icon: "⌖" },
-  { to: "/crypto", label: "Crypto inventory", icon: "◈" },
-  { to: "/cbom", label: "CBOM", icon: "⛁" },
-  { to: "/networks", label: "Networks", icon: "⌗" },
-  { to: "/scans", label: "Scans", icon: "↻" },
-  { to: "/changes", label: "Changes", icon: "Δ" },
-];
-
-const CONFIG: Item[] = [
-  { to: "/credentials", label: "Credentials", icon: "⚿" },
-  { to: "/mibs", label: "MIBs & vendors", icon: "≣" },
-  { to: "/settings", label: "Settings & outputs", icon: "⚙", admin: true },
-  { to: "/cluster", label: "Cluster", icon: "⬡" },
-  { to: "/users", label: "Users", icon: "☺", admin: true },
-  { to: "/tokens", label: "API tokens", icon: "⚷", admin: true },
-  { to: "/audit", label: "Audit log", icon: "☰", admin: true },
-];
+const REACHABLE = "a[href], button:not([disabled]), input:not([disabled])";
 
 export function Layout() {
-  const { user, isAdmin, isClusterAdmin, nodeRole, masterName, refresh, signOut } = useSession();
+  const { user, isAdmin, isClusterAdmin, nodeRole, masterName, refresh } = useSession();
   const [open, setOpen] = useState(false);
+  const narrow = useNarrow();
+  const sidebar = useSidebarWidth();
+  const drawer = useRef<HTMLElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
   // A warning the sign-in page kept for the first page after it (few recovery codes left).
   const [notice, setNotice] = useState(() => takeSignInNotice());
   const location = useLocation();
   // Each node has its own certificate (#218). A slave has no dashboard, so its warning is on the page it does have.
   const warnsHere = isClusterAdmin && location.pathname === (nodeRole === "slave" ? "/cluster" : "/dashboard");
-  useEffect(() => setOpen(false), [location.pathname]);
   // The master role can move to the other master while pages are open (#165), so each page asks again.
   const paired = nodeRole === "master" || nodeRole === "standby";
   useEffect(() => {
     if (paired) void refresh();
   }, [location.pathname, paired, refresh]);
+
+  // The drawer (#233): focus goes in when it opens, and back to Menu when it closes.
+  const isDrawer = narrow && open;
+  const wasDrawer = useRef(false);
+  useEffect(() => setOpen(false), [location.key, narrow]);
   useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+    if (isDrawer) drawer.current?.querySelector<HTMLElement>(REACHABLE.replace("a[href], ", ""))?.focus();
+    else if (wasDrawer.current) toggle.current?.focus();
+    wasDrawer.current = isDrawer;
+  }, [isDrawer]);
+  const close = useCallback(() => setOpen(false), []);
+  const onDrawerKey = (event: KeyboardEvent) => {
+    if (!isDrawer) return;
+    if (event.key === "Escape") return close();
+    if (event.key !== "Tab") return;
+    const items = [...(drawer.current?.querySelectorAll<HTMLElement>(REACHABLE) ?? [])];
+    const edge = event.shiftKey ? items[0] : items.at(-1);
+    if (document.activeElement !== edge) return;
+    event.preventDefault();
+    (event.shiftKey ? items.at(-1) : items[0])?.focus();
+  };
   if (!user) return null;
 
-  const links = (items: Item[]) =>
-    items
-      .filter((item) => (!item.admin || isAdmin) && (nodeRole !== "slave" || slaveHasPage(item.to)))
-      .map((item) => (
-        <NavLink key={item.to} to={item.to}>
-          <span className="nav-icon" aria-hidden="true">
-            {item.icon}
-          </span>
-          {item.label}
-        </NavLink>
-      ));
-
+  const pages = settingsPages(isAdmin);
   return (
-    <div className="shell">
+    <div className="shell" style={{ "--sidebar-width": `${sidebar.width}px` } as CSSProperties}>
       <div className="mobile-bar">
         <Brand to="/dashboard" />
-        <button type="button" className="btn btn-small" aria-expanded={open} aria-controls="sidebar" onClick={() => setOpen((value) => !value)}>
+        <button type="button" className="btn btn-small" ref={toggle} aria-expanded={open} aria-controls="sidebar" onClick={() => setOpen((value) => !value)}>
           Menu
         </button>
       </div>
-      {open && <button type="button" className="sidebar-backdrop" aria-label="Close menu" onClick={() => setOpen(false)} />}
-      <aside id="sidebar" className={`sidebar${open ? " open" : ""}`}>
-        <Brand to="/dashboard" />
-        <nav className="nav" aria-label="Main">
-          {links(MAIN)}
-          <div className="nav-heading">{nodeRole === "slave" ? "This slave" : "Configuration"}</div>
-          {links(CONFIG)}
-        </nav>
-        <div className="sidebar-foot">
-          <NavLink to="/profile" className="user-chip" title="Your profile">
-            <span className="avatar" aria-hidden="true">
-              {initials(user.firstName, user.lastName, user.username)}
-            </span>
-            <span className="chip-text">
-              <span>{[user.firstName, user.lastName].filter(Boolean).join(" ") || user.username}</span>
-              <span className="muted small">
-                {user.username} · {user.role === "admin" ? "Administrator" : "Viewer"}
-              </span>
-            </span>
-          </NavLink>
-          <div className="spread">
-            <AppearanceToggle />
-            <button type="button" className="btn btn-small btn-ghost" onClick={() => void signOut()}>
-              Sign out
-            </button>
-          </div>
-        </div>
+      {isDrawer ? <div className="sidebar-backdrop" onClick={close} /> : null}
+      <aside
+        id="sidebar"
+        className={`sidebar${isDrawer ? " open" : ""}`}
+        ref={drawer}
+        inert={narrow && !open}
+        role={isDrawer ? "dialog" : undefined}
+        aria-modal={isDrawer || undefined}
+        aria-label={isDrawer ? "Menu" : undefined}
+        onKeyDown={onDrawerKey}
+      >
+        <Sidebar user={user} onClose={narrow ? close : undefined} />
       </aside>
+      {narrow ? null : <SidebarDivider {...sidebar} />}
       <main className="main" id="main">
         {nodeRole === "standby" ? (
           <p className="standby-note" role="note">
@@ -121,6 +92,15 @@ export function Layout() {
               Dismiss
             </button>
           </div>
+        ) : null}
+        {nodeRole !== "slave" && inSettings(location.pathname) && pages.length > 1 ? (
+          <nav className="tabs area-tabs" aria-label="Settings pages">
+            {pages.map((page) => (
+              <NavLink key={page.to} to={page.to} className={({ isActive }) => `tab${isActive ? " active" : ""}`}>
+                {page.label}
+              </NavLink>
+            ))}
+          </nav>
         ) : null}
         <Outlet />
       </main>

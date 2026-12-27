@@ -31,25 +31,16 @@ import {
 import { dateTime } from "../lib/format";
 import type { CertificateEndpoint, CryptoCertificate, CryptoEndpoint, IkeFound, SshHostKey, TlsGroup } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
-import { Banner, Empty, Modal, When } from "./ui";
+import { Banner, Dash, DownloadLink, Empty, Modal, When } from "./ui";
 
-/** The TLS versions an endpoint takes, newest first, each coloured by how it reads today. */
 /** A list's search without its page: what a CSV export of the whole filtered list takes. */
 export function withoutPaging(search: Record<string, string | number | undefined>): Record<string, string | number | undefined> {
   return Object.fromEntries(Object.entries(search).filter(([key]) => key !== "page" && key !== "pageSize"));
 }
 
-/** Download the list, with its filters and without paging, as a CSV file. At the end of a list's filters. */
-export function CsvLink({ href, what }: { href: string; what: string }) {
-  return (
-    <a className="btn btn-small toolbar-end" href={href} download title={`Every ${what.replace(/s$/, "")} the filters match, as a CSV file for a spreadsheet`} aria-label={`Download the ${what} as CSV`}>
-      Download CSV
-    </a>
-  );
-}
-
+/** The TLS versions an endpoint takes, newest first, each colored by how it reads today. */
 export function VersionChips({ versions }: { versions: string[] }) {
-  if (versions.length === 0) return <span className="muted">—</span>;
+  if (versions.length === 0) return <Dash />;
   return (
     <span className="chips tight" aria-label={`TLS versions: ${versions.map(versionLabel).join(", ")}`}>
       {versions.map((version) => (
@@ -61,7 +52,7 @@ export function VersionChips({ versions }: { versions: string[] }) {
   );
 }
 
-/** A key exchange group; a post-quantum one is marked in words and colour. */
+/** A key exchange group; a post-quantum one is marked in words and color. */
 export function GroupChip({ group, negotiated }: { group: TlsGroup | { name: string; postQuantum: boolean }; negotiated?: boolean }) {
   return (
     <span className={`pill ${group.postQuantum ? "pill-pq" : ""}${negotiated ? " crypto-negotiated" : ""}`} title={group.postQuantum ? "Post-quantum key exchange (ML-KEM)" : undefined}>
@@ -73,7 +64,7 @@ export function GroupChip({ group, negotiated }: { group: TlsGroup | { name: str
 
 export function TrustPill({ endpoint }: { endpoint: CryptoEndpoint }) {
   const trust = trustOf(endpoint);
-  if (trust.label === "—") return <span className="muted">—</span>;
+  if (trust.label === "—") return <Dash />;
   return (
     <span className={pillClass(trust.tone)} title={trust.detail}>
       {trust.label}
@@ -89,7 +80,7 @@ export function CertificateCell({ cert, endpoint }: { cert: CryptoCertificate | 
       <TrustPill endpoint={endpoint} />
     </span>
   ) : null;
-  if (!cert) return trust ? <div className="crypto-cert-cell">{trust}</div> : <span className="muted">—</span>;
+  if (!cert) return trust ? <div className="crypto-cert-cell">{trust}</div> : <Dash />;
   const expiry = expiryTone(cert.notAfter);
   return (
     <div className="crypto-cert-cell">
@@ -246,7 +237,7 @@ function SshSections({ endpoint }: { endpoint: CryptoEndpoint }) {
         <h3>SSH server</h3>
         <dl className="facts">
           <dt>Identification</dt>
-          <dd className="mono small">{endpoint.sshBanner || "—"}</dd>
+          <dd className="mono small">{endpoint.sshBanner || <Dash />}</dd>
           <dt>Read as</dt>
           <dd className="small">
             <span className="mono">SSH-2.0-NerdPoll_crypto</span> <span className="muted">— no login is tried; each connection ends at the key exchange.</span>
@@ -386,9 +377,7 @@ function CertificateBlock({ cert, position }: { cert: CryptoCertificate; positio
           <strong>{cert.commonName || cert.subject || "(no name)"}</strong>
           <div className="muted small">{position === 0 ? "The server's certificate" : cert.isCa ? "CA certificate" : "Intermediate"}</div>
         </div>
-        <a className="btn btn-small" href={`/api/crypto/certificates/${cert.id}/pem`} download>
-          Download PEM
-        </a>
+        <DownloadLink small href={`/api/crypto/certificates/${cert.id}/pem`}>Download PEM</DownloadLink>
       </header>
       <CertificateFacts cert={cert} />
     </article>
@@ -400,7 +389,7 @@ function CertificateFacts({ cert }: { cert: CryptoCertificate }) {
   return (
     <dl className="facts">
       <dt>Subject</dt>
-      <dd className="mono small">{cert.subject || "—"}</dd>
+      <dd className="mono small">{cert.subject || <Dash />}</dd>
       {cert.sans.length ? (
         <>
           <dt>Names</dt>
@@ -408,7 +397,7 @@ function CertificateFacts({ cert }: { cert: CryptoCertificate }) {
         </>
       ) : null}
       <dt>Issuer</dt>
-      <dd className="mono small">{cert.issuer || "—"}</dd>
+      <dd className="mono small">{cert.issuer || <Dash />}</dd>
       <dt>Key</dt>
       <dd className={keyTone(cert) ? "text-bad" : undefined}>{keyText(cert)}</dd>
       <dt>Signature</dt>
@@ -425,7 +414,7 @@ function CertificateFacts({ cert }: { cert: CryptoCertificate }) {
       <dt>Flags</dt>
       <dd>
         {cert.selfSigned ? <span className="pill">Self-signed</span> : null} {cert.isCa ? <span className="pill">CA</span> : null}
-        {!cert.selfSigned && !cert.isCa ? <span className="muted">—</span> : null}
+        {!cert.selfSigned && !cert.isCa ? <Dash /> : null}
       </dd>
     </dl>
   );
@@ -461,9 +450,7 @@ export function CertificateDetail({ certificateId, onClose, onEndpoint }: { cert
               {cert.isCa ? <span className="pill">CA</span> : null}
               {cert.selfSigned ? <span className="pill">Self-signed</span> : null}
             </div>
-            <a className="btn btn-small" href={`/api/crypto/certificates/${cert.id}/pem`} download>
-              Download PEM
-            </a>
+            <DownloadLink small href={`/api/crypto/certificates/${cert.id}/pem`}>Download PEM</DownloadLink>
           </div>
           <section className="crypto-section">
             <h3>What it says</h3>
@@ -581,7 +568,7 @@ function IkeChips({ names, empty }: { names: string[]; empty: string }) {
 
 /** The IKE versions a gateway answered in, IKEv1 in red. */
 export function IkeVersionChips({ ike }: { ike: IkeFound }) {
-  if (ike.versions.length === 0) return <span className="muted">—</span>;
+  if (ike.versions.length === 0) return <Dash />;
   return (
     <span className="chips tight" aria-label={`IKE versions: ${ike.versions.join(", ")}`}>
       {ike.versions.map((version) => (
@@ -691,7 +678,7 @@ function IkeSections({ ike }: { ike: IkeFound }) {
           {ike.v1 && (ike.v1.chosen || ike.v1.weak) ? (
             <dl className="facts">
               <dt>It chose</dt>
-              <dd className={ike.v1.chosen && v1Tone(ike.v1.chosen) ? "text-bad mono small" : "mono small"}>{ike.v1.chosen ? v1Text(ike.v1.chosen) : "—"}</dd>
+              <dd className={ike.v1.chosen && v1Tone(ike.v1.chosen) ? "text-bad mono small" : "mono small"}>{ike.v1.chosen ? v1Text(ike.v1.chosen) : <Dash />}</dd>
               <dt>Weakest it takes</dt>
               <dd className={ike.v1.weak ? "text-bad mono small" : "muted"}>{ike.v1.weak ? v1Text(ike.v1.weak) : "None of the broken transforms"}</dd>
             </dl>

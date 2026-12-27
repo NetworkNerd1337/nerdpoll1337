@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { certificateFile, copyText, guideFor, KEYS, osOf, readNames, startNames, SYSTEMS, trustOwn, type GuideStep, type KeyChoice, type Os } from "../lib/https";
-import { Field, Modal } from "./ui";
+import { certificateFile, guideFor, KEYS, osOf, readNames, startNames, SYSTEMS, trustOwn, type GuideStep, type KeyChoice, type Os } from "../lib/https";
+import { CopyButton, DownloadLink, Field, Modal } from "./ui";
 
 const ICON = { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
 
@@ -74,12 +74,6 @@ function WayPicture() {
 }
 
 export function Commands({ code, shell, label }: { code: string; shell: string; label: string }) {
-  const [state, setState] = useState<"" | "copied" | "failed">("");
-  const copy = async () => {
-    const done = await copyText(code);
-    setState(done ? "copied" : "failed");
-    if (done) window.setTimeout(() => setState(""), 2_000);
-  };
   return (
     <div className="https-shell">
       <div className="https-shell-bar">
@@ -89,9 +83,7 @@ export function Commands({ code, shell, label }: { code: string; shell: string; 
           <i />
         </span>
         <span className="https-shell-name">{shell}</span>
-        <button type="button" className="btn btn-small" onClick={() => void copy()} aria-label={`Copy the commands: ${label}`}>
-          {state === "copied" ? "Copied" : state === "failed" ? "Select it and copy" : "Copy"}
-        </button>
+        <CopyButton small text={code} name={`Copy the commands: ${label}`} />
       </div>
       {/* Scrolls sideways, so the keyboard must reach it. */}
       <pre tabIndex={0} aria-label={`Commands: ${label}`}>
@@ -296,9 +288,9 @@ export function TrustGuide({ name, download, onClose }: { name: string; download
                 <div className="https-step-body">
                   <h4>Download the certificate</h4>
                   <p className="small muted">Save it in your Downloads folder. It holds no secret.</p>
-                  <a className="btn btn-small" href={download} download>
+                  <DownloadLink small href={download}>
                     Download certificate
-                  </a>
+                  </DownloadLink>
                 </div>
               </li>
               {trustOwn(os, certificateFile(name)).map((step, at) => (

@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { BrowserContext, Page } from "@playwright/test";
-import { answerYes, COMMUNITY, confirmDialog, expect, NERDGRAM_URL, test } from "./lab.js";
+import { answerYes, COMMUNITY, confirmDialog, expect, NERDGRAM_URL, test, openSettings } from "./lab.js";
 import type { Watch } from "./lab.js";
 import { OwnServer, ownApi } from "./ownServer.js";
 import { AGENT_PORT, CLUSTER_PORT, HA_CLUSTER_PORT, HA_PORT, NODE_PORT } from "./ports.js";
@@ -146,7 +146,7 @@ test("L15 Switch over makes the HA master the master, and the slave follows it",
 });
 
 test("L18 a webhook is told when a node goes offline and when it is back; its events are ticked for a new endpoint", async () => {
-  await two.page.goto("/settings");
+  await openSettings(two.page);
   await two.page.locator("section", { has: two.page.locator("h2", { hasText: "Webhooks" }) }).getByRole("button", { name: "Add webhook" }).click();
   const modal = two.page.locator(".modal");
   for (const label of ["A node of the cluster goes offline", "A node of the cluster is back", "Another node becomes the master: a takeover or a switch"]) await expect(modal.getByLabel(label), label).toBeChecked();

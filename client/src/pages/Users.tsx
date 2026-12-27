@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { ProfileFields, type ProfileForm } from "../components/ProfileFields";
 import { SsoCard } from "../components/SsoCard";
-import { Banner, ExportLink, ConfirmButton, Empty, Field, Modal, PageHead, Pager, When } from "../components/ui";
+import { Banner, ExportLink, ConfirmButton, Empty, Field, Modal, PageHead, Pager, When, Dash } from "../components/ui";
 import { del, errorText, get, post, put } from "../lib/api";
 import { useSession } from "../lib/session";
 import { usePaged } from "../lib/paging";
@@ -80,7 +80,7 @@ export function UsersPage() {
                     {user.builtin ? <div className="muted small">Built-in</div> : null}
                   </td>
                   <td className="small">
-                    {user.email || "—"}
+                    {user.email || <Dash />}
                     {user.phone ? <div className="muted">{user.phone}</div> : null}
                   </td>
                   <td>

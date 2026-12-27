@@ -125,7 +125,7 @@ test("S4 with two-factor on, sign-in asks for a code; a recovery code works once
   while (Math.floor(Date.now() / 30_000) <= enabledWindow) await new Promise((done) => setTimeout(done, 1_000));
   const withApp = await signInWithCode(browser, totp(secret));
   await withApp.page.waitForURL("**/dashboard");
-  await expect(withApp.page.locator("h1")).toHaveText("Hello, Pat");
+  await expect(withApp.page.locator(".page-head")).toContainText("Hello, Pat.");
   expect(withApp.watched.problems).toEqual([]);
   await withApp.close();
 

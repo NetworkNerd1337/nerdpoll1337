@@ -5,7 +5,7 @@
 // they set. They delete their feeds at the end, so later scans send nothing.
 import { createHmac } from "node:crypto";
 import type { APIRequestContext, Page } from "@playwright/test";
-import { NERDGRAM_URL, answerYes, api, ensureHqDevices, expect, scan, test } from "./lab.js";
+import { NERDGRAM_URL, answerYes, api, ensureHqDevices, expect, scan, test, openSettings } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -37,7 +37,7 @@ async function deviceNames(page: Page, networkId: number): Promise<string[]> {
 
 test("K18 Add feed refuses plain HTTP until it is allowed, sends only the chosen network, and never shows the address or secret again", async ({ page }) => {
   await ensureHqDevices(api(page.request));
-  await page.goto("/settings");
+  await openSettings(page);
   await expect(card(page).locator(".empty")).toHaveText("No feed yet. Add one to send each network's topology to another app after every scan.");
   await card(page).getByRole("button", { name: "Add feed" }).click();
   const modal = page.locator(".modal");
@@ -93,7 +93,7 @@ test("K19 Send test delivers a signed test body, and Send now posts HQ devices' 
   const networkId = await ensureHqDevices(api(page.request));
   const mine = async () => (await received(page.request)).filter((item) => item.path === `/feed/ok/inventory/${SECRET_PATH}`);
   const before = (await mine()).length;
-  await page.goto("/settings");
+  await openSettings(page);
   await row(page, "Lab inventory").getByRole("button", { name: "Send test" }).click();
   await expect(card(page).locator(".banner-ok")).toHaveText("Lab inventory: Delivered: HTTP 204.");
   await expect(row(page, "Lab inventory").locator(".pill", { hasText: "delivered" })).toBeVisible();
@@ -171,7 +171,7 @@ test("K20 a scan of HQ devices posts its topology after the scan; a feed that fa
   await expect.poll(() => metric(delivered), { timeout: 15_000 }).toBe(countBefore + 1);
   expect(await metric('nerdpoll_feed_last_delivery_success{feed="Lab inventory"}')).toBe(1);
 
-  await page.goto("/settings");
+  await openSettings(page);
   await row(page, "Lab inventory").getByRole("button", { name: "Deliveries" }).click();
   await expect(page.locator(".modal tbody tr").first()).toContainText("After a scan");
   await expect(page.locator(".modal tbody tr").first()).toContainText("delivered");
@@ -200,7 +200,7 @@ test("K20 a scan of HQ devices posts its topology after the scan; a feed that fa
 
 test("K21 Delete asks first and removes each feed with its delivery log", async ({ page }) => {
   const asked: string[] = [];
-  await page.goto("/settings");
+  await openSettings(page);
   for (const name of ["Lab failing", "Lab inventory"]) {
     await row(page, name).getByRole("button", { name: "Delete" }).click();
     asked.push(await answerYes(page));

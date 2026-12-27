@@ -113,7 +113,7 @@ const READ_TOOLS = [
     group: "inventory",
     who: "user",
     description:
-      "Find devices in the inventory. query matches part of a name, management address, vendor, platform, model, serial number (of the device or of a hardware part), location, or site, and an endpoint's MAC or IP address on the device's access ports. Filters narrow by network, status, vendor, and staleness. Answers a summary of each; get_device has the rest.",
+      "Find devices in the inventory. query matches part of a name, management address, vendor, platform, model, serial number (of the device or of a hardware part), location, or site, and an endpoint's MAC or IP address on the device's access ports. Filters narrow by network, status, vendor, staleness, and how new a device is. Answers a summary of each; get_device has the rest.",
     input: z
       .object({
         query: z.string().trim().max(200).optional().describe("Part of a name, address, serial number, and so on."),
@@ -121,12 +121,13 @@ const READ_TOOLS = [
         status: z.enum(["up", "reachable", "unreachable"]).optional().describe("up: SNMP or SSH answered; reachable: only TCP answered; unreachable: nothing did."),
         vendor: z.string().trim().max(100).optional().describe("The vendor, exactly, such as Cisco."),
         stale: z.boolean().optional().describe("true: only devices gone quiet for their network's Stale after days; false: only the others."),
+        newWithinHours: z.number().int().min(1).max(8760).optional().describe("Only devices first found within this many hours, such as 24."),
         limit: Limit,
         page: Page,
       })
       .strict(),
     run(ctx, args) {
-      const page = ctx.devices.page({ search: args.query, networkId: args.networkId, status: args.status, vendor: args.vendor, stale: args.stale, page: args.page, pageSize: args.limit });
+      const page = ctx.devices.page({ search: args.query, networkId: args.networkId, status: args.status, vendor: args.vendor, stale: args.stale, newWithinHours: args.newWithinHours, page: args.page, pageSize: args.limit });
       return { items: page.items.map(deviceSummary), total: page.total, returned: page.items.length, page: page.page };
     },
   }),

@@ -1,4 +1,4 @@
-import { api, COMMUNITY, answerYes, ensureNetwork, expect, test } from "./lab.js";
+import { api, COMMUNITY, answerYes, ensureNetwork, expect, test, addCredential } from "./lab.js";
 
 /** Form controls in the open dialog that no label names. */
 async function unlabeled(page: import("@playwright/test").Page): Promise<string[]> {
@@ -16,13 +16,13 @@ test("K1 each credential kind has its own form with a label on every field", asy
     ["Add SNMP v3", "Authentication passphrase"],
     ["Add SSH", "Private key"],
   ] as const) {
-    await page.getByRole("button", { name: button }).click();
+    await addCredential(page, button);
     await expect(modal.getByLabel(field, { exact: true })).toBeVisible();
     expect(await unlabeled(page), button).toEqual([]);
     await page.keyboard.press("Escape");
     await expect(modal).toHaveCount(0);
   }
-  await page.getByRole("button", { name: "Add SNMP v2c" }).click();
+  await addCredential(page, "Add SNMP v2c");
   expect(await unlabeled(page)).toEqual([]);
   await modal.getByLabel("Name").fill("Lab v2c");
   await modal.getByLabel("Community string").fill(COMMUNITY);

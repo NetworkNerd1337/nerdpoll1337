@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { copyText } from "../lib/copy";
 import { dateTime, relativeTime } from "../lib/format";
 import { PAGE_SIZES, pageCount, pageNumbers, type PageState } from "../lib/paging";
 import type { ScanStatus } from "../lib/types";
@@ -149,7 +150,7 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 export function StatusPill({ status }: { status: ScanStatus | "up" | "reachable" | "unreachable" | string }) {
-  if (!status) return <span className="muted">—</span>;
+  if (!status) return <Dash />;
   return (
     <span className={`pill ${STATUS_CLASS[status] ?? ""}`}>
       <span className="dot" aria-hidden="true" />
@@ -169,11 +170,39 @@ export function ResumedTag({ resumes }: { resumes: number | undefined }) {
   );
 }
 
-function DownloadIcon() {
+export function DownloadIcon() {
   return (
     <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
       <path d="M8 2.5v7.5M4.75 7 8 10.25 11.25 7M3 12.75h10" />
     </svg>
+  );
+}
+
+/** A file to download: every download in the interface is this link, or an ExportLink or ExportMenu made of the same parts. */
+export function DownloadLink({
+  href,
+  children = "Download",
+  title,
+  name,
+  filename,
+  small = false,
+  className = "",
+}: {
+  href: string;
+  children?: ReactNode;
+  title?: string;
+  /** The accessible name, when the page has more than one like it. */
+  name?: string;
+  /** The file's name, for a response that does not name itself. */
+  filename?: string;
+  small?: boolean;
+  className?: string;
+}) {
+  return (
+    <a className={`btn btn-icon${small ? " btn-small" : ""}${className ? ` ${className}` : ""}`} href={href} download={filename ?? true} title={title} aria-label={name}>
+      <DownloadIcon />
+      {children}
+    </a>
   );
 }
 
@@ -183,41 +212,85 @@ function DownloadIcon() {
  * has none, and follows the filters the page shows.
  */
 export function ExportLink({
-  href,
   label = "Export CSV",
-  title,
-  name,
-  filename,
-  small = false,
   end = false,
+  ...link
 }: {
   href: string;
   label?: string;
   title?: string;
-  /** The accessible name, when the page has more than one export. */
   name?: string;
-  /** The file's name, for a response that does not name itself. */
   filename?: string;
   small?: boolean;
   /** At the end of a row of filters. */
   end?: boolean;
 }) {
   return (
-    <a className={`btn btn-export${small ? " btn-small" : ""}${end ? " toolbar-end" : ""}`} href={href} download={filename ?? true} title={title} aria-label={name}>
-      <DownloadIcon />
+    <DownloadLink {...link} className={end ? "toolbar-end" : ""}>
       {label}
-    </a>
+    </DownloadLink>
   );
 }
 
-export type ExportChoice = { label: string; format: string; detail: string; href: string };
+function CopyIcon({ done }: { done: boolean }) {
+  return (
+    <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      {done ? <path d="m3.5 8.5 3 3 6-7" /> : <path d="M6 5.5h6.5v8H6zM3.5 10.5v-8H10" />}
+    </svg>
+  );
+}
 
 /**
- * Several downloads of one list behind one button (#104): each a file, with its
- * format and what it holds. A disclosure of links: Escape or a click outside
- * closes it, and a choice closes it as the download starts.
+ * Copies a text, and says for two seconds that it did. Where the browser refuses, it says to select the text and copy
+ * it by hand: every place that has this button shows the text beside it.
  */
-export function ExportMenu({ label = "Export", choices }: { label?: string; choices: ExportChoice[] }) {
+export function CopyButton({
+  text,
+  children = "Copy",
+  name,
+  small = false,
+  primary = false,
+}: {
+  text: string;
+  children?: ReactNode;
+  /** The accessible name, when the page has more than one Copy. */
+  name?: string;
+  small?: boolean;
+  primary?: boolean;
+}) {
+  const [state, setState] = useState<"" | "copied" | "failed">("");
+  useEffect(() => {
+    if (state !== "copied") return;
+    const timer = window.setTimeout(() => setState(""), 2_000);
+    return () => window.clearTimeout(timer);
+  }, [state]);
+  const said = state === "copied" ? "Copied" : state === "failed" ? "Select it and copy" : "";
+  return (
+    <>
+      <button
+        type="button"
+        className={`btn btn-icon${small ? " btn-small" : ""}${primary ? " btn-primary" : ""}`}
+        onClick={() => void copyText(text).then((done) => setState(done ? "copied" : "failed"))}
+        aria-label={name}
+      >
+        <CopyIcon done={state === "copied"} />
+        {said || children}
+      </button>
+      <span className="sr-only" aria-live="polite">
+        {said}
+      </span>
+    </>
+  );
+}
+
+/** One line of a ChoiceMenu: a download (href) or something to do (onChoose). */
+export type MenuChoice = { label: string; detail: string; tag?: string } & ({ href: string; onChoose?: undefined } | { onChoose: () => void; href?: undefined });
+
+/**
+ * Several choices behind one button: each with its name and a line on what it is. A disclosure: Escape or a click
+ * outside closes it, and so does a choice.
+ */
+export function ChoiceMenu({ label, icon, primary = false, end = false, choices }: { label: string; icon?: ReactNode; primary?: boolean; /** At the end of a row of filters. */ end?: boolean; choices: MenuChoice[] }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
@@ -252,31 +325,62 @@ export function ExportMenu({ label = "Export", choices }: { label?: string; choi
     };
   }, [open]);
   return (
-    <div className="export-menu" ref={ref}>
-      <button type="button" className="btn btn-export" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
-        <DownloadIcon />
+    <div className={`choice-menu${end ? " toolbar-end" : ""}`} ref={ref}>
+      <button type="button" className={`btn btn-icon${primary ? " btn-primary" : ""}`} aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
+        {icon}
         {label}
-        <svg className="export-menu-caret" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <svg className="choice-menu-caret" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M3.5 6 8 10.5 12.5 6" />
         </svg>
       </button>
       {open ? (
-        <ul className="export-menu-list" ref={list} id={listId} aria-label={label}>
-          {choices.map((choice) => (
-            <li key={choice.href}>
-              <a href={choice.href} download onClick={() => setOpen(false)}>
-                <span className="export-menu-head">
-                  <span className="export-menu-label">{choice.label}</span>
-                  <span className="export-menu-format">{choice.format}</span>
+        <ul className="choice-menu-list" ref={list} id={listId} aria-label={label}>
+          {choices.map((choice) => {
+            const inside = (
+              <>
+                <span className="choice-menu-head">
+                  <span className="choice-menu-label">{choice.label}</span>
+                  {choice.tag ? <span className="choice-menu-tag">{choice.tag}</span> : null}
                 </span>
-                <span className="export-menu-detail">{choice.detail}</span>
-              </a>
-            </li>
-          ))}
+                <span className="choice-menu-detail">{choice.detail}</span>
+              </>
+            );
+            return (
+              <li key={`${choice.label} ${choice.tag ?? ""}`}>
+                {choice.href !== undefined ? (
+                  <a href={choice.href} download onClick={() => setOpen(false)}>
+                    {inside}
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      choice.onChoose();
+                    }}
+                  >
+                    {inside}
+                  </button>
+                )}
+              </li>
+            );
+          })}
         </ul>
       ) : null}
     </div>
   );
+}
+
+export type ExportChoice = { label: string; format: string; detail: string; href: string };
+
+/** Several downloads of one list behind one button (#104): each a file, with its format and what it holds. */
+export function ExportMenu({ label = "Export", end = false, choices }: { label?: string; end?: boolean; choices: ExportChoice[] }) {
+  return <ChoiceMenu label={label} end={end} icon={<DownloadIcon />} choices={choices.map(({ format, ...choice }) => ({ ...choice, tag: format }))} />;
+}
+
+/** A value there is none of, the same quiet dash in every table and list of facts. */
+export function Dash() {
+  return <span className="muted">—</span>;
 }
 
 /**
@@ -369,7 +473,7 @@ export function PageHead({ title, lead, children }: { title: string; lead?: Reac
  */
 export function When({ at, exact, prefix }: { at: string | null | undefined; exact?: boolean; prefix?: string }) {
   const relative = relativeTime(at);
-  if (relative === "—") return <span className="muted">—</span>;
+  if (relative === "—") return <Dash />;
   const full = dateTime(at);
   return (
     <time className="when" dateTime={at ?? undefined} title={full}>

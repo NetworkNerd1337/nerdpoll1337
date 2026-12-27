@@ -5,7 +5,7 @@
 // AWS prod reads us-east-1 and cannot read eu-west-1. The rows delete their
 // endpoints at the end, so later rows get no deliveries.
 import type { APIRequestContext, Page } from "@playwright/test";
-import { NERDGRAM_URL, api, answerYes, ensureCryptoScanned, ensureNetwork, expect, scan, test, type Api } from "./lab.js";
+import { NERDGRAM_URL, api, answerYes, ensureCryptoScanned, ensureNetwork, expect, scan, test, type Api, openSettings } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -49,7 +49,7 @@ async function hookId(client: Api, name: string): Promise<number> {
 }
 
 test("O1 Add webhook refuses plain HTTP until it is allowed, warns about it, saves, and never shows the address again", async ({ page }) => {
-  await page.goto("/settings");
+  await openSettings(page);
   await expect(card(page).locator(".empty")).toHaveText("No webhook yet. Add one to hear about changes without opening NerdPoll.");
   await card(page).getByRole("button", { name: "Add webhook" }).click();
   const modal = page.locator(".modal");
@@ -84,7 +84,7 @@ test("O1 Add webhook refuses plain HTTP until it is allowed, warns about it, sav
 });
 
 test("O2 Send test delivers a Slack message; adding a signing secret keeps the address, and the next delivery is signed", async ({ page }) => {
-  await page.goto("/settings");
+  await openSettings(page);
   // The lab's NerdGram holds diagrams by now (50-settings), so the test links one (#138, row O8).
   const sample = await sampleLink(api(page.request));
   expect(sample).not.toBeNull();
@@ -129,7 +129,7 @@ test("O8 a test delivery links a diagram NerdGram holds: the Slack line, the JSO
   expect(held.some((item) => item.path === sample.path && item.url === sample.url)).toBe(true);
 
   // Slack (Lab alerts, from O2): Deliveries shows the diagram it linked, opening NerdGram in a new tab.
-  await page.goto("/settings");
+  await openSettings(page);
   await row(page, "Lab alerts").getByRole("button", { name: "Deliveries" }).click();
   const log = page.locator(".modal");
   await expect(log.locator("thead")).toContainText("NerdGram");
@@ -167,7 +167,7 @@ test("O8 a test delivery links a diagram NerdGram holds: the Slack line, the JSO
 });
 
 test("O3 an endpoint that fails or redirects is reported, and NerdPoll does not follow the redirect", async ({ page }) => {
-  await page.goto("/settings");
+  await openSettings(page);
   await card(page).getByRole("button", { name: "Add webhook" }).click();
   const modal = page.locator(".modal");
   await modal.getByLabel("Name", { exact: true }).fill("Lab failing");
@@ -209,7 +209,7 @@ test("O4 a scan's events reach the endpoint: AWS prod's unreadable region is a c
   expect(delivery!.signed).toBe(true);
   expect((await received(page.request)).slice(before).filter((item) => item.path === "/hook/redirect")).toEqual([]);
 
-  await page.goto("/settings");
+  await openSettings(page);
   await row(page, "Lab alerts").getByRole("button", { name: "Deliveries" }).click();
   await expect(page.locator(".modal tbody tr").first()).toContainText("1 cloud read failing");
   await expect(page.locator(".modal tbody tr").first()).toContainText("delivered");
@@ -221,7 +221,7 @@ test("O6 a longer certificate expiry warning tells Lab alerts of each certificat
   // The crypto scan already told of access1's expired certificate and fw1's, which expires within 30 days.
   const before = (await received(page.request)).length;
   const alerts = async () => (await received(page.request)).slice(before).filter((item) => item.path === `/hook/ok/alerts/${SECRET_PATH}`).map((item) => item.body?.text ?? "");
-  await page.goto("/settings");
+  await openSettings(page);
   const limits = page.locator("section.card", { has: page.getByRole("heading", { name: "Crypto scans" }) });
   const days = limits.getByLabel("Certificate expiry warning (days)");
   await expect(days).toHaveValue("30");
@@ -247,7 +247,7 @@ test("O6 a longer certificate expiry warning tells Lab alerts of each certificat
 
 test("O5 Delete asks first and removes an endpoint with its log; the delivery log's days save with the scan settings", async ({ page }) => {
   const asked: string[] = [];
-  await page.goto("/settings");
+  await openSettings(page);
   const days = page.getByLabel("Delivery log (days)");
   await expect(days).toHaveValue("30");
   await days.fill("60");

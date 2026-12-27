@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { AgentsCard } from "../components/AgentsCard";
 import { HttpsCard } from "../components/HttpsCard";
-import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, Pager, useBusy, When } from "../components/ui";
+import { Banner, ConfirmButton, CopyButton, Dash, DownloadLink, Empty, Field, Modal, PageHead, Pager, useBusy, When } from "../components/ui";
 import { del, errorText, get, patch, post, put } from "../lib/api";
 import { replaceInDocker, replaceOnSwitch } from "../lib/agents";
 import { NODE_STATE, contactText, copyText, dockerMaster, dockerSlave, haNote, jobsText, nowText, onlineText, removeQuestion, roleText, skewText, tokenIsForMaster } from "../lib/cluster";
@@ -49,7 +49,7 @@ export function ClusterPage() {
         <Master status={data} isAdmin={isAdmin} onDone={done} onFailed={failed} />
       )}
       {/* Each node has its own certificate, and these have no settings page to put it on. */}
-      {isAdmin && (role === "slave" || role === "standby") ? <HttpsCard /> : null}
+      {isAdmin && (role === "slave" || role === "standby") ? <HttpsCard on="cluster" /> : null}
     </>
   );
 }
@@ -632,11 +632,11 @@ function NodeTile({ node, actions }: { node: ClusterNode; actions: ReactNode }) 
       <dl>
         <div>
           <dt>{node.role === "master" ? "Address" : "Connects from"}</dt>
-          <dd className="mono">{(node.role === "master" ? node.address : node.ip) || "—"}</dd>
+          <dd className="mono">{(node.role === "master" ? node.address : node.ip) || <Dash />}</dd>
         </div>
         <div>
           <dt>Version</dt>
-          <dd className="mono">{node.version || "—"}</dd>
+          <dd className="mono">{node.version || <Dash />}</dd>
         </div>
         {node.self ? null : (
           <div>
@@ -704,7 +704,7 @@ const KINDS = [
 ] as const;
 
 /** The commands for an agent NerdPoll does not manage: its own card updates the ones NerdPoll installed. */
-function AgentReplacement({ name, token, copied, onCopy }: { name: string; token: string; copied: string; onCopy: (what: string, text: string) => Promise<void> }) {
+function AgentReplacement({ name, token }: { name: string; token: string }) {
   const { data, error } = useLoad(() => get<{ file: AgentFile | null; problem: string }>("/agents"), []);
   const file = data?.file;
   if (!file) return <Banner kind="warn">{error || data?.problem || ""}</Banner>;
@@ -718,9 +718,9 @@ function AgentReplacement({ name, token, copied, onCopy }: { name: string; token
         These commands are for an agent installed by hand. For one in the list of <strong>Polling agents</strong>, <strong>Update</strong> there does it for you.
       </p>
       <div className="form-actions">
-        <a className="btn" href="/api/agents/package" download={file.name}>
+        <DownloadLink href="/api/agents/package" filename={file.name}>
           Download {file.name}
-        </a>
+        </DownloadLink>
       </div>
       {ways.map((way) => (
         <section key={way.key} className="agent-way">
@@ -730,9 +730,7 @@ function AgentReplacement({ name, token, copied, onCopy }: { name: string; token
             {way.commands}
           </pre>
           <div className="form-actions">
-            <button type="button" className="btn" onClick={() => void onCopy(way.key, way.commands)}>
-              {copied === way.key ? "Copied" : "Copy the commands"}
-            </button>
+            <CopyButton text={way.commands}>Copy the commands</CopyButton>
           </div>
         </section>
       ))}
@@ -746,7 +744,6 @@ function AddNodeDialog({ kind: first, replaces, hasHa, port, version, onClose }:
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [made, setMade] = useState<{ token: string; expiresAt: string } | null>(null);
-  const [copied, setCopied] = useState("");
   const { busy, submit } = useBusy();
   const save = submit(async () => {
     setError("");
@@ -757,28 +754,19 @@ function AddNodeDialog({ kind: first, replaces, hasHa, port, version, onClose }:
       setCode("");
     }
   });
-  const copy = async (what: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(what);
-    } catch {
-      setError("Copy did not work here. Select the text and copy it by hand.");
-    }
-  };
   const title = replaces ? `Replace ${replaces.name}` : "Add a node";
   if (made) {
     const command = kind === "master" ? dockerMaster(made.token, version, address) : dockerSlave(made.token, version);
     return (
       <Modal title={replaces ? title : kind === "master" ? "Add the HA master" : title} onClose={onClose} wide>
         <Banner kind="ok">The join token is ready. Copy it now: it is not shown again. It works once, for an hour.</Banner>
-        <Banner>{error}</Banner>
         <code className="token-secret cluster-token" aria-label="The new join token">
           {made.token}
         </code>
         <div className="form-actions">
-          <button type="button" className="btn btn-primary" onClick={() => void copy("token", made.token)}>
-            {copied === "token" ? "Copied" : "Copy the token"}
-          </button>
+          <CopyButton primary text={made.token}>
+            Copy the token
+          </CopyButton>
         </div>
         {replaces ? (
           <p className="small muted">
@@ -786,7 +774,7 @@ function AddNodeDialog({ kind: first, replaces, hasHa, port, version, onClose }:
           </p>
         ) : null}
         {replaces?.agent ? (
-          <AgentReplacement name={replaces.name} token={made.token} copied={copied} onCopy={copy} />
+          <AgentReplacement name={replaces.name} token={made.token} />
         ) : (
           <>
             <h3>On a NerdPoll that is already running</h3>
@@ -807,9 +795,7 @@ function AddNodeDialog({ kind: first, replaces, hasHa, port, version, onClose }:
         )}
         <div className="form-actions">
           {replaces?.agent ? null : (
-            <button type="button" className="btn" onClick={() => void copy("command", command)}>
-              {copied === "command" ? "Copied" : "Copy the command"}
-            </button>
+            <CopyButton text={command}>Copy the command</CopyButton>
           )}
           <button type="button" className="btn btn-primary" onClick={onClose}>
             Done

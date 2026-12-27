@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, Pager, When } from "../components/ui";
+import { Banner, ConfirmButton, CopyButton, Empty, Field, Modal, PageHead, Pager, When } from "../components/ui";
 import { del, errorText, get, post } from "../lib/api";
 import { useSession } from "../lib/session";
 import { usePaged } from "../lib/paging";
@@ -123,7 +123,6 @@ function CreateTokenDialog({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<{ token: ApiToken; secret: string } | null>(null);
-  const [copied, setCopied] = useState(false);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -139,21 +138,10 @@ function CreateTokenDialog({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const copy = async () => {
-    if (!created) return;
-    try {
-      await navigator.clipboard.writeText(created.secret);
-      setCopied(true);
-    } catch {
-      setError("Copy did not work here. Select the token and copy it by hand.");
-    }
-  };
-
   if (created) {
     return (
       <Modal title={`Token ${created.token.name}`} onClose={onClose}>
         <Banner kind="ok">The token is ready. Copy it now: it is not shown again.</Banner>
-        <Banner>{error}</Banner>
         <p className="small muted">
           Send it as <span className="mono">Authorization: Bearer &lt;token&gt;</span>. Keep it in the script's secret store, not in code or on a command line.
         </p>
@@ -161,9 +149,7 @@ function CreateTokenDialog({ onClose }: { onClose: () => void }) {
           {created.secret}
         </code>
         <div className="form-actions">
-          <button type="button" className="btn" onClick={() => void copy()}>
-            {copied ? "Copied" : "Copy"}
-          </button>
+          <CopyButton text={created.secret} />
           <button type="button" className="btn btn-primary" onClick={onClose}>
             I saved it
           </button>

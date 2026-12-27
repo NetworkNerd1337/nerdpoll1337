@@ -4,9 +4,10 @@
  * and link only when an overlay asks for it (docs/api.md#topology); this
  * module turns it into a mark for each node and link, the ghosts of removed
  * devices, and the legend. Every mark has a shape or a pattern as well as a
- * colour, so the overlay does not rely on colour alone.
+ * color, so the overlay does not rely on color alone.
  */
 import { NODE_GAP, ROW_GAP, type MapLayout, type MapLink, type MapModel, type MapNode } from "./mapLayout";
+import { dateTime } from "./format";
 import type { ChangeKind } from "./types";
 
 export type OverlayKind = "none" | "changes" | "crypto";
@@ -56,7 +57,7 @@ export type Overlaid = {
   lostLinks: MapLink[];
 };
 
-/** The text on each mark's badge: a shape as well as a colour. */
+/** The text on each mark's badge: a shape as well as a color. */
 export const MARK_BADGE: Record<NodeMark, string> = {
   new: "+",
   changed: "Δ",
@@ -139,7 +140,7 @@ export function overlay(model: MapModel, data: MapOverlay | undefined, site = ""
     data.removed.forEach((removed, index) => {
       const id = `r:${index}`;
       out.ghosts.push({ id, deviceId: null, name: removed.name, role: "", icon: "unknown", status: "unreachable", stale: false, networkId: removed.networkId, site: "", cloud: false, elsewhere: false });
-      out.nodes.set(id, { mark: "removed", postQuantum: false, note: `removed ${new Date(removed.at).toLocaleString()}` });
+      out.nodes.set(id, { mark: "removed", postQuantum: false, note: `removed ${dateTime(removed.at)}` });
     });
   }
   return out;

@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { errorText, post } from "../lib/api";
 import { CABLE_KIND_LABEL, CABLE_KINDS, cablingSummary } from "../lib/nerdgram";
 import type { CableCheck, CableFinding, CablingResult, Consumer } from "../lib/types";
-import { Banner, When } from "./ui";
+import { Banner, When, Dash } from "./ui";
 
 /** A diagram's cabling, in the Diagrams table (#129): a pill for differences, one for cables not seen, or all matched. */
 export function CablingCell({ checks }: { checks: CableCheck[] }) {
@@ -103,7 +103,7 @@ function CheckCard({ check }: { check: CableCheck }) {
                         {neighborText(finding)}
                         <div className="muted">{finding.protocol.toUpperCase()}</div>
                       </td>
-                      <td className="mono small cabling-cable">{finding.cable || "—"}</td>
+                      <td className="mono small cabling-cable">{finding.cable || <Dash />}</td>
                       <td className="small cabling-message">{finding.message}</td>
                     </tr>
                   ))}
@@ -154,7 +154,7 @@ export function CablingSection({ consumer, checks, canCheck, onChecked }: { cons
           </p>
         </div>
         {canCheck && consumer.cableCheck ? (
-          <button type="button" className="btn small" onClick={() => void check()} disabled={busy}>
+          <button type="button" className="btn btn-small" onClick={() => void check()} disabled={busy}>
             {busy ? "Checking…" : "Check cabling now"}
           </button>
         ) : null}
@@ -178,7 +178,7 @@ export function CablingSection({ consumer, checks, canCheck, onChecked }: { cons
 
 /** A port on a device page (#129): how its neighbor compared with the cable maps. */
 export function PortCabling({ findings }: { findings: CableFinding[] }) {
-  if (findings.length === 0) return <span className="muted">—</span>;
+  if (findings.length === 0) return <Dash />;
   return (
     <div className="port-cabling">
       {findings.map((finding, index) => (
