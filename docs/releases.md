@@ -27,7 +27,7 @@ Releases use semantic versions, `X.Y.Z`:
 
 The root `package.json` `version` is the version of the tree you have. `server/package.json` and `client/package.json` carry the same number.
 
-A git tag and a GitHub Release use the same numbers with a leading `v`, such as `v1.3.0`. A release may also have a code name, written in its changelog heading.
+A git tag and a GitHub Release use the same numbers with a leading `v`, such as `v1.3.1`. A release may also have a code name, written in its changelog heading.
 
 ## Where the version is shown
 
@@ -42,14 +42,14 @@ A git tag and a GitHub Release use the same numbers with a leading `v`, such as 
 
 ## Current state
 
-The newest release is `1.3.0`. There are two images (see [Install](install.md#docker)):
+The newest release is `1.3.1`. There are two images (see [Install](install.md#docker)):
 
-- **Published:** `ghcr.io/networknerd1337/nerdpoll1337:1.3.0`. `latest` names it until the next release, and `compose.yaml` runs `latest`.
+- **Published:** `ghcr.io/networknerd1337/nerdpoll1337:1.3.1`. `latest` names it until the next release, and `compose.yaml` runs `latest`.
 - **Built from your checkout:** `compose.build.yaml` builds `nerdpoll1337:local`.
 
 From here on the numbers follow [Version numbers](#version-numbers). A change that needs action from you, such as a change to the HTTP API, raises the major version.
 
-`1.1.0` is an exception. It has two small changes to the HTTP API that can stop a script, and the maintainer chose a minor version. [Upgrading](upgrading.md#110) lists them. `1.2.1` is another: it changes the command that builds the Docker image from a checkout. See [Upgrading](upgrading.md#121).
+`1.1.0` is an exception. It has two small changes to the HTTP API that can stop a script, and the maintainer chose a minor version. [Upgrading](upgrading.md#110) lists them. `1.2.1` is another: it changes the command that builds the Docker image from a checkout. See [Upgrading](upgrading.md#121). `1.3.1` is a third: it adds features to the web interface and a filter to the API, and the maintainer chose a patch version.
 
 ## The changelog
 
