@@ -37,6 +37,7 @@ Guides for installing NerdPoll1337, using it, and working on it.
 | [Configuration](configuration.md) | Environment variables, settings in the app, logging, and remote access behind a reverse proxy |
 | [Data and backups](data-and-backups.md) | The data folder, backups, checking and restoring them, and the encryption key |
 | [Distributed nodes](distributed.md) | A master, slaves at other sites, and an HA master that can take over |
+| [Polling agent for network devices](agent.md) | A slave in a container on a Cisco Catalyst or a Docker host: install, update, and remove it |
 | [Monitoring](monitoring.md) | The Prometheus scrape job, every metric, and example alerts |
 | [Upgrading](upgrading.md) | Back up, replace the app, and roll back |
 | [Troubleshooting](troubleshooting.md) | Start-up errors, scans that find nothing, sign-in problems, and failed syncs |

@@ -17,6 +17,7 @@ It then sends that data to your other tools. The first is [NerdGram1337](https:/
 - **Devices:** vendor, platform, model, serial number, interfaces, addresses, VLANs, VRFs, and OSPF and BGP peers. Standard MIBs are built in, and you can import vendor MIBs.
 - **Clouds:** AWS accounts, Azure subscriptions, and GCP projects, with read-only access. NerdPoll links them to your on-premises devices. See [Reading cloud accounts](docs/cloud.md).
 - **Several sites:** a master shares the scans among NerdPolls at other sites, and a second master can take over. See [Distributed nodes](docs/distributed.md).
+- **On your switches:** a small polling agent runs inside a Cisco Catalyst 9000, for a site with no server. See [Polling agent](docs/agent.md).
 
 ### See
 
@@ -77,7 +78,7 @@ Compose builds the image from this checkout, which needs the `docker buildx` plu
 | Start | [Getting started](docs/getting-started.md), [Install](docs/install.md), [FAQ](docs/faq.md) |
 | Use it | [Features](docs/features.md), [Discovering networks](docs/discovery.md), [Reading cloud accounts](docs/cloud.md), [Crypto inventory](docs/crypto.md), [CBOM](docs/cbom.md), [AI identification](docs/ai.md) |
 | Connect it | [NerdGram](docs/nerdgram.md), [Other tools](docs/integrations.md), [Webhooks](docs/webhooks.md), [HTTP API](docs/api.md) |
-| Run it | [Configuration](docs/configuration.md), [Users and sign-in](docs/users.md), [Data and backups](docs/data-and-backups.md), [Distributed nodes](docs/distributed.md), [Monitoring](docs/monitoring.md), [Upgrading](docs/upgrading.md), [Troubleshooting](docs/troubleshooting.md), [Security](docs/security.md) |
+| Run it | [Configuration](docs/configuration.md), [Users and sign-in](docs/users.md), [Data and backups](docs/data-and-backups.md), [Distributed nodes](docs/distributed.md), [Polling agent](docs/agent.md), [Monitoring](docs/monitoring.md), [Upgrading](docs/upgrading.md), [Troubleshooting](docs/troubleshooting.md), [Security](docs/security.md) |
 | Work on it | [Developing](docs/developing.md), [Roadmap](docs/roadmap.md), [Changelog](CHANGELOG.md) |
 
 The [documentation index](docs/README.md) says what is on every page. To report a vulnerability, see the [security policy](SECURITY.md).

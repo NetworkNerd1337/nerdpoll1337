@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { accountsText, contactText, copyText, cryptoFrom, dockerMaster, dockerSlave, haNote, jobsText, nowText, onlineText, pollersText, polls, removeQuestion, roleText, skewText, slaveHasPage, tokenIsForMaster } from "../src/lib/cluster";
 import type { ClusterNode } from "../src/lib/types";
 
-const node = (state: ClusterNode["state"]): ClusterNode => ({ id: state, name: state, role: "slave", self: false, active: false, misses: [], state, address: "", ip: "", version: "", lastSeenAt: null, joinedAt: "", clockSkewSeconds: null, jobs: 0, networks: [] });
+const node = (state: ClusterNode["state"]): ClusterNode => ({ id: state, name: state, role: "slave", agent: false, self: false, active: false, misses: [], state, address: "", ip: "", version: "", lastSeenAt: null, joinedAt: "", clockSkewSeconds: null, jobs: 0, networks: [] });
 
 describe("the Cluster page's words", () => {
   it("counts the nodes that are online", () => {

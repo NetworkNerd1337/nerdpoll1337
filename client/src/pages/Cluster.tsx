@@ -1,10 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { AgentsCard } from "../components/AgentsCard";
 import { Banner, ConfirmButton, Empty, Field, Modal, PageHead, Pager, useBusy, When } from "../components/ui";
 import { del, errorText, get, patch, post, put } from "../lib/api";
+import { replaceInDocker, replaceOnSwitch } from "../lib/agents";
 import { NODE_STATE, contactText, copyText, dockerMaster, dockerSlave, haNote, jobsText, nowText, onlineText, removeQuestion, roleText, skewText, tokenIsForMaster } from "../lib/cluster";
 import { usePaged } from "../lib/paging";
 import { useSession } from "../lib/session";
-import type { ClusterNode, ClusterStatus } from "../lib/types";
+import type { AgentFile, ClusterNode, ClusterStatus } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 type Message = { kind: "ok" | "error" | "warn"; text: string } | null;
@@ -555,6 +557,7 @@ function Master({ status, isAdmin, onDone, onFailed }: { status: ClusterStatus; 
         <Tree nodes={status.nodes} tile={tile} empty="No slave yet. Choose Add a node, then paste the token on another NerdPoll's Cluster page." />
       </section>
       <HaCard status={status} canAdd={isAdmin && user?.mfaEnabled === true} isAdmin={isAdmin} onAdd={() => setAdding("master")} act={act} />
+      <AgentsCard isAdmin={isAdmin} mfa={user?.mfaEnabled === true} master={listener.address} />
       {status.joinTokens.length ? (
         <section className="card" aria-labelledby="join-tokens">
           <h2 id="join-tokens">Join tokens not used yet</h2>
@@ -609,7 +612,7 @@ function NodeTile({ node, actions }: { node: ClusterNode; actions: ReactNode }) 
     <li className={`cluster-node cluster-node-${node.state} cluster-node-${node.role}${node.role === "master" && !node.active ? " cluster-node-ha" : ""}`}>
       <div className="cluster-node-head">
         <span className="cluster-glyph" aria-hidden="true">
-          <NodeGlyph role={node.role} />
+          <NodeGlyph role={node.agent ? "agent" : node.role} />
         </span>
         <div className="cluster-node-name">
           <strong>{node.name}</strong>
@@ -658,7 +661,7 @@ function NodeTile({ node, actions }: { node: ClusterNode; actions: ReactNode }) 
         </div>
       </dl>
       {node.clockSkewSeconds !== null ? <p className="cluster-node-note">{skewText(node.clockSkewSeconds)}. Set the time on that machine, for example with NTP.</p> : null}
-      {node.state === "version" ? <p className="cluster-node-note">Run the same version on every node. {node.role === "master" ? "This one copies nothing until then." : "This one gets no work until then."}</p> : null}
+      {node.state === "version" ? <p className="cluster-node-note">Run the same version on every node. {node.role === "master" ? "This one copies nothing until then." : `This one gets no work until then.${node.agent ? " Update it under Polling agents." : ""}`}</p> : null}
       {node.misses.length ? (
         <p className="cluster-node-note">It does not reach {node.misses.join(", ")}. It could not work for it after a takeover: open the cluster port between them.</p>
       ) : null}
@@ -667,11 +670,17 @@ function NodeTile({ node, actions }: { node: ClusterNode; actions: ReactNode }) 
   );
 }
 
-/** One node, drawn: a master as a stack that holds the data, a slave as a radar dish that polls. */
-function NodeGlyph({ role }: { role: "standalone" | "master" | "slave" }) {
+/** One node, drawn: a master as a stack that holds the data, a slave as a radar dish that polls, and an agent as a chip in a switch. */
+function NodeGlyph({ role }: { role: "standalone" | "master" | "slave" | "agent" }) {
   return (
     <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-      {role === "slave" ? (
+      {role === "agent" ? (
+        <>
+          <rect x="6" y="6" width="12" height="12" rx="2.4" />
+          <circle cx="12" cy="12" r="2" />
+          <path d="M9 6V3M15 6V3M9 21v-3M15 21v-3M6 9H3M6 15H3M21 9h-3M21 15h-3" />
+        </>
+      ) : role === "slave" ? (
         <>
           <circle cx="12" cy="12" r="2.2" />
           <path d="M7.5 16.5a6.4 6.4 0 0 1 0-9M16.5 7.5a6.4 6.4 0 0 1 0 9M4.6 19.4a10.5 10.5 0 0 1 0-14.8M19.4 4.6a10.5 10.5 0 0 1 0 14.8" />
@@ -690,6 +699,43 @@ const KINDS = [
   { value: "slave", title: "A slave", detail: "It polls networks for the master. It connects to the master, so it needs no open port." },
   { value: "master", title: "The HA master", detail: "It keeps a copy of everything the master holds, and takes over when the master is gone: it then polls the networks the master polls, from where it is. The other nodes must reach it on its cluster port." },
 ] as const;
+
+/** The commands for an agent NerdPoll does not manage: its own card updates the ones NerdPoll installed. */
+function AgentReplacement({ name, token, copied, onCopy }: { name: string; token: string; copied: string; onCopy: (what: string, text: string) => Promise<void> }) {
+  const { data, error } = useLoad(() => get<{ file: AgentFile | null; problem: string }>("/agents"), []);
+  const file = data?.file;
+  if (!file) return <Banner kind="warn">{error || data?.problem || ""}</Banner>;
+  const ways = [
+    { key: "switch", title: "On a Cisco Catalyst 9000", commands: replaceOnSwitch(name, token, file.name), before: "Copy the file to the switch's SSD first: usbflash1: on a Catalyst 9300, disk0: on the others. Wait after the install command until show app-hosting list says DEPLOYED." },
+    { key: "docker", title: "Or on a Docker host", commands: replaceInDocker(name, token, file.name, file.image), before: "Copy the file to that machine first." },
+  ];
+  return (
+    <>
+      <p className="small muted">
+        These commands are for an agent installed by hand. For one in the list of <strong>Polling agents</strong>, <strong>Update</strong> there does it for you.
+      </p>
+      <div className="form-actions">
+        <a className="btn" href="/api/agents/package" download={file.name}>
+          Download {file.name}
+        </a>
+      </div>
+      {ways.map((way) => (
+        <section key={way.key} className="agent-way">
+          <h3>{way.title}</h3>
+          <p className="small muted">{way.before}</p>
+          <pre className="cluster-command" tabIndex={0} aria-label={`Commands ${way.key === "switch" ? "for the switch" : "for Docker"}`}>
+            {way.commands}
+          </pre>
+          <div className="form-actions">
+            <button type="button" className="btn" onClick={() => void onCopy(way.key, way.commands)}>
+              {copied === way.key ? "Copied" : "Copy the commands"}
+            </button>
+          </div>
+        </section>
+      ))}
+    </>
+  );
+}
 
 function AddNodeDialog({ kind: first, replaces, hasHa, port, version, onClose }: { kind: "slave" | "master"; replaces?: ClusterNode; hasHa: boolean; port: number; version: string; onClose: () => void }) {
   const [kind, setKind] = useState(first);
@@ -736,24 +782,32 @@ function AddNodeDialog({ kind: first, replaces, hasHa, port, version, onClose }:
             The machine that joins with it becomes {replaces.name}, whatever name it gives itself. Until then, the old one goes on working; then it is shut out.
           </p>
         ) : null}
-        <h3>On a NerdPoll that is already running</h3>
-        <p className="small muted">
-          Sign in to it, open <strong>Cluster</strong>, and paste the token under <strong>Join a cluster</strong>. It must run the same version as this one.
-        </p>
-        <h3>Or start a new one in Docker</h3>
-        <p className="small muted">Run this on the other machine. It joins by itself on its first start; nobody has to sign in to it.</p>
-        {kind === "master" ? (
-          <Field label="Address of that machine" hint="A name or an IP address the other nodes can reach. It goes into the command.">
-            <input value={address} onChange={(event) => setAddress(event.target.value)} maxLength={300} placeholder={`poller2.example.com:${port}`} spellCheck={false} />
-          </Field>
-        ) : null}
-        <pre className="cluster-command" tabIndex={0} aria-label={`Docker command for ${kind === "master" ? "the HA master" : "a slave"}`}>
-          {command}
-        </pre>
+        {replaces?.agent ? (
+          <AgentReplacement name={replaces.name} token={made.token} copied={copied} onCopy={copy} />
+        ) : (
+          <>
+            <h3>On a NerdPoll that is already running</h3>
+            <p className="small muted">
+              Sign in to it, open <strong>Cluster</strong>, and paste the token under <strong>Join a cluster</strong>. It must run the same version as this one.
+            </p>
+            <h3>Or start a new one in Docker</h3>
+            <p className="small muted">Run this on the other machine. It joins by itself on its first start; nobody has to sign in to it.</p>
+            {kind === "master" ? (
+              <Field label="Address of that machine" hint="A name or an IP address the other nodes can reach. It goes into the command.">
+                <input value={address} onChange={(event) => setAddress(event.target.value)} maxLength={300} placeholder={`poller2.example.com:${port}`} spellCheck={false} />
+              </Field>
+            ) : null}
+            <pre className="cluster-command" tabIndex={0} aria-label={`Docker command for ${kind === "master" ? "the HA master" : "a slave"}`}>
+              {command}
+            </pre>
+          </>
+        )}
         <div className="form-actions">
-          <button type="button" className="btn" onClick={() => void copy("command", command)}>
-            {copied === "command" ? "Copied" : "Copy the command"}
-          </button>
+          {replaces?.agent ? null : (
+            <button type="button" className="btn" onClick={() => void copy("command", command)}>
+              {copied === "command" ? "Copied" : "Copy the command"}
+            </button>
+          )}
           <button type="button" className="btn btn-primary" onClick={onClose}>
             Done
           </button>
@@ -767,8 +821,8 @@ function AddNodeDialog({ kind: first, replaces, hasHa, port, version, onClose }:
       <form onSubmit={save} className="stack">
         {replaces ? (
           <p className="cluster-fine">
-            Another machine takes the place of {replaces.name}: it gets the same name and polls the same networks. The old one is shut out the moment the new one joins. Its password
-            and users are the new machine&apos;s own.
+            Another machine takes the place of {replaces.name}: it gets the same name and polls the same networks. The old one is shut out the moment the new one joins.
+            {replaces.agent ? " To update an agent you installed by hand, replace it with the new version on the same device." : " Its password and users are the new machine's own."}
           </p>
         ) : (
         <fieldset className="scope-choice">

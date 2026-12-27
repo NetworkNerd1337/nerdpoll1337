@@ -52,7 +52,8 @@ export function fingerprint(key: Buffer): string {
 /** The most output kept from one command; a command that prints more is cut off here. */
 export const MAX_OUTPUT = 2 * 1024 * 1024;
 
-function connect(host: string, port: number, credential: SshCredential, knownHostKey: string, timeoutMs: number) {
+/** Connect and sign in. The host key is checked before anything secret is sent. */
+export function connect(host: string, port: number, credential: SshCredential, knownHostKey: string, timeoutMs: number) {
   return new Promise<{ client: ssh2.Client; hostKey: string }>((resolve, reject) => {
     const client = new ssh2.Client();
     let presented = "";

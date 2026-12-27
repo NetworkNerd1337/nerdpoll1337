@@ -1650,4 +1650,36 @@ CREATE TABLE ai_identities (
 );
 `,
   },
+  {
+    id: 53,
+    name: "Polling agents on network devices",
+    sql: `
+-- A polling agent (#205) is a slave without the rest of NerdPoll. '' for a whole one.
+ALTER TABLE cluster_nodes ADD COLUMN kind TEXT NOT NULL DEFAULT '';
+-- The agents NerdPoll installed on devices itself (#207). settings is JSON: the port, the addresses, and the resources.
+-- join_token is the id of the join token it was given, not the token. log is what was done, one line each, without the token.
+CREATE TABLE agent_installs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  node_id TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL,
+  platform TEXT NOT NULL,
+  address TEXT NOT NULL,
+  ssh_credential_id INTEGER REFERENCES credentials (id) ON DELETE SET NULL,
+  host_key TEXT NOT NULL DEFAULT '',
+  device TEXT NOT NULL DEFAULT '',
+  settings TEXT NOT NULL,
+  file TEXT NOT NULL DEFAULT '',
+  join_token TEXT NOT NULL DEFAULT '',
+  version TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL CHECK (status IN ('working', 'installed', 'failed')),
+  action TEXT NOT NULL CHECK (action IN ('install', 'update', 'remove')),
+  error TEXT NOT NULL DEFAULT '',
+  log TEXT NOT NULL DEFAULT '',
+  started_by TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  finished_at TEXT,
+  UNIQUE (address)
+);
+`,
+  },
 ];

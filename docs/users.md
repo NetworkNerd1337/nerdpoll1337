@@ -303,6 +303,11 @@ What a token does is recorded under `<administrator> via token <prefix>`.
 | Nodes that were refused | `cluster.join_failed` |
 | Takeovers and switches of the HA master, with why | `cluster.takeover` |
 | Whether the HA master takes over by itself | `cluster.auto_takeover` |
+| The [polling agent](agent.md)'s file downloaded | `agent.download` |
+| A switch checked for an agent, or a wrong code | `agent.check`, `agent.code_failed` |
+| An agent's installation, update, or removal started | `agent.install_start`, `agent.update_start`, `agent.remove_start` |
+| How that work ended | `agent.install`, `agent.update`, `agent.remove`, or `agent.failed` with the reason |
+| An agent dropped from the list | `agent.forget` |
 
 What people do on the HA master is here too, with `on <node>`.
 

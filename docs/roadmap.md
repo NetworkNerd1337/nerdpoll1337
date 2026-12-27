@@ -14,6 +14,7 @@ What is built, what comes next, and what NerdPoll will not do. This is a plan, n
 - [NerdGram depth, deeper discovery, and joined-up features](#nerdgram-depth-deeper-discovery-and-joined-up-features)
 - [gNMI polling](#gnmi-polling)
 - [Distributed nodes](#distributed-nodes)
+- [Polling agent for network devices](#polling-agent-for-network-devices)
 - [The CBOM](#the-cbom)
 - [AI identification](#ai-identification)
 - [Future ideas (not committed)](#future-ideas-not-committed)
@@ -82,6 +83,7 @@ An administrator allows crypto scans per network. See [Crypto inventory](crypto.
 - **API tokens:** for scripts, each with a viewer, scan, or administrator role, shown once and stored as a hash. See [API tokens](api.md#api-tokens).
 - **Credentials:** stored encrypted. See [Security](security.md).
 - **Several nodes:** a master, slaves that poll for it, and an HA master. See [Distributed nodes](distributed.md).
+- **A polling agent:** a slave in a container on a Cisco Catalyst switch, or any x86-64 Docker host. See [Polling agent](agent.md).
 
 ## The plans after the cloud collectors
 
@@ -237,6 +239,17 @@ In order, each its own issue and pull request:
 5. **Operations** (built, #166): webhooks when a node goes offline or the master changes, metrics for the nodes and the copy, and a health check for a load balancer. The docs cover backups, key rotation, and upgrades of a cluster. See [Run a cluster](distributed.md#run-a-cluster).
 
 The plan is built.
+
+## Polling agent for network devices
+
+Plan [#204](https://github.com/NetworkNerd1337/nerdpoll1337/issues/204): a small slave that runs inside a network device, for a site with no server. In order:
+
+1. **The agent, its file, and the image** (built, #205): the part of NerdPoll that polls, in a Docker archive that NerdPoll makes itself.
+2. **Download and commands** (built, #206): the file on **Cluster**, and the commands to install it by hand.
+3. **Installation over SSH** (built, #207): NerdPoll checks a Cisco Catalyst 9000, shows every command, then installs, updates, and removes the agent.
+4. **The interface and guide** (built, #208). See [Polling agent](agent.md).
+
+What may follow: a trial on a physical Catalyst, an image for ARM, and installers for other vendors.
 
 ## The CBOM
 

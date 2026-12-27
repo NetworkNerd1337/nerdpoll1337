@@ -31,7 +31,7 @@ Everything NerdPoll knows lives in one folder:
 | `nerdpoll.db` | The [database](#what-the-database-holds). |
 | `nerdpoll.db-wal`, `nerdpoll.db-shm` | SQLite's write-ahead log and its index. They exist while NerdPoll runs and hold changes not yet merged into `nerdpoll.db`. |
 | `secret.key` | The key that encrypts every stored secret. Not present when you set `NERDPOLL_SECRET_KEY`. See [The encryption key](#the-encryption-key). |
-| `node.json` | This NerdPoll's place in a [cluster](distributed.md): its certificate, and its private key, encrypted with the key above. Only in a node of a cluster. The `backup` command does not copy it. |
+| `node.json` | This NerdPoll's place in a [cluster](distributed.md): its certificate, and its private key, encrypted with the key above. Only in a node of a cluster. The `backup` command does not copy it. A [polling agent](agent.md) has only this file, its own `secret.key`, and `status.json`, and needs no backup. |
 | `before-joining.db`, `before-stepping-down.db` | What this node held before it copied another master's database, as the [HA master](distributed.md#add-an-ha-master) of a cluster. NerdPoll does not read them; delete them when you no longer need them. |
 | `before-joining.key` | This node's old key from that time, when it had its own. Delete it with the files above. |
 | `backups/` | Backups made by the [`backup` command](#online-backup), unless you sent them elsewhere. Mode 0700, each file 0600. |
@@ -118,7 +118,7 @@ It prints, for example:
 ```text
 Wrote backups/nerdpoll-2026-12-19T151200Z.db in the data folder, and checked it:
 Integrity check: ok.
-Schema: migration 52, the current one.
+Schema: migration 53, the current one.
 Secrets: 12 stored secrets decrypt with the current key.
 It holds 3 users, 4 networks, 41 devices, and 5 credential sets. Its newest audit entry is from 2026-12-19 15:11 UTC.
 It holds every stored secret, encrypted: keep it where only you can read it. Restoring it needs the current key, which is not in it: store the key apart from it.
@@ -199,7 +199,7 @@ A good backup prints, for example:
 ```text
 The backup is good.
 Integrity check: ok.
-Schema: migration 52, the current one.
+Schema: migration 53, the current one.
 Secrets: 12 stored secrets decrypt with the current key.
 It holds 3 users, 4 networks, 41 devices, and 5 credential sets. Its newest audit entry is from 2026-12-19 15:11 UTC.
 ```

@@ -2,6 +2,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import request from "supertest";
+import type { InstallerTimings } from "../src/agent/installer.js";
+import type { AgentPackage } from "../src/agent/package.js";
+import type { DeviceAccess } from "../src/agent/session.js";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import type { AiApiFactory } from "../src/ai/api.js";
@@ -405,6 +408,12 @@ export const noSsh: SshRunner = {
   },
 };
 
+/** No device to install a polling agent on. */
+const noDevice: DeviceAccess = {
+  open: () => Promise.reject(new Error("No device is used in this test.")),
+  copy: () => Promise.reject(new Error("No device is used in this test.")),
+};
+
 // --- app harness ---------------------------------------------------------------------
 
 export type TestApp = {
@@ -431,14 +440,14 @@ export type TestApp = {
  * Tests never open a gNMI connection to an address: the gNMI seam refuses every one unless a test gives it a local server.
  */
 export async function makeTestApp(
-  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; tcpProbe?: TcpProbe; gnmiFactory?: GnmiClientFactory; cryptoProbe?: CryptoProbe; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory; gcpApi?: GcpApiFactory; aiApi?: AiApiFactory; clusterTimings?: ClusterTimings; nodeWaitMs?: number; env?: NodeJS.ProcessEnv; version?: string; key?: Buffer } = {},
+  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; tcpProbe?: TcpProbe; gnmiFactory?: GnmiClientFactory; cryptoProbe?: CryptoProbe; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory; gcpApi?: GcpApiFactory; aiApi?: AiApiFactory; clusterTimings?: ClusterTimings; agentFile?: AgentPackage; deviceAccess?: DeviceAccess; installerTimings?: InstallerTimings; nodeWaitMs?: number; env?: NodeJS.ProcessEnv; version?: string; key?: Buffer } = {},
 ): Promise<TestApp> {
   const dataDir = mkdtempSync(join(tmpdir(), "nerdpoll-test-"));
   const config = loadConfig({ NERDPOLL_DATA_DIR: dataDir, NERDPOLL_ADMIN_PASSWORD: ADMIN_PASSWORD, NERDPOLL_SCHEDULER: "off", ...seams.env }, seams.version ?? "0.0.0-test");
   config.clientDist = join(dataDir, "no-client");
   const box = new SecretBox(seams.key ?? Buffer.alloc(32, 7));
   const db = openDataDatabase(dataDir);
-  const all = { snmpFactory: seams.snmpFactory ?? fakeSnmpFactory({}), sshRunner: seams.sshRunner ?? noSsh, resolver: seams.resolver ?? tableResolver({}), tcpProbe: seams.tcpProbe ?? tableTcpProbe({}), gnmiFactory: seams.gnmiFactory ?? redirectGnmiFactory({}), cryptoProbe: seams.cryptoProbe ?? redirectCryptoProbe({}), awsApi: seams.awsApi ?? fakeAwsFactory([]), azureApi: seams.azureApi ?? fakeAzureFactory([]), gcpApi: seams.gcpApi ?? fakeGcpFactory([]), aiApi: seams.aiApi ?? noAi, ...(seams.clusterTimings ? { clusterTimings: seams.clusterTimings } : {}), ...(seams.nodeWaitMs === undefined ? {} : { nodeWaitMs: seams.nodeWaitMs }) };
+  const all = { snmpFactory: seams.snmpFactory ?? fakeSnmpFactory({}), sshRunner: seams.sshRunner ?? noSsh, resolver: seams.resolver ?? tableResolver({}), tcpProbe: seams.tcpProbe ?? tableTcpProbe({}), gnmiFactory: seams.gnmiFactory ?? redirectGnmiFactory({}), cryptoProbe: seams.cryptoProbe ?? redirectCryptoProbe({}), awsApi: seams.awsApi ?? fakeAwsFactory([]), azureApi: seams.azureApi ?? fakeAzureFactory([]), gcpApi: seams.gcpApi ?? fakeGcpFactory([]), aiApi: seams.aiApi ?? noAi, deviceAccess: seams.deviceAccess ?? noDevice, ...(seams.agentFile ? { agentFile: seams.agentFile } : {}), ...(seams.installerTimings ? { installerTimings: seams.installerTimings } : {}), ...(seams.clusterTimings ? { clusterTimings: seams.clusterTimings } : {}), ...(seams.nodeWaitMs === undefined ? {} : { nodeWaitMs: seams.nodeWaitMs }) };
   const ctx = createContext(config, db, box, all);
   await ctx.users.ensureBuiltinAdmin(dataDir, ADMIN_PASSWORD);
   const app = createApp(ctx);
@@ -448,6 +457,7 @@ export async function makeTestApp(
     await each.discovery.stop();
     await each.cryptoScans.stop();
     await each.ai.stop();
+    await each.agents.stop();
     each.feeds.stop();
     await each.feeds.idle();
     each.webhooks.stop();
@@ -467,6 +477,7 @@ export async function makeTestApp(
       contexts.push(harness.ctx);
       harness.ctx.discovery.resumeInterrupted();
       harness.ctx.aiStore.closeInterrupted();
+      harness.ctx.agentInstalls.closeInterrupted();
       harness.ctx.cryptoScans.resumeInterrupted();
     },
     async close() {

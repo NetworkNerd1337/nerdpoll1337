@@ -32,6 +32,7 @@ The first consumer is NerdGram1337 (`NetworkNerd1337/nerdgram1337`), a Mermaid n
 | `AzureApiFactory` | `server/src/cloud/azure/api.ts` |
 | `GcpApiFactory` | `server/src/cloud/gcp/api.ts` |
 | `AiApiFactory` | `server/src/ai/api.ts` |
+| `DeviceAccess` | `server/src/agent/session.ts` |
 
 **A seam exposes only read calls, and an adapter keeps no key material.**
 
@@ -63,6 +64,14 @@ Every plan below is built. Each step was its own issue and pull request. What is
 | The MCP server and API in full | Tools that are REST routes called as the same caller (`mcp/dispatch.ts`), changes behind the `mcpChanges` setting, `GET /api/openapi.json`, `docs/mcp.md` |
 | The CBOM page | Assets, policies, and the migration plan (#185 to #187), history and drift (#188), CBOMs from other tools (#189) |
 | #199, AI identification | The providers and settings (#200, `server/src/ai/`), clues, runs, and suggestions (#201), the interface, MCP tools, and `docs/ai.md` (#202) |
+| #204, the polling agent | The agent, its file, and the image (#205, `server/src/agent/`), download and commands (#206), installation over SSH on Cisco Catalyst (#207), the interface and `docs/agent.md` (#208) |
+
+### Polling agents
+
+- `DeviceAccess` is the one seam that changes a network device. MUST NOT use it for anything but installing, updating, and removing the agent, and MUST NOT add a change to discovery.
+- Every change needs an administrator's session, a fresh two-factor code, and a check that showed the same commands. No API token and no MCP tool may start one.
+- The agent's file holds `agent/main.ts` and what it imports, and nothing else. A new import there makes the file larger: `agentPackage.test.ts` says what must stay out.
+- `server/test/fakeSwitch.ts` stands in for the switch. What it answers follows Cisco's documents. The docs MUST NOT claim a trial on a physical switch until someone made one.
 
 ### AI identification
 
@@ -116,7 +125,7 @@ npm ci --prefix e2e && npm run typecheck --prefix e2e && npm run lint --prefix e
 
 The last line is the browser gate. It needs the client and server built (the line above does it) and Chromium (`npx playwright install chromium` in `e2e/` once).
 
-If you changed the `Dockerfile`, `.dockerignore`, `compose.yaml`, or anything the image runs, also build the image and run `scripts/docker-smoke.sh <image>`.
+If you changed the `Dockerfile`, `.dockerignore`, `compose.yaml`, or anything the image runs, also build the image and run `scripts/docker-smoke.sh <image>` and `scripts/agent-smoke.sh <image>`.
 
 CI:
 
@@ -168,6 +177,9 @@ server/src/
     service.ts                   roles, joining, heartbeats, and what the two masters say to each other
     replica.ts                   the HA master's copy of the database by SQLite changesets; every table needs a primary key, and tables that must stay on one node go in LOCAL_TABLES
     takeover.ts, work.ts         when the HA master takes over by itself; the jobs a master gives its slaves
+  agent/                         the polling agent for network devices (#204): main.ts is the agent itself, package.ts makes its Docker archive
+    iosxe.ts, session.ts         what a Catalyst says and the commands for it; the DeviceAccess seam (SSH and SCP)
+    installer.ts, store.ts, routes.ts   check, install, update, remove; the list; the routes
   delivery/                      signed HTTP delivery shared by webhooks and feeds: address check, HMAC signature, one POST, retry schedule, the pump
   webhooks/                      webhook endpoints, events, payloads, signed delivery with retries
   tokens/                        API tokens: hashed bearer tokens with a role, for scripts

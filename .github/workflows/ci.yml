@@ -84,7 +84,9 @@ jobs:
 
   # The container: build the image, then run it read-only as uid 1001 and
   # exercise sign-in, an encrypted credential, a loopback SNMP scan, restart,
-  # and an unwritable data directory. See scripts/docker-smoke.sh.
+  # and an unwritable data directory. See scripts/docker-smoke.sh. Then make the
+  # polling agent's file in it, load that, and join a master with it. See
+  # scripts/agent-smoke.sh.
   docker:
     name: docker image
     runs-on: ubuntu-latest
@@ -104,6 +106,9 @@ jobs:
 
       - name: Smoke test
         run: scripts/docker-smoke.sh nerdpoll1337:ci
+
+      - name: Polling agent smoke test
+        run: scripts/agent-smoke.sh nerdpoll1337:ci
 
   # The browser gate: every row of docs/acceptance.md is a Playwright test in
   # e2e/tests/, run in Chromium against the lab (server/test/lab.ts): synthetic

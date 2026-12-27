@@ -29,6 +29,8 @@ export type AppConfig = {
   clusterAddress: string | undefined;
   /** A join token, for a node that joins a cluster on its first start without a browser. */
   joinToken: string | undefined;
+  /** A folder with what the polling agent runs on (#205), when it is not in this installation. */
+  agentRuntime: string | undefined;
   /** This node's name when it joins or starts a cluster; the host's name when unset. */
   nodeName: string;
   clientDist: string;
@@ -80,6 +82,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = "0.0.
     clusterHost: blankToUndefined(env.NERDPOLL_CLUSTER_HOST),
     clusterAddress: blankToUndefined(env.NERDPOLL_CLUSTER_ADDRESS),
     joinToken: blankToUndefined(env.NERDPOLL_JOIN),
+    agentRuntime: blankToUndefined(env.NERDPOLL_AGENT_RUNTIME),
     nodeName: (blankToUndefined(env.NERDPOLL_NODE_NAME) ?? hostname()).trim().slice(0, 60) || "node",
     clientDist: join(REPO_ROOT, "client", "dist"),
     version: blankToUndefined(env.NERDPOLL_VERSION) ?? version,

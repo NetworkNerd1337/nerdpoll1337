@@ -47,3 +47,6 @@ Thumbs.db
 *.log
 .idea/
 .vscode/
+
+# What the polling agent runs on, for a NerdPoll from source (docs/agent.md)
+agent-runtime/

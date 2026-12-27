@@ -15,6 +15,7 @@ export function tokenMayCall(method: string, path: string): boolean {
   if (path === "/api/auth/me") return true;
   if (/^\/api\/(auth|profile|settings\/oidc)(\/|$)/.test(path)) return false;
   if (/^\/api\/(users|tokens)(\/|$)/.test(path)) return reads;
+  if (/^\/api\/agents(\/|$)/.test(path)) return reads && (path === "/api/agents" || path === "/api/agents/package");
   if (/^\/api\/cluster(\/|$)/.test(path)) return reads || path === "/api/cluster/switchover";
   return true;
 }
@@ -32,6 +33,7 @@ function answerType(path: string): string {
   if (path.endsWith("/pem")) return "application/x-pem-file";
   if (path === "/api/crypto/cbom" || path.endsWith("/:id/cbom")) return "application/vnd.cyclonedx+json";
   if (path.endsWith("/picture")) return "image/*";
+  if (path === "/api/agents/package") return "application/x-tar";
   return "application/json";
 }
 

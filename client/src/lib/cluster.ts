@@ -20,7 +20,7 @@ export function onlineText(nodes: ClusterNode[]): string {
 }
 
 /** What a node is, in words: of the two masters, only one is in charge. */
-export const roleText = (node: ClusterNode): string => (node.role === "slave" ? "Slave" : node.active ? "Master" : "HA master");
+export const roleText = (node: ClusterNode): string => (node.agent ? "Slave · polling agent" : node.role === "slave" ? "Slave" : node.active ? "Master" : "HA master");
 
 /** Whether a node can poll networks: the HA master holds a copy and waits (#165). */
 export const polls = (node: ClusterNode): boolean => node.role === "slave" || node.active;

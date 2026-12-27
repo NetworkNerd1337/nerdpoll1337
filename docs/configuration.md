@@ -48,6 +48,8 @@ Every environment variable, the settings an administrator changes in the app, lo
 | `NERDPOLL_CLUSTER_ADDRESS` | unset | Where the other nodes reach this one, such as `poller2.example.com:8791`. Needed only to join as the [HA master](distributed.md#add-an-ha-master) with `NERDPOLL_JOIN`. Otherwise it only fills in the form. |
 | `NERDPOLL_NODE_NAME` | the host name | This node's name when it makes or joins a cluster. It can be changed later on **Cluster**. |
 | `NERDPOLL_JOIN` | unset | A join token. A NerdPoll that is in no cluster joins with it at start, and keeps trying until the master answers. Ignored once it has joined. See [A new one in Docker](distributed.md#a-new-one-in-docker). |
+| `NERDPOLL_JOIN_1` to `NERDPOLL_JOIN_9` | unset | The join token in parts, for a [polling agent](agent.md#run-it-with-docker) on a device that limits the length of a value. Read by the agent only, and only when `NERDPOLL_JOIN` is unset. |
+| `NERDPOLL_AGENT_RUNTIME` | unset | The folder with the parts for the [polling agent's file](agent.md#the-agents-file), when they are not in `agent-runtime/`. The Docker image has them. |
 | `NERDPOLL_LOG_LEVEL` | `info` | `info`, `warn`, or `error`, in lower case. Any other value is taken as `info`. `debug` is accepted and is the same as `info`, as NerdPoll writes no debug lines. See [Logging](#logging). |
 | `NODE_OPTIONS` | unset | Set `--openssl-legacy-provider` only if a device needs SNMPv3 DES privacy. Prefer AES. |
 

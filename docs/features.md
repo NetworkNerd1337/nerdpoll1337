@@ -982,6 +982,7 @@ On the master:
 - The page warns about a clock that is off or a version that differs.
 - **Add a node**, **Rename**, **Remove**, and **Edit** manage the nodes.
 - **High availability** adds an HA master and shows how its copy stands. **Switch over** hands over to it. The card also sets whether it takes over by itself.
+- **Polling agents** has the file of the agent that runs on a switch, and installs, updates, and removes it over SSH. See [Polling agent](agent.md).
 - [Webhooks](webhooks.md#events) tell when a node goes offline and when the master changes. [Metrics](monitoring.md#in-a-cluster) count each node's work.
 
 ## Users
@@ -1088,6 +1089,7 @@ Every inventory list downloads as a file, with the list's search and filters and
 | Settings and outputs (NerdGram connections, HTTP feeds, NetBox, webhooks, the MCP server, AI identification), users, API tokens, audit log | Yes | No |
 | The cluster: see its nodes | Yes | Yes |
 | The cluster: make one, join, add, rename, and remove nodes, switch over, and take over | Yes | No |
+| [Polling agents](agent.md): download the file, install, update, and remove them | Yes | No |
 | Own profile, password, and two-factor sign-in | Yes | Yes |
 
 The server enforces every rule in this table. The menu only hides what a role cannot use.
