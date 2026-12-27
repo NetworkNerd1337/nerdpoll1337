@@ -43,6 +43,7 @@ A tour of every screen in NerdPoll, what it shows, and who can use it.
 - [Credentials](#credentials)
 - [MIBs and vendors](#mibs-and-vendors)
 - [Settings and outputs](#settings-and-outputs)
+  - [HTTPS](#https)
   - [NerdGram connections](#nerdgram-connections)
   - [HTTP feeds](#http-feeds)
   - [NetBox](#netbox)
@@ -90,7 +91,7 @@ The menu on the left has two groups.
 | **Changes** | What each scan found had changed | Everyone |
 | **Credentials** | SNMP, SSH, gNMI, and cloud credential sets | Everyone. Viewers see names and kinds only. |
 | **MIBs & vendors** | OID lookup, loaded MIBs, MIB import, vendor identification | Everyone |
-| **Settings & outputs** | NerdGram connections, HTTP feeds, NetBox, webhooks, the MCP server, and scan settings | Administrators |
+| **Settings & outputs** | HTTPS, NerdGram connections, HTTP feeds, NetBox, webhooks, the MCP server, and scan settings | Administrators |
 | **Cluster** | This NerdPoll's place among [distributed nodes](distributed.md) | Everyone |
 | **Users** | User accounts | Administrators |
 | **API tokens** | Tokens that let scripts call the API | Administrators |
@@ -831,10 +832,11 @@ See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-
 
 ## Settings and outputs
 
-**Settings & outputs** is for administrators. Its address stays `/settings`. It has eight cards:
+**Settings & outputs** is for administrators. Its address stays `/settings`. It has nine cards:
 
 | Card | What it sets |
 | --- | --- |
+| [HTTPS](#https) | Whether NerdPoll takes HTTPS only, its certificate, and the CAs it trusts |
 | [NerdGram connections](#nerdgram-connections) | Where NerdPoll sends diagrams |
 | [HTTP feeds](#http-feeds) | Where NerdPoll pushes each network's topology |
 | [NetBox](#netbox) | The NetBox instances NerdPoll keeps up to date |
@@ -844,7 +846,19 @@ See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-
 | [Scanning](#scanning) | How scans behave, and what NerdPoll keeps |
 | [Crypto scans](#crypto-scans) | How hard a crypto scan may push |
 
-![The Settings page: a NerdGram connection with Test, Sync now, Edit, and Delete, then the HTTP feeds card with two signed feeds, one sent after each scan and one only with Send now.](images/settings.png)
+![The Settings page: the HTTPS card on plain HTTP with Turn on HTTPS and How to make a certificate, the trusted CA certificates, and the NerdGram connections card.](images/settings.png)
+
+### HTTPS
+
+NerdPoll is on plain HTTP until you turn HTTPS on here. From then on the web interface, the API, and MCP take HTTPS only. See [HTTPS](https.md).
+
+- **Turn on HTTPS** takes the identity certificate, its private key, and the CA certificate. NerdPoll checks the files as you add them, and shows what they are for and whether they fit together.
+- **How to make a certificate** opens a guide with a picture and the commands for macOS, Windows, and Linux. It fills in your names, and each command has a **Copy** button.
+- **The certificate** shows its names, key, expiry, and chain of trust. **Replace certificate**, **Turn off HTTPS**, and **Download CA certificate** are below it.
+- **Trusted CA certificates** lists the CAs NerdPoll trusts when it connects to NerdGram, NetBox, and other servers. **Add CA certificate** adds one.
+- **Before it expires**, administrators see a notice on every page, with **Replace it**.
+
+![The HTTPS card: HTTPS is on, the certificate in use with its names and expiry, its chain of trust, and the trusted CA certificates.](images/https-card.png)
 
 ### NerdGram connections
 
@@ -976,6 +990,8 @@ These limits apply to every [crypto scan](crypto.md), and are the same every tim
 | The master | Every node, drawn with its state, version, address, last contact, the networks it polls, and what it is reading now. |
 | The HA master | The copy, why it waits, and **Take over**. |
 | A slave | Its connection to the master. The menu holds only the pages a slave has. |
+
+An HA master and a slave also have the [HTTPS](#https) card here, as each node has its own certificate.
 
 On the master:
 

@@ -60,7 +60,14 @@ To monitor your network's devices themselves, Prometheus can also read NerdPoll'
          - targets: ["nerdpoll.example.com"]
    ```
 
-   For NerdPoll on the same machine without a reverse proxy, use `scheme: http` and `targets: ["127.0.0.1:8790"]`. Send the token only over HTTPS when it crosses a network. See [Remote access](configuration.md#remote-access).
+   With [HTTPS](https.md) in NerdPoll and a certificate from your own CA, give Prometheus the CA certificate:
+
+   ```yaml
+       tls_config:
+         ca_file: /etc/prometheus/nerdpoll-ca.crt
+   ```
+
+   For NerdPoll on the same machine on plain HTTP, use `scheme: http` and `targets: ["127.0.0.1:8790"]`. Send the token only over HTTPS when it crosses a network. See [Remote access](configuration.md#remote-access).
 
 4. Check the file and reload Prometheus:
 
@@ -113,6 +120,8 @@ Times are in seconds since 1970. A metric about the last scan, sync, or delivery
 | Metric | Type | Labels | What it is |
 | --- | --- | --- | --- |
 | `nerdpoll_build_info` | gauge | `version`, `commit`, `install` | Always 1. The running version, its git commit (empty when not set at build time), and `docker` or `node`. |
+| `nerdpoll_https_enabled` | gauge | | 1 while NerdPoll takes [HTTPS](https.md) only, 0 on plain HTTP. |
+| `nerdpoll_https_certificate_expiry_timestamp_seconds` | gauge | `fingerprint`, `subject` | When NerdPoll's own certificate expires. Missing without one. |
 | `nerdpoll_network_info` | gauge | `network`, `kind` | Always 1, one per network. `kind` is `devices`, `aws`, `azure`, or `gcp`. Join on `network` to split other metrics by kind. |
 
 ### Devices and scans
@@ -269,6 +278,10 @@ groups:
         expr: nerdpoll_crypto_certificate_expiry_timestamp_seconds{chain_position="0"} - time() < 14 * 86400
         annotations:
           summary: "The certificate {{ $labels.subject }} on {{ $labels.endpoint }} expires within two weeks."
+      - alert: NerdPollOwnCertificateExpiring
+        expr: nerdpoll_https_certificate_expiry_timestamp_seconds - time() < 14 * 86400
+        annotations:
+          summary: "NerdPoll's own certificate {{ $labels.subject }} expires within two weeks. Replace it under Settings & outputs, HTTPS."
       - alert: NerdPollCryptoCritical
         expr: nerdpoll_crypto_findings{severity="critical"} > 0
         annotations:

@@ -43,11 +43,11 @@ You need to be an administrator.
 
 ### 1. Turn the server on
 
-Open **Settings & outputs** › **MCP server** and choose **Turn on**. The card shows the address to connect to, `https://<your NerdPoll>/api/mcp`.
+Open **Settings & outputs** › **MCP server** and choose **Turn on**. The card shows the address to connect to, such as `https://<your NerdPoll>/api/mcp`. It starts with `https://` when [HTTPS](https.md) is on, or behind an HTTPS proxy.
 
 The server is off until then. **Turn off** ends every open session at once.
 
-![The MCP server card: on, changes allowed, the address, configurations for Claude Code and other clients, and the 87 tools by area, with the scan tools open.](images/mcp.png)
+![The MCP server card: on, changes allowed, the address, configurations for Claude Code and other clients, and the 88 tools by area, with the scan tools open.](images/mcp.png)
 
 ### 2. Make a token
 
@@ -70,6 +70,12 @@ claude mcp add --transport http --scope project nerdpoll https://nerdpoll.exampl
 ```
 
 This writes `.mcp.json` in the project. Claude Code reads it when it starts, and puts in the variable's value then. The file holds the variable's name, not the token, so it can be committed. `/mcp` in Claude Code shows the server and its tools.
+
+If NerdPoll's certificate comes from [your own CA](https.md), tell Claude Code to trust it before you start it:
+
+```bash
+export NODE_EXTRA_CA_CERTS="$HOME/nerdpoll-https/ca.crt"
+```
 
 **Other clients** that take a server's URL and headers use the same JSON. Some name the top key `servers` instead of `mcpServers`, or ask for the token in their own settings:
 
@@ -218,6 +224,7 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 | --- | --- | --- | --- |
 | `list_credentials` | user | Which credentials exist, by ID, name, and kind. Never a secret. | None |
 | `get_settings` | user | The [scan settings](api.md#scan-settings), and what MCP may do. | None |
+| `get_https` | admin | Whether NerdPoll takes [HTTPS](https.md) only, its certificate and expiry, and the CAs it trusts. Never the private key. | None |
 | `list_mibs` | user | The MIB modules, built in and imported. | None |
 | `translate_oid` | user | An OID's name, or a name's OID. | `oid` or `name` |
 | `list_audit_log` | admin | Who did what, newest first. | `search`, `limit`, `page` |
@@ -305,7 +312,7 @@ These are left out on purpose, whatever the token's role. Do them in NerdPoll, o
 
 ## Use it safely
 
-- **Use HTTPS.** The token travels with every request. See [remote access](configuration.md).
+- **Use HTTPS.** The token travels with every request. Turn on [HTTPS](https.md) in NerdPoll, or use a [reverse proxy](configuration.md#remote-access).
 - **Give the smallest role.** A viewer token answers every question. Make a separate admin token for the times you want changes.
 - **Remember where the data goes.** What a tool answers goes to the assistant's provider: names, addresses, masked configurations, and logs.
 - **Keep your client's confirmation on.** Most clients ask before a tool runs. Leave that on for tools that change something.

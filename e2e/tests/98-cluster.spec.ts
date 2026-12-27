@@ -128,6 +128,8 @@ test("L4 a second NerdPoll joins with the token: it becomes a slave with only it
   await expect(page.locator(".cluster-facts")).toContainText("Connected");
   const nav = page.getByRole("navigation", { name: "Main" });
   await expect(nav.getByRole("link")).toHaveText([/Cluster/, /Users/, /API tokens/, /Audit log/]);
+  // Its certificate is its own (#218), and it has no settings page to put one on.
+  await expect(page.locator("#https").getByRole("button", { name: "Turn on HTTPS" })).toBeVisible();
   await page.goto("/networks");
   await page.waitForURL("**/cluster");
   const refused = await ownApi(page.request, slave.base)("PUT", "/settings", { allowUserScans: true });

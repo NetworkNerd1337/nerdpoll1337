@@ -134,7 +134,7 @@ The provider checks their password and second factor. Their groups there decide 
 ### Set it up
 
 1. At the provider, register a web application (a confidential client) for NerdPoll.
-   - **Redirect URI:** NerdPoll's address followed by `/api/auth/oidc/callback`, such as `https://nerdpoll.example.com/api/auth/oidc/callback`. **Users** › **Single sign-on** shows the one to use.
+   - **Redirect URI:** NerdPoll's address followed by `/api/auth/oidc/callback`, such as `https://nerdpoll.example.com/api/auth/oidc/callback`. **Users** › **Single sign-on** shows the one to use. It changes when you turn [HTTPS](https.md) on or off.
    - **Client ID and client secret:** note both.
    - **Groups:** have the provider send a groups claim in the ID token. See [Provider settings](#provider-settings).
 2. On **Users**, choose **Set up single sign-on**, then fill in the [fields](#single-sign-on-fields).

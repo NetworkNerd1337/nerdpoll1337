@@ -129,6 +129,8 @@ In a cluster without an HA master, upgrade the master first, then the slaves.
   curl -s http://127.0.0.1:8790/api/health
   ```
 
+  With [HTTPS](https.md) on, use `curl -sk https://127.0.0.1:8790/api/health`.
+
 - Watch the log for warnings: `journalctl -u nerdpoll -f`, or `docker compose logs -f nerdpoll`.
 - Sign in and reload the page once, so the browser loads the new web app.
 - Run a scan of a small network and a NerdGram **Test**.

@@ -34,6 +34,7 @@ import {
 import { OidcSettingsBody, type OidcSettings } from "./oidcStore.js";
 
 export const BINDING_COOKIE = "nerdpoll_oidc";
+const BINDING_PATH = "/api/auth/oidc";
 const CALLBACK_PATH = "/api/auth/oidc/callback";
 
 /** Codes the sign-in page turns into a sentence. */
@@ -76,7 +77,7 @@ export function oidcAuthRoutes(ctx: AppContext): Router {
   // An HA master in standby (#165) offers no single sign-on: a first sign-in adds a user, and the users are the master's.
   const offered = () => (ctx.cluster.role === "standby" ? { ...ctx.oidc.get(), enabled: false } : ctx.oidc.get());
   const refuse = (res: Response, code: SsoRefusal) => res.redirect(302, `/?sso=${code}`);
-  const clearBinding = (req: Request, res: Response) => setCookie(res, req, ctx.config, BINDING_COOKIE, "", 0, { sameSite: "Lax", path: "/api/auth/oidc" });
+  const clearBinding = (req: Request, res: Response) => setCookie(res, req, ctx.config, BINDING_COOKIE, "", 0, { sameSite: "Lax", path: BINDING_PATH });
 
   router.get(
     "/",
@@ -109,7 +110,7 @@ export function oidcAuthRoutes(ctx: AppContext): Router {
       const redirectUri = redirectUriFor(req, settings);
       const flow = ctx.oidcService.flows.start(redirectUri);
       // Lax, not Strict: the browser must send it when the provider sends it back, a navigation from another site.
-      setCookie(res, req, ctx.config, BINDING_COOKIE, flow.binding, FLOW_TTL_MS, { sameSite: "Lax", path: "/api/auth/oidc" });
+      setCookie(res, req, ctx.config, BINDING_COOKIE, flow.binding, FLOW_TTL_MS, { sameSite: "Lax", path: BINDING_PATH });
       res.redirect(
         302,
         authorizationUrl(provider, { clientId: settings.clientId, redirectUri, scopes: settings.scopes, state: flow.state, nonce: flow.nonce, verifier: flow.verifier }),
@@ -122,7 +123,7 @@ export function oidcAuthRoutes(ctx: AppContext): Router {
     route(async (req, res) => {
       const query = req.query as Record<string, unknown>;
       const state = typeof query.state === "string" ? query.state : "";
-      const binding = readCookie(req, BINDING_COOKIE);
+      const binding = readCookie(req, BINDING_COOKIE, BINDING_PATH);
       clearBinding(req, res);
       const settings = offered();
       if (!settings.enabled) {

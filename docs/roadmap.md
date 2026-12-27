@@ -17,6 +17,7 @@ What is built, what comes next, and what NerdPoll will not do. This is a plan, n
 - [Polling agent for network devices](#polling-agent-for-network-devices)
 - [The CBOM](#the-cbom)
 - [AI identification](#ai-identification)
+- [HTTPS in NerdPoll](#https-in-nerdpoll)
 - [Future ideas (not committed)](#future-ideas-not-committed)
 - [What NerdPoll will not do](#what-nerdpoll-will-not-do)
 - [Suggest something](#suggest-something)
@@ -81,6 +82,7 @@ An administrator allows crypto scans per network. See [Crypto inventory](crypto.
 
 - **Users:** administrator and viewer roles, a built-in admin, optional two-factor sign-in, and an audit log. Single sign-on uses OpenID Connect, with roles from the identity provider's groups. See [Users](users.md).
 - **API tokens:** for scripts, each with a viewer, scan, or administrator role, shown once and stored as a hash. See [API tokens](api.md#api-tokens).
+- **HTTPS:** optional, with a certificate you upload, for the whole application. See [HTTPS](https.md).
 - **Credentials:** stored encrypted. See [Security](security.md).
 - **Several nodes:** a master, slaves that poll for it, and an HA master. See [Distributed nodes](distributed.md).
 - **A polling agent:** a slave in a container on a Cisco Catalyst switch, or any x86-64 Docker host. See [Polling agent](agent.md).
@@ -270,6 +272,17 @@ A crypto scan finds hosts that NerdPoll does not poll, and the migration plan co
 3. **The interface, MCP tools, and guide** (#202). See [AI identification](ai.md).
 
 A model never says what cryptography a host uses. That comes from the scan alone.
+
+## HTTPS in NerdPoll
+
+NerdPoll needed a reverse proxy for HTTPS. This plan (built, #218) puts it in NerdPoll itself, for the web interface, the API, and MCP together. In order:
+
+1. **Certificates, keys, and the trust store** (#219): the files macOS, Windows, and Linux make, with keys of every common kind and size.
+2. **Serving HTTPS** (#220): on the same port, at once, and with no way around it over plain HTTP.
+3. **The interface** (#221): the **HTTPS** card, and a guide with the commands for each system.
+4. **Operation and the docs** (#222): expiry warnings, metrics, the health check, and an MCP tool. See [HTTPS](https.md).
+
+It stays optional. Without a certificate, NerdPoll works over plain HTTP as before.
 
 ## Future ideas (not committed)
 

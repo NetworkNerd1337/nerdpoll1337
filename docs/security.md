@@ -33,6 +33,7 @@ Every secret below, and every [configuration backup](#configuration-backups), is
 - **Outputs:** NerdGram tokens, NetBox API tokens, and the addresses and signing secrets of webhooks and HTTP feeds.
 - **AI identification:** the API key of each provider.
 - **Sign-in:** authenticator secrets, and the single sign-on client secret.
+- **HTTPS:** the private key of NerdPoll's certificate.
 - **Cluster:** the private key of the cluster's certificate authority.
 
 Each value has its own random nonce and is bound to its row and column. A value copied to another row or field does not decrypt.
@@ -145,10 +146,22 @@ NerdPoll fetches the key set again for a key ID it does not know, at most once a
 
 ## The web app
 
+### HTTPS
+
+NerdPoll runs on plain HTTP until an administrator uploads a certificate. From then on the web interface, the API, and MCP take HTTPS only. See [HTTPS](https.md).
+
+- **No way around it:** over plain HTTP, a page moves to `https://`, and every API and MCP request is refused. NerdPoll never falls back to HTTP by itself, not even with an expired certificate.
+- **If the private key cannot be read** at start, NerdPoll stops with a message. It does not start on HTTP instead.
+- **Protocols:** TLS 1.2 and 1.3. TLS 1.3 offers the post-quantum key exchange `X25519MLKEM768`.
+- **Sessions** from before end when HTTPS is turned on or off.
+- **A token sent over plain HTTP** has already crossed the network when NerdPoll refuses it. Make a new one if that network is not yours.
+- **Who can change it:** administrators, and scripts with an administrator's token. No MCP tool can. Every change is in the audit log as `https.on`, `https.off`, `https.replace`, `https.certificate_delete`, `https.trust`, or `https.distrust`.
+- **`NERDPOLL_HTTPS=off`** turns it off from outside the app. Whoever can set it can restart NerdPoll on this machine anyway.
+
 ### Requests
 
 - **Cross-site requests:** every change request must be JSON and must come from the same origin (`Origin` and `Sec-Fetch-Site` checks). Other sites cannot act with your session.
-- **The session cookie** is `HttpOnly` and `SameSite=Strict`, and `Secure` over HTTPS.
+- **The session cookie** is `HttpOnly` and `SameSite=Strict`, and `Secure` over HTTPS. With HTTPS in NerdPoll it is a `__Host-` cookie, which only this host can set.
 - **Roles:** every configuration change requires the administrator role on the server, not just in the UI.
 - **Validation:** every request body is validated against a strict schema, and unknown fields are refused. Query parameters are validated too.
 - **Errors** shown to users or written to the log never include a secret, a stack trace, or a file path.
@@ -160,7 +173,7 @@ NerdPoll fetches the key set again for a key ID it does not know, at most once a
 | Header | Value and effect |
 | --- | --- |
 | Content Security Policy | Only NerdPoll's own scripts, styles, fonts, and images. No inline scripts, no third-party content, no framing. |
-| `Strict-Transport-Security: max-age=31536000` | The browser keeps using HTTPS. Sent over HTTPS, directly or through a proxy trusted with `NERDPOLL_TRUST_PROXY`. |
+| `Strict-Transport-Security: max-age=31536000` | The browser keeps using HTTPS. Sent through an HTTPS proxy trusted with `NERDPOLL_TRUST_PROXY`. Not sent with [HTTPS in NerdPoll](https.md): it would lock you out if you turned HTTPS off, and NerdPoll moves pages to HTTPS itself. |
 | `X-Content-Type-Options: nosniff` | The browser does not guess content types. |
 | `Referrer-Policy: no-referrer` | Links tell other sites nothing about the page. |
 | `X-Frame-Options: DENY` | No page can be framed. |
@@ -414,7 +427,8 @@ An [HA master](distributed.md#add-an-ha-master) is the one node that is given ev
 
 ## Running it safely
 
-- Keep NerdPoll on `127.0.0.1` (the default) and reach it through a TLS reverse proxy. See [Remote access](configuration.md#remote-access).
+- Turn on [HTTPS](https.md) before other machines reach NerdPoll. Or keep it on `127.0.0.1` (the default) behind a TLS [reverse proxy](configuration.md#remote-access).
+- Keep the key of your own CA off this server. NerdPoll needs only the CA's certificate.
 - Use the container as shipped: non-root (uid 1001), read-only root file system, all capabilities dropped, `no-new-privileges`.
 - Turn on two-factor sign-in for every administrator (the built-in admin always has it), and keep a second administrator account.
 - Give NerdPoll read-only device accounts:
@@ -445,7 +459,9 @@ The new standards replace only the public-key part: ML-KEM (FIPS 203) for key ex
 | SSH host-key fingerprints | SHA-256 | Low | No change needed. |
 | SNMPv3 | HMAC-SHA-2 and AES, keys from passphrases; no key exchange | Low | No change needed. MD5 and DES are the real weakness; avoid them. |
 | NerdPoll → NerdGram | HTTPS from Node.js | Key exchange | **Hybrid post-quantum** (`X25519MLKEM768`) when NerdGram's TLS offers it. |
-| Browser → NerdPoll | TLS at your reverse proxy | Key exchange | **Your proxy's setting.** See below. |
+| Browser → NerdPoll, with [HTTPS](https.md) on | TLS 1.3 from Node.js | Key exchange | **Hybrid post-quantum** (`X25519MLKEM768`) when the browser offers it. |
+| Browser → your reverse proxy | TLS at the proxy | Key exchange | **Your proxy's setting.** See below. |
+| NerdPoll's certificate | RSA or elliptic curve | Signature | Browsers take no post-quantum certificates yet. A signature cannot be harvested to decrypt later. |
 | NerdPoll → devices over SSH | curve25519, ECDH, Diffie-Hellman | Key exchange | **Not yet.** See [Gaps](#gaps). |
 
 NerdPoll needs Node.js 24.11.0 or later, the first long-term-support release of Node 24, and refuses to start on anything older. Node 24.11 and later ship OpenSSL 3.5. The Docker image uses the same Node.js line, and its smoke test checks the Node.js and OpenSSL versions.
@@ -456,7 +472,7 @@ By default, OpenSSL 3.5's TLS client offers the hybrid key exchange `X25519MLKEM
 
 - **Use `https://` for the NerdGram address.** With `http://`, the token and the discovered network travel in clear text, and no key exchange protects them. NerdPoll refuses an `http://` address unless **Allow plain HTTP for this connection** is ticked, as for HTTP feeds, NetBox, and webhooks.
 - **Turn on hybrid key exchange at NerdGram's TLS terminator.** It should offer `X25519MLKEM768`; the proxy advice below applies to it too.
-- **Turn on hybrid key exchange at your reverse proxy**, so browser sessions (and the session cookie) get it too. Current Chrome, Edge, and Firefox offer `X25519MLKEM768` by default; recent Safari releases do as well.
+- **Turn on hybrid key exchange at your reverse proxy**, if you use one, so browser sessions (and the session cookie) get it too. Current Chrome, Edge, and Firefox offer `X25519MLKEM768` by default; recent Safari releases do as well.
   - **Caddy** 2.10 or later offers it by default. Nothing to configure.
   - **nginx** linked against OpenSSL 3.5 or later offers it by default (`ssl_ecdh_curve auto`). To set the order yourself, add `ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;` to the `server` block.
   - **An older OpenSSL** cannot offer it. Ubuntu 24.04, for example, has OpenSSL 3.0. Check the version nginx uses with `nginx -V`.
@@ -487,6 +503,7 @@ NerdPoll uses a small, fixed set of packages. Dependency install scripts never r
 
 ## See also
 
+- [HTTPS](https.md)
 - [Data and backups](data-and-backups.md)
 - [Users, roles, and sign-in](users.md)
 - [Configuration](configuration.md)

@@ -17,6 +17,8 @@ export type AppConfig = {
   cookieSecure: "auto" | "always" | "never";
   /** Express trust proxy setting, so req.ip and req.secure follow X-Forwarded-*. */
   trustProxy: boolean | number | string;
+  /** "off" keeps the port on plain HTTP whatever the app is set to (#218), as a way back in. */
+  https: "auto" | "off";
   sessionIdleMinutes: number;
   sessionMaxHours: number;
   /** Start the scan scheduler. Tests turn it off. */
@@ -61,6 +63,14 @@ function cookieSecureFrom(value: string | undefined): AppConfig["cookieSecure"] 
   return "auto";
 }
 
+/** HTTPS is turned on in the app, with a certificate. A value that asks for it here would look like it did something. */
+function httpsFrom(value: string | undefined): AppConfig["https"] {
+  const given = value?.trim().toLowerCase() ?? "";
+  if (given === "off") return "off";
+  if (given === "" || given === "auto") return "auto";
+  throw new Error("NERDPOLL_HTTPS is off or auto. Turn HTTPS on in the app, under Settings & outputs.");
+}
+
 function blankToUndefined(value: string | undefined): string | undefined {
   return value === undefined || value.trim() === "" ? undefined : value;
 }
@@ -75,6 +85,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = "0.0.
     initialAdminPassword: blankToUndefined(env.NERDPOLL_ADMIN_PASSWORD),
     cookieSecure: cookieSecureFrom(env.NERDPOLL_COOKIE_SECURE),
     trustProxy: trustProxyFrom(env.NERDPOLL_TRUST_PROXY),
+    https: httpsFrom(env.NERDPOLL_HTTPS),
     sessionIdleMinutes: intFrom(env.NERDPOLL_SESSION_IDLE_MINUTES, 30, 5, 1440),
     sessionMaxHours: intFrom(env.NERDPOLL_SESSION_MAX_HOURS, 12, 1, 720),
     scheduler: env.NERDPOLL_SCHEDULER !== "off",

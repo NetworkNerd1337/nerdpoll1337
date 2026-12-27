@@ -2,8 +2,11 @@ import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { initials } from "../lib/format";
 import { slaveHasPage } from "../lib/cluster";
+import { get } from "../lib/api";
+import { expiryNotice } from "../lib/https";
 import { useSession } from "../lib/session";
 import { takeSignInNotice } from "../lib/signIn";
+import type { HttpsStatus } from "../lib/types";
 import { AppearanceToggle } from "./AppearanceToggle";
 import { Brand } from "./Brand";
 
@@ -31,11 +34,21 @@ const CONFIG: Item[] = [
 ];
 
 export function Layout() {
-  const { user, isAdmin, nodeRole, masterName, refresh, signOut } = useSession();
+  const { user, isAdmin, isClusterAdmin, nodeRole, masterName, refresh, signOut } = useSession();
   const [open, setOpen] = useState(false);
   // A warning the sign-in page kept for the first page after it (few recovery codes left).
   const [notice, setNotice] = useState(() => takeSignInNotice());
+  const [expiry, setExpiry] = useState("");
   const location = useLocation();
+  // Each node has its own certificate (#218). The pages where it is replaced ask again.
+  const onHttpsPage = location.pathname === "/settings" || location.pathname === "/cluster";
+  useEffect(() => {
+    if (!isClusterAdmin) return;
+    get<{ https: HttpsStatus }>("/https").then(
+      ({ https }) => setExpiry(expiryNotice(https)),
+      () => undefined,
+    );
+  }, [isClusterAdmin, onHttpsPage]);
   useEffect(() => setOpen(false), [location.pathname]);
   // The master role can move to the other master while pages are open (#165), so each page asks again.
   const paired = nodeRole === "master" || nodeRole === "standby";
@@ -117,6 +130,11 @@ export function Layout() {
             <button type="button" className="btn btn-small btn-ghost" onClick={() => setNotice("")}>
               Dismiss
             </button>
+          </div>
+        ) : null}
+        {expiry && !onHttpsPage ? (
+          <div className="banner banner-warn" role="status">
+            {expiry} <Link to={nodeRole === "slave" || nodeRole === "standby" ? "/cluster#https" : "/settings#https"}>Replace it</Link>
           </div>
         ) : null}
         <Outlet />

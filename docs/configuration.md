@@ -24,20 +24,21 @@ Every environment variable, the settings an administrator changes in the app, lo
 | Kind | Where | When it applies |
 | --- | --- | --- |
 | How NerdPoll runs: port, data folder, keys, cookies, sessions | Environment variables | At start. Restart after a change. |
-| How scans behave, and the outputs: NerdGram connections, HTTP feeds, NetBox, webhooks | **Settings & outputs** in the app, stored in the database | At once |
+| [HTTPS](https.md), how scans behave, and the outputs: NerdGram connections, HTTP feeds, NetBox, webhooks | **Settings & outputs** in the app, stored in the database | At once |
 | Networks, credentials, users, MIBs | Their pages in the app, stored in the database | At once |
 
 ## Environment variables
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `PORT` | `8790` | The HTTP port, 1 to 65535. |
+| `PORT` | `8790` | The port of the web interface, the API, and MCP, 1 to 65535. The same one for HTTP and [HTTPS](https.md). |
 | `HOST` | `127.0.0.1` (`0.0.0.0` in the image) | The address to listen on. See [Port and listen address](#port-and-listen-address). |
 | `NERDPOLL_DATA_DIR` | `data/` in the project folder (`/data` in the image) | The folder for the database, the secret key, and the first-start password file. A relative path is relative to the folder NerdPoll starts in. See [Data and backups](data-and-backups.md). |
 | `NERDPOLL_SECRET_KEY` | unset | The key that encrypts stored credentials: 64 hex characters, or base64 of 32 bytes. Unset: NerdPoll creates `secret.key` in the data folder. See [The encryption key](data-and-backups.md#the-encryption-key). |
 | `NERDPOLL_NEW_SECRET_KEY` | unset | The new key, in the same form, when you rotate a key kept in `NERDPOLL_SECRET_KEY`. Read only by the `rotate-key` command, never by the server. See [Rotate the key](data-and-backups.md#rotate-the-key). |
 | `NERDPOLL_ADMIN_PASSWORD` | unset | The built-in admin's password at first start, and after a reset. Must meet the [password rules](users.md#passwords). Unset: a random one is written to `initial-admin-password.txt`. |
 | `NERDPOLL_RESET_ADMIN` | unset | Any new value resets the built-in admin at the next start. Each value works once. See [Locked out](install.md#locked-out-of-the-admin-account). |
+| `NERDPOLL_HTTPS` | `auto` | `auto`: HTTPS when an administrator turned it on in the app. `off`: plain HTTP, whatever the app says. The [way back in](https.md#turn-off-https) when a certificate locks you out. |
 | `NERDPOLL_COOKIE_SECURE` | `auto` | When to mark the session cookie `Secure`. `auto`: when the request came over HTTPS. `true` or `always`: always. `false` or `never`: never. |
 | `NERDPOLL_TRUST_PROXY` | `false` | Whether to trust `X-Forwarded-*` headers. Use `1` for one reverse proxy. See [Proxy trust values](#proxy-trust-values). |
 | `NERDPOLL_SESSION_IDLE_MINUTES` | `30` | Sign out after this long without activity, 5 to 1440. |
@@ -72,7 +73,7 @@ The image also sets `NERDPOLL_INSTALL=docker` and `NERDPOLL_COMMIT` (the git com
 
 - scheduled discovery and crypto scans;
 - ending expired sessions;
-- certificate expiry warnings;
+- certificate expiry warnings, for NerdPoll's own certificate too;
 - retries of webhook and HTTP feed deliveries;
 - pruning their delivery logs.
 
@@ -92,6 +93,7 @@ Administrators change these on **Settings & outputs**. They are stored in the da
 
 | Setting | Default | Range | What it does |
 | --- | --- | --- | --- |
+| **HTTPS** | Off | | Whether NerdPoll takes HTTPS only, with a certificate you upload. The card also holds the CA certificates NerdPoll trusts. See [HTTPS](https.md). |
 | **Scans at the same time** | 2 | 1 to 8 | More scans wait in a queue. |
 | **Scan history kept per network** | 50 | 5 to 1000 | Older runs and their logs are deleted. |
 | **Let viewers (non-admin users) start and cancel scans** | Off | | Viewers still cannot change networks or credentials. |
@@ -112,20 +114,27 @@ Each network has its own SNMP timeout, retries, hosts at once, SSH, crawl, and s
 
 ## Port and listen address
 
-NerdPoll serves the web UI and the API on one port.
+NerdPoll serves the web UI, the API, and MCP on one port, over HTTP or over [HTTPS](https.md).
 
 - **From source**, it listens on `127.0.0.1:8790`, so only this machine can reach it. That is the safe default.
 - **In Docker**, it listens on `0.0.0.0:8790` inside the container, and `compose.yaml` publishes it on `127.0.0.1:8790` on the host.
 
 To change the host port in Docker, change the left side of `ports:`, for example `"127.0.0.1:8800:8790"`. Leave `HOST` and `PORT` inside the container as they are.
 
-To let other machines reach NerdPoll, use a [reverse proxy with TLS](#remote-access). Setting `HOST=0.0.0.0`, or publishing the container port on every interface, also works on a network you trust. Sign-in and session cookies then cross the network without encryption.
+To let other machines reach NerdPoll, see [Remote access](#remote-access). Setting `HOST=0.0.0.0`, or publishing the container port on every interface, also works without HTTPS on a network you trust. Sign-in and session cookies then cross the network without encryption.
 
 The master of a [cluster](distributed.md) also listens on `NERDPOLL_CLUSTER_PORT`, for its other nodes only.
 
 ## Remote access
 
-NerdPoll has its own sign-in, but it should still not face the internet directly. Put it behind a reverse proxy that terminates TLS, keep NerdPoll on `127.0.0.1`, and set:
+There are two ways to reach NerdPoll over HTTPS from other machines:
+
+- **HTTPS in NerdPoll:** upload a certificate, then open the port. Nothing else to run. See [HTTPS](https.md).
+- **A reverse proxy** that terminates TLS. It suits you if you have one already, or if it should get certificates by itself.
+
+NerdPoll has its own sign-in, but it should still not face the internet directly. Let only the networks that need it reach it.
+
+For a reverse proxy, keep NerdPoll on `127.0.0.1` and set:
 
 ```text
 NERDPOLL_COOKIE_SECURE=true
@@ -139,6 +148,8 @@ The proxy must:
 - set `X-Forwarded-For`, so the audit log and the sign-in rate limit see the real client address.
 
 NerdPoll compares the browser's `Origin` with that host name. It refuses a change request from a different host with `Cross-site requests are not allowed.`
+
+When HTTPS is on in NerdPoll as well, the proxy must connect to `https://`. See [Behind a reverse proxy](https.md#behind-a-reverse-proxy).
 
 Make sure the proxy allows NerdPoll's largest request bodies: 3 MB, as for a large MIB import, and 20 MB for a [CBOM imported from another tool](cbom.md#cboms-from-other-tools).
 
@@ -197,6 +208,7 @@ Scan details are in each scan's log in the app, not in the process log. Sign-ins
 ## See also
 
 - [Install](install.md)
+- [HTTPS](https.md)
 - [Data and backups](data-and-backups.md)
 - [Security](security.md#running-it-safely)
 - [Troubleshooting](troubleshooting.md)

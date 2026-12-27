@@ -15,6 +15,7 @@ Problems you may meet when starting NerdPoll, signing in, scanning, or sending d
   - [Passwords and codes](#passwords-and-codes)
   - [Sessions](#sessions)
   - [Single sign-on](#single-sign-on)
+- [HTTPS](#https)
 - [Behind a reverse proxy](#behind-a-reverse-proxy)
 - [Scans](#scans)
   - [A scan finds no devices](#a-scan-finds-no-devices)
@@ -41,7 +42,7 @@ Problems you may meet when starting NerdPoll, signing in, scanning, or sending d
 - **The scan log.** Open **Scans** and choose the run. Every address that answered, every credential that failed, and every SSH attempt is there. See [Scan details](features.md#scan-details).
 - **The server log.** With systemd, `journalctl -u nerdpoll`; with Docker, `docker compose logs nerdpoll`. It is short by design: the detail of a scan is in its own log. See [Logging](configuration.md#logging).
 - **The audit log.** Administrators see who signed in, failed to sign in, changed what, and started which scan. See [Audit log](users.md#audit-log).
-- **The health check.** `curl http://127.0.0.1:8790/api/health` answers `{"ok":true,...}` when the server is up.
+- **The health check.** `curl http://127.0.0.1:8790/api/health` answers `{"ok":true,...}` when the server is up. With [HTTPS](https.md) on, use `curl -k https://127.0.0.1:8790/api/health`.
 
 ## Starting NerdPoll
 
@@ -100,7 +101,7 @@ The file is written once. If it is gone and you never signed in, reset the accou
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | Signed out often | Sessions end after 30 minutes without activity and 12 hours in any case. A password change or reset also signs out other sessions. | Change the times with `NERDPOLL_SESSION_IDLE_MINUTES` and `NERDPOLL_SESSION_MAX_HOURS`. |
-| The sign-in page comes back after signing in | The browser did not keep the session cookie. This happens when `NERDPOLL_COOKIE_SECURE=true` and you open NerdPoll over plain HTTP from another machine. | Use HTTPS, or leave the setting at `auto`. |
+| The sign-in page comes back after signing in | The browser did not keep the session cookie. This happens when `NERDPOLL_COOKIE_SECURE=true` and you open NerdPoll over plain HTTP from another machine. | Use [HTTPS](https.md), or leave the setting at `auto`. |
 
 ### Single sign-on
 
@@ -117,6 +118,19 @@ The sign-in page says why a sign-in through the provider was refused. The audit 
 | `Your NerdPoll account is disabled. ...` | An administrator disabled it in NerdPoll. | Turn it back on under **Users**. |
 | `Sign in with <button name>: password sign-in is only for the built-in admin.` | **Only the built-in admin signs in with a password** is on. | Use the provider's button. |
 
+## HTTPS
+
+| Message or symptom | Cause | Fix |
+| --- | --- | --- |
+| The page does not open at `https://` | HTTPS is not on, or the browser asks another port. | Try `http://` with the same port. See [HTTPS](https.md#how-it-works). |
+| A script or MCP client gets `403` with the code `https_required` | HTTPS is on, and the client's address starts with `http://`. | Change it to `https://`. See [Change what connects to NerdPoll](https.md#change-what-connects-to-nerdpoll). |
+| The browser says the connection is not private | This computer does not trust your CA, the name is not in the certificate, or it has expired. | See [When something is wrong](https.md#when-something-is-wrong). |
+| `unable to verify the first certificate`, or `unable to get local issuer certificate` | The client does not know your CA. | Give it the CA certificate: `--cacert` for `curl`, `NODE_EXTRA_CA_CERTS` for Node.js, `ca_file` for Prometheus. |
+| You cannot get in over HTTPS at all | The certificate does not suit any browser you have. | Start with `NERDPOLL_HTTPS=off`. See [Turn off HTTPS](https.md#turn-off-https). |
+| NerdPoll stops at start and names the HTTPS private key | The encryption key is not the one the key was stored with. | Bring back the right [encryption key](data-and-backups.md#if-the-key-is-lost-or-changed), or start with `NERDPOLL_HTTPS=off` and upload the certificate again. |
+
+The upload's own messages are in [When something is wrong](https.md#when-something-is-wrong).
+
 ## Behind a reverse proxy
 
 | Message or symptom | Cause | Fix |
@@ -125,6 +139,7 @@ The sign-in page says why a sign-in through the provider was refused. The audit 
 | Audit log and rate limits show the proxy's address for everyone | NerdPoll does not trust the proxy's headers. | Set `NERDPOLL_TRUST_PROXY` to the number of proxies in front of NerdPoll, usually `1`. |
 | `The request body is too large.` when importing a MIB | NerdPoll accepts requests up to 3 MB, and a MIB file of up to 2 MB. | Use a smaller file. |
 | A MIB or CBOM import fails with the proxy's own error, such as `413` | The proxy allows less than NerdPoll: 3 MB, or 20 MB for an imported CBOM. | Raise `client_max_body_size` in nginx. |
+| `502`, with a text that names `https://` | HTTPS is on in NerdPoll, and the proxy still connects over plain HTTP. | Point the proxy at `https://`. See [Behind a reverse proxy](https.md#behind-a-reverse-proxy). |
 | `502 Bad Gateway` from the proxy | NerdPoll is not running, or listens on another address or port than the proxy expects. | Try the health check from the proxy's machine. |
 
 ## Scans

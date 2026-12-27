@@ -1,0 +1,518 @@
+# HTTPS
+
+Encrypt the web interface, the API, and MCP with a certificate you upload.
+
+[Back to the documentation index](README.md)
+
+## Contents
+
+- [How it works](#how-it-works)
+- [What you need](#what-you-need)
+- [Make a certificate](#make-a-certificate)
+  - [On macOS](#on-macos)
+  - [On Windows](#on-windows)
+  - [On Linux](#on-linux)
+  - [With a public or company CA](#with-a-public-or-company-ca)
+- [Turn on HTTPS](#turn-on-https)
+- [Trust the CA on your computers](#trust-the-ca-on-your-computers)
+- [Open NerdPoll to other machines](#open-nerdpoll-to-other-machines)
+- [Change what connects to NerdPoll](#change-what-connects-to-nerdpoll)
+- [Replace the certificate](#replace-the-certificate)
+  - [Renew from a script](#renew-from-a-script)
+- [Turn off HTTPS](#turn-off-https)
+- [The CA certificates NerdPoll trusts](#the-ca-certificates-nerdpoll-trusts)
+- [Files NerdPoll takes](#files-nerdpoll-takes)
+  - [Keys and signatures](#keys-and-signatures)
+  - [File formats](#file-formats)
+- [Behind a reverse proxy](#behind-a-reverse-proxy)
+- [In a cluster](#in-a-cluster)
+- [When something is wrong](#when-something-is-wrong)
+- [See also](#see-also)
+
+## How it works
+
+NerdPoll starts on plain HTTP. HTTPS is your choice, and it takes one upload.
+
+| | Without a certificate | With a certificate |
+| --- | --- | --- |
+| Address | `http://<host>:8790` | `https://<host>:8790` |
+| Web interface, API, and MCP | Plain HTTP | HTTPS only |
+| A request over plain HTTP | Answered | Pages move to `https://`. The API and MCP answer `403` with the code `https_required`. |
+
+- **One port.** The port does not change. NerdPoll never answers the application over HTTP and HTTPS at the same time.
+- **At once.** HTTPS starts with the next connection, without a restart. Scans go on.
+- **TLS 1.2 and 1.3 only.** TLS 1.3 connections use a post-quantum key exchange when the browser offers one.
+- **The private key** is stored encrypted, like every other secret. NerdPoll never shows it again.
+
+![The HTTPS card: HTTPS is on, the certificate in use with its names and expiry, its chain of trust, and the trusted CA certificates.](images/https-card.png)
+
+## What you need
+
+| File | What it is |
+| --- | --- |
+| **Identity certificate** | Says which names and addresses NerdPoll has. |
+| **Private key** | Proves that the certificate is NerdPoll's. It is made together with the certificate. |
+| **CA certificate** | Belongs to the certificate authority (CA) that signed the identity certificate. Computers that trust the CA trust NerdPoll. |
+
+A Windows `.pfx` file holds the first two in one file.
+
+You can make all of them yourself in a few minutes. NerdPoll does not make them for you, so the key of your CA never has to be on this server.
+
+## Make a certificate
+
+Choose **How to make a certificate** on the **HTTPS** card. The guide shows the commands for macOS, Windows, and Linux, with your names filled in and a **Copy** button on each step.
+
+![The guide: how the CA, the certificate, NerdPoll, and your computers fit together, and the first steps with their commands.](images/https-guide.png)
+
+The commands below are the same, for `nerdpoll.example.com` and `192.0.2.10`. Put your own names in their place:
+
+- List every name and address people type to open NerdPoll. The certificate is good for those only.
+- The keys are RSA with 4096 bits. The guide also offers RSA with 2048 or 8192 bits, and EC keys.
+- The certificate is valid for 820 days. Apple's software takes no more than 825.
+
+Run them on the computer NerdPoll runs on, or on your own.
+
+### On macOS
+
+Open **Terminal**.
+
+1. **Make a folder.** Everything goes in one place, which only you can read.
+
+   ```bash
+   mkdir -p ~/nerdpoll-https
+   chmod 700 ~/nerdpoll-https
+   cd ~/nerdpoll-https
+   ```
+
+2. **Make your own CA.** A CA is what computers trust. It signs NerdPoll's certificate, and it can sign the next one too.
+
+   ```bash
+   cat > ca.cnf <<'EOF'
+   [req]
+   distinguished_name = dn
+   x509_extensions = ca
+   prompt = no
+   [dn]
+   CN = NerdPoll CA
+   [ca]
+   basicConstraints = critical,CA:TRUE
+   keyUsage = critical,keyCertSign,cRLSign
+   subjectKeyIdentifier = hash
+   EOF
+   openssl genrsa -out ca.key 4096
+   openssl req -x509 -new -key ca.key -sha256 -days 3650 -config ca.cnf -out ca.crt
+   ```
+
+3. **Make NerdPoll's certificate.** It is for the names and addresses, and signed by your CA.
+
+   ```bash
+   cat > nerdpoll.cnf <<'EOF'
+   [req]
+   distinguished_name = dn
+   prompt = no
+   [dn]
+   CN = nerdpoll.example.com
+   [server]
+   basicConstraints = CA:FALSE
+   keyUsage = critical,digitalSignature,keyEncipherment
+   extendedKeyUsage = serverAuth
+   subjectAltName = DNS:nerdpoll.example.com,IP:192.0.2.10,DNS:localhost,IP:127.0.0.1
+   EOF
+   openssl genrsa -out nerdpoll.key 4096
+   openssl req -new -key nerdpoll.key -config nerdpoll.cnf -out nerdpoll.csr
+   openssl x509 -req -in nerdpoll.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
+     -sha256 -days 820 -extfile nerdpoll.cnf -extensions server -out nerdpoll.crt
+   ```
+
+4. **Find the files.** Finder opens on the folder. Drag the files from there into NerdPoll.
+
+   ```bash
+   open ~/nerdpoll-https
+   ```
+
+Upload `nerdpoll.crt` as the **Identity certificate**, `nerdpoll.key` as the **Private key**, and `ca.crt` as the **CA certificate**.
+
+### On Windows
+
+Windows makes the certificates with PowerShell. Nothing needs to be installed.
+
+1. **Make a folder.** Open Windows PowerShell from the Start menu. It does not need to run as administrator.
+
+   ```powershell
+   New-Item -ItemType Directory -Force "$HOME\nerdpoll-https" | Out-Null
+   Set-Location "$HOME\nerdpoll-https"
+   ```
+
+2. **Make your own CA.** A CA is what computers trust. It signs NerdPoll's certificate, and it can sign the next one too. Windows keeps its key in your personal certificate store.
+
+   ```powershell
+   $ca = New-SelfSignedCertificate -Type Custom -Subject "CN=NerdPoll CA" `
+     -KeyAlgorithm RSA -KeyLength 4096 -HashAlgorithm SHA256 `
+     -KeyExportPolicy Exportable -KeyUsage CertSign,CRLSign,DigitalSignature `
+     -TextExtension @("2.5.29.19={critical}{text}ca=TRUE") `
+     -NotAfter (Get-Date).AddYears(10) -CertStoreLocation Cert:\CurrentUser\My
+   ```
+
+3. **Make NerdPoll's certificate.** It is for the names and addresses, and signed by your CA. Use the same window: it still knows the CA.
+
+   ```powershell
+   $cert = New-SelfSignedCertificate -Type Custom -Subject "CN=nerdpoll.example.com" -Signer $ca `
+     -KeyAlgorithm RSA -KeyLength 4096 -HashAlgorithm SHA256 `
+     -KeyExportPolicy Exportable -KeyUsage DigitalSignature,KeyEncipherment `
+     -TextExtension @("2.5.29.17={text}DNS=nerdpoll.example.com&IPAddress=192.0.2.10&DNS=localhost&IPAddress=127.0.0.1", `
+       "2.5.29.37={text}1.3.6.1.5.5.7.3.1") `
+     -NotAfter (Get-Date).AddDays(820) -CertStoreLocation Cert:\CurrentUser\My
+   ```
+
+4. **Export both to files.** Windows asks for a password for the PFX file, which holds the key. Choose one, and enter it in NerdPoll later.
+
+   ```powershell
+   $password = Read-Host "Choose a password for the PFX file" -AsSecureString
+   Export-PfxCertificate -Cert $cert -FilePath nerdpoll.pfx -Password $password | Out-Null
+   Export-Certificate -Cert $ca -FilePath ca.cer | Out-Null
+   ```
+
+5. **Find the files.** File Explorer opens on the folder. Drag the files from there into NerdPoll.
+
+   ```powershell
+   explorer .
+   ```
+
+Upload `nerdpoll.pfx` as the **Identity certificate**, enter its password, and upload `ca.cer` as the **CA certificate**. The **Private key** box stays empty.
+
+### On Linux
+
+The commands need `openssl`. On Ubuntu and Debian, `sudo apt install openssl` installs it.
+
+1. **Make a folder.** Everything goes in one place, which only you can read.
+
+   ```bash
+   mkdir -p ~/nerdpoll-https
+   chmod 700 ~/nerdpoll-https
+   cd ~/nerdpoll-https
+   ```
+
+2. **Make your own CA.** A CA is what computers trust. It signs NerdPoll's certificate, and it can sign the next one too.
+
+   ```bash
+   cat > ca.cnf <<'EOF'
+   [req]
+   distinguished_name = dn
+   x509_extensions = ca
+   prompt = no
+   [dn]
+   CN = NerdPoll CA
+   [ca]
+   basicConstraints = critical,CA:TRUE
+   keyUsage = critical,keyCertSign,cRLSign
+   subjectKeyIdentifier = hash
+   EOF
+   openssl genrsa -out ca.key 4096
+   openssl req -x509 -new -key ca.key -sha256 -days 3650 -config ca.cnf -out ca.crt
+   ```
+
+3. **Make NerdPoll's certificate.** It is for the names and addresses, and signed by your CA.
+
+   ```bash
+   cat > nerdpoll.cnf <<'EOF'
+   [req]
+   distinguished_name = dn
+   prompt = no
+   [dn]
+   CN = nerdpoll.example.com
+   [server]
+   basicConstraints = CA:FALSE
+   keyUsage = critical,digitalSignature,keyEncipherment
+   extendedKeyUsage = serverAuth
+   subjectAltName = DNS:nerdpoll.example.com,IP:192.0.2.10,DNS:localhost,IP:127.0.0.1
+   EOF
+   openssl genrsa -out nerdpoll.key 4096
+   openssl req -new -key nerdpoll.key -config nerdpoll.cnf -out nerdpoll.csr
+   openssl x509 -req -in nerdpoll.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
+     -sha256 -days 820 -extfile nerdpoll.cnf -extensions server -out nerdpoll.crt
+   ```
+
+4. **Find the files.** On a desktop, the file manager opens on the folder.
+
+   ```bash
+   xdg-open ~/nerdpoll-https
+   ```
+
+5. **Or fetch them from a server.** Run this on your own computer, with your user name and the server's address. On Windows, put it on one line, without the backslashes.
+
+   ```bash
+   scp user@nerdpoll.example.com:nerdpoll-https/nerdpoll.crt \
+     user@nerdpoll.example.com:nerdpoll-https/nerdpoll.key \
+     user@nerdpoll.example.com:nerdpoll-https/ca.crt .
+   ```
+
+Upload `nerdpoll.crt` as the **Identity certificate**, `nerdpoll.key` as the **Private key**, and `ca.crt` as the **CA certificate**.
+
+> **Keep `ca.key` safe.** Whoever has it can make certificates that your computers trust. NerdPoll never needs it. You need it to sign the next certificate, so do not delete it.
+
+### With a public or company CA
+
+A certificate from a public CA, such as Let's Encrypt, or from your company's CA works the same way.
+
+- **Let's Encrypt with certbot:** upload `fullchain.pem` as the **Identity certificate** and `privkey.pem` as the **Private key**. Leave the CA box empty. Browsers trust it already.
+- **A company CA:** ask for a server certificate with a Subject Alternative Name for each name and address. Upload it with its key and the CA certificates, those in between included.
+
+## Turn on HTTPS
+
+1. Open **Settings & outputs** and choose **Turn on HTTPS** on the **HTTPS** card.
+2. Drop each file in its box, or choose **Drop a file here, or browse**.
+3. Enter the password, if NerdPoll asks for one. It is used once and not stored.
+4. Read the result. NerdPoll checks the files as you add them, and shows the names, the key, and the chain of trust.
+5. Choose **Turn on HTTPS**. NerdPoll first makes a test connection to itself with the certificate. If that fails, nothing changes.
+6. Choose **Open NerdPoll over HTTPS** and sign in again.
+
+![The dialog with the three files chosen: they fit together, with the names, the key, and the chain of trust.](images/https-setup.png)
+
+What happens then:
+
+- Everyone is signed out, because sessions from plain HTTP could have been read on the way.
+- An open page moves to `https://` by itself with its next request.
+- Scripts and MCP clients are refused until their address starts with `https://`. See [Change what connects to NerdPoll](#change-what-connects-to-nerdpoll).
+- [API tokens](api.md#api-tokens) keep working. If they crossed a network over plain HTTP before, make new ones.
+
+## Trust the CA on your computers
+
+A browser that does not know your CA shows a warning. The connection is encrypted all the same. To end the warning, trust the CA once on each computer.
+
+Get the file from **Download CA certificate** on the card, or use the one you made. It holds no secret.
+
+**macOS**, for Safari, Chrome, and Firefox:
+
+```bash
+sudo security add-trusted-cert -d -r trustRoot \
+  -k /Library/Keychains/System.keychain ~/nerdpoll-https/ca.crt
+```
+
+**Windows**, in PowerShell as administrator, for Chrome, Edge, and Firefox:
+
+```powershell
+Import-Certificate -FilePath "$HOME\nerdpoll-https\ca.cer" -CertStoreLocation Cert:\LocalMachine\Root
+```
+
+**Ubuntu and Debian**, for `curl` and other programs:
+
+```bash
+sudo cp ~/nerdpoll-https/ca.crt /usr/local/share/ca-certificates/nerdpoll-ca.crt
+sudo update-ca-certificates
+```
+
+**Browsers on Linux** keep lists of their own:
+
+- **Firefox:** **Settings** › **Privacy & Security** › **View Certificates** › **Authorities** › **Import**.
+- **Chrome:** open `chrome://certificate-manager` and import it as a trusted certificate.
+
+**iPhone and iPad:** open the file and install the profile in **Settings**. Then turn it on under **General** › **About** › **Certificate Trust Settings**.
+
+**Android:** import it as a **CA certificate** in **Settings**, under the encryption and credentials settings.
+
+## Open NerdPoll to other machines
+
+NerdPoll listens for this machine only until you change that. Turn HTTPS on first.
+
+**Docker Compose:** change the left side of `ports:` in `compose.yaml`, then run `docker compose up -d`. With `443`, the address needs no port:
+
+```yaml
+    ports:
+      - "443:8790"
+```
+
+**Node.js:** set `HOST=0.0.0.0`. To use port 443 with [systemd](install.md#run-it-as-a-service), add these lines to the unit:
+
+```ini
+Environment=HOST=0.0.0.0 PORT=443
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+```
+
+NerdPoll has no second port for `http://`. It does not listen on port 80.
+
+## Change what connects to NerdPoll
+
+| What | What to change |
+| --- | --- |
+| Scripts | The address, and the CA: `curl --cacert ca.crt https://…` |
+| [MCP clients](mcp.md) | The address. For Claude Code and other Node.js clients, start them with `NODE_EXTRA_CA_CERTS` set to the CA file's path. |
+| [Prometheus](monitoring.md#metrics) | `scheme: https`, and `tls_config` with `ca_file` |
+| [Single sign-on](users.md#single-sign-on) | The redirect URI at your identity provider now starts with `https://`. |
+| A load balancer or probe | `https://` for [the health check](install.md#health-check) |
+| [A reverse proxy](#behind-a-reverse-proxy) | Its connection to NerdPoll must use `https://`. |
+
+The container's own health check needs no change. A certificate from a public CA needs no CA file anywhere.
+
+## Replace the certificate
+
+A certificate expires. NerdPoll tells you before it does:
+
+- The card shows the days left, and administrators see a notice on every page.
+- A [webhook](webhooks.md) with the event `crypto.certificate_expiring` is sent once when the expiry comes near, and once when the certificate has expired.
+- The [metric](monitoring.md#metrics) `nerdpoll_https_certificate_expiry_timestamp_seconds` holds the date.
+
+The notice comes 30 days before, or as set in **Certificate expiry warning** under [the crypto scan settings](crypto.md#limits-and-settings).
+
+To replace it:
+
+1. Make a new certificate. With your own CA, run only the step **Make NerdPoll's certificate** again, in the same folder. Your computers trust it already.
+   On Windows, a new PowerShell window no longer knows the CA. Get it back first, and run the export step again after:
+
+   ```powershell
+   $ca = Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq "CN=NerdPoll CA" | Select-Object -First 1
+   ```
+
+2. Choose **Replace certificate** and upload the new files. NerdPoll has the CA certificate from last time, so that box can stay empty.
+
+Nobody is signed out. Connections that are open finish with the old certificate.
+
+After it expires, NerdPoll keeps using it. It never goes back to plain HTTP by itself.
+
+### Renew from a script
+
+An administrator's [API token](api.md#api-tokens) can replace the certificate too. This needs `curl` and `jq`:
+
+```bash
+jq -n --rawfile certificate nerdpoll.crt --rawfile key nerdpoll.key \
+  '{certificate: $certificate, key: $key}' |
+  curl --fail-with-body --cacert ca.crt -X PUT "$NERDPOLL_URL/api/https" \
+    -H "Authorization: Bearer $NERDPOLL_TOKEN" \
+    -H "Content-Type: application/json" --data-binary @-
+```
+
+With certbot, put it in a script under `/etc/letsencrypt/renewal-hooks/deploy/`. The files are then `$RENEWED_LINEAGE/fullchain.pem` and `$RENEWED_LINEAGE/privkey.pem`, and `--cacert` is not needed.
+
+See [the API](api.md#https) for every field and answer.
+
+## Turn off HTTPS
+
+Choose **Turn off HTTPS** on the card. NerdPoll goes back to plain HTTP at once, and everyone is signed out.
+
+- The certificate stays stored. **Turn on HTTPS** uses it again.
+- **Delete certificate** removes it and its private key.
+
+**If you cannot get in over HTTPS**, start NerdPoll with `NERDPOLL_HTTPS=off`. It is then on plain HTTP, whatever the app says:
+
+1. Set the variable. For Docker Compose, put `NERDPOLL_HTTPS=off` in the `.env` file next to `compose.yaml`.
+2. Restart NerdPoll and sign in at its `http://` address.
+3. Upload a certificate that works, or turn HTTPS off.
+4. Remove the variable and restart again.
+
+## The CA certificates NerdPoll trusts
+
+NerdPoll also opens connections itself: to NerdGram, NetBox, webhooks, HTTP feeds, your identity provider, and an AI server. It trusts the public CAs. For a server whose certificate your own CA signed, add that CA:
+
+1. On the **HTTPS** card, choose **Add CA certificate**.
+2. Choose the file. It can hold several certificates.
+3. Choose **Trust it**. It counts for the next connection, without a restart.
+
+- HTTPS does not need to be on for this.
+- The CA of NerdPoll's own certificate is added when you turn HTTPS on. It stays while the certificate is in use.
+- **Remove** stops trusting a CA.
+- `NODE_EXTRA_CA_CERTS` still works, beside this list.
+- [gNMI](discovery.md#gnmi-polling) credentials keep their own CA, and [crypto scans](crypto.md) judge certificates by the public CAs alone.
+
+## Files NerdPoll takes
+
+NerdPoll takes what the tools on macOS, Windows, and Linux make. The test connection decides: when it works, NerdPoll can use the certificate.
+
+### Keys and signatures
+
+| Key | NerdPoll | Browsers |
+| --- | --- | --- |
+| RSA 2048, 3072, 4096, 8192, and larger | Yes | Yes |
+| EC P-256 and P-384 | Yes | Yes |
+| EC P-521 | Yes | Most |
+| RSA under 2048 bits | Yes, after you confirm | No |
+| RSA-PSS, Ed25519, Ed448, Brainpool curves, ML-DSA | Yes, after you confirm | No |
+| DSA, secp256k1, secp224r1 | No. TLS 1.2 and 1.3 have no use for them. | No |
+
+RSA keys can have up to 16384 bits, the most that TLS software takes. A larger key makes each new connection slower: 4096 bits is a good choice, and beyond 8192 the wait can be felt.
+
+A certificate that browsers turn down can still serve scripts. NerdPoll says why browsers refuse it, and asks you to tick **Use it anyway**.
+
+NerdPoll chooses the ciphers. TLS 1.3 uses AES-GCM or ChaCha20-Poly1305 with any of these keys. TLS 1.2 is there for older programs.
+
+### File formats
+
+| Format | Usual endings |
+| --- | --- |
+| PEM, with one or more certificates and keys in a file | `.pem`, `.crt`, `.cer`, `.key` |
+| DER | `.der`, `.cer`, `.crt`, `.key` |
+| PKCS #12, with a password or without | `.pfx`, `.p12` |
+| PKCS #7, certificates only | `.p7b`, `.p7c` |
+
+- **The ending does not matter.** NerdPoll looks at what is inside.
+- **The order does not matter.** It finds the certificate that belongs to the key, and sorts the CAs.
+- **Encrypted keys** open with their password: PKCS #8, and the older PEM encryption with AES, 3DES, or DES.
+- **PFX files** open with the older encryption of Windows too: 3DES, RC2, and RC4, as well as AES.
+- **Java keystores** (`.jks`) and keys in OpenSSH's own format are not taken. NerdPoll names the command that converts them.
+
+## Behind a reverse proxy
+
+You can keep a reverse proxy, with or without HTTPS in NerdPoll:
+
+- **HTTPS in the proxy only** works as before. NerdPoll stays on plain HTTP behind it. See [Remote access](configuration.md#remote-access).
+- **HTTPS in both:** the proxy must connect to NerdPoll over `https://`. Until you change that, visitors get an error that says so.
+
+nginx, with your CA's certificate on the proxy's machine:
+
+```nginx
+location / {
+    proxy_pass https://192.0.2.10:8790;
+    proxy_ssl_trusted_certificate /etc/nginx/nerdpoll-ca.crt;
+    proxy_ssl_verify on;
+    proxy_ssl_name nerdpoll.example.com;
+    proxy_ssl_server_name on;
+}
+```
+
+Keep the other lines of the [nginx example](configuration.md#nginx).
+
+Caddy:
+
+```text
+nerdpoll.example.com {
+    reverse_proxy https://192.0.2.10:8790 {
+        transport http {
+            tls_trust_pool file /etc/caddy/nerdpoll-ca.crt
+        }
+    }
+}
+```
+
+The certificate must be for the address the proxy connects to.
+
+## In a cluster
+
+Each node of a [cluster](distributed.md) has its own certificate, and turns HTTPS on for itself.
+
+- **On the master**, the card is on **Settings & outputs**. **On an HA master and a slave**, it is on their **Cluster** page.
+- **A certificate is never copied** between nodes, not even to the HA master. Give both masters one before you need the second.
+- **The trust store** is each node's own as well. Add the same CAs on the HA master, so that outputs work after a takeover.
+- **The cluster port** is not affected. Nodes always talk to each other over TLS, with certificates of the cluster's own.
+- **A polling agent** has no web interface, so it needs no certificate.
+
+## When something is wrong
+
+| Message or symptom | What to do |
+| --- | --- |
+| The browser warns that the certificate is not trusted | [Trust the CA](#trust-the-ca-on-your-computers) on this computer. |
+| The browser warns that the name does not match | The certificate is not for the name you typed. Make one that lists it. |
+| `The private key does not belong to the certificate …` | The files are from two different runs. Upload the `.crt` and `.key` made together. |
+| `The certificate was signed by …, which is not here.` | Add that CA's certificate in the CA box. |
+| `The certificate was signed by another CA of the name …` | You made the CA more than once. Upload the one that signed this certificate, or make the certificate again. |
+| `This file has a password.` | Enter the password you chose at the export. |
+| `This is a certificate request (CSR), not a certificate.` | Upload the `.crt`, not the `.csr`. |
+| `The certificate has no Subject Alternative Name …` | Browsers ignore the common name. Make it again with the names listed. |
+| A script gets `403` with `https_required` | Change its address to `https://`. |
+| A script reports an unknown issuer | Give it the CA certificate, such as `curl --cacert ca.crt`. |
+| A reverse proxy answers `502` and names `https://` | [Point it at](#behind-a-reverse-proxy) `https://`. |
+| You cannot sign in at all | [Start with `NERDPOLL_HTTPS=off`](#turn-off-https). |
+
+## See also
+
+- [Security](security.md)
+- [Configuration](configuration.md)
+- [HTTP API: HTTPS](api.md#https)
+- [Troubleshooting](troubleshooting.md)

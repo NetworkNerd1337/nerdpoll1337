@@ -26,6 +26,7 @@ import type { ClusterMetrics } from "../metrics/metrics.js";
 import type { WebhookEvent } from "../webhooks/events.js";
 import type { NetworkRow, NetworkStore } from "../networks/store.js";
 import { prepareKeys } from "../security/keys.js";
+import { rekeyIdentity } from "../https/store.js";
 import { replaceKeyFile, SecretBox } from "../security/secretBox.js";
 import { Throttle } from "../security/throttle.js";
 import { formatAddress, onlyLocal, parseAddress } from "./address.js";
@@ -1156,6 +1157,7 @@ export class ClusterService {
         forgetPosition(db);
         const turn = rotateIdentity(config.dataDir, box, given)!;
         replaceKeyFile(config.dataDir, given.exportKey());
+        rekeyIdentity(db, box, given);
         box.adopt(given.exportKey());
         turn.finish();
       }

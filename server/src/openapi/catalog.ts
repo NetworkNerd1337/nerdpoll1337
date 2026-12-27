@@ -13,6 +13,7 @@ import * as credentialsRoutes from "../credentials/routes.js";
 import * as cryptoCbomRoutes from "../crypto/cbomRoutes.js";
 import * as cryptoPolicies from "../crypto/policies.js";
 import * as cryptoRoutes from "../crypto/routes.js";
+import * as httpsRoutes from "../https/routes.js";
 import * as mcpRoutes from "../mcp/routes.js";
 import * as mibsRoutes from "../mibs/routes.js";
 import * as routes from "../routes.js";
@@ -230,6 +231,15 @@ export const CATALOG: CatalogRoute[] = [
   { method: "GET", path: "/api/settings/oidc", who: "admin", tag: "Settings", summary: "The single sign-on settings, {settings, redirectUri}. Not with an API token." },
   { method: "PUT", path: "/api/settings/oidc", who: "admin", tag: "Settings", summary: "Change the single sign-on fields. Not with an API token.", body: authOidcStore.OidcSettingsBody },
   { method: "POST", path: "/api/settings/oidc/test", who: "admin", tag: "Settings", summary: "{issuer, allowHttp}: reads the provider's discovery document and key set and reports what it found. 502 with the reason when it cannot. Not with an API token.", body: authOidcRoutes.TestBody },
+  { method: "GET", path: "/api/https", who: "admin", tag: "Settings", summary: "Whether HTTPS is on, the certificate, and the trust store." },
+  { method: "POST", path: "/api/https/check", who: "admin", tag: "Settings", summary: "Read the files and make a test connection with them. Changes nothing. Answers {check}.", body: httpsRoutes.HttpsUploadBody },
+  { method: "PUT", path: "/api/https", who: "admin", tag: "Settings", summary: "Store the files, and serve HTTPS with them from the next connection on. Turning HTTPS on signs everyone out. Replacing a certificate does not.", body: httpsRoutes.HttpsUploadBody },
+  { method: "POST", path: "/api/https/on", who: "admin", tag: "Settings", summary: "Turn HTTPS on again with the stored certificate. Signs everyone out." },
+  { method: "POST", path: "/api/https/off", who: "admin", tag: "Settings", summary: "Go back to plain HTTP. The certificate stays stored. Signs everyone out." },
+  { method: "DELETE", path: "/api/https/certificate", who: "admin", tag: "Settings", summary: "Delete the certificate and its key. 409 while HTTPS uses it." },
+  { method: "POST", path: "/api/https/authorities", who: "admin", tag: "Settings", summary: "{authorities}: add CA certificates to the trust store. Answers 201 with {added, known}, or 200 when all were there.", body: httpsRoutes.HttpsAuthoritiesBody },
+  { method: "DELETE", path: "/api/https/authorities/:id", who: "admin", tag: "Settings", summary: "Remove a CA from the trust store. 409 for the CA of NerdPoll's own certificate." },
+  { method: "GET", path: "/api/https/authorities/:id", who: "user", tag: "Settings", summary: "Download a CA certificate as a .crt file. :id is its SHA-256 fingerprint in hex, without colons." },
   { method: "GET", path: "/api/cluster", who: "user", tag: "Cluster", summary: "What this NerdPoll is among distributed nodes." },
   { method: "POST", path: "/api/cluster/master", who: "admin", tag: "Cluster", summary: "Make this NerdPoll the master of a new cluster, or of the one a restored database holds. Answers 201.", body: clusterRoutes.MasterBody },
   { method: "PUT", path: "/api/cluster", who: "admin", tag: "Cluster", summary: "Change the master's cluster name and address: {clusterName, address}.", body: clusterRoutes.UpdateBody },

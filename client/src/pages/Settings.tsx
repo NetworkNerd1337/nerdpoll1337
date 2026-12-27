@@ -5,6 +5,7 @@ import { PlansCell, PlansSection } from "../components/IpPlans";
 import { DiagramPicture, LintCell } from "../components/DiagramPicture";
 import { AiCard } from "../components/AiCard";
 import { FeedsCard } from "../components/FeedsCard";
+import { HttpsCard } from "../components/HttpsCard";
 import { McpCard } from "../components/McpCard";
 import { OpenInNerdGram } from "../components/NerdGramLinks";
 import { NetboxCard } from "../components/NetboxCard";
@@ -19,7 +20,8 @@ import { useLoad } from "../lib/useLoad";
 export function SettingsPage() {
   return (
     <>
-      <PageHead title="Settings & outputs" lead="Where NerdPoll sends what it discovers (NerdGram diagrams, HTTP feeds, and NetBox), who it tells about changes, what assistants may read over MCP, whether an AI model helps identify hosts, and how scans behave." />
+      <PageHead title="Settings & outputs" lead="How browsers and scripts reach NerdPoll (HTTPS), where NerdPoll sends what it discovers (NerdGram diagrams, HTTP feeds, and NetBox), who it tells about changes, what assistants may read over MCP, whether an AI model helps identify hosts, and how scans behave." />
+      <HttpsCard />
       <ConsumersCard />
       <FeedsCard />
       <NetboxCard />

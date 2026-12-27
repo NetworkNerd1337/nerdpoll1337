@@ -51,6 +51,17 @@ A new consumer needs no change to the collectors.
 
 From source, NerdPoll lacks the x86-64 runtime the file needs. To make a real file, [add it once](agent.md#the-agents-file) in `agent-runtime/`, which git ignores. The tests use a stand-in.
 
+### HTTPS
+
+`server/src/https/` turns [HTTPS](https.md) on and holds the trust store:
+
+- **`material.ts`** reads the uploaded files and builds the chain. **`pkcs12.ts`**, **`pbe.ts`**, and **`rc2.ts`** open PFX files and encrypted keys, the old kinds too.
+- **`handshake.ts`** makes a real connection to itself with the certificate. Only that decides whether NerdPoll takes it.
+- **`door.ts`** is the one listener. It looks at the first byte of each connection, and gives it to the HTTP or the TLS side.
+- **`trust.ts`** adds the trusted CAs for every outbound connection.
+
+The tests make their keys at run time. No private key is in the repository.
+
 ## Run it from source
 
 You need Node.js 24 LTS (24.11.0 or later) and npm 11 or later.
@@ -97,7 +108,7 @@ npm start
 | `npm test --prefix server` (and `client`) | Vitest. See [Server and client tests](#server-and-client-tests). |
 | `npm run build --prefix server` (and `client`) | The production build. |
 | `npm test --prefix e2e` | The browser gate: every acceptance row in Chromium. See [Browser tests](#browser-tests). |
-| `scripts/docker-smoke.sh <image>` | Runs a built image read-only as uid 1001: sign-in, the forced password change, an encrypted credential, a loopback SNMP scan, restart, and an unwritable data directory. |
+| `scripts/docker-smoke.sh <image>` | Runs a built image read-only as uid 1001: sign-in, the forced password change, an encrypted credential, a loopback SNMP scan, restart, HTTPS with a certificate made by `openssl`, and an unwritable data directory. |
 | `scripts/agent-smoke.sh <image>` | Makes the [polling agent's](agent.md) file in a built image, loads it into Docker, and joins a master with it. Checks that it runs as uid 1001 and opens no port. |
 
 ### Repository scripts

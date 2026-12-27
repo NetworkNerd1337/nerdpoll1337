@@ -50,6 +50,8 @@ import { NetworkStore } from "./networks/store.js";
 import { ScanRunStore } from "./scans/store.js";
 import type { SecretBox } from "./security/secretBox.js";
 import { SessionStore } from "./security/sessions.js";
+import { HttpsService } from "./https/service.js";
+import { HttpsStore } from "./https/store.js";
 import { SettingsStore } from "./settings/store.js";
 import { endedDetail, McpSessions } from "./mcp/sessions.js";
 import { UserStore } from "./users/store.js";
@@ -74,6 +76,8 @@ export type AppContext = {
   devices: DeviceStore;
   changes: ChangeStore;
   settings: SettingsStore;
+  /** HTTPS for the whole application (#218), and the trust store. */
+  https: HttpsService;
   consumers: ConsumerStore;
   feeds: FeedStore;
   netbox: NetboxStore;
@@ -127,6 +131,8 @@ export function createContext(
   const devices = new DeviceStore(db);
   const changes = new ChangeStore(db);
   const settings = new SettingsStore(db);
+  const https = new HttpsService({ config, db, store: new HttpsStore(db, box), sessions, settings });
+  https.loadTrust();
   const consumers = new ConsumerStore(db, box, networks, devices);
   const webhooks = new WebhookStore(db, box);
   const feeds = new FeedStore(db, box, networks, devices);
@@ -295,5 +301,5 @@ export function createContext(
   const agentFile = seams.agentFile ?? new AgentPackage({ version: config.version, runtime: config.agentRuntime ?? findRuntime(REPO_ROOT, config.install), app: REPO_ROOT, dist: join(REPO_ROOT, "server", "dist") });
   const agentInstalls = new InstallStore(db);
   const agents: AgentInstaller = new AgentInstaller({ store: agentInstalls, cluster, credentials, devices, audit, file: agentFile, access: seams.deviceAccess ?? ssh2Access, ...(seams.installerTimings ? { timings: seams.installerTimings } : {}) });
-  return { config, db, box, users, sessions, oidc, oidcService, audit, mcp, credentials, mibs, networks, scans, devices, changes, settings, consumers, feeds, netbox, configs, discovery, crypto, cryptoScans, cryptoPolicy, cryptoPlan: new PlanStore(db), cryptoSnapshots, cryptoHistory, cryptoImports: new ImportStore(db), aiStore, ai, certificateExpiry, webhooks, tokens, metrics, cluster, agentFile, agentInstalls, agents };
+  return { config, db, box, users, sessions, oidc, oidcService, audit, mcp, credentials, mibs, networks, scans, devices, changes, settings, https, consumers, feeds, netbox, configs, discovery, crypto, cryptoScans, cryptoPolicy, cryptoPlan: new PlanStore(db), cryptoSnapshots, cryptoHistory, cryptoImports: new ImportStore(db), aiStore, ai, certificateExpiry, webhooks, tokens, metrics, cluster, agentFile, agentInstalls, agents };
 }

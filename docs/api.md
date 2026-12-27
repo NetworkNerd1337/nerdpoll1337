@@ -687,6 +687,7 @@ Some errors add `details`:
 | `not_found` | 404 | No such item, or no such API route. |
 | `conflict` | 409 | The change clashes with the current state: a name already in use, the last administrator, a scan that is not running, or a stored secret that the current key cannot read. |
 | `not_master` | 409 | This NerdPoll is a slave or the HA master of a [cluster](distributed.md): make the change on its master. |
+| `https_required` | 403 | The request came over plain HTTP, and this NerdPoll takes [HTTPS](https.md) only. |
 | `too_large` | 413 | The body is over 3 MB (20 MB for an imported CBOM), or an import file is over its own limit. |
 | `unsupported_media` | 415 | The body is not `application/json`. |
 | `rate_limited` | 429 | Too many attempts, or too many bad API tokens. Wait for `Retry-After` seconds. |
@@ -776,6 +777,7 @@ The bodies of the create and change routes are the same as the forms in the web 
 - `server/src/ai/routes.ts`
 - `server/src/webhooks/routes.ts`, `server/src/consumers/feedRoutes.ts`, `server/src/consumers/integrationRoutes.ts`, and `server/src/consumers/netboxRoutes.ts`
 - `server/src/cluster/routes.ts` and `server/src/agent/routes.ts`
+- `server/src/https/routes.ts`
 
 ### Status and dashboard
 
@@ -1927,6 +1929,54 @@ The answer is `{dryRun, status, message, version, counts, lines, moreLines, conn
 | `GET /api/settings/oidc` | admin | The [single sign-on](users.md#single-sign-on) settings, `{settings, redirectUri}`. Not with an API token. |
 | `PUT /api/settings/oidc` | admin | Change the [single sign-on fields](#single-sign-on-fields). Not with an API token. |
 | `POST /api/settings/oidc/test` | admin | `{issuer, allowHttp}`: reads the provider's discovery document and key set and reports what it found. `502` with the reason when it cannot. Not with an API token. |
+
+#### HTTPS
+
+These routes turn [HTTPS](https.md) on and off and keep the trust store. They work on every node of a cluster, each for itself. An `admin` token can use them, so a script can [renew the certificate](https.md#renew-from-a-script). No route returns the private key.
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
+| `GET /api/https` | admin | Whether HTTPS is on, the certificate, and the trust store. See [HTTPS fields](#https-fields). |
+| `POST /api/https/check` | admin | Read the [files](#https-files) and make a test connection with them. Changes nothing. Answers `{check}`. |
+| `PUT /api/https` | admin | Store the [files](#https-files), and serve HTTPS with them from the next connection on. Turning HTTPS on signs everyone out. Replacing a certificate does not. |
+| `POST /api/https/on` | admin | Turn HTTPS on again with the stored certificate. Signs everyone out. |
+| `POST /api/https/off` | admin | Go back to plain HTTP. The certificate stays stored. Signs everyone out. |
+| `DELETE /api/https/certificate` | admin | Delete the certificate and its key. `409` while HTTPS uses it. |
+| `POST /api/https/authorities` | admin | `{authorities}`: add CA certificates to the trust store. Answers `201` with `{added, known}`, or `200` when all were there. |
+| `DELETE /api/https/authorities/:id` | admin | Remove a CA from the trust store. `409` for the CA of NerdPoll's own certificate. |
+| `GET /api/https/authorities/:id` | user | Download a CA certificate as a `.crt` file. `:id` is its SHA-256 fingerprint in hex, without colons. |
+
+#### HTTPS files
+
+Each file is PEM text, or the file's bytes in base64. See [the files NerdPoll takes](https.md#files-nerdpoll-takes).
+
+| Field | What it holds |
+| --- | --- |
+| `certificate` | Required. The identity certificate, or a PFX file with the certificate and its key. |
+| `key` | The private key, when it is in a file of its own. |
+| `password` | The password of the PFX file or the key. |
+| `authorities` | Up to 20 files with the CA certificates. |
+| `anyway` | `true` takes a certificate that browsers turn down. Without it, that is a `400` with the reasons in `details.refusals`. |
+
+A check answers with:
+
+- `ok`: whether the files can be used.
+- `problems`: `{field, text}` for each reason they cannot.
+- `refusals`: why browsers turn the certificate down, though other programs may take it.
+- `warnings`: what else to know, such as a host name it does not cover.
+- `certificate`: the certificate, with its `chain` up to the CA at the top.
+- `adds`: the CAs it would add to the trust store.
+
+#### HTTPS fields
+
+| Field | What it holds |
+| --- | --- |
+| `on` | `true` while NerdPoll takes HTTPS only. |
+| `heldOff`, `offByEnvironment` | `NERDPOLL_HTTPS=off` is set. `heldOff` is `true` when HTTPS would be on without it. |
+| `certificate` | `null`, or its `name`, `names`, `issuer`, `key`, `fingerprint`, dates, `chain`, `daysLeft`, `expiring`, `expired`, `addedAt`, and `addedBy`. |
+| `authorities` | The trust store. `used` marks the CA of NerdPoll's own certificate. |
+| `reached` | How this request came: `https`, `proxy` (through a proxy that speaks HTTPS), or `http`. |
+| `host`, `coversHost` | The host name of this request, and whether the certificate is for it. |
 
 #### Scan settings
 

@@ -1,3 +1,5 @@
+import { jumpToHttps } from "./https";
+
 /** A failed API call. `message` is the server's user-facing text. */
 export class ApiError extends Error {
   constructor(
@@ -35,6 +37,8 @@ export async function api<T>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
   const json = (await response.json().catch(() => ({}))) as { error?: string; code?: string; details?: unknown };
   if (!response.ok) {
     const error = new ApiError(json.error ?? `The request failed (HTTP ${response.status}).`, response.status, json.code ?? "error", json.details);
+    // HTTPS was turned on while this page was open (#218).
+    if (error.code === "https_required") jumpToHttps();
     // not_master: this node handed the master role over while the page was open (#165).
     if (error.code === "unauthorized" || error.code === "password_change_required" || error.code === "mfa_setup_required" || error.code === "not_master") {
       if (!path.startsWith("/auth/")) for (const listener of listeners) listener(error);

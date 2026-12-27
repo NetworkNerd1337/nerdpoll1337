@@ -65,6 +65,7 @@ Every plan below is built. Each step was its own issue and pull request. What is
 | The CBOM page | Assets, policies, and the migration plan (#185 to #187), history and drift (#188), CBOMs from other tools (#189) |
 | #199, AI identification | The providers and settings (#200, `server/src/ai/`), clues, runs, and suggestions (#201), the interface, MCP tools, and `docs/ai.md` (#202) |
 | #204, the polling agent | The agent, its file, and the image (#205, `server/src/agent/`), download and commands (#206), installation over SSH on Cisco Catalyst (#207), the interface and `docs/agent.md` (#208) |
+| #218, HTTPS | Certificates, keys, and the trust store (#219, `server/src/https/`), the one listener for HTTP and TLS (#220), the card and the certificate guide (#221), expiry warnings, metrics, and `docs/https.md` (#222) |
 
 ### Polling agents
 
@@ -72,6 +73,15 @@ Every plan below is built. Each step was its own issue and pull request. What is
 - Every change needs an administrator's session, a fresh two-factor code, and a check that showed the same commands. No API token and no MCP tool may start one.
 - The agent's file holds `agent/main.ts` and what it imports, and nothing else. A new import there makes the file larger: `agentPackage.test.ts` says what must stay out.
 - `server/test/fakeSwitch.ts` stands in for the switch. What it answers follows Cisco's documents.
+
+### HTTPS
+
+- It is optional. With no certificate, everything works over plain HTTP as before.
+- Once it is on, nothing of the application is answered over plain HTTP. MUST NOT add a fallback, not for an expired certificate either. `NERDPOLL_HTTPS=off` is the one way back in from outside.
+- A real handshake on loopback (`handshake.ts`) decides what NerdPoll takes, not a list of key types. A certificate only browsers refuse needs `anyway`.
+- NerdPoll makes no certificate and never asks for a CA's private key. The guide's commands are in `client/src/lib/https.ts`, and `docs/https.md` shows the same ones: `client/test/https.test.ts` fails when they differ.
+- The certificate and the trust store are each node's own (`LOCAL_TABLES`).
+- Tests make their keys and certificates at run time.
 
 ### AI identification
 
@@ -147,8 +157,8 @@ If you could not run a command, say so. Do not claim it passed.
 server/src/
   index.ts, app.ts, context.ts   boot, HTTP app and security headers, wiring of every store
   config.ts                      environment variables
-  security/                      SecretBox (AES-256-GCM), the secret column registry and key rotation, scrypt passwords, TOTP, throttles
-  cli/                           operator commands run as `index.js <command>`: rotate-key, backup, verify-backup
+  security/                      SecretBox (AES-256-GCM), a DER reader, the secret column registry and key rotation, scrypt passwords, TOTP, throttles
+  cli/                           operator commands run as `index.js <command>`: rotate-key, backup, verify-backup; health.ts is the image's health check, over HTTP or HTTPS
   auth/, users/                  sign-in, sessions, MFA, profile, user administration
   credentials/                   encrypted SNMP, SSH, and cloud credential sets
   mibs/                          MIB import and OID translation, vendor identification
@@ -177,6 +187,10 @@ server/src/
     service.ts                   roles, joining, heartbeats, and what the two masters say to each other
     replica.ts                   the HA master's copy of the database by SQLite changesets; every table needs a primary key, and tables that must stay on one node go in LOCAL_TABLES
     takeover.ts, work.ts         when the HA master takes over by itself; the jobs a master gives its slaves
+  https/                         HTTPS for the whole application (#218)
+    material.ts, pkcs12.ts, pbe.ts, rc2.ts   reading uploaded certificates and keys (PEM, DER, PKCS #7, PFX, encrypted), and the chain
+    handshake.ts, door.ts        the test connection; the one listener that tells TLS from HTTP by its first byte
+    trust.ts, store.ts, service.ts, routes.ts   the trusted CAs for outbound TLS; the two tables; on, off, and expiry; the routes
   agent/                         the polling agent for network devices (#204): main.ts is the agent itself, package.ts makes its Docker archive
     iosxe.ts, session.ts         what a Catalyst says and the commands for it; the DeviceAccess seam (SSH and SCP)
     installer.ts, store.ts, routes.ts   check, install, update, remove; the list; the routes

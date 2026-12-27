@@ -4,11 +4,11 @@
 // (RFC 5280, with src/security/der.ts) and signs it with node:crypto. It covers what the crypto
 // inventory tests need: RSA, EC, and Ed25519 keys, SHA-1 or SHA-256
 // signatures, a CA and the leaves it signs, names, addresses, and dates.
-import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
+import { createHash, createPublicKey, generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
 import { isIPv4 } from "node:net";
 import { bits, bool, explicit, integer, nul, octets, oid, pem, seq, set, time, tlv, utf8 } from "../src/security/der.js";
 
-export type KeySpec = { type: "rsa"; bits: number } | { type: "ec"; curve: "P-256" | "P-384" } | { type: "ed25519" };
+export type KeySpec = { type: "rsa"; bits: number } | { type: "ec"; curve: "P-256" | "P-384" | "P-521" | "secp256k1" | "brainpoolP384r1" } | { type: "ed25519" | "ed448" | "ml-dsa-65" };
 
 export type MadeCertificate = {
   /** PEM, for a TLS server's `cert`. */
@@ -31,13 +31,19 @@ export type CertificateOptions = {
   ipAddresses?: string[];
   key?: KeySpec;
   /** sha256 by default. sha1 is only for testing that weak signatures are reported. */
-  hash?: "sha1" | "sha256" | "sha384";
+  hash?: "sha1" | "sha256" | "sha384" | "sha512";
   notBefore?: Date;
   notAfter?: Date;
   /** The CA that signs it; self-signed without one. */
   issuer?: MadeCertificate;
   isCa?: boolean;
   serial?: Buffer;
+  /** Extended key usage; none without it. */
+  usage?: "server" | "client";
+  /** A key made before, as when a CA is renewed. */
+  privateKey?: KeyObject;
+  /** Its key may sign, but no certificates: as Windows makes a self-signed one. */
+  signsOnly?: boolean;
 };
 
 function name(commonName: string, organization?: string): Buffer {
@@ -60,24 +66,25 @@ function ipBytes(address: string): Buffer {
 
 function keyPair(spec: KeySpec): { publicKey: KeyObject; privateKey: KeyObject } {
   if (spec.type === "rsa") return generateKeyPairSync("rsa", { modulusLength: spec.bits });
-  if (spec.type === "ec") return generateKeyPairSync("ec", { namedCurve: spec.curve === "P-256" ? "prime256v1" : "secp384r1" });
-  return generateKeyPairSync("ed25519");
+  if (spec.type === "ec") return generateKeyPairSync("ec", { namedCurve: { "P-256": "prime256v1", "P-384": "secp384r1", "P-521": "secp521r1" }[spec.curve as string] ?? spec.curve });
+  return generateKeyPairSync(spec.type as "ed25519");
 }
 
 /** The signature algorithm for a signer's key and hash, as an AlgorithmIdentifier, and the hash node:crypto signs with. */
-function algorithm(key: KeyObject, hash: "sha1" | "sha256" | "sha384"): { id: Buffer; digest: string | null } {
+function algorithm(key: KeyObject, hash: "sha1" | "sha256" | "sha384" | "sha512"): { id: Buffer; digest: string | null } {
   const type = key.asymmetricKeyType;
-  if (type === "ed25519") return { id: seq(oid("1.3.101.112")), digest: null };
+  const bare = { ed25519: "1.3.101.112", ed448: "1.3.101.113", "ml-dsa-65": "2.16.840.1.101.3.4.3.18" }[type as string];
+  if (bare) return { id: seq(oid(bare)), digest: null };
   if (type === "ec") {
-    const ids = { sha1: "1.2.840.10045.4.1", sha256: "1.2.840.10045.4.3.2", sha384: "1.2.840.10045.4.3.3" };
+    const ids = { sha1: "1.2.840.10045.4.1", sha256: "1.2.840.10045.4.3.2", sha384: "1.2.840.10045.4.3.3", sha512: "1.2.840.10045.4.3.4" };
     return { id: seq(oid(ids[hash])), digest: hash };
   }
-  const ids = { sha1: "1.2.840.113549.1.1.5", sha256: "1.2.840.113549.1.1.11", sha384: "1.2.840.113549.1.1.12" };
+  const ids = { sha1: "1.2.840.113549.1.1.5", sha256: "1.2.840.113549.1.1.11", sha384: "1.2.840.113549.1.1.12", sha512: "1.2.840.113549.1.1.13" };
   return { id: seq(oid(ids[hash]), nul()), digest: hash };
 }
 
 export function makeCertificate(options: CertificateOptions): MadeCertificate {
-  const { publicKey, privateKey } = keyPair(options.key ?? { type: "ec", curve: "P-256" });
+  const { publicKey, privateKey } = options.privateKey ? { privateKey: options.privateKey, publicKey: createPublicKey(options.privateKey) } : keyPair(options.key ?? { type: "ec", curve: "P-256" });
   const signer = options.issuer?.privateKey ?? privateKey;
   const hash = options.hash ?? "sha256";
   const alg = algorithm(signer, hash);
@@ -93,6 +100,8 @@ export function makeCertificate(options: CertificateOptions): MadeCertificate {
   const extensions = [
     seq(oid("2.5.29.19"), bool(true), octets(options.isCa ? seq(bool(true)) : seq())),
     ...(options.isCa ? [seq(oid("2.5.29.15"), bool(true), octets(bits(Buffer.from([0x06]))))] : []),
+    ...(options.signsOnly ? [seq(oid("2.5.29.15"), bool(true), octets(bits(Buffer.from([0xa0]))))] : []),
+    ...(options.usage ? [seq(oid("2.5.29.37"), octets(seq(oid(options.usage === "server" ? "1.3.6.1.5.5.7.3.1" : "1.3.6.1.5.5.7.3.2"))))] : []),
     ...(sans.length ? [seq(oid("2.5.29.17"), octets(seq(...sans)))] : []),
   ];
   const serial = options.serial ?? Buffer.concat([Buffer.from([0x01]), randomBytes(15)]);

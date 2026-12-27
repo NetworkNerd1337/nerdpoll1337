@@ -1690,4 +1690,31 @@ CREATE TABLE agent_installs (
 ALTER TABLE consumers ADD COLUMN link_url TEXT NOT NULL DEFAULT '';
 `,
   },
+  {
+    id: 55,
+    name: "HTTPS",
+    sql: `
+-- This node's own certificate (#218), one at most. The certificates are PEM. intermediates are the CAs between it and root, '' for none.
+-- told is the last thing said about its expiry: '', expiring, or expired.
+CREATE TABLE https_identity (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),
+  certificate TEXT NOT NULL,
+  intermediates TEXT NOT NULL DEFAULT '',
+  root TEXT NOT NULL,
+  public_authority INTEGER NOT NULL DEFAULT 0 CHECK (public_authority IN (0, 1)),
+  private_key_enc TEXT NOT NULL,
+  added_at TEXT NOT NULL,
+  added_by TEXT NOT NULL,
+  told TEXT NOT NULL DEFAULT ''
+);
+-- The trust store: CAs this node trusts besides the public ones when it connects out.
+CREATE TABLE https_authorities (
+  fingerprint TEXT PRIMARY KEY,
+  certificate TEXT NOT NULL,
+  added_at TEXT NOT NULL,
+  added_by TEXT NOT NULL
+);
+`,
+  },
 ];

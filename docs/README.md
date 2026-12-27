@@ -34,6 +34,7 @@ Guides for installing NerdPoll1337, using it, and working on it.
 
 | Page | What it covers |
 | --- | --- |
+| [HTTPS](https.md) | Make a certificate on macOS, Windows, or Linux, upload it, trust it, and replace it. The CAs NerdPoll trusts. |
 | [Configuration](configuration.md) | Environment variables, settings in the app, logging, and remote access behind a reverse proxy |
 | [Data and backups](data-and-backups.md) | The data folder, backups, checking and restoring them, and the encryption key |
 | [Distributed nodes](distributed.md) | A master, slaves at other sites, and an HA master that can take over |

@@ -47,6 +47,7 @@ It then sends that data to your other tools. The first is [NerdGram1337](https:/
 ### Run it safely
 
 - **Credentials:** every stored secret is encrypted and never shown again. API tokens are kept only as a hash. You can [rotate the encryption key](docs/data-and-backups.md#rotate-the-key) without entering secrets again. See [Security](docs/security.md).
+- **HTTPS:** optional. Upload a certificate, and the web interface, the API, and MCP take HTTPS only. A guide shows how to make one on macOS, Windows, and Linux. See [HTTPS](docs/https.md).
 - **Access:** administrators and read-only viewers, two-factor sign-in, and an audit log. See [Users, roles, and sign-in](docs/users.md).
 - **Operations:** [Prometheus metrics](docs/monitoring.md), and backups you can [check before you need them](docs/data-and-backups.md#verify-a-backup).
 
@@ -82,7 +83,7 @@ This runs the newest release, `ghcr.io/networknerd1337/nerdpoll1337:latest`. To 
 | Start | [Getting started](docs/getting-started.md), [Install](docs/install.md), [FAQ](docs/faq.md) |
 | Use it | [Features](docs/features.md), [Discovering networks](docs/discovery.md), [Reading cloud accounts](docs/cloud.md), [Crypto inventory](docs/crypto.md), [CBOM](docs/cbom.md), [AI identification](docs/ai.md) |
 | Connect it | [NerdGram](docs/nerdgram.md), [Other tools](docs/integrations.md), [Webhooks](docs/webhooks.md), [HTTP API](docs/api.md) |
-| Run it | [Configuration](docs/configuration.md), [Users and sign-in](docs/users.md), [Data and backups](docs/data-and-backups.md), [Distributed nodes](docs/distributed.md), [Polling agent](docs/agent.md), [Monitoring](docs/monitoring.md), [Upgrading](docs/upgrading.md), [Troubleshooting](docs/troubleshooting.md), [Security](docs/security.md) |
+| Run it | [HTTPS](docs/https.md), [Configuration](docs/configuration.md), [Users and sign-in](docs/users.md), [Data and backups](docs/data-and-backups.md), [Distributed nodes](docs/distributed.md), [Polling agent](docs/agent.md), [Monitoring](docs/monitoring.md), [Upgrading](docs/upgrading.md), [Troubleshooting](docs/troubleshooting.md), [Security](docs/security.md) |
 | Work on it | [Developing](docs/developing.md), [Roadmap](docs/roadmap.md), [Changelog](CHANGELOG.md) |
 
 The [documentation index](docs/README.md) says what is on every page. To report a vulnerability, see the [security policy](SECURITY.md).

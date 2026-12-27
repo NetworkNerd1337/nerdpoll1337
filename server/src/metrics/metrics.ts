@@ -16,6 +16,7 @@
 // exception: they name an endpoint's address and port and a certificate's
 // subject and fingerprint, as Crypto inventory shows them to every user.
 
+import type { HttpsStatus } from "../https/service.js";
 import type { SnapshotCounts } from "../crypto/snapshots.js";
 import type { AppConfig } from "../config.js";
 import type { Database } from "../db/database.js";
@@ -130,7 +131,7 @@ export class Metrics {
   }
 
   /** The whole exposition, for one scrape. */
-  render(db: Database, config: Pick<AppConfig, "version" | "commit" | "install">, crypto?: CryptoMetricsSource, inCharge = true, cluster: ClusterMetrics | null = null): string {
+  render(db: Database, config: Pick<AppConfig, "version" | "commit" | "install">, crypto?: CryptoMetricsSource, inCharge = true, cluster: ClusterMetrics | null = null, https: Pick<HttpsStatus, "on" | "certificate"> | null = null): string {
     const out = new Exposition();
     const networks = db
       .all<{ id: number; name: string; kind: string; created_at: string }>("SELECT id, name, kind, created_at FROM networks ORDER BY name COLLATE NOCASE, id")
@@ -321,6 +322,15 @@ export class Metrics {
       if (at === null || !connection.last_sync_status) continue;
       out.sample("nerdpoll_netbox_last_sync_success", { connection: connection.name }, connection.last_sync_status === "ok" ? 1 : 0);
       out.sample("nerdpoll_netbox_last_sync_timestamp_seconds", { connection: connection.name }, at);
+    }
+
+    // HTTPS (#218): this NerdPoll's own certificate.
+    out.family("nerdpoll_https_enabled", "gauge", "1 while this NerdPoll takes HTTPS only, 0 while it takes plain HTTP.");
+    out.sample("nerdpoll_https_enabled", {}, https?.on ? 1 : 0);
+    out.family("nerdpoll_https_certificate_expiry_timestamp_seconds", "gauge", "When the HTTPS certificate of this NerdPoll expires, in seconds since the Unix epoch, by SHA-256 fingerprint and subject. No sample without a certificate.");
+    if (https?.certificate) {
+      const { fingerprint, name, notAfter } = https.certificate;
+      out.sample("nerdpoll_https_certificate_expiry_timestamp_seconds", { fingerprint, subject: name }, Date.parse(notAfter) / 1000);
     }
 
     // The crypto inventory (#91): every certificate each endpoint sends, and findings by severity.

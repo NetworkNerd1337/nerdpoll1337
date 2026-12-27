@@ -124,7 +124,7 @@ EXPOSE 8790
 STOPSIGNAL SIGTERM
 
 HEALTHCHECK --interval=15s --timeout=3s --start-period=20s --retries=3 \
-  CMD ["node", "-e", "const p=process.env.PORT||'8790'; fetch('http://127.0.0.1:'+p+'/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+  CMD ["node", "server/dist/cli/health.js"]
 
 # node:sqlite still prints an experimental notice in Node 24.
 ENTRYPOINT ["node", "--disable-warning=ExperimentalWarning", "server/dist/index.js"]

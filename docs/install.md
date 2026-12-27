@@ -133,6 +133,7 @@ If it is not, the container stops at start with `The data directory is not writa
 `compose.yaml` passes these variables from your shell, or from a `.env` file next to it:
 
 - **Accounts and secrets:** `NERDPOLL_ADMIN_PASSWORD`, `NERDPOLL_RESET_ADMIN`, and `NERDPOLL_SECRET_KEY`.
+- **HTTPS:** `NERDPOLL_HTTPS`. See [Turn off HTTPS](https.md#turn-off-https).
 - **Reverse proxy:** `NERDPOLL_COOKIE_SECURE` and `NERDPOLL_TRUST_PROXY`.
 - **Cluster:** `NERDPOLL_NODE_NAME`, `NERDPOLL_JOIN`, and `NERDPOLL_CLUSTER_ADDRESS`.
 
@@ -409,7 +410,7 @@ To move `admin` to a new phone, another administrator chooses **Reset 2FA** for 
 
 1. Create a second administrator under **Users**, so you are never down to one account.
 2. Back up the data folder, including the encryption key. See [Data and backups](data-and-backups.md).
-3. Before anyone else uses it, put NerdPoll behind a TLS reverse proxy. See [Remote access](configuration.md#remote-access).
+3. Before anyone else uses it, turn on [HTTPS](https.md), or put NerdPoll behind a TLS [reverse proxy](configuration.md#remote-access).
 4. Add credentials and your first network. See [Getting started](getting-started.md#3-add-a-credential).
 
 ## Locked out of the admin account
@@ -451,7 +452,7 @@ Another administrator can do the same for any other account from **Users**: **Re
 { "ok": true, "name": "NerdPoll1337", "version": "1.2.1", "install": "docker", "active": true }
 ```
 
-The image's Docker health check calls it every 15 seconds. Use it for a load balancer or a monitoring probe too.
+The image's Docker health check calls it every 15 seconds. Use it for a load balancer or a monitoring probe too. With [HTTPS](https.md) on, the address starts with `https://`. The image's own check finds that out by itself.
 
 - `install` is `docker` in the image and `node` otherwise.
 - `active` is `false` only on the HA master and the slaves of a [cluster](distributed.md). A load balancer in front of both masters uses [`/api/health/active`](distributed.md#one-address-for-both-masters).

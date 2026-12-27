@@ -437,7 +437,8 @@ Any other query answers `400`.
    ```
 
    - **Labels:** every `nerdpoll_` label is on every series of the device, so a query or an alert can use `nerdpoll_network` or `nerdpoll_site`. To keep fewer, add `- action: labeldrop` with `regex: nerdpoll_(platform|stale)` under `metric_relabel_configs`.
-   - **NerdPoll on the same machine, without a reverse proxy:** use `http://127.0.0.1:8790/api/integrations/prometheus`. Send the token only over HTTPS when it crosses a network.
+   - **NerdPoll on the same machine, on plain HTTP:** use `http://127.0.0.1:8790/api/integrations/prometheus`. Send the token only over HTTPS when it crosses a network.
+   - **[HTTPS](https.md) with your own CA:** add `tls_config` with `ca_file`, as for [the metrics](monitoring.md#set-up-prometheus).
 
 5. Check the file and reload Prometheus:
 
@@ -631,7 +632,7 @@ NerdPoll stops rather than take over an object it did not create. Each conflict 
 
 #### A NetBox with a private CA
 
-Start NerdPoll with `NODE_EXTRA_CA_CERTS` set to the CA certificate's path. In Docker, mount the file into the container too.
+On **Settings & outputs** › **HTTPS**, choose **Add CA certificate** and upload the certificate of the CA. It counts for the next connection, without a restart. NerdPoll need not use HTTPS itself. See [The CA certificates NerdPoll trusts](https.md#the-ca-certificates-nerdpoll-trusts).
 
 #### Where syncs are recorded
 

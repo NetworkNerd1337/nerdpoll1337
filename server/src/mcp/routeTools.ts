@@ -778,6 +778,15 @@ const configuration: ToolDefinition[] = [
     call: () => ({ method: "GET", path: "/settings" }),
   }),
   routeTool({
+    name: "get_https",
+    title: "Get the HTTPS status",
+    group: "configuration",
+    who: "admin",
+    description: "Whether this NerdPoll takes HTTPS only, its certificate and when that expires, and the CA certificates it trusts. Never the private key.",
+    input: Nothing,
+    call: () => ({ method: "GET", path: "/https" }),
+  }),
+  routeTool({
     name: "list_mibs",
     title: "List MIBs",
     group: "configuration",
