@@ -6,7 +6,7 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
-_No unreleased items._
+- **Changed:** The landing page now shows what NerdPoll does today: everything it reads and every tool it feeds, the CBOM with NIST's dates for common algorithms, the polling agent for Cisco Catalyst switches, and how to run it safely. The sign-in form comes right after the headline on a phone. See [Landing page and sign-in](docs/features.md#landing-page-and-sign-in).
 
 ## 1.3.0 - 2026-12-27
 
