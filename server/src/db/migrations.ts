@@ -1717,4 +1717,16 @@ CREATE TABLE https_authorities (
 );
 `,
   },
+  {
+    id: 56,
+    name: "Generated certificates and the expiry check",
+    sql: `
+-- generated: NerdPoll made this certificate itself (#223). auto_renew: it makes the next one by itself too.
+-- checked_at and checked_days are the last daily look at the expiry and the days that were left (#224), '' and 0 before the first.
+ALTER TABLE https_identity ADD COLUMN generated INTEGER NOT NULL DEFAULT 0 CHECK (generated IN (0, 1));
+ALTER TABLE https_identity ADD COLUMN auto_renew INTEGER NOT NULL DEFAULT 0 CHECK (auto_renew IN (0, 1));
+ALTER TABLE https_identity ADD COLUMN checked_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE https_identity ADD COLUMN checked_days INTEGER NOT NULL DEFAULT 0;
+`,
+  },
 ];

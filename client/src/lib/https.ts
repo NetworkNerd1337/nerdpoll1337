@@ -1,5 +1,5 @@
 // HTTPS (#218): the files an administrator chooses, and the guide that shows how to make them on each system.
-import type { HttpsStatus } from "./types";
+import type { HttpsExpiry, HttpsStatus } from "./types";
 
 /** A file as the API takes it. */
 export async function fileToBase64(file: Blob): Promise<string> {
@@ -54,14 +54,42 @@ export function expiryText(certificate: NonNullable<HttpsStatus["certificate"]>)
   return { label: `${day(certificate.notAfter)}, ${left}`, pill: certificate.expiring ? "pill-warn" : "pill-ok" };
 }
 
-/** Above every page, for an administrator; empty while all is well. */
-export function expiryNotice(status: HttpsStatus | null): string {
-  const { certificate, on } = status ?? {};
-  if (!on || !certificate) return "";
-  if (certificate.expired) return "NerdPoll's HTTPS certificate has expired. Browsers warn everyone who opens it.";
-  if (certificate.expiring) return `NerdPoll's HTTPS certificate expires in ${certificate.daysLeft === 1 ? "1 day" : `${certificate.daysLeft} days`}.`;
-  return "";
+// --- the warning on the dashboard (#224) ------------------------------------------
+
+export type ExpiryWarning = { title: string; text: string; action: string; expired: boolean };
+
+/** What the warning says; null while more than 60 days are left. */
+export function expiryWarning(expiry: HttpsExpiry | null): ExpiryWarning | null {
+  if (!expiry?.due) return null;
+  const { daysLeft, expired, generated, autoRenew } = expiry;
+  const action = generated ? "Renew certificate" : "Replace certificate";
+  const failed = autoRenew ? " NerdPoll could not renew it by itself, and tries again every day." : "";
+  if (expired) return { title: "The HTTPS certificate has expired", text: `It expired on ${day(expiry.notAfter)}. Browsers warn everyone who opens NerdPoll.${failed}`, action, expired };
+  const when = daysLeft === 0 ? "in less than a day" : daysLeft === 1 ? "in 1 day" : `in ${daysLeft} days`;
+  return { title: `The HTTPS certificate expires ${when}`, text: `It is good until ${day(expiry.notAfter)}. ${generated ? "Renew" : "Replace"} it before then: nobody is signed out.${failed}`, action, expired };
 }
+
+const DISMISSED = "nerdpoll-https-expiry-dismissed";
+
+/** Dismissed for this look at the expiry. The next one, a day later, has another time. */
+export function isDismissed(expiry: HttpsExpiry): boolean {
+  try {
+    return localStorage.getItem(DISMISSED) === expiry.checkedAt;
+  } catch {
+    return false;
+  }
+}
+
+export function dismissExpiry(expiry: HttpsExpiry): void {
+  try {
+    localStorage.setItem(DISMISSED, expiry.checkedAt);
+  } catch {
+    // Storage is off in this browser: it is gone until the page is loaded again.
+  }
+}
+
+/** Told when the certificate changed on this page, so the warning asks again. */
+export const HTTPS_CHANGED = "nerdpoll:https-changed";
 
 // --- the guide -----------------------------------------------------------------
 
@@ -259,4 +287,21 @@ export function guideFor(os: Os, names: string[], key: KeyChoice): Guide {
           { title: "And in the browser", text: FIREFOX },
         ],
   };
+}
+
+// --- trusting a certificate NerdPoll made ------------------------------------------
+
+/** The name the certificate is downloaded under, as the server makes it. */
+export const certificateFile = (name: string): string => `${name.replace(/[^\w.-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "ca"}.crt`;
+
+/** How a computer takes a self-signed certificate, once it is in its Downloads folder. docs/https.md shows the same. */
+export function trustOwn(os: Os, file: string): GuideStep[] {
+  if (os === "macos")
+    return [{ title: "Trust it on this Mac", text: "For Safari and Chrome.", code: `sudo security add-trusted-cert -d -r trustRoot \\\n  -k /Library/Keychains/System.keychain ~/Downloads/${file}` }];
+  if (os === "windows")
+    return [{ title: "Trust it on this computer", text: "Open PowerShell as administrator. For Chrome and Edge.", code: `Import-Certificate -FilePath "$HOME\\Downloads\\${file}" -CertStoreLocation Cert:\\LocalMachine\\Root` }];
+  return [
+    { title: "Trust it on Ubuntu or Debian", text: "For curl and other programs.", code: `sudo cp ~/Downloads/${file} /usr/local/share/ca-certificates/\nsudo update-ca-certificates` },
+    { title: "Trust it in Chrome", text: "Chrome on Linux keeps its own list: open chrome://certificate-manager and import it as a trusted certificate." },
+  ];
 }

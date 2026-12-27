@@ -397,7 +397,7 @@ backend masters
 ```
 
 - **Reaching the nodes:** the proxy must reach port `8790` of both. Each node must listen on an address the proxy reaches (`HOST` for Node.js, the published port in Docker), and allow only the proxy to it.
-- **The path from the proxy to NerdPoll** is plain HTTP in this example. To encrypt it, turn on [HTTPS](https.md#in-a-cluster) on both masters and add this to `default-server`: `ssl verify required ca-file /etc/haproxy/nerdpoll-ca.crt`. The certificates must be for the addresses the proxy checks: add `verifyhost` with the name in the certificate.
+- **The path from the proxy to NerdPoll** is plain HTTP in this example. To encrypt it, turn on [HTTPS](https.md#in-a-cluster) on both masters and add this to `default-server`: `ssl verify required ca-file /etc/haproxy/nerdpoll-ca.crt`. For [generated certificates](https.md#generate-a-certificate), put both nodes' certificates in that file. The certificates must be for the addresses the proxy checks: add `verifyhost` with the name in the certificate.
 - **Settings on both nodes:** `NERDPOLL_TRUST_PROXY=1` and `NERDPOLL_COOKIE_SECURE=true`. See [Remote access](configuration.md#remote-access).
 - **Keep `rise` at 3 or more.** A master that comes back after it was replaced says for a moment that it is in charge, until it has asked the other one. Three good answers in a row, 2 seconds apart, take longer than that.
 - **Sessions are not copied.** After a takeover or a switch, people sign in again. API tokens go on working.

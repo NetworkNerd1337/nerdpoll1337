@@ -2,13 +2,11 @@ import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { initials } from "../lib/format";
 import { slaveHasPage } from "../lib/cluster";
-import { get } from "../lib/api";
-import { expiryNotice } from "../lib/https";
 import { useSession } from "../lib/session";
 import { takeSignInNotice } from "../lib/signIn";
-import type { HttpsStatus } from "../lib/types";
 import { AppearanceToggle } from "./AppearanceToggle";
 import { Brand } from "./Brand";
+import { ExpiryToast } from "./ExpiryToast";
 
 type Item = { to: string; label: string; icon: string; admin?: boolean };
 
@@ -38,17 +36,9 @@ export function Layout() {
   const [open, setOpen] = useState(false);
   // A warning the sign-in page kept for the first page after it (few recovery codes left).
   const [notice, setNotice] = useState(() => takeSignInNotice());
-  const [expiry, setExpiry] = useState("");
   const location = useLocation();
-  // Each node has its own certificate (#218). The pages where it is replaced ask again.
-  const onHttpsPage = location.pathname === "/settings" || location.pathname === "/cluster";
-  useEffect(() => {
-    if (!isClusterAdmin) return;
-    get<{ https: HttpsStatus }>("/https").then(
-      ({ https }) => setExpiry(expiryNotice(https)),
-      () => undefined,
-    );
-  }, [isClusterAdmin, onHttpsPage]);
+  // Each node has its own certificate (#218). A slave has no dashboard, so its warning is on the page it does have.
+  const warnsHere = isClusterAdmin && location.pathname === (nodeRole === "slave" ? "/cluster" : "/dashboard");
   useEffect(() => setOpen(false), [location.pathname]);
   // The master role can move to the other master while pages are open (#165), so each page asks again.
   const paired = nodeRole === "master" || nodeRole === "standby";
@@ -132,13 +122,9 @@ export function Layout() {
             </button>
           </div>
         ) : null}
-        {expiry && !onHttpsPage ? (
-          <div className="banner banner-warn" role="status">
-            {expiry} <Link to={nodeRole === "slave" || nodeRole === "standby" ? "/cluster#https" : "/settings#https"}>Replace it</Link>
-          </div>
-        ) : null}
         <Outlet />
       </main>
+      {warnsHere ? <ExpiryToast to={nodeRole === "slave" || nodeRole === "standby" ? "/cluster#https" : "/settings#https"} /> : null}
     </div>
   );
 }

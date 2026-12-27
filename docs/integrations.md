@@ -632,7 +632,7 @@ NerdPoll stops rather than take over an object it did not create. Each conflict 
 
 #### A NetBox with a private CA
 
-On **Settings & outputs** › **HTTPS**, choose **Add CA certificate** and upload the certificate of the CA. It counts for the next connection, without a restart. NerdPoll need not use HTTPS itself. See [The CA certificates NerdPoll trusts](https.md#the-ca-certificates-nerdpoll-trusts).
+On **Settings & outputs** › **HTTPS**, choose **Add CA certificate** and upload the certificate of the CA, or NetBox's own when it signed that itself. It counts for the next connection, without a restart. NerdPoll need not use HTTPS itself. See [The CA certificates NerdPoll trusts](https.md#the-ca-certificates-nerdpoll-trusts).
 
 #### Where syncs are recorded
 

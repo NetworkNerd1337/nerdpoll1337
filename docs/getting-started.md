@@ -140,7 +140,7 @@ To let people sign in with your identity provider instead, set up [single sign-o
 - Import vendor product MIBs so NerdPoll can name models. See [MIBs](discovery.md#mibs).
 - Hear about changes in Slack, Microsoft Teams, or your own systems. See [Webhooks](webhooks.md).
 - List the cryptography your network offers, after you allow crypto scans of it. See [Crypto inventory](crypto.md).
-- Turn on [HTTPS](https.md) before others use it, or put NerdPoll behind a TLS [reverse proxy](configuration.md#remote-access).
+- Turn on [HTTPS](https.md) before others use it: **Generate my own certificate** does it with one button. Or put NerdPoll behind a TLS [reverse proxy](configuration.md#remote-access).
 - Set up backups of the data folder, including the encryption key. See [Data and backups](data-and-backups.md).
 
 ## See also

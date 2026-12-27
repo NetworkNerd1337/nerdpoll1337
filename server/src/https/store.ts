@@ -24,6 +24,12 @@ export type IdentityRow = {
   added_by: string;
   /** What was last told of its expiry: '', expiring, or expired. */
   told: string;
+  /** NerdPoll made it itself. */
+  generated: number;
+  auto_renew: number;
+  /** When its expiry was last looked at, '' for not yet, and the days left then: below 0 after it. */
+  checked_at: string;
+  checked_days: number;
 };
 
 export type AuthorityRow = { fingerprint: string; certificate: string; added_at: string; added_by: string };
@@ -43,12 +49,14 @@ export class HttpsStore {
     return this.box.decrypt(row.private_key_enc, IDENTITY_KEY_CONTEXT(1));
   }
 
-  saveIdentity(material: Material, by: string): void {
+  /** Used for HTTPS from now on, unless `enabled` says otherwise. */
+  saveIdentity(material: Material, by: string, { generated = false, autoRenew = false, enabled = true } = {}): void {
     this.db.run("DELETE FROM https_identity");
     this.db.run(
-      `INSERT INTO https_identity (id, enabled, certificate, intermediates, root, public_authority, private_key_enc, added_at, added_by)
-       VALUES (1, 1, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO https_identity (id, enabled, certificate, intermediates, root, public_authority, private_key_enc, added_at, added_by, generated, auto_renew)
+       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
+        enabled ? 1 : 0,
         material.certificate.toString(),
         material.intermediates.map(String).join(""),
         material.root.toString(),
@@ -56,8 +64,19 @@ export class HttpsStore {
         this.box.encrypt(material.key.export({ type: "pkcs8", format: "pem" }) as string, IDENTITY_KEY_CONTEXT(1)),
         nowIso(),
         by,
+        generated ? 1 : 0,
+        autoRenew ? 1 : 0,
       ],
     );
+  }
+
+  setAutoRenew(on: boolean): void {
+    this.db.run("UPDATE https_identity SET auto_renew = ? WHERE id = 1", [on ? 1 : 0]);
+  }
+
+  /** What the look at the expiry found; '' asks for a new look. */
+  setChecked(at: string, days: number): void {
+    this.db.run("UPDATE https_identity SET checked_at = ?, checked_days = ? WHERE id = 1", [at, days]);
   }
 
   setEnabled(enabled: boolean): void {

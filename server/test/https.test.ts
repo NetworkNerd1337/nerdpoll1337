@@ -4,12 +4,16 @@ import { request as secureRequest } from "node:https";
 import { connect } from "node:net";
 import { connect as tlsConnect } from "node:tls";
 import request from "supertest";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { netTlsAttempt } from "../src/crypto/probe.js";
 import { FrontDoor } from "../src/https/door.js";
+import { choiceOf, GENERATED_DAYS, readName, selfSignedCertificate, suggestedNames } from "../src/https/generate.js";
+import { tryHandshake } from "../src/https/handshake.js";
+import { factsOf } from "../src/https/material.js";
 import { trustAuthorities } from "../src/https/trust.js";
+import { checkOwnCertificate } from "../src/scheduler.js";
 import { unreadableSecrets } from "../src/security/keys.js";
 import { SecretBox } from "../src/security/secretBox.js";
 import { makeCertificate, type CertificateOptions, type MadeCertificate } from "./certs.js";
@@ -85,8 +89,8 @@ describe("without a certificate", () => {
     expect(door.secure).toBe(false);
     expect((await call(port, "/api/health")).body).toMatchObject({ ok: true });
     const { body } = await admin.get("/api/https");
-    expect(body.https).toEqual({ on: false, heldOff: false, offByEnvironment: false, certificate: null, authorities: [], reached: "http", host: "127.0.0.1", coversHost: null, runs: "terminal" });
-    expect((await admin.post("/api/https/on").send()).body.error).toBe("Upload a certificate first.");
+    expect(body.https).toEqual({ on: false, heldOff: false, offByEnvironment: false, certificate: null, authorities: [], reached: "http", host: "127.0.0.1", suggestedNames: expect.arrayContaining(["127.0.0.1", "localhost"]), coversHost: null, runs: "terminal" });
+    expect((await admin.post("/api/https/on").send()).body.error).toBe("Generate or upload a certificate first.");
     expect((await admin.delete("/api/https/certificate").send()).status).toBe(404);
   });
 });
@@ -418,6 +422,26 @@ describe("the trust store", () => {
     await until("the trust to end", async () => (await reach()) === "UNABLE_TO_VERIFY_LEAF_SIGNATURE");
   });
 
+  it("trusts a server that signed its certificate itself once that certificate was added, and no other of the same name", async () => {
+    test = await makeTestApp();
+    const admin = await adminAgent(test);
+    const [known, imposter] = await Promise.all([1, 2].map(() => selfSignedCertificate(["localhost"], "ec-256")));
+    const reach = async (made: typeof known) => {
+      const elsewhere = new FrontDoor(((_req: unknown, res: { end(text: string): void }) => res.end("hello")) as never);
+      doors.push(elsewhere);
+      elsewhere.setKeys({ cert: made!.certificate.toString(), key: made!.key.export({ type: "pkcs8", format: "pem" }) as string });
+      await new Promise<void>((resolve) => elsewhere.listen(0, "127.0.0.1", resolve));
+      return fetch(`https://localhost:${elsewhere.address().port}/`).then((answer) => answer.text(), (error: { cause?: { code?: string } }) => error.cause?.code);
+    };
+    // Never on the first encounter: only a person adds it.
+    expect(await reach(known)).toBe("DEPTH_ZERO_SELF_SIGNED_CERT");
+    expect(await reach(known)).toBe("DEPTH_ZERO_SELF_SIGNED_CERT");
+    const added = await admin.post("/api/https/authorities").send({ authorities: [known!.certificate.toString()] });
+    expect(added.body.added).toMatchObject([{ name: "localhost" }]);
+    expect(await reach(known)).toBe("hello");
+    expect(await reach(imposter)).not.toBe("hello");
+  });
+
   it("keeps the CA NerdPoll's own certificate leads to", async () => {
     test = await makeTestApp();
     await adminAgent(test);
@@ -455,5 +479,181 @@ describe("NERDPOLL_HTTPS", () => {
   it("is off or auto: HTTPS itself is turned on in the app", () => {
     expect([loadConfig({}).https, loadConfig({ NERDPOLL_HTTPS: "auto" }).https, loadConfig({ NERDPOLL_HTTPS: "Off" }).https]).toEqual(["auto", "auto", "off"]);
     expect(() => loadConfig({ NERDPOLL_HTTPS: "on" })).toThrow("Turn HTTPS on in the app");
+  });
+});
+
+describe("a certificate NerdPoll makes (#223)", () => {
+  const NAMES = ["nerdpoll.example.com", "192.0.2.10", "2001:db8::10", "localhost", "127.0.0.1"];
+
+  it("works in TLS with each kind of key, and is for the names alone", async () => {
+    for (const [kind, key] of [["rsa-4096", "RSA 4096"], ["rsa-2048", "RSA 2048"], ["ec-256", "EC P-256"], ["ec-384", "EC P-384"]] as const) {
+      const made = await selfSignedCertificate(NAMES, kind);
+      const { certificate } = made;
+      expect(await tryHandshake(made), kind).toBeNull();
+      expect(choiceOf(certificate.publicKey)).toBe(kind);
+      expect(factsOf(made)).toMatchObject({ key, names: NAMES, selfSigned: true, chain: [] });
+      // Its key must not be able to sign for anyone else.
+      expect(certificate.ca).toBe(false);
+      expect(certificate.keyUsage).toEqual(["1.3.6.1.5.5.7.3.1"]);
+      expect(certificate.checkIP("2001:db8::10")).toBeDefined();
+      expect(certificate.checkHost("other.example.com", { subject: "never" })).toBeUndefined();
+      expect(Math.round((Date.parse(certificate.validTo) - Date.parse(certificate.validFrom)) / DAY)).toBe(GENERATED_DAYS + 1);
+    }
+  });
+
+  it("takes host names and addresses, and nothing else", () => {
+    expect(["NerdPoll.Example.com.", "[2001:DB8:0:0::10]", "*.example.com", "poller_1", "b\u00fccher.example"].map(readName)).toEqual(["nerdpoll.example.com", "2001:db8::10", "*.example.com", "poller_1", "xn--bcher-kva.example"]);
+    for (const bad of ["", "two words", "192.0.2.300", "a..b", "-x.example.com", "fe80::1%eth0", 'x"y', "*", "a.*.example.com", `${"a".repeat(64)}.example.com`]) expect(readName(bad), bad).toBeNull();
+  });
+
+  it("starts with this computer's names, and in a container without the container's own", () => {
+    const address = (at: string, internal = false) => ({ address: at, internal }) as never;
+    const interfaces = { lo: [address("127.0.0.1", true)], eth0: [address("192.0.2.10"), address("fe80::1"), address("2001:db8::10")], docker0: [address("198.51.100.1")] };
+    expect(suggestedNames("nerdpoll.example.com", false, { name: "poller1", interfaces })).toEqual(["nerdpoll.example.com", "poller1", "192.0.2.10", "2001:db8::10", "localhost", "127.0.0.1"]);
+    expect(suggestedNames("127.0.0.1", true, { name: "0123456789ab", interfaces })).toEqual(["127.0.0.1", "localhost"]);
+    // On the host's network, the names are the host's.
+    expect(suggestedNames("localhost", true, { name: "poller1", interfaces })).toContain("192.0.2.10");
+  });
+
+  const generate = { names: NAMES, key: "ec-256" };
+  async function generated() {
+    test = await makeTestApp();
+    const app = test;
+    await adminAgent(app);
+    const { port, door } = await openDoor(app);
+    const on = await call(port, "/api/https/generate", { method: "POST", body: generate, cookie: cookieFor(app) });
+    expect(on.status, on.text).toBe(200);
+    const pem = () => app.ctx.db.get<{ certificate: string }>("SELECT certificate FROM https_identity")!.certificate;
+    return { app, port, door, on, pem };
+  }
+
+  it("turns HTTPS on with one request, encrypts the key, and answers a client that trusts the certificate", async () => {
+    const { app, port, on, pem } = await generated();
+    expect(on.body.https).toMatchObject({ on: true, coversHost: true, certificate: { name: "nerdpoll.example.com", generated: true, autoRenew: false, selfSigned: true, key: "EC P-256", names: NAMES, daysLeft: GENERATED_DAYS - 1 }, authorities: [] });
+    expect((await call(port, "/api/health", { tls: true, ca: pem() })).status).toBe(200);
+    expect((await call(port, "/api/devices")).body.code).toBe("https_required");
+    const row = app.ctx.db.get<{ private_key_enc: string }>("SELECT private_key_enc FROM https_identity")!;
+    expect(row.private_key_enc).not.toContain("PRIVATE KEY");
+    expect(on.text).not.toContain("PRIVATE KEY");
+    expect(unreadableSecrets(app.ctx.db, app.ctx.box)).toEqual([]);
+    const [entry] = app.ctx.audit.page(0, 10, "https.generate").items;
+    expect(entry).toMatchObject({ target: "nerdpoll.example.com", detail: expect.stringContaining("EC P-256, for nerdpoll.example.com, 192.0.2.10") });
+    // Whoever wants to trust it downloads it like a CA.
+    const id = String((on.body.https as unknown as { certificate: { fingerprint: string } }).certificate.fingerprint).replaceAll(":", "").toLowerCase();
+    expect((await call(port, `/api/https/authorities/${id}`, { tls: true, ca: pem(), cookie: cookieFor(app, true) })).status).toBe(200);
+  });
+
+  it("refuses what is no name, more than one at a time, and anyone who is no administrator", async () => {
+    test = await makeTestApp();
+    const admin = await adminAgent(test);
+    expect((await admin.post("/api/https/generate").send({ names: ["two words"], key: "ec-256" })).body.error).toBe("two words is not a host name or an address.");
+    expect((await admin.post("/api/https/generate").send({ names: [], key: "ec-256" })).status).toBe(400);
+    expect((await admin.post("/api/https/generate").send({ names: ["localhost"], key: "ed25519" })).status).toBe(400);
+    expect((await admin.post("/api/https/renew").send()).status).toBe(409);
+    expect((await admin.patch("/api/https").send({ autoRenew: true })).status).toBe(409);
+    const { agent: viewer } = await userAgent(test, admin);
+    for (const [method, path] of [["post", "/generate"], ["post", "/renew"], ["patch", ""], ["get", "/expiry"]] as const) expect((await viewer[method](`/api/https${path}`).send({})).status, path).toBe(403);
+    const both = await Promise.allSettled([1, 2].map(() => test!.ctx.https.generate({ names: ["localhost"], key: "ec-256" }, "admin")));
+    expect(both.map((item) => item.status).sort()).toEqual(["fulfilled", "rejected"]);
+  });
+
+  it("makes, renews, and reports one while NERDPOLL_HTTPS=off keeps the port on plain HTTP", async () => {
+    test = await makeTestApp();
+    test.ctx.config.https = "off";
+    const admin = await adminAgent(test);
+    const made = await admin.post("/api/https/generate").send({ names: ["NerdPoll.example.com", "nerdpoll.example.com"], key: "ec-384" });
+    expect(made.body.https).toMatchObject({ on: false, heldOff: true, certificate: { names: ["nerdpoll.example.com"], key: "EC P-384", generated: true } });
+    const renewed = await admin.post("/api/https/renew").send();
+    expect(renewed.body.https).toMatchObject({ heldOff: true, certificate: { names: ["nerdpoll.example.com"], key: "EC P-384" } });
+    expect(renewed.body.https.certificate.fingerprint).not.toBe(made.body.https.certificate.fingerprint);
+    expect((await admin.patch("/api/https").send({ autoRenew: true })).body.https.certificate.autoRenew).toBe(true);
+    // Nothing is served with it, so there is nothing to warn of.
+    expect((await admin.get("/api/https/expiry")).body).toEqual({ expiry: null });
+  });
+
+  it("renews for the same names with the same kind of key, and keeps the sessions", async () => {
+    const { app, port, pem } = await generated();
+    const old = pem();
+    const cookie = cookieFor(app, true);
+    const renewed = await call(port, "/api/https/renew", { tls: true, ca: old, method: "POST", cookie });
+    expect(renewed.status, renewed.text).toBe(200);
+    expect(pem()).not.toBe(old);
+    expect(renewed.body.https).toMatchObject({ on: true, certificate: { generated: true, key: "EC P-256", names: NAMES } });
+    await expect(call(port, "/api/health", { tls: true, ca: old })).rejects.toThrow();
+    expect((await call(port, "/api/https", { tls: true, ca: pem(), cookie })).status).toBe(200);
+    expect(app.ctx.audit.page(0, 10, "https.renew").items).toHaveLength(1);
+    // Turned off, it is renewed and stays off.
+    await call(port, "/api/https/off", { tls: true, ca: pem(), method: "POST", cookie });
+    expect((await call(port, "/api/https/renew", { method: "POST", cookie: cookieFor(app) })).body.https).toMatchObject({ on: false, certificate: { generated: true } });
+  });
+
+  it("gives way to an uploaded one, which NerdPoll does not renew, and takes its place again", async () => {
+    const { app, port, pem } = await generated();
+    const cookie = cookieFor(app, true);
+    await call(port, "/api/https", { tls: true, ca: pem(), method: "PATCH", body: { autoRenew: true }, cookie });
+    expect((await call(port, "/api/https", { tls: true, ca: pem(), method: "PUT", body: files(first), cookie })).body.https).toMatchObject({ certificate: { name: "nerdpoll.example.com", generated: false, autoRenew: false } });
+    expect((await call(port, "/api/https/renew", { tls: true, method: "POST", cookie })).body.error).toContain("was uploaded");
+    expect((await call(port, "/api/https/generate", { tls: true, method: "POST", body: { ...generate, autoRenew: true }, cookie })).body.https).toMatchObject({ on: true, certificate: { generated: true, autoRenew: true } });
+  });
+
+  it("renews by itself from 60 days on, when it is told to, and says so in the audit log", async () => {
+    const { app, port, pem } = await generated();
+    const { https } = app.ctx;
+    const end = Date.parse(https.status().certificate!.notAfter);
+    const old = pem();
+    await checkOwnCertificate(app.ctx, end - 59 * DAY);
+    expect(pem()).toBe(old);
+    expect((await call(port, "/api/https", { tls: true, ca: old, method: "PATCH", body: { autoRenew: true }, cookie: cookieFor(app, true) })).body.https).toMatchObject({ certificate: { autoRenew: true } });
+    expect(app.ctx.audit.page(0, 10, "https.auto_renew").items).toHaveLength(1);
+    // It was late already, so the next look does not wait a day. The clock of this test is the one the check is given.
+    await checkOwnCertificate(app.ctx, end - 59 * DAY + 30_000);
+    expect(pem()).not.toBe(old);
+    expect(https.status().certificate).toMatchObject({ generated: true, autoRenew: true, addedBy: "NerdPoll", names: NAMES });
+    expect((await call(port, "/api/health", { tls: true, ca: pem() })).status).toBe(200);
+    expect(app.ctx.audit.page(0, 10, "https.renew").items[0]).toMatchObject({ detail: expect.stringMatching(/^by itself; generated certificate/) });
+  });
+
+  it("does not warn webhooks of a certificate that renews by itself, unless that did not work", async () => {
+    const { app } = await generated();
+    const { https } = app.ctx;
+    app.ctx.settings.update({ cryptoExpiryWarningDays: 90 });
+    https.setAutoRenew(true);
+    const end = Date.parse(https.status().certificate!.notAfter);
+    expect(https.expiryEvent(end - 70 * DAY)).toBeNull();
+    expect(https.expiryEvent(end - 57 * DAY)?.text).toContain("Renew it under Settings & outputs");
+  });
+});
+
+describe("the daily look at the expiry (#224)", () => {
+  it("is kept: page loads read it, a new certificate and a day later look again", async () => {
+    test = await makeTestApp();
+    const { https } = test.ctx;
+    const admin = await adminAgent(test);
+    expect((await admin.get("/api/https/expiry")).body).toEqual({ expiry: null });
+    const soon = issue({ notAfter: new Date(Date.now() + 40.5 * DAY) });
+    await https.install({ certificate: Buffer.from(soon.cert), key: Buffer.from(soon.key), authorities: [Buffer.from(ca.cert)] }, "localhost", "admin");
+    const look = vi.spyOn(https, "checkExpiry");
+    const { port } = await openDoor(test);
+    const read = async () => (await call(port, "/api/https/expiry", { tls: true, cookie: cookieFor(test!, true) })).body.expiry as unknown as { checkedAt: string; daysLeft: number; due: boolean; expired: boolean };
+    const kept = await read();
+    expect(kept).toMatchObject({ daysLeft: 40, due: true, expired: false, name: "nerdpoll.example.com", generated: false });
+    for (let load = 0; load < 5; load++) expect(await read()).toEqual(kept);
+    // The scheduler asks every 30 seconds. Within the day, nothing is looked at.
+    const now = Date.parse(kept.checkedAt);
+    await https.daily(now + 23 * 3_600_000);
+    expect(look).not.toHaveBeenCalled();
+    await https.daily(now + DAY);
+    expect(look).toHaveBeenCalledTimes(1);
+    expect(await read()).toMatchObject({ checkedAt: new Date(now + DAY).toISOString(), daysLeft: 39, due: true });
+    // The end is not found a day late.
+    await https.daily(now + 40.6 * DAY);
+    expect(await read()).toMatchObject({ expired: true, daysLeft: 0, due: true });
+
+    look.mockClear();
+    await https.install({ certificate: Buffer.from(first.cert), key: Buffer.from(first.key), authorities: [Buffer.from(ca.cert)] }, "localhost", "admin");
+    expect(look).toHaveBeenCalledTimes(1);
+    expect(await read()).toMatchObject({ due: false, expired: false });
+    https.turnOff();
+    expect(https.expiry()).toBeNull();
   });
 });

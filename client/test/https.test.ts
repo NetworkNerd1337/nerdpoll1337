@@ -1,10 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { addressOver, expiryNotice, expiryText, fileToBase64, guideFor, KEYS, osOf, readNames, startNames, SYSTEMS, type GuideStep } from "../src/lib/https";
+import { describe, expect, it, vi } from "vitest";
+import { addressOver, certificateFile, dismissExpiry, expiryText, expiryWarning, fileToBase64, guideFor, isDismissed, KEYS, osOf, readNames, startNames, SYSTEMS, trustOwn, type GuideStep } from "../src/lib/https";
 import guidePage from "../../docs/https.md?raw";
-import type { HttpsStatus } from "../src/lib/types";
+import type { HttpsExpiry, HttpsStatus } from "../src/lib/types";
 
 const certificate = (over: Partial<NonNullable<HttpsStatus["certificate"]>> = {}) => ({ notAfter: "2027-06-15T12:00:00.000Z", daysLeft: 170, expiring: false, expired: false, ...over }) as NonNullable<HttpsStatus["certificate"]>;
-const status = (over: Partial<HttpsStatus>) => ({ on: true, certificate: certificate(), ...over }) as HttpsStatus;
 const NAMES = ["nerdpoll.example.com", "192.0.2.10", "2001:db8::10", "localhost"];
 const code = (steps: GuideStep[]) => steps.map((step) => step.code ?? "").join("\n");
 
@@ -85,13 +84,42 @@ describe("the certificate in use", () => {
     expect(expiryText(certificate({ daysLeft: 1, expiring: true }))).toEqual({ label: expect.stringMatching(/, 1 day left$/), pill: "pill-warn" });
     expect(expiryText(certificate({ daysLeft: -2, expired: true })).label).toMatch(/^Expired .*2027$/);
   });
+});
 
-  it("has a notice above every page only when it is near its end, and in use", () => {
-    expect(expiryNotice(null)).toBe("");
-    expect(expiryNotice(status({}))).toBe("");
-    expect(expiryNotice(status({ certificate: certificate({ expiring: true, daysLeft: 12 }) }))).toContain("expires in 12 days");
-    expect(expiryNotice(status({ certificate: certificate({ expired: true }) }))).toContain("has expired");
-    expect(expiryNotice(status({ on: false, certificate: certificate({ expired: true }) }))).toBe("");
+describe("the warning on the dashboard", () => {
+  const expiry = (over: Partial<HttpsExpiry> = {}): HttpsExpiry => ({ checkedAt: "2027-04-20T08:00:00.000Z", notAfter: "2027-06-15T12:00:00.000Z", name: "nerdpoll.example.com", daysLeft: 56, expired: false, due: true, generated: false, autoRenew: false, ...over });
+
+  it("says how many days are left and leads to what helps, and nothing while there are more than 60", () => {
+    expect(expiryWarning(null)).toBeNull();
+    expect(expiryWarning(expiry({ due: false, daysLeft: 61 }))).toBeNull();
+    expect(expiryWarning(expiry())).toMatchObject({ title: "The HTTPS certificate expires in 56 days", action: "Replace certificate", expired: false });
+    expect(expiryWarning(expiry({ daysLeft: 1 }))?.title).toContain("in 1 day");
+    expect(expiryWarning(expiry({ daysLeft: 0 }))?.title).toContain("in less than a day");
+    expect(expiryWarning(expiry({ generated: true }))).toMatchObject({ action: "Renew certificate", text: expect.not.stringContaining("by itself") });
+    expect(expiryWarning(expiry({ generated: true, autoRenew: true }))?.text).toContain("could not renew it by itself");
+    expect(expiryWarning(expiry({ expired: true, daysLeft: 0 }))).toMatchObject({ title: "The HTTPS certificate has expired", expired: true });
+  });
+
+  it("stays away once dismissed, until the server has looked again", () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value) });
+    expect(isDismissed(expiry())).toBe(false);
+    dismissExpiry(expiry());
+    expect(isDismissed(expiry())).toBe(true);
+    expect(isDismissed(expiry({ checkedAt: "2027-04-21T08:00:10.000Z", daysLeft: 55 }))).toBe(false);
+    // A browser that keeps nothing shows it again, and does not break.
+    vi.stubGlobal("localStorage", undefined);
+    expect(isDismissed(expiry())).toBe(false);
+    expect(() => dismissExpiry(expiry())).not.toThrow();
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("trusting a certificate NerdPoll made", () => {
+  it("shows the commands docs/https.md has, for the file as it is downloaded", () => {
+    for (const { id } of SYSTEMS) for (const step of trustOwn(id, "nerdpoll.example.com.crt")) if (step.code) expect(guidePage.replaceAll("\r", ""), step.title).toContain(step.code);
+    expect(certificateFile("nerdpoll.example.com")).toBe("nerdpoll.example.com.crt");
+    expect(certificateFile("2001:db8::10")).toBe("2001-db8-10.crt");
   });
 });
 

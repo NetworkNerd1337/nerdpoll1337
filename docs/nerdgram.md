@@ -738,7 +738,7 @@ NerdPoll builds each **Open in NerdGram** link from the address it sends to. A b
 NerdPoll trusts the public certificate authorities. For a certificate your own CA signed, give NerdPoll that CA's certificate. Verification stays on.
 
 1. On **Settings & outputs** › **HTTPS**, choose **Add CA certificate**.
-2. Choose the CA's certificate file, then **Trust it**.
+2. Choose the CA's certificate file, then **Trust it**. For a NerdGram that signed its certificate itself, choose that certificate.
 3. Choose **Test** on the NerdGram connection. No restart is needed.
 
 NerdPoll need not use HTTPS itself for this. See [The CA certificates NerdPoll trusts](https.md#the-ca-certificates-nerdpoll-trusts).
@@ -797,7 +797,7 @@ A failed sync never fails the scan. The scan's devices are kept, and the next sy
 | `the connection was closed` | Something between the two ended it, often a proxy. |
 | `it redirects to another address` | Use the address it redirects to, usually `https://` instead of `http://`. NerdPoll never follows a redirect with the token. |
 | `it does not speak HTTPS on that port` | The port serves plain HTTP. Use NerdGram's HTTPS port, or an `http://` address. |
-| `its certificate is not trusted (...)` | A private CA signed it, or its server leaves out the intermediate certificate. See [NerdGram with a private CA](#nerdgram-with-a-private-ca). |
+| `its certificate is not trusted (...)` | A private CA signed it, the server signed it itself, or its server leaves out the intermediate certificate. See [NerdGram with a private CA](#nerdgram-with-a-private-ca). |
 | `its certificate has expired` | Renew NerdGram's certificate. |
 | `its certificate is for another name` | Use the name in the certificate as the address. |
 | `web clients never use that port` | Node.js refuses a few ports, such as 25 and 6000, as browsers do. Give NerdGram another port. |

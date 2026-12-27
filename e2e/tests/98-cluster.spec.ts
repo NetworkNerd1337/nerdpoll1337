@@ -129,7 +129,15 @@ test("L4 a second NerdPoll joins with the token: it becomes a slave with only it
   const nav = page.getByRole("navigation", { name: "Main" });
   await expect(nav.getByRole("link")).toHaveText([/Cluster/, /Users/, /API tokens/, /Audit log/]);
   // Its certificate is its own (#218), and it has no settings page to put one on.
-  await expect(page.locator("#https").getByRole("button", { name: "Turn on HTTPS" })).toBeVisible();
+  await expect(page.locator("#https").getByRole("button", { name: "Generate my own certificate" })).toBeVisible();
+  // It has no dashboard, so the warning before the certificate expires is here (#224).
+  await page.route("**/api/https/expiry", (route) =>
+    route.fulfill({ json: { expiry: { checkedAt: "2026-01-01T00:00:00.000Z", notAfter: "2026-02-01T00:00:00.000Z", name: "poller2.example.com", daysLeft: 31, expired: false, due: true, generated: true, autoRenew: false } } }),
+  );
+  await page.reload();
+  await expect(page.locator(".toast")).toContainText("The HTTPS certificate expires in 31 days");
+  await expect(page.locator(".toast").getByRole("link", { name: "Renew certificate" })).toHaveAttribute("href", "/cluster#https");
+  await page.unroute("**/api/https/expiry");
   await page.goto("/networks");
   await page.waitForURL("**/cluster");
   const refused = await ownApi(page.request, slave.base)("PUT", "/settings", { allowUserScans: true });

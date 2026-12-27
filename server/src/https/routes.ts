@@ -1,10 +1,12 @@
-// HTTPS (#218). An administrator turns it on with a certificate of their own. No route returns the private key.
+// HTTPS (#218). An administrator turns it on with a certificate of their own, or one that NerdPoll makes (#223). No route returns the private key.
 import { Router, type Request } from "express";
 import { z } from "zod";
 import { requireAdmin } from "../auth/middleware.js";
 import type { AppContext } from "../context.js";
 import { parseWith, route } from "../http.js";
+import { KEY_CHOICES, MAX_NAMES, suggestedNames } from "./generate.js";
 import { nameOf, type Upload } from "./material.js";
+import type { HttpsStatus } from "./service.js";
 
 /** No certificate file comes near it, and it keeps a wrong file from being read at all. */
 const MAX_FILE = 512 * 1024;
@@ -22,6 +24,15 @@ export const HttpsUploadBody = z
     anyway: z.boolean().optional(),
   })
   .strict();
+export const HttpsGenerateBody = z
+  .object({
+    /** The host names and addresses people open NerdPoll at. */
+    names: z.array(z.string().trim().min(1).max(260)).min(1, "Give at least one name or address.").max(MAX_NAMES, `Give ${MAX_NAMES} names or fewer.`),
+    key: z.enum(KEY_CHOICES).default("rsa-4096"),
+    autoRenew: z.boolean().optional(),
+  })
+  .strict();
+export const HttpsRenewalBody = z.object({ autoRenew: z.boolean() }).strict();
 export const HttpsAuthoritiesBody = z.object({ authorities: z.array(File).min(1).max(20) }).strict();
 const Id = z.string().regex(/^[0-9a-f]{64}$/i, "Give the SHA-256 fingerprint in hex, without colons.");
 
@@ -36,6 +47,10 @@ function uploadOf(body: z.infer<typeof HttpsUploadBody>): Upload {
   };
 }
 
+/** A generated certificate, for the audit log. */
+export const madeOf = (certificate: NonNullable<HttpsStatus["certificate"]>): string =>
+  `generated certificate ${certificate.fingerprint.slice(0, 23)}…, ${certificate.key}, for ${certificate.names.join(", ").slice(0, 200)}, until ${certificate.notAfter.slice(0, 10)}`;
+
 export function httpsRoutes(ctx: AppContext): Router {
   const router = Router();
   const encrypted = (req: Request) => (req.socket as { encrypted?: boolean }).encrypted === true;
@@ -45,6 +60,8 @@ export function httpsRoutes(ctx: AppContext): Router {
       /** How this request came: over HTTPS to NerdPoll itself, through a proxy that speaks HTTPS, or in the clear. */
       reached: encrypted(req) ? "https" : req.secure ? "proxy" : "http",
       host: req.hostname ?? "",
+      /** What a certificate made here starts with. */
+      suggestedNames: suggestedNames(req.hostname ?? "", ctx.config.install === "docker"),
       coversHost: ctx.https.coversHost(req.hostname ?? ""),
       /** How NerdPoll runs, as far as it knows. */
       runs: ctx.config.install === "docker" ? "docker" : ctx.config.service ? "service" : "terminal",
@@ -55,6 +72,49 @@ export function httpsRoutes(ctx: AppContext): Router {
     "/",
     requireAdmin,
     route((req, res) => {
+      res.json(answer(req));
+    }),
+  );
+
+  // What the daily check found. Every page load asks for it, so it looks at nothing itself.
+  router.get(
+    "/expiry",
+    requireAdmin,
+    route((_req, res) => {
+      res.json({ expiry: ctx.https.expiry() });
+    }),
+  );
+
+  router.post(
+    "/generate",
+    requireAdmin,
+    route(async (req, res) => {
+      const body = parseWith(HttpsGenerateBody, req.body);
+      const { replaced } = await ctx.https.generate(body, req.auth!.user.username);
+      const { certificate, on } = ctx.https.status();
+      ctx.audit.record(req, "https.generate", certificate!.name, `${madeOf(certificate!)}${replaced ? ", in place of the one before" : ""}${on ? "" : "; not in use while NERDPOLL_HTTPS=off"}`);
+      res.json(answer(req));
+    }),
+  );
+
+  router.post(
+    "/renew",
+    requireAdmin,
+    route(async (req, res) => {
+      await ctx.https.renew(req.auth!.user.username);
+      const { certificate } = ctx.https.status();
+      ctx.audit.record(req, "https.renew", certificate!.name, madeOf(certificate!));
+      res.json(answer(req));
+    }),
+  );
+
+  router.patch(
+    "/",
+    requireAdmin,
+    route((req, res) => {
+      const { autoRenew } = parseWith(HttpsRenewalBody, req.body);
+      ctx.https.setAutoRenew(autoRenew);
+      ctx.audit.record(req, "https.auto_renew", ctx.https.status().certificate!.name, autoRenew ? "renews by itself 60 days before it expires" : "no longer renews by itself");
       res.json(answer(req));
     }),
   );

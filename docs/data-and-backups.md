@@ -450,7 +450,7 @@ The data folder is the same for a Node.js install and Docker, so moving between 
 3. [Restore](#restore) the backup into the new data folder. For Docker the owner must be uid 1001; for a Node.js service, the service account.
 4. If you use `NERDPOLL_SECRET_KEY`, set the same value on the new machine.
 5. Start NerdPoll and sign in with your existing account.
-6. With [HTTPS](https.md) on, NerdPoll starts with the same certificate. If the new machine has another name or address, replace the certificate with one for it.
+6. With [HTTPS](https.md) on, NerdPoll starts with the same certificate. If the new machine has another name or address, generate or upload a certificate for it.
 7. If the address changed, update your reverse proxy and check the NerdGram connections. A URL such as `http://127.0.0.1:8787` means something different inside a container. See [NerdGram](nerdgram.md#nerdgram-on-another-machine-or-in-docker).
 
 ## What NerdPoll keeps and for how long
