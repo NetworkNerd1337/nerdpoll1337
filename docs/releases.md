@@ -42,14 +42,14 @@ A git tag and a GitHub Release use the same numbers with a leading `v`, such as 
 
 ## Current state
 
-The newest release is `1.2.1`. There are two ways to get an image (see [Install](install.md)):
+The newest release is `1.2.1`. There are two images (see [Install](install.md#docker)):
 
-- **Published:** `ghcr.io/networknerd1337/nerdpoll1337:1.2.1`. `latest` names it until the next release.
-- **Built from your checkout:** Compose builds `nerdpoll1337:local`.
+- **Published:** `ghcr.io/networknerd1337/nerdpoll1337:1.2.1`. `latest` names it until the next release, and `compose.yaml` runs `latest`.
+- **Built from your checkout:** `compose.build.yaml` builds `nerdpoll1337:local`.
 
 From here on the numbers follow [Version numbers](#version-numbers). A change that needs action from you, such as a change to the HTTP API, raises the major version.
 
-`1.1.0` is an exception. It has two small changes to the HTTP API that can stop a script, and the maintainer chose a minor version. [Upgrading](upgrading.md#110) lists them.
+`1.1.0` is an exception. It has two small changes to the HTTP API that can stop a script, and the maintainer chose a minor version. [Upgrading](upgrading.md#110) lists them. `1.2.1` is another: it changes the command that builds the Docker image from a checkout. See [Upgrading](upgrading.md#121).
 
 ## The changelog
 

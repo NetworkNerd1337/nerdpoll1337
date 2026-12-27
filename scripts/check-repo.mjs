@@ -5,6 +5,8 @@
 // 2. CHANGELOG.md has a "## Unreleased" section.
 // 3. The root, server, and client versions agree (scripts/release-notes.mjs,
 //    whose self-check runs here too).
+// 4. compose.yaml runs the published :latest image and builds nothing;
+//    compose.build.yaml builds nerdpoll1337:local.
 //
 // Node built-ins only, so it runs before any install step.
 
@@ -108,6 +110,23 @@ export function changelogProblems(repoRoot) {
   return [];
 }
 
+/** The value of a key of the nerdpoll service, or null. Comments do not count. */
+function serviceKey(text, key) {
+  const match = new RegExp(`^ {4}${key}:[ \\t]*(.*?)[ \\t]*$`, "m").exec(text);
+  return match ? match[1] : null;
+}
+
+export function composeProblems(shipped, build) {
+  const problems = [];
+  if (serviceKey(shipped, "image") !== "ghcr.io/networknerd1337/nerdpoll1337:latest") {
+    problems.push("compose.yaml: the image must be ghcr.io/networknerd1337/nerdpoll1337:latest");
+  }
+  if (serviceKey(shipped, "build") !== null) problems.push("compose.yaml: must not build; that is compose.build.yaml");
+  if (serviceKey(build, "image") !== "nerdpoll1337:local") problems.push("compose.build.yaml: the image must be nerdpoll1337:local");
+  if (serviceKey(build, "build") === null) problems.push("compose.build.yaml: has no build section");
+  return problems;
+}
+
 function selfCheck() {
   if (slugify("Technology stack") !== "technology-stack") throw new Error("self-check: slug");
   if (slugify("Ruleset on `main`.") !== "ruleset-on-main") throw new Error("self-check: slug punctuation");
@@ -115,17 +134,22 @@ function selfCheck() {
   const { headingIds, links } = parseMarkdown(sample);
   if (!headingIds.has("a") || !headingIds.has("a-1")) throw new Error("self-check: duplicate headings");
   if (links.length !== 1 || links[0] !== "b.md#a-1") throw new Error("self-check: links in code were read");
+  const image = "services:\n  nerdpoll:\n    image: ghcr.io/networknerd1337/nerdpoll1337:latest\n";
+  const local = "services:\n  nerdpoll:\n    image: nerdpoll1337:local\n    build:\n      context: .\n";
+  if (composeProblems(image, local).length !== 0) throw new Error("self-check: compose files");
+  if (composeProblems(local, image).length !== 4) throw new Error("self-check: compose files swapped");
 }
 
 const invoked = Boolean(process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url));
 if (invoked) {
   selfCheck();
   releaseSelfCheck();
-  const problems = [...linkProblems(root), ...changelogProblems(root), ...versionProblems(root)];
+  const read = (name) => readFileSync(join(root, name), "utf8");
+  const problems = [...linkProblems(root), ...changelogProblems(root), ...versionProblems(root), ...composeProblems(read("compose.yaml"), read("compose.build.yaml"))];
   if (problems.length > 0) {
     console.error("Repository check failed:");
     for (const problem of problems) console.error(`  ${problem}`);
     process.exit(1);
   }
-  console.log("Markdown links resolve, CHANGELOG.md has an Unreleased section, and the versions agree.");
+  console.log("Markdown links resolve, CHANGELOG.md has an Unreleased section, the versions agree, and the Compose files name the right images.");
 }

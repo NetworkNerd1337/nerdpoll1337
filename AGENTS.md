@@ -125,7 +125,7 @@ npm ci --prefix e2e && npm run typecheck --prefix e2e && npm run lint --prefix e
 
 The last line is the browser gate. It needs the client and server built (the line above does it) and Chromium (`npx playwright install chromium` in `e2e/` once).
 
-If you changed the `Dockerfile`, `.dockerignore`, `compose.yaml`, or anything the image runs, also build the image and run `scripts/docker-smoke.sh <image>` and `scripts/agent-smoke.sh <image>`.
+If you changed the `Dockerfile`, `.dockerignore`, `compose.yaml`, `compose.build.yaml`, or anything the image runs, also build the image and run `scripts/docker-smoke.sh <image>` and `scripts/agent-smoke.sh <image>`.
 
 CI:
 

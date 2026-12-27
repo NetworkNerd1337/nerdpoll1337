@@ -1,0 +1,26 @@
+# Local build of this tree. Merge it over compose.yaml:
+#
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+#
+# The image is nerdpoll1337:local. It is not a published
+# ghcr.io/networknerd1337/nerdpoll1337 tag. Without this file, compose.yaml runs
+# the published image.
+#
+# To leave out the -f options, name both files in .env
+# (docs/install.md#build-the-image-from-a-checkout):
+#
+#   COMPOSE_FILE=compose.yaml:compose.build.yaml
+#
+# Pass the git commit when you have one, and the app reports it:
+#
+#   NERDPOLL_COMMIT=$(git rev-parse HEAD) docker compose -f compose.yaml -f compose.build.yaml build
+#
+# The Dockerfile needs BuildKit, the docker buildx plugin.
+
+services:
+  nerdpoll:
+    image: nerdpoll1337:local
+    build:
+      context: .
+      args:
+        NERDPOLL_COMMIT: ${NERDPOLL_COMMIT:-}

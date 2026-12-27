@@ -60,9 +60,9 @@ When NerdPoll cannot start it logs `NerdPoll1337 could not start` with the reaso
 
 ### The image does not build
 
-- **Symptom:** `docker compose up -d --build` stops with `the --mount option requires BuildKit`, after `buildx Docker CLI plugin not found: falling back to the classic builder`.
+- **Symptom:** a [build from a checkout](install.md#build-the-image-from-a-checkout) stops with `the --mount option requires BuildKit`, after `buildx Docker CLI plugin not found: falling back to the classic builder`.
 - **Cause:** the `docker buildx` plugin is missing.
-- **Fix:** run the [published image](install.md#the-published-image), which needs no build, or install the plugin. It comes with Docker Desktop, and on Ubuntu and Debian it is the `docker-buildx-plugin` package.
+- **Fix:** run the [published image](install.md#the-published-image) with `docker compose up -d`, which needs no build, or install the plugin. It comes with Docker Desktop, and on Ubuntu and Debian it is the `docker-buildx-plugin` package.
 
 ### Other lines at start
 

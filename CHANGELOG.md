@@ -10,9 +10,11 @@ _No unreleased items._
 
 ## 1.2.1 - 2026-12-27
 
-Fixes for the NerdGram connection.
+Fixes for the Docker Compose file and the NerdGram connection.
 
 - **Upgrade:** make a [backup](docs/data-and-backups.md) first. The database upgrades itself at the first start, and `1.2.0` does not start on it afterwards. In a cluster, upgrade every node, polling agents too. See [Upgrading](docs/upgrading.md#121).
+- **Upgrade:** if you build the Docker image from a checkout, the command is now `docker compose -f compose.yaml -f compose.build.yaml up -d --build`. See [Build the image from a checkout](docs/install.md#build-the-image-from-a-checkout).
+- **Fixed:** `compose.yaml` runs the published image, so `docker compose pull` and `docker compose up -d` are the whole install. It built from source before, which needed a checkout and the `docker buildx` plugin. Building is now in its own file, `compose.build.yaml`.
 - **Fixed:** **Open in NerdGram** and every other link to NerdGram work when a browser cannot use the address NerdPoll sends to, as with both apps in Docker. Fill in the new **Address for links** on the connection. In the API it is `linkUrl`. See [Links when the addresses differ](docs/nerdgram.md#links-when-the-addresses-differ).
 - **Changed:** when NerdGram cannot be reached, NerdPoll says why in words: nothing listens there, the name does not resolve, the certificate is not trusted, and others. It said only `fetch failed` before. See [Why NerdGram cannot be reached](docs/nerdgram.md#why-nerdgram-cannot-be-reached).
 - **Changed:** a sync counts networks with nothing to draw apart from those it sent.

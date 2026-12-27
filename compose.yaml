@@ -1,25 +1,36 @@
-# NerdPoll1337 in Docker.
+# NerdPoll1337 in Docker, from the published image.
 #
-# Inside the container the server listens on 0.0.0.0 (HOST is set in the image).
-# On the host the port is published on 127.0.0.1 only. To reach it from other
-# machines, put it behind a TLS reverse proxy (see docs/install.md) rather than
-# publishing every interface.
+# This file is the copy-and-paste install. It needs no checkout and no build:
 #
-# Build from this tree and start it:
+#   docker compose pull
+#   docker compose up -d
 #
-#   docker compose up -d --build
-#
-# Or run the newest published release instead of building: put
-# `image: ghcr.io/networknerd1337/nerdpoll1337:latest` in a compose.override.yaml
-# (see docs/install.md#the-published-image).
-#
-# Then read the one-time admin password (or set NERDPOLL_ADMIN_PASSWORD first):
+# Then read the one-time admin password, open http://127.0.0.1:8790, and sign in
+# as admin:
 #
 #   docker compose exec nerdpoll cat /data/initial-admin-password.txt
 #
-# Open http://127.0.0.1:8790 and sign in as admin.
+# It uses :latest, so `docker compose pull` fetches the newest release. A cached
+# :latest does not move until that pull. Make a backup before each one: a newer
+# release upgrades the database (docs/upgrading.md#upgrade-the-published-image).
+# To stay on one version, see docs/install.md#pin-a-version.
+# scripts/check-repo.mjs requires the image line to stay on :latest.
 #
-# A bind mount instead of the named volume must be writable by uid 1001:
+# A build from this tree is a different file, so it is never mistaken for a
+# release. Its image is nerdpoll1337:local. From the project root:
+#
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+#
+# Keep your own changes in a compose.override.yaml and a .env file next to this
+# one (docs/install.md#set-options-for-the-container).
+#
+# Inside the container the server listens on 0.0.0.0 (HOST is set in the image).
+# On the host the port is published on 127.0.0.1 only. To reach it from other
+# machines, put it behind a TLS reverse proxy (docs/configuration.md#remote-access)
+# rather than publishing every interface.
+#
+# A bind mount instead of the named volume must be writable by uid 1001
+# (gid 1001, user nerdpoll):
 #
 #   sudo chown -R 1001:1001 /path/to/nerdpoll-data
 
@@ -27,14 +38,9 @@ name: nerdpoll1337
 
 services:
   nerdpoll:
-    build:
-      context: .
-      args:
-        NERDPOLL_COMMIT: ${NERDPOLL_COMMIT:-}
-    image: nerdpoll1337:local
+    image: ghcr.io/networknerd1337/nerdpoll1337:latest
     container_name: nerdpoll1337
     restart: unless-stopped
-    init: true
     read_only: true
     tmpfs:
       - /tmp
@@ -44,39 +50,38 @@ services:
       - ALL
     ports:
       - "127.0.0.1:8790:8790"
-      # The masters of a cluster also need the cluster port open to the other nodes
-      # (see docs/distributed.md). Leave it closed otherwise.
-      # - "8791:8791"
-    # The computer this container runs on, by name, on Linux as on Docker Desktop. AI
-    # identification uses it to reach a model there (see docs/ai.md).
+      # The masters of a cluster also need the cluster port open to the other
+      # nodes. Add "8791:8791" in compose.override.yaml, and only then
+      # (docs/distributed.md#make-the-master).
     extra_hosts:
+      # The computer this container runs on, by name, on Linux as on Docker
+      # Desktop. AI identification uses it to reach a model there (docs/ai.md).
       - "host.docker.internal:host-gateway"
     environment:
       NERDPOLL_DATA_DIR: /data
       NERDPOLL_INSTALL: docker
-      # Optional. An empty value is treated as unset.
-      # First-start password for the built-in admin. Unset: a random one is
-      # written to /data/initial-admin-password.txt. Either way the admin must
-      # change it at first sign-in.
+      # Everything below is optional. Set it in your shell or in .env. An empty
+      # value is treated as unset.
+      #
+      # The built-in admin's first password. Unset: a random one is written to
+      # /data/initial-admin-password.txt. Either way the first sign-in changes it.
       NERDPOLL_ADMIN_PASSWORD: ${NERDPOLL_ADMIN_PASSWORD:-}
-      # 64 hex characters (or base64 of 32 bytes) that encrypt stored
-      # credentials. Unset: a key is generated in /data/secret.key. Keep it with
-      # the database backup; without it stored credentials cannot be read.
-      # To change it: docker compose stop, then
-      #   docker compose run --rm nerdpoll rotate-key
-      # (see docs/data-and-backups.md#rotate-the-key).
+      # The key that encrypts stored credentials: 64 hex characters, or base64 of
+      # 32 bytes. Unset: one is made in /data/secret.key. Without the key, stored
+      # credentials cannot be read. To change it, see
+      # docs/data-and-backups.md#rotate-the-key.
       NERDPOLL_SECRET_KEY: ${NERDPOLL_SECRET_KEY:-}
-      # Behind an HTTPS reverse proxy: set both.
+      # Behind an HTTPS reverse proxy, set both:
       #   NERDPOLL_COOKIE_SECURE=true
       #   NERDPOLL_TRUST_PROXY=1
       NERDPOLL_COOKIE_SECURE: ${NERDPOLL_COOKIE_SECURE:-}
       NERDPOLL_TRUST_PROXY: ${NERDPOLL_TRUST_PROXY:-}
-      # Recovery only: a new value resets the built-in admin at the next start
-      # (see docs/install.md). Each value works once. Leave it unset otherwise.
+      # Recovery only: a new value resets the built-in admin at the next start.
+      # Each value works once (docs/install.md#locked-out-of-the-admin-account).
       NERDPOLL_RESET_ADMIN: ${NERDPOLL_RESET_ADMIN:-}
-      # Distributed nodes: this node's name, and a join token to become a slave,
-      # or the HA master, at the first start (see docs/distributed.md). The HA
-      # master also needs the address the other nodes reach it by.
+      # Distributed nodes (docs/distributed.md): this node's name, a token to join
+      # a cluster at the first start, and, for the HA master, the address the
+      # other nodes reach it by.
       NERDPOLL_NODE_NAME: ${NERDPOLL_NODE_NAME:-}
       NERDPOLL_JOIN: ${NERDPOLL_JOIN:-}
       NERDPOLL_CLUSTER_ADDRESS: ${NERDPOLL_CLUSTER_ADDRESS:-}

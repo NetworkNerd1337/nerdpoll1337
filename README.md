@@ -52,24 +52,28 @@ It then sends that data to your other tools. The first is [NerdGram1337](https:/
 
 ## Quick start
 
-With Docker:
+With Docker, from a folder with this repository's [compose.yaml](compose.yaml):
 
 ```bash
-docker compose up -d --build
+docker compose pull
+```
+
+```bash
+docker compose up -d
 ```
 
 ```bash
 docker compose exec nerdpoll cat /data/initial-admin-password.txt
 ```
 
-The second command prints the first password. Then:
+The last command prints the first password. Then:
 
 1. Open http://127.0.0.1:8790 and sign in as `admin`.
 2. Choose a new password.
 3. Set up two-factor sign-in with an authenticator app on your phone.
 4. Follow [Getting started](docs/getting-started.md) to scan your first network.
 
-Compose builds the image from this checkout, which needs the `docker buildx` plugin. To run the newest release, `ghcr.io/networknerd1337/nerdpoll1337:latest`, instead, see [The published image](docs/install.md#the-published-image). To run it with Node.js or as a service, see [Install](docs/install.md).
+This runs the newest release, `ghcr.io/networknerd1337/nerdpoll1337:latest`. To build the image from a checkout instead, see [Build the image from a checkout](docs/install.md#build-the-image-from-a-checkout). To run it with Node.js or as a service, see [Install](docs/install.md).
 
 ## Documentation
 

@@ -77,14 +77,14 @@ If you run it from the repository instead, stop it and archive `data/`.
 
 Docker, with the `nerdpoll-data` volume. This uses the NerdPoll image itself to read the volume, so nothing else is downloaded.
 
-The commands name `nerdpoll1337:local`, the image `docker compose build` makes. If you run the [published image](install.md#the-published-image), put `ghcr.io/networknerd1337/nerdpoll1337:latest` (or the version you run) in its place. `docker compose config --images` prints the one you run.
+The commands name the [published image](install.md#the-published-image). If you run another tag, or the image you [built from a checkout](install.md#build-the-image-from-a-checkout), `nerdpoll1337:local`, put it in its place. `docker compose config --images` prints the one you run.
 
 ```bash
 docker compose stop
 ```
 
 ```bash
-docker run --rm --user 0 --entrypoint tar -v nerdpoll-data:/data:ro -v "$PWD":/backup nerdpoll1337:local -czf /backup/nerdpoll-backup-$(date +%F).tar.gz -C /data .
+docker run --rm --user 0 --entrypoint tar -v nerdpoll-data:/data:ro -v "$PWD":/backup ghcr.io/networknerd1337/nerdpoll1337:latest -czf /backup/nerdpoll-backup-$(date +%F).tar.gz -C /data .
 ```
 
 ```bash
@@ -257,7 +257,7 @@ docker compose stop
 ```
 
 ```bash
-docker run --rm --user 0 --entrypoint sh -v nerdpoll-data:/data -v "$PWD":/backup nerdpoll1337:local -c 'rm -rf /data/* && tar -xzf /backup/nerdpoll-backup-2026-12-18.tar.gz -C /data && chown -R 1001:1001 /data && find /data -type d -exec chmod 700 {} + && find /data -type f -exec chmod 600 {} +'
+docker run --rm --user 0 --entrypoint sh -v nerdpoll-data:/data -v "$PWD":/backup ghcr.io/networknerd1337/nerdpoll1337:latest -c 'rm -rf /data/* && tar -xzf /backup/nerdpoll-backup-2026-12-18.tar.gz -C /data && chown -R 1001:1001 /data && find /data -type d -exec chmod 700 {} + && find /data -type f -exec chmod 600 {} +'
 ```
 
 ```bash
