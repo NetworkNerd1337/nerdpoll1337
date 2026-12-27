@@ -4,7 +4,7 @@
 // the other end is an edge device; in the combined one both are real devices,
 // each drawn once. The lab's NerdGram keeps what it is sent (GET /lab/diagrams).
 import type { APIRequestContext, Page } from "@playwright/test";
-import { NERDGRAM_TOKEN, NERDGRAM_URL, api, answerYes, expect, test } from "./lab.js";
+import { NERDGRAM_TOKEN, NERDGRAM_URL, api, answerYes, expect, syncSummary, test } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -65,7 +65,7 @@ test("G6 A connection's combined diagram of WAN and AWS prod is sent by Sync now
 
   // Sync now: every network's own diagram, then the combined one.
   await row.getByRole("button", { name: "Sync now" }).click();
-  await expect(card.locator(".banner-ok")).toHaveText(`Sent ${networks.length} network${networks.length === 1 ? "" : "s"} and the combined diagram to ${CONNECTION}.`);
+  await expect(card.locator(".banner-ok")).toHaveText(await syncSummary(client, networks, CONNECTION, true));
   const results = card.locator("ul li");
   await expect(results).toHaveCount(networks.length + 1);
   const wanTotal = (await client.get(`/devices?networkId=${wan.id}`)).body.total as number;

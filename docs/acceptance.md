@@ -679,7 +679,7 @@ The rows raise the crypto scan rate on **Settings & outputs** so a scan takes se
 | --- | --- | --- |
 | G1 | **Add NerdGram** saves a connection. The token is never shown again, and the folder field refuses characters other than letters, numbers, spaces, and `_ . / -`. | config › tests the token, syncs discovered networks, and never returns the token |
 | G2 | **Test** reports the token's name and scope. A read-only token is reported as unusable. | config › tests the token<br>config › reports a read-only token as not usable |
-| G3 | **Sync now** lists each network's result and path. | config › tests the token, syncs discovered networks |
+| G3 | **Sync now** lists each network's result and path. The line above says how many networks were sent, and how many had nothing to draw. | config › tests the token, syncs discovered networks |
 | G4 | **Delete** on a connection asks first and says diagrams in NerdGram stay. | routes › DELETE /api/nerdgram/:id |
 | G5 | **Scanning** saves scans at the same time, history per network, and the viewer-scan switch, and says `Saved settings.` | config › validates settings and records changes |
 | G6 | A connection's **combined diagram** of WAN and AWS prod shows in the table. It takes a name and two or more networks, and Save waits for the second.<br>**Sync now** sends it after every network's own diagram, as `Combined/WAN and AWS.mmd`.<br>It has each device of both networks once, with wan-rtr1's two IPsec tunnels ending on core-tgw's tunnel interfaces. WAN's own diagram keeps core-tgw at its edge.<br>A sync of only WAN sends it too. A sync of another network does not. | hybrid › combined diagrams › draw each device of several networks once, with hybrid links between real devices, sent on sync and after a scan |
