@@ -1,9 +1,9 @@
-// AI identification (#199): the setup on Settings & outputs, the Unknown hosts tab of the CBOM, and what the
-// migration plan makes of an accepted name. The providers are the lab's fake ones, so no question leaves this
+// AI identification (#199, #238): the setup on Settings & outputs, the Unknown hosts of the CBOM and of Devices, and
+// where an accepted name shows: the migration plan, the Map, and the switch's page. The providers are the lab's fake ones, so no question leaves this
 // computer. Four hosts nobody polls are in a network of their own, "Unknown floor". The file turns the feature off,
-// forgets every suggestion, and deletes the network at the end.
+// forgets every suggestion, and deletes its networks at the end. The hosts discovery finds are in "Office floor".
 import type { Page } from "@playwright/test";
-import { NERDGRAM_URL, answerYes, api, ensureNetwork, ensureUser, ensureV2c, expect, signedIn, test, type Api, openSettings } from "./lab.js";
+import { NERDGRAM_URL, answerYes, api, ensureNetwork, ensureUser, ensureV2c, expect, openSettings, scan, signedIn, test, type Api } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -14,6 +14,7 @@ const BLANK = "198.51.100.55";
 const AI_KEY = "placeholder-lab-ai-key";
 
 let floorId = 0;
+let officeId = 0;
 let limits: Record<string, unknown> = {};
 
 test.beforeAll(async ({ browser }) => {
@@ -34,10 +35,11 @@ test.afterAll(async ({ browser }) => {
   const admin = await browser.newContext({ storageState: ".auth/admin.json" });
   const client = api(admin.request);
   await admin.request.post(`${NERDGRAM_URL}/lab/ai`, { data: { delayMs: 0 } });
-  await client.put("/ai/settings", { enabled: false, afterScans: false, includeNames: true, maxHosts: 50 });
+  await client.put("/ai/settings", { enabled: false, afterScans: false, afterDiscovery: false, includeNames: true, includeLabels: false, drawAccepted: true, maxHosts: 50 });
   await client.del("/ai/identities");
   await client.put("/settings", limits);
   await client.del(`/networks/${floorId}`);
+  if (officeId) await client.del(`/networks/${officeId}`);
   await admin.close();
 });
 
@@ -93,8 +95,8 @@ test("K83 AI identification is off until an administrator sets it up with Ollama
 
 test("K84 Unknown hosts shows what is sent, asks about each host, and a person accepts, corrects, or rejects each suggestion", async ({ page }) => {
   const client = api(page.request);
-  await openSettings(page);
-  await card(page).getByRole("link", { name: "Unknown hosts" }).click();
+  await page.goto("/cbom");
+  await page.getByRole("tab", { name: "Unknown hosts" }).click();
   await expect(page.getByRole("tab", { name: "Unknown hosts" })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("combobox", { name: "Network" }).selectOption({ label: "Unknown floor" });
   await expect(panel(page).getByRole("button", { name: "Not asked yet: 4. Show them." })).toBeVisible();
@@ -131,7 +133,7 @@ test("K84 Unknown hosts shows what is sent, asks about each host, and a person a
   await expect(row(page, BLANK)).toContainText("Could not tell");
 
   await row(page, NAS).getByRole("button", { name: `Accept the suggestion for ${NAS}` }).click();
-  await expect(panel(page)).toContainText(`Accepted: ${NAS} is Synology DiskStation. The migration plan names it now.`);
+  await expect(panel(page)).toContainText(`Accepted: ${NAS} is Synology DiskStation. NerdPoll shows it by that name now.`);
   await row(page, SERVER).getByRole("button", { name: `Reject the suggestion for ${SERVER}` }).click();
   await expect(row(page, SERVER)).toContainText("Rejected");
   await row(page, FIREWALL).getByRole("button", { name: `Correct the suggestion for ${FIREWALL}` }).click();
@@ -230,4 +232,100 @@ test("K86 A cloud provider needs a key and a recorded confirmation, several sugg
   await card(page).getByRole("button", { name: "Turn on" }).click();
   await expect(card(page)).toContainText("AI identification is on.");
   expect(await counts(client)).toMatchObject({ accepted: 3 });
+});
+
+const SWITCH = "floor-sw1.example.com";
+const FILES = "198.51.100.57";
+const PRINTER = "198.51.100.58";
+const PHONE = "198.51.100.59";
+const LOCKED = "198.51.100.60";
+
+test("K88 Devices has an Unknown hosts tab with what discovery found: how, on which switch port, and what a run leaves out", async ({ page }) => {
+  const client = api(page.request);
+  officeId = await ensureNetwork(client, "Office floor", { site: "Lab", targets: "198.51.100.56\n198.51.100.60", snmpCredentialIds: [await ensureV2c(client)], collectEndpoints: true });
+  expect((await scan(client, officeId)).status).toBe("completed");
+  await openSettings(page);
+  await card(page).getByRole("link", { name: "Unknown hosts" }).click();
+  await expect(page).toHaveURL(/\/devices\?tab=hosts$/);
+  await expect(page.getByRole("tab", { name: "Unknown hosts" })).toHaveAttribute("aria-selected", "true");
+  await panel(page).getByRole("combobox", { name: "Network" }).selectOption({ label: "Office floor" });
+  await expect(panel(page).getByRole("button", { name: "Not asked yet: 4. Show them." })).toContainText("2 with too little to go by");
+  await expect(row(page, FILES)).toContainText(`Office floor · neighborOn ${SWITCH} Ethernet1`);
+  await expect(row(page, PRINTER)).toContainText(`Office floor · switch portOn ${SWITCH} Ethernet2, VLAN 10`);
+  await expect(row(page, PHONE)).toContainText("Too little to go by, so a run leaves it out.");
+  await expect(row(page, LOCKED)).toContainText("Office floor · answers TCP");
+  await row(page, LOCKED).getByRole("button", { name: `Show the clues of ${LOCKED}` }).click();
+  await expect(panel(page).locator(".ai-clues")).toContainText("Of its management ports, TCP 22 open, TCP 443 open.");
+
+  await panel(page).getByRole("combobox", { name: "Found by" }).selectOption({ label: "CDP or LLDP neighbor" });
+  await expect(panel(page).locator("table.ai-table > tbody > tr")).toHaveCount(1);
+  await expect(page).toHaveURL(/foundBy=neighbor/);
+  await panel(page).getByRole("button", { name: "Clear filters" }).click();
+  // The other tab is the devices, and starts without these filters.
+  await page.getByRole("tab", { name: "Polled devices" }).click();
+  await expect(page.getByRole("searchbox", { name: "Search devices" })).toBeVisible();
+  // The CBOM's tab has only what crypto scans found.
+  await page.goto(`/cbom?tab=hosts&networkId=${officeId}`);
+  await expect(panel(page)).toContainText("No unknown host here.");
+  await panel(page).getByRole("link", { name: "Devices" }).click();
+  await expect(page).toHaveURL(/\/devices\?tab=hosts/);
+});
+
+test("K89 Port descriptions are sent only when chosen, a discovery scan asks by itself when chosen, and an accepted name shows on the switch's page", async ({ page }) => {
+  const client = api(page.request);
+  await page.goto("/settings#ai");
+  await card(page).getByRole("button", { name: "Change setup" }).click();
+  await expect(setup(page).getByLabel(/^Send VLAN names and port descriptions/)).not.toBeChecked();
+  await setup(page).getByLabel(/^Send VLAN names and port descriptions/).check();
+  await setup(page).getByLabel(/^Ask after each discovery scan/).check();
+  await setup(page).getByRole("button", { name: "Save setup" }).click();
+  await expect(card(page)).toContainText("After each discovery scan, and when you ask. At most 3 hosts at a time. VLAN names and port descriptions are sent.");
+  await page.request.post(`${NERDGRAM_URL}/lab/ai`, { data: { delayMs: 0 } });
+  expect((await scan(client, officeId)).status).toBe("completed");
+  await expect.poll(async () => (await client.get(`/ai/hosts?networkId=${officeId}`)).body.counts.suggested).toBe(2);
+
+  await page.goto(`/devices?tab=hosts&networkId=${officeId}`);
+  await panel(page).getByText("Earlier runs").click();
+  await expect(panel(page).locator(".ai-runs tbody tr").first()).toContainText("after a discovery scan");
+  await row(page, FILES).getByRole("button", { name: `Accept the suggestion for ${FILES}` }).click();
+  await expect(panel(page)).toContainText(`Accepted: ${FILES} is Synology DiskStation. NerdPoll shows it by that name now.`);
+  await row(page, PRINTER).getByRole("button", { name: `Accept the suggestion for ${PRINTER}` }).click();
+  await expect(panel(page)).toContainText(`Accepted: ${PRINTER} is Network printer.`);
+
+  await row(page, FILES).getByRole("link", { name: SWITCH }).click();
+  const section = (name: RegExp) => page.locator("section", { has: page.locator("h2", { hasText: name }) });
+  const neighbor = section(/^Neighbors/).locator("tbody tr").filter({ hasText: FILES });
+  await expect(neighbor).toContainText("files.example.com");
+  await expect(neighbor).toContainText("Synology DiskStationIdentified by AI");
+  await expect(section(/^Endpoints/).locator("tbody tr").filter({ hasText: PRINTER })).toContainText("Network printerIdentified by AI");
+  await section(/^Endpoints/).getByRole("link", { name: "Network printer" }).click();
+  await expect(row(page, PRINTER)).toContainText("Accepted");
+});
+
+test("K90 The Map draws accepted hosts with an AI mark, a neighbor by its name and a host on its switch port, and leaves them out on request", async ({ page }) => {
+  const client = api(page.request);
+  await page.goto(`/map?networkId=${officeId}`);
+  const map = page.locator("svg.map");
+  const node = (name: string) => map.locator(".map-node", { has: page.locator(".map-name", { hasText: name }) });
+  await expect(node("files")).toContainText("Synology DiskStation");
+  await expect(node("files").locator("title").first()).toHaveText(`files: server, neighbor NerdPoll did not poll, identified by AI as Synology DiskStation, ${FILES}`);
+  await expect(node("files").locator(".map-ai")).toHaveText("AI");
+  await expect(node("Network printer")).toContainText(PRINTER);
+  await expect(node("Network printer").locator("title").first()).toHaveText(`Network printer: endpoint, neighbor NerdPoll did not poll, identified by AI, ${PRINTER}`);
+  await expect(map.locator(".map-link[data-kind=port]")).toHaveCount(1);
+  await expect(page.locator(".map-legend")).toContainText("Identified by AI and accepted, not polled");
+  await page.getByRole("button", { name: "Tables" }).click();
+  await expect(page.getByRole("table", { name: "Devices on the map" }).getByRole("row").filter({ hasText: PRINTER })).toContainText("identified by AI, not polled");
+  await expect(page.getByRole("table", { name: "Links on the map" })).toContainText("learned on the switch port");
+  await page.getByRole("button", { name: "Map", exact: true }).click();
+  await page.getByLabel("Show identified hosts").click();
+  await expect(node("Network printer")).toHaveCount(0);
+  await expect(page).toHaveURL(/hosts=hide/);
+
+  // Kept out of the drawings altogether by the setting.
+  expect((await client.put("/ai/settings", { drawAccepted: false })).status).toBe(200);
+  await page.goto(`/map?networkId=${officeId}`);
+  await expect(node("files")).toBeVisible();
+  await expect(map.locator(".map-ai")).toHaveCount(0);
+  await expect(page.getByLabel("Show identified hosts")).toHaveCount(0);
 });

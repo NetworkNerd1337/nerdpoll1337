@@ -49,6 +49,7 @@ export function MapPage() {
   const site = params.get("site") ?? "";
   const showStale = params.get("stale") !== "hide";
   const tables = params.get("view") === "tables";
+  const showHosts = params.get("hosts") !== "hide";
   const { kind: overlayKind, since } = overlayParams(params);
   const [selected, setSelected] = useState<number | null>(null);
 
@@ -81,7 +82,11 @@ export function MapPage() {
 
   const doc = topology.data;
   const sites = useMemo(() => [...new Set((doc?.devices ?? []).map((device) => device.site).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [doc]);
-  const model = useMemo(() => (doc ? mapModel(doc, site) : null), [doc, site]);
+  // Hosts an administrator accepted from AI identification, each on its switch port (#238).
+  const hostLinks = useMemo(() => (doc?.links ?? []).filter((link) => link.kind === "port").length, [doc]);
+  const hostsFit = (doc?.devices.length ?? 0) + hostLinks <= MAP_LIMIT;
+  const withHosts = showHosts && hostsFit;
+  const model = useMemo(() => (doc ? mapModel(withHosts ? doc : { ...doc, links: doc.links.filter((link) => link.kind !== "port") }, site) : null), [doc, site, withHosts]);
   const devices = model ? model.nodes.filter((node) => !node.elsewhere && node.deviceId !== null) : [];
   const tooMany = devices.length > MAP_LIMIT;
   const placed = useMemo(() => (model && !tooMany ? layout(model.nodes, model.links) : null), [model, tooMany]);
@@ -129,6 +134,12 @@ export function MapPage() {
             <input type="checkbox" checked={showStale} onChange={(event) => choose("stale", event.target.checked ? "" : "hide")} />
             <span>Show stale devices</span>
           </label>
+          {hostLinks > 0 && hostsFit ? (
+            <label className="check">
+              <input type="checkbox" checked={showHosts} onChange={(event) => choose("hosts", event.target.checked ? "" : "hide")} />
+              <span>Show identified hosts</span>
+            </label>
+          ) : null}
           <div className="segmented" role="group" aria-label="Show as">
             <button type="button" aria-pressed={!tables} onClick={() => choose("view", "")}>
               Map
@@ -172,6 +183,7 @@ export function MapPage() {
             <p className="small muted map-summary">
               {summary(model, what)}
               {model.leftOutStale ? ` ${model.leftOutStale} stale ${model.leftOutStale === 1 ? "device is" : "devices are"} left out.` : ""}
+              {hostLinks > 0 && !hostsFit ? ` ${hostLinks} identified ${hostLinks === 1 ? "host is" : "hosts are"} left out, as the map draws at most ${MAP_LIMIT} at once.` : ""}
               {overlayKind !== "none" && doc?.overlay ? ` ${overlaySummary(doc.overlay, marks!)}` : ""}
             </p>
             {tables ? (
@@ -590,6 +602,12 @@ function Drawing({
                       <text y={4}>{BADGE[node.status]}</text>
                     </g>
                   ) : null}
+                  {node.identified ? (
+                    <g className="map-ai" transform="translate(21 16)">
+                      <rect x={-11} y={-7} width={22} height={14} rx={4} />
+                      <text y={4}>AI</text>
+                    </g>
+                  ) : null}
                   <text className="map-name" y={40}>
                     {short(node.name)}
                   </text>
@@ -599,7 +617,7 @@ function Drawing({
                     </text>
                   ) : node.stale || node.elsewhere || node.status !== "up" ? (
                     <text className="map-note" y={54}>
-                      {node.stale ? "stale" : node.elsewhere ? "other network" : NOTE[node.status]}
+                      {node.stale ? "stale" : node.elsewhere ? "other network" : node.identified ? short(node.identified === node.name ? node.address : node.identified) : NOTE[node.status]}
                     </text>
                   ) : null}
                 </g>
@@ -609,7 +627,7 @@ function Drawing({
         </svg>
       </div>
       {on ? <OverlayLegend kind={kind} /> : null}
-      <Legend />
+      <Legend identified={model.nodes.some((node) => node.identified)} />
     </>
   );
 }
@@ -638,7 +656,8 @@ function OverlayLegend({ kind }: { kind: OverlayKind }) {
   );
 }
 
-function Legend() {
+/** The mark and the line of hosts identified by AI are there when the map draws one. */
+function Legend({ identified }: { identified: boolean }) {
   return (
     <ul className="map-legend small" aria-label="Legend">
       <li>
@@ -656,16 +675,35 @@ function Legend() {
       <li>
         <span className="map-key map-key-neighbor" aria-hidden="true" /> A neighbor NerdPoll did not poll
       </li>
+      {identified ? (
+        <li>
+          <span className="map-key-ai" aria-hidden="true">
+            AI
+          </span>{" "}
+          Identified by AI and accepted, not polled
+        </li>
+      ) : null}
       <li>
         <span className="map-line" aria-hidden="true" /> CDP, LLDP, or cloud link
       </li>
       <li>
-        <span className="map-line map-line-inferred" aria-hidden="true" /> Inferred: OSPF, BGP, or shared subnet
+        <span className="map-line map-line-inferred" aria-hidden="true" /> Inferred: OSPF, BGP, {identified ? "shared subnet, or a host on its switch port" : "or shared subnet"}
       </li>
       <li>
         <span className="map-line map-line-bundle" aria-hidden="true" /> Port-channel
       </li>
     </ul>
+  );
+}
+
+/** An accepted host in the tables: what it is, and what else is known of it. It opens the host. */
+function NamedByAi({ node }: { node: MapNode }) {
+  const other = [node.identified === node.name ? "" : node.identified, node.address].filter(Boolean).join(" · ");
+  return (
+    <>
+      <Link to={`/devices?tab=hosts&q=${encodeURIComponent(node.address)}`}>{node.name}</Link>
+      {other ? <span className="muted small">{` ${other}`}</span> : null}
+    </>
   );
 }
 
@@ -685,7 +723,7 @@ function MapTables({ model, marks, kind }: { model: { nodes: MapNode[]; links: M
   const name = (id: string) => {
     const node = names.get(id);
     if (!node) return id;
-    return node.deviceId !== null ? <Link to={`/devices/${node.deviceId}`}>{node.name}</Link> : node.name;
+    return node.deviceId !== null ? <Link to={`/devices/${node.deviceId}`}>{node.name}</Link> : node.identified ? <NamedByAi node={node} /> : node.name;
   };
   return (
     <>
@@ -708,7 +746,7 @@ function MapTables({ model, marks, kind }: { model: { nodes: MapNode[]; links: M
                 <td>{node.role || <Dash />}</td>
                 <td>{node.site || <Dash />}</td>
                 <td>
-                  {node.status === "neighbor" ? <span className="muted">{node.elsewhere ? "in a network not drawn" : "neighbor, not polled"}</span> : <StatusPill status={node.status} />}
+                  {node.status === "neighbor" ? <span className="muted">{node.elsewhere ? "in a network not drawn" : node.identified ? "identified by AI, not polled" : "neighbor, not polled"}</span> : <StatusPill status={node.status} />}
                   {node.stale ? <span className="pill pill-warn">stale</span> : null}
                 </td>
                 {marks ? <td>{markText(node.id)}</td> : null}
@@ -828,6 +866,8 @@ function Icon({ icon }: { icon: MapIcon }) {
 function nodeText(node: MapNode): string {
   const parts = [node.role || "no role", node.elsewhere ? "in a network not drawn" : STATUS_TEXT[node.status]];
   if (node.stale) parts.push("stale");
+  if (node.identified) parts.push(node.identified === node.name ? "identified by AI" : `identified by AI as ${node.identified}`);
+  if (node.address) parts.push(node.address);
   return parts.join(", ");
 }
 
@@ -903,7 +943,7 @@ function svgLegend(kind: OverlayKind, full: View): { group: SVGGElement; height:
     { label: "Stale: dashed outline", cls: "key-stale" },
     { label: "Neighbor NerdPoll did not poll", cls: "key-neighbor" },
     { label: "CDP, LLDP, or cloud link", cls: "key-link", line: true },
-    { label: "Inferred: OSPF, BGP, or shared subnet", cls: "key-inferred", line: true },
+    { label: "Inferred: OSPF, BGP, shared subnet, or a host on a switch port", cls: "key-inferred", line: true },
     { label: "Port-channel", cls: "key-bundle", line: true },
   ];
   const width = 250;
@@ -972,7 +1012,7 @@ text { font-family: "IBM Plex Sans", "Segoe UI", sans-serif; }
 .ov-unscanned .map-halo { stroke: #7a877f; stroke-dasharray: 2 4; }
 .ov-unchanged { opacity: 0.4; }
 .ov-removed .map-icon circle, .ov-removed .map-icon rect, .ov-removed .map-icon > path:first-child { stroke: #b43838; stroke-dasharray: 5 4; fill: #fdecec; }
-.map-ov-badge text, .map-pq text { fill: #ffffff; font-size: 10px; font-weight: 700; text-anchor: middle; }
+.map-ov-badge text, .map-pq text, .map-ai text { fill: #ffffff; font-size: 10px; font-weight: 700; text-anchor: middle; }
 .ov-new .map-ov-badge circle, .ov-clean .map-ov-badge circle { fill: #2f6b4f; }
 .ov-changed .map-ov-badge circle, .ov-high .map-ov-badge circle { fill: #94440c; }
 .ov-removed .map-ov-badge circle { fill: #b43838; }
@@ -981,6 +1021,7 @@ text { font-family: "IBM Plex Sans", "Segoe UI", sans-serif; }
 .ov-low .map-ov-badge circle { fill: #2f6f8f; }
 .ov-unscanned .map-ov-badge circle { fill: #7a877f; }
 .map-pq rect { fill: #2f5f9e; }
+.map-ai rect { fill: #5a675f; }
 .ov-link-gained .map-link-line { stroke: #2f6b4f; stroke-width: 4.5; }
 .ov-link-lost .map-link-line { stroke: #b43838; stroke-width: 3; stroke-dasharray: 1 6; stroke-linecap: round; }
 .ov-link-unchanged { opacity: 0.35; }

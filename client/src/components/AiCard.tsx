@@ -18,6 +18,12 @@ const TILE_DETAIL: Record<AiKind, string> = {
   xai: "Grok, with your own API key.",
 };
 
+/** "After each crypto scan and discovery scan, and when you ask" */
+function whenItAsks({ afterScans, afterDiscovery }: AiSettings): string {
+  const scans = [afterDiscovery ? "discovery scan" : "", afterScans ? "crypto scan" : ""].filter(Boolean);
+  return scans.length > 0 ? `After each ${scans.join(" and ")}, and when you ask` : "Only when you ask";
+}
+
 /** AI identification (#199): off by default. Turning it on starts with choosing who answers. */
 export function AiCard() {
   const { data, error, reload, setData } = useLoad(() => get<AiSetup>("/ai/settings"), []);
@@ -86,7 +92,7 @@ export function AiCard() {
               disabled={busy}
             />
           ) : isReady(provider) ? (
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save({ enabled: true }, "AI identification is on. Find the hosts under CBOM, Unknown hosts.")}>
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save({ enabled: true }, "AI identification is on. Find the hosts under Devices, Unknown hosts.")}>
               Turn on
             </button>
           ) : (
@@ -129,7 +135,7 @@ export function AiCard() {
                     {enabled ? "On" : "Off"}
                   </span>
                   {enabled ? (
-                    <Link className="ai-goto small" to="/cbom?tab=hosts">
+                    <Link className="ai-goto small" to="/devices?tab=hosts">
                       Unknown hosts
                     </Link>
                   ) : null}
@@ -155,8 +161,9 @@ export function AiCard() {
               <div>
                 <dt>When it asks</dt>
                 <dd className="small">
-                  {settings.afterScans ? "After each crypto scan, and when you ask" : "Only when you ask"}. At most {settings.maxHosts} {settings.maxHosts === 1 ? "host" : "hosts"} at a time.
+                  {whenItAsks(settings)}. At most {settings.maxHosts} {settings.maxHosts === 1 ? "host" : "hosts"} at a time.
                   {settings.includeNames ? "" : " Host and domain names are left out."}
+                  {settings.includeLabels ? " VLAN names and port descriptions are sent." : ""}
                 </dd>
               </div>
               <div>
@@ -305,7 +312,10 @@ function SetupDialog({ setup, onClose, onSaved }: { setup: AiSetup; onClose: () 
   const [test, setTest] = useState<AiTestResult | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [includeNames, setIncludeNames] = useState(settings.includeNames);
+  const [includeLabels, setIncludeLabels] = useState(settings.includeLabels);
   const [afterScans, setAfterScans] = useState(settings.afterScans);
+  const [afterDiscovery, setAfterDiscovery] = useState(settings.afterDiscovery);
+  const [drawAccepted, setDrawAccepted] = useState(settings.drawAccepted);
   const [maxHosts, setMaxHosts] = useState(String(settings.maxHosts));
   const [timeoutSeconds, setTimeoutSeconds] = useState(String(settings.timeoutSeconds));
   const [error, setError] = useState("");
@@ -372,11 +382,14 @@ function SetupDialog({ setup, onClose, onSaved }: { setup: AiSetup; onClose: () 
         ...(confirm && leaves ? { confirm: true } : {}),
         enabled,
         includeNames,
+        includeLabels,
         afterScans,
+        afterDiscovery,
+        drawAccepted,
         maxHosts: Number(maxHosts),
         timeoutSeconds: Number(timeoutSeconds),
       });
-      onSaved(next, enabled && !settings.enabled ? "AI identification is on. Find the hosts under CBOM, Unknown hosts." : "Saved the setup.");
+      onSaved(next, enabled && !settings.enabled ? "AI identification is on. Find the hosts under Devices, Unknown hosts." : "Saved the setup.");
     });
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -495,7 +508,7 @@ function SetupDialog({ setup, onClose, onSaved }: { setup: AiSetup; onClose: () 
                 </Banner>
               ) : null}
             </Step>
-            <Step number={4} title="Decide what is sent, and when">
+            <Step number={4} title="Decide what is sent, when, and where names show">
               <div className="form-grid">
                 <label className="check wide">
                   <input type="checkbox" checked={includeNames} onChange={(event) => setIncludeNames(event.target.checked)} />
@@ -505,10 +518,31 @@ function SetupDialog({ setup, onClose, onSaved }: { setup: AiSetup; onClose: () 
                   </span>
                 </label>
                 <label className="check wide">
+                  <input type="checkbox" checked={includeLabels} onChange={(event) => setIncludeLabels(event.target.checked)} />
+                  <span>
+                    Send VLAN names and port descriptions
+                    <small className="muted ai-check-hint">What your network calls the port a host is on, such as Printers or Lobby camera. Often the only clue to a host that runs no server.</small>
+                  </span>
+                </label>
+                <label className="check wide">
+                  <input type="checkbox" checked={afterDiscovery} onChange={(event) => setAfterDiscovery(event.target.checked)} />
+                  <span>
+                    Ask after each discovery scan
+                    <small className="muted ai-check-hint">About neighbors and hosts on switch ports no model has looked at yet.</small>
+                  </span>
+                </label>
+                <label className="check wide">
                   <input type="checkbox" checked={afterScans} onChange={(event) => setAfterScans(event.target.checked)} />
                   <span>
                     Ask after each crypto scan
-                    <small className="muted ai-check-hint">About hosts no model has looked at yet. Otherwise NerdPoll asks only when an administrator does.</small>
+                    <small className="muted ai-check-hint">About hosts no model has looked at yet. With both off, NerdPoll asks only when an administrator does.</small>
+                  </span>
+                </label>
+                <label className="check wide">
+                  <input type="checkbox" checked={drawAccepted} onChange={(event) => setDrawAccepted(event.target.checked)} />
+                  <span>
+                    Draw accepted hosts
+                    <small className="muted ai-check-hint">On the Map, in NerdGram&apos;s diagrams, and in the topology for other apps, marked as identified by AI.</small>
                   </span>
                 </label>
                 <Field label="Most hosts at a time" hint="Each host is one question.">
@@ -523,7 +557,7 @@ function SetupDialog({ setup, onClose, onSaved }: { setup: AiSetup; onClose: () 
                   <strong>These clues leave your network</strong>
                   <p className="small">
                     {remote ? `${model} runs in Ollama's cloud. ` : ""}
-                    For each unknown host, NerdPoll sends its open ports, certificate and SSH details, banners, and neighbor facts to {stored.local ? (remote ? "Ollama's cloud" : url) : stored.label}. IP addresses are masked, and MAC addresses keep only their maker's part.
+                    For each unknown host, NerdPoll sends its open ports, certificate and SSH details, banners, and neighbor facts{includeLabels ? ", and the VLAN name and port description of its switch port," : ""} to {stored.local ? (remote ? "Ollama's cloud" : url) : stored.label}. IP addresses are masked, and MAC addresses keep only their maker's part.
                     {includeNames ? " Host and domain names are sent." : " Host and domain names are left out."} You can see the exact text for each host before you ask.
                   </p>
                   {confirmed ? (

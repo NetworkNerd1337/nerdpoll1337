@@ -17,6 +17,7 @@
  * the signature is over the JSON text before compression.
  */
 import { gzipSync } from "node:zlib";
+import type { IdentifiedHosts } from "../ai/names.js";
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
 import { DeliveryPump, checkDestinationUrl, outcome, postOnce, signature, type DeliveryStatus } from "../delivery/send.js";
@@ -143,6 +144,8 @@ export function checkFeedUrl(raw: string, allowHttp: boolean): { url: string; or
 export class FeedStore {
   /** The diagrams NerdGram holds that draw a network (#138): each device of a delivery lists them. */
   nerdgramLinks?: (networkId: number) => NerdgramLink[];
+  /** What hosts nobody polls were accepted as (#238). Set once AI identification exists. */
+  identified?: () => IdentifiedHosts | undefined;
   /** How long one request may take. */
   timeoutMs = DEFAULT_TIMEOUT_MS;
   /** Bodies over this many bytes are gzip-compressed. */
@@ -418,7 +421,7 @@ export class FeedStore {
     if (!network) return { problem: "The network was deleted." };
     if (!this.covers(feed, network.id)) return { problem: `The feed no longer sends ${network.name}.` };
     // The network's own "Leave stale devices out of outputs" applies to every feed as well.
-    const topology = buildTopology(this.devices, [network], { omitStale: feed.omit_stale === 1 || network.omit_stale === 1, nerdgram: this.nerdgramLinks ?? (() => []) });
+    const topology = buildTopology(this.devices, [network], { omitStale: feed.omit_stale === 1 || network.omit_stale === 1, nerdgram: this.nerdgramLinks ?? (() => []), identified: this.identified?.() });
     return { json: JSON.stringify(topology), devices: topology.devices.length };
   }
 

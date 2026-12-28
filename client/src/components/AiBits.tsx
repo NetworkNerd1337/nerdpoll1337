@@ -1,10 +1,23 @@
+import { Link } from "react-router-dom";
 import { HOST_STATUS, HOST_TYPE_LABEL } from "../lib/ai";
-import type { AiHostStatus, AiIdentity, AiVerdict } from "../lib/types";
+import type { AiHostStatus, AiIdentity, AiVerdict, Identified } from "../lib/types";
 
 /** Shared pieces of AI identification (#199). */
 
 export function HostStatusPill({ status }: { status: AiHostStatus }) {
   return <span className={`pill ${HOST_STATUS[status].tone}`}>{HOST_STATUS[status].label}</span>;
+}
+
+/** What a person accepted a host as (#238), beside what NerdPoll read. It opens the host, where the decision can be changed. */
+export function IdentifiedAs({ identified, address }: { identified: Identified; address: string }) {
+  return (
+    <span className="ai-as">
+      <Link to={`/devices?tab=hosts&q=${encodeURIComponent(address)}`} title={`${HOST_TYPE_LABEL[identified.type]}. NerdPoll does not poll ${address}: AI identification suggested this, and a person accepted it`}>
+        {identified.name}
+      </Link>
+      <span className="pill">Identified by AI</span>
+    </span>
+  );
 }
 
 /** Whether the clues themselves name it. A model's own guess must not look the same. */

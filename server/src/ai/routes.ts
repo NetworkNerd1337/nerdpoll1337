@@ -11,7 +11,8 @@ import { httpFail, parseWith, route } from "../http.js";
 import { cluesHash, type Clue } from "./clues.js";
 import { PROVIDER_KINDS, providerInfo } from "./providers.js";
 import { HOST_TYPES, plain, questionFor } from "./question.js";
-import { HOST_STATUSES, type Identity, type UnknownHost } from "./store.js";
+import { HOST_STATUSES, nameOf, type Identity, type UnknownHost } from "./store.js";
+import { FOUND_BY } from "./unknown.js";
 
 const IdParam = z.coerce.number().int().positive();
 const Page = {
@@ -46,7 +47,10 @@ export const AiSettingsBody = z
     /** An administrator confirms that clues may leave the network for this provider. */
     confirm: z.literal(true).optional(),
     includeNames: z.boolean().optional(),
+    includeLabels: z.boolean().optional(),
     afterScans: z.boolean().optional(),
+    afterDiscovery: z.boolean().optional(),
+    drawAccepted: z.boolean().optional(),
     maxHosts: z.number().int().min(1).max(1000).optional(),
     /** Under five minutes: past that, Node gives up on an answer that has not begun. */
     timeoutSeconds: z.number().int().min(10).max(290).optional(),
@@ -58,16 +62,18 @@ export const AiModelsBody = z.object(Form).strict();
 export const AiTestBody = z.object({ ...Form, model: Model.optional() }).strict();
 
 export const AiHostsQuery = z
-  .object({ ...Page, networkId: IdParam.optional(), status: z.enum(HOST_STATUSES).optional(), q: z.string().trim().min(1).max(200).optional() })
+  .object({ ...Page, networkId: IdParam.optional(), status: z.enum(HOST_STATUSES).optional(), foundBy: z.enum(FOUND_BY).optional(), q: z.string().trim().min(1).max(200).optional() })
   .strict();
 export const AiPreviewQuery = z.object({ networkId: IdParam, address: z.string().trim().min(1).max(64) }).strict();
 export const AiRunsQuery = z.object(Page).strict();
 
-/** Which hosts: these, or every one in a network, or everywhere, that nobody has looked at. */
+/** Which hosts: these, or every one in a network, or everywhere, that nobody has looked at and there is something to go by. */
 export const AiIdentifyBody = z
   .object({
     networkId: z.number().int().positive().optional(),
     hosts: z.array(z.object({ networkId: z.number().int().positive(), address: z.string().trim().min(1).max(64) }).strict()).min(1).max(200).optional(),
+    /** Of a network or everywhere: only those found this way. */
+    foundBy: z.enum(FOUND_BY).optional(),
     /** Also those a model already looked at and nobody decided on. */
     again: z.boolean().default(false),
   })
@@ -86,8 +92,6 @@ export const AiDecisionBody = z
 export const AiDecisionsBody = z.object({ ids: z.array(z.number().int().positive()).min(1).max(200), decision: z.enum(["accept", "reject"]) }).strict();
 export const NoBody = z.object({}).strict();
 
-const nameOf = (item: { vendor: string; product: string; operatingSystem: string; type: string }) => [item.vendor, item.product].filter(Boolean).join(" ") || item.operatingSystem || item.type;
-
 function publicIdentity(identity: Identity | undefined, clues: readonly Clue[]) {
   if (!identity) return null;
   const { cluesHash: hash, networkId: _network, address: _address, ...rest } = identity;
@@ -100,19 +104,21 @@ export function aiRoutes(ctx: AppContext): Router {
   const settings = () => ({ settings: aiStore.settings(), providers: aiStore.providers() });
   const hostWithClues = (host: UnknownHost) => {
     const clues = ai.clues(host);
-    return { ...host, clues, identity: publicIdentity(aiStore.identity(host), clues) };
+    const { detail, ...rest } = host;
+    return { ...rest, /** Nothing could name it: a run for all leaves it out. */ thin: detail === 0, clues, identity: publicIdentity(aiStore.identity(host), clues) };
   };
   const identityAt = (id: number) => aiStore.identityById(id) ?? httpFail("not_found", "Suggestion not found.");
 
   router.get(
     "/",
     route((_req, res) => {
-      const { enabled, provider, afterScans, maxHosts } = aiStore.settings();
+      const { enabled, provider, afterScans, afterDiscovery, maxHosts } = aiStore.settings();
       const chosen = enabled && provider ? aiStore.provider(provider) : null;
       res.json({
         enabled,
         provider: chosen && { kind: chosen.kind, label: chosen.label, local: chosen.local, leaves: chosen.leaves || chosen.confirmed !== null, model: chosen.model },
         afterScans,
+        afterDiscovery,
         maxHosts,
         run: ai.activeRun,
       });
@@ -163,8 +169,8 @@ export function aiRoutes(ctx: AppContext): Router {
     route((req, res) => {
       const { page, pageSize, ...filter } = parseWith(AiHostsQuery, req.query);
       ai.requireOn();
-      const { items, counts } = aiStore.hosts(filter);
-      res.json({ items: items.slice((page - 1) * pageSize, page * pageSize).map(hostWithClues), total: items.length, page, pageSize, counts });
+      const { items, counts, toAsk } = aiStore.hosts(filter);
+      res.json({ items: items.slice((page - 1) * pageSize, page * pageSize).map(hostWithClues), total: items.length, page, pageSize, counts, toAsk });
     }),
   );
 
@@ -175,7 +181,7 @@ export function aiRoutes(ctx: AppContext): Router {
       const at = parseWith(AiPreviewQuery, req.query);
       ai.requireOn();
       const clues = ai.clues(at);
-      if (clues.length === 0) httpFail("not_found", "No crypto scan has found anything at this address.");
+      if (clues.length === 0) httpFail("not_found", "NerdPoll knows nothing about this address that says what it is.");
       const { system, text } = questionFor(clues);
       res.json({ system, text });
     }),
@@ -187,15 +193,16 @@ export function aiRoutes(ctx: AppContext): Router {
     route((req, res) => {
       const body = parseWith(AiIdentifyBody, req.body);
       ai.requireOn();
-      if (body.hosts && body.networkId) httpFail("invalid", "Give hosts or networkId, not both.");
-      const known = aiStore.hosts().items;
+      if (body.hosts && (body.networkId || body.foundBy)) httpFail("invalid", "Give hosts, or networkId and foundBy, not both.");
+      const known = body.hosts ? aiStore.hosts().items : [];
       const hosts = body.hosts
         ? body.hosts.map((at) => {
             const host = known.find((item) => item.networkId === at.networkId && item.address === at.address) ?? httpFail("not_found", `${at.address} is not an unknown host of that network.`);
             if (host.device) httpFail("conflict", `${at.address} is an address of ${host.device.name}, which NerdPoll polls. There is nothing to ask.`);
             return host;
           })
-        : ai.undecided(body.networkId, body.again);
+        : ai.undecided({ networkId: body.networkId, foundBy: body.foundBy }, body.again);
+      if (body.hosts && hosts.every((host) => ai.clues(host).length === 0)) httpFail("conflict", "NerdPoll knows nothing about it that a model could go by.");
       const run = ai.start(hosts, req.auth!.user.username);
       ctx.audit.record(req, "ai.identify", `${run.hosts} ${run.hosts === 1 ? "host" : "hosts"}`, `clues sent to ${run.provider}, model ${run.model}`);
       res.status(202).json({ run, left: hosts.length - run.hosts });

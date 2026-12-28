@@ -840,7 +840,9 @@ export class DiscoveryService {
       const lost = silent.unreachable;
       if (lost > 0) log(`${lost} known device${lost === 1 ? "" : "s"} did not answer and ${lost === 1 ? "is" : "are"} marked unreachable.`);
       const known = new Set(silent.reachable.map((device) => device.ip));
-      const others = [...tcpAnswers].filter(([ip]) => !known.has(ip)).map(([ip, answer]) => `${ip} (${answer})`);
+      const answering = new Map([...tcpAnswers].filter(([ip]) => !known.has(ip)));
+      this.deps.devices.storeAnswering(network.id, probed, answering, settings.endpointRetentionDays);
+      const others = [...answering].map(([ip, answer]) => `${ip} (${answer})`);
       if (others.length > 0) {
         const shown = others.slice(0, TCP_ONLY_LISTED);
         const more = others.length > shown.length ? `, and ${others.length - shown.length} more` : "";

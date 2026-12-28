@@ -2,7 +2,7 @@
  * AI identification at work (#201): a provider's models, the connection test,
  * and runs that ask about unknown hosts, one run at a time. Nothing is sent
  * unless an administrator turned it on and asked, or chose to ask after each
- * crypto scan.
+ * crypto scan or discovery scan.
  *
  * A run stops when the provider cannot be asked at all, or when three hosts in
  * a row got no answer. What it already learned stays.
@@ -16,7 +16,8 @@ import { AiError, type AiApi, type AiApiFactory, type AiModel } from "./api.js";
 import { cluesHash, cluesOf, type Clue } from "./clues.js";
 import { providerInfo, type ProviderKind } from "./providers.js";
 import { questionFor, readAnswer, SAMPLE_CLUES, type Verdict } from "./question.js";
-import type { AiRun, AiStore, HostAt, UnknownHost } from "./store.js";
+import { asks, type AiRun, type AiSettings, type AiStore, type HostAt, type UnknownHost } from "./store.js";
+import type { FoundBy } from "./unknown.js";
 
 /** Questions asked at once: a local model answers one at a time, a cloud provider several. */
 const CLOUD_AT_ONCE = 4;
@@ -24,13 +25,20 @@ const FAILURES_IN_A_ROW = 3;
 
 export type AiForm = { url?: string; allowHttp?: boolean; key?: string; model?: string };
 export type AiTest = { ok: boolean; message: string; seconds: number; model: string; verdict: Verdict | null; clues: Clue[] };
+/** What ended before a run of its own accord, which hosts it asks about, and the setting that allows it. */
+type ScanKind = "crypto" | "discovery";
+const AFTER: Record<ScanKind, { by: string; setting: "afterScans" | "afterDiscovery"; finds: readonly FoundBy[] }> = {
+  crypto: { by: "crypto scan", setting: "afterScans", finds: ["crypto"] },
+  discovery: { by: "discovery scan", setting: "afterDiscovery", finds: ["neighbor", "port", "tcp"] },
+};
+const wants = (settings: AiSettings, kind: ScanKind) => settings.enabled && settings[AFTER[kind].setting];
 type Active = { id: number; stop: AbortController; why: "cancelled" | "stopped" };
 
 export class AiService {
   #active: Active | null = null;
   #running: Promise<void> = Promise.resolve();
-  /** Networks whose crypto scan ended while a run was under way. */
-  readonly #waiting = new Set<number>();
+  /** Networks whose scan ended while a run was under way, by `kind networkId`. */
+  readonly #waiting = new Map<string, { kind: ScanKind; networkId: number }>();
 
   constructor(
     private readonly deps: {
@@ -48,8 +56,9 @@ export class AiService {
     if (!this.deps.store.settings().enabled) httpFail("conflict", "AI identification is off. An administrator turns it on in Settings & outputs.");
   }
 
-  clues(at: HostAt, includeNames = this.deps.store.settings().includeNames): Clue[] {
-    return cluesOf(this.deps.db, this.deps.crypto, at.networkId, at.address, { includeNames });
+  clues(at: HostAt): Clue[] {
+    const { includeNames, includeLabels } = this.deps.store.settings();
+    return cluesOf(this.deps.db, this.deps.crypto, at.networkId, at.address, { includeNames, includeLabels });
   }
 
   async models(kind: ProviderKind, form: AiForm): Promise<AiModel[]> {
@@ -90,10 +99,15 @@ export class AiService {
     return this.#active ? (this.deps.store.run(this.#active.id) ?? null) : null;
   }
 
-  /** The hosts nobody has decided on: those never asked about, and, with `again`, those a model already looked at. */
-  undecided(networkId: number | undefined, again: boolean): UnknownHost[] {
-    const wanted = again ? ["new", "failed", "unknown", "suggested"] : ["new", "failed"];
-    return this.deps.store.hosts(networkId ? { networkId } : {}).items.filter((host) => host.device === null && wanted.includes(host.status));
+  /**
+   * The hosts nobody has decided on: those never asked about, and, with `again`, those a model already looked at. One
+   * with nothing that could name it is left out. The most telling come first, as a run may not reach them all.
+   */
+  undecided(filter: { networkId?: number; foundBy?: FoundBy }, again: boolean): UnknownHost[] {
+    return this.deps.store
+      .hosts(filter)
+      .items.filter((host) => asks(host, again))
+      .sort((a, b) => b.detail - a.detail);
   }
 
   /** Start a run. The answer comes at once; the run goes on. */
@@ -187,26 +201,25 @@ export class AiService {
     return true;
   }
 
-  /** After a crypto scan, when an administrator chose so: ask about the network's hosts nobody has looked at. */
-  afterScan(networkId: number): void {
-    const settings = this.deps.store.settings();
-    if (!settings.enabled || !settings.afterScans) return;
-    this.#waiting.add(networkId);
+  /** After a scan, when an administrator chose so: ask about the hosts it finds in the network that nobody has looked at. */
+  afterScan(networkId: number, kind: ScanKind): void {
+    if (!wants(this.deps.store.settings(), kind)) return;
+    this.#waiting.set(`${kind} ${networkId}`, { kind, networkId });
     this.next();
   }
 
   private next(): void {
     while (!this.#active && this.#waiting.size > 0 && this.deps.inCharge()) {
-      const [networkId] = this.#waiting as Set<number>;
-      this.#waiting.delete(networkId!);
-      const settings = this.deps.store.settings();
-      if (!settings.enabled || !settings.afterScans) continue;
-      const hosts = this.undecided(networkId, false);
+      const [key, { kind, networkId }] = [...this.#waiting][0]!;
+      this.#waiting.delete(key);
+      if (!wants(this.deps.store.settings(), kind)) continue;
+      const { by, finds } = AFTER[kind];
+      const hosts = this.undecided({ networkId }, false).filter((host) => finds.some((how) => host.foundBy.includes(how)));
       if (hosts.length === 0) continue;
       try {
-        this.start(hosts, "crypto scan");
+        this.start(hosts, by);
       } catch (error) {
-        logger.warn("AI identification could not start after a crypto scan", { error: errorSummary(error) });
+        logger.warn(`AI identification could not start after a ${by}`, { error: errorSummary(error) });
       }
     }
   }

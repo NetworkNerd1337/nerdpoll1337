@@ -42,7 +42,7 @@ It then sends that data to your other tools. The first is [NerdGram1337](https:/
 
 - **Crypto inventory:** finds the TLS, SSH, IKE, and DTLS versions, algorithms, and certificates your network offers, and grades them. An administrator must allow it for each network. See [Crypto inventory](docs/crypto.md).
 - **CBOM:** a cryptography bill of materials in CycloneDX. It shows what stops if you turn an algorithm off, checks NIST's transition and CNSA 2.0, and plans the move to post-quantum cryptography. See [CBOM](docs/cbom.md).
-- **AI identification:** off by default. A model on your own computer (Ollama), or at Anthropic, OpenAI, or xAI, suggests what the hosts are that NerdPoll does not poll. You accept or reject each suggestion. See [AI identification](docs/ai.md).
+- **AI identification:** off by default. A model on your own computer (Ollama), or at Anthropic, OpenAI, or xAI, suggests what the hosts are that NerdPoll does not poll. You accept or reject each suggestion, and accepted names show on the Map and in NerdGram. See [AI identification](docs/ai.md).
 
 ### Run it safely
 

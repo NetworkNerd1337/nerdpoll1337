@@ -16,6 +16,7 @@ A tour of every screen in NerdPoll, what it shows, and who can use it.
 - [Dashboard](#dashboard)
 - [Devices](#devices)
   - [Search, filters, and sorting](#search-filters-and-sorting)
+  - [Unknown hosts](#unknown-hosts)
   - [Export](#export)
 - [Device details](#device-details)
   - [What the device is](#what-the-device-is)
@@ -230,6 +231,17 @@ To narrow and order the list:
 
 The address keeps the search, the filters, the page, and its size. A link such as `/devices?search=core1&status=up` opens the list that way.
 
+### Unknown hosts
+
+While [AI identification](ai.md) is on, **Devices** has a second tab, **Unknown hosts**. It lists the hosts NerdPoll knows of and does not poll:
+
+- neighbors that polled devices report over CDP or LLDP;
+- hosts on switch ports, with the switch, the port, and the VLAN;
+- addresses that answer TCP and take no SNMP or SSH sign-in;
+- what crypto scans found.
+
+For each, it shows what a model suggests it is, and why. An administrator accepts, corrects, or rejects it. See [Identify hosts](ai.md#identify-hosts).
+
 ### Export
 
 **Export** opens four downloads of the devices the search and filters match. Each holds every page of them, not just the page on screen.
@@ -381,6 +393,7 @@ When a diagram was [checked against an IP and VLAN plan](nerdgram.md#ip-and-vlan
 - **Network:** choose one, or **All networks** to draw every network in one picture with the [hybrid links](cloud.md#hybrid-links) between them. That takes the first 200 networks, by name.
 - **Site** narrows it to one site's devices.
 - **Show stale devices**, on by default, draws [stale](discovery.md#stale-devices) devices. Turn it off to leave them out.
+- **Show identified hosts** is there when [AI identification](ai.md) named hosts on switch ports and a person accepted them. Turn it off to leave them out.
 - **Select a device** to open its page. A neighbor NerdPoll did not poll has no page, so it opens nothing.
 
 The address keeps what you chose, so a link to the map opens the same view. The summary above the drawing counts the devices, the neighbors at the edge, and the links, with how many are inferred. The legend under it says what each mark means.
@@ -411,11 +424,12 @@ The address keeps what you chose, so a link to the map opens the same view. The 
 | A cross | **unreachable** |
 | A dashed outline, and `stale` under its name | [Stale](discovery.md#stale-devices) |
 | Grey, with `not polled` | A neighbor NerdPoll did not poll |
+| Grey, with `AI` | A host nobody polls, [identified by AI](ai.md#where-accepted-names-show) and accepted by a person. The name it was given is under it |
 | `other network` | A device of a network not drawn, such as a cloud gateway at the end of a tunnel |
 
 **Links** follow the rule in [Links](discovery.md#links):
 
-- CDP, LLDP, and cloud links are solid. OSPF, BGP, and shared-subnet links are dashed, as inferred.
+- CDP, LLDP, and cloud links are solid. OSPF, BGP, and shared-subnet links are dashed, as inferred. So is the line from a switch port to an identified host.
 - A port-channel is one thicker line. Two links between the same devices curve apart.
 - Hover over a link for both ends' interfaces and its label.
 
@@ -578,7 +592,7 @@ To take it elsewhere:
 | **Policies** | Every endpoint against NIST's transition and CNSA 2.0, today and at the start of 2031 and 2036, and against rules an administrator sets. Each endpoint that fails says what it lacks or what to turn off. |
 | **Migration plan** | What each endpoint has to do to be post-quantum, in order and by when. It also says which are exposed to someone who records traffic today, and which model and software version to upgrade first. |
 | **History** | A snapshot after every crypto scan, the trend, and what changed between any two snapshots, or one and now. |
-| **Unknown hosts** | While [AI identification](ai.md) is on: the hosts NerdPoll does not poll, what a model suggests each one is, and why. An administrator accepts, corrects, or rejects it. |
+| **Unknown hosts** | While [AI identification](ai.md) is on: the hosts crypto scans found and NerdPoll does not poll, what a model suggests each one is, and why. An administrator accepts, corrects, or rejects it. |
 | **Imported** | CBOMs that scanners of source code, containers, or binaries made. Their assets join the network's, held to the same policies. |
 
 - **Details** on an asset says what depends on it and what each policy says of it. For an algorithm, it names the endpoints that would stop if you turned it off.
@@ -979,6 +993,7 @@ See [MCP server](mcp.md) for the setup and every tool.
 - The setup has four steps: who answers, how to connect, the model with a test, and what is sent.
 - **Ollama** and other local servers keep the clues on your network. **Anthropic**, **OpenAI**, and **xAI** need your own API key and a confirmation, because the clues leave it.
 - The card shows the provider, the model, where the clues go, when it asks, and the last test.
+- The hosts are under **Devices** › [**Unknown hosts**](#unknown-hosts). A name you accept shows on the Map, on device pages, in NerdGram, and in the migration plan.
 
 See [AI identification](ai.md) for the setup of each provider and what is sent.
 

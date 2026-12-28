@@ -139,7 +139,7 @@ export function overlay(model: MapModel, data: MapOverlay | undefined, site = ""
   if (!site) {
     data.removed.forEach((removed, index) => {
       const id = `r:${index}`;
-      out.ghosts.push({ id, deviceId: null, name: removed.name, role: "", icon: "unknown", status: "unreachable", stale: false, networkId: removed.networkId, site: "", cloud: false, elsewhere: false });
+      out.ghosts.push({ id, deviceId: null, name: removed.name, role: "", icon: "unknown", status: "unreachable", stale: false, networkId: removed.networkId, site: "", cloud: false, elsewhere: false, identified: "", address: "" });
       out.nodes.set(id, { mark: "removed", postQuantum: false, note: `removed ${dateTime(removed.at)}` });
     });
   }

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { IdentifiedHosts } from "../ai/names.js";
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
 import { withoutStale, type DeviceStore, type NetworkData } from "../devices/store.js";
@@ -420,6 +421,8 @@ export class ConsumerStore {
   onSyncFailed?: (consumer: string, failed: SyncResult[], consumerId: number) => void;
   /** Each device's crypto, for the crypto and pq-ready tags (#127); set once the crypto store exists. */
   cryptoFacts?: CryptoFacts;
+  /** What hosts nobody polls were accepted as (#238). Set once AI identification exists. */
+  identified?: () => IdentifiedHosts | undefined;
   /** Told of differences a cabling check found that the check before did not have (#129). */
   onCablingDiffers?: (consumer: string, network: { id: number; name: string } | null, map: string, found: CableFinding[]) => void;
   /** Told of differences a plan check found that the check before did not have (#130). */
@@ -755,7 +758,7 @@ export class ConsumerStore {
     const { data, left } = network.omit_stale === 1 ? withoutStale(all) : { data: all, left: 0 };
     if (data.devices.length === 0) return { skip: "Skipped: every device is stale." };
     const names = new Map<number, string>();
-    return { document: buildNetworkJson(data, this.links(row, network.id, going), names), devices: data.devices.length, left, facts: { rows: data.devices, names }, data };
+    return { document: buildNetworkJson(data, this.links(row, network.id, going), names, this.identified?.()), devices: data.devices.length, left, facts: { rows: data.devices, names }, data };
   }
 
   /** The network JSON for the combined diagram. A stale device is left out when its own network leaves stale devices out. */
@@ -768,7 +771,7 @@ export class ConsumerStore {
     if (data.devices.length === 0) return { skip: "Skipped: every device is stale." };
     const from = new Set(data.devices.map((device) => device.network_id)).size;
     const names = new Map<number, string>();
-    return { document: buildNetworkJson(data, this.links(row, null, going), names), devices: data.devices.length, left, from, facts: { rows: data.devices, names }, data };
+    return { document: buildNetworkJson(data, this.links(row, null, going), names, this.identified?.()), devices: data.devices.length, left, from, facts: { rows: data.devices, names }, data };
   }
 
   /** The networks whose diagrams go in one sync. */

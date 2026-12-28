@@ -1,3 +1,4 @@
+import type { Identified, IdentifiedHosts } from "../ai/names.js";
 import { addressesOf, canonicalInterface, deriveLinks, shortName } from "../devices/links.js";
 import type { NetworkData } from "../devices/store.js";
 import { ipFamily, isLocalOnly } from "../discovery/ip.js";
@@ -52,6 +53,9 @@ type NetworkInterface = {
 /** label is written on the edge; inferred draws it dashed. */
 type NetworkLink = { a: { device: string; interface: string }; b: { device: string; interface: string }; label?: string; inferred?: boolean };
 
+/** How a diagram says what a host nobody polls was accepted as (#238). */
+export const identifiedText = (identified: Identified): string => `${identified.name} (identified by AI)`;
+
 function speedText(mbps: number | null): string | undefined {
   if (!mbps) return undefined;
   if (mbps >= 1000 && mbps % 1000 === 0) return `${mbps / 1000}G`;
@@ -70,6 +74,8 @@ export function buildNetworkJson(
   links?: DiagramLinks,
   /** Filled with each polled device's name in the JSON, by device id (#127). */
   names?: Map<number, string>,
+  /** What hosts nobody polls were accepted as (#238). */
+  identified?: IdentifiedHosts,
 ): NetworkJson {
   const full: NetworkData = { ...data, routingPeers: data.routingPeers ?? [], declaredLinks: data.declaredLinks ?? [] };
   const usedNames = new Set<string>();
@@ -103,6 +109,8 @@ export function buildNetworkJson(
   const external = new Map<string, string>();
   const edges: NetworkLink[] = [];
   const linkedInterfaces = new Map<number, Set<string>>();
+  const networkOf = new Map(full.devices.map((row) => [row.id, row.network_id]));
+  const linked = new Set<string>();
   for (const link of deriveLinks(full)) {
     const localName = nameById.get(link.a.deviceId);
     if (!localName) continue;
@@ -112,12 +120,18 @@ export function buildNetworkJson(
       linkedInterfaces.set(link.b.deviceId, (linkedInterfaces.get(link.b.deviceId) ?? new Set()).add(canonicalInterface(link.b.interface)));
     } else {
       const end = link.b.external!;
+      const accepted = end.deviceId === undefined ? identified?.at(networkOf.get(link.a.deviceId) ?? null, end.ip) : undefined;
+      if (end.ip) linked.add(`${networkOf.get(link.a.deviceId)} ${end.ip}`);
       if (!external.has(end.key)) {
         const name = unique(end.label);
         external.set(end.key, name);
         const device: NetworkDevice = { name };
-        if (end.platform) device.platform = end.platform;
-        if (end.role) device.role = end.role;
+        // What it reported stays, and what it was accepted as comes after.
+        const platform = [end.platform, accepted && identifiedText(accepted)].filter(Boolean).join(", ");
+        // A person said what it is: a phone reports itself as a switch.
+        const role = accepted?.role || end.role;
+        if (platform) device.platform = platform;
+        if (role) device.role = role;
         if (end.ip) device.managementIp = end.ip;
         // A device of another network that NerdPoll holds opens that network's diagram.
         const diagram = end.deviceId !== undefined ? links?.of(end.deviceId) : undefined;
@@ -133,16 +147,27 @@ export function buildNetworkJson(
     edges.push(entry);
   }
 
+  // Accepted hosts on the switch port they were learned on, by address: that is all NerdPoll knows them by.
+  for (const host of identified?.placed([...new Set(full.devices.flatMap((row) => row.network_id ?? []))]) ?? []) {
+    const localName = nameById.get(host.deviceId);
+    if (!localName || linked.has(`${host.networkId} ${host.address}`)) continue;
+    const device: NetworkDevice = { name: unique(host.address), platform: identifiedText(host.identified) };
+    if (host.identified.role) device.role = host.identified.role;
+    devices.push(device);
+    linkedInterfaces.set(host.deviceId, (linkedInterfaces.get(host.deviceId) ?? new Set()).add(canonicalInterface(host.interface)));
+    edges.push({ a: { device: localName, interface: host.interface }, b: { device: device.name, interface: "host" }, inferred: true });
+  }
+
   // Interfaces with an address or a link. Every other port would only add noise to a diagram.
   const interfaces: NetworkInterface[] = [];
   for (const item of full.interfaces) {
     const device = nameById.get(item.device_id);
     if (!device) continue;
-    const linked = linkedInterfaces.get(item.device_id) ?? new Set();
+    const onLink = linkedInterfaces.get(item.device_id) ?? new Set();
     const addresses = addressesOf(item).filter((entry) => !isLocalOnly(entry.address));
     const ipv4 = addresses.filter((entry) => ipFamily(entry.address) === 4);
     const ipv6 = addresses.filter((entry) => ipFamily(entry.address) === 6);
-    if (!item.name || (addresses.length === 0 && !linked.has(canonicalInterface(item.name)))) continue;
+    if (!item.name || (addresses.length === 0 && !onLink.has(canonicalInterface(item.name)))) continue;
     const entry: NetworkInterface = { device, name: item.name };
     if (item.alias) entry.description = item.alias;
     const speed = speedText(item.speed_mbps);

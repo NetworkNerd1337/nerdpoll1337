@@ -202,7 +202,7 @@ The [MCP server](mcp.md) is off until an administrator turns it on.
 
 - **One place:** questions go only to the provider an administrator set up. NerdPoll follows no redirect to another address.
 - **Leaving your network:** a cloud provider needs a recorded confirmation first. So does an Ollama model that runs in Ollama's cloud.
-- **What is sent:** clues about one host from the crypto inventory, with its address masked. Never a credential, a network's name, or a configuration. **See what is sent** shows the exact text. See [What is sent](ai.md#what-is-sent).
+- **What is sent:** clues about one host from the inventory and the crypto inventory, with its address masked. VLAN names and port descriptions go only when chosen. Never a credential, a network's name, or a configuration. **See what is sent** shows the exact text. See [What is sent](ai.md#what-is-sent).
 - **Keys:** encrypted like every other secret, sent only to their own provider, and never returned or logged.
 - **Text from hosts:** a certificate or banner could try to steer the model. The model has no tools and changes nothing. Its answer must fit a fixed form, and a person accepts it before it counts.
 - **Plain HTTP** to another computer needs a choice of its own. The clues, and a key if you set one, cross the network unencrypted.

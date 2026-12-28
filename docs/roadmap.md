@@ -265,11 +265,12 @@ The plan is built.
 
 ## AI identification
 
-A crypto scan finds hosts that NerdPoll does not poll, and the migration plan could not name them. This plan (built, #199) lets an AI model suggest what they are. In order:
+Scans find hosts that NerdPoll does not poll, and nothing could name them. This plan (built, #199) lets an AI model suggest what they are. In order:
 
 1. **Providers** (#200): Ollama, other local servers, Anthropic, OpenAI, and xAI, with a test. Off by default.
 2. **Suggestions** (#201): the clues NerdPoll already holds, one question for each host, and a person who accepts the answer.
 3. **The interface, MCP tools, and guide** (#202). See [AI identification](ai.md).
+4. **Hosts that discovery finds, and names in more places** (#238): neighbors, hosts on switch ports, and addresses that answer TCP. Accepted names on the Map, on device pages, and in NerdGram.
 
 A model never says what cryptography a host uses. That comes from the scan alone.
 

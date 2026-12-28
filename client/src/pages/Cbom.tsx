@@ -1,4 +1,3 @@
-import { useSearchParams } from "react-router-dom";
 import { CbomAssetsPanel } from "../components/CbomAssets";
 import { CbomHistoryPanel } from "../components/CbomHistory";
 import { CbomImportsPanel } from "../components/CbomImports";
@@ -6,6 +5,7 @@ import { CbomPoliciesPanel } from "../components/CbomPolicies";
 import { MigrationPlanPanel } from "../components/MigrationPlan";
 import { UnknownHostsPanel } from "../components/UnknownHosts";
 import { Banner, Empty, ExportMenu, PageHead } from "../components/ui";
+import { useAddress } from "../lib/address";
 import { get, query } from "../lib/api";
 import type { AiState, CbomImport, Network } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
@@ -27,7 +27,8 @@ const TABS: { id: Tab; label: string }[] = [
  * is on, what the hosts are that nobody polls (#199). The page's state is in the address, so any view can be linked to.
  */
 export function CbomPage() {
-  const [params, setParams] = useSearchParams();
+  // Another tab starts without this one's filters; the network and the page size stay.
+  const { params, update, open } = useAddress(["networkId", "size"]);
   const ai = useLoad(() => get<AiState>("/ai"), []);
   const aiOn = ai.data?.enabled === true && ai.data.provider !== null;
   const asked = params.get("tab");
@@ -39,27 +40,6 @@ export function CbomPage() {
   const networks = useLoad(() => get<{ items: Network[] }>("/networks"), []);
   const imports = useLoad(() => get<{ items: CbomImport[] }>("/crypto/cbom/imports"), []);
   const imported = imports.data?.items.some((item) => !networkId || String(item.device?.networkId) === networkId);
-
-  /** From the address as it is now: a handler can run before React Router renders the last change. */
-  const update = (changes: Record<string, string | undefined>) => {
-    const next = new URLSearchParams(window.location.search);
-    for (const [key, value] of Object.entries(changes)) {
-      if (value) next.set(key, value);
-      else next.delete(key);
-    }
-    if (!("page" in changes)) next.delete("page");
-    setParams(next, { replace: true });
-  };
-  /** Another tab starts without this one's filters; the network and the page size stay. */
-  const open = (target: Tab) => {
-    const next = new URLSearchParams();
-    for (const key of ["networkId", "size"]) {
-      const value = params.get(key);
-      if (value) next.set(key, value);
-    }
-    if (target !== "assets") next.set("tab", target);
-    setParams(next, { replace: true });
-  };
 
   return (
     <>
@@ -99,7 +79,7 @@ export function CbomPage() {
               aria-selected={tab === item.id}
               aria-controls={`cbom-panel-${item.id}`}
               className={`tab${tab === item.id ? " active" : ""}`}
-              onClick={() => open(item.id)}
+              onClick={() => open(item.id === "assets" ? undefined : item.id)}
             >
               {item.label}
               {item.id === "hosts" && ai.data?.run ? <span className="tab-count">running</span> : null}

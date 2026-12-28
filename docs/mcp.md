@@ -196,11 +196,12 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 | `list_cbom_snapshots` | user | A network's kept CBOMs, or the newest of each network. | `networkId` |
 | `compare_cbom_snapshots` | user | What changed between two snapshots, or between one and now. | **`from`**, `to` (an ID, or `now`), `change`, `kind`, `quantum`, `q`, `limit`, `page` |
 | `list_cbom_imports` | user | [CBOMs from other tools](cbom.md#cboms-from-other-tools). | None |
-| `list_unknown_hosts` | user | [Hosts nobody polls](ai.md), their clues, and what an AI model suggested they are. Needs AI identification on. | `networkId`, `status` (`new`, `suggested`, `unknown`, `failed`, `accepted`, `rejected`), `q`, `limit`, `page` |
+| `list_unknown_hosts` | user | [Hosts nobody polls](ai.md), their clues, and what an AI model suggested they are. Needs AI identification on. | `networkId`, `foundBy` (`crypto`, `neighbor`, `port`, `tcp`), `status` (`new`, `suggested`, `unknown`, `failed`, `accepted`, `rejected`), `q`, `limit`, `page` |
 | `list_identification_runs` | user | AI identification's runs, newest first. | `limit`, `page` |
 
 - `check_crypto_policy` without `policy` gives each policy's counts today, in 2031, and in 2036. With `policy`, it gives what the policy does not accept, and each endpoint.
 - In `list_unknown_hosts`, only the status `accepted` is a person's word. Every other name is a model's suggestion.
+- In `get_topology`, `identified` on the far end of a link is such an accepted name: NerdPoll did not poll that host.
 - `search_crypto_assets` gives each asset's `ref`, which `get_crypto_asset` takes.
 
 ### Outputs
@@ -262,7 +263,7 @@ An import only says what it would do until `apply` is `true`.
 
 | Tool | Who | What it does | Arguments |
 | --- | --- | --- | --- |
-| `identify_hosts` | admin | Asks the AI provider an administrator set up [what unknown hosts are](ai.md#identify-hosts). Sends it their clues. | `networkId` or `hosts`, `again` |
+| `identify_hosts` | admin | Asks the AI provider an administrator set up [what unknown hosts are](ai.md#identify-hosts). Sends it their clues. | `networkId` and `foundBy`, or `hosts`; `again` |
 | `cancel_identification_run` | admin | Stops the run under way. What it found stays. | **`id`** |
 | `take_cbom_snapshot` | admin | Keeps a network's CBOM as it is now. | **`networkId`**, `label` |
 | `delete_cbom_snapshot` | admin | Deletes a snapshot. | **`id`** |

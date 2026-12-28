@@ -1,26 +1,32 @@
 import { Fragment, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { CLUE_LABEL, HOST_STATUS, HOST_TYPE_LABEL } from "../lib/ai";
+import { CLUE_LABEL, FOUND_BY, HOST_STATUS, HOST_TYPE_LABEL } from "../lib/ai";
+import type { ParamChanges } from "../lib/address";
 import { del, errorText, get, post, put, query } from "../lib/api";
 import { useKeepPage, usePageState } from "../lib/paging";
 import { useSession } from "../lib/session";
-import type { AiHost, AiHosts, AiHostStatus, AiHostType, AiIdentity, AiRun, AiState, Paged } from "../lib/types";
+import type { AiFoundBy, AiHost, AiHosts, AiHostStatus, AiHostType, AiIdentity, AiRun, AiState, Network, Paged } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 import { BasisPill, ConfidencePill, HostStatusPill } from "./AiBits";
 import { Banner, ConfirmButton, Empty, Field, Modal, Pager, StatusPill, useBusy, When } from "./ui";
 
-type Update = (changes: Record<string, string | undefined>) => void;
+type Update = (changes: ParamChanges) => void;
 
 const keyOf = (host: { networkId: number; address: string }) => `${host.networkId} ${host.address}`;
 const hosts = (count: number) => `${count} ${count === 1 ? "host" : "hosts"}`;
 const STATUSES = Object.keys(HOST_STATUS) as AiHostStatus[];
+const WAYS = Object.keys(FOUND_BY) as AiFoundBy[];
 
-/** Hosts a crypto scan found and discovery does not poll (#199): what a model takes each for, and what a person decided. */
-export function UnknownHostsPanel({ params, update, state, onState }: { params: URLSearchParams; update: Update; state: AiState; onState: () => Promise<void> }) {
+/**
+ * Hosts NerdPoll knows of and does not poll (#199, #238): what a model takes each for, and what a person decided. The
+ * Devices page has them all (`everywhere`), with a network and a way found to choose; the CBOM page those of crypto scans.
+ */
+export function UnknownHostsPanel({ params, update, state, onState, everywhere = false }: { params: URLSearchParams; update: Update; state: AiState; onState: () => Promise<void>; everywhere?: boolean }) {
   const { isAdmin } = useSession();
   const paging = usePageState("");
   const { page, pageSize } = paging;
-  const filters = { networkId: params.get("networkId") ?? "", status: params.get("status") ?? "", q: params.get("q") ?? "" };
+  const filters = { networkId: params.get("networkId") ?? "", foundBy: everywhere ? (params.get("foundBy") ?? "") : "crypto", status: params.get("status") ?? "", q: params.get("q") ?? "" };
+  const networks = useLoad(() => (everywhere ? get<{ items: Network[] }>("/networks") : Promise.resolve(undefined)), [everywhere]);
   const [text, setText] = useState(filters.q);
   const [message, setMessage] = useState<{ kind: "ok" | "error" | "info"; text: string } | null>(null);
   const [picked, setPicked] = useState<ReadonlySet<number>>(new Set());
@@ -53,7 +59,7 @@ export function UnknownHostsPanel({ params, update, state, onState }: { params: 
     );
   }, [followed, activeId, reload]);
   // A filter or another page takes the ticks away: what is decided on is what is shown.
-  useEffect(() => setPicked(new Set()), [page, pageSize, filters.networkId, filters.status, filters.q]);
+  useEffect(() => setPicked(new Set()), [page, pageSize, filters.networkId, filters.foundBy, filters.status, filters.q]);
 
   const act = (work: () => Promise<string>) =>
     run(async () => {
@@ -66,7 +72,7 @@ export function UnknownHostsPanel({ params, update, state, onState }: { params: 
         setMessage({ kind: "error", text: errorText(failure) });
       }
     });
-  const identify = (body: { networkId?: number; hosts?: { networkId: number; address: string }[]; again?: boolean }) =>
+  const identify = (body: { networkId?: number; foundBy?: string; hosts?: { networkId: number; address: string }[]; again?: boolean }) =>
     run(async () => {
       setMessage(null);
       setEnded(null);
@@ -82,7 +88,7 @@ export function UnknownHostsPanel({ params, update, state, onState }: { params: 
   const decide = (host: AiHost, decision: "accept" | "reject") =>
     act(async () => {
       await put(`/ai/identities/${host.identity!.id}`, { decision });
-      return decision === "accept" ? `Accepted: ${host.address} is ${host.identity!.name}. The migration plan names it now.` : `Rejected the suggestion for ${host.address}.`;
+      return decision === "accept" ? `Accepted: ${host.address} is ${host.identity!.name}. NerdPoll shows it by that name now.` : `Rejected the suggestion for ${host.address}.`;
     });
   const decideAll = (decision: "accept" | "reject") =>
     act(async () => {
@@ -92,21 +98,30 @@ export function UnknownHostsPanel({ params, update, state, onState }: { params: 
     });
 
   if (!data) return error ? <Banner>{error}</Banner> : <Empty>Loading the unknown hosts…</Empty>;
-  const { counts } = data;
+  const { counts, toAsk } = data;
   const all = Object.values(counts).reduce((sum, count) => sum + count, 0);
-  const filtered = Boolean(filters.status || filters.q);
+  const filtered = Boolean(filters.status || filters.q || (everywhere && (filters.foundBy || filters.networkId)));
   if (all === 0 && data.total === 0 && !filtered) {
     return (
       <Empty>
-        <p>No unknown host here. Every address where a crypto scan found TLS, SSH, or IKE belongs to a device NerdPoll polls, or no crypto scan has run yet.</p>
+        {everywhere ? (
+          <p>
+            No unknown host here. Every address NerdPoll knows of belongs to a device it polls, or no scan has run yet. To find the hosts on your switches&apos; ports, turn on <strong>Collect endpoints</strong> in a <Link to="/networks">network</Link>.
+          </p>
+        ) : (
+          <p>
+            No unknown host here. Every address where a crypto scan found TLS, SSH, or IKE belongs to a device NerdPoll polls, or no crypto scan has run yet. <Link to="/devices?tab=hosts">Devices</Link> has those that discovery found.
+          </p>
+        )}
       </Empty>
     );
   }
-  const waiting = counts.new + counts.failed;
-  const undecided = waiting + counts.unknown + counts.suggested;
+  const waiting = toAsk.first;
+  const undecided = toAsk.again;
+  const thin = counts.new + counts.failed - waiting;
   const open = data.items.filter((host) => host.identity?.status === "suggested" && !host.device);
   const destination = provider.leaves ? `Their clues go to ${provider.label} and leave your network` : `${provider.label} runs on your network, so nothing leaves it`;
-  const scope = filters.networkId ? { networkId: Number(filters.networkId) } : {};
+  const scope = { ...(filters.networkId ? { networkId: Number(filters.networkId) } : {}), ...(filters.foundBy ? { foundBy: filters.foundBy } : {}) };
   const tile = (status: AiHostStatus) => ({
     active: filters.status === status,
     onClick: () => {
@@ -121,7 +136,14 @@ export function UnknownHostsPanel({ params, update, state, onState }: { params: 
       <Banner>{error}</Banner>
       <div className="ai-head">
         <p className="muted small">
-          Crypto scans found these addresses, and NerdPoll polls no device there. <strong>{provider.model}</strong> on {provider.label} can suggest what each one is. A suggestion counts only after you accept it.
+          {everywhere ? "NerdPoll knows of these addresses and polls no device there: neighbors, hosts on switch ports, addresses that take no SNMP or SSH, and what crypto scans found." : "Crypto scans found these addresses, and NerdPoll polls no device there."}{" "}
+          <strong>{provider.model}</strong> on {provider.label} can suggest what each one is. A suggestion counts only after you accept it.
+          {everywhere ? null : (
+            <>
+              {" "}
+              <Link to={`/devices${query({ tab: "hosts", networkId: filters.networkId })}`}>Devices</Link> has the hosts that discovery found, too.
+            </>
+          )}
         </p>
         {isAdmin ? (
           <div className="ai-head-actions">
@@ -153,9 +175,9 @@ export function UnknownHostsPanel({ params, update, state, onState }: { params: 
       {ended && !active ? <RunResult run={ended} /> : null}
 
       <div className="plan-tiles ai-counts" role="group" aria-label="Unknown hosts at a glance">
-        <Tile {...tile("new")} value={counts.new} label="Not asked yet" detail="no model has looked at them" tone="" />
+        <Tile {...tile("new")} value={counts.new} label="Not asked yet" detail={thin === 0 ? "no model has looked at them" : `${thin === counts.new ? "" : `${thin} with `}too little to go by`} tone="" />
         <Tile {...tile("suggested")} value={counts.suggested} label="To decide" detail="a suggestion waits for you" tone={counts.suggested > 0 ? "pq" : ""} />
-        <Tile {...tile("accepted")} value={counts.accepted} label="Accepted" detail="named in the migration plan" tone={counts.accepted > 0 ? "ok" : ""} />
+        <Tile {...tile("accepted")} value={counts.accepted} label="Accepted" detail="shown by these names" tone={counts.accepted > 0 ? "ok" : ""} />
         <Tile {...tile("unknown")} value={counts.unknown} label="Could not tell" detail="the clues say too little" tone={counts.unknown > 0 ? "warn" : ""} />
       </div>
 
@@ -163,7 +185,7 @@ export function UnknownHostsPanel({ params, update, state, onState }: { params: 
         <input
           className="input grow"
           type="search"
-          placeholder="Address, network, maker, product, or type"
+          placeholder={everywhere ? "Address, switch, port, maker, product, or type" : "Address, network, maker, product, or type"}
           aria-label="Search the unknown hosts"
           value={text}
           onChange={(event) => setText(event.target.value)}
@@ -178,13 +200,35 @@ export function UnknownHostsPanel({ params, update, state, onState }: { params: 
             </option>
           ))}
         </select>
+        {everywhere ? (
+          <>
+            <select className="input" aria-label="Found by" value={filters.foundBy} onChange={(event) => update({ foundBy: event.target.value })}>
+              <option value="">Found any way</option>
+              {WAYS.map((way) => (
+                <option key={way} value={way}>
+                  {FOUND_BY[way].label}
+                </option>
+              ))}
+            </select>
+            <select className="input" aria-label="Network" value={filters.networkId} onChange={(event) => update({ networkId: event.target.value })}>
+              <option value="">All networks</option>
+              {(networks.data?.items ?? [])
+                .filter((network) => network.kind === "devices")
+                .map((network) => (
+                  <option key={network.id} value={network.id}>
+                    {network.name}
+                  </option>
+                ))}
+            </select>
+          </>
+        ) : null}
         {filtered ? (
           <button
             type="button"
             className="btn btn-small btn-ghost"
             onClick={() => {
               setText("");
-              update({ status: undefined, q: undefined });
+              update({ status: undefined, q: undefined, ...(everywhere ? { foundBy: undefined, networkId: undefined } : {}) });
             }}
           >
             Clear filters
@@ -253,8 +297,15 @@ export function UnknownHostsPanel({ params, update, state, onState }: { params: 
                           <div>
                             <strong className="mono">{host.address}</strong>
                             <div className="muted small">
-                              {host.networkName} · {host.ports} {host.ports === 1 ? "port" : "ports"}
+                              {host.networkName} · {host.foundBy.map((way) => (way === "crypto" ? `${host.ports} ${host.ports === 1 ? "port" : "ports"} in a crypto scan` : FOUND_BY[way].short)).join(", ")}
                             </div>
+                            {host.connectedTo ? (
+                              <div className="muted small">
+                                On <Link to={`/devices/${host.connectedTo.deviceId}`}>{host.connectedTo.device}</Link>
+                                {host.connectedTo.interface ? ` ${host.connectedTo.interface}` : ""}
+                                {host.connectedTo.vlan ? `, VLAN ${host.connectedTo.vlan}` : ""}
+                              </div>
+                            ) : null}
                           </div>
                         </div>
                       </td>
@@ -316,7 +367,7 @@ export function UnknownHostsPanel({ params, update, state, onState }: { params: 
           host={editing}
           onClose={() => setEditing(null)}
           onSaved={(identity) => {
-            setMessage({ kind: "ok", text: `Accepted: ${editing.address} is ${identity.name}. The migration plan names it now.` });
+            setMessage({ kind: "ok", text: `Accepted: ${editing.address} is ${identity.name}. NerdPoll shows it by that name now.` });
             setEditing(null);
             void reload();
           }}
@@ -346,7 +397,14 @@ function WhatItIs({ host }: { host: AiHost }) {
       </span>
     );
   }
-  if (!identity) return <span className="muted">Not known</span>;
+  if (!identity) {
+    return (
+      <span className="muted">
+        Not known
+        {host.thin ? <span className="small ai-line">{host.clues.length > 0 ? "Too little to go by, so a run leaves it out. You can still ask about it alone." : "NerdPoll knows only its address."}</span> : null}
+      </span>
+    );
+  }
   if (identity.status === "unknown" || identity.status === "failed") return <span className="muted small">{identity.reason || "The clues do not say."}</span>;
   return (
     <div className={identity.status === "rejected" ? "ai-rejected" : undefined}>
@@ -387,6 +445,7 @@ function HostDetail({ host, isAdmin, busy, onPreview, onAsk, onCorrect, onForget
               {cited.has(clue.text) ? <span className="ai-cited">The answer goes by this</span> : null}
             </li>
           ))}
+          {host.clues.length === 0 ? <li className="muted">Its address, and nothing that says what it is.</li> : null}
         </ul>
       </div>
       {identity ? (
@@ -401,12 +460,12 @@ function HostDetail({ host, isAdmin, busy, onPreview, onAsk, onCorrect, onForget
         </p>
       ) : null}
       <div className="ai-actions">
-        {host.device ? null : (
+        {host.device || host.clues.length === 0 ? null : (
           <button type="button" className="btn btn-small" onClick={onPreview}>
             See what is sent
           </button>
         )}
-        {isAdmin && !host.device ? (
+        {isAdmin && !host.device && host.clues.length > 0 ? (
           <button type="button" className="btn btn-small" disabled={busy} onClick={onAsk}>
             {identity ? "Ask again" : "Identify this host"}
           </button>
@@ -478,7 +537,7 @@ function Runs({ newest }: { newest: number }) {
                   <tr key={run.id}>
                     <td className="small">
                       <When at={run.startedAt} />
-                      <div className="muted">{run.requestedBy === "crypto scan" ? "after a crypto scan" : `by ${run.requestedBy}`}</div>
+                      <div className="muted">{run.requestedBy.endsWith(" scan") ? `after a ${run.requestedBy}` : `by ${run.requestedBy}`}</div>
                     </td>
                     <td className="small">
                       <span className="mono">{run.model}</span>

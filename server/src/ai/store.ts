@@ -15,11 +15,12 @@ import type { AiConnection } from "./api.js";
 import type { Clue } from "./clues.js";
 import { PROVIDER_KINDS, PROVIDERS, providerInfo, type ProviderInfo, type ProviderKind } from "./providers.js";
 import type { Confidence, HostName, HostType, Verdict } from "./question.js";
+import { foundHosts, type FoundBy, type FoundHost } from "./unknown.js";
 
 export const HOST_STATUSES = ["new", "suggested", "unknown", "failed", "accepted", "rejected"] as const;
 export type HostStatus = (typeof HOST_STATUSES)[number];
 
-type SettingsRow = { enabled: number; provider: string; include_names: number; after_scans: number; max_hosts: number; timeout_seconds: number };
+type SettingsRow = { enabled: number; provider: string; include_names: number; after_scans: number; after_discovery: number; include_labels: number; draw_accepted: number; max_hosts: number; timeout_seconds: number };
 type ProviderRow = {
   id: number;
   kind: ProviderKind;
@@ -39,8 +40,14 @@ export type AiSettings = {
   provider: ProviderKind | null;
   /** Host and domain names may be sent. */
   includeNames: boolean;
+  /** VLAN names and the descriptions of switch ports may be sent. */
+  includeLabels: boolean;
   /** Ask about hosts not looked at yet after each crypto scan. */
   afterScans: boolean;
+  /** The same after each discovery scan, about the hosts discovery found. */
+  afterDiscovery: boolean;
+  /** Accepted hosts are drawn: on the Map, in NerdGram's diagrams, and in the topology export and feeds. */
+  drawAccepted: boolean;
   /** The most hosts one run asks about. */
   maxHosts: number;
   timeoutSeconds: number;
@@ -106,18 +113,16 @@ export type Identity = HostName & {
   decidedBy: string;
 };
 
+/** What to call a host, from what is known of it: maker and product, else its operating system, else its type. */
+export const nameOf = (item: { vendor: string; product: string; operatingSystem: string; type: string }): string => [item.vendor, item.product].filter(Boolean).join(" ") || item.operatingSystem || item.type;
+
 export type HostAt = { networkId: number; address: string };
-/** An address where a crypto scan found something and discovery polled nothing. */
-export type UnknownHost = HostAt & {
-  networkName: string;
-  ports: number;
-  /** A polled device has this address on one of its interfaces, so nobody has to be asked. */
-  device: { id: number; name: string } | null;
-  status: HostStatus;
-};
+/** A host NerdPoll knows of but does not poll (unknown.ts), and how far it is with saying what it is. */
+export type UnknownHost = FoundHost & { status: HostStatus };
+export type HostFilter = { networkId?: number; status?: HostStatus; q?: string; /** Found this way, whatever else found it too. */ foundBy?: FoundBy };
 
 export const RUNS_KEPT = 100;
-const DEFAULTS: AiSettings = { enabled: false, provider: null, includeNames: true, afterScans: false, maxHosts: 50, timeoutSeconds: 180 };
+const DEFAULTS: AiSettings = { enabled: false, provider: null, includeNames: true, includeLabels: false, afterScans: false, afterDiscovery: false, drawAccepted: true, maxHosts: 50, timeoutSeconds: 180 };
 
 /** Whether an address is on this computer or a private network, as far as the address itself says. */
 export function isNearby(url: string): boolean {
@@ -145,41 +150,12 @@ export function checkAiUrl(kind: ProviderKind, raw: string, allowHttp: boolean):
   return clean.toString().replace(/\/+$/, "").replace(kind === "ollama" ? /\/(api|v1)$/ : /\/v1$/, "");
 }
 
-const HOSTS = `
-  WITH found AS (
-    SELECT e.network_id, e.address, COUNT(*) AS ports FROM crypto_endpoints e
-     WHERE NOT EXISTS (SELECT 1 FROM devices d WHERE d.management_ip = e.address AND d.network_id = e.network_id)
-     GROUP BY e.network_id, e.address
-  ), own AS (
-    SELECT network_id, address, MIN(device_id) AS device_id FROM (
-      SELECT d.network_id, d.id AS device_id, json_extract(a.value, '$.address') AS address
-        FROM devices d JOIN interfaces i ON i.device_id = d.id, json_each(COALESCE(NULLIF(i.ipv4, ''), '[]')) a
-      UNION ALL
-      SELECT d.network_id, d.id, json_extract(a.value, '$.address')
-        FROM devices d JOIN interfaces i ON i.device_id = d.id, json_each(COALESCE(NULLIF(i.ipv6, ''), '[]')) a
-    ) GROUP BY network_id, address
-  )
-  SELECT f.network_id, n.name AS network_name, f.address, f.ports, own.device_id,
-         COALESCE(NULLIF(d.sys_name, ''), NULLIF(d.hostname, ''), d.management_ip) AS device_name,
-         COALESCE(s.status, 'new') AS status, s.vendor, s.product, s.operating_system, s.type
-    FROM found f JOIN networks n ON n.id = f.network_id
-    LEFT JOIN own ON own.network_id = f.network_id AND own.address = f.address
-    LEFT JOIN devices d ON d.id = own.device_id
-    LEFT JOIN ai_identities s ON s.network_id = f.network_id AND s.address = f.address`;
-
-type HostRow = {
-  network_id: number;
-  network_name: string;
-  address: string;
-  ports: number;
-  device_id: number | null;
-  device_name: string | null;
-  status: HostStatus;
-  vendor: string | null;
-  product: string | null;
-  operating_system: string | null;
-  type: string | null;
-};
+/**
+ * Whether a run asks about a host: nobody has decided on it, no model looked at it (or `again`), and something about it
+ * could name it.
+ */
+export const asks = (host: UnknownHost, again: boolean): boolean =>
+  host.device === null && host.detail > 0 && (host.status === "new" || host.status === "failed" || (again && (host.status === "unknown" || host.status === "suggested")));
 
 export class AiStore {
   constructor(
@@ -193,7 +169,17 @@ export class AiStore {
     const row = this.db.get<SettingsRow>("SELECT * FROM ai_settings WHERE id = 1");
     if (!row) return { ...DEFAULTS };
     const provider = (PROVIDER_KINDS as readonly string[]).includes(row.provider) ? (row.provider as ProviderKind) : null;
-    return { enabled: row.enabled === 1 && provider !== null, provider, includeNames: row.include_names === 1, afterScans: row.after_scans === 1, maxHosts: row.max_hosts, timeoutSeconds: row.timeout_seconds };
+    return {
+      enabled: row.enabled === 1 && provider !== null,
+      provider,
+      includeNames: row.include_names === 1,
+      includeLabels: row.include_labels === 1,
+      afterScans: row.after_scans === 1,
+      afterDiscovery: row.after_discovery === 1,
+      drawAccepted: row.draw_accepted === 1,
+      maxHosts: row.max_hosts,
+      timeoutSeconds: row.timeout_seconds,
+    };
   }
 
   private row(kind: ProviderKind): ProviderRow | undefined {
@@ -284,15 +270,18 @@ export class AiStore {
         }
       }
       this.db.run(
-        `INSERT INTO ai_settings (id, enabled, provider, include_names, after_scans, max_hosts, timeout_seconds) VALUES (1, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO ai_settings (id, enabled, provider, include_names, include_labels, after_scans, after_discovery, draw_accepted, max_hosts, timeout_seconds) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (id) DO UPDATE SET enabled = excluded.enabled, provider = excluded.provider, include_names = excluded.include_names,
-           after_scans = excluded.after_scans, max_hosts = excluded.max_hosts, timeout_seconds = excluded.timeout_seconds`,
-        [next.enabled ? 1 : 0, next.provider ?? "", next.includeNames ? 1 : 0, next.afterScans ? 1 : 0, next.maxHosts, next.timeoutSeconds],
+           include_labels = excluded.include_labels, after_scans = excluded.after_scans, after_discovery = excluded.after_discovery, draw_accepted = excluded.draw_accepted, max_hosts = excluded.max_hosts, timeout_seconds = excluded.timeout_seconds`,
+        [next.enabled ? 1 : 0, next.provider ?? "", next.includeNames ? 1 : 0, next.includeLabels ? 1 : 0, next.afterScans ? 1 : 0, next.afterDiscovery ? 1 : 0, next.drawAccepted ? 1 : 0, next.maxHosts, next.timeoutSeconds],
       );
       if (next.enabled !== before.enabled) changed.unshift(next.enabled ? "turned on" : "turned off");
       if (next.provider !== before.provider) changed.push(`provider ${next.provider ? providerInfo(next.provider).label : "none"}`);
       if (next.includeNames !== before.includeNames) changed.push(next.includeNames ? "names are sent" : "names are not sent");
-      if (next.afterScans !== before.afterScans) changed.push(next.afterScans ? "after each crypto scan" : "only when asked");
+      if (next.includeLabels !== before.includeLabels) changed.push(next.includeLabels ? "VLAN names and port descriptions are sent" : "VLAN names and port descriptions are not sent");
+      if (next.afterScans !== before.afterScans) changed.push(next.afterScans ? "after each crypto scan" : "not after a crypto scan");
+      if (next.afterDiscovery !== before.afterDiscovery) changed.push(next.afterDiscovery ? "after each discovery scan" : "not after a discovery scan");
+      if (next.drawAccepted !== before.drawAccepted) changed.push(next.drawAccepted ? "accepted hosts are drawn" : "accepted hosts are not drawn");
       if (next.maxHosts !== before.maxHosts) changed.push(`at most ${next.maxHosts} hosts a run`);
       if (next.timeoutSeconds !== before.timeoutSeconds) changed.push(`${next.timeoutSeconds} seconds for an answer`);
       return changed;
@@ -305,28 +294,36 @@ export class AiStore {
 
   // --- hosts -------------------------------------------------------------------
 
-  /** Hosts that match, by network and address, and how many of each status the network has, whatever the search or the status asked for. */
-  hosts(filter: { networkId?: number; status?: HostStatus; q?: string } = {}): { items: UnknownHost[]; counts: Record<HostStatus, number> } {
+  /**
+   * Hosts that match, by network and address, and how many of each status there are, whatever the search or the status
+   * asked for. toAsk: how many a run would ask about, the first time and with those a model looked at already.
+   */
+  hosts(filter: HostFilter = {}): { items: UnknownHost[]; counts: Record<HostStatus, number>; toAsk: { first: number; again: number } } {
     const words = filter.q?.toLowerCase();
-    const rows = this.db
-      .all<HostRow>(`${HOSTS} ${filter.networkId ? "WHERE f.network_id = ?" : ""} ORDER BY n.name COLLATE NOCASE, n.id`, filter.networkId ? [filter.networkId] : []);
+    const { includeNames, includeLabels } = this.settings();
+    const identities = new Map(this.db.all<IdentityRow>("SELECT * FROM ai_identities").map((row) => [`${row.network_id} ${row.address}`, row]));
+    const all = foundHosts(this.db, { networkId: filter.networkId, includeNames, includeLabels })
+      .filter((host) => !filter.foundBy || host.foundBy.includes(filter.foundBy))
+      .map((host) => ({ ...host, status: (identities.get(`${host.networkId} ${host.address}`)?.status ?? "new") as HostStatus }));
     const counts = Object.fromEntries(HOST_STATUSES.map((status) => [status, 0])) as Record<HostStatus, number>;
+    const toAsk = { first: 0, again: 0 };
     // What a polled device's own interface answers is known already: it waits for no one.
-    for (const row of rows) if (row.device_id === null) counts[row.status] += 1;
+    for (const host of all) {
+      if (host.device) continue;
+      counts[host.status] += 1;
+      if (asks(host, false)) toAsk.first += 1;
+      if (asks(host, true)) toAsk.again += 1;
+    }
+    const named = (host: UnknownHost) => {
+      const row = identities.get(`${host.networkId} ${host.address}`);
+      return [host.address, host.networkName, host.device?.name, host.connectedTo?.device, host.connectedTo?.interface, row?.vendor, row?.product, row?.operating_system, row?.type].join(" ").toLowerCase();
+    };
     const order = new Intl.Collator("en", { numeric: true });
-    const items = rows
-      .filter((row) => !words || [row.address, row.network_name, row.device_name, row.vendor, row.product, row.operating_system, row.type].join(" ").toLowerCase().includes(words))
-      .filter((row) => !filter.status || (row.status === filter.status && row.device_id === null))
-      .sort((a, b) => a.network_name.localeCompare(b.network_name) || a.network_id - b.network_id || order.compare(a.address, b.address))
-      .map((row) => ({
-        networkId: row.network_id,
-        networkName: row.network_name,
-        address: row.address,
-        ports: row.ports,
-        device: row.device_id === null ? null : { id: row.device_id, name: row.device_name ?? "" },
-        status: row.status,
-      }));
-    return { items, counts };
+    const items = all
+      .filter((host) => !words || named(host).includes(words))
+      .filter((host) => !filter.status || (host.status === filter.status && !host.device))
+      .sort((a, b) => a.networkName.localeCompare(b.networkName) || a.networkId - b.networkId || order.compare(a.address, b.address));
+    return { items, counts, toAsk };
   }
 
   // --- what was suggested ------------------------------------------------------

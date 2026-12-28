@@ -5,6 +5,7 @@ import { ssh2Access, type DeviceAccess } from "./agent/session.js";
 import { InstallStore } from "./agent/store.js";
 import type { AiApiFactory } from "./ai/api.js";
 import { httpAiFactory } from "./ai/http.js";
+import { drawnHosts } from "./ai/names.js";
 import { AiService } from "./ai/service.js";
 import { AiStore } from "./ai/store.js";
 import { AuditLog } from "./audit.js";
@@ -242,6 +243,7 @@ export function createContext(
       if (run.status !== "completed") return undefined;
       feeds.afterScan(run.network_id);
       netbox.afterScan(run.network_id);
+      ai.afterScan(run.network_id, "discovery");
       return consumers.afterScan(run.network_id, run.id);
     },
   });
@@ -253,6 +255,8 @@ export function createContext(
   const certificateExpiry = new CertificateExpiry({ db, settings, notify: (batch) => webhooks.notify(batch) });
   const aiStore = new AiStore(db, box);
   const ai = new AiService({ db, store: aiStore, crypto, api: seams.aiApi ?? httpAiFactory({ inContainer: config.install === "docker" }), inCharge: () => cluster.active });
+  consumers.identified = () => drawnHosts(aiStore);
+  feeds.identified = () => drawnHosts(aiStore);
   const cryptoScans = new CryptoScanService({
     db,
     store: crypto,
@@ -266,7 +270,7 @@ export function createContext(
       certificateExpiry.check();
       const network = networks.byId(scan.network_id);
       if (network) cryptoHistory.afterScan({ id: network.id, name: network.name });
-      ai.afterScan(scan.network_id);
+      ai.afterScan(scan.network_id, "crypto");
     },
   });
   const cluster: ClusterService = new ClusterService({

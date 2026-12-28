@@ -271,19 +271,20 @@ describe("AI identification", () => {
   const audits = async (): Promise<{ action: string; target: string; detail: string }[]> => (await admin.get("/api/audit?search=ai.&pageSize=100")).body.items;
 
   it("is off by default: it shows no host, asks nothing, and takes no request", async () => {
-    expect((await viewer.get("/api/ai")).body).toEqual({ enabled: false, provider: null, afterScans: false, maxHosts: 50, run: null });
+    expect((await viewer.get("/api/ai")).body).toEqual({ enabled: false, provider: null, afterScans: false, afterDiscovery: false, maxHosts: 50, run: null });
     for (const path of ["/api/ai/hosts", `/api/ai/preview?networkId=${networkId}&address=${UNKNOWN_HOSTS.nas}`]) {
       expect((await viewer.get(path)).body, path).toMatchObject({ code: "conflict", error: expect.stringContaining("is off") });
     }
     await identify({}, 409);
-    test.ctx.ai.afterScan(networkId);
+    test.ctx.ai.afterScan(networkId, "crypto");
+    test.ctx.ai.afterScan(networkId, "discovery");
     expect(fake.requests).toEqual([]);
     expect(test.ctx.db.get("SELECT COUNT(*) AS n FROM ai_runs")).toEqual({ n: 0 });
   });
 
   it("turns on only with a provider, an address or a key, a model, and, when clues leave the network, a confirmation", async () => {
     const settings = (await admin.get("/api/ai/settings")).body;
-    expect(settings.settings).toEqual({ enabled: false, provider: null, includeNames: true, afterScans: false, maxHosts: 50, timeoutSeconds: 180 });
+    expect(settings.settings).toEqual({ enabled: false, provider: null, includeNames: true, includeLabels: false, afterScans: false, afterDiscovery: false, drawAccepted: true, maxHosts: 50, timeoutSeconds: 180 });
     expect(settings.providers.map((item: Body) => [item.kind, item.local, item.leaves])).toEqual([["ollama", true, false], ["compatible", true, false], ["anthropic", false, true], ["openai", false, true], ["xai", false, true]]);
     const refused = async (body: Body) => (await save(body, 400)).error as string;
     expect(await refused({ enabled: true })).toContain("Choose a provider");

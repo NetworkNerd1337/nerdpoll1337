@@ -63,7 +63,7 @@ Every plan below is built. Each step was its own issue and pull request. What is
 | #161, distributed nodes | Nodes, roles, and joining (#162, `server/src/cluster/`), shared discovery scans (#163, `cluster/work.ts`, `discovery/poller.ts`), crypto scans and credential tests from a node (#164, `crypto/reader.ts`), the HA master (#165, `cluster/replica.ts`, `cluster/takeover.ts`), operations (#166: webhook events, metrics, `/api/health/active`, and backups, key rotation, and upgrades of a cluster) |
 | The MCP server and API in full | Tools that are REST routes called as the same caller (`mcp/dispatch.ts`), changes behind the `mcpChanges` setting, `GET /api/openapi.json`, `docs/mcp.md` |
 | The CBOM page | Assets, policies, and the migration plan (#185 to #187), history and drift (#188), CBOMs from other tools (#189) |
-| #199, AI identification | The providers and settings (#200, `server/src/ai/`), clues, runs, and suggestions (#201), the interface, MCP tools, and `docs/ai.md` (#202) |
+| #199, AI identification | The providers and settings (#200, `server/src/ai/`), clues, runs, and suggestions (#201), the interface, MCP tools, and `docs/ai.md` (#202). Hosts discovery finds, and accepted names in the outputs (#238, `ai/unknown.ts`, `ai/names.ts`) |
 | #204, the polling agent | The agent, its file, and the image (#205, `server/src/agent/`), download and commands (#206), installation over SSH on Cisco Catalyst (#207), the interface and `docs/agent.md` (#208) |
 | #218, HTTPS | Certificates, keys, and the trust store (#219, `server/src/https/`), the one listener for HTTP and TLS (#220), the card and the certificate guide (#221), expiry warnings, metrics, and `docs/https.md` (#222). Restart help (#226), generated certificates and their renewal (#223, `https/generate.ts`), the daily expiry check and the dashboard warning (#224) |
 | #231 to #234, the interface | The menu, the settings pages, and the dashboard in NerdGram's pattern (`components/Sidebar.tsx`, `lib/menu.ts`, `components/FoldCard.tsx`), one look for the same feature on every page |
@@ -103,6 +103,7 @@ Every plan below is built. Each step was its own issue and pull request. What is
 - It suggests what a host is that NerdPoll does not poll. It MUST NOT decide what cryptography a host uses, and a suggestion stays out of the CBOM's assets, the findings, and the policies.
 - It reads only what is stored. MUST NOT add a probe for it.
 - A suggestion counts only after a person accepts it. No MCP tool accepts one.
+- An accepted name is shown beside what NerdPoll read, always marked as identified by AI. It MUST NOT be stored in `devices`, `neighbors`, or `endpoints`, and stays out of NetBox, Prometheus, Ansible, and the change history. Outputs read it through `server/src/ai/names.ts`.
 - A provider is sent only the clues `server/src/ai/clues.ts` makes, which the interface shows word for word. A new clue goes in that file, with its masking tested, and in `docs/ai.md`.
 
 ### Crypto scans
@@ -193,6 +194,7 @@ server/src/
                                  also pacing, the store (with what changed between scans), the service, and routes; scheduled crypto scans start in scheduler.ts
   ai/                            AI identification (#199): what unpolled hosts are, never their cryptography
     providers.ts, api.ts, http.ts   the providers and their addresses; the AiApiFactory seam; the adapter for Ollama, OpenAI-compatible servers, Anthropic, OpenAI, and xAI, by fetch
+    unknown.ts, names.ts         the hosts NerdPoll knows of and does not poll, and how it knows; what a person accepted them as, for the outputs
     clues.ts, question.ts        what is known about a host, masked: all a provider is ever sent; the rules, the answer's form, and checking the answer
     store.ts, service.ts, routes.ts   settings, keys, hosts, suggestions, and runs; the run itself; the routes
   consumers/                     outputs: NerdGram first, the topology export, HTTP feeds, Prometheus targets and the Ansible inventory (integrationRoutes.ts, prometheus.ts, ansible.ts), NetBox (netbox.ts client, netboxSync.ts, netboxStore.ts)

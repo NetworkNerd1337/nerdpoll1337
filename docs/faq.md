@@ -82,7 +82,7 @@ There is no telemetry and no update check. See [Security](security.md#discovery)
 
 ### Does it use AI?
 
-Only if you turn it on. [AI identification](ai.md) asks a model what the hosts are that a crypto scan found and NerdPoll does not poll. The model runs on your own computer with Ollama, or at Anthropic, OpenAI, or xAI with your key. You decide on every suggestion.
+Only if you turn it on. [AI identification](ai.md) asks a model what the hosts are that scans found and NerdPoll does not poll. The model runs on your own computer with Ollama, or at Anthropic, OpenAI, or xAI with your key. You decide on every suggestion.
 
 An assistant such as Claude can also read the inventory over [MCP](mcp.md). That is separate, and off by default too.
 

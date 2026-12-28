@@ -1,5 +1,6 @@
 import { isIP } from "node:net";
 import { z } from "zod";
+import { drawnHosts } from "../ai/names.js";
 import type { AppContext } from "../context.js";
 import { buildTopology } from "../consumers/topology.js";
 import type { NerdgramLink } from "../consumers/store.js";
@@ -232,7 +233,7 @@ const READ_TOOLS = [
     group: "inventory",
     who: "user",
     description:
-      "The topology document of one network, or of several as one (with the hybrid links between cloud and polled devices): devices, interfaces, links, routing peers, VLANs, hardware, and the NerdGram diagrams that draw each network. Leave out the parts you do not need to keep the answer small.",
+      "The topology document of one network, or of several as one (with the hybrid links between cloud and polled devices): devices, interfaces, links, routing peers, VLANs, hardware, and the NerdGram diagrams that draw each network. A link's far end with identified is a host NerdPoll does not poll, named by AI and accepted by a person. Leave out the parts you do not need to keep the answer small.",
     input: z
       .object({
         networkIds: z.array(Id).min(1).max(20).describe("One network's id, or several."),
@@ -246,7 +247,7 @@ const READ_TOOLS = [
       .strict(),
     run(ctx, args, caller) {
       const networks = [...new Set(args.networkIds)].map((id) => networkOrFail(ctx, id));
-      const topology: Record<string, unknown> = { ...buildTopology(ctx.devices, networks, { omitStale: args.omitStale, nerdgram: linksFor(ctx, caller) }) };
+      const topology: Record<string, unknown> = { ...buildTopology(ctx.devices, networks, { omitStale: args.omitStale, nerdgram: linksFor(ctx, caller), identified: drawnHosts(ctx.aiStore) }) };
       for (const part of args.omit) delete topology[part];
       return topology;
     },
