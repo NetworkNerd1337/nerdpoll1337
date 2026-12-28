@@ -103,7 +103,7 @@ npm start
 | Command | What it checks |
 | --- | --- |
 | `node scripts/check-supply-chain.mjs` | The workflows, manifests, and lockfiles. See [Repository scripts](#repository-scripts). |
-| `node scripts/check-repo.mjs` | Relative Markdown links and anchors resolve, `CHANGELOG.md` has `## Unreleased`, and the root, `server`, and `client` versions agree. |
+| `node scripts/check-repo.mjs` | Relative Markdown links and anchors resolve, `CHANGELOG.md` has `## Unreleased`, the root, `server`, and `client` versions agree, the Compose files name the right images, and no script with `pipefail` pipes into `grep -q`. |
 | `node scripts/check-routes.mjs` | The route gate. See [Repository scripts](#repository-scripts). |
 | `node scripts/check-acceptance.mjs` | The acceptance gate. See [Repository scripts](#repository-scripts). |
 | `npm run typecheck --prefix server` (and `client`) | TypeScript, strict. |
