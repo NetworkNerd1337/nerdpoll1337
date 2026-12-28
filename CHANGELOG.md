@@ -6,7 +6,9 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
-_No unreleased items._
+- **Added:** `npm stop` stops a NerdPoll that runs with Node.js, from any terminal, and waits until it has finished. `npm restart` stops it and starts it again. See [In a terminal](docs/install.md#in-a-terminal).
+- **Changed:** text is set as in NerdGram on every page: the same fonts, sizes, weights, and spacing for titles, text, buttons, labels, and code. Firefox on a Mac now draws it as light as other browsers do.
+- **Fixed:** a hint too long for its search box ends in `…`, and is no longer cut off.
 
 ## 1.3.1 - 2026-12-27
 

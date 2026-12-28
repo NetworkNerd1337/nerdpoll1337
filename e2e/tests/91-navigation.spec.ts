@@ -256,3 +256,37 @@ test("K87 Add credential is one menu with a line on each kind, and closes on Esc
   await kinds.getByRole("button", { name: /^Add SNMP v3/ }).click();
   await expect(page.locator(".modal .modal-head")).toContainText("Add SNMP v3");
 });
+
+test("E20 every page sets its text in NerdGram's fonts, sizes, and weights", async ({ page }) => {
+  const paths = ["/dashboard", "/devices", "/map", "/crypto", "/crypto?tab=findings", "/cbom", "/cbom?tab=plan", "/networks", "/scans", "/changes", "/cluster", "/credentials", "/mibs", "/settings", "/users", "/tokens", "/audit", "/profile"];
+  for (const path of paths) {
+    await page.goto(path);
+    await expect(page.locator("h1")).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    const found = await page.evaluate(async () => {
+      await document.fonts.ready;
+      const loaded = [...document.fonts].filter((font) => font.status === "loaded").map((font) => font.family.replaceAll('"', ""));
+      const families = new Set<string>();
+      const titles = new Set<string>();
+      const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      while (words.nextNode()) {
+        const holder = words.currentNode.parentElement!;
+        if (!words.currentNode.textContent!.trim() || ["SCRIPT", "STYLE"].includes(holder.tagName) || !holder.getClientRects().length) continue;
+        const style = getComputedStyle(holder);
+        const family = style.fontFamily.split(",")[0]!.replaceAll('"', "");
+        families.add(family);
+        if (holder.matches("h1, h2")) titles.add(`${holder.tagName} ${family} ${style.fontWeight}`);
+      }
+      for (const control of document.querySelectorAll("input, select, textarea, button")) families.add(getComputedStyle(control).fontFamily.split(",")[0]!.replaceAll('"', ""));
+      const button = document.querySelector("main .btn:not(.btn-small)");
+      return { families: [...families], titles: [...titles], loaded: [...new Set(loaded)], body: getComputedStyle(document.body).fontSize, button: button ? `${getComputedStyle(button).fontSize} ${getComputedStyle(button).fontWeight}` : null };
+    });
+    expect(["Fraunces", "IBM Plex Mono", "IBM Plex Sans"], path).toEqual(expect.arrayContaining(found.families));
+    expect(["H1 Fraunces 650", "H2 Fraunces 700"], path).toEqual(expect.arrayContaining(found.titles));
+    expect(found.loaded, path).toEqual(expect.arrayContaining(["Fraunces", "IBM Plex Sans"]));
+    expect(found.body, path).toBe("16px");
+    if (found.button) expect(found.button, path).toBe("16px 400");
+    // The seven tabs of Crypto inventory have room on one line.
+    if (path === "/crypto") expect((await page.locator(".tabs").first().boundingBox())!.height).toBeLessThan(50);
+  }
+});

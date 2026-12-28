@@ -121,20 +121,27 @@ const GUIDES: Record<Way, RestartGuide> = {
     ],
   },
   terminal: {
-    where: "In the terminal window NerdPoll runs in, in its project folder.",
-    restart: [{ title: "Stop it, and start it again", text: "Press Ctrl+C in that window and wait until it has stopped. Then run this. The data stays in the data folder.", code: "npm start" }],
+    where: "Run these in NerdPoll's project folder.",
+    restart: [
+      {
+        title: "Stop it",
+        text: "Press Ctrl+C in the window it runs in, or run this in any other. It waits until NerdPoll has finished. If you start NerdPoll with NERDPOLL_DATA_DIR, set it here too.",
+        code: "npm stop",
+      },
+      { title: "Start it again", text: "The data stays in the data folder. npm restart does both steps in one.", code: "npm start" },
+    ],
     change: [
       {
         title: "Start it with the new setting",
-        text: "Press Ctrl+C first. The variable stands in front of the command, and counts for this start only. Set it each time, or run NerdPoll as a service.",
+        text: "Stop it first. The variable stands in front of the command, and counts for this start only. Set it each time, or run NerdPoll as a service.",
         code: "PORT=8443 npm start",
         windows: '$env:PORT = "8443"\nnpm start',
       },
     ],
     rescue: [
-      { title: "Start NerdPoll on plain HTTP", text: "Press Ctrl+C first.", code: "NERDPOLL_HTTPS=off npm start", windows: '$env:NERDPOLL_HTTPS = "off"\nnpm start' },
+      { title: "Start NerdPoll on plain HTTP", text: "Stop it first, with Ctrl+C or npm stop.", code: "NERDPOLL_HTTPS=off npm start", windows: '$env:NERDPOLL_HTTPS = "off"\nnpm start' },
       FIX,
-      { title: "Let HTTPS work again", text: "Press Ctrl+C, and start NerdPoll without the variable.", code: "npm start", windows: "Remove-Item Env:NERDPOLL_HTTPS\nnpm start" },
+      { title: "Let HTTPS work again", text: "Stop it, and start it without the variable.", code: "npm start", windows: "Remove-Item Env:NERDPOLL_HTTPS\nnpm start" },
     ],
     note: "Started by another program, such as launchd or pm2? Set the variable and restart NerdPoll there.",
   },

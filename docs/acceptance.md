@@ -978,6 +978,7 @@ The menu, the settings pages, the dashboard's sections, and the controls of both
 | E17 | The tile **New in 24 hours** counts what `GET /api/devices?newWithinHours=24` lists, and opens **Devices** with that status chosen. **Answering** opens the devices that are up.<br>**Vendors and platforms**, folded, is still folded after a reload. | newWithinHours (#231) › lists and exports only the devices first found within the hours, as the dashboard counts them |
 | E18 | In the light and the dark theme, every select, check box, and radio button on **Devices**, **Add network**, and **Add feed** has NerdPoll's own look, on a background that fits the theme. | — |
 | E19 | At 390 px, **Menu** opens the menu with the focus in it. Tab stays inside, and Escape closes it with the focus back on **Menu**. Choosing a page closes it too.<br>The buttons of a network's row sit side by side, and the table scrolls in its own box. | — |
+| E20 | Every page sets its text as NerdGram does, in the three fonts NerdPoll brings along.<br>Page titles, card titles, and figures are in Fraunces, code and addresses in IBM Plex Mono, and everything else in IBM Plex Sans. Body text and buttons are 16 px.<br>At 1280 px, the tabs of **Crypto inventory** stay on one line. | — |
 
 ## See also
 

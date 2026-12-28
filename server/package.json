@@ -14,6 +14,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "oxlint src test",
     "start": "node --disable-warning=ExperimentalWarning dist/index.js",
+    "stop": "node --disable-warning=ExperimentalWarning dist/index.js stop",
     "test": "vitest run",
     "lab": "tsx --disable-warning=ExperimentalWarning test/lab.ts",
     "rotate-key": "node --disable-warning=ExperimentalWarning dist/index.js rotate-key",

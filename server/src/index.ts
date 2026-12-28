@@ -12,6 +12,7 @@ import { assertSupportedNode } from "./runtime.js";
 import { resetAdminIfRequested } from "./users/recovery.js";
 import { makeBackup, verifyBackup } from "./cli/backup.js";
 import { rotateKey } from "./cli/rotateKey.js";
+import { stopServer } from "./cli/stop.js";
 import { prepareKeys, startPresence } from "./security/keys.js";
 import { loadMasterKey, SecretBox } from "./security/secretBox.js";
 
@@ -25,12 +26,15 @@ function packageVersion(): string {
 }
 
 /** Commands the same entry point runs instead of the server: `node dist/index.js <command>`. */
-const COMMANDS = ["rotate-key", "backup", "verify-backup"] as const;
+const COMMANDS = ["stop", "rotate-key", "backup", "verify-backup"] as const;
 
 async function main(): Promise<void> {
   assertSupportedNode();
   const config = loadConfig(process.env, packageVersion());
   const command = process.argv[2];
+  if (command === "stop") {
+    process.exit(await stopServer({ dataDir: config.dataDir, install: config.install, say: (line) => process.stdout.write(`${line}\n`) }));
+  }
   if (command === "rotate-key") {
     const newSecretKey = process.env.NERDPOLL_NEW_SECRET_KEY?.trim() || undefined;
     process.exit(rotateKey({ dataDir: config.dataDir, secretKey: config.secretKey, newSecretKey, say: (line) => process.stdout.write(`${line}\n`) }));
