@@ -286,5 +286,7 @@ test("E20 every page sets its text in NerdGram's fonts, sizes, and weights", asy
     expect(found.loaded, path).toEqual(expect.arrayContaining(["Fraunces", "IBM Plex Sans"]));
     expect(found.body, path).toBe("16px");
     if (found.button) expect(found.button, path).toBe("16px 400");
+    // The seven tabs of Crypto inventory have room on one line.
+    if (path === "/crypto") expect((await page.locator(".tabs").first().boundingBox())!.height).toBeLessThan(50);
   }
 });
