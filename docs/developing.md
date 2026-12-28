@@ -96,6 +96,8 @@ npm run build
 npm start
 ```
 
+`npm stop` in another terminal stops it. The command is `server/src/cli/stop.ts`: it reads the process ID the server keeps in its database, and ends that process only when it is NerdPoll.
+
 ## Checks
 
 | Command | What it checks |

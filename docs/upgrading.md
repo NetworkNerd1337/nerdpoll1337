@@ -102,7 +102,7 @@ sudo npm run build
 sudo systemctl start nerdpoll
 ```
 
-If you run NerdPoll from a checkout in a terminal, do the same without `sudo` and without systemd. Stop it, pull, run both `npm ci` commands and `npm run build`, then run `npm start`.
+If you run NerdPoll from a checkout in a terminal, do the same without `sudo` and without systemd. Stop it with Ctrl+C or [`npm stop`](install.md#in-a-terminal), pull, run both `npm ci` commands and `npm run build`, then run `npm start`.
 
 Always use `npm ci`, not `npm install`. `npm ci` installs exactly what the lockfiles name, which is what was tested.
 

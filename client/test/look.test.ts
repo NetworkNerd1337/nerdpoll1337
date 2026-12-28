@@ -73,6 +73,23 @@ describe("one look on every page", () => {
     expect(places(/["'`:\s]#[0-9a-f]{6}\b/i, ["pages/Map.tsx"])).toEqual([]);
   });
 
+  it("sets text as NerdGram does", () => {
+    const css = withoutComments(stylesheet);
+    // Three families, each by its variable: Fraunces for titles and figures, IBM Plex Sans for text, IBM Plex Mono for code.
+    expect([...css.matchAll(/^\s+font-family:\s*([^;]+);/gm)].map((match) => match[1]!).filter((family) => !/^(?:var\(--font-(?:display|sans|mono)\)|inherit)$/.test(family))).toEqual([]);
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((match) => ({ selector: match[1]!.trim(), body: match[2]! }));
+    // A size in pixels does not follow the browser's text size. Only text drawn in the Map and on the landing page is in its picture's own units.
+    expect(rules.filter(({ selector, body }) => /font-size:\s*[\d.]+px/.test(body) && !/^\.(?:map-|tour-switch)/.test(selector)).map(({ selector }) => selector)).toEqual([]);
+    // The weights NerdGram uses.
+    expect([...css.matchAll(/^\s+font-weight:\s*([^;]+);/gm)].map((match) => match[1]!).filter((weight) => !["400", "500", "600", "650", "700"].includes(weight))).toEqual([]);
+    // A label in capitals is small IBM Plex Sans, spaced out, in the menu and everywhere else.
+    const capitals = rules.filter(({ selector, body }) => /text-transform:\s*uppercase/.test(body) && !selector.startsWith(".map-"));
+    expect(capitals.length).toBeGreaterThan(4);
+    for (const { selector, body } of capitals) expect(body.replace(/\s+/g, " "), selector).toMatch(/(?=.*font-size: 0\.72rem;)(?=.*font-weight: 600;)(?=.*letter-spacing: 0\.08em;)/);
+    // No page sets a font of its own, but for the Map's downloaded file, which stands alone.
+    expect(places(/fontFamily|font-family|fontSize:/, ["pages/Map.tsx"])).toEqual([]);
+  });
+
   it("gives both themes the same variables", () => {
     const css = stylesheet;
     const blocks = [...css.matchAll(THEMES)];

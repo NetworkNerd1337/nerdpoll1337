@@ -598,7 +598,7 @@ sudo systemctl restart nerdpoll
 
 #### In a terminal
 
-Press Ctrl+C in the window NerdPoll runs in. Then:
+Stop NerdPoll with Ctrl+C or `npm stop`. Then:
 
 ```bash
 NERDPOLL_HTTPS=off npm start
@@ -611,7 +611,7 @@ $env:NERDPOLL_HTTPS = "off"
 npm start
 ```
 
-To go back to HTTPS, press Ctrl+C and start it as usual with `npm start`. In PowerShell, take the variable away first:
+To go back to HTTPS, stop it and start it as usual with `npm start`. In PowerShell, take the variable away first:
 
 ```powershell
 Remove-Item Env:NERDPOLL_HTTPS

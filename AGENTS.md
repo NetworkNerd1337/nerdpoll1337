@@ -91,6 +91,7 @@ Every plan below is built. Each step was its own issue and pull request. What is
 ### The interface
 
 - The same feature looks and works the same on every page. Use the shared parts in `client/src/components/ui.tsx` (`CopyButton`, `DownloadLink`, `ExportLink`, `ExportMenu`, `ChoiceMenu`, `Dash`), the themed dialogs, and `lib/format.ts` for dates. `client/test/look.test.ts` fails on a hand-made one.
+- The typography is NerdGram's. Use the three `--font-*` variables and the sizes and weights there are, in `rem`. When NerdGram's change, change NerdPoll's too. `look.test.ts` and row E20 check it.
 - Write a color only in the light and dark themes at the top of `client/src/index.css`, as a variable. Check a changed page in both themes and at 390 pixels.
 - A new page goes in `lib/menu.ts`: in a section of the menu if people work in it, or among the settings pages if an administrator sets something up there.
 - A new settings card is a `FoldCard` with a state that shows while it is closed.
@@ -171,7 +172,7 @@ server/src/
   index.ts, app.ts, context.ts   boot, HTTP app and security headers, wiring of every store
   config.ts                      environment variables
   security/                      SecretBox (AES-256-GCM), a DER reader, the secret column registry and key rotation, scrypt passwords, TOTP, throttles
-  cli/                           operator commands run as `index.js <command>`: rotate-key, backup, verify-backup; health.ts is the image's health check, over HTTP or HTTPS
+  cli/                           operator commands run as `index.js <command>`: stop (`npm stop`), rotate-key, backup, verify-backup; health.ts is the image's health check, over HTTP or HTTPS
   auth/, users/                  sign-in, sessions, MFA, profile, user administration
   credentials/                   encrypted SNMP, SSH, and cloud credential sets
   mibs/                          MIB import and OID translation, vendor identification

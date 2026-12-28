@@ -297,7 +297,15 @@ Start it:
 npm start
 ```
 
-NerdPoll listens on `127.0.0.1:8790` and keeps its data in `data/` in the project folder. Set `NERDPOLL_DATA_DIR` to put the data elsewhere. The user that runs NerdPoll must own that folder. Stop NerdPoll with Ctrl+C.
+NerdPoll listens on `127.0.0.1:8790` and keeps its data in `data/` in the project folder. Set `NERDPOLL_DATA_DIR` to put the data elsewhere. The user that runs NerdPoll must own that folder.
+
+Stop it with Ctrl+C, or from any other terminal in the project folder:
+
+```bash
+npm stop
+```
+
+`npm stop` finds the NerdPoll that uses this data folder, asks it to finish its work, and waits until it has. A running scan goes on at the next start. More about it is under [In a terminal](#in-a-terminal).
 
 Dependency install scripts never run: each `.npmrc` sets `ignore-scripts=true`. See [Supply chain](security.md#supply-chain).
 
@@ -488,11 +496,27 @@ sudo systemctl edit nerdpoll
 
 ### In a terminal
 
-Press Ctrl+C in the window NerdPoll runs in, and wait until it has stopped. Then start it in its project folder:
+Stop NerdPoll with Ctrl+C in the window it runs in. Or run this in any other terminal, in the project folder:
+
+```bash
+npm stop
+```
+
+Then start it again:
 
 ```bash
 npm start
 ```
+
+`npm restart` does both in one step.
+
+How `npm stop` works:
+
+- It stops the NerdPoll that uses this data folder, and no other. If you start NerdPoll with `NERDPOLL_DATA_DIR`, set it for `npm stop` too.
+- It says `NerdPoll has stopped.` once the process has ended, or `NerdPoll is not running on this data folder.`
+- Run it as the user that runs NerdPoll.
+- It does not stop a container or `npm run dev`, and says how to stop them. A [Linux service](#as-a-linux-service) is stopped with `sudo systemctl stop nerdpoll`.
+- On Windows, NerdPoll ends at once, without finishing what it is sending. The next start goes on from the stored data. Ctrl+C lets it finish.
 
 **To change a variable or the port**, put it in front of the command. It counts for this start only:
 
