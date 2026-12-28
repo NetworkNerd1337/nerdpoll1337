@@ -19,6 +19,7 @@ const KNOWN: { word: RegExp; answer: Json }[] = [
   { word: /fortinet|fortigate/i, answer: { type: "firewall", vendor: "Fortinet", product: "FortiGate", operatingSystem: "FortiOS", confidence: "high", reason: "The certificate is issued by Fortinet, whose firewalls sign their own." } },
   { word: /openssh_[\d.p]+ ubuntu/i, answer: { type: "server", vendor: "Canonical", product: "Ubuntu Linux", operatingSystem: "Ubuntu Linux", confidence: "high", reason: "The SSH banner names Ubuntu." } },
   { word: /openssh_/i, answer: { type: "server", vendor: "", product: "", operatingSystem: "Unix-like, with OpenSSH", confidence: "medium", reason: "The host runs OpenSSH, which many systems do." } },
+  { word: /printer/i, answer: { type: "printer", vendor: "", product: "Network printer", operatingSystem: "", confidence: "medium", reason: "The switch port it is on is described as a printer's." } },
 ];
 
 /** The answer a careful model gives to these clues. */

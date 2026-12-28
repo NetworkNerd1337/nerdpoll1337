@@ -215,7 +215,7 @@ Devices with the same vendor, model, and software version change together. **Mov
 - **Not a known device** is one row for all endpoints at no polled device.
 - **Identified, not polled** marks a platform named by [AI identification](ai.md) and accepted by a person. NerdPoll has not read its model or version itself.
 
-To name the hosts under **Not a known device**, choose **Find out what they are**. It opens **Unknown hosts**, or the setup while AI identification is off. Naming hosts changes no asset, finding, or policy result.
+To name the hosts under **Not a known device**, choose **Find out what they are**. It opens **Unknown hosts** with those that crypto scans found, or the setup while AI identification is off. Naming hosts changes no asset, finding, or policy result.
 
 ## History
 

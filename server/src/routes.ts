@@ -1,6 +1,7 @@
 import { Router, type Request } from "express";
 import { LogQuery, logPage, sendLogText } from "./scans/logHttp.js";
 import { z } from "zod";
+import { acceptedHosts, drawnHosts } from "./ai/names.js";
 import { requireAdmin } from "./auth/middleware.js";
 import { normalizeBaseUrl } from "./consumers/nerdgram.js";
 import { buildTopology, type Topology } from "./consumers/topology.js";
@@ -455,7 +456,7 @@ export function networkRoutes(ctx: AppContext): Router {
     route((req, res) => {
       const network = ctx.networks.byId(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "Network not found.");
       const query = parseWith(TopologyQuery, req.query);
-      res.json(withOverlay(ctx, buildTopology(ctx.devices, [network], { ...query, nerdgram: nerdgramLinksFor(ctx, req) }), query));
+      res.json(withOverlay(ctx, buildTopology(ctx.devices, [network], { ...query, nerdgram: nerdgramLinksFor(ctx, req), identified: drawnHosts(ctx.aiStore) }), query));
     }),
   );
 
@@ -634,7 +635,7 @@ export function topologyRoutes(ctx: AppContext): Router {
     route((req, res) => {
       const query = parseWith(CombinedTopologyQuery, req.query);
       const networks = query.networkIds.map((id) => ctx.networks.byId(id) ?? httpFail("not_found", `Network ${id} not found.`));
-      res.json(withOverlay(ctx, buildTopology(ctx.devices, networks, { ...query, nerdgram: nerdgramLinksFor(ctx, req) }), query));
+      res.json(withOverlay(ctx, buildTopology(ctx.devices, networks, { ...query, nerdgram: nerdgramLinksFor(ctx, req), identified: drawnHosts(ctx.aiStore) }), query));
     }),
   );
 
@@ -997,7 +998,11 @@ export function deviceRoutes(ctx: AppContext): Router {
   router.get(
     "/:id/endpoints",
     route((req, res) => {
-      res.json({ items: ctx.devices.endpoints(parseWith(IdParam, req.params.id)) });
+      const id = parseWith(IdParam, req.params.id);
+      const items = ctx.devices.endpoints(id);
+      const hosts = acceptedHosts(ctx.aiStore);
+      const networkId = ctx.devices.byId(id)?.network_id ?? null;
+      res.json({ items: items.map((item) => ({ ...item, identified: item.ips.map((ip) => hosts?.at(networkId, ip)).find(Boolean) ?? null })) });
     }),
   );
 
@@ -1117,7 +1122,6 @@ const TABLE_FILE: Record<(typeof DEVICE_TABLES)[number], string> = {
   components: "hardware",
 };
 
-/** The tables of a device's page: interfaces, VLANs, neighbors, routing peers, and links. */
 /** GET /api/devices/:id's answer, which the MCP server's get_device (#139) gives too. */
 export function deviceBody(ctx: AppContext, id: number) {
   const detail = ctx.devices.detail(id);
@@ -1132,26 +1136,38 @@ export function deviceBody(ctx: AppContext, id: number) {
     configCount: ctx.configs.count(id),
     configBackups: detail.device.networkId !== null && ctx.networks.byId(detail.device.networkId)?.config_backups === 1,
     ...deviceTables(ctx, id, detail),
+    // What a neighbor nobody polls was accepted as (#238).
+    neighbors: neighborsWithNames(ctx, detail),
   };
 }
 
+function neighborsOf(detail: ReturnType<AppContext["devices"]["detail"]>) {
+  return detail.neighbors.map((item) => ({
+    protocol: item.protocol,
+    source: item.source,
+    localInterface: item.local_interface,
+    remoteName: item.remote_name,
+    remoteInterface: item.remote_interface,
+    remotePlatform: item.remote_platform,
+    remoteIp: item.remote_ip,
+    remoteChassisId: item.remote_chassis_id,
+    remoteCapabilities: item.remote_capabilities,
+    remoteIpSource: item.remote_ip_source,
+    knownDeviceId: item.known_device_id,
+  }));
+}
+
+function neighborsWithNames(ctx: AppContext, detail: ReturnType<AppContext["devices"]["detail"]>) {
+  const hosts = acceptedHosts(ctx.aiStore);
+  return neighborsOf(detail).map((item) => ({ ...item, identified: (item.knownDeviceId === null && hosts?.at(detail.device.networkId, item.remoteIp)) || null }));
+}
+
+/** The tables of a device's page: interfaces, VLANs, neighbors, routing peers, and links. */
 function deviceTables(ctx: AppContext, id: number, detail: ReturnType<AppContext["devices"]["detail"]>) {
   return {
     interfaces: detail.interfaces.map(publicInterface),
     vlans: detail.vlans.map((item) => ({ id: item.vlan_id, name: item.name })),
-    neighbors: detail.neighbors.map((item) => ({
-      protocol: item.protocol,
-      source: item.source,
-      localInterface: item.local_interface,
-      remoteName: item.remote_name,
-      remoteInterface: item.remote_interface,
-      remotePlatform: item.remote_platform,
-      remoteIp: item.remote_ip,
-      remoteChassisId: item.remote_chassis_id,
-      remoteCapabilities: item.remote_capabilities,
-      remoteIpSource: item.remote_ip_source,
-      knownDeviceId: item.known_device_id,
-    })),
+    neighbors: neighborsOf(detail),
     routingPeers: detail.routingPeers.map((item) => ({
       protocol: item.protocol,
       source: item.source,

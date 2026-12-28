@@ -8,16 +8,17 @@
  * - IP addresses, and a MAC address but for its maker's part;
  * - a certificate's serial number, and any run of five or more digits, which in a device's name is its serial number;
  * - e-mail addresses;
- * - by choice, the names of hosts and domains.
+ * - by choice, the names of hosts and domains;
+ * - unless chosen, VLAN names and the descriptions of switch ports.
  */
 import { createHash } from "node:crypto";
 import { isIPv4, isIPv6 } from "node:net";
 import type { CryptoStore, PublicCryptoEndpoint } from "../crypto/store.js";
 import type { Database } from "../db/database.js";
 
-export type ClueKind = "port" | "tls" | "certificate" | "names" | "ssh" | "starttls" | "ike" | "neighbor" | "mac";
+export type ClueKind = "port" | "tls" | "certificate" | "names" | "ssh" | "starttls" | "ike" | "neighbor" | "switchport" | "mac";
 export type Clue = { id: string; kind: ClueKind; text: string };
-export type ClueOptions = { includeNames: boolean };
+export type ClueOptions = { includeNames: boolean; /** VLAN names and port descriptions: the network's own words. */ includeLabels?: boolean };
 
 /** The most clues, and characters of one, a question holds. */
 export const MAX_CLUES = 40;
@@ -116,11 +117,32 @@ export function cluesOf(db: Database, crypto: CryptoStore, networkId: number, ad
     const facts = [item.remote_platform && `platform ${item.remote_platform}`, options.includeNames && item.remote_name && `name ${item.remote_name}`, item.remote_capabilities && `capabilities ${item.remote_capabilities}`].filter(Boolean);
     if (facts.length > 0) found.push({ kind: "neighbor", text: `A polled device next to it learned by ${item.protocol.toUpperCase()}: ${facts.join("; ")}` });
   }
-  const learned = db.all<{ mac: string }>("SELECT DISTINCT e.mac FROM endpoints e JOIN devices d ON d.id = e.device_id WHERE d.network_id = ? AND instr(',' || e.ips || ',', ?) > 0 ORDER BY e.mac LIMIT 4", [networkId, `,${address},`]);
+  const learned = db.all<{ mac: string; alias: string; vlan: string }>(
+    `SELECT DISTINCT e.mac, COALESCE(i.alias, '') AS alias, COALESCE(v.name, '') AS vlan FROM endpoints e JOIN devices d ON d.id = e.device_id
+       LEFT JOIN interfaces i ON i.device_id = e.device_id AND i.name = e.interface LEFT JOIN vlans v ON v.device_id = e.device_id AND v.vlan_id = e.vlan
+      WHERE d.network_id = ? AND instr(',' || e.ips || ',', ?) > 0 ORDER BY e.mac LIMIT 4`,
+    [networkId, `,${address},`],
+  );
   for (const part of new Set(learned.map((item) => makerPart(item.mac)).filter(Boolean))) found.push({ kind: "mac", text: `Its MAC address starts with ${part}, the part that names the maker` });
-  for (const endpoint of crypto.endpoints({ networkId, address }, 0, 200).items) found.push(...endpointClues(endpoint, options));
+  if (options.includeLabels) {
+    const described = db.all<{ alias: string }>(
+      `SELECT DISTINCT i.alias FROM neighbors n JOIN devices d ON d.id = n.device_id JOIN interfaces i ON i.device_id = n.device_id AND i.name = n.local_interface
+        WHERE n.remote_ip = ? AND d.network_id = ? ORDER BY n.id LIMIT 4`,
+      [address, networkId],
+    );
+    for (const alias of new Set([...described, ...learned].map((item) => item.alias).filter(Boolean))) found.push({ kind: "switchport", text: `The switch port it is on is described as: ${alias}` });
+    for (const vlan of new Set(learned.map((item) => item.vlan).filter(Boolean))) found.push({ kind: "switchport", text: `Its VLAN is named: ${vlan}` });
+  }
+  const endpoints = crypto.endpoints({ networkId, address }, 0, 200).items;
+  for (const endpoint of endpoints) found.push(...endpointClues(endpoint, options));
+  if (endpoints.length === 0) {
+    // Little enough on its own, so it is said only of a host no crypto scan has looked at.
+    const answer = db.get<{ answer: string }>("SELECT answer FROM answering_hosts WHERE network_id = ? AND address = ?", [networkId, address])?.answer;
+    if (answer) found.push({ kind: "port", text: `Of its management ports, TCP ${answer.replaceAll(", ", ", TCP ")}. It takes no SNMP or SSH sign-in NerdPoll has` });
+    if (learned.length > 0 && learned.every((item) => !makerPart(item.mac))) found.push({ kind: "mac", text: "Its MAC address was made up by software, as phones and virtual machines do" });
+  }
 
-  const order: ClueKind[] = ["neighbor", "certificate", "names", "ssh", "starttls", "ike", "mac", "tls", "port"];
+  const order: ClueKind[] = ["neighbor", "certificate", "names", "ssh", "starttls", "ike", "switchport", "mac", "tls", "port"];
   const seen = new Set<string>();
   return found
     .filter((item) => {

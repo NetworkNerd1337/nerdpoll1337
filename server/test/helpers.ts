@@ -68,7 +68,7 @@ export function syntheticDevice(spec: {
   sysDescr: string;
   community?: string;
   /** ipv6 is "address/prefix". vrf puts the interface in a VRF in MPLS-L3VPN-STD-MIB. */
-  interfaces: { ifIndex: number; name: string; ip?: string; mask?: string; mac?: string; ipv6?: string; type?: number; vrf?: string }[];
+  interfaces: { ifIndex: number; name: string; alias?: string; ip?: string; mask?: string; mac?: string; ipv6?: string; type?: number; vrf?: string }[];
   /** Port-channels: members by ifIndex, reported in IEEE8023-LAG-MIB ("lag"), IF-MIB ifStackTable ("stack"), or both (the default). */
   bundles?: { ifIndex: number; members: number[]; via?: "lag" | "stack" | "both" }[];
   /** Extra ifStackTable rows, higher layer over lower layer, such as a sub-interface over its port. */
@@ -140,7 +140,7 @@ export function syntheticDevice(spec: {
     values.set(`${OID.ifAdminStatus}.${item.ifIndex}`, 1);
     values.set(`${OID.ifOperStatus}.${item.ifIndex}`, 1);
     values.set(`${OID.ifName}.${item.ifIndex}`, Buffer.from(item.name));
-    values.set(`${OID.ifAlias}.${item.ifIndex}`, Buffer.from(""));
+    values.set(`${OID.ifAlias}.${item.ifIndex}`, Buffer.from(item.alias ?? ""));
     if (item.ip) {
       values.set(`${OID.ipAdEntIfIndex}.${item.ip}`, item.ifIndex);
       values.set(`${OID.ipAdEntNetMask}.${item.ip}`, Buffer.from((item.mask ?? "255.255.255.0").split(".").map(Number)));

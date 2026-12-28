@@ -6,6 +6,9 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
+- **Added:** AI identification covers the hosts that discovery finds and cannot poll, not only those of crypto scans: neighbors, hosts on switch ports, and addresses that take no SNMP or SSH sign-in. They are under **Devices** › **Unknown hosts**, with how each was found and the switch port it is on. See [Which hosts it lists](docs/ai.md#which-hosts-it-lists).
+- **Added:** a host you accepted shows by its name on the Map, on device pages, in NerdGram's diagrams, and in the topology for other apps, always marked as identified by AI. **Draw accepted hosts** turns the drawing off. See [Where accepted names show](docs/ai.md#where-accepted-names-show).
+- **Added:** AI identification can ask after each discovery scan, and can send VLAN names and port descriptions to the model. Both are off until you choose them. See [Settings](docs/ai.md#settings).
 - **Added:** `npm stop` stops a NerdPoll that runs with Node.js, from any terminal, and waits until it has finished. `npm restart` stops it and starts it again. See [In a terminal](docs/install.md#in-a-terminal).
 - **Changed:** text is set as in NerdGram on every page: the same fonts, sizes, weights, and spacing for titles, text, buttons, labels, and code. Firefox on a Mac now draws it as light as other browsers do.
 - **Fixed:** a hint too long for its search box ends in `…`, and is no longer cut off.

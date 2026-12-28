@@ -301,6 +301,7 @@ In `switchport`, `mode` is one of:
 | `remoteName`, `remoteInterface`, `remotePlatform`, `remoteChassisId`, `remoteCapabilities` | What the neighbor reported about itself. |
 | `remoteIp`, `remoteIpSource` | Its address and where that came from. The source is empty when the neighbor reported it, and `arp` or `dns` when NerdPoll found it. |
 | `knownDeviceId` | Set when NerdPoll polled the neighbor. |
+| `identified` | What a person accepted the neighbor as, from [AI identification](#ai-identification): the [identified fields](#identified-fields). `null` otherwise. |
 
 #### Routing peer fields
 
@@ -595,8 +596,8 @@ Each interface has:
 
 | Field | What it holds |
 | --- | --- |
-| `kind` | `cloud`, `cdp`, `lldp`, `ospf`, `bgp`, or `subnet`. |
-| `inferred` | `true` for OSPF, BGP, and shared-subnet links, which NerdGram draws dashed. |
+| `kind` | `cloud`, `cdp`, `lldp`, `ospf`, `bgp`, `subnet`, or `port`. |
+| `inferred` | `true` for OSPF, BGP, shared-subnet, and `port` links, which NerdGram draws dashed. |
 | `label` | The link's label. |
 | `a` | The first end: `{deviceId, interface}`. |
 | `b` | The far end: `{deviceId, interface, external}`. |
@@ -604,6 +605,22 @@ Each interface has:
 | `members` | For a port-channel, its member ports as `{a, b}` pairs. Empty otherwise. |
 
 The `deviceId` in `external` is set for a device NerdPoll holds in a network not in this document. It is `null` for a neighbor NerdPoll did not poll.
+
+**Hosts identified by AI.** While [AI identification](ai.md) is on and **Draw accepted hosts** is too:
+
+- `external` has `identified` when a person accepted what the host is. The field is absent otherwise.
+- A link of kind `port` joins an accepted host to the switch port it was learned on. Its `external` has only `address` and `identified`.
+
+Both were added within schema version 1.
+
+#### Identified fields
+
+| Field | What it holds |
+| --- | --- |
+| `name` | The maker and product in one line, else the operating system or the type. |
+| `type` | `server`, `storage`, `printer`, `camera`, `phone`, and the other types of an [unknown host](#unknown-host-fields). |
+| `role` | The role NerdPoll draws that type with. |
+| `vendor`, `product`, `operatingSystem` | The parts of the name. Empty when not known. |
 
 A short example, trimmed to one link:
 
@@ -1293,6 +1310,8 @@ Each part has:
 
 Each host is `{interface, vlan, mac, ips, firstSeenAt, lastSeenAt}`. `vlan` is 0 when the switch does not say.
 
+On a device's own route, each also has `identified`, as a [neighbor](#neighbor-fields) has.
+
 #### Interfaces and endpoints of every device
 
 `GET /api/interfaces` and `GET /api/endpoints` answer in [pages](#pages), by device and then in port order. Each item has the [interface fields](#interface-fields) or the [endpoint fields](#endpoint-fields), and `device`: `{id, name, managementIp, networkId, networkName}`.
@@ -1546,7 +1565,7 @@ The answer is `201`, or `200` when it replaced one.
 
 | Method and path | Who | What it does |
 | --- | --- | --- |
-| `GET /api/ai` | user | Whether it is on, the provider and model it asks, and the run under way. |
+| `GET /api/ai` | user | Whether it is on, the provider and model it asks, whether it asks after discovery scans, and the run under way. |
 | `GET /api/ai/settings` | admin | The settings, and every provider: its address, model, whether a key is stored, and its last test. |
 | `PUT /api/ai/settings` | admin | Change the settings and the chosen provider. A field left out keeps its value. See [AI settings fields](#ai-settings-fields). |
 | `POST /api/ai/models` | admin | The provider's models: `{provider, url, allowHttp, key}`. What is left out is taken as stored. |
@@ -1573,17 +1592,27 @@ The answer is `201`, or `200` when it replaced one.
 | `forgetKey` | `true` deletes the stored key. |
 | `confirm` | `true` records that you allow clues to leave your network for this provider. Required for the cloud providers. |
 | `includeNames` | Host and domain names may be sent. `true` by default. |
+| `includeLabels` | VLAN names and the descriptions of switch ports may be sent. `false` by default. |
+| `afterDiscovery` | Ask about new neighbors and hosts on switch ports after each discovery scan. `false` by default. |
 | `afterScans` | Ask about new hosts after each crypto scan. `false` by default. |
+| `drawAccepted` | Accepted hosts are on the Map, in NerdGram's diagrams, and in the topology. `true` by default. |
 | `maxHosts` | The most hosts one run asks about, 1 to 1000. 50 by default. |
 | `timeoutSeconds` | How long to wait for one answer, 10 to 290. 180 by default. |
 
 #### Unknown host fields
 
-The filters are `networkId`, `status`, and `q`. `counts` has the network's hosts of each status, whatever `status` and `q` filter.
+The filters are `networkId`, `foundBy`, `status`, and `q`. Besides the page, the answer has two sums over the hosts of `networkId` and `foundBy`, whatever `status` and `q` filter:
+
+- `counts`: how many hosts there are of each status.
+- `toAsk`: how many a run would ask about, `first` without `again` and `again` with it.
 
 | Field | What it is |
 | --- | --- |
-| `address`, `networkId`, `networkName`, `ports` | Where a crypto scan found it, and how many open ports it has. |
+| `address`, `networkId`, `networkName` | Where it is. |
+| `foundBy` | How NerdPoll knows of it, a list of `crypto`, `neighbor`, `port` (learned on a switch port), and `tcp` (answers TCP on a management port). |
+| `ports` | How many ports a crypto scan found something on. |
+| `connectedTo` | `{deviceId, device, interface, vlan}`: the switch port it is on, or the port of the neighbor that reported it. `null` when not known. |
+| `thin` | `true` when no clue says what it could be. A run leaves it out, unless you name it in `hosts`. |
 | `device` | The polled device that has this address on an interface, or `null`. |
 | `status` | `new`, `suggested`, `unknown`, `failed`, `accepted`, or `rejected`. |
 | `clues` | Each clue's `id`, `kind`, and `text`, as a provider would be sent it. |
@@ -1594,9 +1623,9 @@ The filters are `networkId`, `status`, and `q`. `counts` has the network's hosts
 
 #### Start a run
 
-The body says which hosts: `{hosts: [{networkId, address}]}`, `{networkId}`, or `{}` for every network. A run covers up to `maxHosts`, and `left` in the answer says how many remain.
+The body says which hosts: `{hosts: [{networkId, address}]}`, `{networkId}`, `{foundBy}`, both of these, or `{}` for every host. `foundBy` with `hosts` answers `400`. A run covers up to `maxHosts`, and `left` in the answer says how many remain.
 
-- Without `hosts`, it asks about hosts nobody has looked at, and those whose last try failed.
+- Without `hosts`, it asks about hosts nobody has looked at, and those whose last try failed. Those with the most clues come first, and `thin` ones are left out.
 - `again: true` adds those a model looked at and nobody decided on.
 - One run goes on at a time. Another start answers `409`.
 

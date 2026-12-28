@@ -5441,7 +5441,8 @@ fieldset textarea {
 }
 
 .map-ov-badge text,
-.map-pq text {
+.map-pq text,
+.map-ai text {
   fill: var(--bg-elevated);
   font-size: 10px;
   font-weight: 700;
@@ -5480,6 +5481,10 @@ fieldset textarea {
 
 .map-pq rect {
   fill: var(--accent);
+}
+
+.map-ai rect {
+  fill: var(--ink-soft);
 }
 
 .map-pq text {
@@ -5557,7 +5562,8 @@ fieldset textarea {
   background: var(--field-line);
 }
 
-.map-key-pq {
+.map-key-pq,
+.map-key-ai {
   display: inline-grid;
   place-items: center;
   padding: 0 0.3rem;
@@ -5567,6 +5573,11 @@ fieldset textarea {
   color: var(--accent-ink);
   font-size: 0.65rem;
   font-weight: 700;
+}
+
+.map-key-ai {
+  background: var(--ink-soft);
+  color: var(--bg-elevated);
 }
 
 .map-line.ov-key-gained {
@@ -7453,6 +7464,15 @@ button.cbom-chip:hover {
 
 .ai-line {
   display: block;
+}
+
+.ai-as {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.5rem;
+  margin-top: 0.25rem;
+  font-size: 0.85rem;
 }
 
 .ai-table .chips {

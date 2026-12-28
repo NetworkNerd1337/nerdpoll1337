@@ -234,6 +234,7 @@ The diagram also shows the edge of what was scanned, as extra devices:
 - **A BGP peer** is described as `BGP peer, AS <number>`.
 - **An OSPFv3 neighbor known only by router ID** is named by that router ID, as `OSPFv3 neighbor, router ID <id>`.
 - **A routing neighbor that was not polled** is one device per VRF.
+- **A host identified by AI:** a neighbor or a host on a switch port that [AI identification](ai.md#where-accepted-names-show) named and a person accepted. Its platform ends in `(identified by AI)`. A host with no name of its own is named by its address.
 - **The far end of a VPN tunnel or a Direct Connect interface** is added the same way.
 
 A resource read from a cloud account keeps its whole name (`prod-vpc`). It has a management address only when the cloud gives it one. See [Reading cloud accounts](cloud.md).
@@ -266,8 +267,9 @@ There is one link per pair of interfaces. A link that both devices report is sen
 | 1 | Cloud links: a subnet to its gateway, a VPC to its transit gateway, a VPN tunnel to the customer gateway, a VNet peering | Solid |
 | 2 | CDP and LLDP links | Solid |
 | 3 | OSPF and BGP adjacencies, and point-to-point subnets that two polled devices share | Dashed |
+| 4 | A host identified by AI, on the switch port it was learned on | Dashed |
 
-- **Inferred links** are those in the third row. They are added only between devices not already joined, with `inferred: true` and a label such as `OSPF`, `OSPFv3`, `BGP AS 64500`, or `subnet 198.51.100.72/30`.
+- **Inferred links** are those in the third and fourth rows. Those in the third are added only between devices not already joined, with `inferred: true` and a label such as `OSPF`, `OSPFv3`, `BGP AS 64500`, or `subnet 198.51.100.72/30`.
 - **OSPFv3 over link-local addresses:** two routers are paired by router ID. See [IPv6 routing peers](discovery.md#ipv6-routing-peers).
 - **A port-channel** is one link between the two port-channel interfaces, not one per member port. Its label gives the member count, such as `LAG, 2 members`.
 - **VRFs:** a subnet link within one VRF names it, as in `subnet 203.0.113.200/30, VRF GUEST`. Two interfaces in different VRFs are never linked.

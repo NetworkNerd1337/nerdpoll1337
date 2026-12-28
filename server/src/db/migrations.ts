@@ -1729,4 +1729,25 @@ ALTER TABLE https_identity ADD COLUMN checked_at TEXT NOT NULL DEFAULT '';
 ALTER TABLE https_identity ADD COLUMN checked_days INTEGER NOT NULL DEFAULT 0;
 `,
   },
+  {
+    id: 57,
+    name: "Hosts that discovery finds and cannot poll",
+    sql: `
+-- Addresses that answered TCP in a discovery scan but took neither SNMP nor SSH (#238), and no device is known at.
+-- answer is what the management ports said, such as '22 open, 443 refused'.
+CREATE TABLE answering_hosts (
+  network_id INTEGER NOT NULL REFERENCES networks (id) ON DELETE CASCADE,
+  address TEXT NOT NULL,
+  answer TEXT NOT NULL,
+  first_seen_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL,
+  PRIMARY KEY (network_id, address)
+);
+-- after_discovery: ask after each discovery scan too. include_labels: VLAN names and port descriptions may be sent.
+-- draw_accepted: accepted hosts are drawn on the Map, in NerdGram's diagrams, and in the topology export and feeds.
+ALTER TABLE ai_settings ADD COLUMN after_discovery INTEGER NOT NULL DEFAULT 0 CHECK (after_discovery IN (0, 1));
+ALTER TABLE ai_settings ADD COLUMN include_labels INTEGER NOT NULL DEFAULT 0 CHECK (include_labels IN (0, 1));
+ALTER TABLE ai_settings ADD COLUMN draw_accepted INTEGER NOT NULL DEFAULT 1 CHECK (draw_accepted IN (0, 1));
+`,
+  },
 ];

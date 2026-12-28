@@ -1,3 +1,4 @@
+import type { Identified, IdentifiedHosts } from "../ai/names.js";
 import { addressesOf, deriveLinks } from "../devices/links.js";
 import { publicComponent, withoutStale, type DeviceStore, type NetworkData, type PublicComponent } from "../devices/store.js";
 import { storedSwitchport } from "../discovery/vlans.js";
@@ -63,8 +64,12 @@ export type TopologyInterface = {
   switchport: ReturnType<typeof storedSwitchport>;
 };
 
-/** An end that is not a device in this document: a neighbor NerdPoll did not poll, or a device in a network left out. */
-export type TopologyExternal = { name: string; platform: string; role: string; address: string; deviceId: number | null };
+/**
+ * An end that is not a device in this document: a neighbor NerdPoll did not poll, a device in a network left out, or a
+ * host a switch learned on a port. identified is what a person accepted from AI identification (#238), not polled.
+ * Added in schema version 1, and there only when it says something.
+ */
+export type TopologyExternal = { name: string; platform: string; role: string; address: string; deviceId: number | null; identified?: Identified };
 
 export type TopologyLink = {
   kind: string;
@@ -116,7 +121,8 @@ export type Topology = {
 };
 
 /** nerdgram gives the diagrams NerdGram holds that draw a network (#138); with it, networks and devices list them. */
-export type TopologyOptions = { omitStale?: boolean; endpoints?: boolean; nerdgram?: (networkId: number) => NerdgramLink[] };
+/** identified gives what hosts nobody polls were accepted as (#238); with it, they are named, and drawn on the port they are known on. */
+export type TopologyOptions = { omitStale?: boolean; endpoints?: boolean; identified?: IdentifiedHosts; nerdgram?: (networkId: number) => NerdgramLink[] };
 
 /** One network, or several as one document: devices in both of two networks' links end on real devices, hybrid links included. */
 export function buildTopology(devices: DeviceStore, networks: NetworkRow[], options: TopologyOptions = {}): Topology {
@@ -124,8 +130,12 @@ export function buildTopology(devices: DeviceStore, networks: NetworkRow[], opti
   const { data, left } = options.omitStale ? withoutStale(all) : { data: all, left: 0 };
   const kept = new Set(data.devices.map((row) => row.id));
 
+  const networkOf = new Map(data.devices.map((row) => [row.id, row.network_id]));
+  const accepted = (deviceId: number, address: string) => options.identified?.at(networkOf.get(deviceId) ?? null, address);
   const links: TopologyLink[] = deriveLinks(data).map((link) => {
     const end = link.b.external;
+    // A device of another network is polled there: it needs no name.
+    const identified = end && end.deviceId === undefined ? accepted(link.a.deviceId, end.ip) : undefined;
     return {
       kind: link.kind,
       inferred: link.inferred,
@@ -134,11 +144,25 @@ export function buildTopology(devices: DeviceStore, networks: NetworkRow[], opti
       b: {
         deviceId: link.b.deviceId,
         interface: link.b.interface,
-        external: end ? { name: end.label, platform: end.platform, role: end.role, address: end.ip, deviceId: end.deviceId ?? null } : null,
+        external: end ? { name: end.label, platform: end.platform, role: end.role, address: end.ip, deviceId: end.deviceId ?? null, ...(identified ? { identified } : {}) } : null,
       },
       members: (link.members ?? []).map((pair) => ({ a: pair.a, b: pair.b })),
     };
   });
+
+  const linked = new Set(links.map((link) => link.b.external?.address && `${networkOf.get(link.a.deviceId)} ${link.b.external.address}`));
+  for (const host of options.identified?.placed(networks.map((network) => network.id)) ?? []) {
+    if (!kept.has(host.deviceId) || linked.has(`${host.networkId} ${host.address}`)) continue;
+    links.push({
+      kind: "port",
+      // A switch learned it there; what sits between them, such as a small switch or a phone, is not known.
+      inferred: true,
+      label: "",
+      a: { deviceId: host.deviceId, interface: host.interface },
+      b: { deviceId: null, interface: "", external: { name: "", platform: "", role: "", address: host.address, deviceId: null, identified: host.identified } },
+      members: [],
+    });
+  }
 
   const known = devices.knownPeerDevices(data.routingPeers);
   // Each network's links are read once, however many devices it has.

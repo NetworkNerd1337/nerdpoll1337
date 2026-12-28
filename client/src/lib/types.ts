@@ -391,6 +391,7 @@ export type DeviceNeighbor = {
   /** "" when the neighbor reported its address; "arp" or "dns" when NerdPoll found it. */
   remoteIpSource: "" | "arp" | "dns";
   knownDeviceId: number | null;
+  identified: Identified | null;
 };
 
 export type RoutingPeer = {
@@ -859,7 +860,7 @@ export type FeedDelivery = {
 };
 
 /** A host a switch learned on an access port, with the addresses ARP gives it. vlan 0: the switch did not say. */
-export type Endpoint = { interface: string; vlan: number; mac: string; ips: string[]; firstSeenAt: string; lastSeenAt: string };
+export type Endpoint = { interface: string; vlan: number; mac: string; ips: string[]; firstSeenAt: string; lastSeenAt: string; identified: Identified | null };
 
 export type AuditEntry = { id: number; at: string; userId: number | null; username: string; action: string; target: string; detail: string; ip: string };
 
@@ -1448,7 +1449,7 @@ export type PlanSettings = {
 // --- AI identification (#199) -------------------------------------------------------
 
 export type AiKind = "ollama" | "compatible" | "anthropic" | "openai" | "xai";
-export type AiSettings = { enabled: boolean; provider: AiKind | null; includeNames: boolean; afterScans: boolean; maxHosts: number; timeoutSeconds: number };
+export type AiSettings = { enabled: boolean; provider: AiKind | null; includeNames: boolean; includeLabels: boolean; afterScans: boolean; afterDiscovery: boolean; drawAccepted: boolean; maxHosts: number; timeoutSeconds: number };
 export type AiProvider = {
   kind: AiKind;
   label: string;
@@ -1510,18 +1511,27 @@ export type AiIdentity = AiHostName & {
   name: string;
   outdated: boolean;
 };
+export type AiFoundBy = "crypto" | "neighbor" | "port" | "tcp";
+/** What a host nobody polls was accepted as (#238). */
+export type Identified = { name: string; type: AiHostType; role: string; vendor: string; product: string; operatingSystem: string };
 export type AiHost = {
   networkId: number;
   networkName: string;
   address: string;
+  foundBy: AiFoundBy[];
+  /** Ports where a crypto scan found something. */
   ports: number;
+  /** The port of a polled device it is on, when known. */
+  connectedTo: { deviceId: number; device: string; interface: string; vlan: number | null } | null;
+  /** Nothing about it could name it, so a run for all leaves it out. */
+  thin: boolean;
   /** A polled device has this address on one of its interfaces. */
   device: { id: number; name: string } | null;
   status: AiHostStatus;
   clues: AiClue[];
   identity: AiIdentity | null;
 };
-export type AiHosts = Paged<AiHost> & { counts: Record<AiHostStatus, number> };
+export type AiHosts = Paged<AiHost> & { counts: Record<AiHostStatus, number>; /** How many a run asks about: first, and again with those a model looked at already. */ toAsk: { first: number; again: number } };
 export type AiRun = {
   id: number;
   status: "running" | "completed" | "cancelled" | "failed";
@@ -1544,6 +1554,7 @@ export type AiState = {
   enabled: boolean;
   provider: { kind: AiKind; label: string; local: boolean; leaves: boolean; model: string } | null;
   afterScans: boolean;
+  afterDiscovery: boolean;
   maxHosts: number;
   run: AiRun | null;
 };

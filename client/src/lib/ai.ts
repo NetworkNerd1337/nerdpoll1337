@@ -1,5 +1,5 @@
 /** AI identification (#199): the words for what the API answers, and what the setup form can tell before it asks. */
-import type { AiHostStatus, AiHostType, AiKind, AiProvider } from "./types";
+import type { AiFoundBy, AiHostStatus, AiHostType, AiKind, AiProvider } from "./types";
 
 export const HOST_TYPE_LABEL: Record<AiHostType, string> = {
   router: "Router",
@@ -33,6 +33,14 @@ export const HOST_STATUS: Record<AiHostStatus, { label: string; tone: string }> 
   rejected: { label: "Rejected", tone: "" },
 };
 
+/** How NerdPoll knows of a host: on the host's row, and in the filter. */
+export const FOUND_BY: Record<AiFoundBy, { short: string; label: string }> = {
+  neighbor: { short: "neighbor", label: "CDP or LLDP neighbor" },
+  port: { short: "switch port", label: "Learned on a switch port" },
+  tcp: { short: "answers TCP", label: "Answers TCP, not SNMP or SSH" },
+  crypto: { short: "crypto scan", label: "Crypto scan" },
+};
+
 export const CLUE_LABEL: Record<string, string> = {
   port: "Open port",
   tls: "TLS",
@@ -42,6 +50,7 @@ export const CLUE_LABEL: Record<string, string> = {
   starttls: "STARTTLS",
   ike: "IKE",
   neighbor: "Neighbor",
+  switchport: "Switch port",
   mac: "MAC address",
 };
 

@@ -809,6 +809,27 @@ export class DeviceStore {
   }
 
   /**
+   * Keep the addresses that answered TCP in this scan and are no device (#238): AI identification lists them. One that
+   * was probed and no longer does, or is polled now, goes; one outside the scan goes after `days` days.
+   */
+  storeAnswering(networkId: number, probed: ReadonlySet<string>, answers: ReadonlyMap<string, string>, days: number): void {
+    const now = nowIso();
+    this.db.transaction(() => {
+      for (const { address } of this.db.all<{ address: string }>("SELECT address FROM answering_hosts WHERE network_id = ?", [networkId])) {
+        if (probed.has(address) && !answers.has(address)) this.db.run("DELETE FROM answering_hosts WHERE network_id = ? AND address = ?", [networkId, address]);
+      }
+      for (const [address, answer] of answers) {
+        this.db.run(
+          `INSERT INTO answering_hosts (network_id, address, answer, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT (network_id, address) DO UPDATE SET answer = excluded.answer, last_seen_at = excluded.last_seen_at`,
+          [networkId, address, answer, now, now],
+        );
+      }
+      this.db.run("DELETE FROM answering_hosts WHERE network_id = ? AND last_seen_at < ?", [networkId, new Date(Date.now() - days * 86_400_000).toISOString()]);
+    });
+  }
+
+  /**
    * Store the endpoints a switch's access ports learned in this scan: at most
    * `cap`, in port order. One seen again keeps its first-seen time and takes
    * its new port; one not seen stays until the retention removes it. When the

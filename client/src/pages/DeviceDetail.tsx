@@ -8,6 +8,7 @@ import { ConfigCard } from "../components/ConfigCard";
 import { HardwareCard } from "../components/HardwareCard";
 import { ChangeTable } from "../components/ChangeTable";
 import { CertificateCell, EndpointDetail, HostKeysCell, NegotiatedCell, VersionChips } from "../components/CryptoBits";
+import { IdentifiedAs } from "../components/AiBits";
 import { Banner, ExportLink, ConfirmButton, Empty, Field, Modal, PageHead, Pager, StatusPill, When, useBusy, Dash } from "../components/ui";
 import { del, errorText, get, patch, post, query } from "../lib/api";
 import { pillClass, place } from "../lib/crypto";
@@ -308,6 +309,7 @@ export function DeviceDetailPage() {
                       ) : (
                         item.remoteName || item.remoteChassisId || "—"
                       )}
+                      {item.identified ? <IdentifiedAs identified={item.identified} address={item.remoteIp} /> : null}
                     </td>
                     <td>{item.remoteInterface || <Dash />}</td>
                     <td className="mono">
@@ -599,6 +601,7 @@ function EndpointsCard({ deviceId, count }: { deviceId: number; count: number })
           item.interface.toLowerCase().includes(needle) ||
           String(item.vlan) === needle ||
           item.ips.some((ip) => ip.includes(needle)) ||
+          item.identified?.name.toLowerCase().includes(needle) ||
           // A MAC search has a separator or four hex digits: "10" alone is a VLAN or a port, not part of every MAC with a 10 in it.
           (/^[0-9a-f:.-]+$/.test(needle) && (digits.length >= 4 || (digits.length >= 2 && /[:.-]/.test(needle))) && macDigits(item.mac).includes(digits)),
       )
@@ -642,7 +645,10 @@ function EndpointsCard({ deviceId, count }: { deviceId: number; count: number })
                 <td>{item.interface}</td>
                 <td className="mono">{item.vlan || <Dash />}</td>
                 <td className="mono small">{item.mac}</td>
-                <td className="mono small">{item.ips.join(", ") || <Dash />}</td>
+                <td className="small">
+                  {item.ips.length > 0 ? <span className="mono">{item.ips.join(", ")}</span> : <Dash />}
+                  {item.identified ? <IdentifiedAs identified={item.identified} address={item.ips[0]!} /> : null}
+                </td>
                 <td className="small" title={`First seen ${dateTime(item.firstSeenAt)}`}>
                   {relativeTime(item.lastSeenAt)}
                 </td>

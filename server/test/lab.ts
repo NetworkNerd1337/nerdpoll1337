@@ -314,6 +314,36 @@ add(LOCKED, {
   sysName: "lock-sw1.example.com", sysObjectId: "1.3.6.1.4.1.9.1.2588", sysDescr: "Cisco IOS Software, Catalyst L3 Switch Software (CAT9K_IOSXE), Version 17.9.4a", model: "C9300-24T", serial: "LAB0000L001",
   interfaces: [{ ifIndex: 1, name: "Vlan1", ip: LOCKED }],
 });
+// Hosts nobody polls, as discovery finds them (#238): floor-sw1 reports a NAS over CDP, and learned a printer and a
+// phone on its access ports; 198.51.100.60 answers TCP and nothing else.
+add("198.51.100.56", {
+  sysName: "floor-sw1.example.com", sysObjectId: "1.3.6.1.4.1.30065.1.3011.7050.3741.48", sysDescr: EOS, model: "DCS-7050SX3-48YC8", serial: "LAB0000N001",
+  interfaces: [
+    { ifIndex: 1, name: "Ethernet1", alias: "File storage" },
+    { ifIndex: 2, name: "Ethernet2", alias: "Lobby printer" },
+    { ifIndex: 3, name: "Ethernet3" },
+    { ifIndex: 100, name: "Vlan100", ip: "198.51.100.56", mask: "255.255.255.240", mac: "02:00:00:00:56:01" },
+  ],
+  cdp: [{ ifIndex: 1, remoteName: "files.example.com", remotePort: "eth0", remoteIp: "198.51.100.57", platform: "Synology DS923+" }],
+  vlans: {
+    list: HQ_VLANS,
+    ports: [
+      { ifIndex: 2, access: 10 },
+      { ifIndex: 3, access: 20 },
+    ],
+  },
+  fdb: {
+    mib: "qbridge",
+    entries: [
+      { ifIndex: 2, mac: "00:00:5e:00:53:58", vlan: 10 },
+      { ifIndex: 3, mac: "02:00:00:00:56:59", vlan: 20 },
+    ],
+  },
+  arp: [
+    { ifIndex: 100, ip: "198.51.100.58", mac: "00:00:5e:00:53:58" },
+    { ifIndex: 100, ip: "198.51.100.59", mac: "02:00:00:00:56:59" },
+  ],
+});
 // Changes: chg-sw1 is upgraded between its first and second poll. The second
 // poll sees a new OS version, a new port Ethernet2, and an LLDP neighbor on it,
 // chg-ap1, that NerdPoll does not poll: change history logs each.
@@ -357,6 +387,7 @@ function ageAgeing(): void {
 const tcpTable: Record<string, Record<number, "open" | "refused">> = {
   [LOCKED]: { 22: "open", 830: "open" },
   "198.51.100.202": { 22: "refused" },
+  "198.51.100.60": { 22: "open", 443: "open" },
 };
 const tableProbe = tableTcpProbe(tcpTable);
 const tcpProbe: TcpProbe = (address, port, timeoutMs) =>

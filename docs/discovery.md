@@ -601,7 +601,7 @@ Devices read over SSH alone or over gNMI have no endpoints: NerdPoll does not ru
 - The switch's page has **Endpoints**, with port, VLAN, MAC, IP address, and last seen, and a filter.
 - **Search devices** also matches an endpoint's IP address or MAC, and lists the switch it is on. The MAC can be in any common form: `02:00:00:a1:00:01`, `02-00-00-a1-00-01`, or `0200.00a1.0001`.
 - The scan log says how many endpoints each switch has, then `Endpoints: <n> endpoints on <n> devices, <n> with an IP address from the ARP tables.`
-- NerdGram does not draw endpoints: they stay in NerdPoll.
+- NerdGram does not draw endpoints: they stay in NerdPoll. The exception is one that [AI identification](ai.md#where-accepted-names-show) named and a person accepted.
 
 ### How many endpoints are kept, and for how long
 
@@ -610,7 +610,7 @@ Devices read over SSH alone or over gNMI have no endpoints: NerdPoll does not ru
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
 | **Endpoints kept per device** | 100 to 50,000 | 2,000 | A switch with more keeps the first, in port order. The scan log says how many it had. |
-| **Endpoint retention (days)** | 1 to 365 | 30 | An endpoint not seen for that long is deleted after the next completed scan of any network of devices. One seen again keeps its first-seen time. |
+| **Endpoint retention (days)** | 1 to 365 | 30 | An endpoint, or an address that answered TCP only, not seen for that long is deleted after the next completed scan of any network of devices. One seen again keeps its first-seen time. |
 
 **Turning it off** on a network, and saving, deletes the endpoints of that network's devices. The audit log records how many.
 
