@@ -55,8 +55,19 @@ trap cleanup EXIT
 
 fail() {
   echo "smoke failed: $*" >&2
-  docker logs "$NAME" >&2 2>/dev/null || true
+  # Both of its streams: warnings and errors are on the second.
+  docker logs "$NAME" >&2 || true
   exit 1
+}
+
+# log_has CONTAINER [grep options] PATTERN: whether its log has the pattern. The log
+# is read whole first. grep -q stops at the first match, so in a pipe it breaks off
+# the writer, and with pipefail a match then counts as none.
+log_has() {
+  local name="$1" log
+  shift
+  log="$(docker logs "$name" 2>&1)" || fail "the log of ${name} cannot be read"
+  grep -q "$@" <<<"$log"
 }
 
 run_app() {
@@ -187,7 +198,8 @@ test "$(code_of -b "$JAR" "${BASE}/api/devices")" = "200" || fail "API still clo
 
 echo "credential is stored encrypted and never returned"
 CRED_ID="$(api POST /credentials "{\"name\":\"Smoke v2c\",\"kind\":\"snmp_v2c\",\"secrets\":{\"secret\":\"${COMMUNITY}\"}}" | json '(b.credential || b).id')"
-if api GET /credentials | grep -q "$COMMUNITY"; then fail "the API returned a community string"; fi
+OUT="$(api GET /credentials)"
+if grep -q "$COMMUNITY" <<<"$OUT"; then fail "the API returned a community string"; fi
 docker exec "$NAME" node -e '
 const fs = require("node:fs");
 const needle = process.argv[1];
@@ -232,7 +244,7 @@ start_agent
 NET_ID="$(api POST /networks "{\"name\":\"Smoke loopback\",\"targets\":\"127.0.0.1\",\"snmpCredentialIds\":[${CRED_ID}],\"snmpPort\":16161,\"snmpTimeoutMs\":1000,\"snmpRetries\":0}" | json '(b.network || b).id')"
 scan_ok "$NET_ID"
 api GET "/devices?search=leaf1" | json 'b.total === 1 && b.items[0].vendor === "Arista Networks" && /EOS/.test(b.items[0].platform)'
-if docker logs "$NAME" 2>&1 | grep -q -e "$COMMUNITY" -e "$NEW_PASSWORD" -e "$FIRST_PASSWORD" -e "$MFA_SECRET"; then
+if log_has "$NAME" -e "$COMMUNITY" -e "$NEW_PASSWORD" -e "$FIRST_PASSWORD" -e "$MFA_SECRET"; then
   fail "a secret appeared in the container log"
 fi
 
@@ -274,7 +286,7 @@ api POST /auth/mfa "{\"code\":\"${RECOVERY_CODE_2}\"}" | json 'b.user.mfaEnabled
 start_agent
 scan_ok "$NET_ID"
 api GET /audit | json 'b.items.some((e) => e.action === "key.rotate")'
-if docker logs "$NAME" 2>&1 | grep -qi "not the one this database was saved with"; then fail "the server warned about its key after the rotation"; fi
+if log_has "$NAME" -i "not the one this database was saved with"; then fail "the server warned about its key after the rotation"; fi
 
 # nerdpoll_cmd <command> [args]: an operator command in a one-off container on the volume, reading standard input.
 nerdpoll_cmd() {
@@ -324,12 +336,12 @@ for i in $(seq 1 $((40 * SCALE))); do
 done
 wait_docker_health
 curl -fsS --cacert "$CERT_DIR/ca.crt" "${HTTPS_BASE}/api/health" >/dev/null || fail "HTTPS is gone after a restart"
-if docker logs "$NAME" 2>&1 | grep -q "PRIVATE KEY"; then fail "the private key appeared in the container log"; fi
+if log_has "$NAME" "PRIVATE KEY"; then fail "the private key appeared in the container log"; fi
 docker stop "$NAME" >/dev/null
 docker rm "$NAME" >/dev/null
 run_app "$NAME" -v "${VOLUME}:/data" -e NERDPOLL_HTTPS=off
 wait_http || fail "NERDPOLL_HTTPS=off does not bring plain HTTP back"
-docker logs "$NAME" 2>&1 | grep -q "NERDPOLL_HTTPS=off keeps NerdPoll on plain HTTP" || fail "the log does not say that HTTPS is held off"
+log_has "$NAME" "NERDPOLL_HTTPS=off keeps NerdPoll on plain HTTP" || fail "the log does not say that HTTPS is held off"
 rm -rf "$CERT_DIR"
 CERT_DIR=""
 
@@ -340,7 +352,7 @@ $SUDO chown root:root "$ROOT_DIR"
 $SUDO chmod 755 "$ROOT_DIR"
 docker run --name "$ROOT_NAME" --read-only --tmpfs /tmp --cap-drop ALL -v "${ROOT_DIR}:/data" "$IMAGE" >/dev/null 2>&1 || true
 test "$(docker inspect -f '{{.State.ExitCode}}' "$ROOT_NAME")" = "1" || fail "unwritable data dir did not exit 1"
-docker logs "$ROOT_NAME" 2>&1 | grep -q "1001:1001" || fail "no chown hint for an unwritable data dir"
+log_has "$ROOT_NAME" "1001:1001" || fail "no chown hint for an unwritable data dir"
 if [ -n "$(find "$ROOT_DIR" -mindepth 1 -print -quit)" ]; then fail "the root-owned bind mount was modified"; fi
 
 echo "smoke ok (${IMAGE})"

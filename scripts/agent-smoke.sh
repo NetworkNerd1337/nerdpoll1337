@@ -31,8 +31,8 @@ trap cleanup EXIT
 
 fail() {
   echo "agent smoke failed: $*" >&2
-  docker logs "$NAME-master" >&2 2>/dev/null || true
-  docker logs "$NAME-agent" >&2 2>/dev/null || true
+  docker logs "$NAME-master" >&2 || true
+  docker logs "$NAME-agent" >&2 || true
   exit 1
 }
 
@@ -69,15 +69,18 @@ echo "ok: it joined and ran a job"
 
 in_agent() { docker exec "$NAME-agent" /bin/sh -c "$1"; }
 for _ in 1 2 3 4 5 6 7 8 9 10; do
-  if in_agent status 2>/dev/null | grep -q "State: connected"; then break; fi
+  # Read whole before grep -q, which stops at a match: in a pipe with pipefail, that counts as none.
+  STATUS="$(in_agent status 2>/dev/null || true)"
+  if grep -q "State: connected" <<<"$STATUS"; then break; fi
   sleep 1
 done
-in_agent status | grep -q "State: connected" || fail "status does not say that it is connected"
+grep -q "State: connected" <<<"$STATUS" || fail "status does not say that it is connected"
 in_agent 'while read -r key real rest; do [ "$key" = "Uid:" ] && [ "$real" = 1001 ] && exit 0; done < /proc/1/status; exit 1' || fail "the agent still runs as root"
 # State 0A is a listening socket. Docker's own DNS listens on 127.0.0.11 (0B00007F).
 in_agent 'while read -r sl local remote state rest; do case "$state $local" in "0A 0B00007F:"*) ;; "0A "*) exit 1 ;; esac; done < /proc/net/tcp; [ -e /proc/net/tcp6 ] || exit 0; while read -r sl local remote state rest; do [ "$state" = 0A ] && exit 1; done < /proc/net/tcp6; exit 0' || fail "the agent listens on a port"
 echo "ok: it gave up root and opened no port"
-if docker logs "$NAME-agent" 2>&1 | grep -q "${TOKEN:0:60}"; then fail "the join token is in the agent's log"; fi
+AGENT_LOG="$(docker logs "$NAME-agent" 2>&1)"
+if grep -q "${TOKEN:0:60}" <<<"$AGENT_LOG"; then fail "the join token is in the agent's log"; fi
 
 docker restart -t 15 "$NAME-agent" >/dev/null
 touch "$OUT/restarted"

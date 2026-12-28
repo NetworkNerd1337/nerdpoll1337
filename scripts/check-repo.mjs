@@ -7,6 +7,8 @@
 //    whose self-check runs here too).
 // 4. compose.yaml runs the published :latest image and builds nothing;
 //    compose.build.yaml builds nerdpoll1337:local.
+// 5. No shell script with pipefail pipes into grep -q. grep stops at the first
+//    match, the writer then fails on the closed pipe, and a match counts as none.
 //
 // Node built-ins only, so it runs before any install step.
 
@@ -127,6 +129,21 @@ export function composeProblems(shipped, build) {
   return problems;
 }
 
+/** Lines of a script with pipefail that pipe into a grep that stops early. */
+export function pipeProblems(name, text) {
+  if (!/^\s*set\s.*\bpipefail\b/m.test(text)) return [];
+  return text.split("\n").flatMap((line, index) =>
+    !/^\s*#/.test(line) && /(?<!\|)\|&?\s*grep\s+(?:-\S+\s+)*(?:-[a-zA-Z]*q|--quiet|--silent)/.test(line)
+      ? [`${name}:${index + 1}: with pipefail, grep -q in a pipe can miss a match; read the output first, then grep -q <<<"$OUT"`]
+      : [],
+  );
+}
+
+function shellProblems(repoRoot) {
+  const scripts = readdirSync(join(repoRoot, "scripts")).filter((name) => name.endsWith(".sh"));
+  return scripts.flatMap((name) => pipeProblems(`scripts/${name}`, readFileSync(join(repoRoot, "scripts", name), "utf8")));
+}
+
 function selfCheck() {
   if (slugify("Technology stack") !== "technology-stack") throw new Error("self-check: slug");
   if (slugify("Ruleset on `main`.") !== "ruleset-on-main") throw new Error("self-check: slug punctuation");
@@ -138,6 +155,10 @@ function selfCheck() {
   const local = "services:\n  nerdpoll:\n    image: nerdpoll1337:local\n    build:\n      context: .\n";
   if (composeProblems(image, local).length !== 0) throw new Error("self-check: compose files");
   if (composeProblems(local, image).length !== 4) throw new Error("self-check: compose files swapped");
+  const piped = 'docker logs x 2>&1 | grep -q "y"\ndocker logs x | grep -i -q y\n';
+  if (pipeProblems("a.sh", `set -euo pipefail\n${piped}`).length !== 2) throw new Error("self-check: grep -q in a pipe");
+  if (pipeProblems("a.sh", piped).length !== 0) throw new Error("self-check: no pipefail");
+  if (pipeProblems("a.sh", 'set -o pipefail\n# x | grep -q y\na || grep -q y <<<"$OUT"\na | grep y\n').length !== 0) throw new Error("self-check: a safe grep");
 }
 
 const invoked = Boolean(process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url));
@@ -145,11 +166,11 @@ if (invoked) {
   selfCheck();
   releaseSelfCheck();
   const read = (name) => readFileSync(join(root, name), "utf8");
-  const problems = [...linkProblems(root), ...changelogProblems(root), ...versionProblems(root), ...composeProblems(read("compose.yaml"), read("compose.build.yaml"))];
+  const problems = [...linkProblems(root), ...changelogProblems(root), ...versionProblems(root), ...composeProblems(read("compose.yaml"), read("compose.build.yaml")), ...shellProblems(root)];
   if (problems.length > 0) {
     console.error("Repository check failed:");
     for (const problem of problems) console.error(`  ${problem}`);
     process.exit(1);
   }
-  console.log("Markdown links resolve, CHANGELOG.md has an Unreleased section, the versions agree, and the Compose files name the right images.");
+  console.log("Markdown links resolve, CHANGELOG.md has an Unreleased section, the versions agree, the Compose files name the right images, and no script loses a match in a pipe.");
 }
