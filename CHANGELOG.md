@@ -6,6 +6,14 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
+_No unreleased items._
+
+## 1.4.0 - 2026-12-28
+
+AI identification for every host NerdPoll finds, with the names you accept on the Map and in NerdGram.
+
+- **Upgrade:** make a [backup](docs/data-and-backups.md) first. The database upgrades itself at the first start, and `1.3.1` does not start on it afterwards. In a cluster, upgrade every node, polling agents too. See [Upgrading](docs/upgrading.md#140).
+- **Upgrade:** if you use AI identification, hosts you accepted are now drawn on the Map and in NerdGram's diagrams. To keep them off, turn off **Draw accepted hosts**. See [Settings](docs/ai.md#settings).
 - **Added:** AI identification covers the hosts that discovery finds and cannot poll, not only those of crypto scans: neighbors, hosts on switch ports, and addresses that take no SNMP or SSH sign-in. They are under **Devices** › **Unknown hosts**, with how each was found and the switch port it is on. See [Which hosts it lists](docs/ai.md#which-hosts-it-lists).
 - **Added:** a host you accepted shows by its name on the Map, on device pages, in NerdGram's diagrams, and in the topology for other apps, always marked as identified by AI. **Draw accepted hosts** turns the drawing off. See [Where accepted names show](docs/ai.md#where-accepted-names-show).
 - **Added:** AI identification can ask after each discovery scan, and can send VLAN names and port descriptions to the model. Both are off until you choose them. See [Settings](docs/ai.md#settings).
