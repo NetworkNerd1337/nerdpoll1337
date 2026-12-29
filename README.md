@@ -4,6 +4,8 @@ NerdPoll1337 discovers your network and keeps an inventory of it. It polls devic
 
 It then sends that data to your other tools. The first is [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337), where NerdPoll draws your network diagrams and updates them after every scan. NerdPoll is also useful on its own, without NerdGram.
 
+NerdPoll1337 is part of [Nerd Fabric](https://getnerdfabric.com). You can find more about it on the [NerdPoll1337 website](https://nerdpoll1337.com).
+
 > **Status:** `1.5.0` is the newest release. Each release has a tested upgrade path and a signed multi-architecture image on GHCR. Work since then is in the [changelog](CHANGELOG.md).
 
 ![The NerdPoll dashboard: device counts, then the discovered-devices table with search and filters.](docs/images/dashboard.png)
@@ -50,6 +52,14 @@ It then sends that data to your other tools. The first is [NerdGram1337](https:/
 - **HTTPS:** optional. Generate a certificate with one button or upload your own, and the web interface, the API, and MCP take HTTPS only. A guide shows how to make one on macOS, Windows, and Linux. See [HTTPS](docs/https.md).
 - **Access:** administrators and read-only viewers, two-factor sign-in, and an audit log. See [Users, roles, and sign-in](docs/users.md).
 - **Operations:** [Prometheus metrics](docs/monitoring.md), and backups you can [check before you need them](docs/data-and-backups.md#verify-a-backup).
+
+## Support the project
+
+NerdPoll1337 is free and open source, built and maintained by NetworkNerd1337. If it's useful to you, a donation on [Ko-fi](https://ko-fi.com/networknerd1337) helps support continued development. A star on this repository helps too, and so does reporting anything that breaks.
+
+## Questions and ideas
+
+Ask questions and share ideas in [Discussions](https://github.com/NetworkNerd1337/nerdpoll1337/discussions). Report a bug or request a feature using the forms on the [issue page](https://github.com/NetworkNerd1337/nerdpoll1337/issues/new/choose). Report vulnerabilities in private, as described in the [security policy](SECURITY.md).
 
 ## Quick start
 
