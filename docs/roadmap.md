@@ -7,6 +7,7 @@ What is built, what comes next, and what NerdPoll will not do. This is a plan, n
 ## Contents
 
 - [Where we are](#where-we-are)
+- [Milestones](#milestones)
 - [The plans after the cloud collectors](#the-plans-after-the-cloud-collectors)
 - [Hyperscaler collectors](#hyperscaler-collectors)
 - [NerdPoll on its own and with other tools](#nerdpoll-on-its-own-and-with-other-tools)
@@ -25,7 +26,7 @@ What is built, what comes next, and what NerdPoll will not do. This is a plan, n
 
 ## Where we are
 
-NerdPoll's newest release is `1.5.0`. See [Releases](releases.md). Every plan on this page is built. The plans keep their issue numbers, so you can read why each step was made.
+NerdPoll's newest release is `1.6.0` Lookout. See [Releases](releases.md). Every plan on this page is built. The plans keep their issue numbers, so you can read why each step was made.
 
 What is built and documented:
 
@@ -87,6 +88,15 @@ An administrator allows crypto scans per network. See [Crypto inventory](crypto.
 - **Credentials:** stored encrypted. See [Security](security.md).
 - **Several nodes:** a master, slaves that poll for it, and an HA master. See [Distributed nodes](distributed.md).
 - **A polling agent:** a slave in a container on a Cisco Catalyst switch, or any x86-64 Docker host. See [Polling agent](agent.md).
+
+## Milestones
+
+Each minor version is a milestone with a [code name](releases.md#code-names) from `1.6` on. What each one changed is in the [changelog](../CHANGELOG.md).
+
+| Version | Code name | What it is for |
+| --- | --- | --- |
+| `1.6.0` | Lookout | Released. See what needs attention, and find anything on the network: the [Needs attention](features.md#needs-attention) card, the [Checks page](nerdgram.md#the-checks-page), [interfaces and endpoints](features.md#interfaces-and-endpoints) across the inventory, the same [filters](features.md#filters-pages-share) on every page, and [names for unknown hosts](features.md#unknown-hosts). |
+| Next | Not chosen | Nothing is planned yet. It may come from the [ideas](#future-ideas-not-committed) below, or from what people [ask for](#suggest-something). |
 
 ## The plans after the cloud collectors
 
@@ -252,7 +262,7 @@ Plan [#204](https://github.com/NetworkNerd1337/nerdpoll1337/issues/204): a small
 3. **Installation over SSH** (built, #207): NerdPoll checks a Cisco Catalyst 9000, shows every command, then installs, updates, and removes the agent.
 4. **The interface and guide** (built, #208). See [Polling agent](agent.md).
 
-What may follow: an image for ARM, and installers for other vendors.
+What may follow is under [Future ideas](#future-ideas-not-committed).
 
 ## The CBOM
 
@@ -294,6 +304,7 @@ It stays optional. Without a certificate, NerdPoll works over plain HTTP as befo
 Ideas that may or may not be built, in no order:
 
 - Sign-in through LDAP. Single sign-on with OpenID Connect is built.
+- The polling agent for ARM, and installing it on other vendors' devices. It runs on x86-64, and NerdPoll installs it on Cisco Catalyst.
 - Scan results by email when a device goes unreachable. [Webhooks](webhooks.md) are built.
 
 ## What NerdPoll will not do

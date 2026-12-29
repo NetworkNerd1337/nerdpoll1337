@@ -46,7 +46,7 @@ docker compose up -d
 
 Compose replaces the container with the newest release and keeps the `nerdpoll-data` volume. Without the pull, `docker compose up -d` keeps the version you have. The exception is a `compose.override.yaml` with `pull_policy: always`: then every `docker compose up -d` can upgrade.
 
-On a pinned tag such as `1.5.0`, change the tag in `compose.override.yaml` to the new version first.
+On a pinned tag such as `1.6.0`, change the tag in `compose.override.yaml` to the new version first.
 
 ### Upgrade a build from the checkout
 
@@ -340,6 +340,28 @@ Other notes:
 - **Polling agents** are nodes too. [Update each one](agent.md#update-it) once the master is upgraded.
 
 Going back to `1.4.0` does not need the backup, because both versions use the same database. Skip step 4 of [Roll back](#roll-back).
+
+### 1.6.0
+
+Moving from `1.5.0` needs no action beyond a backup. The database upgrades itself at the first start, and settings, scripts, and MCP clients keep working as they are.
+
+What you may notice:
+
+| What changes | What you can do |
+| --- | --- |
+| Turning AI identification off keeps the names you accepted. If it is off now, names you once accepted show again on the Map, in the migration plan, and in NerdGram's diagrams | Use **Forget** on a host's row under **Devices** › [**Unknown hosts**](features.md#unknown-hosts), or turn off **Draw identified hosts** there |
+| **Changes**, a device's **History**, and `GET /api/changes` also have what crypto scans and plan checks found | Check a script that expects only the [kinds](api.md#routes) it knows |
+| What a crypto scan finds belongs to the device that holds the address on [any interface](crypto.md#which-device-an-address-belongs-to) | A finding that had no device may now have one |
+| The CSV of **Credentials** has two more columns at the end, `deviceCount` and `protection` | Check a script that counts columns |
+
+The new [webhook events](webhooks.md#events) are off for the webhooks you have, until you tick them.
+
+Other notes:
+
+- **A cluster:** upgrade every node, in the [usual order](#upgrade-a-cluster). Nodes on `1.5.0` get no work from a master on `1.6.0`.
+- **Polling agents** are nodes too. [Update each one](agent.md#update-it) once the master is upgraded.
+
+Going back to `1.5.0` needs the backup you made before the upgrade. See [Roll back](#roll-back).
 
 ### Later releases
 
