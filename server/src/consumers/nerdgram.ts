@@ -451,14 +451,19 @@ export function diagramUrl(baseUrl: string, path: string): string {
   return `${baseUrl}/edit/${path.split("/").filter(Boolean).map(encodeURIComponent).join("/")}`;
 }
 
+/** Text without the characters of `start` before it and those of `end` after it. */
+function trimOf(text: string, start: string, end: string): string {
+  let from = 0;
+  let to = text.length;
+  while (from < to && start.includes(text[from]!)) from += 1;
+  while (to > from && end.includes(text[to - 1]!)) to -= 1;
+  return text.slice(from, to);
+}
+
 /** A workspace path NerdGram accepts: folder/Network name.mmd, with unsafe characters replaced. */
 export function diagramPath(folder: string, networkName: string): string {
   const clean = (part: string) =>
-    part
-      .replace(/[^A-Za-z0-9 _.-]/g, "-")
-      .replace(/\.{2,}/g, ".")
-      .replace(/^[.\s-]+|[.\s]+$/g, "")
-      .slice(0, 100);
+    trimOf(part.replace(/[^A-Za-z0-9 _.-]/g, "-").replace(/\.{2,}/g, "."), ". -", ". ").slice(0, 100);
   const folders = folder
     .split("/")
     .map(clean)

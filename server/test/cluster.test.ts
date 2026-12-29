@@ -392,10 +392,11 @@ describe("the channel", () => {
     const port = (await status(first)).listener!.port;
     await expect(
       new Promise((resolve, reject) => {
-        const socket = connect({ host: "127.0.0.1", port, rejectUnauthorized: false, maxVersion: "TLSv1.2" }, () => resolve("connected"));
+        const socket = connect({ host: "127.0.0.1", port, maxVersion: "TLSv1.2" }, () => resolve("connected"));
         socket.on("error", reject);
       }),
-    ).rejects.toThrow();
+      // Refused for its version, before any certificate is looked at.
+    ).rejects.toMatchObject({ code: "ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION" });
     const identity = loadIdentity(first.app.dataDir, first.app.ctx.box)!;
     const other = newAuthority(identity.clusterId);
     const keys = newKeyPair();

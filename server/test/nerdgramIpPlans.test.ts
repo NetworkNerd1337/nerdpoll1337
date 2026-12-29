@@ -127,7 +127,7 @@ describe("IP and VLAN plans checked after each sync (#130)", () => {
     expect(results[0]!.plans).toEqual({ plans: 1, addresses: 5, vlans: 4, matched: 4, differences: 6, unseen: 1 });
     // NerdPoll only reads the plan: one GET, nothing written.
     const planCalls = nerdgram!.state.calls.filter((call) => call.url.includes("/ipplans/"));
-    expect(planCalls.map((call) => [call.method, call.url])).toEqual([["GET", `/api/v1/ipplans/content?path=${encodeURIComponent(PLAN).replace(/%2F/g, "%2F")}`]]);
+    expect(planCalls.map((call) => [call.method, call.url])).toEqual([["GET", `/api/v1/ipplans/content?path=${encodeURIComponent(PLAN)}`]]);
 
     // Anyone signed in reads it, without NerdGram's address or the token; an administrator also gets the plan's link.
     const viewer = await userAgent(test!, admin);

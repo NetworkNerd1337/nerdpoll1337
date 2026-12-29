@@ -19,6 +19,9 @@ type Tree = Record<string, unknown>;
 /** "openconfig-interfaces:interface" → "interface". Keys only: a value such as a MAC address keeps its colons. */
 const localName = (key: string) => key.replace(/^[A-Za-z_][\w.-]*:/, "");
 
+/** Names that reach an object's prototype. No YANG node or key has one, so an answer that does is not data. */
+const UNSAFE_NAMES = new Set(["__proto__", "constructor", "prototype"]);
+
 /** A JSON value with the module prefixes taken off every object key. */
 export function stripPrefixes(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stripPrefixes);
@@ -26,7 +29,8 @@ export function stripPrefixes(value: unknown): unknown {
     const out: Tree = {};
     for (const [key, inner] of Object.entries(value as Tree)) {
       const name = localName(key);
-      out[name] = name in out ? merge(out[name], stripPrefixes(inner)) : stripPrefixes(inner);
+      if (UNSAFE_NAMES.has(name)) continue;
+      out[name] = Object.hasOwn(out, name) ? merge(out[name], stripPrefixes(inner)) : stripPrefixes(inner);
     }
     return out;
   }
@@ -45,7 +49,11 @@ function keyed(item: unknown, keys: Record<string, string>): boolean {
 
 function merge(into: unknown, value: unknown): unknown {
   if (isObject(into) && isObject(value)) {
-    for (const [key, inner] of Object.entries(value)) into[key] = key in into ? merge(into[key], inner) : inner;
+    for (const [key, inner] of Object.entries(value)) {
+      // UNSAFE_NAMES, spelled out: this is the one place a key from a device is written into an object that exists.
+      if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
+      into[key] = Object.hasOwn(into, key) ? merge(into[key], inner) : inner;
+    }
     return into;
   }
   if (Array.isArray(into) && Array.isArray(value)) return [...into, ...value];
@@ -57,11 +65,13 @@ export function mergeUpdates(updates: GnmiUpdate[]): Tree {
   const root: Tree = {};
   for (const update of updates) {
     const elems = parseGnmiPath(update.path).map((elem) => ({ name: localName(elem.name), key: elem.key }));
+    // A device names these paths. One that would reach a prototype is left out whole.
+    if (elems.some((elem) => UNSAFE_NAMES.has(elem.name) || Object.keys(elem.key).some((name) => UNSAFE_NAMES.has(name)))) continue;
     let node: Tree = root;
     let value = stripPrefixes(update.value);
     // A value whose single key repeats the path's last element (/system/state answered as {"state": {...}}) is unwrapped.
     const last = elems.at(-1);
-    if (last && isObject(value) && Object.keys(value).length === 1 && last.name in value && Object.keys(last.key).length === 0) value = value[last.name];
+    if (last && isObject(value) && Object.keys(value).length === 1 && Object.hasOwn(value, last.name) && Object.keys(last.key).length === 0) value = value[last.name];
     elems.forEach((elem, index) => {
       const final = index === elems.length - 1;
       if (Object.keys(elem.key).length > 0) {
@@ -76,7 +86,7 @@ export function mergeUpdates(updates: GnmiUpdate[]): Tree {
         return;
       }
       if (final) {
-        node[elem.name] = elem.name in node ? merge(node[elem.name], value) : value;
+        node[elem.name] = Object.hasOwn(node, elem.name) ? merge(node[elem.name], value) : value;
         return;
       }
       if (!isObject(node[elem.name])) node[elem.name] = {};

@@ -675,6 +675,7 @@ const gnmiLab = await startGnmiLab();
 const LAB_AI = `http://127.0.0.1:${process.env.LAB_NERDGRAM_PORT ?? 8796}`;
 const fakeAi = new FakeAi({ anthropic: LAB_AI_KEY, openai: LAB_AI_KEY, xai: LAB_AI_KEY });
 let aiDelayMs = 0;
+const AI_DELAY_MAX_MS = 30_000;
 fakeAi.answer = async (question) => {
   if (aiDelayMs > 0) await new Promise((done) => setTimeout(done, aiDelayMs));
   return careful(question);
@@ -769,7 +770,15 @@ const nerdgram = createServer((req, res) => {
       return;
     }
     if (url === "/lab/ai") {
-      if (req.method === "POST") aiDelayMs = (JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { delayMs?: number }).delayMs ?? 0;
+      if (req.method === "POST") {
+        const { delayMs = 0 } = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { delayMs?: number };
+        if (!(delayMs >= 0 && delayMs <= AI_DELAY_MAX_MS)) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ error: `delayMs goes from 0 to ${AI_DELAY_MAX_MS}.` }));
+          return;
+        }
+        aiDelayMs = delayMs;
+      }
       res.end(JSON.stringify({ items: fakeAi.questions().map(({ provider, path, body }) => ({ provider, path, body })) }));
       return;
     }

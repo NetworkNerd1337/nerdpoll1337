@@ -46,6 +46,22 @@ describe("the OpenConfig tree", () => {
       ["ge-0/0/1", "", "down"],
     ]);
   });
+
+  it("leaves out names that would reach a prototype, in a value, a path, or a key", () => {
+    const names = ["__proto__", "constructor", "prototype", "openconfig-system:__proto__"];
+    const updates = names.flatMap((name) => [
+      { path: "/system/state", value: JSON.parse(`{"${name}": {"polluted": "yes", "prototype": {"polluted": "yes"}}, "hostname": "leaf1.example.com"}`) as unknown },
+      { path: `/${name}`, value: { polluted: "yes" } },
+      { path: `/${name}/prototype`, value: { polluted: "yes" } },
+    ]);
+    try {
+      const tree = mergeUpdates([...updates, ...updates]);
+      expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+      expect(JSON.stringify(tree)).toBe('{"system":{"state":{"hostname":"leaf1.example.com"}}}');
+    } finally {
+      delete (Object.prototype as Record<string, unknown>).polluted;
+    }
+  });
 });
 
 describe("OpenConfig from four device families", () => {

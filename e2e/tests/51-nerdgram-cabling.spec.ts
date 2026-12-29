@@ -3,7 +3,7 @@
 // the diagram links, or the connection names. Diagrams and each device page show where they differ.
 // This file adds its own network and connection, and deletes both at the end.
 import type { Page } from "@playwright/test";
-import { NERDGRAM_TOKEN, NERDGRAM_URL, answerYes, api, ensureNetwork, ensureV2c, expect, scan, test, openSettings } from "./lab.js";
+import { NERDGRAM_TOKEN, NERDGRAM_URL, answerYes, api, ensureNetwork, ensureV2c, exactly, expect, scan, test, openSettings } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -140,7 +140,7 @@ test("G17 A device page has a Cabling column: each port whose neighbor differs f
   await expect(interfaces.locator(".cabling-note")).toContainText(`Cabling checked against ${MAP}`);
   await expect(interfaces.locator(".cabling-note")).toContainText("1 port differs from the map, 1 recorded cable not seen.");
   await expect(interfaces.locator("thead th").last()).toHaveText("Cabling");
-  const port = (name: string) => interfaces.locator("tbody tr", { has: page.locator("td", { hasText: new RegExp(`^${name.replace(/\//g, "\\/")}$`) }) }).locator("td").last();
+  const port = (name: string) => interfaces.locator("tbody tr", { has: page.locator("td", { hasText: exactly(name) }) }).locator("td").last();
   await expect(port("GigabitEthernet1/0/1")).toHaveText("—");
   await expect(port("GigabitEthernet1/0/2")).toHaveText("—");
   await expect(port("GigabitEthernet1/0/3").locator(".pill")).toHaveText("Not in map");

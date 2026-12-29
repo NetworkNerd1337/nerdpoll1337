@@ -2,7 +2,7 @@
 // in Q-BRIDGE-MIB, and access1 and access2, as Catalysts do, in CISCO-VTP-MIB
 // and CISCO-VLAN-MEMBERSHIP-MIB. WAN, scanned by 35-reach: wan-sw3, read over
 // SSH as Junos, lists its VLANs in show vlans extensive.
-import { api, expect, test, type Api } from "./lab.js";
+import { api, exactly, expect, test, type Api } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -14,7 +14,7 @@ async function deviceId(client: Api, name: string): Promise<number> {
 
 const section = (page: import("@playwright/test").Page, heading: string) => page.locator("section", { has: page.locator("h2", { hasText: heading }) });
 const row = (page: import("@playwright/test").Page, table: import("@playwright/test").Locator, first: string, column = 1) =>
-  table.locator("tbody tr").filter({ has: page.locator(`td:nth-child(${column})`, { hasText: new RegExp(`^${first.replace(/[/.]/g, "\\$&")}$`) }) });
+  table.locator("tbody tr").filter({ has: page.locator(`td:nth-child(${column})`, { hasText: exactly(first) }) });
 
 test("T1 a switch that reports Q-BRIDGE-MIB lists its VLANs with their trunks, and each switch port's VLANs", async ({ page }) => {
   const client = api(page.request);

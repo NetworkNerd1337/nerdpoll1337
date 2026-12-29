@@ -18,6 +18,12 @@ describe("parseTargets", () => {
     ]);
   });
 
+  it("leaves comments out of text with Windows line ends too", () => {
+    const parsed = parseTargets("192.0.2.1 # core\r\n# the branch\r\n192.0.2.2\r\n");
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.hostCount).toBe(2);
+  });
+
   it("keeps /31 and /32 whole", () => {
     expect(parseTargets("192.0.2.0/31").hostCount).toBe(2);
     expect(parseTargets("192.0.2.9/32").hostCount).toBe(1);

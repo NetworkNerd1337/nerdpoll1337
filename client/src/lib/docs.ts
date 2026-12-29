@@ -7,8 +7,11 @@ const images = import.meta.glob<string>("../../../docs/images/*.png", { query: "
 const ROOT = "../../../";
 const REPOSITORY = "https://github.com/NetworkNerd1337/nerdpoll1337/blob";
 
+/** How each guide is loaded, by its path in the repository. A Map: a path from the address bar finds a guide or nothing. */
+const loaders = new Map(Object.entries(guides).map(([path, load]) => [path.slice(ROOT.length), load]));
+
 /** Every guide, by its path in the repository. */
-export const GUIDES: string[] = Object.keys(guides).map((path) => path.slice(ROOT.length));
+export const GUIDES: string[] = [...loaders.keys()];
 
 const loaded = new Map<string, string>();
 
@@ -16,7 +19,7 @@ const loaded = new Map<string, string>();
 export const loadedGuide = (path: string): string | undefined => loaded.get(path);
 
 export async function loadGuide(path: string): Promise<string> {
-  const load = Object.hasOwn(guides, ROOT + path) ? guides[ROOT + path] : undefined;
+  const load = loaders.get(path);
   if (!load) throw new Error("That page is not in the guides that ship with NerdPoll.");
   const text = await load();
   loaded.set(path, text);
@@ -46,7 +49,7 @@ export function resolveTarget(from: string, href: string, version = ""): DocTarg
     } else if (part && part !== ".") parts.push(part);
   }
   const target = parts.join("/");
-  if (Object.hasOwn(guides, ROOT + target)) return { kind: "guide", path: target, hash };
+  if (loaders.has(target)) return { kind: "guide", path: target, hash };
   const image = Object.hasOwn(images, ROOT + target) ? images[ROOT + target] : undefined;
   if (image) return { kind: "image", src: image };
   return { kind: "outside", href: `${REPOSITORY}/${version ? `v${version}` : "main"}/${parts.map(encodeURIComponent).join("/")}` };

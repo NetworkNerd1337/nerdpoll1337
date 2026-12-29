@@ -332,8 +332,9 @@ describe("feed deliveries", () => {
 
     // Small: sent as it is.
     expect((await admin.post(`/api/feeds/${id}/send`).send({})).body.ok).toBe(true);
-    const plain = sink.received.find((item) => item.text.includes("sw71.example.com"))!;
+    const plain = sink.received.at(-1)!;
     expect(plain.headers["content-encoding"]).toBeUndefined();
+    expect((JSON.parse(plain.text) as { devices: { name: string }[] }).devices.map((item) => item.name)).toContain("sw71.example.com");
 
     test!.ctx.feeds.gzipOverBytes = 100;
     const sent = await admin.post(`/api/feeds/${id}/send`).send({ networkId: core });

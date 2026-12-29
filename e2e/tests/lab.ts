@@ -83,6 +83,15 @@ export async function addCredential(page: Page, kind: string): Promise<void> {
 }
 
 /** JSON API calls with the context's session, as the web app makes them. */
+/** A pattern for exactly this text, whatever characters it has. */
+export const exactly = (text: string): RegExp => new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
+
+/** Whether a link's title on the Map, "a port to b port (how)", names these two devices as its ends. */
+export function joins(title: string, a: string, b: string): boolean {
+  const ends = title.split(" (", 1)[0]!.split(" to ").map((end) => end.split(" ", 1)[0]);
+  return ends.length === 2 && ends.includes(a) && ends.includes(b);
+}
+
 export function api(request: APIRequestContext) {
   const call = async (method: string, path: string, data?: unknown) => {
     const response = await request.fetch(`${BASE_URL}/api${path}`, {

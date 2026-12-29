@@ -1,7 +1,7 @@
 // The Map (#76): every network drawn together, after the WAN, branch, AWS,
 // Azure, and GCP scans and the hybrid links of the files before this one. The
 // counts come from the same topology export the page draws from.
-import { api, expect, test, type Api } from "./lab.js";
+import { api, expect, joins, test, type Api } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -42,7 +42,7 @@ test("M6 the Map draws every network together: each device once, each link once,
   const hybrid = topology.links.filter((link) => link.kind === "cloud" && [link.a.deviceId, link.b.deviceId].includes(wan.id) && [link.a.deviceId, link.b.deviceId].includes(tgw.id));
   expect(hybrid.length).toBeGreaterThan(0);
   const titles = await map.locator(".map-link[data-kind=cloud] > title").allTextContents();
-  expect(titles.filter((title) => title.includes("wan-rtr1.example.com") && title.includes("core-tgw")).length).toBe(hybrid.length);
+  expect(titles.filter((title) => joins(title, "wan-rtr1.example.com", "core-tgw")).length).toBe(hybrid.length);
 
   // Layers: the cloud gateway is above the WAN router, which is above an access switch.
   const y = async (name: string) => {
