@@ -215,7 +215,7 @@ describe("crypto scans of each tier", () => {
     expect(extended.scan).toMatchObject({ status: "completed", portTier: "extended", portsPerHost: 61 + EXTENDED_PORTS.length, changes: { endpointsNew: 1, endpointsGone: 0, certificatesChanged: 0 } });
     expect(await ports()).toEqual([443, 15671]);
     expect(extended.changes).toEqual([
-      { kind: "new", address: APP_ADDRESS, port: 15671, service: "RabbitMQ management over TLS", detail: expect.stringMatching(/^TLS, certificate app1\.example\.com, expires \d{4}-\d\d-\d\d$/), transport: "tcp" },
+      { kind: "new", address: APP_ADDRESS, port: 15671, service: "RabbitMQ management over TLS", detail: expect.stringMatching(/^TLS, certificate app1\.example\.com, expires \d{4}-\d\d-\d\d$/), transport: "tcp", device: null, heldBy: [] },
     ]);
     expect(extended.log).toContain(`Crypto scan of 1 address on ${61 + EXTENDED_PORTS.length} TCP ports, the extended list (the network's targets and devices).`);
     expect(extended.log).toContain("Since the last crypto scan: 1 new endpoint, 0 endpoints gone, 0 certificates changed.");
@@ -245,7 +245,7 @@ describe("crypto scans of each tier", () => {
         detail: `app1.example.com, expires ${expires(lab!.certs.app.der)} → app1.example.com, expires ${expires(lab!.certs.appRenewed.der)}`,
         transport: "tcp",
       },
-      { kind: "gone", address: APP_ADDRESS, port: 443, service: "HTTPS", detail: "was TLS", transport: "tcp" },
+      { kind: "gone", address: APP_ADDRESS, port: 443, service: "HTTPS", detail: "was TLS", transport: "tcp", device: null, heldBy: [] },
     ]);
     expect(changed.log).toContain("Since the last crypto scan: 0 new endpoints, 1 endpoint gone, 1 certificate changed.");
 
