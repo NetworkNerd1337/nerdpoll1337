@@ -1,6 +1,8 @@
-import { Fragment, useId, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { Banner, ChoiceMenu, ExportLink, ConfirmButton, Empty, Field, Modal, PageHead, Pager, When, Dash } from "../components/ui";
-import { del, errorText, get, post, put } from "../lib/api";
+import { del, errorText, get, post, put, query } from "../lib/api";
+import { pillClass } from "../lib/crypto";
 import { KIND_LABEL } from "../lib/format";
 import { useSession } from "../lib/session";
 import { usePaged } from "../lib/paging";
@@ -31,6 +33,20 @@ export function CredentialsPage() {
   const [testing, setTesting] = useState<Credential | null>(null);
   const [message, setMessage] = useState("");
   const [actionError, setActionError] = useState("");
+
+  // A link from a device or a finding opens the page at one credential's row (#264).
+  const [params] = useSearchParams();
+  const asked = Number(params.get("credential")) || null;
+  const place = data && asked !== null ? data.items.findIndex((item) => item.id === asked) : -1;
+  const row = useRef<HTMLTableRowElement>(null);
+  const shownFor = useRef<number | null>(null);
+  useEffect(() => {
+    if (place < 0 || shownFor.current === asked) return;
+    const page = Math.floor(place / paged.state.pageSize) + 1;
+    if (paged.state.page !== page) return paged.state.setPage(page);
+    shownFor.current = asked;
+    row.current?.scrollIntoView?.({ block: "center" });
+  }, [asked, place, paged.state]);
 
   const remove = async (credential: Credential) => {
     setActionError("");
@@ -78,12 +94,14 @@ export function CredentialsPage() {
                   <th>Kind</th>
                   {isAdmin ? <th>Details</th> : null}
                   {isAdmin ? <th>Used by</th> : null}
+                  {isAdmin ? <th>Devices</th> : null}
+                  {isAdmin ? <th>Protection</th> : null}
                   {isAdmin ? <th /> : null}
                 </tr>
               </thead>
               <tbody>
                 {paged.shown.map((credential) => (
-                  <tr key={credential.id}>
+                  <tr key={credential.id} ref={credential.id === asked ? row : undefined} className={credential.id === asked ? "asked" : undefined}>
                     <td>
                       <strong>{credential.name}</strong>
                       {credential.description ? <div className="muted small">{credential.description}</div> : null}
@@ -92,7 +110,7 @@ export function CredentialsPage() {
                       <span className="pill">{KIND_LABEL[credential.kind]}</span>
                     </td>
                     {isAdmin ? (
-                      <td className="small">
+                      <td className="small credential-details">
                         {credential.kind === "snmp_v2c" ? (credential.has?.secret ? "Community stored" : "No community") : null}
                         {credential.kind === "snmp_v3" ? (
                           <>
@@ -137,6 +155,8 @@ export function CredentialsPage() {
                       </td>
                     ) : null}
                     {isAdmin ? <td className="small">{credential.usedBy?.map((network) => network.name).join(", ") || <span className="muted">Not used</span>}</td> : null}
+                    {isAdmin ? <td className="small">{<DeviceCount credential={credential} />}</td> : null}
+                    {isAdmin ? <td className="small">{credential.protection ? <Protection protection={credential.protection} /> : <Dash />}</td> : null}
                     {isAdmin ? (
                       <td className="actions">
                         <button type="button" className="btn btn-small" onClick={() => setTesting(credential)}>
@@ -145,7 +165,7 @@ export function CredentialsPage() {
                         <button type="button" className="btn btn-small" onClick={() => setEditing(credential)}>
                           Edit
                         </button>
-                        <ConfirmButton label="Delete" question={`Delete the credential ${credential.name}?`} onConfirm={() => remove(credential)} />
+                        <ConfirmButton label="Delete" question={`Delete the credential ${credential.name}?${answeredText(credential)}`} onConfirm={() => remove(credential)} />
                       </td>
                     ) : null}
                   </tr>
@@ -169,6 +189,48 @@ export function CredentialsPage() {
         />
       ) : null}
       {testing ? <TestCredential credential={testing} onClose={() => setTesting(null)} /> : null}
+    </>
+  );
+}
+
+const isCloud = (credential: Credential) => ["aws", "azure", "gcp"].includes(credential.kind);
+
+/** ` 12 devices last answered to it.`, or "" when none did. */
+function answeredText(credential: Credential): string {
+  const count = credential.deviceCount ?? 0;
+  if (count === 0) return "";
+  const one = count === 1;
+  return isCloud(credential) ? ` ${count.toLocaleString()} cloud ${one ? "resource was" : "resources were"} read with it.` : ` ${count.toLocaleString()} ${one ? "device" : "devices"} last answered to it.`;
+}
+
+/** How many devices last answered to a credential, opening them. Zero stands out when networks list the credential. */
+function DeviceCount({ credential }: { credential: Credential }) {
+  const count = credential.deviceCount ?? 0;
+  if (count > 0) {
+    return (
+      <Link to={`/devices${query({ credentialId: credential.id })}`}>
+        {count.toLocaleString()}
+        {isCloud(credential) ? (count === 1 ? " resource" : " resources") : ""}
+      </Link>
+    );
+  }
+  if (!credential.usedBy?.length) return <span className="muted">0</span>;
+  return (
+    <span className="pill pill-warn" title={isCloud(credential) ? "A network lists it, and nothing was read with it." : "Networks list it, and no device answers to it."}>
+      0
+    </span>
+  );
+}
+
+const RATING = { current: { label: "Current", tone: "ok" }, weak: { label: "Weak", tone: "warn" }, unprotected: { label: "Unprotected", tone: "bad" } } as const;
+
+/** An SNMP credential's rating, as Crypto inventory rates a device that answers to it. */
+function Protection({ protection }: { protection: NonNullable<Credential["protection"]> }) {
+  const { label, tone } = RATING[protection.rating];
+  return (
+    <>
+      <span className={pillClass(tone)}>{label}</span>
+      {protection.advice ? <div className="muted credential-advice">{protection.advice}</div> : null}
     </>
   );
 }
@@ -304,6 +366,7 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
   return (
     <Modal title={`${credential ? "Edit" : "Add"} ${KIND_LABEL[kind]} credential`} onClose={onClose}>
       <Banner>{error}</Banner>
+      {credential && answeredText(credential) ? <p className="muted small">{`${answeredText(credential).trim()} NerdPoll uses what you save here from its next scan on.`}</p> : null}
       <form onSubmit={submit}>
         <div className="form-grid">
           <Field label="Name">

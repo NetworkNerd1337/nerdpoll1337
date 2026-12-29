@@ -29,6 +29,7 @@ NerdGram is the first consumer of NerdPoll's inventory. Other NetworkNerd1337 ap
 - [NerdGram's checks and pictures](#nerdgrams-checks-and-pictures)
 - [Cabling checked against neighbors](#cabling-checked-against-neighbors)
 - [IP and VLAN plans checked against what is in use](#ip-and-vlan-plans-checked-against-what-is-in-use)
+- [The Checks page](#the-checks-page)
 - [NerdGram facts on a device page](#nerdgram-facts-on-a-device-page)
 - [From one diagram to another](#from-one-diagram-to-another)
 - [Links back to NerdGram](#links-back-to-nerdgram)
@@ -234,7 +235,7 @@ The diagram also shows the edge of what was scanned, as extra devices:
 - **A BGP peer** is described as `BGP peer, AS <number>`.
 - **An OSPFv3 neighbor known only by router ID** is named by that router ID, as `OSPFv3 neighbor, router ID <id>`.
 - **A routing neighbor that was not polled** is one device per VRF.
-- **A host identified by AI:** a neighbor or a host on a switch port that [AI identification](ai.md#where-accepted-names-show) named and a person accepted. Its platform ends in `(identified by AI)`. A host with no name of its own is named by its address.
+- **An identified host:** a neighbor or a host on a switch port that NerdPoll does not poll and [a person named](features.md#unknown-hosts). Its platform ends in what named it: `(identified by AI)`, `(named by hand)`, or `(from the IP plan HQ addressing)`. A host with no name of its own is named by its address.
 - **The far end of a VPN tunnel or a Direct Connect interface** is added the same way.
 
 A resource read from a cloud account keeps its whole name (`prod-vpc`). It has a management address only when the cloud gives it one. See [Reading cloud accounts](cloud.md).
@@ -498,7 +499,8 @@ NerdPoll writes text in the form of `show cdp neighbors detail` and `show lldp n
 
 - **The result of the send:** `Cabling against Sites/HQ.cablemap.json: 12 matched, 2 differences, 1 recorded cable not seen.`
 - **The Cabling column** of **Diagrams:** a pill for the differences and one for the cables not seen, or `All 12 matched`.
-- **Cabling**, below that table: each diagram's last check against each map, with the counts, the time, and NerdGram's notes. Each finding has the device and port, the neighbor seen, the cable's ID, and what NerdGram says.
+- **Cabling**, below that table: each diagram's last check against each map, with the counts, the time, and NerdGram's notes.
+- **[The Checks page](#the-checks-page):** every difference, for everyone signed in.
 - **A device's page:** a **Cabling** column on **Interfaces**, when a diagram that draws its network was checked. A port with a finding says `Other device`, `Other port`, `Not in map`, or `Not seen`, with NerdGram's message on hover. A line above the table names the maps.
 - **Webhooks:** a port that newly differs from the map sends the `cabling.differs` event, once for each new finding. See [Webhooks](webhooks.md#events).
 
@@ -553,7 +555,8 @@ The rules are those of NerdGram's own configuration check:
 
 - **The result of the send**, for each plan: `IP plan Plans/HQ.ipplan.json: 120 addresses and 14 VLANs compared, 3 differences, 2 planned but not seen.`
 - **The IP plans column** of **Diagrams:** a pill for the differences and one for the rows not seen, or `All 120 as planned`.
-- **IP and VLAN plans**, below that table: each diagram's last check against each plan, with the counts and the time. Each finding has the device and interface, the address or VLAN, the plan's table and row ID, and what differs. **Open the plan in NerdGram** opens the plan.
+- **IP and VLAN plans**, below that table: each diagram's last check against each plan, with the counts and the time. **Open the plan in NerdGram** opens the plan.
+- **[The Checks page](#the-checks-page):** every difference, for everyone signed in.
 - **A device's page**, above **Interfaces**: the plans it was checked against, when, and each finding about the device. It shows when a diagram that draws its network was checked.
 - **Webhooks:** a difference the check before did not find sends the `ipplan.differs` event, once for each new finding. A row planned but not seen sends nothing. See [Webhooks](webhooks.md#events).
 
@@ -581,11 +584,46 @@ Only rows whose status is `Active` can be `unseen`. `Planned`, `Reserved`, and `
 - a VLAN no switch has, only when NerdPoll reads VLANs;
 - a host NerdPoll did not see, only for a host on a device it polls, or with endpoint collection.
 
+### Names for unknown hosts
+
+A plan's **Hosts** table often names what NerdPoll finds and cannot poll, such as a printer on a switch port. Each check keeps those rows, and **Devices** › [**Unknown hosts**](features.md#unknown-hosts) offers the names, marked `from the IP plan` and its name:
+
+- **Use this name** takes one. **Use every planned name** takes all that are listed, after a question that says how many. Both are for administrators. Nothing is named until then.
+- **The name** is the row's **Hostname**, or its **Device** when that is empty. A **Role** such as Printer, Camera, or Access point sets the type.
+- **Never offered:** a row that is `Planned`, `Reserved`, or `Deprecated`.
+- **Another MAC address:** when the host was seen with another MAC address than the plan has, the row says so. **Use every planned name** leaves it out.
+- **Two plans, two names:** both are shown, and **Use every planned name** takes neither. Choose one yourself.
+- **When the plan changes,** the offer follows at the next check. A name you took stays, and the row says that the plan has another name now.
+
+NerdPoll writes nothing to the plan, and never sends a planned name to an AI provider.
+
 ### If a plan check fails, or you turn it off
 
 A plan NerdGram does not have, or a read that fails, says `Could not check IP plan <plan>:` and why. The send still counts as sent, and the last check that worked is kept.
 
-Turn **Check what is in use against NerdGram's IP and VLAN plans** off on the connection to stop checking. NerdPoll then reads no plan, and **IP and VLAN plans** says the check is off.
+Turn **Check what is in use against NerdGram's IP and VLAN plans** off on the connection to stop checking. NerdPoll then reads no plan, **IP and VLAN plans** says the check is off, and names from the plans are no longer offered. Those you took stay.
+
+## The Checks page
+
+**Checks**, in the menu, lists every way the network differs from NerdGram's cable maps and IP plans. Everyone signed in sees it. It shows once a NerdGram connection exists.
+
+| Column | What it shows |
+| --- | --- |
+| **Device** | The device and its network. `In the plan` stands for a plan row that names no device NerdPoll has, such as a gateway no interface holds. |
+| **Port or address** | The port, the address, or the VLAN. |
+| **Planned** | What the cable map or the plan says. |
+| **Found** | What NerdPoll found. |
+| **Kind** | See [the cabling kinds](#what-the-findings-mean) and [the plan kinds](#what-the-plan-findings-mean). |
+| **Plan** | The plan or cable map, each diagram that was checked against it, and when. |
+
+- **The newest check is first.** A difference that several diagrams report is one row that names each of them.
+- **Network** and **Kind** choose what to list. The address keeps them, so a link opens the same list. **Planned, but not seen** is under **Not a difference**, and is listed only when you choose it.
+- **Export CSV** saves what the filters match.
+- **Plans and cable maps**, below, says when each one was last checked, how many differences it has, and why a check failed.
+- **At most 500 findings** of each check are kept. When there are more, the page says how many are not listed.
+- **On the Map,** the [Plans overlay](features.md#plans-on-the-map) shows the same differences.
+
+A check that is turned off on its connection is not listed. A viewer sees no address of NerdGram. An administrator checks again with **Check cabling now** and **Check IP plans now**, on **Settings & outputs**, under **Diagrams** of the connection.
 
 ## NerdGram facts on a device page
 

@@ -31,6 +31,8 @@ export type PlanDevice = { id: number; name: string; vendor: string; model: stri
 
 /** What a person accepted that a host is which NerdPoll does not poll (#201). It names the item; no step or date goes by it. */
 export type PlanIdentity = { vendor: string; product: string; operatingSystem: string; type: string };
+/** With what an IP plan calls it (#260), which stands in for a product when nothing else is known. */
+export type NamedIdentity = PlanIdentity & { plannedName?: string };
 
 export type PlanItem = {
   endpointId: number;
@@ -185,7 +187,7 @@ export function isDone(item: PlanItem): boolean {
 }
 
 /** identified: accepted names of hosts that are not polled, by `networkId address`. */
-export type PlanOptions = { quantumYear: number; now?: Date; identified?: ReadonlyMap<string, PlanIdentity> };
+export type PlanOptions = { quantumYear: number; site?: string; now?: Date; identified?: ReadonlyMap<string, NamedIdentity> };
 
 export function planItems(db: Database, crypto: CryptoStore, settings: PlanSettings, networkIds: ReadonlySet<number>, options: PlanOptions): PlanItem[] {
   const now = options.now ?? new Date();
@@ -199,12 +201,12 @@ export function planItems(db: Database, crypto: CryptoStore, settings: PlanSetti
       .map((row) => [row.id, { id: row.id, name: row.name, vendor: row.vendor, model: row.model, platform: row.platform, osVersion: row.os_version, role: row.role }]),
   );
   const items: PlanItem[] = [];
-  for (const endpoint of crypto.endpoints({}, 0, Number.MAX_SAFE_INTEGER).items) {
+  for (const endpoint of crypto.endpoints({ site: options.site }, 0, Number.MAX_SAFE_INTEGER).items) {
     if (!networkIds.has(endpoint.networkId) || !(endpoint.tls || endpoint.ssh || endpoint.ike)) continue;
     if (endpoint.ssh && !endpoint.sshAlgorithms) continue;
     const device = endpoint.device ? (devices.get(endpoint.device.id) ?? null) : null;
     const accepted = device ? undefined : options.identified?.get(`${endpoint.networkId} ${endpoint.address}`);
-    const identified = accepted ? { vendor: accepted.vendor, product: accepted.product, operatingSystem: accepted.operatingSystem, type: accepted.type } : null;
+    const identified = accepted ? { vendor: accepted.vendor, product: accepted.product || (accepted.vendor || accepted.operatingSystem ? "" : (accepted.plannedName ?? "")), operatingSystem: accepted.operatingSystem, type: accepted.type } : null;
     const network = networks.get(endpoint.networkId);
     const mine = device ? own.get(device.id) : undefined;
     const set = mine?.priority ?? network?.priority ?? false;

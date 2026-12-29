@@ -7,6 +7,7 @@ import type { CbomAssetDetail, CbomAssets, FindingSeverity } from "../lib/types"
 import { useLoad } from "../lib/useLoad";
 import { KINDS, PolicyStatusPill, QUANTUM, QuantumPill, ShareBar } from "./CbomBits";
 import { SeverityPill } from "./CryptoFindings";
+import { SiteLeftOut } from "./SharedFilters";
 import { Banner, Empty, ExportLink, Modal, Pager, Dash } from "./ui";
 
 type Update = (changes: Record<string, string | undefined>) => void;
@@ -18,6 +19,7 @@ export function CbomAssetsPanel({ params, update }: { params: URLSearchParams; u
   const networkId = params.get("networkId") ?? "";
   const filters = {
     networkIds: networkId,
+    site: params.get("site") ?? "",
     kind: params.get("kind") ?? "",
     quantum: params.get("quantum") ?? "",
     family: params.get("family") ?? "",
@@ -35,6 +37,7 @@ export function CbomAssetsPanel({ params, update }: { params: URLSearchParams; u
 
   return (
     <>
+      <SiteLeftOut count={data?.withoutDevice} />
       {data && all > 0 ? (
         <ShareBar tall label="Assets by quantum status" parts={QUANTUM.map((item) => ({ id: item.id, label: item.label, value: data.counts.quantum[item.id], className: `quantum-${item.id}` }))} />
       ) : null}
@@ -169,7 +172,7 @@ export function CbomAssetsPanel({ params, update }: { params: URLSearchParams; u
         </div>
       )}
       {data ? <Pager state={paging} total={data.total} label="Asset pages" /> : null}
-      {asset ? <AssetDetail key={asset} reference={asset} networkId={networkId} onOpen={open} onClose={() => update({ asset: undefined, page: String(page) })} /> : null}
+      {asset ? <AssetDetail key={asset} reference={asset} networkId={networkId} site={filters.site} onOpen={open} onClose={() => update({ asset: undefined, page: String(page) })} /> : null}
     </>
   );
 }
@@ -206,8 +209,8 @@ function Chips({ items }: { items: { key: string; label: string; title?: string;
   );
 }
 
-function AssetDetail({ reference, networkId, onOpen, onClose }: { reference: string; networkId: string; onOpen: (ref: string) => void; onClose: () => void }) {
-  const { data, error } = useLoad(() => get<CbomAssetDetail>(`/crypto/cbom/asset${query({ ref: reference, networkIds: networkId })}`), [reference, networkId]);
+function AssetDetail({ reference, networkId, site, onOpen, onClose }: { reference: string; networkId: string; site: string; onOpen: (ref: string) => void; onClose: () => void }) {
+  const { data, error } = useLoad(() => get<CbomAssetDetail>(`/crypto/cbom/asset${query({ ref: reference, networkIds: networkId, site })}`), [reference, networkId, site]);
   const asset = data?.asset;
   return (
     <Modal title={asset ? asset.name : "CBOM asset"} onClose={onClose} wide>

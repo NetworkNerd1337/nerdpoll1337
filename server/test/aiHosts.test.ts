@@ -190,11 +190,11 @@ describe("hosts that discovery finds", () => {
     expect(links).toEqual([
       expect.objectContaining({
         kind: before.links.find((link: Body) => link.b.external)!.kind,
-        b: expect.objectContaining({ external: expect.objectContaining({ address: NAS, platform: "Synology DS923+", identified: { name: "Synology DiskStation", type: "storage", role: "server", vendor: "Synology", product: "DiskStation", operatingSystem: "DSM" } }) }),
+        b: expect.objectContaining({ external: expect.objectContaining({ address: NAS, platform: "Synology DS923+", identified: { name: "Synology DiskStation", type: "storage", role: "server", vendor: "Synology", product: "DiskStation", operatingSystem: "DSM", source: "ai", by: "identified by AI" } }) }),
       }),
       {
         kind: "port", inferred: true, label: "", members: [], a: { deviceId: sw, interface: "Ethernet3" },
-        b: { deviceId: null, interface: "", external: { name: "", platform: "", role: "", address: PRINTER, deviceId: null, identified: { name: "Example Print MFP 9", type: "printer", role: "endpoint", vendor: "Example Print", product: "MFP 9", operatingSystem: "" } } },
+        b: { deviceId: null, interface: "", external: { name: "", platform: "", role: "", address: PRINTER, deviceId: null, identified: { name: "Example Print MFP 9", type: "printer", role: "endpoint", vendor: "Example Print", product: "MFP 9", operatingSystem: "", source: "person", by: "named by admin" } } },
       },
     ]);
     // Devices and every other link are as they were.
@@ -208,36 +208,36 @@ describe("hosts that discovery finds", () => {
     expect(endpoints.map((item: Body) => [item.interface, item.identified?.name ?? null])).toEqual([["Ethernet3", "Example Print MFP 9"], ["Ethernet4", null]]);
   });
 
-  it("writes them into NerdGram's document as identified by AI, on the port they are on", async () => {
+  it("writes them into NerdGram's document with what named them and no user's name, on the port they are on", async () => {
     const connection = await admin.post("/api/nerdgram").send({ name: "Main", baseUrl: "https://nerdgram.example.com", token: "ngp_placeholder_token_for_hosts", autoSync: false });
     expect(connection.status, connection.text).toBe(201);
     const document = async (): Promise<Body> => (await admin.get(`/api/nerdgram/${connection.body.consumer.id}/preview?networkId=${networkId}`)).body;
     const json = await document();
     expect(json.devices.find((item: Body) => item.name === "files")).toMatchObject({ platform: "Synology DS923+, Synology DiskStation (identified by AI)", role: "server", managementIp: NAS });
-    expect(json.devices.find((item: Body) => item.name === PRINTER)).toEqual({ name: PRINTER, platform: "Example Print MFP 9 (identified by AI)", role: "endpoint" });
+    expect(json.devices.find((item: Body) => item.name === PRINTER)).toEqual({ name: PRINTER, platform: "Example Print MFP 9 (named by hand)", role: "endpoint" });
     expect(json.links).toContainEqual(expect.objectContaining({ a: { device: "edge-sw31", interface: "Ethernet3" }, b: { device: PRINTER, interface: "host" } }));
     expect(json.interfaces).toContainEqual(expect.objectContaining({ device: "edge-sw31", name: "Ethernet3" }));
     await save({ drawAccepted: false });
     const without = await document();
-    expect(JSON.stringify(without)).not.toContain("identified by AI");
+    expect(JSON.stringify(without)).not.toMatch(/identified by AI|named by hand/);
     expect(without.devices).toHaveLength(json.devices.length - 1);
     await save({ drawAccepted: true });
   });
 
-  it("keeps accepted hosts out of the drawings when told to, and out of everything while it is off", async () => {
+  it("keeps identified hosts out of the drawings when told to, and in them when AI is turned off", async () => {
     await save({ drawAccepted: false });
     expect(JSON.stringify(await topology())).not.toContain("identified");
     const neighbors = async () => (await viewer.get(`/api/devices/${deviceId(SWITCH)}`)).body.neighbors.filter((item: Body) => item.identified).length;
     expect(await neighbors()).toBe(1);
     await save({ drawAccepted: true, enabled: false });
-    expect(JSON.stringify(await topology())).not.toContain("identified");
-    expect(await neighbors()).toBe(0);
+    expect(await neighbors()).toBe(1);
+    expect(JSON.stringify(await topology())).toContain("Synology DiskStation");
     await save({ enabled: true });
     expect(JSON.stringify(await topology())).toContain("Synology DiskStation");
   });
 
   it("asks after a discovery scan only when chosen, about what discovery found", async () => {
-    await admin.delete("/api/ai/identities").send();
+    for (const address of [NAS, PRINTER]) await admin.delete(`/api/ai/identities/${(await host(address)).identity.id}`).send();
     await save({ afterScans: true });
     await scan();
     expect(fake.questions()).toEqual([]);

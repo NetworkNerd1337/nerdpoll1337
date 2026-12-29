@@ -5,6 +5,7 @@ import { useKeepPage, usePageState } from "../lib/paging";
 import type { CryptoFindings, CryptoSummary, FindingCounts, FindingSeverity, KeyTypeCount } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 import { EndpointDetail, HeldBy, withoutPaging } from "./CryptoBits";
+import { CredentialLink } from "./CredentialLink";
 import { Banner, Empty, ExportLink, Pager } from "./ui";
 
 /** Crypto findings and post-quantum readiness (#91), for the Crypto inventory page. */
@@ -155,11 +156,14 @@ export function FindingsPanel({ params, update, show }: PanelProps) {
   const { page, pageSize } = paging;
   const filters = {
     networkId: params.get("networkId") ?? "",
+    site: params.get("site") ?? "",
     deviceId: params.get("deviceId") ?? "",
     severity: params.get("severity") ?? "",
     rule: params.get("rule") ?? "",
     q: params.get("q") ?? "",
   };
+  // The dashboard opens critical and high together (#258); a choice here is of one.
+  const chosen = filters.severity.split(",");
   const [text, setText] = useState(filters.q);
   const [openRows, setOpenRows] = useState<Set<string>>(new Set());
   const [endpoint, setEndpoint] = useState<number | null>(null);
@@ -187,8 +191,8 @@ export function FindingsPanel({ params, update, show }: PanelProps) {
           <button
             key={item.id}
             type="button"
-            className={`severity-choice severity-${item.id}${filters.severity === item.id ? " active" : ""}`}
-            aria-pressed={filters.severity === item.id}
+            className={`severity-choice severity-${item.id}${chosen.includes(item.id) ? " active" : ""}`}
+            aria-pressed={chosen.includes(item.id)}
             onClick={() => update({ severity: filters.severity === item.id ? undefined : item.id })}
           >
             <span className="severity-dot" aria-hidden="true" />
@@ -298,7 +302,10 @@ export function FindingsPanel({ params, update, show }: PanelProps) {
                               )}
                         </div>
                       </td>
-                      <td className="finding-detail">{item.detail}</td>
+                      <td className="finding-detail">
+                        {item.detail}
+                        {item.credential ? <CredentialLink credential={item.credential} /> : null}
+                      </td>
                       <td className="actions">
                         <button type="button" className="btn btn-small" aria-expanded={open} aria-controls={`finding-${item.key}`} onClick={() => toggle(item.key)}>
                           {open ? "Hide" : "Why and what to do"}

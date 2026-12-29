@@ -5,10 +5,11 @@ import type { AppContext } from "../context.js";
 import { buildTopology } from "../consumers/topology.js";
 import type { NerdgramLink } from "../consumers/store.js";
 import { ASSET_KINDS, QUANTUM_STATUSES } from "../crypto/assets.js";
-import { assetDetail, cbomIndex, cbomNetworks, findAssets, findPlan, policyDetail, policySummaries } from "../crypto/cbomRoutes.js";
+import { assetDetail, cbomIndex, cbomNetworks, findAssets, findPlan, leftOut, policyDetail, policySummaries, type CbomScope } from "../crypto/cbomRoutes.js";
 import { PLAN_STEPS, type StepId } from "../crypto/plan.js";
-import { cryptoFindings, FINDING_RULES, SEVERITIES } from "../crypto/findings.js";
+import { cryptoFindings, findingsWithCredentials, FINDING_RULES, SEVERITIES } from "../crypto/findings.js";
 import { CHANGE_KINDS, type ChangeKind } from "../devices/changes.js";
+import { SITE_TEXT } from "../devices/filter.js";
 import { macSearch, type PublicDevice } from "../devices/store.js";
 import { HttpError } from "../http.js";
 import { deviceBody } from "../routes.js";
@@ -77,10 +78,15 @@ function deviceIdByName(ctx: AppContext, name: string): number {
 }
 
 /** The networks of devices a CBOM tool covers: one, or every one. */
-function cbomScope(ctx: AppContext, id: number | undefined): string | undefined {
+/** With a site asked for: how many endpoints no one device holds, so no site has them. */
+const without = (ctx: AppContext, networkId: number | undefined, site: string | undefined) => (site ? { endpointsWithoutDevice: leftOut(ctx, cbomScope(ctx, networkId, site)) } : {});
+
+function cbomScope(ctx: AppContext, id: number | undefined, site?: string): CbomScope {
   if (id !== undefined && networkOrFail(ctx, id).kind !== "devices") throw new ToolError(`Network ${id} is a cloud account. A CBOM covers networks of devices.`);
-  return id === undefined ? undefined : String(id);
+  return { networkIds: id === undefined ? undefined : String(id), site };
 }
+
+const Site = z.string().trim().min(1).max(80).optional().describe(SITE_TEXT);
 
 const READ_TOOLS = [
   tool({
@@ -114,21 +120,26 @@ const READ_TOOLS = [
     group: "inventory",
     who: "user",
     description:
-      "Find devices in the inventory. query matches part of a name, address, vendor, platform, OS version, model, role, serial number (of the device or of a hardware part), location, or site; the name, description, MAC, or IP address of one of its interfaces; and an endpoint's MAC or IP address on its access ports. matched says what a device was found by when its summary does not show it. Filters narrow by network, status, vendor, staleness, and how new a device is. Answers a summary of each; get_device has the rest.",
+      "Find devices in the inventory. query matches part of a name, address, vendor, platform, OS version, model, role, serial number (of the device or of a hardware part), location, or site; the name, description, MAC, or IP address of one of its interfaces; and an endpoint's MAC or IP address on its access ports. matched says what a device was found by when its summary does not show it. Filters narrow by network, site, status, vendor, platform, OS version, role, staleness, and how new a device is. Answers a summary of each; get_device has the rest.",
     input: z
       .object({
         query: z.string().trim().max(200).optional().describe("Part of a name, address, serial number, and so on."),
         networkId: Id.optional(),
         status: z.enum(["up", "reachable", "unreachable"]).optional().describe("up: SNMP or SSH answered; reachable: only TCP answered; unreachable: nothing did."),
-        vendor: z.string().trim().max(100).optional().describe("The vendor, exactly, such as Cisco."),
+        site: Site,
+        vendor: z.string().trim().max(100).optional().describe("The vendor, exactly, such as Cisco. none: not known. The same for platform, osVersion, and role; list_device_filters has the values in use."),
+        platform: z.string().trim().max(300).optional(),
+        osVersion: z.string().trim().max(300).optional(),
+        role: z.string().trim().max(40).optional(),
         stale: z.boolean().optional().describe("true: only devices gone quiet for their network's Stale after days; false: only the others."),
+        hostKeyChanged: z.boolean().optional().describe("true: only devices that presented another SSH host key than the one stored, so NerdPoll no longer signs in."),
         newWithinHours: z.number().int().min(1).max(8760).optional().describe("Only devices first found within this many hours, such as 24."),
         limit: Limit,
         page: Page,
       })
       .strict(),
     run(ctx, args) {
-      const page = ctx.devices.page({ search: args.query, networkId: args.networkId, status: args.status, vendor: args.vendor, stale: args.stale, newWithinHours: args.newWithinHours, page: args.page, pageSize: args.limit });
+      const page = ctx.devices.page({ search: args.query, networkId: args.networkId, status: args.status, site: args.site, vendor: args.vendor, platform: args.platform, osVersion: args.osVersion, role: args.role, stale: args.stale, hostKeyChanged: args.hostKeyChanged, newWithinHours: args.newWithinHours, page: args.page, pageSize: args.limit });
       const matches = ctx.devices.searchMatches(page.items, args.query);
       return { items: page.items.map((item) => ({ ...deviceSummary(item), ...(matches.has(item.id) ? { matched: matches.get(item.id) } : {}) })), total: page.total, returned: page.items.length, page: page.page };
     },
@@ -147,10 +158,10 @@ const READ_TOOLS = [
       })
       .strict()
       .refine((value) => (value.id === undefined) !== (value.name === undefined), "Give id or name, one of them."),
-    run(ctx, args) {
+    run(ctx, args, caller) {
       const id = args.id ?? deviceIdByName(ctx, args.name!);
       if (!ctx.devices.byId(id)) throw new ToolError(`There is no device ${id}.`);
-      const body = deviceBody(ctx, id);
+      const body = deviceBody(ctx, id, caller.admin);
       return { ...body, components: body.componentCount > 0 ? ctx.devices.components(id) : [] };
     },
   }),
@@ -212,6 +223,7 @@ const READ_TOOLS = [
       .object({
         since: Since.optional().describe("24h, 7d, 30d, or an ISO 8601 date or time. Default: everything kept."),
         networkId: Id.optional(),
+        site: Site,
         deviceId: Id.optional(),
         kinds: z
           .array(z.enum(CHANGE_KINDS as [ChangeKind, ...ChangeKind[]]))
@@ -224,8 +236,8 @@ const READ_TOOLS = [
       })
       .strict(),
     run(ctx, args) {
-      const result = ctx.changes.list({ networkId: args.networkId, deviceId: args.deviceId, kinds: args.kinds, since: args.since ? sinceIso(args.since) : undefined }, (args.page - 1) * args.limit, args.limit);
-      return { items: result.items, total: result.total, returned: result.items.length, page: args.page, counts: result.counts, summary: result.summary };
+      const result = ctx.changes.list({ networkId: args.networkId, site: args.site, deviceId: args.deviceId, kinds: args.kinds, since: args.since ? sinceIso(args.since) : undefined }, (args.page - 1) * args.limit, args.limit);
+      return { items: result.items, total: result.total, returned: result.items.length, page: args.page, counts: result.counts, summary: result.summary, ...(result.withoutDevice === null ? {} : { withoutDevice: result.withoutDevice }) };
     },
   }),
   tool({
@@ -234,7 +246,7 @@ const READ_TOOLS = [
     group: "inventory",
     who: "user",
     description:
-      "The topology document of one network, or of several as one (with the hybrid links between cloud and polled devices): devices, interfaces, links, routing peers, VLANs, hardware, and the NerdGram diagrams that draw each network. A link's far end with identified is a host NerdPoll does not poll, named by AI and accepted by a person. Leave out the parts you do not need to keep the answer small.",
+      "The topology document of one network, or of several as one (with the hybrid links between cloud and polled devices): devices, interfaces, links, routing peers, VLANs, hardware, and the NerdGram diagrams that draw each network. A link's far end with identified is a host NerdPoll does not poll, named by a person, from an IP plan, or by AI and accepted by a person: by says which. Leave out the parts you do not need to keep the answer small.",
     input: z
       .object({
         networkIds: z.array(Id).min(1).max(20).describe("One network's id, or several."),
@@ -263,6 +275,7 @@ const READ_TOOLS = [
     input: z
       .object({
         networkId: Id.optional(),
+        site: Site,
         deviceId: Id.optional(),
         severity: z.enum(SEVERITIES as [string, ...string[]]).optional(),
         rule: z
@@ -274,15 +287,18 @@ const READ_TOOLS = [
         page: Page,
       })
       .strict(),
-    run(ctx, args) {
+    run(ctx, args, caller) {
       const { limit, page, ...filter } = args;
       const expiringDays = ctx.settings.get().cryptoExpiryWarningDays;
       const { items, counts, byRule } = cryptoFindings(ctx.db, ctx.crypto, filter as Parameters<typeof cryptoFindings>[2], { expiringDays });
-      const summary = ctx.crypto.summary(args.networkId, Date.now(), expiringDays);
+      const summary = ctx.crypto.summary(args, Date.now(), expiringDays);
+      const shown = slice(items, { limit, page });
       return {
-        ...slice(items, { limit, page }),
+        ...shown,
+        items: findingsWithCredentials(ctx.db, shown.items, caller.admin),
         counts,
         byRule,
+        ...(summary.withoutDevice === null ? {} : { endpointsWithoutDevice: summary.withoutDevice }),
         postQuantum: { tls: summary.postQuantum, ssh: summary.sshPostQuantum, ike: summary.ikePostQuantum },
         rules: FINDING_RULES.filter((rule) => byRule[rule.id]),
       };
@@ -298,6 +314,7 @@ const READ_TOOLS = [
     input: z
       .object({
         networkId: Id.optional(),
+        site: Site,
         kind: z.enum(ASSET_KINDS).optional(),
         quantum: z.enum(QUANTUM_STATUSES).optional(),
         family: z.string().trim().min(1).max(80).optional().describe("An algorithm family from families, such as ECDH or SHA-1."),
@@ -309,9 +326,9 @@ const READ_TOOLS = [
       })
       .strict(),
     run(ctx, args) {
-      const { networkId, limit, page, reused, ...filter } = args;
-      const { items, ...found } = findAssets(cbomIndex(ctx, cbomScope(ctx, networkId)), { ...filter, ...(reused === undefined ? {} : { reused: reused ? "true" : "false" }) });
-      return { ...found, ...slice(items, { limit, page }) };
+      const { networkId, site, limit, page, reused, ...filter } = args;
+      const { items, ...found } = findAssets(cbomIndex(ctx, cbomScope(ctx, networkId, site)), { ...filter, ...(reused === undefined ? {} : { reused: reused ? "true" : "false" }) });
+      return { ...found, ...without(ctx, networkId, site), ...slice(items, { limit, page }) };
     },
   }),
   tool({
@@ -321,9 +338,9 @@ const READ_TOOLS = [
     who: "user",
     description:
       "One CBOM asset by its ref: where it was seen, the devices that depend on it, what it uses and what uses it, its findings, what each policy says of it, and for an algorithm which endpoints would stop working if it were turned off everywhere.",
-    input: z.object({ ref: z.string().min(1).max(500).describe("The ref from search_crypto_assets."), networkId: Id.optional() }).strict(),
+    input: z.object({ ref: z.string().min(1).max(500).describe("The ref from search_crypto_assets."), networkId: Id.optional(), site: Site }).strict(),
     run(ctx, args) {
-      const detail = assetDetail(ctx, cbomIndex(ctx, cbomScope(ctx, args.networkId)), args.ref);
+      const detail = assetDetail(ctx, cbomIndex(ctx, cbomScope(ctx, args.networkId, args.site)), args.ref);
       if (!detail) throw new ToolError(`No asset has the ref ${JSON.stringify(args.ref)}. search_crypto_assets lists them.`);
       return detail;
     },
@@ -341,6 +358,7 @@ const READ_TOOLS = [
         at: z.iso.date().optional().describe("The day to judge by, such as 2031-01-01. Default today."),
         state: z.enum(["meets", "partly", "fails", "deprecated"]).optional(),
         networkId: Id.optional(),
+        site: Site,
         q: z.string().trim().min(1).max(200).optional().describe("Text in the endpoint's address, device, network, or service, or in what it lacks or must turn off."),
         limit: Limit,
         page: Page,
@@ -348,8 +366,8 @@ const READ_TOOLS = [
       .strict()
       .refine((args) => args.policy || (!args.at && !args.state && !args.q), "Give policy with at, state, or q."),
     run(ctx, args) {
-      const index = cbomIndex(ctx, cbomScope(ctx, args.networkId));
-      if (!args.policy) return { policies: policySummaries(ctx, index) };
+      const index = cbomIndex(ctx, cbomScope(ctx, args.networkId, args.site));
+      if (!args.policy) return { policies: policySummaries(ctx, index), ...without(ctx, args.networkId, args.site) };
       const { items, ...report } = policyDetail(ctx, index, args.policy, { at: args.at, state: args.state, q: args.q });
       return { ...report, ...slice(items, args) };
     },
@@ -364,6 +382,7 @@ const READ_TOOLS = [
     input: z
       .object({
         networkId: Id.optional(),
+        site: Site,
         step: z.enum(PLAN_STEPS.map((step) => step.id) as [StepId, ...StepId[]]).optional().describe("Only endpoints with this step to take."),
         only: z.enum(["exposed", "priority", "now", "done"]).optional(),
         q: z.string().trim().min(1).max(200).optional().describe("Text in the address, service, network, or device."),
@@ -373,8 +392,8 @@ const READ_TOOLS = [
       .strict(),
     run(ctx, args) {
       const { networkId, limit, page, ...filter } = args;
-      const { items, platforms, ...plan } = findPlan(ctx, cbomNetworks(ctx, cbomScope(ctx, networkId)), filter);
-      return { ...plan, platforms: platforms.slice(0, limit), ...slice(items, { limit, page }) };
+      const { items, platforms, ...plan } = findPlan(ctx, cbomNetworks(ctx, cbomScope(ctx, networkId).networkIds), filter);
+      return { ...plan, ...without(ctx, networkId, filter.site), platforms: platforms.slice(0, limit), ...slice(items, { limit, page }) };
     },
   }),
   tool({
@@ -383,9 +402,17 @@ const READ_TOOLS = [
     group: "scans",
     who: "user",
     description: "Discovery and cloud scans, newest first: when each ran, who or what started it, its status, how many devices it found and how many were new, and what changed.",
-    input: z.object({ networkId: Id.optional(), limit: Limit, page: Page }).strict(),
+    input: z
+      .object({
+        networkId: Id.optional(),
+        status: z.enum(["queued", "running", "completed", "failed", "cancelled"]).optional(),
+        latest: z.boolean().optional().describe("true: only each network's last finished scan. With status failed: the networks whose last scan failed."),
+        limit: Limit,
+        page: Page,
+      })
+      .strict(),
     run(ctx, args) {
-      const { items, total } = ctx.scans.page({ networkId: args.networkId, offset: (args.page - 1) * args.limit, limit: args.limit });
+      const { items, total } = ctx.scans.page({ networkId: args.networkId, status: args.status, latest: args.latest, offset: (args.page - 1) * args.limit, limit: args.limit });
       return { items: items.map((row) => ctx.scans.toPublic(row)), total, returned: items.length, page: args.page };
     },
   }),

@@ -1044,6 +1044,79 @@ tr.stale td {
 
 /* A filter shown as a pill, with a button that clears it. */
 /* What a search found a device by, when no column shows it. */
+.found-elsewhere {
+  margin: 0 0 0.75rem;
+}
+
+.attention {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.attention-line {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  height: 100%;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.attention-line:hover span {
+  text-decoration: underline;
+}
+
+.attention-bad {
+  border-left-color: var(--danger);
+}
+
+.attention-warn {
+  border-left-color: var(--warn);
+}
+
+.attention-none,
+.attention-unchecked {
+  margin: 0;
+}
+
+* + .attention-unchecked {
+  margin-top: 0.6rem;
+}
+
+.attention-changes {
+  margin: 0.6rem 0 1rem;
+}
+
+tr.asked td {
+  background: var(--accent-soft);
+}
+
+/* A role ARN or a service account has no place to break, so it breaks anywhere. */
+.credential-details .mono {
+  overflow-wrap: anywhere;
+}
+
+.credential-advice {
+  max-width: 22rem;
+}
+
+.toolbar .shared-filter {
+  max-width: 13rem;
+}
+
+.toolbar .vlan-filter {
+  width: 7rem;
+  min-width: 7rem;
+}
+
 .device-match {
   overflow-wrap: anywhere;
   color: var(--accent);
@@ -3193,6 +3266,16 @@ svg.map text {
     width: 100%;
   }
 
+  /* Two to a line, so that many filters stay short. */
+  .toolbar.filters > select.input,
+  .toolbar.filters > .shared-filter,
+  .toolbar.filters > .vlan-filter {
+    flex: 1 1 calc(50% - 0.25rem);
+    width: auto;
+    min-width: 0;
+    max-width: none;
+  }
+
   .inline-field > span {
     min-width: 2.6rem;
   }
@@ -4576,38 +4659,6 @@ td.actions .open-nerdgram + .btn {
   color: var(--ok);
 }
 
-.cabling-table th,
-.cabling-table td {
-  vertical-align: top;
-}
-
-.cabling-table tr.cabling-kind th {
-  padding-top: 0.75rem;
-  background: var(--bg-muted);
-  color: var(--ink);
-  font-weight: 600;
-  text-align: left;
-}
-
-.cabling-table tr.cabling-kind .pill {
-  margin-right: 0.35rem;
-}
-
-.cabling-table tr.cabling-finding td:first-child {
-  border-left: 3px solid var(--danger);
-}
-
-.cabling-table tr.cabling-warn td:first-child {
-  border-left-color: var(--warn);
-}
-
-.cabling-message {
-  min-width: 16rem;
-  max-width: 30rem;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-
 .cabling-settings textarea,
 .plan-settings textarea {
   width: 100%;
@@ -4626,10 +4677,6 @@ td.actions .open-nerdgram + .btn {
   gap: 0.25rem;
 }
 
-.cabling-cable {
-  white-space: nowrap;
-}
-
 /* IP and VLAN plans checked against what is in use (#130): the same cards as cabling, plus a device's findings. */
 .plan-name {
   color: var(--ink-soft);
@@ -4638,10 +4685,6 @@ td.actions .open-nerdgram + .btn {
 .plan-open {
   display: inline-block;
   margin-top: 0.3rem;
-}
-
-.plans-table td:nth-child(2) {
-  min-width: 9rem;
 }
 
 .device-plans {
@@ -4682,6 +4725,30 @@ td.actions .open-nerdgram + .btn {
 
 .plan-finding .small {
   overflow-wrap: anywhere;
+}
+
+/* The Checks page (#257). */
+.checks-table td {
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.checks-table td:nth-child(3),
+.checks-table td:nth-child(4) {
+  min-width: 11rem;
+}
+
+.checks-table td:first-child,
+.checks-table td:last-child {
+  min-width: 9rem;
+}
+
+.checks-unlisted {
+  margin: 0 0 0.6rem;
+}
+
+.checks-error {
+  margin-top: 0.3rem;
 }
 
 /* In NerdGram on a device page (#131): the rack row, what depends on it, and the documents that name it. */
@@ -5397,11 +5464,13 @@ fieldset textarea {
 }
 
 .ov-new .map-halo,
+.ov-planned .map-halo,
 .ov-clean .map-halo {
   stroke: var(--ok);
 }
 
 .ov-changed .map-halo,
+.ov-differs .map-halo,
 .ov-high .map-halo {
   stroke: var(--sev-high);
 }
@@ -5424,6 +5493,7 @@ fieldset textarea {
   stroke: var(--sev-low);
 }
 
+.ov-unchecked .map-halo,
 .ov-unscanned .map-halo {
   stroke: var(--field-line);
   stroke-dasharray: 2 4;
@@ -5456,11 +5526,13 @@ fieldset textarea {
 }
 
 .ov-new .map-ov-badge circle,
+.ov-planned .map-ov-badge circle,
 .ov-clean .map-ov-badge circle {
   fill: var(--ok);
 }
 
 .ov-changed .map-ov-badge circle,
+.ov-differs .map-ov-badge circle,
 .ov-high .map-ov-badge circle {
   fill: var(--sev-high);
 }
@@ -5481,6 +5553,7 @@ fieldset textarea {
   fill: var(--sev-low);
 }
 
+.ov-unchecked .map-ov-badge circle,
 .ov-unscanned .map-ov-badge circle {
   fill: var(--field-line);
 }
@@ -5507,6 +5580,12 @@ fieldset textarea {
   stroke-width: 3;
   stroke-dasharray: 1 6;
   stroke-linecap: round;
+}
+
+.ov-link-differs .map-link-line {
+  stroke: var(--sev-high);
+  stroke-width: 4.5;
+  stroke-dasharray: 12 5 2 5;
 }
 
 .map-link.ov-link-unchanged {
@@ -5539,11 +5618,13 @@ fieldset textarea {
 }
 
 .map-key.ov-key-new,
+.map-key.ov-key-planned,
 .map-key.ov-key-clean {
   background: var(--ok);
 }
 
 .map-key.ov-key-changed,
+.map-key.ov-key-differs,
 .map-key.ov-key-high {
   background: var(--sev-high);
 }
@@ -5572,6 +5653,7 @@ fieldset textarea {
   background: var(--sev-low);
 }
 
+.map-key.ov-key-unchecked,
 .map-key.ov-key-unscanned {
   background: var(--field-line);
 }
@@ -5598,6 +5680,12 @@ fieldset textarea {
   border-top: 4px solid var(--ok);
 }
 
+.map-line.ov-key-cabling {
+  height: 4px;
+  border: 0;
+  background: repeating-linear-gradient(90deg, var(--sev-high) 0 10px, transparent 10px 13px, var(--sev-high) 13px 15px, transparent 15px 18px);
+}
+
 .map-line.ov-key-lost {
   border-top: 3px dotted var(--danger);
 }
@@ -5618,11 +5706,13 @@ fieldset textarea {
 }
 
 .map-table-mark.ov-key-new::before,
+.map-table-mark.ov-key-planned::before,
 .map-table-mark.ov-key-clean::before {
   background: var(--ok);
 }
 
 .map-table-mark.ov-key-changed::before,
+.map-table-mark.ov-key-differs::before,
 .map-table-mark.ov-key-high::before {
   background: var(--sev-high);
 }
@@ -7438,6 +7528,28 @@ button.cbom-chip:hover {
 
 .ai-counts {
   margin-bottom: 1.1rem;
+}
+
+/* Names from IP plans (#260), one under the other, each with its own button. */
+.ai-planned {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+}
+
+.ai-planned > div {
+  display: grid;
+  justify-items: start;
+  gap: 0.35rem;
+}
+
+.ai-planned + div,
+div + .ai-planned {
+  margin-top: 0.6rem;
+}
+
+.ai-draw {
+  margin-top: 1rem;
 }
 
 .ai-bulk {

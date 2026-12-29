@@ -1,6 +1,6 @@
 /**
  * The Map's overlays (#137): what changed since a time, or what crypto scans
- * found, drawn over the same layout. The server sends a summary per device
+ * found, or how the network differs from NerdGram's plans (#257), drawn over the same layout. The server sends a summary per device
  * and link only when an overlay asks for it (docs/api.md#topology); this
  * module turns it into a mark for each node and link, the ghosts of removed
  * devices, and the legend. Every mark has a shape or a pattern as well as a
@@ -8,13 +8,14 @@
  */
 import { NODE_GAP, ROW_GAP, type MapLayout, type MapLink, type MapModel, type MapNode } from "./mapLayout";
 import { dateTime } from "./format";
-import type { ChangeKind } from "./types";
+import type { ChangeKind, CheckKind } from "./types";
 
-export type OverlayKind = "none" | "changes" | "crypto";
+export type OverlayKind = "none" | "changes" | "crypto" | "plans";
 export const OVERLAYS: { id: OverlayKind; label: string }[] = [
   { id: "none", label: "None" },
   { id: "changes", label: "Changes" },
   { id: "crypto", label: "Crypto" },
+  { id: "plans", label: "Plans" },
 ];
 
 /** The windows the Changes overlay offers. A date (YYYY-MM-DD) is the fourth. */
@@ -43,14 +44,24 @@ export type CryptoOverlay = {
   devices: { deviceId: number; endpoints: number; worst: Severity | null; counts: Record<Severity, number>; keyExchange: { endpoints: number; postQuantum: number }; postQuantumReady: boolean }[];
 };
 
-export type MapOverlay = ChangeOverlay | CryptoOverlay;
+export type PlanOverlay = {
+  kind: "plans";
+  devices: { deviceId: number; count: number; kinds: Partial<Record<CheckKind, number>> }[];
+  links: { deviceId: number; interface: string; message: string }[];
+  checkedNetworkIds: number[];
+  withoutDevice: number;
+};
 
-/** A node's mark. Changes: new, changed, removed, or unchanged. Crypto: its worst finding, clean, or not scanned. */
-export type NodeMark = "new" | "changed" | "removed" | "unchanged" | Severity | "clean" | "unscanned";
-export type LinkMark = "gained" | "lost" | "unchanged";
+export type MapOverlay = ChangeOverlay | CryptoOverlay | PlanOverlay;
+
+/** A node's mark. Changes: new, changed, removed, or unchanged. Crypto: its worst finding, clean, or not scanned. Plans: differs, as planned, or not checked. */
+export type NodeMark = "new" | "changed" | "removed" | "unchanged" | Severity | "clean" | "unscanned" | "differs" | "planned" | "unchecked";
+export type LinkMark = "gained" | "lost" | "differs" | "unchanged";
 
 export type Overlaid = {
-  nodes: Map<string, { mark: NodeMark; postQuantum: boolean; note: string }>;
+  nodes: Map<string, { mark: NodeMark; postQuantum: boolean; note: string; /** In place of the mark's own badge: how many. */ badge?: string }>;
+  /** What is wrong with a link the Plans overlay marks. */
+  linkNotes: Map<string, string>;
   links: Map<string, LinkMark>;
   /** Removed devices, drawn on a row of their own under the map, and links lost between two devices still drawn. */
   ghosts: MapNode[];
@@ -69,6 +80,9 @@ export const MARK_BADGE: Record<NodeMark, string> = {
   low: "L",
   clean: "✓",
   unscanned: "?",
+  differs: "≠",
+  planned: "✓",
+  unchecked: "?",
 };
 
 export const MARK_TEXT: Record<NodeMark, string> = {
@@ -82,6 +96,9 @@ export const MARK_TEXT: Record<NodeMark, string> = {
   low: "worst finding low",
   clean: "no crypto findings",
   unscanned: "not crypto scanned",
+  differs: "differs from the plans",
+  planned: "as planned",
+  unchecked: "not checked against a plan",
 };
 
 /**
@@ -90,7 +107,7 @@ export const MARK_TEXT: Record<NodeMark, string> = {
  * devices still drawn is drawn again, dashed, where it was.
  */
 export function overlay(model: MapModel, data: MapOverlay | undefined, site = ""): Overlaid {
-  const out: Overlaid = { nodes: new Map(), links: new Map(), ghosts: [], lostLinks: [] };
+  const out: Overlaid = { nodes: new Map(), links: new Map(), linkNotes: new Map(), ghosts: [], lostLinks: [] };
   if (!data) return out;
   const byDevice = new Map(model.nodes.filter((node) => node.deviceId !== null).map((node) => [node.deviceId!, node]));
 
@@ -104,6 +121,27 @@ export function overlay(model: MapModel, data: MapOverlay | undefined, site = ""
       if (device && device.endpoints === 0 && device.worst) notes.push("known from discovery, no crypto scan");
       if (device?.postQuantumReady) notes.push("post-quantum ready");
       out.nodes.set(node.id, { mark, postQuantum: device?.postQuantumReady ?? false, note: notes.join(", ") });
+    }
+    return out;
+  }
+
+  if (data.kind === "plans") {
+    const found = new Map(data.devices.map((device) => [device.deviceId, device]));
+    const checked = new Set(data.checkedNetworkIds);
+    for (const node of model.nodes) {
+      if (node.deviceId === null || node.elsewhere) continue;
+      const count = found.get(node.deviceId)?.count ?? 0;
+      const mark: NodeMark = count > 0 ? "differs" : node.networkId !== null && checked.has(node.networkId) ? "planned" : "unchecked";
+      const note = count > 0 ? `${count} ${count === 1 ? "difference" : "differences"} from the plans` : MARK_TEXT[mark];
+      out.nodes.set(node.id, { mark, postQuantum: false, note, ...(count > 0 ? { badge: count > 99 ? "99+" : String(count) } : {}) });
+    }
+    for (const link of model.links) out.links.set(link.id, "unchanged");
+    for (const item of data.links) {
+      const node = byDevice.get(item.deviceId);
+      const link = node && model.links.find((one) => (one.a === node.id && one.aInterface === item.interface) || (one.b === node.id && one.bInterface === item.interface));
+      if (!link) continue;
+      out.links.set(link.id, "differs");
+      out.linkNotes.set(link.id, item.message);
     }
     return out;
   }
@@ -139,7 +177,7 @@ export function overlay(model: MapModel, data: MapOverlay | undefined, site = ""
   if (!site) {
     data.removed.forEach((removed, index) => {
       const id = `r:${index}`;
-      out.ghosts.push({ id, deviceId: null, name: removed.name, role: "", icon: "unknown", status: "unreachable", stale: false, networkId: removed.networkId, site: "", cloud: false, elsewhere: false, identified: "", address: "" });
+      out.ghosts.push({ id, deviceId: null, name: removed.name, role: "", icon: "unknown", status: "unreachable", stale: false, networkId: removed.networkId, site: "", cloud: false, elsewhere: false, identified: "", identifiedBy: "", address: "" });
       out.nodes.set(id, { mark: "removed", postQuantum: false, note: `removed ${dateTime(removed.at)}` });
     });
   }
@@ -169,7 +207,7 @@ export function withGhosts(placed: MapLayout, ghosts: MapNode[]): MapLayout {
 }
 
 /** What each overlay's legend shows, in the order it shows them. The keys are drawn with the same badge and outline as the map. */
-export function legend(kind: OverlayKind): { mark: NodeMark | LinkMark | "pq"; label: string; line?: boolean }[] {
+export function legend(kind: OverlayKind): { mark: NodeMark | LinkMark | "pq" | "cabling"; label: string; line?: boolean }[] {
   if (kind === "changes") {
     return [
       { mark: "new", label: "New: found or moved in" },
@@ -191,13 +229,21 @@ export function legend(kind: OverlayKind): { mark: NodeMark | LinkMark | "pq"; l
       { mark: "pq", label: "Post-quantum ready" },
     ];
   }
+  if (kind === "plans") {
+    return [
+      { mark: "differs", label: "Differs from the plans: how many times" },
+      { mark: "planned", label: "Checked, as planned" },
+      { mark: "unchecked", label: "Not checked against a plan" },
+      { mark: "cabling", label: "Cabling differs: heavy, dash and dot", line: true },
+    ];
+  }
   return [];
 }
 
 /** The overlay and its window, from the address: ?overlay=changes&since=7d. A date must be YYYY-MM-DD. */
 export function overlayParams(params: URLSearchParams): { kind: OverlayKind; since: string } {
   const raw = params.get("overlay");
-  const kind: OverlayKind = raw === "changes" || raw === "crypto" ? raw : "none";
+  const kind: OverlayKind = raw === "changes" || raw === "crypto" || raw === "plans" ? raw : "none";
   const given = params.get("since") ?? "";
   const since = SINCE.some((item) => item.id === given) || /^\d{4}-\d{2}-\d{2}$/.test(given) ? given : "last";
   return { kind, since };

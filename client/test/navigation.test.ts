@@ -20,11 +20,13 @@ const labels = (sections: ReturnType<typeof menuSections>) => sections.map((sect
 
 describe("the menu", () => {
   it("has three sections, and the settings pages behind one link", () => {
-    expect(labels(menuSections("standalone", true))).toEqual([
+    expect(labels(menuSections("standalone", true, false))).toEqual([
       "Workspace: Dashboard, Devices, Map, Changes",
       "Discovery: Networks, Scans, Credentials, MIBs & vendors",
       "Cryptography: Crypto inventory, CBOM",
     ]);
+    // Checks compares with NerdGram's plans, so it shows once there is a connection.
+    expect(labels(menuSections("standalone", false, true))[0]).toBe("Workspace: Dashboard, Devices, Map, Changes, Checks");
     expect(settingsPages(true).map((item) => item.label)).toEqual(["Settings & outputs", "Cluster", "Users", "API tokens", "Audit log"]);
     expect(settingsLink("master", true)).toMatchObject({ to: "/settings", label: "Settings" });
     expect(inSettings("/tokens")).toBe(true);
@@ -32,12 +34,12 @@ describe("the menu", () => {
   });
 
   it("gives a viewer the one settings page they may open, by its name", () => {
-    expect(labels(menuSections("standalone", false))).toEqual(labels(menuSections("standalone", true)));
+    expect(labels(menuSections("standalone", false, false))).toEqual(labels(menuSections("standalone", true, false)));
     expect(settingsLink("standalone", false)).toMatchObject({ to: "/cluster", label: "Cluster" });
   });
 
   it("holds only what a slave has, in the menu itself", () => {
-    expect(labels(menuSections("slave", true))).toEqual(["This slave: Cluster, Users, API tokens, Audit log"]);
+    expect(labels(menuSections("slave", true, true))).toEqual(["This slave: Cluster, Users, API tokens, Audit log"]);
     expect(settingsLink("slave", true)).toBeNull();
   });
 });

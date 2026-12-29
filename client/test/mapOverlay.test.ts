@@ -2,7 +2,7 @@
 // example.com names and documentation addresses.
 import { describe, expect, it } from "vitest";
 import { layout, mapModel, type MapTopology } from "../src/lib/mapLayout";
-import { MARK_BADGE, changesHref, legend, overlay, overlayParams, withGhosts, type ChangeOverlay, type CryptoOverlay } from "../src/lib/mapOverlay";
+import { MARK_BADGE, type PlanOverlay, changesHref, legend, overlay, overlayParams, withGhosts, type ChangeOverlay, type CryptoOverlay } from "../src/lib/mapOverlay";
 
 type Device = MapTopology["devices"][number];
 type Link = MapTopology["links"][number];
@@ -118,12 +118,42 @@ describe("the Crypto overlay", () => {
   });
 });
 
+describe("the Plans overlay", () => {
+  const plans: PlanOverlay = {
+    kind: "plans",
+    devices: [
+      { deviceId: 1, count: 1, kinds: { port: 1 } },
+      { deviceId: 2, count: 120, kinds: { "no-subnet": 120 } },
+    ],
+    // The second is on a port with no link drawn.
+    links: [
+      { deviceId: 1, interface: "Ethernet2", message: "r1 Ethernet2 sees r2 Ethernet2. C1 records r1 Ethernet2 to r2 Ethernet9." },
+      { deviceId: 2, interface: "Ethernet40", message: "another" },
+    ],
+    checkedNetworkIds: [1],
+    withoutDevice: 0,
+  };
+
+  it("marks each device by how many differences it has, and the link on each port whose cabling differs", () => {
+    const model = mapModel(doc);
+    const marks = overlay(model, plans);
+    expect(marks.nodes.get("d1")).toEqual({ mark: "differs", postQuantum: false, note: "1 difference from the plans", badge: "1" });
+    expect(marks.nodes.get("d2")).toMatchObject({ mark: "differs", note: "120 differences from the plans", badge: "99+" });
+    expect(marks.nodes.get("d3")).toMatchObject({ mark: "planned", note: "as planned" });
+    const differs = model.links.filter((item) => marks.links.get(item.id) === "differs");
+    expect(differs.map((item) => [item.a, item.b, item.aInterface])).toEqual([["d1", "d2", "Ethernet2"]]);
+    expect(marks.linkNotes.get(differs[0]!.id)).toContain("C1 records r1 Ethernet2");
+    expect(overlay(model, { ...plans, checkedNetworkIds: [] }).nodes.get("d3")).toMatchObject({ mark: "unchecked", note: "not checked against a plan" });
+  });
+});
+
 describe("legends and the address", () => {
   it("each overlay's legend names every mark it draws, and lines for links", () => {
     expect(legend("none")).toEqual([]);
     expect(legend("changes").map((item) => item.mark)).toEqual(["new", "changed", "removed", "unchanged", "gained", "lost"]);
     expect(legend("changes").filter((item) => item.line).map((item) => item.mark)).toEqual(["gained", "lost"]);
     expect(legend("crypto").map((item) => item.mark)).toEqual(["critical", "high", "medium", "low", "clean", "unscanned", "pq"]);
+    expect(legend("plans").map((item) => item.mark)).toEqual(["differs", "planned", "unchecked", "cabling"]);
   });
 
   it("reads the overlay and its window from the address, and ignores what it cannot read", () => {
@@ -133,6 +163,7 @@ describe("legends and the address", () => {
     expect(read("overlay=changes&since=2026-12-01")).toEqual({ kind: "changes", since: "2026-12-01" });
     expect(read("overlay=changes&since=yesterday")).toEqual({ kind: "changes", since: "last" });
     expect(read("overlay=crypto")).toEqual({ kind: "crypto", since: "last" });
+    expect(read("overlay=plans")).toEqual({ kind: "plans", since: "last" });
     expect(read("overlay=heat")).toEqual({ kind: "none", since: "last" });
   });
 

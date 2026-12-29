@@ -276,6 +276,7 @@ The session cookie is `HttpOnly` and `SameSite=Strict`, and `Secure` over HTTPS.
 | [AI identification](ai.md) set up, turned on or off, and tested, never the key | `ai.settings`, `ai.test` |
 | Runs that asked a model about hosts, and ones stopped | `ai.identify`, `ai.cancel` |
 | Suggestions accepted, rejected, and forgotten | `ai.accept`, `ai.reject`, `ai.forget` |
+| Unknown hosts named by hand or from an IP plan, one entry each, and those names forgotten | `host.name`, `host.forget` |
 | Configuration backups downloaded unmasked, with the device and the backup, never its text | `config.download` |
 
 Every [export](features.md#exports) is recorded with how many rows it held:

@@ -54,7 +54,7 @@ type NetworkInterface = {
 type NetworkLink = { a: { device: string; interface: string }; b: { device: string; interface: string }; label?: string; inferred?: boolean };
 
 /** How a diagram says what a host nobody polls was accepted as (#238). */
-export const identifiedText = (identified: Identified): string => `${identified.name} (identified by AI)`;
+export const identifiedText = (identified: Identified): string => `${identified.name} (${identified.by})`;
 
 function speedText(mbps: number | null): string | undefined {
   if (!mbps) return undefined;

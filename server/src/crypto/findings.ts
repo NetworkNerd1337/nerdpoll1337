@@ -2,7 +2,7 @@ import type { Database } from "../db/database.js";
 import { ownerSql, type AddressHolder } from "../devices/addresses.js";
 import { helloSuiteByName, versionText } from "./tls.js";
 import { isWeakEncryption, isWeakGroup, isWeakHash, keId, type IkeFound } from "./ike.js";
-import { knownCrypto } from "./known.js";
+import { knownCrypto, withCredentials } from "./known.js";
 import { cloudTunnels } from "./vpn.js";
 import type { CryptoStore, PublicCertificate, PublicCryptoEndpoint } from "./store.js";
 
@@ -354,7 +354,7 @@ export type CryptoFinding = {
   networkName: string;
 };
 
-export type FindingFilter = { networkId?: number; deviceId?: number; severity?: FindingSeverity; rule?: string; q?: string };
+export type FindingFilter = { networkId?: number; site?: string; deviceId?: number; severity?: FindingSeverity | FindingSeverity[]; rule?: string; q?: string };
 
 export type FindingCounts = Record<FindingSeverity, number>;
 
@@ -500,7 +500,7 @@ export function certificateFindings(cert: PublicCertificate, now: number, expiri
 }
 
 function matches(finding: CryptoFinding, filter: FindingFilter): boolean {
-  if (filter.severity && finding.severity !== filter.severity) return false;
+  if (filter.severity && ![filter.severity].flat().includes(finding.severity)) return false;
   if (filter.rule && finding.rule !== filter.rule) return false;
   if (filter.deviceId && finding.device?.id !== filter.deviceId && !(finding.target.kind === "tunnel" && finding.target.peerDeviceId === filter.deviceId)) return false;
   if (filter.q) {
@@ -531,7 +531,7 @@ export function cryptoFindings(
 ): { items: CryptoFinding[]; counts: FindingCounts; byRule: Record<string, number> } {
   const now = options.now ?? Date.now();
   const all: CryptoFinding[] = [];
-  const endpoints = store.endpoints({ networkId: filter.networkId, deviceId: filter.deviceId }, 0, 1_000_000).items;
+  const endpoints = store.endpoints({ networkId: filter.networkId, site: filter.site, deviceId: filter.deviceId }, 0, 1_000_000).items;
   for (const endpoint of endpoints) {
     const label = `${place(endpoint)}${endpoint.transport === "udp" ? " UDP" : ""} ${endpoint.service}`;
     const target: FindingTarget = { kind: "endpoint", endpointId: endpoint.id, address: endpoint.address, port: endpoint.port, service: endpoint.service };
@@ -542,7 +542,7 @@ export function cryptoFindings(
   // A certificate once, wherever it is sent; with a device only when the scope is one device.
   const certificates = filter.deviceId
     ? [...new Map(endpoints.flatMap((endpoint) => store.chain(endpoint.id)).map((cert) => [cert.id, cert])).values()]
-    : store.certificates({ networkId: filter.networkId }, 0, 1_000_000).items;
+    : store.certificates({ networkId: filter.networkId, site: filter.site }, 0, 1_000_000).items;
   const sender = filter.deviceId ? endpoints.find((endpoint) => endpoint.device)?.device : undefined;
   const device = sender ? { id: sender.id, name: sender.name } : null;
   for (const cert of certificates) {
@@ -552,14 +552,14 @@ export function cryptoFindings(
       all.push(make(found.rule, found.detail, label, target, device, filter.networkId ?? null, "", `certificate:${cert.id}`));
     }
   }
-  for (const known of knownCrypto(db, { networkId: filter.networkId, deviceId: filter.deviceId, kind: "snmp" })) {
+  for (const known of knownCrypto(db, { networkId: filter.networkId, site: filter.site, deviceId: filter.deviceId, kind: "snmp" })) {
     // authNoPriv proves who answered but hides nothing, so it counts as unprotected.
     const rule = known.tone === "bad" || known.detail.startsWith("authNoPriv") ? "snmp-unprotected" : known.tone === "warn" ? "snmp-weak-v3" : "";
     if (!rule) continue;
     all.push(make(rule, `${known.subject}: ${known.detail}`, known.device.name, { kind: "device" }, known.device, known.networkId, known.networkName, `device:${known.device.id}`));
   }
   // Cloud tunnels checked against their gateways (#136), each about the cloud gateway's tunnel.
-  for (const tunnel of cloudTunnels(db, store, { networkId: filter.networkId, deviceId: filter.deviceId })) {
+  for (const tunnel of cloudTunnels(db, store, { networkId: filter.networkId, site: filter.site, deviceId: filter.deviceId })) {
     const label = `${tunnel.device.name} ${tunnel.interface} to ${tunnel.peerAddress}`;
     const target: FindingTarget = {
       kind: "tunnel",
@@ -581,6 +581,11 @@ export function cryptoFindings(
     byRule[finding.rule] = (byRule[finding.rule] ?? 0) + 1;
   }
   return { items: scoped.filter((finding) => matches(finding, filter)).sort(order), counts, byRule };
+}
+
+/** Findings as a list shows them (#264): one about a device's SNMP names the credential to replace, to an administrator. */
+export function findingsWithCredentials(db: Database, items: CryptoFinding[], admin: boolean) {
+  return withCredentials(db, items, (item) => (item.target.kind === "device" ? (item.device?.id ?? null) : null), admin);
 }
 
 /**

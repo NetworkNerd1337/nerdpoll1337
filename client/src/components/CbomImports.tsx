@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { del, errorText, get, post, put, query } from "../lib/api";
+import { inScope } from "../lib/filters";
 import { useKeepPage, usePageState } from "../lib/paging";
 import { useSession } from "../lib/session";
 import type { CbomImport, Device } from "../lib/types";
@@ -10,14 +11,14 @@ import { Banner, ConfirmButton, Empty, Field, Modal, Pager, useBusy, When } from
 type Update = (changes: Record<string, string | undefined>) => void;
 
 /** CBOMs other tools made (#189), such as a source code scanner's: what they hold joins the assets and the policies. */
-export function CbomImportsPanel({ networkId, update, onChange }: { networkId: string; update: Update; onChange: () => void }) {
+export function CbomImportsPanel({ networkId, site, update, onChange }: { networkId: string; site: string; update: Update; onChange: () => void }) {
   const { isAdmin } = useSession();
   const [editing, setEditing] = useState<CbomImport | "new" | null>(null);
   const [notice, setNotice] = useState("");
   const [failure, setFailure] = useState("");
   const { data, error, reload } = useLoad(() => get<{ items: CbomImport[] }>("/crypto/cbom/imports"), []);
   const paging = usePageState("");
-  const items = (data?.items ?? []).filter((item) => !networkId || String(item.device?.networkId) === networkId);
+  const items = (data?.items ?? []).filter((item) => inScope(item, networkId, site));
   useKeepPage(paging, data && items.length);
   const changed = (words: string) => {
     setNotice(words);
@@ -77,7 +78,7 @@ export function CbomImportsPanel({ networkId, update, onChange }: { networkId: s
                 {items.slice((paging.page - 1) * paging.pageSize, paging.page * paging.pageSize).map((item) => (
                   <tr key={item.id}>
                     <td className="cbom-name">
-                      <button type="button" className="link-button" title="Show its assets" onClick={() => update({ tab: undefined, networkId: undefined, source: "imported", q: `Imported CBOM ${item.name}` })}>
+                      <button type="button" className="link-button" title="Show its assets" onClick={() => update({ tab: undefined, networkId: undefined, site: undefined, source: "imported", q: `Imported CBOM ${item.name}` })}>
                         {item.name}
                       </button>
                       {item.subject && item.subject !== item.name ? <div className="muted small">{item.subject}</div> : null}

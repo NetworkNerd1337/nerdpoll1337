@@ -101,7 +101,7 @@ export class AiService {
 
   /**
    * The hosts nobody has decided on: those never asked about, and, with `again`, those a model already looked at. One
-   * with nothing that could name it is left out. The most telling come first, as a run may not reach them all.
+   * with nothing that could name it, or with a name in an IP plan, is left out. The most telling come first, as a run may not reach them all.
    */
   undecided(filter: { networkId?: number; foundBy?: FoundBy }, again: boolean): UnknownHost[] {
     return this.deps.store
@@ -171,6 +171,7 @@ export class AiService {
         try {
           const reply = await api.ask(questionFor(clues), signal);
           const verdict = readAnswer(reply.text, clues);
+          // Named by hand or from a plan since the run began: put leaves that name alone.
           store.put(host, verdict, { ...facts, model: reply.model, reason: "The model did not answer in the form NerdPoll needs." });
           store.countHost(active.id, verdict === null ? "failed" : verdict.known ? "suggested" : "unknown", reply);
           failures = verdict === null ? failures + 1 : 0;

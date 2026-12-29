@@ -183,6 +183,7 @@ function Compare({ tunnel, onEndpoint }: { tunnel: CloudTunnel; onEndpoint: (id:
 /** The Cloud tunnels view: on the VPN (IKE) tab with its filters, or on a device page for one device. */
 export function CloudTunnelsView({
   networkId,
+  site,
   deviceId,
   status = "",
   q = "",
@@ -190,6 +191,7 @@ export function CloudTunnelsView({
   compact = false,
 }: {
   networkId?: string;
+  site?: string;
   deviceId?: string | number;
   status?: string;
   q?: string;
@@ -201,8 +203,8 @@ export function CloudTunnelsView({
   const [text, setText] = useState(q);
   const [open, setOpen] = useState<string | null>(null);
   const [endpoint, setEndpoint] = useState<number | null>(null);
-  const search = { page, pageSize, networkId: networkId || undefined, deviceId: deviceId || undefined, status: status || undefined, q: q || undefined };
-  const { data, error } = useLoad(() => get<CloudTunnels>(`/crypto/tunnels${query(search)}`), [page, pageSize, networkId, deviceId, status, q], 15000);
+  const search = { page, pageSize, networkId: networkId || undefined, site: site || undefined, deviceId: deviceId || undefined, status: status || undefined, q: q || undefined };
+  const { data, error } = useLoad(() => get<CloudTunnels>(`/crypto/tunnels${query(search)}`), [page, pageSize, networkId, site, deviceId, status, q], 15000);
   useKeepPage(paging, data?.total);
   if (compact && data && data.counts.all === 0) return null;
   const key = (tunnel: CloudTunnel) => `${tunnel.device.id}:${tunnel.interface}`;

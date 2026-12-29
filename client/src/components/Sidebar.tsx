@@ -37,7 +37,7 @@ export function Sidebar({ user, onClose }: { user: User; onClose?: () => void })
       <div className="sidebar-scroll">
         {slave ? null : <FindDevice />}
         <nav className="nav" aria-label="Main">
-          {menuSections(nodeRole, isAdmin).map((section) => (
+          {menuSections(nodeRole, isAdmin, (data?.consumers.length ?? 0) > 0).map((section) => (
             <NavSection key={section.id} section={section} counts={counts} />
           ))}
         </nav>

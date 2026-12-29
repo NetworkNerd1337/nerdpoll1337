@@ -5,16 +5,16 @@ import type { CryptoStore } from "./store.js";
 import { cloudTunnels } from "./vpn.js";
 
 /** What a CBOM is made from, gathered from the stores: the networks' endpoints, the devices that run them, their cloud tunnels, and their findings (#183). */
-export function cbomOf(db: Database, store: CryptoStore, networks: { id: number; name: string }[], options: { version: string; expiringDays: number; now?: Date }): Cbom {
+export function cbomOf(db: Database, store: CryptoStore, networks: { id: number; name: string }[], options: { version: string; expiringDays: number; now?: Date; site?: string }): Cbom {
   const scanned = store.lastCompletedScans();
   const ids = new Set(networks.map((network) => network.id));
-  const tunnels = cloudTunnels(db, store, {}).filter((tunnel) => tunnel.gateway && ids.has(tunnel.gateway.networkId));
+  const tunnels = cloudTunnels(db, store, { site: options.site }).filter((tunnel) => tunnel.gateway && ids.has(tunnel.gateway.networkId));
   const now = options.now ?? new Date();
-  const findings = networks.flatMap((network) => cryptoFindings(db, store, { networkId: network.id }, { now: now.getTime(), expiringDays: options.expiringDays }).items);
+  const findings = networks.flatMap((network) => cryptoFindings(db, store, { networkId: network.id, site: options.site }, { now: now.getTime(), expiringDays: options.expiringDays }).items);
   return buildCbom(
     store,
     networks.map((network) => ({ ...network, scannedAt: scanned.get(network.id) ?? null })),
-    { version: options.version, now, tunnels, devices: cbomDevices(db, new Set([...ids, ...tunnels.map((tunnel) => tunnel.networkId)])), findings },
+    { version: options.version, site: options.site, now, tunnels, devices: cbomDevices(db, new Set([...ids, ...tunnels.map((tunnel) => tunnel.networkId)])), findings },
   );
 }
 

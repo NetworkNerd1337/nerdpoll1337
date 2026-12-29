@@ -3,6 +3,7 @@ import type { CloudIkePolicy } from "../cloud/model.js";
 import { isPostQuantumKe, isWeakEncryption, isWeakGroup, isWeakHash, keId, keName, type IkeFound } from "./ike.js";
 import type { CryptoStore, PublicCryptoEndpoint } from "./store.js";
 import { polledHolder } from "../devices/addresses.js";
+import { atSite } from "../devices/filter.js";
 
 /**
  * VPNs checked from both ends (#136). A cloud reader stores what the cloud
@@ -160,6 +161,7 @@ export function compareTunnel(policy: CloudIkePolicy, offer: GatewayOffer): { co
 }
 
 type LinkRow = {
+  site: string;
   device_id: number;
   device_name: string;
   provider: string;
@@ -172,7 +174,7 @@ type LinkRow = {
   ike: string;
 };
 
-export type TunnelFilter = { networkId?: number; deviceId?: number; q?: string };
+export type TunnelFilter = { networkId?: number; site?: string; deviceId?: number; q?: string };
 
 function parsePolicy(text: string): CloudIkePolicy | null {
   if (!text) return null;
@@ -199,13 +201,14 @@ function bestEndpoint(endpoints: PublicCryptoEndpoint[]): PublicCryptoEndpoint |
 export function cloudTunnels(db: Database, store: CryptoStore, filter: TunnelFilter): CloudTunnel[] {
   const rows = db.all<LinkRow>(
     `SELECT l.device_id, d.sys_name AS device_name, d.polled_via AS provider, d.network_id, n.name AS network_name,
-            l.local_interface, l.remote_ip, l.remote_name, l.state, l.ike
+            l.local_interface, l.remote_ip, l.remote_name, l.state, l.ike, d.site
        FROM declared_links l JOIN devices d ON d.id = l.device_id JOIN networks n ON n.id = d.network_id
       WHERE l.label = 'IPsec tunnel' AND l.ike <> '' AND l.remote_ip <> ''
       ORDER BY d.sys_name, l.local_interface`,
   );
   const endpointsAt = new Map<string, PublicCryptoEndpoint[]>();
   const peers = new Map<string, { id: number; name: string } | null>();
+  const siteOf = (id: number) => db.get<{ site: string }>("SELECT site FROM devices WHERE id = ?", [id])?.site;
   const out: CloudTunnel[] = [];
   for (const row of rows) {
     const policy = parsePolicy(row.ike);
@@ -251,6 +254,8 @@ export function cloudTunnels(db: Database, store: CryptoStore, filter: TunnelFil
       tunnel.findings = compared.findings;
     }
     if (filter.networkId && tunnel.networkId !== filter.networkId && tunnel.gateway?.networkId !== filter.networkId) continue;
+    // At a site: the cloud gateway's, or that of the device at its other end (#262).
+    if (filter.site && !atSite(row.site, filter.site) && !(peerDevice && atSite(siteOf(peerDevice.id), filter.site))) continue;
     if (filter.deviceId && tunnel.device.id !== filter.deviceId && tunnel.peerDevice?.id !== filter.deviceId) continue;
     if (filter.q) {
       const q = filter.q.toLowerCase();

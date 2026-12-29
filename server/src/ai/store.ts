@@ -1,5 +1,6 @@
 /**
- * AI identification's settings (#200), and what it suggested (#201).
+ * AI identification's settings (#200), what it suggested (#201), and what
+ * people named unknown hosts themselves (#259) or from an IP plan (#260).
  *
  * Each provider has a row of its own, with its own key, a SecretBox value that
  * is never returned. A local server's key is forgotten when its address moves
@@ -15,10 +16,16 @@ import type { AiConnection } from "./api.js";
 import type { Clue } from "./clues.js";
 import { PROVIDER_KINDS, PROVIDERS, providerInfo, type ProviderInfo, type ProviderKind } from "./providers.js";
 import type { Confidence, HostName, HostType, Verdict } from "./question.js";
+import { plannedNames, plannedOffer, type PlannedName } from "./planned.js";
 import { foundHosts, type FoundBy, type FoundHost } from "./unknown.js";
 
 export const HOST_STATUSES = ["new", "suggested", "unknown", "failed", "accepted", "rejected"] as const;
 export type HostStatus = (typeof HOST_STATUSES)[number];
+/** To look for: a status, any but accepted, or a name from an IP plan that waits to be taken. */
+export const HOST_FILTERS = [...HOST_STATUSES, "unnamed", "planned"] as const;
+export type HostFilterStatus = (typeof HOST_FILTERS)[number];
+/** Who or what named a host: a model, a person, or an IP plan of NerdGram. The last two wait for no model. */
+export type NameSource = "ai" | "person" | "plan";
 
 type SettingsRow = { enabled: number; provider: string; include_names: number; after_scans: number; after_discovery: number; include_labels: number; draw_accepted: number; max_hosts: number; timeout_seconds: number };
 type ProviderRow = {
@@ -111,15 +118,27 @@ export type Identity = HostName & {
   corrected: boolean;
   decidedAt: string | null;
   decidedBy: string;
+  source: NameSource;
+  /** What the IP plan calls it, and the plan. Empty for the other sources. */
+  plannedName: string;
+  planPath: string;
+  planName: string;
 };
 
-/** What to call a host, from what is known of it: maker and product, else its operating system, else its type. */
-export const nameOf = (item: { vendor: string; product: string; operatingSystem: string; type: string }): string => [item.vendor, item.product].filter(Boolean).join(" ") || item.operatingSystem || item.type;
+/** What to call a host, from what is known of it: its name in an IP plan, else maker and product, else its operating system, else its type. */
+export const nameOf = (item: { vendor: string; product: string; operatingSystem: string; type: string; plannedName?: string }): string =>
+  item.plannedName || [item.vendor, item.product].filter(Boolean).join(" ") || item.operatingSystem || item.type;
 
 export type HostAt = { networkId: number; address: string };
 /** A host NerdPoll knows of but does not poll (unknown.ts), and how far it is with saying what it is. */
-export type UnknownHost = FoundHost & { status: HostStatus };
-export type HostFilter = { networkId?: number; status?: HostStatus; q?: string; /** Found this way, whatever else found it too. */ foundBy?: FoundBy };
+export type UnknownHost = FoundHost & {
+  status: HostStatus;
+  /** What IP plans of NerdGram call it (#260). */
+  planned: PlannedName[];
+  /** Whether Use every planned name takes it: ready; mac, its MAC address is not the planned one; conflict, two plans disagree; "" nothing to take. */
+  offer: "" | "ready" | "mac" | "conflict";
+};
+export type HostFilter = { networkId?: number; status?: HostFilterStatus; q?: string; /** Found this way, whatever else found it too. */ foundBy?: FoundBy };
 
 export const RUNS_KEPT = 100;
 const DEFAULTS: AiSettings = { enabled: false, provider: null, includeNames: true, includeLabels: false, afterScans: false, afterDiscovery: false, drawAccepted: true, maxHosts: 50, timeoutSeconds: 180 };
@@ -155,10 +174,10 @@ export const isPolled = (host: FoundHost): boolean => host.device !== null || ho
 
 /**
  * Whether a run asks about a host: nobody has decided on it, no model looked at it (or `again`), and something about it
- * could name it.
+ * could name it. One that an IP plan names is left to the person who takes that name.
  */
 export const asks = (host: UnknownHost, again: boolean): boolean =>
-  !isPolled(host) && host.detail > 0 && (host.status === "new" || host.status === "failed" || (again && (host.status === "unknown" || host.status === "suggested")));
+  !isPolled(host) && host.planned.length === 0 && host.detail > 0 && (host.status === "new" || host.status === "failed" || (again && (host.status === "unknown" || host.status === "suggested")));
 
 export class AiStore {
   constructor(
@@ -300,33 +319,44 @@ export class AiStore {
   /**
    * Hosts that match, by network and address, and how many of each status there are, whatever the search or the status
    * asked for. toAsk: how many a run would ask about, the first time and with those a model looked at already.
+   * plannedNames: hosts with a name in an IP plan to take, those that can be taken as they are, and those a run would ask about without it.
    */
-  hosts(filter: HostFilter = {}): { items: UnknownHost[]; counts: Record<HostStatus, number>; toAsk: { first: number; again: number } } {
+  hosts(filter: HostFilter = {}): { items: UnknownHost[]; counts: Record<HostStatus, number>; toAsk: { first: number; again: number }; plannedNames: { offered: number; ready: number; spared: number } } {
     const words = filter.q?.toLowerCase();
     const { includeNames, includeLabels } = this.settings();
     const identities = new Map(this.db.all<IdentityRow>("SELECT * FROM ai_identities").map((row) => [`${row.network_id} ${row.address}`, row]));
+    const planned = plannedNames(this.db);
     const all = foundHosts(this.db, { networkId: filter.networkId, includeNames, includeLabels })
       .filter((host) => !filter.foundBy || host.foundBy.includes(filter.foundBy))
-      .map((host) => ({ ...host, status: (identities.get(`${host.networkId} ${host.address}`)?.status ?? "new") as HostStatus }));
+      .map((host): UnknownHost => {
+        const identity = identities.get(`${host.networkId} ${host.address}`);
+        const status = identity?.status ?? "new";
+        const names = isPolled(host) ? [] : (planned.get(`${host.networkId} ${host.address}`) ?? []);
+        return { ...host, status, planned: names, offer: status === "accepted" ? "" : plannedOffer(names, host.mac) };
+      });
     const counts = Object.fromEntries(HOST_STATUSES.map((status) => [status, 0])) as Record<HostStatus, number>;
     const toAsk = { first: 0, again: 0 };
+    const offers = { offered: 0, ready: 0, spared: 0 };
     // What a polled device's own interface answers is known already: it waits for no one.
     for (const host of all) {
       if (isPolled(host)) continue;
       counts[host.status] += 1;
+      if (host.offer) offers.offered += 1;
+      if (host.offer === "ready") offers.ready += 1;
+      if (host.planned.length > 0 && asks({ ...host, planned: [] }, false)) offers.spared += 1;
       if (asks(host, false)) toAsk.first += 1;
       if (asks(host, true)) toAsk.again += 1;
     }
     const named = (host: UnknownHost) => {
       const row = identities.get(`${host.networkId} ${host.address}`);
-      return [host.address, host.networkName, host.device?.name, ...host.heldBy.map((device) => device.name), host.connectedTo?.device, host.connectedTo?.interface, row?.vendor, row?.product, row?.operating_system, row?.type].join(" ").toLowerCase();
+      return [host.address, host.networkName, host.device?.name, ...host.heldBy.map((device) => device.name), host.connectedTo?.device, host.connectedTo?.interface, row?.vendor, row?.product, row?.operating_system, row?.type, row?.planned_name, ...host.planned.map((item) => item.name)].join(" ").toLowerCase();
     };
     const order = new Intl.Collator("en", { numeric: true });
     const items = all
       .filter((host) => !words || named(host).includes(words))
-      .filter((host) => !filter.status || (host.status === filter.status && !isPolled(host)))
+      .filter((host) => !filter.status || (!isPolled(host) && (filter.status === "unnamed" ? host.status !== "accepted" : filter.status === "planned" ? host.offer !== "" : host.status === filter.status)))
       .sort((a, b) => a.networkName.localeCompare(b.networkName) || a.networkId - b.networkId || order.compare(a.address, b.address));
-    return { items, counts, toAsk };
+    return { items, counts, toAsk, plannedNames: offers };
   }
 
   // --- what was suggested ------------------------------------------------------
@@ -346,7 +376,7 @@ export class AiStore {
     return new Map(this.db.all<IdentityRow>("SELECT * FROM ai_identities WHERE status = 'accepted'").map((row) => [`${row.network_id} ${row.address}`, toIdentity(row)]));
   }
 
-  /** What a model answered, in place of what was there; `verdict` null: it gave no usable answer, and why is the reason. */
+  /** What a model answered, in place of what was there, but never of a name a person gave or took from a plan; `verdict` null: it gave no usable answer, and why is the reason. */
   put(at: HostAt, verdict: Verdict | null, facts: { reason?: string; cluesHash: string; provider: string; model: string }): void {
     const status = verdict === null ? "failed" : verdict.known ? "suggested" : "unknown";
     this.db.run(
@@ -354,7 +384,8 @@ export class AiStore {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (network_id, address) DO UPDATE SET status = excluded.status, vendor = excluded.vendor, product = excluded.product, operating_system = excluded.operating_system,
          type = excluded.type, confidence = excluded.confidence, named = excluded.named, reason = excluded.reason, cited = excluded.cited, clues_hash = excluded.clues_hash,
-         provider = excluded.provider, model = excluded.model, made_at = excluded.made_at, corrected = 0, decided_at = NULL, decided_by = ''`,
+         provider = excluded.provider, model = excluded.model, made_at = excluded.made_at, corrected = 0, decided_at = NULL, decided_by = ''
+       WHERE source = 'ai'`,
       [
         at.networkId, at.address, status, verdict?.vendor ?? "", verdict?.product ?? "", verdict?.operatingSystem ?? "", verdict?.type ?? "other", verdict?.confidence ?? "low", verdict?.named ? 1 : 0,
         verdict?.reason ?? facts.reason ?? "", JSON.stringify(verdict?.cited ?? []), facts.cluesHash, facts.provider, facts.model, nowIso(),
@@ -362,13 +393,29 @@ export class AiStore {
     );
   }
 
-  /** A person's decision; with `name`, in their words. */
+  /**
+   * What a person says a host is (#259), or takes from an IP plan (#260), in place of any suggestion. A model neither
+   * asks about it nor changes it from then on.
+   */
+  name(at: HostAt, by: string, name: HostName, plan?: { name: string; path: string; plan: string }): Identity {
+    this.db.run(
+      `INSERT INTO ai_identities (network_id, address, status, vendor, product, operating_system, type, made_at, decided_at, decided_by, source, planned_name, plan_path, plan_name)
+       VALUES (?, ?, 'accepted', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (network_id, address) DO UPDATE SET status = 'accepted', vendor = excluded.vendor, product = excluded.product, operating_system = excluded.operating_system, type = excluded.type,
+         confidence = 'low', named = 0, reason = '', cited = '[]', clues_hash = '', provider = '', model = '', made_at = excluded.made_at, corrected = 0, decided_at = excluded.decided_at,
+         decided_by = excluded.decided_by, source = excluded.source, planned_name = excluded.planned_name, plan_path = excluded.plan_path, plan_name = excluded.plan_name`,
+      [at.networkId, at.address, name.vendor, name.product, name.operatingSystem, name.type, nowIso(), nowIso(), by, plan ? "plan" : "person", plan?.name ?? "", plan?.path ?? "", plan?.plan ?? ""],
+    );
+    return this.identity(at)!;
+  }
+
+  /** A person's decision; with `name`, in their words. A name from a plan stays the plan's. */
   decide(id: number, status: "accepted" | "rejected", by: string, name?: HostName): void {
     const now = this.identityById(id)!;
     const next = name ?? now;
     const corrected = now.corrected || (["vendor", "product", "operatingSystem", "type"] as const).some((field) => next[field] !== now[field]);
-    this.db.run("UPDATE ai_identities SET status = ?, vendor = ?, product = ?, operating_system = ?, type = ?, corrected = ?, decided_at = ?, decided_by = ? WHERE id = ?", [
-      status, next.vendor, next.product, next.operatingSystem, next.type, corrected ? 1 : 0, nowIso(), by, id,
+    this.db.run("UPDATE ai_identities SET status = ?, vendor = ?, product = ?, operating_system = ?, type = ?, corrected = ?, decided_at = ?, decided_by = ?, source = ? WHERE id = ?", [
+      status, next.vendor, next.product, next.operatingSystem, next.type, corrected ? 1 : 0, nowIso(), by, now.source === "ai" && corrected && status === "accepted" ? "person" : now.source, id,
     ]);
   }
 
@@ -376,8 +423,9 @@ export class AiStore {
     this.db.run("DELETE FROM ai_identities WHERE id = ?", [id]);
   }
 
+  /** What models suggested, and the decisions on it. Names given by hand or taken from a plan stay. */
   forgetAll(): number {
-    return this.db.run("DELETE FROM ai_identities").changes;
+    return this.db.run("DELETE FROM ai_identities WHERE source = 'ai'").changes;
   }
 
   // --- runs --------------------------------------------------------------------
@@ -434,6 +482,10 @@ type IdentityRow = {
   corrected: number;
   decided_at: string | null;
   decided_by: string;
+  source: NameSource;
+  planned_name: string;
+  plan_path: string;
+  plan_name: string;
 };
 
 function toIdentity(row: IdentityRow): Identity {
@@ -457,6 +509,10 @@ function toIdentity(row: IdentityRow): Identity {
     corrected: row.corrected === 1,
     decidedAt: row.decided_at,
     decidedBy: row.decided_by,
+    source: row.source,
+    plannedName: row.planned_name,
+    planPath: row.plan_path,
+    planName: row.plan_name,
   };
 }
 

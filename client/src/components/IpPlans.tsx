@@ -1,8 +1,8 @@
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { errorText, post } from "../lib/api";
-import { PLAN_KIND_LABEL, PLAN_KINDS, planSummary } from "../lib/nerdgram";
-import type { Consumer, PlanCheck, PlanCheckResult, PlanFinding } from "../lib/types";
+import { PLAN_KIND_LABEL, planSummary } from "../lib/nerdgram";
+import type { Consumer, PlanCheck, PlanCheckResult } from "../lib/types";
 import { Banner, When } from "./ui";
 
 /** A diagram's IP and VLAN plans, in the Diagrams table (#130): a pill for differences, one for rows not seen, or all as planned. */
@@ -24,15 +24,8 @@ export function PlansCell({ checks }: { checks: PlanCheck[] }) {
   );
 }
 
-/** Where in the plan a finding points: its table and row. */
-const rowText = (finding: PlanFinding) => `${finding.table === "subnets" ? "Subnets" : finding.table === "vlans" ? "VLANs" : "Hosts"}${finding.rowId ? ` · ${finding.rowId}` : " · no row"}`;
-
-/** What a finding is about: an address, or a VLAN. */
-const subjectText = (finding: PlanFinding) => finding.address || (finding.vlan !== null ? `VLAN ${finding.vlan}` : "—");
-
-/** One diagram's check against one plan: what it found, by kind. */
+/** One diagram's check against one plan: the counts. What it found is on the Checks page (#257). */
 function PlanCheckCard({ check }: { check: PlanCheck }) {
-  const byKind = PLAN_KINDS.map((kind) => ({ kind, items: check.findings.filter((finding) => finding.kind === kind) })).filter((group) => group.items.length > 0);
   return (
     <article className="cabling-check" aria-label={`${check.networkName} against ${check.planPath}`}>
       <header className="cabling-check-head">
@@ -79,47 +72,12 @@ function PlanCheckCard({ check }: { check: PlanCheck }) {
         )}
       </div>
       {check.error ? <Banner kind="warn">{`The last check failed: ${check.error}${check.checkedAt ? " These are the results of the one before." : ""}`}</Banner> : null}
-      {check.checkedAt && byKind.length === 0 ? <p className="small cabling-clean">Every address, VRF, gateway, VLAN, and host NerdPoll found is as the plan says.</p> : null}
-      {byKind.length > 0 ? (
-        <div className="table-wrap">
-          <table className="cabling-table plans-table">
-            <thead>
-              <tr>
-                <th>Device and interface</th>
-                <th>Address or VLAN</th>
-                <th>Plan row</th>
-                <th>What differs</th>
-              </tr>
-            </thead>
-            <tbody>
-              {byKind.map((group) => (
-                <Fragment key={group.kind}>
-                  <tr className="cabling-kind">
-                    <th colSpan={4} scope="colgroup">
-                      <span className={`pill pill-${PLAN_KIND_LABEL[group.kind].tone}`}>{group.items.length}</span> {PLAN_KIND_LABEL[group.kind].title}
-                    </th>
-                  </tr>
-                  {group.items.map((finding, index) => (
-                    <tr key={`${group.kind}-${index}`} className={`cabling-finding cabling-${PLAN_KIND_LABEL[group.kind].tone}`}>
-                      <td>
-                        {finding.deviceId !== null ? <Link to={`/devices/${finding.deviceId}`}>{finding.device}</Link> : <span className="muted">In the plan</span>}
-                        {finding.interface ? <div className="mono small">{finding.interface}</div> : null}
-                      </td>
-                      <td className="mono small cabling-cable">
-                        {subjectText(finding)}
-                        {finding.vrf ? <div className="muted">VRF {finding.vrf}</div> : null}
-                      </td>
-                      <td className="small muted">{rowText(finding)}</td>
-                      <td className="small cabling-message">{finding.message}</td>
-                    </tr>
-                  ))}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      {check.checkedAt && check.differences + check.unseen === 0 ? <p className="small cabling-clean">Every address, VRF, gateway, VLAN, and host NerdPoll found is as the plan says.</p> : null}
+      {check.checkedAt && check.differences + check.unseen > 0 ? (
+        <p className="small">
+          <Link to={`/checks?plan=${encodeURIComponent(check.planPath)}`}>Show them on Checks</Link>
+        </p>
       ) : null}
-      {check.more > 0 ? <p className="small muted">{`and ${check.more} more findings not kept here`}</p> : null}
     </article>
   );
 }

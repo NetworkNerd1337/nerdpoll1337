@@ -1,4 +1,5 @@
 import type { Database } from "../db/database.js";
+import { deviceFieldSql } from "../devices/filter.js";
 
 /**
  * The crypto NerdPoll already knows from discovery (#89), shown beside what
@@ -32,7 +33,7 @@ export type KnownCrypto = {
   advice: string;
 };
 
-export type KnownFilter = { networkId?: number; deviceId?: number; kind?: KnownCryptoKind };
+export type KnownFilter = { networkId?: number; site?: string; deviceId?: number; kind?: KnownCryptoKind };
 
 const AUTH: Record<string, string> = { md5: "MD5", sha: "SHA-1", sha224: "SHA-224", sha256: "SHA-256", sha384: "SHA-384", sha512: "SHA-512" };
 const PRIV: Record<string, string> = { des: "DES", aes: "AES-128", aes256b: "AES-256 (Blumenthal)", aes256r: "AES-256 (Reeder)" };
@@ -82,9 +83,35 @@ export function snmpKnown(version: string, level: string | null, auth: string | 
   };
 }
 
+/** A credential's rating: what the crypto inventory says of a device that answers to it. Null when it is not for SNMP. */
+export function credentialProtection(credential: { kind: string; snmp_level: string | null; auth_protocol: string | null; priv_protocol: string | null }): ReturnType<typeof snmpKnown> | null {
+  if (credential.kind !== "snmp_v2c" && credential.kind !== "snmp_v3") return null;
+  return snmpKnown(credential.kind === "snmp_v2c" ? "v2c" : "v3", credential.snmp_level, credential.auth_protocol, credential.priv_protocol);
+}
+
+/** The SNMP credential each of these devices answered to (#264), for an administrator: the one to replace. */
+function snmpCredentials(db: Database, deviceIds: number[]): Map<number, { id: number; name: string }> {
+  const ids = [...new Set(deviceIds)];
+  if (ids.length === 0) return new Map();
+  const rows = db.all<{ device_id: number; id: number; name: string }>(
+    `SELECT d.id AS device_id, c.id, c.name FROM devices d JOIN credentials c ON c.id = d.snmp_credential_id WHERE d.id IN (${ids.map(() => "?").join(", ")})`,
+    ids,
+  );
+  return new Map(rows.map((row) => [row.device_id, { id: row.id, name: row.name }]));
+}
+
+/** Rows about a device's SNMP, each with its credential for an administrator, and with null for anyone else. */
+export function withCredentials<T>(db: Database, rows: T[], deviceOf: (row: T) => number | null, admin: boolean): (T & { credential: { id: number; name: string } | null })[] {
+  const found = admin ? snmpCredentials(db, rows.flatMap((row) => deviceOf(row) ?? [])) : new Map<number, never>();
+  return rows.map((row) => ({ ...row, credential: found.get(deviceOf(row) ?? 0) ?? null }));
+}
+
 export function knownCrypto(db: Database, filter: KnownFilter): KnownCrypto[] {
   const where: string[] = [];
-  const params: number[] = [];
+  const params: (string | number)[] = [];
+  const at = deviceFieldSql({ site: filter.site }, "d");
+  where.push(...at.sql);
+  params.push(...at.params);
   if (filter.networkId) {
     where.push("d.network_id = ?");
     params.push(filter.networkId);

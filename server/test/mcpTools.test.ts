@@ -191,6 +191,7 @@ describe("MCP tools that read", () => {
     const paged = "page=1&pageSize=50";
     const reads: [tool: string, args: Body, path: string][] = [
       ["get_network", { id: networkId }, `/api/networks/${networkId}`],
+      ["list_device_filters", { networkId }, `/api/devices/filters?networkId=${networkId}`],
       ["list_interfaces", { networkId, status: "up" }, `/api/interfaces?networkId=${networkId}&status=up&${paged}`],
       ["list_endpoints", {}, `/api/endpoints?${paged}`],
       ["list_config_backups", { deviceId: coreId }, `/api/devices/${coreId}/configs`],
@@ -217,6 +218,7 @@ describe("MCP tools that read", () => {
       ["list_cbom_imports", {}, "/api/crypto/cbom/imports"],
       ["get_crypto_policy", {}, "/api/crypto/policy"],
       ["get_migration_settings", {}, "/api/crypto/plan/settings"],
+      ["list_plan_differences", { check: "cabling", kinds: ["different", "unseen"] }, `/api/checks?check=cabling&kind=different,unseen&${paged}`],
       ["cabling_checks", { deviceId: coreId }, `/api/nerdgram/cabling?deviceId=${coreId}`],
       ["ip_plan_checks", {}, "/api/nerdgram/ipplans"],
       ["list_credentials", {}, "/api/credentials"],
@@ -324,7 +326,9 @@ describe("MCP tools that change something", () => {
 
   it("identify unknown hosts only while an administrator has it on, and decide nothing", async () => {
     await admin.put("/api/ai/settings").send({ enabled: false });
-    expect(text(await assistant.call("list_unknown_hosts"))).toContain("AI identification is off");
+    // The hosts are there without it (#259); asking a model is not.
+    expect(data(await assistant.call("list_unknown_hosts"))).toMatchObject({ total: 0 });
+    expect(text(await assistant.call("identify_hosts", { networkId }))).toContain("AI identification is off");
     const ai = new FakeAi();
     const at = await ai.listen();
     try {

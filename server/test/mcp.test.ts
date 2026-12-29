@@ -174,7 +174,9 @@ describe("MCP server (#139)", () => {
     // get_device is GET /api/devices/:id, by id or by name, with the hardware list.
     const byId = data(await client.call("get_device", { id: core }));
     const route = (await admin.get(`/api/devices/${core}`)).body;
-    expect({ ...byId, components: undefined }).toEqual({ ...route, components: undefined });
+    // An administrator also gets the credentials the device answers to (#264). This client is a viewer.
+    expect(route.credentials).toHaveLength(1);
+    expect({ ...byId, components: undefined }).toEqual({ ...route, credentials: [], components: undefined });
     expect(byId.components).toEqual([]);
     expect(data(await client.call("get_device", { name: "ACCESS1.example.com" })).device.id).toBe(access);
     const none = await client.call("get_device", { name: "nowhere.example.com" });
@@ -223,7 +225,7 @@ describe("MCP server (#139)", () => {
     // crypto_findings is GET /api/crypto/findings: with no crypto scan, what discovery knows, SNMP v2c on both devices.
     const findings = data(await client.call("crypto_findings", { networkId: network }));
     const findingsRoute = (await admin.get(`/api/crypto/findings?networkId=${network}&pageSize=50`)).body;
-    expect(findings.items).toEqual(findingsRoute.items);
+    expect(findings.items).toEqual(findingsRoute.items.map((item: object) => ({ ...item, credential: null })));
     expect(findings.counts).toEqual(findingsRoute.counts);
     expect(findings).toMatchObject({ total: 2, counts: { critical: 0, high: 2, medium: 0, low: 0 }, byRule: { "snmp-unprotected": 2 }, rules: [expect.objectContaining({ id: "snmp-unprotected" })] });
     expect(data(await client.call("crypto_findings", { networkId: network, severity: "critical" })).total).toBe(0);

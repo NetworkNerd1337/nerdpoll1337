@@ -1,8 +1,10 @@
 import { Link } from "react-router-dom";
 import { DeviceTable } from "../components/DeviceTable";
 import { FoldCard } from "../components/FoldCard";
+import { NeedsAttention } from "../components/NeedsAttention";
 import { Banner, Empty, PageHead, StatusPill, When } from "../components/ui";
-import { get } from "../lib/api";
+import { get, query } from "../lib/api";
+import { NOT_SET } from "../lib/filters";
 import { useSession } from "../lib/session";
 import type { Dashboard } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
@@ -89,6 +91,8 @@ export function DashboardPage() {
         </Link>
       </div>
 
+      <NeedsAttention attention={data?.attention} />
+
       <FoldCard
         id="dashboard-devices"
         fold="dashboard.devices"
@@ -145,9 +149,9 @@ export function DashboardPage() {
         </FoldCard>
         <FoldCard id="dashboard-vendors" fold="dashboard.vendors" defaultOpen title="Vendors and platforms">
           <h3>Vendors</h3>
-          <Bars rows={(data?.devices.vendors ?? []).map((row) => ({ label: row.vendor, count: row.count, ...(row.vendor === "Unknown" ? {} : { to: `/devices?vendor=${encodeURIComponent(row.vendor)}` }) }))} />
+          <Bars rows={(data?.devices.vendors ?? []).map((row) => ({ label: row.vendor, count: row.count, to: `/devices${query({ vendor: row.vendor === "Unknown" ? NOT_SET : row.vendor })}` }))} />
           <h3 className="gap-top">Platforms</h3>
-          <Bars rows={(data?.devices.platforms ?? []).map((row) => ({ label: row.platform, count: row.count }))} />
+          <Bars rows={(data?.devices.platforms ?? []).map((row) => ({ label: row.platform, count: row.count, to: `/devices${query({ platform: row.platform === "Unknown" ? NOT_SET : row.platform })}` }))} />
         </FoldCard>
       </div>
 

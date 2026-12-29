@@ -86,7 +86,7 @@ export function AiCard() {
             <ConfirmButton
               className="btn"
               label="Turn off"
-              question="Turn off AI identification? A run under way stops, and nothing more is sent. NerdPoll works as it did before. Your settings and decisions are kept for when you turn it on again."
+              question="Turn off AI identification? A run under way stops, and nothing more is sent. The names you accepted stay. Suggestions nobody decided on are kept for when you turn it on again."
               onConfirm={() => save({ enabled: false }, "AI identification is off. Nothing is sent.")}
               disabled={busy}
             />
@@ -133,11 +133,9 @@ export function AiCard() {
                     <span className="dot" aria-hidden="true" />
                     {enabled ? "On" : "Off"}
                   </span>
-                  {enabled ? (
-                    <Link className="ai-goto small" to="/devices?tab=hosts">
-                      Unknown hosts
-                    </Link>
-                  ) : null}
+                  <Link className="ai-goto small" to="/devices?tab=hosts">
+                    Unknown hosts
+                  </Link>
                 </dd>
               </div>
               <div>
@@ -192,7 +190,7 @@ export function AiCard() {
               ) : null}
               <ConfirmButton
                 label="Forget all suggestions"
-                question="Forget everything the models suggested, and every decision made on it? The hosts themselves stay in the inventory, and the migration plan lists them as not known again."
+                question="Forget everything the models suggested, and every decision made on it? The hosts themselves stay in the inventory, and the migration plan lists them as not known again. Names given by hand or taken from an IP plan stay."
                 disabled={busy}
                 onConfirm={() =>
                   act(async () => {
@@ -314,7 +312,6 @@ function SetupDialog({ setup, onClose, onSaved }: { setup: AiSetup; onClose: () 
   const [includeLabels, setIncludeLabels] = useState(settings.includeLabels);
   const [afterScans, setAfterScans] = useState(settings.afterScans);
   const [afterDiscovery, setAfterDiscovery] = useState(settings.afterDiscovery);
-  const [drawAccepted, setDrawAccepted] = useState(settings.drawAccepted);
   const [maxHosts, setMaxHosts] = useState(String(settings.maxHosts));
   const [timeoutSeconds, setTimeoutSeconds] = useState(String(settings.timeoutSeconds));
   const [error, setError] = useState("");
@@ -384,7 +381,6 @@ function SetupDialog({ setup, onClose, onSaved }: { setup: AiSetup; onClose: () 
         includeLabels,
         afterScans,
         afterDiscovery,
-        drawAccepted,
         maxHosts: Number(maxHosts),
         timeoutSeconds: Number(timeoutSeconds),
       });
@@ -535,13 +531,6 @@ function SetupDialog({ setup, onClose, onSaved }: { setup: AiSetup; onClose: () 
                   <span>
                     Ask after each crypto scan
                     <small className="muted ai-check-hint">About hosts no model has looked at yet. With both off, NerdPoll asks only when an administrator does.</small>
-                  </span>
-                </label>
-                <label className="check wide">
-                  <input type="checkbox" checked={drawAccepted} onChange={(event) => setDrawAccepted(event.target.checked)} />
-                  <span>
-                    Draw accepted hosts
-                    <small className="muted ai-check-hint">On the Map, in NerdGram&apos;s diagrams, and in the topology for other apps, marked as identified by AI.</small>
                   </span>
                 </label>
                 <Field label="Most hosts at a time" hint="Each host is one question.">

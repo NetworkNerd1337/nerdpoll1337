@@ -1822,4 +1822,20 @@ ALTER TABLE nerdgram_cable_checks ADD COLUMN pending TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE nerdgram_plan_checks ADD COLUMN pending TEXT NOT NULL DEFAULT '[]';
 `,
   },
+  {
+    id: 61,
+    name: "Hosts named by hand and from IP plans",
+    sql: `
+-- Who or what named a host (#259, #260): ai (a model, accepted by a person), person (by hand), or plan (an IP plan of NerdGram, taken by a person).
+ALTER TABLE ai_identities ADD COLUMN source TEXT NOT NULL DEFAULT 'ai' CHECK (source IN ('ai', 'person', 'plan'));
+-- What the plan calls it, and which plan. '' for the other two.
+ALTER TABLE ai_identities ADD COLUMN planned_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE ai_identities ADD COLUMN plan_path TEXT NOT NULL DEFAULT '';
+ALTER TABLE ai_identities ADD COLUMN plan_name TEXT NOT NULL DEFAULT '';
+-- What a person changed is that person's word, not the model's.
+UPDATE ai_identities SET source = 'person' WHERE corrected = 1 AND status = 'accepted';
+-- The plan's names of hosts NerdPoll knows of and does not poll, as of the last check. JSON.
+ALTER TABLE nerdgram_plan_checks ADD COLUMN hosts TEXT NOT NULL DEFAULT '[]';
+`,
+  },
 ];

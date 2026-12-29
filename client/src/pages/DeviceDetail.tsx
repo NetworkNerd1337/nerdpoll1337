@@ -8,6 +8,7 @@ import { ConfigCard } from "../components/ConfigCard";
 import { HardwareCard } from "../components/HardwareCard";
 import { ChangeTable } from "../components/ChangeTable";
 import { CertificateCell, EndpointDetail, HostKeysCell, NegotiatedCell, VersionChips } from "../components/CryptoBits";
+import { credentialAt } from "../components/CredentialLink";
 import { GuideLink } from "../components/DocsButton";
 import { IdentifiedAs } from "../components/AiBits";
 import { Banner, ExportLink, ConfirmButton, Empty, Field, Modal, PageHead, Pager, StatusPill, When, useBusy, Dash } from "../components/ui";
@@ -33,6 +34,8 @@ type Detail = {
   /** Configuration backups (#134): how many the device keeps, and whether its network takes them. */
   configCount: number;
   configBackups: boolean;
+  /** The credentials it last answered to, for an administrator (#264). */
+  credentials: { id: number; name: string; kind: string }[];
 };
 
 const LINK_KIND: Record<DeviceLink["kind"], string> = { cloud: "Cloud", cdp: "CDP", lldp: "LLDP", ospf: "OSPF", bgp: "BGP", subnet: "Shared subnet" };
@@ -66,6 +69,13 @@ export function DeviceDetailPage() {
   if (!data) return <Empty>Loading device…</Empty>;
   const { device, cloud, interfaces, vlans, neighbors, routingPeers, links } = data;
   const isCloud = cloud !== null;
+  const credentialOf = (kind: string) => data.credentials.find((item) => item.kind.startsWith(kind));
+  const sshCredential = credentialOf("ssh");
+  /** A credential's name, which opens its row on Credentials for an administrator. */
+  const credentialName = (kind: string, name: string) => {
+    const credential = credentialOf(kind);
+    return credential ? <Link to={credentialAt(credential.id)}>{credential.name}</Link> : name;
+  };
   const hasVrf = interfaces.some((item) => item.vrf);
   const hasPeerVrf = routingPeers.some((item) => item.vrf);
   const hasLocalId = routingPeers.some((item) => item.localId);
@@ -223,17 +233,23 @@ export function DeviceDetailPage() {
                 {device.polledVia === "gnmi" ? (
                   <>
                     <dt>gNMI</dt>
-                    <dd>{device.gnmiCredentialName ? `with ${device.gnmiCredentialName}` : <Dash />}</dd>
+                    <dd>{device.gnmiCredentialName ? <>with {credentialName("gnmi", device.gnmiCredentialName)}</> : <Dash />}</dd>
                   </>
                 ) : (
                   <>
                     <dt>SNMP</dt>
                     <dd>
                       {device.snmpVersion || <Dash />}
-                      {device.snmpCredentialName ? ` with ${device.snmpCredentialName}` : ""}
+                      {device.snmpCredentialName ? <> with {credentialName("snmp", device.snmpCredentialName)}</> : ""}
                     </dd>
                   </>
                 )}
+                {sshCredential ? (
+                  <>
+                    <dt>SSH sign-in</dt>
+                    <dd>with {credentialName("ssh", sshCredential.name)}</dd>
+                  </>
+                ) : null}
                 <dt>Uptime</dt>
                 <dd>{duration(device.uptimeSeconds)}</dd>
               </>

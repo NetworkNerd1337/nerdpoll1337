@@ -4,9 +4,11 @@ import { CbomImportsPanel } from "../components/CbomImports";
 import { CbomPoliciesPanel } from "../components/CbomPolicies";
 import { MigrationPlanPanel } from "../components/MigrationPlan";
 import { UnknownHostsPanel } from "../components/UnknownHosts";
+import { ClearFilters, SharedFilters } from "../components/SharedFilters";
 import { Banner, Empty, ExportMenu, PageHead } from "../components/ui";
 import { useAddress } from "../lib/address";
 import { get, query } from "../lib/api";
+import { inScope, sharedIn } from "../lib/filters";
 import type { AiState, CbomImport, Network } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
@@ -21,6 +23,10 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "hosts", label: "Unknown hosts" },
 ];
 
+const SHARED = ["networkId", "site"] as const;
+/** A snapshot holds a whole network, and an unknown host is at no site. */
+const NETWORK = ["networkId"] as const;
+
 /**
  * The cryptography bill of materials (#185): what there is and what depends on it, whether it is allowed (#186),
  * what to change by when (#187), how it changed (#188), what other tools found (#189), and, while AI identification
@@ -28,7 +34,7 @@ const TABS: { id: Tab; label: string }[] = [
  */
 export function CbomPage() {
   // Another tab starts without this one's filters; the network and the page size stay.
-  const { params, update, open } = useAddress(["networkId", "size"]);
+  const { params, update, open } = useAddress(["networkId", "site", "size"]);
   const ai = useLoad(() => get<AiState>("/ai"), []);
   const aiOn = ai.data?.enabled === true && ai.data.provider !== null;
   const asked = params.get("tab");
@@ -36,10 +42,11 @@ export function CbomPage() {
   // A link to a tab that may be there: wait for the answer rather than show another one first.
   const deciding = asked === "hosts" && ai.loading;
   const tab = deciding ? "hosts" : (tabs.find((item) => item.id === asked)?.id ?? "assets");
-  const networkId = params.get("networkId") ?? "";
+  const shared = sharedIn(params, SHARED);
+  const { networkId, site } = shared;
   const networks = useLoad(() => get<{ items: Network[] }>("/networks"), []);
   const imports = useLoad(() => get<{ items: CbomImport[] }>("/crypto/cbom/imports"), []);
-  const imported = imports.data?.items.some((item) => !networkId || String(item.device?.networkId) === networkId);
+  const imported = imports.data?.items.some((item) => inScope(item, networkId, site));
 
   return (
     <>
@@ -49,22 +56,14 @@ export function CbomPage() {
         <div className="card-head">
           <h2 id="cbom-title">Cryptography in use</h2>
           <div className="toolbar">
-            <select className="input" aria-label="Network" value={networkId} onChange={(event) => update({ networkId: event.target.value })}>
-              <option value="">All networks</option>
-              {(networks.data?.items ?? [])
-                .filter((network) => network.kind === "devices")
-                .map((network) => (
-                  <option key={network.id} value={network.id}>
-                    {network.name}
-                  </option>
-                ))}
-            </select>
+            <SharedFilters fields={tab === "history" || tab === "hosts" ? NETWORK : SHARED} values={shared} networks={networks.data?.items.filter((network) => network.kind === "devices")} onChange={update} />
+            <ClearFilters when={Boolean(shared.networkId || shared.site)} label="Clear network and site" onClear={() => update({ networkId: undefined, site: undefined })} />
             <ExportMenu
               label="Download CBOM"
               choices={[
-                { label: "CycloneDX 1.7", format: "JSON", detail: "The current version, for the network chosen here", href: `/api/crypto/cbom${query({ networkIds: networkId })}` },
-                { label: "CycloneDX 1.6", format: "JSON", detail: "The same, for tools that do not read 1.7 yet", href: `/api/crypto/cbom${query({ networkIds: networkId, specVersion: "1.6" })}` },
-                ...(imported ? [{ label: "With imported CBOMs", format: "JSON", detail: "CycloneDX 1.7: what NerdPoll saw and what other tools found, in one bill", href: `/api/crypto/cbom${query({ networkIds: networkId, imports: "true" })}` }] : []),
+                { label: "CycloneDX 1.7", format: "JSON", detail: "The current version, for the network and site chosen here", href: `/api/crypto/cbom${query({ networkIds: networkId, site })}` },
+                { label: "CycloneDX 1.6", format: "JSON", detail: "The same, for tools that do not read 1.7 yet", href: `/api/crypto/cbom${query({ networkIds: networkId, site, specVersion: "1.6" })}` },
+                ...(imported ? [{ label: "With imported CBOMs", format: "JSON", detail: "CycloneDX 1.7: what NerdPoll saw and what other tools found, in one bill", href: `/api/crypto/cbom${query({ networkIds: networkId, site, imports: "true" })}` }] : []),
               ]}
             />
           </div>
@@ -91,7 +90,7 @@ export function CbomPage() {
           {tab === "policies" ? <CbomPoliciesPanel params={params} update={update} /> : null}
           {tab === "plan" ? <MigrationPlanPanel params={params} update={update} aiOn={ai.data ? aiOn : null} /> : null}
           {tab === "history" ? <CbomHistoryPanel params={params} update={update} /> : null}
-          {tab === "imported" ? <CbomImportsPanel networkId={networkId} update={update} onChange={() => void imports.reload()} /> : null}
+          {tab === "imported" ? <CbomImportsPanel networkId={networkId} site={site} update={update} onChange={() => void imports.reload()} /> : null}
           {tab === "hosts" ? ai.data && aiOn ? <UnknownHostsPanel params={params} update={update} state={ai.data} onState={ai.reload} /> : <Empty>Loading the unknown hosts…</Empty> : null}
         </div>
       </section>

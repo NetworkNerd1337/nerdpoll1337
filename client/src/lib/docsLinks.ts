@@ -8,6 +8,7 @@ export const PAGE_DOCS = {
   device: "docs/features.md#device-details",
   map: "docs/features.md#map",
   changes: "docs/features.md#changes",
+  checks: "docs/nerdgram.md#the-checks-page",
   networks: "docs/features.md#networks",
   scans: "docs/features.md#scans",
   scan: "docs/features.md#scan-details",

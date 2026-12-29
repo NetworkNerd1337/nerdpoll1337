@@ -243,6 +243,30 @@ add("203.0.113.56", {
   ],
 });
 
+// The Checks page and the Map's Plans overlay (#257): two linked switches, one wired otherwise than the cable map says
+// and with an address its IP plan does not have.
+add("203.0.113.59", {
+  sysName: "df-sw1.example.com", sysObjectId: "1.3.6.1.4.1.9.1.2588", sysDescr: IOSXE("17.9.4a"), model: "C9300-48P", serial: "LAB0000D001",
+  interfaces: [
+    { ifIndex: 1, name: "GigabitEthernet1/0/1" },
+    { ifIndex: 2, name: "GigabitEthernet1/0/2" },
+    { ifIndex: 4, name: "GigabitEthernet1/0/4" },
+    { ifIndex: 48, name: "GigabitEthernet1/0/48", ip: "198.51.100.253", mask: "255.255.255.252" },
+    { ifIndex: 100, name: "Vlan100", ip: "203.0.113.59", mask: "255.255.255.240" },
+  ],
+  cdp: [
+    { ifIndex: 1, remoteName: "df-sw2.example.com", remotePort: "GigabitEthernet1/0/1", remoteIp: "203.0.113.60", platform: "cisco C9300-48P" },
+    { ifIndex: 2, remoteName: "df-ap1.example.com", remotePort: "GigabitEthernet0", platform: "cisco C9120AXI-B" },
+  ],
+});
+add("203.0.113.60", {
+  sysName: "df-sw2.example.com", sysObjectId: "1.3.6.1.4.1.9.1.2588", sysDescr: IOSXE("17.9.4a"), model: "C9300-48P", serial: "LAB0000D002",
+  interfaces: [
+    { ifIndex: 1, name: "GigabitEthernet1/0/1" },
+    { ifIndex: 100, name: "Vlan100", ip: "203.0.113.60", mask: "255.255.255.240" },
+  ],
+});
+
 // Hardware inventory (#132): a switch whose ENTITY-MIB lists a line card in a slot, two power supplies, a fan tray, a
 // sensor (left out), and two optics. POST /lab/hardware {swapped: true} swaps the second optic and pulls power supply 2.
 const HARDWARE = "203.0.113.57";

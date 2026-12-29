@@ -78,7 +78,7 @@ It is the same data the device pages and NerdGram's diagrams come from, with the
 
 - **CDP, LLDP, and cloud links**, and the inferred OSPF, BGP, and shared-subnet links, are each listed once.
 - **A port-channel** is one link, with its member ports.
-- **A host identified by AI** and accepted by a person has `identified` on its end of the link. See [Topology links](api.md#topology-links).
+- **A host NerdPoll does not poll** that [a person named](features.md#unknown-hosts) has `identified` on its end of the link. See [Topology links](api.md#topology-links).
 
 The format is NerdPoll's own, `nerdpoll.topology`. [Topology](api.md#topology) describes it field by field.
 

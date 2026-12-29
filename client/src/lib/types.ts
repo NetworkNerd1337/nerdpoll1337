@@ -180,6 +180,10 @@ export type Credential = {
   gnmi?: { caCertificate: string; clientCertificate: string; tlsServerName: string; plaintext: boolean } | null;
   has?: Record<SecretField, boolean>;
   usedBy?: { id: number; name: string }[];
+  /** How many devices last answered to it, or cloud resources it read (#264). */
+  deviceCount?: number;
+  /** SNMP only: the crypto inventory's rating of a device that answers to it. */
+  protection?: { rating: "current" | "weak" | "unprotected"; detail: string; advice: string } | null;
   createdAt?: string;
   updatedAt?: string;
 };
@@ -353,7 +357,11 @@ export type Device = {
 
 /** What a search found a device by, when no column shows it: the first match, and how many more. */
 export type SearchMatch = { text: string; more: number };
-export type DevicePage = { items: (Device & { matched: SearchMatch | null })[]; total: number; page: number; pageSize: number; pages: number; vendors: string[] };
+export type DevicePage = { items: (Device & { matched: SearchMatch | null })[]; total: number; page: number; pageSize: number; pages: number; vendors: string[]; found: { interfaces: number; endpoints: number } | null };
+
+/** The values in use for one shared filter (#262), and whether any device has none. */
+export type FieldChoices = { values: string[]; none: boolean };
+export type DeviceFilters = Record<"site" | "vendor" | "platform" | "osVersion" | "role", FieldChoices>;
 
 export type DeviceInterface = {
   ifIndex: number;
@@ -374,6 +382,10 @@ export type DeviceInterface = {
   /** An access port's VLAN or a trunk's VLANs (trunkVlans null: every VLAN); null on a routed port. */
   switchport: Switchport | null;
 };
+
+/** The device a row of the Interfaces or Endpoints tab (#261) is of. */
+export type PartDevice = { id: number; name: string; managementIp: string; networkId: number | null; networkName: string };
+export type InventoryInterface = DeviceInterface & { device: PartDevice };
 
 export type Switchport = { mode: "access" | "trunk"; accessVlan: number | null; nativeVlan: number | null; trunkVlans: number[] | null };
 
@@ -512,6 +524,48 @@ export type CableFinding = {
 
 /** What Check cabling now did with one diagram. */
 export type CablingResult = { diagramId: number; networkName: string; path: string; ok: boolean; message: string; cabling?: CablingCounts };
+
+export type CheckKind = CableFindingKind | PlanFindingKind;
+
+/** One difference from NerdGram's cable maps or IP plans (GET /api/checks). */
+export type CheckRow = {
+  check: "cabling" | "ipplan";
+  kind: CheckKind;
+  deviceId: number | null;
+  device: string;
+  networkId: number | null;
+  networkName: string;
+  subject: string;
+  planned: string;
+  found: string;
+  message: string;
+  plan: string;
+  planName: string;
+  planUrl: string | null;
+  diagrams: { consumerName: string; networkId: number | null; networkName: string; path: string }[];
+  checkedAt: string;
+};
+
+/** When one plan or cable map was last checked for one diagram. */
+export type CheckStatus = {
+  check: "cabling" | "ipplan";
+  consumerName: string;
+  networkId: number | null;
+  networkName: string;
+  path: string;
+  plan: string;
+  planName: string;
+  planUrl: string | null;
+  checkedAt: string | null;
+  attemptedAt: string;
+  error: string;
+  matched: number;
+  differences: number;
+  unseen: number;
+  more: number;
+};
+
+export type CheckList = { items: CheckRow[]; total: number; page: number; pageSize: number; withoutDevice: number | null; checks: CheckStatus[] };
 
 /** One diagram's last check against one cable map (GET /api/nerdgram/cabling). */
 export type CableCheck = {
@@ -872,6 +926,8 @@ export type FeedDelivery = {
 /** A host a switch learned on an access port, with the addresses ARP gives it. vlan 0: the switch did not say. */
 export type Endpoint = { interface: string; vlan: number; mac: string; ips: string[]; firstSeenAt: string; lastSeenAt: string; identified: Identified | null };
 
+export type InventoryEndpoint = Endpoint & { device: PartDevice };
+
 export type AuditEntry = { id: number; at: string; userId: number | null; username: string; action: string; target: string; detail: string; ip: string };
 
 export type Dashboard = {
@@ -892,6 +948,13 @@ export type Dashboard = {
   consumers: { id: number; name: string; enabled: boolean; lastSyncAt: string | null; lastSyncStatus: string }[];
   feeds: { id: number; name: string; enabled: boolean; lastDeliveryAt: string | null; lastDeliveryStatus: string }[];
   netbox: { id: number; name: string; enabled: boolean; lastSyncAt: string | null; lastSyncStatus: string }[];
+  /** What needs attention (#258): only what is above zero and this user may open. */
+  attention: {
+    lines: { id: "findings" | "certificates" | "hostKeys" | "plans" | "stale" | "scans" | "outputs" | "names"; count: number }[];
+    notChecked: ("discovery" | "crypto" | "plans")[];
+    expiringDays: number;
+    changes: { total: number; summary: string };
+  };
 };
 
 export type Session = { current: boolean; createdAt: string; lastSeenAt: string; expiresAt: string; ip: string; userAgent: string };
@@ -1017,6 +1080,8 @@ export type ChangeList = {
   pageSize: number;
   counts: Partial<Record<ChangeKind, number>>;
   summary: string;
+  /** With a site chosen: changes left out because NerdPoll has no device for them any more. */
+  withoutDevice: number | null;
 };
 
 export type ApiTokenRole = "viewer" | "scan" | "admin";
@@ -1216,10 +1281,14 @@ export type KnownCrypto = {
   detail: string;
   tone: "ok" | "warn" | "bad" | "";
   advice: string;
+  /** For an administrator, the SNMP credential the device answered to (#264). */
+  credential?: { id: number; name: string } | null;
 };
 
 export type CryptoSummary = {
   endpoints: number;
+  /** With a site chosen: endpoints left out because no one device holds their address. */
+  withoutDevice: number | null;
   tlsEndpoints: number;
   certificates: number;
   expired: number;
@@ -1276,6 +1345,8 @@ export type CryptoFinding = {
   heldBy: AddressHolder[];
   networkId: number | null;
   networkName: string;
+  /** For an administrator, the credential an SNMP finding is about (#264). */
+  credential?: { id: number; name: string } | null;
 };
 
 /** What the cloud side of an IPsec tunnel asks for in IKE (#136); groups named as the IKE inventory names them. */
@@ -1368,6 +1439,7 @@ export type CbomAssets = Paged<CbomAsset> & {
   counts: { kinds: Record<AssetKind, number>; quantum: Record<QuantumStatus, number>; reused: number };
   sources: { imported: number; both: number };
   families: string[];
+  withoutDevice: number | null;
 };
 
 export type PolicyId = "nist" | "cnsa" | "own";
@@ -1418,7 +1490,7 @@ export type CbomComparison = Paged<CbomChange> & { network: { id: number; name: 
 export type CbomImport = {
   id: number;
   name: string;
-  device: { id: number; name: string; networkId: number; networkName: string } | null;
+  device: { id: number; name: string; site: string; networkId: number; networkName: string } | null;
   specVersion: string;
   tool: string;
   subject: string;
@@ -1477,6 +1549,7 @@ export type MigrationPlan = Paged<PlanItem> & {
   summary: { endpoints: number; done: number; now: number; priority: number; exposed: number };
   milestones: PlanMilestone[];
   platforms: PlanPlatform[];
+  withoutDevice: number | null;
 };
 export type PlanSettings = {
   networks: { id: number; name: string; priority: boolean; secretYears: number }[];
@@ -1545,17 +1618,29 @@ export type AiIdentity = AiHostName & {
   corrected: boolean;
   decidedAt: string | null;
   decidedBy: string;
+  /** Who or what named it: a model, a person, or an IP plan of NerdGram (#259, #260). */
+  source: NameSource;
+  /** The same in words, such as `named by admin`. */
+  by: string;
+  /** What the IP plan calls it, and the plan. */
+  plannedName: string;
+  planPath: string;
+  planName: string;
   name: string;
   outdated: boolean;
 };
 export type AiFoundBy = "crypto" | "neighbor" | "port" | "tcp";
-/** What a host nobody polls was accepted as (#238). */
-export type Identified = { name: string; type: AiHostType; role: string; vendor: string; product: string; operatingSystem: string };
+export type NameSource = "ai" | "person" | "plan";
+/** What a checked IP plan of NerdGram calls a host. */
+export type PlannedName = { name: string; type: AiHostType; interface: string; mac: string; status: string; planPath: string; planName: string; macDiffers: boolean };
+/** What a host nobody polls was identified as (#238). */
+export type Identified = { name: string; type: AiHostType; role: string; vendor: string; product: string; operatingSystem: string; source: NameSource; by: string };
 export type AiHost = {
   networkId: number;
   networkName: string;
   address: string;
   foundBy: AiFoundBy[];
+  mac: string;
   /** Ports where a crypto scan found something. */
   ports: number;
   /** The port of a polled device it is on, when known. */
@@ -1569,8 +1654,13 @@ export type AiHost = {
   status: AiHostStatus;
   clues: AiClue[];
   identity: AiIdentity | null;
+  planned: PlannedName[];
+  /** Whether its planned name can be taken as it is, was seen with another MAC address, or differs between plans. */
+  offer: "" | "ready" | "mac" | "conflict";
+  /** Its name came from a plan that calls it something else now. */
+  planDiffers: boolean;
 };
-export type AiHosts = Paged<AiHost> & { counts: Record<AiHostStatus, number>; /** How many a run asks about: first, and again with those a model looked at already. */ toAsk: { first: number; again: number } };
+export type AiHosts = Paged<AiHost> & { counts: Record<AiHostStatus, number>; /** How many a run asks about: first, and again with those a model looked at already. */ toAsk: { first: number; again: number }; /** Hosts with a name in an IP plan to take, those that can be taken as they are, and those a run leaves out for it. */ plannedNames: { offered: number; ready: number; spared: number } };
 export type AiRun = {
   id: number;
   status: "running" | "completed" | "cancelled" | "failed";
@@ -1594,6 +1684,8 @@ export type AiState = {
   provider: { kind: AiKind; label: string; local: boolean; leaves: boolean; model: string } | null;
   afterScans: boolean;
   afterDiscovery: boolean;
+  /** Identified hosts are on the Map, in NerdGram's diagrams, and in the topology. */
+  drawAccepted: boolean;
   maxHosts: number;
   run: AiRun | null;
 };

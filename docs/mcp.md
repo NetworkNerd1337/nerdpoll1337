@@ -47,7 +47,7 @@ Open **Settings & outputs** › **MCP server** and choose **Turn on**. The card 
 
 The server is off until then. **Turn off** ends every open session at once.
 
-![The MCP server card: on, changes allowed, the address, configurations for Claude Code and other clients, and the 88 tools by area, with the scan tools open.](images/mcp.png)
+![The MCP server card: on, changes allowed, the address, configurations for Claude Code and other clients, and the 90 tools by area, with the scan tools open.](images/mcp.png)
 
 ### 2. Make a token
 
@@ -143,15 +143,16 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 
 | Tool | Who | What it answers | Arguments |
 | --- | --- | --- | --- |
-| `get_overview` | user | The dashboard: counts, the newest scans, each output's last result, and NerdPoll's version. A good first call. | None |
+| `get_overview` | user | The dashboard: counts, the newest scans, each output's last result, [what needs attention](features.md#needs-attention) with a count each, and NerdPoll's version. A good first call. | None |
 | `list_networks` | user | Every network: ID, kind, site, device count, last and next scan, and whether crypto scans are allowed. | None |
 | `get_network` | user | One network's [whole configuration](api.md#network-fields). Credentials are IDs only. | **`id`** |
-| `search_devices` | user | A summary of each device that matches. | `query`, `networkId`, `status`, `vendor`, `stale`, `newWithinHours`, `limit`, `page` |
+| `search_devices` | user | A summary of each device that matches. | `query`, `networkId`, `site`, `status`, `vendor`, `platform`, `osVersion`, `role`, `hostKeyChanged`, `stale`, `newWithinHours`, `limit`, `page` |
 | `get_device` | user | One device: interfaces, VLANs, neighbors, routing peers, links, and hardware. | `id`, or `name`: its exact name, host name, or management address |
 | `find_address` | user | Which device, interface, or switch port holds an IP or MAC address. | **`address`**: IPv4, IPv6, or a MAC in any common form |
-| `list_interfaces` | user | [Interfaces of every device](api.md#interfaces-and-endpoints-of-every-device), such as each port that is down. | `search`, `networkId`, `deviceId`, `status` (`up`, `down`), `limit`, `page` |
-| `list_endpoints` | user | Hosts learned on every switch's access ports, with port, VLAN, MAC, and IP addresses. | `search`, `networkId`, `deviceId`, `vlan`, `seenSince`, `limit`, `page` |
-| `list_changes` | user | What scans and checks found had changed, newest first, as [Changes](features.md#changes) lists it. | `since` (`24h`, `7d`, `30d`, or an ISO 8601 time), `networkId`, `deviceId`, `kinds`, `limit`, `page` |
+| `list_device_filters` | user | The values in use for `site`, `vendor`, `platform`, `osVersion`, and `role`. | `networkId`, `platform` |
+| `list_interfaces` | user | [Interfaces of every device](api.md#interfaces-and-endpoints-of-every-device), such as each port that is down, or in a VLAN. | `search`, `networkId`, `deviceId`, `site`, `status` (`up`, `down`), `vlan`, `limit`, `page` |
+| `list_endpoints` | user | Hosts learned on every switch's access ports, with port, VLAN, MAC, and IP addresses. | `search`, `networkId`, `deviceId`, `site`, `vlan`, `seenSince`, `limit`, `page` |
+| `list_changes` | user | What scans and checks found had changed, newest first, as [Changes](features.md#changes) lists it. | `since` (`24h`, `7d`, `30d`, or an ISO 8601 time), `networkId`, `site`, `deviceId`, `kinds`, `limit`, `page` |
 | `get_topology` | user | The [topology document](integrations.md#read-the-topology) of one network, or of several as one. | **`networkIds`**, `omitStale`, `omit` (any of `interfaces`, `routingPeers`, `vlans`, `components`) |
 | `list_config_backups` | user | One device's [configuration backups](api.md#configuration-backup-fields), newest first. | **`deviceId`** |
 | `get_config_backup` | user | The text of one backup, with secrets shown as `<masked>`. | **`deviceId`**, **`backupId`** |
@@ -163,7 +164,7 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 
 | Tool | Who | What it answers | Arguments |
 | --- | --- | --- | --- |
-| `list_scans` | user | Scans, newest first: status, devices found and new, and what changed. | `networkId`, `limit`, `page` |
+| `list_scans` | user | Scans, newest first: status, devices found and new, and what changed. | `networkId`, `status`, `latest` (each network's last finished scan), `limit`, `page` |
 | `get_scan` | user | One scan, its progress, and the newest 500 lines of its log. | **`id`** |
 | `get_scan_log` | user | A scan's log, line by line. | **`id`**, `q`, `problems`, `last`, `limit` (10 to 500), `page` |
 | `estimate_scan` | user | How many addresses a list of targets covers, lines it cannot read, and how long a scan takes. Sends nothing. | **`targets`**, `exclusions`, `snmpCredentials`, `snmpTimeoutMs`, `snmpRetries`, `concurrency` |
@@ -196,12 +197,12 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 | `list_cbom_snapshots` | user | A network's kept CBOMs, or the newest of each network. | `networkId` |
 | `compare_cbom_snapshots` | user | What changed between two snapshots, or between one and now. | **`from`**, `to` (an ID, or `now`), `change`, `kind`, `quantum`, `q`, `limit`, `page` |
 | `list_cbom_imports` | user | [CBOMs from other tools](cbom.md#cboms-from-other-tools). | None |
-| `list_unknown_hosts` | user | [Hosts nobody polls](ai.md), their clues, and what an AI model suggested they are. Needs AI identification on. | `networkId`, `foundBy` (`crypto`, `neighbor`, `port`, `tcp`), `status` (`new`, `suggested`, `unknown`, `failed`, `accepted`, `rejected`), `q`, `limit`, `page` |
+| `list_unknown_hosts` | user | [Hosts nobody polls](ai.md), their clues, their names from IP plans, and what an AI model suggested they are while AI identification is on. | `networkId`, `foundBy` (`crypto`, `neighbor`, `port`, `tcp`), `status` (`new`, `suggested`, `unknown`, `failed`, `accepted`, `rejected`, `unnamed`, `planned`), `q`, `limit`, `page` |
 | `list_identification_runs` | user | AI identification's runs, newest first. | `limit`, `page` |
 
 - `check_crypto_policy` without `policy` gives each policy's counts today, in 2031, and in 2036. With `policy`, it gives what the policy does not accept, and each endpoint.
-- In `list_unknown_hosts`, only the status `accepted` is a person's word. Every other name is a model's suggestion.
-- In `get_topology`, `identified` on the far end of a link is such an accepted name: NerdPoll did not poll that host.
+- In `list_unknown_hosts`, only the status `accepted` is a person's word. Every other name is a model's suggestion, or, under `planned`, what an IP plan says.
+- In `get_topology`, `identified` on the far end of a link is such a name, and `by` says who or what gave it: NerdPoll did not poll that host.
 - `search_crypto_assets` gives each asset's `ref`, which `get_crypto_asset` takes.
 
 ### Outputs
@@ -210,6 +211,7 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 | --- | --- | --- | --- |
 | `nerdgram_diagrams` | user | Where NerdGram draws each network: the connection and the diagram's path. | `networkId` |
 | `device_in_nerdgram` | user | What NerdGram knows about a device: rack, outage impact, and documents. Asks NerdGram. | **`deviceId`**, `refresh` |
+| `list_plan_differences` | user | Every difference from NerdGram's cable maps and IP plans, and when each was last checked, as [Checks](nerdgram.md#the-checks-page) lists them. | `networkId`, `deviceId`, `check` (`cabling`, `ipplan`), `kinds`, `limit`, `page` |
 | `cabling_checks` | user | The last [cabling check](nerdgram.md) of each connection. | `deviceId` |
 | `ip_plan_checks` | user | The last check of each IP and VLAN plan. | `deviceId` |
 | `list_outputs` | admin | Every NerdGram, NetBox, HTTP feed, and webhook, with its ID, settings, and last result. | None |
@@ -308,7 +310,7 @@ These are left out on purpose, whatever the token's role. Do them in NerdPoll, o
 | Installing, updating, or removing a [polling agent](agent.md) | It changes the configuration of a switch, and lets a machine into the cluster |
 | Turning the MCP server or its changes on, and letting viewers scan | They decide what the assistant itself may do |
 | Choosing the AI provider, its key, and what it may be sent | An administrator decides where clues about your network go |
-| Accepting, correcting, or rejecting what a model says a host is | A person decides, not another model |
+| Naming an unknown host: by hand, from an IP plan, or by accepting, correcting, or rejecting what a model says | A person decides, not a model |
 | Uploading a CBOM file | It can be 20 MB. Use the CBOM page or [the API](api.md#import-a-cbom) |
 
 ## Use it safely

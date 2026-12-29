@@ -54,7 +54,7 @@ test.beforeAll(async ({ browser }) => {
   await context.close();
 });
 
-test("G16 A connection names its cable maps; a sync says how the neighbors compared, Diagrams lists each finding by kind, and Check cabling now checks again", async ({ page }) => {
+test("G16 A connection names its cable maps; a sync says how the neighbors compared, Diagrams has the counts, and Check cabling now checks again", async ({ page }) => {
   expect((await wiring(page, { device: "cb-sw2", port: "Gi0/2" })).ok()).toBe(true);
   await openSettings(page);
   const card = connections(page);
@@ -97,36 +97,15 @@ test("G16 A connection names its cable maps; a sync says how the neighbors compa
   await expect(check.getByRole("heading")).toHaveText(NETWORK);
   await expect(check).toContainText(`against ${MAP}`);
   await expect(check.locator(".cabling-count")).toHaveText(["3 neighbors", "1 matched", "2 differences", "1 not seen"]);
-  await expect(check.locator("tr.cabling-kind")).toHaveText(["1 Another device than the map records", "1 No cable recorded", "1 Recorded, but no neighbor seen"]);
-  const findings = check.locator("tr.cabling-finding");
-  await expect(findings).toHaveCount(3);
-  await expect(findings.nth(0)).toContainText("cb-sw1GigabitEthernet1/0/2");
-  await expect(findings.nth(0)).toContainText("cb-sw3.example.com GigabitEthernet0/1");
-  await expect(findings.nth(0)).toContainText("C-102");
-  await expect(findings.nth(0)).toContainText("C-102 records cb-sw1 Gi1/0/2 to cb-sw2 Gi0/2.");
-  await expect(findings.nth(1)).toContainText("cb-ap1.example.com GigabitEthernet0");
-  await expect(findings.nth(1)).toContainText("No cable in use is recorded on either port.");
-  await expect(findings.nth(2)).toContainText("GigabitEthernet1/0/4");
-  await expect(findings.nth(2)).toContainText("cb-sw1 reports no neighbor on that port.");
-  // A finding about a NerdPoll device links to its page.
-  await expect(findings.nth(0).getByRole("link", { name: "cb-sw1" })).toHaveAttribute("href", /\/devices\/\d+$/);
-
-  // In the dark theme the findings keep their contrast, and a difference keeps its red edge.
-  const theme = await page.evaluate(() => document.documentElement.getAttribute("data-theme"));
-  await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
-  const colors = await check.evaluate((item) => ({ ink: getComputedStyle(item).color, background: getComputedStyle(item).backgroundColor }));
-  expect(colors.ink).not.toBe(colors.background);
-  const edge = await findings.nth(0).locator("td").first().evaluate((cell) => getComputedStyle(cell).borderLeftColor);
-  const warnEdge = await findings.nth(2).locator("td").first().evaluate((cell) => getComputedStyle(cell).borderLeftColor);
-  expect(edge).not.toBe(warnEdge);
-  await page.evaluate((value) => (value ? document.documentElement.setAttribute("data-theme", value) : document.documentElement.removeAttribute("data-theme")), theme);
+  // What differs is on the Checks page (#257): here are only the counts, and the link.
+  await expect(check.locator("table")).toHaveCount(0);
+  await expect(check.getByRole("link", { name: "Show them on Checks" })).toHaveAttribute("href", `/checks?plan=${encodeURIComponent(MAP)}`);
 
   // The map is put right in NerdGram: Check cabling now checks again, without a sync.
   expect((await wiring(page, { device: "cb-sw3", port: "Gi0/1" })).ok()).toBe(true);
   await section.getByRole("button", { name: "Check cabling now" }).click();
   await expect(section.locator(".banner-ok")).toHaveText(`${NETWORK}: Cabling against ${MAP}: 2 matched, 1 difference, 1 recorded cable not seen.`);
   await expect(check.locator(".cabling-count")).toHaveText(["3 neighbors", "2 matched", "1 difference", "1 not seen"]);
-  await expect(check.locator("tr.cabling-kind")).toHaveText(["1 No cable recorded", "1 Recorded, but no neighbor seen"]);
   await expect(diagram.locator(".cabling-cell .pill")).toHaveText(["1 difference", "1 not seen"]);
   await modal.locator(".form-actions").getByRole("button", { name: "Close" }).click();
   await expect(modal).toHaveCount(0);

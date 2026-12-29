@@ -28,6 +28,8 @@ export type FoundHost = {
   networkName: string;
   address: string;
   foundBy: FoundBy[];
+  /** Its MAC address on that port, "" when no switch learned it. */
+  mac: string;
   /** Ports where a crypto scan found something. */
   ports: number;
   connectedTo: ConnectedTo | null;
@@ -77,7 +79,7 @@ export function foundHosts(db: Database, options: { networkId?: number; includeN
   }
 
   const found = new Map<string, FoundHost>();
-  const add = (network: number, address: string, by: FoundBy, facts: { ports?: number; detail: 0 | 1 | 2; connectedTo?: ConnectedTo }) => {
+  const add = (network: number, address: string, by: FoundBy, facts: { ports?: number; detail: 0 | 1 | 2; connectedTo?: ConnectedTo; mac?: string }) => {
     const key = `${network} ${address}`;
     if (managed.has(key)) return;
     const device = own.get(key) ?? null;
@@ -85,12 +87,13 @@ export function foundHosts(db: Database, options: { networkId?: number; includeN
     if (!host) {
       // Only a crypto scan's find at a polled device's own address needs explaining.
       if (own.has(key) && by !== "crypto") return;
-      host = { networkId: network, networkName: networks.get(network) ?? "", address, foundBy: [], ports: 0, connectedTo: null, device, heldBy: own.has(key) && !device ? sharedBy(db, network, address) : [], detail: 0 };
+      host = { networkId: network, networkName: networks.get(network) ?? "", address, foundBy: [], mac: "", ports: 0, connectedTo: null, device, heldBy: own.has(key) && !device ? sharedBy(db, network, address) : [], detail: 0 };
       found.set(key, host);
     }
     if (!host.foundBy.includes(by)) host.foundBy.push(by);
     if (facts.ports) host.ports = facts.ports;
     if (facts.detail > host.detail) host.detail = facts.detail;
+    if (facts.mac && !host.mac) host.mac = facts.mac;
     // The first is the best there is: endpoints come newest first, and a neighbor's report names the port exactly.
     if (facts.connectedTo && !host.connectedTo) host.connectedTo = facts.connectedTo;
   };
@@ -127,7 +130,7 @@ export function foundHosts(db: Database, options: { networkId?: number; includeN
     const says = makerPart(row.mac) !== "" || (options.includeLabels && (row.alias !== "" || row.vlan_name !== ""));
     for (const address of row.ips.split(",")) {
       if (!address || isLocalOnly(address)) continue;
-      add(row.network_id, address, "port", { detail: says ? 1 : 0, connectedTo: { deviceId: row.device_id, device: row.device, interface: row.interface, vlan: row.vlan || null } });
+      add(row.network_id, address, "port", { mac: row.mac, detail: says ? 1 : 0, connectedTo: { deviceId: row.device_id, device: row.device, interface: row.interface, vlan: row.vlan || null } });
     }
   }
 

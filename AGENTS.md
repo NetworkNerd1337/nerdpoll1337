@@ -107,7 +107,8 @@ Every plan below is built. Each step was its own issue and pull request. What is
 - It suggests what a host is that NerdPoll does not poll. It MUST NOT decide what cryptography a host uses, and a suggestion stays out of the CBOM's assets, the findings, and the policies.
 - It reads only what is stored. MUST NOT add a probe for it.
 - A suggestion counts only after a person accepts it. No MCP tool accepts one.
-- An accepted name is shown beside what NerdPoll read, always marked as identified by AI. It MUST NOT be stored in `devices`, `neighbors`, or `endpoints`, and stays out of NetBox, Prometheus, Ansible, and the change history. Outputs read it through `server/src/ai/names.ts`.
+- The list of unknown hosts and naming one by hand (#259) or from an IP plan (#260, `server/src/ai/planned.ts`) work without AI. While it is off, nothing on the page speaks of a model. A model is never asked about a host named that way, and no planned name is sent.
+- A name is shown beside what NerdPoll read, always marked with who or what gave it. It MUST NOT be stored in `devices`, `neighbors`, or `endpoints`, and stays out of NetBox, Prometheus, Ansible, and the change history. Outputs read it through `server/src/ai/names.ts`.
 - A provider is sent only the clues `server/src/ai/clues.ts` makes, which the interface shows word for word. A new clue goes in that file, with its masking tested, and in `docs/ai.md`.
 
 ### Crypto scans

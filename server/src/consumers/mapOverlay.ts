@@ -4,6 +4,7 @@ import { ownerSql } from "../devices/addresses.js";
 import type { ChangeKind } from "../devices/changes.js";
 import { cryptoFindings, SEVERITIES, type FindingCounts, type FindingSeverity } from "../crypto/findings.js";
 import type { CryptoStore } from "../crypto/store.js";
+import type { PlanOverlay } from "./checks.js";
 import type { Topology } from "./topology.js";
 
 /**
@@ -13,7 +14,7 @@ import type { Topology } from "./topology.js";
  * (and every feed and output built on it) costs nothing more.
  */
 
-export type OverlayKind = "changes" | "crypto";
+export type OverlayKind = "changes" | "crypto" | "plans";
 
 /** `last` is each network's most recent finished scan, as on the Changes page; `24h` and `7d` count back from now; anything else is an ISO 8601 time. */
 export type OverlaySince = "last" | "24h" | "7d" | string;
@@ -67,7 +68,7 @@ export type CryptoOverlayDevice = {
 
 export type CryptoOverlay = { kind: "crypto"; devices: CryptoOverlayDevice[] };
 
-export type MapOverlay = ChangeOverlay | CryptoOverlay;
+export type MapOverlay = ChangeOverlay | CryptoOverlay | PlanOverlay;
 
 /** The most changes one overlay reads, newest first. */
 export const OVERLAY_CHANGE_MAX = 20_000;

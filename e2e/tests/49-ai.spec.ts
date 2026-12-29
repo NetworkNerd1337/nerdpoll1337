@@ -178,6 +178,9 @@ test("K85 The migration plan names an accepted host as identified and not polled
 test("K86 A cloud provider needs a key and a recorded confirmation, several suggestions are decided at once, and turning it off changes the CBOM page back", async ({ page }) => {
   const client = api(page.request);
   await client.del("/ai/identities");
+  // The name corrected by hand in K84 is a person's, so that leaves it. It goes on its own.
+  const named = (await client.get(`/ai/hosts?networkId=${floorId}`)).body.items.find((item: { address: string }) => item.address === FIREWALL).identity as { id: number };
+  expect((await client.del(`/ai/identities/${named.id}`)).status).toBe(200);
   await page.goto("/settings#ai");
   await card(page).getByRole("button", { name: "Change setup" }).click();
   await setup(page).getByRole("radio", { name: /^Anthropic/ }).check();
@@ -224,10 +227,11 @@ test("K86 A cloud provider needs a key and a recorded confirmation, several sugg
   await answerYes(page);
   await expect(card(page)).toContainText("AI identification is off. Nothing is sent.");
   await page.goto(`/cbom?tab=plan&networkId=${floorId}`);
-  await expect(page.getByRole("region", { name: "Move many at once" }).locator("tbody tr")).toHaveCount(1);
+  // What was accepted stays (#259).
+  await expect(page.getByRole("region", { name: "Move many at once" }).locator("tbody tr").filter({ hasText: "Identified, not polled" })).toHaveCount(3);
   await expect(page.getByRole("region", { name: "Move many at once" })).toContainText("Not a known device");
   await expect(page.getByRole("tab", { name: "Unknown hosts" })).toHaveCount(0);
-  // Turned on again, the decisions are still there.
+  // Turned on again, the tab is back.
   await page.goto("/settings#ai");
   await card(page).getByRole("button", { name: "Turn on" }).click();
   await expect(card(page)).toContainText("AI identification is on.");

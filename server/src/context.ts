@@ -7,6 +7,7 @@ import type { AiApiFactory } from "./ai/api.js";
 import { httpAiFactory } from "./ai/http.js";
 import { drawnHosts } from "./ai/names.js";
 import { AiService } from "./ai/service.js";
+import { AttentionService } from "./attention.js";
 import { AiStore } from "./ai/store.js";
 import { AuditLog } from "./audit.js";
 import { OidcService } from "./auth/oidcRoutes.js";
@@ -99,6 +100,8 @@ export type AppContext = {
   cryptoImports: ImportStore;
   /** AI identification of hosts that are not polled (#199): its settings and suggestions, and asking. */
   aiStore: AiStore;
+  /** What needs attention, for the dashboard and get_overview (#258). */
+  attention: AttentionService;
   ai: AiService;
   /** Tells webhooks when a certificate comes within the expiry warning or expires (#91). */
   certificateExpiry: CertificateExpiry;
@@ -263,9 +266,10 @@ export function createContext(
   const cryptoHistory = new CryptoHistory({ db, version: config.version, crypto, settings, policy: cryptoPolicy, snapshots: cryptoSnapshots, notify: (batch) => webhooks.notify(batch) });
   const certificateExpiry = new CertificateExpiry({ db, settings, notify: (batch) => webhooks.notify(batch) });
   const aiStore = new AiStore(db, box);
+  const attention = new AttentionService({ db, crypto, settings, consumers, devices, scans, changes, feeds, netbox, aiStore });
   const ai = new AiService({ db, store: aiStore, crypto, api: seams.aiApi ?? httpAiFactory({ inContainer: config.install === "docker" }), inCharge: () => cluster.active });
-  consumers.identified = () => drawnHosts(aiStore);
-  feeds.identified = () => drawnHosts(aiStore);
+  consumers.identified = () => drawnHosts(aiStore, true);
+  feeds.identified = () => drawnHosts(aiStore, true);
   const cryptoScans = new CryptoScanService({
     db,
     store: crypto,
@@ -323,5 +327,5 @@ export function createContext(
   const agentFile = seams.agentFile ?? new AgentPackage({ version: config.version, runtime: config.agentRuntime ?? findRuntime(REPO_ROOT, config.install), app: REPO_ROOT, dist: join(REPO_ROOT, "server", "dist") });
   const agentInstalls = new InstallStore(db);
   const agents: AgentInstaller = new AgentInstaller({ store: agentInstalls, cluster, credentials, devices, audit, file: agentFile, access: seams.deviceAccess ?? ssh2Access, ...(seams.installerTimings ? { timings: seams.installerTimings } : {}) });
-  return { config, db, box, users, sessions, oidc, oidcService, audit, mcp, credentials, mibs, networks, scans, devices, changes, settings, https, consumers, feeds, netbox, configs, discovery, crypto, cryptoScans, cryptoPolicy, cryptoPlan: new PlanStore(db), cryptoSnapshots, cryptoHistory, cryptoImports: new ImportStore(db), aiStore, ai, certificateExpiry, webhooks, tokens, metrics, cluster, agentFile, agentInstalls, agents };
+  return { config, db, box, users, sessions, oidc, oidcService, audit, mcp, credentials, mibs, networks, scans, devices, changes, settings, https, consumers, feeds, netbox, configs, discovery, crypto, cryptoScans, cryptoPolicy, cryptoPlan: new PlanStore(db), cryptoSnapshots, cryptoHistory, cryptoImports: new ImportStore(db), aiStore, attention, ai, certificateExpiry, webhooks, tokens, metrics, cluster, agentFile, agentInstalls, agents };
 }

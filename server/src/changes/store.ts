@@ -1,5 +1,6 @@
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
+import { deviceFieldSql } from "../devices/filter.js";
 import { describeChange, summarizeCounts, type ChangeEvent, type ChangeKind, type ChangeSource } from "../devices/changes.js";
 
 export type ChangeRow = {
@@ -22,6 +23,8 @@ export type ChangeRow = {
 /** Which changes to list. Every filter given must match. */
 export type ChangeFilter = {
   networkId?: number;
+  /** The site of the device, or of the one at a link's far end (#262). Leaves out a change with no device any more. */
+  site?: string;
   /** The device, or the device at a link's far end. */
   deviceId?: number;
   runId?: number;
@@ -119,6 +122,11 @@ export class ChangeStore {
       clauses.push("(c.device_id = ? OR c.other_device_id = ?)");
       params.push(filter.deviceId, filter.deviceId);
     }
+    if (filter.site) {
+      const at = deviceFieldSql({ site: filter.site }, "s");
+      clauses.push(`EXISTS (SELECT 1 FROM devices s WHERE s.id IN (c.device_id, c.other_device_id) AND ${at.sql.join(" AND ")})`);
+      params.push(...at.params);
+    }
     if (filter.runId !== undefined) {
       clauses.push("c.run_id = ?");
       params.push(filter.runId);
@@ -142,7 +150,7 @@ export class ChangeStore {
   }
 
   /** The matching changes, newest scan first and in the order each scan found them, with counts by kind. */
-  list(filter: ChangeFilter, offset: number, limit: number): { items: PublicChange[]; total: number; counts: Partial<Record<ChangeKind, number>>; summary: string } {
+  list(filter: ChangeFilter, offset: number, limit: number): { items: PublicChange[]; total: number; counts: Partial<Record<ChangeKind, number>>; summary: string; withoutDevice: number | null } {
     const { sql, params } = this.where(filter);
     const counts = new Map<ChangeKind, number>();
     let total = 0;
@@ -158,7 +166,14 @@ export class ChangeStore {
        ${sql} ORDER BY c.at DESC, c.id ASC LIMIT ? OFFSET ?`,
       [...params, limit, offset],
     );
-    return { items: rows.map(toPublicChange), total, counts: Object.fromEntries(counts), summary: summarizeCounts(counts) };
+    return { items: rows.map(toPublicChange), total, counts: Object.fromEntries(counts), summary: summarizeCounts(counts), withoutDevice: filter.site ? this.withoutDevice({ ...filter, site: undefined }) : null };
+  }
+
+  /** The matching changes of no device NerdPoll has now: a device since deleted, or an address no device holds. No site finds them. */
+  private withoutDevice(filter: ChangeFilter): number {
+    const { sql, params } = this.where(filter);
+    const gone = "NOT EXISTS (SELECT 1 FROM devices s WHERE s.id IN (c.device_id, c.other_device_id))";
+    return this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM change_events c ${sql ? `${sql} AND` : "WHERE"} ${gone}`, params)?.n ?? 0;
   }
 }
 
