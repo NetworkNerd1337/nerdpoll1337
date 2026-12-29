@@ -201,7 +201,7 @@ export function ScansPage() {
         </div>
         {!data && !error ? <Empty>Loading scans…</Empty> : null}
         {data && data.items.length === 0 ? (
-          <Empty>{networkId || status ? "No scan matches these filters." : canScan ? "No scans yet. Start one from the Networks page." : "No scans yet. An administrator starts scans from the Networks page."}</Empty>
+          <Empty>{status ? "No scan matches these filters." : canScan ? "No scans yet. Start one from the Networks page." : "No scans yet. An administrator starts scans from the Networks page."}</Empty>
         ) : (
           <div className="table-wrap">
             <table>
