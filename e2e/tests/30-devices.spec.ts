@@ -299,9 +299,10 @@ test("D19 the counts and names of networks and vendors open the devices they sta
   await filtered("the scan");
 
   // A vendor's bar on the dashboard.
-  const vendor = ((await client.get("/overview")).body.devices.vendors as { vendor: string; count: number }[]).find((item) => item.vendor !== "Unknown")!;
+  const vendor = ((await client.get("/dashboard")).body.devices.vendors as { vendor: string; count: number }[]).find((item) => item.vendor !== "Unknown")!;
   await page.goto("/dashboard");
-  await page.locator("#dashboard-vendors, section", { has: page.getByRole("heading", { name: "Vendors", exact: true }) }).last().getByRole("link", { name: vendor.vendor, exact: true }).click();
+  await page.locator("#dashboard-vendors").getByRole("link", { name: vendor.vendor, exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`vendor=${encodeURIComponent(vendor.vendor)}`));
-  await expect(page.locator("main")).toContainText(`${vendor.count} device`);
+  expect((await client.get(`/devices?vendor=${encodeURIComponent(vendor.vendor)}`)).body.total).toBe(vendor.count);
+  await expect(page.locator("main tbody tr").first()).toContainText(vendor.vendor);
 });

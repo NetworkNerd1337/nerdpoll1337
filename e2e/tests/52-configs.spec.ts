@@ -128,7 +128,7 @@ test.describe("configuration backups", () => {
     await expect(diff.locator("tr.config-changed").first()).toBeVisible();
     await expect(card.getByLabel("Compare from")).toHaveValue(String(older!.id));
     // History on the device's page has the same link.
-    await card.getByRole("button", { name: "Text", exact: true }).click();
+    await card.getByRole("button", { name: "Backup", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/devices/${deviceId}$`));
     await page.locator("section.card", { has: page.getByRole("heading", { name: /^History/ }) }).getByRole("link", { name: /^configuration changed: / }).first().click();
     await expect(diff).toBeVisible();
