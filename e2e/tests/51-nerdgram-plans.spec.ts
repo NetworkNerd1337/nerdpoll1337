@@ -68,7 +68,7 @@ test.beforeAll(async ({ browser }) => {
   await context.close();
 });
 
-test("G18 A connection names its IP plans; a sync says how what is in use compared, Diagrams lists each finding by kind with a link to the plan, and Check IP plans now checks again", async ({ page }) => {
+test("G18 A connection names its IP plans; a sync says how what is in use compared, Diagrams has the counts and a link to the plan, and Check IP plans now checks again", async ({ page }) => {
   expect((await plan(page, "USERS")).ok()).toBe(true);
   await openSettings(page);
   const card = connections(page);
@@ -117,40 +117,9 @@ test("G18 A connection names its IP plans; a sync says how what is in use compar
   await expect(open).toHaveAttribute("href", `${NERDGRAM_URL}/tools/ipplans/edit/Plans/Plan%20site.ipplan.json`);
   await expect(open).toHaveAttribute("target", "_blank");
   await expect(check.locator(".cabling-count")).toHaveText(["4 addresses", "4 VLANs", "3 as planned", "5 differences", "2 not seen"]);
-  await expect(check.locator("tr.cabling-kind")).toHaveText([
-    "1 An address in no planned subnet",
-    "2 A gateway that differs from the plan",
-    "1 A VLAN the plan does not have",
-    "1 A VLAN named otherwise than planned",
-    "2 Active in the plan, but not seen",
-  ]);
-  const findings = check.locator("tr.cabling-finding");
-  await expect(findings).toHaveCount(7);
-  await expect(findings.nth(0)).toContainText("pl-sw1GigabitEthernet1/0/48");
-  await expect(findings.nth(0)).toContainText("198.51.100.249/30");
-  await expect(findings.nth(0)).toContainText("Subnets · no row");
-  await expect(findings.nth(0)).toContainText("pl-sw1 GigabitEthernet1/0/48: 198.51.100.249/30 is in no subnet of the plan in the global table.");
-  await expect(findings.nth(1)).toContainText("In the plan");
-  await expect(findings.nth(1)).toContainText("Subnets · mgmt");
-  await expect(findings.nth(1)).toContainText("The plan's gateway 203.0.113.49 of 203.0.113.48/28 is on no interface NerdPoll found, though the subnet is in use.");
-  await expect(findings.nth(2)).toContainText("pl-sw1 Vlan100: 203.0.113.55 is not the gateway of 203.0.113.48/28. The plan's gateway is 203.0.113.49.");
-  await expect(findings.nth(3)).toContainText("VLAN 999");
-  await expect(findings.nth(3)).toContainText("VLAN 999 (PARKING) is on pl-sw1 but is not in the plan.");
-  await expect(findings.nth(4)).toContainText("VLAN 200 is named STAFF on pl-sw1 and USERS in the plan.");
-  await expect(findings.nth(5)).toContainText("VLAN 300 (CAMERAS) is Active in the plan, but no switch NerdPoll read has it.");
-  await expect(findings.nth(6)).toContainText("192.0.2.224/27 (Printers) is Active in the plan, but no address NerdPoll found is in it.");
-  // A finding about a NerdPoll device links to its page.
-  await expect(findings.nth(0).getByRole("link", { name: "pl-sw1" })).toHaveAttribute("href", /\/devices\/\d+$/);
-
-  // In the dark theme the findings keep their contrast, and a difference keeps its red edge.
-  const theme = await page.evaluate(() => document.documentElement.getAttribute("data-theme"));
-  await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
-  const colors = await check.evaluate((item) => ({ ink: getComputedStyle(item).color, background: getComputedStyle(item).backgroundColor }));
-  expect(colors.ink).not.toBe(colors.background);
-  const edge = await findings.nth(0).locator("td").first().evaluate((cell) => getComputedStyle(cell).borderLeftColor);
-  const warnEdge = await findings.nth(5).locator("td").first().evaluate((cell) => getComputedStyle(cell).borderLeftColor);
-  expect(edge).not.toBe(warnEdge);
-  await page.evaluate((value) => (value ? document.documentElement.setAttribute("data-theme", value) : document.documentElement.removeAttribute("data-theme")), theme);
+  // What differs is on the Checks page (#257): here are only the counts, and the link.
+  await expect(check.locator("table")).toHaveCount(0);
+  await expect(check.getByRole("link", { name: "Show them on Checks" })).toHaveAttribute("href", `/checks?plan=${encodeURIComponent(PLAN)}`);
 
   // The plan is put right in NerdGram: Check IP plans now checks again, without a sync.
   expect((await plan(page, "Staff")).ok()).toBe(true);

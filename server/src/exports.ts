@@ -10,6 +10,7 @@
  */
 import type { Response } from "express";
 import { toCsv } from "./crypto/csv.js";
+import { CHECK_KIND_TEXT, type CheckRow } from "./consumers/checks.js";
 import type { PublicCredential } from "./credentials/store.js";
 import type { PublicComponent, PublicEndpoint } from "./devices/store.js";
 import type { PublicNetwork } from "./networks/store.js";
@@ -363,5 +364,27 @@ export function credentialsTable(credentials: PublicCredential[]): Table {
         item.updatedAt,
       ];
     }),
+  };
+}
+
+/** Every difference from NerdGram's plans that a filter matches (#257). */
+export function checksTable(rows: CheckRow[]): Table {
+  return {
+    header: ["checkedAt", "network", "device", "subject", "planned", "found", "kind", "description", "check", "plan", "planName", "diagrams", "message"],
+    rows: rows.map((row) => [
+      row.checkedAt,
+      row.networkName,
+      row.device,
+      row.subject,
+      row.planned,
+      row.found,
+      row.kind,
+      CHECK_KIND_TEXT[row.kind],
+      row.check,
+      row.plan,
+      row.planName,
+      row.diagrams.map((diagram) => `${diagram.consumerName}: ${diagram.path}`).join("; "),
+      row.message,
+    ]),
   };
 }

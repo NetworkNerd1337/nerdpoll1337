@@ -112,6 +112,8 @@ export const CATALOG: CatalogRoute[] = [
   { method: "POST", path: "/api/scans/:id/cancel", who: "scan", tag: "Scans and changes", summary: "Cancel a queued or running scan." },
   { method: "GET", path: "/api/changes", who: "user", tag: "Scans and changes", summary: "Change history, newest first, with the change filters.", query: routes.ChangeQuery },
   { method: "GET", path: "/api/changes/export.csv", who: "user", tag: "Scans and changes", summary: "The same filters, as CSV, at most 100,000 rows.", query: routes.ChangeExportQuery },
+  { method: "GET", path: "/api/checks", who: "user", tag: "Scans and changes", summary: "Every difference from NerdGram's cable maps and IP plans, newest check first, and when each was last checked.", query: routes.CheckQuery },
+  { method: "GET", path: "/api/checks/export.csv", who: "user", tag: "Scans and changes", summary: "The same filters, as a CSV file.", query: routes.CheckExportQuery },
   { method: "GET", path: "/api/devices", who: "user", tag: "Devices", summary: "The inventory, with the device filters.", query: routes.DeviceQuery },
   { method: "GET", path: "/api/devices/export.csv", who: "user", tag: "Devices", summary: "The same filters, as CSV. The last column is staleSince.", query: routes.DeviceExportQuery },
   { method: "GET", path: "/api/devices/export.json", who: "user", tag: "Devices", summary: "The same filters, as a JSON file with every field GET /api/devices gives.", query: routes.DeviceExportQuery },

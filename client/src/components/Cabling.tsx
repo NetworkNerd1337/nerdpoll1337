@@ -1,7 +1,7 @@
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { errorText, post } from "../lib/api";
-import { CABLE_KIND_LABEL, CABLE_KINDS, cablingSummary } from "../lib/nerdgram";
+import { CABLE_KIND_LABEL, cablingSummary } from "../lib/nerdgram";
 import type { CableCheck, CableFinding, CablingResult, Consumer } from "../lib/types";
 import { Banner, When, Dash } from "./ui";
 
@@ -24,12 +24,8 @@ export function CablingCell({ checks }: { checks: CableCheck[] }) {
   );
 }
 
-/** Where a finding's neighbor is, as one phrase. */
-const neighborText = (finding: CableFinding) => (finding.neighbor ? `${finding.neighbor}${finding.neighborPort ? ` ${finding.neighborPort}` : ""}` : "None");
-
-/** One diagram's check against one map: what it found, by kind. */
+/** One diagram's check against one map: the counts. What it found is on the Checks page (#257). */
 function CheckCard({ check }: { check: CableCheck }) {
-  const byKind = CABLE_KINDS.map((kind) => ({ kind, items: check.findings.filter((finding) => finding.kind === kind) })).filter((group) => group.items.length > 0);
   return (
     <article className="cabling-check" aria-label={`${check.networkName} against ${check.mapPath}`}>
       <header className="cabling-check-head">
@@ -73,47 +69,12 @@ function CheckCard({ check }: { check: CableCheck }) {
           ))}
         </ul>
       ) : null}
-      {check.checkedAt && byKind.length === 0 ? <p className="small cabling-clean">Every neighbor matches the map, and every recorded cable was seen.</p> : null}
-      {byKind.length > 0 ? (
-        <div className="table-wrap">
-          <table className="cabling-table">
-            <thead>
-              <tr>
-                <th>Device and port</th>
-                <th>Neighbor seen</th>
-                <th>Cable</th>
-                <th>NerdGram says</th>
-              </tr>
-            </thead>
-            <tbody>
-              {byKind.map((group) => (
-                <Fragment key={group.kind}>
-                  <tr className="cabling-kind">
-                    <th colSpan={4} scope="colgroup">
-                      <span className={`pill pill-${CABLE_KIND_LABEL[group.kind].tone}`}>{group.items.length}</span> {CABLE_KIND_LABEL[group.kind].title}
-                    </th>
-                  </tr>
-                  {group.items.map((finding, index) => (
-                    <tr key={`${group.kind}-${index}`} className={`cabling-finding cabling-${CABLE_KIND_LABEL[group.kind].tone}`}>
-                      <td>
-                        {finding.deviceId !== null ? <Link to={`/devices/${finding.deviceId}`}>{finding.device}</Link> : finding.device}
-                        <div className="mono small">{finding.interface || finding.port}</div>
-                      </td>
-                      <td className="small">
-                        {neighborText(finding)}
-                        <div className="muted">{finding.protocol.toUpperCase()}</div>
-                      </td>
-                      <td className="mono small cabling-cable">{finding.cable || <Dash />}</td>
-                      <td className="small cabling-message">{finding.message}</td>
-                    </tr>
-                  ))}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      {check.checkedAt && check.differences + check.unseen === 0 ? <p className="small cabling-clean">Every neighbor matches the map, and every recorded cable was seen.</p> : null}
+      {check.checkedAt && check.differences + check.unseen > 0 ? (
+        <p className="small">
+          <Link to={`/checks?plan=${encodeURIComponent(check.mapPath)}`}>Show them on Checks</Link>
+        </p>
       ) : null}
-      {check.more > 0 ? <p className="small muted">{`and ${check.more} more findings not kept here`}</p> : null}
     </article>
   );
 }

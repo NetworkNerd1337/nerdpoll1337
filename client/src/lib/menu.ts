@@ -4,7 +4,7 @@ import type { NodeRole } from "./types";
 
 // What the menu holds (#231), for whom, and on which node.
 
-export type MenuItem = { to: string; label: string; icon: NavIconName; admin?: boolean; count?: "devices" | "networks" | "scans" };
+export type MenuItem = { to: string; label: string; icon: NavIconName; admin?: boolean; /** Only with a NerdGram connection (#257). */ nerdgram?: boolean; count?: "devices" | "networks" | "scans" };
 export type MenuSection = { id: string; title: string; items: MenuItem[] };
 
 const SECTIONS: MenuSection[] = [
@@ -16,6 +16,7 @@ const SECTIONS: MenuSection[] = [
       { to: "/devices", label: "Devices", icon: "devices", count: "devices" },
       { to: "/map", label: "Map", icon: "map" },
       { to: "/changes", label: "Changes", icon: "changes" },
+      { to: "/checks", label: "Checks", icon: "checks", nerdgram: true },
     ],
   },
   {
@@ -53,9 +54,9 @@ export function settingsPages(isAdmin: boolean): MenuItem[] {
 }
 
 /** The menu's sections. A slave (#162) holds no inventory: its menu is the settings pages it does have. */
-export function menuSections(role: NodeRole | null, isAdmin: boolean): MenuSection[] {
+export function menuSections(role: NodeRole | null, isAdmin: boolean, nerdgram: boolean): MenuSection[] {
   if (role === "slave") return [{ id: "slave", title: "This slave", items: settingsPages(isAdmin).filter((item) => slaveHasPage(item.to)) }];
-  return SECTIONS;
+  return SECTIONS.map((section) => ({ ...section, items: section.items.filter((item) => nerdgram || !item.nerdgram) }));
 }
 
 /**

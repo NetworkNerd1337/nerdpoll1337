@@ -7,6 +7,7 @@ import type { User } from "./lib/types";
 import { AuditPage } from "./pages/Audit";
 import { ChangePasswordPage } from "./pages/ChangePassword";
 import { CbomPage } from "./pages/Cbom";
+import { ChecksPage } from "./pages/Checks";
 import { ChangesPage } from "./pages/Changes";
 import { ClusterPage } from "./pages/Cluster";
 import { CredentialsPage } from "./pages/Credentials";
@@ -96,6 +97,7 @@ export function App() {
             <Route path="/scans" element={<ScansPage />} />
             <Route path="/scans/:id" element={<ScanDetailPage />} />
             <Route path="/changes" element={<ChangesPage />} />
+            <Route path="/checks" element={<ChecksPage />} />
             <Route path="/credentials" element={<CredentialsPage />} />
             <Route path="/mibs" element={<MibsPage />} />
             <Route path="/cluster" element={<ClusterPage />} />

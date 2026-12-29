@@ -20,7 +20,7 @@ import { metricsRoutes } from "./metrics/routes.js";
 import { mibRoutes } from "./mibs/routes.js";
 import { tokenRoutes } from "./tokens/routes.js";
 import { webhookRoutes } from "./webhooks/routes.js";
-import { auditRoutes, cablingRoutes, changeRoutes, consumerRoutes, dashboardRoutes, deviceRoutes, endpointRoutes, interfaceRoutes, networkRoutes, planRoutes, scanRoutes, settingsRoutes, topologyRoutes } from "./routes.js";
+import { auditRoutes, cablingRoutes, changeRoutes, checkRoutes, consumerRoutes, dashboardRoutes, deviceRoutes, endpointRoutes, interfaceRoutes, networkRoutes, planRoutes, scanRoutes, settingsRoutes, topologyRoutes } from "./routes.js";
 import { openApiDocument } from "./openapi/document.js";
 import { profileRoutes, userAdminRoutes } from "./users/routes.js";
 import { mcpRoutes } from "./mcp/routes.js";
@@ -123,6 +123,7 @@ export function createApp(ctx: AppContext): Express {
   api.use("/interfaces", requireAuth, interfaceRoutes(ctx));
   api.use("/endpoints", requireAuth, endpointRoutes(ctx));
   api.use("/changes", requireAuth, changeRoutes(ctx));
+  api.use("/checks", requireAuth, checkRoutes(ctx));
   api.use("/topology", requireAuth, topologyRoutes(ctx));
   api.use("/crypto", requireAuth, cbomRoutes(ctx));
   api.use("/crypto", requireAuth, cryptoRoutes(ctx));

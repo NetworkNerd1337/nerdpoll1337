@@ -2,6 +2,7 @@ import { z } from "zod";
 import { OwnPolicySchema } from "../crypto/policies.js";
 import { ASSET_KINDS, QUANTUM_STATUSES } from "../crypto/assets.js";
 import { HOST_STATUSES } from "../ai/store.js";
+import { CHECK_KINDS, type CheckKind } from "../consumers/checks.js";
 import { FOUND_BY } from "../ai/unknown.js";
 import { PORT_TIERS, type PortTier } from "../crypto/ports.js";
 import { CHANGES } from "../crypto/snapshots.js";
@@ -599,6 +600,24 @@ const outputs: ToolDefinition[] = [
     description: "What each NerdGram that draws a device's network knows about the device: its rack and units, what an outage would affect, and the documents that name it.",
     input: z.object({ deviceId: Id, refresh: z.boolean().optional().describe("true: ask NerdGram again, not the kept answer.") }).strict(),
     call: ({ deviceId, refresh }) => ({ method: "GET", path: `/devices/${deviceId}/nerdgram`, query: { refresh } }),
+  }),
+  routeTool({
+    name: "list_plan_differences",
+    title: "List differences from the plans",
+    group: "outputs",
+    who: "user",
+    description:
+      "Every way the network differs from NerdGram's cable maps and IP plans, newest check first: the device, the port, address, or VLAN, what was planned, what NerdPoll found, and the plan. Also when each plan was last checked, any error, and how many findings are not listed. kinds unseen lists what is planned but was not seen.",
+    input: z
+      .object({
+        networkId: Id.optional(),
+        deviceId: optionalDevice,
+        check: z.enum(["cabling", "ipplan"]).optional().describe("Only cabling, or only IP and VLAN plans."),
+        kinds: z.array(z.enum(CHECK_KINDS as [CheckKind, ...CheckKind[]])).optional().describe("Default: every difference."),
+        ...paging,
+      })
+      .strict(),
+    call: ({ kinds, networkId, deviceId, check, ...args }) => ({ method: "GET", path: "/checks", query: { networkId, deviceId, check, kind: kinds?.join(","), ...page(args) } }),
   }),
   routeTool({
     name: "cabling_checks",

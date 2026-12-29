@@ -47,7 +47,7 @@ Open **Settings & outputs** › **MCP server** and choose **Turn on**. The card 
 
 The server is off until then. **Turn off** ends every open session at once.
 
-![The MCP server card: on, changes allowed, the address, configurations for Claude Code and other clients, and the 88 tools by area, with the scan tools open.](images/mcp.png)
+![The MCP server card: on, changes allowed, the address, configurations for Claude Code and other clients, and the 89 tools by area, with the scan tools open.](images/mcp.png)
 
 ### 2. Make a token
 
@@ -210,6 +210,7 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 | --- | --- | --- | --- |
 | `nerdgram_diagrams` | user | Where NerdGram draws each network: the connection and the diagram's path. | `networkId` |
 | `device_in_nerdgram` | user | What NerdGram knows about a device: rack, outage impact, and documents. Asks NerdGram. | **`deviceId`**, `refresh` |
+| `list_plan_differences` | user | Every difference from NerdGram's cable maps and IP plans, and when each was last checked, as [Checks](nerdgram.md#the-checks-page) lists them. | `networkId`, `deviceId`, `check` (`cabling`, `ipplan`), `kinds`, `limit`, `page` |
 | `cabling_checks` | user | The last [cabling check](nerdgram.md) of each connection. | `deviceId` |
 | `ip_plan_checks` | user | The last check of each IP and VLAN plan. | `deviceId` |
 | `list_outputs` | admin | Every NerdGram, NetBox, HTTP feed, and webhook, with its ID, settings, and last result. | None |

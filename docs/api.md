@@ -524,7 +524,7 @@ Both routes take these query parameters:
 | --- | --- | --- |
 | `omitStale` | `true` or `false` (default) | Leaves [stale devices](discovery.md#stale-devices) out, with their interfaces, routing peers, VLANs, and links. `leftOutStale` says how many. |
 | `endpoints` | `true` or `false` (default) | Adds `endpoints`: the hosts learned on switches' access ports, for networks that [collect them](discovery.md#endpoints). |
-| `overlay` | `none` (default), `changes`, or `crypto` | Adds `overlay`, the summary the [Map's overlays](features.md#overlays) draw. `none` adds nothing, so the plain document costs nothing more. |
+| `overlay` | `none` (default), `changes`, `crypto`, or `plans` | Adds `overlay`, the summary the [Map's overlays](features.md#overlays) draw. `none` adds nothing, so the plain document costs nothing more. |
 | `since` | `last` (default), `24h`, `7d`, or an ISO 8601 date or time | With `overlay=changes`, the window. `last` is each network's most recent finished scan. |
 
 - **`omitStale`:** a link to a stale device that is left out becomes a link to a neighbor at the edge, as in a NerdGram diagram. The network's own **Leave stale devices out of outputs** does not apply here: a script asks for it with `omitStale=true`.
@@ -558,6 +558,15 @@ With `overlay=crypto`, `overlay` is `{ kind, devices }`. A device with no endpoi
 | `keyExchange` | How many endpoints agreed a key exchange, and how many of those were post-quantum. |
 | `postQuantumReady` | Whether every one of them was post-quantum. |
 
+With `overlay=plans`, `overlay` is `{ kind, devices, links, checkedNetworkIds, withoutDevice }`. It counts what [`GET /api/checks`](#plan-difference-fields) lists:
+
+| Field | What it holds |
+| --- | --- |
+| `devices` | Each device with a difference: `{ deviceId, count, kinds }`. `kinds` counts them by kind. |
+| `links` | Each port whose cabling differs: `{ deviceId, interface, message }`. |
+| `checkedNetworkIds` | The networks drawn that a check covered. |
+| `withoutDevice` | How many differences name no device NerdPoll has. |
+
 ### Topology fields
 
 The document is JSON. Fields are never removed or renamed within one `schemaVersion`. New fields can be added, so ignore fields you do not know.
@@ -575,7 +584,7 @@ The document is JSON. Fields are never removed or renamed within one `schemaVers
 | `vlans` | Each switch's VLANs: `{deviceId, id, name}`. |
 | `components` | Each device's [hardware](discovery.md#hardware), in ENTITY-MIB order: `deviceId`, then the [hardware fields](#hardware-fields). |
 | `endpoints` | Only with `endpoints=true`: `{deviceId, interface, vlan, mac, ips, firstSeenAt, lastSeenAt}`, by device and then by port. |
-| `overlay` | Only with `overlay=changes` or `overlay=crypto`. See [Overlay fields](#overlay-fields). |
+| `overlay` | Only with `overlay=changes`, `overlay=crypto`, or `overlay=plans`. See [Overlay fields](#overlay-fields). |
 | `leftOutStale` | How many stale devices `omitStale=true` left out. `0` otherwise. |
 
 #### Topology devices
@@ -1218,6 +1227,33 @@ Both routes take the same body. The sites' prefixes become the networks' targets
 | `POST /api/scans/:id/cancel` | scan | Cancel a queued or running scan. |
 | `GET /api/changes` | user | Change history, newest first, with the [change filters](#change-filters). See [See what changed](#see-what-changed) for the answer. |
 | `GET /api/changes/export.csv` | user | The same filters, as CSV, at most 100,000 rows. |
+| `GET /api/checks` | user | Every difference from NerdGram's cable maps and IP plans, newest check first, and when each was last checked. See [Plan difference fields](#plan-difference-fields). |
+| `GET /api/checks/export.csv` | user | The same filters, as a [CSV file](features.md#exports). |
+
+#### Plan difference fields
+
+`GET /api/checks` answers `{ items, total, page, pageSize, checks }`. The filters are:
+
+| Filter | What it keeps |
+| --- | --- |
+| `networkId`, `deviceId` | One network, or one device. |
+| `check` | `cabling` or `ipplan`. |
+| `kind` | One or more [cabling](nerdgram.md#what-the-findings-mean) or [plan](nerdgram.md#what-the-plan-findings-mean) kinds, separated by commas. Without it: every difference. `unseen` and `unnamed` are no differences, so they come only when you ask. |
+| `plan` | The path of one cable map or plan. |
+
+Each of `items` has:
+
+| Field | What it holds |
+| --- | --- |
+| `check`, `kind` | Which check found it, and what it is. |
+| `deviceId`, `device`, `networkId`, `networkName` | The device. `deviceId` is `null` when NerdPoll has no such device. |
+| `subject` | The port, address, or VLAN. |
+| `planned`, `found`, `message` | What the plan says, what NerdPoll found, and both in a sentence. `planned` and `found` are `""` for a plan last checked by an older NerdPoll. |
+| `plan`, `planName`, `planUrl` | The cable map or plan. `planUrl` is for an administrator, and `null` for anyone else. |
+| `diagrams` | Each diagram whose check found it: `{ consumerName, networkId, networkName, path }`. |
+| `checkedAt` | When it was last found. |
+
+`checks` has one entry per diagram and plan: the diagram, the plan, `checkedAt`, `attemptedAt`, `error`, `matched`, `differences`, `unseen`, and `more`, the findings past the 500 that are kept.
 
 #### Scan log fields
 

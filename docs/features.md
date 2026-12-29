@@ -89,6 +89,7 @@ The menu on the left has three sections, and **Settings** under them.
 | | **Devices** | The full device inventory |
 | | **Map** | A drawing of one network, or all of them together |
 | | **Changes** | What each scan found had changed |
+| | **Checks** | Where the network differs from NerdGram's cable maps and IP plans. It shows once a NerdGram connection exists. See [The Checks page](nerdgram.md#the-checks-page). |
 | **Discovery** | **Networks** | The networks NerdPoll scans |
 | | **Scans** | Every scan, with progress and logs |
 | | **Credentials** | SNMP, SSH, gNMI, and cloud credential sets. Viewers see names and kinds only. |
@@ -466,7 +467,7 @@ The address keeps what you chose, so a link to the map opens the same view. The 
 
 ### Overlays
 
-**Overlay** colours the same drawing by what changed, or by what crypto scans found. Nothing moves: the layout is the plain map's.
+**Overlay** colours the same drawing by what changed, by what crypto scans found, or by how it differs from NerdGram's plans. Nothing moves: the layout is the plain map's.
 
 - Each mark is a ring, a badge with a sign or a letter, and a colour, so it never relies on colour alone. A legend above the status legend shows each one.
 - The address keeps the overlay and its window (`/map?overlay=changes&since=7d`), so a link opens the same view.
@@ -513,12 +514,26 @@ The address keeps what you chose, so a link to the map opens the same view. The 
 - A crypto scan's endpoint belongs to the device that holds its address, on any interface. See [Which device an address belongs to](crypto.md#which-device-an-address-belongs-to).
 - An address that several devices hold marks none of them.
 
+#### Plans on the map
+
+**Plans** marks each device by how many times it differs from NerdGram's cable maps and IP plans, as the [Checks](nerdgram.md#the-checks-page) page counts them. It shows once NerdGram holds a diagram of a network on the map.
+
+| Mark | Meaning |
+| --- | --- |
+| A number, orange ring | How many differences the device has |
+| **✓**, green ring | Checked, and as planned |
+| **?**, dotted ring | Its network was not checked against a plan |
+| A heavy orange line of dashes and dots | The cabling of a port on this link differs from the cable map. Point at it for what differs. |
+
+A difference that names no device, such as a gateway no interface holds, is in the summary above the map.
+
 #### Select a device with an overlay on
 
 **With an overlay on, a click on a device lists what the overlay found for it** instead of opening its page. Enter does the same from the keyboard.
 
 - **Changes** lists the newest 20 in the window, newest first, with **Open in Changes**.
 - **Crypto** lists the first 20 findings, with **Open in the crypto inventory**.
+- **Plans** lists the first 20 differences, with **Open in Checks**.
 - **Open the device page** goes to the device. **Close** closes the list.
 
 ### Moving around
@@ -953,8 +968,8 @@ Each row shows:
 - what [NerdGram's checks](nerdgram.md#nerdgrams-checks-and-pictures) found in each diagram, and its last baseline;
 - **Show**, the diagram as NerdGram draws it, with **Download SVG** and **Download PNG**;
 - **Open in NerdGram**, and **Download JSON** of what a sync would send now;
-- **Cabling**, how the neighbors compare with NerdGram's cable maps, with **Check cabling now**. See [Cabling checked against neighbors](nerdgram.md#cabling-checked-against-neighbors);
-- **IP and VLAN plans**, how what is in use compares with NerdGram's plans, with **Check IP plans now** and **Open the plan in NerdGram**. See [IP and VLAN plans](nerdgram.md#ip-and-vlan-plans-checked-against-what-is-in-use).
+- **Cabling**, how many neighbors match NerdGram's cable maps and how many differ, with **Check cabling now**. See [Cabling checked against neighbors](nerdgram.md#cabling-checked-against-neighbors);
+- **IP and VLAN plans**, how much of what is in use is as planned and how much differs, with **Check IP plans now** and **Open the plan in NerdGram**. See [IP and VLAN plans](nerdgram.md#ip-and-vlan-plans-checked-against-what-is-in-use).
 
 What a connection does in NerdGram:
 
@@ -1144,6 +1159,7 @@ Every inventory list downloads as a file, with the list's search and filters and
 | **Networks** | **Export CSV** | `nerdpoll-networks.csv`: each network's kind, site, targets, exclusions, credentials by name, schedule, last scan, device count, and crypto settings |
 | **Scans** | **Export CSV** | `nerdpoll-scans.csv`: every run the network filter matches, newest first |
 | **Changes** | **Export CSV** | `nerdpoll-changes.csv` |
+| **Checks** | **Export CSV** | `nerdpoll-checks.csv` |
 | **CBOM** | **Export CSV** on Assets, Migration plan, and History, **Download CBOM**, **Download** on a snapshot | See [CBOM](cbom.md) |
 | **Crypto inventory** | **Export CSV** on each list, **Download CBOM** | See [CBOM and CSV exports](crypto.md#cbom-and-csv-exports) |
 | **Credentials** (administrators) | **Export CSV** | `nerdpoll-credentials.csv`: names, kinds, an SNMPv3 or SSH user name, SNMPv3 protocols, whether a secret is set, and the networks that use each |

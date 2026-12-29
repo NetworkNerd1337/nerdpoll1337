@@ -20,7 +20,8 @@ import {
   type OverlayKind,
 } from "../lib/mapOverlay";
 import { usePaged } from "../lib/paging";
-import type { ChangeList, CryptoFindings, Device, Network } from "../lib/types";
+import { CHECK_KIND_LABEL } from "../lib/checks";
+import type { ChangeList, CheckList, CryptoFindings, Device, Network } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 /** The topology export takes at most this many networks at once. */
@@ -173,7 +174,8 @@ export function MapPage() {
         </div>
         <div className="toolbar mb map-overlay-bar">
           <div className="segmented" role="group" aria-label="Overlay">
-            {OVERLAYS.map((item) => (
+            {/* Plans only when NerdGram holds a diagram of a network drawn (#257). */}
+            {OVERLAYS.filter((item) => item.id !== "plans" || overlayKind === "plans" || doc?.networks.some((network) => (network.nerdgram?.length ?? 0) > 0)).map((item) => (
               <button key={item.id} type="button" aria-pressed={overlayKind === item.id} onClick={() => choose("overlay", item.id === "none" ? "" : item.id)}>
                 {item.label}
               </button>
@@ -245,13 +247,17 @@ function whyAbsent(device: Device, map: { networkId: string; networkName: string
 }
 
 const OVERLAY_HINT: Record<OverlayKind, string> = {
-  none: "Color the map by what changed, or by what crypto scans found.",
+  none: "Color the map by what changed, by what crypto scans found, or by how it differs from NerdGram's plans.",
   changes: "What each scan found had changed. Click a device to list its changes.",
   crypto: "Each device by its worst crypto finding. Click a device to list its findings.",
+  plans: "Each device by how many times it differs from NerdGram's cable maps and IP plans. Click a device to list them.",
 };
+
+const OVERLAY_NAME: Record<OverlayKind, string> = { none: "", changes: "Changes", crypto: "Crypto", plans: "Plans" };
 
 function overlayTitle(kind: OverlayKind, since: string): string {
   if (kind === "crypto") return "crypto findings";
+  if (kind === "plans") return "differences from the plans";
   const window = SINCE.find((item) => item.id === since)?.label.toLowerCase() ?? `since ${since}`;
   return `changes ${window}`;
 }
@@ -264,6 +270,12 @@ function overlaySummary(data: MapOverlay, marks: Overlaid): string {
     const pq = [...marks.nodes.values()].filter((item) => item.postQuantum).length;
     const worstText = worst.length ? `worst finding ${worst.map(([severity, n]) => `${severity} on ${n}`).join(", ")}` : "no findings";
     return `Crypto: ${worstText}; ${count("clean")} clean, ${count("unscanned")} not scanned, ${pq} post-quantum ready.`;
+  }
+  if (data.kind === "plans") {
+    const total = data.devices.reduce((sum, device) => sum + device.count, 0);
+    const links = [...marks.links.values()].filter((mark) => mark === "differs").length;
+    const loose = data.withoutDevice ? ` ${plural(data.withoutDevice, "difference is", "differences are")} about no device here.` : "";
+    return `Plans: ${plural(total, "difference", "differences")} on ${plural(count("differs"), "device", "devices")}, ${plural(links, "link", "links")} cabled otherwise; ${count("planned")} as planned, ${count("unchecked")} not checked.${loose}`;
   }
   const lost = [...marks.links.values()].filter((mark) => mark === "lost").length;
   const gained = [...marks.links.values()].filter((mark) => mark === "gained").length;
@@ -324,7 +336,8 @@ function OverlayDetail({
     [kind, deviceId, since, from],
   );
   const findings = useLoad(() => (kind === "crypto" ? get<CryptoFindings>(`/crypto/findings${query({ deviceId, pageSize: 20 })}`) : Promise.resolve(null)), [kind, deviceId]);
-  const heading = kind === "changes" ? `Changes to ${name}` : `Crypto findings of ${name}`;
+  const checks = useLoad(() => (kind === "plans" ? get<CheckList>(`/checks${query({ deviceId, pageSize: 20 })}`) : Promise.resolve(null)), [kind, deviceId]);
+  const heading = kind === "changes" ? `Changes to ${name}` : kind === "plans" ? `Differences of ${name} from the plans` : `Crypto findings of ${name}`;
   return (
     <section className="map-detail" aria-label={heading}>
       <div className="map-detail-head">
@@ -333,7 +346,7 @@ function OverlayDetail({
           Close
         </button>
       </div>
-      <Banner>{changes.error || findings.error}</Banner>
+      <Banner>{changes.error || findings.error || checks.error}</Banner>
       {kind === "changes" ? (
         changes.data === undefined ? (
           <p className="small muted">Loading…</p>
@@ -383,8 +396,31 @@ function OverlayDetail({
           )}
         </>
       ) : null}
+      {kind === "plans" ? (
+        checks.data === undefined ? (
+          <p className="small muted">Loading…</p>
+        ) : checks.data && checks.data.items.length > 0 ? (
+          <>
+            <ul className="map-detail-list">
+              {checks.data.items.map((item) => (
+                <li key={`${item.plan} ${item.kind} ${item.message}`}>
+                  <span className={`pill pill-${CHECK_KIND_LABEL[item.kind].tone}`}>{CHECK_KIND_LABEL[item.kind].short}</span>
+                  <span>
+                    {item.message} <span className="small muted">{item.planName || item.plan}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {checks.data.total > checks.data.items.length ? <p className="small muted">{`The first ${checks.data.items.length} of ${checks.data.total}.`}</p> : null}
+          </>
+        ) : (
+          <p className="small muted">No differences from the plans.</p>
+        )
+      ) : null}
       <p className="map-detail-links">
-        {kind === "changes" ? <Link to={changesHref(deviceId, since)}>Open in Changes</Link> : <Link to={`/crypto?tab=findings&deviceId=${deviceId}`}>Open in the crypto inventory</Link>}
+        {kind === "changes" ? <Link to={changesHref(deviceId, since)}>Open in Changes</Link> : null}
+        {kind === "crypto" ? <Link to={`/crypto?tab=findings&deviceId=${deviceId}`}>Open in the crypto inventory</Link> : null}
+        {kind === "plans" ? <Link to={`/checks?deviceId=${deviceId}`}>Open in Checks</Link> : null}
         <Link to={`/devices/${deviceId}`}>Open the device page</Link>
       </p>
     </section>
@@ -585,7 +621,7 @@ function Drawing({
                   data-kind={link.kind}
                   data-overlay={mark}
                 >
-                  <title>{mark === "lost" ? `Lost: ${link.label}` : `${linkText(link, names)}${mark === "gained" ? " (gained)" : ""}`}</title>
+                  <title>{mark === "lost" ? `Lost: ${link.label}` : `${linkText(link, names)}${mark === "gained" ? " (gained)" : mark === "differs" ? `. Cabling differs: ${marks.linkNotes.get(link.id) ?? ""}` : ""}`}</title>
                   <path className="map-link-hit" d={d} />
                   <path className="map-link-line" d={d} />
                 </g>
@@ -610,7 +646,7 @@ function Drawing({
                   tabIndex={opens ? 0 : undefined}
                   role={opens ? (on ? "button" : "link") : undefined}
                   aria-pressed={opens && on ? node.deviceId === selected : undefined}
-                  aria-label={opens ? `${node.name}, ${nodeText(node)}${note}${focus === node.deviceId ? ", the device this link shows" : ""}. ${on ? (kind === "changes" ? "List its changes." : "List its findings.") : "Open its page."}` : undefined}
+                  aria-label={opens ? `${node.name}, ${nodeText(node)}${note}${focus === node.deviceId ? ", the device this link shows" : ""}. ${on ? (kind === "changes" ? "List its changes." : kind === "plans" ? "List its differences." : "List its findings.") : "Open its page."}` : undefined}
                   onClick={open}
                   onKeyDown={(event) => {
                     if (opens && (event.key === "Enter" || event.key === " ")) {
@@ -623,10 +659,10 @@ function Drawing({
                   {focus !== null && node.deviceId === focus ? <circle className="map-focus-ring" r={36} /> : null}
                   {mark && mark.mark !== "unchanged" ? <circle className="map-halo" r={31} /> : null}
                   <Icon icon={node.icon} />
-                  {mark && MARK_BADGE[mark.mark] ? (
+                  {mark && (mark.badge ?? MARK_BADGE[mark.mark]) ? (
                     <g className="map-ov-badge" transform="translate(-20 -20)">
                       <circle r={9} />
-                      <text y={4}>{MARK_BADGE[mark.mark]}</text>
+                      <text y={4}>{mark.badge ?? MARK_BADGE[mark.mark]}</text>
                     </g>
                   ) : null}
                   {mark?.postQuantum ? (
@@ -674,7 +710,7 @@ function Drawing({
 /** The overlay's legend: each key drawn with the badge and outline the map uses, so color is never the only cue. */
 function OverlayLegend({ kind }: { kind: OverlayKind }) {
   return (
-    <ul className="map-legend map-legend-overlay small" aria-label={`${kind === "changes" ? "Changes" : "Crypto"} legend`}>
+    <ul className="map-legend map-legend-overlay small" aria-label={`${OVERLAY_NAME[kind]} legend`}>
       {legend(kind).map((item) => (
         <li key={item.mark}>
           {item.line ? (
@@ -754,7 +790,7 @@ function MapTables({ model, marks, kind }: { model: { nodes: MapNode[]; links: M
   const links = useMemo(() => [...model.links, ...(marks?.lostLinks ?? [])], [model.links, marks]);
   const nodePages = usePaged(nodes);
   const linkPages = usePaged(links);
-  const column = kind === "changes" ? "Change" : "Crypto";
+  const column = kind === "changes" ? "Change" : OVERLAY_NAME[kind];
   const markText = (id: string) => {
     const mark = marks?.nodes.get(id);
     return mark ? <span className={`map-table-mark ov-key-${mark.mark}`}>{mark.note}</span> : <Dash />;
@@ -808,6 +844,7 @@ function MapTables({ model, marks, kind }: { model: { nodes: MapNode[]; links: M
                 <th>How</th>
                 <th>Line</th>
                 {kind === "changes" && marks ? <th>Change</th> : null}
+                {kind === "plans" && marks ? <th>Cabling</th> : null}
               </tr>
             </thead>
             <tbody>
@@ -826,6 +863,7 @@ function MapTables({ model, marks, kind }: { model: { nodes: MapNode[]; links: M
                   </td>
                   <td>{marks?.links.get(link.id) === "lost" ? "Dotted (lost)" : link.inferred ? "Dashed (inferred)" : "Solid"}</td>
                   {kind === "changes" && marks ? <td>{LINK_MARK_TEXT[marks.links.get(link.id) ?? "unchanged"]}</td> : null}
+                  {kind === "plans" && marks ? <td>{marks.linkNotes.get(link.id) ?? <Dash />}</td> : null}
                 </tr>
               ))}
             </tbody>
@@ -837,7 +875,7 @@ function MapTables({ model, marks, kind }: { model: { nodes: MapNode[]; links: M
   );
 }
 
-const LINK_MARK_TEXT = { gained: "Gained", lost: "Lost", unchanged: "No change" } as const;
+const LINK_MARK_TEXT = { gained: "Gained", lost: "Lost", differs: "Differs", unchanged: "No change" } as const;
 
 function Icon({ icon }: { icon: MapIcon }) {
   switch (icon) {
@@ -998,7 +1036,7 @@ function svgLegend(kind: OverlayKind, full: View): { group: SVGGElement; height:
     if (text !== undefined) node.textContent = text;
     return node;
   };
-  const heading = make("text", { x: full.x + 12, y: top + 12, class: "legend-head" }, kind === "none" ? "Legend" : `Legend: ${kind === "changes" ? "changes" : "crypto"} overlay first`);
+  const heading = make("text", { x: full.x + 12, y: top + 12, class: "legend-head" }, kind === "none" ? "Legend" : `Legend: ${OVERLAY_NAME[kind].toLowerCase()} overlay first`);
   group.append(heading);
   keys.forEach((item, index) => {
     const x = full.x + 12 + (index % perRow) * width;
@@ -1046,25 +1084,26 @@ text { font-family: "IBM Plex Sans", "Segoe UI", sans-serif; }
 .ov-changed .map-halo { stroke: #94440c; }
 .ov-removed .map-halo { stroke: #b43838; stroke-dasharray: 4 4; }
 .ov-critical .map-halo { stroke: #9b1c24; }
-.ov-high .map-halo { stroke: #94440c; }
+.ov-high .map-halo, .ov-differs .map-halo { stroke: #94440c; }
 .ov-medium .map-halo { stroke: #6b5316; }
 .ov-low .map-halo { stroke: #2f6f8f; }
-.ov-clean .map-halo { stroke: #2f6b4f; }
-.ov-unscanned .map-halo { stroke: #7a877f; stroke-dasharray: 2 4; }
+.ov-clean .map-halo, .ov-planned .map-halo { stroke: #2f6b4f; }
+.ov-unscanned .map-halo, .ov-unchecked .map-halo { stroke: #7a877f; stroke-dasharray: 2 4; }
 .ov-unchanged { opacity: 0.4; }
 .ov-removed .map-icon circle, .ov-removed .map-icon rect, .ov-removed .map-icon > path:first-child { stroke: #b43838; stroke-dasharray: 5 4; fill: #fdecec; }
 .map-ov-badge text, .map-pq text, .map-ai text { fill: #ffffff; font-size: 10px; font-weight: 700; text-anchor: middle; }
-.ov-new .map-ov-badge circle, .ov-clean .map-ov-badge circle { fill: #2f6b4f; }
-.ov-changed .map-ov-badge circle, .ov-high .map-ov-badge circle { fill: #94440c; }
+.ov-new .map-ov-badge circle, .ov-planned .map-ov-badge circle, .ov-clean .map-ov-badge circle { fill: #2f6b4f; }
+.ov-changed .map-ov-badge circle, .ov-differs .map-ov-badge circle, .ov-high .map-ov-badge circle { fill: #94440c; }
 .ov-removed .map-ov-badge circle { fill: #b43838; }
 .ov-critical .map-ov-badge circle { fill: #9b1c24; }
 .ov-medium .map-ov-badge circle { fill: #6b5316; }
 .ov-low .map-ov-badge circle { fill: #2f6f8f; }
-.ov-unscanned .map-ov-badge circle { fill: #7a877f; }
+.ov-unscanned .map-ov-badge circle, .ov-unchecked .map-ov-badge circle { fill: #7a877f; }
 .map-pq rect { fill: #2f5f9e; }
 .map-ai rect { fill: #5a675f; }
 .ov-link-gained .map-link-line { stroke: #2f6b4f; stroke-width: 4.5; }
 .ov-link-lost .map-link-line { stroke: #b43838; stroke-width: 3; stroke-dasharray: 1 6; stroke-linecap: round; }
+.ov-link-differs .map-link-line { stroke: #94440c; stroke-width: 4.5; stroke-dasharray: 12 5 2 5; }
 .ov-link-unchanged { opacity: 0.35; }
 .legend-head { fill: #1c2420; font-size: 13px; font-weight: 600; }
 .legend-label { fill: #1c2420; font-size: 12px; }
@@ -1084,6 +1123,7 @@ text { font-family: "IBM Plex Sans", "Segoe UI", sans-serif; }
 .key-neighbor circle { fill: #e8eeea; }
 .key-inferred line { stroke-dasharray: 7 5; }
 .key-bundle line { stroke-width: 5; }
+.ov-key-cabling line { stroke: #94440c; stroke-width: 4.5; stroke-dasharray: 12 4 2 4; }
 .ov-key-gained line { stroke: #2f6b4f; stroke-width: 4.5; }
 .ov-key-lost line { stroke: #b43838; stroke-width: 3; stroke-dasharray: 1 6; stroke-linecap: round; }
 `;

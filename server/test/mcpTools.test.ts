@@ -217,6 +217,7 @@ describe("MCP tools that read", () => {
       ["list_cbom_imports", {}, "/api/crypto/cbom/imports"],
       ["get_crypto_policy", {}, "/api/crypto/policy"],
       ["get_migration_settings", {}, "/api/crypto/plan/settings"],
+      ["list_plan_differences", { check: "cabling", kinds: ["different", "unseen"] }, `/api/checks?check=cabling&kind=different,unseen&${paged}`],
       ["cabling_checks", { deviceId: coreId }, `/api/nerdgram/cabling?deviceId=${coreId}`],
       ["ip_plan_checks", {}, "/api/nerdgram/ipplans"],
       ["list_credentials", {}, "/api/credentials"],

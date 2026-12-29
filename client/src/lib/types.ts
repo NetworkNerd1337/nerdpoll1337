@@ -513,6 +513,48 @@ export type CableFinding = {
 /** What Check cabling now did with one diagram. */
 export type CablingResult = { diagramId: number; networkName: string; path: string; ok: boolean; message: string; cabling?: CablingCounts };
 
+export type CheckKind = CableFindingKind | PlanFindingKind;
+
+/** One difference from NerdGram's cable maps or IP plans (GET /api/checks). */
+export type CheckRow = {
+  check: "cabling" | "ipplan";
+  kind: CheckKind;
+  deviceId: number | null;
+  device: string;
+  networkId: number | null;
+  networkName: string;
+  subject: string;
+  planned: string;
+  found: string;
+  message: string;
+  plan: string;
+  planName: string;
+  planUrl: string | null;
+  diagrams: { consumerName: string; networkId: number | null; networkName: string; path: string }[];
+  checkedAt: string;
+};
+
+/** When one plan or cable map was last checked for one diagram. */
+export type CheckStatus = {
+  check: "cabling" | "ipplan";
+  consumerName: string;
+  networkId: number | null;
+  networkName: string;
+  path: string;
+  plan: string;
+  planName: string;
+  planUrl: string | null;
+  checkedAt: string | null;
+  attemptedAt: string;
+  error: string;
+  matched: number;
+  differences: number;
+  unseen: number;
+  more: number;
+};
+
+export type CheckList = { items: CheckRow[]; total: number; page: number; pageSize: number; checks: CheckStatus[] };
+
 /** One diagram's last check against one cable map (GET /api/nerdgram/cabling). */
 export type CableCheck = {
   id: number;

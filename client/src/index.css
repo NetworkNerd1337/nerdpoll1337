@@ -4576,38 +4576,6 @@ td.actions .open-nerdgram + .btn {
   color: var(--ok);
 }
 
-.cabling-table th,
-.cabling-table td {
-  vertical-align: top;
-}
-
-.cabling-table tr.cabling-kind th {
-  padding-top: 0.75rem;
-  background: var(--bg-muted);
-  color: var(--ink);
-  font-weight: 600;
-  text-align: left;
-}
-
-.cabling-table tr.cabling-kind .pill {
-  margin-right: 0.35rem;
-}
-
-.cabling-table tr.cabling-finding td:first-child {
-  border-left: 3px solid var(--danger);
-}
-
-.cabling-table tr.cabling-warn td:first-child {
-  border-left-color: var(--warn);
-}
-
-.cabling-message {
-  min-width: 16rem;
-  max-width: 30rem;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-
 .cabling-settings textarea,
 .plan-settings textarea {
   width: 100%;
@@ -4626,10 +4594,6 @@ td.actions .open-nerdgram + .btn {
   gap: 0.25rem;
 }
 
-.cabling-cable {
-  white-space: nowrap;
-}
-
 /* IP and VLAN plans checked against what is in use (#130): the same cards as cabling, plus a device's findings. */
 .plan-name {
   color: var(--ink-soft);
@@ -4638,10 +4602,6 @@ td.actions .open-nerdgram + .btn {
 .plan-open {
   display: inline-block;
   margin-top: 0.3rem;
-}
-
-.plans-table td:nth-child(2) {
-  min-width: 9rem;
 }
 
 .device-plans {
@@ -4682,6 +4642,30 @@ td.actions .open-nerdgram + .btn {
 
 .plan-finding .small {
   overflow-wrap: anywhere;
+}
+
+/* The Checks page (#257). */
+.checks-table td {
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.checks-table td:nth-child(3),
+.checks-table td:nth-child(4) {
+  min-width: 11rem;
+}
+
+.checks-table td:first-child,
+.checks-table td:last-child {
+  min-width: 9rem;
+}
+
+.checks-unlisted {
+  margin: 0 0 0.6rem;
+}
+
+.checks-error {
+  margin-top: 0.3rem;
 }
 
 /* In NerdGram on a device page (#131): the rack row, what depends on it, and the documents that name it. */
@@ -5397,11 +5381,13 @@ fieldset textarea {
 }
 
 .ov-new .map-halo,
+.ov-planned .map-halo,
 .ov-clean .map-halo {
   stroke: var(--ok);
 }
 
 .ov-changed .map-halo,
+.ov-differs .map-halo,
 .ov-high .map-halo {
   stroke: var(--sev-high);
 }
@@ -5424,6 +5410,7 @@ fieldset textarea {
   stroke: var(--sev-low);
 }
 
+.ov-unchecked .map-halo,
 .ov-unscanned .map-halo {
   stroke: var(--field-line);
   stroke-dasharray: 2 4;
@@ -5456,11 +5443,13 @@ fieldset textarea {
 }
 
 .ov-new .map-ov-badge circle,
+.ov-planned .map-ov-badge circle,
 .ov-clean .map-ov-badge circle {
   fill: var(--ok);
 }
 
 .ov-changed .map-ov-badge circle,
+.ov-differs .map-ov-badge circle,
 .ov-high .map-ov-badge circle {
   fill: var(--sev-high);
 }
@@ -5481,6 +5470,7 @@ fieldset textarea {
   fill: var(--sev-low);
 }
 
+.ov-unchecked .map-ov-badge circle,
 .ov-unscanned .map-ov-badge circle {
   fill: var(--field-line);
 }
@@ -5507,6 +5497,12 @@ fieldset textarea {
   stroke-width: 3;
   stroke-dasharray: 1 6;
   stroke-linecap: round;
+}
+
+.ov-link-differs .map-link-line {
+  stroke: var(--sev-high);
+  stroke-width: 4.5;
+  stroke-dasharray: 12 5 2 5;
 }
 
 .map-link.ov-link-unchanged {
@@ -5539,11 +5535,13 @@ fieldset textarea {
 }
 
 .map-key.ov-key-new,
+.map-key.ov-key-planned,
 .map-key.ov-key-clean {
   background: var(--ok);
 }
 
 .map-key.ov-key-changed,
+.map-key.ov-key-differs,
 .map-key.ov-key-high {
   background: var(--sev-high);
 }
@@ -5572,6 +5570,7 @@ fieldset textarea {
   background: var(--sev-low);
 }
 
+.map-key.ov-key-unchecked,
 .map-key.ov-key-unscanned {
   background: var(--field-line);
 }
@@ -5598,6 +5597,12 @@ fieldset textarea {
   border-top: 4px solid var(--ok);
 }
 
+.map-line.ov-key-cabling {
+  height: 4px;
+  border: 0;
+  background: repeating-linear-gradient(90deg, var(--sev-high) 0 10px, transparent 10px 13px, var(--sev-high) 13px 15px, transparent 15px 18px);
+}
+
 .map-line.ov-key-lost {
   border-top: 3px dotted var(--danger);
 }
@@ -5618,11 +5623,13 @@ fieldset textarea {
 }
 
 .map-table-mark.ov-key-new::before,
+.map-table-mark.ov-key-planned::before,
 .map-table-mark.ov-key-clean::before {
   background: var(--ok);
 }
 
 .map-table-mark.ov-key-changed::before,
+.map-table-mark.ov-key-differs::before,
 .map-table-mark.ov-key-high::before {
   background: var(--sev-high);
 }

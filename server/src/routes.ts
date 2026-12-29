@@ -5,7 +5,8 @@ import { acceptedHosts, drawnHosts } from "./ai/names.js";
 import { requireAdmin } from "./auth/middleware.js";
 import { normalizeBaseUrl } from "./consumers/nerdgram.js";
 import { buildTopology, type Topology } from "./consumers/topology.js";
-import { changeOverlay, cryptoOverlay, type MapOverlay } from "./consumers/mapOverlay.js";
+import { changeOverlay, cryptoOverlay, type MapOverlay, type OverlayKind } from "./consumers/mapOverlay.js";
+import { CHECK_KINDS, checkRows, filterChecks, planOverlay, type CheckFilter, type CheckKind } from "./consumers/checks.js";
 import { TAG_FACTS } from "./consumers/nerdgramTags.js";
 import { isControl } from "./consumers/nerdgramCabling.js";
 import type { NerdgramLink } from "./consumers/store.js";
@@ -32,6 +33,7 @@ import {
   inventoryInterfacesTable,
   networksTable,
   scansTable,
+  checksTable,
   sendCsv,
   sendJsonFile,
   type ExportInterface,
@@ -304,7 +306,7 @@ export const TopologyQuery = z
     omitStale: Flag.default(false),
     endpoints: Flag.default(false),
     // The Map's overlays (#137): only when asked for, so the plain document costs nothing more.
-    overlay: z.enum(["none", "changes", "crypto"]).default("none"),
+    overlay: z.enum(["none", "changes", "crypto", "plans"]).default("none"),
     since: z
       .string()
       .max(40)
@@ -642,7 +644,6 @@ export function topologyRoutes(ctx: AppContext): Router {
   return router;
 }
 
-/** The topology document with the Map's overlay (#137), when the query asks for one. */
 /**
  * The diagrams NerdGram holds that draw a network (#138), for the topology document. As every NerdGram address,
  * url is null for anyone but an administrator; the connection and path are for everyone.
@@ -652,9 +653,11 @@ function nerdgramLinksFor(ctx: AppContext, req: Request): (networkId: number) =>
   return (networkId) => ctx.consumers.diagramLinks(networkId).map((link) => (admin ? link : { ...link, url: null }));
 }
 
-function withOverlay(ctx: AppContext, topology: Topology, query: { overlay: "none" | "changes" | "crypto"; since: string }): Topology & { overlay?: MapOverlay } {
+/** The topology document with the Map's overlay (#137), when the query asks for one. */
+function withOverlay(ctx: AppContext, topology: Topology, query: { overlay: "none" | OverlayKind; since: string }): Topology & { overlay?: MapOverlay } {
   if (query.overlay === "changes") return { ...topology, overlay: changeOverlay(ctx.db, topology, query.since) };
   if (query.overlay === "crypto") return { ...topology, overlay: cryptoOverlay(ctx.db, ctx.crypto, topology, ctx.settings.get().cryptoExpiryWarningDays) };
+  if (query.overlay === "plans") return { ...topology, overlay: planOverlay(ctx.db, ctx.consumers, topology.networks.map((network) => network.id), new Set(topology.devices.map((device) => device.id))) };
   return topology;
 }
 
@@ -1458,6 +1461,53 @@ export function planRoutes(ctx: AppContext): Router {
     route((req, res) => {
       const query = parseWith(CablingQuery, req.query);
       res.json({ items: ctx.consumers.planChecks(query.deviceId, req.auth!.user.role === "admin") });
+    }),
+  );
+  return router;
+}
+
+const CheckKindList = z
+  .string()
+  .max(400)
+  .transform((text) => text.split(",").map((item) => item.trim()).filter(Boolean))
+  .pipe(z.array(z.enum(CHECK_KINDS as [CheckKind, ...CheckKind[]])).max(CHECK_KINDS.length));
+
+const CheckFilterQuery = z.object({
+  networkId: z.coerce.number().int().positive().optional(),
+  deviceId: z.coerce.number().int().positive().optional(),
+  check: z.enum(["cabling", "ipplan"]).optional(),
+  kind: CheckKindList.optional(),
+  plan: z.string().max(500).optional(),
+});
+export const CheckExportQuery = CheckFilterQuery.strict();
+export const CheckQuery = CheckFilterQuery.extend(PageQuery.shape).strict();
+
+function checkFilter({ kind, ...rest }: z.infer<typeof CheckFilterQuery>): CheckFilter {
+  return { ...rest, kinds: kind };
+}
+
+/**
+ * Every difference from NerdGram's cable maps and IP plans (#257), for anyone signed in. As every NerdGram address,
+ * the link to a plan is for administrators.
+ */
+export function checkRoutes(ctx: AppContext): Router {
+  const router = Router();
+  router.get(
+    "/",
+    route((req, res) => {
+      const query = parseWith(CheckQuery, req.query);
+      const { rows, checks } = checkRows(ctx.db, ctx.consumers, req.auth!.user.role === "admin");
+      const items = filterChecks(rows, checkFilter(query));
+      const start = (query.page - 1) * query.pageSize;
+      res.json({ items: items.slice(start, start + query.pageSize), total: items.length, page: query.page, pageSize: query.pageSize, checks });
+    }),
+  );
+  router.get(
+    "/export.csv",
+    route((req, res) => {
+      const items = filterChecks(checkRows(ctx.db, ctx.consumers).rows, checkFilter(parseWith(CheckExportQuery, req.query)));
+      ctx.audit.record(req, "check.export", "", `${items.length} rows`);
+      sendCsv(res, "nerdpoll-checks.csv", checksTable(items));
     }),
   );
   return router;

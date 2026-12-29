@@ -22,6 +22,9 @@ export type PlanTable = "subnets" | "vlans" | "hosts";
 export type PlanFinding = {
   kind: PlanFindingKind;
   message: string;
+  /** What the plan says and what NerdPoll found, each in a few words. Missing from a check kept by an older version. */
+  planned?: string;
+  found?: string;
   /** The NerdPoll device the finding is about, when there is one. */
   deviceId: number | null;
   device: string;
@@ -153,7 +156,7 @@ export function comparePlan(plan: PlanDocument, facts: PlanFacts): PlanCompariso
   const holders = new Map<string, Use[]>();
   let matched = 0;
   for (const use of uses) {
-    const at = (fields: Pick<PlanFinding, "kind" | "message" | "table" | "rowId">): PlanFinding => ({
+    const at = (fields: Pick<PlanFinding, "kind" | "message" | "planned" | "found" | "table" | "rowId">): PlanFinding => ({
       ...fields,
       deviceId: use.deviceId,
       device: use.device,
@@ -173,10 +176,12 @@ export function comparePlan(plan: PlanDocument, facts: PlanFacts): PlanCompariso
           ? at({
               kind: "vrf",
               message: `${use.device} ${use.iface}: ${cidr} is ${vrfText(use.vrf)}, but the plan puts ${elsewhere.prefix.text} ${vrfText(elsewhere.row.vrf ?? "")}.`,
+              planned: `${elsewhere.prefix.text} ${vrfText(elsewhere.row.vrf ?? "")}`,
+              found: `${cidr} ${vrfText(use.vrf)}`,
               table: "subnets",
               rowId: elsewhere.row.id,
             })
-          : at({ kind: "no-subnet", message: `${use.device} ${use.iface}: ${cidr} is in no subnet of the plan ${vrfText(use.vrf)}.`, table: "subnets", rowId: null }),
+          : at({ kind: "no-subnet", message: `${use.device} ${use.iface}: ${cidr} is in no subnet of the plan ${vrfText(use.vrf)}.`, planned: "No subnet", found: `${cidr} ${vrfText(use.vrf)}`, table: "subnets", rowId: null }),
       );
       continue;
     }
@@ -190,6 +195,8 @@ export function comparePlan(plan: PlanDocument, facts: PlanFacts): PlanCompariso
         at({
           kind: "prefix-length",
           message: `${use.device} ${use.iface}: ${cidr} is a /${use.length}, but the plan subnet ${match.prefix.text} is a /${match.prefix.length}.`,
+          planned: match.prefix.text,
+          found: cidr,
           table: "subnets",
           rowId: match.row.id,
         }),
@@ -203,6 +210,8 @@ export function comparePlan(plan: PlanDocument, facts: PlanFacts): PlanCompariso
         at({
           kind: "gateway",
           message: `${use.device} ${use.iface}: ${use.address} is not the gateway of ${match.prefix.text}. The plan's gateway is ${gatewayText}.`,
+          planned: `Gateway ${gatewayText}`,
+          found: `Gateway ${use.address}`,
           table: "subnets",
           rowId: match.row.id,
         }),
@@ -220,6 +229,8 @@ export function comparePlan(plan: PlanDocument, facts: PlanFacts): PlanCompariso
       findings.push({
         kind: "duplicate",
         message: `${use.address} is on both ${first.device} ${first.iface} and ${use.device} ${use.iface} ${vrfText(use.vrf)}.`,
+        planned: "One device",
+        found: `Also on ${first.device} ${first.iface}`,
         deviceId: use.deviceId,
         device: use.device,
         interface: use.iface,
@@ -240,6 +251,8 @@ export function comparePlan(plan: PlanDocument, facts: PlanFacts): PlanCompariso
     findings.push({
       kind: "gateway",
       message: `The plan's gateway ${gatewayText} of ${subnet.prefix.text} is on no interface NerdPoll found, though the subnet is in use.`,
+      planned: `Gateway ${gatewayText} of ${subnet.prefix.text}`,
+      found: "On no interface",
       deviceId: null,
       device: "",
       interface: "",
@@ -269,6 +282,8 @@ export function comparePlan(plan: PlanDocument, facts: PlanFacts): PlanCompariso
       findings.push({
         kind: "vlan-missing",
         message: `VLAN ${vlan.id}${vlan.name ? ` (${vlan.name})` : ""} is on ${device} but is not in the plan.`,
+        planned: "No such VLAN",
+        found: `VLAN ${vlan.id}${vlan.name ? ` (${vlan.name})` : ""}`,
         deviceId: vlan.deviceId,
         device,
         interface: "",
@@ -291,6 +306,8 @@ export function comparePlan(plan: PlanDocument, facts: PlanFacts): PlanCompariso
     findings.push({
       kind: "vlan-name",
       message: `VLAN ${vlan.id} is named ${vlan.name.trim()} on ${device} and ${planned} in the plan.`,
+      planned,
+      found: vlan.name.trim(),
       deviceId: vlan.deviceId,
       device,
       interface: "",
@@ -319,7 +336,7 @@ export function comparePlan(plan: PlanDocument, facts: PlanFacts): PlanCompariso
     const held = holders.get(`${hostVrf}|${ip.family}|${ip.value}`)?.[0];
     const endpoint = endpointsByIp.get(`${ip.family}|${ip.value}`);
     if (held || endpoint) seenHosts.add(row);
-    const host = (fields: Pick<PlanFinding, "message" | "deviceId" | "device" | "interface">): PlanFinding => ({
+    const host = (fields: Pick<PlanFinding, "message" | "planned" | "found" | "deviceId" | "device" | "interface">): PlanFinding => ({
       kind: "host",
       ...fields,
       address: (row.address ?? "").trim(),
@@ -332,10 +349,10 @@ export function comparePlan(plan: PlanDocument, facts: PlanFacts): PlanCompariso
     const plannedPort = (row.interface ?? "").trim();
     if (held) {
       if (plannedDevice && !sameDevice(plannedDevice, held.device)) {
-        findings.push(host({ message: `${row.address!.trim()} is planned on ${plannedDevice} but is on ${held.device} ${held.iface}.`, deviceId: held.deviceId, device: held.device, interface: held.iface }));
+        findings.push(host({ message: `${row.address!.trim()} is planned on ${plannedDevice} but is on ${held.device} ${held.iface}.`, planned: plannedDevice, found: `${held.device} ${held.iface}`, deviceId: held.deviceId, device: held.device, interface: held.iface }));
       } else if (plannedPort && portKey(plannedPort) !== portKey(held.iface)) {
         findings.push(
-          host({ message: `${row.address!.trim()} is planned on ${plannedDevice || held.device} ${plannedPort} but is on ${held.iface}.`, deviceId: held.deviceId, device: held.device, interface: held.iface }),
+          host({ message: `${row.address!.trim()} is planned on ${plannedDevice || held.device} ${plannedPort} but is on ${held.iface}.`, planned: `${plannedDevice || held.device} ${plannedPort}`, found: `${held.device} ${held.iface}`, deviceId: held.deviceId, device: held.device, interface: held.iface }),
         );
       }
     }
@@ -344,6 +361,8 @@ export function comparePlan(plan: PlanDocument, facts: PlanFacts): PlanCompariso
       findings.push(
         host({
           message: `${row.address!.trim()} is planned with MAC ${row.mac!.trim()} but was seen with ${endpoint.mac} on ${nameOf(endpoint.deviceId)} ${endpoint.interface}.`,
+          planned: `MAC ${row.mac!.trim()}`,
+          found: `MAC ${endpoint.mac}`,
           deviceId: endpoint.deviceId,
           device: nameOf(endpoint.deviceId),
           interface: endpoint.interface,
@@ -354,8 +373,9 @@ export function comparePlan(plan: PlanDocument, facts: PlanFacts): PlanCompariso
 
   // Active rows NerdPoll never saw. Planned, Reserved, and Deprecated ones are not findings. VLANs only where
   // NerdPoll reads VLANs, and hosts only where it could see them: a device's own address, or endpoint collection.
-  const unseen = (fields: Pick<PlanFinding, "message" | "address" | "vrf" | "vlan" | "table" | "rowId">): PlanFinding => ({
+  const unseen = (fields: Pick<PlanFinding, "message" | "planned" | "address" | "vrf" | "vlan" | "table" | "rowId">): PlanFinding => ({
     kind: "unseen",
+    found: "Not seen",
     ...fields,
     deviceId: null,
     device: "",
@@ -372,6 +392,7 @@ export function comparePlan(plan: PlanDocument, facts: PlanFacts): PlanCompariso
     findings.push(
       unseen({
         message: `${subnet.prefix.text}${subnet.row.name ? ` (${subnet.row.name.trim()})` : ""} is Active in the plan, but no address NerdPoll found is in it.`,
+        planned: `${subnet.prefix.text}${subnet.row.name ? ` (${subnet.row.name.trim()})` : ""}`,
         address: subnet.prefix.text,
         vrf: subnet.row.vrf ?? "",
         vlan: null,
@@ -384,7 +405,7 @@ export function comparePlan(plan: PlanDocument, facts: PlanFacts): PlanCompariso
     for (const [id, row] of planVlans) {
       if (!isActive(row) || seenVlans.has(id)) continue;
       findings.push(
-        unseen({ message: `VLAN ${id}${row.name ? ` (${row.name.trim()})` : ""} is Active in the plan, but no switch NerdPoll read has it.`, address: "", vrf: row.vrf ?? "", vlan: id, table: "vlans", rowId: row.id }),
+        unseen({ message: `VLAN ${id}${row.name ? ` (${row.name.trim()})` : ""} is Active in the plan, but no switch NerdPoll read has it.`, planned: `VLAN ${id}${row.name ? ` (${row.name.trim()})` : ""}`, address: "", vrf: row.vrf ?? "", vlan: id, table: "vlans", rowId: row.id }),
       );
     }
   }
@@ -394,6 +415,7 @@ export function comparePlan(plan: PlanDocument, facts: PlanFacts): PlanCompariso
     findings.push(
       unseen({
         message: `${row.address!.trim()}${row.hostname ? ` (${row.hostname.trim()})` : ""} is Active in the plan, but NerdPoll did not see it.`,
+        planned: `${row.address!.trim()}${row.hostname ? ` (${row.hostname.trim()})` : ""}`,
         address: row.address!.trim(),
         vrf: row.vrf ?? "",
         vlan: null,

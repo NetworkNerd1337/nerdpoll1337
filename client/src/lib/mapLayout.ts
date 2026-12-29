@@ -53,7 +53,7 @@ export type MapModel = { nodes: MapNode[]; links: MapLink[]; leftOutStale: numbe
 
 /** The parts of the topology document (docs/api.md#topology) the map reads. */
 export type MapTopology = {
-  networks: { id: number; name: string; kind: string }[];
+  networks: { id: number; name: string; kind: string; nerdgram?: { path: string }[] }[];
   devices: { id: number; networkId: number | null; name: string; role: string; site: string; status: string; polledVia: string; staleSince: string | null }[];
   links: {
     kind: string;
