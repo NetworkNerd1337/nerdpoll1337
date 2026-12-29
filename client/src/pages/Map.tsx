@@ -53,8 +53,9 @@ export function MapPage() {
   const { kind: overlayKind, since } = overlayParams(params);
   const [selected, setSelected] = useState<number | null>(null);
 
+  /** From the address as it is now, not from `params`: a handler can run before React Router renders the last change. */
   const choose = (key: string, value: string) => {
-    const next = new URLSearchParams(params);
+    const next = new URLSearchParams(window.location.search);
     if (value) next.set(key, value);
     else next.delete(key);
     if (key === "networkId") next.delete("site");
