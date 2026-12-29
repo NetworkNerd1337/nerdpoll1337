@@ -349,7 +349,9 @@ export type Device = {
   staleSince: string | null;
 };
 
-export type DevicePage = { items: Device[]; total: number; page: number; pageSize: number; pages: number; vendors: string[] };
+/** What a search found a device by, when no column shows it: the first match, and how many more. */
+export type SearchMatch = { text: string; more: number };
+export type DevicePage = { items: (Device & { matched: SearchMatch | null })[]; total: number; page: number; pageSize: number; pages: number; vendors: string[] };
 
 export type DeviceInterface = {
   ifIndex: number;
@@ -1068,7 +1070,9 @@ export type CertificateEndpoint = {
   transport: "tcp" | "udp";
   service: string;
   servername: string;
-  device: { id: number; name: string } | null;
+  device: AddressHolder | null;
+  /** The devices that all hold the address, when none can be chosen (#253). */
+  heldBy: AddressHolder[];
   position: number;
   lastSeenAt: string;
 };
@@ -1098,6 +1102,9 @@ export type CryptoCertificate = {
 export type TlsSuite = { version: string; name: string; standardName: string };
 export type TlsGroup = { name: string; postQuantum: boolean; bits: number | null };
 
+/** A device that holds an address. interface is the port that has it, or "" for the management address. */
+export type AddressHolder = { id: number; name: string; interface: string };
+
 export type CryptoEndpoint = {
   id: number;
   networkId: number;
@@ -1108,7 +1115,9 @@ export type CryptoEndpoint = {
   transport: Transport;
   service: string;
   servername: string;
-  device: { id: number; name: string } | null;
+  device: AddressHolder | null;
+  /** The devices that all hold the address, when none can be chosen (#253). */
+  heldBy: AddressHolder[];
   tls: boolean;
   note: string;
   tlsVersions: string[];
@@ -1240,7 +1249,9 @@ export type CryptoFinding = {
     | { kind: "certificate"; certificateId: number; fingerprint: string; commonName: string; endpointCount: number }
     | { kind: "device" }
     | { kind: "tunnel"; deviceId: number; interface: string; peerAddress: string; endpointId: number | null; peerDeviceId: number | null };
-  device: { id: number; name: string } | null;
+  device: { id: number; name: string; interface?: string } | null;
+  /** The devices that all hold the address, when none can be chosen (#253). */
+  heldBy: AddressHolder[];
   networkId: number | null;
   networkName: string;
 };
@@ -1406,6 +1417,10 @@ export type PlanItem = {
   service: string;
   protocol: string;
   device: { id: number; name: string; vendor: string; model: string; platform: string; osVersion: string; role: string } | null;
+  /** The port of the device that has the address, or "" for its management address. */
+  interface: string;
+  /** The devices that all hold the address, when none can be chosen (#253). */
+  heldBy: AddressHolder[];
   /** A name a person accepted for a host that is not polled (#199). */
   identified: { vendor: string; product: string; operatingSystem: string; type: AiHostType } | null;
   platform: string;
@@ -1526,7 +1541,9 @@ export type AiHost = {
   /** Nothing about it could name it, so a run for all leaves it out. */
   thin: boolean;
   /** A polled device has this address on one of its interfaces. */
-  device: { id: number; name: string } | null;
+  device: AddressHolder | null;
+  /** The devices that all hold the address, when none can be chosen (#253). */
+  heldBy: AddressHolder[];
   status: AiHostStatus;
   clues: AiClue[];
   identity: AiIdentity | null;

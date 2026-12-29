@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { FindingsOverview, FindingsPanel, Readiness } from "../components/CryptoFindings";
 import { LogView } from "../components/LogView";
-import { CertificateCell, CertificateDetail, EndpointDetail, HostKeysCell, IkeCell, IkeVersionChips, NegotiatedCell, SshCell, StartTlsPill, UdpPill, VersionChips, withoutPaging } from "../components/CryptoBits";
+import { CertificateCell, CertificateDetail, EndpointDetail, HeldBy, HostKeysCell, IkeCell, IkeVersionChips, NegotiatedCell, SshCell, StartTlsPill, UdpPill, VersionChips, withoutPaging } from "../components/CryptoBits";
 import { Banner, ConfirmButton, Dash, DownloadLink, Empty, ExportLink, ExportMenu, Modal, PageHead, Pager, ResumedTag, StatusPill, When } from "../components/ui";
 import { errorText, get, post, query } from "../lib/api";
 import { expiryText, expiryTone, keyText, keyTone, pillClass, place, sanText, signatureText, signatureTone, tierTitle, v1Text, v1Tone, ALL_VERSIONS, DTLS_VERSIONS, versionLabel } from "../lib/crypto";
@@ -605,10 +605,10 @@ function EndpointWhere({ endpoint, allNetworks }: { endpoint: CryptoEndpoint; al
   return (
     <div className="small">
       <span className="muted">{endpoint.service}</span>
-      {endpoint.device ? (
+      {endpoint.device || endpoint.heldBy.length > 0 ? (
         <>
           <span className="muted"> · </span>
-          <Link to={`/devices/${endpoint.device.id}`}>{endpoint.device.name}</Link>
+          <HeldBy device={endpoint.device} heldBy={endpoint.heldBy} />
         </>
       ) : null}
       {allNetworks && endpoint.networkName ? <div className="muted crypto-row-network">{endpoint.networkName}</div> : null}

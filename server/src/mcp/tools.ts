@@ -114,7 +114,7 @@ const READ_TOOLS = [
     group: "inventory",
     who: "user",
     description:
-      "Find devices in the inventory. query matches part of a name, management address, vendor, platform, model, serial number (of the device or of a hardware part), location, or site, and an endpoint's MAC or IP address on the device's access ports. Filters narrow by network, status, vendor, staleness, and how new a device is. Answers a summary of each; get_device has the rest.",
+      "Find devices in the inventory. query matches part of a name, address, vendor, platform, OS version, model, role, serial number (of the device or of a hardware part), location, or site; the name, description, MAC, or IP address of one of its interfaces; and an endpoint's MAC or IP address on its access ports. matched says what a device was found by when its summary does not show it. Filters narrow by network, status, vendor, staleness, and how new a device is. Answers a summary of each; get_device has the rest.",
     input: z
       .object({
         query: z.string().trim().max(200).optional().describe("Part of a name, address, serial number, and so on."),
@@ -129,7 +129,8 @@ const READ_TOOLS = [
       .strict(),
     run(ctx, args) {
       const page = ctx.devices.page({ search: args.query, networkId: args.networkId, status: args.status, vendor: args.vendor, stale: args.stale, newWithinHours: args.newWithinHours, page: args.page, pageSize: args.limit });
-      return { items: page.items.map(deviceSummary), total: page.total, returned: page.items.length, page: page.page };
+      const matches = ctx.devices.searchMatches(page.items, args.query);
+      return { items: page.items.map((item) => ({ ...deviceSummary(item), ...(matches.has(item.id) ? { matched: matches.get(item.id) } : {}) })), total: page.total, returned: page.items.length, page: page.page };
     },
   }),
   tool({

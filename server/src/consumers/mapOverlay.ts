@@ -1,4 +1,5 @@
 import type { Database } from "../db/database.js";
+import { ownerSql } from "../devices/addresses.js";
 import type { ChangeKind } from "../devices/changes.js";
 import { cryptoFindings, SEVERITIES, type FindingCounts, type FindingSeverity } from "../crypto/findings.js";
 import type { CryptoStore } from "../crypto/store.js";
@@ -53,7 +54,7 @@ export type ChangeOverlay = {
 
 export type CryptoOverlayDevice = {
   deviceId: number;
-  /** Endpoints at the device's management address that a crypto scan read. 0: not scanned. */
+  /** Endpoints at the addresses only this device holds that a crypto scan read. 0: not scanned. */
   endpoints: number;
   /** The worst finding about the device, or null with none. */
   worst: FindingSeverity | null;
@@ -175,7 +176,7 @@ export function cryptoOverlay(db: Database, crypto: CryptoStore, topology: Topol
                             OR (e.ssh = 1 AND e.ssh_post_quantum = 1) THEN 1
                           WHEN e.ike <> '' THEN CASE WHEN json_extract(e.ike, '$.chosen') IS NOT NULL AND json_extract(e.ike, '$.postQuantum') = 1 THEN 1 ELSE 0 END ELSE 0 END), 0) AS kexPq
      FROM crypto_endpoints e
-     JOIN devices d ON d.management_ip = e.address AND d.network_id = e.network_id
+     JOIN devices d ON d.id = ${ownerSql("e.address", "e.network_id")}
      WHERE e.network_id IN (${networkIds.map(() => "?").join(", ")})
      GROUP BY d.id`,
     networkIds,

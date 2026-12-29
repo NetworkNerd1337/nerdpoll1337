@@ -9,9 +9,10 @@
  *
  * and no device of its network has it as its management address. One that is
  * a polled device's own in another way is listed only where a crypto scan
- * found it, with that device, so that the scan's result is explained.
+ * found it, with that device, or each that has it, so that the scan's result is explained.
  */
 import type { Database } from "../db/database.js";
+import { nameSql, sharedBy, type AddressHolder } from "../devices/addresses.js";
 import { shortName } from "../devices/links.js";
 import { isLocalOnly } from "../discovery/ip.js";
 import { makerPart } from "./clues.js";
@@ -31,7 +32,9 @@ export type FoundHost = {
   ports: number;
   connectedTo: ConnectedTo | null;
   /** A polled device has this address on one of its interfaces, so nobody has to be asked. */
-  device: { id: number; name: string } | null;
+  device: AddressHolder | null;
+  /** The polled devices that all have this address, when none can be chosen (#253). */
+  heldBy: AddressHolder[];
   /**
    * How much there is to go by, for the order a run asks in: 2, what the host or its neighbor says of itself; 1, its
    * maker or its port's description; 0, nothing that could name it. A run leaves the last out: asking would be a guess.
@@ -39,7 +42,7 @@ export type FoundHost = {
   detail: 0 | 1 | 2;
 };
 
-const NAME = "COALESCE(NULLIF(d.sys_name, ''), NULLIF(d.hostname, ''), d.management_ip)";
+const NAME = nameSql("d");
 
 export function foundHosts(db: Database, options: { networkId?: number; includeNames: boolean; includeLabels: boolean }): FoundHost[] {
   const { networkId } = options;
@@ -59,20 +62,19 @@ export function foundHosts(db: Database, options: { networkId?: number; includeN
   }
   // A polled device's own ports, seen from the switch it hangs on.
   const ownMacs = new Set(db.all<{ network_id: number; mac: string }>(`SELECT DISTINCT d.network_id, i.mac FROM interfaces i JOIN devices d ON d.id = i.device_id WHERE i.mac <> '' ${only("d.network_id")}`, at).map((row) => `${row.network_id} ${row.mac}`));
-  const own = new Map(
-    db
-      .all<{ network_id: number; address: string; device_id: number; name: string }>(
-        `SELECT network_id, address, MIN(device_id) AS device_id, name FROM (
-           SELECT d.network_id, d.id AS device_id, ${NAME} AS name, json_extract(a.value, '$.address') AS address
-             FROM devices d JOIN interfaces i ON i.device_id = d.id, json_each(COALESCE(NULLIF(i.ipv4, ''), '[]')) a ${only("d.network_id", "WHERE")}
-           UNION ALL
-           SELECT d.network_id, d.id, ${NAME}, json_extract(a.value, '$.address')
-             FROM devices d JOIN interfaces i ON i.device_id = d.id, json_each(COALESCE(NULLIF(i.ipv6, ''), '[]')) a ${only("d.network_id", "WHERE")}
-         ) GROUP BY network_id, address`,
-        [...at, ...at],
-      )
-      .map((row) => [`${row.network_id} ${row.address}`, { id: row.device_id, name: row.name }]),
-  );
+  // null: several devices have it, and none can be chosen.
+  const own = new Map<string, AddressHolder | null>();
+  for (const row of db.all<{ network_id: number; address: string; id: number; name: string; interface: string }>(
+    `SELECT d.network_id, a.address, d.id, ${NAME} AS name, i.name AS interface FROM device_addresses a
+       JOIN devices d ON d.id = a.device_id JOIN interfaces i ON i.device_id = a.device_id AND i.if_index = a.if_index
+      WHERE a.local = 0 ${only("d.network_id")} ORDER BY d.id, a.if_index`,
+    at,
+  )) {
+    const key = `${row.network_id} ${row.address}`;
+    const held = own.get(key);
+    if (held === undefined) own.set(key, { id: row.id, name: row.name, interface: row.interface });
+    else if (held && held.id !== row.id) own.set(key, null);
+  }
 
   const found = new Map<string, FoundHost>();
   const add = (network: number, address: string, by: FoundBy, facts: { ports?: number; detail: 0 | 1 | 2; connectedTo?: ConnectedTo }) => {
@@ -82,8 +84,8 @@ export function foundHosts(db: Database, options: { networkId?: number; includeN
     let host = found.get(key);
     if (!host) {
       // Only a crypto scan's find at a polled device's own address needs explaining.
-      if (device && by !== "crypto") return;
-      host = { networkId: network, networkName: networks.get(network) ?? "", address, foundBy: [], ports: 0, connectedTo: null, device, detail: 0 };
+      if (own.has(key) && by !== "crypto") return;
+      host = { networkId: network, networkName: networks.get(network) ?? "", address, foundBy: [], ports: 0, connectedTo: null, device, heldBy: own.has(key) && !device ? sharedBy(db, network, address) : [], detail: 0 };
       found.set(key, host);
     }
     if (!host.foundBy.includes(by)) host.foundBy.push(by);

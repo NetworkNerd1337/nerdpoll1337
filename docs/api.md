@@ -543,7 +543,7 @@ With `overlay=crypto`, `overlay` is `{ kind, devices }`. A device with no endpoi
 
 | Field | What it holds |
 | --- | --- |
-| `endpoints` | How many crypto endpoints are at the device's management address in its network. `0`: no crypto scan read it. |
+| `endpoints` | How many crypto endpoints are at an address [only this device holds](crypto.md#which-device-an-address-belongs-to). `0`: no crypto scan read it. |
 | `worst` | Its worst finding's severity, or `null`. |
 | `counts` | Its findings by severity: the same as `GET /api/crypto/findings?deviceId=`, what discovery knows included. |
 | `keyExchange` | How many endpoints agreed a key exchange, and how many of those were post-quantum. |
@@ -1278,13 +1278,19 @@ Crypto scan logs answer the same way.
 
 | Parameter | Values |
 | --- | --- |
-| `search` | Text to look for. `?search=` also matches an endpoint's MAC, in any common form, or IP address. |
+| `search` | Text to look for. See [Device search](#device-search). |
 | `status` | `up`, `reachable`, or `unreachable`. |
 | `stale` | `true` or `false`. |
 | `networkId`, `vendor` | One network, or one vendor. |
 | `newWithinHours` | Only devices first found within this many hours: 1 to 8760. `24` lists what the dashboard counts as **New in 24 hours**. |
-| `sort` | `name` (the default), `ip`, `vendor`, `platform`, `model`, `status`, `lastSeen`, or `network`. |
+| `sort` | `name`, `ip`, `vendor`, `platform`, `model`, `status`, `lastSeen`, or `network`. |
 | `dir` | `asc` (the default) or `desc`. |
+
+#### Device search
+
+- `search` matches a device's fields, its interfaces, the hosts on its access ports, and its parts' serial numbers. [Search, filters, and sorting](features.md#search-filters-and-sorting) lists them.
+- With no `sort`, the order is by name. A device whose name, address, or serial number is exactly the text comes first.
+- In `GET /api/devices`, each item has `matched`: `{text, more}` when none of the fields the Devices page shows has the text, otherwise `null`. `text` is the first match, such as `Loopback0 · 198.51.100.7`, and `more` counts the others.
 
 #### Inventory exports
 

@@ -2,8 +2,7 @@ import type { Database } from "../db/database.js";
 import type { CloudIkePolicy } from "../cloud/model.js";
 import { isPostQuantumKe, isWeakEncryption, isWeakGroup, isWeakHash, keId, keName, type IkeFound } from "./ike.js";
 import type { CryptoStore, PublicCryptoEndpoint } from "./store.js";
-import { addressesOf } from "../devices/links.js";
-import type { InterfaceRow } from "../devices/store.js";
+import { polledHolder } from "../devices/addresses.js";
 
 /**
  * VPNs checked from both ends (#136). A cloud reader stores what the cloud
@@ -185,28 +184,6 @@ function parsePolicy(text: string): CloudIkePolicy | null {
   }
 }
 
-/**
- * The polled device that holds an address, on one of its interfaces or as its
- * management address, as hybrid links find it: by the exact address, and none
- * when two devices hold it, never a guess.
- */
-function polledDeviceAt(db: Database, address: string): { id: number; name: string } | null {
-  const found = new Map<number, string>();
-  for (const row of db.all<{ id: number; sys_name: string }>("SELECT id, sys_name FROM devices WHERE management_ip = ? AND polled_via NOT IN ('aws', 'azure', 'gcp')", [address])) {
-    found.set(row.id, row.sys_name);
-  }
-  // A cheap LIKE narrows the rows; addressesOf then checks the address exactly.
-  const pattern = `%"${address.replace(/[%_\\]/g, (char) => `\\${char}`)}"%`;
-  const rows = db.all<InterfaceRow & { sys_name: string }>(
-    `SELECT i.*, d.sys_name FROM interfaces i JOIN devices d ON d.id = i.device_id
-      WHERE d.polled_via NOT IN ('aws', 'azure', 'gcp') AND (i.ipv4 LIKE ? ESCAPE '\\' OR i.ipv6 LIKE ? ESCAPE '\\')`,
-    [pattern, pattern],
-  );
-  for (const row of rows) if (addressesOf(row).some((entry) => entry.address === address)) found.set(row.device_id, row.sys_name);
-  const [only, ...more] = [...found];
-  return only && more.length === 0 ? { id: only[0], name: only[1] } : null;
-}
-
 /** The best UDP IKE endpoint at an address: one that answered, port 500 before 4500, the most recently seen. */
 function bestEndpoint(endpoints: PublicCryptoEndpoint[]): PublicCryptoEndpoint | null {
   const rank = (endpoint: PublicCryptoEndpoint) => (endpoint.ike && endpoint.ike.versions.length > 0 ? 0 : 2) + (endpoint.port === 500 ? 0 : 1);
@@ -237,9 +214,9 @@ export function cloudTunnels(db: Database, store: CryptoStore, filter: TunnelFil
     if (!endpointsAt.has(address)) {
       endpointsAt.set(address, store.endpoints({ address, transport: "udp", ike: true }, 0, 100).items.filter((item) => item.address === address && (item.port === 500 || item.port === 4500)));
     }
-    if (!peers.has(address)) peers.set(address, polledDeviceAt(db, address));
+    if (!peers.has(address)) peers.set(address, polledHolder(db, address));
     const endpoint = bestEndpoint(endpointsAt.get(address) ?? []);
-    const peerDevice = endpoint?.device ?? peers.get(address) ?? null;
+    const peerDevice = (endpoint?.device ? { id: endpoint.device.id, name: endpoint.device.name } : null) ?? peers.get(address) ?? null;
     const cloudPq = policy.groups.some(isPostQuantumKe) || policy.addke.some(isPostQuantumKe);
     const tunnel: CloudTunnel = {
       device: { id: row.device_id, name: row.device_name, provider: row.provider },

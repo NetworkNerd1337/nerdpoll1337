@@ -810,7 +810,7 @@ function CryptographyCard({ deviceId }: { deviceId: number }) {
         <>
           <h3 className="crypto-stats-head">From crypto scans</h3>
           <p className="muted small">
-            The ports of this device&apos;s management address that answered the last crypto scan: {tls} speak{tls === 1 ? "s" : ""} TLS, {ssh} SSH.
+            The ports at this device&apos;s addresses that answered the last crypto scan: {tls} speak{tls === 1 ? "s" : ""} TLS, {ssh} SSH.
           </p>
           <div className="table-wrap">
             <table className="crypto-table">
@@ -827,8 +827,8 @@ function CryptographyCard({ deviceId }: { deviceId: number }) {
                 {endpointPages.shown.map((endpoint) => (
                   <tr key={endpoint.id} className={endpoint.tls || endpoint.ssh ? undefined : "crypto-row-plain"}>
                     <td>
-                      <span className="mono">{endpoint.port}</span>
-                      <div className="muted small">{endpoint.service}</div>
+                      <span className="mono">{endpoint.device?.interface ? place(endpoint.address, endpoint.port, endpoint.transport) : endpoint.port}</span>
+                      <div className="muted small">{[endpoint.service, endpoint.device?.interface].filter(Boolean).join(" · ")}</div>
                     </td>
                     <td>{endpoint.tls ? <VersionChips versions={endpoint.tlsVersions} /> : <Dash />}</td>
                     <td>

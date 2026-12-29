@@ -266,7 +266,7 @@ describe("the CBOM of a crypto scan", () => {
     expect(all.headers["content-disposition"]).toBe('attachment; filename="nerdpoll-migration-plan.csv"');
     expect(all.text.trim().split("\r\n")).toHaveLength(15);
     const [header, row] = (await viewer.get("/api/crypto/plan.csv?q=192.0.2.11:443")).text.trim().split("\r\n");
-    expect(header).toBe("Network,Address,Service,Protocol,Device,Vendor,Model,Operating system,Operating system version,Key exchange,Authentication,Key length,Priority system,Data secret for (years),Exposed to later decryption,Next step,Due,All steps,Services provided,Identified as (not polled)");
+    expect(header).toBe("Network,Address,Service,Protocol,Device,Vendor,Model,Operating system,Operating system version,Key exchange,Authentication,Key length,Priority system,Data secret for (years),Exposed to later decryption,Next step,Due,All steps,Services provided,Identified as (not polled),Device interface,Held by");
     expect(row).toMatch(/^HQ,192\.0\.2\.11:443,HTTPS,TLS,dist1\.example\.com,Cisco,,Cisco IOS-XE,17\.6\.5,.*RSA key transport,RSA,2048,yes,\d+,yes,Turn on TLS 1\.3,2030-01-02,/);
   });
 

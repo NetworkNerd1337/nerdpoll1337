@@ -41,6 +41,7 @@ Tell your security team before the first scan. [For your security team](#for-you
   - [The SSH tab](#the-ssh-tab)
   - [Certificates](#certificates)
   - [From discovery](#from-discovery)
+  - [Which device an address belongs to](#which-device-an-address-belongs-to)
   - [On a device's page](#on-a-devices-page)
 - [VPNs checked from both ends](#vpns-checked-from-both-ends)
   - [Tunnel matches](#tunnel-matches)
@@ -580,12 +581,29 @@ Each has a rating:
 
 Filter by kind. The list is paged, like the other tabs. The community string, passphrases, and keys stay encrypted where they are; this lists only how they protect.
 
+### Which device an address belongs to
+
+NerdPoll names the device behind each address a crypto scan read, in the network the scan was of:
+
+1. The device with that management address.
+2. Otherwise, the device with that address on one of its interfaces. The port is named too: `rtr30.example.com · Loopback0`.
+
+NerdPoll never guesses:
+
+- When several devices hold the address, such as a shared gateway or an anycast address, it chooses none. It says `held by 2 devices` and names them. No device's findings, card, or mark on the Map count that endpoint.
+- The same address in another network is another address.
+- Loopback, link-local, and unspecified addresses name no device.
+
+The endpoints, certificates, findings, migration plan, CBOM, exports, metrics, webhooks, and MCP tools all go by this, and so does the [Map](features.md#crypto-on-the-map). It uses the interfaces stored now, so a later discovery scan can name a device without a new crypto scan.
+
+A device's pinned SSH host key is still compared only at its management address, where discovery read it.
+
 ### On a device's page
 
-A device's page has a **Cryptography** card once a crypto scan has found an open port at its management address, or discovery knows something of its crypto.
+A device's page has a **Cryptography** card once a crypto scan has found an open port at one of its addresses, or discovery knows something of its crypto.
 
 - **From discovery** shows the device's SNMP protection, pinned SSH host key, and VPN tunnels, each rated.
-- **From crypto scans** lists each open port with its TLS versions or SSH software, what a modern client gets, and its certificate or host keys, each with **Details**.
+- **From crypto scans** lists each open port with its TLS versions or SSH software, what a modern client gets, and its certificate or host keys, each with **Details**. A port at an address other than the management address shows that address and its interface.
 - **Open in Crypto inventory** shows the same there.
 
 ## VPNs checked from both ends
@@ -880,6 +898,7 @@ A field that starts with `=`, `+`, `-`, `@`, a tab, or a carriage return gets a 
 - for SSH, its software, algorithm lists, legacy algorithms, and host keys
 - for IKE, its versions, what it chose, each transform it takes, and what IKEv1 chose and the weakest it takes
 - NerdPoll's note, and when it was last seen
+- `device_interface`, the port that has the address when it is not the management address, and `held_by`, the devices when several hold it
 
 **Certificates** (`nerdpoll-crypto-certificates.csv`):
 
@@ -893,6 +912,7 @@ A field that starts with `=`, `+`, `-`, `@`, a tab, or a carriage return gets a 
 - severity, rule, title, what it is about, and what NerdPoll saw
 - network, device, and certificate fingerprint
 - the fix, and its source
+- `device_interface` and `held_by`, as for endpoints
 
 ## Certificate expiry alerts and metrics
 
@@ -1275,7 +1295,8 @@ A paged answer also has the `page` and `pageSize` it was given.
 
 The answer is `{items, total, counts, byRule, rules}`.
 
-- Each item is `{key, rule, severity, title, detail, label, target, device, networkId, networkName}`.
+- Each item is `{key, rule, severity, title, detail, label, target, device, heldBy, networkId, networkName}`.
+- `device` is `{id, name, interface}`. See [Devices of an endpoint](#devices-of-an-endpoint).
 - `counts` (by severity) and `byRule` count everything in scope before the `severity` and `rule` filters.
 - `rules` is the [rule table](#finding-rules).
 
@@ -1285,6 +1306,16 @@ The answer is `{items, total, counts, byRule, rules}`.
 | `certificate` | Its fingerprint and how many endpoints send it |
 | `device` | The device |
 | `tunnel` | `{deviceId, interface, peerAddress, endpointId, peerDeviceId}` |
+
+#### Devices of an endpoint
+
+An endpoint, a certificate's endpoint, a finding, and a [migration plan](cbom.md) item each say whose address it is:
+
+| Field | What it holds |
+| --- | --- |
+| `device` | The one device that [holds the address](#which-device-an-address-belongs-to), or `null`. |
+| `device.interface` | The port that has it. Empty for the management address. On a plan item it is `interface`, beside `device`. |
+| `heldBy` | Each device, `{id, name, interface}`, when several hold the address. Otherwise empty. |
 
 #### IKE endpoints
 
