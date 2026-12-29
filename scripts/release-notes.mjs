@@ -84,7 +84,12 @@ function sectionAfter(lines, index) {
   return body.join("\n").trim();
 }
 
-/** A release's changelog section: its title (`X.Y.Z "Code name"`), date, and bullets. */
+/** What the GitHub Release and the tag's message are called, as NerdGram's are: `vX.Y.Z Code name`. */
+export function releaseTitle(version, codeName) {
+  return codeName ? `v${version} ${codeName}` : `v${version}`;
+}
+
+/** A release's changelog section: its title, date, and bullets. */
 export function releaseSection(changelog, version) {
   const lines = String(changelog).split(/\r?\n/);
   const start = `## ${version}`;
@@ -102,7 +107,7 @@ export function releaseSection(changelog, version) {
   const [, codeName, date] = read(lines[index]);
   const body = sectionAfter(lines, index);
   if (!/^- /m.test(body)) throw new ReleaseError(`CHANGELOG.md's section for ${version} has no bullets.`);
-  return { codeName, title: codeName ? `${version} "${codeName}"` : version, date, body };
+  return { codeName, title: releaseTitle(version, codeName), date, body };
 }
 
 /** The Unreleased section, for a dry run. */
@@ -142,7 +147,7 @@ export function prepareRelease({ repoRoot, tag, dryRun = false, image, digest })
   const version = dryRun ? versionsIn(repoRoot)[0].version : versionOfTag(tag);
   const problems = versionProblems(repoRoot, version);
   if (problems.length > 0) throw new ReleaseError(problems.join(" "));
-  const section = dryRun ? { title: `${version} (dry run)`, body: unreleasedSection(changelog) } : releaseSection(changelog, version);
+  const section = dryRun ? { title: `${releaseTitle(version)} (dry run)`, body: unreleasedSection(changelog) } : releaseSection(changelog, version);
   if (!dryRun) {
     const { codenames } = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
     const problem = codeNameProblem(codenames, version, section.codeName);
@@ -187,9 +192,9 @@ export function selfCheck() {
     "- x",
   ].join("\n");
   const named = releaseSection(log, "0.2.0");
-  if (named.title !== '0.2.0 "Lighthouse"' || named.date !== "2027-01-04" || named.body !== "- **Added:** One.\n- **Fixed:** Two.") throw new Error("self-check: named section");
+  if (named.title !== "v0.2.0 Lighthouse" || named.date !== "2027-01-04" || named.body !== "- **Added:** One.\n- **Fixed:** Two.") throw new Error("self-check: named section");
   const plain = releaseSection(log, "0.1.1");
-  if (plain.title !== "0.1.1" || plain.body !== "- **Fixed:** Three.") throw new Error("self-check: plain section");
+  if (plain.title !== "v0.1.1" || plain.body !== "- **Fixed:** Three.") throw new Error("self-check: plain section");
   expectThrow(() => releaseSection(log, "0.1.0"), 'heading "## 0.1.0 Bad heading"');
   expectThrow(() => releaseSection(log, "0.3.0"), "has no section for 0.3.0");
   expectThrow(() => releaseSection("## 0.4.0 - 2027-02-01\n\nNothing yet.\n", "0.4.0"), "has no bullets");
