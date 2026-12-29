@@ -115,7 +115,7 @@ describe("the device an address belongs to", () => {
   });
 
   it("follows in the certificates, the findings, the Map, the plan, the CBOM, the exports, and the assistant", async () => {
-    const certificate = (await get("/api/crypto/certificates?pageSize=100")).items.find((item: Body) => JSON.stringify(item).includes("fw1.example.com") && !item.isCa);
+    const certificate = (await get("/api/crypto/certificates?pageSize=100")).items.find((item: Body) => item.subjectCn === "fw1.example.com" && !item.isCa);
     const senders = (await get(`/api/crypto/certificates/${certificate.id}`)).endpoints;
     expect(senders.length).toBeGreaterThan(1);
     for (const item of senders) expect(item.device.interface).toBe("Loopback0");
