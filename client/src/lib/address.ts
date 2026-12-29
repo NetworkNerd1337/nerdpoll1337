@@ -8,7 +8,7 @@ export type ParamChanges = Record<string, string | undefined>;
  */
 export function useAddress(keep: readonly string[]) {
   const [params, setParams] = useSearchParams();
-  /** From the address as it is now: a handler can run before React Router renders the last change. */
+  // Both start from the address as it is now, not from `params`: a handler can run before React Router renders the last change.
   const update = (changes: ParamChanges) => {
     const next = new URLSearchParams(window.location.search);
     for (const [key, value] of Object.entries(changes)) {
@@ -19,9 +19,10 @@ export function useAddress(keep: readonly string[]) {
     setParams(next, { replace: true });
   };
   const open = (tab: string | undefined) => {
+    const current = new URLSearchParams(window.location.search);
     const next = new URLSearchParams();
     for (const key of keep) {
-      const value = params.get(key);
+      const value = current.get(key);
       if (value) next.set(key, value);
     }
     if (tab) next.set("tab", tab);
