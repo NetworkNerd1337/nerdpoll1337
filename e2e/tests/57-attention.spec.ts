@@ -92,10 +92,14 @@ test("K95 Credentials says how many devices answer to each credential and how we
   const hq = await ensureHqDevices(client);
   const v2c = await ensureV2c(client);
   const idle = (await client.post("/credentials", { kind: "snmp_v3", name: "Lab idle v3", username: "poller", snmpLevel: "authPriv", authProtocol: "sha256", privProtocol: "aes", secrets: { authKey: "placeholder-auth-key", privKey: "placeholder-priv-key" } })).body.credential.id as number;
+  const aws = (await client.post("/credentials", { kind: "aws", name: "Lab long role", username: "AKIAPLACEHOLDER00002", roleArn: "arn:aws:iam::123456789012:role/nerdpoll-read-only-for-every-network", secrets: { secret: "placeholder-aws-secret" } })).body.credential.id as number;
   const network = await ensureNetwork(client, "Two credentials", { targets: "192.0.2.241", snmpCredentialIds: [v2c, idle] });
   try {
     await page.goto("/credentials?size=100");
     const row = (name: string) => page.locator("tbody tr").filter({ has: page.locator("strong", { hasText: new RegExp(`^${name}$`) }) });
+    // A long role ARN wraps in its cell, and the table stays inside its card.
+    await expect(row("Lab long role")).toContainText("role/nerdpoll-read-only-for-every-network");
+    expect(await page.locator(".table-wrap").evaluate((wrap) => wrap.scrollWidth - wrap.clientWidth)).toBeLessThanOrEqual(1);
     const total = (await client.get(`/devices?credentialId=${v2c}`)).body.total as number;
     expect(total).toBeGreaterThan(0);
     await expect(row("Lab v2c").locator("td").nth(4)).toHaveText(total.toLocaleString("en-US"));
@@ -147,5 +151,6 @@ test("K95 Credentials says how many devices answer to each credential and how we
   } finally {
     await client.del(`/networks/${network}`);
     await client.del(`/credentials/${idle}`);
+    await client.del(`/credentials/${aws}`);
   }
 });

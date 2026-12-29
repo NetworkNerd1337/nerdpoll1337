@@ -110,7 +110,7 @@ export function CredentialsPage() {
                       <span className="pill">{KIND_LABEL[credential.kind]}</span>
                     </td>
                     {isAdmin ? (
-                      <td className="small">
+                      <td className="small credential-details">
                         {credential.kind === "snmp_v2c" ? (credential.has?.secret ? "Community stored" : "No community") : null}
                         {credential.kind === "snmp_v3" ? (
                           <>

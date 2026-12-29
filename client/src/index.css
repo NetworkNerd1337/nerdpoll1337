@@ -1099,6 +1099,11 @@ tr.asked td {
   background: var(--accent-soft);
 }
 
+/* A role ARN or a service account has no place to break, so it breaks anywhere. */
+.credential-details .mono {
+  overflow-wrap: anywhere;
+}
+
 .credential-advice {
   max-width: 22rem;
 }
