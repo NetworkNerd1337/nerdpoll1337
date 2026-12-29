@@ -1,7 +1,5 @@
 # NerdPoll1337
 
-[![Ko-fi: Support the developer](https://img.shields.io/badge/Ko--fi-Support%20the%20developer-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/networknerd1337)
-
 NerdPoll1337 discovers your network and keeps an inventory of it. It polls devices with SNMP, SSH, and gNMI, reads cloud networks through their APIs, and records what changed after each scan.
 
 It then sends that data to your other tools. The first is [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337), where NerdPoll draws your network diagrams and updates them after every scan. NerdPoll is also useful on its own, without NerdGram.
