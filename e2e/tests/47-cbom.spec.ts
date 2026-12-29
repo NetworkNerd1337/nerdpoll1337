@@ -89,6 +89,19 @@ test("K71 CBOM lists every asset once, the broken ones first; the bar, the filte
 
   await page.getByRole("button", { name: "Download CBOM" }).click();
   await expect(page.getByRole("link", { name: /^CycloneDX 1\.7/ })).toHaveAttribute("href", `/api/crypto/cbom?networkIds=${networkId}`);
+
+  // A network, then another tab at once, before the network has rendered: the tab opens for that network.
+  await page.goto("/cbom");
+  const network = page.getByRole("combobox", { name: "Network" });
+  await expect(network.locator("option", { hasText: "HQ devices" })).toHaveCount(1);
+  await network.evaluate((select: HTMLSelectElement, id) => {
+    select.value = id;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((tab) => tab.textContent === "Policies")?.click();
+  }, String(networkId));
+  await expect(page).toHaveURL(/tab=policies/);
+  await expect(page).toHaveURL(new RegExp(`networkId=${networkId}(&|$)`));
+  await expect(network).toHaveValue(String(networkId));
 });
 
 test("K72 an asset's details say what stops if it is turned off, what the policies say, and what depends on it, each a step to the next", async ({ page }) => {

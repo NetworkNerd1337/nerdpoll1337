@@ -224,4 +224,15 @@ test("M11 the Map works from the keyboard: filters, the stale switch, moving and
   await expect(page.getByRole("table", { name: "Links on the map" }).locator("tbody tr", { hasText: "Dashed (inferred)" })).toHaveCount(topology.links.filter((link) => link.inferred).length);
   await page.getByRole("table", { name: "Devices on the map" }).getByRole("link", { name: "core1.example.com" }).click();
   await expect(page.locator("h1")).toHaveText("core1.example.com");
+
+  // Two filters changed at once, the second before the first has rendered: the address keeps both.
+  await page.goto("/map");
+  await expect(stale).toBeChecked();
+  await stale.evaluate((input: HTMLInputElement) => {
+    input.click();
+    [...document.querySelectorAll("button")].find((button) => button.textContent === "Tables")?.click();
+  });
+  await expect(page).toHaveURL(/view=tables/);
+  await expect(page).toHaveURL(/stale=hide/);
+  await expect(stale).not.toBeChecked();
 });

@@ -6,7 +6,8 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
-_No unreleased items._
+- **Fixed:** two quick changes on the Map, such as a filter and then **Tables**, are both kept. The second could undo the first.
+- **Fixed:** on **CBOM** and **Devices**, opening another tab right after you choose a network keeps that network.
 
 ## 1.4.0 - 2026-12-28
 
