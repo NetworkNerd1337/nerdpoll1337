@@ -4,7 +4,7 @@ import { get, query } from "../lib/api";
 import { useKeepPage, usePageState } from "../lib/paging";
 import type { CryptoFindings, CryptoSummary, FindingCounts, FindingSeverity, KeyTypeCount } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
-import { EndpointDetail, withoutPaging } from "./CryptoBits";
+import { EndpointDetail, HeldBy, withoutPaging } from "./CryptoBits";
 import { Banner, Empty, ExportLink, Pager } from "./ui";
 
 /** Crypto findings and post-quantum readiness (#91), for the Crypto inventory page. */
@@ -289,7 +289,13 @@ export function FindingsPanel({ params, update, show }: PanelProps) {
                             ? `Sent by ${item.target.endpointCount} endpoint${item.target.endpointCount === 1 ? "" : "s"}`
                             : item.target.kind === "tunnel"
                               ? `Cloud VPN tunnel · ${item.networkName}`
-                              : [item.target.kind === "endpoint" ? item.device?.name : "", item.networkName].filter(Boolean).join(" · ")}
+                              : item.target.kind === "endpoint" && (item.device || item.heldBy.length > 0) ? (
+                                <>
+                                  <HeldBy device={item.device} heldBy={item.heldBy} /> · {item.networkName}
+                                </>
+                              ) : (
+                                item.networkName
+                              )}
                         </div>
                       </td>
                       <td className="finding-detail">{item.detail}</td>

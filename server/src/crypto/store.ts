@@ -3,6 +3,7 @@ import type { IkeFound } from "./ike.js";
 import { CRYPTO_LOG, ScanLog } from "../scans/logLines.js";
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
+import { nameSql, ownerInterfaceSql, ownerSql, sharedBy, type AddressHolder } from "../devices/addresses.js";
 import { softwareOf, type SshAlgorithms, type SshHostKeyFound } from "./ssh.js";
 import { STARTTLS_LABELS, type StartTlsProtocol } from "./starttls.js";
 import type { CertificateFacts, TlsGroupFound, TlsSuiteFound } from "./tls.js";
@@ -130,7 +131,7 @@ type EndpointRow = {
   last_seen_at: string;
 };
 
-type EndpointJoinRow = EndpointRow & { network_name: string | null; device_id: number | null; device_name: string | null; device_host_key: string | null };
+type EndpointJoinRow = EndpointRow & { network_name: string | null; device_id: number | null; device_name: string | null; device_interface: string; device_host_key: string | null };
 
 type HostKeyRow = { id: number; fingerprint: string; type: string; bits: number | null; curve: string; algorithm: string; first_seen_at: string; last_seen_at: string };
 
@@ -180,7 +181,9 @@ export type CertificateEndpoint = {
   transport: Transport;
   service: string;
   servername: string;
-  device: { id: number; name: string } | null;
+  device: AddressHolder | null;
+  /** The devices that all hold the address, when none can be chosen (#253). */
+  heldBy: AddressHolder[];
   position: number;
   lastSeenAt: string;
 };
@@ -218,8 +221,10 @@ export type PublicCryptoEndpoint = {
   transport: Transport;
   service: string;
   servername: string;
-  /** The device whose management address this is, if NerdPoll knows one. */
-  device: { id: number; name: string } | null;
+  /** The one device that holds this address in the network, as its management address or on an interface (#253). */
+  device: AddressHolder | null;
+  /** The devices that all hold the address, when none can be chosen. */
+  heldBy: AddressHolder[];
   tls: boolean;
   note: string;
   tlsVersions: string[];
@@ -875,7 +880,8 @@ export class CryptoStore {
       transport: row.transport ?? "tcp",
       service: row.service,
       servername: row.servername,
-      device: row.device_id !== null ? { id: row.device_id, name: row.device_name ?? "" } : null,
+      device: row.device_id !== null ? { id: row.device_id, name: row.device_name ?? "", interface: row.device_interface } : null,
+      heldBy: row.device_id === null ? sharedBy(this.db, row.network_id, row.address) : [],
       tls: row.tls === 1,
       note: row.note,
       tlsVersions: json<string[]>(row.tls_versions, []),
@@ -918,10 +924,11 @@ export class CryptoStore {
   }
 
   private static ENDPOINT_SELECT = `SELECT e.*, n.name AS network_name, d.id AS device_id,
-      COALESCE(NULLIF(d.sys_name, ''), NULLIF(d.hostname, ''), d.management_ip) AS device_name, d.ssh_host_key AS device_host_key
+      ${nameSql("d")} AS device_name, ${ownerInterfaceSql("d", "e.address")} AS device_interface,
+      CASE WHEN d.management_ip = e.address THEN d.ssh_host_key END AS device_host_key
     FROM crypto_endpoints e
     LEFT JOIN networks n ON n.id = e.network_id
-    LEFT JOIN devices d ON d.management_ip = e.address AND d.network_id = e.network_id
+    LEFT JOIN devices d ON d.id = ${ownerSql("e.address", "e.network_id")}
     LEFT JOIN crypto_endpoint_certificates leaf ON leaf.endpoint_id = e.id AND leaf.position = 0
     LEFT JOIN crypto_certificates c ON c.id = leaf.certificate_id`;
 
@@ -933,8 +940,9 @@ export class CryptoStore {
       params.push(filter.networkId);
     }
     if (filter.deviceId) {
-      where.push("d.id = ?");
-      params.push(filter.deviceId);
+      // Its addresses first, so the lookup runs for them alone.
+      where.push("e.address IN (SELECT management_ip FROM devices WHERE id = ? UNION SELECT address FROM device_addresses WHERE device_id = ?) AND d.id = ?");
+      params.push(filter.deviceId, filter.deviceId, filter.deviceId);
     }
     if (filter.address) {
       where.push("e.address = ?");
@@ -1107,15 +1115,16 @@ export class CryptoStore {
       servername: string;
       device_id: number | null;
       device_name: string | null;
+      device_interface: string;
       position: number;
       last_seen_at: string;
     }>(
       `SELECT e.id, e.network_id, n.name AS network_name, e.address, e.port, e.transport, e.service, e.servername, d.id AS device_id,
-          COALESCE(NULLIF(d.sys_name, ''), NULLIF(d.hostname, ''), d.management_ip) AS device_name, MIN(ec.position) AS position, e.last_seen_at
+          ${nameSql("d")} AS device_name, ${ownerInterfaceSql("d", "e.address")} AS device_interface, MIN(ec.position) AS position, e.last_seen_at
          FROM crypto_endpoint_certificates ec
          JOIN crypto_endpoints e ON e.id = ec.endpoint_id
          LEFT JOIN networks n ON n.id = e.network_id
-         LEFT JOIN devices d ON d.management_ip = e.address AND d.network_id = e.network_id
+         LEFT JOIN devices d ON d.id = ${ownerSql("e.address", "e.network_id")}
         WHERE ec.certificate_id = ?
         GROUP BY e.id
         ORDER BY MIN(ec.position), n.name, e.address, e.port, e.transport`,
@@ -1130,7 +1139,8 @@ export class CryptoStore {
       transport: item.transport as Transport,
       service: item.service,
       servername: item.servername,
-      device: item.device_id !== null ? { id: item.device_id, name: item.device_name ?? "" } : null,
+      device: item.device_id !== null ? { id: item.device_id, name: item.device_name ?? "", interface: item.device_interface } : null,
+      heldBy: item.device_id === null ? sharedBy(this.db, item.network_id, item.address) : [],
       position: item.position,
       lastSeenAt: item.last_seen_at,
     }));

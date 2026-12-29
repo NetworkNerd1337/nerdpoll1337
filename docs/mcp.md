@@ -157,7 +157,7 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 | `get_config_backup` | user | The text of one backup, with secrets shown as `<masked>`. | **`deviceId`**, **`backupId`** |
 | `compare_config_backups` | user | What changed between two backups of a device, masked. | **`deviceId`**, **`from`**, **`to`** |
 
-`query` in `search_devices` matches part of a name, address, vendor, platform, model, location, or site. It also matches the serial number of the device or a hardware part, and an endpoint's MAC or IP address.
+`query` in `search_devices` matches what [the search on Devices](features.md#search-filters-and-sorting) matches: a device's own fields, its interfaces' names, descriptions, and addresses, its parts' serial numbers, and the hosts on its ports. `matched` says what a device was found by when its summary does not show it.
 
 ### Scans
 

@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { Link } from "react-router-dom";
 import { get } from "../lib/api";
 import {
@@ -29,13 +30,40 @@ import {
   ALL_VERSIONS,
 } from "../lib/crypto";
 import { dateTime } from "../lib/format";
-import type { CertificateEndpoint, CryptoCertificate, CryptoEndpoint, IkeFound, SshHostKey, TlsGroup } from "../lib/types";
+import type { AddressHolder, CertificateEndpoint, CryptoCertificate, CryptoEndpoint, IkeFound, SshHostKey, TlsGroup } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 import { Banner, Dash, DownloadLink, Empty, Modal, When } from "./ui";
 
 /** A list's search without its page: what a CSV export of the whole filtered list takes. */
 export function withoutPaging(search: Record<string, string | number | undefined>): Record<string, string | number | undefined> {
   return Object.fromEntries(Object.entries(search).filter(([key]) => key !== "page" && key !== "pageSize"));
+}
+
+/**
+ * The device that holds an address, with the port that has it when it is not the management address (#253); or, when
+ * several devices hold it, each of them.
+ */
+export function HeldBy({ device, heldBy }: { device: { id: number; name: string; interface?: string } | null; heldBy: AddressHolder[] }) {
+  if (device) {
+    return (
+      <>
+        <Link to={`/devices/${device.id}`}>{device.name}</Link>
+        {device.interface ? ` · ${device.interface}` : ""}
+      </>
+    );
+  }
+  if (heldBy.length === 0) return null;
+  return (
+    <span title="More than one device has this address in the network, so NerdPoll chooses none of them">
+      held by {heldBy.length} devices:{" "}
+      {heldBy.map((item, index) => (
+        <Fragment key={item.id}>
+          {index > 0 ? ", " : ""}
+          <Link to={`/devices/${item.id}`}>{item.name}</Link>
+        </Fragment>
+      ))}
+    </span>
+  );
 }
 
 /** The TLS versions an endpoint takes, newest first, each colored by how it reads today. */
@@ -488,10 +516,10 @@ export function CertificateDetail({ certificateId, onClose, onEndpoint }: { cert
                           <span className="mono">{place(endpoint.address, endpoint.port, endpoint.transport)}</span>
                           <div className="small">
                             <span className="muted">{endpoint.service}</span>
-                            {endpoint.device ? (
+                            {endpoint.device || endpoint.heldBy.length > 0 ? (
                               <>
                                 <span className="muted"> · </span>
-                                <Link to={`/devices/${endpoint.device.id}`}>{endpoint.device.name}</Link>
+                                <HeldBy device={endpoint.device} heldBy={endpoint.heldBy} />
                               </>
                             ) : null}
                           </div>
@@ -721,7 +749,7 @@ export function EndpointDetail({ endpointId, onClose }: { endpointId: number; on
         <div className="stack crypto-detail">
           <dl className="facts">
             <dt>Device</dt>
-            <dd>{endpoint.device ? <Link to={`/devices/${endpoint.device.id}`}>{endpoint.device.name}</Link> : <span className="muted">Not a known device</span>}</dd>
+            <dd>{endpoint.device || endpoint.heldBy.length > 0 ? <HeldBy device={endpoint.device} heldBy={endpoint.heldBy} /> : <span className="muted">Not a known device</span>}</dd>
             <dt>Network</dt>
             <dd>{endpoint.networkName}</dd>
             {endpoint.tls && endpoint.servername ? (

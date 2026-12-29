@@ -11,7 +11,7 @@ import { httpFail, parseWith, route } from "../http.js";
 import { cluesHash, type Clue } from "./clues.js";
 import { PROVIDER_KINDS, providerInfo } from "./providers.js";
 import { HOST_TYPES, plain, questionFor } from "./question.js";
-import { HOST_STATUSES, nameOf, type Identity, type UnknownHost } from "./store.js";
+import { HOST_STATUSES, isPolled, nameOf, type Identity, type UnknownHost } from "./store.js";
 import { FOUND_BY } from "./unknown.js";
 
 const IdParam = z.coerce.number().int().positive();
@@ -198,7 +198,7 @@ export function aiRoutes(ctx: AppContext): Router {
       const hosts = body.hosts
         ? body.hosts.map((at) => {
             const host = known.find((item) => item.networkId === at.networkId && item.address === at.address) ?? httpFail("not_found", `${at.address} is not an unknown host of that network.`);
-            if (host.device) httpFail("conflict", `${at.address} is an address of ${host.device.name}, which NerdPoll polls. There is nothing to ask.`);
+            if (isPolled(host)) httpFail("conflict", `${at.address} is an address of ${host.device?.name ?? host.heldBy.map((device) => device.name).join(" and ")}, which NerdPoll polls. There is nothing to ask.`);
             return host;
           })
         : ai.undecided({ networkId: body.networkId, foundBy: body.foundBy }, body.again);

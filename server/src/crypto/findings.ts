@@ -1,4 +1,5 @@
 import type { Database } from "../db/database.js";
+import { ownerSql, type AddressHolder } from "../devices/addresses.js";
 import { helloSuiteByName, versionText } from "./tls.js";
 import { isWeakEncryption, isWeakGroup, isWeakHash, keId, type IkeFound } from "./ike.js";
 import { knownCrypto } from "./known.js";
@@ -345,7 +346,10 @@ export type CryptoFinding = {
   /** What it is about, in a few words: `192.0.2.21:8443 HTTPS (alternate)`. */
   label: string;
   target: FindingTarget;
-  device: { id: number; name: string } | null;
+  /** The device it is about. interface is set when a crypto scan found it at an address of that port (#253). */
+  device: { id: number; name: string; interface?: string } | null;
+  /** For an endpoint whose address several devices hold: those devices. device is null then. */
+  heldBy: AddressHolder[];
   networkId: number | null;
   networkName: string;
 };
@@ -501,16 +505,16 @@ function matches(finding: CryptoFinding, filter: FindingFilter): boolean {
   if (filter.deviceId && finding.device?.id !== filter.deviceId && !(finding.target.kind === "tunnel" && finding.target.peerDeviceId === filter.deviceId)) return false;
   if (filter.q) {
     const q = filter.q.toLowerCase();
-    const text = [finding.title, finding.detail, finding.label, finding.device?.name ?? "", finding.networkName, finding.target.kind === "certificate" ? finding.target.fingerprint : ""].join(" ").toLowerCase();
+    const text = [finding.title, finding.detail, finding.label, finding.device?.name ?? "", finding.device?.interface ?? "", ...finding.heldBy.map((device) => device.name), finding.networkName, finding.target.kind === "certificate" ? finding.target.fingerprint : ""].join(" ").toLowerCase();
     if (!text.includes(q)) return false;
   }
   return true;
 }
 
-function make(rule: string, detail: string, label: string, target: FindingTarget, device: CryptoFinding["device"], networkId: number | null, networkName: string, key: string): CryptoFinding {
+function make(rule: string, detail: string, label: string, target: FindingTarget, device: CryptoFinding["device"], networkId: number | null, networkName: string, key: string, heldBy: AddressHolder[] = []): CryptoFinding {
   const found = RULES.get(rule);
   if (!found) throw new Error(`Unknown finding rule ${rule}`);
-  return { key: `${rule}:${key}`, rule, severity: found.severity, title: found.title, detail, label, target, device, networkId, networkName };
+  return { key: `${rule}:${key}`, rule, severity: found.severity, title: found.title, detail, label, target, device, heldBy, networkId, networkName };
 }
 
 /** Most severe first, then by what they are about. */
@@ -532,14 +536,15 @@ export function cryptoFindings(
     const label = `${place(endpoint)}${endpoint.transport === "udp" ? " UDP" : ""} ${endpoint.service}`;
     const target: FindingTarget = { kind: "endpoint", endpointId: endpoint.id, address: endpoint.address, port: endpoint.port, service: endpoint.service };
     for (const found of endpointFindings(endpoint)) {
-      all.push(make(found.rule, found.detail, label, target, endpoint.device, endpoint.networkId, endpoint.networkName, `endpoint:${endpoint.id}`));
+      all.push(make(found.rule, found.detail, label, target, endpoint.device, endpoint.networkId, endpoint.networkName, `endpoint:${endpoint.id}`, endpoint.heldBy));
     }
   }
   // A certificate once, wherever it is sent; with a device only when the scope is one device.
   const certificates = filter.deviceId
     ? [...new Map(endpoints.flatMap((endpoint) => store.chain(endpoint.id)).map((cert) => [cert.id, cert])).values()]
     : store.certificates({ networkId: filter.networkId }, 0, 1_000_000).items;
-  const device = filter.deviceId ? (endpoints.find((endpoint) => endpoint.device)?.device ?? null) : null;
+  const sender = filter.deviceId ? endpoints.find((endpoint) => endpoint.device)?.device : undefined;
+  const device = sender ? { id: sender.id, name: sender.name } : null;
   for (const cert of certificates) {
     const label = `${cert.commonName || cert.subject || "(no name)"} (certificate)`;
     const target: FindingTarget = { kind: "certificate", certificateId: cert.id, fingerprint: cert.fingerprint, commonName: cert.commonName, endpointCount: cert.endpointCount };
@@ -617,7 +622,7 @@ export function deviceCrypto(
     for (const item of db.all<{ certificate_id: number; device_id: number }>(
       `SELECT DISTINCT ec.certificate_id, d.id AS device_id FROM crypto_endpoint_certificates ec
          JOIN crypto_endpoints e ON e.id = ec.endpoint_id
-         JOIN devices d ON d.management_ip = e.address AND d.network_id = e.network_id
+         JOIN devices d ON d.id = ${ownerSql("e.address", "e.network_id")}
         WHERE e.network_id = ?`,
       [networkId],
     )) {

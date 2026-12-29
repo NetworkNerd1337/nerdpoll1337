@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { HeldBy } from "./CryptoBits";
 import { CLUE_LABEL, FOUND_BY, HOST_STATUS, HOST_TYPE_LABEL } from "../lib/ai";
 import type { ParamChanges } from "../lib/address";
 import { del, errorText, get, post, put, query } from "../lib/api";
@@ -119,7 +120,7 @@ export function UnknownHostsPanel({ params, update, state, onState, everywhere =
   const waiting = toAsk.first;
   const undecided = toAsk.again;
   const thin = counts.new + counts.failed - waiting;
-  const open = data.items.filter((host) => host.identity?.status === "suggested" && !host.device);
+  const open = data.items.filter((host) => host.identity?.status === "suggested" && !isPolled(host));
   const destination = provider.leaves ? `Their clues go to ${provider.label} and leave your network` : `${provider.label} runs on your network, so nothing leaves it`;
   const scope = { ...(filters.networkId ? { networkId: Number(filters.networkId) } : {}), ...(filters.foundBy ? { foundBy: filters.foundBy } : {}) };
   const tile = (status: AiHostStatus) => ({
@@ -269,7 +270,7 @@ export function UnknownHostsPanel({ params, update, state, onState, everywhere =
               {data.items.map((host) => {
                 const shown = openRow === keyOf(host);
                 const { identity } = host;
-                const waits = identity?.status === "suggested" && !host.device;
+                const waits = identity?.status === "suggested" && !isPolled(host);
                 return (
                   <Fragment key={keyOf(host)}>
                     <tr>
@@ -312,7 +313,7 @@ export function UnknownHostsPanel({ params, update, state, onState, everywhere =
                       <td>
                         <WhatItIs host={host} />
                       </td>
-                      <td>{host.device ? <span className="pill">Polled device</span> : <HostStatusPill status={host.status} />}</td>
+                      <td>{isPolled(host) ? <span className="pill">Polled device</span> : <HostStatusPill status={host.status} />}</td>
                       <td className="actions wrap">
                         {isAdmin && waits ? (
                           <>
@@ -389,10 +390,18 @@ function Tile({ value, label, detail, tone, active, onClick }: { value: number; 
 
 function WhatItIs({ host }: { host: AiHost }) {
   const { identity, device } = host;
+  if (host.heldBy.length > 0) {
+    return (
+      <span>
+        <HeldBy device={null} heldBy={host.heldBy} />
+        <span className="muted small ai-line">Nobody has to be asked: polled devices share this address.</span>
+      </span>
+    );
+  }
   if (device) {
     return (
       <span>
-        An address of <Link to={`/devices/${device.id}`}>{device.name}</Link>
+        An address of <HeldBy device={device} heldBy={[]} />
         <span className="muted small ai-line">Nobody has to be asked: one of its interfaces has it.</span>
       </span>
     );
@@ -422,6 +431,9 @@ function WhatItIs({ host }: { host: AiHost }) {
     </div>
   );
 }
+
+/** The address is on an interface of a polled device, or of several. */
+const isPolled = (host: AiHost) => host.device !== null || host.heldBy.length > 0;
 
 function HostDetail({ host, isAdmin, busy, onPreview, onAsk, onCorrect, onForget }: { host: AiHost; isAdmin: boolean; busy: boolean; onPreview: () => void; onAsk: () => void; onCorrect: () => void; onForget: () => void }) {
   const { identity } = host;
@@ -460,12 +472,12 @@ function HostDetail({ host, isAdmin, busy, onPreview, onAsk, onCorrect, onForget
         </p>
       ) : null}
       <div className="ai-actions">
-        {host.device || host.clues.length === 0 ? null : (
+        {isPolled(host) || host.clues.length === 0 ? null : (
           <button type="button" className="btn btn-small" onClick={onPreview}>
             See what is sent
           </button>
         )}
-        {isAdmin && !host.device && host.clues.length > 0 ? (
+        {isAdmin && !isPolled(host) && host.clues.length > 0 ? (
           <button type="button" className="btn btn-small" disabled={busy} onClick={onAsk}>
             {identity ? "Ask again" : "Identify this host"}
           </button>

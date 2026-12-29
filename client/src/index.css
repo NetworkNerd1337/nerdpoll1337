@@ -1043,6 +1043,12 @@ tr.stale td {
 }
 
 /* A filter shown as a pill, with a button that clears it. */
+/* What a search found a device by, when no column shows it. */
+.device-match {
+  overflow-wrap: anywhere;
+  color: var(--accent);
+}
+
 .link-button {
   border: 0;
   background: none;

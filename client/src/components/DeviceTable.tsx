@@ -40,7 +40,8 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
   const [status, setStatus] = useState(() => initial("status"));
   const [vendor, setVendor] = useState(() => initial("vendor"));
   const [networkId, setNetworkId] = useState(() => initial("networkId"));
-  const [sort, setSort] = useState<Sort>("name");
+  // None until a heading is chosen: a search then lists the device it names exactly first, and everything else goes by name.
+  const [chosenSort, setSort] = useState<Sort | null>(null);
   const [dir, setDir] = useState<"asc" | "desc">("asc");
   const paging = usePageState(pageKey);
   const { page, pageSize } = paging;
@@ -76,19 +77,20 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
   }, [inAddress, debounced, status, vendor, networkId, params, setParams]);
 
   // "stale" and "new" are filters of their own on the server, not a status.
-  const filters = { search: debounced, status: status === "stale" || status === "new" ? "" : status, stale: status === "stale" ? "true" : "", newWithinHours: status === "new" ? "24" : "", vendor, networkId, sort, dir };
+  const filters = { search: debounced, status: status === "stale" || status === "new" ? "" : status, stale: status === "stale" ? "true" : "", newWithinHours: status === "new" ? "24" : "", vendor, networkId, sort: chosenSort ?? "", dir };
+  const sort = chosenSort ?? (debounced ? null : "name");
   const { data, error, loading } = useLoad(
     () => get<DevicePage>(`/devices${query({ ...filters, page, pageSize })}`),
-    [debounced, status, vendor, networkId, sort, dir, page, pageSize],
+    [debounced, status, vendor, networkId, chosenSort, dir, page, pageSize],
     15000,
   );
   useKeepPage(paging, data?.total, [debounced, status, vendor, networkId]);
   const networks = useLoad(() => get<{ items: Network[] }>("/networks"), []);
 
   const sortBy = (key: Sort) => {
+    setSort(key);
     if (sort === key) setDir(dir === "asc" ? "desc" : "asc");
     else {
-      setSort(key);
       setDir(key === "lastSeen" ? "desc" : "asc");
     }
   };
@@ -99,7 +101,7 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
         <input
           className="input grow"
           type="search"
-          placeholder="Search name, IP, vendor, platform, model, serial, part serial…"
+          placeholder="Search name, address, port, description, version, serial…"
           aria-label="Search devices"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
@@ -161,6 +163,12 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
                 <td>
                   <Link to={`/devices/${device.id}`}>{device.name}</Link>
                   {device.role ? <div className="muted small">{device.role}</div> : null}
+                  {device.matched ? (
+                    <div className="small device-match">
+                      {device.matched.text}
+                      {device.matched.more > 0 ? <span className="muted"> and {device.matched.more} more</span> : null}
+                    </div>
+                  ) : null}
                 </td>
                 <td className="mono">{device.managementIp || <Dash />}</td>
                 <td>

@@ -98,7 +98,7 @@ The menu on the left has three sections, and **Settings** under them.
 
 The numbers beside **Devices** and **Networks** say how many there are. **Scans** has one while scans run.
 
-- **Find a device**, above the sections, searches the inventory from any page. Type a name, an address, or a serial number and press Enter. It matches what [the search on Devices](#search-filters-and-sorting) matches.
+- **Find a device**, above the sections, searches the inventory from any page. Type a name, any address, a port description, or a serial number and press Enter. It matches what [the search on Devices](#search-filters-and-sorting) matches.
 - **The arrow beside a section's title** turns its names into a row of icons, and back. Point at an icon for its name.
 - **The menu's edge** changes its width. Drag it, or select it and press the arrow keys, with Shift for bigger steps. Home, or a double-click, brings back the usual width. The menu takes half the window at most.
 
@@ -230,9 +230,16 @@ A [stale](discovery.md#stale-devices) device's row is dimmed, with a `stale` pil
 
 **Search** matches:
 
-- a device's name, IP address, vendor, platform, model, serial number, location, and site;
+- a device's name, host name, management address, role, vendor, platform, OS version, model, serial number, location, and site;
+- the name, description, MAC address, or IPv4 or IPv6 address of any of its interfaces, such as a loopback or a circuit ID in a port description;
 - the serial number of a part in its [hardware](discovery.md#hardware), such as a module, power supply, or optic;
 - an [endpoint's](discovery.md#endpoints) MAC address (in any common form) or IP address. It lists the switch the host is plugged into.
+
+A MAC address matches in any common form, and an IPv6 address in any way of writing it.
+
+When no column shows what matched, a line under the device's name says it: `Loopback0 · 198.51.100.7`. With more than one match, it gives the first and counts the rest.
+
+A device whose name, address, or serial number is exactly what you typed comes first, until you sort by a column.
 
 To narrow and order the list:
 
@@ -494,11 +501,12 @@ The address keeps what you chose, so a link to the map opens the same view. The 
 | **M** | Medium |
 | **L** | Low |
 | **✓** | Scanned, with no findings |
-| **?** | No crypto scan of its management address, and no finding |
+| **?** | No crypto scan of any of its addresses, and no finding |
 | **PQ** tag | Every key exchange a crypto scan agreed with the device was post-quantum (ML-KEM) |
 
 - What discovery knows counts even without a crypto scan. A device read over SNMP v2c has the `snmp-unprotected` finding, and its hover text says `known from discovery, no crypto scan`.
-- A crypto scan's endpoint belongs to the device whose management address it is, in the same network.
+- A crypto scan's endpoint belongs to the device that holds its address, on any interface. See [Which device an address belongs to](crypto.md#which-device-an-address-belongs-to).
+- An address that several devices hold marks none of them.
 
 #### Select a device with an overlay on
 

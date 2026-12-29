@@ -1750,4 +1750,52 @@ ALTER TABLE ai_settings ADD COLUMN include_labels INTEGER NOT NULL DEFAULT 0 CHE
 ALTER TABLE ai_settings ADD COLUMN draw_accepted INTEGER NOT NULL DEFAULT 1 CHECK (draw_accepted IN (0, 1));
 `,
   },
+  {
+    id: 58,
+    name: "Every address a device holds",
+    sql: `
+-- Each interface's addresses (#253), one row each, so an address finds its device through an index. The triggers keep it as
+-- interfaces come and go: a migration that rebuilds interfaces must make them again. local: link-local, loopback, or
+-- unspecified, which names no device.
+CREATE TABLE device_addresses (
+  device_id INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+  if_index INTEGER NOT NULL,
+  address TEXT NOT NULL,
+  local INTEGER NOT NULL DEFAULT 0 CHECK (local IN (0, 1)),
+  PRIMARY KEY (device_id, if_index, address)
+);
+CREATE INDEX device_addresses_address ON device_addresses (address);
+CREATE INDEX devices_management_address ON devices (management_ip);
+CREATE TRIGGER interfaces_addresses_insert AFTER INSERT ON interfaces
+BEGIN
+  DELETE FROM device_addresses WHERE device_id = NEW.device_id AND if_index = NEW.if_index;
+  INSERT OR IGNORE INTO device_addresses (device_id, if_index, address, local)
+    SELECT NEW.device_id, NEW.if_index, address,
+        address LIKE '127.%' OR address LIKE '169.254.%' OR address IN ('0.0.0.0', '::', '::1') OR address GLOB 'fe[89ab]?:*'
+      FROM (SELECT CASE a.type WHEN 'object' THEN json_extract(a.value, '$.address') END AS address
+              FROM json_each(CASE WHEN json_valid(NEW.ipv4) THEN NEW.ipv4 ELSE '[]' END) a
+            UNION SELECT CASE a.type WHEN 'object' THEN json_extract(a.value, '$.address') END
+              FROM json_each(CASE WHEN json_valid(NEW.ipv6) THEN NEW.ipv6 ELSE '[]' END) a)
+     WHERE address <> '';
+END;
+CREATE TRIGGER interfaces_addresses_update AFTER UPDATE OF device_id, if_index, ipv4, ipv6 ON interfaces
+BEGIN
+  DELETE FROM device_addresses WHERE device_id = OLD.device_id AND if_index = OLD.if_index;
+  INSERT OR IGNORE INTO device_addresses (device_id, if_index, address, local)
+    SELECT NEW.device_id, NEW.if_index, address,
+        address LIKE '127.%' OR address LIKE '169.254.%' OR address IN ('0.0.0.0', '::', '::1') OR address GLOB 'fe[89ab]?:*'
+      FROM (SELECT CASE a.type WHEN 'object' THEN json_extract(a.value, '$.address') END AS address
+              FROM json_each(CASE WHEN json_valid(NEW.ipv4) THEN NEW.ipv4 ELSE '[]' END) a
+            UNION SELECT CASE a.type WHEN 'object' THEN json_extract(a.value, '$.address') END
+              FROM json_each(CASE WHEN json_valid(NEW.ipv6) THEN NEW.ipv6 ELSE '[]' END) a)
+     WHERE address <> '';
+END;
+CREATE TRIGGER interfaces_addresses_delete AFTER DELETE ON interfaces
+BEGIN
+  DELETE FROM device_addresses WHERE device_id = OLD.device_id AND if_index = OLD.if_index;
+END;
+-- The interfaces stored already, through the trigger.
+UPDATE interfaces SET ipv4 = ipv4;
+`,
+  },
 ];

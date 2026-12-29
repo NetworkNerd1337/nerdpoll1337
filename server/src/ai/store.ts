@@ -150,12 +150,15 @@ export function checkAiUrl(kind: ProviderKind, raw: string, allowHttp: boolean):
   return clean.toString().replace(/\/+$/, "").replace(kind === "ollama" ? /\/(api|v1)$/ : /\/v1$/, "");
 }
 
+/** Whether the address is on an interface of a polled device, or of several: what answers there is no unknown host. */
+export const isPolled = (host: FoundHost): boolean => host.device !== null || host.heldBy.length > 0;
+
 /**
  * Whether a run asks about a host: nobody has decided on it, no model looked at it (or `again`), and something about it
  * could name it.
  */
 export const asks = (host: UnknownHost, again: boolean): boolean =>
-  host.device === null && host.detail > 0 && (host.status === "new" || host.status === "failed" || (again && (host.status === "unknown" || host.status === "suggested")));
+  !isPolled(host) && host.detail > 0 && (host.status === "new" || host.status === "failed" || (again && (host.status === "unknown" || host.status === "suggested")));
 
 export class AiStore {
   constructor(
@@ -309,19 +312,19 @@ export class AiStore {
     const toAsk = { first: 0, again: 0 };
     // What a polled device's own interface answers is known already: it waits for no one.
     for (const host of all) {
-      if (host.device) continue;
+      if (isPolled(host)) continue;
       counts[host.status] += 1;
       if (asks(host, false)) toAsk.first += 1;
       if (asks(host, true)) toAsk.again += 1;
     }
     const named = (host: UnknownHost) => {
       const row = identities.get(`${host.networkId} ${host.address}`);
-      return [host.address, host.networkName, host.device?.name, host.connectedTo?.device, host.connectedTo?.interface, row?.vendor, row?.product, row?.operating_system, row?.type].join(" ").toLowerCase();
+      return [host.address, host.networkName, host.device?.name, ...host.heldBy.map((device) => device.name), host.connectedTo?.device, host.connectedTo?.interface, row?.vendor, row?.product, row?.operating_system, row?.type].join(" ").toLowerCase();
     };
     const order = new Intl.Collator("en", { numeric: true });
     const items = all
       .filter((host) => !words || named(host).includes(words))
-      .filter((host) => !filter.status || (host.status === filter.status && !host.device))
+      .filter((host) => !filter.status || (host.status === filter.status && !isPolled(host)))
       .sort((a, b) => a.networkName.localeCompare(b.networkName) || a.networkId - b.networkId || order.compare(a.address, b.address));
     return { items, counts, toAsk };
   }

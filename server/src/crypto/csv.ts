@@ -81,6 +81,8 @@ export function endpointsCsv(endpoints: PublicCryptoEndpoint[]): string {
     "ike_v1_weakest",
     "note",
     "last_seen",
+    "device_interface",
+    "held_by",
   ];
   const rows = endpoints.map((e) => {
     const cert = e.certificate;
@@ -127,6 +129,8 @@ export function endpointsCsv(endpoints: PublicCryptoEndpoint[]): string {
       v1(ike?.v1?.weak),
       e.note,
       e.lastSeenAt,
+      e.device?.interface,
+      e.heldBy.map((device) => device.name).join(" | "),
     ];
   });
   return toCsv(header, rows);
@@ -177,7 +181,7 @@ export function certificatesCsv(certificates: PublicCertificate[], now: number):
 }
 
 export function findingsCsv(findings: CryptoFinding[]): string {
-  const header = ["severity", "rule", "title", "about", "detail", "network", "device", "certificate_fingerprint_sha256", "fix", "source"];
+  const header = ["severity", "rule", "title", "about", "detail", "network", "device", "certificate_fingerprint_sha256", "fix", "source", "device_interface", "held_by"];
   const rows = findings.map((finding) => {
     const rule = RULES.get(finding.rule);
     return [
@@ -191,6 +195,8 @@ export function findingsCsv(findings: CryptoFinding[]): string {
       finding.target.kind === "certificate" ? finding.target.fingerprint : "",
       rule?.fix,
       rule?.source,
+      finding.device?.interface,
+      finding.heldBy.map((device) => device.name).join(" | "),
     ];
   });
   return toCsv(header, rows);

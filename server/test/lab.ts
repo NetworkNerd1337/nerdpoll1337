@@ -365,6 +365,22 @@ let changingPolls = 0;
 // again, and each later scan of its network finds it last seen 45 days
 // further back: 45 days after one completed scan (stale at 30), 90 after two
 // (removed at 60). age-sw2 always answers.
+// A router with a loopback, and two switches that share a gateway address (#252, #253). TLS answers on 198.51.100.182 and .185 (cryptoLab.ts).
+add("198.51.100.181", {
+  sysName: "lo-rtr1.example.com", sysObjectId: "1.3.6.1.4.1.9.1.1", sysDescr: "Cisco IOS Software, ISR4000 Software, Version 17.6.5",
+  interfaces: [
+    { ifIndex: 1, name: "GigabitEthernet0/0/0", ip: "198.51.100.181", mac: "02:00:00:00:41:01" },
+    { ifIndex: 2, name: "GigabitEthernet0/0/1", alias: "Example Carrier circuit EC-4711" },
+    { ifIndex: 3, name: "GigabitEthernet0/0/2", alias: "Example Carrier backup EC-4712" },
+    { ifIndex: 9, name: "Loopback0", ip: "198.51.100.182", mask: "255.255.255.255" },
+  ],
+});
+for (const [n, ip] of [[1, "198.51.100.183"], [2, "198.51.100.184"]] as const) {
+  add(ip, {
+    sysName: `lo-gw${n}.example.com`, sysObjectId: "1.3.6.1.4.1.30065.1.3011.7050.3741.48", sysDescr: "Arista Networks EOS version 4.30.1F running on an Arista Networks DCS-7050SX3-48YC8",
+    interfaces: [{ ifIndex: 1, name: "Management1", ip }, { ifIndex: 2, name: "Vlan70", ip: "198.51.100.185" }],
+  });
+}
 const AGEING = "198.51.100.221";
 add(AGEING, {
   sysName: "age-sw1.example.com", sysObjectId: "1.3.6.1.4.1.30065.1.3011.7050.3741.48", sysDescr: "Arista Networks EOS version 4.30.1F running on an Arista Networks DCS-7050SX3-48YC8",

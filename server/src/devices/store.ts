@@ -2,7 +2,7 @@ import type { CloudDetails, CloudProvider, CloudResource } from "../cloud/model.
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
 import type { ComponentClass, ComponentSnapshot, DeviceSnapshot, FdbEntry } from "../discovery/collect.js";
-import { ipFamily, isLocalOnly } from "../discovery/ip.js";
+import { canonicalIp, ipFamily, isLocalOnly } from "../discovery/ip.js";
 import { compressVlans, mergeVlans } from "../discovery/vlans.js";
 import { httpFail } from "../http.js";
 import type { Identity } from "../mibs/vendors.js";
@@ -408,6 +408,14 @@ export function macSearch(text: string): string {
 function likeEscape(text: string): string {
   return text.replace(/[\\%_]/g, (match) => `\\${match}`);
 }
+
+/** A search as it is stored: the text, and the MAC or IP address it reads as, in the stored form. */
+function searchForms(text: string): { text: string; mac: string; ip: string } {
+  return { text, mac: macSearch(text), ip: ipFamily(text) === 0 ? "" : canonicalIp(text) };
+}
+
+/** What a device search found the device by, when no column of the list shows it: the first match, and how many more. */
+export type SearchMatch = { text: string; more: number };
 
 /** What narrows a list of interfaces or endpoints across the inventory, and its page. */
 export type PartQuery = { search?: string; networkId?: number; deviceId?: number; page: number; pageSize: number };
@@ -1067,16 +1075,21 @@ export class DeviceStore {
     const where: string[] = [];
     const params: (string | number)[] = [];
     if (query.search) {
+      const forms = searchForms(query.search);
       const like = `%${likeEscape(query.search)}%`;
       where.push(
         `(d.sys_name LIKE ? ESCAPE '\\' OR d.management_ip LIKE ? ESCAPE '\\' OR d.vendor LIKE ? ESCAPE '\\' OR d.platform LIKE ? ESCAPE '\\'
           OR d.model LIKE ? ESCAPE '\\' OR d.serial LIKE ? ESCAPE '\\' OR d.sys_location LIKE ? ESCAPE '\\' OR d.site LIKE ? ESCAPE '\\'
+          OR d.hostname LIKE ? ESCAPE '\\' OR d.role LIKE ? ESCAPE '\\' OR d.os_version LIKE ? ESCAPE '\\'
+          OR d.id IN (SELECT i.device_id FROM interfaces i WHERE i.name LIKE ? ESCAPE '\\' OR i.descr LIKE ? ESCAPE '\\' OR i.alias LIKE ? ESCAPE '\\' OR i.mac LIKE ? ESCAPE '\\')
+          OR d.id IN (SELECT a.device_id FROM device_addresses a WHERE a.address LIKE ? ESCAPE '\\')
           OR d.id IN (SELECT e.device_id FROM endpoints e WHERE e.mac LIKE ? ESCAPE '\\' OR e.ips LIKE ? ESCAPE '\\')
           OR d.id IN (SELECT dc.device_id FROM device_components dc WHERE dc.serial LIKE ? ESCAPE '\\'))`,
       );
       // An endpoint's MAC matches in any common form: aa:bb:cc, aa-bb-cc, aabb.cc. A component's serial number finds its device (#132).
-      const mac = macSearch(query.search);
-      params.push(like, like, like, like, like, like, like, like, mac ? `%${likeEscape(mac)}%` : like, like, like);
+      const mac = forms.mac ? `%${likeEscape(forms.mac)}%` : like;
+      const ip = forms.ip ? `%${likeEscape(forms.ip)}%` : like;
+      params.push(like, ip, like, like, like, like, like, like, like, like, like, like, like, like, mac, ip, mac, ip, like);
     }
     if (query.status) {
       where.push("d.status = ?");
@@ -1100,12 +1113,55 @@ export class DeviceStore {
       this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM (SELECT *, ip_sort_key(management_ip) AS ip_sort FROM devices) d ${clause}`, params)?.n ?? 0;
     const pages = Math.max(1, Math.ceil(total / query.pageSize));
     const page = Math.min(Math.max(1, query.page), pages);
-    const order = `${SORT_SQL[query.sort ?? "name"]} ${query.dir === "desc" ? "DESC" : "ASC"}, d.id ASC`;
+    // With no sort chosen, the device a search names exactly comes first (#252).
+    const exact: (string | number)[] = [];
+    let first = "";
+    if (query.search && !query.sort) {
+      const forms = searchForms(query.search);
+      first = `CASE WHEN d.sys_name = ? COLLATE NOCASE OR d.hostname = ? COLLATE NOCASE OR d.serial = ? COLLATE NOCASE OR d.management_ip = ?
+        OR d.id IN (SELECT a.device_id FROM device_addresses a WHERE a.address = ?) OR d.id IN (SELECT i.device_id FROM interfaces i WHERE i.mac = ?) THEN 0 ELSE 1 END, `;
+      exact.push(query.search, query.search, query.search, forms.ip || query.search, forms.ip || query.search, forms.mac || query.search);
+    }
+    const order = `${first}${SORT_SQL[query.sort ?? "name"]} ${query.dir === "desc" ? "DESC" : "ASC"}, d.id ASC`;
     const rows = this.db.all<DeviceRow & { network_name: string | null }>(
       `${DeviceStore.SELECT} ${clause} ORDER BY ${order} LIMIT ? OFFSET ?`,
-      [...params, query.pageSize, (page - 1) * query.pageSize],
+      [...params, ...exact, query.pageSize, (page - 1) * query.pageSize],
     );
     return { items: rows.map((row) => this.toPublic(row)), total, page, pageSize: query.pageSize, pages };
+  }
+
+  /**
+   * Why a search found each device (#252), by device id: a serial number, a site, a port with its address or
+   * description, or a host on a port. Nothing for a device whose match a column of the list shows.
+   */
+  searchMatches(devices: PublicDevice[], search: string | undefined): Map<number, SearchMatch> {
+    const out = new Map<number, SearchMatch>();
+    if (!search) return out;
+    const forms = searchForms(search);
+    const text = search.toLowerCase();
+    const holds = (value: string) => value !== "" && (value.toLowerCase().includes(text) || (forms.mac !== "" && value.includes(forms.mac)) || (forms.ip !== "" && value.includes(forms.ip)));
+    const left = devices.filter((device) => ![device.name, device.managementIp, device.vendor, device.platform, device.osVersion, device.model || device.sysObjectName, device.role].some(holds));
+    if (left.length === 0) return out;
+    const ids = left.map((device) => device.id);
+    const marks = ids.map(() => "?").join(", ");
+    const found = new Map<number, string[]>();
+    const add = (id: number, match: string) => found.set(id, [...(found.get(id) ?? []), match]);
+    for (const device of left) {
+      if (holds(device.serial)) add(device.id, `Serial number ${device.serial}`);
+      if (holds(device.site)) add(device.id, `Site ${device.site}`);
+      if (holds(device.sysLocation)) add(device.id, `Location ${device.sysLocation}`);
+    }
+    for (const row of this.interfacesOf(ids)) {
+      const value = [...addressesOf(row).map((entry) => entry.address), row.mac, row.alias, row.descr === row.name ? "" : row.descr].find(holds);
+      if (value !== undefined || holds(row.name)) add(row.device_id, value === undefined ? row.name : `${row.name} · ${value}`);
+    }
+    for (const row of this.db.all<{ device_id: number; interface: string; mac: string; ips: string }>(`SELECT device_id, interface, mac, ips FROM endpoints WHERE device_id IN (${marks}) ORDER BY id`, ids)) {
+      const value = [...row.ips.split(","), row.mac].find(holds);
+      if (value !== undefined) add(row.device_id, `Host on ${row.interface} · ${value}`);
+    }
+    for (const row of this.componentsOf(ids)) if (holds(row.serial)) add(row.device_id, `${row.name || row.descr || row.model || "Part"} · serial number ${row.serial}`);
+    for (const [id, matches] of found) out.set(id, { text: matches[0]!, more: matches.length - 1 });
+    return out;
   }
 
   /** The device that owns an address: its management address, or an address on one of its interfaces. */

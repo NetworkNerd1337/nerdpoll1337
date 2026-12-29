@@ -134,6 +134,7 @@ Sign in, and scan these targets, with these values:
 | Locked out targets | `198.51.100.201-203`. See [Locked out devices](#locked-out-devices). |
 | Changes target | `198.51.100.211`. See [Changing and ageing devices](#changing-and-ageing-devices). |
 | Ageing targets | `198.51.100.221-222`. See [Changing and ageing devices](#changing-and-ageing-devices). |
+| Loopbacks targets | `198.51.100.181-185`. See [Loopback devices](#loopback-devices). |
 | AWS | Account `111122223333`. See [AWS account](#aws-account). |
 | Azure | Subscriptions lab-connectivity and lab-locked. See [Azure tenant](#azure-tenant). |
 | GCP | Projects `lab-network-01` and lab-locked-01. See [GCP projects](#gcp-projects). |
@@ -250,6 +251,13 @@ No other lab address answers TCP. The lab's TCP probe is a table in `server/test
 - **chg-sw1** (`198.51.100.211`) is Arista EOS 4.30.1F, serial `LAB0000X001`. From its second poll on, it answers as upgraded to EOS 4.31.2F with a new port Ethernet2. That port has an LLDP neighbor chg-ap1.example.com (`eth0`), which the lab does not poll.
 - **age-sw1** (`198.51.100.221`) answers until NerdPoll holds it, then never again. Each later scan of its network finds it last seen 45 days further back: 45 days after one completed scan, 90 after two.
 - **age-sw2** (`198.51.100.222`) always answers.
+
+### Loopback devices
+
+- **lo-rtr1** (`198.51.100.181`) has `198.51.100.182` on Loopback0, and the circuits `EC-4711` and `EC-4712` in two port descriptions.
+- **lo-gw1** (`198.51.100.183`) and **lo-gw2** (`198.51.100.184`) both have the gateway address `198.51.100.185` on Vlan70.
+
+HTTPS answers on `198.51.100.182` (TLS 1.2 only) and `198.51.100.185` (TLS 1.0 and SSL 3.0).
 
 ### Unknown hosts and the AI provider
 
@@ -415,6 +423,7 @@ The fake NerdGram is also a webhook endpoint:
 | D14 | Turn on **Back up each device's configuration over SSH at every scan** for the network `Config site`. A scan logs `configuration backed up as backup N (53 lines, 10 secrets masked)`.<br>The page of `cfg-rtr1` has a **Configuration (1)** card. It has the backup list (`first backup`), `53 lines · 10 secrets masked`, and the configuration with numbered lines.<br>The configuration shows `snmp-server community <masked> RO`, and `LABSECRET` appears nowhere. | configBackups › backs a device up over SSH, keeps it encrypted, and serves it masked<br>› is off unless the network turns it on, and needs an SSH credential |
 | D15 | A second scan with nothing changed keeps no backup.<br>After the configuration is edited, a scan leaves **Configuration (2)**, the newest `+3 −3`. **Compare** shows the changed description and ACL side by side, the old line beside the new.<br>It does not show the rotated TACACS key, which reads the same masked.<br>**History** says `configuration changed: backup N → backup M (+3 −3 lines)`, and **Changes** with **Kind** `Configuration` lists it. | configBackups › keeps a configuration only when its masked text changes, and records the change<br>configDiff › rebuilds both sides and finds the fewest changes<br>› groups changes in hunks with three lines of context, numbered from where each starts |
 | D16 | An administrator's **Download** asks first (**Download the configuration unmasked**). **Cancel** downloads nothing.<br>**Download unmasked** saves `nerdpoll-cfg-rtr1.example.com-config-N.txt` with the secrets as printed.<br>The audit log has `config.download` for the device with `backup N, unmasked` and no secret.<br>A viewer reads the masked configuration with no **Download** button, and the download route answers 403. | configBackups › serves the unmasked text to administrators only, audited, and keeps each device's backups its own |
+| D17 | On the network `Loopbacks`, searching **Devices** for `198.51.100.182` lists lo-rtr1 alone, with `Loopback0 · 198.51.100.182` under its name.<br>`ec-4711`, a circuit in a port description, and `0200.0000.4101`, a port's MAC, find it too. `example carrier` says `and 1 more`.<br>`lo-gw` finds two devices by name, with no such line.<br>A name typed in full comes first, and no column is marked as sorted until one is chosen. The export has the same devices.<br>At 390 pixels the line stays inside the page. | `addresses.test.ts` finds a device by its ports, and says by which<br>finds a device by its version, role, and host name, which need no explaining<br>lists the device it names exactly first, until a sort is chosen<br>gives the exports and the assistant the same devices |
 
 ## Port-channels
 
@@ -616,6 +625,7 @@ Where a cloud network meets a polled router: see [Hybrid links](cloud.md#hybrid-
 | --- | --- | --- |
 | `App servers` | K43 to K45 | [Port choices and schedules](crypto.md#choose-the-ports). |
 | `VPN edge` | K46 to K48 | [IKE and DTLS over UDP](crypto.md#udp-ike-and-dtls), on the lab's gateways 192.0.2.11, .21, .22, and .254. |
+| `Loopbacks` | D17 and K91 | [Which device an address belongs to](crypto.md#which-device-an-address-belongs-to). |
 | `VPN check` | K62 and K63 | [VPNs checked from both ends](crypto.md#vpns-checked-from-both-ends), on the AWS customer gateway 203.0.113.46. |
 
 The rows raise the crypto scan rate on **Settings & outputs** so a scan takes seconds, and put the limits back at the end. Their IDs follow the Ansible inventory's because every letter is in use.
@@ -664,6 +674,7 @@ The rows raise the crypto scan rate on **Settings & outputs** so a scan takes se
 | K88 | **Unknown hosts** on the card opens **Devices** › **Unknown hosts**. For a network with a switch and four hosts nobody polls, it has each with how it was found: **neighbor** or **switch port** with the switch, port, and VLAN, or **answers TCP**.<br>**Not asked yet** says how many have too little to go by, and such a host says that a run leaves it out.<br>**Found by** narrows the list, and the address keeps it. **CBOM** › **Unknown hosts** has none of them, and links back. | `aiHosts.test.ts` |
 | K89 | **Send VLAN names and port descriptions** and **Ask after each discovery scan** are off at first. With both on, a discovery scan asks about the NAS and the printer by itself, and **Earlier runs** says **after a discovery scan**.<br>Once accepted, the switch's page has **Synology DiskStation** at the neighbor and **Network printer** at the endpoint, each **Identified by AI**. The name opens the host. | `aiHosts.test.ts`<br>`ai.test.ts` |
 | K90 | The **Map** draws the NAS by its own name with an **AI** mark and **Synology DiskStation** under it, and the printer on its switch port with a dashed line. The hover text, the legend, and **Tables** say that AI identified them.<br>**Show identified hosts** off takes the printer away, and the address keeps it.<br>With **Draw accepted hosts** off, the Map has no AI mark. | `aiHosts.test.ts`<br>mapLayout › names an accepted host nobody polls by what it reported, else by what it is, and takes its role from what a person accepted |
+| K91 | A crypto scan of `Loopbacks` reads HTTPS on lo-rtr1's loopback and on the address lo-gw1 and lo-gw2 share.<br>**Endpoints** says `lo-rtr1.example.com · Loopback0` for the first, with a link, and `held by 2 devices: lo-gw1.example.com, lo-gw2.example.com` for the second.<br>lo-rtr1's **Cryptography** card has `198.51.100.182:443`, `HTTPS · Loopback0`. **Findings** says the same of `SSL 3.0 offered`, and the Map's Crypto overlay counts an endpoint for lo-rtr1 alone. | `addresses.test.ts` names the router and its port for each endpoint on its loopback<br>chooses none of several devices with the address, and names each<br>follows in the certificates, the findings, the Map, the plan, the CBOM, the exports, and the assistant<br>never crosses networks, and lets the management address win over an interface<br>fills the addresses of the interfaces an older database holds |
 
 ## MIBs and vendors
 

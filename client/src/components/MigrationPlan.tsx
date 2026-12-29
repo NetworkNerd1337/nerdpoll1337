@@ -7,7 +7,7 @@ import { useKeepPage, usePageState } from "../lib/paging";
 import { useSession } from "../lib/session";
 import type { MigrationPlan, OwnPolicy, PlanItem, PlanMilestone, PlanPlatform, PlanSettings } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
-import { EndpointDetail } from "./CryptoBits";
+import { EndpointDetail, HeldBy } from "./CryptoBits";
 import { Banner, Empty, ExportLink, Field, Modal, Pager, Dash } from "./ui";
 
 type Update = (changes: Record<string, string | undefined>) => void;
@@ -301,7 +301,7 @@ function Items({ items, quantumYear, onDevice }: { items: PlanItem[]; quantumYea
                       <div className="muted small">{[item.service, item.networkName].filter(Boolean).join(" · ")}</div>
                     </td>
                     <td>
-                      {item.device ? <Link to={`/devices/${item.device.id}`}>{item.device.name}</Link> : item.identified ? (
+                      {item.device || item.heldBy.length > 0 ? <HeldBy device={item.device && { id: item.device.id, name: item.device.name, interface: item.interface }} heldBy={item.heldBy} /> : item.identified ? (
                         <span title="A model suggested it, and a person accepted it. NerdPoll does not poll this host">
                           {[item.identified.vendor, item.identified.product].filter(Boolean).join(" ") || item.identified.operatingSystem || HOST_TYPE_LABEL[item.identified.type]}
                           <span className="muted small ai-line">Identified, not polled</span>

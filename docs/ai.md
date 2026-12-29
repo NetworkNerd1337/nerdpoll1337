@@ -300,7 +300,7 @@ It lists every address NerdPoll knows of and polls no device at, with how it was
 
 - A host found in several ways is listed once, with all of them.
 - For a neighbor or a host on a switch port, the row names the switch, the port, and the VLAN.
-- An address on a polled device's own interface belongs to that device. It is listed only where a crypto scan found it, and is never asked about.
+- An address on a polled device's own interface belongs to that device, or to each device that has it. It is listed only where a crypto scan found it, and is never asked about.
 - A neighbor without an address is not listed.
 - A host leaves the list when NerdPoll polls it, or no longer finds it. One that answered TCP is kept as long as the [endpoint retention](discovery.md#how-many-endpoints-are-kept-and-for-how-long) says.
 

@@ -840,7 +840,9 @@ export function deviceRoutes(ctx: AppContext): Router {
     "/",
     route((req, res) => {
       const query = parseWith(DeviceQuery, req.query);
-      res.json({ ...ctx.devices.page(query), vendors: ctx.devices.vendors() });
+      const page = ctx.devices.page(query);
+      const matches = ctx.devices.searchMatches(page.items, query.search);
+      res.json({ ...page, items: page.items.map((item) => ({ ...item, matched: matches.get(item.id) ?? null })), vendors: ctx.devices.vendors() });
     }),
   );
 

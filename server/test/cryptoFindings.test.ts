@@ -58,6 +58,7 @@ function endpoint(overrides: Partial<PublicCryptoEndpoint> = {}): PublicCryptoEn
     service: "HTTPS",
     servername: "host.example.com",
     device: null,
+    heldBy: [],
     tls: true,
     note: "",
     tlsVersions: ["TLSv1.3", "TLSv1.2"],

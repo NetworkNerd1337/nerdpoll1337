@@ -354,6 +354,8 @@ function startTlsServer(spec: StartTlsSpec): Server {
  *    (TLS 1.3, post-quantum key exchange) all upgrade; SMTP submission on 587 offers no STARTTLS; POP3 on 110
  *    offers STLS and refuses it. Remote Desktop on 3389 chooses TLS in its X.224 answer, with its own self-signed
  *    RSA 2048 certificate.
+ *  - 198.51.100.182 and .185: addresses of the lab's lo-rtr1 and of both lo-gw1 and lo-gw2, not their management addresses
+ *    (#253): HTTPS with TLS 1.2 only, and with TLS 1.0 and SSL 3.0.
  *  - app1 (198.51.100.40), an application server no lab network targets but its own (#92): HTTPS on 443 (the default
  *    list), a RabbitMQ console on 15671 (only the extended list has it), and a metrics endpoint on 8050 (no list has
  *    it: only a custom range finds it), all TLS 1.2 and 1.3 with one EC P-256 certificate from the lab CA, valid for
@@ -398,6 +400,8 @@ export async function startCryptoLab(): Promise<CryptoLab> {
   // The key exchange list says it is far longer than the packet.
   malformed.writeUInt32BE(5000, 17);
   const specs: Spec[] = [
+    { address: "198.51.100.182", port: 443, tls: { key: dist.key, cert: dist.cert, minVersion: "TLSv1.2", maxVersion: "TLSv1.2" } },
+    { address: "198.51.100.185", port: 443, legacyTls: { versions: [0x0300, 0x0301], suites: [0x0005, 0x000a] } },
     { address: "192.0.2.1", port: 443, tls: { key: core.key, cert: chain(core), ALPNProtocols: ["h2", "http/1.1"] } },
     {
       address: "192.0.2.1",

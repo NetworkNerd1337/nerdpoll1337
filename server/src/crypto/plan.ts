@@ -7,6 +7,7 @@
  */
 import { byName, byNumber } from "./order.js";
 import type { Database } from "../db/database.js";
+import type { AddressHolder } from "../devices/addresses.js";
 import { toCsv } from "./csv.js";
 import type { CryptoStore, PublicCryptoEndpoint } from "./store.js";
 
@@ -39,6 +40,10 @@ export type PlanItem = {
   service: string;
   protocol: "TLS" | "DTLS" | "SSH" | "IKE";
   device: PlanDevice | null;
+  /** The port of the device that has the address, or "" for its management address (#253). */
+  interface: string;
+  /** The devices that all hold the address, when none can be chosen. */
+  heldBy: AddressHolder[];
   /** What a person accepted that it is, when no polled device has the address. */
   identified: PlanIdentity | null;
   /** The key of its platform in `platforms`. */
@@ -218,6 +223,8 @@ export function planItems(db: Database, crypto: CryptoStore, settings: PlanSetti
       service: endpoint.service,
       protocol: endpoint.ike ? "IKE" : endpoint.ssh ? "SSH" : endpoint.transport === "udp" ? "DTLS" : "TLS",
       device,
+      interface: endpoint.device?.interface ?? "",
+      heldBy: endpoint.heldBy,
       identified,
       platform: platformKey(device, identified),
       priority,
@@ -363,7 +370,7 @@ function cryptography(endpoint: PublicCryptoEndpoint): { exchange: string; signa
 
 const CSV_HEADER = [
   "Network", "Address", "Service", "Protocol", "Device", "Vendor", "Model", "Operating system", "Operating system version",
-  "Key exchange", "Authentication", "Key length", "Priority system", "Data secret for (years)", "Exposed to later decryption", "Next step", "Due", "All steps", "Services provided", "Identified as (not polled)",
+  "Key exchange", "Authentication", "Key length", "Priority system", "Data secret for (years)", "Exposed to later decryption", "Next step", "Due", "All steps", "Services provided", "Identified as (not polled)", "Device interface", "Held by",
 ];
 
 /** The plan as CSV, with the fields of OMB M-23-02's inventory that NerdPoll knows. */
@@ -380,6 +387,7 @@ export function planCsv(items: PlanItem[], endpoint: (id: number) => PublicCrypt
         next?.title ?? "", next ? (next.by ?? "now") : "", item.steps.map((each) => `${each.title} (${each.by ?? "now"})`).join("; "),
         crypto.signature ? "key exchange, encrypted connection, digital signature" : "key exchange, encrypted connection",
         item.identified ? [item.identified.vendor, item.identified.product, item.identified.operatingSystem].filter(Boolean).join(" ") || item.identified.type : "",
+        item.interface, item.heldBy.map((device) => device.name).join(" | "),
       ];
     }),
   );

@@ -406,8 +406,8 @@ describe("AI identification", () => {
     expect(steps(after), "no step or date goes by it").toEqual(steps(before));
     expect(after.milestones).toEqual(before.milestones);
     const csv = (await viewer.get("/api/crypto/plan.csv")).text.split("\r\n");
-    expect(csv[0]).toMatch(/,Identified as \(not polled\)$/);
-    expect(csv.filter((line) => line.endsWith(",Fortinet FortiGate FortiOS"))).toHaveLength(2);
+    expect(csv[0]).toMatch(/,Identified as \(not polled\),/);
+    expect(csv.filter((line) => line.endsWith(",Fortinet FortiGate FortiOS,,"))).toHaveLength(2);
 
     // Turned off, the plan is as it was; on again, the decision is still there.
     await save({ enabled: false });
