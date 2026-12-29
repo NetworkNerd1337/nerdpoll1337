@@ -46,7 +46,7 @@ docker compose up -d
 
 Compose replaces the container with the newest release and keeps the `nerdpoll-data` volume. Without the pull, `docker compose up -d` keeps the version you have. The exception is a `compose.override.yaml` with `pull_policy: always`: then every `docker compose up -d` can upgrade.
 
-On a pinned tag such as `1.4.0`, change the tag in `compose.override.yaml` to the new version first.
+On a pinned tag such as `1.5.0`, change the tag in `compose.override.yaml` to the new version first.
 
 ### Upgrade a build from the checkout
 
@@ -329,6 +329,17 @@ Other notes:
 - **Polling agents** are nodes too. [Update each one](agent.md#update-it) once the master is upgraded.
 
 Going back to `1.3.1` needs the backup you made before the upgrade. See [Roll back](#roll-back).
+
+### 1.5.0
+
+Moving from `1.4.0` needs no action. The database does not change, and settings, scripts, and MCP clients keep working as they are.
+
+Other notes:
+
+- **A cluster:** upgrade every node, in the [usual order](#upgrade-a-cluster). Nodes on `1.4.0` get no work from a master on `1.5.0`.
+- **Polling agents** are nodes too. [Update each one](agent.md#update-it) once the master is upgraded.
+
+Going back to `1.4.0` does not need the backup, because both versions use the same database. Skip step 4 of [Roll back](#roll-back).
 
 ### Later releases
 
