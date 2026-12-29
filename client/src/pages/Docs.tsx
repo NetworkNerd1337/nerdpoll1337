@@ -18,7 +18,7 @@ export function DocsPage() {
 
 function Guide({ path }: { path: string }) {
   const guide = useLoad(() => loadGuide(path), [path]);
-  const about = useLoad(() => get<{ version: string }>("/about"), []);
+  const about = useLoad(() => get<{ version: string; codename: string }>("/about"), []);
   const markdown = guide.data ?? loadedGuide(path);
   const version = about.data?.version ?? "";
   const article = useRef<HTMLElement>(null);
@@ -37,7 +37,7 @@ function Guide({ path }: { path: string }) {
         <h1>Docs</h1>
         <DocsButton page="dashboard" />
       </header>
-      <p className="docs-version">{version ? `Docs for v${version}` : "Docs for this version"}</p>
+      <p className="docs-version">{version ? `Docs for v${version}${about.data?.codename ? ` ${about.data.codename}` : ""}` : "Docs for this version"}</p>
       <main className="docs-guide" id="main">
         <Banner>{guide.error}</Banner>
         {markdown === undefined ? (

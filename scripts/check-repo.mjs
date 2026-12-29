@@ -105,10 +105,14 @@ export function linkProblems(repoRoot) {
 export function changelogProblems(repoRoot) {
   const file = join(repoRoot, "CHANGELOG.md");
   if (!existsSync(file)) return ["CHANGELOG.md is missing."];
-  if (!/^## Unreleased\s*$/m.test(readFileSync(file, "utf8"))) {
-    return ["CHANGELOG.md has no '## Unreleased' section."];
-  }
-  return [];
+  return changelogTextProblems(readFileSync(file, "utf8"));
+}
+
+/** A bullet above the first section belongs to no release, so no release notes would have it. */
+export function changelogTextProblems(text) {
+  if (!/^## Unreleased\s*$/m.test(text)) return ["CHANGELOG.md has no '## Unreleased' section."];
+  const before = text.slice(0, text.search(/^## /m));
+  return /^- /m.test(before) ? ["CHANGELOG.md has a bullet above its first section. Move it under '## Unreleased'."] : [];
 }
 
 /** The value of a key of the nerdpoll service, or null. Comments do not count. */
@@ -158,6 +162,8 @@ function selfCheck() {
   if (pipeProblems("a.sh", `set -euo pipefail\n${piped}`).length !== 2) throw new Error("self-check: grep -q in a pipe");
   if (pipeProblems("a.sh", piped).length !== 0) throw new Error("self-check: no pipefail");
   if (pipeProblems("a.sh", 'set -o pipefail\n# x | grep -q y\na || grep -q y <<<"$OUT"\na | grep y\n').length !== 0) throw new Error("self-check: a safe grep");
+  if (changelogTextProblems("# Changelog\n\nAbout `## Unreleased`.\n\n## Unreleased\n\n- One.\n").length !== 0) throw new Error("self-check: a good changelog");
+  if (changelogTextProblems("# Changelog\n\n- Lost.\n\n## Unreleased\n").length !== 1) throw new Error("self-check: a bullet outside a section");
 }
 
 const invoked = Boolean(process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url));

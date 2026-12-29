@@ -3,16 +3,22 @@
 Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code name" - YYYY-MM-DD`.
 
 `## Unreleased` is everything that is not in a numbered release yet. When that list is empty, the section is `_No unreleased items._`. Bullets start with `**Added:**`, `**Changed:**`, `**Fixed:**`, `**Docs:**`, or `**Upgrade:**`.
-- **Added:** **Devices** has two more tabs, **Interfaces** and **Endpoints**, with every port and every host on a port across the inventory. Search, filter, sort, and export them: a VLAN lists its access ports and the trunks that carry it, and a MAC address finds its port. See [Interfaces and endpoints](docs/features.md#interfaces-and-endpoints).
-- **Added:** **Devices** filters by site, platform, OS version, and role, and **Changes**, **Crypto inventory**, **CBOM**, and **Checks** by site. The filters look the same everywhere, list only values in use, and hold in exports, the API, and the MCP tools. A platform on the dashboard opens its devices. See [Filters pages share](docs/features.md#filters-pages-share).
-- **Added:** The dashboard has a **Needs attention** card: high crypto findings, certificates close to expiry, changed SSH host keys, differences from plans, stale devices, failed scans and outputs, and names to decide on. Each line opens the list it counts, and the card names what was never checked. The API and the MCP tool `get_overview` have the same counts. See [Needs attention](docs/features.md#needs-attention).
-- **Added:** **Scans** filters by status, with **Failed last time** for the networks whose last scan failed, and **Devices** by **SSH host key changed**.
-- **Added:** **Credentials** shows how many devices last answered to each credential, and opens them. SNMP credentials have the rating Crypto inventory gives, and a device's page and SNMP findings link to the credential. See [Credentials](docs/features.md#credentials).
 
 ## Unreleased
 
-- **Upgrade:** the database upgrades itself at the first start, and `1.5.0` does not start on it afterwards. Make a [backup](docs/data-and-backups.md) first. In a cluster, upgrade every node.
+_No unreleased items._
+
+## 1.6.0 "Lookout" - 2026-12-29
+
+See what needs attention, and find any port, host, or difference from the plan.
+
+- **Upgrade:** make a [backup](docs/data-and-backups.md) first. The database upgrades itself at the first start, and `1.5.0` does not start on it afterwards. In a cluster, upgrade every node, polling agents too. See [Upgrading](docs/upgrading.md#160).
+- **Added:** the dashboard has a **Needs attention** card: high crypto findings, certificates close to expiry, changed SSH host keys, differences from plans, stale devices, failed scans and outputs, and names to decide on. Each line opens the list it counts, and the card names what was never checked. The API and the MCP tool `get_overview` have the same counts. See [Needs attention](docs/features.md#needs-attention).
 - **Added:** the search on **Devices** and **Find a device** also match a device's host name, role, and OS version, and the names, descriptions, MAC addresses, and IP addresses of its interfaces. A line under the name says what matched, and an exact name, address, or serial number comes first. See [Search, filters, and sorting](docs/features.md#search-filters-and-sorting).
+- **Added:** **Devices** has two more tabs, **Interfaces** and **Endpoints**, with every port and every host on a port across the inventory. Search, filter, sort, and export them: a VLAN lists its access ports and the trunks that carry it, and a MAC address finds its port. See [Interfaces and endpoints](docs/features.md#interfaces-and-endpoints).
+- **Added:** **Devices** filters by site, platform, OS version, and role, and **Changes**, **Crypto inventory**, **CBOM**, and **Checks** by site. The filters look the same everywhere, list only values in use, and hold in exports, the API, and the MCP tools. A platform on the dashboard opens its devices. See [Filters pages share](docs/features.md#filters-pages-share).
+- **Added:** **Credentials** shows how many devices last answered to each credential, and opens them. SNMP credentials have the rating Crypto inventory gives, and a device's page and SNMP findings link to the credential. See [Credentials](docs/features.md#credentials).
+- **Added:** **Scans** filters by status, with **Failed last time** for the networks whose last scan failed, and **Devices** by **SSH host key changed**.
 - **Added:** a device that presents another SSH host key than the one stored says so on its page, with the time it was first seen, and in **Changes** and **History**. See [SSH host keys](docs/discovery.md#ssh-host-keys).
 - **Added:** links between the pages: from a changed configuration to its comparison, from a network to its devices, from a device to the Map, from a scan to the devices of its network, from a vendor on the dashboard to its devices, and from what a crypto scan found changed to the device.
 - **Added:** **Changes** and a device's **History** also hold what crypto scans found changed, and differences from NerdGram's cable maps and IP plans, found and cleared. The API and the export say what found each change. See [Crypto scans and plan checks](docs/discovery.md#crypto-scans-and-plan-checks).
@@ -21,11 +27,12 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 - **Added:** the Map has a **Plans** overlay: how many times each device differs from those plans, and which links are cabled otherwise. See [Plans on the map](docs/features.md#plans-on-the-map).
 - **Added:** **Devices** › **Unknown hosts** is there for everyone, without AI identification: the hosts NerdPoll finds and does not poll, how it found each, and the switch port it is on. An administrator can name them by hand, and the names show on the Map, on device pages, in the migration plan, in feeds, and in NerdGram's diagrams. See [Unknown hosts](docs/features.md#unknown-hosts).
 - **Added:** when a checked IP plan of NerdGram has the address of an unknown host, NerdPoll offers its planned name. Take one, or every one at once. See [Names for unknown hosts](docs/nerdgram.md#names-for-unknown-hosts).
+- **Added:** releases have code names from this one on, as NerdGram's do. The docs tab and `GET /api/about` show it, and the roadmap has a list of milestones. See [Code names](docs/releases.md#code-names).
 - **Changed:** turning AI identification off keeps the names you accepted. Before, they left the Map, the migration plan, and NerdGram's diagrams. If it is off now, names you once accepted show again: use **Forget** on a host's row for those you do not want.
 - **Changed:** **Draw accepted hosts** is now **Draw identified hosts**, on **Devices** › **Unknown hosts**, and covers every name. A name you corrected is marked as yours, not as identified by AI, and no model is asked about it again until you forget it.
-- **Fixed:** a scan that carried on after a restart of NerdPoll did not record hardware and configuration changes.
 - **Changed:** what a crypto scan finds belongs to the device that holds the address on any interface, not only as its management address, and the port is named. When several devices hold an address, NerdPoll names them and chooses none. See [Which device an address belongs to](docs/crypto.md#which-device-an-address-belongs-to).
 - **Changed:** the license is now the [MIT + No Capture License (MITNC-1.1)](LICENSE) instead of MIT. It is source-available, and grants no rights to the parties it excludes. Nothing changes in how NerdPoll works.
+- **Fixed:** a scan that carried on after a restart of NerdPoll did not record hardware and configuration changes.
 - **Fixed:** a device read over gNMI can no longer change how NerdPoll itself works by sending names that JavaScript reserves, such as `__proto__`. NerdPoll leaves such names out.
 - **Fixed:** two MIB files with the same file name no longer mix. A shorter file imported after a longer one could fail, or take objects from it.
 - **Fixed:** comments after `#` in a network's targets work in text with Windows line ends.

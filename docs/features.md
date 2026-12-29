@@ -132,7 +132,7 @@ In a cluster, the menu depends on the node:
 
 **Docs**, at the top right of every page, opens the guide to that page in a new tab, at the section about it. The page you were on stays as it is. On the dashboard it opens the [documentation index](README.md).
 
-- **The guides come with NerdPoll.** They are those of the version you run, named at the top of the tab, and they need no internet access.
+- **The guides come with NerdPoll.** They are those of the version you run, named at the top of the tab with its [code name](releases.md#code-names), and they need no internet access.
 - **Links between guides** stay in the tab. A link marked with an arrow leaves NerdPoll and opens a tab of its own.
 - **Everyone who is signed in** can read them, on every node of a [cluster](distributed.md).
 

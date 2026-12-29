@@ -7,6 +7,7 @@ How NerdPoll is numbered, where to see the version you run, and how releases are
 ## Contents
 
 - [Version numbers](#version-numbers)
+- [Code names](#code-names)
 - [Where the version is shown](#where-the-version-is-shown)
 - [Current state](#current-state)
 - [The changelog](#the-changelog)
@@ -27,24 +28,36 @@ Releases use semantic versions, `X.Y.Z`:
 
 The root `package.json` `version` is the version of the tree you have. `server/package.json` and `client/package.json` carry the same number.
 
-A git tag and a GitHub Release use the same numbers with a leading `v`, such as `v1.5.0`. A release may also have a code name, written in its changelog heading.
+A git tag and a GitHub Release use the same numbers with a leading `v`, such as `v1.6.0`.
+
+## Code names
+
+From `1.6` on, each minor version has a code name. Its patches keep it, so `1.6.1` would also be Lookout. The names come from keeping watch and finding the way at sea, as NerdGram's come from navigation.
+
+| Versions | Code name | First release |
+| --- | --- | --- |
+| `1.0` to `1.5` | None | `1.0.5` |
+| `1.6` | Lookout | `1.6.0` |
+
+The `codenames` in the root `package.json` are what NerdPoll reads. A changelog heading has the same name, and [the release check](#what-the-release-workflow-does) fails when they differ. The [roadmap](roadmap.md#milestones) says what each release was for.
 
 ## Where the version is shown
 
+- The [docs tab](features.md#the-docs-button) has the version and its code name at the top.
 - `GET /api/health` answers with `version` and `install` (`docker` or `node`), without signing in:
 
   ```bash
   curl -s http://127.0.0.1:8790/api/health
   ```
 
-- `GET /api/about`, for a signed-in user, adds `commit`. It is the git commit the image was built from, when one was given at build time (`NERDPOLL_COMMIT`).
+- `GET /api/about`, for a signed-in user, adds `codename` and `commit`. `commit` is the git commit the image was built from, when one was given at build time (`NERDPOLL_COMMIT`).
 - The server log's first line, `NerdPoll1337 is listening`, includes the version and install type.
 
 ## Current state
 
-The newest release is `1.5.0`. There are two images (see [Install](install.md#docker)):
+The newest release is `1.6.0`, Lookout. There are two images (see [Install](install.md#docker)):
 
-- **Published:** `ghcr.io/networknerd1337/nerdpoll1337:1.5.0`. `latest` names it until the next release, and `compose.yaml` runs `latest`.
+- **Published:** `ghcr.io/networknerd1337/nerdpoll1337:1.6.0`. `latest` names it until the next release, and `compose.yaml` runs `latest`.
 - **Built from your checkout:** `compose.build.yaml` builds `nerdpoll1337:local`.
 
 From here on the numbers follow [Version numbers](#version-numbers). A change that needs action from you, such as a change to the HTTP API, raises the major version.
@@ -73,7 +86,7 @@ Fixes, including security fixes, go into the newest release. Upgrade to it to ge
 
 Releases are made by the maintainer, who names the version and the code name. In short:
 
-1. On a branch, move the `## Unreleased` bullets under a new heading, `## X.Y.Z "Code name" - YYYY-MM-DD`. The code name is optional. Leave `_No unreleased items._` under `## Unreleased`.
+1. On a branch, move the `## Unreleased` bullets under a new heading, `## X.Y.Z "Code name" - YYYY-MM-DD`. A new minor version gets its name under `codenames` in the root `package.json`, and a row in [Code names](#code-names) and in the [roadmap](roadmap.md#milestones). Leave `_No unreleased items._` under `## Unreleased`.
 2. Set the same version in the root, `server`, and `client` folders: run `npm version X.Y.Z --no-git-tag-version` in each. It updates `package.json`, and the lockfile's own version where there is one. It changes no dependency.
 3. Check it: `node scripts/release-notes.mjs vX.Y.Z` prints the notes, or says what does not match. Run every check in [Developing](developing.md).
 4. Merge the pull request to `main`.
@@ -101,7 +114,7 @@ If the workflow fails:
 
 `.github/workflows/release.yml` runs on a `vX.Y.Z` tag:
 
-1. **Release checks**: the tag is on a commit of `main`. `scripts/release-notes.mjs` then checks that every `package.json` and lockfile is at `X.Y.Z`, and that `CHANGELOG.md` has its section with at least one bullet.
+1. **Release checks**: the tag is on a commit of `main`. `scripts/release-notes.mjs` then checks that every `package.json` and lockfile is at `X.Y.Z`, and that `CHANGELOG.md` has its section, with the code name of `package.json` and at least one bullet.
 2. **Every check**: it runs `ci.yml`, exactly what a pull request runs.
 3. **Images**: it builds the linux/amd64 image and the linux/arm64 one (under emulation). It runs `scripts/docker-smoke.sh` on each, before anything is pushed.
 4. **Publish**: it pushes, attests, and signs the image. See below.

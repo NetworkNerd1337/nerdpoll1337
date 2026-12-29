@@ -823,7 +823,7 @@ The bodies of the create and change routes are the same as the forms in the web 
 | `GET /api/health` | anyone | `{"ok":true,"name":"NerdPoll1337","version":...,"install":...,"active":...,"role":...}`. See [Health fields](#health-fields). |
 | `GET /api/health/active` | anyone | For a load balancer in front of both masters: `200` with `{"ok":true,"active":true}` on a NerdPoll that is in charge, `503` with `false` on an HA master and on a slave. |
 | `GET /api/openapi.json` | user | This API as an [OpenAPI 3.1 document](#the-openapi-document). |
-| `GET /api/about` | user | Version, git commit, and install type. |
+| `GET /api/about` | user | Version, [code name](releases.md#code-names) (empty when the release has none), git commit, and install type. |
 | `GET /api/metrics` | user | Prometheus metrics in the text format 0.0.4, not JSON: scans, devices, NerdGram and NetBox syncs, feed deliveries, cloud reads, crypto, and the process. See [Monitoring](monitoring.md). |
 | `GET /api/dashboard` | user | Counts, recent scans, each output's last result, and what needs attention. See [Dashboard fields](#dashboard-fields). |
 

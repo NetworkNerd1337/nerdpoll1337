@@ -145,7 +145,7 @@ export function createApp(ctx: AppContext): Express {
   api.use("/metrics", requireAuth, metricsRoutes(ctx));
   api.use("/mcp", requireAuth, mcpRoutes(ctx));
   api.get("/about", requireAuth, (_req, res) => {
-    res.json({ version: ctx.config.version, commit: ctx.config.commit, install: ctx.config.install });
+    res.json({ version: ctx.config.version, codename: ctx.config.codename, commit: ctx.config.commit, install: ctx.config.install });
   });
   api.get("/openapi.json", requireAuth, (_req, res) => {
     res.json(openApiDocument(ctx.config.version));

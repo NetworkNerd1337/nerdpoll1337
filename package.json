@@ -1,6 +1,9 @@
 {
   "name": "nerdpoll1337",
-  "version": "1.5.0",
+  "version": "1.6.0",
+  "codenames": {
+    "1.6": "Lookout"
+  },
   "private": true,
   "description": "Network discovery and polling engine by NetworkNerd1337",
   "license": "LicenseRef-MITNC-1.1",
