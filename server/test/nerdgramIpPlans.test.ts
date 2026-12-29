@@ -217,7 +217,7 @@ describe("IP and VLAN plans checked after each sync (#130)", () => {
     fixed.vlans.push({ id: "v99", vlanId: "99", name: "ROGUE", status: "Active" });
     nerdgram!.state.ipPlans.set(PLAN, fixed);
     await check();
-    expect(await history()).toEqual([expect.objectContaining({ kind: "ipplan_cleared", deviceName: "core1", subject: "VLAN 99", source: "check", description: expect.stringContaining("IP plan difference cleared: VLAN 99 (ROGUE) is on core1") })]);
+    expect(await history()).toEqual([expect.objectContaining({ kind: "ipplan_cleared", deviceName: "core1.example.com", subject: "VLAN 99", source: "check", description: expect.stringContaining("IP plan difference cleared: VLAN 99 (ROGUE) is on core1") })]);
 
     // The plan cannot be read: nothing is cleared. Then the VLAN is gone from it.
     nerdgram!.state.ipPlans.delete(PLAN);

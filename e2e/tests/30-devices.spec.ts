@@ -235,7 +235,7 @@ test("D18 a device that presents another SSH host key says so on its page and in
     await expect(page.locator("section", { has: page.locator("h2", { hasText: /^History/ }) })).toContainText("presented a different SSH host key than the one stored");
     await expect(banner.getByRole("link", { name: "What to check" })).toHaveAttribute("href", /troubleshooting.*a-changed-ssh-host-key/);
 
-    await page.goto(`/changes?networkId=${edgeNetwork}&since=all`);
+    await page.goto(`/changes?networkId=${edgeNetwork}&range=all`);
     const row = page.locator("tbody tr", { hasText: "presented a different SSH host key than the one stored" }).first();
     await expect(row).toContainText("edge1.example.com");
     await expect(row.locator("td.change-loss")).toHaveCount(1);

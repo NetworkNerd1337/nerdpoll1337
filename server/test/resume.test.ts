@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { SnmpClientFactory } from "../src/discovery/snmp.js";
 import { redirectCryptoProbe, type CryptoProbe } from "../src/crypto/probe.js";
-import { LowWater } from "../src/scans/resume.js";
+import { LowWater, stateFromJson, stateToJson } from "../src/scans/resume.js";
 import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, type FakeAgent, type TestApp } from "./helpers.js";
 
 /** Scans resume after NerdPoll restarts (#110). */
@@ -52,6 +52,20 @@ describe("the low-water mark", () => {
     expect(water.done).toBe(7);
     water.finish(1);
     expect(water.done).toBe(7);
+  });
+});
+
+describe("the network's state as a scan began", () => {
+  it("comes back after a restart with its hardware and configuration backups, so their changes are still seen", () => {
+    const state = {
+      devices: new Map(),
+      interfaces: new Map(),
+      links: new Map(),
+      peers: new Map(),
+      components: new Map([["1|power-supply|1", { deviceId: 1, serial: "SYNTH0001" }]]),
+      configs: new Map([[1, 7]]),
+    } as unknown as Parameters<typeof stateToJson>[0];
+    expect(stateFromJson(JSON.parse(JSON.stringify(stateToJson(state))))).toEqual(state);
   });
 });
 

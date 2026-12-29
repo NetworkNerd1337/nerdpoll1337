@@ -118,7 +118,7 @@ test.describe("configuration backups", () => {
     const [newest, older] = (await api(page.request).get(`/devices/${deviceId}/configs`)).body.items as { id: number }[];
     const card = page.locator("section.config-card");
     const diff = card.getByRole("table", { name: "Differences between the two backups" });
-    await page.goto(`/changes?networkId=${networkId}&since=all`);
+    await page.goto(`/changes?networkId=${networkId}&range=all`);
     const link = page.getByRole("link", { name: /^configuration changed: / }).first();
     await link.focus();
     await page.keyboard.press("Enter");

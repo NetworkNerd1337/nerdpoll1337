@@ -81,7 +81,7 @@ export function settleDifferences(
   )) {
     for (const item of [...read(row.findings), ...(JSON.parse(row.pending || "[]") as Difference[])]) others.add(item.key);
   }
-  const device = (id: number) => db.get<{ network_id: number | null }>("SELECT network_id FROM devices WHERE id = ?", [id]);
+  const device = (id: number) => db.get<{ name: string; network_id: number | null }>("SELECT COALESCE(NULLIF(sys_name, ''), NULLIF(management_ip, ''), cloud_resource_id) AS name, network_id FROM devices WHERE id = ?", [id]);
   const keyOf = (item: Difference) => `${check}\n${input.path}\n${item.key}`;
   const recordedAsFound = (item: Difference) =>
     db.get<{ kind: string }>("SELECT kind FROM change_events WHERE change_key = ? AND change_key <> '' ORDER BY id DESC LIMIT 1", [keyOf(item)])?.kind === KINDS[check].found;
@@ -93,7 +93,8 @@ export function settleDifferences(
       kind: KINDS[check][state],
       deviceId: holder ? item.deviceId : null,
       otherDeviceId: null,
-      deviceName: clipChange(item.device),
+      // The name NerdPoll shows everywhere, not the one sent to NerdGram.
+      deviceName: clipChange(holder?.name ?? item.device),
       subject: clipChange(item.subject),
       before: state === "cleared" ? clipChange(item.message) : "",
       after: state === "found" ? clipChange(item.message) : "",
