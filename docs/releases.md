@@ -93,7 +93,7 @@ Releases are made by the maintainer, who names the version and the code name. In
 5. Tag the merge commit and push the tag:
 
    ```bash
-   git tag -a vX.Y.Z -m "X.Y.Z" <merge commit>
+   git tag -a vX.Y.Z -m "vX.Y.Z Code name" <merge commit>
    ```
 
    Use `-s` instead of `-a` to sign the tag with your own key.
@@ -118,7 +118,7 @@ If the workflow fails:
 2. **Every check**: it runs `ci.yml`, exactly what a pull request runs.
 3. **Images**: it builds the linux/amd64 image and the linux/arm64 one (under emulation). It runs `scripts/docker-smoke.sh` on each, before anything is pushed.
 4. **Publish**: it pushes, attests, and signs the image. See below.
-5. **GitHub Release**: it is named `X.Y.Z "Code name"`. Its notes are the changelog section, the image digest, and the commands to verify it.
+5. **GitHub Release**: it is named `vX.Y.Z Code name`, as the tag's message is. Its notes are the changelog section, the image digest, and the commands to verify it.
 
 The publish step does this:
 
