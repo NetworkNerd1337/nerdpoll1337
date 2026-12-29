@@ -119,7 +119,7 @@ test("C1 Scans lists runs newest first, filters by network, and pages", async ({
   await expect(page.locator("main")).toContainText("No scan matches these filters.");
   await status.selectOption("");
   await page.getByRole("combobox", { name: "Network" }).selectOption({ label: "Never scanned" });
-  await expect(page.locator("main")).toContainText("No scan matches these filters.");
+  await expect(page.locator("main")).toContainText("No scans yet. Start one from the Networks page.");
 });
 
 test("C6 a device that stops answering is marked unreachable, and the dashboard counts it", async ({ page }) => {
