@@ -18,6 +18,7 @@ type Row = {
   name: string;
   device_id: number | null;
   device_name: string | null;
+  device_site: string | null;
   network_id: number | null;
   network_name: string | null;
   spec_version: string;
@@ -34,7 +35,7 @@ type Row = {
 export type PublicImport = {
   id: number;
   name: string;
-  device: { id: number; name: string; networkId: number; networkName: string } | null;
+  device: { id: number; name: string; site: string; networkId: number; networkName: string } | null;
   specVersion: string;
   tool: string;
   subject: string;
@@ -49,7 +50,7 @@ export type PublicImport = {
 
 export type StoredImport = PublicImport & { bom: ImportedBom };
 
-const COLUMNS = `i.id, i.name, i.device_id, COALESCE(NULLIF(d.sys_name, ''), NULLIF(d.hostname, ''), d.management_ip) AS device_name, d.network_id, n.name AS network_name,
+const COLUMNS = `i.id, i.name, i.device_id, COALESCE(NULLIF(d.sys_name, ''), NULLIF(d.hostname, ''), d.management_ip) AS device_name, d.site AS device_site, d.network_id, n.name AS network_name,
   i.spec_version, i.tool, i.subject, i.made_at, i.assets, i.weak, i.vulnerable, i.imported_at, i.imported_by`;
 const FROM = "FROM crypto_imports i LEFT JOIN devices d ON d.id = i.device_id LEFT JOIN networks n ON n.id = d.network_id";
 
@@ -113,7 +114,7 @@ function toPublic(row: Row): PublicImport {
   return {
     id: row.id,
     name: row.name,
-    device: row.device_id === null ? null : { id: row.device_id, name: row.device_name ?? "", networkId: row.network_id!, networkName: row.network_name ?? "" },
+    device: row.device_id === null ? null : { id: row.device_id, name: row.device_name ?? "", site: row.device_site ?? "", networkId: row.network_id!, networkName: row.network_name ?? "" },
     specVersion: row.spec_version,
     tool: row.tool,
     subject: row.subject,

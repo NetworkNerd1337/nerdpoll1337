@@ -4,6 +4,7 @@ import { CRYPTO_LOG, ScanLog } from "../scans/logLines.js";
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
 import { nameSql, ownerInterfaceSql, ownerSql, sharedBy, type AddressHolder } from "../devices/addresses.js";
+import { deviceFieldSql } from "../devices/filter.js";
 import { softwareOf, type SshAlgorithms, type SshHostKeyFound } from "./ssh.js";
 import { STARTTLS_LABELS, type StartTlsProtocol } from "./starttls.js";
 import type { CertificateFacts, TlsGroupFound, TlsSuiteFound } from "./tls.js";
@@ -270,6 +271,8 @@ export type PublicCryptoEndpoint = {
 
 export type EndpointFilter = {
   networkId?: number;
+  /** The site of the device that holds the address (#262). Leaves out an address no device holds. */
+  site?: string;
   deviceId?: number;
   address?: string;
   port?: number;
@@ -310,10 +313,12 @@ export type EndpointFilter = {
   q?: string;
 };
 
-export type CertificateFilter = { networkId?: number; keyType?: string; expiresBefore?: string; expiresAfter?: string; selfSigned?: boolean; q?: string };
+export type CertificateFilter = { networkId?: number; site?: string; keyType?: string; expiresBefore?: string; expiresAfter?: string; selfSigned?: boolean; q?: string };
 
 export type CryptoSummary = {
   endpoints: number;
+  /** With a site chosen: the endpoints left out because no one device holds their address. null without one. */
+  withoutDevice: number | null;
   tlsEndpoints: number;
   certificates: number;
   expired: number;
@@ -409,6 +414,22 @@ function json<T>(text: string, fallback: T): T {
 
 function like(text: string): string {
   return `%${text.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+}
+
+/** The WHERE clause for `crypto_endpoints e` in a network, at a site of its devices, both, or neither. */
+function endpointScope(filter: { networkId?: number; site?: string }): { sql: string; params: (string | number)[] } {
+  const where: string[] = [];
+  const params: (string | number)[] = [];
+  if (filter.networkId) {
+    where.push("e.network_id = ?");
+    params.push(filter.networkId);
+  }
+  if (filter.site) {
+    const at = deviceFieldSql({ site: filter.site }, "sd");
+    where.push(`${ownerSql("e.address", "e.network_id")} IN (SELECT sd.id FROM devices sd WHERE ${at.sql.join(" AND ")})`);
+    params.push(...at.params);
+  }
+  return { sql: where.length > 0 ? `WHERE ${where.join(" AND ")}` : "", params };
 }
 
 export class CryptoStore {
@@ -939,6 +960,11 @@ export class CryptoStore {
       where.push("e.network_id = ?");
       params.push(filter.networkId);
     }
+    if (filter.site) {
+      const at = deviceFieldSql({ site: filter.site }, "d");
+      where.push("d.id IS NOT NULL", ...at.sql);
+      params.push(...at.params);
+    }
     if (filter.deviceId) {
       // Its addresses first, so the lookup runs for them alone.
       where.push("e.address IN (SELECT management_ip FROM devices WHERE id = ? UNION SELECT address FROM device_addresses WHERE device_id = ?) AND d.id = ?");
@@ -1062,9 +1088,10 @@ export class CryptoStore {
   certificates(filter: CertificateFilter, offset: number, limit: number): { items: PublicCertificate[]; total: number } {
     const where: string[] = [];
     const params: (string | number)[] = [];
-    if (filter.networkId) {
-      where.push("c.id IN (SELECT ec.certificate_id FROM crypto_endpoint_certificates ec JOIN crypto_endpoints e ON e.id = ec.endpoint_id WHERE e.network_id = ?)");
-      params.push(filter.networkId);
+    const scope = endpointScope(filter);
+    if (scope.sql) {
+      where.push(`c.id IN (SELECT ec.certificate_id FROM crypto_endpoint_certificates ec JOIN crypto_endpoints e ON e.id = ec.endpoint_id ${scope.sql})`);
+      params.push(...scope.params);
     }
     if (filter.keyType) {
       where.push("c.key_type = ?");
@@ -1189,9 +1216,17 @@ export class CryptoStore {
     return { pem: `-----BEGIN CERTIFICATE-----\n${row.der.match(/.{1,64}/g)!.join("\n")}\n-----END CERTIFICATE-----\n`, commonName: row.subject_cn };
   }
 
-  summary(networkId: number | undefined, now = Date.now(), expiringDays = 30): CryptoSummary {
-    const scope = networkId ? "WHERE e.network_id = ?" : "";
-    const params = networkId ? [networkId] : [];
+  /** How many endpoints of these networks (none given: of all) are at an address no device holds, or several do: they are at no site. */
+  withoutDevice(networkIds?: readonly number[]): number {
+    return this.db.get<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM crypto_endpoints e WHERE ${networkIds ? "e.network_id IN (SELECT value FROM json_each(?)) AND " : ""}${ownerSql("e.address", "e.network_id")} IS NULL`,
+      networkIds ? [JSON.stringify(networkIds)] : [],
+    )!.n;
+  }
+
+  summary(filter: { networkId?: number; site?: string } = {}, now = Date.now(), expiringDays = 30): CryptoSummary {
+    const { networkId, site } = filter;
+    const { sql: scope, params } = endpointScope(filter);
     const counts =
       this.db.get<{
         endpoints: number;
@@ -1241,9 +1276,7 @@ export class CryptoStore {
         `SELECT COUNT(DISTINCT ek.host_key_id) AS n FROM crypto_endpoint_host_keys ek JOIN crypto_endpoints e ON e.id = ek.endpoint_id ${scope}`,
         params,
       )?.n ?? 0;
-    const certScope = networkId
-      ? "WHERE c.id IN (SELECT ec.certificate_id FROM crypto_endpoint_certificates ec JOIN crypto_endpoints e ON e.id = ec.endpoint_id WHERE e.network_id = ?)"
-      : "";
+    const certScope = scope ? `WHERE c.id IN (SELECT ec.certificate_id FROM crypto_endpoint_certificates ec JOIN crypto_endpoints e ON e.id = ec.endpoint_id ${scope})` : "";
     const nowText = new Date(now).toISOString();
     const soon = new Date(now + expiringDays * DAY).toISOString();
     const certs =
@@ -1266,9 +1299,10 @@ export class CryptoStore {
         params,
       )
       .map((row) => ({ ...row, postQuantum: isPostQuantumKeyType(row.type) }));
-    const last = this.db.get<CryptoScanRow>(`SELECT * FROM crypto_scans ${networkId ? "WHERE network_id = ?" : ""} ORDER BY id DESC LIMIT 1`, params);
+    const last = this.db.get<CryptoScanRow>(`SELECT * FROM crypto_scans ${networkId ? "WHERE network_id = ?" : ""} ORDER BY id DESC LIMIT 1`, networkId ? [networkId] : []);
     return {
       endpoints: counts.endpoints,
+      withoutDevice: site ? this.withoutDevice(networkId ? [networkId] : undefined) : null,
       tlsEndpoints: counts.tls,
       certificates: certs.total,
       expired: certs.expired,

@@ -155,6 +155,7 @@ export function FindingsPanel({ params, update, show }: PanelProps) {
   const { page, pageSize } = paging;
   const filters = {
     networkId: params.get("networkId") ?? "",
+    site: params.get("site") ?? "",
     deviceId: params.get("deviceId") ?? "",
     severity: params.get("severity") ?? "",
     rule: params.get("rule") ?? "",

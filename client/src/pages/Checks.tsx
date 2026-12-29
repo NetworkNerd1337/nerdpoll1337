@@ -1,17 +1,21 @@
 import { Link, useSearchParams } from "react-router-dom";
+import { ClearFilters, SharedFilters } from "../components/SharedFilters";
 import { Banner, Dash, Empty, ExportLink, PageHead, Pager, When } from "../components/ui";
 import { get, query } from "../lib/api";
 import { CHECK_GROUPS, CHECK_KIND_LABEL, checkFilters, unlistedText } from "../lib/checks";
+import { leftOutText, sharedIn } from "../lib/filters";
 import { useKeepPage, usePageState } from "../lib/paging";
 import { useSession } from "../lib/session";
 import type { CheckList, CheckRow, CheckStatus, Network } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
+const SHARED = ["networkId", "site"] as const;
+
 /** Every way the network differs from NerdGram's cable maps and IP plans (#257), for anyone signed in. */
 export function ChecksPage() {
   const { isAdmin } = useSession();
   const [params, setParams] = useSearchParams();
-  const networkId = params.get("networkId") ?? "";
+  const shared = sharedIn(params, SHARED);
   const kind = params.get("kind") ?? "";
   const deviceId = params.get("deviceId") ?? "";
   const plan = params.get("plan") ?? "";
@@ -19,24 +23,28 @@ export function ChecksPage() {
   const { page, pageSize } = paging;
 
   // A new filter starts again at page 1.
-  const choose = (key: string, value: string) => {
+  const change = (changes: Record<string, string | undefined>) => {
     const next = new URLSearchParams(window.location.search);
-    if (value) next.set(key, value);
-    else next.delete(key);
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
     next.delete("page");
     setParams(next, { replace: true });
   };
+  const choose = (key: string, value: string) => change({ [key]: value });
 
-  const filters = { ...checkFilters(kind), networkId, deviceId, plan };
-  const { data, error } = useLoad(() => get<CheckList>(`/checks${query({ ...filters, page, pageSize })}`), [kind, networkId, deviceId, plan, page, pageSize]);
+  const filters = { ...checkFilters(kind), ...shared, deviceId, plan };
+  const { data, error } = useLoad(() => get<CheckList>(`/checks${query({ ...filters, page, pageSize })}`), [kind, ...Object.values(shared), deviceId, plan, page, pageSize]);
   useKeepPage(paging, data?.total);
   const networks = useLoad(() => get<{ items: Network[] }>("/networks"), []);
   const device = useLoad(() => (deviceId ? get<{ device: { name: string } }>(`/devices/${deviceId}`) : Promise.resolve(undefined)), [deviceId]);
 
   const checks = data?.checks ?? [];
   const unlisted = checks.filter((check) => check.more > 0 && (!plan || check.plan === plan));
+  const left = leftOutText(data?.withoutDevice, "difference is", "differences are", "only the plan names it, not a device NerdPoll has, so it is at no site.");
   const failed = checks.filter((check) => check.error);
-  const filtered = Boolean(networkId || kind || deviceId || plan);
+  const filtered = Boolean(shared.networkId || shared.site || kind || deviceId || plan);
   const noun = kind === "unseen" ? "planned, but not seen" : kind === "unnamed" ? (data?.total === 1 ? "neighbor without a name" : "neighbors without a name") : data?.total === 1 ? "difference" : "differences";
 
   return (
@@ -47,15 +55,8 @@ export function ChecksPage() {
         <Banner kind="warn">{`${failed.length} of ${checks.length} ${checks.length === 1 ? "check" : "checks"} failed the last time. What is listed for ${failed.length === 1 ? "it" : "them"} is from the check before. The reasons are under Plans and cable maps.`}</Banner>
       ) : null}
       <section className="card">
-        <div className="toolbar mb">
-          <select className="input" aria-label="Network" value={networkId} onChange={(event) => choose("networkId", event.target.value)}>
-            <option value="">All networks</option>
-            {(networks.data?.items ?? []).map((network) => (
-              <option key={network.id} value={network.id}>
-                {network.name}
-              </option>
-            ))}
-          </select>
+        <div className="toolbar filters">
+          <SharedFilters fields={SHARED} values={shared} networks={networks.data?.items} onChange={change} />
           <select className="input" aria-label="Kind" value={kind} onChange={(event) => choose("kind", event.target.value)}>
             <option value="">Any difference</option>
             {CHECK_GROUPS.map((group) => (
@@ -69,6 +70,7 @@ export function ChecksPage() {
               </optgroup>
             ))}
           </select>
+          <ClearFilters when={filtered} onClear={() => change({ networkId: undefined, site: undefined, kind: undefined, deviceId: undefined, plan: undefined })} />
           <ExportLink end href={`/api/checks/export.csv${query(filters)}`} />
         </div>
         {deviceId || plan ? (
@@ -98,6 +100,7 @@ export function ChecksPage() {
             {filtered ? " with these filters" : ""}.
           </p>
         ) : null}
+        {left ? <p className="small muted">{left}</p> : null}
         {unlisted.map((check) => (
           <p key={`${check.check} ${check.consumerName} ${check.path} ${check.plan}`} className="small muted checks-unlisted">
             {unlistedText(check)}

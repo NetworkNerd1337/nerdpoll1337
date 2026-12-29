@@ -1,4 +1,5 @@
 import type { Database } from "../db/database.js";
+import { deviceFieldSql } from "../devices/filter.js";
 
 /**
  * The crypto NerdPoll already knows from discovery (#89), shown beside what
@@ -32,7 +33,7 @@ export type KnownCrypto = {
   advice: string;
 };
 
-export type KnownFilter = { networkId?: number; deviceId?: number; kind?: KnownCryptoKind };
+export type KnownFilter = { networkId?: number; site?: string; deviceId?: number; kind?: KnownCryptoKind };
 
 const AUTH: Record<string, string> = { md5: "MD5", sha: "SHA-1", sha224: "SHA-224", sha256: "SHA-256", sha384: "SHA-384", sha512: "SHA-512" };
 const PRIV: Record<string, string> = { des: "DES", aes: "AES-128", aes256b: "AES-256 (Blumenthal)", aes256r: "AES-256 (Reeder)" };
@@ -84,7 +85,10 @@ export function snmpKnown(version: string, level: string | null, auth: string | 
 
 export function knownCrypto(db: Database, filter: KnownFilter): KnownCrypto[] {
   const where: string[] = [];
-  const params: number[] = [];
+  const params: (string | number)[] = [];
+  const at = deviceFieldSql({ site: filter.site }, "d");
+  where.push(...at.sql);
+  params.push(...at.params);
   if (filter.networkId) {
     where.push("d.network_id = ?");
     params.push(filter.networkId);

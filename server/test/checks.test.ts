@@ -18,7 +18,7 @@ afterEach(async () => {
   nerdgram = undefined;
 });
 
-type Listed = { items: CheckRow[]; total: number; checks: CheckStatus[] };
+type Listed = { items: CheckRow[]; total: number; withoutDevice: number | null; checks: CheckStatus[] };
 
 /** core1 and sw1 in HQ, sent as HQ's own diagram and in a combined one, both checked against one map and one plan. */
 async function setup() {
@@ -99,8 +99,13 @@ describe("differences from NerdGram's plans", () => {
     // A difference about no device is in the network of its diagrams.
     expect((await list(`?networkId=${network}`)).total).toBe(all.total);
     expect((await list("?networkId=999")).total).toBe(0);
+    // At a site (#262): the devices there. A difference only the plan names has no device, so it is counted apart.
+    const alone = all.items.filter((item) => item.deviceId === null).length;
+    expect(await list("?site=none")).toMatchObject({ total: all.total - alone, withoutDevice: alone });
+    expect(await list("?site=Elsewhere")).toMatchObject({ total: 0, withoutDevice: alone });
+    expect(all.withoutDevice).toBeNull();
     expect(await list("?pageSize=5&page=2")).toMatchObject({ items: all.items.slice(5, 10), total: all.total });
-    for (const bad of ["?kind=nonsense", "?check=other", "?site=x"]) expect((await admin.get(`/api/checks${bad}`)).status, bad).toBe(400);
+    for (const bad of ["?kind=nonsense", "?check=other"]) expect((await admin.get(`/api/checks${bad}`)).status, bad).toBe(400);
   });
 
   it("is for anyone signed in, exports the same rows, and shows a viewer no NerdGram address or token", async () => {

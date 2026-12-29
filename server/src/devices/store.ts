@@ -10,6 +10,7 @@ import { joinHybrid, hybridName, isPolled, type HybridNote, type HybridResult } 
 import { byPort } from "../discovery/endpoints.js";
 import type { NetworkState } from "./changes.js";
 import { linkKey, linkText } from "./changes.js";
+import { DEVICE_FIELDS, deviceFieldSql, FIELD_COLUMN, NOT_SET, type DeviceField, type DeviceFields, type FieldChoices } from "./filter.js";
 import { addressesOf, deriveLinks, type DerivedLink, type HybridLinkData } from "./links.js";
 
 /**
@@ -296,13 +297,12 @@ export type PublicDevice = {
   staleSince: string | null;
 };
 
-export type DeviceQuery = {
+export type DeviceQuery = DeviceFields & {
   page: number;
   pageSize: number;
   search?: string;
   status?: DeviceStatus;
   networkId?: number;
-  vendor?: string;
   /** true: only stale devices; false: only devices that are not stale. */
   stale?: boolean;
   /** Only devices first found within this many hours. */
@@ -422,7 +422,45 @@ function searchForms(text: string): { text: string; mac: string; ip: string } {
 export type SearchMatch = { text: string; more: number };
 
 /** What narrows a list of interfaces or endpoints across the inventory, and its page. */
-export type PartQuery = { search?: string; networkId?: number; deviceId?: number; page: number; pageSize: number };
+export type PartQuery = { search?: string; networkId?: number; deviceId?: number; site?: string; dir?: "asc" | "desc"; page: number; pageSize: number };
+export const INTERFACE_SORTS = ["device", "name", "description", "status", "speed", "address", "vrf", "vlan", "memberOf"] as const;
+export const ENDPOINT_SORTS = ["device", "interface", "vlan", "mac", "ip", "firstSeen", "lastSeen"] as const;
+export type InterfacePageQuery = PartQuery & { status?: string; vlan?: number; sort?: (typeof INTERFACE_SORTS)[number] };
+export type EndpointPageQuery = PartQuery & { vlan?: number; seenSince?: string; sort?: (typeof ENDPOINT_SORTS)[number] };
+
+/** What each column sorts by; rows without a value come last either way. A port's name sorts by its numbers: Gi1/0/2 before Gi1/0/10. */
+const INTERFACE_SORT_SQL: Record<Exclude<InterfacePageQuery["sort"], undefined | "device">, { empty?: string; by: string }> = {
+  name: { by: "natural_key(i.name)" },
+  description: { empty: "COALESCE(NULLIF(i.alias, ''), i.descr) = ''", by: "COALESCE(NULLIF(i.alias, ''), i.descr) COLLATE NOCASE" },
+  status: { empty: "i.oper_status = ''", by: "i.oper_status" },
+  speed: { empty: "COALESCE(i.speed_mbps, 0) = 0", by: "i.speed_mbps" },
+  address: { empty: "i.ipv4 = '[]' AND i.ipv6 IN ('', '[]')", by: "ip_sort_key(COALESCE(json_extract(i.ipv4, '$[0].address'), json_extract(NULLIF(i.ipv6, ''), '$[0].address')))" },
+  vrf: { empty: "i.vrf = ''", by: "i.vrf COLLATE NOCASE" },
+  vlan: { empty: "i.switchport_mode = ''", by: "i.switchport_mode, COALESCE(i.access_vlan, i.native_vlan, 0)" },
+  memberOf: { empty: "i.member_of = ''", by: "natural_key(i.member_of)" },
+};
+const ENDPOINT_SORT_SQL: Record<Exclude<EndpointPageQuery["sort"], undefined | "device">, { empty?: string; by: string }> = {
+  interface: { by: "natural_key(e.interface)" },
+  vlan: { empty: "e.vlan = 0", by: "e.vlan" },
+  mac: { by: "e.mac" },
+  ip: { empty: "e.ips = ''", by: "ip_sort_key(CASE WHEN instr(e.ips, ',') > 0 THEN substr(e.ips, 1, instr(e.ips, ',') - 1) ELSE e.ips END)" },
+  firstSeen: { by: "e.first_seen_at" },
+  lastSeen: { by: "e.last_seen_at" },
+};
+const DEVICE_NAME_SQL = "COALESCE(NULLIF(d.sys_name, ''), NULLIF(d.hostname, ''), d.management_ip)";
+
+/** A name whose numbers sort as numbers. */
+function naturalKey(text: string): string {
+  return text.toLowerCase().replace(/\d+/g, (digits) => digits.padStart(10, "0"));
+}
+
+/** Whether a trunk's stored VLANs (`10,20,30-32`) hold one. */
+function vlanInList(list: string, vlan: number): boolean {
+  return list.split(",").some((part) => {
+    const [from, to] = part.split("-").map(Number);
+    return part !== "" && vlan >= from! && vlan <= (to ?? from!);
+  });
+}
 /** The device a row of such a list is of. */
 export type PartDevice = { device_id: number; device_name: string; device_ip: string; network_id: number | null; network_name: string };
 
@@ -437,6 +475,9 @@ function partFilter(query: PartQuery, deviceColumn: string): { where: string[]; 
     where.push("d.network_id = ?");
     params.push(query.networkId);
   }
+  const fields = deviceFieldSql({ site: query.site }, "d");
+  where.push(...fields.sql);
+  params.push(...fields.params);
   return { where, params };
 }
 
@@ -444,6 +485,8 @@ export class DeviceStore {
   constructor(private readonly db: Database) {
     // A sortable IP column without a migration: SQLite computes it per query.
     this.db.raw.function("ip_sort_key", { deterministic: true }, (value) => ipSortKey(String(value ?? "")));
+    this.db.raw.function("natural_key", { deterministic: true }, (value) => naturalKey(String(value ?? "")));
+    this.db.raw.function("vlan_in_list", { deterministic: true }, (list, vlan) => (vlanInList(String(list ?? ""), Number(vlan)) ? 1 : 0));
   }
 
   byId(id: number): DeviceRow | undefined {
@@ -1111,10 +1154,9 @@ export class DeviceStore {
       where.push("d.network_id = ?");
       params.push(query.networkId);
     }
-    if (query.vendor) {
-      where.push("d.vendor = ?");
-      params.push(query.vendor);
-    }
+    const fields = deviceFieldSql(query, "d");
+    where.push(...fields.sql);
+    params.push(...fields.params);
     if (query.stale !== undefined) where.push(query.stale ? "d.stale_since IS NOT NULL" : "d.stale_since IS NULL");
     if (query.newWithinHours) {
       where.push("d.first_seen_at >= ?");
@@ -1263,27 +1305,34 @@ export class DeviceStore {
   }
 
   /** Interfaces across the inventory, a page at a time: by device name, then ifIndex. */
-  interfacePage(query: PartQuery & { status?: string }): { items: (InterfaceRow & PartDevice)[]; total: number } {
+  interfacePage(query: InterfacePageQuery): { items: (InterfaceRow & PartDevice)[]; total: number } {
     const { where, params } = partFilter(query, "i.device_id");
     if (query.status) {
       where.push("i.oper_status = ?");
       params.push(query.status);
     }
+    if (query.vlan !== undefined) {
+      // As the device page shows them: an access port in the VLAN, and a trunk that carries it, where no list means every VLAN.
+      where.push(
+        `((i.switchport_mode = 'access' AND i.access_vlan = ?)
+          OR (i.switchport_mode = 'trunk' AND (i.trunk_vlans IS NULL OR i.native_vlan = ? OR vlan_in_list(i.trunk_vlans, ?) = 1)))`,
+      );
+      params.push(query.vlan, query.vlan, query.vlan);
+    }
     if (query.search) {
       const like = `%${likeEscape(query.search)}%`;
-      const mac = macSearch(query.search);
+      const forms = searchForms(query.search);
       where.push(
         `(i.name LIKE ? ESCAPE '\\' OR i.descr LIKE ? ESCAPE '\\' OR i.alias LIKE ? ESCAPE '\\' OR i.vrf LIKE ? ESCAPE '\\' OR i.mac LIKE ? ESCAPE '\\'
-          OR EXISTS (SELECT 1 FROM json_each(i.ipv4) a WHERE json_extract(a.value, '$.address') LIKE ? ESCAPE '\\')
-          OR EXISTS (SELECT 1 FROM json_each(COALESCE(NULLIF(i.ipv6, ''), '[]')) a WHERE json_extract(a.value, '$.address') LIKE ? ESCAPE '\\'))`,
+          OR (i.device_id, i.if_index) IN (SELECT a.device_id, a.if_index FROM device_addresses a WHERE a.address LIKE ? ESCAPE '\\'))`,
       );
-      params.push(like, like, like, like, mac ? `%${likeEscape(mac)}%` : like, like, like);
+      params.push(like, like, like, like, forms.mac ? `%${likeEscape(forms.mac)}%` : like, forms.ip ? `%${likeEscape(forms.ip)}%` : like);
     }
-    return this.partPage<InterfaceRow>("interfaces i", "i.*", "i.device_id", "i.if_index", where, params, query);
+    return this.partPage<InterfaceRow>("interfaces i", "i.*", "i.device_id", "i.if_index", where, params, query, query.sort && query.sort !== "device" ? INTERFACE_SORT_SQL[query.sort] : undefined);
   }
 
   /** Endpoints across the inventory, a page at a time: by device name, then port, VLAN, and MAC. */
-  endpointPage(query: PartQuery & { vlan?: number; seenSince?: string }): { items: (PublicEndpoint & PartDevice)[]; total: number } {
+  endpointPage(query: EndpointPageQuery): { items: (PublicEndpoint & PartDevice)[]; total: number } {
     const { where, params } = partFilter(query, "e.device_id");
     if (query.vlan !== undefined) {
       where.push("e.vlan = ?");
@@ -1295,11 +1344,11 @@ export class DeviceStore {
     }
     if (query.search) {
       const like = `%${likeEscape(query.search)}%`;
-      const mac = macSearch(query.search);
+      const forms = searchForms(query.search);
       where.push("(e.interface LIKE ? ESCAPE '\\' OR e.mac LIKE ? ESCAPE '\\' OR e.ips LIKE ? ESCAPE '\\')");
-      params.push(like, mac ? `%${likeEscape(mac)}%` : like, like);
+      params.push(like, forms.mac ? `%${likeEscape(forms.mac)}%` : like, forms.ip ? `%${likeEscape(forms.ip)}%` : like);
     }
-    const { items, total } = this.partPage<EndpointRow>("endpoints e", "e.*", "e.device_id", "e.interface, e.vlan, e.mac", where, params, query);
+    const { items, total } = this.partPage<EndpointRow>("endpoints e", "e.*", "e.device_id", "e.interface, e.vlan, e.mac", where, params, query, query.sort && query.sort !== "device" ? ENDPOINT_SORT_SQL[query.sort] : undefined);
     return {
       items: items.map((row) => ({
         device_id: row.device_id,
@@ -1318,12 +1367,14 @@ export class DeviceStore {
     };
   }
 
-  private partPage<T>(table: string, columns: string, deviceColumn: string, order: string, where: string[], params: (string | number)[], query: PartQuery): { items: (T & PartDevice)[]; total: number } {
+  private partPage<T>(table: string, columns: string, deviceColumn: string, order: string, where: string[], params: (string | number)[], query: PartQuery, sort?: { empty?: string; by: string }): { items: (T & PartDevice)[]; total: number } {
     const from = `FROM ${table} JOIN devices d ON d.id = ${deviceColumn} LEFT JOIN networks n ON n.id = d.network_id ${where.length ? `WHERE ${where.join(" AND ")}` : ""}`;
     const total = this.db.get<{ n: number }>(`SELECT COUNT(*) AS n ${from}`, params)?.n ?? 0;
+    const dir = query.dir === "desc" ? "DESC" : "ASC";
+    const first = sort ? `${sort.empty ? `(${sort.empty}), ` : ""}${sort.by.split(/, (?=COALESCE)/).map((part) => `${part} ${dir}`).join(", ")}, device_name COLLATE NOCASE` : `device_name COLLATE NOCASE ${dir}`;
     const items = this.db.all<T & PartDevice>(
-      `SELECT ${columns}, d.id AS device_id, COALESCE(NULLIF(d.sys_name, ''), NULLIF(d.hostname, ''), d.management_ip) AS device_name, d.management_ip AS device_ip, d.network_id AS network_id, COALESCE(n.name, '') AS network_name
-       ${from} ORDER BY device_name COLLATE NOCASE, d.id, ${order} LIMIT ? OFFSET ?`,
+      `SELECT ${columns}, d.id AS device_id, ${DEVICE_NAME_SQL} AS device_name, d.management_ip AS device_ip, d.network_id AS network_id, COALESCE(n.name, '') AS network_name
+       ${from} ORDER BY ${first}, d.id, ${order} LIMIT ? OFFSET ?`,
       [...params, query.pageSize, (query.page - 1) * query.pageSize],
     );
     return { items, total };
@@ -1599,6 +1650,24 @@ export class DeviceStore {
         "SELECT CASE WHEN platform = '' THEN 'Unknown' ELSE platform END AS platform, COUNT(*) AS count FROM devices GROUP BY 1 ORDER BY count DESC, platform LIMIT 8",
       ),
     };
+  }
+
+  /**
+   * The values in use for each shared filter (#262), in one network or all: a filter offers nothing that finds no
+   * device. OS versions are those of the platform chosen.
+   */
+  filterChoices(options: { networkId?: number; platform?: string } = {}): Record<DeviceField, FieldChoices> {
+    const choices = (field: DeviceField): FieldChoices => {
+      const where = deviceFieldSql(field === "osVersion" ? { platform: options.platform } : {}, "d");
+      if (options.networkId !== undefined) where.sql.push("d.network_id = ?");
+      const rows = this.db.all<{ value: string }>(
+        `SELECT DISTINCT COALESCE(d.${FIELD_COLUMN[field]}, '') AS value FROM devices d ${where.sql.length ? `WHERE ${where.sql.join(" AND ")}` : ""}`,
+        [...where.params, ...(options.networkId === undefined ? [] : [options.networkId])],
+      );
+      const values = rows.map((row) => row.value).filter((value) => value !== "" && value !== NOT_SET);
+      return { values: values.sort((a, b) => a.localeCompare(b, "en", { numeric: true, sensitivity: "base" })), none: values.length < rows.length };
+    };
+    return Object.fromEntries(DEVICE_FIELDS.map((field) => [field, choices(field)])) as Record<DeviceField, FieldChoices>;
   }
 
   vendors(): string[] {

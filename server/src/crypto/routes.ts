@@ -6,6 +6,7 @@ import type { AppContext } from "../context.js";
 import { httpFail, parseWith, route } from "../http.js";
 import { certificatesCsv, endpointsCsv, findingsCsv } from "./csv.js";
 import { EXPORT_MAX } from "../exports.js";
+import { SiteFilter } from "../devices/filter.js";
 import { holdersOf } from "../devices/addresses.js";
 import { cryptoFindings, FINDING_RULES, SEVERITIES } from "./findings.js";
 import { knownCrypto } from "./known.js";
@@ -24,6 +25,7 @@ export const EndpointQuery = z
   .object({
     ...Page,
     networkId: z.coerce.number().int().positive().optional(),
+    ...SiteFilter,
     deviceId: z.coerce.number().int().positive().optional(),
     address: z.string().trim().min(1).max(100).optional(),
     port: z.coerce.number().int().min(1).max(65535).optional(),
@@ -49,6 +51,7 @@ export const CertificateQuery = z
   .object({
     ...Page,
     networkId: z.coerce.number().int().positive().optional(),
+    ...SiteFilter,
     keyType: z.string().trim().min(1).max(40).optional(),
     expiresBefore: When.optional(),
     expiresAfter: When.optional(),
@@ -61,6 +64,7 @@ export const SshQuery = z
   .object({
     ...Page,
     networkId: z.coerce.number().int().positive().optional(),
+    ...SiteFilter,
     deviceId: z.coerce.number().int().positive().optional(),
     address: z.string().trim().min(1).max(100).optional(),
     port: z.coerce.number().int().min(1).max(65535).optional(),
@@ -80,6 +84,7 @@ export const KnownQuery = z
   .object({
     ...Page,
     networkId: z.coerce.number().int().positive().optional(),
+    ...SiteFilter,
     deviceId: z.coerce.number().int().positive().optional(),
     kind: z.enum(["snmp", "sshHostKey", "ipsec"]).optional(),
   })
@@ -90,6 +95,7 @@ export const FindingQuery = z
     ...Page,
     pageSize: z.coerce.number().int().min(5).max(500).default(50),
     networkId: z.coerce.number().int().positive().optional(),
+    ...SiteFilter,
     deviceId: z.coerce.number().int().positive().optional(),
     severity: z.enum(SEVERITIES as [string, ...string[]]).optional(),
     rule: z.enum(FINDING_RULES.map((rule) => rule.id) as [string, ...string[]]).optional(),
@@ -102,6 +108,7 @@ export const TunnelQuery = z
   .object({
     ...Page,
     networkId: z.coerce.number().int().positive().optional(),
+    ...SiteFilter,
     deviceId: z.coerce.number().int().positive().optional(),
     status: z.enum(["matched", "not_scanned", "silent", "findings"]).optional(),
     q: z.string().trim().min(1).max(200).optional(),
@@ -114,7 +121,7 @@ export const CertificateCsvQuery = CertificateQuery.omit({ page: true, pageSize:
 export const FindingCsvQuery = FindingQuery.omit({ page: true, pageSize: true });
 
 export const ScanQuery = z.object({ ...Page, networkId: z.coerce.number().int().positive().optional() }).strict();
-export const SummaryQuery = z.object({ networkId: z.coerce.number().int().positive().optional() }).strict();
+export const SummaryQuery = z.object({ networkId: z.coerce.number().int().positive().optional(), ...SiteFilter }).strict();
 
 export function sendCsv(res: Response, filename: string, body: string): void {
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
@@ -137,8 +144,8 @@ export function cryptoRoutes(ctx: AppContext): Router {
     route((req, res) => {
       const query = parseWith(SummaryQuery, req.query);
       const expiringDays = ctx.settings.get().cryptoExpiryWarningDays;
-      const { counts } = cryptoFindings(ctx.db, ctx.crypto, { networkId: query.networkId }, { expiringDays });
-      res.json({ summary: { ...ctx.crypto.summary(query.networkId, Date.now(), expiringDays), findings: counts } });
+      const { counts } = cryptoFindings(ctx.db, ctx.crypto, query, { expiringDays });
+      res.json({ summary: { ...ctx.crypto.summary(query, Date.now(), expiringDays), findings: counts } });
     }),
   );
 

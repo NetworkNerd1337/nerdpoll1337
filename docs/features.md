@@ -17,6 +17,7 @@ A tour of every screen in NerdPoll, what it shows, and who can use it.
 - [Dashboard](#dashboard)
 - [Devices](#devices)
   - [Search, filters, and sorting](#search-filters-and-sorting)
+  - [Interfaces and endpoints](#interfaces-and-endpoints)
   - [Unknown hosts](#unknown-hosts)
   - [Export](#export)
 - [Device details](#device-details)
@@ -212,7 +213,7 @@ Before any network exists, a banner says what to do first: add a credential, def
 
 **Devices** is the whole inventory: every device NerdPoll has discovered on any network. The table refreshes every 15 seconds, so a running scan fills it as you watch.
 
-![The Devices page: search, status, vendor, and network filters, the Export menu, and the sortable table.](images/devices.png)
+![The Devices page: the search, the filters, the Export menu, and the sortable table.](images/devices.png)
 
 | Column | What it shows |
 | --- | --- |
@@ -242,13 +243,51 @@ When no column shows what matched, a line under the device's name says it: `Loop
 
 A device whose name, address, or serial number is exactly what you typed comes first, until you sort by a column.
 
+Under the search, a line says how many [interfaces and endpoints](#interfaces-and-endpoints) the same search finds. Select either to see them.
+
 To narrow and order the list:
 
-- **Any status** takes **Up**, **No management access**, **Unreachable**, **Stale**, or **New in 24 hours**. **Any vendor** and **All networks** work the same way.
+- **All networks**, **All sites**, **Any vendor**, **Any platform**, and **Any role** are the [filters pages share](#filters-pages-share). Once you choose a platform, **Any version** lists its OS versions.
+- **Any status** takes **Up**, **No management access**, **Unreachable**, **Stale**, or **New in 24 hours**.
 - Select a column heading to sort by it. Select it again to reverse. **Last seen** sorts newest first, and IP addresses sort numerically.
 - The pager under the table moves between pages and sets how many rows a page shows. See [Long lists](#long-lists).
 
 The address keeps the search, the filters, the page, and its size. A link such as `/devices?search=core1&status=up` opens the list that way.
+
+#### Filters pages share
+
+These filters have the same order, names, and choices on every page that has them:
+
+| Page | Filters |
+| --- | --- |
+| **Devices** | Network, site, vendor, platform, OS version, and role |
+| **Interfaces** and **Endpoints**, **Changes**, **Crypto inventory**, **CBOM**, and **Checks** | Network and site |
+
+- Each lists only values in use. **None** finds the devices with no value set.
+- **Clear filters** takes them all away. On **Crypto inventory** and **CBOM**, **Clear network and site** does.
+- The address keeps them as `networkId`, `site`, `vendor`, `platform`, `osVersion`, and `role`, with `none` for **None**. A link such as `/devices?platform=IOS+XE&osVersion=17.9.1` opens the list that way.
+- Each page's export holds exactly what its filters match.
+- A site is a device's. With one chosen, a page leaves out what belongs to no device, such as a crypto endpoint at an address no device holds, or a change whose device was deleted. It says how many.
+
+### Interfaces and endpoints
+
+Two tabs of **Devices** list the ports and the hosts of every device at once:
+
+- **Interfaces:** each port's device, name, description, state, speed, addresses, VRF, VLANs, and port-channel.
+- **Endpoints:** each [host learned on an access port](discovery.md#endpoints), with the device, port, VLAN, MAC and IP addresses, [name](#unknown-hosts), and when it was first and last seen.
+
+To find something:
+
+| Question | What to do |
+| --- | --- |
+| Which ports are in VLAN 20? | On **Interfaces**, type `20` in **Any VLAN** and press Enter. It lists each access port in the VLAN and each trunk that carries it. |
+| Where is this MAC address? | On **Endpoints**, search for it, in any common form. |
+| Which ports are down on one switch? | On **Interfaces**, type the switch in **Any device** and choose it, then **Down**. |
+| What has been seen lately? | On **Endpoints**, choose **Seen in 24 hours**, **7 days**, or **30 days**. |
+
+Select a column heading to sort by it. A device's name opens its page. **Export CSV** holds every row the filters match.
+
+**Endpoints** says so when no network collects them. An administrator turns on **Collect endpoints** in [the network form](#the-network-form).
 
 ### Unknown hosts
 
@@ -865,7 +904,7 @@ A log never contains a secret.
 To narrow the list:
 
 - **When**: **Since the last scan** (the default: each network's most recent finished scan, and what crypto scans and checks found since it started), **24 hours**, **7 days**, or **All** that is kept. That is 90 days by default; see **Change history** in [Settings](#scanning).
-- **Network** and **Kind**. The choices are in the page's address, so a reload or a bookmark keeps them.
+- **Network**, **Site**, and **Kind**. A link between two devices is at the site of each. The choices are in the page's address, so a reload or a bookmark keeps them.
 - Opened from a device's **History** or a scan's **Changes**, the page shows a pill, `Device: <name>` or `Scan run <id>`. Its **✕** shows every device or scan again.
 
 A line above the table counts what matches, such as `4 changes: 1 device found, 1 OS version changed, 1 interface added, 1 link gained.` Each row has:

@@ -2,11 +2,13 @@ import { CloudTunnelsView } from "../components/CloudTunnels";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { FindingsOverview, FindingsPanel, Readiness } from "../components/CryptoFindings";
+import { ClearFilters, SharedFilters, SiteLeftOut } from "../components/SharedFilters";
 import { LogView } from "../components/LogView";
 import { CertificateCell, CertificateDetail, EndpointDetail, HeldBy, HostKeysCell, IkeCell, IkeVersionChips, NegotiatedCell, SshCell, StartTlsPill, UdpPill, VersionChips, withoutPaging } from "../components/CryptoBits";
 import { Banner, ConfirmButton, Dash, DownloadLink, Empty, ExportLink, ExportMenu, Modal, PageHead, Pager, ResumedTag, StatusPill, When } from "../components/ui";
 import { errorText, get, post, query } from "../lib/api";
 import { expiryText, expiryTone, keyText, keyTone, pillClass, place, sanText, signatureText, signatureTone, tierTitle, v1Text, v1Tone, ALL_VERSIONS, DTLS_VERSIONS, versionLabel } from "../lib/crypto";
+import { sharedIn } from "../lib/filters";
 import { dateTime, timeLeft } from "../lib/format";
 import { useSession } from "../lib/session";
 import { useKeepPage, usePageState } from "../lib/paging";
@@ -91,6 +93,8 @@ const FLAG_LABEL: Record<string, Record<string, string>> = {
   trusted: { true: "verify", false: "do not verify" },
 };
 
+const SHARED = ["networkId", "site"] as const;
+
 /**
  * The crypto inventory (#88): what crypto scans found. The page's state is in
  * the address, so a stat card, the device page, or a bookmark can open it
@@ -100,8 +104,9 @@ export function CryptoPage() {
   const [params, setParams] = useSearchParams();
   const tab = (TABS.some((item) => item.id === params.get("tab")) ? params.get("tab") : "findings") as Tab;
   const networkId = params.get("networkId") ?? "";
+  const shared = sharedIn(params, SHARED);
   const networks = useLoad(() => get<{ items: Network[] }>("/networks"), []);
-  const summary = useLoad(() => get<{ summary: CryptoSummary }>(`/crypto/summary${query({ networkId })}`), [networkId], 5000);
+  const summary = useLoad(() => get<{ summary: CryptoSummary }>(`/crypto/summary${query(shared)}`), Object.values(shared), 5000);
   const s = summary.data?.summary;
   const deviceNetworks = (networks.data?.items ?? []).filter((network) => network.kind === "devices");
   const allowed = deviceNetworks.filter((network) => network.cryptoAllowed);
@@ -124,7 +129,7 @@ export function CryptoPage() {
   /** Open a tab with exactly these filters (a stat card). The network and the page size stay: they are not filters. */
   const show = (target: Tab, filters: Record<string, string> = {}) => {
     const next = new URLSearchParams();
-    for (const key of ["networkId", "size"]) {
+    for (const key of ["networkId", "site", "size"]) {
       const value = current().get(key);
       if (value) next.set(key, value);
     }
@@ -160,23 +165,18 @@ export function CryptoPage() {
             </p>
           </div>
           <div className="toolbar">
-            <select className="input" aria-label="Network" value={networkId} onChange={(event) => update({ networkId: event.target.value })}>
-              <option value="">All networks</option>
-              {deviceNetworks.map((network) => (
-                <option key={network.id} value={network.id}>
-                  {network.name}
-                </option>
-              ))}
-            </select>
+            <SharedFilters fields={SHARED} values={shared} networks={deviceNetworks} onChange={update} />
+            <ClearFilters when={Boolean(shared.networkId || shared.site)} label="Clear network and site" onClear={() => update({ networkId: undefined, site: undefined })} />
             <ExportMenu
               label="Download CBOM"
               choices={[
-                { label: "CycloneDX 1.7", format: "JSON", detail: "The current version, for the network chosen here", href: `/api/crypto/cbom${query({ networkIds: networkId })}` },
-                { label: "CycloneDX 1.6", format: "JSON", detail: "The same, for tools that do not read 1.7 yet", href: `/api/crypto/cbom${query({ networkIds: networkId, specVersion: "1.6" })}` },
+                { label: "CycloneDX 1.7", format: "JSON", detail: "The current version, for the network and site chosen here", href: `/api/crypto/cbom${query({ networkIds: networkId, site: shared.site })}` },
+                { label: "CycloneDX 1.6", format: "JSON", detail: "The same, for tools that do not read 1.7 yet", href: `/api/crypto/cbom${query({ networkIds: networkId, site: shared.site, specVersion: "1.6" })}` },
               ]}
             />
           </div>
         </div>
+        <SiteLeftOut count={s?.withoutDevice} />
         {!s ? (
           summary.error ? null : <Empty>Loading the overview…</Empty>
         ) : s.endpoints === 0 && !s.lastScan ? (
@@ -392,6 +392,7 @@ function EndpointsPanel({ params, update }: PanelProps) {
   const { page, pageSize } = paging;
   const filters = {
     networkId: params.get("networkId") ?? "",
+    site: params.get("site") ?? "",
     tlsVersion: params.get("tlsVersion") ?? "",
     keyType: params.get("keyType") ?? "",
     expires: params.get("expires") ?? "",
@@ -412,6 +413,7 @@ function EndpointsPanel({ params, update }: PanelProps) {
     page,
     pageSize,
     networkId: filters.networkId,
+    site: filters.site,
     tlsVersion: filters.tlsVersion,
     keyType: filters.keyType,
     ...expiry(filters.expires),
@@ -428,7 +430,7 @@ function EndpointsPanel({ params, update }: PanelProps) {
   };
   const { data, error } = useLoad(() => get<Paged<CryptoEndpoint>>(`/crypto/endpoints${query(search)}`), [page, pageSize, ...Object.values(filters)], 10000);
   useKeepPage(paging, data?.total);
-  const filtered = Object.entries(filters).some(([key, value]) => key !== "networkId" && value);
+  const filtered = Object.entries(filters).some(([key, value]) => key !== "networkId" && key !== "site" && value);
   return (
     <>
       <div className="toolbar filters">
@@ -622,6 +624,7 @@ function SshPanel({ params, update }: PanelProps) {
   const { page, pageSize } = paging;
   const filters = {
     networkId: params.get("networkId") ?? "",
+    site: params.get("site") ?? "",
     postQuantum: params.get("postQuantum") ?? "",
     legacy: params.get("legacy") ?? "",
     hostKeyType: params.get("hostKeyType") ?? "",
@@ -634,7 +637,7 @@ function SshPanel({ params, update }: PanelProps) {
   const search = { page, pageSize, ...filters };
   const { data, error } = useLoad(() => get<Paged<CryptoEndpoint>>(`/crypto/ssh${query(search)}`), [page, pageSize, ...Object.values(filters)], 10000);
   useKeepPage(paging, data?.total);
-  const filtered = Object.entries(filters).some(([key, value]) => key !== "networkId" && value);
+  const filtered = Object.entries(filters).some(([key, value]) => key !== "networkId" && key !== "site" && value);
   return (
     <>
       <div className="toolbar filters">
@@ -760,7 +763,7 @@ function IkePanel({ params, update }: PanelProps) {
         <span className="muted small">{tunnels ? "Each cloud IPsec tunnel against the gateway at its peer address" : "What each VPN gateway takes in IKE"}</span>
       </div>
       {tunnels ? (
-        <CloudTunnelsView networkId={params.get("networkId") ?? ""} deviceId={params.get("deviceId") ?? ""} status={params.get("status") ?? ""} q={params.get("q") ?? ""} update={update} />
+        <CloudTunnelsView networkId={params.get("networkId") ?? ""} site={params.get("site") ?? ""} deviceId={params.get("deviceId") ?? ""} status={params.get("status") ?? ""} q={params.get("q") ?? ""} update={update} />
       ) : (
         <IkeGatewaysPanel params={params} update={update} />
       )}
@@ -773,6 +776,7 @@ function IkeGatewaysPanel({ params, update }: PanelProps) {
   const { page, pageSize } = paging;
   const filters = {
     networkId: params.get("networkId") ?? "",
+    site: params.get("site") ?? "",
     ikeVersion: params.get("ikeVersion") ?? "",
     ikePostQuantum: params.get("ikePostQuantum") ?? "",
     deviceId: params.get("deviceId") ?? "",
@@ -783,7 +787,7 @@ function IkeGatewaysPanel({ params, update }: PanelProps) {
   const search = { page, pageSize, ike: "true", ...filters };
   const { data, error } = useLoad(() => get<Paged<CryptoEndpoint>>(`/crypto/endpoints${query(search)}`), [page, pageSize, ...Object.values(filters)], 10000);
   useKeepPage(paging, data?.total);
-  const filtered = Object.entries(filters).some(([key, value]) => key !== "networkId" && value);
+  const filtered = Object.entries(filters).some(([key, value]) => key !== "networkId" && key !== "site" && value);
   return (
     <>
       <div className="toolbar filters">
@@ -907,7 +911,7 @@ const KNOWN_KINDS: { value: KnownCrypto["kind"]; label: string }[] = [
 
 /** What NerdPoll already knows from discovery, with no crypto scan: SNMP protection, pinned SSH host keys, and cloud VPN IKE versions. */
 function KnownPanel({ params, update }: PanelProps) {
-  const filters = { networkId: params.get("networkId") ?? "", deviceId: params.get("deviceId") ?? "", kind: params.get("kind") ?? "" };
+  const filters = { networkId: params.get("networkId") ?? "", site: params.get("site") ?? "", deviceId: params.get("deviceId") ?? "", kind: params.get("kind") ?? "" };
   // The server pages it (#108), like every other tab: a large network knows tens of thousands of these.
   const paging = usePageState("");
   const { page, pageSize } = paging;
@@ -980,6 +984,7 @@ function CertificatesPanel({ params, update }: PanelProps) {
   const { page, pageSize } = paging;
   const filters = {
     networkId: params.get("networkId") ?? "",
+    site: params.get("site") ?? "",
     keyType: params.get("keyType") ?? "",
     expires: params.get("expires") ?? "",
     selfSigned: params.get("selfSigned") ?? "",
@@ -990,6 +995,7 @@ function CertificatesPanel({ params, update }: PanelProps) {
     page,
     pageSize,
     networkId: filters.networkId,
+    site: filters.site,
     keyType: filters.keyType,
     ...expiry(filters.expires),
     selfSigned: filters.selfSigned,
@@ -999,7 +1005,7 @@ function CertificatesPanel({ params, update }: PanelProps) {
   const [endpoint, setEndpoint] = useState<number | null>(null);
   const { data, error } = useLoad(() => get<Paged<CryptoCertificate>>(`/crypto/certificates${query(search)}`), [page, pageSize, ...Object.values(filters)], 10000);
   useKeepPage(paging, data?.total);
-  const filtered = Object.entries(filters).some(([key, value]) => key !== "networkId" && value);
+  const filtered = Object.entries(filters).some(([key, value]) => key !== "networkId" && key !== "site" && value);
   return (
     <>
       <div className="toolbar filters">

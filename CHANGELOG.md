@@ -3,6 +3,8 @@
 Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code name" - YYYY-MM-DD`.
 
 `## Unreleased` is everything that is not in a numbered release yet. When that list is empty, the section is `_No unreleased items._`. Bullets start with `**Added:**`, `**Changed:**`, `**Fixed:**`, `**Docs:**`, or `**Upgrade:**`.
+- **Added:** **Devices** has two more tabs, **Interfaces** and **Endpoints**, with every port and every host on a port across the inventory. Search, filter, sort, and export them: a VLAN lists its access ports and the trunks that carry it, and a MAC address finds its port. See [Interfaces and endpoints](docs/features.md#interfaces-and-endpoints).
+- **Added:** **Devices** filters by site, platform, OS version, and role, and **Changes**, **Crypto inventory**, **CBOM**, and **Checks** by site. The filters look the same everywhere, list only values in use, and hold in exports, the API, and the MCP tools. A platform on the dashboard opens its devices. See [Filters pages share](docs/features.md#filters-pages-share).
 
 ## Unreleased
 

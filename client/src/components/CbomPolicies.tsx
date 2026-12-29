@@ -6,6 +6,7 @@ import { useSession } from "../lib/session";
 import type { OwnPolicy, PolicyDay, PolicyId, PolicyPlace, PolicyReport, PolicySummary } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 import { ChipRow, PolicyStatusPill, ShareBar } from "./CbomBits";
+import { SiteLeftOut } from "./SharedFilters";
 import { Banner, Empty, Field, Modal, Pager } from "./ui";
 
 type Update = (changes: Record<string, string | undefined>) => void;
@@ -23,18 +24,27 @@ const dayParts = (day: PolicyDay) => STATES.map((state) => ({ id: state.id, labe
 export function CbomPoliciesPanel({ params, update }: { params: URLSearchParams; update: Update }) {
   const { isAdmin } = useSession();
   const networkIds = params.get("networkId") ?? "";
+  const site = params.get("site") ?? "";
   const [editing, setEditing] = useState(false);
-  const { data, error, reload } = useLoad(() => get<{ policies: PolicySummary[] }>(`/crypto/cbom/policies${query({ networkIds })}`), [networkIds]);
+  const { data, error, reload } = useLoad(() => get<{ policies: PolicySummary[]; withoutDevice: number | null }>(`/crypto/cbom/policies${query({ networkIds, site })}`), [networkIds, site]);
   const policies = data?.policies ?? [];
   const chosen = policies.find((item) => item.id === params.get("policy") && item.configured) ?? policies.find((item) => item.configured);
   const day = chosen?.days.find((item) => item.at === params.get("at")) ?? chosen?.days[0];
   const empty = policies.length > 0 && (policies[0]!.days[0]?.counts.total ?? 0) === 0 && (policies[0]!.days[0]?.imports.total ?? 0) === 0;
 
   if (!data) return error ? <Banner>{error}</Banner> : <Empty>Checking the policies…</Empty>;
-  if (empty) return <Empty>Nothing to check yet: no crypto scan has found TLS, SSH, or IKE here.</Empty>;
+  if (empty) {
+    return (
+      <>
+        <SiteLeftOut count={data.withoutDevice} />
+        <Empty>Nothing to check yet: no crypto scan has found TLS, SSH, or IKE here.</Empty>
+      </>
+    );
+  }
   return (
     <>
       <Banner>{error}</Banner>
+      <SiteLeftOut count={data.withoutDevice} />
       <ul className="share-legend" aria-label="What the bars show">
         {STATES.map((state) => (
           <li key={state.id} title={state.detail}>
@@ -100,7 +110,7 @@ export function CbomPoliciesPanel({ params, update }: { params: URLSearchParams;
           </section>
         ))}
       </div>
-      {chosen && day ? <PolicyDetail key={`${chosen.id}-${day.at}`} policy={chosen.id} name={chosen.name} day={day} networkIds={networkIds} params={params} update={update} /> : null}
+      {chosen && day ? <PolicyDetail key={`${chosen.id}-${day.at}`} policy={chosen.id} name={chosen.name} day={day} networkIds={networkIds} site={site} params={params} update={update} /> : null}
       {editing ? (
         <OwnPolicyDialog
           onClose={() => setEditing(false)}
@@ -115,14 +125,14 @@ export function CbomPoliciesPanel({ params, update }: { params: URLSearchParams;
   );
 }
 
-function PolicyDetail({ policy, name, day, networkIds, params, update }: { policy: PolicyId; name: string; day: PolicyDay; networkIds: string; params: URLSearchParams; update: Update }) {
+function PolicyDetail({ policy, name, day, networkIds, site, params, update }: { policy: PolicyId; name: string; day: PolicyDay; networkIds: string; site: string; params: URLSearchParams; update: Update }) {
   const paging = usePageState("");
   const { page, pageSize } = paging;
   const state = params.get("state") ?? "";
   const q = params.get("q") ?? "";
   const [text, setText] = useState(q);
   const [every, setEvery] = useState(false);
-  const { data, error } = useLoad(() => get<PolicyReport>(`/crypto/cbom/policies/${policy}${query({ networkIds, at: day.at, state, q, page, pageSize })}`), [policy, networkIds, day.at, state, q, page, pageSize]);
+  const { data, error } = useLoad(() => get<PolicyReport>(`/crypto/cbom/policies/${policy}${query({ networkIds, site, at: day.at, state, q, page, pageSize })}`), [policy, networkIds, site, day.at, state, q, page, pageSize]);
   useKeepPage(paging, data?.total);
   if (!data) return error ? <Banner>{error}</Banner> : <Empty>Checking {name}…</Empty>;
   const { counts, issues, imports } = data;

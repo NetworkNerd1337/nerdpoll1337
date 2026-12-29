@@ -4,6 +4,7 @@ import { ASSET_KINDS, QUANTUM_STATUSES } from "../crypto/assets.js";
 import { HOST_FILTERS } from "../ai/store.js";
 import { CHECK_KINDS, type CheckKind } from "../consumers/checks.js";
 import { FOUND_BY } from "../ai/unknown.js";
+import { SITE_TEXT } from "../devices/filter.js";
 import { PORT_TIERS, type PortTier } from "../crypto/ports.js";
 import { CHANGES } from "../crypto/snapshots.js";
 import { NetboxImportBody, NetworkBody } from "../routes.js";
@@ -25,6 +26,8 @@ const Search = z.string().trim().min(1).max(200).optional();
 const Nothing = z.object({}).strict();
 const Day = z.iso.date();
 const HostsFoundBy = z.enum(FOUND_BY).optional();
+/** One site of the devices (#262). */
+const optionalSite = z.string().trim().min(1).max(80).optional().describe(SITE_TEXT);
 const optionalNetwork = Id.optional().describe("Only this network.");
 const optionalDevice = Id.optional().describe("Only this device.");
 
@@ -63,6 +66,15 @@ const inventory: ToolDefinition[] = [
     call: ({ id }) => ({ method: "GET", path: `/networks/${id}` }),
   }),
   routeTool({
+    name: "list_device_filters",
+    title: "List device filters",
+    group: "inventory",
+    who: "user",
+    description: "The values in use for each filter devices share: sites, vendors, platforms, OS versions (of one platform when platform is given), and roles. none is true when some device has no value: ask for those with none. For example, look up the platform here, then its OS versions, then search_devices with both.",
+    input: z.object({ networkId: optionalNetwork, platform: z.string().trim().min(1).max(300).optional().describe("Only this platform's OS versions.") }).strict(),
+    call: (query) => ({ method: "GET", path: "/devices/filters", query }),
+  }),
+  routeTool({
     name: "list_interfaces",
     title: "List interfaces",
     group: "inventory",
@@ -73,11 +85,13 @@ const inventory: ToolDefinition[] = [
         search: Search.describe("Part of a name, description, alias, VRF, MAC, or IP address."),
         networkId: optionalNetwork,
         deviceId: optionalDevice,
+        site: optionalSite,
         status: z.enum(["up", "down"]).optional().describe("Operational status."),
+        vlan: z.number().int().min(1).max(4094).optional().describe("Access ports in this VLAN, and trunks that carry it."),
         ...paging,
       })
       .strict(),
-    call: ({ search, networkId, deviceId, status, ...rest }) => ({ method: "GET", path: "/interfaces", query: { search, networkId, deviceId, status, ...page(rest) } }),
+    call: ({ search, networkId, deviceId, site, status, vlan, ...rest }) => ({ method: "GET", path: "/interfaces", query: { search, networkId, deviceId, site, status, vlan, ...page(rest) } }),
   }),
   routeTool({
     name: "list_endpoints",
@@ -90,12 +104,13 @@ const inventory: ToolDefinition[] = [
         search: Search.describe("Part of a MAC address, IP address, or port name."),
         networkId: optionalNetwork,
         deviceId: optionalDevice,
+        site: optionalSite,
         vlan: z.number().int().min(0).max(4095).optional().describe("One VLAN; 0 is unknown."),
         seenSince: z.iso.datetime({ offset: true }).optional().describe("Only hosts seen at or after this ISO 8601 time."),
         ...paging,
       })
       .strict(),
-    call: ({ search, networkId, deviceId, vlan, seenSince, ...rest }) => ({ method: "GET", path: "/endpoints", query: { search, networkId, deviceId, vlan, seenSince, ...page(rest) } }),
+    call: ({ search, networkId, deviceId, site, vlan, seenSince, ...rest }) => ({ method: "GET", path: "/endpoints", query: { search, networkId, deviceId, site, vlan, seenSince, ...page(rest) } }),
   }),
   routeTool({
     name: "list_config_backups",
@@ -234,7 +249,7 @@ const crypto: ToolDefinition[] = [
     group: "crypto",
     who: "user",
     description: "The crypto inventory in numbers: endpoints, TLS versions, certificates that expire soon, findings by severity, post-quantum readiness, and the last crypto scan.",
-    input: z.object({ networkId: optionalNetwork }).strict(),
+    input: z.object({ networkId: optionalNetwork, site: optionalSite }).strict(),
     call: (query) => ({ method: "GET", path: "/crypto/summary", query }),
   }),
   routeTool({
@@ -247,6 +262,7 @@ const crypto: ToolDefinition[] = [
       .object({
         q: Search.describe("Text in the address, device, service, or certificate."),
         networkId: optionalNetwork,
+        site: optionalSite,
         deviceId: optionalDevice,
         address: z.string().trim().min(1).max(100).optional().describe("One address, exactly."),
         port: z.number().int().min(1).max(65535).optional(),
@@ -282,6 +298,7 @@ const crypto: ToolDefinition[] = [
       .object({
         q: Search.describe("Text in the subject, names, issuer, or fingerprint."),
         networkId: optionalNetwork,
+        site: optionalSite,
         keyType: z.string().trim().min(1).max(40).optional().describe("Such as rsa or ec."),
         expiresBefore: Day.optional(),
         expiresAfter: Day.optional(),
@@ -310,6 +327,7 @@ const crypto: ToolDefinition[] = [
       .object({
         q: Search.describe("Text in the address, device, or software version."),
         networkId: optionalNetwork,
+        site: optionalSite,
         deviceId: optionalDevice,
         postQuantum: z.boolean().optional().describe("Whether it offers post-quantum key exchange."),
         legacy: z.boolean().optional().describe("true: only servers that offer a weak algorithm."),
@@ -330,7 +348,7 @@ const crypto: ToolDefinition[] = [
     group: "crypto",
     who: "user",
     description: "Cloud VPN tunnels checked from both ends: what the cloud allows, what the gateway on the network answered, what they have in common, and what is weak. Never a pre-shared key.",
-    input: z.object({ q: Search, networkId: optionalNetwork, deviceId: optionalDevice, status: z.enum(["matched", "not_scanned", "silent", "findings"]).optional(), ...paging }).strict(),
+    input: z.object({ q: Search, networkId: optionalNetwork, site: optionalSite, deviceId: optionalDevice, status: z.enum(["matched", "not_scanned", "silent", "findings"]).optional(), ...paging }).strict(),
     call: ({ limit, page: at, ...query }) => ({ method: "GET", path: "/crypto/tunnels", query: { ...query, ...page({ limit, page: at }) } }),
   }),
   routeTool({
@@ -339,7 +357,7 @@ const crypto: ToolDefinition[] = [
     group: "crypto",
     who: "user",
     description: "Cryptography NerdPoll knows from polling alone, with no crypto scan: the SNMP version and protocols each device answered with, SSH host keys, and cloud IPsec settings.",
-    input: z.object({ networkId: optionalNetwork, deviceId: optionalDevice, kind: z.enum(["snmp", "sshHostKey", "ipsec"]).optional(), ...paging }).strict(),
+    input: z.object({ networkId: optionalNetwork, site: optionalSite, deviceId: optionalDevice, kind: z.enum(["snmp", "sshHostKey", "ipsec"]).optional(), ...paging }).strict(),
     call: ({ limit, page: at, ...query }) => ({ method: "GET", path: "/crypto/known", query: { ...query, ...page({ limit, page: at }) } }),
   }),
   routeTool({
@@ -611,13 +629,14 @@ const outputs: ToolDefinition[] = [
     input: z
       .object({
         networkId: Id.optional(),
+        site: optionalSite,
         deviceId: optionalDevice,
         check: z.enum(["cabling", "ipplan"]).optional().describe("Only cabling, or only IP and VLAN plans."),
         kinds: z.array(z.enum(CHECK_KINDS as [CheckKind, ...CheckKind[]])).optional().describe("Default: every difference."),
         ...paging,
       })
       .strict(),
-    call: ({ kinds, networkId, deviceId, check, ...args }) => ({ method: "GET", path: "/checks", query: { networkId, deviceId, check, kind: kinds?.join(","), ...page(args) } }),
+    call: ({ kinds, networkId, site, deviceId, check, ...args }) => ({ method: "GET", path: "/checks", query: { networkId, site, deviceId, check, kind: kinds?.join(","), ...page(args) } }),
   }),
   routeTool({
     name: "cabling_checks",

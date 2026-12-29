@@ -1234,11 +1234,11 @@ Both routes take the same body. The sites' prefixes become the networks' targets
 
 #### Plan difference fields
 
-`GET /api/checks` answers `{ items, total, page, pageSize, checks }`. The filters are:
+`GET /api/checks` answers `{ items, total, page, pageSize, withoutDevice, checks }`. The filters are:
 
 | Filter | What it keeps |
 | --- | --- |
-| `networkId`, `deviceId` | One network, or one device. |
+| `networkId`, `site`, `deviceId` | One network, one [site](#site-vendor-and-the-other-shared-filters), or one device. |
 | `check` | `cabling` or `ipplan`. |
 | `kind` | One or more [cabling](nerdgram.md#what-the-findings-mean) or [plan](nerdgram.md#what-the-plan-findings-mean) kinds, separated by commas. Without it: every difference. `unseen` and `unnamed` are no differences, so they come only when you ask. |
 | `plan` | The path of one cable map or plan. |
@@ -1248,7 +1248,7 @@ Each of `items` has:
 | Field | What it holds |
 | --- | --- |
 | `check`, `kind` | Which check found it, and what it is. |
-| `deviceId`, `device`, `networkId`, `networkName` | The device. `deviceId` is `null` when NerdPoll has no such device. |
+| `deviceId`, `device`, `site`, `networkId`, `networkName` | The device. `deviceId` is `null` when NerdPoll has no such device. |
 | `subject` | The port, address, or VLAN. |
 | `planned`, `found`, `message` | What the plan says, what NerdPoll found, and both in a sentence. `planned` and `found` are `""` for a plan last checked by an older NerdPoll. |
 | `plan`, `planName`, `planUrl` | The cable map or plan. `planUrl` is for an administrator, and `null` for anyone else. |
@@ -1306,6 +1306,7 @@ Crypto scan logs answer the same way.
 | `GET /api/devices/export.json` | user | The same filters, as a JSON file with every field `GET /api/devices` gives. See [Inventory exports](#inventory-exports). |
 | `GET /api/devices/interfaces.csv` | user | Every interface of every device the same filters match, as CSV. See [Inventory exports](#inventory-exports). |
 | `GET /api/devices/endpoints.csv` | user | Every [endpoint](discovery.md#endpoints) learned on the access ports of every device the same filters match, as CSV. |
+| `GET /api/devices/filters` | user | The values in use for the [filters pages share](#site-vendor-and-the-other-shared-filters). |
 | `GET /api/devices/:id` | user | One device, with its interfaces, neighbors, routing peers, and links. See [Read one device](#read-one-device). |
 | `GET /api/devices/:id/export.csv` | user | One table of the device's page as CSV, named by `?table=`. See [Inventory exports](#inventory-exports). |
 | `GET /api/devices/:id/nerdgram` | user | [What NerdGram knows about the device](nerdgram.md#nerdgram-facts-on-a-device-page). `?refresh=true` asks again. See [NerdGram facts](#nerdgram-facts). |
@@ -1316,7 +1317,9 @@ Crypto scan logs answer the same way.
 | `GET /api/devices/:id/configs/:configId/download` | admin | The configuration as the device printed it, secrets included. See [Configuration download](#configuration-download). |
 | `GET /api/devices/:id/endpoints` | user | `{items}`: the hosts learned on the device's access ports, in port order. See [Endpoint fields](#endpoint-fields). |
 | `GET /api/interfaces` | user | Interfaces of every device, each with its `device`. See [Interfaces and endpoints of every device](#interfaces-and-endpoints-of-every-device). |
+| `GET /api/interfaces/export.csv` | user | The same filters and order, as CSV. See [Inventory exports](#inventory-exports). |
 | `GET /api/endpoints` | user | Hosts learned on the access ports of every device, each with its `device`. See [Interfaces and endpoints of every device](#interfaces-and-endpoints-of-every-device). |
+| `GET /api/endpoints/export.csv` | user | The same filters and order, as CSV. See [Inventory exports](#inventory-exports). |
 | `PATCH /api/devices/:id` | admin | `{role?, site?}`. |
 | `POST /api/devices/:id/clear-host-key` | admin | Forget the pinned SSH host key. |
 | `DELETE /api/devices/:id` | admin | Delete a device. |
@@ -1328,16 +1331,25 @@ Crypto scan logs answer the same way.
 | `search` | Text to look for. See [Device search](#device-search). |
 | `status` | `up`, `reachable`, or `unreachable`. |
 | `stale` | `true` or `false`. |
-| `networkId`, `vendor` | One network, or one vendor. |
+| `networkId` | One network. |
+| `site`, `vendor`, `platform`, `osVersion`, `role` | See [the shared filters](#site-vendor-and-the-other-shared-filters). |
 | `newWithinHours` | Only devices first found within this many hours: 1 to 8760. `24` lists what the dashboard counts as **New in 24 hours**. |
 | `sort` | `name`, `ip`, `vendor`, `platform`, `model`, `status`, `lastSeen`, or `network`. |
 | `dir` | `asc` (the default) or `desc`. |
+
+#### Site, vendor, and the other shared filters
+
+- `site`, `vendor`, `platform`, `osVersion`, and `role` each match a device's value exactly. `none` finds the devices with no value set.
+- `GET /api/devices/filters` answers `{filters}` with the values in use for each: `{values, none}`. `none` is `true` when a device has no value. `?networkId=` keeps to one network, and `?platform=` to one platform's OS versions.
+- Changes, plan differences, interfaces, endpoints, and the crypto routes take `site` alone.
+- With a `site`, a list leaves out what belongs to no device. `withoutDevice` in the answer counts it, and is `null` without a `site`.
 
 #### Device search
 
 - `search` matches a device's fields, its interfaces, the hosts on its access ports, and its parts' serial numbers. [Search, filters, and sorting](features.md#search-filters-and-sorting) lists them.
 - With no `sort`, the order is by name. A device whose name, address, or serial number is exactly the text comes first.
 - In `GET /api/devices`, each item has `matched`: `{text, more}` when none of the fields the Devices page shows has the text, otherwise `null`. `text` is the first match, such as `Loopback0 · 198.51.100.7`, and `more` counts the others.
+- With a `search`, `found` is `{interfaces, endpoints}`: how many the same search finds in `GET /api/interfaces` and `GET /api/endpoints`, with the same `networkId` and `site`. Otherwise it is `null`.
 
 #### Inventory exports
 
@@ -1363,20 +1375,25 @@ Each part has:
 
 Each host is `{interface, vlan, mac, ips, firstSeenAt, lastSeenAt}`. `vlan` is 0 when the switch does not say.
 
-On a device's own route, each also has `identified`, as a [neighbor](#neighbor-fields) has.
+Each also has `identified`, as a [neighbor](#neighbor-fields) has.
 
 #### Interfaces and endpoints of every device
 
-`GET /api/interfaces` and `GET /api/endpoints` answer in [pages](#pages), by device and then in port order. Each item has the [interface fields](#interface-fields) or the [endpoint fields](#endpoint-fields), and `device`: `{id, name, managementIp, networkId, networkName}`.
+`GET /api/interfaces` and `GET /api/endpoints` answer in [pages](#pages), by device and then in port order unless you give `sort`. Each item has the [interface fields](#interface-fields) or the [endpoint fields](#endpoint-fields), and `device`: `{id, name, managementIp, networkId, networkName}`.
 
 | Parameter | For | Values |
 | --- | --- | --- |
 | `networkId`, `deviceId` | Both | One network, or one device. |
+| `site` | Both | One [site](#site-vendor-and-the-other-shared-filters) of the devices. |
+| `dir` | Both | `asc` (the default) or `desc`. |
 | `search` | Interfaces | Part of a name, description, alias, VRF, MAC, or IP address. |
 | `status` | Interfaces | `up` or `down`: the operational status. |
+| `vlan` | Interfaces | 1 to 4094. Access ports in the VLAN, and trunks that carry it. |
+| `sort` | Interfaces | `device`, `name`, `description`, `status`, `speed`, `address`, `vrf`, `vlan`, or `memberOf`. |
 | `search` | Endpoints | Part of a MAC address, IP address, or port name. |
 | `vlan` | Endpoints | A VLAN ID, or 0 for unknown. |
 | `seenSince` | Endpoints | An ISO 8601 time with an offset or `Z`. Only hosts seen at or after it. |
+| `sort` | Endpoints | `device`, `interface`, `vlan`, `mac`, `ip`, `firstSeen`, or `lastSeen`. |
 
 This finds every port that is down on network 3:
 
@@ -1466,7 +1483,7 @@ Every list here is [paged](#pages). The [crypto filters](#crypto-filters) narrow
 
 | Method and path | Who | What it does |
 | --- | --- | --- |
-| `GET /api/crypto/summary` | user | The [crypto inventory](crypto.md#read-the-inventory)'s counts, findings by severity, [post-quantum readiness](crypto.md#findings-and-post-quantum-readiness), and the last crypto scan. `?networkId=` filters. |
+| `GET /api/crypto/summary` | user | The [crypto inventory](crypto.md#read-the-inventory)'s counts, findings by severity, [post-quantum readiness](crypto.md#findings-and-post-quantum-readiness), and the last crypto scan. `?networkId=` and `?site=` filter. |
 | `GET /api/crypto/findings` | user | [Crypto findings](crypto.md#findings-and-post-quantum-readiness): each rule an endpoint, certificate, or device breaks, with its severity and source, most severe first. Counts by severity and rule. |
 | `GET /api/crypto/endpoints` | user | Open ports crypto scans found, with [what each one offers](#crypto-endpoint-fields). |
 | `GET /api/crypto/endpoints/:id` | user | One endpoint, with its certificate chain. |
@@ -1490,6 +1507,7 @@ Every list here is [paged](#pages). The [crypto filters](#crypto-filters) narrow
 | Filter | Lists that take it | What it keeps |
 | --- | --- | --- |
 | `networkId` | All | One network. |
+| `site` | All | One [site](#site-vendor-and-the-other-shared-filters) of the devices. The summary's `withoutDevice` counts the endpoints this leaves out. |
 | `deviceId` | All but certificates | One device. |
 | `q` | All but what discovery knows | Text to look for. |
 | `address`, `port` | Endpoints, SSH | One address, or one port. |
@@ -1542,7 +1560,7 @@ Each cloud IPsec tunnel has its IKE policy (configured, or the provider's defaul
 
 ### CBOM, policies, and migration plan
 
-[CBOM](cbom.md#the-api) lists the fields each of these answers with. Where a route takes `networkIds`, it is a comma-separated list of networks of devices, such as `?networkIds=1,2`. Without it, the route covers all of them.
+[CBOM](cbom.md#the-api) lists the fields each of these answers with. Where a route takes `networkIds`, it is a comma-separated list of networks of devices, such as `?networkIds=1,2`. Without it, the route covers all of them. Those routes also take `site`, one [site](#site-vendor-and-the-other-shared-filters) of the devices.
 
 | Method and path | Who | What it does |
 | --- | --- | --- |

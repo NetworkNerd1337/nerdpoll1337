@@ -2,6 +2,7 @@ import express, { Router, type Response } from "express";
 import { z } from "zod";
 import { requireAdmin } from "../auth/middleware.js";
 import type { AppContext } from "../context.js";
+import { atSite, SiteFilter } from "../devices/filter.js";
 import { EXPORT_MAX } from "../exports.js";
 import { httpFail, parseWith, route } from "../http.js";
 import { ASSET_KINDS, asRecord, CbomIndex, propertyOf, QUANTUM_STATUSES, type Asset, type AssetKind, type QuantumStatus } from "./assets.js";
@@ -31,13 +32,16 @@ const NetworkIds = z
   .regex(/^\d{1,9}(,\d{1,9}){0,99}$/, "networkIds is a comma-separated list of network IDs.")
   .optional();
 
+/** What a CBOM and its views cover: networks, and a site of their devices (#262). */
+const CbomScopeFilter = { networkIds: NetworkIds, ...SiteFilter };
+
 /** 1.6 for tools that do not read the current version yet (#182). */
 const SpecVersion = z.enum(["1.6", "1.7"]).default("1.7");
 /** `imports=true`: with the CBOMs other tools made (#189). */
-export const CbomQuery = z.object({ networkIds: NetworkIds, specVersion: SpecVersion, imports: z.enum(["true", "false"]).default("false") }).strict();
+export const CbomQuery = z.object({ ...CbomScopeFilter, specVersion: SpecVersion, imports: z.enum(["true", "false"]).default("false") }).strict();
 
 const AssetFilter = {
-  networkIds: NetworkIds,
+  ...CbomScopeFilter,
   kind: z.enum(ASSET_KINDS).optional(),
   quantum: z.enum(QUANTUM_STATUSES).optional(),
   family: z.string().trim().min(1).max(80).optional(),
@@ -49,15 +53,15 @@ const AssetFilter = {
 };
 export const AssetQuery = z.object({ ...Page, ...AssetFilter }).strict();
 export const AssetCsvQuery = z.object(AssetFilter).strict();
-export const AssetRefQuery = z.object({ networkIds: NetworkIds, ref: z.string().min(1).max(500) }).strict();
+export const AssetRefQuery = z.object({ ...CbomScopeFilter, ref: z.string().min(1).max(500) }).strict();
 
 const Day = z.iso.date();
-export const PoliciesQuery = z.object({ networkIds: NetworkIds }).strict();
-export const PolicyQuery = z.object({ ...Page, networkIds: NetworkIds, at: Day.optional(), state: z.enum(["meets", "partly", "fails", "deprecated"]).optional(), q: z.string().trim().min(1).max(200).optional() }).strict();
+export const PoliciesQuery = z.object({ ...CbomScopeFilter }).strict();
+export const PolicyQuery = z.object({ ...Page, ...CbomScopeFilter, at: Day.optional(), state: z.enum(["meets", "partly", "fails", "deprecated"]).optional(), q: z.string().trim().min(1).max(200).optional() }).strict();
 const PolicyParam = z.enum(["nist", "cnsa", "own"]);
 
 const PlanFilter = {
-  networkIds: NetworkIds,
+  ...CbomScopeFilter,
   /** Only endpoints that have this step to take. */
   step: z.enum(PLAN_STEPS.map((each) => each.id) as [StepId, ...StepId[]]).optional(),
   /** A platform's key, from `platforms`; `unknown`, what no polled device runs. */
@@ -98,6 +102,8 @@ export function policyDays(now = new Date()): { at: string; label: string }[] {
   return [{ at: today, label: "Today" }, ...[{ at: "2031-01-01", label: "Start of 2031" }, { at: "2036-01-01", label: "Start of 2036" }].filter((day) => day.at > today)];
 }
 
+/** The networks a query names, and the site its devices are at. */
+export type CbomScope = { networkIds?: string; site?: string };
 export type CbomNetworks = { id: number; name: string }[];
 
 /** The networks of devices a query names, or every one. */
@@ -108,21 +114,28 @@ export function cbomNetworks(ctx: AppContext, networkIds?: string): CbomNetworks
   return ids.map((id) => devices.find((network) => network.id === id) ?? httpFail("not_found", `Network ${id} not found, or it is not a network of devices.`));
 }
 
-export function currentCbom(ctx: AppContext, networks: CbomNetworks): Cbom {
-  return cbomOf(ctx.db, ctx.crypto, networks, { version: ctx.config.version, expiringDays: ctx.settings.get().cryptoExpiryWarningDays });
+export function currentCbom(ctx: AppContext, networks: CbomNetworks, site?: string): Cbom {
+  return cbomOf(ctx.db, ctx.crypto, networks, { version: ctx.config.version, site, expiringDays: ctx.settings.get().cryptoExpiryWarningDays });
 }
 
-/** The CBOM with those from other tools (#189): of these networks' devices, or, for every network, all of them. */
-export function joinedCbom(ctx: AppContext, networkIds?: string): Cbom {
+/** The CBOM with those from other tools (#189): of these networks' or this site's devices, or, for everything, all of them. */
+export function joinedCbom(ctx: AppContext, { networkIds, site }: CbomScope = {}): Cbom {
   const networks = cbomNetworks(ctx, networkIds);
-  const imports = ctx.cryptoImports.withBoms(networkIds ? new Set(networks.map((network) => network.id)) : null);
-  const bom = currentCbom(ctx, networks);
+  const imports = ctx.cryptoImports
+    .withBoms(networkIds ? new Set(networks.map((network) => network.id)) : null)
+    .filter((item) => !site || (item.device && atSite(item.device.site, site)));
+  const bom = currentCbom(ctx, networks, site);
   if (imports.length === 0) return bom;
   const devices = new Map(cbomDevices(ctx.db, new Set(imports.flatMap((item) => item.device?.networkId ?? []))).map((item) => [item.id, item]));
   return withImports(bom, imports, (id) => {
     const device = devices.get(id);
     return device && deviceComponent(device);
   });
+}
+
+/** With a site chosen, the endpoints left out because no one device holds their address; null without one. */
+export function leftOut(ctx: AppContext, { networkIds, site }: CbomScope): number | null {
+  return site ? ctx.crypto.withoutDevice(cbomNetworks(ctx, networkIds).map((network) => network.id)) : null;
 }
 
 const KEEP_MS = 60_000;
@@ -132,12 +145,12 @@ const kept = new WeakMap<AppContext["db"], { key: string; changes: number; until
  * The CBOM as an index to read from. The last one is kept while nothing in the database has changed, for a minute at
  * most (what expires, expires by the clock), so a page turn or a filter does not build thousands of assets again.
  */
-export function cbomIndex(ctx: AppContext, networkIds?: string): CbomIndex {
-  const key = networkIds ?? "all";
+export function cbomIndex(ctx: AppContext, scope: CbomScope = {}): CbomIndex {
+  const key = JSON.stringify([scope.networkIds ?? "", scope.site ?? ""]);
   const changes = ctx.db.get<{ n: number }>("SELECT total_changes() AS n")!.n;
   const last = kept.get(ctx.db);
   if (last && last.key === key && last.changes === changes && Date.now() < last.until) return last.index;
-  const index = new CbomIndex(joinedCbom(ctx, networkIds));
+  const index = new CbomIndex(joinedCbom(ctx, scope));
   kept.set(ctx.db, { key, changes, until: Date.now() + KEEP_MS, index });
   return index;
 }
@@ -282,12 +295,13 @@ export function policyDetail(ctx: AppContext, index: CbomIndex, id: PolicyId, fi
   return { policy: { ...POLICIES.find((policy) => policy.id === id)!, configured }, at, pass: configured && report.pass, counts: report.counts, issues: report.issues, imports: report.imports, items };
 }
 
-export type PlanFilterValues = { step?: StepId; platform?: string; only?: "exposed" | "priority" | "now" | "done"; q?: string };
+export type PlanFilterValues = { site?: string; step?: StepId; platform?: string; only?: "exposed" | "priority" | "now" | "done"; q?: string };
 
 /** The migration plan of these networks, with the endpoints that match; its counts are of them all. */
 export function findPlan(ctx: AppContext, networks: CbomNetworks, filter: PlanFilterValues = {}): MigrationPlan {
   const plan = buildPlan(ctx.db, ctx.crypto, ctx.cryptoPlan, new Set(networks.map((network) => network.id)), {
     quantumYear: ctx.cryptoPolicy.get().quantumYear,
+    site: filter.site,
     identified: ctx.aiStore.accepted(),
   });
   const { step, platform, only } = filter;
@@ -346,15 +360,14 @@ const changesCsv = (items: AssetChange[]) =>
 /** /api/crypto/cbom, /policy, and /plan: the bill of materials and what it is read for (#185 to #187). */
 export function cbomRoutes(ctx: AppContext): Router {
   const router = Router();
-  const indexOf = (networkIds?: string) => cbomIndex(ctx, networkIds);
-
+  
   router.get(
     "/cbom",
     route((req, res) => {
       const query = parseWith(CbomQuery, req.query);
       const networks = cbomNetworks(ctx, query.networkIds);
       const imports = query.imports === "true";
-      const cbom = imports ? joinedCbom(ctx, query.networkIds) : currentCbom(ctx, networks);
+      const cbom = imports ? joinedCbom(ctx, query) : currentCbom(ctx, networks, query.site);
       ctx.audit.record(req, "crypto.export", networks.length === 1 ? String(networks[0]!.id) : "", `CBOM ${query.specVersion}, ${networks.length} network${networks.length === 1 ? "" : "s"}${imports ? ", with imported CBOMs" : ""}`);
       sendCbom(res, cbom, query.specVersion, networks.length === 1 ? networks[0]!.name : "networks");
     }),
@@ -363,17 +376,17 @@ export function cbomRoutes(ctx: AppContext): Router {
   router.get(
     "/cbom/assets",
     route((req, res) => {
-      const { page, pageSize, networkIds, ...filter } = parseWith(AssetQuery, req.query);
-      const { items, ...found } = findAssets(indexOf(networkIds), filter);
-      res.json({ items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length, page, pageSize, ...found });
+      const { page, pageSize, networkIds, site, ...filter } = parseWith(AssetQuery, req.query);
+      const { items, ...found } = findAssets(cbomIndex(ctx, { networkIds, site }), filter);
+      res.json({ items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length, page, pageSize, ...found, withoutDevice: leftOut(ctx, { networkIds, site }) });
     }),
   );
 
   router.get(
     "/cbom/assets.csv",
     route((req, res) => {
-      const { networkIds, ...filter } = parseWith(AssetCsvQuery, req.query);
-      const index = indexOf(networkIds);
+      const { networkIds, site, ...filter } = parseWith(AssetCsvQuery, req.query);
+      const index = cbomIndex(ctx, { networkIds, site });
       const items = findAssets(index, filter).items.slice(0, EXPORT_MAX);
       ctx.audit.record(req, "crypto.export", "", `CBOM assets, ${items.length} rows`);
       sendCsv(res, "nerdpoll-cbom-assets.csv", assetsCsv(index, items));
@@ -384,8 +397,8 @@ export function cbomRoutes(ctx: AppContext): Router {
   router.get(
     "/cbom/asset",
     route((req, res) => {
-      const { networkIds, ref } = parseWith(AssetRefQuery, req.query);
-      res.json(assetDetail(ctx, indexOf(networkIds), ref) ?? httpFail("not_found", "No asset has this reference. It may have gone since the last crypto scan."));
+      const { ref, ...scope } = parseWith(AssetRefQuery, req.query);
+      res.json(assetDetail(ctx, cbomIndex(ctx, scope), ref) ?? httpFail("not_found", "No asset has this reference. It may have gone since the last crypto scan."));
     }),
   );
 
@@ -533,8 +546,8 @@ export function cbomRoutes(ctx: AppContext): Router {
   router.get(
     "/cbom/policies",
     route((req, res) => {
-      const { networkIds } = parseWith(PoliciesQuery, req.query);
-      res.json({ policies: policySummaries(ctx, indexOf(networkIds)) });
+      const scope = parseWith(PoliciesQuery, req.query);
+      res.json({ policies: policySummaries(ctx, cbomIndex(ctx, scope)), withoutDevice: leftOut(ctx, scope) });
     }),
   );
 
@@ -542,8 +555,8 @@ export function cbomRoutes(ctx: AppContext): Router {
     "/cbom/policies/:id",
     route((req, res) => {
       const id: PolicyId = parseWith(PolicyParam, req.params.id);
-      const { networkIds, at, state, q, page, pageSize } = parseWith(PolicyQuery, req.query);
-      const { items, ...report } = policyDetail(ctx, indexOf(networkIds), id, { at, state, q });
+      const { networkIds, site, at, state, q, page, pageSize } = parseWith(PolicyQuery, req.query);
+      const { items, ...report } = policyDetail(ctx, cbomIndex(ctx, { networkIds, site }), id, { at, state, q });
       res.json({ ...report, items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length, page, pageSize });
     }),
   );
@@ -553,7 +566,7 @@ export function cbomRoutes(ctx: AppContext): Router {
     route((req, res) => {
       const { page, pageSize, networkIds, ...filter } = parseWith(PlanQuery, req.query);
       const { items, ...plan } = findPlan(ctx, cbomNetworks(ctx, networkIds), filter);
-      res.json({ ...plan, items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length, page, pageSize });
+      res.json({ ...plan, items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length, page, pageSize, withoutDevice: leftOut(ctx, { networkIds, site: filter.site }) });
     }),
   );
 

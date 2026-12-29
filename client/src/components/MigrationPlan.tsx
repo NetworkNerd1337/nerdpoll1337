@@ -8,6 +8,7 @@ import { useSession } from "../lib/session";
 import type { MigrationPlan, OwnPolicy, PlanItem, PlanMilestone, PlanPlatform, PlanSettings } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 import { EndpointDetail, HeldBy } from "./CryptoBits";
+import { SiteLeftOut } from "./SharedFilters";
 import { Banner, Empty, ExportLink, Field, Modal, Pager, Dash } from "./ui";
 
 type Update = (changes: Record<string, string | undefined>) => void;
@@ -22,6 +23,7 @@ export function MigrationPlanPanel({ params, update, aiOn }: { params: URLSearch
   const { page, pageSize } = paging;
   const filters = {
     networkIds: params.get("networkId") ?? "",
+    site: params.get("site") ?? "",
     step: params.get("step") ?? "",
     platform: params.get("platform") ?? "",
     only: params.get("only") ?? "",
@@ -35,13 +37,21 @@ export function MigrationPlanPanel({ params, update, aiOn }: { params: URLSearch
 
   if (!data) return error ? <Banner>{error}</Banner> : <Empty>Working out the plan…</Empty>;
   const { summary } = data;
-  if (summary.endpoints === 0) return <Empty>Nothing to plan yet: no crypto scan has found TLS, SSH, or IKE here.</Empty>;
+  if (summary.endpoints === 0) {
+    return (
+      <>
+        <SiteLeftOut count={data.withoutDevice} />
+        <Empty>Nothing to plan yet: no crypto scan has found TLS, SSH, or IKE here.</Empty>
+      </>
+    );
+  }
   const tile = (only: string) => ({ active: filters.only === only, onClick: () => update({ only: filters.only === only ? undefined : only, step: undefined, platform: undefined }) });
   const filtered = Boolean(filters.step || filters.platform || filters.only || filters.q);
   const chosen = data.platforms.find((item) => item.key === filters.platform);
   return (
     <>
       <Banner>{error}</Banner>
+      <SiteLeftOut count={data.withoutDevice} />
       <div className="plan-tiles" role="group" aria-label="The plan at a glance">
         <Tile {...tile("done")} value={summary.done} label="Ready" detail={`of ${plural(summary.endpoints, "endpoint")}: post-quantum already`} tone="ok" />
         <Tile {...tile("now")} value={summary.now} label="To fix now" detail="old versions and small keys, whatever quantum does" tone={summary.now > 0 ? "bad" : ""} />

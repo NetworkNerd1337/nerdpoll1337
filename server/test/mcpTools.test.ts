@@ -191,6 +191,7 @@ describe("MCP tools that read", () => {
     const paged = "page=1&pageSize=50";
     const reads: [tool: string, args: Body, path: string][] = [
       ["get_network", { id: networkId }, `/api/networks/${networkId}`],
+      ["list_device_filters", { networkId }, `/api/devices/filters?networkId=${networkId}`],
       ["list_interfaces", { networkId, status: "up" }, `/api/interfaces?networkId=${networkId}&status=up&${paged}`],
       ["list_endpoints", {}, `/api/endpoints?${paged}`],
       ["list_config_backups", { deviceId: coreId }, `/api/devices/${coreId}/configs`],

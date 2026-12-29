@@ -8,6 +8,7 @@
  * - Planned but not seen, and a neighbor without a name, are kept apart: neither is a difference.
  */
 import type { Database } from "../db/database.js";
+import { atSite } from "../devices/filter.js";
 import type { DifferenceCheck } from "./differences.js";
 import { CABLE_FINDING_KINDS, findingKey, type CableFinding, type CableFindingKind } from "./nerdgramCabling.js";
 import { PLAN_FINDING_KINDS, planFindingKey, type PlanFinding, type PlanFindingKind } from "./nerdgramPlans.js";
@@ -46,6 +47,8 @@ export type CheckRow = {
   /** The device in NerdPoll, or null when the plan names one it does not have. */
   deviceId: number | null;
   device: string;
+  /** The device's site; "" when it has none, or there is no device. */
+  site: string;
   networkId: number | null;
   networkName: string;
   /** The port, address, or VLAN it is about. */
@@ -79,7 +82,7 @@ export type CheckStatus = CheckedDiagram & {
   more: number;
 };
 
-export type CheckFilter = { networkId?: number; deviceId?: number; kinds?: CheckKind[]; plan?: string; check?: DifferenceCheck };
+export type CheckFilter = { networkId?: number; site?: string; deviceId?: number; kinds?: CheckKind[]; plan?: string; check?: DifferenceCheck };
 
 /** What the cable map records, from NerdGram's sentence: `C-102 records cb-sw1 Gi1/0/2 to cb-sw2 Gi0/2.` */
 export function plannedCable(finding: Pick<CableFinding, "kind" | "cable" | "message">): string {
@@ -103,7 +106,7 @@ export function checkRows(db: Database, consumers: ConsumerStore, withUrls = fal
   );
   const devices = new Map(
     db
-      .all<{ id: number; name: string; network_id: number | null; network_name: string | null }>("SELECT d.id, COALESCE(NULLIF(d.sys_name, ''), NULLIF(d.management_ip, ''), d.cloud_resource_id) AS name, d.network_id, n.name AS network_name FROM devices d LEFT JOIN networks n ON n.id = d.network_id")
+      .all<{ id: number; name: string; site: string; network_id: number | null; network_name: string | null }>("SELECT d.id, COALESCE(NULLIF(d.sys_name, ''), NULLIF(d.management_ip, ''), d.cloud_resource_id) AS name, d.site, d.network_id, n.name AS network_name FROM devices d LEFT JOIN networks n ON n.id = d.network_id")
       .map((row) => [row.id, row]),
   );
   const rows = new Map<string, CheckRow>();
@@ -127,6 +130,7 @@ export function checkRows(db: Database, consumers: ConsumerStore, withUrls = fal
       ...item,
       deviceId: device?.id ?? null,
       device: device?.name ?? item.device,
+      site: device?.site ?? "",
       networkId: device ? device.network_id : kept.networkId,
       networkName: device ? (device.network_name ?? "") : kept.diagram.networkName,
       plan: kept.plan,
@@ -193,6 +197,7 @@ export function filterChecks(rows: CheckRow[], filter: CheckFilter): CheckRow[] 
     (row) =>
       kinds.has(row.kind) &&
       (filter.networkId === undefined || inNetwork(row, filter.networkId)) &&
+      (!filter.site || (row.deviceId !== null && atSite(row.site, filter.site))) &&
       (filter.deviceId === undefined || row.deviceId === filter.deviceId) &&
       (filter.plan === undefined || row.plan === filter.plan) &&
       (filter.check === undefined || row.check === filter.check),

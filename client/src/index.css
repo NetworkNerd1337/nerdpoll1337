@@ -1044,6 +1044,18 @@ tr.stale td {
 
 /* A filter shown as a pill, with a button that clears it. */
 /* What a search found a device by, when no column shows it. */
+.found-elsewhere {
+  margin: 0 0 0.75rem;
+}
+
+.toolbar .shared-filter {
+  max-width: 13rem;
+}
+
+.toolbar .vlan-filter {
+  width: 7rem;
+}
+
 .device-match {
   overflow-wrap: anywhere;
   color: var(--accent);
@@ -3191,6 +3203,16 @@ svg.map text {
   .toolbar.filters > .inline-field {
     flex: 1 1 100%;
     width: 100%;
+  }
+
+  /* Two to a line, so that many filters stay short. */
+  .toolbar.filters > select.input,
+  .toolbar.filters > .shared-filter,
+  .toolbar.filters > .vlan-filter {
+    flex: 1 1 calc(50% - 0.25rem);
+    width: auto;
+    min-width: 0;
+    max-width: none;
   }
 
   .inline-field > span {

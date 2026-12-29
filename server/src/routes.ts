@@ -22,7 +22,8 @@ import { CHANGE_KINDS, type ChangeKind } from "./devices/changes.js";
 import { parseCustomPorts, portCount, PORT_TIERS, tierLabel, UDP_DATAGRAMS_PER_ADDRESS, UDP_PORTS, type PortTier } from "./crypto/ports.js";
 import { countCryptoAddresses, CryptoScanError, MAX_CRYPTO_HOSTS } from "./crypto/service.js";
 import type { ChangeFilter } from "./changes/store.js";
-import type { InterfaceRow, PartDevice, PublicDevice } from "./devices/store.js";
+import { DeviceFieldFilter, SiteFilter } from "./devices/filter.js";
+import { ENDPOINT_SORTS, INTERFACE_SORTS, type InterfaceRow, type PartDevice, type PublicDevice } from "./devices/store.js";
 import {
   auditTable,
   DEVICE_TABLES,
@@ -747,7 +748,7 @@ export const DeviceQuery = PageQuery.extend({
   search: z.string().trim().max(200).optional(),
   status: z.enum(["up", "reachable", "unreachable"]).optional(),
   networkId: z.coerce.number().int().positive().optional(),
-  vendor: z.string().trim().max(100).optional(),
+  ...DeviceFieldFilter,
   stale: z
     .enum(["true", "false"])
     .transform((value) => value === "true")
@@ -763,6 +764,8 @@ export const DeviceExportQuery = DeviceQuery.omit({ page: true, pageSize: true }
 function exportedDevices(ctx: AppContext, query: z.infer<typeof DeviceExportQuery>): PublicDevice[] {
   return ctx.devices.page({ ...query, page: 1, pageSize: EXPORT_MAX }).items;
 }
+
+export const DeviceFiltersQuery = z.object({ networkId: z.coerce.number().int().positive().optional(), platform: DeviceFieldFilter.platform }).strict();
 
 export const DeviceFactsQuery = z.object({ refresh: z.enum(["true", "false"]).optional() }).strict();
 export const ConfigDiffQuery = z.object({ from: IdParam, to: IdParam }).strict();
@@ -788,6 +791,7 @@ const IsoTime = z.iso.datetime({ offset: true }).transform((text) => new Date(te
 
 const ChangeFilterQuery = z.object({
   networkId: z.coerce.number().int().positive().optional(),
+  ...SiteFilter,
   deviceId: z.coerce.number().int().positive().optional(),
   runId: z.coerce.number().int().positive().optional(),
   kind: ChangeKindList.optional(),
@@ -845,7 +849,18 @@ export function deviceRoutes(ctx: AppContext): Router {
       const query = parseWith(DeviceQuery, req.query);
       const page = ctx.devices.page(query);
       const matches = ctx.devices.searchMatches(page.items, query.search);
-      res.json({ ...page, items: page.items.map((item) => ({ ...item, matched: matches.get(item.id) ?? null })), vendors: ctx.devices.vendors() });
+      // What the same search finds on the Interfaces and Endpoints tabs (#261), which filter by network and site.
+      const part = { search: query.search, networkId: query.networkId, site: query.site, page: 1, pageSize: 1 };
+      const found = query.search ? { interfaces: ctx.devices.interfacePage(part).total, endpoints: ctx.devices.endpointPage(part).total } : null;
+      res.json({ ...page, items: page.items.map((item) => ({ ...item, matched: matches.get(item.id) ?? null })), vendors: ctx.devices.vendors(), found });
+    }),
+  );
+
+  /** The values in use for the filters every page shares (#262). */
+  router.get(
+    "/filters",
+    route((req, res) => {
+      res.json({ filters: ctx.devices.filterChoices(parseWith(DeviceFiltersQuery, req.query)) });
     }),
   );
 
@@ -1051,15 +1066,29 @@ const PartFilter = {
   search: z.string().trim().max(200).optional(),
   networkId: z.coerce.number().int().positive().optional(),
   deviceId: z.coerce.number().int().positive().optional(),
+  ...SiteFilter,
+  dir: z.enum(["asc", "desc"]).optional(),
 };
-export const InterfaceQuery = PageQuery.extend({ ...PartFilter, status: z.enum(["up", "down"]).optional() }).strict();
-export const EndpointQuery = PageQuery.extend({
+const InterfaceFilter = {
+  ...PartFilter,
+  status: z.enum(["up", "down"]).optional(),
+  /** Access ports in this VLAN, and trunks that carry it. */
+  vlan: z.coerce.number().int().min(1).max(4094).optional(),
+  sort: z.enum(INTERFACE_SORTS).optional(),
+};
+const EndpointFilter = {
   ...PartFilter,
   /** 0: the switch did not say which. */
   vlan: z.coerce.number().int().min(0).max(4095).optional(),
   seenSince: IsoTime.optional(),
-}).strict();
+  sort: z.enum(ENDPOINT_SORTS).optional(),
+};
+export const InterfaceQuery = PageQuery.extend(InterfaceFilter).strict();
+export const EndpointQuery = PageQuery.extend(EndpointFilter).strict();
+export const InterfaceExportQuery = z.object(InterfaceFilter).strict();
+export const EndpointExportQuery = z.object(EndpointFilter).strict();
 
+const exportDevice = (row: PartDevice) => ({ name: row.device_name, managementIp: row.device_ip, networkName: row.network_name });
 const partDevice = (row: PartDevice) => ({ id: row.device_id, name: row.device_name, managementIp: row.device_ip, networkId: row.network_id, networkName: row.network_name });
 
 /** GET /api/interfaces: interfaces across the inventory, each with its device. */
@@ -1073,6 +1102,16 @@ export function interfaceRoutes(ctx: AppContext): Router {
       res.json({ items: items.map((row) => ({ device: partDevice(row), ...publicInterface(row) })), total, page: query.page, pageSize: query.pageSize });
     }),
   );
+
+  /** Every interface the list's filters match (#261), in its order. */
+  router.get(
+    "/export.csv",
+    route((req, res) => {
+      const { items } = ctx.devices.interfacePage({ ...parseWith(InterfaceExportQuery, req.query), page: 1, pageSize: EXPORT_MAX });
+      ctx.audit.record(req, "interface.export", "", `${items.length} rows`);
+      sendCsv(res, "nerdpoll-interfaces.csv", inventoryInterfacesTable(items.map((row) => ({ device: exportDevice(row), interface: publicInterface(row) }))));
+    }),
+  );
   return router;
 }
 
@@ -1084,12 +1123,31 @@ export function endpointRoutes(ctx: AppContext): Router {
     route((req, res) => {
       const query = parseWith(EndpointQuery, req.query);
       const { items, total } = ctx.devices.endpointPage(query);
+      const hosts = acceptedHosts(ctx.aiStore);
       res.json({
-        items: items.map((row) => ({ device: partDevice(row), interface: row.interface, vlan: row.vlan, mac: row.mac, ips: row.ips, firstSeenAt: row.firstSeenAt, lastSeenAt: row.lastSeenAt })),
+        items: items.map((row) => ({
+          device: partDevice(row),
+          interface: row.interface,
+          vlan: row.vlan,
+          mac: row.mac,
+          ips: row.ips,
+          identified: row.ips.map((ip) => hosts?.at(row.network_id, ip)).find(Boolean) ?? null,
+          firstSeenAt: row.firstSeenAt,
+          lastSeenAt: row.lastSeenAt,
+        })),
         total,
         page: query.page,
         pageSize: query.pageSize,
       });
+    }),
+  );
+  /** Every endpoint the list's filters match (#261), in its order. */
+  router.get(
+    "/export.csv",
+    route((req, res) => {
+      const { items } = ctx.devices.endpointPage({ ...parseWith(EndpointExportQuery, req.query), page: 1, pageSize: EXPORT_MAX });
+      ctx.audit.record(req, "endpoint.export", "", `${items.length} rows`);
+      sendCsv(res, "nerdpoll-endpoints.csv", inventoryEndpointsTable(items.map((row) => ({ device: exportDevice(row), endpoint: row }))));
     }),
   );
   return router;
@@ -1474,6 +1532,7 @@ const CheckKindList = z
 
 const CheckFilterQuery = z.object({
   networkId: z.coerce.number().int().positive().optional(),
+  ...SiteFilter,
   deviceId: z.coerce.number().int().positive().optional(),
   check: z.enum(["cabling", "ipplan"]).optional(),
   kind: CheckKindList.optional(),
@@ -1498,8 +1557,10 @@ export function checkRoutes(ctx: AppContext): Router {
       const query = parseWith(CheckQuery, req.query);
       const { rows, checks } = checkRows(ctx.db, ctx.consumers, req.auth!.user.role === "admin");
       const items = filterChecks(rows, checkFilter(query));
+      // A difference only the plan names is of no device, so of no site.
+      const withoutDevice = query.site ? filterChecks(rows, checkFilter({ ...query, site: undefined })).filter((row) => row.deviceId === null).length : null;
       const start = (query.page - 1) * query.pageSize;
-      res.json({ items: items.slice(start, start + query.pageSize), total: items.length, page: query.page, pageSize: query.pageSize, checks });
+      res.json({ items: items.slice(start, start + query.pageSize), total: items.length, page: query.page, pageSize: query.pageSize, withoutDevice, checks });
     }),
   );
   router.get(

@@ -353,7 +353,11 @@ export type Device = {
 
 /** What a search found a device by, when no column shows it: the first match, and how many more. */
 export type SearchMatch = { text: string; more: number };
-export type DevicePage = { items: (Device & { matched: SearchMatch | null })[]; total: number; page: number; pageSize: number; pages: number; vendors: string[] };
+export type DevicePage = { items: (Device & { matched: SearchMatch | null })[]; total: number; page: number; pageSize: number; pages: number; vendors: string[]; found: { interfaces: number; endpoints: number } | null };
+
+/** The values in use for one shared filter (#262), and whether any device has none. */
+export type FieldChoices = { values: string[]; none: boolean };
+export type DeviceFilters = Record<"site" | "vendor" | "platform" | "osVersion" | "role", FieldChoices>;
 
 export type DeviceInterface = {
   ifIndex: number;
@@ -374,6 +378,10 @@ export type DeviceInterface = {
   /** An access port's VLAN or a trunk's VLANs (trunkVlans null: every VLAN); null on a routed port. */
   switchport: Switchport | null;
 };
+
+/** The device a row of the Interfaces or Endpoints tab (#261) is of. */
+export type PartDevice = { id: number; name: string; managementIp: string; networkId: number | null; networkName: string };
+export type InventoryInterface = DeviceInterface & { device: PartDevice };
 
 export type Switchport = { mode: "access" | "trunk"; accessVlan: number | null; nativeVlan: number | null; trunkVlans: number[] | null };
 
@@ -553,7 +561,7 @@ export type CheckStatus = {
   more: number;
 };
 
-export type CheckList = { items: CheckRow[]; total: number; page: number; pageSize: number; checks: CheckStatus[] };
+export type CheckList = { items: CheckRow[]; total: number; page: number; pageSize: number; withoutDevice: number | null; checks: CheckStatus[] };
 
 /** One diagram's last check against one cable map (GET /api/nerdgram/cabling). */
 export type CableCheck = {
@@ -914,6 +922,8 @@ export type FeedDelivery = {
 /** A host a switch learned on an access port, with the addresses ARP gives it. vlan 0: the switch did not say. */
 export type Endpoint = { interface: string; vlan: number; mac: string; ips: string[]; firstSeenAt: string; lastSeenAt: string; identified: Identified | null };
 
+export type InventoryEndpoint = Endpoint & { device: PartDevice };
+
 export type AuditEntry = { id: number; at: string; userId: number | null; username: string; action: string; target: string; detail: string; ip: string };
 
 export type Dashboard = {
@@ -1059,6 +1069,8 @@ export type ChangeList = {
   pageSize: number;
   counts: Partial<Record<ChangeKind, number>>;
   summary: string;
+  /** With a site chosen: changes left out because NerdPoll has no device for them any more. */
+  withoutDevice: number | null;
 };
 
 export type ApiTokenRole = "viewer" | "scan" | "admin";
@@ -1262,6 +1274,8 @@ export type KnownCrypto = {
 
 export type CryptoSummary = {
   endpoints: number;
+  /** With a site chosen: endpoints left out because no one device holds their address. */
+  withoutDevice: number | null;
   tlsEndpoints: number;
   certificates: number;
   expired: number;
@@ -1410,6 +1424,7 @@ export type CbomAssets = Paged<CbomAsset> & {
   counts: { kinds: Record<AssetKind, number>; quantum: Record<QuantumStatus, number>; reused: number };
   sources: { imported: number; both: number };
   families: string[];
+  withoutDevice: number | null;
 };
 
 export type PolicyId = "nist" | "cnsa" | "own";
@@ -1460,7 +1475,7 @@ export type CbomComparison = Paged<CbomChange> & { network: { id: number; name: 
 export type CbomImport = {
   id: number;
   name: string;
-  device: { id: number; name: string; networkId: number; networkName: string } | null;
+  device: { id: number; name: string; site: string; networkId: number; networkName: string } | null;
   specVersion: string;
   tool: string;
   subject: string;
@@ -1519,6 +1534,7 @@ export type MigrationPlan = Paged<PlanItem> & {
   summary: { endpoints: number; done: number; now: number; priority: number; exposed: number };
   milestones: PlanMilestone[];
   platforms: PlanPlatform[];
+  withoutDevice: number | null;
 };
 export type PlanSettings = {
   networks: { id: number; name: string; priority: boolean; secretYears: number }[];

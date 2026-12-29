@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { get, query } from "../lib/api";
+import { SHARED_FILTERS, sharedIn } from "../lib/filters";
 import { dateTime } from "../lib/format";
 import { useKeepPage, usePageState } from "../lib/paging";
 import type { DevicePage, Network } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
+import { ClearFilters, SharedFilters } from "./SharedFilters";
 import { Banner, Empty, ExportMenu, Pager, StatusPill, When, Dash } from "./ui";
 
 type Sort = "name" | "ip" | "vendor" | "platform" | "model" | "status" | "lastSeen" | "network";
@@ -20,15 +22,17 @@ const COLUMNS: { key: Sort; label: string }[] = [
   { key: "lastSeen", label: "Last seen" },
 ];
 
+const FIELDS = SHARED_FILTERS.map(({ id }) => id);
+
 /** The filters an address holds, as one text to compare. */
 function filtersIn(address: string): string {
   const params = new URLSearchParams(address);
-  return JSON.stringify(["search", "status", "vendor", "networkId"].map((name) => (params.get(name) ?? "").trim()));
+  return JSON.stringify(["search", "status", ...FIELDS].map((name) => (params.get(name) ?? "").trim()));
 }
 
 /**
- * The paginated discovered-devices table: search, status, vendor, and network
- * filters, sortable columns, and page size. The dashboard and the Devices page share it.
+ * The paginated discovered-devices table: search, status, and the shared
+ * filters (#262), sortable columns, and page size. The dashboard and the Devices page share it.
  */
 export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string; showExport?: boolean }) {
   // On a page of its own the address holds the filters too, so a link such as /devices?search=core1 opens them.
@@ -38,8 +42,7 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
   const [search, setSearch] = useState(() => initial("search"));
   const [debounced, setDebounced] = useState(() => initial("search").trim());
   const [status, setStatus] = useState(() => initial("status"));
-  const [vendor, setVendor] = useState(() => initial("vendor"));
-  const [networkId, setNetworkId] = useState(() => initial("networkId"));
+  const [shared, setShared] = useState(() => sharedIn(new URLSearchParams(inAddress ? window.location.search : ""), FIELDS));
   // None until a heading is chosen: a search then lists the device it names exactly first, and everything else goes by name.
   const [chosenSort, setSort] = useState<Sort | null>(null);
   const [dir, setDir] = useState<"asc" | "desc">("asc");
@@ -62,11 +65,10 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
       setSearch(next.get("search") ?? "");
       setDebounced((next.get("search") ?? "").trim());
       setStatus(next.get("status") ?? "");
-      setVendor(next.get("vendor") ?? "");
-      setNetworkId(next.get("networkId") ?? "");
+      setShared(sharedIn(next, FIELDS));
       return;
     }
-    for (const [name, value] of Object.entries({ search: debounced, status, vendor, networkId })) {
+    for (const [name, value] of Object.entries({ search: debounced, status, ...shared })) {
       if (value) next.set(name, value);
       else next.delete(name);
     }
@@ -74,18 +76,23 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
     if (wanted === there) return;
     written.current = wanted;
     setParams(next, { replace: true });
-  }, [inAddress, debounced, status, vendor, networkId, params, setParams]);
+  }, [inAddress, debounced, status, shared, params, setParams]);
 
   // "stale" and "new" are filters of their own on the server, not a status.
-  const filters = { search: debounced, status: status === "stale" || status === "new" ? "" : status, stale: status === "stale" ? "true" : "", newWithinHours: status === "new" ? "24" : "", vendor, networkId, sort: chosenSort ?? "", dir };
+  const filters = { search: debounced, status: status === "stale" || status === "new" ? "" : status, stale: status === "stale" ? "true" : "", newWithinHours: status === "new" ? "24" : "", ...shared, sort: chosenSort ?? "", dir };
   const sort = chosenSort ?? (debounced ? null : "name");
   const { data, error, loading } = useLoad(
     () => get<DevicePage>(`/devices${query({ ...filters, page, pageSize })}`),
-    [debounced, status, vendor, networkId, chosenSort, dir, page, pageSize],
+    [debounced, status, shared, chosenSort, dir, page, pageSize],
     15000,
   );
-  useKeepPage(paging, data?.total, [debounced, status, vendor, networkId]);
+  useKeepPage(paging, data?.total, [debounced, status, shared]);
   const networks = useLoad(() => get<{ items: Network[] }>("/networks"), []);
+
+  const filtered = Boolean(search || status || Object.values(shared).some(Boolean));
+  // The Interfaces and Endpoints tabs (#261) filter by network and site, and count with the same.
+  const elsewhere = (tab: string) => `/devices${query({ tab, search: debounced, networkId: shared.networkId, site: shared.site })}`;
+  const found = debounced ? data?.found : null;
 
   const sortBy = (key: Sort) => {
     setSort(key);
@@ -97,7 +104,7 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
 
   return (
     <div>
-      <div className="toolbar mb">
+      <div className="toolbar filters">
         <input
           className="input grow"
           type="search"
@@ -106,6 +113,7 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
+        <SharedFilters fields={FIELDS} values={shared} networks={networks.data?.items} onChange={(changes) => setShared((now) => ({ ...now, ...Object.fromEntries(Object.entries(changes).map(([key, value]) => [key, value ?? ""])) }))} />
         <select className="input" aria-label="Status" value={status} onChange={(event) => setStatus(event.target.value)}>
           <option value="">Any status</option>
           <option value="up">Up</option>
@@ -114,22 +122,15 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
           <option value="stale">Stale</option>
           <option value="new">New in 24 hours</option>
         </select>
-        <select className="input" aria-label="Vendor" value={vendor} onChange={(event) => setVendor(event.target.value)}>
-          <option value="">Any vendor</option>
-          {(data?.vendors ?? []).map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
-        <select className="input" aria-label="Network" value={networkId} onChange={(event) => setNetworkId(event.target.value)}>
-          <option value="">All networks</option>
-          {(networks.data?.items ?? []).map((network) => (
-            <option key={network.id} value={network.id}>
-              {network.name}
-            </option>
-          ))}
-        </select>
+        <ClearFilters
+          when={filtered}
+          onClear={() => {
+            setSearch("");
+            setDebounced("");
+            setStatus("");
+            setShared(sharedIn(new URLSearchParams(), FIELDS));
+          }}
+        />
         {showExport ? (
           <ExportMenu
             end
@@ -143,6 +144,14 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
         ) : null}
       </div>
       <Banner>{error}</Banner>
+      {found && (found.interfaces > 0 || found.endpoints > 0) ? (
+        <p className="small found-elsewhere">
+          <span className="muted">Also found: </span>
+          {found.interfaces > 0 ? <Link to={elsewhere("interfaces")}>{`${found.interfaces.toLocaleString()} ${found.interfaces === 1 ? "interface" : "interfaces"}`}</Link> : null}
+          {found.interfaces > 0 && found.endpoints > 0 ? <span className="muted"> and </span> : null}
+          {found.endpoints > 0 ? <Link to={elsewhere("endpoints")}>{`${found.endpoints.toLocaleString()} ${found.endpoints === 1 ? "endpoint" : "endpoints"}`}</Link> : null}
+        </p>
+      ) : null}
       <div className="table-wrap">
         <table>
           <thead>
@@ -204,7 +213,7 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
         </table>
         {!loading && data && data.items.length === 0 ? (
           <Empty>
-            {debounced || status || vendor || networkId
+            {filtered
               ? "No devices match these filters."
               : "No devices discovered yet. Define a network and run a scan to fill this list."}
           </Empty>

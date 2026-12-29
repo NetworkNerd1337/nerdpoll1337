@@ -291,12 +291,12 @@ describe("the CBOM of a crypto scan", () => {
   it("builds the CBOM again only once something in the database changed", async () => {
     const { cbomIndex } = await import("../src/crypto/cbomRoutes.js");
     const networks = String(networkId);
-    const first = cbomIndex(test.ctx, networks);
-    expect(cbomIndex(test.ctx, networks)).toBe(first);
+    const first = cbomIndex(test.ctx, { networkIds: networks });
+    expect(cbomIndex(test.ctx, { networkIds: networks })).toBe(first);
     expect(cbomIndex(test.ctx)).not.toBe(first);
-    const again = cbomIndex(test.ctx, networks);
+    const again = cbomIndex(test.ctx, { networkIds: networks });
     test.ctx.db.run("UPDATE crypto_endpoints SET service = service WHERE address = '192.0.2.1'");
-    expect(cbomIndex(test.ctx, networks)).not.toBe(again);
+    expect(cbomIndex(test.ctx, { networkIds: networks })).not.toBe(again);
   });
 });
 

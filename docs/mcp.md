@@ -47,7 +47,7 @@ Open **Settings & outputs** › **MCP server** and choose **Turn on**. The card 
 
 The server is off until then. **Turn off** ends every open session at once.
 
-![The MCP server card: on, changes allowed, the address, configurations for Claude Code and other clients, and the 89 tools by area, with the scan tools open.](images/mcp.png)
+![The MCP server card: on, changes allowed, the address, configurations for Claude Code and other clients, and the 90 tools by area, with the scan tools open.](images/mcp.png)
 
 ### 2. Make a token
 
@@ -146,12 +146,13 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 | `get_overview` | user | The dashboard: counts, the newest scans, each output's last result, and NerdPoll's version. A good first call. | None |
 | `list_networks` | user | Every network: ID, kind, site, device count, last and next scan, and whether crypto scans are allowed. | None |
 | `get_network` | user | One network's [whole configuration](api.md#network-fields). Credentials are IDs only. | **`id`** |
-| `search_devices` | user | A summary of each device that matches. | `query`, `networkId`, `status`, `vendor`, `stale`, `newWithinHours`, `limit`, `page` |
+| `search_devices` | user | A summary of each device that matches. | `query`, `networkId`, `site`, `status`, `vendor`, `platform`, `osVersion`, `role`, `stale`, `newWithinHours`, `limit`, `page` |
 | `get_device` | user | One device: interfaces, VLANs, neighbors, routing peers, links, and hardware. | `id`, or `name`: its exact name, host name, or management address |
 | `find_address` | user | Which device, interface, or switch port holds an IP or MAC address. | **`address`**: IPv4, IPv6, or a MAC in any common form |
-| `list_interfaces` | user | [Interfaces of every device](api.md#interfaces-and-endpoints-of-every-device), such as each port that is down. | `search`, `networkId`, `deviceId`, `status` (`up`, `down`), `limit`, `page` |
-| `list_endpoints` | user | Hosts learned on every switch's access ports, with port, VLAN, MAC, and IP addresses. | `search`, `networkId`, `deviceId`, `vlan`, `seenSince`, `limit`, `page` |
-| `list_changes` | user | What scans and checks found had changed, newest first, as [Changes](features.md#changes) lists it. | `since` (`24h`, `7d`, `30d`, or an ISO 8601 time), `networkId`, `deviceId`, `kinds`, `limit`, `page` |
+| `list_device_filters` | user | The values in use for `site`, `vendor`, `platform`, `osVersion`, and `role`. | `networkId`, `platform` |
+| `list_interfaces` | user | [Interfaces of every device](api.md#interfaces-and-endpoints-of-every-device), such as each port that is down, or in a VLAN. | `search`, `networkId`, `deviceId`, `site`, `status` (`up`, `down`), `vlan`, `limit`, `page` |
+| `list_endpoints` | user | Hosts learned on every switch's access ports, with port, VLAN, MAC, and IP addresses. | `search`, `networkId`, `deviceId`, `site`, `vlan`, `seenSince`, `limit`, `page` |
+| `list_changes` | user | What scans and checks found had changed, newest first, as [Changes](features.md#changes) lists it. | `since` (`24h`, `7d`, `30d`, or an ISO 8601 time), `networkId`, `site`, `deviceId`, `kinds`, `limit`, `page` |
 | `get_topology` | user | The [topology document](integrations.md#read-the-topology) of one network, or of several as one. | **`networkIds`**, `omitStale`, `omit` (any of `interfaces`, `routingPeers`, `vlans`, `components`) |
 | `list_config_backups` | user | One device's [configuration backups](api.md#configuration-backup-fields), newest first. | **`deviceId`** |
 | `get_config_backup` | user | The text of one backup, with secrets shown as `<masked>`. | **`deviceId`**, **`backupId`** |

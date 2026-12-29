@@ -699,6 +699,8 @@ function vulnerabilities(builder: Builder, findings: CryptoFinding[], byEndpoint
 }
 
 export type CbomOptions = {
+  /** Only what the devices of this site have (#262). */
+  site?: string;
   version: string;
   now?: Date;
   tunnels?: CloudTunnel[];
@@ -724,7 +726,7 @@ export function buildCbom(store: CryptoStore, networks: CbomNetwork[], options: 
     builder.depend(owner, ...refs);
   };
   for (const network of networks) {
-    for (const item of store.endpoints({ networkId: network.id }, 0, 1_000_000).items) {
+    for (const item of store.endpoints({ networkId: network.id, site: options.site }, 0, 1_000_000).items) {
       const built: Built[] = [];
       if (item.tls && item.tlsVersions.length > 0) {
         built.push(...tls(builder, { ...item, chain: store.chain(item.id, certificates) }, (cert) => keyIds(cert.id) ?? hex(cert.fingerprint), now.getTime()));
@@ -764,6 +766,7 @@ export function buildCbom(store: CryptoStore, networks: CbomNetwork[], options: 
         ...properties([
           ["networks", scanned.map((network) => network.name).join("; ")],
           ["networksNotScanned", networks.filter((network) => !network.scannedAt).map((network) => network.name).join("; ")],
+          ["site", options.site ?? ""],
           ["endpoints", endpoints],
         ]),
         ...scanned.flatMap((network) => properties([["lastCryptoScan", `${network.name}: ${network.scannedAt}`]])),
