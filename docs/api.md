@@ -395,9 +395,11 @@ Items are newest first. The changes of one scan are in the order it found them. 
 
 | Field | What it holds |
 | --- | --- |
-| `id`, `at` | The change, and when the scan found it. |
+| `id`, `at` | The change, and when it was found. |
 | `networkId`, `networkName` | The network. |
-| `runId` | The scan run. `null` once the run is pruned from scan history. |
+| `source` | What found it: `scan` (a discovery scan), `crypto` (a crypto scan), or `check` (a check against a NerdGram cable map or IP plan). |
+| `runId` | The scan run, for `scan`. `null` once the run is pruned from scan history. |
+| `cryptoScanId` | The crypto scan, for `crypto`. `null` once it is pruned. |
 | `deviceId`, `deviceName` | The device. `deviceId` is `null` once the device is deleted. |
 | `otherDeviceId` | The device at a link's far end, when NerdPoll holds it. |
 | `kind` | One of the kinds below. |
@@ -414,10 +416,14 @@ Items are newest first. The changes of one scan are in the order it found them. 
 | Routing peers | `peer_up`, `peer_down` |
 | Hardware | `component_added`, `component_removed`, `component_replaced` |
 | Configuration | `config_changed` |
+| Cryptography | `crypto_endpoint_new`, `crypto_endpoint_gone`, `crypto_certificate_changed` |
+| Plans | `cabling_differs`, `cabling_cleared`, `ipplan_differs`, `ipplan_cleared` |
 
 - **[Hardware](discovery.md#hardware) changes:** `subject` is the part's name. `before` and `after` are its model and serial number.
 - **`host_key_changed`:** the device presented another SSH host key than the one stored. It is recorded once, until the stored key is forgotten or presented again. `before` and `after` are empty: a change names no key.
 - **`config_changed`:** a newer [configuration backup](discovery.md#configuration-backups). `subject` is `configuration`. `before` names the backup before, such as `backup 12`. `after` names the new one with the lines added and removed, such as `backup 15 (+3 −1 lines)`. Neither ever holds a line of the configuration.
+- **Cryptography:** `subject` is the endpoint, such as `192.0.2.10:443`. `after` says what it is or was.
+- **Plans:** `subject` is the port, the address, or the VLAN. The difference in words is in `after` when it was found, and in `before` when it was cleared.
 
 ### Translate an OID
 

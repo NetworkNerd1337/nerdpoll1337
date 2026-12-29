@@ -5,7 +5,7 @@
 // AWS prod reads us-east-1 and cannot read eu-west-1. The rows delete their
 // endpoints at the end, so later rows get no deliveries.
 import type { APIRequestContext, Page } from "@playwright/test";
-import { NERDGRAM_URL, api, answerYes, ensureCryptoScanned, ensureNetwork, expect, scan, test, type Api, openSettings } from "./lab.js";
+import { NERDGRAM_URL, api, answerYes, ensureCryptoScanned, ensureNetwork, ensureV2c, expect, scan, test, type Api, openSettings } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -58,10 +58,10 @@ test("O1 Add webhook refuses plain HTTP until it is allowed, warns about it, sav
   await modal.getByLabel("Format").selectOption("slack");
   await modal.getByLabel("Endpoint address").fill(ALERTS_URL);
   // A new endpoint starts with the events that need attention.
-  for (const label of ["A device stops answering", "A device answers again", "A device's configuration changes (with configuration backups on)", "A device presents a different SSH host key", "A scan fails", "A NerdGram sync fails", "A feed delivery fails", "A NetBox sync fails, or NetBox refuses objects", "A cloud region, subscription, or project cannot be read", "A certificate an endpoint sends comes within the expiry warning, or expires", "A crypto scan finds weaker cryptography than the scan before: a new algorithm or old version, or an endpoint that no longer meets the policy"]) {
+  for (const label of ["A device stops answering", "A device answers again", "A device that was up answers, but gives no management access", "A routing session (OSPF or BGP) goes down, or is no longer reported", "A device's serial number changes: it may have been replaced", "A device's configuration changes (with configuration backups on)", "A device presents a different SSH host key", "A scan fails", "A NerdGram sync fails", "A feed delivery fails", "A NetBox sync fails, or NetBox refuses objects", "A cloud region, subscription, or project cannot be read", "A certificate an endpoint sends comes within the expiry warning, or expires", "A crypto scan finds weaker cryptography than the scan before: a new algorithm or old version, or an endpoint that no longer meets the policy"]) {
     await expect(modal.getByLabel(label), label).toBeChecked();
   }
-  for (const label of ["A new device is found", "A device turns stale", "A device is removed", "A link is lost"]) await expect(modal.getByLabel(label), label).not.toBeChecked();
+  for (const label of ["A new device is found", "A device turns stale", "A device is removed", "A link is lost", "A routing session that was down is up again", "A device's OS version changes", "A device's hardware changes: a part is added, removed, or replaced"]) await expect(modal.getByLabel(label), label).not.toBeChecked();
   await modal.getByRole("button", { name: "Save webhook" }).click();
   await expect(modal.locator(".banner-error")).toHaveText("url: Use an https:// address, or turn on Allow plain HTTP for this endpoint.");
 
@@ -213,6 +213,32 @@ test("O4 a scan's events reach the endpoint: AWS prod's unreadable region is a c
   await row(page, "Lab alerts").getByRole("button", { name: "Deliveries" }).click();
   await expect(page.locator(".modal tbody tr").first()).toContainText("1 cloud read failing");
   await expect(page.locator(".modal tbody tr").first()).toContainText("delivered");
+});
+
+test("O9 a swapped part reaches an endpoint that chose hardware changes, once, and no other", async ({ page }) => {
+  const client = api(page.request);
+  const swap = async (swapped: boolean) => expect((await page.request.post(`${NERDGRAM_URL}/lab/hardware`, { data: { swapped } })).ok()).toBe(true);
+  await swap(false);
+  const networkId = await ensureNetwork(client, "Webhook hardware", { targets: "203.0.113.57", snmpCredentialIds: [await ensureV2c(client)] });
+  const hook = await client.post("/webhooks", { name: "Parts", url: `${NERDGRAM_URL}/hook/ok/parts`, format: "slack", events: ["hardware.changed"], allowHttp: true });
+  expect(hook.status, JSON.stringify(hook.body)).toBe(201);
+  try {
+    expect((await scan(client, networkId)).status).toBe("completed");
+    const before = (await received(page.request)).length;
+    await swap(true);
+    for (let round = 0; round < 2; round += 1) expect((await scan(client, networkId)).status).toBe("completed");
+    const got = async () => (await received(page.request)).slice(before);
+    await expect.poll(async () => (await got()).filter((item) => item.path === "/hook/ok/parts").length, { timeout: 15_000 }).toBe(1);
+    const text = (await got())[0]!.body!.text!;
+    expect(text).toMatch(/^\*NerdPoll1337 · Webhook hardware: \d+ hardware changes\*/);
+    expect(text).toContain("hw-sw1.example.com: hardware replaced: ");
+    expect(text).toContain("hw-sw1.example.com: hardware removed: ");
+    expect(await got()).toHaveLength(1);
+  } finally {
+    await swap(false);
+    await client.del(`/webhooks/${hook.body.webhook.id}`);
+    await client.del(`/networks/${networkId}`);
+  }
 });
 
 test("O6 a longer certificate expiry warning tells Lab alerts of each certificate it brings in, once", async ({ page }) => {

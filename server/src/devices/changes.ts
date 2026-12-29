@@ -2,7 +2,8 @@
  * Change history (#36): what a network looked like when a scan started and
  * when it ended, and the differences between the two. Worked out from the
  * device store alone, so every collector (SNMP, SSH, AWS, Azure, GCP) gets it
- * without changes of its own. Nothing here holds a credential or a host key.
+ * without changes of its own. Crypto scans and the checks against NerdGram add
+ * kinds of their own (#256, ../changes/crypto.ts and ../consumers/differences.ts). Nothing here holds a credential or a host key.
  */
 import { canonicalInterface, type DerivedLink } from "./links.js";
 
@@ -29,7 +30,14 @@ export type ChangeKind =
   | "hybrid_link_gained"
   | "hybrid_link_lost"
   | "peer_up"
-  | "peer_down";
+  | "peer_down"
+  | "crypto_endpoint_new"
+  | "crypto_endpoint_gone"
+  | "crypto_certificate_changed"
+  | "cabling_differs"
+  | "cabling_cleared"
+  | "ipplan_differs"
+  | "ipplan_cleared";
 
 export const CHANGE_KINDS: readonly ChangeKind[] = [
   "device_found",
@@ -55,6 +63,13 @@ export const CHANGE_KINDS: readonly ChangeKind[] = [
   "hybrid_link_lost",
   "peer_up",
   "peer_down",
+  "crypto_endpoint_new",
+  "crypto_endpoint_gone",
+  "crypto_certificate_changed",
+  "cabling_differs",
+  "cabling_cleared",
+  "ipplan_differs",
+  "ipplan_cleared",
 ];
 
 /** One difference. deviceName is the device's name at the time, kept when the device is deleted. */
@@ -69,6 +84,9 @@ export type ChangeEvent = {
   before: string;
   after: string;
 };
+
+/** What found a change (#256): a discovery scan, a crypto scan, or a check against NerdGram's cable maps and IP plans. */
+export type ChangeSource = "scan" | "crypto" | "check";
 
 export type DeviceFacts = { name: string; status: string; osVersion: string; serial: string; firstSeenAt: string; stale: boolean; /** It presented another SSH host key than the one stored (#254), and that still holds. */ hostKeyChanged?: boolean };
 
@@ -116,7 +134,8 @@ export function linkText(link: DerivedLink, names: Map<number, string>): string 
 
 const days = (n: number) => (n === 1 ? "day" : `${n} days`);
 
-const clip = (text: string) => (text.length > CHANGE_VALUE_MAX ? `${text.slice(0, CHANGE_VALUE_MAX - 1)}…` : text);
+/** A name or value as a change stores it. */
+export const clipChange = (text: string) => (text.length > CHANGE_VALUE_MAX ? `${text.slice(0, CHANGE_VALUE_MAX - 1)}…` : text);
 
 /**
  * The differences between two states of one network. A device seen for the
@@ -142,10 +161,10 @@ export function diffStates(
       kind,
       deviceId,
       otherDeviceId,
-      deviceName: clip(deviceId === null ? "" : nameOf(deviceId)),
-      subject: clip(subject),
-      before: clip(beforeValue),
-      after: clip(afterValue),
+      deviceName: clipChange(deviceId === null ? "" : nameOf(deviceId)),
+      subject: clipChange(subject),
+      before: clipChange(beforeValue),
+      after: clipChange(afterValue),
     });
 
   const known = (id: number) => before.devices.has(id) && after.devices.has(id);
@@ -166,7 +185,7 @@ export function diffStates(
   for (const [id, was] of before.devices) {
     if (!after.devices.has(id) && !exists(id)) {
       const aged = ageing.removed.has(id) ? `not seen in the last ${days(ageing.removeDays)}` : "";
-      events.push({ kind: "device_removed", deviceId: null, otherDeviceId: null, deviceName: clip(was.name), subject: "", before: statusText(was.status), after: aged });
+      events.push({ kind: "device_removed", deviceId: null, otherDeviceId: null, deviceName: clipChange(was.name), subject: "", before: statusText(was.status), after: aged });
     }
   }
 
@@ -259,6 +278,13 @@ const NOUNS: Record<ChangeKind, [string, string]> = {
   hybrid_link_lost: ["hybrid link lost", "hybrid links lost"],
   peer_up: ["routing peer up", "routing peers up"],
   peer_down: ["routing peer down", "routing peers down"],
+  crypto_endpoint_new: ["new crypto endpoint", "new crypto endpoints"],
+  crypto_endpoint_gone: ["crypto endpoint gone", "crypto endpoints gone"],
+  crypto_certificate_changed: ["certificate changed", "certificates changed"],
+  cabling_differs: ["cabling difference found", "cabling differences found"],
+  cabling_cleared: ["cabling difference cleared", "cabling differences cleared"],
+  ipplan_differs: ["IP plan difference found", "IP plan differences found"],
+  ipplan_cleared: ["IP plan difference cleared", "IP plan differences cleared"],
 };
 
 /** `1 device found, 2 links lost`, in the order of CHANGE_KINDS. */
@@ -328,5 +354,19 @@ export function describeChange(event: Pick<ChangeEvent, "kind" | "subject" | "be
       return `routing peer ${subject} up`;
     case "peer_down":
       return after === "gone" ? `routing peer ${subject} down: no longer reported` : `routing peer ${subject} down`;
+    case "crypto_endpoint_new":
+      return `new endpoint ${subject}${after ? `: ${after}` : ""}`;
+    case "crypto_endpoint_gone":
+      return `endpoint ${subject} gone${after ? `: ${after}` : ""}`;
+    case "crypto_certificate_changed":
+      return `certificate on ${subject} changed: ${after}`;
+    case "cabling_differs":
+      return `cabling differs from the plan: ${after}`;
+    case "cabling_cleared":
+      return `cabling difference cleared: ${before}`;
+    case "ipplan_differs":
+      return `differs from the IP plan: ${after}`;
+    case "ipplan_cleared":
+      return `IP plan difference cleared: ${before}`;
   }
 }

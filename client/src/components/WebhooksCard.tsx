@@ -15,7 +15,13 @@ export const WEBHOOK_EVENT_LABEL: Record<WebhookEventName, string> = {
   "device.back": "A device answers again",
   "device.stale": "A device turns stale",
   "device.removed": "A device is removed",
+  "device.no_access": "A device that was up answers, but gives no management access",
   "link.lost": "A link is lost",
+  "peer.down": "A routing session (OSPF or BGP) goes down, or is no longer reported",
+  "peer.up": "A routing session that was down is up again",
+  "os.changed": "A device's OS version changes",
+  "serial.changed": "A device's serial number changes: it may have been replaced",
+  "hardware.changed": "A device's hardware changes: a part is added, removed, or replaced",
   "config.changed": "A device's configuration changes (with configuration backups on)",
   "host_key.changed": "A device presents a different SSH host key",
   "scan.failed": "A scan fails",
@@ -34,7 +40,7 @@ export const WEBHOOK_EVENT_LABEL: Record<WebhookEventName, string> = {
 
 const EVENTS = Object.keys(WEBHOOK_EVENT_LABEL) as WebhookEventName[];
 /** A new endpoint starts with the events that need someone's attention. */
-const DEFAULT_EVENTS: WebhookEventName[] = ["device.unreachable", "device.back", "config.changed", "host_key.changed", "scan.failed", "sync.failed", "feed.failed", "netbox.failed", "cloud.failing", "crypto.certificate_expiring", "crypto.drift", "cabling.differs", "ipplan.differs", "node.offline", "node.back", "cluster.master_changed"];
+const DEFAULT_EVENTS: WebhookEventName[] = ["device.unreachable", "device.back", "device.no_access", "peer.down", "serial.changed", "config.changed", "host_key.changed", "scan.failed", "sync.failed", "feed.failed", "netbox.failed", "cloud.failing", "crypto.certificate_expiring", "crypto.drift", "cabling.differs", "ipplan.differs", "node.offline", "node.back", "cluster.master_changed"];
 
 const FORMAT_LABEL: Record<WebhookFormat, string> = { json: "JSON (NerdPoll)", slack: "Slack", teams: "Microsoft Teams" };
 

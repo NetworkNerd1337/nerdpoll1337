@@ -47,6 +47,7 @@ Administrators set up credentials and networks. Everyone can browse the results.
 - [Change history](#change-history)
   - [What is compared](#what-is-compared)
   - [What counts as a change](#what-counts-as-a-change)
+  - [Crypto scans and plan checks](#crypto-scans-and-plan-checks)
   - [Limits and retention](#limits-and-retention)
   - [Where to see changes](#where-to-see-changes)
 - [Stale devices](#stale-devices)
@@ -692,6 +693,8 @@ Every scan, of a network of devices or of a cloud account, compares the network 
 | Links | Gained and lost, as NerdGram would draw them: CDP, LLDP, routing, subnet, port-channel, and cloud links. Hybrid links to a device in another network are counted apart. |
 | Routing peers | OSPF and BGP, in any VRF: up, down, and no longer reported. |
 | Configuration | A new [configuration backup](#configuration-backups), with how many lines were added and removed. |
+| Cryptography | From [crypto scans](crypto.md#what-changed): an endpoint new or gone, and a certificate changed. |
+| Plans | From the checks against NerdGram's [cable maps](nerdgram.md#cabling-checked-against-neighbors) and [IP and VLAN plans](nerdgram.md#ip-and-vlan-plans-checked-against-what-is-in-use): a difference found, and a difference cleared. |
 
 A change holds names, interface names, addresses, versions, and serial numbers, as the inventory shows them. It never holds a credential, a community, or a host key: a changed host key is recorded without either key.
 
@@ -705,14 +708,24 @@ A change holds names, interface names, addresses, versions, and serial numbers, 
 - **Moved** is recorded in the network the device moved to. The network it left does not record it as removed.
 - **A failed scan** records what it stored before it failed, so the history matches the inventory.
 
+### Crypto scans and plan checks
+
+Each change says what found it: a discovery scan, a crypto scan, or a check.
+
+- **The first one is a baseline.** A network's first crypto scan, and a diagram's first check against a cable map or plan, record nothing.
+- **A crypto change** belongs to the [device that holds the address](crypto.md#which-device-an-address-belongs-to). When several hold it, the change names them all and opens none.
+- **One difference is recorded once**, however many diagrams or NerdGram connections report it. It is cleared when the last of them no longer does. A connection that is turned off does not count.
+- **Only a check that sees the difference put right clears it.** Nothing is cleared when a check fails, when NerdGram does not answer, or when the port has no neighbor for now.
+- **Since the last scan** means each network's most recent finished discovery scan, and what crypto scans and checks recorded since it started.
+
 Each change keeps the device's name, so history stays readable after the device is deleted.
 
 ### Limits and retention
 
-- One scan records at most 10,000 changes.
+- One scan records at most 10,000 changes. A crypto scan records at most 500.
 - The log lists the first 20, then `and <n> more.`
 - A value longer than 200 characters is cut short.
-- **Change history (days)** (**Settings › Scanning**) is 1 to 3,650, default 90. Older changes are deleted after each scan, and the log says how many.
+- **Change history (days)** (**Settings › Scanning**) is 1 to 3,650, default 90. Older changes are deleted after each scan and check. A discovery scan's log says how many.
 
 ### Where to see changes
 

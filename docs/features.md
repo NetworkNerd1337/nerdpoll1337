@@ -477,7 +477,7 @@ The address keeps what you chose, so a link to the map opens the same view. The 
 
 **Changes** marks what [change history](discovery.md#change-history) recorded in a window you choose:
 
-- **Since the last scan**: each network's most recent finished scan, as on the [Changes](#changes) page.
+- **Since the last scan**: each network's most recent finished scan, and what crypto scans and checks found since it started, as on the [Changes](#changes) page.
 - **Last 24 hours** or **Last 7 days**.
 - **Since a date**: from midnight UTC that day.
 
@@ -820,7 +820,7 @@ A log never contains a secret.
 
 ## Changes
 
-**Changes** lists what the scans found had changed since the scan before. See [Change history](discovery.md#change-history) for what counts as a change.
+**Changes** lists what scans and checks found had changed. See [Change history](discovery.md#change-history) for what counts as a change.
 
 | Kind | What it covers |
 | --- | --- |
@@ -830,21 +830,23 @@ A log never contains a secret.
 | Interfaces | Added, removed, up or down, or readdressed |
 | Links | Gained or lost |
 | Routing peers | Up or down |
+| Cryptography | Endpoints new or gone, and certificates changed, from crypto scans |
+| Plans | Differences from NerdGram's cable maps and IP plans, found and cleared |
 
 To narrow the list:
 
-- **When**: **Since the last scan** (the default: each network's most recent finished scan), **24 hours**, **7 days**, or **All** that is kept. That is 90 days by default; see **Change history** in [Settings](#scanning).
+- **When**: **Since the last scan** (the default: each network's most recent finished scan, and what crypto scans and checks found since it started), **24 hours**, **7 days**, or **All** that is kept. That is 90 days by default; see **Change history** in [Settings](#scanning).
 - **Network** and **Kind**. The choices are in the page's address, so a reload or a bookmark keeps them.
 - Opened from a device's **History** or a scan's **Changes**, the page shows a pill, `Device: <name>` or `Scan run <id>`. Its **✕** shows every device or scan again.
 
 A line above the table counts what matches, such as `4 changes: 1 device found, 1 OS version changed, 1 interface added, 1 link gained.` Each row has:
 
-- when, which opens the scan that found it, while scan history keeps it;
+- when, which opens the scan or crypto scan that found it, while its history is kept. A check has nothing to open;
 - the network;
 - the device, which opens its page, while NerdPoll holds it;
 - the change, with losses in red. A changed configuration opens the [comparison](#configuration-history-and-crypto) of its two backups.
 
-**Export CSV** downloads what the page shows, every page of it, as `nerdpoll-changes.csv`. It has the time, network, device, kind, the change in words, its subject, before and after, and the scan run. The audit log records each export.
+**Export CSV** downloads what the page shows, every page of it, as `nerdpoll-changes.csv`. It has the time, network, device, kind, the change in words, its subject, before and after, the scan run, what found it, and the crypto scan. The audit log records each export.
 
 ## Credentials
 
@@ -1030,7 +1032,7 @@ See [AI identification](ai.md) for the setup of each provider and what is sent.
 | **Scan history kept per network** | 50 | 5 to 1000. Older runs and their logs are deleted. |
 | **Endpoints kept per device** | 2000 | 100 to 50000. For networks that [collect endpoints](discovery.md#endpoints): a switch with more keeps the first, in port order. |
 | **Endpoint retention (days)** | 30 | 1 to 365. An endpoint not seen for this long is deleted after the next completed scan. |
-| **Change history (days)** | 90 | 1 to 3650. Changes the scans found are kept this long, then deleted after the next scan. See [Change history](discovery.md#change-history). |
+| **Change history (days)** | 90 | 1 to 3650. Changes that scans and checks found are kept this long, then deleted after the next scan. See [Change history](discovery.md#change-history). |
 | **Delivery log (days)** | 30 | 1 to 365. Delivered and failed webhook and feed deliveries are kept this long. See [The delivery log](webhooks.md#the-delivery-log). |
 | **Configuration backups kept per device** | 50 | 1 to 1000. For networks that [back up configurations](discovery.md#configuration-backups). When a device has more, the oldest go first. |
 | **Let viewers (non-admin users) start and cancel scans** | Off | Viewers still cannot change networks or credentials. |

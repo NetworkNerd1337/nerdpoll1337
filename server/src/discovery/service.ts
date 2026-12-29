@@ -314,7 +314,11 @@ export class DiscoveryService {
   private notify(scan: ActiveScan, network: NetworkRow, changes: ChangeEvent[], failure: string): void {
     if (!this.deps.notify) return;
     const status = failure ? "failed" : scan.cancelled ? "cancelled" : "completed";
-    const events = eventsFromChanges(changes, (id) => this.deps.devices.byId(id)?.management_ip ?? "");
+    const events = eventsFromChanges(
+      changes,
+      (id) => this.deps.devices.byId(id)?.management_ip ?? "",
+      (change) => change.deviceId !== null && this.deps.changes.peerWasDown(change.deviceId, change.subject, scan.runId),
+    );
     for (const address of new Set(scan.hostKeys)) {
       const device = this.deps.devices.byIp(address);
       const name = device?.sys_name || address;

@@ -166,6 +166,21 @@ describe("the device an address belongs to", () => {
     expect(gone.find((item) => item.address === GATEWAY)).toMatchObject({ kind: "gone", device: null, heldBy: [{ name: "gw1.example.com" }, { name: "gw2.example.com" }] });
     for (const [ports, server] of kept) ports[443] = server;
     expect((await rescan()).map((item) => item.kind)).toEqual(["new", "new"]);
+    // And in the change history (#256), on the device's own page, from the crypto scan that found it. The first scan was a baseline.
+    const kinds = "crypto_endpoint_new,crypto_endpoint_gone,crypto_certificate_changed";
+    const history = (await get(`/api/changes?kind=${kinds}`)).items as Body[];
+    expect(history.map((item) => [item.kind, item.subject, item.deviceId, item.deviceName])).toEqual(
+      expect.arrayContaining([
+        ["crypto_endpoint_new", `${LOOPBACK}:443`, router, "rtr30.example.com"],
+        ["crypto_endpoint_gone", `${LOOPBACK}:443`, router, "rtr30.example.com"],
+        ["crypto_endpoint_gone", `${GATEWAY}:443`, null, "gw1.example.com, gw2.example.com"],
+      ]),
+    );
+    expect(history).toHaveLength(4);
+    const own = (await get(`/api/changes?deviceId=${router}&kind=${kinds}&latest=true`)).items as Body[];
+    expect(own).toHaveLength(2);
+    for (const item of own) expect(item).toMatchObject({ source: "crypto", runId: null, cryptoScanId: expect.any(Number) });
+    expect(own[1]!.description).toMatch(new RegExp(`^endpoint ${LOOPBACK.replaceAll(".", "\\.")}:443 gone: `));
   });
 
   it("never crosses networks, and lets the management address win over an interface", () => {

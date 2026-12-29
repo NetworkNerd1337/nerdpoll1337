@@ -9,6 +9,7 @@ import { logger } from "../logger.js";
 import type { NetworkRow, NetworkStore } from "../networks/store.js";
 import type { SecretBox } from "../security/secretBox.js";
 import { buildNetworkJson, type DiagramLinks, type NetworkJson } from "./networkJson.js";
+import { blindPlaces, cableDifferences, planDifferences, settleDifferences, type PlanChange } from "./differences.js";
 import { cablingSummary, findingKey, isDifference, mergeChecks, neighborOutputs, type CableFinding, type CableProtocol, type NeighborCheck } from "./nerdgramCabling.js";
 import { lookUpDevice, withoutUrls, type DeviceFacts, type FactDevice } from "./nerdgramDeviceFacts.js";
 import { withPage } from "./nerdgramPicture.js";
@@ -333,6 +334,8 @@ type CableCheckRow = {
   findings: string;
   notes: string;
   error: string;
+  /** JSON: differences this check could not judge (#256). */
+  pending: string;
 };
 
 type PlanCheckRow = {
@@ -350,6 +353,8 @@ type PlanCheckRow = {
   more: number;
   findings: string;
   error: string;
+  /** JSON: differences this check could not judge (#256). */
+  pending: string;
 };
 
 /** The documents a diagram links in NerdGram, or why they could not be read. */
@@ -423,6 +428,8 @@ export class ConsumerStore {
   cryptoFacts?: CryptoFacts;
   /** What hosts nobody polls were accepted as (#238). Set once AI identification exists. */
   identified?: () => IdentifiedHosts | undefined;
+  /** Told what a cabling or IP plan check changed (#256), for the change history. */
+  onDifferences?: (changes: PlanChange[]) => void;
   /** Told of differences a cabling check found that the check before did not have (#129). */
   onCablingDiffers?: (consumer: string, network: { id: number; name: string } | null, map: string, found: CableFinding[]) => void;
   /** Told of differences a plan check found that the check before did not have (#130). */
@@ -1088,8 +1095,8 @@ export class ConsumerStore {
     const record = (map: string, fields: Partial<Omit<CableCheckRow, "id" | "diagram_id" | "map_path">>) => {
       const existing = this.db.get<CableCheckRow>("SELECT * FROM nerdgram_cable_checks WHERE diagram_id = ? AND map_path = ?", [diagram.id, map]);
       const merged = { ...existing, attempted_at: now, ...fields };
-      const columns = ["checked_at", "attempted_at", "neighbors", "matched", "differences", "unseen", "left_out", "more", "findings", "notes", "error"] as const;
-      const values = columns.map((column) => (merged as Record<string, unknown>)[column] ?? (column === "findings" || column === "notes" ? "[]" : column === "error" ? "" : column === "checked_at" ? null : 0));
+      const columns = ["checked_at", "attempted_at", "neighbors", "matched", "differences", "unseen", "left_out", "more", "findings", "notes", "error", "pending"] as const;
+      const values = columns.map((column) => (merged as Record<string, unknown>)[column] ?? (column === "findings" || column === "notes" || column === "pending" ? "[]" : column === "error" ? "" : column === "checked_at" ? null : 0));
       if (existing) this.db.run(`UPDATE nerdgram_cable_checks SET ${columns.map((column) => `${column} = ?`).join(", ")} WHERE id = ?`, [...(values as (string | number | null)[]), existing.id]);
       else this.db.run(`INSERT INTO nerdgram_cable_checks (diagram_id, map_path, ${columns.join(", ")}) VALUES (?, ?, ${columns.map(() => "?").join(", ")})`, [diagram.id, map, ...(values as (string | number | null)[])]);
       return existing;
@@ -1115,6 +1122,19 @@ export class ConsumerStore {
       const before = this.db.get<CableCheckRow>("SELECT * FROM nerdgram_cable_checks WHERE diagram_id = ? AND map_path = ?", [diagram.id, map]);
       const known = new Set(parseJsonList<CableFinding>(before?.findings ?? "[]").map(findingKey));
       const fresh = merged.findings.filter((finding) => isDifference(finding.kind) && !known.has(findingKey(finding)));
+      const drawn = new Set(devices.map((device) => device.id));
+      const blind = blindPlaces(merged.findings);
+      const settled = settleDifferences(this.db, {
+        check: "cabling",
+        path: map,
+        before,
+        now: cableDifferences(merged.findings),
+        more: merged.more,
+        // No neighbor is seen on its port now, or its device is left out of the diagram: that says nothing of the cable.
+        unseen: (item) => (item.deviceId !== null && !drawn.has(item.deviceId)) || (item.places ?? []).some((place) => blind.has(place)),
+        read: (findings) => cableDifferences(parseJsonList<CableFinding>(findings)),
+        networkId: network?.id ?? null,
+      });
       record(map, {
         checked_at: now,
         neighbors: merged.neighbors,
@@ -1126,7 +1146,9 @@ export class ConsumerStore {
         findings: JSON.stringify(merged.findings),
         notes: JSON.stringify(merged.notes),
         error: "",
+        pending: JSON.stringify(settled.pending),
       });
+      this.tellHistory(settled.changes);
       totals.maps += 1;
       checked.push(map);
       totals.neighbors += merged.neighbors;
@@ -1263,9 +1285,9 @@ export class ConsumerStore {
     const record = (plan: string, fields: Partial<Omit<PlanCheckRow, "id" | "diagram_id" | "plan_path">>) => {
       const existing = this.db.get<PlanCheckRow>("SELECT * FROM nerdgram_plan_checks WHERE diagram_id = ? AND plan_path = ?", [diagram.id, plan]);
       const merged = { ...existing, attempted_at: now, ...fields };
-      const columns = ["plan_name", "checked_at", "attempted_at", "addresses", "vlans", "matched", "differences", "unseen", "more", "findings", "error"] as const;
+      const columns = ["plan_name", "checked_at", "attempted_at", "addresses", "vlans", "matched", "differences", "unseen", "more", "findings", "error", "pending"] as const;
       const values = columns.map(
-        (column) => (merged as Record<string, unknown>)[column] ?? (column === "findings" ? "[]" : column === "error" || column === "plan_name" ? "" : column === "checked_at" ? null : 0),
+        (column) => (merged as Record<string, unknown>)[column] ?? (column === "findings" || column === "pending" ? "[]" : column === "error" || column === "plan_name" ? "" : column === "checked_at" ? null : 0),
       ) as (string | number | null)[];
       if (existing) this.db.run(`UPDATE nerdgram_plan_checks SET ${columns.map((column) => `${column} = ?`).join(", ")} WHERE id = ?`, [...values, existing.id]);
       else this.db.run(`INSERT INTO nerdgram_plan_checks (diagram_id, plan_path, ${columns.join(", ")}) VALUES (?, ?, ${columns.map(() => "?").join(", ")})`, [diagram.id, plan, ...values]);
@@ -1287,6 +1309,17 @@ export class ConsumerStore {
       const before = this.db.get<PlanCheckRow>("SELECT * FROM nerdgram_plan_checks WHERE diagram_id = ? AND plan_path = ?", [diagram.id, plan]);
       const known = new Set(parseJsonList<PlanFinding>(before?.findings ?? "[]").map(planFindingKey));
       const fresh = compared.findings.filter((finding) => finding.kind !== "unseen" && !known.has(planFindingKey(finding)));
+      const drawn = new Set(facts.devices.map((device) => device.id));
+      const settled = settleDifferences(this.db, {
+        check: "ipplan",
+        path: plan,
+        before,
+        now: planDifferences(compared.findings),
+        more: compared.more,
+        unseen: (item) => item.deviceId !== null && !drawn.has(item.deviceId),
+        read: (findings) => planDifferences(parseJsonList<PlanFinding>(findings)),
+        networkId: network?.id ?? null,
+      });
       record(plan, {
         plan_name: name,
         checked_at: now,
@@ -1298,7 +1331,9 @@ export class ConsumerStore {
         more: compared.more,
         findings: JSON.stringify(compared.findings),
         error: "",
+        pending: JSON.stringify(settled.pending),
       });
+      this.tellHistory(settled.changes);
       totals.plans += 1;
       notes.push(` IP plan ${plan}: ${planSummary(compared)}.`);
       totals.addresses = compared.addresses;
@@ -1315,6 +1350,16 @@ export class ConsumerStore {
       }
     }
     return { note: `${notes.join("")}${failures.join("")}`, ...(totals.plans > 0 ? { plans: totals } : {}) };
+  }
+
+  /** A problem with the history never fails a check. */
+  private tellHistory(changes: PlanChange[]): void {
+    if (changes.length === 0) return;
+    try {
+      this.onDifferences?.(changes);
+    } catch (error) {
+      logger.warn("change history not recorded", { error: errorSummary(error) });
+    }
   }
 
   /** What a plan is compared with: the diagram's devices, their interface addresses and VLANs, and the hosts seen at their edge. */

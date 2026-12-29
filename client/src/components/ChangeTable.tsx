@@ -10,10 +10,15 @@ export const CHANGE_GROUPS: { id: string; label: string; kinds: ChangeKind[] }[]
   { id: "interfaces", label: "Interfaces", kinds: ["interface_added", "interface_removed", "interface_status", "interface_addresses"] },
   { id: "links", label: "Links", kinds: ["link_gained", "link_lost", "hybrid_link_gained", "hybrid_link_lost"] },
   { id: "peers", label: "Routing peers", kinds: ["peer_up", "peer_down"] },
+  { id: "crypto", label: "Cryptography", kinds: ["crypto_endpoint_new", "crypto_endpoint_gone", "crypto_certificate_changed"] },
+  { id: "plans", label: "Plans", kinds: ["cabling_differs", "cabling_cleared", "ipplan_differs", "ipplan_cleared"] },
 ];
 
 /** Changes that are losses: shown in the bad color. */
-const LOSSES = new Set<ChangeKind>(["device_removed", "device_stale", "host_key_changed", "component_removed", "interface_removed", "link_lost", "hybrid_link_lost", "peer_down"]);
+const LOSSES = new Set<ChangeKind>(["device_removed", "device_stale", "host_key_changed", "component_removed", "interface_removed", "link_lost", "hybrid_link_lost", "peer_down", "crypto_endpoint_gone", "cabling_differs", "ipplan_differs"]);
+
+/** The scan a change came from, or null for a check and for a scan no longer kept. */
+const scanOf = (change: Change) => (change.runId !== null ? `/scans/${change.runId}` : change.cryptoScanId !== null ? `/crypto?tab=scans&scan=${change.cryptoScanId}` : null);
 
 /** Changes, newest first. The device links to its page while NerdPoll still holds it. */
 export function ChangeTable({ items, showNetwork = true, showDevice = true }: { items: Change[]; showNetwork?: boolean; showDevice?: boolean }) {
@@ -29,16 +34,19 @@ export function ChangeTable({ items, showNetwork = true, showDevice = true }: { 
           </tr>
         </thead>
         <tbody>
-          {items.map((change) => (
+          {items.map((change) => {
+            const scan = scanOf(change);
+            return (
             <tr key={change.id}>
               <td className="small">
-                {change.runId !== null ? (
-                  <Link to={`/scans/${change.runId}`}>
+                {scan ? (
+                  <Link to={scan}>
                     <When at={change.at} />
                   </Link>
                 ) : (
                   <When at={change.at} />
                 )}
+                {change.source === "scan" ? null : <div className="muted">{change.source === "crypto" ? "crypto scan" : "check"}</div>}
               </td>
               {showNetwork ? <td className="small">{change.networkName || <Dash />}</td> : null}
               {showDevice ? (
@@ -54,7 +62,8 @@ export function ChangeTable({ items, showNetwork = true, showDevice = true }: { 
                 )}
               </td>
             </tr>
-          ))}
+            );
+          })}
         </tbody>
       </table>
     </div>

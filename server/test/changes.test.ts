@@ -551,9 +551,9 @@ describe("GET /api/changes/export.csv", () => {
     expect(answer.headers["content-type"]).toMatch(/^text\/csv/);
     expect(answer.headers["content-disposition"]).toBe('attachment; filename="nerdpoll-changes.csv"');
     const lines = answer.text.trimEnd().split("\r\n");
-    expect(lines[0]).toBe("at,networkName,deviceName,kind,description,subject,before,after,runId");
+    expect(lines[0]).toBe("at,networkName,deviceName,kind,description,subject,before,after,runId,source,cryptoScanId");
     expect(lines).toHaveLength(3);
-    expect(lines[1]).toMatch(/,Changes,sw41.example.com,link_gained,link gained: Ethernet1 to sw42.example.com Ethernet1 \(LLDP\),Ethernet1 to sw42.example.com Ethernet1 \(LLDP\),,up,\d+$/);
+    expect(lines[1]).toMatch(/,Changes,sw41.example.com,link_gained,link gained: Ethernet1 to sw42.example.com Ethernet1 \(LLDP\),Ethernet1 to sw42.example.com Ethernet1 \(LLDP\),,up,\d+,scan,$/);
 
     const everything = (await admin.get("/api/changes/export.csv?kind=device_removed")).text.trimEnd().split("\r\n");
     expect(everything[1]).toContain(",'=cmd|calc,device_removed,removed: the scan no longer reports it,");

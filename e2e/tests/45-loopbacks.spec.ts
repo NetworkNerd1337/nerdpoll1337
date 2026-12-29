@@ -120,3 +120,19 @@ test("K92 what a crypto scan found changed names the device that holds the addre
   await gone.getByRole("link", { name: "lo-rtr1.example.com" }).click();
   await expect(page).toHaveURL(new RegExp(`/devices/${router}$`));
 });
+
+test("X9 what a crypto scan found changed is in the device's History and on Changes, and opens the crypto scan", async ({ page }) => {
+  await page.goto(`/changes?networkId=${networkId}&kind=crypto`);
+  const gone = page.locator("tbody tr", { hasText: `endpoint ${LOOPBACK}:443 gone: ` });
+  await expect(gone).toContainText("lo-rtr1.example.com");
+  await expect(gone.locator("td").first()).toContainText("crypto scan");
+  await gone.locator("td").first().getByRole("link").click();
+  await expect(page).toHaveURL(/\/crypto\?tab=scans&scan=\d+$/);
+  await expect(page.getByRole("region", { name: "What changed" })).toContainText(`${LOOPBACK}:443`);
+  await page.goto(`/devices/${router}`);
+  await expect(page.locator("section", { has: page.locator("h2", { hasText: /^History/ }) })).toContainText(`endpoint ${LOOPBACK}:443 gone: `);
+  // The scan's own page counts only what that discovery scan found.
+  const run = (await api(page.request).get(`/scans?networkId=${networkId}`)).body.items[0].id as number;
+  await page.goto(`/scans/${run}`);
+  await expect(page.locator("main")).not.toContainText("gone: ");
+});

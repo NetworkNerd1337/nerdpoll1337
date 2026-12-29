@@ -245,7 +245,7 @@ describe("cabling checked after each sync (#129)", () => {
 
   it("tells webhooks of each difference the check before did not have, once", async () => {
     const { admin, id, network } = await setup();
-    nerdgram!.state.cableMaps.set(MAP, CABLES.map((cable) => ({ ...cable })));
+    nerdgram!.state.cableMaps.set(MAP, structuredClone(CABLES));
     nerdgram!.state.linkedMaps.set(DIAGRAM, [MAP]);
     const notify = vi.spyOn(test!.ctx.webhooks, "notify");
     const told = () =>
@@ -345,5 +345,91 @@ describe("cabling checked after each sync (#129)", () => {
     const off = await admin.post(`/api/nerdgram/${id}/cabling/check`).send({});
     expect(off.status).toBe(409);
     expect(off.body.error).toBe("Check cabling is turned off for this connection. Edit it to turn it on.");
+  });
+
+  it("records in change history what a check found and cleared, once however many connections report it (#256)", async () => {
+    const { admin, id, body, network, deviceId } = await setup();
+    const core = deviceId("core1");
+    nerdgram!.state.cableMaps.set(MAP, structuredClone(CABLES));
+    nerdgram!.state.linkedMaps.set(DIAGRAM, [MAP]);
+    const second = (await admin.post("/api/nerdgram").send({ ...body, name: "Second" })).body.consumer.id as number;
+    const check = async (consumer: number) => {
+      const res = await admin.post(`/api/nerdgram/${consumer}/cabling/check`).send({});
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      return res.body.results[0] as Result;
+    };
+    type Row = { kind: string; subject: string; description: string; source: string; runId: number | null; cryptoScanId: number | null; networkId: number; deviceId: number };
+    const history = async (query = "") => (await admin.get(`/api/changes?deviceId=${core}&kind=cabling_differs,cabling_cleared${query}`)).body.items as Row[];
+
+    // The first check of each connection is a baseline, differences and all.
+    await admin.post(`/api/nerdgram/${id}/sync`).send({});
+    await admin.post(`/api/nerdgram/${second}/sync`).send({});
+    expect(await history()).toEqual([]);
+
+    // C1 is moved in the plan: one difference, found by both connections and recorded once.
+    const map = nerdgram!.state.cableMaps.get(MAP)!;
+    map[0]!.b.device = "sw9";
+    await check(id);
+    await check(second);
+    await check(id);
+    expect(await history()).toEqual([
+      expect.objectContaining({
+        kind: "cabling_differs",
+        subject: "Gi0/1",
+        description: "cabling differs from the plan: core1 Gi0/1 sees sw1.example.com Gi0/1. C1 records core1 Gi0/1 to sw9 Gi0/1.",
+        source: "check",
+        runId: null,
+        cryptoScanId: null,
+        networkId: network,
+        deviceId: core,
+      }),
+    ]);
+    // It is since the last scan, though no scan found it, and a scan's own list does not have it.
+    expect(await history("&latest=true")).toHaveLength(1);
+    const run = (await admin.get(`/api/scans?networkId=${network}`)).body.items[0].id as number;
+    expect((await admin.get(`/api/changes?runId=${run}&kind=cabling_differs`)).body.total).toBe(0);
+    expect((await admin.get(`/api/networks/${network}/topology?overlay=changes`)).body.overlay.devices.find((item: { deviceId: number }) => item.deviceId === core).kinds.cabling_differs).toBe(1);
+
+    // NerdGram refuses, and then does not answer: nothing is cleared.
+    nerdgram!.state.cableMaps.delete(MAP);
+    expect((await check(id)).ok).toBe(false);
+    nerdgram!.state.cableMaps.set(MAP, map);
+
+    // The neighbor is gone from the port, as when a cable is pulled: not cleared either.
+    const neighbors = test!.ctx.db.all<Record<string, string | number | null>>("SELECT * FROM neighbors WHERE device_id = ? AND local_interface = 'Gi0/1'", [core]);
+    expect(neighbors.length).toBeGreaterThan(0);
+    test!.ctx.db.run("DELETE FROM neighbors WHERE device_id = ? AND local_interface = 'Gi0/1'", [core]);
+    await check(id);
+    await check(second);
+    expect(await history()).toHaveLength(1);
+
+    // The right neighbor is there: one connection still has the difference until it checks too, then it is cleared, once.
+    for (const row of neighbors) test!.ctx.db.run(`INSERT INTO neighbors (${Object.keys(row).join(", ")}) VALUES (${Object.keys(row).map(() => "?").join(", ")})`, Object.values(row));
+    map[0]!.b.device = "sw1";
+    await check(id);
+    expect(await history()).toHaveLength(1);
+    await check(second);
+    await check(id);
+    expect((await history()).map((row) => [row.kind, row.description])).toEqual([
+      ["cabling_cleared", "cabling difference cleared: core1 Gi0/1 sees sw1.example.com Gi0/1. C1 records core1 Gi0/1 to sw9 Gi0/1."],
+      ["cabling_differs", expect.any(String)],
+    ]);
+
+    // Again wrong: a new difference. A connection that is turned off holds nothing back.
+    map[0]!.b.device = "sw9";
+    await check(second);
+    await check(id);
+    expect(await history()).toHaveLength(3);
+    await admin.put(`/api/nerdgram/${second}`).send({ ...body, name: "Second", token: undefined, enabled: false });
+    map[0]!.b.device = "sw1";
+    await check(id);
+    expect((await history()).map((row) => row.kind)).toEqual(["cabling_cleared", "cabling_differs", "cabling_cleared", "cabling_differs"]);
+
+    // Exported and pruned with the rest.
+    expect((await admin.get("/api/changes/export.csv?kind=cabling_cleared")).text.trim().split("\r\n")).toHaveLength(3);
+    test!.ctx.db.run("UPDATE change_events SET at = '2020-01-01T00:00:00.000Z' WHERE kind LIKE 'cabling%'");
+    map[0]!.b.device = "sw9";
+    await check(id);
+    expect((await history()).map((row) => row.kind)).toEqual(["cabling_differs"]);
   });
 });
