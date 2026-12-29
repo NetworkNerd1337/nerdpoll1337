@@ -55,7 +55,7 @@ NerdPoll1337 is part of [Nerd Fabric](https://getnerdfabric.com). You can find m
 
 ## Support the project
 
-NerdPoll1337 is free and open source, built and maintained by NetworkNerd1337. If it's useful to you, a donation on [Ko-fi](https://ko-fi.com/networknerd1337) helps support continued development. A star on this repository helps too, and so does reporting anything that breaks.
+NerdPoll1337 is free and source-available, built and maintained by NetworkNerd1337. If it's useful to you, a donation on [Ko-fi](https://ko-fi.com/networknerd1337) helps support continued development. A star on this repository helps too, and so does reporting anything that breaks.
 
 ## Questions and ideas
 
@@ -100,4 +100,4 @@ The [documentation index](docs/README.md) says what is on every page. To report 
 
 ## License
 
-[MIT](LICENSE)
+[MIT + No Capture License (MITNC-1.1)](LICENSE). It is a source-available license, not an OSI-approved open source one: it grants no rights to the parties it excludes. Read the license for who they are.

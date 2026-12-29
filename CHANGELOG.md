@@ -6,6 +6,7 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
+- **Changed:** the license is now the [MIT + No Capture License (MITNC-1.1)](LICENSE) instead of MIT. It is source-available, and grants no rights to the parties it excludes. Nothing changes in how NerdPoll works.
 - **Fixed:** a device read over gNMI can no longer change how NerdPoll itself works by sending names that JavaScript reserves, such as `__proto__`. NerdPoll leaves such names out.
 - **Fixed:** two MIB files with the same file name no longer mix. A shorter file imported after a longer one could fail, or take objects from it.
 - **Fixed:** comments after `#` in a network's targets work in text with Windows line ends.
