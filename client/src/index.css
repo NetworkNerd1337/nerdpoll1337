@@ -5513,6 +5513,14 @@ fieldset textarea {
   opacity: 0.35;
 }
 
+.map-focus-ring {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+.map-focus .map-name {
+  font-weight: 700;
+}
 .map-selected .map-name {
   font-weight: 700;
   fill: var(--accent);

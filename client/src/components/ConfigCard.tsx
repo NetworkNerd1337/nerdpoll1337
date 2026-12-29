@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Banner, ConfirmDialog, DownloadIcon, Empty, When } from "./ui";
 import { errorText, get, getBlob } from "../lib/api";
 import { dateTime } from "../lib/format";
@@ -84,27 +85,40 @@ export function ConfigCard({ deviceId, deviceName }: { deviceId: number; deviceN
   const list = useLoad(() => get<{ items: ConfigBackup[] }>(`/devices/${deviceId}/configs`), [deviceId]);
   const items = list.data?.items ?? [];
   const [viewing, setViewing] = useState<number | null>(null);
-  const [from, setFrom] = useState<number | null>(null);
-  const [to, setTo] = useState<number | null>(null);
-  const [mode, setMode] = useState<"text" | "compare">("text");
+  // The comparison is in the address, ?compare=<from>,<to>, so a link to it (from a change, #255) opens it again.
+  const [params, setParams] = useSearchParams();
+  const compared = /^(\d+),(\d+)$/.exec(params.get("compare") ?? "");
+  const mode = compared ? "compare" : "text";
+  const from = compared ? Number(compared[1]) : null;
+  const to = compared ? Number(compared[2]) : null;
+  const compare = (pair: [number, number] | null) => {
+    const next = new URLSearchParams(window.location.search);
+    if (pair) next.set("compare", pair.join(","));
+    else next.delete("compare");
+    // As it reads in a link: a comma needs no escape.
+    setParams(next.toString().replace("%2C", ","), { replace: true });
+  };
+  const gone = compared && list.data ? [from!, to!].filter((id) => !items.some((item) => item.id === id)) : [];
+  const card = useRef<HTMLElement>(null);
+  const arrived = useRef(mode === "compare");
+  const listed = list.data !== undefined;
+  useEffect(() => {
+    if (!listed || !arrived.current) return;
+    arrived.current = false;
+    card.current?.scrollIntoView({ block: "start" });
+  }, [listed]);
   const [downloading, setDownloading] = useState<ConfigBackup | null>(null);
   const [error, setError] = useState("");
 
   const shown = viewing ?? items[0]?.id ?? null;
-  useEffect(() => {
-    if (items.length >= 2 && from === null) {
-      setFrom(items[1]!.id);
-      setTo(items[0]!.id);
-    }
-  }, [items, from]);
 
   const text = useLoad(
     () => (shown === null ? Promise.resolve(null) : get<{ config: ConfigBackup & { text: string } }>(`/devices/${deviceId}/configs/${shown}`).then((answer) => answer.config)),
     [deviceId, shown],
   );
   const diff = useLoad(
-    () => (mode !== "compare" || from === null || to === null || from === to ? Promise.resolve(null) : get<ConfigDiff>(`/devices/${deviceId}/configs/diff?from=${from}&to=${to}`)),
-    [deviceId, mode, from, to],
+    () => (from === null || to === null || from === to || !listed || gone.length > 0 ? Promise.resolve(null) : get<ConfigDiff>(`/devices/${deviceId}/configs/diff?from=${from}&to=${to}`)),
+    [deviceId, from, to, listed, gone.length],
   );
   // The text ends with a newline: no empty last line.
   const lines = useMemo(() => (text.data?.text ?? "").replace(/\n$/, "").split("\n"), [text.data]);
@@ -128,7 +142,7 @@ export function ConfigCard({ deviceId, deviceName }: { deviceId: number; deviceN
 
   const latest = items[0];
   return (
-    <section className="card config-card" aria-labelledby="device-config">
+    <section ref={card} className="card config-card" aria-labelledby="device-config">
       <div className="card-head">
         <div>
           <h2 id="device-config">Configuration{items.length ? ` (${items.length})` : ""}</h2>
@@ -143,12 +157,12 @@ export function ConfigCard({ deviceId, deviceName }: { deviceId: number; deviceN
             )}
           </p>
         </div>
-        {items.length >= 2 ? (
+        {items.length >= 2 || (items.length > 0 && mode === "compare") ? (
           <div className="segmented" role="group" aria-label="Configuration view">
-            <button type="button" aria-pressed={mode === "text"} onClick={() => setMode("text")}>
+            <button type="button" aria-pressed={mode === "text"} onClick={() => compare(null)}>
               Backup
             </button>
-            <button type="button" aria-pressed={mode === "compare"} onClick={() => setMode("compare")}>
+            <button type="button" aria-pressed={mode === "compare"} onClick={() => mode === "text" && compare([items[1]!.id, items[0]!.id])}>
               Compare
             </button>
           </div>
@@ -220,7 +234,8 @@ export function ConfigCard({ deviceId, deviceName }: { deviceId: number; deviceN
           <div className="toolbar config-compare">
             <label className="config-pick">
               <span>From</span>
-              <select className="input" value={from ?? ""} onChange={(event) => setFrom(Number(event.target.value))} aria-label="Compare from">
+              <select className="input" value={from!} onChange={(event) => compare([Number(event.target.value), to!])} aria-label="Compare from">
+                {gone.includes(from!) ? <option value={from!}>Backup {from} · no longer kept</option> : null}
                 {items.map((item) => (
                   <option key={item.id} value={item.id}>
                     Backup {item.id} · {dateTime(item.takenAt)}
@@ -230,7 +245,8 @@ export function ConfigCard({ deviceId, deviceName }: { deviceId: number; deviceN
             </label>
             <label className="config-pick">
               <span>To</span>
-              <select className="input" value={to ?? ""} onChange={(event) => setTo(Number(event.target.value))} aria-label="Compare to">
+              <select className="input" value={to!} onChange={(event) => compare([from!, Number(event.target.value)])} aria-label="Compare to">
+                {gone.includes(to!) ? <option value={to!}>Backup {to} · no longer kept</option> : null}
                 {items.map((item) => (
                   <option key={item.id} value={item.id}>
                     Backup {item.id} · {dateTime(item.takenAt)}
@@ -244,7 +260,11 @@ export function ConfigCard({ deviceId, deviceName }: { deviceId: number; deviceN
               </span>
             ) : null}
           </div>
-          {from === to ? <p className="muted">Choose two different backups.</p> : diff.data ? <DiffView diff={diff.data} /> : <Empty>Comparing…</Empty>}
+          {gone.length > 0 ? (
+            <Banner kind="warn">
+              {gone.length === 1 ? `Backup ${gone[0]} is` : `Backups ${gone.join(" and ")} are`} no longer kept, so NerdPoll cannot compare {gone.length === 1 ? "it" : "them"}. Choose two that are still here.
+            </Banner>
+          ) : from === to ? <p className="muted">Choose two different backups.</p> : diff.data ? <DiffView diff={diff.data} /> : <Empty>Comparing…</Empty>}
         </div>
       )}
       {downloading ? (

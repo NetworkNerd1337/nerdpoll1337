@@ -8,6 +8,7 @@ import { ConfigCard } from "../components/ConfigCard";
 import { HardwareCard } from "../components/HardwareCard";
 import { ChangeTable } from "../components/ChangeTable";
 import { CertificateCell, EndpointDetail, HostKeysCell, NegotiatedCell, VersionChips } from "../components/CryptoBits";
+import { GuideLink } from "../components/DocsButton";
 import { IdentifiedAs } from "../components/AiBits";
 import { Banner, ExportLink, ConfirmButton, Empty, Field, Modal, PageHead, Pager, StatusPill, When, useBusy, Dash } from "../components/ui";
 import { del, errorText, get, patch, post, query } from "../lib/api";
@@ -117,6 +118,11 @@ export function DeviceDetailPage() {
         }
       >
         <StatusPill status={device.status} />
+        {device.networkId ? (
+          <Link className="btn" to={`/map?networkId=${device.networkId}&deviceId=${device.id}`}>
+            Show on map
+          </Link>
+        ) : null}
         {isAdmin ? (
           <>
             <button type="button" className="btn" onClick={() => setEditing(true)}>
@@ -145,6 +151,15 @@ export function DeviceDetailPage() {
       {device.staleSince ? (
         <Banner kind="warn">
           Stale since {dateTime(device.staleSince)}: it last answered {dateTime(device.lastSeenAt)}. A scan that reaches it again clears this.
+        </Banner>
+      ) : null}
+
+      {device.hostKeyChangedAt ? (
+        <Banner kind="error">
+          Another SSH host key: since {dateTime(device.hostKeyChangedAt)}, this device presents a different SSH host key than the one stored, and NerdPoll does not sign in to it over SSH. Something else may answer at
+          its address. Check that the device was replaced or reinstalled, or that its key was made anew.{" "}
+          {isAdmin ? "Only then choose Forget host key below, and the next scan stores the new key." : "An administrator can then choose Forget host key, and the next scan stores the new key."}{" "}
+          <GuideLink to="docs/troubleshooting.md#a-changed-ssh-host-key">What to check</GuideLink>
         </Banner>
       ) : null}
 
@@ -197,7 +212,7 @@ export function DeviceDetailPage() {
           <h2>Polling</h2>
           <dl className="facts">
             <dt>Network</dt>
-            <dd>{device.networkName || <Dash />}</dd>
+            <dd>{device.networkId && device.networkName ? <Link to={`/devices?networkId=${device.networkId}`}>{device.networkName}</Link> : <Dash />}</dd>
             <dt>Read by</dt>
             <dd>
               {READ_BY[device.polledVia] ?? device.polledVia}

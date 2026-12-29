@@ -2,6 +2,7 @@
 // same layout. Runs after the change history (35-changes: chg-sw1 found, then
 // upgraded), the crypto scans (42-crypto: core1's TLS and SSH), and ageing
 // (55-stale: age-sw1 removed by the Ageing network's last scan).
+import { readFileSync } from "node:fs";
 import type { Locator, Page } from "@playwright/test";
 import { api, expect, test, type Api } from "./lab.js";
 
@@ -43,6 +44,40 @@ async function contrast(locator: Locator, background?: Locator): Promise<number>
   const [a, b] = [luminance(ink), luminance(paper)].sort((x, y) => y - x);
   return (a! + 0.05) / (b! + 0.05);
 }
+
+test("M17 Show on map opens the Map with the device in the middle and marked, and says why when the device is not drawn", async ({ page }) => {
+  const client = api(page.request);
+  const core1 = await deviceId(client, "core1");
+  await page.goto(`/devices/${core1.id}`);
+  await page.getByRole("link", { name: "Show on map" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`/map\\?networkId=${core1.networkId}&deviceId=${core1.id}$`));
+  const centered = async () => {
+    await expect(node(page, core1.id).locator(".map-focus-ring")).toHaveCount(1);
+    await expect(page.locator(".map-focus-ring")).toHaveCount(1);
+    const map = (await page.locator("svg.map").boundingBox())!;
+    const ring = (await node(page, core1.id).locator(".map-focus-ring").boundingBox())!;
+    expect(Math.abs(ring.x + ring.width / 2 - (map.x + map.width / 2))).toBeLessThan(5);
+    expect(Math.abs(ring.y + ring.height / 2 - (map.y + map.height / 2))).toBeLessThan(5);
+  };
+  await centered();
+  await page.reload();
+  await centered();
+
+  // The drawing alone, without the ring.
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download SVG" }).click()]);
+  expect(readFileSync(await download.path(), "utf8")).not.toContain("<circle class=\"map-focus-ring\"");
+
+  // Another network leaves the device behind; a stale device says why it is not drawn.
+  const other = await networkId(client, "Changes");
+  await page.goto(`/map?networkId=${other}&deviceId=${core1.id}`);
+  await expect(page.locator(".banner")).toContainText(`${core1.name} is not on this map: it is in`);
+  await page.goto(`/map?deviceId=${core1.id}`);
+  await page.getByLabel("Network", { exact: true }).selectOption(String(other));
+  await expect(page).not.toHaveURL(/deviceId=/);
+  await page.goto("/map?deviceId=999999");
+  await expect(page.locator(".banner")).toContainText("The device this link shows is not on the map");
+});
 
 test("M12 the Changes overlay marks what is new since a window, the address keeps the overlay and the window, and Since a date picks a day", async ({ page }) => {
   const client = api(page.request);

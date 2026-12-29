@@ -46,6 +46,8 @@ export type PublicChange = {
   after: string;
   /** The change in words, as the scan log has it. */
   description: string;
+  /** For a changed configuration (#134): the two backups to compare. null for every other kind. */
+  configBackups: { from: number; to: number } | null;
 };
 
 type ListedRow = ChangeRow & { network_name: string | null; run_kept: number | null };
@@ -132,6 +134,13 @@ export class ChangeStore {
   }
 }
 
+/** The backups a config_changed event names: `backup 12`, and `backup 13 (+3 −3 lines)`. */
+function backupsOf(row: ChangeRow): PublicChange["configBackups"] {
+  if (row.kind !== "config_changed") return null;
+  const [from, to] = [row.before, row.after].map((text) => Number(/^backup (\d+)/.exec(text)?.[1]));
+  return from && to ? { from, to } : null;
+}
+
 function toPublicChange(row: ListedRow): PublicChange {
   return {
     id: row.id,
@@ -147,5 +156,6 @@ function toPublicChange(row: ListedRow): PublicChange {
     before: row.before,
     after: row.after,
     description: describeChange(row),
+    configBackups: backupsOf(row),
   };
 }

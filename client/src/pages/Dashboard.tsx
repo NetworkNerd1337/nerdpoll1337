@@ -7,14 +7,14 @@ import { useSession } from "../lib/session";
 import type { Dashboard } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
-function Bars({ rows }: { rows: { label: string; count: number }[] }) {
+function Bars({ rows }: { rows: { label: string; count: number; to?: string }[] }) {
   const max = Math.max(1, ...rows.map((row) => row.count));
   if (rows.length === 0) return <Empty>Nothing discovered yet.</Empty>;
   return (
     <div className="bars">
       {rows.map((row) => (
         <div className="bar-row" key={row.label}>
-          <span>{row.label}</span>
+          <span>{row.to ? <Link to={row.to}>{row.label}</Link> : row.label}</span>
           <div className="bar-track" role="img" aria-label={`${row.label}: ${row.count}`}>
             <div className="bar-fill" style={{ width: `${(row.count / max) * 100}%` }} />
           </div>
@@ -145,7 +145,7 @@ export function DashboardPage() {
         </FoldCard>
         <FoldCard id="dashboard-vendors" fold="dashboard.vendors" defaultOpen title="Vendors and platforms">
           <h3>Vendors</h3>
-          <Bars rows={(data?.devices.vendors ?? []).map((row) => ({ label: row.vendor, count: row.count }))} />
+          <Bars rows={(data?.devices.vendors ?? []).map((row) => ({ label: row.vendor, count: row.count, ...(row.vendor === "Unknown" ? {} : { to: `/devices?vendor=${encodeURIComponent(row.vendor)}` }) }))} />
           <h3 className="gap-top">Platforms</h3>
           <Bars rows={(data?.devices.platforms ?? []).map((row) => ({ label: row.platform, count: row.count }))} />
         </FoldCard>

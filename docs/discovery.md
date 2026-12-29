@@ -261,7 +261,13 @@ Tick the SSH credentials to try. They are tried in order, on port 22, until one 
 
 The first SSH connection to a device records its host key (`SHA256:...`), shown on the device's page. This holds for neighbors, SSH discovery, and configuration backups alike.
 
-A later connection that presents a different key is refused and logged: `The device presented a different SSH host key than the one stored.` The change may be expected, for example after a replacement or a reinstall. If so, an administrator chooses **Forget host key** on the device, and the next scan records the new key.
+A later connection that presents a different key is refused and logged: `The device presented a different SSH host key than the one stored.` NerdPoll does not sign in.
+
+- The device's page says so in a banner, with the time it was first seen.
+- [Change history](#change-history) records it once, not at every scan.
+- It ends when the device presents the stored key again, or when an administrator forgets the stored key.
+
+The change may be expected, for example after a replacement or a reinstall. If so, an administrator chooses **Forget host key** on the device, and the next scan records the new key.
 
 ### SSH discovery
 
@@ -667,8 +673,8 @@ These are masked, on IOS-style platforms and on Junos, VRP and Comware, FortiOS,
 
 ### Where to see configuration changes
 
-- **The device page's Configuration card** lists the backups, newest first, with how many lines each changed. It shows the selected one with numbered lines. **Compare** puts two backups side by side, each removed line beside the one added in its place.
-- **History.** A new backup after the first is a change in the device's [history](#change-history): `configuration changed: backup 12 → backup 15 (+3 −1 lines)`. It is under **Configuration** on [Changes](features.md#changes), and is the [webhook event](webhooks.md#events) `config.changed`. The first backup is the baseline and records nothing. A change never holds a line of the configuration.
+- **The device page's Configuration card** lists the backups, newest first, with how many lines each changed. It shows the selected one with numbered lines. **Compare** puts two backups side by side, each removed line beside the one added in its place. The address keeps the two, so a link opens the same comparison.
+- **History.** A new backup after the first is a change in the device's [history](#change-history): `configuration changed: backup 12 → backup 15 (+3 −1 lines)`. Select it to compare the two backups. It is under **Configuration** on [Changes](features.md#changes), and is the [webhook event](webhooks.md#events) `config.changed`. The first backup is the baseline and records nothing. A change never holds a line of the configuration.
 - **The scan log** says what happened for each device: `configuration backed up as backup 15 (53 lines, 10 secrets masked, +3 −1 lines since the last)`, `configuration unchanged since backup 12.`, or why it was not backed up.
 - **The [API](api.md#routes)** has the list, a backup, the diff, and the download.
 
@@ -680,14 +686,14 @@ Every scan, of a network of devices or of a cloud account, compares the network 
 
 | Kind | Changes recorded |
 | --- | --- |
-| Devices | Found, moved here from another network, removed, gone stale, or seen again after being stale. Status (`up`, `no management access`, `unreachable`), OS version, and serial number. |
+| Devices | Found, moved here from another network, removed, gone stale, or seen again after being stale. Status (`up`, `no management access`, `unreachable`), OS version, and serial number. A [different SSH host key](#ssh-host-keys) than the one stored. |
 | Hardware | A module, power supply, fan, or optic added, removed, or replaced by one with another serial number. See [Hardware](#hardware). |
 | Interfaces | Added, removed, up or down (operational status), and their IPv4 and IPv6 addresses. |
 | Links | Gained and lost, as NerdGram would draw them: CDP, LLDP, routing, subnet, port-channel, and cloud links. Hybrid links to a device in another network are counted apart. |
 | Routing peers | OSPF and BGP, in any VRF: up, down, and no longer reported. |
 | Configuration | A new [configuration backup](#configuration-backups), with how many lines were added and removed. |
 
-A change holds names, interface names, addresses, versions, and serial numbers, as the inventory shows them. It never holds a credential, a community, or a host key.
+A change holds names, interface names, addresses, versions, and serial numbers, as the inventory shows them. It never holds a credential, a community, or a host key: a changed host key is recorded without either key.
 
 ### What counts as a change
 

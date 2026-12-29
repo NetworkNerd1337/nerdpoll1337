@@ -153,6 +153,21 @@ describe("the device an address belongs to", () => {
     expect(found.items.some((item: Body) => JSON.stringify(item).includes(WEAK))).toBe(true);
   });
 
+  it("names it in what a crypto scan found changed (#255)", async () => {
+    const rescan = async () => {
+      expect((await admin.post(`/api/networks/${networkId}/crypto-scan`).send({ scope: "all" })).status).toBe(202);
+      await test.ctx.cryptoScans.idle();
+      return (await get(`/api/crypto/scans/${(await get("/api/crypto/scans")).items[0].id}`)).changes as Body[];
+    };
+    const kept = [LOOPBACK, GATEWAY].map((address) => [lab.table[address]!, lab.table[address]![443]!] as const);
+    for (const [ports] of kept) delete ports[443];
+    const gone = await rescan();
+    expect(gone.find((item) => item.address === LOOPBACK)).toMatchObject({ kind: "gone", port: 443, device: { id: router, name: "rtr30.example.com", interface: "Loopback0" }, heldBy: [] });
+    expect(gone.find((item) => item.address === GATEWAY)).toMatchObject({ kind: "gone", device: null, heldBy: [{ name: "gw1.example.com" }, { name: "gw2.example.com" }] });
+    for (const [ports, server] of kept) ports[443] = server;
+    expect((await rescan()).map((item) => item.kind)).toEqual(["new", "new"]);
+  });
+
   it("never crosses networks, and lets the management address win over an interface", () => {
     const { db } = test.ctx;
     const now = new Date().toISOString();

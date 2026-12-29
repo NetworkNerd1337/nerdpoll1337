@@ -1,6 +1,6 @@
 // The device search across ports (#252), and which device an address belongs to (#253), on the lab's `Loopbacks` network:
 // lo-rtr1 with a loopback, and lo-gw1 and lo-gw2 with one gateway address between them (server/test/lab.ts).
-import { api, ensureNetwork, ensureV2c, expect, scan, test } from "./lab.js";
+import { NERDGRAM_URL, api, ensureNetwork, ensureV2c, expect, scan, test, type Api } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -67,17 +67,23 @@ test("D17 the device search finds a device by a port's address, description, or 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-test("K91 a crypto endpoint on a router's loopback names the router and its port, and an address two devices share names both and chooses neither", async ({ page }) => {
-  const client = api(page.request);
+/** Runs a crypto scan of the network at the lab's speed, and gives its id. */
+async function cryptoScan(client: Api): Promise<number> {
   const before = (await client.get("/settings")).body.settings;
   expect((await client.put("/settings", { cryptoConnectionsPerSecond: 500, cryptoMaxInFlight: 64, cryptoPerHost: 4, cryptoTimeoutMs: 2000 })).status).toBe(200);
   try {
     const started = await client.post(`/networks/${networkId}/crypto-scan`, { scope: "all" });
     expect(started.status, JSON.stringify(started.body)).toBe(202);
     await expect.poll(async () => (await client.get(`/crypto/scans?networkId=${networkId}`)).body.items[0].status, { timeout: 60_000 }).toBe("completed");
+    return (await client.get(`/crypto/scans?networkId=${networkId}`)).body.items[0].id;
   } finally {
     await client.put("/settings", { cryptoConnectionsPerSecond: before.cryptoConnectionsPerSecond, cryptoMaxInFlight: before.cryptoMaxInFlight, cryptoPerHost: before.cryptoPerHost, cryptoTimeoutMs: before.cryptoTimeoutMs });
   }
+}
+
+test("K91 a crypto endpoint on a router's loopback names the router and its port, and an address two devices share names both and chooses neither", async ({ page }) => {
+  const client = api(page.request);
+  await cryptoScan(client);
 
   await page.goto(`/crypto?tab=endpoints&networkId=${networkId}`);
   const row = (address: string) => page.locator("main .crypto-table tbody tr", { hasText: `${address}:443` });
@@ -95,4 +101,22 @@ test("K91 a crypto endpoint on a router's loopback names the router and its port
   await expect(page.locator("main tbody tr", { hasText: `${GATEWAY}:443` }).first()).toContainText("held by 2 devices: lo-gw1.example.com, lo-gw2.example.com");
   const overlay = (await client.get(`/networks/${networkId}/topology?overlay=crypto`)).body.overlay.devices as { deviceId: number; endpoints: number }[];
   expect(overlay.filter((item) => item.endpoints > 0).map((item) => item.deviceId)).toEqual([router]);
+});
+
+test("K92 what a crypto scan found changed names the device that holds the address, and opens it", async ({ page }) => {
+  const client = api(page.request);
+  if (((await client.get(`/crypto/scans?networkId=${networkId}`)).body.items as unknown[]).length === 0) await cryptoScan(client);
+  expect((await page.request.post(`${NERDGRAM_URL}/lab/crypto/change-app`)).ok()).toBe(true);
+  try {
+    await cryptoScan(client);
+  } finally {
+    expect((await page.request.post(`${NERDGRAM_URL}/lab/crypto/undo-app`)).ok()).toBe(true);
+  }
+  await page.goto(`/crypto?tab=scans&networkId=${networkId}`);
+  await page.getByRole("button", { name: /^Log/ }).first().click();
+  const gone = page.getByRole("region", { name: "What changed" }).locator("tbody tr", { hasText: `${LOOPBACK}:443` });
+  await expect(gone).toContainText("Gone");
+  await expect(gone).toContainText("lo-rtr1.example.com · Loopback0");
+  await gone.getByRole("link", { name: "lo-rtr1.example.com" }).click();
+  await expect(page).toHaveURL(new RegExp(`/devices/${router}$`));
 });

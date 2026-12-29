@@ -6,6 +6,7 @@ import type { AppContext } from "../context.js";
 import { httpFail, parseWith, route } from "../http.js";
 import { certificatesCsv, endpointsCsv, findingsCsv } from "./csv.js";
 import { EXPORT_MAX } from "../exports.js";
+import { holdersOf } from "../devices/addresses.js";
 import { cryptoFindings, FINDING_RULES, SEVERITIES } from "./findings.js";
 import { knownCrypto } from "./known.js";
 import { cloudTunnels } from "./vpn.js";
@@ -285,8 +286,12 @@ export function cryptoRoutes(ctx: AppContext): Router {
     "/scans/:id",
     route((req, res) => {
       const row = ctx.crypto.scan(parseWith(IdParam, req.params.id)) ?? httpFail("not_found", "Crypto scan not found.");
+      const whose = (address: string) => {
+        const holders = holdersOf(ctx.db, row.network_id, address);
+        return { device: holders.length === 1 ? holders[0]! : null, heldBy: holders.length > 1 ? holders : [] };
+      };
       // log: the newest lines, as before (#109); the whole log is paged at /scans/:id/log.
-      res.json({ scan: ctx.crypto.scanToPublic(row), log: ctx.crypto.log.tail(row.id), changes: ctx.crypto.scanChanges(row.id) });
+      res.json({ scan: ctx.crypto.scanToPublic(row), log: ctx.crypto.log.tail(row.id), changes: ctx.crypto.scanChanges(row.id).map((change) => ({ ...change, ...whose(change.address) })) });
     }),
   );
 

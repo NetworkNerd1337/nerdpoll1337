@@ -618,7 +618,10 @@ export class DiscoveryService {
           }
         }
         for (const line of answer.log) log(line);
-        if (answer.hostKeyChanged) scan.hostKeys.push(address);
+        if (answer.hostKeyChanged) {
+          scan.hostKeys.push(address);
+          this.deps.devices.noteHostKeyChanged(address);
+        }
         probed.add(address);
         let { found } = answer;
         if (!found) {
@@ -1132,10 +1135,13 @@ export class DiscoveryService {
       return;
     }
     for (const line of answer.log) log(line);
-    if (answer.hostKeyChanged) scan.hostKeys.push(address);
+    if (answer.hostKeyChanged) {
+      scan.hostKeys.push(address);
+      this.deps.devices.noteHostKeyChanged(address);
+    }
     if (!answer.read) return;
-    // A device first reached over SSH here keeps the key it presented, as neighbor collection does.
-    if (!hostKey && answer.hostKey) this.deps.devices.setHostKey(deviceId, answer.hostKey);
+    // A device first reached over SSH here keeps the key it presented, as neighbor collection does. A stored key it presented again ends a changed one.
+    if (answer.hostKey) this.deps.devices.setHostKey(deviceId, answer.hostKey);
     const { text, command, credential } = answer.read;
     const problem = configProblem(text, MAX_OUTPUT);
     if (problem) {

@@ -4,7 +4,7 @@
 // example.com names, and LABSECRET placeholder secrets only.
 import { afterEach, describe, expect, it } from "vitest";
 import { configProblem } from "../src/configs/store.js";
-import { MAX_OUTPUT, type SshRunner } from "../src/discovery/ssh.js";
+import { HostKeyMismatchError, MAX_OUTPUT, type SshRunner } from "../src/discovery/ssh.js";
 import { PROFILES, READ_ONLY } from "../src/discovery/sshProfiles.js";
 import { unreadableSecrets } from "../src/security/keys.js";
 import { eventsFromChanges } from "../src/webhooks/events.js";
@@ -45,7 +45,7 @@ function config(change: { description?: string; community?: string; extraLines?:
   ].join("\r\n");
 }
 
-type Device = { output: () => string; refuse?: boolean };
+type Device = { output: () => string; refuse?: boolean; hostKey?: string };
 
 /** An SSH seam that prints each device's configuration, and remembers every command it was asked. */
 function sshFor(devices: Record<string, Device>, calls: { host: string; commands: string[]; knownHostKey: string; timeoutMs: number }[]): SshRunner {
@@ -54,7 +54,9 @@ function sshFor(devices: Record<string, Device>, calls: { host: string; commands
       calls.push({ host, commands, knownHostKey, timeoutMs });
       const device = devices[host];
       if (!device) throw Object.assign(new Error(`connect ECONNREFUSED ${host}:22`), { code: "ECONNREFUSED" });
-      return { hostKey: HOST_KEY, outputs: Object.fromEntries(commands.map((command) => [command, device.refuse ? "% Invalid input detected at '^' marker." : device.output()])) };
+      const hostKey = device.hostKey ?? HOST_KEY;
+      if (knownHostKey && knownHostKey !== hostKey) throw new HostKeyMismatchError();
+      return { hostKey, outputs: Object.fromEntries(commands.map((command) => [command, device.refuse ? "% Invalid input detected at '^' marker." : device.output()])) };
     },
   };
 }
@@ -137,6 +139,25 @@ describe("configuration backups (#134)", () => {
     expect(unreadableSecrets(test!.ctx.db, test!.ctx.box)).toEqual([]);
   });
 
+  it("records another host key met only while backing up, once, until the stored one answers again (#254)", async () => {
+    const device: Device = { output: () => config() };
+    const { admin, networkId } = await setup(device);
+    await scan(admin, networkId);
+    const id = await routerId(admin);
+    const state = async () => ({
+      since: (await admin.get(`/api/devices/${id}`)).body.device.hostKeyChangedAt as string | null,
+      changes: (await admin.get(`/api/changes?deviceId=${id}&kind=host_key_changed`)).body.total as number,
+    });
+    expect(await state()).toEqual({ since: null, changes: 0 });
+    device.hostKey = "SHA256:placeholder-another-key";
+    expect(await scan(admin, networkId)).toContain("configuration not backed up: The device presented a different SSH host key");
+    await scan(admin, networkId);
+    expect(await state()).toEqual({ since: expect.any(String), changes: 1 });
+    delete device.hostKey;
+    await scan(admin, networkId);
+    expect(await state()).toEqual({ since: null, changes: 1 });
+  });
+
   it("keeps a configuration only when its masked text changes, and records the change", async () => {
     let current = config();
     const { admin, networkId } = await setup({ output: () => current });
@@ -168,7 +189,7 @@ describe("configuration backups (#134)", () => {
     const changes = await admin.get(`/api/changes?deviceId=${id}&kind=config_changed`);
     expect(changes.status).toBe(200);
     expect(changes.body.items).toEqual([
-      expect.objectContaining({ kind: "config_changed", subject: "configuration", before: `backup ${first}`, after: `backup ${second} (+3 −1 lines)` }),
+      expect.objectContaining({ kind: "config_changed", subject: "configuration", before: `backup ${first}`, after: `backup ${second} (+3 −1 lines)`, configBackups: { from: first, to: second } }),
     ]);
     expect(changes.body.items[0].text ?? "").not.toContain("isp-a");
 

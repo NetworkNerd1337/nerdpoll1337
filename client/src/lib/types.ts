@@ -339,6 +339,8 @@ export type Device = {
   cloudAccount: string;
   cloudRegion: string;
   sshHostKey: string;
+  /** When it first presented another SSH host key than the stored one, while that lasts. */
+  hostKeyChangedAt: string | null;
   interfaceCount: number;
   neighborCount: number;
   endpointCount: number;
@@ -897,6 +899,7 @@ export type ChangeKind =
   | "device_seen_again"
   | "os_changed"
   | "serial_changed"
+  | "host_key_changed"
   | "component_added"
   | "component_removed"
   | "component_replaced"
@@ -986,6 +989,8 @@ export type Change = {
   before: string;
   after: string;
   description: string;
+  /** For a changed configuration: the two backups to compare. */
+  configBackups: { from: number; to: number } | null;
 };
 
 export type ChangeList = {
@@ -1022,7 +1027,7 @@ export type CryptoScope = "all" | "devices";
 export type CryptoPortTier = "default" | "extended" | "custom" | "all";
 
 /** What changed since the crypto scan before (#92). */
-export type CryptoScanChange = { kind: "new" | "gone" | "certificate"; address: string; port: number; transport: Transport; service: string; detail: string };
+export type CryptoScanChange = { kind: "new" | "gone" | "certificate"; address: string; port: number; transport: Transport; service: string; detail: string; device: AddressHolder | null; heldBy: AddressHolder[] };
 
 /** TCP, or UDP for IKE and DTLS (#93). */
 export type Transport = "tcp" | "udp";

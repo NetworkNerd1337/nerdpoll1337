@@ -246,10 +246,10 @@ describe("verify-backup", () => {
       db.exec("DROP TABLE crypto_network_plans; DROP TABLE crypto_device_plans; DROP TABLE crypto_snapshots; DROP TABLE crypto_imports");
       db.exec("DROP TABLE ai_settings; DROP TABLE ai_providers; DROP TABLE ai_runs; DROP TABLE ai_identities");
       db.exec("DROP TABLE agent_installs; DROP TABLE answering_hosts");
-      db.exec("DROP TRIGGER interfaces_addresses_insert; DROP TRIGGER interfaces_addresses_update; DROP TRIGGER interfaces_addresses_delete; DROP TABLE device_addresses; DROP INDEX devices_management_address");
+      db.exec("DROP TRIGGER interfaces_addresses_insert; DROP TRIGGER interfaces_addresses_update; DROP TRIGGER interfaces_addresses_delete; DROP TABLE device_addresses; DROP INDEX devices_management_address; ALTER TABLE devices DROP COLUMN host_key_changed_at");
     });
     // A migration after this one that changes a table above must be undone there too.
-    expect(LATEST).toBe(58);
+    expect(LATEST).toBe(59);
     const before = sha256(older);
     const result = await verify(t, older);
     expect(result.code, result.text()).toBe(0);

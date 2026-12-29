@@ -44,6 +44,8 @@ export type DeviceRow = {
   gnmi_credential_id: number | null;
   snmp_version: string;
   ssh_host_key: string;
+  /** When it first presented another SSH host key than the one stored (#254), or "" when it does not. */
+  host_key_changed_at: string;
   first_seen_at: string;
   last_seen_at: string;
   last_polled_at: string;
@@ -281,6 +283,8 @@ export type PublicDevice = {
   cloudAccount: string;
   cloudRegion: string;
   sshHostKey: string;
+  /** When the device first presented another SSH host key than the one stored; null when it does not, or none is stored. */
+  hostKeyChangedAt: string | null;
   interfaceCount: number;
   neighborCount: number;
   /** Endpoints learned on its access ports, when the network collects them. */
@@ -524,11 +528,12 @@ export class DeviceStore {
              last_seen_at = ?, last_polled_at = ?, last_scan_run_id = ?, polled_via = ?, status = 'up', tcp_answer = '', stale_since = NULL,
              role = CASE WHEN role = '' OR (? = 'power' AND role IN ('router', 'switch')) THEN ? ELSE role END,
              site = CASE WHEN site = '' THEN ? ELSE site END,
-             ssh_host_key = CASE WHEN ? <> '' THEN ? ELSE ssh_host_key END
+             ssh_host_key = CASE WHEN ? <> '' THEN ? ELSE ssh_host_key END,
+             host_key_changed_at = CASE WHEN ? <> '' THEN '' ELSE host_key_changed_at END
            WHERE id = ?`,
           // A UPS or PDU that an earlier version called a router or switch from its sysServices (#115) becomes power;
           // any other role already stored, a hand-set one included, stays.
-          [...values, context.identity.role, context.identity.role, context.site, context.sshHostKey, context.sshHostKey, id] as never[],
+          [...values, context.identity.role, context.identity.role, context.site, context.sshHostKey, context.sshHostKey, context.sshHostKey, id] as never[],
         );
       } else {
         id = this.db.run(
@@ -921,8 +926,14 @@ export class DeviceStore {
     this.db.run("UPDATE devices SET polled_node = ? WHERE polled_node = ?", [to, from]);
   }
 
+  /** Store the SSH host key a device presented, or "" to forget it. Either ends a changed key (#254). */
   setHostKey(id: number, hostKey: string): void {
-    this.db.run("UPDATE devices SET ssh_host_key = ? WHERE id = ?", [hostKey, id]);
+    this.db.run("UPDATE devices SET ssh_host_key = ?, host_key_changed_at = '' WHERE id = ?", [hostKey, id]);
+  }
+
+  /** The device at this address presented another SSH host key than the one stored: note when that began. */
+  noteHostKeyChanged(address: string): void {
+    this.db.run("UPDATE devices SET host_key_changed_at = ? WHERE management_ip = ? AND ssh_host_key <> '' AND host_key_changed_at = ''", [nowIso(), address]);
   }
 
   update(id: number, fields: { role?: string; site?: string }): DeviceRow {
@@ -1051,6 +1062,7 @@ export class DeviceStore {
       cloudAccount: row.cloud_account ?? "",
       cloudRegion: row.cloud_region ?? "",
       sshHostKey: row.ssh_host_key,
+      hostKeyChangedAt: row.host_key_changed_at || null,
       interfaceCount: row.interface_count ?? 0,
       neighborCount: row.neighbor_count ?? 0,
       endpointCount: row.endpoint_count ?? 0,
@@ -1416,6 +1428,7 @@ export class DeviceStore {
         serial: row.serial,
         firstSeenAt: row.first_seen_at,
         stale: row.stale_since !== null,
+        hostKeyChanged: row.host_key_changed_at !== "",
       });
     }
     for (const item of data.interfaces) {

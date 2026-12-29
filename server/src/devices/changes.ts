@@ -15,6 +15,7 @@ export type ChangeKind =
   | "device_seen_again"
   | "os_changed"
   | "serial_changed"
+  | "host_key_changed"
   | "component_added"
   | "component_removed"
   | "component_replaced"
@@ -39,6 +40,7 @@ export const CHANGE_KINDS: readonly ChangeKind[] = [
   "device_seen_again",
   "os_changed",
   "serial_changed",
+  "host_key_changed",
   "component_added",
   "component_removed",
   "component_replaced",
@@ -68,7 +70,7 @@ export type ChangeEvent = {
   after: string;
 };
 
-export type DeviceFacts = { name: string; status: string; osVersion: string; serial: string; firstSeenAt: string; stale: boolean };
+export type DeviceFacts = { name: string; status: string; osVersion: string; serial: string; firstSeenAt: string; stale: boolean; /** It presented another SSH host key than the one stored (#254), and that still holds. */ hostKeyChanged?: boolean };
 
 /** What ageing did after a completed scan (#40): the network's timers and the devices it removed. */
 export type Ageing = { staleDays: number; removeDays: number; removed: Set<number> };
@@ -158,6 +160,8 @@ export function diffStates(
     if (was.stale && !now.stale) push("device_seen_again", id, "", "stale", statusText(now.status));
     if (now.osVersion && was.osVersion !== now.osVersion) push("os_changed", id, "", was.osVersion, now.osVersion);
     if (was.serial && now.serial && was.serial !== now.serial) push("serial_changed", id, "", was.serial, now.serial);
+    // Once, while it lasts: until the stored key is forgotten, or the device presents it again. Neither key is named.
+    if (now.hostKeyChanged && !was.hostKeyChanged) push("host_key_changed", id, "", "", "");
   }
   for (const [id, was] of before.devices) {
     if (!after.devices.has(id) && !exists(id)) {
@@ -240,6 +244,7 @@ const NOUNS: Record<ChangeKind, [string, string]> = {
   device_seen_again: ["stale device seen again", "stale devices seen again"],
   os_changed: ["OS version changed", "OS versions changed"],
   serial_changed: ["serial number changed", "serial numbers changed"],
+  host_key_changed: ["SSH host key changed", "SSH host keys changed"],
   component_added: ["component added", "components added"],
   component_removed: ["component removed", "components removed"],
   component_replaced: ["component replaced", "components replaced"],
@@ -293,6 +298,8 @@ export function describeChange(event: Pick<ChangeEvent, "kind" | "subject" | "be
       return `OS version ${before || "unknown"} → ${after}`;
     case "serial_changed":
       return `serial number ${before} → ${after}: the hardware may have been replaced`;
+    case "host_key_changed":
+      return "presented a different SSH host key than the one stored";
     case "component_added":
       return `hardware added: ${subject}${after ? ` (${after})` : ""}`;
     case "component_removed":

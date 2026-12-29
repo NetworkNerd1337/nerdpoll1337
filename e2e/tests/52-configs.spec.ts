@@ -113,6 +113,32 @@ test.describe("configuration backups", () => {
     await expect(page.locator("tbody tr")).toContainText(DEVICE);
   });
 
+  test("X7 a changed configuration opens its comparison, which the address keeps, and a backup no longer kept says so", async ({ page }) => {
+    const deviceId = (await api(page.request).get(`/devices?search=cfg-rtr1`)).body.items[0].id as number;
+    const [newest, older] = (await api(page.request).get(`/devices/${deviceId}/configs`)).body.items as { id: number }[];
+    const card = page.locator("section.config-card");
+    const diff = card.getByRole("table", { name: "Differences between the two backups" });
+    await page.goto(`/changes?networkId=${networkId}&since=all`);
+    const link = page.getByRole("link", { name: /^configuration changed: / }).first();
+    await link.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(new RegExp(`/devices/${deviceId}\\?compare=${older!.id},${newest!.id}$`));
+    await expect(diff).toBeInViewport();
+    await page.reload();
+    await expect(diff.locator("tr.config-changed").first()).toBeVisible();
+    await expect(card.getByLabel("Compare from")).toHaveValue(String(older!.id));
+    // History on the device's page has the same link.
+    await card.getByRole("button", { name: "Text", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/devices/${deviceId}$`));
+    await page.locator("section.card", { has: page.getByRole("heading", { name: /^History/ }) }).getByRole("link", { name: /^configuration changed: / }).first().click();
+    await expect(diff).toBeVisible();
+
+    await page.goto(`/devices/${deviceId}?compare=999999,${newest!.id}`);
+    await expect(card.locator(".banner")).toContainText("Backup 999999 is no longer kept");
+    await card.getByLabel("Compare from").selectOption(String(older!.id));
+    await expect(diff).toBeVisible();
+  });
+
   test("D16 an administrator downloads a backup unmasked only after confirming, and the audit log records it; a viewer reads it masked and cannot download it", async ({ page, browser }) => {
     const card = await openRouter(page);
     const deviceId = (await api(page.request).get(`/devices?search=cfg-rtr1`)).body.items[0].id as number;

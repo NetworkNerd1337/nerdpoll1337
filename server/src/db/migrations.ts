@@ -1798,4 +1798,12 @@ END;
 UPDATE interfaces SET ipv4 = ipv4;
 `,
   },
+  {
+    id: 59,
+    name: "SSH host key changes",
+    sql: `
+-- When a device first presented another SSH host key than the one stored (#254), or '' while it does not.
+ALTER TABLE devices ADD COLUMN host_key_changed_at TEXT NOT NULL DEFAULT '';
+`,
+  },
 ];

@@ -177,6 +177,9 @@ export const APP_ADDRESS = "198.51.100.40";
 /** Where the renewed certificate is served from; no network targets it. */
 const APP_RENEWED_ADDRESS = "198.51.100.41";
 
+/** lo-rtr1's loopback (#253), whose HTTPS stops with changeApp(). */
+const LOOPBACK_ADDRESS = "198.51.100.182";
+
 /** Hosts nobody polls (#201): a NAS, a firewall, a Linux server, and one that gives nothing away. */
 export const UNKNOWN_HOSTS = { nas: "198.51.100.52", firewall: "198.51.100.53", server: "198.51.100.54", blank: "198.51.100.55" } as const;
 
@@ -359,7 +362,7 @@ function startTlsServer(spec: StartTlsSpec): Server {
  *  - app1 (198.51.100.40), an application server no lab network targets but its own (#92): HTTPS on 443 (the default
  *    list), a RabbitMQ console on 15671 (only the extended list has it), and a metrics endpoint on 8050 (no list has
  *    it: only a custom range finds it), all TLS 1.2 and 1.3 with one EC P-256 certificate from the lab CA, valid for
- *    three years. changeApp() stops 443 and renews the certificate on 15671.
+ *    three years. changeApp() stops 443, there and on lo-rtr1, and renews the certificate on 15671.
  *  - Four hosts outside every network but their own, which answer no SNMP (#201, UNKNOWN_HOSTS): a NAS whose own
  *    certificate names Synology, a firewall whose certificates name Fortinet, a server whose SSH banner names Ubuntu,
  *    and one that says nothing of what it is.
@@ -400,7 +403,7 @@ export async function startCryptoLab(): Promise<CryptoLab> {
   // The key exchange list says it is far longer than the packet.
   malformed.writeUInt32BE(5000, 17);
   const specs: Spec[] = [
-    { address: "198.51.100.182", port: 443, tls: { key: dist.key, cert: dist.cert, minVersion: "TLSv1.2", maxVersion: "TLSv1.2" } },
+    { address: LOOPBACK_ADDRESS, port: 443, tls: { key: dist.key, cert: dist.cert, minVersion: "TLSv1.2", maxVersion: "TLSv1.2" } },
     { address: "198.51.100.185", port: 443, legacyTls: { versions: [0x0300, 0x0301], suites: [0x0005, 0x000a] } },
     { address: "192.0.2.1", port: 443, tls: { key: core.key, cert: chain(core), ALPNProtocols: ["h2", "http/1.1"] } },
     {
@@ -568,6 +571,7 @@ export async function startCryptoLab(): Promise<CryptoLab> {
   }
 
   const appPorts = { ...table[APP_ADDRESS] };
+  const loopbackPorts = { ...table[LOOPBACK_ADDRESS] };
   return {
     probe: redirectCryptoProbe(table, [ca.cert], udpTable),
     table,
@@ -577,9 +581,11 @@ export async function startCryptoLab(): Promise<CryptoLab> {
       const ports = table[APP_ADDRESS]!;
       delete ports[443];
       ports[15671] = table[APP_RENEWED_ADDRESS]![15671]!;
+      table[LOOPBACK_ADDRESS] = {};
     },
     undoApp: () => {
       table[APP_ADDRESS] = { ...appPorts };
+      table[LOOPBACK_ADDRESS] = { ...loopbackPorts };
     },
     close: async () => {
       for (const socket of sockets) socket.destroy();
