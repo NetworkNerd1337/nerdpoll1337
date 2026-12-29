@@ -29,6 +29,8 @@ test("S8 the landing page says what NerdPoll does, under the sign-in form, and f
   const anonymous = await browser.newPage();
   const watched = watch(anonymous);
   await anonymous.goto("/");
+  await expect(anonymous.locator(".hero-kicker")).toHaveText("Part of Nerd Fabric");
+  await expect(anonymous.getByRole("link", { name: "Nerd Fabric", exact: true })).toHaveAttribute("href", "https://getnerdfabric.com");
   const tour = anonymous.locator(".tour");
   await expect(tour.locator(".flow-side", { hasText: "It reads" }).locator("li strong")).toHaveText([
     "SNMP v2c and v3",

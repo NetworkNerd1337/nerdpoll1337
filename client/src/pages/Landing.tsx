@@ -135,7 +135,12 @@ export function LandingPage() {
             <img src="/branding/networknerd1337.jpg" alt="NetworkNerd1337" width={112} height={112} />
             <PulseMap />
           </div>
-          <span className="hero-kicker">Part of the NetworkNerd1337 ecosystem</span>
+          <span className="hero-kicker">
+            Part of{" "}
+            <a href="https://getnerdfabric.com" target="_blank" rel="noopener noreferrer">
+              Nerd Fabric
+            </a>
+          </span>
           <h1>
             Know every device. <em>Keep every diagram current.</em>
           </h1>
