@@ -6,7 +6,7 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
-_No unreleased items._
+- **Docs:** the README links to the NerdPoll1337 website and Nerd Fabric, and explains where to ask questions and how to support the project.
 
 ## 1.5.0 - 2026-12-28
 
