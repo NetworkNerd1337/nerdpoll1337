@@ -6,7 +6,7 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
-_No unreleased items._
+- **Changed:** the landing page says that NerdPoll1337 is part of [Nerd Fabric](https://getnerdfabric.com), and links to its website.
 
 ## 1.6.0 "Lookout" - 2026-12-29
 
