@@ -18,7 +18,7 @@ export function ProfilePage() {
   if (!user) return null;
   return (
     <>
-      <PageHead title="Your profile" lead={`Signed in as ${user.username} · ${user.role === "admin" ? "Administrator" : "Viewer"}`} />
+      <PageHead title="Your profile" docs="profile" lead={`Signed in as ${user.username} · ${user.role === "admin" ? "Administrator" : "Viewer"}`} />
       <DetailsCard user={user} onSaved={setUser} />
       {user.sso ? (
         <section className="card gap-top" aria-labelledby="sso-profile">

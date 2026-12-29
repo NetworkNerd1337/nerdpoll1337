@@ -50,6 +50,7 @@ This is the gate before new features: see [Functional gates](developing.md#funct
 - [Viewers](#viewers)
 - [Every page](#every-page)
 - [Navigation and themes](#navigation-and-themes)
+- [The guides](#the-guides)
 - [See also](#see-also)
 
 ## How to use this list
@@ -772,7 +773,7 @@ These rows run NerdPolls of their own beside the lab, each a real process with i
 | --- | --- | --- |
 | L2 | A new NerdPoll's **Cluster** page says `This NerdPoll works on its own`. **Make this the master** suggests the node's name and refuses an address that is a URL. Then it opens the cluster port.<br>The page shows the master's tile as **Online** and `No slave yet.` It warns when only this machine can reach the address. | cluster › becomes a master, then a slave joins with a token made in the web interface, and shows online |
 | L3 | **Add a node** asks for an authenticator code and refuses a wrong one. The join token shows once, with a Docker command that holds it. The page then lists it under **Join tokens not used yet**, without the token.<br>At 390 px neither the token nor the command loses a line. | cluster › making a join token needs a current two-factor code |
-| L4 | On a second NerdPoll, **Join a cluster** refuses text that is not a token and takes the real one. It says which master it is a slave of, and `Connected`.<br>Its menu has only **Cluster**, **Users**, **API tokens**, and **Audit log**, and its **Cluster** page has an **HTTPS** card of its own, and the warning before its certificate expires. `/networks` goes to **Cluster**, and a change through the API answers `409` `not_master`.<br>The master shows it **Online**, and its token is gone from the list.<br>At 390 px nothing is wider than the screen, and the bar on top keeps its height on a short page. | cluster › a slave refuses changes and scans, and keeps its own sign-ins and accounts |
+| L4 | On a second NerdPoll, **Join a cluster** refuses text that is not a token and takes the real one. It says which master it is a slave of, and `Connected`.<br>Its menu has only **Cluster**, **Users**, **API tokens**, and **Audit log**, and its **Cluster** page has an **HTTPS** card of its own, and the warning before its certificate expires. `/networks` goes to **Cluster**, and **Docs** opens the guide to the cluster. A change through the API answers `409` `not_master`.<br>The master shows it **Online**, and its token is gone from the list.<br>At 390 px nothing is wider than the screen, and the bar on top keeps its height on a short page. | cluster › a slave refuses changes and scans, and keeps its own sign-ins and accounts |
 | L5 | **Rename** on the master reaches the slave's page. A slave that stops shows **Offline** on the master, and **Online** again when it is back, with nobody doing anything. | cluster › a node that stops shows offline after three missed heartbeats, and online again when it is back |
 | L8 | **Edit** on a network has **Polled by**, with the master ticked. Ticking only the slave and saving makes **Networks** say `Polled by branch-poller`.<br>Its scan finds the device, its log says `by branch-poller`, the device page says **Read by** `SNMP, by branch-poller`, and the slave's tile says it **Polls** the network. The form refuses to save with no node ticked. | clusterScans › is read by the slave and stored by the master, with nothing left on the slave |
 | L20 | A scan of a network that only the master polls, where nothing answers, logs `Nothing answered poller1. If branch-poller reaches these addresses, choose it under Polled by on the network's form.` | clusterScans › hints at the other nodes when a scan finds nothing, and only then |
@@ -980,6 +981,18 @@ The menu, the settings pages, the dashboard's sections, and the controls of both
 | E18 | In the light and the dark theme, every select, check box, and radio button on **Devices**, **Add network**, and **Add feed** has NerdPoll's own look, on a background that fits the theme. | — |
 | E19 | At 390 px, **Menu** opens the menu with the focus in it. Tab stays inside, and Escape closes it with the focus back on **Menu**. Choosing a page closes it too.<br>The buttons of a network's row sit side by side, and the table scrolls in its own box. | — |
 | E20 | Every page sets its text as NerdGram does, in the three fonts NerdPoll brings along.<br>Page titles, card titles, and figures are in Fraunces, code and addresses in IBM Plex Mono, and everything else in IBM Plex Sans. Body text and buttons are 16 px.<br>At 1280 px, the tabs of **Crypto inventory** stay on one line. | — |
+
+## The guides
+
+The **Docs** button and the docs tab, as in NerdGram. The guides are those of the build that runs.
+
+| ID | Check | Server test |
+| --- | --- | --- |
+| E21 | Every page has **Docs** at the top right, before the page's own buttons. It opens that page's guide in a new tab, at the section about it, and the page stays where it was. The dashboard's opens the documentation index. | — |
+| E22 | The docs tab shows the brand, **Docs**, the version, and the guide, with no menu.<br>A link to another guide opens it in the same tab, at its section, and one to a section moves there. Back returns to where the reader was.<br>A link out of NerdPoll is marked, and opens a tab of its own. | — |
+| E23 | No guide asks another host for anything, or logs an error. Every screenshot loads. An address of no guide says so in a red banner. | — |
+| E24 | In the light and the dark theme, a guide is set in NerdPoll's fonts and colors.<br>At 390 px no guide is wider than the screen: a wide table or command scrolls in its own box. **Docs** is its icon alone. | — |
+| E25 | A viewer has **Docs** on every page they see, and can read the guides. Without signing in, a guide's address leads to the sign-in page. A slave is checked in L4. | — |
 
 ## See also
 

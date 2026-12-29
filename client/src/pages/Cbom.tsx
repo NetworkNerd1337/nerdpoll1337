@@ -43,7 +43,7 @@ export function CbomPage() {
 
   return (
     <>
-      <PageHead title="CBOM" lead="The cryptography bill of materials: every protocol, certificate, key, and algorithm crypto scans found, what depends on it, whether it is allowed, what to change by when, and how it changes." />
+      <PageHead title="CBOM" docs="cbom" lead="The cryptography bill of materials: every protocol, certificate, key, and algorithm crypto scans found, what depends on it, whether it is allowed, what to change by when, and how it changes." />
       <Banner>{networks.error}</Banner>
       <section className="card" aria-labelledby="cbom-title">
         <div className="card-head">

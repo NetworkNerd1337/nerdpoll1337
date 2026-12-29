@@ -67,6 +67,7 @@ Every plan below is built. Each step was its own issue and pull request. What is
 | #204, the polling agent | The agent, its file, and the image (#205, `server/src/agent/`), download and commands (#206), installation over SSH on Cisco Catalyst (#207), the interface and `docs/agent.md` (#208) |
 | #218, HTTPS | Certificates, keys, and the trust store (#219, `server/src/https/`), the one listener for HTTP and TLS (#220), the card and the certificate guide (#221), expiry warnings, metrics, and `docs/https.md` (#222). Restart help (#226), generated certificates and their renewal (#223, `https/generate.ts`), the daily expiry check and the dashboard warning (#224) |
 | #231 to #234, the interface | The menu, the settings pages, and the dashboard in NerdGram's pattern (`components/Sidebar.tsx`, `lib/menu.ts`, `components/FoldCard.tsx`), one look for the same feature on every page |
+| #243, the guides in the app | The **Docs** button on every page and the docs tab, as in NerdGram, with a Markdown renderer of our own |
 
 ### Polling agents
 
@@ -94,6 +95,9 @@ Every plan below is built. Each step was its own issue and pull request. What is
 - The typography is NerdGram's. Use the three `--font-*` variables and the sizes and weights there are, in `rem`. When NerdGram's change, change NerdPoll's too. `look.test.ts` and row E20 check it.
 - Write a color only in the light and dark themes at the top of `client/src/index.css`, as a variable. Check a changed page in both themes and at 390 pixels.
 - A new page goes in `lib/menu.ts`: in a section of the menu if people work in it, or among the settings pages if an administrator sets something up there.
+- Every page has the **Docs** button: `PageHead` takes `docs`, the page's guide in `client/src/lib/docsLinks.ts`. A new page adds its section to the guides and its line there. The button and the docs tab look and work as NerdGram's do.
+- The interface links to a guide with `GuideLink`, never to GitHub.
+- The guides are built into the client. `client/src/lib/markdown.ts` draws only the Markdown they use, as React elements. MUST NOT set HTML from it. New syntax in a guide needs the parser and its test first.
 - A new settings card is a `FoldCard` with a state that shows while it is closed.
 - What the menu or the cards remember stays in the browser (`lib/fold.ts`, `lib/sidebarWidth.ts`).
 
@@ -222,7 +226,7 @@ server/src/
   routes.ts, scheduler.ts        REST routes for the model, the scan scheduler
 server/test/                     Vitest suites with synthetic devices, fake cloud accounts (fakeAws.ts, fakeAzure.ts, fakeGcp.ts), and a fake NetBox (fakeNetbox.ts); lab.ts is the acceptance lab
 e2e/tests/                       the browser gate: one Playwright test per row of docs/acceptance.md; ownServer.ts runs a NerdPoll of a test file's own
-client/src/                      React UI: pages/, components/, lib/ (mapLayout.ts lays out the Map; no graph or canvas library)
+client/src/                      React UI: pages/, components/, lib/ (mapLayout.ts lays out the Map; no graph or canvas library; docs.ts, docsLinks.ts, and markdown.ts are the guides behind the Docs button)
 scripts/                         repository checks, release checks and notes (release-notes.mjs), dev runner, docker smoke test
 ```
 

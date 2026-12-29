@@ -134,7 +134,7 @@ export function NetworksPage() {
 
   return (
     <>
-      <PageHead title="Networks" lead="Address ranges and cloud accounts NerdPoll scans, with the credentials and schedule for each.">
+      <PageHead title="Networks" docs="networks" lead="Address ranges and cloud accounts NerdPoll scans, with the credentials and schedule for each.">
         <ExportLink href="/api/networks/export.csv" title="Every network's targets, credentials by name, schedule, and last scan" />
         {isAdmin ? (
           <button type="button" className="btn" onClick={() => setImporting(true)} title="Networks from a CSV file, or from NetBox's sites and prefixes">

@@ -142,6 +142,10 @@ test("L4 a second NerdPoll joins with the token: it becomes a slave with only it
   await page.unroute("**/api/https/expiry");
   await page.goto("/networks");
   await page.waitForURL("**/cluster");
+  // The guides (#243) are here too.
+  const [guide] = await Promise.all([page.waitForEvent("popup"), page.getByRole("link", { name: "Docs", exact: true }).click()]);
+  await expect(guide.getByRole("heading", { name: "The Cluster page" })).toBeInViewport();
+  await guide.close();
   const refused = await ownApi(page.request, slave.base)("PUT", "/settings", { allowUserScans: true });
   expect(refused.status).toBe(409);
   expect(refused.body.code).toBe("not_master");

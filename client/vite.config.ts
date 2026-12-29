@@ -13,6 +13,8 @@ export default defineConfig({
     // Loopback only.
     host: "localhost",
     port: 5174,
+    // The guides (src/lib/docs.ts) are outside this folder. Name them, never the whole repository: data/ holds the secret key.
+    fs: { allow: [".", "../docs", "../README.md", "../CHANGELOG.md", "../SECURITY.md"] },
     proxy: {
       // The API binds 127.0.0.1. Keep the Host header so the API's same-origin check
       // sees the page's own origin (localhost:5174) on both Origin and Host.

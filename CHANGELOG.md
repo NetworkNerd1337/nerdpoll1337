@@ -6,7 +6,8 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
-_No unreleased items._
+- **Added:** a **Docs** button on every page, as in NerdGram. It opens the guide to that page in a new tab, at the section about it. The guides ship with NerdPoll, so they are those of the version you run and need no internet access. See [The Docs button](docs/features.md#the-docs-button).
+- **Changed:** the links to the guides on **Crypto inventory**, **Map**, and the **AI identification** card open that copy, not the one on GitHub.
 
 ## 1.4.0 - 2026-12-28
 

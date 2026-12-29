@@ -80,6 +80,7 @@ An administrator allows crypto scans per network. See [Crypto inventory](crypto.
 
 ### Users, security, and operation
 
+- **Guides:** the **Docs** button on every page opens the guide to it, from the copy that ships with NerdPoll. See [The Docs button](features.md#the-docs-button).
 - **Users:** administrator and viewer roles, a built-in admin, optional two-factor sign-in, and an audit log. Single sign-on uses OpenID Connect, with roles from the identity provider's groups. See [Users](users.md).
 - **API tokens:** for scripts, each with a viewer, scan, or administrator role, shown once and stored as a hash. See [API tokens](api.md#api-tokens).
 - **HTTPS:** optional, with a certificate you upload, for the whole application. See [HTTPS](https.md).
@@ -292,7 +293,6 @@ It stays optional. Without a certificate, NerdPoll works over plain HTTP as befo
 
 Ideas that may or may not be built, in no order:
 
-- An in-app documentation viewer, as in NerdGram.
 - Sign-in through LDAP. Single sign-on with OpenID Connect is built.
 - Scan results by email when a device goes unreachable. [Webhooks](webhooks.md) are built.
 

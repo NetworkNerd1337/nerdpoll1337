@@ -22,7 +22,7 @@ import { useLoad } from "../lib/useLoad";
 export function SettingsPage() {
   return (
     <>
-      <PageHead title="Settings & outputs" lead="How browsers and scripts reach NerdPoll (HTTPS), where NerdPoll sends what it discovers (NerdGram diagrams, HTTP feeds, and NetBox), who it tells about changes, what assistants may read over MCP, whether an AI model helps identify hosts, and how scans behave." />
+      <PageHead title="Settings & outputs" docs="settings" lead="How browsers and scripts reach NerdPoll (HTTPS), where NerdPoll sends what it discovers (NerdGram diagrams, HTTP feeds, and NetBox), who it tells about changes, what assistants may read over MCP, whether an AI model helps identify hosts, and how scans behave." />
       <CardLinks />
       <div className="settings-cards">
         <HttpsCard on="settings" />

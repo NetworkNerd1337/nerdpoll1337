@@ -29,7 +29,6 @@ data
 
 server/test
 client/test
-docs
 *.log
 .DS_Store
 **/Thumbs.db

@@ -165,7 +165,7 @@ export function ScansPage() {
   const canScan = isAdmin || (nodeRole !== "standby" && settings.data?.settings.allowUserScans === true);
   return (
     <>
-      <PageHead title="Scans" lead="Every scan, on demand or scheduled. Open one for its progress and log." />
+      <PageHead title="Scans" docs="scans" lead="Every scan, on demand or scheduled. Open one for its progress and log." />
       <Banner>{error || networks.error}</Banner>
       <section className="card">
         <div className="toolbar mb">
@@ -274,7 +274,7 @@ export function ScanDetailPage() {
 
   return (
     <>
-      <PageHead title={`Scan of ${run.networkName}`} lead={`Run ${run.id} · ${run.trigger === "schedule" ? "scheduled" : `started by ${run.requestedBy}`}`}>
+      <PageHead title={`Scan of ${run.networkName}`} docs="scan" lead={`Run ${run.id} · ${run.trigger === "schedule" ? "scheduled" : `started by ${run.requestedBy}`}`}>
         <StatusPill status={run.status} />
         <ResumedTag resumes={run.resumes} />
         {canControl && active ? (

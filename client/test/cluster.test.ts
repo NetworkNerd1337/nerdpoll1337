@@ -83,7 +83,7 @@ describe("the Cluster page's words", () => {
     expect(dockerMaster("npj_abc", "1.2.3", "")).toContain("NERDPOLL_CLUSTER_ADDRESS=ADDRESS-OF-THAT-MACHINE");
   });
   it("leaves a slave only the pages it has", () => {
-    expect(["/cluster", "/users", "/tokens", "/audit", "/profile"].every(slaveHasPage)).toBe(true);
+    expect(["/cluster", "/users", "/tokens", "/audit", "/profile", "/docs/docs/users.md"].every(slaveHasPage)).toBe(true);
     expect(["/dashboard", "/networks", "/devices/3", "/settings", "/profiles"].some(slaveHasPage)).toBe(false);
   });
 });

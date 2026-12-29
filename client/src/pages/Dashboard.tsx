@@ -37,7 +37,7 @@ export function DashboardPage() {
 
   return (
     <>
-      <PageHead title="Dashboard" lead={`${greetName ? `Hello, ${greetName}. ` : ""}What NerdPoll has discovered, and what it is doing now.`}>
+      <PageHead title="Dashboard" docs="dashboard" lead={`${greetName ? `Hello, ${greetName}. ` : ""}What NerdPoll has discovered, and what it is doing now.`}>
         <Link className="btn" to="/networks">
           Networks
         </Link>
