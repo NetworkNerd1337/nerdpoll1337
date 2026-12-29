@@ -88,7 +88,7 @@ An assistant such as Claude can also read the inventory over [MCP](mcp.md). That
 
 ### Is it free?
 
-Yes, under the [MIT license](../LICENSE).
+Yes, under the [MIT + No Capture License (MITNC-1.1)](../LICENSE), for everyone except the parties it excludes. It is a source-available license, not an OSI-approved open source one. Read the license for who is excluded.
 
 ### Can I read these guides without internet access?
 

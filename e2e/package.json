@@ -3,7 +3,7 @@
   "version": "1.5.0",
   "private": true,
   "type": "module",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.1",
   "description": "The browser acceptance gate: docs/acceptance.md as Playwright tests against the lab.",
   "engines": {
     "node": ">=24.11.0",

@@ -117,7 +117,7 @@ ENV NODE_ENV=production \
 
 LABEL org.opencontainers.image.title="NerdPoll1337" \
       org.opencontainers.image.description="Network discovery and polling engine for the NetworkNerd1337 ecosystem" \
-      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.licenses="LicenseRef-MITNC-1.1" \
       org.opencontainers.image.url="https://github.com/NetworkNerd1337/nerdpoll1337" \
       org.opencontainers.image.source="https://github.com/NetworkNerd1337/nerdpoll1337" \
       org.opencontainers.image.revision="${NERDPOLL_COMMIT}"
