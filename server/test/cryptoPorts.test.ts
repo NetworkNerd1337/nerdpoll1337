@@ -244,6 +244,8 @@ describe("crypto scans of each tier", () => {
         service: "RabbitMQ management over TLS",
         detail: `app1.example.com, expires ${expires(lab!.certs.app.der)} → app1.example.com, expires ${expires(lab!.certs.appRenewed.der)}`,
         transport: "tcp",
+        device: null,
+        heldBy: [],
       },
       { kind: "gone", address: APP_ADDRESS, port: 443, service: "HTTPS", detail: "was TLS", transport: "tcp", device: null, heldBy: [] },
     ]);
