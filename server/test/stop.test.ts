@@ -113,7 +113,7 @@ describe("npm stop", () => {
     mkdirSync(join(dataDir, "dist"));
     const script = join(dataDir, "dist", "index.js");
     const note = join(dataDir, "finished");
-    writeFileSync(script, `process.on("SIGTERM", () => { require("node:fs").writeFileSync(${JSON.stringify(note)}, "yes"); process.exit(0); }); setInterval(() => {}, 1000); console.log("up");`);
+    writeFileSync(script, 'process.on("SIGTERM", () => { require("node:fs").writeFileSync(require("node:path").join(__dirname, "..", "finished"), "yes"); process.exit(0); }); setInterval(() => {}, 1000); console.log("up");');
     const running = spawn(process.execPath, [script], { stdio: ["ignore", "pipe", "inherit"] });
     child = running;
     await new Promise((done) => running.stdout.once("data", done));

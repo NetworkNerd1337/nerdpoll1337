@@ -3,7 +3,7 @@
 // Arista switch in OpenConfig, gnmi1.example.com, whose LLDP neighbor is br-rtr1 (198.51.100.1, an SNMP router).
 // 198.51.100.233 is leaf2.example.com, a Nokia SR Linux leaf that answers SNMP and gNMI (TLS on 57400) both.
 // Nothing leaves the machine.
-import { api, ensureNetwork, ensureV2c, expect, NERDGRAM_URL, scan, waitForRun, type Api, test, addCredential } from "./lab.js";
+import { api, ensureNetwork, ensureV2c, expect, joins, NERDGRAM_URL, scan, waitForRun, type Api, test, addCredential } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -277,7 +277,7 @@ test("K70 the Map draws a network read over gNMI and SNMP as one: gnmi1 and br-r
   await expect(map.locator(".map-node[data-device-id]:not(.map-neighbor)")).toHaveCount(topology.devices.length);
   await expect(map.locator(".map-link")).toHaveCount(topology.links.length);
   const lldp = await map.locator(".map-link[data-kind=lldp] > title").allTextContents();
-  expect(lldp.filter((title) => title.includes("gnmi1.example.com") && title.includes("br-rtr1.example.com"))).toHaveLength(1);
+  expect(lldp.filter((title) => joins(title, "gnmi1.example.com", "br-rtr1.example.com"))).toHaveLength(1);
   const node = map.locator(`.map-node[data-device-id="${gnmi1.id}"]`);
   await expect(node.locator("> title")).toContainText("gnmi1.example.com: ");
   await node.click();

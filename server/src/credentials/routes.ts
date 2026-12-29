@@ -125,13 +125,29 @@ const Gcp = Base.extend({
     .default({}),
 }).strict();
 
-const PEM_CERTIFICATE = /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g;
+const PEM_BEGIN = "-----BEGIN CERTIFICATE-----";
+const PEM_END = "-----END CERTIFICATE-----";
+
+/** The PEM certificates in a text, and whatever stands outside them. Each part of the text is read once. */
+export function pemCertificates(text: string): { blocks: string[]; rest: string } {
+  const blocks: string[] = [];
+  let rest = "";
+  let at = 0;
+  for (;;) {
+    const start = text.indexOf(PEM_BEGIN, at);
+    const end = start < 0 ? -1 : text.indexOf(PEM_END, start + PEM_BEGIN.length);
+    if (end < 0) return { blocks, rest: rest + text.slice(at) };
+    rest += text.slice(at, start);
+    at = end + PEM_END.length;
+    blocks.push(text.slice(start, at));
+  }
+}
 
 /** One or more PEM certificates that parse, or "". */
 function certificatesValid(text: string): boolean {
   if (text.trim() === "") return true;
-  const blocks = text.match(PEM_CERTIFICATE) ?? [];
-  if (blocks.length === 0 || text.replace(PEM_CERTIFICATE, "").trim() !== "") return false;
+  const { blocks, rest } = pemCertificates(text);
+  if (blocks.length === 0 || rest.trim() !== "") return false;
   try {
     for (const block of blocks) new X509Certificate(block);
     return true;
@@ -202,7 +218,7 @@ function toInput(body: z.infer<typeof CredentialBody>): CredentialInput {
       } catch {
         httpFail("invalid", "secrets.privateKey: The client key could not be read. Check the key and its passphrase.");
       }
-      if (body.clientCertificate && !new X509Certificate(body.clientCertificate.match(PEM_CERTIFICATE)![0]).checkPrivateKey(parsed)) {
+      if (body.clientCertificate && !new X509Certificate(pemCertificates(body.clientCertificate).blocks[0]!).checkPrivateKey(parsed)) {
         httpFail("invalid", "secrets.privateKey: The client key does not belong to the client certificate.");
       }
     }

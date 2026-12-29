@@ -6,6 +6,10 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
+- **Fixed:** a device read over gNMI can no longer change how NerdPoll itself works by sending names that JavaScript reserves, such as `__proto__`. NerdPoll leaves such names out.
+- **Fixed:** two MIB files with the same file name no longer mix. A shorter file imported after a longer one could fail, or take objects from it.
+- **Fixed:** comments after `#` in a network's targets work in text with Windows line ends.
+- **Fixed:** a MIB, certificate, or name made to be slow to read no longer holds NerdPoll up.
 - **Docs:** the README links to the NerdPoll1337 website and Nerd Fabric, and explains where to ask questions and how to support the project.
 
 ## 1.5.0 - 2026-12-28

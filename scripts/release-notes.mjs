@@ -70,18 +70,19 @@ function sectionAfter(lines, index) {
 /** A release's changelog section: its title (`X.Y.Z "Code name"`), date, and bullets. */
 export function releaseSection(changelog, version) {
   const lines = String(changelog).split(/\r?\n/);
-  const escaped = version.replace(/\./g, "\\.");
-  const heading = new RegExp(`^## ${escaped}(?: "([^"]+)")? - (\\d{4}-\\d{2}-\\d{2})\\s*$`);
-  const index = lines.findIndex((line) => heading.test(line));
+  const start = `## ${version}`;
+  const rest = /^(?: "([^"]+)")? - (\d{4}-\d{2}-\d{2})\s*$/;
+  const read = (line) => (line.startsWith(start) ? rest.exec(line.slice(start.length)) : null);
+  const index = lines.findIndex((line) => read(line));
   if (index < 0) {
-    const loose = lines.find((line) => line.startsWith(`## ${version}`));
+    const loose = lines.find((line) => line.startsWith(start));
     throw new ReleaseError(
       loose
         ? `CHANGELOG.md's heading "${loose}" is not ## ${version} "Code name" - YYYY-MM-DD.`
         : `CHANGELOG.md has no section for ${version}. Move the Unreleased bullets under ## ${version} "Code name" - YYYY-MM-DD.`,
     );
   }
-  const [, codeName, date] = heading.exec(lines[index]);
+  const [, codeName, date] = read(lines[index]);
   const body = sectionAfter(lines, index);
   if (!/^- /m.test(body)) throw new ReleaseError(`CHANGELOG.md's section for ${version} has no bullets.`);
   return { title: codeName ? `${version} "${codeName}"` : version, date, body };

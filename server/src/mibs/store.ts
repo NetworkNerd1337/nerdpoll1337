@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -46,15 +47,31 @@ export type PublicMib = {
 
 export type MibHeader = { modules: string[]; imports: string[] };
 
+/** MIB text without its comments. `.` stops at the end of a line. */
+const withoutComments = (source: string) => source.replace(/--.*/g, "");
+
 /** Module names a file defines, and the modules its IMPORTS clauses name. */
 export function readMibHeader(source: string): MibHeader {
-  const text = source.replace(/--.*$/gm, "");
-  const modules = [...text.matchAll(/^\s*([A-Za-z][\w-]*)\s+DEFINITIONS(?:\s+[A-Z]+\s+TAGS)?\s*::=\s*BEGIN\b/gm)].map((match) => match[1]!);
+  const text = withoutComments(source);
+  const modules = [...text.matchAll(/^[^\S\r\n]*([A-Za-z][\w-]*)\s+DEFINITIONS(?:\s+[A-Z]+\s+TAGS)?\s*::=\s*BEGIN\b/gm)].map((match) => match[1]!);
   const imports = new Set<string>();
-  for (const block of text.matchAll(/\bIMPORTS\b([\s\S]*?);/g)) {
-    for (const from of block[1]!.matchAll(/\bFROM\s+([A-Za-z][\w-]*)/g)) imports.add(from[1]!);
+  const clause = /\bIMPORTS\b/g;
+  while (clause.exec(text)) {
+    const end = text.indexOf(";", clause.lastIndex);
+    if (end < 0) break;
+    for (const from of text.slice(clause.lastIndex, end).matchAll(/\bFROM\s+([A-Za-z][\w-]*)/g)) imports.add(from[1]!);
+    clause.lastIndex = end + 1;
   }
   return { modules, imports: [...imports].filter((name) => !modules.includes(name)) };
+}
+
+/** A name as its object and its instance: `ifName.3` is `ifName` and `.3`. A name of numbers only keeps its first. */
+export function splitInstance(name: string): { base: string; suffix: string } {
+  const parts = name.split(".");
+  let keep = parts.length;
+  while (keep > 1 && /^\d+$/.test(parts[keep - 1]!)) keep -= 1;
+  const base = parts.slice(0, keep).join(".");
+  return { base, suffix: name.slice(base.length) };
 }
 
 /** net-snmp reports import problems on the console instead of throwing. Collect them. */
@@ -105,7 +122,7 @@ export class MibService {
           next.push(row);
           continue;
         }
-        const problem = this.loadInto(store, row.file_name, row.source);
+        const problem = this.loadInto(store, row.source);
         status.set(row.id, { loaded: !problem, error: problem ?? "" });
         progress = true;
       }
@@ -121,10 +138,12 @@ export class MibService {
   }
 
   /** Load source into store. Returns a problem description, or null. */
-  private loadInto(store: ModuleStore, fileName: string, source: string): string | null {
+  private loadInto(store: ModuleStore, source: string): string | null {
     const dir = mkdtempSync(join(tmpdir(), "nerdpoll-mib-"));
     try {
-      const file = join(dir, fileName.replace(/[^\w.-]/g, "_") || "upload.mib");
+      // Never the uploaded file's own name. net-snmp keeps what it read by file name, so each file needs one of its own:
+      // under a name it has seen, a shorter file would end with what is left of the longer one before it.
+      const file = join(dir, `mib-${randomUUID()}.mib`);
       writeFileSync(file, source, { mode: 0o600 });
       const { messages } = captureConsole(() => store.loadFromFile(file));
       const problems = messages.filter((line) => /can ?not|incorrect|error|unexpected/i.test(line));
@@ -166,7 +185,7 @@ export class MibService {
     if (source.includes("\0")) httpFail("invalid", "That file is not a text MIB.");
     const header = readMibHeader(source);
     if (header.modules.length === 0) httpFail("invalid", "No MIB module found. A MIB starts with NAME DEFINITIONS ::= BEGIN.");
-    if (!/\bEND\s*$/.test(source.replace(/--.*$/gm, "").trimEnd())) httpFail("invalid", "The MIB has no END statement.");
+    if (!/\bEND\s*$/.test(withoutComments(source).trimEnd())) httpFail("invalid", "The MIB has no END statement.");
     const known = this.moduleNames();
     const duplicates = header.modules.filter((name) => known.includes(name));
     if (duplicates.length > 0) httpFail("conflict", `${duplicates.join(", ")} is already loaded. Delete it first to replace it.`);
@@ -177,7 +196,7 @@ export class MibService {
       });
     }
     const before = new Set(this.#store.getModuleNames(true));
-    const problem = this.loadInto(this.#store, fileName, source);
+    const problem = this.loadInto(this.#store, source);
     const added = this.#store.getModuleNames(true).filter((name) => !before.has(name));
     if (problem || added.length === 0 || added.includes("undefined")) {
       this.reload();
@@ -245,9 +264,7 @@ export class MibService {
    * every loaded module), or either with an instance suffix such as `sysName.0`.
    */
   resolveName(name: string): string | null {
-    const match = /^(.*?)((?:\.\d+)*)$/.exec(name.trim());
-    const base = match?.[1] ?? "";
-    const suffix = match?.[2] ?? "";
+    const { base, suffix } = splitInstance(name.trim());
     if (!base) return null;
     const exact = this.lookupName(base);
     if (exact) return exact + suffix;

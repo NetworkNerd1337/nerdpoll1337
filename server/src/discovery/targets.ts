@@ -94,7 +94,7 @@ function parseOne(raw: string): TargetSpec | string {
 export function splitTargetText(text: string): string[] {
   return text
     .split(/[\n,]/)
-    .map((line) => line.replace(/#.*$/, "").trim())
+    .map((line) => line.split("#", 1)[0]!.trim())
     .filter(Boolean);
 }
 

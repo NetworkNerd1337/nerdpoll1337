@@ -2,6 +2,8 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { diagramPath, normalizeBaseUrl } from "../src/consumers/nerdgram.js";
+import { pemCertificates } from "../src/credentials/routes.js";
+import { readMibHeader, splitInstance } from "../src/mibs/store.js";
 import { SecretBox } from "../src/security/secretBox.js";
 import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, userAgent, type TestApp } from "./helpers.js";
 
@@ -179,6 +181,47 @@ describe("MIBs", () => {
     expect((await admin.get("/api/mibs/translate?oid=1.3.6.1.4.1.99999.1.48")).body.name).not.toBe("TINY-TEST-MIB::tinySwitch48");
   });
 
+  it("reads each file on its own, whatever its name and those before it", async () => {
+    test = await makeTestApp();
+    const admin = await adminAgent(test);
+    const other = TINY_MIB.replaceAll("TINY-TEST-MIB", "OTHER-TEST-MIB").replaceAll("tiny", "other").replace("99999", "99998");
+    const longer = `${TINY_MIB.replace(/END\s*$/, "")}\ntinyLast OBJECT IDENTIFIER ::= { tinyProducts 49 }\n\nEND\n`;
+    for (const source of [longer, other]) expect((await admin.post("/api/mibs").send({ fileName: "__proto__.mib", source })).status).toBe(201);
+    expect((await admin.get("/api/mibs/translate?oid=1.3.6.1.4.1.99998.1.48")).body.name).toBe("OTHER-TEST-MIB::otherSwitch48");
+    expect((await admin.get("/api/mibs/translate?oid=1.3.6.1.4.1.99999.1.49")).body.name).toBe("TINY-TEST-MIB::tinyLast");
+    const listed = (await admin.get("/api/mibs")).body.items as { fileName: string; moduleName: string; objectCount: number }[];
+    expect(listed.map((item) => [item.fileName, item.moduleName, item.objectCount])).toEqual([
+      ["__proto__.mib", "OTHER-TEST-MIB", 3],
+      ["__proto__.mib", "TINY-TEST-MIB", 4],
+    ]);
+    expect(Object.keys(Object.prototype)).toEqual([]);
+  });
+
+  it("reads headers, names, and certificates in a time that grows with their length only", () => {
+    expect(readMibHeader("-- A-MIB DEFINITIONS ::= BEGIN\r\n\r\n  B-MIB\r\nDEFINITIONS ::= BEGIN -- x\r\nIMPORTS a FROM C-MIB -- ; FROM D-MIB\r\n b FROM E-MIB; IMPORTS c FROM F-MIB; IMPORTS d FROM G-MIB")).toEqual({
+      modules: ["B-MIB"],
+      imports: ["C-MIB", "E-MIB", "F-MIB"],
+    });
+    expect(["sysName.0", "ifName", "IF-MIB::ifName.3.1", "1.3.6", ".1.3", "a.b.2", "a."].map((name) => Object.values(splitInstance(name)))).toEqual([
+      ["sysName", ".0"],
+      ["ifName", ""],
+      ["IF-MIB::ifName", ".3.1"],
+      ["1", ".3.6"],
+      ["", ".1.3"],
+      ["a.b", ".2"],
+      ["a.", ""],
+    ]);
+    const [begin, end] = ["-----BEGIN CERTIFICATE-----", "-----END CERTIFICATE-----"];
+    expect(pemCertificates(`x${begin}1${end}\n${begin}2${end}y${begin}`)).toEqual({ blocks: [`${begin}1${end}`, `${begin}2${end}`], rest: `x\ny${begin}` });
+
+    const started = performance.now();
+    for (const text of ["\n", "--", "IMPORTS "]) readMibHeader(text.repeat(250_000));
+    splitInstance(`${".9".repeat(250_000)}x`);
+    pemCertificates(begin!.repeat(100_000));
+    diagramPath("", `x${" ".repeat(250_000)}x`);
+    expect(performance.now() - started).toBeLessThan(3_000);
+  });
+
   it("keeps MIB import for admins", async () => {
     test = await makeTestApp();
     const admin = await adminAgent(test);
@@ -222,6 +265,8 @@ describe("NerdGram connections", () => {
     expect(() => normalizeBaseUrl("https://user:pw@nerdgram.example.com")).toThrow();
     expect(diagramPath("NerdPoll/Sites", "HQ: core/dist")).toBe("NerdPoll/Sites/HQ- core-dist.mmd");
     expect(diagramPath("../..", "x")).toBe("x.mmd");
+    expect(diagramPath("- .Sites. ", "-.HQ - ")).toBe("Sites/HQ -.mmd");
+    expect(diagramPath("", " .-. ")).toBe("network.mmd");
   });
 
   it("tests the token, syncs discovered networks, and never returns the token", async () => {

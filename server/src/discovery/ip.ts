@@ -23,11 +23,10 @@ export function ipv6ToBigInt(address: string): bigint | null {
   if (isIP(address) !== 6) return null;
   let text = address.toLowerCase();
   // An embedded IPv4 tail, as in ::ffff:192.0.2.1, becomes two hextets.
-  const v4 = /(\d+\.\d+\.\d+\.\d+)$/.exec(text);
-  if (v4) {
-    const value = ipv4ToInt(v4[1]!);
-    if (value === null) return null;
-    text = `${text.slice(0, -v4[1]!.length)}${(value >>> 16).toString(16)}:${(value & 0xffff).toString(16)}`;
+  const last = text.lastIndexOf(":") + 1;
+  const value4 = ipv4ToInt(text.slice(last));
+  if (value4 !== null) {
+    text = `${text.slice(0, last)}${(value4 >>> 16).toString(16)}:${(value4 & 0xffff).toString(16)}`;
   }
   const [head = "", tail] = text.split("::");
   const left = head ? head.split(":") : [];

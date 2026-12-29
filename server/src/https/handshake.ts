@@ -56,10 +56,10 @@ export async function tryHandshake(material: Material): Promise<string | null> {
     const { port } = server.address() as AddressInfo;
     const code = await new Promise<string>((resolve) => {
       const socket = connect(
-        // The signatures are judged elsewhere: here it is whether the parts work together.
-        { host: "127.0.0.1", port, ca: material.root.toString(), allowPartialTrustChain: true, ciphers: NO_FLOOR, rejectUnauthorized: false, checkServerIdentity: () => undefined },
+        // Only the name is not checked. A chain that does not verify ends in an error whose code says why.
+        { host: "127.0.0.1", port, ca: material.root.toString(), allowPartialTrustChain: true, ciphers: NO_FLOOR, checkServerIdentity: () => undefined },
         () => {
-          resolve(socket.authorized ? "" : String(socket.authorizationError));
+          resolve("");
           socket.destroy();
         },
       );
