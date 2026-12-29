@@ -250,7 +250,7 @@ describe("verify-backup", () => {
       db.exec("DROP INDEX change_events_source; DROP INDEX change_events_key; ALTER TABLE change_events DROP COLUMN source; ALTER TABLE change_events DROP COLUMN crypto_scan_id; ALTER TABLE change_events DROP COLUMN change_key");
     });
     // A migration after this one that changes a table above must be undone there too.
-    expect(LATEST).toBe(60);
+    expect(LATEST).toBe(61);
     const before = sha256(older);
     const result = await verify(t, older);
     expect(result.code, result.text()).toBe(0);

@@ -608,7 +608,7 @@ Devices read over SSH alone or over gNMI have no endpoints: NerdPoll does not ru
 - The switch's page has **Endpoints**, with port, VLAN, MAC, IP address, and last seen, and a filter.
 - **Search devices** also matches an endpoint's IP address or MAC, and lists the switch it is on. The MAC can be in any common form: `02:00:00:a1:00:01`, `02-00-00-a1-00-01`, or `0200.00a1.0001`.
 - The scan log says how many endpoints each switch has, then `Endpoints: <n> endpoints on <n> devices, <n> with an IP address from the ARP tables.`
-- NerdGram does not draw endpoints: they stay in NerdPoll. The exception is one that [AI identification](ai.md#where-accepted-names-show) named and a person accepted.
+- NerdGram does not draw endpoints: they stay in NerdPoll. The exception is one that [a person named](features.md#unknown-hosts).
 
 ### How many endpoints are kept, and for how long
 

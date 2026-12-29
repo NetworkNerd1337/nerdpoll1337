@@ -235,7 +235,7 @@ The diagram also shows the edge of what was scanned, as extra devices:
 - **A BGP peer** is described as `BGP peer, AS <number>`.
 - **An OSPFv3 neighbor known only by router ID** is named by that router ID, as `OSPFv3 neighbor, router ID <id>`.
 - **A routing neighbor that was not polled** is one device per VRF.
-- **A host identified by AI:** a neighbor or a host on a switch port that [AI identification](ai.md#where-accepted-names-show) named and a person accepted. Its platform ends in `(identified by AI)`. A host with no name of its own is named by its address.
+- **An identified host:** a neighbor or a host on a switch port that NerdPoll does not poll and [a person named](features.md#unknown-hosts). Its platform ends in what named it: `(identified by AI)`, `(named by hand)`, or `(from the IP plan HQ addressing)`. A host with no name of its own is named by its address.
 - **The far end of a VPN tunnel or a Direct Connect interface** is added the same way.
 
 A resource read from a cloud account keeps its whole name (`prod-vpc`). It has a management address only when the cloud gives it one. See [Reading cloud accounts](cloud.md).
@@ -584,11 +584,24 @@ Only rows whose status is `Active` can be `unseen`. `Planned`, `Reserved`, and `
 - a VLAN no switch has, only when NerdPoll reads VLANs;
 - a host NerdPoll did not see, only for a host on a device it polls, or with endpoint collection.
 
+### Names for unknown hosts
+
+A plan's **Hosts** table often names what NerdPoll finds and cannot poll, such as a printer on a switch port. Each check keeps those rows, and **Devices** › [**Unknown hosts**](features.md#unknown-hosts) offers the names, marked `from the IP plan` and its name:
+
+- **Use this name** takes one. **Use every planned name** takes all that are listed, after a question that says how many. Both are for administrators. Nothing is named until then.
+- **The name** is the row's **Hostname**, or its **Device** when that is empty. A **Role** such as Printer, Camera, or Access point sets the type.
+- **Never offered:** a row that is `Planned`, `Reserved`, or `Deprecated`.
+- **Another MAC address:** when the host was seen with another MAC address than the plan has, the row says so. **Use every planned name** leaves it out.
+- **Two plans, two names:** both are shown, and **Use every planned name** takes neither. Choose one yourself.
+- **When the plan changes,** the offer follows at the next check. A name you took stays, and the row says that the plan has another name now.
+
+NerdPoll writes nothing to the plan, and never sends a planned name to an AI provider.
+
 ### If a plan check fails, or you turn it off
 
 A plan NerdGram does not have, or a read that fails, says `Could not check IP plan <plan>:` and why. The send still counts as sent, and the last check that worked is kept.
 
-Turn **Check what is in use against NerdGram's IP and VLAN plans** off on the connection to stop checking. NerdPoll then reads no plan, and **IP and VLAN plans** says the check is off.
+Turn **Check what is in use against NerdGram's IP and VLAN plans** off on the connection to stop checking. NerdPoll then reads no plan, **IP and VLAN plans** says the check is off, and names from the plans are no longer offered. Those you took stay.
 
 ## The Checks page
 

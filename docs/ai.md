@@ -45,7 +45,7 @@ It still learned something about them: what a neighbor says of them, the maker i
 | Mark those names as identified by AI | Make a host a polled device |
 | Use what is stored | Send a packet to any host |
 
-It is **off** until an administrator turns it on. While it is off, NerdPoll works as it does without it, and nothing is sent to any model.
+It is **off** until an administrator turns it on. While it is off, NerdPoll works as it does without it, and nothing is sent to any model. You can still see the hosts, and name them yourself: see [Unknown hosts](features.md#unknown-hosts).
 
 ## Choose a provider
 
@@ -277,15 +277,14 @@ They are in **Set up AI identification**, step 4.
 | **Send VLAN names and port descriptions** | Off | What your network calls the switch port and the VLAN a host is on, such as `Lobby printer`. It is often the only clue to a host that runs no server. |
 | **Ask after each discovery scan** | Off | NerdPoll asks about neighbors and hosts on switch ports that no model has looked at yet when a discovery scan ends. |
 | **Ask after each crypto scan** | Off | The same for the hosts a crypto scan found. With both off, NerdPoll asks only when an administrator does. |
-| **Draw accepted hosts** | On | Accepted hosts are on the Map, in NerdGram's diagrams, and in the topology for other apps. See [Where accepted names show](#where-accepted-names-show). |
 | **Most hosts at a time** | 50 | How many hosts one run asks about, 1 to 1000. It limits the time, and the bill. |
 | **Seconds to wait for an answer** | 180 | 10 to 290. A large model on a small computer needs longer. |
 
-Only an administrator can see or change them.
+Only an administrator can see or change them. **Draw identified hosts** is on **Devices** › **Unknown hosts**, because it covers every name, not only those of a model.
 
 ## Identify hosts
 
-Open **Devices** › **Unknown hosts**. The tab is there while AI identification is on.
+Open **Devices** › **Unknown hosts**.
 
 ### Which hosts it lists
 
@@ -304,7 +303,7 @@ It lists every address NerdPoll knows of and polls no device at, with how it was
 - A neighbor without an address is not listed.
 - A host leaves the list when NerdPoll polls it, or no longer finds it. One that answered TCP is kept as long as the [endpoint retention](discovery.md#how-many-endpoints-are-kept-and-for-how-long) says.
 
-**CBOM** › **Unknown hosts** is the same list with only the hosts crypto scans found.
+**CBOM** › **Unknown hosts** is the same list with only the hosts crypto scans found. That tab is there while AI identification is on.
 
 ### Ask the model
 
@@ -314,6 +313,11 @@ It lists every address NerdPoll knows of and polls no device at, with how it was
 4. Follow the progress. You can leave the page, and **Stop** ends the run. What it learned stays.
 
 **Too little to go by:** a run leaves out a host with no clue to what it is, such as a phone with a made-up MAC address. Asking would only bring a guess, and a bill. A run asks first about the hosts with the most clues.
+
+**Never asked about:**
+
+- a host named by hand, or by **Correct**, or from an IP plan. **Forget** the name first to ask a model;
+- a host that a checked [IP plan of NerdGram](nerdgram.md#names-for-unknown-hosts) names. That name comes first, and it is never sent to a provider.
 
 To get more clues:
 
@@ -347,26 +351,28 @@ An assistant can do this too, over [MCP](mcp.md): `list_unknown_hosts` and `iden
 
 Tick several suggestions, or all on the page, for **Accept selected** and **Reject selected**.
 
+A corrected name is yours, not the model's: it is marked `named by` and your user name.
+
 Each decision is in the [audit log](users.md#audit-log), with who made it.
 
 When a later scan finds something else at the address, the host shows **Clues changed since**. Look at it again: it may be another host now. If NerdPoll polls the address later, the polled device takes the place of the accepted name.
 
 ## Where accepted names show
 
-An accepted name is always marked, so nobody takes it for something NerdPoll polled:
+The name of a host NerdPoll does not poll is always marked with who or what gave it, so nobody takes it for something NerdPoll polled. That is `identified by AI`, `named by` and the user, or `from the IP plan` and its name.
 
 | Place | What it shows |
 | --- | --- |
-| [**Map**](features.md#map) | A neighbor gets an **AI** mark and its name. A host on a switch port is drawn on that port with a dashed line. **Show identified hosts** leaves those out |
-| **A device's page** | The name, marked **Identified by AI**, beside the neighbor or the endpoint. It opens the host, where you can change the decision |
-| [**NerdGram's diagrams**](nerdgram.md#devices) | `Synology DiskStation (identified by AI)` as the host's platform, after what the host reported itself |
+| [**Map**](features.md#map) | A neighbor gets its name and a mark: **AI**, or **ID** for a name given by hand or from a plan. A host on a switch port is drawn on that port with a dashed line. **Show identified hosts** leaves those out |
+| **A device's page** | The name and its mark, such as **Identified by AI**, beside the neighbor or the endpoint. It opens the host, where you can change it |
+| [**NerdGram's diagrams**](nerdgram.md#devices) | `Synology DiskStation (identified by AI)` as the host's platform, after what the host reported itself. A name given by hand says `(named by hand)`, without the user |
 | [**The topology**](api.md#topology-links) and HTTP feeds | The field `identified` on the far end of a link |
 | [**The migration plan**](cbom.md#move-many-at-once) | One platform for hosts with the same name, marked **Identified, not polled**. The plan's CSV has the column **Identified as (not polled)** |
 
 ![The Map of an office network: a switch NerdPoll polls, a neighbor named files with Synology DiskStation under it, and a network printer on a dashed line from its switch port, both with an AI mark that the legend explains](images/ai-map.png)
 
-- **Draw accepted hosts**, in the settings, keeps them off the Map, NerdGram's diagrams, and the topology. The device's page and the migration plan keep the names.
-- What a neighbor reported about itself stays as it is. The accepted name stands beside it.
+- **Draw identified hosts**, under **Unknown hosts**, keeps them off the Map, NerdGram's diagrams, and the topology. The device's page and the migration plan keep the names.
+- What a neighbor reported about itself stays as it is. The name stands beside it.
 - A host on a switch port with no known port is listed, but not drawn.
 - NetBox, Prometheus, Ansible, and the change history hold only what NerdPoll polled.
 
@@ -409,11 +415,11 @@ A model can be wrong and sure of itself. NerdPoll is built so that this does lit
 
 ## Turn it off
 
-Choose **Turn off** on the card. A run under way stops, the **Unknown hosts** tabs go away, and every accepted name with them. The migration plan says **Not a known device** again, and NerdGram's diagrams lose the names at their next sync.
+Choose **Turn off** on the card. A run under way stops, and nothing more is sent. **Every name you accepted stays**, wherever it shows. **Devices** › **Unknown hosts** stays too, without the suggestions, and you can name hosts there by hand.
 
-Your settings and decisions are kept for when you turn it on again. To delete them:
+Your settings, and suggestions nobody decided on, are kept for when you turn it on again. To delete them:
 
-- **Forget all suggestions** on the card deletes every suggestion and decision.
+- **Forget all suggestions** on the card deletes every suggestion and every decision on one. Names given by hand, by **Correct**, or from an IP plan stay.
 - **Forget the stored key** in the setup deletes a key. Delete it at the provider too.
 
 ## Troubleshooting
@@ -432,7 +438,7 @@ Your settings and decisions are kept for when you turn it on again. To delete th
 | `a rate limit, or no credit left` | Add credit at the provider, or wait and run it again. |
 | `Stopped after 3 hosts in a row` | The provider or the model keeps failing. The message has the reason. Fix it and run again: hosts already done stay done. |
 | A host on your network is not listed | NerdPoll has no address for it. Turn on **Collect endpoints** in its network, and see that a router in the scan has it in its ARP table. |
-| An accepted host is not on the Map | Check **Draw accepted hosts** and **Show identified hosts**. A host that only answers TCP has no known switch port, so nothing says where to draw it. |
+| An accepted host is not on the Map | Check **Draw identified hosts** and **Show identified hosts**. A host that only answers TCP has no known switch port, so nothing says where to draw it. |
 | Many hosts say **Could not tell** | Their clues are few. Turn on **Send VLAN names and port descriptions**, scan more ports, turn **Send host and domain names** on, or give NerdPoll credentials so that it polls them. |
 
 ## See also

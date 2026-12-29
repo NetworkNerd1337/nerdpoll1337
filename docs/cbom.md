@@ -213,9 +213,9 @@ Devices with the same vendor, model, and software version change together. **Mov
 
 - **ML-KEM seen on 17.9.4a** says NerdPoll saw another device of the same vendor and platform, on that version, take ML-KEM for the same protocol. An upgrade to it is likely to be enough.
 - **Not a known device** is one row for all endpoints at no polled device.
-- **Identified, not polled** marks a platform named by [AI identification](ai.md) and accepted by a person. NerdPoll has not read its model or version itself.
+- **Identified, not polled** marks a platform of hosts [a person named](features.md#unknown-hosts), by hand, from an IP plan, or by accepting what AI suggested. NerdPoll has not read its model or version itself.
 
-To name the hosts under **Not a known device**, choose **Find out what they are**. It opens **Unknown hosts** with those that crypto scans found, or the setup while AI identification is off. Naming hosts changes no asset, finding, or policy result.
+To name the hosts under **Not a known device**, choose **Find out what they are**. It opens **Unknown hosts** with those that crypto scans found. Naming hosts changes no asset, finding, or policy result.
 
 ## History
 

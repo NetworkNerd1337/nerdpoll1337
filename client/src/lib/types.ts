@@ -1587,17 +1587,29 @@ export type AiIdentity = AiHostName & {
   corrected: boolean;
   decidedAt: string | null;
   decidedBy: string;
+  /** Who or what named it: a model, a person, or an IP plan of NerdGram (#259, #260). */
+  source: NameSource;
+  /** The same in words, such as `named by admin`. */
+  by: string;
+  /** What the IP plan calls it, and the plan. */
+  plannedName: string;
+  planPath: string;
+  planName: string;
   name: string;
   outdated: boolean;
 };
 export type AiFoundBy = "crypto" | "neighbor" | "port" | "tcp";
-/** What a host nobody polls was accepted as (#238). */
-export type Identified = { name: string; type: AiHostType; role: string; vendor: string; product: string; operatingSystem: string };
+export type NameSource = "ai" | "person" | "plan";
+/** What a checked IP plan of NerdGram calls a host. */
+export type PlannedName = { name: string; type: AiHostType; interface: string; mac: string; status: string; planPath: string; planName: string; macDiffers: boolean };
+/** What a host nobody polls was identified as (#238). */
+export type Identified = { name: string; type: AiHostType; role: string; vendor: string; product: string; operatingSystem: string; source: NameSource; by: string };
 export type AiHost = {
   networkId: number;
   networkName: string;
   address: string;
   foundBy: AiFoundBy[];
+  mac: string;
   /** Ports where a crypto scan found something. */
   ports: number;
   /** The port of a polled device it is on, when known. */
@@ -1611,8 +1623,13 @@ export type AiHost = {
   status: AiHostStatus;
   clues: AiClue[];
   identity: AiIdentity | null;
+  planned: PlannedName[];
+  /** Whether its planned name can be taken as it is, was seen with another MAC address, or differs between plans. */
+  offer: "" | "ready" | "mac" | "conflict";
+  /** Its name came from a plan that calls it something else now. */
+  planDiffers: boolean;
 };
-export type AiHosts = Paged<AiHost> & { counts: Record<AiHostStatus, number>; /** How many a run asks about: first, and again with those a model looked at already. */ toAsk: { first: number; again: number } };
+export type AiHosts = Paged<AiHost> & { counts: Record<AiHostStatus, number>; /** How many a run asks about: first, and again with those a model looked at already. */ toAsk: { first: number; again: number }; /** Hosts with a name in an IP plan to take, those that can be taken as they are, and those a run leaves out for it. */ plannedNames: { offered: number; ready: number; spared: number } };
 export type AiRun = {
   id: number;
   status: "running" | "completed" | "cancelled" | "failed";
@@ -1636,6 +1653,8 @@ export type AiState = {
   provider: { kind: AiKind; label: string; local: boolean; leaves: boolean; model: string } | null;
   afterScans: boolean;
   afterDiscovery: boolean;
+  /** Identified hosts are on the Map, in NerdGram's diagrams, and in the topology. */
+  drawAccepted: boolean;
   maxHosts: number;
   run: AiRun | null;
 };

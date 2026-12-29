@@ -325,7 +325,9 @@ describe("MCP tools that change something", () => {
 
   it("identify unknown hosts only while an administrator has it on, and decide nothing", async () => {
     await admin.put("/api/ai/settings").send({ enabled: false });
-    expect(text(await assistant.call("list_unknown_hosts"))).toContain("AI identification is off");
+    // The hosts are there without it (#259); asking a model is not.
+    expect(data(await assistant.call("list_unknown_hosts"))).toMatchObject({ total: 0 });
+    expect(text(await assistant.call("identify_hosts", { networkId }))).toContain("AI identification is off");
     const ai = new FakeAi();
     const at = await ai.listen();
     try {

@@ -7447,6 +7447,28 @@ button.cbom-chip:hover {
   margin-bottom: 1.1rem;
 }
 
+/* Names from IP plans (#260), one under the other, each with its own button. */
+.ai-planned {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+}
+
+.ai-planned > div {
+  display: grid;
+  justify-items: start;
+  gap: 0.35rem;
+}
+
+.ai-planned + div,
+div + .ai-planned {
+  margin-top: 0.6rem;
+}
+
+.ai-draw {
+  margin-top: 1rem;
+}
+
 .ai-bulk {
   display: flex;
   align-items: center;

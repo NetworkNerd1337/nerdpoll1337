@@ -264,8 +264,8 @@ export function createContext(
   const certificateExpiry = new CertificateExpiry({ db, settings, notify: (batch) => webhooks.notify(batch) });
   const aiStore = new AiStore(db, box);
   const ai = new AiService({ db, store: aiStore, crypto, api: seams.aiApi ?? httpAiFactory({ inContainer: config.install === "docker" }), inCharge: () => cluster.active });
-  consumers.identified = () => drawnHosts(aiStore);
-  feeds.identified = () => drawnHosts(aiStore);
+  consumers.identified = () => drawnHosts(aiStore, true);
+  feeds.identified = () => drawnHosts(aiStore, true);
   const cryptoScans = new CryptoScanService({
     db,
     store: crypto,

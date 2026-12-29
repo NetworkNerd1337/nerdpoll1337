@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { IdentifiedHosts } from "../ai/names.js";
+import { plannedHosts, type PlannedHost } from "../ai/planned.js";
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
 import { withoutStale, type DeviceStore, type NetworkData } from "../devices/store.js";
@@ -355,6 +356,8 @@ type PlanCheckRow = {
   error: string;
   /** JSON: differences this check could not judge (#256). */
   pending: string;
+  /** JSON: what the plan calls hosts NerdPoll does not poll (#260). */
+  hosts: string;
 };
 
 /** The documents a diagram links in NerdGram, or why they could not be read. */
@@ -1285,9 +1288,9 @@ export class ConsumerStore {
     const record = (plan: string, fields: Partial<Omit<PlanCheckRow, "id" | "diagram_id" | "plan_path">>) => {
       const existing = this.db.get<PlanCheckRow>("SELECT * FROM nerdgram_plan_checks WHERE diagram_id = ? AND plan_path = ?", [diagram.id, plan]);
       const merged = { ...existing, attempted_at: now, ...fields };
-      const columns = ["plan_name", "checked_at", "attempted_at", "addresses", "vlans", "matched", "differences", "unseen", "more", "findings", "error", "pending"] as const;
+      const columns = ["plan_name", "checked_at", "attempted_at", "addresses", "vlans", "matched", "differences", "unseen", "more", "findings", "error", "pending", "hosts"] as const;
       const values = columns.map(
-        (column) => (merged as Record<string, unknown>)[column] ?? (column === "findings" || column === "pending" ? "[]" : column === "error" || column === "plan_name" ? "" : column === "checked_at" ? null : 0),
+        (column) => (merged as Record<string, unknown>)[column] ?? (column === "findings" || column === "pending" || column === "hosts" ? "[]" : column === "error" || column === "plan_name" ? "" : column === "checked_at" ? null : 0),
       ) as (string | number | null)[];
       if (existing) this.db.run(`UPDATE nerdgram_plan_checks SET ${columns.map((column) => `${column} = ?`).join(", ")} WHERE id = ?`, [...values, existing.id]);
       else this.db.run(`INSERT INTO nerdgram_plan_checks (diagram_id, plan_path, ${columns.join(", ")}) VALUES (?, ?, ${columns.map(() => "?").join(", ")})`, [diagram.id, plan, ...values]);
@@ -1296,9 +1299,11 @@ export class ConsumerStore {
     for (const plan of plans) {
       let compared: ReturnType<typeof comparePlan>;
       let name: string;
+      let hosts: PlannedHost[];
       try {
         const document = await readIpPlan(row.base_url, token, plan);
         name = document.name;
+        hosts = plannedHosts(this.db, document, network ? [network.id] : parseJsonList<number>(row.combined_network_ids));
         compared = comparePlan(document, facts);
       } catch (error) {
         const why = failure(error);
@@ -1332,6 +1337,7 @@ export class ConsumerStore {
         findings: JSON.stringify(compared.findings),
         error: "",
         pending: JSON.stringify(settled.pending),
+        hosts: JSON.stringify(hosts),
       });
       this.tellHistory(settled.changes);
       totals.plans += 1;

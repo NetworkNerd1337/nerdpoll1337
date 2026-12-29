@@ -1,5 +1,5 @@
 /** AI identification (#199): the words for what the API answers, and what the setup form can tell before it asks. */
-import type { AiFoundBy, AiHostStatus, AiHostType, AiKind, AiProvider } from "./types";
+import type { AiFoundBy, AiHostStatus, AiHostType, AiKind, AiProvider, NameSource } from "./types";
 
 export const HOST_TYPE_LABEL: Record<AiHostType, string> = {
   router: "Router",
@@ -32,6 +32,12 @@ export const HOST_STATUS: Record<AiHostStatus, { label: string; tone: string }> 
   failed: { label: "No answer", tone: "pill-bad" },
   rejected: { label: "Rejected", tone: "" },
 };
+
+/** What the list can be narrowed to, besides a status. Without AI identification, a host is either named or not. */
+export const HOST_FILTER_LABEL = { unnamed: "Not named", planned: "Named in an IP plan", accepted: "Named" };
+
+/** `Identified by AI`, `Identified, named by admin`, or `Identified, from the IP plan HQ`. */
+export const identifiedText = (item: { source: NameSource; by: string }): string => (item.source === "ai" ? "Identified by AI" : `Identified, ${item.by}`);
 
 /** How NerdPoll knows of a host: on the host's row, and in the filter. */
 export const FOUND_BY: Record<AiFoundBy, { short: string; label: string }> = {

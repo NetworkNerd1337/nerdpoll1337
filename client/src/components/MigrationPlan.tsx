@@ -73,7 +73,7 @@ export function MigrationPlanPanel({ params, update, aiOn }: { params: URLSearch
         </ol>
       </section>
 
-      <Platforms platforms={data.platforms} chosen={filters.platform || undefined} onChoose={(key) => update({ platform: key, step: undefined, only: undefined })} helper={aiOn ? "/cbom?tab=hosts" : isAdmin && aiOn === false ? "/settings#ai" : null} />
+      <Platforms platforms={data.platforms} chosen={filters.platform || undefined} onChoose={(key) => update({ platform: key, step: undefined, only: undefined })} helper={aiOn ? "/cbom?tab=hosts" : aiOn === false ? "/devices?tab=hosts&foundBy=crypto" : null} />
 
       <section className="crypto-section" aria-labelledby="plan-items">
         <h3 id="plan-items">Endpoints ({data.total})</h3>

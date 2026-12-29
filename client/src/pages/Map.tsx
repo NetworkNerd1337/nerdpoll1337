@@ -680,7 +680,7 @@ function Drawing({
                   {node.identified ? (
                     <g className="map-ai" transform="translate(21 16)">
                       <rect x={-11} y={-7} width={22} height={14} rx={4} />
-                      <text y={4}>AI</text>
+                      <text y={4}>{namedByAi(node) ? "AI" : "ID"}</text>
                     </g>
                   ) : null}
                   <text className="map-name" y={40}>
@@ -702,7 +702,7 @@ function Drawing({
         </svg>
       </div>
       {on ? <OverlayLegend kind={kind} /> : null}
-      <Legend identified={model.nodes.some((node) => node.identified)} />
+      <Legend ai={model.nodes.some(namedByAi)} named={model.nodes.some((node) => node.identified && !namedByAi(node))} />
     </>
   );
 }
@@ -731,8 +731,12 @@ function OverlayLegend({ kind }: { kind: OverlayKind }) {
   );
 }
 
-/** The mark and the line of hosts identified by AI are there when the map draws one. */
-function Legend({ identified }: { identified: boolean }) {
+/** An identified host whose name a model suggested, not one a person gave or took from an IP plan. */
+const namedByAi = (node: MapNode) => node.identifiedBy === "identified by AI";
+
+/** The marks and the line of identified hosts are there when the map draws one. */
+function Legend({ ai, named }: { ai: boolean; named: boolean }) {
+  const identified = ai || named;
   return (
     <ul className="map-legend small" aria-label="Legend">
       <li>
@@ -750,12 +754,20 @@ function Legend({ identified }: { identified: boolean }) {
       <li>
         <span className="map-key map-key-neighbor" aria-hidden="true" /> A neighbor NerdPoll did not poll
       </li>
-      {identified ? (
+      {ai ? (
         <li>
           <span className="map-key-ai" aria-hidden="true">
             AI
           </span>{" "}
           Identified by AI and accepted, not polled
+        </li>
+      ) : null}
+      {named ? (
+        <li>
+          <span className="map-key-ai" aria-hidden="true">
+            ID
+          </span>{" "}
+          Identified by hand or from an IP plan, not polled
         </li>
       ) : null}
       <li>
@@ -771,8 +783,8 @@ function Legend({ identified }: { identified: boolean }) {
   );
 }
 
-/** An accepted host in the tables: what it is, and what else is known of it. It opens the host. */
-function NamedByAi({ node }: { node: MapNode }) {
+/** An identified host in the tables: what it is, and what else is known of it. It opens the host. */
+function IdentifiedHost({ node }: { node: MapNode }) {
   const other = [node.identified === node.name ? "" : node.identified, node.address].filter(Boolean).join(" · ");
   return (
     <>
@@ -798,7 +810,7 @@ function MapTables({ model, marks, kind }: { model: { nodes: MapNode[]; links: M
   const name = (id: string) => {
     const node = names.get(id);
     if (!node) return id;
-    return node.deviceId !== null ? <Link to={`/devices/${node.deviceId}`}>{node.name}</Link> : node.identified ? <NamedByAi node={node} /> : node.name;
+    return node.deviceId !== null ? <Link to={`/devices/${node.deviceId}`}>{node.name}</Link> : node.identified ? <IdentifiedHost node={node} /> : node.name;
   };
   return (
     <>
@@ -821,7 +833,7 @@ function MapTables({ model, marks, kind }: { model: { nodes: MapNode[]; links: M
                 <td>{node.role || <Dash />}</td>
                 <td>{node.site || <Dash />}</td>
                 <td>
-                  {node.status === "neighbor" ? <span className="muted">{node.elsewhere ? "in a network not drawn" : node.identified ? "identified by AI, not polled" : "neighbor, not polled"}</span> : <StatusPill status={node.status} />}
+                  {node.status === "neighbor" ? <span className="muted">{node.elsewhere ? "in a network not drawn" : node.identified ? `${node.identifiedBy}, not polled` : "neighbor, not polled"}</span> : <StatusPill status={node.status} />}
                   {node.stale ? <span className="pill pill-warn">stale</span> : null}
                 </td>
                 {marks ? <td>{markText(node.id)}</td> : null}
@@ -943,7 +955,7 @@ function Icon({ icon }: { icon: MapIcon }) {
 function nodeText(node: MapNode): string {
   const parts = [node.role || "no role", node.elsewhere ? "in a network not drawn" : STATUS_TEXT[node.status]];
   if (node.stale) parts.push("stale");
-  if (node.identified) parts.push(node.identified === node.name ? "identified by AI" : `identified by AI as ${node.identified}`);
+  if (node.identified) parts.push(node.identified === node.name ? node.identifiedBy : namedByAi(node) ? `identified by AI as ${node.identified}` : `identified as ${node.identified}, ${node.identifiedBy}`);
   if (node.address) parts.push(node.address);
   return parts.join(", ");
 }

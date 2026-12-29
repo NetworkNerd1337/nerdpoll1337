@@ -32,6 +32,8 @@ export type MapNode = {
   elsewhere: boolean;
   /** What a person accepted a neighbor or host as, from AI identification (#238). "" for none. */
   identified: string;
+  /** Who or what named it: `identified by AI`, `named by admin`, or `from the IP plan HQ`. "" when nothing did. */
+  identifiedBy: string;
   /** The address of a neighbor or host NerdPoll does not poll, when known. */
   address: string;
 };
@@ -60,7 +62,7 @@ export type MapTopology = {
     inferred: boolean;
     label: string;
     a: { deviceId: number; interface: string };
-    b: { deviceId: number | null; interface: string; external: { name: string; platform: string; role: string; address: string; deviceId: number | null; identified?: { name: string; role: string } } | null };
+    b: { deviceId: number | null; interface: string; external: { name: string; platform: string; role: string; address: string; deviceId: number | null; identified?: { name: string; role: string; by: string } } | null };
     members: { a: string; b: string }[];
   }[];
   leftOutStale: number;
@@ -118,6 +120,7 @@ export function mapModel(topology: MapTopology, site = ""): MapModel {
       cloud: CLOUD.has(device.polledVia),
       elsewhere: false,
       identified: "",
+      identifiedBy: "",
       address: "",
     });
   }
@@ -147,8 +150,8 @@ export function mapModel(topology: MapTopology, site = ""): MapModel {
         // What a person accepted decides the icon: a phone and a wireless bridge both report themselves as switches.
         const role = far.identified?.role || far.role;
         // A host that reported no name goes by what it was accepted as, with its address below.
-        if (!known) nodes.set(b, { ...edge(b, far.name || far.identified?.name || far.address || "Unknown neighbor", role), identified: far.identified?.name ?? "", address: far.address });
-        else if (!known.identified && far.identified) nodes.set(b, { ...known, role, icon: iconFor(role), identified: far.identified.name, address: far.address });
+        if (!known) nodes.set(b, { ...edge(b, far.name || far.identified?.name || far.address || "Unknown neighbor", role), identified: far.identified?.name ?? "", identifiedBy: far.identified?.by ?? "", address: far.address });
+        else if (!known.identified && far.identified) nodes.set(b, { ...known, role, icon: iconFor(role), identified: far.identified.name, identifiedBy: far.identified.by, address: far.address });
       }
     }
     // Links between the same two ends with the same interfaces are one line.
@@ -171,7 +174,7 @@ export function mapModel(topology: MapTopology, site = ""): MapModel {
 }
 
 function edge(id: string, name: string, role: string): MapNode {
-  return { id, deviceId: null, name, role, icon: iconFor(role), status: "neighbor", stale: false, networkId: null, site: "", cloud: false, elsewhere: false, identified: "", address: "" };
+  return { id, deviceId: null, name, role, icon: iconFor(role), status: "neighbor", stale: false, networkId: null, site: "", cloud: false, elsewhere: false, identified: "", identifiedBy: "", address: "" };
 }
 
 /** The layers, top to bottom. */

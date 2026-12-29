@@ -196,12 +196,12 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 | `list_cbom_snapshots` | user | A network's kept CBOMs, or the newest of each network. | `networkId` |
 | `compare_cbom_snapshots` | user | What changed between two snapshots, or between one and now. | **`from`**, `to` (an ID, or `now`), `change`, `kind`, `quantum`, `q`, `limit`, `page` |
 | `list_cbom_imports` | user | [CBOMs from other tools](cbom.md#cboms-from-other-tools). | None |
-| `list_unknown_hosts` | user | [Hosts nobody polls](ai.md), their clues, and what an AI model suggested they are. Needs AI identification on. | `networkId`, `foundBy` (`crypto`, `neighbor`, `port`, `tcp`), `status` (`new`, `suggested`, `unknown`, `failed`, `accepted`, `rejected`), `q`, `limit`, `page` |
+| `list_unknown_hosts` | user | [Hosts nobody polls](ai.md), their clues, their names from IP plans, and what an AI model suggested they are while AI identification is on. | `networkId`, `foundBy` (`crypto`, `neighbor`, `port`, `tcp`), `status` (`new`, `suggested`, `unknown`, `failed`, `accepted`, `rejected`, `unnamed`, `planned`), `q`, `limit`, `page` |
 | `list_identification_runs` | user | AI identification's runs, newest first. | `limit`, `page` |
 
 - `check_crypto_policy` without `policy` gives each policy's counts today, in 2031, and in 2036. With `policy`, it gives what the policy does not accept, and each endpoint.
-- In `list_unknown_hosts`, only the status `accepted` is a person's word. Every other name is a model's suggestion.
-- In `get_topology`, `identified` on the far end of a link is such an accepted name: NerdPoll did not poll that host.
+- In `list_unknown_hosts`, only the status `accepted` is a person's word. Every other name is a model's suggestion, or, under `planned`, what an IP plan says.
+- In `get_topology`, `identified` on the far end of a link is such a name, and `by` says who or what gave it: NerdPoll did not poll that host.
 - `search_crypto_assets` gives each asset's `ref`, which `get_crypto_asset` takes.
 
 ### Outputs
@@ -309,7 +309,7 @@ These are left out on purpose, whatever the token's role. Do them in NerdPoll, o
 | Installing, updating, or removing a [polling agent](agent.md) | It changes the configuration of a switch, and lets a machine into the cluster |
 | Turning the MCP server or its changes on, and letting viewers scan | They decide what the assistant itself may do |
 | Choosing the AI provider, its key, and what it may be sent | An administrator decides where clues about your network go |
-| Accepting, correcting, or rejecting what a model says a host is | A person decides, not another model |
+| Naming an unknown host: by hand, from an IP plan, or by accepting, correcting, or rejecting what a model says | A person decides, not a model |
 | Uploading a CBOM file | It can be 20 MB. Use the CBOM page or [the API](api.md#import-a-cbom) |
 
 ## Use it safely

@@ -302,7 +302,7 @@ In `switchport`, `mode` is one of:
 | `remoteName`, `remoteInterface`, `remotePlatform`, `remoteChassisId`, `remoteCapabilities` | What the neighbor reported about itself. |
 | `remoteIp`, `remoteIpSource` | Its address and where that came from. The source is empty when the neighbor reported it, and `arp` or `dns` when NerdPoll found it. |
 | `knownDeviceId` | Set when NerdPoll polled the neighbor. |
-| `identified` | What a person accepted the neighbor as, from [AI identification](#ai-identification): the [identified fields](#identified-fields). `null` otherwise. |
+| `identified` | What the neighbor was [identified as](features.md#unknown-hosts), when NerdPoll does not poll it: the [identified fields](#identified-fields). `null` otherwise. |
 
 #### Routing peer fields
 
@@ -624,10 +624,10 @@ Each interface has:
 
 The `deviceId` in `external` is set for a device NerdPoll holds in a network not in this document. It is `null` for a neighbor NerdPoll did not poll.
 
-**Hosts identified by AI.** While [AI identification](ai.md) is on and **Draw accepted hosts** is too:
+**Identified hosts.** While **Draw identified hosts** is on, hosts NerdPoll does not poll and [a person named](features.md#unknown-hosts) are marked:
 
-- `external` has `identified` when a person accepted what the host is. The field is absent otherwise.
-- A link of kind `port` joins an accepted host to the switch port it was learned on. Its `external` has only `address` and `identified`.
+- `external` has `identified` with what the host is. The field is absent otherwise.
+- A link of kind `port` joins an identified host to the switch port it was learned on. Its `external` has only `address` and `identified`.
 
 Both were added within schema version 1.
 
@@ -635,10 +635,12 @@ Both were added within schema version 1.
 
 | Field | What it holds |
 | --- | --- |
-| `name` | The maker and product in one line, else the operating system or the type. |
+| `name` | Its name in an IP plan, or the maker and product in one line, else the operating system or the type. |
 | `type` | `server`, `storage`, `printer`, `camera`, `phone`, and the other types of an [unknown host](#unknown-host-fields). |
 | `role` | The role NerdPoll draws that type with. |
 | `vendor`, `product`, `operatingSystem` | The parts of the name. Empty when not known. |
+| `source` | What named it: `ai` (a model, accepted by a person), `person`, or `plan` (an IP plan of NerdGram). |
+| `by` | The same in words, such as `named by admin`. A [feed](#feed-fields) says `named by hand`, without the user. |
 
 A short example, trimmed to one link:
 
@@ -1612,24 +1614,26 @@ The answer is `201`, or `200` when it replaced one.
 
 ### AI identification
 
-[AI identification](ai.md) names hosts NerdPoll does not poll. It is off until an administrator turns it on. While it is off, the hosts and preview routes answer `409`.
+[AI identification](ai.md) suggests what the hosts are that NerdPoll does not poll. It is off until an administrator turns it on. While it is off, `GET /api/ai/preview` and `POST /api/ai/identify` answer `409`. The hosts, and naming them by hand or from an IP plan, need no AI.
 
 | Method and path | Who | What it does |
 | --- | --- | --- |
-| `GET /api/ai` | user | Whether it is on, the provider and model it asks, whether it asks after discovery scans, and the run under way. |
+| `GET /api/ai` | user | Whether it is on, the provider and model it asks, whether it asks after discovery scans, whether identified hosts are drawn (`drawAccepted`), and the run under way. |
 | `GET /api/ai/settings` | admin | The settings, and every provider: its address, model, whether a key is stored, and its last test. |
 | `PUT /api/ai/settings` | admin | Change the settings and the chosen provider. A field left out keeps its value. See [AI settings fields](#ai-settings-fields). |
 | `POST /api/ai/models` | admin | The provider's models: `{provider, url, allowHttp, key}`. What is left out is taken as stored. |
 | `POST /api/ai/test` | admin | Ask a provider about a made-up host: the fields of `POST /api/ai/models`, and `model`. Answers `{ok, message, seconds, verdict}`. |
 | `GET /api/ai/hosts` | user | The unknown hosts, [paged](#pages), with their clues and what was suggested. See [Unknown host fields](#unknown-host-fields). |
+| `PUT /api/ai/hosts/name` | admin | Name one unknown host: `{networkId, address, vendor, product, operatingSystem, type}`. Leave out what you do not know, but not all of it. Answers `{identity}`. |
+| `POST /api/ai/hosts/planned` | admin | Take names from [IP plans](nerdgram.md#names-for-unknown-hosts). `{host: {networkId, address, planPath}}` takes one. `{networkId, foundBy, q}`, each optional, takes every one whose `offer` is `ready`. Answers `{ok, taken}`. |
 | `GET /api/ai/preview` | user | Exactly what a provider is sent about one host: `?networkId=` and `?address=`. Sends nothing. |
 | `POST /api/ai/identify` | admin | Start a run. See [Start a run](#start-a-run). Answers `202`. |
 | `GET /api/ai/runs` | user | The newest 100 runs, [paged](#pages): provider, model, counts, tokens, and why one stopped. |
 | `POST /api/ai/runs/:id/cancel` | admin | Stop the run under way. What it found stays. |
 | `PUT /api/ai/identities/:id` | admin | Decide on a suggestion: `{decision, vendor, product, operatingSystem, type}`. `decision` is `accept` or `reject`. A name given with `accept` corrects the model's. |
 | `POST /api/ai/identities/decide` | admin | Accept or reject several that wait for a decision: `{ids, decision}`, up to 200. |
-| `DELETE /api/ai/identities/:id` | admin | Forget what is stored about one host. It is new again. |
-| `DELETE /api/ai/identities` | admin | Forget every suggestion and decision. |
+| `DELETE /api/ai/identities/:id` | admin | Forget what is stored about one host, its name too. It is new again. |
+| `DELETE /api/ai/identities` | admin | Forget every suggestion and decision. Names a person gave or took from a plan stay. |
 
 #### AI settings fields
 
@@ -1652,10 +1656,13 @@ The answer is `201`, or `200` when it replaced one.
 
 #### Unknown host fields
 
-The filters are `networkId`, `foundBy`, `status`, and `q`. Besides the page, the answer has two sums over the hosts of `networkId` and `foundBy`, whatever `status` and `q` filter:
+The filters are `networkId`, `foundBy`, `status`, and `q`. Besides the page, the answer has three sums over the hosts of `networkId` and `foundBy`, whatever `status` and `q` filter:
 
 - `counts`: how many hosts there are of each status.
 - `toAsk`: how many a run would ask about, `first` without `again` and `again` with it.
+- `plannedNames`: how many hosts have a name from an IP plan to take (`offered`), how many of those can be taken as they are (`ready`), and how many a run leaves out for it (`spared`).
+
+`status` is one of the statuses below, `unnamed` for every status but `accepted`, or `planned` for hosts with an `offer`.
 
 | Field | What it is |
 | --- | --- |
@@ -1663,11 +1670,16 @@ The filters are `networkId`, `foundBy`, `status`, and `q`. Besides the page, the
 | `foundBy` | How NerdPoll knows of it, a list of `crypto`, `neighbor`, `port` (learned on a switch port), and `tcp` (answers TCP on a management port). |
 | `ports` | How many ports a crypto scan found something on. |
 | `connectedTo` | `{deviceId, device, interface, vlan}`: the switch port it is on, or the port of the neighbor that reported it. `null` when not known. |
+| `mac` | Its MAC address on that port, or empty. |
+| `planned` | What checked IP plans call it: `name`, `type`, `interface`, `mac`, `status`, `planPath`, `planName`, and `macDiffers`. |
+| `offer` | `ready` when its planned name can be taken as it is, `mac` when the host was seen with another MAC address, `conflict` when two plans disagree. Empty when there is nothing to take, or the host has a name. |
+| `planDiffers` | `true` when its name came from a plan that calls it something else now. |
 | `thin` | `true` when no clue says what it could be. A run leaves it out, unless you name it in `hosts`. |
 | `device` | The polled device that has this address on an interface, or `null`. |
 | `status` | `new`, `suggested`, `unknown`, `failed`, `accepted`, or `rejected`. |
 | `clues` | Each clue's `id`, `kind`, and `text`, as a provider would be sent it. |
 | `identity` | `null` while `new`. Otherwise its `vendor`, `product`, `operatingSystem`, `type`, `confidence`, `reason`, and the clues it `cited`. |
+| `identity.source`, `identity.by` | What named it, as in the [identified fields](#identified-fields). `plannedName`, `planPath`, and `planName` say what the plan had. |
 | `identity.named` | `true` when the maker or product stands in the cited clues. `false` when the model inferred it. |
 | `identity.outdated` | `true` when the clues are not what they were when the model answered. |
 | `identity.corrected` | `true` when a person changed the name. |
@@ -1678,6 +1690,7 @@ The body says which hosts: `{hosts: [{networkId, address}]}`, `{networkId}`, `{f
 
 - Without `hosts`, it asks about hosts nobody has looked at, and those whose last try failed. Those with the most clues come first, and `thin` ones are left out.
 - `again: true` adds those a model looked at and nobody decided on.
+- A host named by hand or in an IP plan is never asked about. Naming one in `hosts` answers `409`.
 - One run goes on at a time. Another start answers `409`.
 
 ### NerdGram connections

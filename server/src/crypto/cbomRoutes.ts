@@ -288,7 +288,7 @@ export type PlanFilterValues = { step?: StepId; platform?: string; only?: "expos
 export function findPlan(ctx: AppContext, networks: CbomNetworks, filter: PlanFilterValues = {}): MigrationPlan {
   const plan = buildPlan(ctx.db, ctx.crypto, ctx.cryptoPlan, new Set(networks.map((network) => network.id)), {
     quantumYear: ctx.cryptoPolicy.get().quantumYear,
-    ...(ctx.aiStore.settings().enabled ? { identified: ctx.aiStore.accepted() } : {}),
+    identified: ctx.aiStore.accepted(),
   });
   const { step, platform, only } = filter;
   const words = filter.q?.toLowerCase();

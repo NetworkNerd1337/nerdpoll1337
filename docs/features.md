@@ -252,14 +252,27 @@ The address keeps the search, the filters, the page, and its size. A link such a
 
 ### Unknown hosts
 
-While [AI identification](ai.md) is on, **Devices** has a second tab, **Unknown hosts**. It lists the hosts NerdPoll knows of and does not poll:
+**Devices** has a second tab, **Unknown hosts**, for everyone. It lists the hosts NerdPoll knows of and does not poll, with how each was found and where it connects:
 
 - neighbors that polled devices report over CDP or LLDP;
 - hosts on switch ports, with the switch, the port, and the VLAN;
 - addresses that answer TCP and take no SNMP or SSH sign-in;
 - what crypto scans found.
 
-For each, it shows what a model suggests it is, and why. An administrator accepts, corrects, or rejects it. See [Identify hosts](ai.md#identify-hosts).
+See [Which hosts it lists](ai.md#which-hosts-it-lists) for the details. No device is added for them, and nothing is sent to them.
+
+An administrator says what a host is in one of three ways:
+
+| Way | How | Marked |
+| --- | --- | --- |
+| **By hand** | **Name this host**: its maker, product, operating system, and type | `named by` and the user |
+| **From an IP plan** | **Use this name**, when a checked [IP plan of NerdGram](nerdgram.md#names-for-unknown-hosts) has the address | `from the IP plan` and its name |
+| **With AI** | Accept what a model suggests, while [AI identification](ai.md#identify-hosts) is on | `identified by AI` |
+
+- The name shows on the Map, on device pages, in the migration plan, in the topology and feeds, and in NerdGram's diagrams. See [Where accepted names show](ai.md#where-accepted-names-show).
+- **Draw identified hosts**, under the list, keeps all of them off the Map, NerdGram's diagrams, and the topology.
+- An identified host is still not polled, and never counts as a device. A name says nothing about its cryptography.
+- **Forget** and **Correct** are under **Clues** on the host's row. The [audit log](users.md#audit-log) has each name given or forgotten.
 
 ### Export
 
@@ -416,7 +429,7 @@ When a diagram was [checked against an IP and VLAN plan](nerdgram.md#ip-and-vlan
 - **Network:** choose one, or **All networks** to draw every network in one picture with the [hybrid links](cloud.md#hybrid-links) between them. That takes the first 200 networks, by name.
 - **Site** narrows it to one site's devices.
 - **Show stale devices**, on by default, draws [stale](discovery.md#stale-devices) devices. Turn it off to leave them out.
-- **Show identified hosts** is there when [AI identification](ai.md) named hosts on switch ports and a person accepted them. Turn it off to leave them out.
+- **Show identified hosts** is there when [identified hosts](#unknown-hosts) are on switch ports. Turn it off to leave them out.
 - **A link from a device's page** (**Show on map**) opens the map with the device in the middle and a ring around it. When the device is not drawn, a message says why, such as a stale device while those are left out.
 - **Select a device** to open its page. A neighbor NerdPoll did not poll has no page, so it opens nothing.
 
@@ -449,6 +462,7 @@ The address keeps what you chose, so a link to the map opens the same view. The 
 | A dashed outline, and `stale` under its name | [Stale](discovery.md#stale-devices) |
 | Grey, with `not polled` | A neighbor NerdPoll did not poll |
 | Grey, with `AI` | A host nobody polls, [identified by AI](ai.md#where-accepted-names-show) and accepted by a person. The name it was given is under it |
+| Grey, with `ID` | The same, [named by hand or from an IP plan](#unknown-hosts) |
 | `other network` | A device of a network not drawn, such as a cloud gateway at the end of a tunnel |
 
 **Links** follow the rule in [Links](discovery.md#links):

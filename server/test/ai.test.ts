@@ -270,11 +270,11 @@ describe("AI identification", () => {
   const lastRun = async (): Promise<Body> => (await viewer.get("/api/ai/runs")).body.items[0];
   const audits = async (): Promise<{ action: string; target: string; detail: string }[]> => (await admin.get("/api/audit?search=ai.&pageSize=100")).body.items;
 
-  it("is off by default: it shows no host, asks nothing, and takes no request", async () => {
-    expect((await viewer.get("/api/ai")).body).toEqual({ enabled: false, provider: null, afterScans: false, afterDiscovery: false, maxHosts: 50, run: null });
-    for (const path of ["/api/ai/hosts", `/api/ai/preview?networkId=${networkId}&address=${UNKNOWN_HOSTS.nas}`]) {
-      expect((await viewer.get(path)).body, path).toMatchObject({ code: "conflict", error: expect.stringContaining("is off") });
-    }
+  it("is off by default: it lists the hosts, asks nothing, and takes no request", async () => {
+    expect((await viewer.get("/api/ai")).body).toEqual({ enabled: false, provider: null, afterScans: false, afterDiscovery: false, drawAccepted: true, maxHosts: 50, run: null });
+    // The list needs no model (#259); what a provider would be sent does.
+    expect((await hosts()).counts).toMatchObject({ new: 4 });
+    expect((await viewer.get(`/api/ai/preview?networkId=${networkId}&address=${UNKNOWN_HOSTS.nas}`)).body).toMatchObject({ code: "conflict", error: expect.stringContaining("is off") });
     await identify({}, 409);
     test.ctx.ai.afterScan(networkId, "crypto");
     test.ctx.ai.afterScan(networkId, "discovery");
@@ -409,9 +409,9 @@ describe("AI identification", () => {
     expect(csv[0]).toMatch(/,Identified as \(not polled\),/);
     expect(csv.filter((line) => line.endsWith(",Fortinet FortiGate FortiOS,,"))).toHaveLength(2);
 
-    // Turned off, the plan is as it was; on again, the decision is still there.
+    // Turned off, what a person accepted stays (#259).
     await save({ enabled: false });
-    expect((await plan()).platforms.filter((item: Body) => item.identified)).toEqual([]);
+    expect((await plan()).platforms.filter((item: Body) => item.identified)).toHaveLength(1);
     await save({ enabled: true });
     expect((await plan()).platforms.filter((item: Body) => item.identified)).toHaveLength(1);
   });
@@ -423,7 +423,7 @@ describe("AI identification", () => {
     expect((await viewer.put(`/api/ai/identities/${nas}`).send({ decision: "accept" })).status).toBe(403);
     expect((await admin.put(`/api/ai/identities/${blank}`).send({ decision: "accept" })).body.error).toContain("Say what the host is");
     const named = await admin.put(`/api/ai/identities/${blank}`).send({ decision: "accept", product: "Door controller", type: "building-or-industrial" });
-    expect(named.body.identity).toMatchObject({ status: "accepted", name: "Door controller", corrected: true });
+    expect(named.body.identity).toMatchObject({ status: "accepted", name: "Door controller", corrected: true, source: "person", by: "named by admin" });
     expect((await admin.post("/api/ai/identities/decide").send({ ids: [nas, blank], decision: "accept" })).status, "one is decided already").toBe(409);
     expect((await admin.post("/api/ai/identities/decide").send({ ids: [nas, server], decision: "reject" })).body).toEqual({ ok: true, decided: 2 });
     expect((await hosts()).counts).toMatchObject({ accepted: 2, rejected: 2 });
@@ -432,10 +432,14 @@ describe("AI identification", () => {
     expect((await admin.delete(`/api/ai/identities/${server}`).send()).body).toEqual({ ok: true });
     expect((await hosts("?status=new")).items.map((item: Body) => item.address)).toEqual([UNKNOWN_HOSTS.server]);
     expect((await admin.delete(`/api/ai/identities/${server}`).send()).status).toBe(404);
-    expect((await admin.delete("/api/ai/identities").send()).body).toEqual({ ok: true, forgotten: 3 });
+    expect((await admin.delete("/api/ai/identities").send()).body).toEqual({ ok: true, forgotten: 2 });
+    // What a person wrote is no suggestion: it stays until it is forgotten itself, and no model is asked in its place.
+    expect((await hosts()).counts).toMatchObject({ accepted: 1, new: 3 });
+    expect((await identify({ hosts: [{ networkId, address: UNKNOWN_HOSTS.blank }] }, 409)).error).toContain("was named by hand");
+    expect((await admin.delete(`/api/ai/identities/${blank}`).send()).status).toBe(200);
     const actions = (await audits()).map((item) => item.action);
     for (const action of ["ai.settings", "ai.test", "ai.identify", "ai.accept", "ai.reject", "ai.forget"]) expect(actions).toContain(action);
-    expect((await audits()).find((item) => item.target === UNKNOWN_HOSTS.blank)).toMatchObject({ action: "ai.accept", detail: "Door controller, corrected by hand" });
+    expect((await audits()).find((item) => item.target === UNKNOWN_HOSTS.blank && item.action === "ai.accept")).toMatchObject({ action: "ai.accept", detail: "Door controller, corrected by hand" });
   });
 
   it("asks about chosen hosts, keeps names back when told to, and says when the clues changed since", async () => {

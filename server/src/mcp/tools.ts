@@ -234,7 +234,7 @@ const READ_TOOLS = [
     group: "inventory",
     who: "user",
     description:
-      "The topology document of one network, or of several as one (with the hybrid links between cloud and polled devices): devices, interfaces, links, routing peers, VLANs, hardware, and the NerdGram diagrams that draw each network. A link's far end with identified is a host NerdPoll does not poll, named by AI and accepted by a person. Leave out the parts you do not need to keep the answer small.",
+      "The topology document of one network, or of several as one (with the hybrid links between cloud and polled devices): devices, interfaces, links, routing peers, VLANs, hardware, and the NerdGram diagrams that draw each network. A link's far end with identified is a host NerdPoll does not poll, named by a person, from an IP plan, or by AI and accepted by a person: by says which. Leave out the parts you do not need to keep the answer small.",
     input: z
       .object({
         networkIds: z.array(Id).min(1).max(20).describe("One network's id, or several."),

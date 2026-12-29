@@ -11,7 +11,9 @@ import { httpFail, parseWith, route } from "../http.js";
 import { cluesHash, type Clue } from "./clues.js";
 import { PROVIDER_KINDS, providerInfo } from "./providers.js";
 import { HOST_TYPES, plain, questionFor } from "./question.js";
-import { HOST_STATUSES, isPolled, nameOf, type Identity, type UnknownHost } from "./store.js";
+import { namedBy } from "./names.js";
+import { macDiffers, sameName, type PlannedName } from "./planned.js";
+import { HOST_FILTERS, isPolled, nameOf, type Identity, type UnknownHost } from "./store.js";
 import { FOUND_BY } from "./unknown.js";
 
 const IdParam = z.coerce.number().int().positive();
@@ -61,8 +63,9 @@ const Form = { provider: z.enum(PROVIDER_KINDS), url: Url.optional(), allowHttp:
 export const AiModelsBody = z.object(Form).strict();
 export const AiTestBody = z.object({ ...Form, model: Model.optional() }).strict();
 
+const HostFilter = { networkId: IdParam.optional(), status: z.enum(HOST_FILTERS).optional(), foundBy: z.enum(FOUND_BY).optional(), q: z.string().trim().min(1).max(200).optional() };
 export const AiHostsQuery = z
-  .object({ ...Page, networkId: IdParam.optional(), status: z.enum(HOST_STATUSES).optional(), foundBy: z.enum(FOUND_BY).optional(), q: z.string().trim().min(1).max(200).optional() })
+  .object({ ...Page, ...HostFilter })
   .strict();
 export const AiPreviewQuery = z.object({ networkId: IdParam, address: z.string().trim().min(1).max(64) }).strict();
 export const AiRunsQuery = z.object(Page).strict();
@@ -89,13 +92,21 @@ export const AiDecisionBody = z
     type: z.enum(HOST_TYPES).optional(),
   })
   .strict();
+/** Name one unknown host by hand (#259). */
+export const AiHostNameBody = z
+  .object({ networkId: z.number().int().positive(), address: z.string().trim().min(1).max(64), vendor: Name(80).default(""), product: Name(120).default(""), operatingSystem: Name(120).default(""), type: z.enum(HOST_TYPES).default("other") })
+  .strict();
+/** Take the names IP plans give (#260): of one host, with the plan whose name to take, or of every host the filters list that has one to take as it is. */
+export const AiPlannedBody = z
+  .object({ host: z.object({ networkId: z.number().int().positive(), address: z.string().trim().min(1).max(64), planPath: z.string().min(1).max(1000) }).strict().optional(), networkId: z.number().int().positive().optional(), foundBy: z.enum(FOUND_BY).optional(), q: z.string().trim().min(1).max(200).optional() })
+  .strict();
 export const AiDecisionsBody = z.object({ ids: z.array(z.number().int().positive()).min(1).max(200), decision: z.enum(["accept", "reject"]) }).strict();
 export const NoBody = z.object({}).strict();
 
 function publicIdentity(identity: Identity | undefined, clues: readonly Clue[]) {
   if (!identity) return null;
   const { cluesHash: hash, networkId: _network, address: _address, ...rest } = identity;
-  return { ...rest, name: nameOf(identity), /** What is known about the host is not what it was then. */ outdated: hash !== cluesHash(clues) };
+  return { ...rest, name: nameOf(identity), by: namedBy(identity), /** What is known about the host is not what the model went by. */ outdated: hash !== "" && hash !== cluesHash(clues) };
 }
 
 export function aiRoutes(ctx: AppContext): Router {
@@ -104,21 +115,39 @@ export function aiRoutes(ctx: AppContext): Router {
   const settings = () => ({ settings: aiStore.settings(), providers: aiStore.providers() });
   const hostWithClues = (host: UnknownHost) => {
     const clues = ai.clues(host);
-    const { detail, ...rest } = host;
-    return { ...rest, /** Nothing could name it: a run for all leaves it out. */ thin: detail === 0, clues, identity: publicIdentity(aiStore.identity(host), clues) };
+    const { detail, planned, ...rest } = host;
+    const identity = aiStore.identity(host);
+    return {
+      ...rest,
+      /** Nothing could name it: a run for all leaves it out. */ thin: detail === 0,
+      clues,
+      identity: publicIdentity(identity, clues),
+      planned: planned.map((item) => ({ ...item, macDiffers: macDiffers(item, host.mac) })),
+      /** Its name came from an IP plan that calls it something else now. */
+      planDiffers: identity?.source === "plan" && planned.some((item) => item.planPath === identity.planPath && !sameName(item.name, identity.plannedName)),
+    };
+  };
+  const unknownAt = (networkId: number, address: string): UnknownHost => {
+    const host = aiStore.hosts({ networkId }).items.find((item) => item.address === address) ?? httpFail("not_found", `${address} is not an unknown host of that network.`);
+    if (isPolled(host)) httpFail("conflict", `${address} is an address of ${host.device?.name ?? host.heldBy.map((device) => device.name).join(" and ")}, which NerdPoll polls. It has that name.`);
+    return host;
+  };
+  const saysSomething = (name: { vendor: string; product: string; operatingSystem: string; type: string }) => {
+    if (!name.vendor && !name.product && !name.operatingSystem && name.type === "other") httpFail("invalid", "Say what the host is: a maker, a product, an operating system, or a type.");
   };
   const identityAt = (id: number) => aiStore.identityById(id) ?? httpFail("not_found", "Suggestion not found.");
 
   router.get(
     "/",
     route((_req, res) => {
-      const { enabled, provider, afterScans, afterDiscovery, maxHosts } = aiStore.settings();
+      const { enabled, provider, afterScans, afterDiscovery, drawAccepted, maxHosts } = aiStore.settings();
       const chosen = enabled && provider ? aiStore.provider(provider) : null;
       res.json({
         enabled,
         provider: chosen && { kind: chosen.kind, label: chosen.label, local: chosen.local, leaves: chosen.leaves || chosen.confirmed !== null, model: chosen.model },
         afterScans,
         afterDiscovery,
+        drawAccepted,
         maxHosts,
         run: ai.activeRun,
       });
@@ -168,9 +197,46 @@ export function aiRoutes(ctx: AppContext): Router {
     "/hosts",
     route((req, res) => {
       const { page, pageSize, ...filter } = parseWith(AiHostsQuery, req.query);
-      ai.requireOn();
-      const { items, counts, toAsk } = aiStore.hosts(filter);
-      res.json({ items: items.slice((page - 1) * pageSize, page * pageSize).map(hostWithClues), total: items.length, page, pageSize, counts, toAsk });
+      const { items, counts, toAsk, plannedNames } = aiStore.hosts(filter);
+      res.json({ items: items.slice((page - 1) * pageSize, page * pageSize).map(hostWithClues), total: items.length, page, pageSize, counts, toAsk, plannedNames });
+    }),
+  );
+
+  // A person says what a host is, with or without AI identification.
+  router.put(
+    "/hosts/name",
+    requireAdmin,
+    route((req, res) => {
+      const { networkId, address, ...name } = parseWith(AiHostNameBody, req.body);
+      const host = unknownAt(networkId, address);
+      saysSomething(name);
+      const identity = aiStore.name(host, req.auth!.user.username, name);
+      ctx.audit.record(req, "host.name", host.address, nameOf(identity));
+      res.json({ identity: publicIdentity(identity, ai.clues(host)) });
+    }),
+  );
+
+  router.post(
+    "/hosts/planned",
+    requireAdmin,
+    route((req, res) => {
+      const { host: one, ...filter } = parseWith(AiPlannedBody, req.body);
+      if (one && Object.keys(filter).length > 0) httpFail("invalid", "Give host, or networkId, foundBy, and q, not both.");
+      let take: { host: UnknownHost; planned: PlannedName }[];
+      if (one) {
+        const host = unknownAt(one.networkId, one.address);
+        take = [{ host, planned: host.planned.find((item) => item.planPath === one.planPath) ?? httpFail("not_found", `No checked IP plan at ${one.planPath} names ${host.address}.`) }];
+      } else {
+        take = aiStore.hosts({ ...filter, status: "planned" }).items.filter((host) => host.offer === "ready").map((host) => ({ host, planned: host.planned[0]! }));
+        if (take.length === 0) httpFail("conflict", "No host here has a name from an IP plan that can be taken as it is.");
+      }
+      const by = req.auth!.user.username;
+      ctx.db.transaction(() =>
+        take.forEach(({ host, planned }) => aiStore.name(host, by, { vendor: "", product: "", operatingSystem: "", type: planned.type }, { name: planned.name, path: planned.planPath, plan: planned.planName })),
+      );
+      // One entry a host: the audit log has each name given.
+      for (const { host, planned } of take) ctx.audit.record(req, "host.name", host.address, `${planned.name}, from the IP plan ${planned.planName || planned.planPath}`);
+      res.json({ ok: true, taken: take.length });
     }),
   );
 
@@ -199,6 +265,9 @@ export function aiRoutes(ctx: AppContext): Router {
         ? body.hosts.map((at) => {
             const host = known.find((item) => item.networkId === at.networkId && item.address === at.address) ?? httpFail("not_found", `${at.address} is not an unknown host of that network.`);
             if (isPolled(host)) httpFail("conflict", `${at.address} is an address of ${host.device?.name ?? host.heldBy.map((device) => device.name).join(" and ")}, which NerdPoll polls. There is nothing to ask.`);
+            const source = aiStore.identity(host)?.source ?? "ai";
+            if (source !== "ai") httpFail("conflict", `${at.address} was ${source === "plan" ? "named from an IP plan" : "named by hand"}. Forget that name first to ask a model.`);
+            if (host.planned.length > 0) httpFail("conflict", `${at.address} has a name in the IP plan ${host.planned[0]!.planName || host.planned[0]!.planPath}. Take that name, or give one by hand.`);
             return host;
           })
         : ai.undecided({ networkId: body.networkId, foundBy: body.foundBy }, body.again);
@@ -238,7 +307,7 @@ export function aiRoutes(ctx: AppContext): Router {
       const { decision, ...given } = parseWith(AiDecisionBody, req.body);
       const before = identityAt(parseWith(IdParam, req.params.id));
       const name = { vendor: given.vendor ?? before.vendor, product: given.product ?? before.product, operatingSystem: given.operatingSystem ?? before.operatingSystem, type: given.type ?? before.type };
-      if (decision === "accept" && !name.vendor && !name.product && !name.operatingSystem && name.type === "other") httpFail("invalid", "Say what the host is: a maker, a product, an operating system, or a type.");
+      if (decision === "accept" && !before.plannedName) saysSomething(name);
       aiStore.decide(before.id, decision === "accept" ? "accepted" : "rejected", req.auth!.user.username, decision === "accept" ? name : undefined);
       const after = identityAt(before.id);
       ctx.audit.record(req, decision === "accept" ? "ai.accept" : "ai.reject", before.address, `${nameOf(after)}${after.corrected ? ", corrected by hand" : ""}`);
@@ -267,7 +336,7 @@ export function aiRoutes(ctx: AppContext): Router {
     route((req, res) => {
       const item = identityAt(parseWith(IdParam, req.params.id));
       aiStore.forget(item.id);
-      ctx.audit.record(req, "ai.forget", item.address, nameOf(item));
+      ctx.audit.record(req, item.source === "ai" ? "ai.forget" : "host.forget", item.address, nameOf(item));
       res.json({ ok: true });
     }),
   );

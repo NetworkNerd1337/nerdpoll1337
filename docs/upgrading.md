@@ -316,7 +316,7 @@ If [AI identification](ai.md) is off, it stays off, and what NerdPoll draws and 
 
 | What changes | What you can do |
 | --- | --- |
-| Hosts you accepted are drawn on the Map, and in NerdGram's diagrams after the next sync | To keep them off, turn off **Draw accepted hosts** in the [settings](ai.md#settings) |
+| Hosts you accepted are drawn on the Map, and in NerdGram's diagrams after the next sync | To keep them off, turn off **Draw identified hosts** (**Draw accepted hosts** in 1.4.0 and 1.5.0) under [**Unknown hosts**](features.md#unknown-hosts) |
 | **Unknown hosts** lists more: neighbors, hosts on switch ports, and addresses that answer TCP | A run without a filter asks about these too, up to the limit you set. With a cloud provider, each question is billed |
 | The [topology](api.md#topology-links) and HTTP feeds can have links of the kind `port`, and the field `identified` | Check a script that expects only the kinds it knows |
 
