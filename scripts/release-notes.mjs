@@ -4,7 +4,8 @@
 //     The tag must be vX.Y.Z. The root, server, and client package.json files
 //     (and the server and client lockfiles' own versions) must be X.Y.Z, and
 //     CHANGELOG.md must have a `## X.Y.Z "Code name" - YYYY-MM-DD` section
-//     (the code name is optional) with at least one bullet. Writes that
+//     with at least one bullet. The code name is the one package.json's
+//     "codenames" has for X.Y, or none when it has none. Writes that
 //     section's bullets to the --out file, and version, minor (X.Y), tag, and
 //     title to $GITHUB_OUTPUT when it is set.
 //
@@ -60,6 +61,22 @@ export function versionProblems(repoRoot, version) {
   return problems;
 }
 
+/** The code name package.json's `codenames` has for a version's X.Y; undefined when it has none. */
+export function codeNameOf(codenames, version) {
+  const [, major, minor] = VERSION.exec(version) ?? [];
+  const key = `${major}.${minor}`;
+  return codenames && Object.hasOwn(codenames, key) ? codenames[key] : undefined;
+}
+
+/** What is wrong when the changelog's heading and package.json name a release differently. */
+export function codeNameProblem(codenames, version, codeName) {
+  const want = codeNameOf(codenames, version);
+  if (want === codeName) return null;
+  return want
+    ? `CHANGELOG.md's heading for ${version} must have the code name "${want}", as package.json has.`
+    : `CHANGELOG.md names ${version} "${codeName}", but package.json's codenames has no name for it.`;
+}
+
 /** The text of the `## ...` section whose heading matches, without the heading. */
 function sectionAfter(lines, index) {
   const body = [];
@@ -85,7 +102,7 @@ export function releaseSection(changelog, version) {
   const [, codeName, date] = read(lines[index]);
   const body = sectionAfter(lines, index);
   if (!/^- /m.test(body)) throw new ReleaseError(`CHANGELOG.md's section for ${version} has no bullets.`);
-  return { title: codeName ? `${version} "${codeName}"` : version, date, body };
+  return { codeName, title: codeName ? `${version} "${codeName}"` : version, date, body };
 }
 
 /** The Unreleased section, for a dry run. */
@@ -126,6 +143,11 @@ export function prepareRelease({ repoRoot, tag, dryRun = false, image, digest })
   const problems = versionProblems(repoRoot, version);
   if (problems.length > 0) throw new ReleaseError(problems.join(" "));
   const section = dryRun ? { title: `${version} (dry run)`, body: unreleasedSection(changelog) } : releaseSection(changelog, version);
+  if (!dryRun) {
+    const { codenames } = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
+    const problem = codeNameProblem(codenames, version, section.codeName);
+    if (problem) throw new ReleaseError(problem);
+  }
   let notes = section.body;
   if (image && digest) notes += `\n\n${imageSection(image, version, digest)}`;
   const [, major, minor] = VERSION.exec(version);
@@ -171,6 +193,10 @@ export function selfCheck() {
   expectThrow(() => releaseSection(log, "0.1.0"), 'heading "## 0.1.0 Bad heading"');
   expectThrow(() => releaseSection(log, "0.3.0"), "has no section for 0.3.0");
   expectThrow(() => releaseSection("## 0.4.0 - 2027-02-01\n\nNothing yet.\n", "0.4.0"), "has no bullets");
+  const names = { 0.2: "Lighthouse" };
+  if (codeNameProblem(names, "0.2.0", named.codeName) || codeNameProblem(names, "0.1.1", plain.codeName)) throw new Error("self-check: code names agree");
+  if (!codeNameProblem(names, "0.2.1", undefined)?.includes('must have the code name "Lighthouse"')) throw new Error("self-check: a missing code name");
+  if (!codeNameProblem(names, "0.3.0", "Buoy")?.includes("has no name for it")) throw new Error("self-check: an unknown code name");
   if (unreleasedSection(log) !== "_No unreleased items._") throw new Error("self-check: unreleased");
   const digest = `sha256:${"a".repeat(64)}`;
   const image = imageSection("ghcr.io/example/app", "0.2.0", digest);

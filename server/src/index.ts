@@ -1,4 +1,4 @@
-import { accessSync, chmodSync, constants, mkdirSync, readFileSync } from "node:fs";
+import { accessSync, chmodSync, constants, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createApp } from "./app.js";
 import { loadConfig, REPO_ROOT } from "./config.js";
@@ -7,6 +7,7 @@ import { openDataDatabase } from "./db/database.js";
 import { errorSummary } from "./http.js";
 import { FrontDoor } from "./https/door.js";
 import { logger } from "./logger.js";
+import { readRelease } from "./release.js";
 import { startScheduler } from "./scheduler.js";
 import { assertSupportedNode } from "./runtime.js";
 import { resetAdminIfRequested } from "./users/recovery.js";
@@ -16,21 +17,13 @@ import { stopServer } from "./cli/stop.js";
 import { prepareKeys, startPresence } from "./security/keys.js";
 import { loadMasterKey, SecretBox } from "./security/secretBox.js";
 
-function packageVersion(): string {
-  try {
-    const pkg = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")) as { version?: string };
-    return pkg.version ?? "0.0.0";
-  } catch {
-    return "0.0.0";
-  }
-}
-
 /** Commands the same entry point runs instead of the server: `node dist/index.js <command>`. */
 const COMMANDS = ["stop", "rotate-key", "backup", "verify-backup"] as const;
 
 async function main(): Promise<void> {
   assertSupportedNode();
-  const config = loadConfig(process.env, packageVersion());
+  const release = readRelease();
+  const config = loadConfig(process.env, release.version, release.codename);
   const command = process.argv[2];
   if (command === "stop") {
     process.exit(await stopServer({ dataDir: config.dataDir, install: config.install, say: (line) => process.stdout.write(`${line}\n`) }));

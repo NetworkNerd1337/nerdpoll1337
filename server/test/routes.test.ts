@@ -217,7 +217,7 @@ describe("routes", () => {
     const res = await admin.get("/api/about");
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ version: "0.0.0-test" });
-    expect(Object.keys(res.body).sort()).toEqual(["commit", "install", "version"]);
+    expect(Object.keys(res.body).sort()).toEqual(["codename", "commit", "install", "version"]);
   });
 
   it("GET /api/networks/:id answers one network, for viewers too", async () => {

@@ -37,6 +37,8 @@ export type AppConfig = {
   nodeName: string;
   clientDist: string;
   version: string;
+  /** The release's code name, such as "Lookout"; empty when it has none. */
+  codename: string;
   commit: string;
   install: "docker" | "node";
   /** systemd started this process. It decides only what the interface shows first about a restart (#226). */
@@ -77,7 +79,7 @@ function blankToUndefined(value: string | undefined): string | undefined {
   return value === undefined || value.trim() === "" ? undefined : value;
 }
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = "0.0.0"): AppConfig {
+export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = "0.0.0", codename = ""): AppConfig {
   const rawData = blankToUndefined(env.NERDPOLL_DATA_DIR) ?? join(REPO_ROOT, "data");
   return {
     host: blankToUndefined(env.HOST) ?? "127.0.0.1",
@@ -99,6 +101,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = "0.0.
     nodeName: (blankToUndefined(env.NERDPOLL_NODE_NAME) ?? hostname()).trim().slice(0, 60) || "node",
     clientDist: join(REPO_ROOT, "client", "dist"),
     version: blankToUndefined(env.NERDPOLL_VERSION) ?? version,
+    codename,
     commit: blankToUndefined(env.NERDPOLL_COMMIT) ?? "",
     install: env.NERDPOLL_INSTALL === "docker" ? "docker" : "node",
     // systemd 248 and later name the process they start. INVOCATION_ID alone is also in every terminal of a desktop under systemd.

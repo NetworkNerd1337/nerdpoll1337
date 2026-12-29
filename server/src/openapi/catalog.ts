@@ -40,7 +40,7 @@ export const CATALOG: CatalogRoute[] = [
   { method: "GET", path: "/api/health", who: "anyone", tag: "Status and dashboard", summary: "{\"ok\":true,\"name\":\"NerdPoll1337\",\"version\":...,\"install\":...,\"active\":...,\"role\":...}." },
   { method: "GET", path: "/api/health/active", who: "anyone", tag: "Status and dashboard", summary: "For a load balancer in front of both masters: 200 with {\"ok\":true,\"active\":true} on a NerdPoll that is in charge, 503 with false on an HA master and on a slave." },
   { method: "GET", path: "/api/openapi.json", who: "user", tag: "Status and dashboard", summary: "This API as an OpenAPI 3.1 document." },
-  { method: "GET", path: "/api/about", who: "user", tag: "Status and dashboard", summary: "Version, git commit, and install type." },
+  { method: "GET", path: "/api/about", who: "user", tag: "Status and dashboard", summary: "Version, code name (empty when the release has none), git commit, and install type." },
   { method: "GET", path: "/api/metrics", who: "user", tag: "Status and dashboard", summary: "Prometheus metrics in the text format 0.0.4, not JSON: scans, devices, NerdGram and NetBox syncs, feed deliveries, cloud reads, crypto, and the process." },
   { method: "GET", path: "/api/dashboard", who: "user", tag: "Status and dashboard", summary: "Counts, recent scans, each output's last result, and what needs attention." },
   { method: "POST", path: "/api/mcp", who: "user", tag: "MCP server", summary: "The MCP server: one JSON-RPC message over Streamable HTTP. 403 while it is off. ?groups= at initialize narrows the tools.", query: mcpRoutes.McpQuery },

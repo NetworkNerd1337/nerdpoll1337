@@ -73,8 +73,8 @@ test("E21 Docs on every page opens the guide to that page in a new tab, at its s
 test("E22 the docs tab has the version and no menu, keeps links between guides, and Back returns to the place", async ({ page }) => {
   await page.goto("/dashboard");
   const tab = await open(page);
-  const { version } = (await api(page.request).get("/health")).body as { version: string };
-  await expect(tab.getByText(`Docs for v${version}`)).toBeVisible();
+  const { version, codename } = (await api(page.request).get("/about")).body as { version: string; codename: string };
+  await expect(tab.getByText(`Docs for v${version} ${codename}`.trim(), { exact: true })).toBeVisible();
   await expect(tab).toHaveTitle("Docs · NerdPoll1337");
   await expect(tab.getByRole("banner").getByRole("heading", { name: "Docs" })).toBeVisible();
   await expect(tab.getByRole("banner").getByRole("link", { name: "NerdPoll1337 home" })).toBeVisible();
