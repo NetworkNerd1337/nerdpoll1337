@@ -7,7 +7,7 @@ import type { NerdgramLink } from "../consumers/store.js";
 import { ASSET_KINDS, QUANTUM_STATUSES } from "../crypto/assets.js";
 import { assetDetail, cbomIndex, cbomNetworks, findAssets, findPlan, leftOut, policyDetail, policySummaries, type CbomScope } from "../crypto/cbomRoutes.js";
 import { PLAN_STEPS, type StepId } from "../crypto/plan.js";
-import { cryptoFindings, FINDING_RULES, SEVERITIES } from "../crypto/findings.js";
+import { cryptoFindings, findingsWithCredentials, FINDING_RULES, SEVERITIES } from "../crypto/findings.js";
 import { CHANGE_KINDS, type ChangeKind } from "../devices/changes.js";
 import { SITE_TEXT } from "../devices/filter.js";
 import { macSearch, type PublicDevice } from "../devices/store.js";
@@ -132,13 +132,14 @@ const READ_TOOLS = [
         osVersion: z.string().trim().max(300).optional(),
         role: z.string().trim().max(40).optional(),
         stale: z.boolean().optional().describe("true: only devices gone quiet for their network's Stale after days; false: only the others."),
+        hostKeyChanged: z.boolean().optional().describe("true: only devices that presented another SSH host key than the one stored, so NerdPoll no longer signs in."),
         newWithinHours: z.number().int().min(1).max(8760).optional().describe("Only devices first found within this many hours, such as 24."),
         limit: Limit,
         page: Page,
       })
       .strict(),
     run(ctx, args) {
-      const page = ctx.devices.page({ search: args.query, networkId: args.networkId, status: args.status, site: args.site, vendor: args.vendor, platform: args.platform, osVersion: args.osVersion, role: args.role, stale: args.stale, newWithinHours: args.newWithinHours, page: args.page, pageSize: args.limit });
+      const page = ctx.devices.page({ search: args.query, networkId: args.networkId, status: args.status, site: args.site, vendor: args.vendor, platform: args.platform, osVersion: args.osVersion, role: args.role, stale: args.stale, hostKeyChanged: args.hostKeyChanged, newWithinHours: args.newWithinHours, page: args.page, pageSize: args.limit });
       const matches = ctx.devices.searchMatches(page.items, args.query);
       return { items: page.items.map((item) => ({ ...deviceSummary(item), ...(matches.has(item.id) ? { matched: matches.get(item.id) } : {}) })), total: page.total, returned: page.items.length, page: page.page };
     },
@@ -157,10 +158,10 @@ const READ_TOOLS = [
       })
       .strict()
       .refine((value) => (value.id === undefined) !== (value.name === undefined), "Give id or name, one of them."),
-    run(ctx, args) {
+    run(ctx, args, caller) {
       const id = args.id ?? deviceIdByName(ctx, args.name!);
       if (!ctx.devices.byId(id)) throw new ToolError(`There is no device ${id}.`);
-      const body = deviceBody(ctx, id);
+      const body = deviceBody(ctx, id, caller.admin);
       return { ...body, components: body.componentCount > 0 ? ctx.devices.components(id) : [] };
     },
   }),
@@ -286,13 +287,15 @@ const READ_TOOLS = [
         page: Page,
       })
       .strict(),
-    run(ctx, args) {
+    run(ctx, args, caller) {
       const { limit, page, ...filter } = args;
       const expiringDays = ctx.settings.get().cryptoExpiryWarningDays;
       const { items, counts, byRule } = cryptoFindings(ctx.db, ctx.crypto, filter as Parameters<typeof cryptoFindings>[2], { expiringDays });
       const summary = ctx.crypto.summary(args, Date.now(), expiringDays);
+      const shown = slice(items, { limit, page });
       return {
-        ...slice(items, { limit, page }),
+        ...shown,
+        items: findingsWithCredentials(ctx.db, shown.items, caller.admin),
         counts,
         byRule,
         ...(summary.withoutDevice === null ? {} : { endpointsWithoutDevice: summary.withoutDevice }),
@@ -399,9 +402,17 @@ const READ_TOOLS = [
     group: "scans",
     who: "user",
     description: "Discovery and cloud scans, newest first: when each ran, who or what started it, its status, how many devices it found and how many were new, and what changed.",
-    input: z.object({ networkId: Id.optional(), limit: Limit, page: Page }).strict(),
+    input: z
+      .object({
+        networkId: Id.optional(),
+        status: z.enum(["queued", "running", "completed", "failed", "cancelled"]).optional(),
+        latest: z.boolean().optional().describe("true: only each network's last finished scan. With status failed: the networks whose last scan failed."),
+        limit: Limit,
+        page: Page,
+      })
+      .strict(),
     run(ctx, args) {
-      const { items, total } = ctx.scans.page({ networkId: args.networkId, offset: (args.page - 1) * args.limit, limit: args.limit });
+      const { items, total } = ctx.scans.page({ networkId: args.networkId, status: args.status, latest: args.latest, offset: (args.page - 1) * args.limit, limit: args.limit });
       return { items: items.map((row) => ctx.scans.toPublic(row)), total, returned: items.length, page: args.page };
     },
   }),

@@ -110,9 +110,20 @@ export class ScanRunStore {
     };
   }
 
-  page(options: { networkId?: number; offset: number; limit: number }): { items: ScanRunRow[]; total: number } {
-    const where = options.networkId ? "WHERE network_id = ?" : "";
-    const params = options.networkId ? [options.networkId] : [];
+  /** `latest`: only the last finished scan of each network, so with status failed, the networks whose last scan failed. */
+  page(options: { networkId?: number; status?: ScanStatus; latest?: boolean; offset: number; limit: number }): { items: ScanRunRow[]; total: number } {
+    const wanted: string[] = [];
+    const params: (string | number)[] = [];
+    if (options.networkId) {
+      wanted.push("network_id = ?");
+      params.push(options.networkId);
+    }
+    if (options.status) {
+      wanted.push("status = ?");
+      params.push(options.status);
+    }
+    if (options.latest) wanted.push("id IN (SELECT MAX(id) FROM scan_runs WHERE status NOT IN ('queued', 'running') GROUP BY network_id)");
+    const where = wanted.length > 0 ? `WHERE ${wanted.join(" AND ")}` : "";
     const total = this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM scan_runs ${where}`, params)?.n ?? 0;
     const items = this.db.all<ScanRunRow>(`SELECT * FROM scan_runs ${where} ORDER BY id DESC LIMIT ? OFFSET ?`, [
       ...params,

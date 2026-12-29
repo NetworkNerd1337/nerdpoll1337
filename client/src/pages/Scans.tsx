@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ChangeTable } from "../components/ChangeTable";
 import { LogView } from "../components/LogView";
 import { OpenInNerdGram } from "../components/NerdGramLinks";
@@ -152,14 +152,25 @@ function InNerdGram({ run }: { run: ScanRun }) {
 export function ScansPage() {
   const paging = usePageState("");
   const { page, pageSize } = paging;
-  const [networkId, setNetworkId] = useState("");
+  // In the address, so the dashboard's Needs attention card opens the networks whose last scan failed (#258).
+  const [params, setParams] = useSearchParams();
+  const networkId = params.get("networkId") ?? "";
+  const status = params.get("status") ?? "";
+  const choose = (name: string, value: string) => {
+    const next = new URLSearchParams(window.location.search);
+    if (value) next.set(name, value);
+    else next.delete(name);
+    next.delete("page");
+    setParams(next, { replace: true });
+  };
+  const filters = { networkId, status: status === "lastfailed" ? "failed" : status, latest: status === "lastfailed" ? "true" : "" };
   const { isAdmin, nodeRole } = useSession();
   const { data, error } = useLoad(
-    () => get<{ items: ScanRun[]; total: number; page: number; pageSize: number }>(`/scans${query({ page, pageSize, networkId })}`),
-    [page, pageSize, networkId],
+    () => get<{ items: ScanRun[]; total: number; page: number; pageSize: number }>(`/scans${query({ page, pageSize, ...filters })}`),
+    [page, pageSize, networkId, status],
     4000,
   );
-  useKeepPage(paging, data?.total, [networkId]);
+  useKeepPage(paging, data?.total, [networkId, status]);
   const networks = useLoad(() => get<{ items: Network[] }>("/networks"), []);
   const settings = useLoad(() => get<{ settings: Settings }>("/settings"), []);
   const canScan = isAdmin || (nodeRole !== "standby" && settings.data?.settings.allowUserScans === true);
@@ -169,7 +180,7 @@ export function ScansPage() {
       <Banner>{error || networks.error}</Banner>
       <section className="card">
         <div className="toolbar mb">
-          <select className="input" aria-label="Network" value={networkId} onChange={(event) => setNetworkId(event.target.value)}>
+          <select className="input" aria-label="Network" value={networkId} onChange={(event) => choose("networkId", event.target.value)}>
             <option value="">All networks</option>
             {(networks.data?.items ?? []).map((network) => (
               <option key={network.id} value={network.id}>
@@ -177,11 +188,20 @@ export function ScansPage() {
               </option>
             ))}
           </select>
-          <ExportLink href={`/api/scans/export.csv${query({ networkId })}`} title="Every scan the filter matches, not only this page" end />
+          <select className="input" aria-label="Status" value={status} onChange={(event) => choose("status", event.target.value)}>
+            <option value="">Any status</option>
+            <option value="running">Running</option>
+            <option value="queued">Queued</option>
+            <option value="completed">Completed</option>
+            <option value="failed">Failed</option>
+            <option value="cancelled">Cancelled</option>
+            <option value="lastfailed">Failed last time</option>
+          </select>
+          <ExportLink href={`/api/scans/export.csv${query(filters)}`} title="Every scan the filters match, not only this page" end />
         </div>
         {!data && !error ? <Empty>Loading scans…</Empty> : null}
         {data && data.items.length === 0 ? (
-          <Empty>{canScan ? "No scans yet. Start one from the Networks page." : "No scans yet. An administrator starts scans from the Networks page."}</Empty>
+          <Empty>{networkId || status ? "No scan matches these filters." : canScan ? "No scans yet. Start one from the Networks page." : "No scans yet. An administrator starts scans from the Networks page."}</Empty>
         ) : (
           <div className="table-wrap">
             <table>

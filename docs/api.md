@@ -825,7 +825,7 @@ The bodies of the create and change routes are the same as the forms in the web 
 | `GET /api/openapi.json` | user | This API as an [OpenAPI 3.1 document](#the-openapi-document). |
 | `GET /api/about` | user | Version, git commit, and install type. |
 | `GET /api/metrics` | user | Prometheus metrics in the text format 0.0.4, not JSON: scans, devices, NerdGram and NetBox syncs, feed deliveries, cloud reads, crypto, and the process. See [Monitoring](monitoring.md). |
-| `GET /api/dashboard` | user | Counts, recent scans, and each output's last result. See [Dashboard fields](#dashboard-fields). |
+| `GET /api/dashboard` | user | Counts, recent scans, each output's last result, and what needs attention. See [Dashboard fields](#dashboard-fields). |
 
 #### Health fields
 
@@ -839,6 +839,28 @@ Each output has its id, name, whether it is on, and the time and status of its l
 - `consumers`: NerdGram connections, with their last sync.
 - `feeds`: HTTP feeds, with their last delivery. Never the address.
 - `netbox`: NetBox outputs, with their last sync. Never the address or token.
+
+`attention` is the [Needs attention](features.md#needs-attention) card:
+
+| Field | What it is |
+| --- | --- |
+| `lines` | `{id, count}` for each thing above zero, as below. |
+| `notChecked` | What was never looked at: `discovery`, `crypto`, or `plans`. A missing line says nothing about those. |
+| `expiringDays` | The expiry warning that `certificates` counts by. |
+| `changes` | `{total, summary}`: what `GET /api/changes?latest=true` lists. |
+
+| Line | The same count as |
+| --- | --- |
+| `findings` | `GET /api/crypto/findings?severity=critical,high` |
+| `certificates` | `GET /api/crypto/certificates?expiresBefore=`, with the time `expiringDays` from now |
+| `hostKeys` | `GET /api/devices?hostKeyChanged=true` |
+| `plans` | `GET /api/checks` |
+| `stale` | `GET /api/devices?stale=true` |
+| `scans` | `GET /api/scans?status=failed&latest=true` |
+| `outputs` | The outputs above that are on, with a last result of `failed` or `partial`. Administrators only. |
+| `names` | `GET /api/ai/hosts?status=suggested`, while AI identification is on. Administrators only. |
+
+`findings`, `plans`, and `names` are worked out again only after something stored changed. While a large inventory changes all the time, as in a scan, they can be up to half a minute old.
 
 ### MCP server
 
@@ -1003,9 +1025,21 @@ What each kind does:
 - **`azure`:** takes `{}`, signs in to Azure, and returns the subscriptions it can read in `details`, by name.
 - **`gcp`:** takes `{}`, signs in to GCP, and counts the VPC networks in the key's project.
 
+#### Credential use
+
+An administrator's `GET /api/credentials` also has, for each set:
+
+| Field | What it is |
+| --- | --- |
+| `usedBy` | The networks that list it. |
+| `deviceCount` | How many devices last answered to it, or cloud resources read with it: the total of `GET /api/devices?credentialId=`. |
+| `protection` | For SNMP: `{rating, detail, advice}`, as [what discovery knows](#what-discovery-knows) rates a device that answers to it. `rating` is `current`, `weak`, or `unprotected`. `null` for the other kinds. |
+
+`GET /api/devices/:id` has `credentials`, the sets the device last answered to. In `GET /api/crypto/findings` and `GET /api/crypto/known`, `credential` is the SNMP set a row is about. Each is `{id, name}`, with a `kind` on the device. A viewer gets `[]` and `null`.
+
 #### Credential export
 
-The file has each set's name, kind, an SNMPv3 or SSH user name and SNMPv3 protocols, whether a secret is set (`secretSet`), and the networks that use it. It never has a secret, or a cloud key, account, or tenant.
+The file has each set's name, kind, an SNMPv3 or SSH user name and SNMPv3 protocols, whether a secret is set (`secretSet`), the networks that use it, how many devices last answered to it (`deviceCount`), and its rating (`protection`). It never has a secret, or a cloud key, account, or tenant.
 
 ### MIBs
 
@@ -1220,8 +1254,8 @@ Both routes take the same body. The sites' prefixes become the networks' targets
 
 | Method and path | Who | What it does |
 | --- | --- | --- |
-| `GET /api/scans` | user | Scan runs, newest first. `?networkId=` filters. |
-| `GET /api/scans/export.csv` | user | Scan runs as a [CSV file](features.md#exports), newest first, at most 100,000. `?networkId=` filters. |
+| `GET /api/scans` | user | Scan runs, newest first. See [Scan filters](#scan-filters). |
+| `GET /api/scans/export.csv` | user | Scan runs as a [CSV file](features.md#exports), newest first, at most 100,000. The same filters. |
 | `GET /api/scans/:id` | user | One [run](#start-and-follow-a-scan), and `log`: its newest 500 lines, as text. |
 | `GET /api/scans/:id/log` | user | A run's [log](features.md#scan-logs), line by line. See [Scan log fields](#scan-log-fields). |
 | `GET /api/scans/:id/log.txt` | user | A run's whole log as a text file, `nerdpoll-scan-<id>.log`, one line each with its UTC time. |
@@ -1231,6 +1265,14 @@ Both routes take the same body. The sites' prefixes become the networks' targets
 | `GET /api/changes/export.csv` | user | The same filters, as CSV, at most 100,000 rows. |
 | `GET /api/checks` | user | Every difference from NerdGram's cable maps and IP plans, newest check first, and when each was last checked. See [Plan difference fields](#plan-difference-fields). |
 | `GET /api/checks/export.csv` | user | The same filters, as a [CSV file](features.md#exports). |
+
+#### Scan filters
+
+| Parameter | What it matches |
+| --- | --- |
+| `networkId` | One network. |
+| `status` | `queued`, `running`, `completed`, `failed`, or `cancelled`. |
+| `latest` | `true`: only each network's last finished scan. With `status=failed`, the networks whose last scan failed. |
 
 #### Plan difference fields
 
@@ -1333,6 +1375,8 @@ Crypto scan logs answer the same way.
 | `stale` | `true` or `false`. |
 | `networkId` | One network. |
 | `site`, `vendor`, `platform`, `osVersion`, `role` | See [the shared filters](#site-vendor-and-the-other-shared-filters). |
+| `hostKeyChanged` | `true`: only devices that presented another SSH host key than the one stored. `false`: only the others. |
+| `credentialId` | Only devices that last answered to this credential, or cloud resources read with it. Administrators only: `403` for anyone else. |
 | `newWithinHours` | Only devices first found within this many hours: 1 to 8760. `24` lists what the dashboard counts as **New in 24 hours**. |
 | `sort` | `name`, `ip`, `vendor`, `platform`, `model`, `status`, `lastSeen`, or `network`. |
 | `dir` | `asc` (the default) or `desc`. |
@@ -1514,7 +1558,7 @@ Every list here is [paged](#pages). The [crypto filters](#crypto-filters) narrow
 | `postQuantum` | Endpoints, SSH | `true` or `false`: offers post-quantum key exchange, or none. |
 | `keyType`, `expiresBefore`, `expiresAfter` | Endpoints, certificates | A key type, or a date or time of expiry. |
 | `selfSigned` | Certificates | `true` or `false`. |
-| `severity`, `rule` | Findings | `critical`, `high`, `medium`, or `low`; or a [rule](crypto.md#finding-rules)'s id. |
+| `severity`, `rule` | Findings | `critical`, `high`, `medium`, or `low`, or several with commas; or a [rule](crypto.md#finding-rules)'s id. |
 | `legacy` | SSH | `true` or `false`: offers a legacy algorithm, or none. |
 | `algorithm`, `hostKeyType` | SSH | An exact name in any list, or a host key type. |
 | `kind` | What discovery knows | `snmp`, `sshHostKey`, or `ipsec`. |

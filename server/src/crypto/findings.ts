@@ -2,7 +2,7 @@ import type { Database } from "../db/database.js";
 import { ownerSql, type AddressHolder } from "../devices/addresses.js";
 import { helloSuiteByName, versionText } from "./tls.js";
 import { isWeakEncryption, isWeakGroup, isWeakHash, keId, type IkeFound } from "./ike.js";
-import { knownCrypto } from "./known.js";
+import { knownCrypto, withCredentials } from "./known.js";
 import { cloudTunnels } from "./vpn.js";
 import type { CryptoStore, PublicCertificate, PublicCryptoEndpoint } from "./store.js";
 
@@ -354,7 +354,7 @@ export type CryptoFinding = {
   networkName: string;
 };
 
-export type FindingFilter = { networkId?: number; site?: string; deviceId?: number; severity?: FindingSeverity; rule?: string; q?: string };
+export type FindingFilter = { networkId?: number; site?: string; deviceId?: number; severity?: FindingSeverity | FindingSeverity[]; rule?: string; q?: string };
 
 export type FindingCounts = Record<FindingSeverity, number>;
 
@@ -500,7 +500,7 @@ export function certificateFindings(cert: PublicCertificate, now: number, expiri
 }
 
 function matches(finding: CryptoFinding, filter: FindingFilter): boolean {
-  if (filter.severity && finding.severity !== filter.severity) return false;
+  if (filter.severity && ![filter.severity].flat().includes(finding.severity)) return false;
   if (filter.rule && finding.rule !== filter.rule) return false;
   if (filter.deviceId && finding.device?.id !== filter.deviceId && !(finding.target.kind === "tunnel" && finding.target.peerDeviceId === filter.deviceId)) return false;
   if (filter.q) {
@@ -581,6 +581,11 @@ export function cryptoFindings(
     byRule[finding.rule] = (byRule[finding.rule] ?? 0) + 1;
   }
   return { items: scoped.filter((finding) => matches(finding, filter)).sort(order), counts, byRule };
+}
+
+/** Findings as a list shows them (#264): one about a device's SNMP names the credential to replace, to an administrator. */
+export function findingsWithCredentials(db: Database, items: CryptoFinding[], admin: boolean) {
+  return withCredentials(db, items, (item) => (item.target.kind === "device" ? (item.device?.id ?? null) : null), admin);
 }
 
 /**

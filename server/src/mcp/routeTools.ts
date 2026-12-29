@@ -49,7 +49,7 @@ const inventory: ToolDefinition[] = [
     title: "Get the overview",
     group: "inventory",
     who: "user",
-    description: "NerdPoll at a glance: devices by status, vendor, and platform, how many networks and scans, the newest scans, each output's last result, and NerdPoll's version. A good first call.",
+    description: "NerdPoll at a glance: devices by status, vendor, and platform, how many networks and scans, the newest scans, each output's last result, and NerdPoll's version. attention says what needs a look, as the dashboard does: lines with a count each (findings: critical and high crypto findings; certificates: expired or within expiringDays; hostKeys: devices with another SSH host key; plans: differences from NerdGram's plans; stale: devices gone quiet; scans: networks whose last scan failed; outputs and names: for an administrator), what each network's last scan changed, and notChecked: what was never looked at, so no line about it does not mean all is well. A good first call.",
     input: Nothing,
     async run(_ctx, _args, caller) {
       const [dashboard, about] = [await ask(caller, { method: "GET", path: "/dashboard" }), await ask(caller, { method: "GET", path: "/about" })];

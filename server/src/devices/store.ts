@@ -305,11 +305,26 @@ export type DeviceQuery = DeviceFields & {
   networkId?: number;
   /** true: only stale devices; false: only devices that are not stale. */
   stale?: boolean;
+  /** true: only devices that presented another SSH host key than the one stored (#254); false: only the others. */
+  hostKeyChanged?: boolean;
+  /** Only devices that last answered to this credential (#264), or cloud resources read with it. */
+  credentialId?: number;
   /** Only devices first found within this many hours. */
   newWithinHours?: number;
   sort?: "name" | "ip" | "vendor" | "platform" | "model" | "status" | "lastSeen" | "network";
   dir?: "asc" | "desc";
 };
+
+/**
+ * Which devices last answered to which credential (#264), once each. A device read over SNMP that also takes an SSH
+ * sign-in has both. A cloud resource is read with its network's credential.
+ */
+const CREDENTIAL_DEVICES = `
+  SELECT id AS device_id, snmp_credential_id AS credential_id FROM devices WHERE snmp_credential_id IS NOT NULL
+  UNION SELECT id, ssh_credential_id FROM devices WHERE ssh_credential_id IS NOT NULL
+  UNION SELECT id, gnmi_credential_id FROM devices WHERE gnmi_credential_id IS NOT NULL AND polled_via = 'gnmi'
+  UNION SELECT d.id, n.cloud_credential_id FROM devices d JOIN networks n ON n.id = d.network_id
+         WHERE n.cloud_credential_id IS NOT NULL AND d.polled_via IN ('aws', 'azure', 'gcp')`;
 
 const SORT_SQL: Record<NonNullable<DeviceQuery["sort"]>, string> = {
   name: "COALESCE(NULLIF(d.sys_name, ''), d.management_ip) COLLATE NOCASE",
@@ -1126,6 +1141,23 @@ export class DeviceStore {
     LEFT JOIN credentials c ON c.id = d.snmp_credential_id
     LEFT JOIN credentials g ON g.id = d.gnmi_credential_id AND d.polled_via = 'gnmi'`;
 
+  /** How many devices the filters match: the total of the list they open. */
+  count(filter: Omit<DeviceQuery, "page" | "pageSize">): number {
+    return this.page({ ...filter, page: 1, pageSize: 1 }).total;
+  }
+
+  /** How many devices last answered to each credential (#264): the total of the list with that credentialId. */
+  credentialCounts(): Map<number, number> {
+    return new Map(
+      this.db.all<{ credential_id: number; n: number }>(`SELECT credential_id, COUNT(*) AS n FROM (${CREDENTIAL_DEVICES}) GROUP BY credential_id`).map((row) => [row.credential_id, row.n]),
+    );
+  }
+
+  /** The credentials one device last answered to, by name. */
+  credentialsOf(id: number): { id: number; name: string; kind: string }[] {
+    return this.db.all(`SELECT c.id, c.name, c.kind FROM credentials c JOIN (${CREDENTIAL_DEVICES}) u ON u.credential_id = c.id WHERE u.device_id = ? ORDER BY c.kind, c.name COLLATE NOCASE`, [id]);
+  }
+
   page(query: DeviceQuery): { items: PublicDevice[]; total: number; page: number; pageSize: number; pages: number } {
     const where: string[] = [];
     const params: (string | number)[] = [];
@@ -1158,6 +1190,11 @@ export class DeviceStore {
     where.push(...fields.sql);
     params.push(...fields.params);
     if (query.stale !== undefined) where.push(query.stale ? "d.stale_since IS NOT NULL" : "d.stale_since IS NULL");
+    if (query.hostKeyChanged !== undefined) where.push(query.hostKeyChanged ? "COALESCE(d.host_key_changed_at, '') <> ''" : "COALESCE(d.host_key_changed_at, '') = ''");
+    if (query.credentialId) {
+      where.push(`d.id IN (SELECT device_id FROM (${CREDENTIAL_DEVICES}) WHERE credential_id = ?)`);
+      params.push(query.credentialId);
+    }
     if (query.newWithinHours) {
       where.push("d.first_seen_at >= ?");
       params.push(new Date(Date.now() - query.newWithinHours * 3600_000).toISOString());

@@ -1,5 +1,6 @@
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
+import { credentialProtection } from "../crypto/known.js";
 import { httpFail } from "../http.js";
 import type { SecretBox } from "../security/secretBox.js";
 
@@ -53,6 +54,9 @@ export type CredentialRow = {
 };
 
 /** What the API returns. Secret fields are reported only as set or not set. */
+/** The words the crypto inventory has for each rating. */
+const RATING = { ok: "current", warn: "weak", bad: "unprotected", "": "current" } as const;
+
 export type PublicCredential = {
   id: number;
   name: string;
@@ -73,6 +77,8 @@ export type PublicCredential = {
   gnmi: { caCertificate: string; clientCertificate: string; tlsServerName: string; plaintext: boolean } | null;
   has: Record<SecretField, boolean>;
   usedBy: { id: number; name: string }[];
+  /** For SNMP (#264): how the crypto inventory rates a device that answers to it. Null for any other kind. */
+  protection: { rating: "current" | "weak" | "unprotected"; detail: string; advice: string } | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -162,6 +168,7 @@ export class CredentialStore {
   }
 
   toPublic(row: CredentialRow): PublicCredential {
+    const protection = credentialProtection(row);
     return {
       id: row.id,
       name: row.name,
@@ -188,6 +195,7 @@ export class CredentialStore {
         externalId: row.external_id_enc !== null,
       },
       usedBy: this.usedBy(row.id),
+      protection: protection && { rating: RATING[protection.tone], detail: protection.detail, advice: protection.advice },
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };

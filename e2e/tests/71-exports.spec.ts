@@ -153,7 +153,7 @@ test("K55 an administrator exports Credentials, Users, and the Audit log, with n
   const credentials = await download(page, () => page.getByRole("link", { name: "Export CSV" }).click());
   expect(credentials.name).toBe("nerdpoll-credentials.csv");
   const credentialLines = rows(credentials.text);
-  expect(credentialLines[0]).toBe("name,kind,description,username,snmpLevel,authProtocol,privProtocol,secretSet,usedBy,createdAt,updatedAt");
+  expect(credentialLines[0]).toBe("name,kind,description,username,snmpLevel,authProtocol,privProtocol,secretSet,usedBy,createdAt,updatedAt,deviceCount,protection");
   const v2c = credentialLines.find((line) => line.startsWith("Lab v2c,"))!;
   expect(v2c).toMatch(/^Lab v2c,snmp_v2c,.*,yes,.*HQ devices/);
   expect(credentials.text).not.toContain(COMMUNITY);

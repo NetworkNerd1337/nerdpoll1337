@@ -224,6 +224,7 @@ export function applyChanges(db: Database, at: Position, data: Uint8Array): Set<
       },
     });
     if (!applied) throw new CopyDiffersError();
+    db.touched();
     if (tables.has("users")) endChangedSessions(db, before);
     setPosition(db, at);
   });

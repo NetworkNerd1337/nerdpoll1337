@@ -143,10 +143,10 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 
 | Tool | Who | What it answers | Arguments |
 | --- | --- | --- | --- |
-| `get_overview` | user | The dashboard: counts, the newest scans, each output's last result, and NerdPoll's version. A good first call. | None |
+| `get_overview` | user | The dashboard: counts, the newest scans, each output's last result, [what needs attention](features.md#needs-attention) with a count each, and NerdPoll's version. A good first call. | None |
 | `list_networks` | user | Every network: ID, kind, site, device count, last and next scan, and whether crypto scans are allowed. | None |
 | `get_network` | user | One network's [whole configuration](api.md#network-fields). Credentials are IDs only. | **`id`** |
-| `search_devices` | user | A summary of each device that matches. | `query`, `networkId`, `site`, `status`, `vendor`, `platform`, `osVersion`, `role`, `stale`, `newWithinHours`, `limit`, `page` |
+| `search_devices` | user | A summary of each device that matches. | `query`, `networkId`, `site`, `status`, `vendor`, `platform`, `osVersion`, `role`, `hostKeyChanged`, `stale`, `newWithinHours`, `limit`, `page` |
 | `get_device` | user | One device: interfaces, VLANs, neighbors, routing peers, links, and hardware. | `id`, or `name`: its exact name, host name, or management address |
 | `find_address` | user | Which device, interface, or switch port holds an IP or MAC address. | **`address`**: IPv4, IPv6, or a MAC in any common form |
 | `list_device_filters` | user | The values in use for `site`, `vendor`, `platform`, `osVersion`, and `role`. | `networkId`, `platform` |
@@ -164,7 +164,7 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 
 | Tool | Who | What it answers | Arguments |
 | --- | --- | --- | --- |
-| `list_scans` | user | Scans, newest first: status, devices found and new, and what changed. | `networkId`, `limit`, `page` |
+| `list_scans` | user | Scans, newest first: status, devices found and new, and what changed. | `networkId`, `status`, `latest` (each network's last finished scan), `limit`, `page` |
 | `get_scan` | user | One scan, its progress, and the newest 500 lines of its log. | **`id`** |
 | `get_scan_log` | user | A scan's log, line by line. | **`id`**, `q`, `problems`, `last`, `limit` (10 to 500), `page` |
 | `estimate_scan` | user | How many addresses a list of targets covers, lines it cannot read, and how long a scan takes. Sends nothing. | **`targets`**, `exclusions`, `snmpCredentials`, `snmpTimeoutMs`, `snmpRetries`, `concurrency` |

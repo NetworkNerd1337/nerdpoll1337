@@ -15,6 +15,7 @@ A tour of every screen in NerdPoll, what it shows, and who can use it.
   - [Times](#times)
   - [Long lists](#long-lists)
 - [Dashboard](#dashboard)
+  - [Needs attention](#needs-attention)
 - [Devices](#devices)
   - [Search, filters, and sorting](#search-filters-and-sorting)
   - [Interfaces and endpoints](#interfaces-and-endpoints)
@@ -200,14 +201,36 @@ The counts at the top. Select one to open the list it counts:
 | **Networks** | How many networks there are, and how many are scheduled. |
 | **Scans running** | Scans in progress now. |
 
-Below them are four sections. Each folds to its title, and this browser remembers which you folded:
+Below them are five sections. Each folds to its title, and this browser remembers which you folded:
 
+- **Needs attention**: what is wrong now, as [below](#needs-attention).
 - **Discovered devices**: the same table as [Devices](#devices), 10 rows to a page. **Open device inventory** goes to the full page.
 - **Recent scans**: the last eight runs, with their status, how many devices answered, and when. Select one to open it.
-- **Vendors and platforms**: how many devices of each. Select a vendor to list its devices.
+- **Vendors and platforms**: how many devices of each. Select one to list its devices.
 - **Outputs**: each NerdGram connection, then each HTTP feed, then each NetBox connection. Each shows whether it is on, when it last synced or sent, and how that went. Administrators get **Manage outputs**. With no output yet, it says so and links to **Settings & outputs**.
 
 Before any network exists, a banner says what to do first: add a credential, define a network, then scan. A viewer sees `No networks are defined yet. An administrator sets them up.` instead.
+
+### Needs attention
+
+Each line has a count. Select it to open the list it counts, already filtered:
+
+| Line | What it opens |
+| --- | --- |
+| Critical and high crypto findings | [Crypto inventory](#crypto-inventory), **Findings** |
+| Certificates expired, or within the [expiry warning](crypto.md#certificate-expiry-alerts-and-metrics) | **Crypto inventory**, **Certificates** |
+| Devices that presented another SSH host key than the one stored | [Devices](#devices), **SSH host key changed** |
+| Differences from the cabling and IP plans | [Checks](nerdgram.md#the-checks-page) |
+| Stale devices | **Devices**, **Stale** |
+| Networks whose last scan failed | [Scans](#scans), **Failed last time** |
+| Outputs that failed last time, for administrators | [Settings & outputs](#settings-and-outputs) |
+| Suggested names that wait for a decision, for administrators | [Unknown hosts](#unknown-hosts) |
+
+- Only what is above zero shows. With none, the card says `Nothing needs attention.`
+- `Not checked: crypto, plans` names what NerdPoll has never looked at. It has nothing to say about those: no crypto scan has finished, or no plan was compared. A finding from discovery, such as SNMP v2c, still shows.
+- **Changes since the last scan**, under the card, has the summary of what each network's last scan changed, and opens [Changes](#changes).
+- **Unreachable** and **No management access** are among the counts at the top, so the card does not repeat them.
+- In a large inventory, a count can be up to half a minute old while a scan runs.
 
 ## Devices
 
@@ -922,11 +945,18 @@ A line above the table counts what matches, such as `4 changes: 1 device found, 
 
 ![The Credentials page: an AWS, an SNMPv2c, an SNMPv3, and an SSH credential, with what is stored and which networks use each.](images/credentials.png)
 
-Each row shows the kind, what is stored (for example `Community stored`), and which networks use it. Administrators can:
+Each row shows the kind, what is stored (for example `Community stored`), and which networks use it. It also has:
+
+- **Devices**: how many devices last answered to it. Select the count to list them, before you rotate a password or move devices to SNMPv3. A device read over SNMP that also takes an SSH sign-in counts for both. A cloud credential counts the resources read with it. An amber `0` marks a credential that networks list and no device uses.
+- **Protection**, for SNMP: how well it protects what a device answers, and what to use instead. It is the rating [Crypto inventory](crypto.md#from-discovery) gives those devices.
+
+A device's page and an SNMP finding name the credential, and the name opens its row here.
+
+Administrators can:
 
 - **Add credential**. The menu says what each kind is: **Add SNMP v2c**, **Add SNMP v3**, **Add SSH**, **Add gNMI**, **Add AWS**, **Add Azure**, or **Add GCP**. A credential's kind cannot change later.
 - **Test** a credential now (below).
-- **Edit** it, or **Delete** it once no network uses it.
+- **Edit** it, or **Delete** it once no network uses it. Both say how many devices last answered to it.
 - **Export CSV**: every credential's name, kind, and where it is used, with whether a secret is set, never the secret (see [Exports](#exports)).
 
 What **Test** does depends on the kind:
@@ -1215,7 +1245,7 @@ Every inventory list downloads as a file, with the list's search and filters and
 | **Checks** | **Export CSV** | `nerdpoll-checks.csv` |
 | **CBOM** | **Export CSV** on Assets, Migration plan, and History, **Download CBOM**, **Download** on a snapshot | See [CBOM](cbom.md) |
 | **Crypto inventory** | **Export CSV** on each list, **Download CBOM** | See [CBOM and CSV exports](crypto.md#cbom-and-csv-exports) |
-| **Credentials** (administrators) | **Export CSV** | `nerdpoll-credentials.csv`: names, kinds, an SNMPv3 or SSH user name, SNMPv3 protocols, whether a secret is set, and the networks that use each |
+| **Credentials** (administrators) | **Export CSV** | `nerdpoll-credentials.csv`: names, kinds, an SNMPv3 or SSH user name, SNMPv3 protocols, whether a secret is set, the networks that use each, how many devices answer to it, and its rating |
 | **Users** (administrators) | **Export CSV** | `nerdpoll-users.csv`: names, contact, role, and state |
 | **Audit log** (administrators) | **Export CSV** | `nerdpoll-audit.csv`: every entry the search matches |
 

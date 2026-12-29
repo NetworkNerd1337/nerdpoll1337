@@ -27,7 +27,7 @@ const FIELDS = SHARED_FILTERS.map(({ id }) => id);
 /** The filters an address holds, as one text to compare. */
 function filtersIn(address: string): string {
   const params = new URLSearchParams(address);
-  return JSON.stringify(["search", "status", ...FIELDS].map((name) => (params.get(name) ?? "").trim()));
+  return JSON.stringify(["search", "status", "credentialId", ...FIELDS].map((name) => (params.get(name) ?? "").trim()));
 }
 
 /**
@@ -42,6 +42,8 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
   const [search, setSearch] = useState(() => initial("search"));
   const [debounced, setDebounced] = useState(() => initial("search").trim());
   const [status, setStatus] = useState(() => initial("status"));
+  // The devices that answered to one credential (#264): opened from Credentials, by an administrator.
+  const [credentialId, setCredentialId] = useState(() => initial("credentialId"));
   const [shared, setShared] = useState(() => sharedIn(new URLSearchParams(inAddress ? window.location.search : ""), FIELDS));
   // None until a heading is chosen: a search then lists the device it names exactly first, and everything else goes by name.
   const [chosenSort, setSort] = useState<Sort | null>(null);
@@ -65,10 +67,11 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
       setSearch(next.get("search") ?? "");
       setDebounced((next.get("search") ?? "").trim());
       setStatus(next.get("status") ?? "");
+      setCredentialId(next.get("credentialId") ?? "");
       setShared(sharedIn(next, FIELDS));
       return;
     }
-    for (const [name, value] of Object.entries({ search: debounced, status, ...shared })) {
+    for (const [name, value] of Object.entries({ search: debounced, status, credentialId, ...shared })) {
       if (value) next.set(name, value);
       else next.delete(name);
     }
@@ -76,20 +79,22 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
     if (wanted === there) return;
     written.current = wanted;
     setParams(next, { replace: true });
-  }, [inAddress, debounced, status, shared, params, setParams]);
+  }, [inAddress, debounced, status, credentialId, shared, params, setParams]);
 
-  // "stale" and "new" are filters of their own on the server, not a status.
-  const filters = { search: debounced, status: status === "stale" || status === "new" ? "" : status, stale: status === "stale" ? "true" : "", newWithinHours: status === "new" ? "24" : "", ...shared, sort: chosenSort ?? "", dir };
+  // "stale", "new", and "hostkey" are filters of their own on the server, not a status.
+  const filters = { search: debounced, status: ["stale", "new", "hostkey"].includes(status) ? "" : status, stale: status === "stale" ? "true" : "", newWithinHours: status === "new" ? "24" : "", hostKeyChanged: status === "hostkey" ? "true" : "", credentialId, ...shared, sort: chosenSort ?? "", dir };
   const sort = chosenSort ?? (debounced ? null : "name");
   const { data, error, loading } = useLoad(
     () => get<DevicePage>(`/devices${query({ ...filters, page, pageSize })}`),
-    [debounced, status, shared, chosenSort, dir, page, pageSize],
+    [debounced, status, credentialId, shared, chosenSort, dir, page, pageSize],
     15000,
   );
-  useKeepPage(paging, data?.total, [debounced, status, shared]);
+  useKeepPage(paging, data?.total, [debounced, status, credentialId, shared]);
+  const credential = useLoad(() => (credentialId ? get<{ items: { id: number; name: string }[] }>("/credentials") : Promise.resolve(undefined)), [credentialId]);
+  const credentialName = credential.data?.items.find((item) => String(item.id) === credentialId)?.name ?? `#${credentialId}`;
   const networks = useLoad(() => get<{ items: Network[] }>("/networks"), []);
 
-  const filtered = Boolean(search || status || Object.values(shared).some(Boolean));
+  const filtered = Boolean(search || status || credentialId || Object.values(shared).some(Boolean));
   // The Interfaces and Endpoints tabs (#261) filter by network and site, and count with the same.
   const elsewhere = (tab: string) => `/devices${query({ tab, search: debounced, networkId: shared.networkId, site: shared.site })}`;
   const found = debounced ? data?.found : null;
@@ -121,13 +126,23 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
           <option value="unreachable">Unreachable</option>
           <option value="stale">Stale</option>
           <option value="new">New in 24 hours</option>
+          <option value="hostkey">SSH host key changed</option>
         </select>
+        {credentialId ? (
+          <span className="pill">
+            Credential: {credentialName}
+            <button type="button" className="link-button" aria-label="Show the devices of every credential" onClick={() => setCredentialId("")}>
+              ✕
+            </button>
+          </span>
+        ) : null}
         <ClearFilters
           when={filtered}
           onClear={() => {
             setSearch("");
             setDebounced("");
             setStatus("");
+            setCredentialId("");
             setShared(sharedIn(new URLSearchParams(), FIELDS));
           }}
         />
@@ -185,6 +200,11 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
                   {device.staleSince ? (
                     <span className="pill pill-warn stale-pill" title={`Stale since ${dateTime(device.staleSince)}`}>
                       stale
+                    </span>
+                  ) : null}
+                  {device.hostKeyChangedAt ? (
+                    <span className="pill pill-bad stale-pill" title={`It presented another SSH host key since ${dateTime(device.hostKeyChangedAt)}`}>
+                      host key changed
                     </span>
                   ) : null}
                 </td>

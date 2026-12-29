@@ -180,6 +180,10 @@ export type Credential = {
   gnmi?: { caCertificate: string; clientCertificate: string; tlsServerName: string; plaintext: boolean } | null;
   has?: Record<SecretField, boolean>;
   usedBy?: { id: number; name: string }[];
+  /** How many devices last answered to it, or cloud resources it read (#264). */
+  deviceCount?: number;
+  /** SNMP only: the crypto inventory's rating of a device that answers to it. */
+  protection?: { rating: "current" | "weak" | "unprotected"; detail: string; advice: string } | null;
   createdAt?: string;
   updatedAt?: string;
 };
@@ -944,6 +948,13 @@ export type Dashboard = {
   consumers: { id: number; name: string; enabled: boolean; lastSyncAt: string | null; lastSyncStatus: string }[];
   feeds: { id: number; name: string; enabled: boolean; lastDeliveryAt: string | null; lastDeliveryStatus: string }[];
   netbox: { id: number; name: string; enabled: boolean; lastSyncAt: string | null; lastSyncStatus: string }[];
+  /** What needs attention (#258): only what is above zero and this user may open. */
+  attention: {
+    lines: { id: "findings" | "certificates" | "hostKeys" | "plans" | "stale" | "scans" | "outputs" | "names"; count: number }[];
+    notChecked: ("discovery" | "crypto" | "plans")[];
+    expiringDays: number;
+    changes: { total: number; summary: string };
+  };
 };
 
 export type Session = { current: boolean; createdAt: string; lastSeenAt: string; expiresAt: string; ip: string; userAgent: string };
@@ -1270,6 +1281,8 @@ export type KnownCrypto = {
   detail: string;
   tone: "ok" | "warn" | "bad" | "";
   advice: string;
+  /** For an administrator, the SNMP credential the device answered to (#264). */
+  credential?: { id: number; name: string } | null;
 };
 
 export type CryptoSummary = {
@@ -1332,6 +1345,8 @@ export type CryptoFinding = {
   heldBy: AddressHolder[];
   networkId: number | null;
   networkName: string;
+  /** For an administrator, the credential an SNMP finding is about (#264). */
+  credential?: { id: number; name: string } | null;
 };
 
 /** What the cloud side of an IPsec tunnel asks for in IKE (#136); groups named as the IKE inventory names them. */

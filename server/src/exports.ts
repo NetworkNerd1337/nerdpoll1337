@@ -345,9 +345,9 @@ export function usersTable(users: PublicUser[]): Table {
  * and protocols, are written; a secret only as whether it is set. A cloud credential's key, account, tenant, and
  * project are left out.
  */
-export function credentialsTable(credentials: PublicCredential[]): Table {
+export function credentialsTable(credentials: (PublicCredential & { deviceCount: number })[]): Table {
   return {
-    header: ["name", "kind", "description", "username", "snmpLevel", "authProtocol", "privProtocol", "secretSet", "usedBy", "createdAt", "updatedAt"],
+    header: ["name", "kind", "description", "username", "snmpLevel", "authProtocol", "privProtocol", "secretSet", "usedBy", "createdAt", "updatedAt", "deviceCount", "protection"],
     rows: credentials.map((item) => {
       const named = item.kind === "snmp_v3" || item.kind === "ssh";
       return [
@@ -362,6 +362,8 @@ export function credentialsTable(credentials: PublicCredential[]): Table {
         item.usedBy.map((network) => network.name).join(" | "),
         item.createdAt,
         item.updatedAt,
+        item.deviceCount,
+        item.protection?.rating ?? "",
       ];
     }),
   };

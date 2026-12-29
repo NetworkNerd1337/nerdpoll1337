@@ -104,6 +104,10 @@ describe("differences from NerdGram's plans", () => {
     expect(await list("?site=none")).toMatchObject({ total: all.total - alone, withoutDevice: alone });
     expect(await list("?site=Elsewhere")).toMatchObject({ total: 0, withoutDevice: alone });
     expect(all.withoutDevice).toBeNull();
+    // The dashboard's line opens this list (#258), and the plans were checked.
+    const { attention } = (await admin.get("/api/dashboard")).body;
+    expect(attention.lines).toContainEqual({ id: "plans", count: all.total });
+    expect(attention.notChecked).not.toContain("plans");
     expect(await list("?pageSize=5&page=2")).toMatchObject({ items: all.items.slice(5, 10), total: all.total });
     for (const bad of ["?kind=nonsense", "?check=other"]) expect((await admin.get(`/api/checks${bad}`)).status, bad).toBe(400);
   });

@@ -664,8 +664,17 @@ function withOverlay(ctx: AppContext, topology: Topology, query: { overlay: "non
 
 // --- scans ------------------------------------------------------------------
 
-export const ScanListQuery = PageQuery.extend({ networkId: z.coerce.number().int().positive().optional() });
-export const ScanExportQuery = z.object({ networkId: z.coerce.number().int().positive().optional() }).strict();
+const ScanFilter = {
+  networkId: z.coerce.number().int().positive().optional(),
+  status: z.enum(["queued", "running", "completed", "failed", "cancelled"]).optional(),
+  /** true: only each network's last finished scan. */
+  latest: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
+};
+export const ScanListQuery = PageQuery.extend(ScanFilter);
+export const ScanExportQuery = z.object(ScanFilter).strict();
 
 export function scanRoutes(ctx: AppContext): Router {
   const router = Router();
@@ -674,7 +683,7 @@ export function scanRoutes(ctx: AppContext): Router {
     "/",
     route((req, res) => {
       const query = parseWith(ScanListQuery, req.query);
-      const { items, total } = ctx.scans.page({ networkId: query.networkId, offset: (query.page - 1) * query.pageSize, limit: query.pageSize });
+      const { items, total } = ctx.scans.page({ networkId: query.networkId, status: query.status, latest: query.latest, offset: (query.page - 1) * query.pageSize, limit: query.pageSize });
       res.json({ items: items.map((row) => ctx.scans.toPublic(row)), total, page: query.page, pageSize: query.pageSize });
     }),
   );
@@ -684,7 +693,7 @@ export function scanRoutes(ctx: AppContext): Router {
     "/export.csv",
     route((req, res) => {
       const query = parseWith(ScanExportQuery, req.query);
-      const { items } = ctx.scans.page({ networkId: query.networkId, offset: 0, limit: EXPORT_MAX });
+      const { items } = ctx.scans.page({ networkId: query.networkId, status: query.status, latest: query.latest, offset: 0, limit: EXPORT_MAX });
       ctx.audit.record(req, "scan.export", query.networkId ? String(query.networkId) : "", `${items.length} rows`);
       sendCsv(res, "nerdpoll-scans.csv", scansTable(items.map((row) => ctx.scans.toPublic(row))));
     }),
@@ -753,6 +762,12 @@ export const DeviceQuery = PageQuery.extend({
     .enum(["true", "false"])
     .transform((value) => value === "true")
     .optional(),
+  hostKeyChanged: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
+  /** Administrators only: which devices a credential opens. */
+  credentialId: z.coerce.number().int().positive().optional(),
   newWithinHours: z.coerce.number().int().min(1).max(8760).optional(),
   sort: z.enum(["name", "ip", "vendor", "platform", "model", "status", "lastSeen", "network"]).optional(),
   dir: z.enum(["asc", "desc"]).optional(),
@@ -840,13 +855,19 @@ export function changeRoutes(ctx: AppContext): Router {
 /** The most rows one CSV export holds. */
 const CHANGE_EXPORT_MAX = 100000;
 
+/** The filters of a device list or export as given. Which devices a credential opens is for administrators, as the rest of a credential is. */
+function allowed<T extends { credentialId?: number }>(req: Request, query: T): T {
+  if (query.credentialId !== undefined && req.auth!.user.role !== "admin") httpFail("forbidden", "Only an administrator can list the devices of a credential.");
+  return query;
+}
+
 export function deviceRoutes(ctx: AppContext): Router {
   const router = Router();
 
   router.get(
     "/",
     route((req, res) => {
-      const query = parseWith(DeviceQuery, req.query);
+      const query = allowed(req, parseWith(DeviceQuery, req.query));
       const page = ctx.devices.page(query);
       const matches = ctx.devices.searchMatches(page.items, query.search);
       // What the same search finds on the Interfaces and Endpoints tabs (#261), which filter by network and site.
@@ -867,7 +888,7 @@ export function deviceRoutes(ctx: AppContext): Router {
   router.get(
     "/export.csv",
     route((req, res) => {
-      const query = parseWith(DeviceExportQuery, req.query);
+      const query = allowed(req, parseWith(DeviceExportQuery, req.query));
       const all = ctx.devices.page({ ...query, page: 1, pageSize: EXPORT_MAX });
       const columns = ["name", "managementIp", "status", "vendor", "platform", "osVersion", "model", "serial", "role", "site", "networkName", "sysLocation", "lastSeenAt", "staleSince"] as const;
       const lines = [columns.join(","), ...all.items.map((item) => columns.map((column) => csvCell(item[column])).join(","))];
@@ -881,7 +902,7 @@ export function deviceRoutes(ctx: AppContext): Router {
   router.get(
     "/export.json",
     route((req, res) => {
-      const query = parseWith(DeviceExportQuery, req.query);
+      const query = allowed(req, parseWith(DeviceExportQuery, req.query));
       const devices = exportedDevices(ctx, query);
       ctx.audit.record(req, "device.export", "", `${devices.length} rows, JSON`);
       sendJsonFile(res, "nerdpoll-devices.json", { format: "nerdpoll-devices", schemaVersion: 1, exportedAt: new Date().toISOString(), count: devices.length, devices });
@@ -892,7 +913,7 @@ export function deviceRoutes(ctx: AppContext): Router {
   router.get(
     "/interfaces.csv",
     route((req, res) => {
-      const devices = exportedDevices(ctx, parseWith(DeviceExportQuery, req.query));
+      const devices = exportedDevices(ctx, allowed(req, parseWith(DeviceExportQuery, req.query)));
       const byId = new Map(devices.map((device) => [device.id, device]));
       const rows = ctx.devices
         .interfacesOf(devices.map((device) => device.id))
@@ -910,7 +931,7 @@ export function deviceRoutes(ctx: AppContext): Router {
   router.get(
     "/endpoints.csv",
     route((req, res) => {
-      const devices = exportedDevices(ctx, parseWith(DeviceExportQuery, req.query));
+      const devices = exportedDevices(ctx, allowed(req, parseWith(DeviceExportQuery, req.query)));
       const byId = new Map(devices.map((device) => [device.id, device]));
       const ids = devices.map((device) => device.id);
       const found: ReturnType<AppContext["devices"]["endpointsOf"]> = [];
@@ -928,7 +949,7 @@ export function deviceRoutes(ctx: AppContext): Router {
   router.get(
     "/:id",
     route((req, res) => {
-      res.json(deviceBody(ctx, parseWith(IdParam, req.params.id)));
+      res.json(deviceBody(ctx, parseWith(IdParam, req.params.id), req.auth!.user.role === "admin"));
     }),
   );
 
@@ -1186,7 +1207,7 @@ const TABLE_FILE: Record<(typeof DEVICE_TABLES)[number], string> = {
 };
 
 /** GET /api/devices/:id's answer, which the MCP server's get_device (#139) gives too. */
-export function deviceBody(ctx: AppContext, id: number) {
+export function deviceBody(ctx: AppContext, id: number, admin: boolean) {
   const detail = ctx.devices.detail(id);
   return {
     device: detail.device,
@@ -1198,6 +1219,8 @@ export function deviceBody(ctx: AppContext, id: number) {
     // Configuration backups (#134): the page has a Configuration card when the network backs them up or any are kept.
     configCount: ctx.configs.count(id),
     configBackups: detail.device.networkId !== null && ctx.networks.byId(detail.device.networkId)?.config_backups === 1,
+    // The credentials it last answered to (#264), for an administrator: each opens on Credentials.
+    credentials: admin ? ctx.devices.credentialsOf(id) : [],
     ...deviceTables(ctx, id, detail),
     // What a neighbor nobody polls was accepted as (#238).
     neighbors: neighborsWithNames(ctx, detail),
@@ -1608,7 +1631,7 @@ export function dashboardRoutes(ctx: AppContext): Router {
   const router = Router();
   router.get(
     "/",
-    route((_req, res) => {
+    route((req, res) => {
       const recent = ctx.scans.page({ offset: 0, limit: 8 });
       res.json({
         devices: ctx.devices.summary(),
@@ -1640,6 +1663,7 @@ export function dashboardRoutes(ctx: AppContext): Router {
           lastSyncAt: row.last_sync_at,
           lastSyncStatus: row.last_sync_status,
         })),
+        attention: ctx.attention.overview(req.auth!.user.role === "admin"),
       });
     }),
   );

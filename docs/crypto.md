@@ -580,7 +580,7 @@ Each has a rating:
 | **Current** | SNMPv3 `authPriv` with SHA-2 (SHA-224 or stronger) and AES. | | IKEv2 |
 | **Noted** | | A crypto scan saw the same key, or has read none yet. | |
 
-Filter by kind. The list is paged, like the other tabs. The community string, passphrases, and keys stay encrypted where they are; this lists only how they protect.
+Filter by kind. The list is paged, like the other tabs. For an administrator, an SNMP row names the credential the device answered to, and opens it on [Credentials](features.md#credentials). The community string, passphrases, and keys stay encrypted where they are; this lists only how they protect.
 
 ### Which device an address belongs to
 

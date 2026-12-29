@@ -107,8 +107,19 @@ test("C1 Scans lists runs newest first, filters by network, and pages", async ({
   const client = api(page.request);
   await ensureNetwork(client, "Never scanned", { targets: "192.0.2.240", snmpCredentialIds: [await ensureV2c(client)] });
   await page.reload();
-  await page.locator("select").first().selectOption({ label: "Never scanned" });
-  await expect(page.locator("main")).toContainText("No scans yet. Start one from the Networks page.");
+  const status = page.getByRole("combobox", { name: "Status" });
+  await status.selectOption("cancelled");
+  await expect(rows).toHaveCount(1);
+  await page.reload();
+  await expect(status).toHaveValue("cancelled");
+  await expect(rows).toHaveCount(1);
+  const last = page.waitForRequest((request) => new URL(request.url()).searchParams.get("latest") === "true");
+  await status.selectOption({ label: "Failed last time" });
+  expect(new URL((await last).url()).searchParams.get("status")).toBe("failed");
+  await expect(page.locator("main")).toContainText("No scan matches these filters.");
+  await status.selectOption("");
+  await page.getByRole("combobox", { name: "Network" }).selectOption({ label: "Never scanned" });
+  await expect(page.locator("main")).toContainText("No scan matches these filters.");
 });
 
 test("C6 a device that stops answering is marked unreachable, and the dashboard counts it", async ({ page }) => {

@@ -19,12 +19,35 @@ export class NewerDatabaseError extends Error {
   }
 }
 
+/** Tables that hold no inventory: who signed in, what was logged, how far a scan is, and what waits to be sent. */
+const BOOKKEEPING = new Set([
+  "api_tokens",
+  "audit_log",
+  "cluster_nodes",
+  "cluster_replica",
+  "crypto_scan_log_lines",
+  "feed_deliveries",
+  "recovery_codes",
+  "scan_log_lines",
+  "scan_runs",
+  "server_presence",
+  "sessions",
+  "users",
+  "webhook_deliveries",
+]);
+
+/** The table a statement writes to, or "" when it does not begin as one of ours do. */
+function writtenTable(sql: string): string {
+  return /^\s*(?:INSERT\s+(?:OR\s+[A-Z]+\s+)?INTO|REPLACE\s+INTO|UPDATE(?:\s+OR\s+[A-Z]+)?|DELETE\s+FROM)\s+(\w+)/i.exec(sql.slice(0, 200))?.[1]?.toLowerCase() ?? "";
+}
+
 /**
  * A thin, typed wrapper over node:sqlite (built into Node).
  * No native add-on and no ORM. Every query is parameterized.
  */
 export class Database {
   readonly raw: DatabaseSync;
+  #revision = 0;
 
   constructor(file: string) {
     this.raw = new DatabaseSync(file);
@@ -86,7 +109,22 @@ export class Database {
   run(sql: string, params: Params = []): { changes: number; lastInsertRowid: number } {
     const statement = this.raw.prepare(sql);
     const result = Array.isArray(params) ? statement.run(...params) : statement.run(params);
+    if (Number(result.changes) > 0 && !BOOKKEEPING.has(writtenTable(sql))) this.#revision += 1;
     return { changes: Number(result.changes), lastInsertRowid: Number(result.lastInsertRowid) };
+  }
+
+  /**
+   * Goes up with every write that could change a list, so what was worked out from the whole database can be kept
+   * until then (#258). Bookkeeping, such as a session's last use, does not count. A table is counted unless it is
+   * named in BOOKKEEPING, so forgetting one costs time and never a wrong answer.
+   */
+  revision(): number {
+    return this.#revision;
+  }
+
+  /** Data came in past run(), as a changeset for the HA master does. */
+  touched(): void {
+    this.#revision += 1;
   }
 
   /** Run fn in a transaction. Nested calls join the outer one. */

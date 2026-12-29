@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { DeviceTable } from "../components/DeviceTable";
 import { FoldCard } from "../components/FoldCard";
+import { NeedsAttention } from "../components/NeedsAttention";
 import { Banner, Empty, PageHead, StatusPill, When } from "../components/ui";
 import { get, query } from "../lib/api";
 import { NOT_SET } from "../lib/filters";
@@ -89,6 +90,8 @@ export function DashboardPage() {
           <span>Scans running</span>
         </Link>
       </div>
+
+      <NeedsAttention attention={data?.attention} />
 
       <FoldCard
         id="dashboard-devices"

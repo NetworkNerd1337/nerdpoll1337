@@ -5,6 +5,9 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 `## Unreleased` is everything that is not in a numbered release yet. When that list is empty, the section is `_No unreleased items._`. Bullets start with `**Added:**`, `**Changed:**`, `**Fixed:**`, `**Docs:**`, or `**Upgrade:**`.
 - **Added:** **Devices** has two more tabs, **Interfaces** and **Endpoints**, with every port and every host on a port across the inventory. Search, filter, sort, and export them: a VLAN lists its access ports and the trunks that carry it, and a MAC address finds its port. See [Interfaces and endpoints](docs/features.md#interfaces-and-endpoints).
 - **Added:** **Devices** filters by site, platform, OS version, and role, and **Changes**, **Crypto inventory**, **CBOM**, and **Checks** by site. The filters look the same everywhere, list only values in use, and hold in exports, the API, and the MCP tools. A platform on the dashboard opens its devices. See [Filters pages share](docs/features.md#filters-pages-share).
+- **Added:** The dashboard has a **Needs attention** card: high crypto findings, certificates close to expiry, changed SSH host keys, differences from plans, stale devices, failed scans and outputs, and names to decide on. Each line opens the list it counts, and the card names what was never checked. The API and the MCP tool `get_overview` have the same counts. See [Needs attention](docs/features.md#needs-attention).
+- **Added:** **Scans** filters by status, with **Failed last time** for the networks whose last scan failed, and **Devices** by **SSH host key changed**.
+- **Added:** **Credentials** shows how many devices last answered to each credential, and opens them. SNMP credentials have the rating Crypto inventory gives, and a device's page and SNMP findings link to the credential. See [Credentials](docs/features.md#credentials).
 
 ## Unreleased
 

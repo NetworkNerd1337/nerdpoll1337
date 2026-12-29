@@ -8,8 +8,8 @@ import { certificatesCsv, endpointsCsv, findingsCsv } from "./csv.js";
 import { EXPORT_MAX } from "../exports.js";
 import { SiteFilter } from "../devices/filter.js";
 import { holdersOf } from "../devices/addresses.js";
-import { cryptoFindings, FINDING_RULES, SEVERITIES } from "./findings.js";
-import { knownCrypto } from "./known.js";
+import { cryptoFindings, findingsWithCredentials, FINDING_RULES, SEVERITIES } from "./findings.js";
+import { knownCrypto, withCredentials } from "./known.js";
 import { cloudTunnels } from "./vpn.js";
 import { keName } from "./ike.js";
 
@@ -97,7 +97,13 @@ export const FindingQuery = z
     networkId: z.coerce.number().int().positive().optional(),
     ...SiteFilter,
     deviceId: z.coerce.number().int().positive().optional(),
-    severity: z.enum(SEVERITIES as [string, ...string[]]).optional(),
+    /** One, or several with commas: critical,high. */
+    severity: z
+      .string()
+      .max(60)
+      .transform((text) => text.split(","))
+      .pipe(z.array(z.enum(SEVERITIES as [string, ...string[]])))
+      .optional(),
     rule: z.enum(FINDING_RULES.map((rule) => rule.id) as [string, ...string[]]).optional(),
     q: z.string().trim().min(1).max(200).optional(),
   })
@@ -209,7 +215,8 @@ export function cryptoRoutes(ctx: AppContext): Router {
       // Paged here (#108): the whole list of a large network is tens of thousands of rows, and the tab polls it.
       const { page, pageSize, ...filter } = parseWith(KnownQuery, req.query);
       const items = knownCrypto(ctx.db, filter);
-      res.json({ items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length, page, pageSize });
+      const shown = items.slice((page - 1) * pageSize, page * pageSize);
+      res.json({ items: withCredentials(ctx.db, shown, (item) => (item.kind === "snmp" ? item.device.id : null), req.auth!.user.role === "admin"), total: items.length, page, pageSize });
     }),
   );
 
@@ -218,7 +225,8 @@ export function cryptoRoutes(ctx: AppContext): Router {
     route((req, res) => {
       const { page, pageSize, ...filter } = parseWith(FindingQuery, req.query);
       const { items, counts, byRule } = cryptoFindings(ctx.db, ctx.crypto, filter as Parameters<typeof cryptoFindings>[2], { expiringDays: ctx.settings.get().cryptoExpiryWarningDays });
-      res.json({ items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length, page, pageSize, counts, byRule, rules: FINDING_RULES });
+      const shown = items.slice((page - 1) * pageSize, page * pageSize);
+      res.json({ items: findingsWithCredentials(ctx.db, shown, req.auth!.user.role === "admin"), total: items.length, page, pageSize, counts, byRule, rules: FINDING_RULES });
     }),
   );
 

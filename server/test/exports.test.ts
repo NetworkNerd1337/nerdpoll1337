@@ -249,7 +249,7 @@ describe("list exports", () => {
     expect(answer.status).toBe(200);
     expect(answer.headers["content-disposition"]).toBe('attachment; filename="nerdpoll-credentials.csv"');
     expect(lines(answer.text)).toEqual([
-      "name,kind,description,username,snmpLevel,authProtocol,privProtocol,secretSet,usedBy,createdAt,updatedAt",
+      "name,kind,description,username,snmpLevel,authProtocol,privProtocol,secretSet,usedBy,createdAt,updatedAt,deviceCount,protection",
       expect.stringMatching(/^Lab SNMP,snmp_v2c,,,,,,yes,Lab,/),
       expect.stringMatching(/^Lab SSH,ssh,,netops,,,,yes,Lab,/),
     ]);

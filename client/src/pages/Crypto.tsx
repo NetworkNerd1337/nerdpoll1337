@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { FindingsOverview, FindingsPanel, Readiness } from "../components/CryptoFindings";
 import { ClearFilters, SharedFilters, SiteLeftOut } from "../components/SharedFilters";
+import { CredentialLink } from "../components/CredentialLink";
 import { LogView } from "../components/LogView";
 import { CertificateCell, CertificateDetail, EndpointDetail, HeldBy, HostKeysCell, IkeCell, IkeVersionChips, NegotiatedCell, SshCell, StartTlsPill, UdpPill, VersionChips, withoutPaging } from "../components/CryptoBits";
 import { Banner, ConfirmButton, Dash, DownloadLink, Empty, ExportLink, ExportMenu, Modal, PageHead, Pager, ResumedTag, StatusPill, When } from "../components/ui";
@@ -64,11 +65,12 @@ function protocolOf(tls: string, ssh: string, starttls: string, transport: strin
 const DAY = 86_400_000;
 const KEY_TYPES = ["RSA", "EC", "Ed25519", "Ed448", "RSA-PSS", "DSA"];
 
-/** "expired", "30", or "90" (days from now, not yet expired) as the API's expiresBefore and expiresAfter. */
+/** "expired", "30", or "90" (days from now, not yet expired), or "due30" (either: #258) as the API's expiresBefore and expiresAfter. */
 function expiry(value: string): { expiresBefore?: string; expiresAfter?: string } {
   if (!value) return {};
   const now = new Date().toISOString();
   if (value === "expired") return { expiresBefore: now };
+  if (value.startsWith("due")) return { expiresBefore: new Date(Date.now() + (Number(value.slice(3)) || 0) * DAY).toISOString() };
   return { expiresAfter: now, expiresBefore: new Date(Date.now() + Number(value) * DAY).toISOString() };
 }
 
@@ -963,6 +965,7 @@ function KnownPanel({ params, update }: PanelProps) {
                   <td>{item.subject}</td>
                   <td>
                     <span className={item.kind === "sshHostKey" ? "mono small crypto-fingerprint" : undefined}>{item.detail}</span>
+                    {item.credential ? <CredentialLink credential={item.credential} /> : null}
                     {item.advice ? <span className="muted small crypto-known-advice">{item.advice}</span> : null}
                   </td>
                   <td>
@@ -1001,6 +1004,7 @@ function CertificatesPanel({ params, update }: PanelProps) {
     selfSigned: filters.selfSigned,
     q: filters.q,
   };
+  const due = /^due\d+$/.test(filters.expires) ? filters.expires : "due30";
   const [open, setOpen] = useState<number | null>(null);
   const [endpoint, setEndpoint] = useState<number | null>(null);
   const { data, error } = useLoad(() => get<Paged<CryptoCertificate>>(`/crypto/certificates${query(search)}`), [page, pageSize, ...Object.values(filters)], 10000);
@@ -1031,6 +1035,7 @@ function CertificatesPanel({ params, update }: PanelProps) {
           <option value="">Any expiry</option>
           <option value="expired">Expired</option>
           <ExpiryOptions current={filters.expires} />
+          <option value={due}>Expired, or within {due.slice(3)} days</option>
         </select>
         <select className="input" aria-label="Self-signed" value={filters.selfSigned} onChange={(event) => update({ selfSigned: event.target.value })}>
           <option value="">Self-signed or not</option>

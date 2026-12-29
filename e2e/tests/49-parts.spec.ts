@@ -181,7 +181,10 @@ test("D22 Devices filters by site, vendor, platform, OS version, and role, and t
   // Many filters on a phone, in both themes: nothing sticks out.
   await page.setViewportSize({ width: 390, height: 844 });
   for (const theme of ["light", "dark"]) {
-    await page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
+    await page.evaluate((value) => localStorage.setItem("nerdpoll.appearance", value), theme);
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await expect(rows(page).first()).toBeVisible();
     for (const box of await Promise.all((await page.locator(".toolbar.filters > *").all()).map((item) => item.boundingBox()))) {
       if (box) expect(box.x + box.width).toBeLessThanOrEqual(390);
     }

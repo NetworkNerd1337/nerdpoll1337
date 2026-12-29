@@ -259,10 +259,11 @@ export function credentialRoutes(ctx: AppContext): Router {
     "/",
     route((req, res) => {
       const admin = req.auth!.user.role === "admin";
+      const counts = ctx.devices.credentialCounts();
       res.json({
         items: ctx.credentials.list().map((row) => {
           const item = ctx.credentials.toPublic(row);
-          return admin ? item : { id: item.id, name: item.name, kind: item.kind, description: item.description };
+          return admin ? { ...item, deviceCount: counts.get(row.id) ?? 0 } : { id: item.id, name: item.name, kind: item.kind, description: item.description };
         }),
       });
     }),
@@ -274,7 +275,8 @@ export function credentialRoutes(ctx: AppContext): Router {
     requireAdmin,
     route((req, res) => {
       parseWith(z.object({}).strict(), req.query);
-      const items = ctx.credentials.list().map((row) => ctx.credentials.toPublic(row));
+      const counts = ctx.devices.credentialCounts();
+      const items = ctx.credentials.list().map((row) => ({ ...ctx.credentials.toPublic(row), deviceCount: counts.get(row.id) ?? 0 }));
       ctx.audit.record(req, "credential.export", "", `${items.length} rows`);
       sendCsv(res, "nerdpoll-credentials.csv", credentialsTable(items));
     }),
