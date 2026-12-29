@@ -96,7 +96,7 @@ export function ConfigCard({ deviceId, deviceName }: { deviceId: number; deviceN
     if (pair) next.set("compare", pair.join(","));
     else next.delete("compare");
     // As it reads in a link: a comma needs no escape.
-    setParams(next.toString().replace("%2C", ","), { replace: true });
+    setParams(next.toString().replaceAll("%2C", ","), { replace: true });
   };
   const gone = compared && list.data ? [from!, to!].filter((id) => !items.some((item) => item.id === id)) : [];
   const card = useRef<HTMLElement>(null);
