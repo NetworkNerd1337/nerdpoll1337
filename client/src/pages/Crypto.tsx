@@ -137,12 +137,9 @@ export function CryptoPage() {
     <>
       <PageHead
         title="Crypto inventory"
+        docs="crypto"
         lead="The cryptography your networks' addresses offer, found by crypto scans: TLS (directly and after STARTTLS), SSH, and, over UDP, IKE and DTLS. Versions, cipher suites, key exchange, certificates, and host keys, rated as findings with post-quantum readiness, beside what discovery already knows. An administrator allows and starts crypto scans on Networks."
-      >
-        <a className="btn btn-small" href="https://github.com/NetworkNerd1337/nerdpoll1337/blob/main/docs/crypto.md" target="_blank" rel="noreferrer">
-          How crypto scans work
-        </a>
-      </PageHead>
+      />
       <Banner>{summary.error || networks.error}</Banner>
 
       <section className="card crypto-overview" aria-label="Overview">

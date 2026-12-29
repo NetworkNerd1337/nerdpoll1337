@@ -37,7 +37,7 @@ export function UsersPage() {
 
   return (
     <>
-      <PageHead title="Users" lead="Administrators can change everything. Viewers can see data, and can run scans only if Settings allows it.">
+      <PageHead title="Users" docs="users" lead="Administrators can change everything. Viewers can see data, and can run scans only if Settings allows it.">
         <ExportLink href="/api/users/export.csv" title="Each user's name, contact, role, and state. No password or MFA secret." />
         <button type="button" className="btn btn-primary" onClick={() => setEditing("new")}>
           Add user

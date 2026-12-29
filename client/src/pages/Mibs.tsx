@@ -85,7 +85,7 @@ export function MibsPage() {
 
   return (
     <>
-      <PageHead title="MIBs & vendors" lead="Standard MIBs are built in. Import vendor MIBs to name products and translate OIDs.">
+      <PageHead title="MIBs & vendors" docs="mibs" lead="Standard MIBs are built in. Import vendor MIBs to name products and translate OIDs.">
         {isAdmin ? (
           <>
             <input ref={fileRef} type="file" accept=".mib,.my,.txt,text/plain" multiple hidden onChange={(event) => void upload(event.target.files)} />

@@ -37,6 +37,9 @@ RUN --mount=type=cache,target=/root/.npm \
     npm ci --prefix client && npm ci --prefix server
 COPY client client
 COPY server server
+# The guides behind the Docs button. Vite builds them into the interface.
+COPY docs docs
+COPY README.md CHANGELOG.md SECURITY.md ./
 RUN npm run build --prefix client \
  && npm run build --prefix server
 

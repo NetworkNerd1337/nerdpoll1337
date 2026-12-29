@@ -22,7 +22,7 @@ export function AuditPage() {
   useKeepPage(paging, data?.total, [debounced]);
   return (
     <>
-      <PageHead title="Audit log" lead="Who signed in and who changed what. Secret values are never recorded." />
+      <PageHead title="Audit log" docs="audit" lead="Who signed in and who changed what. Secret values are never recorded." />
       <Banner>{error}</Banner>
       <section className="card">
         <div className="toolbar mb">

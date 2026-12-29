@@ -90,6 +90,10 @@ An assistant such as Claude can also read the inventory over [MCP](mcp.md). That
 
 Yes, under the [MIT license](../LICENSE).
 
+### Can I read these guides without internet access?
+
+Yes. They ship with NerdPoll, and the **Docs** button on every page opens the guide to that page. See [The Docs button](features.md#the-docs-button).
+
 ## Discovery
 
 ### Which devices does it find?

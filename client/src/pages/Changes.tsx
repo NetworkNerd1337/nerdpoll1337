@@ -60,7 +60,7 @@ export function ChangesPage() {
 
   return (
     <>
-      <PageHead title="Changes" lead="What each scan found had changed since the scan before: devices, interfaces, links, and routing peers." />
+      <PageHead title="Changes" docs="changes" lead="What each scan found had changed since the scan before: devices, interfaces, links, and routing peers." />
       <Banner>{error || networks.error || device.error}</Banner>
       <section className="card">
         <div className="toolbar mb">

@@ -103,6 +103,7 @@ export function DeviceDetailPage() {
     <>
       <PageHead
         title={device.name}
+        docs="device"
         lead={
           <>
             {device.managementIp ? (

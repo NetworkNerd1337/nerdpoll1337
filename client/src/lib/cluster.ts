@@ -1,8 +1,8 @@
 /** What the Cluster page (#162) says about this node and the others, kept apart from the page so it can be tested. */
 import type { ClusterNode, ClusterStatus } from "./types";
 
-/** The pages a slave still has: everything else is on the master. */
-const SLAVE_PAGES = /^\/(cluster|users|tokens|audit|profile)(\/|$)/;
+/** The pages a slave still has, the guides among them: everything else is on the master. */
+const SLAVE_PAGES = /^\/(cluster|users|tokens|audit|profile|docs)(\/|$)/;
 
 export const slaveHasPage = (path: string): boolean => SLAVE_PAGES.test(path);
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { dateTime } from "../lib/format";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { GuideLink } from "../components/DocsButton";
 import { Banner, Dash, DownloadIcon, Empty, ExportLink, PageHead, Pager, StatusPill } from "../components/ui";
 import { get, query } from "../lib/api";
 import { KIND_TEXT, MAP_LIMIT, bends, layout, linkText, mapModel, type MapIcon, type MapLink, type MapNode, type MapTopology } from "../lib/mapLayout";
@@ -22,8 +23,6 @@ import { usePaged } from "../lib/paging";
 import type { ChangeList, CryptoFindings, Network } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
-/** The documentation page on NerdGram, which draws and edits diagrams. */
-const NERDGRAM_DOCS = "https://github.com/NetworkNerd1337/nerdpoll1337/blob/main/docs/nerdgram.md";
 /** The topology export takes at most this many networks at once. */
 const MAX_NETWORKS = 200;
 
@@ -101,13 +100,14 @@ export function MapPage() {
     <>
       <PageHead
         title="Map"
+        docs="map"
         lead={
           <>
             Your networks as NerdPoll found them, drawn from the same topology as the device pages and NerdGram. It is view only: drawing and editing diagrams is
             NerdGram&apos;s job, see{" "}
-            <a href={NERDGRAM_DOCS} target="_blank" rel="noreferrer">
+            <GuideLink to="docs/nerdgram.md">
               Sending diagrams to NerdGram
-            </a>
+            </GuideLink>
             .
           </>
         }

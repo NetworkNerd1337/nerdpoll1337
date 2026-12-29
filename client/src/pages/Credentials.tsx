@@ -48,6 +48,7 @@ export function CredentialsPage() {
     <>
       <PageHead
         title="Credentials"
+        docs="credentials"
         lead={
           isAdmin
             ? "SNMP communities, SNMPv3 users, SSH logins, gNMI logins and certificates, AWS access keys, Azure service principals, and GCP service accounts. Secrets are encrypted at rest and never shown again after you save them."

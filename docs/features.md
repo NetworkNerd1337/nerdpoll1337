@@ -8,6 +8,7 @@ A tour of every screen in NerdPoll, what it shows, and who can use it.
 
 - [Landing page and sign-in](#landing-page-and-sign-in)
 - [The menu](#the-menu)
+  - [The Docs button](#the-docs-button)
   - [Appearance](#appearance)
   - [Small screens](#small-screens)
   - [Questions before an action](#questions-before-an-action)
@@ -123,6 +124,16 @@ In a cluster, the menu depends on the node:
 
 - **On a slave** it holds only **Cluster**, **Users**, **API tokens**, and **Audit log**, with no tabs over them.
 - **On the HA master** it holds what a viewer has. A line on every page says which master it copies.
+
+### The Docs button
+
+**Docs**, at the top right of every page, opens the guide to that page in a new tab, at the section about it. The page you were on stays as it is. On the dashboard it opens the [documentation index](README.md).
+
+- **The guides come with NerdPoll.** They are those of the version you run, named at the top of the tab, and they need no internet access.
+- **Links between guides** stay in the tab. A link marked with an arrow leaves NerdPoll and opens a tab of its own.
+- **Everyone who is signed in** can read them, on every node of a [cluster](distributed.md).
+
+On a narrow window the button is its icon alone.
 
 ### Appearance
 
@@ -759,7 +770,7 @@ Open a scan for its counters, its [log](#scan-logs), and what it changed.
 
 - **While it runs**, the log updates every 2 seconds and follows the newest lines. **Cancel scan** stops it after you confirm. Devices it already found are kept.
 - **When it is done**, **Scan again** starts a new scan of the same network and opens its page.
-- **Changes (<n>)**, on a finished scan, has the summary and the first 50 changes, or `No changes since the last scan.` **Open on Changes** shows them all on the [Changes](#changes) page.
+- **Changes**, with their number, on a finished scan, has the summary and the first 50 changes, or `No changes since the last scan.` **Open on Changes** shows them all on the [Changes](#changes) page.
 - **In NerdGram** shows to administrators when the NerdGram sync after the scan changed a diagram. It has:
   - the [baseline](nerdgram.md#baselines-in-nerdgrams-history) NerdPoll named for it in NerdGram's history, and the one before;
   - what NerdGram found added, removed, and changed between them, and **Open in NerdGram**.

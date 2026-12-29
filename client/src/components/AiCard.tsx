@@ -6,9 +6,8 @@ import type { AiKind, AiModel, AiProvider, AiSettings, AiSetup, AiTestResult } f
 import { useLoad } from "../lib/useLoad";
 import { FoldCard, OnOff } from "./FoldCard";
 import { VerdictLine } from "./AiBits";
+import { GuideLink } from "./DocsButton";
 import { Banner, ConfirmButton, CopyButton, Empty, Field, Modal, useBusy, When } from "./ui";
-
-export const AI_DOCS = "https://github.com/NetworkNerd1337/nerdpoll1337/blob/main/docs/ai.md";
 
 const TILE_DETAIL: Record<AiKind, string> = {
   ollama: "Runs models on your own computer. The simplest way to start.",
@@ -76,9 +75,9 @@ export function AiCard() {
       about={
         <>
           Crypto scans find hosts that NerdPoll does not poll. An AI model can suggest what each one is, from the certificates, banners, and names already stored. You decide which suggestions to keep.{" "}
-          <a href={AI_DOCS} target="_blank" rel="noreferrer">
+          <GuideLink to="docs/ai.md">
           Setup guide
-          </a>
+          </GuideLink>
         </>
       }
       actions={
@@ -269,9 +268,9 @@ function Preparation({ provider }: { provider: AiProvider }) {
         </li>
         <li>
           On another computer, Ollama must accept connections from the network. The{" "}
-          <a href={`${AI_DOCS}#ollama-on-another-computer`} target="_blank" rel="noreferrer">
+          <GuideLink to="docs/ai.md#ollama-on-another-computer">
             setup guide
-          </a>{" "}
+          </GuideLink>{" "}
           has the steps.
         </li>
       </ol>

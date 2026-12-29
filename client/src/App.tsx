@@ -14,6 +14,7 @@ import { CryptoPage } from "./pages/Crypto";
 import { DashboardPage } from "./pages/Dashboard";
 import { DeviceDetailPage } from "./pages/DeviceDetail";
 import { DevicesPage } from "./pages/Devices";
+import { DocsPage } from "./pages/Docs";
 import { LandingPage } from "./pages/Landing";
 import { MapPage } from "./pages/Map";
 import { MibsPage } from "./pages/Mibs";
@@ -77,6 +78,7 @@ export function App() {
           <Route path="/" element={<Home />} />
           <Route path="/change-password" element={<ForcedChange />} />
           <Route path="/setup-two-factor" element={<RequiredTwoFactor />} />
+          <Route path="/docs/*" element={<Gate><DocsPage /></Gate>} />
           <Route
             element={
               <Gate>

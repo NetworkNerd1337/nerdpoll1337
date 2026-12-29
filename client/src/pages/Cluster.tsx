@@ -33,6 +33,7 @@ export function ClusterPage() {
     <>
       <PageHead
         title="Cluster"
+        docs="cluster"
         lead="Several NerdPolls working as one, for networks too large or too spread out for a single poller. The master holds the inventory; slaves do its polling and send it what they read. An HA master keeps a copy, and takes over when the master is gone."
       />
       <Banner>{error}</Banner>

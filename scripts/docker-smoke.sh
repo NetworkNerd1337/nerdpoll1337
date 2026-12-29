@@ -169,6 +169,14 @@ if (major < 24 || (major === 24 && minor < 11)) { console.error("node " + proces
 if (sslMajor < 3 || (sslMajor === 3 && sslMinor < 5)) { console.error("openssl " + process.versions.openssl); process.exit(1); }' \
   || fail "the image's Node.js or OpenSSL is too old"
 
+echo "the guides behind the Docs button"
+test "$(code_of -H 'Accept: text/html' "${BASE}/docs/docs/crypto.md")" = "200" || fail "the docs tab does not open"
+for guide in 'crypto-*.js' 'CHANGELOG-*.js' 'dashboard-*.png'; do
+  FILES="$(docker exec "$NAME" sh -c "cd /app/client/dist/assets && ls ${guide}")" || fail "no ${guide} in the image"
+  FILE="${FILES%%$'\n'*}"
+  test "$(code_of "${BASE}/assets/${FILE}")" = "200" || fail "${FILE} is not served"
+done
+
 echo "process and file permissions"
 test "$(docker exec "$NAME" id -u)" = "1001" || fail "not uid 1001"
 test "$(docker exec "$NAME" awk '/^Uid:/ {print $2; exit}' /proc/1/status)" = "1001" || fail "PID 1 not uid 1001"

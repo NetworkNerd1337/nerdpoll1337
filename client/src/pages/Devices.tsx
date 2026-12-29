@@ -19,7 +19,7 @@ export function DevicesPage() {
   ];
   return (
     <>
-      <PageHead title="Devices" lead="Every device NerdPoll has discovered. Select one for interfaces and neighbors." />
+      <PageHead title="Devices" docs="devices" lead="Every device NerdPoll has discovered. Select one for interfaces and neighbors." />
       <section className="card">
         {aiOn || hosts ? (
           <div className="tabs" role="tablist" aria-label="Devices">

@@ -51,6 +51,16 @@ A new consumer needs no change to the collectors.
 
 From source, NerdPoll lacks the x86-64 runtime the file needs. To make a real file, [add it once](agent.md#the-agents-file) in `agent-runtime/`, which git ignores. The tests use a stand-in.
 
+### The guides
+
+The **Docs** button opens the files in `docs/`, `README.md`, `CHANGELOG.md`, and `SECURITY.md`. Vite builds them into the client, so there is no API route for them:
+
+- **`client/src/lib/docs.ts`** finds and loads the guides and their screenshots, and says where a link in one leads.
+- **`client/src/lib/docsLinks.ts`** names the guide each page's button opens.
+- **`client/src/lib/markdown.ts`** reads the Markdown the guides use, and **`client/src/components/DocMarkdown.tsx`** draws it as React elements, never as HTML.
+
+`client/test/docs.test.ts` reads every guide. It fails on Markdown the docs tab does not draw, and on a link, a picture, or a page's section that does not exist.
+
 ### HTTPS
 
 `server/src/https/` turns [HTTPS](https.md) on and holds the trust store:
@@ -111,7 +121,7 @@ npm start
 | `npm test --prefix server` (and `client`) | Vitest. See [Server and client tests](#server-and-client-tests). |
 | `npm run build --prefix server` (and `client`) | The production build. |
 | `npm test --prefix e2e` | The browser gate: every acceptance row in Chromium. See [Browser tests](#browser-tests). |
-| `scripts/docker-smoke.sh <image>` | Runs a built image read-only as uid 1001: sign-in, the forced password change, an encrypted credential, a loopback SNMP scan, restart, HTTPS with a certificate made by `openssl`, and an unwritable data directory. |
+| `scripts/docker-smoke.sh <image>` | Runs a built image read-only as uid 1001: sign-in, the forced password change, an encrypted credential, a loopback SNMP scan, restart, the guides behind the **Docs** button, HTTPS with a certificate made by `openssl`, and an unwritable data directory. |
 | `scripts/agent-smoke.sh <image>` | Makes the [polling agent's](agent.md) file in a built image, loads it into Docker, and joins a master with it. Checks that it runs as uid 1001 and opens no port. |
 
 ### Repository scripts

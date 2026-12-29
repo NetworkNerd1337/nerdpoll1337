@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { copyText } from "../lib/copy";
+import type { DocsPage } from "../lib/docsLinks";
 import { dateTime, relativeTime } from "../lib/format";
 import { PAGE_SIZES, pageCount, pageNumbers, type PageState } from "../lib/paging";
 import type { ScanStatus } from "../lib/types";
+import { DocsButton } from "./DocsButton";
 
 export function Banner({ kind = "error", children }: { kind?: "error" | "ok" | "warn" | "info"; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -453,14 +455,18 @@ export function Pager({ state, total, label = "Pages" }: { state: PageState; tot
   );
 }
 
-export function PageHead({ title, lead, children }: { title: string; lead?: ReactNode; children?: ReactNode }) {
+/** A page's title, its Docs button, and its own buttons. `docs` names the guide the button opens: every page has one. */
+export function PageHead({ title, docs, lead, children }: { title: string; docs: DocsPage; lead?: ReactNode; children?: ReactNode }) {
   return (
     <div className="page-head">
       <div>
         <h1>{title}</h1>
         {lead ? <p>{lead}</p> : null}
       </div>
-      {children ? <div className="toolbar">{children}</div> : null}
+      <div className="toolbar">
+        <DocsButton page={docs} />
+        {children}
+      </div>
     </div>
   );
 }

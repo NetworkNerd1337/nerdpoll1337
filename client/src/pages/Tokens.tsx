@@ -36,6 +36,7 @@ export function TokensPage() {
     <>
       <PageHead
         title="API tokens"
+        docs="tokens"
         lead="Let a script call the NerdPoll API without a password. A token is shown once, when it is made; NerdPoll keeps only a hash of it."
       >
         <button type="button" className="btn btn-primary" onClick={() => setCreating(true)} disabled={!user?.mfaEnabled}>
