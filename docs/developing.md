@@ -136,6 +136,7 @@ The four repository scripts use Node built-ins only and need no install.
 
 - every row of the [acceptance checklist](acceptance.md) has a browser test in `e2e/tests/` whose title starts with its ID
 - every browser test has a row
+- every row is in a table with the columns **ID**, **Check**, and **Server test**
 - no test is skipped, focused, or marked fixme
 
 ### Server and client tests

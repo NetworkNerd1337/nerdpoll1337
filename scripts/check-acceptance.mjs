@@ -9,6 +9,8 @@
 // 3. An ID used twice, in the list or in the tests, fails.
 // 4. A skipped, focused, or "fixme" test fails: a gate that can be switched off
 //    is not a gate. Fix the test or the app instead.
+// 5. A row outside a table of rows (| ID | Check | Server test |) fails: it
+//    would break the table it landed in, and nobody would find it.
 //
 // The suite itself runs in the CI job `e2e` against the lab (server/test/lab.ts).
 
@@ -24,6 +26,25 @@ export function rowIds(markdown) {
   return [...markdown.matchAll(/^\| ([A-Z]\d+) \|/gm)].map((match) => match[1]);
 }
 
+/** Row IDs that are not in a table of rows, which starts with the heads ID, Check, and Server test. */
+export function strayRows(markdown) {
+  const stray = [];
+  let table = "";
+  for (const line of markdown.split("\n")) {
+    if (!line.startsWith("|")) table = "";
+    else table ||= line;
+    const id = /^\| ([A-Z]\d+) \|/.exec(line)?.[1];
+    if (id && table !== "| ID | Check | Server test |") stray.push(id);
+  }
+  return stray;
+}
+
+function selfCheck() {
+  const rows = "| ID | Check | Server test |\n| --- | --- | --- |\n| A1 | x | \u2014 |\n";
+  if (strayRows(`${rows}\n| What | Value |\n| --- | --- |\n| Key | k |\n`).length) throw new Error("self-check: a row in its table");
+  if (strayRows(`| What | Value |\n| --- | --- |\n| Key | k\n| A2 | x | \u2014 |\n\n${rows}`).join() !== "A2") throw new Error("self-check: a row in another table");
+}
+
 /** The ID at the start of each test title in a spec file, and any test switched off. */
 export function testIds(source) {
   const ids = [];
@@ -36,9 +57,12 @@ export function testIds(source) {
   return { ids, off };
 }
 
+selfCheck();
 const checklist = readFileSync(join(root, "docs", "acceptance.md"), "utf8");
 const rows = rowIds(checklist);
 if (rows.length === 0) problems.push("docs/acceptance.md has no rows (| ID | ... |).");
+
+for (const id of strayRows(checklist)) problems.push(`${id} is not in a table with the columns ID, Check, and Server test in docs/acceptance.md.`);
 
 const testsDir = join(root, "e2e", "tests");
 const tests = new Map();
