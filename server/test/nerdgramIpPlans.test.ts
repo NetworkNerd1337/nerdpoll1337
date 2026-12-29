@@ -204,6 +204,33 @@ describe("IP and VLAN plans checked after each sync (#130)", () => {
     expect(findings.find((finding) => finding.kind === "host")!.message).toBe("192.0.2.2 is planned on core1 but is on sw1 Gi0/1.");
   });
 
+  it("records in change history what a check found and cleared, after a baseline (#256)", async () => {
+    const { admin, id, network } = await setup();
+    nerdgram!.state.ipPlans.set(PLAN, hqPlan());
+    nerdgram!.state.linkedPlans.set(DIAGRAM, [PLAN]);
+    const history = async () => ((await admin.get(`/api/changes?networkId=${network}&kind=ipplan_differs,ipplan_cleared`)).body.items as { kind: string; deviceName: string; subject: string; description: string; source: string }[]);
+    const check = async () => expect((await admin.post(`/api/nerdgram/${id}/ipplans/check`).send({})).status).toBe(200);
+    await admin.post(`/api/nerdgram/${id}/sync`).send({});
+    expect(await history()).toEqual([]);
+
+    const fixed = hqPlan();
+    fixed.vlans.push({ id: "v99", vlanId: "99", name: "ROGUE", status: "Active" });
+    nerdgram!.state.ipPlans.set(PLAN, fixed);
+    await check();
+    expect(await history()).toEqual([expect.objectContaining({ kind: "ipplan_cleared", deviceName: "core1.example.com", subject: "VLAN 99", source: "check", description: expect.stringContaining("IP plan difference cleared: VLAN 99 (ROGUE) is on core1") })]);
+
+    // The plan cannot be read: nothing is cleared. Then the VLAN is gone from it.
+    nerdgram!.state.ipPlans.delete(PLAN);
+    await admin.post(`/api/nerdgram/${id}/ipplans/check`).send({});
+    expect(await history()).toHaveLength(1);
+    nerdgram!.state.ipPlans.set(PLAN, hqPlan());
+    await check();
+    await check();
+    expect((await history()).map((row) => row.description)).toEqual(["differs from the IP plan: VLAN 99 (ROGUE) is on core1 but is not in the plan.", expect.any(String)]);
+    // The assistant has the kinds too.
+    expect(test!.ctx.changes.list({ kinds: ["ipplan_differs"] }, 0, 10).summary).toBe("1 IP plan difference found");
+  });
+
   it("uses the connection's own plans for a diagram that links none, keeps the last result when a read fails, and can be turned off", async () => {
     const { admin, id, body } = await setup();
     nerdgram!.state.ipPlans.set(PLAN, hqPlan());

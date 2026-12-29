@@ -20,11 +20,14 @@ import {
   type OverlayKind,
 } from "../lib/mapOverlay";
 import { usePaged } from "../lib/paging";
-import type { ChangeList, CryptoFindings, Network } from "../lib/types";
+import type { ChangeList, CryptoFindings, Device, Network } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 /** The topology export takes at most this many networks at once. */
 const MAX_NETWORKS = 200;
+
+/** How much of a large map a link to one device shows, in drawing units. */
+const FOCUS_WIDTH = 900;
 
 type View = { x: number; y: number; w: number; h: number };
 
@@ -49,6 +52,8 @@ export function MapPage() {
   const showStale = params.get("stale") !== "hide";
   const tables = params.get("view") === "tables";
   const showHosts = params.get("hosts") !== "hide";
+  // The device a link asked to show (#255): marked, and in the middle.
+  const focus = Number(params.get("deviceId")) || null;
   const { kind: overlayKind, since } = overlayParams(params);
   const [selected, setSelected] = useState<number | null>(null);
 
@@ -57,7 +62,10 @@ export function MapPage() {
     const next = new URLSearchParams(window.location.search);
     if (value) next.set(key, value);
     else next.delete(key);
-    if (key === "networkId") next.delete("site");
+    if (key === "networkId") {
+      next.delete("site");
+      next.delete("deviceId");
+    }
     if (key === "overlay" && value !== "changes") next.delete("since");
     setParams(next, { replace: true });
   };
@@ -94,6 +102,10 @@ export function MapPage() {
   const drawn = useMemo(() => (placed && marks ? withGhosts(placed, marks.ghosts) : placed), [placed, marks]);
   const networkName = networkId ? (networks.data?.items.find((network) => String(network.id) === networkId)?.name ?? "") : "";
   const what = `${networkName || (ids.length === 1 ? (networks.data?.items[0]?.name ?? "") : "all networks")}${site ? `, ${site}` : ""}`;
+  const focusDrawn = focus !== null && !tooMany && devices.length > 0 && model!.nodes.some((node) => node.deviceId === focus);
+  // Not on the map: its name and why, for the message.
+  const missing = focus !== null && model !== null && !focusDrawn ? focus : null;
+  const absent = useLoad(() => (missing === null ? Promise.resolve(null) : get<{ device: Device }>(`/devices/${missing}`).then((answer) => answer.device)), [missing]);
   const loading = !networks.error && !topology.error && (networks.data === undefined || topology.data === undefined);
 
   return (
@@ -173,6 +185,9 @@ export function MapPage() {
         {loading ? <Empty>Loading the map…</Empty> : null}
         {networks.data && networks.data.items.length === 0 ? <Empty>No networks yet. Add one and run a scan to see it here.</Empty> : null}
         {model && devices.length === 0 ? <Empty>Nothing to draw yet. Run a scan of {networkName || "a network"} to see its devices here.</Empty> : null}
+        {missing !== null && (absent.data || absent.error) ? (
+          <Banner kind="warn">{absent.data ? `${absent.data.name} is not on this map: ${whyAbsent(absent.data, { networkId, networkName, site, showStale, tooMany })}` : "The device this link shows is not on the map: NerdPoll no longer holds it."}</Banner>
+        ) : null}
         {model && tooMany ? (
           <Empty>
             {`That is ${devices.length} devices, more than the ${MAP_LIMIT} the map draws at once. Choose one network or a site to see it here, or see every device on `}
@@ -197,6 +212,7 @@ export function MapPage() {
                 kind={overlayKind}
                 marks={marks!}
                 selected={selected}
+                focus={focus}
                 onOpen={(id) => (overlayKind === "none" ? navigate(`/devices/${id}`) : setSelected((current) => (current === id ? null : id)))}
               />
             )}
@@ -217,6 +233,15 @@ export function MapPage() {
       </section>
     </>
   );
+}
+
+/** Why a device a link asked for is not drawn, and what brings it back. */
+function whyAbsent(device: Device, map: { networkId: string; networkName: string; site: string; showStale: boolean; tooMany: boolean }): string {
+  if (map.networkId && String(device.networkId) !== map.networkId) return `it is in ${device.networkName || "no network"}, not in ${map.networkName}.`;
+  if (device.staleSince && !map.showStale) return "it is stale. Turn on Show stale devices to see it.";
+  if (map.tooMany) return `the map draws at most ${MAP_LIMIT} devices at once. Choose its site${device.site ? `, ${device.site},` : ""} to see it.`;
+  if (map.site && device.site !== map.site) return `its site is ${device.site || "not set"}, not ${map.site}.`;
+  return "the topology leaves it out.";
 }
 
 const OVERLAY_HINT: Record<OverlayKind, string> = {
@@ -381,6 +406,7 @@ function Drawing({
   kind,
   marks,
   selected,
+  focus,
   onOpen,
 }: {
   model: { nodes: MapNode[]; links: MapLink[] };
@@ -389,14 +415,25 @@ function Drawing({
   kind: OverlayKind;
   marks: Overlaid;
   selected: number | null;
+  /** The device to mark and keep in the middle at first, or null. */
+  focus: number | null;
   onOpen: (deviceId: number) => void;
 }) {
   const svg = useRef<SVGSVGElement>(null);
   // The whole drawing. A reload that lays out the same size keeps where you
   // had moved and zoomed to; a different drawing is fitted afresh.
   const full = useMemo<View>(() => ({ x: 0, y: 0, w: placed.width, h: placed.height }), [placed.width, placed.height]);
-  const [view, setView] = useState<View>(full);
-  useEffect(() => setView(full), [full]);
+  const at = focus === null ? undefined : placed.positions.get(model.nodes.find((node) => node.deviceId === focus)?.id ?? "");
+  const [atX, atY] = [at?.x, at?.y];
+  // With a device to show, the drawing opens around it, close enough to read its name.
+  const opening = useMemo<View>(() => {
+    if (atX === undefined || atY === undefined) return full;
+    const w = Math.min(full.w, FOCUS_WIDTH);
+    const h = (full.h * w) / full.w;
+    return { x: atX - w / 2, y: atY - h / 2, w, h };
+  }, [full, atX, atY]);
+  const [view, setView] = useState<View>(opening);
+  useEffect(() => setView(opening), [opening]);
   const on = kind !== "none";
   // A lost link is drawn where it was, and a removed device on a row of its own: the rest stays where it is.
   const nodes = useMemo(() => (on ? [...model.nodes, ...marks.ghosts] : model.nodes), [model, marks, on]);
@@ -566,14 +603,14 @@ function Drawing({
               return (
                 <g
                   key={node.id}
-                  className={`map-node map-${node.status}${node.stale ? " map-stale" : ""}${node.elsewhere ? " map-elsewhere" : ""}${opens ? " map-opens" : ""}${mark ? ` ov-${mark.mark}` : ""}${on && node.deviceId !== null && node.deviceId === selected ? " map-selected" : ""}`}
+                  className={`map-node map-${node.status}${node.stale ? " map-stale" : ""}${node.elsewhere ? " map-elsewhere" : ""}${opens ? " map-opens" : ""}${mark ? ` ov-${mark.mark}` : ""}${on && node.deviceId !== null && node.deviceId === selected ? " map-selected" : ""}${focus !== null && node.deviceId === focus ? " map-focus" : ""}`}
                   data-device-id={node.deviceId ?? undefined}
                   data-overlay={mark?.mark}
                   transform={`translate(${at.x} ${at.y})`}
                   tabIndex={opens ? 0 : undefined}
                   role={opens ? (on ? "button" : "link") : undefined}
                   aria-pressed={opens && on ? node.deviceId === selected : undefined}
-                  aria-label={opens ? `${node.name}, ${nodeText(node)}${note}. ${on ? (kind === "changes" ? "List its changes." : "List its findings.") : "Open its page."}` : undefined}
+                  aria-label={opens ? `${node.name}, ${nodeText(node)}${note}${focus === node.deviceId ? ", the device this link shows" : ""}. ${on ? (kind === "changes" ? "List its changes." : "List its findings.") : "Open its page."}` : undefined}
                   onClick={open}
                   onKeyDown={(event) => {
                     if (opens && (event.key === "Enter" || event.key === " ")) {
@@ -583,6 +620,7 @@ function Drawing({
                   }}
                 >
                   <title>{mark?.mark === "removed" ? `${node.name}: ${mark.note}` : `${node.name}: ${nodeText(node)}${note}`}</title>
+                  {focus !== null && node.deviceId === focus ? <circle className="map-focus-ring" r={36} /> : null}
                   {mark && mark.mark !== "unchanged" ? <circle className="map-halo" r={31} /> : null}
                   <Icon icon={node.icon} />
                   {mark && MARK_BADGE[mark.mark] ? (
@@ -907,6 +945,8 @@ const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").re
  */
 function standalone(element: SVGSVGElement, full: View, title: string, kind: OverlayKind = "none"): string {
   const copy = element.cloneNode(true) as SVGSVGElement;
+  // The ring around the device a link asked for is the page's, not the drawing's.
+  for (const ring of copy.querySelectorAll(".map-focus-ring")) ring.remove();
   // The legend goes under the map, in the file itself, so it travels with it.
   const key = svgLegend(kind, full);
   const box = { ...full, h: full.h + key.height };

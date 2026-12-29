@@ -196,7 +196,7 @@ describe("crypto scans over UDP", () => {
     const second = await scan();
     expect(second.changes).toEqual(
       expect.arrayContaining([
-        { kind: "gone", address: "192.0.2.11", port: 500, service: "IKE (IPsec VPN)", detail: "was IKE", transport: "udp" },
+        { kind: "gone", address: "192.0.2.11", port: 500, service: "IKE (IPsec VPN)", detail: "was IKE", transport: "udp", device: null, heldBy: [] },
         expect.objectContaining({ kind: "new", address: "192.0.2.21", port: 500, transport: "tcp" }),
       ]),
     );
@@ -205,7 +205,7 @@ describe("crypto scans over UDP", () => {
     expect(both.map((endpoint) => endpoint.transport).sort()).toEqual(["tcp", "udp"]);
     lab!.udpTable["192.0.2.11"]![500] = dist;
     const third = await scan();
-    expect(third.changes).toEqual(expect.arrayContaining([{ kind: "new", address: "192.0.2.11", port: 500, service: "IKE (IPsec VPN)", detail: "IKE (IKEv2, IKEv1)", transport: "udp" }]));
+    expect(third.changes).toEqual(expect.arrayContaining([{ kind: "new", address: "192.0.2.11", port: 500, service: "IKE (IPsec VPN)", detail: "IKE (IKEv2, IKEv1)", transport: "udp", device: null, heldBy: [] }]));
   });
 });
 

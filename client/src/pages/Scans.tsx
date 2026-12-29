@@ -326,7 +326,7 @@ export function ScanDetailPage() {
         <LogView kind="discovery" id={run.id} running={active} label="Scan log" filename={`nerdpoll-scan-${run.id}.log`} />
       </section>
       <p className="gap-top">
-        <Link to="/devices">See the device inventory</Link>
+        {run.networkId ? <Link to={`/devices?networkId=${run.networkId}`}>See the devices of {run.networkName}</Link> : <Link to="/devices">See the device inventory</Link>}
       </p>
     </>
   );

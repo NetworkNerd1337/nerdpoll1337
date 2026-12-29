@@ -1,6 +1,6 @@
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
-import { describeChange, summarizeCounts, type ChangeEvent, type ChangeKind } from "../devices/changes.js";
+import { describeChange, summarizeCounts, type ChangeEvent, type ChangeKind, type ChangeSource } from "../devices/changes.js";
 
 export type ChangeRow = {
   id: number;
@@ -14,6 +14,9 @@ export type ChangeRow = {
   subject: string;
   before: string;
   after: string;
+  source: ChangeSource;
+  crypto_scan_id: number | null;
+  change_key: string;
 };
 
 /** Which changes to list. Every filter given must match. */
@@ -26,7 +29,7 @@ export type ChangeFilter = {
   /** ISO 8601 times; since is inclusive, until exclusive. */
   since?: string;
   until?: string;
-  /** Only each network's most recent finished scan. */
+  /** Only each network's most recent finished scan, and what crypto scans and checks found since it started. */
   latest?: boolean;
 };
 
@@ -37,6 +40,10 @@ export type PublicChange = {
   networkName: string;
   /** null once the scan run has been pruned from scan history. */
   runId: number | null;
+  /** What found it: a discovery scan, a crypto scan, or a check against NerdGram's cable maps and IP plans (#256). */
+  source: ChangeSource;
+  /** The crypto scan that found it. null for another source, and once that scan has been pruned. */
+  cryptoScanId: number | null;
   deviceId: number | null;
   deviceName: string;
   otherDeviceId: number | null;
@@ -46,23 +53,36 @@ export type PublicChange = {
   after: string;
   /** The change in words, as the scan log has it. */
   description: string;
+  /** For a changed configuration (#134): the two backups to compare. null for every other kind. */
+  configBackups: { from: number; to: number } | null;
 };
 
-type ListedRow = ChangeRow & { network_name: string | null; run_kept: number | null };
+type ListedRow = ChangeRow & { network_name: string | null; run_kept: number | null; crypto_scan_kept: number | null };
 
-/** Change history (#36): one row per difference a scan found. Rows never hold a secret. */
+/** Where a change was found. A check names neither scan. */
+export type ChangeContext = { networkId: number | null; runId?: number; cryptoScanId?: number; source?: ChangeSource };
+
+/**
+ * SQL for "since the last scan" on `change_events c`: what each network's most recent finished discovery scan found, and what
+ * was recorded by anything else since that scan started. Two terms, each with an index of its own.
+ */
+export const SINCE_LAST_SCAN = `(c.run_id IN (SELECT MAX(id) FROM scan_runs WHERE status IN ('completed', 'failed', 'cancelled') GROUP BY network_id)
+  OR (c.source IN ('crypto', 'check') AND c.at >= (SELECT COALESCE(r.started_at, r.created_at) FROM scan_runs r
+    WHERE r.network_id = c.network_id AND r.status IN ('completed', 'failed', 'cancelled') ORDER BY r.id DESC LIMIT 1)))`;
+
+/** Change history (#36): one row per difference a scan or a check found. Rows never hold a secret. */
 export class ChangeStore {
   constructor(private readonly db: Database) {}
 
   /** Store a scan's changes, all with one time. */
-  record(events: ChangeEvent[], context: { networkId: number; runId: number }, at = nowIso()): void {
+  record(events: (ChangeEvent & { key?: string })[], context: ChangeContext, at = nowIso()): void {
     if (events.length === 0) return;
     this.db.transaction(() => {
       for (const event of events) {
         this.db.run(
-          `INSERT INTO change_events (at, network_id, run_id, device_id, other_device_id, device_name, kind, subject, before, after)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [at, context.networkId, context.runId, event.deviceId, event.otherDeviceId, event.deviceName, event.kind, event.subject, event.before, event.after],
+          `INSERT INTO change_events (at, network_id, run_id, device_id, other_device_id, device_name, kind, subject, before, after, source, crypto_scan_id, change_key)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [at, context.networkId, context.runId ?? null, event.deviceId, event.otherDeviceId, event.deviceName, event.kind, event.subject, event.before, event.after, context.source ?? "scan", context.cryptoScanId ?? null, event.key ?? ""],
         );
       }
     });
@@ -77,6 +97,15 @@ export class ChangeStore {
   /** A scan run's changes, in the order they were found. */
   forRun(runId: number): ChangeRow[] {
     return this.db.all<ChangeRow>("SELECT * FROM change_events WHERE run_id = ? ORDER BY id", [runId]);
+  }
+
+  /** Whether a device's routing peer was last recorded as down, so that seeing it up again is a return, not a new peer. */
+  peerWasDown(deviceId: number, subject: string, beforeRunId: number): boolean {
+    const last = this.db.get<{ kind: ChangeKind }>(
+      "SELECT kind FROM change_events WHERE device_id = ? AND kind IN ('peer_up', 'peer_down') AND subject = ? AND run_id < ? ORDER BY id DESC LIMIT 1",
+      [deviceId, subject, beforeRunId],
+    );
+    return last?.kind === "peer_down";
   }
 
   private where(filter: ChangeFilter): { sql: string; params: (string | number)[] } {
@@ -107,7 +136,7 @@ export class ChangeStore {
       params.push(filter.until);
     }
     if (filter.latest) {
-      clauses.push("c.run_id IN (SELECT MAX(id) FROM scan_runs WHERE status IN ('completed', 'failed', 'cancelled') GROUP BY network_id)");
+      clauses.push(SINCE_LAST_SCAN);
     }
     return { sql: clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "", params };
   }
@@ -122,14 +151,22 @@ export class ChangeStore {
       total += row.n;
     }
     const rows = this.db.all<ListedRow>(
-      `SELECT c.*, n.name AS network_name, r.id AS run_kept FROM change_events c
+      `SELECT c.*, n.name AS network_name, r.id AS run_kept, x.id AS crypto_scan_kept FROM change_events c
        LEFT JOIN networks n ON n.id = c.network_id
        LEFT JOIN scan_runs r ON r.id = c.run_id
+       LEFT JOIN crypto_scans x ON x.id = c.crypto_scan_id
        ${sql} ORDER BY c.at DESC, c.id ASC LIMIT ? OFFSET ?`,
       [...params, limit, offset],
     );
     return { items: rows.map(toPublicChange), total, counts: Object.fromEntries(counts), summary: summarizeCounts(counts) };
   }
+}
+
+/** The backups a config_changed event names: `backup 12`, and `backup 13 (+3 −3 lines)`. */
+function backupsOf(row: ChangeRow): PublicChange["configBackups"] {
+  if (row.kind !== "config_changed") return null;
+  const [from, to] = [row.before, row.after].map((text) => Number(/^backup (\d+)/.exec(text)?.[1]));
+  return from && to ? { from, to } : null;
 }
 
 function toPublicChange(row: ListedRow): PublicChange {
@@ -139,6 +176,8 @@ function toPublicChange(row: ListedRow): PublicChange {
     networkId: row.network_id,
     networkName: row.network_name ?? "",
     runId: row.run_kept,
+    source: row.source,
+    cryptoScanId: row.crypto_scan_kept,
     deviceId: row.device_id,
     deviceName: row.device_name,
     otherDeviceId: row.other_device_id,
@@ -147,5 +186,6 @@ function toPublicChange(row: ListedRow): PublicChange {
     before: row.before,
     after: row.after,
     description: describeChange(row),
+    configBackups: backupsOf(row),
   };
 }

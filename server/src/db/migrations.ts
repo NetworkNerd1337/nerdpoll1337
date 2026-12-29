@@ -1798,4 +1798,28 @@ END;
 UPDATE interfaces SET ipv4 = ipv4;
 `,
   },
+  {
+    id: 59,
+    name: "SSH host key changes",
+    sql: `
+-- When a device first presented another SSH host key than the one stored (#254), or '' while it does not.
+ALTER TABLE devices ADD COLUMN host_key_changed_at TEXT NOT NULL DEFAULT '';
+`,
+  },
+  {
+    id: 60,
+    name: "One history for scans, crypto scans, and checks",
+    sql: `
+-- What found the change (#256): scan (a discovery scan, run_id), crypto (a crypto scan, crypto_scan_id), or check (NerdGram's cable maps and IP plans).
+ALTER TABLE change_events ADD COLUMN source TEXT NOT NULL DEFAULT 'scan';
+ALTER TABLE change_events ADD COLUMN crypto_scan_id INTEGER;
+-- Which difference from a cable map or plan this is, so that several diagrams record it once.
+ALTER TABLE change_events ADD COLUMN change_key TEXT NOT NULL DEFAULT '';
+CREATE INDEX change_events_source ON change_events (source, at);
+CREATE INDEX change_events_key ON change_events (change_key) WHERE change_key <> '';
+-- Differences the last check could not see, neither found nor cleared. JSON.
+ALTER TABLE nerdgram_cable_checks ADD COLUMN pending TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE nerdgram_plan_checks ADD COLUMN pending TEXT NOT NULL DEFAULT '[]';
+`,
+  },
 ];

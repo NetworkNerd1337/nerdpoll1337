@@ -148,7 +148,7 @@ export const CATALOG: CatalogRoute[] = [
   { method: "GET", path: "/api/crypto/certificates.csv", who: "user", tag: "Crypto inventory", summary: "The certificates as a CSV file, with days left. The filters of GET /api/crypto/certificates, without paging.", query: cryptoRoutes.CertificateCsvQuery },
   { method: "GET", path: "/api/crypto/findings.csv", who: "user", tag: "Crypto inventory", summary: "The findings as a CSV file, with each rule's fix and source. The filters of GET /api/crypto/findings, without paging.", query: cryptoRoutes.FindingCsvQuery },
   { method: "GET", path: "/api/crypto/scans", who: "user", tag: "Crypto inventory", summary: "Crypto scans, newest first. ?networkId= filters.", query: cryptoRoutes.ScanQuery },
-  { method: "GET", path: "/api/crypto/scans/:id", who: "user", tag: "Crypto inventory", summary: "One crypto scan, with log (its newest 500 lines) and what changed since the scan before." },
+  { method: "GET", path: "/api/crypto/scans/:id", who: "user", tag: "Crypto inventory", summary: "One crypto scan, with log (its newest 500 lines) and what changed since the scan before. Each change has the device that holds its address, or heldBy when several do." },
   { method: "GET", path: "/api/crypto/scans/:id/log", who: "user", tag: "Crypto inventory", summary: "A crypto scan's log, line by line, with the scan log fields.", query: scansLogHttp.LogQuery },
   { method: "GET", path: "/api/crypto/scans/:id/log.txt", who: "user", tag: "Crypto inventory", summary: "A crypto scan's whole log as a text file, nerdpoll-crypto-scan-<id>.log." },
   { method: "POST", path: "/api/crypto/scans/:id/cancel", who: "admin", tag: "Crypto inventory", summary: "Cancel a queued or running crypto scan. What it found so far is kept." },

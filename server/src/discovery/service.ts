@@ -314,7 +314,11 @@ export class DiscoveryService {
   private notify(scan: ActiveScan, network: NetworkRow, changes: ChangeEvent[], failure: string): void {
     if (!this.deps.notify) return;
     const status = failure ? "failed" : scan.cancelled ? "cancelled" : "completed";
-    const events = eventsFromChanges(changes, (id) => this.deps.devices.byId(id)?.management_ip ?? "");
+    const events = eventsFromChanges(
+      changes,
+      (id) => this.deps.devices.byId(id)?.management_ip ?? "",
+      (change) => change.deviceId !== null && this.deps.changes.peerWasDown(change.deviceId, change.subject, scan.runId),
+    );
     for (const address of new Set(scan.hostKeys)) {
       const device = this.deps.devices.byIp(address);
       const name = device?.sys_name || address;
@@ -618,7 +622,10 @@ export class DiscoveryService {
           }
         }
         for (const line of answer.log) log(line);
-        if (answer.hostKeyChanged) scan.hostKeys.push(address);
+        if (answer.hostKeyChanged) {
+          scan.hostKeys.push(address);
+          this.deps.devices.noteHostKeyChanged(address);
+        }
         probed.add(address);
         let { found } = answer;
         if (!found) {
@@ -1132,10 +1139,13 @@ export class DiscoveryService {
       return;
     }
     for (const line of answer.log) log(line);
-    if (answer.hostKeyChanged) scan.hostKeys.push(address);
+    if (answer.hostKeyChanged) {
+      scan.hostKeys.push(address);
+      this.deps.devices.noteHostKeyChanged(address);
+    }
     if (!answer.read) return;
-    // A device first reached over SSH here keeps the key it presented, as neighbor collection does.
-    if (!hostKey && answer.hostKey) this.deps.devices.setHostKey(deviceId, answer.hostKey);
+    // A device first reached over SSH here keeps the key it presented, as neighbor collection does. A stored key it presented again ends a changed one.
+    if (answer.hostKey) this.deps.devices.setHostKey(deviceId, answer.hostKey);
     const { text, command, credential } = answer.read;
     const problem = configProblem(text, MAX_OUTPUT);
     if (problem) {

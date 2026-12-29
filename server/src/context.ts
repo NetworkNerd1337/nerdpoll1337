@@ -11,6 +11,7 @@ import { AiStore } from "./ai/store.js";
 import { AuditLog } from "./audit.js";
 import { OidcService } from "./auth/oidcRoutes.js";
 import { OidcStore } from "./auth/oidcStore.js";
+import { cryptoChanges } from "./changes/crypto.js";
 import { ChangeStore } from "./changes/store.js";
 import type { AwsApiFactory } from "./cloud/aws/api.js";
 import { awsSdkFactory } from "./cloud/aws/sdk.js";
@@ -37,7 +38,7 @@ import { PolicyStore } from "./crypto/policies.js";
 import { SnapshotStore } from "./crypto/snapshots.js";
 import { CryptoStore } from "./crypto/store.js";
 import { deviceCrypto } from "./crypto/findings.js";
-import type { Database } from "./db/database.js";
+import { nowIso, type Database } from "./db/database.js";
 import { DeviceStore } from "./devices/store.js";
 import { systemResolver, type Resolver } from "./discovery/resolve.js";
 import { DiscoveryService } from "./discovery/service.js";
@@ -47,6 +48,8 @@ import { netTcpProbe, type TcpProbe } from "./discovery/tcp.js";
 import { grpcGnmiFactory, type GnmiClientFactory } from "./discovery/gnmi.js";
 import { Metrics } from "./metrics/metrics.js";
 import { MibService } from "./mibs/store.js";
+import { errorSummary } from "./http.js";
+import { logger } from "./logger.js";
 import { NetworkStore } from "./networks/store.js";
 import { ScanRunStore } from "./scans/store.js";
 import type { SecretBox } from "./security/secretBox.js";
@@ -162,6 +165,12 @@ export function createContext(
       });
     }
   };
+  // What a cabling or IP plan check found and cleared is history (#256), each in its device's network.
+  consumers.onDifferences = (found) => {
+    const at = nowIso();
+    for (const change of found) changes.record([change], { networkId: change.networkId, source: "check" }, at);
+    changes.prune(settings.get().changeRetentionDays);
+  };
   // A cabling check found differences the check before did not have (#129): one event each.
   consumers.onCablingDiffers = (consumer, network, map, found) => {
     webhooks.notify({
@@ -266,6 +275,15 @@ export function createContext(
     onStopped: () => cluster.scanStopped(),
     ...(seams.nodeWaitMs === undefined ? {} : { nodeWaitMs: seams.nodeWaitMs }),
     onFinished: (scan) => {
+      // What it found is history (#256), also when it was cancelled or failed on the way.
+      if (scan.compared) {
+        try {
+          changes.record(cryptoChanges(db, scan.network_id, crypto.scanChanges(scan.id)), { networkId: scan.network_id, cryptoScanId: scan.id, source: "crypto" });
+          changes.prune(settings.get().changeRetentionDays);
+        } catch (problem) {
+          logger.warn("change history not recorded", { cryptoScanId: scan.id, error: errorSummary(problem) });
+        }
+      }
       if (scan.status !== "completed") return;
       certificateExpiry.check();
       const network = networks.byId(scan.network_id);

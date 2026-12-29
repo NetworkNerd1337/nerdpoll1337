@@ -236,7 +236,15 @@ export function NetworksPage() {
                         </div>
                       ) : null}
                     </td>
-                    <td>{network.deviceCount}</td>
+                    <td>
+                      {network.deviceCount > 0 ? (
+                        <Link to={`/devices?networkId=${network.id}`} aria-label={`Show the ${network.deviceCount} ${network.deviceCount === 1 ? "device" : "devices"} of ${network.name}`}>
+                          {network.deviceCount}
+                        </Link>
+                      ) : (
+                        0
+                      )}
+                    </td>
                     <td>
                       {network.lastRun ? (
                         <Link to={`/scans/${network.lastRun.id}`}>

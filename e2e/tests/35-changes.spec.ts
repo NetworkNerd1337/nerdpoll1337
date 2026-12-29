@@ -126,7 +126,7 @@ test("X5 Export CSV downloads the changes the page shows", async ({ page }) => {
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Export CSV" }).click()]);
   expect(download.suggestedFilename()).toBe("nerdpoll-changes.csv");
   const lines = readFileSync(await download.path(), "utf8").trimEnd().split("\r\n");
-  expect(lines[0]).toBe("at,networkName,deviceName,kind,description,subject,before,after,runId");
+  expect(lines[0]).toBe("at,networkName,deviceName,kind,description,subject,before,after,runId,source,cryptoScanId");
   expect(lines).toHaveLength(5);
   expect(lines[1]).toContain(",Changes,chg-sw1.example.com,os_changed,OS version 4.30.1F → 4.31.2F,,4.30.1F,4.31.2F,");
   expect(lines[4]).toContain(",Changes,chg-sw1.example.com,device_found,");

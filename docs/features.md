@@ -202,7 +202,7 @@ Below them are four sections. Each folds to its title, and this browser remember
 
 - **Discovered devices**: the same table as [Devices](#devices), 10 rows to a page. **Open device inventory** goes to the full page.
 - **Recent scans**: the last eight runs, with their status, how many devices answered, and when. Select one to open it.
-- **Vendors and platforms**: how many devices of each.
+- **Vendors and platforms**: how many devices of each. Select a vendor to list its devices.
 - **Outputs**: each NerdGram connection, then each HTTP feed, then each NetBox connection. Each shows whether it is on, when it last synced or sent, and how that went. Administrators get **Manage outputs**. With no output yet, it says so and links to **Settings & outputs**.
 
 Before any network exists, a banner says what to do first: add a credential, define a network, then scan. A viewer sees `No networks are defined yet. An administrator sets them up.` instead.
@@ -221,7 +221,7 @@ Before any network exists, a banner says what to do first: add a credential, def
 | **Vendor** | The maker. |
 | **Platform** | The platform, with the OS version under it. A device read over [gNMI](discovery.md#gnmi-polling) has a `gNMI` tag. |
 | **Model** | The model, or the product name from an imported MIB when the device does not report one. |
-| **Network** | The network it was found on. |
+| **Network** | The network it was found on. Select it to list its devices. |
 | **Last seen** | When it last answered. |
 
 A [stale](discovery.md#stale-devices) device's row is dimmed, with a `stale` pill next to its status.
@@ -286,11 +286,15 @@ Select a device for everything NerdPoll knows about it. Some cards show only whe
 
 A [stale](discovery.md#stale-devices) device's page opens with `Stale since <time>: it last answered <time>. A scan that reaches it again clears this.`
 
+A device that presents a [different SSH host key](discovery.md#ssh-host-keys) than the one stored has a banner that says since when, and what to check.
+
+**Show on map** opens the [Map](#map) of the device's network with the device in the middle.
+
 ### What the device is
 
 **Identity**: sysName, vendor, platform, version, model, serial, sysObjectID (with its MIB name when known), role, site, location, and contact.
 
-**Polling**: the device's network, and how NerdPoll reads the device.
+**Polling**: the device's network, which opens its devices, and how NerdPoll reads the device.
 
 | Field | What it shows |
 | --- | --- |
@@ -389,7 +393,7 @@ When a diagram was [checked against an IP and VLAN plan](nerdgram.md#ip-and-vlan
 
 - Each has when it was taken, its lines, and how many lines it changed (`+3 −1`, or `first backup`).
 - The selected backup shows with numbered lines and every secret it recognizes as `<masked>`.
-- **Compare** puts two backups side by side. Each removed line is in red beside the line added in its place in green, with three lines around each change.
+- **Compare** puts two backups side by side. Each removed line is in red beside the line added in its place in green, with three lines around each change. The page's address keeps the comparison, so it can be bookmarked or shared.
 - An administrator's **Download** saves a backup as the device printed it, secrets included. It asks for confirmation, and the audit log records it.
 
 **History** shows the device's 10 most recent changes, its own and those of links that reach it. **All changes** opens them all on [Changes](#changes).
@@ -412,6 +416,7 @@ When a diagram was [checked against an IP and VLAN plan](nerdgram.md#ip-and-vlan
 - **Site** narrows it to one site's devices.
 - **Show stale devices**, on by default, draws [stale](discovery.md#stale-devices) devices. Turn it off to leave them out.
 - **Show identified hosts** is there when [AI identification](ai.md) named hosts on switch ports and a person accepted them. Turn it off to leave them out.
+- **A link from a device's page** (**Show on map**) opens the map with the device in the middle and a ring around it. When the device is not drawn, a message says why, such as a stale device while those are left out.
 - **Select a device** to open its page. A neighbor NerdPoll did not poll has no page, so it opens nothing.
 
 The address keeps what you chose, so a link to the map opens the same view. The summary above the drawing counts the devices, the neighbors at the edge, and the links, with how many are inferred. The legend under it says what each mark means.
@@ -472,7 +477,7 @@ The address keeps what you chose, so a link to the map opens the same view. The 
 
 **Changes** marks what [change history](discovery.md#change-history) recorded in a window you choose:
 
-- **Since the last scan**: each network's most recent finished scan, as on the [Changes](#changes) page.
+- **Since the last scan**: each network's most recent finished scan, and what crypto scans and checks found since it started, as on the [Changes](#changes) page.
 - **Last 24 hours** or **Last 7 days**.
 - **Since a date**: from midnight UTC that day.
 
@@ -628,7 +633,7 @@ An administrator sets the rules, each network's priority, and how long its data 
 
 ![The Networks page with four networks, one of them in AWS, with their schedules, device counts, and last scans.](images/networks.png)
 
-Each row shows the network's site and description, targets, schedule, device count, and last scan. It also shows, when they apply:
+Each row shows the network's site and description, targets, schedule, device count, and last scan. Select the device count to list those devices. It also shows, when they apply:
 
 - **Crypto scans allowed**, and the crypto scan schedule under the discovery schedule.
 - **NetBox**, on a network made from a NetBox site.
@@ -778,6 +783,7 @@ Open a scan for its counters, its [log](#scan-logs), and what it changed.
 
 - **While it runs**, the log updates every 2 seconds and follows the newest lines. **Cancel scan** stops it after you confirm. Devices it already found are kept.
 - **When it is done**, **Scan again** starts a new scan of the same network and opens its page.
+- **See the devices of** the network opens [Devices](#devices) filtered to it.
 - **Changes**, with their number, on a finished scan, has the summary and the first 50 changes, or `No changes since the last scan.` **Open on Changes** shows them all on the [Changes](#changes) page.
 - **In NerdGram** shows to administrators when the NerdGram sync after the scan changed a diagram. It has:
   - the [baseline](nerdgram.md#baselines-in-nerdgrams-history) NerdPoll named for it in NerdGram's history, and the one before;
@@ -814,31 +820,33 @@ A log never contains a secret.
 
 ## Changes
 
-**Changes** lists what the scans found had changed since the scan before. See [Change history](discovery.md#change-history) for what counts as a change.
+**Changes** lists what scans and checks found had changed. See [Change history](discovery.md#change-history) for what counts as a change.
 
 | Kind | What it covers |
 | --- | --- |
-| Devices | Found, moved, or removed, and status, OS version, and serial number changes |
+| Devices | Found, moved, or removed, and status, OS version, and serial number changes, and a [different SSH host key](discovery.md#ssh-host-keys) |
 | Hardware | Parts added, removed, or replaced |
 | Configuration | Configurations changed |
 | Interfaces | Added, removed, up or down, or readdressed |
 | Links | Gained or lost |
 | Routing peers | Up or down |
+| Cryptography | Endpoints new or gone, and certificates changed, from crypto scans |
+| Plans | Differences from NerdGram's cable maps and IP plans, found and cleared |
 
 To narrow the list:
 
-- **When**: **Since the last scan** (the default: each network's most recent finished scan), **24 hours**, **7 days**, or **All** that is kept. That is 90 days by default; see **Change history** in [Settings](#scanning).
+- **When**: **Since the last scan** (the default: each network's most recent finished scan, and what crypto scans and checks found since it started), **24 hours**, **7 days**, or **All** that is kept. That is 90 days by default; see **Change history** in [Settings](#scanning).
 - **Network** and **Kind**. The choices are in the page's address, so a reload or a bookmark keeps them.
 - Opened from a device's **History** or a scan's **Changes**, the page shows a pill, `Device: <name>` or `Scan run <id>`. Its **✕** shows every device or scan again.
 
 A line above the table counts what matches, such as `4 changes: 1 device found, 1 OS version changed, 1 interface added, 1 link gained.` Each row has:
 
-- when, which opens the scan that found it, while scan history keeps it;
+- when, which opens the scan or crypto scan that found it, while its history is kept. A check has nothing to open;
 - the network;
 - the device, which opens its page, while NerdPoll holds it;
-- the change, with losses in red.
+- the change, with losses in red. A changed configuration opens the [comparison](#configuration-history-and-crypto) of its two backups.
 
-**Export CSV** downloads what the page shows, every page of it, as `nerdpoll-changes.csv`. It has the time, network, device, kind, the change in words, its subject, before and after, and the scan run. The audit log records each export.
+**Export CSV** downloads what the page shows, every page of it, as `nerdpoll-changes.csv`. It has the time, network, device, kind, the change in words, its subject, before and after, the scan run, what found it, and the crypto scan. The audit log records each export.
 
 ## Credentials
 
@@ -1024,7 +1032,7 @@ See [AI identification](ai.md) for the setup of each provider and what is sent.
 | **Scan history kept per network** | 50 | 5 to 1000. Older runs and their logs are deleted. |
 | **Endpoints kept per device** | 2000 | 100 to 50000. For networks that [collect endpoints](discovery.md#endpoints): a switch with more keeps the first, in port order. |
 | **Endpoint retention (days)** | 30 | 1 to 365. An endpoint not seen for this long is deleted after the next completed scan. |
-| **Change history (days)** | 90 | 1 to 3650. Changes the scans found are kept this long, then deleted after the next scan. See [Change history](discovery.md#change-history). |
+| **Change history (days)** | 90 | 1 to 3650. Changes that scans and checks found are kept this long, then deleted after the next scan. See [Change history](discovery.md#change-history). |
 | **Delivery log (days)** | 30 | 1 to 365. Delivered and failed webhook and feed deliveries are kept this long. See [The delivery log](webhooks.md#the-delivery-log). |
 | **Configuration backups kept per device** | 50 | 1 to 1000. For networks that [back up configurations](discovery.md#configuration-backups). When a device has more, the oldest go first. |
 | **Let viewers (non-admin users) start and cancel scans** | Off | Viewers still cannot change networks or credentials. |

@@ -132,6 +132,39 @@ test("G16 A connection names its cable maps; a sync says how the neighbors compa
   await expect(modal).toHaveCount(0);
 });
 
+test("X8 a cabling difference that was put right, and one that appears, are in the device's History and on Changes as found by a check", async ({ page }) => {
+  const client = api(page.request);
+  const device = (await client.get("/devices?search=cb-sw1")).body.items[0] as { id: number };
+  const consumer = (await client.get("/nerdgram")).body.items.find((item: { name: string }) => item.name === CONNECTION).id as number;
+  // G16 put C-102 right, so its difference was cleared. The first check, with three of them, was a baseline.
+  await page.goto(`/devices/${device.id}`);
+  const history = page.locator("section", { has: page.locator("h2", { hasText: /^History/ }) });
+  await expect(history).toContainText("cabling difference cleared: cb-sw1 GigabitEthernet1/0/2 sees cb-sw3.example.com GigabitEthernet0/1.");
+  await expect(history.locator("tbody tr", { hasText: "cabling differs" })).toHaveCount(0);
+
+  // C-101 is moved in the map: a new difference.
+  expect((await page.request.post(`${NERDGRAM_URL}/lab/nerdgram/cablemap`, { data: { path: MAP, cables: [
+    { id: "C-101", a: { device: "cb-sw1", port: "Gi1/0/1" }, b: { device: "cb-sw9", port: "Gi0/1" } },
+    { id: "C-102", a: { device: "cb-sw1", port: "Gi1/0/2" }, b: { device: "cb-sw3", port: "Gi0/1" } },
+    { id: "C-104", a: { device: "cb-sw1", port: "Gi1/0/4" }, b: { device: "cb-fw1", port: "port1" } },
+  ], linkedFrom: [] } })).ok()).toBe(true);
+  for (let round = 0; round < 2; round += 1) expect((await client.post(`/nerdgram/${consumer}/cabling/check`, {})).status).toBe(200);
+  await page.goto(`/changes?networkId=${networkId}`);
+  await page.getByLabel("Kind").selectOption({ label: "Plans" });
+  await expect(page.locator(".change-summary")).toHaveText("2 changes: 1 cabling difference found, 1 cabling difference cleared.");
+  const found = page.locator("tbody tr", { hasText: "cabling differs from the plan: cb-sw1 GigabitEthernet1/0/1" });
+  await expect(found.locator("td.change-loss")).toHaveCount(1);
+  await expect(found.locator("td").first()).toContainText("check");
+  await expect(found.locator("td").first().getByRole("link")).toHaveCount(0);
+  await expect(found.getByRole("link", { name: "cb-sw1.example.com" })).toHaveAttribute("href", `/devices/${device.id}`);
+
+  // Put right again for the row after this one.
+  expect((await wiring(page, { device: "cb-sw3", port: "Gi0/1" })).ok()).toBe(true);
+  expect((await client.post(`/nerdgram/${consumer}/cabling/check`, {})).status).toBe(200);
+  await page.reload();
+  await expect(page.locator(".change-summary")).toHaveText("3 changes: 1 cabling difference found, 2 cabling differences cleared.");
+});
+
 test("G17 A device page has a Cabling column: each port whose neighbor differs from the cable map, or that the map cables but sees nothing", async ({ page }) => {
   const items = (await api(page.request).get("/devices?search=cb-sw1")).body.items as { id: number; name: string }[];
   const device = items.find((item) => item.name === "cb-sw1.example.com")!;

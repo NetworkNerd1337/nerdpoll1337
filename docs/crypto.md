@@ -431,7 +431,8 @@ Each crypto scan after a network's first compares what it finds with the invento
 
 - The **Crypto scans** tab has the counts: `2 new`, `1 gone`, `1 certificate`, or `No change`. A network's first scan says `First scan`.
 - The scan's log ends with them: `Since the last crypto scan: 1 new endpoint, 1 endpoint gone, 1 certificate changed.`
-- **Log** lists each change, up to 500 a scan. A cancelled scan lists what it compared before it stopped.
+- **Log** lists each change, up to 500 a scan, and the [device that holds the address](#which-device-an-address-belongs-to). Select the device to open its page. A cancelled scan lists what it compared before it stopped.
+- Each change listed is also on [Changes](features.md#changes) and in the device's **History**, after the scan ends.
 
 ![A scheduled crypto scan's log in the dark theme: custom ports, 162 each, started on its schedule; What changed since the scan before lists Certificate changed on 198.51.100.40:15671, with the old expiry and the new, and Gone on 198.51.100.40:443, which was TLS; the log ends with the counts.](images/crypto-changes-dark.png)
 

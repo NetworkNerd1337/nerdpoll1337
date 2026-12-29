@@ -207,7 +207,7 @@ const READ_TOOLS = [
     group: "inventory",
     who: "user",
     description:
-      "What scans found had changed, newest first: devices found, gone, unreachable, back, or stale; links gained and lost; interface, address, VLAN, version, and configuration changes. Narrow by time, network, device (also the device at a link's far end), and kind.",
+      "What scans and checks found had changed, newest first: devices found, gone, unreachable, back, or stale; links gained and lost; interface, address, version, hardware, and configuration changes; crypto endpoints new or gone and certificates changed; and differences from NerdGram's cable maps and IP plans, found and cleared. Narrow by time, network, device (also the device at a link's far end), and kind.",
     input: z
       .object({
         since: Since.optional().describe("24h, 7d, 30d, or an ISO 8601 date or time. Default: everything kept."),

@@ -16,6 +16,7 @@ A webhook endpoint is an address NerdPoll sends an HTTP `POST` to. It can get Sl
   - [Slack](#slack)
   - [Microsoft Teams](#microsoft-teams)
 - [Events](#events)
+  - [Changes that send nothing](#changes-that-send-nothing)
   - [What counts as crypto drift](#what-counts-as-crypto-drift)
 - [Formats](#formats)
   - [JSON](#json)
@@ -50,7 +51,8 @@ The row shows the endpoint's origin, its format, its events, and its last delive
 
 A new endpoint has these events ticked:
 
-- **Devices:** `device.unreachable`, `device.back`, `config.changed`, `host_key.changed`
+- **Devices:** `device.unreachable`, `device.back`, `device.no_access`, `serial.changed`, `config.changed`, `host_key.changed`
+- **Routing:** `peer.down`
 - **Failures:** `scan.failed`, `sync.failed`, `feed.failed`, `netbox.failed`, `cloud.failing`
 - **Cryptography:** `crypto.certificate_expiring`, `crypto.drift`
 - **Differences from NerdGram plans:** `cabling.differs`, `ipplan.differs`
@@ -76,10 +78,16 @@ NerdPoll sends an Adaptive Card, the message such a workflow posts.
 | --- | --- | --- |
 | `device.new` | A scan found a device NerdPoll did not have. | `core1.example.com: found, new to NerdPoll (up)` |
 | `device.unreachable` | A device stopped answering. | `core1.example.com: status up → unreachable` |
-| `device.back` | A device that was unreachable answered again. | `core1.example.com: status unreachable → up` |
+| `device.back` | A device that was unreachable answered again. The text says so when it gives no management access. | `core1.example.com: status unreachable → up` |
+| `device.no_access` | A device that was up still answers TCP, but neither SNMP nor SSH. | `core1.example.com: status up → no management access` |
 | `device.stale` | A device passed its network's **Stale after** days. See [Stale devices](discovery.md#stale-devices). | `core1.example.com: stale: not seen in the last 30 days` |
 | `device.removed` | A device was removed: its network's **Remove after** days passed, or a cloud resource is gone. | `core1.example.com: removed: not seen in the last 60 days` |
 | `link.lost` | A link between two devices, or a [hybrid link](cloud.md#hybrid-links), is gone. | `dist1.example.com: link lost: Ethernet3 to access2 Gi1/0/1 (LLDP)` |
+| `peer.down` | An OSPF or BGP session went down, or the device no longer reports it. Not for the sessions of a device that itself stopped answering. | `core1.example.com: routing peer BGP 203.0.113.45 AS 64500 down` |
+| `peer.up` | A session that was down is up again. A session NerdPoll sees for the first time sends nothing. | `core1.example.com: routing peer BGP 203.0.113.45 AS 64500 up` |
+| `os.changed` | A device's OS version changed. | `core1.example.com: OS version 17.9.4a → 17.12.1` |
+| `serial.changed` | A device's serial number changed. | `core1.example.com: serial number LAB0000A001 → LAB0000A002: the hardware may have been replaced` |
+| `hardware.changed` | A [part](discovery.md#hardware) was added, removed, or replaced. | `core1.example.com: hardware removed: Power Supply 2 (PWR-C1-715WAC)` |
 | `config.changed` | A device's configuration changed: a scan kept a new [configuration backup](discovery.md#configuration-backups). The first backup does not raise it. The text never holds a line of the configuration. | `edge1.example.com: configuration changed: backup 12 → backup 15 (+3 −1 lines)` |
 | `host_key.changed` | A device presented a different SSH host key than the one NerdPoll pinned, so NerdPoll did not sign in. | `edge1.example.com: presented a different SSH host key than the one stored. NerdPoll did not sign in.` |
 | `scan.failed` | A scan failed. | `Scan failed: No region could be read. See the log for each region's error.` |
@@ -99,6 +107,18 @@ NerdPoll sends an Adaptive Card, the message such a workflow posts.
 - A scan that changed nothing an endpoint chose sends it nothing.
 - A cancelled scan sends what it found before it stopped.
 - For `ipplan.differs`, a row planned but not seen sends nothing.
+
+### Changes that send nothing
+
+These kinds of change are on the **Changes** page and send no event:
+
+| Kind | Why |
+| --- | --- |
+| `interface_added`, `interface_removed`, `interface_status`, `interface_addresses` | On an access switch, they would send a message for every laptop. |
+| `link_gained`, `hybrid_link_gained`, `device_moved`, `device_seen_again` | They need nobody's attention. |
+| `host_key_changed` | The scan sends `host_key.changed` itself, at each scan that meets the other key. |
+| `crypto_endpoint_new`, `crypto_endpoint_gone`, `crypto_certificate_changed` | `crypto.drift` tells you what got weaker. |
+| `cabling_differs`, `cabling_cleared`, `ipplan_differs`, `ipplan_cleared` | The checks send `cabling.differs` and `ipplan.differs` themselves. |
 
 ### What counts as crypto drift
 

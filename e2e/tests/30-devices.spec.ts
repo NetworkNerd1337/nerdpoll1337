@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { api, answerYes, ensureHqDevices, ensureNetwork, ensureV2c, expect, scan, test, type Api } from "./lab.js";
+import { NERDGRAM_URL, api, answerYes, ensureHqDevices, ensureNetwork, ensureV2c, expect, scan, test, type Api } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -214,4 +214,95 @@ test("D8 Forget host key clears the pinned SSH key", async ({ page }) => {
   // The next scan trusts and pins the key again.
   expect((await scan(client, edgeNetwork)).status).toBe("completed");
   expect((await client.get(`/devices/${edge1.id}`)).body.device.sshHostKey).toBe(EDGE_KEY);
+});
+
+test("D18 a device that presents another SSH host key says so on its page and in Changes once, until it presents the stored one again or an administrator forgets it", async ({ page }) => {
+  const client = api(page.request);
+  const edge1 = (await client.get("/devices?search=edge1")).body.items[0] as { id: number };
+  const present = async (changed: boolean) => expect((await page.request.post(`${NERDGRAM_URL}/lab/hostkey`, { data: { changed } })).ok()).toBe(true);
+  const changes = async () => (await client.get(`/changes?deviceId=${edge1.id}&kind=host_key_changed`)).body.total as number;
+  const before = await changes();
+  const banner = page.locator(".banner", { hasText: "Another SSH host key" });
+  await present(true);
+  try {
+    // Two scans, one change.
+    for (let round = 0; round < 2; round += 1) expect((await scan(client, edgeNetwork)).status).toBe("completed");
+    expect(await changes()).toBe(before + 1);
+
+    await page.goto(`/devices/${edge1.id}`);
+    await expect(banner).toContainText(/since .*\d{4}.*, this device presents a different SSH host key than the one stored/);
+    await expect(page.locator("dt:text-is('SSH host key') + dd")).toContainText(EDGE_KEY);
+    await expect(page.locator("section", { has: page.locator("h2", { hasText: /^History/ }) })).toContainText("presented a different SSH host key than the one stored");
+    await expect(banner.getByRole("link", { name: "What to check" })).toHaveAttribute("href", /troubleshooting.*a-changed-ssh-host-key/);
+
+    await page.goto(`/changes?networkId=${edgeNetwork}&range=all`);
+    const row = page.locator("tbody tr", { hasText: "presented a different SSH host key than the one stored" }).first();
+    await expect(row).toContainText("edge1.example.com");
+    await expect(row.locator("td.change-loss")).toHaveCount(1);
+    await expect(page.locator("main")).not.toContainText("SHA256:");
+    const csv = await (await page.request.get(`/api/changes/export.csv?deviceId=${edge1.id}&kind=host_key_changed`)).text();
+    expect(csv).toContain("host_key_changed");
+    expect(csv).not.toContain("SHA256:");
+
+    // Its own key again: the banner goes, and nothing more is recorded.
+    await present(false);
+    expect((await scan(client, edgeNetwork)).status).toBe("completed");
+    await page.goto(`/devices/${edge1.id}`);
+    await expect(page.locator("dt:text-is('SSH host key') + dd")).toContainText(EDGE_KEY);
+    await expect(banner).toHaveCount(0);
+
+    // Forgetting ends it too, and the next key is pinned with no change.
+    await present(true);
+    expect((await scan(client, edgeNetwork)).status).toBe("completed");
+    await page.reload();
+    await expect(banner).toBeVisible();
+    await page.getByRole("button", { name: "Forget host key" }).click();
+    await answerYes(page);
+    await expect(banner).toHaveCount(0);
+    expect((await scan(client, edgeNetwork)).status).toBe("completed");
+    expect(await changes()).toBe(before + 2);
+  } finally {
+    await present(false);
+    await client.post(`/devices/${edge1.id}/clear-host-key`, {});
+    await scan(client, edgeNetwork);
+  }
+  expect((await client.get(`/devices/${edge1.id}`)).body.device).toMatchObject({ sshHostKey: EDGE_KEY, hostKeyChangedAt: null });
+});
+
+test("D19 the counts and names of networks and vendors open the devices they stand for, and a scan opens its network's", async ({ page }) => {
+  const client = api(page.request);
+  const total = (await client.get(`/devices?networkId=${hqNetwork}`)).body.total as number;
+  const filtered = async (name: string) => {
+    await expect(page).toHaveURL(new RegExp(`/devices\\?networkId=${hqNetwork}$`));
+    await expect(page.getByLabel("Network", { exact: true }), name).toHaveValue(String(hqNetwork));
+    await expect(page.locator("main tbody tr").first()).toBeVisible();
+  };
+  await page.goto("/networks");
+  const count = page.getByRole("link", { name: new RegExp(`^Show the ${total} devices of `) }).and(page.locator(`[href="/devices?networkId=${hqNetwork}"]`));
+  await count.focus();
+  await page.keyboard.press("Enter");
+  await filtered("the count");
+  await page.reload();
+  await filtered("after a reload");
+
+  // The network's name in the list, on a device's page, and at the end of a scan.
+  await page.goto("/devices?search=core1");
+  await page.locator(`main tbody a[href="/devices?networkId=${hqNetwork}"]`).first().click();
+  await filtered("the name in the list");
+  const core1 = (await client.get(`/devices?networkId=${hqNetwork}&search=core1`)).body.items[0].id as number;
+  await page.goto(`/devices/${core1}`);
+  await page.locator(`main dd a[href="/devices?networkId=${hqNetwork}"]`).click();
+  await filtered("the name on the device's page");
+  const run = (await client.get(`/scans?networkId=${hqNetwork}`)).body.items[0].id as number;
+  await page.goto(`/scans/${run}`);
+  await page.getByRole("link", { name: /^See the devices of / }).click();
+  await filtered("the scan");
+
+  // A vendor's bar on the dashboard.
+  const vendor = ((await client.get("/dashboard")).body.devices.vendors as { vendor: string; count: number }[]).find((item) => item.vendor !== "Unknown")!;
+  await page.goto("/dashboard");
+  await page.locator("#dashboard-vendors").getByRole("link", { name: vendor.vendor, exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`vendor=${encodeURIComponent(vendor.vendor)}`));
+  expect((await client.get(`/devices?vendor=${encodeURIComponent(vendor.vendor)}`)).body.total).toBe(vendor.count);
+  await expect(page.locator("main tbody tr").first()).toContainText(vendor.vendor);
 });

@@ -3,15 +3,16 @@
 // signed, retried, and logged, and that the API never shows an endpoint's
 // address or secret.
 import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { Database } from "../src/db/database.js";
 import { MIGRATIONS } from "../src/db/migrations.js";
-import type { ChangeEvent } from "../src/devices/changes.js";
+import { CHANGE_KINDS, type ChangeEvent, type ChangeKind } from "../src/devices/changes.js";
 import { HostKeyMismatchError, type SshRunner } from "../src/discovery/ssh.js";
 import { SSH_COMMANDS } from "../src/discovery/poller.js";
-import { eventsFromChanges, summarizeEvents, type WebhookBatch } from "../src/webhooks/events.js";
+import { CHANGE_WEBHOOKS, eventsFromChanges, summarizeEvents, WEBHOOK_EVENTS, type WebhookBatch } from "../src/webhooks/events.js";
 import { RETRY_MINUTES, signature } from "../src/delivery/send.js";
 import { buildPayload } from "../src/webhooks/payload.js";
 import { fakeAwsFactory, LAB_AWS_ACCESS_KEY_ID, LAB_AWS_SECRET, labAwsAccount } from "./fakeAws.js";
@@ -413,6 +414,68 @@ describe("webhook events", () => {
     expect(hook.received.filter((item) => item.path === "/hook/ok/off")).toEqual([]);
   });
 
+  it("sends each new event once for its change, in every format, and nothing new to an endpoint that did not choose it (#263)", async () => {
+    const router = (state: number, version = "17.6.5", serial = "LAB0000W001"): FakeAgent =>
+      syntheticDevice({
+        sysName: "rtr61.example.com",
+        sysObjectId: "1.3.6.1.4.1.9.1.1",
+        sysDescr: `Cisco IOS Software, ISR4000 Software (X86_64_LINUX_IOSD-UNIVERSALK9-M), Version ${version}`,
+        model: "ISR4451-X",
+        serial,
+        community: COMMUNITY,
+        interfaces: [{ ifIndex: 1, name: "GigabitEthernet0/0/0", ip: SW1 }],
+        bgp: [{ remote: "203.0.113.61", as: 64500, state, id: "203.0.113.61" }],
+      });
+    const agents: Record<string, FakeAgent> = { [SW1]: router(6) };
+    let answersTcp = true;
+    const { admin } = await setup({ snmpFactory: fakeSnmpFactory(agents), tcpProbe: (address, port) => Promise.resolve(answersTcp && address === SW1 && port === 22 ? "open" : "silent") });
+    const hook = await receiver();
+    const chosen = ["device.back", "device.no_access", "device.unreachable", "os.changed", "serial.changed", "peer.down", "peer.up"];
+    for (const format of ["json", "slack", "teams"]) await createHook(admin, `${hook.url}/hook/ok/${format}`, { name: format, format, events: chosen });
+    // As an endpoint saved before these events existed.
+    await createHook(admin, `${hook.url}/hook/ok/old`, { name: "Old", events: ["device.new", "device.unreachable", "device.back", "device.stale", "device.removed", "link.lost", "config.changed", "host_key.changed"] });
+    const credential = await admin.post("/api/credentials").send({ kind: "snmp_v2c", name: "Lab", secrets: { secret: COMMUNITY } });
+    const network = await admin.post("/api/networks").send({ name: "WAN", targets: SW1, snmpTimeoutMs: 250, snmpCredentialIds: [credential.body.credential.id] });
+    const networkId = network.body.network.id as number;
+    /** What one scan sent: the JSON endpoint's events, checked against the other two formats. */
+    const told = async () => {
+      hook.received.splice(0);
+      expect(await scan(admin, networkId)).toBe("completed");
+      const at = (path: string) => hook.received.filter((item) => item.path === `/hook/ok/${path}`);
+      expect(at("json").length).toBeLessThanOrEqual(1);
+      expect([at("slack").length, at("teams").length]).toEqual([at("json").length, at("json").length]);
+      const events = bodies(at("json")).flatMap((item) => item.events);
+      for (const event of events) {
+        expect((JSON.parse(at("slack")[0]!.body).text as string).split(event.text)).toHaveLength(2);
+        expect(at("teams")[0]!.body).toContain(event.text);
+      }
+      return events.map((event) => `${event.event}: ${event.text}`);
+    };
+    const old = () => bodies(hook.received.filter((item) => item.path === "/hook/ok/old")).flatMap((item) => item.events.map((event) => event.event));
+
+    expect(await told()).toEqual([]);
+    agents[SW1] = router(1, "17.9.4a", "LAB0000W002");
+    expect(await told()).toEqual([
+      "os.changed: rtr61.example.com: OS version 17.6.5 → 17.9.4a",
+      "serial.changed: rtr61.example.com: serial number LAB0000W001 → LAB0000W002: the hardware may have been replaced",
+      expect.stringMatching(/^peer\.down: rtr61\.example\.com: routing peer BGP .*203\.0\.113\.61.* down$/),
+    ]);
+    expect(old()).toEqual([]);
+    expect(await told()).toEqual([]);
+    agents[SW1] = router(6, "17.9.4a", "LAB0000W002");
+    expect(await told()).toEqual([expect.stringMatching(/^peer\.up: /)]);
+
+    // SNMP goes away while SSH's port still answers, then everything, then only the port again.
+    delete agents[SW1];
+    expect(await told()).toEqual(["device.no_access: rtr61.example.com: status up → no management access"]);
+    expect(old()).toEqual([]);
+    answersTcp = false;
+    expect(await told()).toEqual(["device.unreachable: rtr61.example.com: status no management access → unreachable"]);
+    answersTcp = true;
+    expect(await told()).toEqual(["device.back: rtr61.example.com: status unreachable → no management access"]);
+    expect(old()).toEqual(["device.back"]);
+  });
+
   it("tells an endpoint that a device presented a different SSH host key", async () => {
     let hostKey = "SHA256:placeholderkeyA";
     const runner: SshRunner = {
@@ -553,12 +616,61 @@ describe("webhook payloads", () => {
   it("maps change events to webhook events and leaves the rest out", () => {
     const change = (kind: ChangeEvent["kind"], before = "", after = ""): ChangeEvent => ({ kind, deviceId: 4, otherDeviceId: null, deviceName: "sw1.example.com", subject: "", before, after });
     const events = eventsFromChanges(
-      [change("device_found"), change("device_status", "up", "unreachable"), change("device_status", "unreachable", "up"), change("device_status", "up", "reachable"), change("device_stale"), change("device_removed"), change("os_changed", "1", "2"), change("device_seen_again")],
+      [change("device_found"), change("device_status", "up", "unreachable"), change("device_status", "unreachable", "up"), change("device_status", "up", "no management access"), change("device_stale"), change("device_removed"), change("os_changed", "1", "2"), change("device_seen_again")],
       () => "192.0.2.4",
     );
-    expect(events.map((item) => item.event)).toEqual(["device.new", "device.unreachable", "device.back", "device.stale", "device.removed"]);
+    expect(events.map((item) => item.event)).toEqual(["device.new", "device.unreachable", "device.back", "device.no_access", "device.stale", "device.removed", "os.changed"]);
     expect(events[0]!.device).toEqual({ id: 4, name: "sw1.example.com", address: "192.0.2.4" });
-    expect(summarizeEvents(events)).toBe("1 new device, 1 device unreachable, 1 device back, 1 device stale, 1 device removed");
+    expect(summarizeEvents(events)).toBe("1 new device, 1 device unreachable, 1 device back, 1 device stale, 1 device removed, 1 device without management access, 1 OS version changed");
+  });
+
+  it("says for every kind of change which events it can be, or that it has none on purpose (#263)", () => {
+    const none: ChangeKind[] = ["device_moved", "device_seen_again", "host_key_changed", "interface_added", "interface_removed", "interface_status", "interface_addresses", "link_gained", "hybrid_link_gained", "crypto_endpoint_new", "crypto_endpoint_gone", "crypto_certificate_changed", "cabling_differs", "cabling_cleared", "ipplan_differs", "ipplan_cleared"];
+    expect(Object.keys(CHANGE_WEBHOOKS).sort()).toEqual([...CHANGE_KINDS].sort());
+    expect(CHANGE_KINDS.filter((kind) => CHANGE_WEBHOOKS[kind] === null)).toEqual(none);
+    for (const names of Object.values(CHANGE_WEBHOOKS)) for (const name of names ?? []) expect(WEBHOOK_EVENTS).toContain(name);
+    // docs/webhooks.md names each kind that has none.
+    const guide = readFileSync(new URL("../../docs/webhooks.md", import.meta.url), "utf8");
+    const listed = guide.slice(guide.indexOf("### Changes that send nothing"));
+    for (const kind of none) expect(listed, kind).toContain(`\`${kind}\``);
+    for (const name of WEBHOOK_EVENTS) expect(guide, name).toContain(`| \`${name}\` |`);
+  });
+
+  it("tells of routing peers, hardware, and serial numbers, but not of the sessions of a device that is gone (#263)", () => {
+    const change = (kind: ChangeKind, deviceId: number, subject: string, before = "", after = ""): ChangeEvent => ({ kind, deviceId, otherDeviceId: null, deviceName: `rtr${deviceId}`, subject, before, after });
+    const events = eventsFromChanges(
+      [
+        change("serial_changed", 1, "", "LAB1", "LAB2"),
+        change("component_added", 1, "PSU 2", "", "PWR-1"),
+        change("component_removed", 1, "PSU 1", "PWR-1", ""),
+        change("component_replaced", 1, "SFP 1", "a", "b"),
+        change("peer_down", 1, "BGP 192.0.2.9 (AS 64500)", "up", "down"),
+        change("peer_down", 1, "OSPF 192.0.2.8", "up", "gone"),
+        change("peer_up", 1, "BGP 192.0.2.7 (AS 64500)", "down", "up"),
+        // Seen for the first time, and one that was no longer reported and is back.
+        change("peer_up", 1, "BGP 192.0.2.6 (AS 64500)", "", "up"),
+        change("peer_up", 1, "OSPF 192.0.2.5", "", "up"),
+        // rtr2 does not answer, and rtr3 gives no access: their sessions are not news of their own.
+        change("device_status", 2, "", "up", "unreachable"),
+        change("peer_down", 2, "BGP 192.0.2.1 (AS 64500)", "up", "gone"),
+        change("device_status", 3, "", "unreachable", "no management access"),
+        change("peer_down", 3, "BGP 192.0.2.1 (AS 64500)", "up", "gone"),
+      ],
+      () => "",
+      (item) => item.subject === "OSPF 192.0.2.5",
+    );
+    expect(events.map((item) => [item.event, item.text])).toEqual([
+      ["serial.changed", "rtr1: serial number LAB1 → LAB2: the hardware may have been replaced"],
+      ["hardware.changed", "rtr1: hardware added: PSU 2 (PWR-1)"],
+      ["hardware.changed", "rtr1: hardware removed: PSU 1 (PWR-1)"],
+      ["hardware.changed", "rtr1: hardware replaced: SFP 1, a → b"],
+      ["peer.down", "rtr1: routing peer BGP 192.0.2.9 (AS 64500) down"],
+      ["peer.down", "rtr1: routing peer OSPF 192.0.2.8 down: no longer reported"],
+      ["peer.up", "rtr1: routing peer BGP 192.0.2.7 (AS 64500) up"],
+      ["peer.up", "rtr1: routing peer OSPF 192.0.2.5 up"],
+      ["device.unreachable", "rtr2: status up → unreachable"],
+      ["device.back", "rtr3: status unreachable → no management access"],
+    ]);
   });
 
   it("adds migration 16", () => {

@@ -153,6 +153,36 @@ describe("the device an address belongs to", () => {
     expect(found.items.some((item: Body) => JSON.stringify(item).includes(WEAK))).toBe(true);
   });
 
+  it("names it in what a crypto scan found changed (#255)", async () => {
+    const rescan = async () => {
+      expect((await admin.post(`/api/networks/${networkId}/crypto-scan`).send({ scope: "all" })).status).toBe(202);
+      await test.ctx.cryptoScans.idle();
+      return (await get(`/api/crypto/scans/${(await get("/api/crypto/scans")).items[0].id}`)).changes as Body[];
+    };
+    const kept = [LOOPBACK, GATEWAY].map((address) => [lab.table[address]!, lab.table[address]![443]!] as const);
+    for (const [ports] of kept) delete ports[443];
+    const gone = await rescan();
+    expect(gone.find((item) => item.address === LOOPBACK)).toMatchObject({ kind: "gone", port: 443, device: { id: router, name: "rtr30.example.com", interface: "Loopback0" }, heldBy: [] });
+    expect(gone.find((item) => item.address === GATEWAY)).toMatchObject({ kind: "gone", device: null, heldBy: [{ name: "gw1.example.com" }, { name: "gw2.example.com" }] });
+    for (const [ports, server] of kept) ports[443] = server;
+    expect((await rescan()).map((item) => item.kind)).toEqual(["new", "new"]);
+    // And in the change history (#256), on the device's own page, from the crypto scan that found it. The first scan was a baseline.
+    const kinds = "crypto_endpoint_new,crypto_endpoint_gone,crypto_certificate_changed";
+    const history = (await get(`/api/changes?kind=${kinds}`)).items as Body[];
+    expect(history.map((item) => [item.kind, item.subject, item.deviceId, item.deviceName])).toEqual(
+      expect.arrayContaining([
+        ["crypto_endpoint_new", `${LOOPBACK}:443`, router, "rtr30.example.com"],
+        ["crypto_endpoint_gone", `${LOOPBACK}:443`, router, "rtr30.example.com"],
+        ["crypto_endpoint_gone", `${GATEWAY}:443`, null, "gw1.example.com, gw2.example.com"],
+      ]),
+    );
+    expect(history).toHaveLength(4);
+    const own = (await get(`/api/changes?deviceId=${router}&kind=${kinds}&latest=true`)).items as Body[];
+    expect(own).toHaveLength(2);
+    for (const item of own) expect(item).toMatchObject({ source: "crypto", runId: null, cryptoScanId: expect.any(Number) });
+    expect(own[1]!.description).toMatch(new RegExp(`^endpoint ${LOOPBACK.replaceAll(".", "\\.")}:443 gone: `));
+  });
+
   it("never crosses networks, and lets the management address win over an interface", () => {
     const { db } = test.ctx;
     const now = new Date().toISOString();

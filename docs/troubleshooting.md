@@ -233,7 +233,14 @@ An address where nothing listens on port 22 is skipped without a log line.
 
 #### A changed SSH host key
 
-If the key changed for a known reason (new device, new image, regenerated key), open the device and choose **Forget host key**. The next scan stores the new key. If not, find out why before you do.
+The device's page has a banner with the time NerdPoll first saw the other key. Check, in this order:
+
+1. Was the device replaced, reinstalled, or given a new key? Ask who works on it.
+2. Did its serial number or OS version change too? Look at **History** on its page.
+3. Does another device answer at the address, after an address was given out twice?
+4. Compare the key's fingerprint with the one the device shows on its console.
+
+If the change is expected, choose **Forget host key** on the device's page. The next scan stores the new key. If it is not, someone may be between NerdPoll and the device: do not forget the key.
 
 ### gNMI
 

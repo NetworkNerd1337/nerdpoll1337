@@ -819,7 +819,7 @@ export function changeRoutes(ctx: AppContext): Router {
     route((req, res) => {
       const query = parseWith(ChangeExportQuery, req.query);
       const { items } = ctx.changes.list(changeFilter(query), 0, CHANGE_EXPORT_MAX);
-      const columns = ["at", "networkName", "deviceName", "kind", "description", "subject", "before", "after", "runId"] as const;
+      const columns = ["at", "networkName", "deviceName", "kind", "description", "subject", "before", "after", "runId", "source", "cryptoScanId"] as const;
       const lines = [columns.join(","), ...items.map((item) => columns.map((column) => csvCell(item[column])).join(","))];
       ctx.audit.record(req, "change.export", "", `${items.length} rows`);
       res.setHeader("Content-Disposition", 'attachment; filename="nerdpoll-changes.csv"');

@@ -339,6 +339,8 @@ export type Device = {
   cloudAccount: string;
   cloudRegion: string;
   sshHostKey: string;
+  /** When it first presented another SSH host key than the stored one, while that lasts. */
+  hostKeyChangedAt: string | null;
   interfaceCount: number;
   neighborCount: number;
   endpointCount: number;
@@ -732,7 +734,13 @@ export type WebhookEventName =
   | "device.back"
   | "device.stale"
   | "device.removed"
+  | "device.no_access"
   | "link.lost"
+  | "peer.down"
+  | "peer.up"
+  | "os.changed"
+  | "serial.changed"
+  | "hardware.changed"
   | "config.changed"
   | "host_key.changed"
   | "scan.failed"
@@ -897,6 +905,7 @@ export type ChangeKind =
   | "device_seen_again"
   | "os_changed"
   | "serial_changed"
+  | "host_key_changed"
   | "component_added"
   | "component_removed"
   | "component_replaced"
@@ -910,7 +919,14 @@ export type ChangeKind =
   | "hybrid_link_gained"
   | "hybrid_link_lost"
   | "peer_up"
-  | "peer_down";
+  | "peer_down"
+  | "crypto_endpoint_new"
+  | "crypto_endpoint_gone"
+  | "crypto_certificate_changed"
+  | "cabling_differs"
+  | "cabling_cleared"
+  | "ipplan_differs"
+  | "ipplan_cleared";
 
 /** A configuration backup (#134), as GET /api/devices/:id/configs lists it: never its text. */
 export type ConfigBackup = {
@@ -978,6 +994,10 @@ export type Change = {
   networkName: string;
   /** null once the run is pruned from scan history. */
   runId: number | null;
+  /** What found it: a discovery scan, a crypto scan, or a check against NerdGram's cable maps and IP plans. */
+  source: "scan" | "crypto" | "check";
+  /** The crypto scan that found it, while it is kept. */
+  cryptoScanId: number | null;
   deviceId: number | null;
   deviceName: string;
   otherDeviceId: number | null;
@@ -986,6 +1006,8 @@ export type Change = {
   before: string;
   after: string;
   description: string;
+  /** For a changed configuration: the two backups to compare. */
+  configBackups: { from: number; to: number } | null;
 };
 
 export type ChangeList = {
@@ -1022,7 +1044,7 @@ export type CryptoScope = "all" | "devices";
 export type CryptoPortTier = "default" | "extended" | "custom" | "all";
 
 /** What changed since the crypto scan before (#92). */
-export type CryptoScanChange = { kind: "new" | "gone" | "certificate"; address: string; port: number; transport: Transport; service: string; detail: string };
+export type CryptoScanChange = { kind: "new" | "gone" | "certificate"; address: string; port: number; transport: Transport; service: string; detail: string; device: AddressHolder | null; heldBy: AddressHolder[] };
 
 /** TCP, or UDP for IKE and DTLS (#93). */
 export type Transport = "tcp" | "udp";

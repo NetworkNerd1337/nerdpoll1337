@@ -1323,7 +1323,14 @@ function ScanLog({ scanId, onClose }: { scanId: number; onClose: () => void }) {
                         <td>
                           <span className={`pill change-pill change-pill-${change.kind}`}>{CHANGE_LABEL[change.kind]}</span>
                         </td>
-                        <td className="mono small">{place(change.address, change.port, change.transport)}</td>
+                        <td className="small">
+                          <span className="mono">{place(change.address, change.port, change.transport)}</span>
+                          {change.device || change.heldBy.length > 0 ? (
+                            <div>
+                              <HeldBy device={change.device} heldBy={change.heldBy} />
+                            </div>
+                          ) : null}
+                        </td>
                         <td className="small">{change.service}</td>
                         <td className="small">{change.detail}</td>
                       </tr>

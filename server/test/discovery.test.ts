@@ -358,7 +358,39 @@ describe("scans", () => {
     const log = await admin.get(`/api/scans/${second.body.run.id}`);
     expect(log.body.log).toMatch(/different SSH host key/);
 
+    // One change (#254), however many scans see it, and the page says since when.
+    const scanAgain = async () => {
+      await admin.post(`/api/networks/${networkId}/scan`).send();
+      await test!.ctx.discovery.idle();
+    };
+    const changes = async () => (await admin.get(`/api/changes?deviceId=${device.id}&kind=host_key_changed`)).body.items as { kind: string; description: string; before: string; after: string }[];
+    const page = async () => (await admin.get(`/api/devices/${device.id}`)).body.device as { sshHostKey: string; hostKeyChangedAt: string | null };
+    const since = (await page()).hostKeyChangedAt;
+    expect(since).toMatch(/^\d{4}-/);
+    await scanAgain();
+    expect(await changes()).toEqual([expect.objectContaining({ kind: "host_key_changed", description: "presented a different SSH host key than the one stored", before: "", after: "", configBackups: null })]);
+    expect(await page()).toMatchObject({ sshHostKey: "SHA256:placeholderkeyA", hostKeyChangedAt: since });
+    // In the export and on the Map; neither key is in either.
+    const csv = (await admin.get("/api/changes/export.csv?kind=host_key_changed")).text;
+    expect(csv).toContain("edge1,host_key_changed,presented a different SSH host key than the one stored");
+    expect(csv).not.toContain("placeholderkey");
+    const overlay = (await admin.get(`/api/networks/${networkId}/topology?overlay=changes&since=24h`)).body.overlay;
+    expect(overlay.devices.find((item: { deviceId: number }) => item.deviceId === device.id).kinds.host_key_changed).toBe(1);
+
+    // The stored key again ends it, and another key after that is a new change.
+    hostKey = "SHA256:placeholderkeyA";
+    await scanAgain();
+    expect((await page()).hostKeyChangedAt).toBeNull();
+    hostKey = "SHA256:placeholderkeyB";
+    await scanAgain();
+    expect(await changes()).toHaveLength(2);
+
+    // Forgotten, the next key is stored, and that is no change.
     expect((await admin.post(`/api/devices/${device.id}/clear-host-key`).send()).status).toBe(200);
+    expect((await page()).hostKeyChangedAt).toBeNull();
+    await scanAgain();
+    expect(await page()).toMatchObject({ sshHostKey: "SHA256:placeholderkeyB", hostKeyChangedAt: null });
+    expect(await changes()).toHaveLength(2);
   });
 
   it("lets non-admins view but not configure or scan unless allowed", async () => {

@@ -81,7 +81,7 @@ function device(fields: Partial<DeviceRow> & Pick<DeviceRow, "sys_name" | "polle
     ssh_credential_id: null,
     gnmi_credential_id: null,
     snmp_version: "",
-    ssh_host_key: "",
+    ssh_host_key: "", host_key_changed_at: "",
     first_seen_at: "",
     last_seen_at: "",
     last_polled_at: "",

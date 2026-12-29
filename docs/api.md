@@ -248,6 +248,7 @@ The answer has `items`, `total`, `page`, `pageSize`, `pages`, and `vendors` (eve
 | `snmpVersion`, `snmpCredentialName` | The SNMP version and credential that answered. |
 | `gnmiCredentialName` | The gNMI credential that answered, for a device read over gNMI. Empty otherwise. |
 | `sshHostKey` | The pinned SSH host key. |
+| `hostKeyChangedAt` | When the device first presented another SSH host key than the pinned one. `null` when it does not. |
 | `networkId`, `networkName` | Its network. |
 | `interfaceCount`, `neighborCount` | How many interfaces and neighbors it has. |
 | `endpointCount` | Endpoints learned on its access ports, when its network collects them. |
@@ -394,27 +395,35 @@ Items are newest first. The changes of one scan are in the order it found them. 
 
 | Field | What it holds |
 | --- | --- |
-| `id`, `at` | The change, and when the scan found it. |
+| `id`, `at` | The change, and when it was found. |
 | `networkId`, `networkName` | The network. |
-| `runId` | The scan run. `null` once the run is pruned from scan history. |
+| `source` | What found it: `scan` (a discovery scan), `crypto` (a crypto scan), or `check` (a check against a NerdGram cable map or IP plan). |
+| `runId` | The scan run, for `scan`. `null` once the run is pruned from scan history. |
+| `cryptoScanId` | The crypto scan, for `crypto`. `null` once it is pruned. |
 | `deviceId`, `deviceName` | The device. `deviceId` is `null` once the device is deleted. |
 | `otherDeviceId` | The device at a link's far end, when NerdPoll holds it. |
 | `kind` | One of the kinds below. |
 | `subject` | The interface, link, or routing peer. |
 | `before`, `after` | The value before and after. |
 | `description` | The change in words. |
+| `configBackups` | For `config_changed`: `{from, to}`, the IDs of the two backups to [compare](#routes). Otherwise `null`. |
 
 | Changes to | Kinds |
 | --- | --- |
-| Devices | `device_found`, `device_moved`, `device_removed`, `device_status`, `device_stale`, `device_seen_again`, `os_changed`, `serial_changed` |
+| Devices | `device_found`, `device_moved`, `device_removed`, `device_status`, `device_stale`, `device_seen_again`, `os_changed`, `serial_changed`, `host_key_changed` |
 | Interfaces | `interface_added`, `interface_removed`, `interface_status`, `interface_addresses` |
 | Links | `link_gained`, `link_lost`, `hybrid_link_gained`, `hybrid_link_lost` |
 | Routing peers | `peer_up`, `peer_down` |
 | Hardware | `component_added`, `component_removed`, `component_replaced` |
 | Configuration | `config_changed` |
+| Cryptography | `crypto_endpoint_new`, `crypto_endpoint_gone`, `crypto_certificate_changed` |
+| Plans | `cabling_differs`, `cabling_cleared`, `ipplan_differs`, `ipplan_cleared` |
 
 - **[Hardware](discovery.md#hardware) changes:** `subject` is the part's name. `before` and `after` are its model and serial number.
+- **`host_key_changed`:** the device presented another SSH host key than the one stored. It is recorded once, until the stored key is forgotten or presented again. `before` and `after` are empty: a change names no key.
 - **`config_changed`:** a newer [configuration backup](discovery.md#configuration-backups). `subject` is `configuration`. `before` names the backup before, such as `backup 12`. `after` names the new one with the lines added and removed, such as `backup 15 (+3 −1 lines)`. Neither ever holds a line of the configuration.
+- **Cryptography:** `subject` is the endpoint, such as `192.0.2.10:443`. `after` says what it is or was.
+- **Plans:** `subject` is the port, the address, or the VLAN. The difference in words is in `after` when it was found, and in `before` when it was cleared.
 
 ### Translate an OID
 
@@ -1433,7 +1442,7 @@ Every list here is [paged](#pages). The [crypto filters](#crypto-filters) narrow
 | `GET /api/crypto/certificates.csv` | user | The certificates as a CSV file, with days left. The filters of `GET /api/crypto/certificates`, without paging. |
 | `GET /api/crypto/findings.csv` | user | The findings as a CSV file, with each rule's fix and source. The filters of `GET /api/crypto/findings`, without paging. |
 | `GET /api/crypto/scans` | user | Crypto scans, newest first. `?networkId=` filters. |
-| `GET /api/crypto/scans/:id` | user | One crypto scan, with `log` (its newest 500 lines) and [what changed](crypto.md#what-changed) since the scan before. |
+| `GET /api/crypto/scans/:id` | user | One crypto scan, with `log` (its newest 500 lines) and [what changed](crypto.md#what-changed) since the scan before. Each change has the `device` that holds its address, or `heldBy` when several do. |
 | `GET /api/crypto/scans/:id/log` | user | A crypto scan's log, line by line, with the [scan log fields](#scan-log-fields). |
 | `GET /api/crypto/scans/:id/log.txt` | user | A crypto scan's whole log as a text file, `nerdpoll-crypto-scan-<id>.log`. |
 | `POST /api/crypto/scans/:id/cancel` | admin | Cancel a queued or running crypto scan. What it found so far is kept. |

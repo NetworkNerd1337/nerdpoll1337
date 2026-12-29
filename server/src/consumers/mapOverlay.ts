@@ -1,4 +1,5 @@
 import type { Database } from "../db/database.js";
+import { SINCE_LAST_SCAN } from "../changes/store.js";
 import { ownerSql } from "../devices/addresses.js";
 import type { ChangeKind } from "../devices/changes.js";
 import { cryptoFindings, SEVERITIES, type FindingCounts, type FindingSeverity } from "../crypto/findings.js";
@@ -93,7 +94,7 @@ export function changeOverlay(db: Database, topology: Topology, since: OverlaySi
 
   const clauses = [`c.network_id IN (${networkIds.map(() => "?").join(", ")})`];
   const params: (string | number)[] = [...networkIds];
-  if (from === null) clauses.push("c.run_id IN (SELECT MAX(id) FROM scan_runs WHERE status IN ('completed', 'failed', 'cancelled') GROUP BY network_id)");
+  if (from === null) clauses.push(SINCE_LAST_SCAN);
   else {
     clauses.push("c.at >= ?");
     params.push(from);

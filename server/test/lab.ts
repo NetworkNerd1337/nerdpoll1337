@@ -28,7 +28,7 @@ import { DiscoveryService } from "../src/discovery/service.js";
 import { tableResolver } from "../src/discovery/resolve.js";
 import { tableTcpProbe, type TcpProbe } from "../src/discovery/tcp.js";
 import { SnmpTimeoutError, type SnmpClientFactory } from "../src/discovery/snmp.js";
-import type { SshRunner } from "../src/discovery/ssh.js";
+import { HostKeyMismatchError, type SshRunner } from "../src/discovery/ssh.js";
 import { SecretBox } from "../src/security/secretBox.js";
 import { fakeAwsFactory, labAwsAccount } from "./fakeAws.js";
 import { fakeAzureFactory, labAzureTenant } from "./fakeAzure.js";
@@ -611,17 +611,24 @@ const SSH_DEVICES: Record<string, { hostKey: string; outputs: Record<string, str
   // Its outputs are filled in by the runner, so a change takes effect at once.
   [CONFIG]: { hostKey: "SHA256:LabCfgRtr1HostKeyPlaceholder00000000000000000", outputs: {} },
 };
+/** edge1's other host key, while POST /lab/hostkey {changed: true} has it present one (#254). */
+let edgeKeyChanged = false;
+const EDGE_OTHER_KEY = "SHA256:LabEdge1OtherHostKeyPlaceholder00000000000000";
+
 const sshRunner: SshRunner = {
-  async run(host, _port, _credential, commands) {
+  async run(host, _port, _credential, commands, knownHostKey) {
     await new Promise((done) => setTimeout(done, 50));
     // The edge platforms (FortiOS, PAN-OS, RouterOS) refuse an unknown command in their own words.
     const device: { hostKey: string; refusal?: string; outputs: Record<string, string> } | undefined =
       SSH_DEVICES[host] ?? PLATFORM_DEVICES[host];
     if (!device) throw Object.assign(new Error(`connect ECONNREFUSED ${host}:22`), { code: "ECONNREFUSED" });
     if (host === CONFIG) device.outputs["show running-config"] = runningConfig();
+    const hostKey = host === EDGE && edgeKeyChanged ? EDGE_OTHER_KEY : device.hostKey;
+    // As the real runner does: it never signs in to a device whose key is not the stored one.
+    if (knownHostKey && knownHostKey !== hostKey) throw new HostKeyMismatchError();
     const refusal = device.refusal ?? "% Invalid input detected at '^' marker.";
     return {
-      hostKey: device.hostKey,
+      hostKey,
       outputs: Object.fromEntries(commands.map((command) => [command, device.outputs[command] ?? refusal])),
     };
   },
@@ -722,7 +729,7 @@ const stopScheduler = startScheduler(ctx);
 // 404 not_found for a path it does not hold, 409 collision for one it does; baselines, the names of each file's NerdGram baselines (#126);
 // and tags, each file's tags by ref, from its `%% nerdgram:tag` lines (#127). POST /lab/nerdgram/lint {path, diagnostics}, POST /lab/nerdgram/cablemap {path, cables, linkedFrom} (#129),
 // POST /lab/nerdgram/ipplan {path, plan, linkedFrom} (#130), POST /lab/nerdgram/racks {path, document, impacts} (#131),
-// POST /lab/hardware {swapped} (#132), POST /lab/config {edited} (#134)
+// POST /lab/hardware {swapped} (#132), POST /lab/config {edited} (#134), POST /lab/hostkey {changed} (#254)
 // gives a diagram diagnostics that NerdGram's checks then report, as if someone had edited it there (#128).
 // Under /netbox/ it is also a fake NetBox 4.7 (#75, fakeNetbox.ts): its address is http://127.0.0.1:<port>/netbox.
 // Under /oidc/ it is also an OpenID Connect provider (#135, fakeOidc.ts), issuer http://127.0.0.1:<port>/oidc, client nerdpoll,
@@ -842,6 +849,13 @@ const nerdgram = createServer((req, res) => {
     if (req.method === "POST" && url === "/lab/config") {
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { edited?: boolean };
       configEdited = body.edited === true;
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    // edge1 presents another SSH host key (#254), or its own again.
+    if (req.method === "POST" && url === "/lab/hostkey") {
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { changed?: boolean };
+      edgeKeyChanged = body.changed === true;
       res.end(JSON.stringify({ ok: true }));
       return;
     }
