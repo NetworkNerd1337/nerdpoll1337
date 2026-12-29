@@ -1,7 +1,6 @@
 import { accessSync, chmodSync, constants, mkdirSync } from "node:fs";
-import { join } from "node:path";
 import { createApp } from "./app.js";
-import { loadConfig, REPO_ROOT } from "./config.js";
+import { loadConfig } from "./config.js";
 import { createContext } from "./context.js";
 import { openDataDatabase } from "./db/database.js";
 import { errorSummary } from "./http.js";
