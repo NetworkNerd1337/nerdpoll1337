@@ -6,6 +6,10 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
+_No unreleased items._
+
+## 1.8.0 "Spyglass" - 2026-12-30
+
 - **Added:** **Create a signing request** in the HTTPS settings, for a certificate from a public CA or your company's. NerdPoll makes the request (CSR) and keeps its private key, encrypted. Copy or download the request, send it to the CA, and upload the signed certificate, without a key file. NerdPoll refuses a certificate that belongs to another key, and says which names the CA left out. See [Get a certificate from a CA](docs/https.md#get-a-certificate-from-a-ca).
 - **Added:** the model, OS version, and serial number of more devices that keep them in their vendor's own MIB: Ubiquiti, NETGEAR, TP-Link, Fortinet, HPE and Aruba, Check Point, Dell, and F5. You do not have to import those MIBs. Meraki devices now have their model. If your SNMP view is limited, allow the objects in [Facts from the vendor's MIB](docs/discovery.md#facts-from-the-vendors-mib).
 - **Added:** NerdPoll identifies devices of Zyxel, DrayTek, EnGenius, Grandstream, Peplink, Sophos, Allied Telesis, Cradlepoint, Supermicro, and NVIDIA (Onyx and Cumulus Linux), with their platform and role, and their model, version, and serial number where the device gives them. See [Vendor and platform](docs/discovery.md#vendor-and-platform).

@@ -6,7 +6,7 @@ Report a vulnerability in private. Do not open a public issue, and do not send r
 
 ## Supported versions
 
-Security fixes go into the newest [release](docs/releases.md). Upgrade to it to get them. The newest release is `1.7.0`.
+Security fixes go into the newest [release](docs/releases.md). Upgrade to it to get them. The newest release is `1.8.0`.
 
 ## How to report
 

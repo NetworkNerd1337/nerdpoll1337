@@ -26,7 +26,7 @@ What is built, what comes next, and what NerdPoll will not do. This is a plan, n
 
 ## Where we are
 
-NerdPoll's newest release is `1.7.0` Sounding. See [Releases](releases.md). Every plan on this page is built. The plans keep their issue numbers, so you can read why each step was made.
+NerdPoll's newest release is `1.8.0` Spyglass. See [Releases](releases.md). Every plan on this page is built. The plans keep their issue numbers, so you can read why each step was made.
 
 What is built and documented:
 
@@ -84,7 +84,7 @@ An administrator allows crypto scans per network. See [Crypto inventory](crypto.
 ### Users, security, and operation
 
 - **Guides:** the **Docs** button on every page opens the guide to it, from the copy that ships with NerdPoll. See [The Docs button](features.md#the-docs-button).
-- **Users:** administrator and viewer roles, a built-in admin, optional two-factor sign-in, and an audit log. Single sign-on uses OpenID Connect, with roles from the identity provider's groups. See [Users](users.md).
+- **Users:** administrator, operator, and viewer roles, a built-in admin, optional two-factor sign-in, and an audit log. Single sign-on uses OpenID Connect, with roles from the identity provider's groups. See [Users](users.md).
 - **API tokens:** for scripts, each with a viewer, scan, or administrator role, shown once and stored as a hash. See [API tokens](api.md#api-tokens).
 - **HTTPS:** optional, with a certificate you upload, for the whole application. See [HTTPS](https.md).
 - **Credentials:** stored encrypted. See [Security](security.md).
@@ -99,6 +99,7 @@ Each minor version is a milestone with a [code name](releases.md#code-names) fro
 | --- | --- | --- |
 | `1.6.0` | Lookout | Released. See what needs attention, and find anything on the network: the [Needs attention](features.md#needs-attention) card, the [Checks page](nerdgram.md#the-checks-page), [interfaces and endpoints](features.md#interfaces-and-endpoints) across the inventory, the same [filters](features.md#filters-pages-share) on every page, and [names for unknown hosts](features.md#unknown-hosts). |
 | `1.7.0` | Sounding | Released. Know what is in use, and hear only of what is new: [subnets and VLANs](features.md#subnets-and-vlans), [configuration search and rules](configurations.md), [accepted findings](crypto.md#accept-a-finding), and [webhooks for some networks and sites](webhooks.md#limit-a-webhook-to-networks-and-sites). |
+| `1.8.0` | Spyglass | Released. Know what each device is: more [vendors and platforms](discovery.md#vendor-and-platform), [model names](discovery.md#models) with no MIB to import, and [MIB import](discovery.md#import-mibs) in one step, with an [Operator role](users.md#roles) for whoever looks after the MIBs. Also [a signing request](https.md#get-a-certificate-from-a-ca) for a certificate from a CA. |
 | Next | Not chosen | Nothing is planned yet. It may come from the [ideas](#future-ideas-not-committed) below, or from what people [ask for](#suggest-something). |
 
 ## The plans after the cloud collectors

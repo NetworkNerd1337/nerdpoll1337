@@ -46,7 +46,7 @@ docker compose up -d
 
 Compose replaces the container with the newest release and keeps the `nerdpoll-data` volume. Without the pull, `docker compose up -d` keeps the version you have. The exception is a `compose.override.yaml` with `pull_policy: always`: then every `docker compose up -d` can upgrade.
 
-On a pinned tag such as `1.7.0`, change the tag in `compose.override.yaml` to the new version first.
+On a pinned tag such as `1.8.0`, change the tag in `compose.override.yaml` to the new version first.
 
 ### Upgrade a build from the checkout
 
@@ -341,26 +341,6 @@ Other notes:
 
 Going back to `1.4.0` does not need the backup, because both versions use the same database. Skip step 4 of [Roll back](#roll-back).
 
-### 1.7.0
-
-Moving from `1.6.0` needs no action beyond a backup. The database upgrades itself at the first start, and settings, scripts, webhooks, and MCP clients keep working as they are.
-
-What you may notice:
-
-| What changes | What you can do |
-| --- | --- |
-| The CSV of crypto **Findings** has four more columns at the end, `accepted_by`, `accepted_at`, `accepted_reason`, and `accepted_until` | Check a script that counts columns |
-| The menu has two more pages, **Subnets & VLANs** and **Configurations** | Nothing. Configurations is empty until a network has [configuration backups](discovery.md#configuration-backups) on |
-
-The new [webhook event](webhooks.md#events) `config.rule_broken` is off for the webhooks you have, until you tick it.
-
-Other notes:
-
-- **A cluster:** upgrade every node, in the [usual order](#upgrade-a-cluster). Nodes on `1.6.0` get no work from a master on `1.7.0`.
-- **Polling agents** are nodes too. [Update each one](agent.md#update-it) once the master is upgraded.
-
-Going back to `1.6.0` needs the backup you made before the upgrade. See [Roll back](#roll-back).
-
 ### 1.6.0
 
 Moving from `1.5.0` needs no action beyond a backup. The database upgrades itself at the first start, and settings, scripts, and MCP clients keep working as they are.
@@ -382,6 +362,49 @@ Other notes:
 - **Polling agents** are nodes too. [Update each one](agent.md#update-it) once the master is upgraded.
 
 Going back to `1.5.0` needs the backup you made before the upgrade. See [Roll back](#roll-back).
+
+### 1.7.0
+
+Moving from `1.6.0` needs no action beyond a backup. The database upgrades itself at the first start, and settings, scripts, webhooks, and MCP clients keep working as they are.
+
+What you may notice:
+
+| What changes | What you can do |
+| --- | --- |
+| The CSV of crypto **Findings** has four more columns at the end, `accepted_by`, `accepted_at`, `accepted_reason`, and `accepted_until` | Check a script that counts columns |
+| The menu has two more pages, **Subnets & VLANs** and **Configurations** | Nothing. Configurations is empty until a network has [configuration backups](discovery.md#configuration-backups) on |
+
+The new [webhook event](webhooks.md#events) `config.rule_broken` is off for the webhooks you have, until you tick it.
+
+Other notes:
+
+- **A cluster:** upgrade every node, in the [usual order](#upgrade-a-cluster). Nodes on `1.6.0` get no work from a master on `1.7.0`.
+- **Polling agents** are nodes too. [Update each one](agent.md#update-it) once the master is upgraded.
+
+Going back to `1.6.0` needs the backup you made before the upgrade. See [Roll back](#roll-back).
+
+### 1.8.0
+
+Moving from `1.7.0` needs no action beyond a backup. The database upgrades itself at the first start, and everyone keeps the role they have.
+
+What you may notice:
+
+| What changes | What you can do |
+| --- | --- |
+| Devices that had no model get one when the new version starts, also in exports, NerdGram diagrams, and the NetBox, Ansible, and feed outputs | Nothing. In NetBox, such a device gets its product name as its device type in place of its platform |
+| After the next scan, many Cisco devices shown as **Cisco IOS** are **Cisco IOS-XE** | If a [configuration rule](configurations.md) or a filter of your own is for the platform `Cisco IOS`, add one for `Cisco IOS-XE` |
+| After the next scan, some devices have another vendor, platform, or role, such as UniFi and Check Point devices that were taken for Linux servers | If you set a role yourself and it changed, set it once more, and it stays |
+| A MIB file can be 8 MB | Behind a reverse proxy that limits request bodies, allow 12 MB. See [Remote access](configuration.md#remote-access) |
+| In the [API](api.md#mib-fields), deleting a MIB that others build on works, where it answered `409` | Check a script that relies on the refusal |
+
+If the SNMP view on your devices is limited, allow the objects in [Facts from the vendor's MIB](discovery.md#facts-from-the-vendors-mib) to get more models, versions, and serial numbers.
+
+Other notes:
+
+- **A cluster:** upgrade every node, in the [usual order](#upgrade-a-cluster). Nodes on `1.7.0` get no work from a master on `1.8.0`.
+- **Polling agents** are nodes too. [Update each one](agent.md#update-it) once the master is upgraded.
+
+Going back to `1.7.0` needs the backup you made before the upgrade. See [Roll back](#roll-back).
 
 ### Later releases
 
