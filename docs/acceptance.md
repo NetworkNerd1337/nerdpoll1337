@@ -136,6 +136,7 @@ Sign in, and scan these targets, with these values:
 | Locked out targets | `198.51.100.201-203`. See [Locked out devices](#locked-out-devices). |
 | Changes target | `198.51.100.211`. See [Changing and ageing devices](#changing-and-ageing-devices). |
 | Ageing targets | `198.51.100.221-222`. See [Changing and ageing devices](#changing-and-ageing-devices). |
+| Makers targets | `203.0.113.177-182`. See [Makers devices](#makers-devices). |
 | Loopbacks targets | `198.51.100.181-185`. See [Loopback devices](#loopback-devices). |
 | AWS | Account `111122223333`. See [AWS account](#aws-account). |
 | Azure | Subscriptions lab-connectivity and lab-locked. See [Azure tenant](#azure-tenant). |
@@ -253,6 +254,19 @@ No other lab address answers TCP. The lab's TCP probe is a table in `server/test
 - **chg-sw1** (`198.51.100.211`) is Arista EOS 4.30.1F, serial `LAB0000X001`. From its second poll on, it answers as upgraded to EOS 4.31.2F with a new port Ethernet2. That port has an LLDP neighbor chg-ap1.example.com (`eth0`), which the lab does not poll.
 - **age-sw1** (`198.51.100.221`) answers until NerdPoll holds it, then never again. Each later scan of its network finds it last seen 45 days further back: 45 days after one completed scan, 90 after two.
 - **age-sw2** (`198.51.100.222`) always answers.
+
+### Makers devices
+
+These six devices keep their model, version, or serial number in their maker's own MIB, or have an agent that names no maker.
+
+| Device | What it is |
+| --- | --- |
+| mk-usw1 (`203.0.113.177`) | UniFi switch that gives only its kernel's name |
+| mk-ap1 (`.178`) | UniFi access point with a generic agent |
+| mk-fw1 (`.179`) | FortiGate with an empty description |
+| mk-sw1 (`.180`) | Aruba 2930F |
+| mk-zy1 (`.181`) | Zyxel switch |
+| mk-bmc1 (`.182`) | Supermicro management controller |
 
 ### Loopback devices
 
@@ -437,6 +451,8 @@ The fake NerdGram is also a webhook endpoint:
 | D26 | **VLANs** has VLAN 10 `USERS`, with four switches, and its ports open **Interfaces** with as many rows. **More than one name** marks a VLAN that two switches name differently, with both names.<br>**Duplicate addresses** says when there are none, and lists each device of one there is. | subnets › joins the switches' names, ports, trunks, hosts, and subnets, and counts ports as Interfaces does |
 | D27 | **Configurations** › **Search** with `NTP server * key` lists `cfg-rtr1` with the line and its number, also after a reload, and **Export CSV** has it. **Devices without it** says that every configuration has it, and lists the device for a line it does not have.<br>`LABSECRET`, which the device printed, is not found, and `snmp-server community` shows `<masked>`. Devices without a backup are counted and not listed.<br>A viewer can search, and has no **Add rule**. | configRules › finds the devices with a line, with its number, and those without it, and says who has no backup<br>finds no secret, in the page or the export<br>stops at its time and goes on from there, and lets other work have its turn |
 | D28 | **Add rule** refuses a line with a community. With `20 deny ip any any log` in each `ip access-list extended *`, `cfg-rtr1` follows the rule.<br>After a scan with the older configuration, it breaks it: **Needs attention** counts one, **Why** has the missing line and the section, and the device's **Configuration** card lists the rule.<br>**Accept** takes it out of the list and the counts. **Delete** removes the rule. At 390 pixels the page stays inside, in both themes. | configRules › checks a new rule at once, and counts who follows it, who breaks it and why, and who was not checked<br>tells a webhook of a device that followed a rule and stops, once, and not of one never seen to follow it<br>lets an administrator accept a break, which then leaves the counts, and forgets it with the rule |
+| D29 | With `203.0.113.177-182` scanned, mk-usw1 is a Ubiquiti switch, mk-ap1 a Ubiquiti `U6-Pro` access point, mk-fw1 a Fortinet firewall on `7.4.3` with its serial number, and mk-sw1 a `JL253A 2930F-24G-4SFP+` switch with its serial number.<br>The platform and role filters of **Devices** list them that way. | vendors › what a device is, from sysObjectID and sysDescr<br>facts from the vendor's own MIB<br>changes at the next scan, and what an administrator sets after that stays |
+| D30 | mk-zy1 is a Zyxel `XGS4600-32F` switch and mk-bmc1 a Supermicro `SYS-1019P-WTR`, each with its serial number, and a search for one finds it.<br>**Vendor identification** on **MIBs & vendors** lists Zyxel, DrayTek, EnGenius, Grandstream, Peplink, Sophos, Allied Telesis, Cradlepoint, Supermicro, and NVIDIA. | vendors › come from the vendors of #284 too<br>name a Supermicro management controller, whose agent is ATEN's or Net-SNMP's |
 
 ## Port-channels
 

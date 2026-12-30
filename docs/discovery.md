@@ -85,6 +85,7 @@ NerdPoll only reads. Give it accounts that can only read.
 | Port-channel members | IEEE8023-LAG-MIB |
 | VRFs | MPLS-L3VPN-STD-MIB |
 | VLANs | BRIDGE-MIB and Q-BRIDGE-MIB. On Cisco Catalyst, also CISCO-VTP-MIB and CISCO-VLAN-MEMBERSHIP-MIB. |
+| Model, version, and serial number of devices that keep them elsewhere: see [Facts from the vendor's MIB](#facts-from-the-vendors-mib) | Your vendor's MIB, listed there |
 | **ARP** (optional), to find a neighbor that reports no management address by its MAC | IP-MIB `ipNetToMediaTable` |
 | **OSPF and BGP** (optional), for routing neighbors and routed links | OSPF-MIB and BGP4-MIB |
 | OSPFv3 and IPv6 BGP sessions: see [IPv6 routing peers](#ipv6-routing-peers) | OSPFV3-MIB and your vendor's BGP MIB: CISCO-BGP4-MIB, BGP4-V2-MIB-JUNIPER, or ARISTA-BGP4V2-MIB |
@@ -804,7 +805,7 @@ For each device that answers SNMP:
 | OSPF neighbors | OSPF-MIB `ospfNbrTable`, and OSPFV3-MIB (RFC 5643) `ospfv3NbrTable` for OSPFv3 (the default routing table only) |
 | BGP peers and the local AS | BGP4-MIB `bgpPeerTable` and `bgpLocalAs`, and the vendor's table for IPv6 sessions: see [IPv6 routing peers](#ipv6-routing-peers) (the default routing table only) |
 | The device's own router IDs | OSPF-MIB `ospfRouterId`, OSPFV3-MIB `ospfv3RouterId`, BGP4-MIB `bgpIdentifier`, and the local identifier in the Cisco and Arista BGP tables |
-| Model and serial number | ENTITY-MIB: the chassis' `entPhysicalModelName` and `entPhysicalSerialNum` |
+| Model and serial number | ENTITY-MIB: the chassis' `entPhysicalModelName` and `entPhysicalSerialNum`. When they are empty, the vendor's own MIB: see [Facts from the vendor's MIB](#facts-from-the-vendors-mib) |
 | Hardware | ENTITY-MIB `entPhysicalTable`: see [Hardware](#hardware) |
 
 ### Hardware
@@ -1074,22 +1075,58 @@ FortiOS, PAN-OS, and MikroTik RouterOS have command sets of their own, and Huawe
 
 ## Vendor and platform
 
-NerdPoll names the vendor from the IANA enterprise number in sysObjectID (`1.3.6.1.4.1.<number>`), and the platform and OS version from sysDescr. **MIBs & vendors** lists every enterprise number it knows.
+NerdPoll names the vendor from the IANA enterprise number in sysObjectID (`1.3.6.1.4.1.<number>`), and the platform and OS version from sysObjectID and sysDescr. **MIBs & vendors** lists every enterprise number it knows.
 
-- **Network vendors:** Cisco, Juniper, Arista, HPE and Aruba, Extreme, Fortinet, Palo Alto Networks, Check Point, F5, Huawei, MikroTik, Ubiquiti, Dell, Nokia, and more.
+- **Network vendors:** Cisco, Juniper, Arista, HPE and Aruba, Extreme, Fortinet, Palo Alto Networks, Check Point, Sophos, F5, Huawei, Dell, Nokia, NVIDIA, Allied Telesis, and more.
+- **Small office and home:** Ubiquiti, NETGEAR, TP-Link, MikroTik, Cisco Meraki, Zyxel, DrayTek, EnGenius, Grandstream, Peplink, and Cradlepoint.
 - **Power gear:** APC, Eaton, Vertiv, CyberPower, Raritan, and Server Technology.
-- **Edge gear:** Synology, QNAP, Cisco Meraki, TP-Link, Axis, and Hikvision.
+- **Edge gear and servers:** Synology, QNAP, Axis, Hikvision, and Supermicro.
 
-Platforms recognized from sysDescr include:
+Platforms recognized include:
 
-- **Cisco:** Cisco IOS, IOS-XE, IOS-XR, NX-OS, ASA, and AireOS.
-- **Other routers and switches:** Junos, Arista EOS, MikroTik RouterOS, ArubaOS and ArubaOS-CX, HPE ProCurve, Huawei VRP, and ExtremeXOS.
-- **Firewalls:** FortiOS, PAN-OS, SonicOS, pfSense, and OPNsense.
-- **Servers:** VMware ESXi, Windows, FreeBSD, and Linux.
+- **Cisco:** Cisco IOS, IOS-XE, IOS-XR, NX-OS, ASA, AireOS, and Meraki.
+- **Other routers and switches:** Junos, Arista EOS, MikroTik RouterOS, ArubaOS-CX, HPE ProCurve (which includes Aruba 2530, 2930, and the other ArubaOS-Switch models), Huawei VRP, ExtremeXOS, Dell OS6, OS9, and OS10, SONiC, NVIDIA Onyx, Cumulus Linux, AlliedWare Plus, UniFi, EdgeSwitch, EdgeOS, DrayOS, Peplink, and NetCloud OS.
+- **Wireless:** ArubaOS controllers, UniFi, airOS, and the access points of Zyxel, EnGenius, Grandstream, and Allied Telesis.
+- **Firewalls:** FortiOS, PAN-OS, Check Point Gaia, Sophos Firewall, Zyxel, SonicOS, pfSense, and OPNsense.
+- **Servers and load balancers:** VMware ESXi, Windows, FreeBSD, Linux, Supermicro BMC, F5 BIG-IP, and F5OS.
 
-The role is router, switch, firewall, wireless, server, or power. It comes from the platform when the platform implies one, and otherwise from the SNMP sysServices value. An administrator can change it on the device's page.
+The role is router, switch, firewall, wireless, server, load balancer, phone, or power. It comes from the platform when the platform implies one, and otherwise from the SNMP sysServices value. An administrator can change it on the device's page.
 
 A UPS or PDU management card from one of the power vendors above is `power`: its sysServices would otherwise call it a router.
+
+When a later version of NerdPoll identifies a device better, the next scan corrects the vendor and platform. It corrects the role too, if the role is still the one the former identification gave. A role you set to that same value by hand is corrected once with it: set it again, and it stays.
+
+### Generic agents
+
+Some makers build on an agent that names no maker, such as Net-SNMP. Their devices look like a Linux server. NerdPoll tells them apart by sysDescr, or by asking for a few objects only that maker's devices have: Check Point, Ubiquiti, Grandstream, and Supermicro. A plain Linux server does not answer those, and stays one.
+
+### Facts from the vendor's MIB
+
+Many devices leave the model, the OS version, or the serial number out of ENTITY-MIB and sysDescr, and keep it in their vendor's own MIB. NerdPoll knows where, so you do not have to import these MIBs. It reads them after the standard ones, and only on the devices of that vendor.
+
+| Vendor | Allow in the read view | Under `1.3.6.1.4.1` |
+| --- | --- | --- |
+| Fortinet | FORTINET-CORE-MIB, and the MIB of FortiGate, FortiSwitch, FortiAP, FortiManager, or FortiAnalyzer | `.12356` |
+| Check Point | CHECKPOINT-MIB | `.2620.1.6` |
+| Ubiquiti | UBNT-UniFi-MIB, UBNT-EdgeMAX-MIB, UI-AF60-MIB, UBNT-AFLTU-MIB, and IEEE802dot11-MIB (`1.2.840.10036.3`). On EdgeSwitch, EdgeSwitch-SWITCHING-MIB (`.4413.1.1.1`) | `.41112` |
+| NETGEAR | NETGEAR-SWITCHING-MIB | `.4526.10` and `.4526.11` |
+| TP-Link | TPLINK-SYSINFO-MIB, or RMON2-MIB `probeConfig` (`1.3.6.1.2.1.16.19`) on older switches | `.11863.6.1` |
+| HPE and Aruba | SEMI-MIB and NETSWITCH-MIB on ArubaOS-Switch | `.11.2.14.11.5` and `.11.2.36` |
+| HPE and Aruba | WLSX-SWITCH-MIB on controllers | `.14823.2.2.1.1` |
+| Dell | Dell-Vendor-MIB, DELL-NETWORKING-CHASSIS-MIB, or DELLEMC-OS10-CHASSIS-MIB | `.674` and `.6027.3.26` |
+| F5 | F5-BIGIP-SYSTEM-MIB | `.3375.2.1` |
+| Zyxel | ZYXEL-ES-COMMON | `.890.1.15.3.1` |
+| Grandstream | GRANDSTREAM-GWN-PRODUCTS-AP-MIB, and GS-UCM63XX-SNMP-MIB | `.42397.1.1.2` and `.12581.2.2` |
+| Peplink | DEVICE | `.23695.200.1.1.1.1` |
+| Sophos | SFOS-FIREWALL-MIB | `.2604.5.1.1` |
+| Allied Telesis | AT-RESOURCE-MIB and AT-SETUP-MIB | `.207.8.4.4` |
+| Cradlepoint | WIPIPE-MIB | `.20992.1.1.1` |
+| Supermicro | ATEN-IPMI-MIB | `.21317.1` |
+
+- ENTITY-MIB comes first. The vendor's MIB fills in what it leaves empty, and gives the OS version where the vendor keeps a better one than sysDescr.
+- A placeholder serial number, such as `N/A` or `To be filled by O.E.M.`, is left out, because NerdPoll recognizes a device by its serial number.
+- A device that refuses these objects loses nothing else.
+- Meraki devices have no such object. NerdPoll takes the model from sysDescr.
 
 ## MIBs
 

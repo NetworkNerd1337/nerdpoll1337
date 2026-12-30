@@ -5,7 +5,7 @@ import type { ComponentClass, ComponentSnapshot, DeviceSnapshot, FdbEntry } from
 import { canonicalIp, ipFamily, isLocalOnly } from "../discovery/ip.js";
 import { compressVlans, mergeVlans } from "../discovery/vlans.js";
 import { httpFail } from "../http.js";
-import type { Identity } from "../mibs/vendors.js";
+import { roleToStore, type Identity } from "../mibs/vendors.js";
 import { joinHybrid, hybridName, isPolled, type HybridNote, type HybridResult } from "./hybrid.js";
 import { byPort } from "../discovery/endpoints.js";
 import type { NetworkState } from "./changes.js";
@@ -579,19 +579,21 @@ export class DeviceStore {
       ];
       if (existing) {
         id = existing.id;
+        // Only from one SNMP read to the next: SSH and gNMI name some platforms otherwise.
+        const role = existing.polled_via === "snmp" && context.polledVia === "snmp" ? roleToStore(existing, context.identity) : existing.role || context.identity.role;
         this.db.run(
           `UPDATE devices SET network_id = ?, management_ip = ?, hostname = ?, sys_name = ?, sys_descr = ?, sys_object_id = ?,
              sys_object_name = ?, sys_location = ?, sys_contact = ?, uptime_seconds = ?, vendor = ?, platform = ?, os_version = ?,
              model = ?, serial = ?, snmp_credential_id = ?, snmp_version = ?, ssh_credential_id = COALESCE(?, ssh_credential_id),
              last_seen_at = ?, last_polled_at = ?, last_scan_run_id = ?, polled_via = ?, status = 'up', tcp_answer = '', stale_since = NULL,
-             role = CASE WHEN role = '' OR (? = 'power' AND role IN ('router', 'switch')) THEN ? ELSE role END,
+             role = CASE WHEN ? = 'power' AND role IN ('router', 'switch') THEN 'power' ELSE ? END,
              site = CASE WHEN site = '' THEN ? ELSE site END,
              ssh_host_key = CASE WHEN ? <> '' THEN ? ELSE ssh_host_key END,
              host_key_changed_at = CASE WHEN ? <> '' THEN '' ELSE host_key_changed_at END
            WHERE id = ?`,
-          // A UPS or PDU that an earlier version called a router or switch from its sysServices (#115) becomes power;
-          // any other role already stored, a hand-set one included, stays.
-          [...values, context.identity.role, context.identity.role, context.site, context.sshHostKey, context.sshHostKey, context.sshHostKey, id] as never[],
+          // A UPS or PDU that an earlier version called a router or switch from its sysServices (#115) becomes power.
+          // One identified as something else before is corrected (#282); any other role already stored, a hand-set one included, stays.
+          [...values, context.identity.role, role, context.site, context.sshHostKey, context.sshHostKey, context.sshHostKey, id] as never[],
         );
       } else {
         id = this.db.run(

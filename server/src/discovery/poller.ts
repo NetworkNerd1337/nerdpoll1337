@@ -24,6 +24,7 @@ import { SnmpTimeoutError, type SnmpClientFactory, type SnmpCredential, type Snm
 import { HostKeyMismatchError, isUnreachable, type SshCredential, type SshRunner } from "./ssh.js";
 import { neighborCommands, parseNeighbors, pollCommands, profileFor, snapshotFromSsh, VERSION_PROBES, type SshProfile } from "./sshProfiles.js";
 import { probeManagementPorts, sshListens, type TcpProbe } from "./tcp.js";
+import { identifyDevice } from "./vendorFacts.js";
 
 export const SSH_COMMANDS = { cdp: "show cdp neighbors detail", lldp: "show lldp neighbors detail" } as const;
 const SSH_TIMEOUT_MS = 20000;
@@ -188,7 +189,7 @@ export class HostPoller {
         }
         if (tracker.incomplete.length > 0) return { kind: "incomplete", incomplete: tracker.incomplete, snapshot, snmpCredentialId: credential.id };
         if (!snapshot) continue;
-        const identity = identify(snapshot.sysObjectId, snapshot.sysDescr, snapshot.sysServices);
+        const identity = identifyDevice(snapshot);
         let sshCredentialId: number | null = null;
         let sshHostKey = "";
         const wantSsh = job.sshMode === "always" || (job.sshMode === "fallback" && snapshot.neighbors.length === 0);

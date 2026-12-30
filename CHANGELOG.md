@@ -7,6 +7,10 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 ## Unreleased
 
 - **Added:** **Create a signing request** in the HTTPS settings, for a certificate from a public CA or your company's. NerdPoll makes the request (CSR) and keeps its private key, encrypted. Copy or download the request, send it to the CA, and upload the signed certificate, without a key file. NerdPoll refuses a certificate that belongs to another key, and says which names the CA left out. See [Get a certificate from a CA](docs/https.md#get-a-certificate-from-a-ca).
+- **Added:** the model, OS version, and serial number of more devices that keep them in their vendor's own MIB: Ubiquiti, NETGEAR, TP-Link, Fortinet, HPE and Aruba, Check Point, Dell, and F5. You do not have to import those MIBs. Meraki devices now have their model. If your SNMP view is limited, allow the objects in [Facts from the vendor's MIB](docs/discovery.md#facts-from-the-vendors-mib).
+- **Added:** NerdPoll identifies devices of Zyxel, DrayTek, EnGenius, Grandstream, Peplink, Sophos, Allied Telesis, Cradlepoint, Supermicro, and NVIDIA (Onyx and Cumulus Linux), with their platform and role, and their model, version, and serial number where the device gives them. See [Vendor and platform](docs/discovery.md#vendor-and-platform).
+- **Fixed:** UniFi switches and access points, and Check Point firewalls, were taken for Linux servers. Aruba 2530, 2930, and similar switches were taken for wireless controllers, and a FortiGate with an empty description had no platform. The next scan corrects them.
+- **Changed:** when NerdPoll identifies a device better, the next scan also corrects its role, if the role is still the one the wrong identification gave. If you had set that same role yourself, set it once more, and it stays.
 - **Upgrade:** the database upgrades itself at the first start, and `1.7.0` does not start on it afterwards. Make a [backup](docs/data-and-backups.md) first.
 
 ## 1.7.0 "Sounding" - 2026-12-30

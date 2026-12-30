@@ -16,7 +16,7 @@ import { nowIso } from "../db/database.js";
 import { logger } from "../logger.js";
 import type { FinishedScan } from "../metrics/metrics.js";
 import type { MibService } from "../mibs/store.js";
-import { identify } from "../mibs/vendors.js";
+import { identifyDevice } from "./vendorFacts.js";
 import { NodeLostError, type WorkNode } from "../cluster/work.js";
 import type { NetworkRow, NetworkStore } from "../networks/store.js";
 import { CHECKPOINT_INTERVAL_MS, fingerprint, LowWater, readStored, stateFromJson, stateToJson, type DiscoveryCheckpoint, type DiscoveryResumeState } from "../scans/resume.js";
@@ -658,7 +658,7 @@ export class DiscoveryService {
           found = {
             kind: "device",
             snapshot: partial,
-            identity: identify(partial.sysObjectId, partial.sysDescr, partial.sysServices),
+            identity: identifyDevice(partial),
             snmpCredentialId: found.snmpCredentialId,
             gnmiCredentialId: null,
             sshCredentialId: null,

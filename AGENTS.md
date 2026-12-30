@@ -184,7 +184,7 @@ server/src/
   cli/                           operator commands run as `index.js <command>`: stop (`npm stop`), rotate-key, backup, verify-backup; health.ts is the image's health check, over HTTP or HTTPS
   auth/, users/                  sign-in, sessions, MFA, profile, user administration
   credentials/                   encrypted SNMP, SSH, and cloud credential sets
-  mibs/                          MIB import and OID translation, vendor identification
+  mibs/                          MIB import and OID translation; vendors.ts and platforms.ts, the rules that say what a device is. The vendors' own objects NerdPoll reads are in discovery/vendorFacts.ts: facts only, never a vendor's MIB file
   discovery/                     targets, SNMP, SSH, and gNMI seams (gnmi.ts; its protos are vendored in server/proto/ and embedded in gnmiProto.ts by scripts/embed-gnmi-proto.mjs), collectors, the scan service (service.ts: queue, crawl, storing; it touches no device), and the poller that reads one address on whichever node (poller.ts: jobs and answers are plain JSON, every job only reads)
   cloud/                         the cloud model and shared builders (scrubKeys); aws/, azure/, gcp/: each seam, SDK adapter, collector
   networks/, scans/, devices/    the neutral model and its stores; devices/addresses.ts is the one lookup from an address to the device that holds it; devices/subnets.ts works out the subnets, VLANs, and duplicate addresses in use (#274)
