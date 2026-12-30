@@ -10,6 +10,9 @@ on:
 permissions:
   contents: read
 
+# Every job has a timeout-minutes, so one that hangs fails soon and does not
+# hold up a merge or a release for GitHub's default of 6 hours. Each is about
+# twice the slowest normal run, or more. A new job needs one too.
 jobs:
   # Repository checks: SHA pins, the dependency allowlist, lockfile sources and
   # licenses, docs, the changelog, and the route gate. Node built-ins only,
@@ -17,6 +20,7 @@ jobs:
   repo-checks:
     name: repo checks
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,6 +48,7 @@ jobs:
   app:
     name: ${{ matrix.package }} (node ${{ matrix.node }})
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -90,6 +95,7 @@ jobs:
   docker:
     name: docker image
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -117,6 +123,7 @@ jobs:
   e2e:
     name: browser acceptance
     runs-on: ubuntu-latest
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -161,6 +168,7 @@ jobs:
     needs: [repo-checks, app, docker, e2e]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Require every job
         env:

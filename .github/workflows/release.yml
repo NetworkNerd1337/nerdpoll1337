@@ -33,12 +33,15 @@ concurrency:
 env:
   IMAGE: ghcr.io/networknerd1337/nerdpoll1337
 
+# The time limits are set as in ci.yml. The image job's leaves room for a build
+# with an empty cache and the emulated arm64 smoke test.
 jobs:
   # The tag is vX.Y.Z on main, every package is at X.Y.Z, and CHANGELOG.md has
   # its section. See scripts/release-notes.mjs.
   prepare:
     name: release checks
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       version: ${{ steps.notes.outputs.version }}
       minor: ${{ steps.notes.outputs.minor }}
@@ -83,6 +86,7 @@ jobs:
     needs: [prepare, checks]
     if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.checks.result == 'success' || (github.event_name == 'pull_request' && needs.checks.result == 'skipped')) }}
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: write
@@ -203,6 +207,7 @@ jobs:
     if: github.event_name == 'push'
     needs: [prepare, image]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
