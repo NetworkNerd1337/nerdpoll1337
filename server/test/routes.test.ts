@@ -7,7 +7,7 @@ import type { SnmpClientFactory } from "../src/discovery/snmp.js";
 import { totp } from "../src/security/totp.js";
 import { adminAgent, apiToken, fakeSnmpFactory, makeTestApp, signIn, signInAdmin, syntheticDevice, userAgent, type TestApp } from "./helpers.js";
 
-type Who = "anyone" | "user" | "admin" | "scan";
+type Who = "anyone" | "user" | "operator" | "admin" | "scan";
 type DocumentedRoute = { method: "get" | "post" | "put" | "patch" | "delete"; path: string; who: Who };
 
 /** The route table in docs/api.md. */
@@ -63,7 +63,7 @@ async function withNetwork(targets: string, extra: Record<string, unknown> = {},
 describe("route contract", () => {
   it("the table in docs/api.md is readable and uses only known roles", () => {
     expect(ROUTES.length).toBeGreaterThan(50);
-    for (const route of ROUTES) expect(["anyone", "user", "admin", "scan"]).toContain(route.who);
+    for (const route of ROUTES) expect(["anyone", "user", "operator", "admin", "scan"]).toContain(route.who);
   });
 
   it("refuses every route that needs a sign-in to an anonymous caller", async () => {
@@ -77,12 +77,12 @@ describe("route contract", () => {
     expect(wrong).toEqual([]);
   });
 
-  it("refuses admin routes, and scan routes unless allowed, to a viewer", async () => {
+  it("refuses admin and operator routes, and scan routes unless allowed, to a viewer", async () => {
     test = await makeTestApp();
     const admin = await adminAgent(test);
     const { agent: viewer } = await userAgent(test, admin);
     const wrong: string[] = [];
-    for (const route of ROUTES.filter((item) => item.who === "admin" || item.who === "scan")) {
+    for (const route of ROUTES.filter((item) => item.who === "admin" || item.who === "operator" || item.who === "scan")) {
       const res = await viewer[route.method](concrete(route.path)).send({});
       if (res.status !== 403) wrong.push(`${route.method.toUpperCase()} ${route.path}: ${res.status}`);
     }
@@ -98,6 +98,27 @@ describe("route contract", () => {
     for (const route of ROUTES.filter((item) => item.who === "scan")) {
       const res = await viewer[route.method](concrete(route.path)).send({});
       expect(res.status, `${route.method.toUpperCase()} ${route.path}`).toBe(404);
+    }
+  });
+
+  it("lets an operator (#285) call the operator routes and refuses it every admin route", async () => {
+    test = await makeTestApp();
+    const admin = await adminAgent(test);
+    const { agent: operator } = await userAgent(test, admin, "olga", "operator");
+    expect(ROUTES.filter((item) => item.who === "operator").length).toBeGreaterThan(0);
+    const wrong: string[] = [];
+    for (const route of ROUTES.filter((item) => item.who !== "anyone")) {
+      if (route.who === "user" && route.method !== "get") continue;
+      const res = await operator[route.method](concrete(route.path)).send({});
+      const refused = route.who === "admin" || route.who === "scan";
+      if (res.status === 401 || (res.status === 403) !== refused) wrong.push(`${route.method.toUpperCase()} ${route.path}: ${res.status}`);
+    }
+    expect(wrong).toEqual([]);
+
+    // The switch for viewers counts for an operator too.
+    expect((await admin.put("/api/settings").send({ allowUserScans: true })).status).toBe(200);
+    for (const route of ROUTES.filter((item) => item.who === "scan")) {
+      expect((await operator[route.method](concrete(route.path)).send({})).status, `${route.method.toUpperCase()} ${route.path}`).toBe(404);
     }
   });
 });
@@ -141,7 +162,7 @@ describe("route contract for API tokens", () => {
         const res = await call(route, tokens[role]);
         let allowed: boolean;
         if (sessionOnly(route)) allowed = false;
-        else if (route.who === "admin") allowed = role === "admin";
+        else if (route.who === "admin" || route.who === "operator") allowed = role === "admin";
         else if (route.who === "scan") allowed = role !== "viewer";
         else allowed = true;
         if (res.status === 401) wrong.push(`${role} ${label}: 401`);

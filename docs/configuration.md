@@ -96,7 +96,7 @@ Administrators change these on **Settings & outputs**. They are stored in the da
 | **HTTPS** | Off | | Whether NerdPoll takes HTTPS only, with a certificate you upload. The card also holds the CA certificates NerdPoll trusts. See [HTTPS](https.md). |
 | **Scans at the same time** | 2 | 1 to 8 | More scans wait in a queue. |
 | **Scan history kept per network** | 50 | 5 to 1000 | Older runs and their logs are deleted. |
-| **Let viewers (non-admin users) start and cancel scans** | Off | | Viewers still cannot change networks or credentials. |
+| **Let viewers (non-admin users) start and cancel scans** | Off | | It counts for operators too. They still cannot change networks or credentials. |
 | **MCP server** | Off | | Whether an assistant can read the inventory over MCP at `/api/mcp`. Turning it off ends the sessions open now. See [MCP server](mcp.md). |
 | **MCP server** › **Changes** | Not allowed | | Whether an assistant with a scan or admin token can also change things. See [Tools that change something](mcp.md#tools-that-change-something). |
 | **AI identification** | Off | | Whether an AI model may suggest what unknown hosts are. See [AI identification](ai.md#settings) for the provider, the model, and the limits. |

@@ -6,6 +6,7 @@
 //   secret), with its iss, aud, azp, exp, iat, and nonce. The JWKS is cached and fetched again for an unknown key.
 // - Every request has a timeout, follows no redirect, and reads at most 1 MB. No token is logged or returned.
 import { createHash, createPublicKey, constants, randomBytes, timingSafeEqual, verify, type JsonWebKey, type KeyObject } from "node:crypto";
+import type { Role } from "../users/store.js";
 
 /** Why a sign-in was refused. The text is for the audit log: it never holds a token or a code. */
 export class OidcError extends Error {
@@ -394,10 +395,11 @@ export const groupLines = (text: string): string[] =>
     .map((line) => line.trim())
     .filter(Boolean);
 
-/** The role groups give: administrator first, then viewer, then the default for everyone else. */
-export function roleFor(groups: string[], mapping: { adminGroups: string; viewerGroups: string; defaultRole: "none" | "user" }): "admin" | "user" | null {
+/** The role groups give: administrator first, then operator, then viewer, then the default for everyone else. */
+export function roleFor(groups: string[], mapping: { adminGroups: string; operatorGroups: string; viewerGroups: string; defaultRole: "none" | "user" }): Role | null {
   const held = new Set(groups);
   if (groupLines(mapping.adminGroups).some((group) => held.has(group))) return "admin";
+  if (groupLines(mapping.operatorGroups).some((group) => held.has(group))) return "operator";
   if (groupLines(mapping.viewerGroups).some((group) => held.has(group))) return "user";
   return mapping.defaultRole === "user" ? "user" : null;
 }

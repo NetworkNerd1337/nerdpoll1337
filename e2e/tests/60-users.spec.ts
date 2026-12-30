@@ -4,7 +4,7 @@ test.describe.configure({ mode: "serial" });
 
 const row = (page: import("@playwright/test").Page, username: string) => page.locator("tbody tr", { has: page.locator(".mono", { hasText: new RegExp(`^${username}$`) }) });
 
-test("U1 Add user creates a viewer or an administrator; a generated password is shown once", { tag: "@quick" }, async ({ page }) => {
+test("U1 Add user creates a viewer, an operator, or an administrator; a generated password is shown once", { tag: "@quick" }, async ({ page }) => {
   await page.goto("/users");
   await page.getByRole("button", { name: "Add user" }).click();
   const modal = page.locator(".modal");
@@ -32,6 +32,15 @@ test("U1 Add user creates a viewer or an administrator; a generated password is 
   await expect(page.locator(".banner-ok")).toHaveText("Saved ada.");
   await expect(page.locator(".banner-warn")).toHaveCount(0);
   await expect(row(page, "ada")).toContainText("Administrator");
+
+  await page.getByRole("button", { name: "Add user" }).click();
+  await modal.getByLabel("First name").fill("Otto");
+  await modal.getByLabel("Username").fill("otto");
+  await modal.getByLabel("Role").selectOption({ label: "Operator — sees data, manages MIB files" });
+  await modal.getByLabel("Initial password").fill(USER_PASSWORD);
+  await modal.getByRole("button", { name: "Create user" }).click();
+  await expect(page.locator(".banner-ok")).toHaveText("Saved otto.");
+  await expect(row(page, "otto").locator(".pill").first()).toHaveText("Operator");
 
   const accounts = (await api(page.request).get("/users")).body.items as unknown[];
   await expect(page.locator("tbody tr")).toHaveCount(accounts.length);

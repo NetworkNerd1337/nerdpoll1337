@@ -566,9 +566,9 @@ export async function signInAdmin(test: TestApp, password = NEW_ADMIN_PASSWORD) 
 }
 
 /** Create a non-admin user with a known password and sign them in. */
-export async function userAgent(test: TestApp, admin: Awaited<ReturnType<typeof adminAgent>>, username = "viewer") {
+export async function userAgent(test: TestApp, admin: Awaited<ReturnType<typeof adminAgent>>, username = "viewer", role: "user" | "operator" = "user") {
   const password = "Placeholder-User-Pass-1";
-  const res = await admin.post("/api/users").send({ username, role: "user", password, mustChangePassword: false, email: `${username}@example.com` });
+  const res = await admin.post("/api/users").send({ username, role, password, mustChangePassword: false, email: `${username}@example.com` });
   if (res.status !== 201) throw new Error(`create user failed: ${res.status} ${JSON.stringify(res.body)}`);
   return { agent: await signIn(test.app, username, password), id: res.body.user.id as number, password };
 }

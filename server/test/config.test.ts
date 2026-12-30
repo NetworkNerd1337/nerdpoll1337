@@ -181,6 +181,23 @@ describe("MIBs", () => {
     expect((await admin.get("/api/mibs/translate?oid=1.3.6.1.4.1.99999.1.48")).body.name).not.toBe("TINY-TEST-MIB::tinySwitch48");
   });
 
+  it("lets an operator import and delete MIBs, and a viewer not", async () => {
+    test = await makeTestApp();
+    const admin = await adminAgent(test);
+    const { agent: operator } = await userAgent(test, admin, "olga", "operator");
+    const { agent: viewer } = await userAgent(test, admin);
+    const body = { fileName: "TINY-TEST-MIB.mib", source: TINY_MIB };
+    const refused = await viewer.post("/api/mibs").send(body);
+    expect([refused.status, refused.body.error]).toEqual([403, "This needs an operator or an administrator."]);
+    const imported = await operator.post("/api/mibs").send(body);
+    expect(imported.status, JSON.stringify(imported.body)).toBe(201);
+    expect(imported.body.mib).toMatchObject({ moduleName: "TINY-TEST-MIB", importedBy: "olga" });
+    expect((await viewer.delete(`/api/mibs/${imported.body.mib.id}`)).status).toBe(403);
+    expect((await operator.delete(`/api/mibs/${imported.body.mib.id}`)).status).toBe(200);
+    const entries = (await admin.get("/api/audit?search=mib.")).body.items as { action: string; username: string }[];
+    expect(entries.map((entry) => [entry.action, entry.username])).toEqual([["mib.delete", "olga"], ["mib.import", "olga"]]);
+  });
+
   it("reads each file on its own, whatever its name and those before it", async () => {
     test = await makeTestApp();
     const admin = await adminAgent(test);

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { get } from "../lib/api";
+import { ROLE_NAMES } from "../lib/roles";
 import { setOpen, useOpen } from "../lib/fold";
 import { initials } from "../lib/format";
 import { inSettings, menuSections, settingsLink, type MenuItem, type MenuSection } from "../lib/menu";
@@ -51,7 +52,7 @@ export function Sidebar({ user, onClose }: { user: User; onClose?: () => void })
               <span className="foot-label">{settings.label}</span>
             </Link>
           ) : null}
-          <NavLink to="/profile" title={`Your profile: ${user.username}, ${user.role === "admin" ? "administrator" : "viewer"}`}>
+          <NavLink to="/profile" title={`Your profile: ${user.username}, ${ROLE_NAMES[user.role].toLowerCase()}`}>
             <span className="avatar" aria-hidden="true">
               {initials(user.firstName, user.lastName, user.username)}
             </span>

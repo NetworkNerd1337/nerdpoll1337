@@ -128,7 +128,7 @@ At the foot are the appearance switch, **Settings**, your name, which opens [you
 | [**API tokens**](#api-tokens) | Tokens that let scripts call the API | Administrators |
 | [**Audit log**](#audit-log) | Who did what | Administrators |
 
-A viewer has only **Cluster**, so the menu shows **Cluster** in place of **Settings**.
+A viewer or an operator has only **Cluster**, so the menu shows **Cluster** in place of **Settings**.
 
 In a cluster, the menu depends on the node:
 
@@ -868,7 +868,7 @@ A scan's status is one of:
 
 A scan running when NerdPoll stops stays `running`, and resumes from its checkpoint when NerdPoll starts again. It is then marked **Resumed** beside its status. See [When NerdPoll restarts during a scan](discovery.md#when-nerdpoll-restarts-during-a-scan).
 
-Administrators can always start and cancel scans. Viewers can when **Settings & outputs** allows it.
+Administrators can always start and cancel scans. Viewers and operators can when **Settings & outputs** allows it.
 
 ### Scan details
 
@@ -1043,7 +1043,7 @@ Viewers see each credential's name, kind, and description, never the details. Se
 
 - **OID lookup**: type an OID (`1.3.6.1.2.1.31.1.1.1.1`) or a name (`ifName`, `sysName.0`, or `IF-MIB::ifName`) and choose **Translate**. A name without its module is looked up in every loaded module.
 - **Loaded modules**: the built-in standard MIBs and every MIB you imported.
-- **Imported MIBs**: each imported module with its file, object count, the modules it imports, its status, and who imported it when. Anyone signed in can open **Source** to see the file. Administrators can **Import MIB files** (several at once) and **Delete**.
+- **Imported MIBs**: each imported module with its file, object count, the modules it imports, its status, and who imported it when. Anyone signed in can open **Source** to see the file. Operators and administrators can **Import MIB files** (several at once) and **Delete**.
 - **Vendor identification**: the IANA enterprise numbers NerdPoll knows, with a filter box for a vendor name or an enterprise number.
 
 See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-platform).
@@ -1192,7 +1192,7 @@ See [AI identification](ai.md) for the setup of each provider and what is sent.
 | **Change history (days)** | 90 | 1 to 3650. Changes that scans and checks found are kept this long, then deleted after the next scan. See [Change history](discovery.md#change-history). |
 | **Delivery log (days)** | 30 | 1 to 365. Delivered and failed webhook and feed deliveries are kept this long. See [The delivery log](webhooks.md#the-delivery-log). |
 | **Configuration backups kept per device** | 50 | 1 to 1000. For networks that [back up configurations](discovery.md#configuration-backups). When a device has more, the oldest go first. |
-| **Let viewers (non-admin users) start and cancel scans** | Off | Viewers still cannot change networks or credentials. |
+| **Let viewers (non-admin users) start and cancel scans** | Off | It counts for operators too. They still cannot change networks or credentials. |
 
 Choose **Save settings**. The settings take effect at once and are kept in the database.
 
@@ -1245,7 +1245,7 @@ On the master:
 
 **Reset password** and **Reset 2FA** are not offered for yourself: use your [profile](#your-profile). Pills show **Built-in**, **Disabled**, **Locked**, **2FA on** or **2FA off**, and **Must change password**. See [Users, roles, and sign-in](users.md#managing-users).
 
-**Single sign-on**, under the list, lets people sign in with your identity provider over OpenID Connect. It has administrator and viewer groups, **Test**, and the redirect URI to register. A user who signs in that way shows **Single sign-on** instead of their two-factor state. They have no **Reset password**, because the identity provider keeps their password. See [Single sign-on](users.md#single-sign-on).
+**Single sign-on**, under the list, lets people sign in with your identity provider over OpenID Connect. It has administrator, operator, and viewer groups, **Test**, and the redirect URI to register. A user who signs in that way shows **Single sign-on** instead of their two-factor state. They have no **Reset password**, because the identity provider keeps their password. See [Single sign-on](users.md#single-sign-on).
 
 ## API tokens
 
@@ -1317,30 +1317,30 @@ Every inventory list downloads as a file, with the list's search and filters and
 
 ## Who can use what
 
-| | Administrator | Viewer |
-| --- | --- | --- |
-| Dashboard, devices, device details, the map, subnets and VLANs, changes, and their exports | Yes | Yes |
-| Crypto inventory: endpoints, SSH servers, certificates, what discovery knows, crypto scans and their logs | Yes | Yes |
-| Allow, start, and cancel crypto scans | Yes | No |
-| Accept crypto findings and differences on **Checks**, and stop accepting them | Yes | View |
-| CBOM: read and download it | Yes | Yes |
-| CBOM: unknown hosts, their clues, and suggestions | Yes | View |
-| CBOM: set the policy and priorities, take and delete snapshots, import CBOMs | Yes | No |
-| Networks and scans, with their logs | Yes | View |
-| Start and cancel scans | Yes | Only if **Settings & outputs** allows it |
-| Credentials | Yes | Names and kinds only |
-| MIBs: lookup and browse | Yes | Yes |
-| MIBs: import and delete | Yes | No |
-| Add, change, or delete networks, credentials, devices | Yes | No |
-| A device's configuration backups: view masked | Yes | Yes |
-| [Configurations](configurations.md): search, and read the rules and results | Yes | Yes |
-| Configurations: add, change, and delete rules, and accept a device that breaks one | Yes | No |
-| A device's configuration backups: download with secrets | Yes | No |
-| Settings and outputs (NerdGram connections, HTTP feeds, NetBox, webhooks, the MCP server, AI identification), users, API tokens, audit log | Yes | No |
-| The cluster: see its nodes | Yes | Yes |
-| The cluster: make one, join, add, rename, and remove nodes, switch over, and take over | Yes | No |
-| [Polling agents](agent.md): download the file, install, update, and remove them | Yes | No |
-| Own profile, password, and two-factor sign-in | Yes | Yes |
+| | Administrator | Operator | Viewer |
+| --- | --- | --- | --- |
+| Dashboard, devices, device details, the map, subnets and VLANs, changes, and their exports | Yes | Yes | Yes |
+| Crypto inventory: endpoints, SSH servers, certificates, what discovery knows, crypto scans and their logs | Yes | Yes | Yes |
+| Allow, start, and cancel crypto scans | Yes | No | No |
+| Accept crypto findings and differences on **Checks**, and stop accepting them | Yes | View | View |
+| CBOM: read and download it | Yes | Yes | Yes |
+| CBOM: unknown hosts, their clues, and suggestions | Yes | View | View |
+| CBOM: set the policy and priorities, take and delete snapshots, import CBOMs | Yes | No | No |
+| Networks and scans, with their logs | Yes | View | View |
+| Start and cancel scans | Yes | Only if **Settings & outputs** allows it | Only if **Settings & outputs** allows it |
+| Credentials | Yes | Names and kinds only | Names and kinds only |
+| MIBs: lookup and browse | Yes | Yes | Yes |
+| MIBs: import and delete | Yes | Yes | No |
+| Add, change, or delete networks, credentials, devices | Yes | No | No |
+| A device's configuration backups: view masked | Yes | Yes | Yes |
+| [Configurations](configurations.md): search, and read the rules and results | Yes | Yes | Yes |
+| Configurations: add, change, and delete rules, and accept a device that breaks one | Yes | No | No |
+| A device's configuration backups: download with secrets | Yes | No | No |
+| Settings and outputs (NerdGram connections, HTTP feeds, NetBox, webhooks, the MCP server, AI identification), users, API tokens, audit log | Yes | No | No |
+| The cluster: see its nodes | Yes | Yes | Yes |
+| The cluster: make one, join, add, rename, and remove nodes, switch over, and take over | Yes | No | No |
+| [Polling agents](agent.md): download the file, install, update, and remove them | Yes | No | No |
+| Own profile, password, and two-factor sign-in | Yes | Yes | Yes |
 
 The server enforces every rule in this table. The menu only hides what a role cannot use.
 

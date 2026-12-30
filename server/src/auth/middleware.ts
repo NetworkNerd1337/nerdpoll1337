@@ -5,7 +5,7 @@ import { HttpError, sendError } from "../http.js";
 import { hashToken, readCookie, SESSION_COOKIE } from "../security/sessions.js";
 import { Throttle } from "../security/throttle.js";
 import type { TokenCaller } from "../tokens/store.js";
-import { mfaSetupRequired, type UserRow } from "../users/store.js";
+import { mayOperate, mfaSetupRequired, type UserRow } from "../users/store.js";
 
 export type AuthInfo = {
   /**
@@ -179,6 +179,19 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction): v
   }
   if (req.auth.user.role !== "admin") {
     sendError(res, new HttpError("forbidden", "This needs an administrator."));
+    return;
+  }
+  next();
+}
+
+/** For what an operator (#285) may do beyond a viewer: managing MIB files. An administrator may too. */
+export function requireOperator(req: Request, res: Response, next: NextFunction): void {
+  if (!req.auth) {
+    sendError(res, new HttpError("unauthorized", "Sign in to continue."));
+    return;
+  }
+  if (!mayOperate(req.auth.user.role)) {
+    sendError(res, new HttpError("forbidden", "This needs an operator or an administrator."));
     return;
   }
   next();

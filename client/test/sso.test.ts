@@ -12,9 +12,10 @@ describe("single sign-on (#135)", () => {
   });
 
   it("says who gets in", () => {
-    expect(accessSummary({ adminGroups: "ops-admins", viewerGroups: "ops\nnoc", defaultRole: "none" })).toBe("1 administrator group and 2 viewer groups; no one else");
-    expect(accessSummary({ adminGroups: "", viewerGroups: "ops", defaultRole: "user" })).toBe("1 viewer group; everyone else as a viewer");
-    expect(accessSummary({ adminGroups: "\n \n", viewerGroups: "", defaultRole: "user" })).toBe("Everyone, as a viewer");
-    expect(accessSummary({ adminGroups: "", viewerGroups: "", defaultRole: "none" })).toBe("No one yet");
+    expect(accessSummary({ adminGroups: "ops-admins", operatorGroups: "", viewerGroups: "ops\nnoc", defaultRole: "none" })).toBe("1 administrator group and 2 viewer groups; no one else");
+    expect(accessSummary({ adminGroups: "", operatorGroups: "", viewerGroups: "ops", defaultRole: "user" })).toBe("1 viewer group; everyone else as a viewer");
+    expect(accessSummary({ adminGroups: "\n \n", operatorGroups: "", viewerGroups: "", defaultRole: "user" })).toBe("Everyone, as a viewer");
+    expect(accessSummary({ adminGroups: "", operatorGroups: "", viewerGroups: "", defaultRole: "none" })).toBe("No one yet");
+    expect(accessSummary({ adminGroups: "a", operatorGroups: "b\nc", viewerGroups: "d", defaultRole: "none" })).toBe("1 administrator group, 2 operator groups, and 1 viewer group; no one else");
   });
 });

@@ -9,7 +9,12 @@ import { generatePassword, hashPassword, passwordProblem } from "../security/pas
 import type { SecretBox } from "../security/secretBox.js";
 import { generateRecoveryCodes, normalizeRecoveryCode } from "../security/totp.js";
 
-export type Role = "admin" | "user";
+/** From most to least: an operator (#285) may do what a viewer may, and manage MIB files. A viewer is stored as "user". */
+export const ROLES = ["admin", "operator", "user"] as const;
+export type Role = (typeof ROLES)[number];
+export const ROLE_WORDS: Record<Role, string> = { admin: "administrator", operator: "operator", user: "viewer" };
+/** What an operator may do beyond a viewer, an administrator may too. */
+export const mayOperate = (role: Role): boolean => role === "operator" || role === "admin";
 
 export type UserRow = {
   id: number;

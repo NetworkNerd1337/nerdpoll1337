@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
-import { requireAdmin } from "../auth/middleware.js";
+import { requireOperator } from "../auth/middleware.js";
 import type { AppContext } from "../context.js";
 import { httpFail, parseWith, route } from "../http.js";
 import { ENTERPRISES } from "./vendors.js";
@@ -65,7 +65,7 @@ export function mibRoutes(ctx: AppContext): Router {
 
   router.post(
     "/",
-    requireAdmin,
+    requireOperator,
     route((req, res) => {
       const body = parseWith(ImportBody, req.body);
       const row = ctx.mibs.import(body.fileName, body.source, req.auth!.user.username);
@@ -77,7 +77,7 @@ export function mibRoutes(ctx: AppContext): Router {
 
   router.delete(
     "/:id",
-    requireAdmin,
+    requireOperator,
     route((req, res) => {
       const row = ctx.mibs.delete(parseWith(IdParam, req.params.id));
       ctx.audit.record(req, "mib.delete", row.module_name);

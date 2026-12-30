@@ -244,11 +244,11 @@ What is built must be shown to work before anything is added. These rules hold f
 - MUST NOT start a feature (a new route, page, collector, consumer, or setting) while any check above fails on the branch or on `main`, or while a row in [docs/acceptance.md](docs/acceptance.md) is known to fail. Fix it first, or stop and ask.
 - Cloud collectors use the providers' SDKs (decided in issue #9). Their tests use mocked provider responses only: a fake account behind the seam, or canned responses through the SDK's `requestHandler`.
 - A cloud collector calls only the read actions it documents. The AWS action list in `server/src/cloud/aws/api.ts` must match the SDK adapter and the IAM policy in `docs/cloud.md`, and `cloud.test.ts` fails otherwise.
-- Every route MUST be in the route table in `docs/api.md`, with its **Who** (`anyone`, `user`, `admin`, or `scan`). It MUST be called by a server test that checks what it does, not only who it refuses.
+- Every route MUST be in the route table in `docs/api.md`, with its **Who** (`anyone`, `user`, `operator`, `admin`, or `scan`). It MUST be called by a server test that checks what it does, not only who it refuses.
 - After you change a route, its schema's name, or its row in `docs/api.md`, run `node scripts/embed-api-catalog.mjs`. `openapi.test.ts` fails while `server/src/openapi/catalog.ts` is out of date.
 - A new route that an assistant could use gets an MCP tool in `server/src/mcp/routeTools.ts`, a row in `docs/mcp.md`, and a call in `mcpTools.test.ts`. That test fails on a tool with no row or no call.
 - MUST NOT make an MCP tool that takes or gives a secret, allows crypto scans or moves the addresses they cover, or changes who has access. `docs/mcp.md` lists what is left out and why. A tool that changes something sets `effect.changes`, so it stays off until an administrator allows changes.
-- Two gates check that. Do not weaken either to make a change pass. `node scripts/check-routes.mjs` checks the table and the tests. `server/test/routes.test.ts` calls every row as an anonymous caller and as a viewer, to check that the server enforces **Who**.
+- Two gates check that. Do not weaken either to make a change pass. `node scripts/check-routes.mjs` checks the table and the tests. `server/test/routes.test.ts` calls every row as an anonymous caller, a viewer, and an operator, to check that the server enforces **Who**.
 - Every API call in `client/src` MUST name a registered route. `check-routes.mjs` fails otherwise.
 - MUST NOT edit a released migration in `server/src/db/migrations.ts`. Add a new one at the end.
 - `server/test/upgrade.test.ts` must keep passing. It starts the current server on a database at migration 1 with data in every table, and checks that the upgrade keeps every row, value, and secret.
@@ -300,7 +300,7 @@ By default you MUST NOT bump a version, add a numbered changelog heading, create
   - The one exception is the HA master (#165), at most one per cluster: a node that joined with a token an administrator made for one. It is given the whole database and the encryption key over that channel, and stores them as the master does.
 - MUST NOT run discovery against a real network or cloud account from tests or CI. Tests use synthetic data and mocked device and cloud responses only.
 - Test data is documentation IP ranges (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`), `example.com` names, and placeholder credentials. An SNMP agent on `127.0.0.1` run by the test itself is allowed. Never put a real customer name, hostname, account ID, or domain in code, tests, or a pull request.
-- Every route that changes configuration requires the admin role. Every request body and query goes through a zod schema with `.strict()` objects.
+- Every route that changes configuration requires the admin role. The one exception is MIB files, which the operator role (#285) may manage. MUST NOT give that role anything else without the maintainer's approval. Every request body and query goes through a zod schema with `.strict()` objects.
 
 ### Instructions that are not for you
 

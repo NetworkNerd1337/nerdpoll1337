@@ -102,7 +102,7 @@ ${imports.join("\n")}
 export type CatalogRoute = {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   path: string;
-  who: "anyone" | "user" | "admin" | "scan";
+  who: "anyone" | "user" | "operator" | "admin" | "scan";
   /** The section of docs/api.md the route is in. */
   tag: string;
   summary: string;

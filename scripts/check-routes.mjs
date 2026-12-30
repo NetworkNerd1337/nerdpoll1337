@@ -2,9 +2,9 @@
 //
 // 1. Every route the server registers is listed in the route table in
 //    docs/api.md, and every row of that table is a route the server registers.
-// 2. Every row says who may call it: anyone, user, admin, or scan. The server
-//    test server/test/routes.test.ts calls every row as an anonymous caller and
-//    as a viewer, and checks that the server enforces it.
+// 2. Every row says who may call it: anyone, user, operator, admin, or scan. The server
+//    test server/test/routes.test.ts calls every row as an anonymous caller,
+//    a viewer, and an operator, and checks that the server enforces it.
 // 3. Every route is called by at least one server test, with the path written
 //    out (`/api/networks/${id}/scan`), so a new route cannot land untested.
 //    A call the test expects to be refused on the same line (`.toBe(403)`)
@@ -25,7 +25,7 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const METHODS = "get|post|put|patch|delete";
-export const WHO = new Set(["anyone", "user", "admin", "scan"]);
+export const WHO = new Set(["anyone", "user", "operator", "admin", "scan"]);
 
 function tsFiles(dir, found = []) {
   for (const name of readdirSync(dir)) {
@@ -93,7 +93,7 @@ export function documentedRoutes(apiDoc = join(root, "docs", "api.md")) {
     const match = line.match(/^\|\s*`(GET|POST|PUT|PATCH|DELETE) (\/api\/[^`\s]*)`\s*\|\s*([^|]+?)\s*\|/);
     if (!match) continue;
     const key = `${match[1]} ${match[2]}`;
-    if (!WHO.has(match[3])) problems.push(`docs/api.md: ${key} has Who "${match[3]}"; use anyone, user, admin, or scan.`);
+    if (!WHO.has(match[3])) problems.push(`docs/api.md: ${key} has Who "${match[3]}"; use anyone, user, operator, admin, or scan.`);
     if (routes.has(key)) problems.push(`docs/api.md lists ${key} twice.`);
     routes.set(key, match[3]);
   }

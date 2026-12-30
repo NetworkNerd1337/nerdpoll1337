@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { errorText, get, post, put } from "../lib/api";
+import { ROLE_NAMES } from "../lib/roles";
 import type { OidcSettings, OidcTest } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 import { Banner, Empty, Field, Modal, When } from "./ui";
@@ -9,14 +10,20 @@ type Loaded = { settings: OidcSettings; redirectUri: string };
 const groupCount = (text: string) => text.split("\n").filter((line) => line.trim()).length;
 
 /** Who single sign-on lets in, in a sentence. */
-export function accessSummary(settings: Pick<OidcSettings, "adminGroups" | "viewerGroups" | "defaultRole">): string {
-  const admins = groupCount(settings.adminGroups);
-  const viewers = groupCount(settings.viewerGroups);
-  const parts = [];
-  if (admins) parts.push(`${admins} administrator group${admins === 1 ? "" : "s"}`);
-  if (viewers) parts.push(`${viewers} viewer group${viewers === 1 ? "" : "s"}`);
+export function accessSummary(settings: Pick<OidcSettings, "adminGroups" | "operatorGroups" | "viewerGroups" | "defaultRole">): string {
+  const parts = (
+    [
+      ["admin", settings.adminGroups],
+      ["operator", settings.operatorGroups],
+      ["user", settings.viewerGroups],
+    ] as const
+  ).flatMap(([role, groups]) => {
+    const count = groupCount(groups);
+    return count ? [`${count} ${ROLE_NAMES[role].toLowerCase()} group${count === 1 ? "" : "s"}`] : [];
+  });
+  const listed = parts.length > 2 ? `${parts.slice(0, -1).join(", ")}, and ${parts.at(-1)}` : parts.join(" and ");
   const rest = settings.defaultRole === "user" ? "everyone else as a viewer" : "no one else";
-  return parts.length ? `${parts.join(" and ")}; ${rest}` : settings.defaultRole === "user" ? "Everyone, as a viewer" : "No one yet";
+  return parts.length ? `${listed}; ${rest}` : settings.defaultRole === "user" ? "Everyone, as a viewer" : "No one yet";
 }
 
 /** Single sign-on with OpenID Connect (#135): an identity provider signs users in; groups give the role. */
@@ -51,7 +58,7 @@ export function SsoCard() {
           <h2 id="sso-title">Single sign-on</h2>
           <p className="muted small">
             Let people sign in with your identity provider (Microsoft Entra ID, Okta, Keycloak, Google, or any OpenID Connect provider). Their groups there decide whether they
-            are an administrator or a viewer, and the provider keeps their password and second factor. The built-in admin always keeps its own password.
+            are an administrator, an operator, or a viewer, and the provider keeps their password and second factor. The built-in admin always keeps its own password.
           </p>
         </div>
         <div className="actions wrap">
@@ -148,6 +155,7 @@ function SsoForm({ loaded, onClose, onSaved }: { loaded: Loaded; onClose: () => 
     usernameClaim: start.usernameClaim,
     groupsClaim: start.groupsClaim,
     adminGroups: start.adminGroups,
+    operatorGroups: start.operatorGroups,
     viewerGroups: start.viewerGroups,
     defaultRole: start.defaultRole,
     localSignIn: start.localSignIn,
@@ -234,11 +242,14 @@ function SsoForm({ loaded, onClose, onSaved }: { loaded: Loaded; onClose: () => 
               <Field label="Administrator groups" hint="One group a line. A member is an administrator.">
                 <textarea rows={3} value={form.adminGroups} onChange={(event) => set("adminGroups", event.target.value)} maxLength={10000} placeholder="nerdpoll-admins" />
               </Field>
+              <Field label={`${ROLE_NAMES.operator} groups`} hint="One group a line. A member sees data and manages MIB files.">
+                <textarea rows={3} value={form.operatorGroups} onChange={(event) => set("operatorGroups", event.target.value)} maxLength={10000} placeholder="network-engineers" />
+              </Field>
               <Field label="Viewer groups" hint="One group a line. A member is a viewer.">
                 <textarea rows={3} value={form.viewerGroups} onChange={(event) => set("viewerGroups", event.target.value)} maxLength={10000} placeholder="network-team" />
               </Field>
               <div className="wide">
-                <Field label="Everyone else" hint="Users in none of these groups. Groups are matched exactly, with case.">
+                <Field label="Everyone else" hint="Users in none of these groups. Groups are matched exactly, with case. A user in several gets the highest role.">
                   <select value={form.defaultRole} onChange={(event) => set("defaultRole", event.target.value as "none" | "user")}>
                     <option value="none">Cannot sign in</option>
                     <option value="user">Signs in as a viewer</option>

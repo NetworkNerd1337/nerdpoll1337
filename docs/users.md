@@ -21,34 +21,38 @@ Everyone signs in on the landing page. There is no self-registration: administra
 
 ## Roles
 
-There are two roles. The app calls them **Administrator** and **Viewer**.
+There are three roles:
 
-| | Administrator | Viewer |
-| --- | --- | --- |
-| Dashboard, devices, device details, the Map, the crypto inventory, changes, and exports | Yes | Yes |
-| Networks, scans and their logs | Yes | View |
-| Start and cancel scans | Yes | Only if **Settings & outputs** allows it |
-| Credentials | Yes | Names and kinds only, never a secret |
-| MIBs: browse, OID lookup | Yes | Yes |
-| MIBs: import and delete | Yes | No |
-| Add, change, or delete networks, credentials, devices | Yes | No |
-| Allow, start, and cancel crypto scans | Yes | No |
-| CBOM: assets, policies, plan, history, and downloads | Yes | Yes |
-| CBOM: set rules and priorities, take or delete snapshots, import CBOMs | Yes | No |
-| Configuration backups | Yes, and can download one with its secrets | With secrets masked |
-| Cluster page | Yes | View |
-| Settings and outputs: NerdGram connections, HTTP feeds, NetBox, webhooks | Yes | No |
-| API tokens | Yes | No |
-| Users and the audit log | Yes | No |
-| Own profile, password, and two-factor sign-in | Yes | Yes |
+- **Viewer** sees data and changes no configuration.
+- **Operator** can do what a viewer can, and also import and delete MIB files. Give it to someone who looks after the vendor MIBs and needs nothing else.
+- **Administrator** can do everything.
 
-The server enforces every rule in this table. The UI only hides what a role cannot use. A viewer who calls the API for an administrator's action gets `This needs an administrator.`
+| | Administrator | Operator | Viewer |
+| --- | --- | --- | --- |
+| Dashboard, devices, device details, the Map, the crypto inventory, changes, and exports | Yes | Yes | Yes |
+| Networks, scans and their logs | Yes | View | View |
+| Start and cancel scans | Yes | Only if **Settings & outputs** allows it | Only if **Settings & outputs** allows it |
+| Credentials | Yes | Names and kinds only, never a secret | Names and kinds only, never a secret |
+| MIBs: browse, OID lookup | Yes | Yes | Yes |
+| MIBs: import and delete | Yes | Yes | No |
+| Add, change, or delete networks, credentials, devices | Yes | No | No |
+| Allow, start, and cancel crypto scans | Yes | No | No |
+| CBOM: assets, policies, plan, history, and downloads | Yes | Yes | Yes |
+| CBOM: set rules and priorities, take or delete snapshots, import CBOMs | Yes | No | No |
+| Configuration backups | Yes, and can download one with its secrets | With secrets masked | With secrets masked |
+| Cluster page | Yes | View | View |
+| Settings and outputs: NerdGram connections, HTTP feeds, NetBox, webhooks | Yes | No | No |
+| API tokens | Yes | No | No |
+| Users and the audit log | Yes | No | No |
+| Own profile, password, and two-factor sign-in | Yes | Yes | Yes |
+
+The server enforces every rule in this table. The UI only hides what a role cannot use. Someone who calls the API for an administrator's action gets `This needs an administrator.` A viewer who calls it to change MIB files gets `This needs an operator or an administrator.`
 
 ## The built-in administrator
 
 `admin` is created on first start. See [First sign-in](install.md#first-sign-in).
 
-- It cannot be deleted or disabled, cannot become a viewer, and keeps the username `admin`.
+- It cannot be deleted or disabled, cannot become an operator or a viewer, and keeps the username `admin`.
 - It must use [two-factor sign-in](#two-factor-sign-in), and cannot turn it off. If another administrator chooses **Reset 2FA** for it, it sets two-factor sign-in up again at the next sign-in.
 - Its first sign-in asks for a new password, then two-factor setup. No other page opens until both are done.
 - If you lose its password and its authenticator, see [Locked out of the admin account](install.md#locked-out-of-the-admin-account).
@@ -129,7 +133,7 @@ If you lose both the app and the recovery codes, an administrator can **Reset 2F
 
 People can sign in with your identity provider over OpenID Connect. NerdPoll works with Microsoft Entra ID, Okta, Keycloak, Authentik, Google, or any provider that offers the authorization code flow.
 
-The provider checks their password and second factor. Their groups there decide whether they are an administrator or a viewer in NerdPoll. The built-in admin always keeps its own password and two-factor sign-in, so a provider outage never locks you out.
+The provider checks their password and second factor. Their groups there decide whether they are an administrator, an operator, or a viewer in NerdPoll. The built-in admin always keeps its own password and two-factor sign-in, so a provider outage never locks you out.
 
 ### Set it up
 
@@ -149,7 +153,7 @@ The provider checks their password and second factor. Their groups there decide 
 | **Client ID** | From the provider. |
 | **Client secret** | From the provider. NerdPoll encrypts it and never shows it again. Leave it empty for a public client, which signs in with PKCE alone. |
 | **Issuer** | The address before `/.well-known/openid-configuration`. |
-| **Administrator groups** and **Viewer groups** | One group a line, exactly as the provider names them, with case. |
+| **Administrator groups**, **Operator groups**, and **Viewer groups** | One group a line, exactly as the provider names them, with case. A user in several gets the highest role. |
 | **Everyone else** | Whether users in none of those groups cannot sign in (the default) or sign in as viewers. |
 
 These are under **Claims, scopes, and address**:

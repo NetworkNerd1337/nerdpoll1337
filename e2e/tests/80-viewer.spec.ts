@@ -1,5 +1,5 @@
-// What a viewer (role "user") sees and may do.
-import { api, ensureHqDevices, ensureNetwork, ensureUser, ensureV2c, expect, signedIn, test, waitForRun } from "./lab.js";
+// What a viewer (role "user") and an operator (#285) see and may do.
+import { answerYes, api, ensureHqDevices, ensureNetwork, ensureUser, ensureV2c, expect, signedIn, test, waitForRun } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -54,6 +54,7 @@ test("R2 a viewer sees no add, edit, or delete buttons; credentials show name, k
     const buttons = (await page.locator("main").getByRole("button").allInnerTexts()).map((text) => text.trim());
     expect(buttons.filter((text) => changes.test(text)), `${path} buttons`).toEqual([]);
   }
+  await expect(page.getByText("Import MIB files")).toHaveCount(0);
   await page.goto("/credentials");
   await expect(page.locator("thead th")).toHaveText(["Name", "Kind"]);
   const listed = (await client.get("/credentials")).body.items as Record<string, unknown>[];
@@ -106,4 +107,86 @@ test("R4 with viewer scans off, Scans tells a viewer that an administrator start
   await page.getByLabel("Network").selectOption({ label: "Not scanned yet" });
   await expect(page.locator("main .empty")).toHaveText("No scans yet. An administrator starts scans from the Networks page.");
   expect(emptyNetwork).toBeGreaterThan(0);
+});
+
+// A tiny vendor MIB under a placeholder enterprise number no other file uses.
+const OPERATOR_MIB = `OPERATOR-TEST-MIB DEFINITIONS ::= BEGIN
+IMPORTS
+    enterprises FROM SNMPv2-SMI;
+
+operatorTest OBJECT IDENTIFIER ::= { enterprises 99985 }
+
+END
+`;
+
+test("R5 an operator imports and deletes a MIB, under their own name in the audit log; a viewer cannot", { tag: "@quick" }, async ({ page: admin, browser }) => {
+  await ensureUser(api(admin.request), "olga", "operator");
+  const operator = await signedIn(browser, "olga");
+  const { page } = operator;
+  await page.goto("/mibs");
+  await expect(page.getByText("Import MIB files")).toBeVisible();
+  await page.locator("input[type=file]").setInputFiles({ name: "OPERATOR-TEST-MIB.mib", mimeType: "text/plain", buffer: Buffer.from(OPERATOR_MIB) });
+  await expect(page.locator(".banner-ok")).toHaveText(/^Imported OPERATOR-TEST-MIB/);
+  const row = page.locator("tbody tr", { hasText: "OPERATOR-TEST-MIB.mib" });
+  await expect(row).toContainText("olga");
+
+  const { page: seen, client } = viewer;
+  await seen.goto("/mibs");
+  await expect(seen.locator("tbody tr", { hasText: "OPERATOR-TEST-MIB.mib" })).toBeVisible();
+  await expect(seen.getByText("Import MIB files")).toHaveCount(0);
+  const listed = (await client.get("/mibs")).body.items as { id: number; moduleName: string }[];
+  const { id } = listed.find((item) => item.moduleName === "OPERATOR-TEST-MIB")!;
+  expect((await client.del(`/mibs/${id}`)).status).toBe(403);
+  expect((await client.post("/mibs", { fileName: "x.mib", source: OPERATOR_MIB })).status).toBe(403);
+
+  await row.getByRole("button", { name: "Delete" }).click();
+  expect(await answerYes(page)).toBe("Delete OPERATOR-TEST-MIB?");
+  await expect(row).toHaveCount(0);
+  const entries = (await api(admin.request).get("/audit?search=OPERATOR-TEST-MIB")).body.items as { action: string; username: string }[];
+  expect(entries.map((entry) => `${entry.action} ${entry.username}`)).toEqual(["mib.delete olga", "mib.import olga"]);
+  expect(operator.watched.problems).toEqual([]);
+  await operator.context.close();
+});
+
+test("R6 an operator otherwise sees and may do what a viewer does; made a viewer, they lose the import", { tag: "@quick" }, async ({ page: admin, browser }) => {
+  const asAdmin = api(admin.request);
+  const id = await ensureUser(asAdmin, "olga", "operator");
+  const operator = await signedIn(browser, "olga");
+  const { page, client } = operator;
+  await page.goto("/profile");
+  await expect(page.locator("main")).toContainText("Signed in as olga · Operator");
+  const nav = page.locator("#sidebar");
+  for (const label of ["Users", "API tokens", "Audit log", "Settings"]) await expect(nav.getByRole("link", { name: label })).toHaveCount(0);
+  for (const path of ["/users", "/tokens", "/audit", "/settings"]) {
+    await page.goto(path);
+    await page.waitForURL("**/dashboard");
+  }
+  const device = (await client.get("/devices")).body.items[0];
+  const changes = /^(Add|Edit|Delete|Import|Forget|Scan now|Scan again|Cancel scan|Test|Sync)/;
+  for (const path of ["/devices", `/devices/${device.id}`, "/networks", "/scans", "/configurations?tab=rules", "/credentials"]) {
+    await page.goto(path);
+    await expect(page.locator("main h1")).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    const buttons = (await page.locator("main").getByRole("button").allInnerTexts()).map((text) => text.trim());
+    expect(buttons.filter((text) => changes.test(text)), `${path} buttons`).toEqual([]);
+  }
+  expect((await client.get("/users")).status).toBe(403);
+  expect((await client.put("/settings", { allowUserScans: true })).status).toBe(403);
+  expect((await client.put(`/users/${id}`, { role: "admin" })).status).toBe(403);
+  expect((await client.post(`/networks/${hqNetwork}/scan`)).status).toBe(403);
+  for (const item of (await client.get("/credentials")).body.items as Record<string, unknown>[]) expect(Object.keys(item).sort()).toEqual(["description", "id", "kind", "name"]);
+
+  await admin.goto("/users?size=100");
+  const row = admin.locator("tbody tr", { has: admin.locator(".mono", { hasText: /^olga$/ }) });
+  await expect(row.locator(".pill").first()).toHaveText("Operator");
+  await row.getByRole("button", { name: "Edit" }).click();
+  await admin.locator(".modal").getByLabel("Role").selectOption("user");
+  await admin.locator(".modal").getByRole("button", { name: "Save user" }).click();
+  await expect(row.locator(".pill").first()).toHaveText("Viewer");
+  await page.goto("/mibs");
+  await expect(page.locator("main h1")).toBeVisible();
+  await expect(page.getByText("Import MIB files")).toHaveCount(0);
+  expect(operator.watched.problems).toEqual([]);
+  await operator.context.close();
+  expect((await asAdmin.put(`/users/${id}`, { role: "operator" })).status).toBe(200);
 });
