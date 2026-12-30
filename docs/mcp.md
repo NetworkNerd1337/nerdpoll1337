@@ -235,7 +235,7 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 | `list_credentials` | user | Which credentials exist, by ID, name, and kind. Never a secret. | None |
 | `get_settings` | user | The [scan settings](api.md#scan-settings), and what MCP may do. | None |
 | `get_https` | admin | Whether NerdPoll takes [HTTPS](https.md) only, its certificate and expiry, a signing request that waits for a CA, and the CAs it trusts. Never a private key. | None |
-| `list_mibs` | user | The MIB modules, built in and imported. | None |
+| `list_mibs` | user | The MIB modules, built in and imported, with what each names and misses. | None |
 | `translate_oid` | user | An OID's name, or a name's OID. | `oid` or `name` |
 | `list_audit_log` | admin | Who did what, newest first. | `search`, `limit`, `page` |
 
@@ -300,8 +300,8 @@ An import only says what it would do until `apply` is `true`.
 | Tool | Who | What it does | Arguments |
 | --- | --- | --- | --- |
 | `test_credential` | admin | Tries a stored credential on a device in the inventory, or a cloud one on its provider. | **`credentialId`**, `deviceId`, `port` |
-| `import_mib` | operator | Imports a MIB module's text. | **`fileName`**, **`source`** |
-| `delete_mib` | operator | Deletes an imported MIB. | **`id`** |
+| `import_mib` | operator | Imports a MIB file's text, in any order. `replace` puts it in place of the version there is. | **`fileName`**, **`source`**, `replace` |
+| `delete_mib` | operator | Deletes an imported MIB. MIBs that build on it stay, and miss some names. | **`id`** |
 | `update_settings` | admin | Changes [scan settings](api.md#scan-settings). One left out keeps its value. | The settings, but for those in [What no tool does](#what-no-tool-does) |
 
 ## What no tool does
@@ -322,6 +322,7 @@ These are left out on purpose, whatever the token's role. Do them in NerdPoll, o
 | Choosing the AI provider, its key, and what it may be sent | An administrator decides where clues about your network go |
 | Naming an unknown host: by hand, from an IP plan, or by accepting, correcting, or rejecting what a model says | A person decides, not a model |
 | Accepting a finding or a plan difference | A person decides what may stand |
+| Importing a folder or `.zip` of MIBs, deleting several at once, and renaming a vendor a MIB names | A person reviews what changes. Use **MIBs & vendors** |
 | Uploading a CBOM file | It can be 20 MB. Use the CBOM page or [the API](api.md#import-a-cbom) |
 
 ## Use it safely

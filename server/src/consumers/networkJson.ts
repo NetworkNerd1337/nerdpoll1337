@@ -1,6 +1,6 @@
 import type { Identified, IdentifiedHosts } from "../ai/names.js";
 import { addressesOf, canonicalInterface, deriveLinks, shortName } from "../devices/links.js";
-import type { NetworkData } from "../devices/store.js";
+import { modelOf, type NetworkData } from "../devices/store.js";
 import { ipFamily, isLocalOnly } from "../discovery/ip.js";
 import { mergeVlans, storedSwitchport } from "../discovery/vlans.js";
 
@@ -97,7 +97,8 @@ export function buildNetworkJson(
     const device: NetworkDevice = { name };
     if (row.management_ip) device.managementIp = row.management_ip;
     if (row.platform) device.platform = row.platform;
-    if (row.model) device.model = row.model;
+    const model = modelOf(row);
+    if (model) device.model = model;
     if (row.role) device.role = row.role;
     if (row.site) device.site = row.site;
     const diagram = links?.own ? links.of(row.id) : undefined;

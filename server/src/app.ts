@@ -17,7 +17,7 @@ import { credentialRoutes } from "./credentials/routes.js";
 import { errorHandler, HttpError, sendError } from "./http.js";
 import { httpsRoutes } from "./https/routes.js";
 import { metricsRoutes } from "./metrics/routes.js";
-import { mibRoutes } from "./mibs/routes.js";
+import { MIB_UPLOAD, mibRoutes } from "./mibs/routes.js";
 import { tokenRoutes } from "./tokens/routes.js";
 import { acceptanceRoutes } from "./acceptances/routes.js";
 import { configRoutes } from "./configs/routes.js";
@@ -93,10 +93,9 @@ export function createApp(ctx: AppContext): Express {
 
   const api = express.Router();
   api.use(noStore);
-  // MIB files can be large; 3 MB leaves room for JSON escaping of a 2 MB MIB.
-  // An imported CBOM (#189) can be larger still: its route reads the body itself, once it knows an administrator sent it.
+  // An imported CBOM (#189) and MIB files (#286) can be larger: their routes read the body themselves, once they know who sent it.
   const json = express.json({ limit: "3mb", strict: true });
-  api.use((req, res, next) => (req.method === "POST" && CBOM_IMPORT.test(req.path) ? next() : json(req, res, next)));
+  api.use((req, res, next) => (req.method === "POST" && (CBOM_IMPORT.test(req.path) || MIB_UPLOAD.test(req.path)) ? next() : json(req, res, next)));
   api.use(mutationGuard);
   api.use(authenticate(ctx));
   api.use(slaveGuard(ctx));

@@ -164,7 +164,7 @@ NerdPoll runs on plain HTTP until an administrator generates or uploads a certif
 
 - **Cross-site requests:** every change request must be JSON and must come from the same origin (`Origin` and `Sec-Fetch-Site` checks). Other sites cannot act with your session.
 - **The session cookie** is `HttpOnly` and `SameSite=Strict`, and `Secure` over HTTPS. With HTTPS in NerdPoll it is a `__Host-` cookie, which only this host can set.
-- **Roles:** every configuration change requires the administrator role on the server, not just in the UI. The one exception is MIB files, which an [operator](users.md#roles) can also import and delete.
+- **Roles:** every configuration change requires the administrator role on the server, not just in the UI. The one exception is MIB files, which an [operator](users.md#roles) can also import, replace, and delete.
 - **Validation:** every request body is validated against a strict schema, and unknown fields are refused. Query parameters are validated too.
 - **Errors** shown to users or written to the log never include a secret, a stack trace, or a file path.
 - **API tokens:** a script that sends one in an `Authorization` header is not exposed to cross-site requests, because a browser never adds that header by itself.

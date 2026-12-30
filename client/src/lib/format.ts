@@ -118,3 +118,10 @@ export function timeLeft(done: number, total: number, startedAt: string | null |
   if (hours < 48) return `about ${hours} h left`;
   return `about ${Math.round((hours / 24) * 10) / 10} days left`;
 }
+
+/** 1234 → 1.2 KB. */
+export function fileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}

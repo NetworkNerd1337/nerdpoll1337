@@ -48,7 +48,7 @@ See [Discovering networks](discovery.md).
 - **Configuration backups:** over SSH, encrypted, and shown with their secrets masked. You can compare any two side by side, and each change is in the device's history. See [Configuration backups](discovery.md#configuration-backups).
 - **Configuration search and rules:** find a line in every device's configuration, and check them against your own rules. See [Configurations](configurations.md).
 - **Subnets and VLANs:** what is in use in each subnet, VLAN names that differ, and duplicate addresses. See [Subnets and VLANs](features.md#subnets-and-vlans).
-- **Identification:** vendor and platform, built-in standard MIBs, and custom MIB import.
+- **Identification:** vendor and platform, built-in standard MIBs, and vendor MIB import and file management.
 
 ### Cloud accounts
 

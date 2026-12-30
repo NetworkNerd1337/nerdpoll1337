@@ -67,6 +67,7 @@ Every plan below is built. Each step was its own issue and pull request. What is
 | #204, the polling agent | The agent, its file, and the image (#205, `server/src/agent/`), download and commands (#206), installation over SSH on Cisco Catalyst (#207), the interface and `docs/agent.md` (#208) |
 | #218, HTTPS | Certificates, keys, and the trust store (#219, `server/src/https/`), the one listener for HTTP and TLS (#220), the card and the certificate guide (#221), expiry warnings, metrics, and `docs/https.md` (#222). Restart help (#226), generated certificates and their renewal (#223, `https/generate.ts`), the daily expiry check and the dashboard warning (#224). The signing request for a CA (#278, `https/csr.ts`) |
 | #231 to #234, the interface | The menu, the settings pages, and the dashboard in NerdGram's pattern (`components/Sidebar.tsx`, `lib/menu.ts`, `components/FoldCard.tsx`), one look for the same feature on every page |
+| #286, vendor MIBs | A MIB reader of our own in place of net-snmp's, which froze the server and refused correct files. Import in any order after a review, replace, and delete with what loses its name. Vendors and models named from MIBs, never over NerdPoll's own table |
 | #243, the guides in the app | The **Docs** button on every page and the docs tab, as in NerdGram, with a Markdown renderer of our own |
 
 ### Polling agents
@@ -184,7 +185,7 @@ server/src/
   cli/                           operator commands run as `index.js <command>`: stop (`npm stop`), rotate-key, backup, verify-backup; health.ts is the image's health check, over HTTP or HTTPS
   auth/, users/                  sign-in, sessions, MFA, profile, user administration
   credentials/                   encrypted SNMP, SSH, and cloud credential sets
-  mibs/                          MIB import and OID translation; vendors.ts and platforms.ts, the rules that say what a device is. The vendors' own objects NerdPoll reads are in discovery/vendorFacts.ts: facts only, never a vendor's MIB file
+  mibs/                          MIB import and OID translation (#286): reader.ts reads a file, index.ts numbers the names across files, store.ts checks, imports, replaces, and deletes, archive.ts makes the .zip. The browser unpacks an uploaded .zip (client/src/lib/mibFiles.ts), never the server. vendors.ts and platforms.ts, the rules that say what a device is. The vendors' own objects NerdPoll reads are in discovery/vendorFacts.ts: facts only, never a vendor's MIB file
   discovery/                     targets, SNMP, SSH, and gNMI seams (gnmi.ts; its protos are vendored in server/proto/ and embedded in gnmiProto.ts by scripts/embed-gnmi-proto.mjs), collectors, the scan service (service.ts: queue, crawl, storing; it touches no device), and the poller that reads one address on whichever node (poller.ts: jobs and answers are plain JSON, every job only reads)
   cloud/                         the cloud model and shared builders (scrubKeys); aws/, azure/, gcp/: each seam, SDK adapter, collector
   networks/, scans/, devices/    the neutral model and its stores; devices/addresses.ts is the one lookup from an address to the device that holds it; devices/subnets.ts works out the subnets, VLANs, and duplicate addresses in use (#274)

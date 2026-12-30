@@ -89,6 +89,8 @@ async function main(): Promise<void> {
   if (ctx.cluster.active) {
     ctx.aiStore.closeInterrupted();
     ctx.agentInstalls.closeInterrupted();
+    // The names the imported MIBs have for devices an earlier version stored (#286).
+    ctx.devices.nameByMibs((oid) => ctx.mibs.namesOf(oid), new Map());
   }
 
   const stopScheduler = config.scheduler ? startScheduler(ctx) : () => undefined;

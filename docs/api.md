@@ -1049,12 +1049,45 @@ The file has each set's name, kind, an SNMPv3 or SSH user name and SNMPv3 protoc
 
 | Method and path | Who | What it does |
 | --- | --- | --- |
-| `GET /api/mibs` | user | Imported and built-in MIB modules. |
-| `GET /api/mibs/vendors` | user | The vendor table used for identification. |
+| `GET /api/mibs` | user | `{items, modules}`: the imported MIB files, and every loaded module's name. See [MIB fields](#mib-fields). |
+| `GET /api/mibs/vendors` | user | The vendor table used for identification. `module` and `given` are set on a vendor named by an imported MIB. |
+| `PUT /api/mibs/vendors/:enterprise` | operator | Name a vendor known only from a MIB: `{name}`. An empty name goes back to the MIB's. `409` for a vendor NerdPoll knows itself. |
 | `GET /api/mibs/translate` | user | `?oid=` or `?name=`. See [Translate an OID](#translate-an-oid). |
+| `GET /api/mibs/archive` | user | The imported files as a `.zip`. `?ids=1,2` gives only those. |
 | `GET /api/mibs/:id/source` | user | The text of an imported MIB. |
-| `POST /api/mibs` | operator | Import a MIB: `{fileName, source}`, at most 2 MB. |
-| `DELETE /api/mibs/:id` | operator | Remove an imported MIB. `409` while another imports it. |
+| `POST /api/mibs` | operator | Import a MIB: `{fileName, source, replace}`, at most 8 MB. `409` when its module is imported already, unless `replace` is `true`. |
+| `POST /api/mibs/check` | operator | What importing files would do: `{files: [{fileName, source}]}`. Stores nothing. See [Import MIB files](#import-mib-files). |
+| `POST /api/mibs/import` | operator | Import files, all or none, in place of those with the same modules: `{files: [{fileName, source}]}`. |
+| `POST /api/mibs/impact` | operator | What deleting MIBs takes away: `{ids}`. Deletes nothing. |
+| `POST /api/mibs/delete` | operator | Delete several MIBs, all or none: `{ids}`. |
+| `DELETE /api/mibs/:id` | operator | Delete an imported MIB. MIBs that build on it stay, and list what they miss. |
+
+#### MIB fields
+
+| Field | What it is |
+| --- | --- |
+| `id`, `moduleName`, `fileName` | The MIB. A file with several modules has all their names in `moduleName`. |
+| `size`, `lastUpdated`, `objectCount` | The file's bytes, the date it gives itself (or `""`), and how many objects it names |
+| `importedBy`, `createdAt` | Who imported it, and when |
+| `enterprise`, `vendor` | The vendor its objects belong to. `null` and `""` for a standard module. |
+| `imports` | The modules it takes something from, data types included |
+| `missing` | `[{module, names}]`: the modules that are not loaded, and how many of its names wait for each. Empty when it is complete. |
+| `devices` | How many devices get their model or vendor from it |
+| `loaded`, `error` | `false`, with why, when the stored file cannot be read |
+
+#### Import MIB files
+
+`POST /api/mibs/check` answers `{items}`, one for each file, in order:
+
+| Field | What it is |
+| --- | --- |
+| `status` | `new`, `newer`, `older`, or `changed` (against the imported one, by the dates in the files), `same`, `builtIn`, or `unreadable` |
+| `error`, `line` | Why it cannot be read, and the line, or `null` |
+| `modules`, `objects`, `lastUpdated`, `size` | What the file holds |
+| `replaces` | The imported MIBs it would take the place of |
+| `missing` | As in [MIB fields](#mib-fields), with the other files in the request counted as there |
+
+`POST /api/mibs/import` answers `{items, devices}`: the MIBs, and the ids of the devices that got a model or vendor name. `POST /api/mibs` answers `{mib, devices}`. A request holds up to 500 files and 12 MB. The order of files and requests does not matter: names that wait for a module complete when it arrives.
 
 ### Networks
 

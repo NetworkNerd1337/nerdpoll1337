@@ -944,7 +944,7 @@ const configuration: ToolDefinition[] = [
     title: "List MIBs",
     group: "configuration",
     who: "user",
-    description: "The MIB modules NerdPoll knows, built in and imported.",
+    description: "The MIB modules NerdPoll knows, built in and imported, with the vendor, the size, the devices each imported one names, and the modules it still misses.",
     input: Nothing,
     call: () => ({ method: "GET", path: "/mibs" }),
   }),
@@ -1066,8 +1066,14 @@ const configuration: ToolDefinition[] = [
     group: "configuration",
     who: "operator",
     effect: { changes: true },
-    description: "Import a MIB module's text, so its OIDs get names and its products are recognized.",
-    input: z.object({ fileName: z.string().trim().min(1).max(200), source: z.string().min(1).max(2 * 1024 * 1024).describe("The whole module, from DEFINITIONS to END.") }).strict(),
+    description: "Import a MIB file's text, so its OIDs get names, and its vendor and products are recognized. The order does not matter: names that wait for another module complete when it is imported.",
+    input: z
+      .object({
+        fileName: z.string().trim().min(1).max(200),
+        source: z.string().min(1).max(2 * 1024 * 1024).describe("The whole file, from DEFINITIONS to END."),
+        replace: z.boolean().optional().describe("Take the place of an imported MIB with the same module. Without it, that is refused."),
+      })
+      .strict(),
     call: (body) => ({ method: "POST", path: "/mibs", body }),
   }),
   routeTool({
@@ -1076,7 +1082,7 @@ const configuration: ToolDefinition[] = [
     group: "configuration",
     who: "operator",
     effect: { changes: true, destructive: true },
-    description: "Delete an imported MIB module. One that another module imports is refused.",
+    description: "Delete an imported MIB. Devices lose the model and vendor it named, and MIBs that build on it lose names, until it is imported again.",
     input: z.object({ id: Id }).strict(),
     call: ({ id }) => ({ method: "DELETE", path: `/mibs/${id}` }),
   }),

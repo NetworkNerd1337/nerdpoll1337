@@ -1974,4 +1974,15 @@ CREATE UNIQUE INDEX users_oidc ON users (oidc_issuer, oidc_subject) WHERE oidc_s
 ALTER TABLE oidc_settings ADD COLUMN operator_groups TEXT NOT NULL DEFAULT '';
 `,
   },
+  {
+    id: 67,
+    name: "Vendor names from MIBs",
+    sql: `
+-- A person's name for a vendor NerdPoll knows only from an imported MIB (#286), in place of the one the MIB gives.
+CREATE TABLE mib_vendors (
+  enterprise INTEGER PRIMARY KEY,
+  name TEXT NOT NULL
+);
+`,
+  },
 ];

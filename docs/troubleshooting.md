@@ -138,8 +138,10 @@ The upload's own messages are in [When something is wrong](https.md#when-somethi
 | --- | --- | --- |
 | `Cross-site requests are not allowed.` on every change | The browser's `Origin` does not match the host NerdPoll sees. | Pass the original host to NerdPoll (`proxy_set_header Host $http_host;` in nginx). Set `NERDPOLL_TRUST_PROXY=1` when the proxy sets `X-Forwarded-Host`. See [Remote access](configuration.md#remote-access). |
 | Audit log and rate limits show the proxy's address for everyone | NerdPoll does not trust the proxy's headers. | Set `NERDPOLL_TRUST_PROXY` to the number of proxies in front of NerdPoll, usually `1`. |
-| `The request body is too large.` when importing a MIB | NerdPoll accepts requests up to 3 MB, and a MIB file of up to 2 MB. | Use a smaller file. |
-| A MIB or CBOM import fails with the proxy's own error, such as `413` | The proxy allows less than NerdPoll: 3 MB, or 20 MB for an imported CBOM. | Raise `client_max_body_size` in nginx. |
+| `The request body is too large.` when importing a MIB | A MIB file can be up to 8 MB. | Check that it is a MIB. The largest vendor MIBs are a few MB. |
+| A MIB **Can't be read** | The file is damaged, or is not written as the standard says. The review names the line. | Look at that line, or download the file again from the vendor. The other files import without it. |
+| **Some names missing** beside a MIB | Its names depend on another MIB, which NerdPoll names there. | Import that MIB. The names complete by themselves. See [Import MIBs](discovery.md#import-mibs). |
+| A MIB or CBOM import fails with the proxy's own error, such as `413` | The proxy allows less than NerdPoll: 3 MB for most MIBs, 12 MB for the largest, and 20 MB for an imported CBOM. | Raise `client_max_body_size` in nginx. |
 | `502`, with a text that names `https://` | HTTPS is on in NerdPoll, and the proxy still connects over plain HTTP. | Point the proxy at `https://`. See [Behind a reverse proxy](https.md#behind-a-reverse-proxy). |
 | `502 Bad Gateway` from the proxy | NerdPoll is not running, or listens on another address or port than the proxy expects. | Try the health check from the proxy's machine. |
 

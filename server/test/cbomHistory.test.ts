@@ -319,7 +319,7 @@ describe("the CBOM over time and from other tools", () => {
     expect((await send("name=large", large, viewer)).status).toBe(403);
     expect((await request(test.app).post("/api/crypto/cbom/imports?name=large").send(large)).status).toBe(401);
     expect((await send("name=huge", { ...PAYMENTS, comment: "x".repeat(21 * 1024 * 1024) })).status).toBe(413);
-    expect((await admin.post("/api/mibs").send({ fileName: "a.mib", source: "x".repeat(4 * 1024 * 1024) })).status, "every other route keeps its limit").toBe(413);
+    expect((await admin.post("/api/networks").send({ name: "x".repeat(4 * 1024 * 1024) })).status, "every other route keeps its limit").toBe(413);
   });
 });
 

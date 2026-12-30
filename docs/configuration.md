@@ -151,7 +151,7 @@ NerdPoll compares the browser's `Origin` with that host name. It refuses a chang
 
 When HTTPS is on in NerdPoll as well, the proxy must connect to `https://`. See [Behind a reverse proxy](https.md#behind-a-reverse-proxy).
 
-Make sure the proxy allows NerdPoll's largest request bodies: 3 MB, as for a large MIB import, and 20 MB for a [CBOM imported from another tool](cbom.md#cboms-from-other-tools).
+Make sure the proxy allows NerdPoll's largest request bodies: 3 MB for most requests, 12 MB for the largest MIB files, and 20 MB for a [CBOM imported from another tool](cbom.md#cboms-from-other-tools).
 
 Turn on the hybrid post-quantum key exchange `X25519MLKEM768` at the proxy. Caddy 2.10 or later does it by default; nginx does with OpenSSL 3.5 or later. See [Post-quantum readiness](security.md#post-quantum-readiness).
 

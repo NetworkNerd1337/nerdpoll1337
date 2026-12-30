@@ -1039,12 +1039,12 @@ Viewers see each credential's name, kind, and description, never the details. Se
 
 **MIBs & vendors** has four parts.
 
-![The MIBs & vendors page: OID lookup, loaded modules, an imported product MIB, and the vendor table.](images/mibs.png)
+![The MIBs & vendors page: the area to drop MIB files on, and imported MIBs by vendor with their version, size, and the devices they name.](images/mibs.png)
 
+- **Imported MIBs**: drop a vendor's files, folder, or `.zip` here. NerdPoll says what each file would do before it stores anything. The list has every imported MIB by vendor, with its version date, size, names, who imported it when, and how many devices it names. Anyone signed in can open **Source** and **Download** the files. Operators and administrators can also import, **Replace**, and **Delete**.
 - **OID lookup**: type an OID (`1.3.6.1.2.1.31.1.1.1.1`) or a name (`ifName`, `sysName.0`, or `IF-MIB::ifName`) and choose **Translate**. A name without its module is looked up in every loaded module.
 - **Loaded modules**: the built-in standard MIBs and every MIB you imported.
-- **Imported MIBs**: each imported module with its file, object count, the modules it imports, its status, and who imported it when. Anyone signed in can open **Source** to see the file. Operators and administrators can **Import MIB files** (several at once) and **Delete**.
-- **Vendor identification**: the IANA enterprise numbers NerdPoll knows, with a filter box for a vendor name or an enterprise number.
+- **Vendor identification**: the IANA enterprise numbers NerdPoll knows, with a filter box for a vendor name or an enterprise number. A vendor that only an imported MIB names is marked with that MIB, and operators and administrators can **Rename** it.
 
 See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-platform).
 
@@ -1330,7 +1330,7 @@ Every inventory list downloads as a file, with the list's search and filters and
 | Start and cancel scans | Yes | Only if **Settings & outputs** allows it | Only if **Settings & outputs** allows it |
 | Credentials | Yes | Names and kinds only | Names and kinds only |
 | MIBs: lookup and browse | Yes | Yes | Yes |
-| MIBs: import and delete | Yes | Yes | No |
+| MIBs: import, replace, delete, and rename a vendor | Yes | Yes | No |
 | Add, change, or delete networks, credentials, devices | Yes | No | No |
 | A device's configuration backups: view masked | Yes | Yes | Yes |
 | [Configurations](configurations.md): search, and read the rules and results | Yes | Yes | Yes |

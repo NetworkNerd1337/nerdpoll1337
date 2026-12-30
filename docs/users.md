@@ -24,7 +24,7 @@ Everyone signs in on the landing page. There is no self-registration: administra
 There are three roles:
 
 - **Viewer** sees data and changes no configuration.
-- **Operator** can do what a viewer can, and also import and delete MIB files. Give it to someone who looks after the vendor MIBs and needs nothing else.
+- **Operator** can do what a viewer can, and also import, replace, and delete MIB files. Give it to someone who looks after the vendor MIBs and needs nothing else.
 - **Administrator** can do everything.
 
 | | Administrator | Operator | Viewer |
@@ -34,7 +34,7 @@ There are three roles:
 | Start and cancel scans | Yes | Only if **Settings & outputs** allows it | Only if **Settings & outputs** allows it |
 | Credentials | Yes | Names and kinds only, never a secret | Names and kinds only, never a secret |
 | MIBs: browse, OID lookup | Yes | Yes | Yes |
-| MIBs: import and delete | Yes | Yes | No |
+| MIBs: import, replace, delete, and rename a vendor | Yes | Yes | No |
 | Add, change, or delete networks, credentials, devices | Yes | No | No |
 | Allow, start, and cancel crypto scans | Yes | No | No |
 | CBOM: assets, policies, plan, history, and downloads | Yes | Yes | Yes |
@@ -247,7 +247,7 @@ The session cookie is `HttpOnly` and `SameSite=Strict`, and `Secure` over HTTPS.
 | Networks created, changed, and deleted | `network.create`, `network.update`, `network.delete` |
 | Networks imported from a CSV file or NetBox, with what it created and updated | `network.import` |
 | Devices changed and deleted, and SSH host keys cleared | `device.update`, `device.delete`, `device.clear_host_key` |
-| MIBs imported and deleted | `mib.import`, `mib.delete` |
+| MIBs imported, replaced, and deleted, and vendors named by a MIB renamed | `mib.import`, `mib.delete`, `mib.vendor` |
 | Settings changed | `settings.update` |
 | [HTTPS](https.md) turned on and off | `https.on`, `https.off` |
 | NerdPoll's certificate generated, renewed, uploaded in place of another, and deleted. A renewal NerdPoll did by itself has no user. | `https.generate`, `https.renew`, `https.replace`, `https.certificate_delete` |
