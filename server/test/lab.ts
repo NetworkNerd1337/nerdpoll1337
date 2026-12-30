@@ -308,6 +308,9 @@ maker(182, "mk-bmc1", "21317", "Linux (none) 3.18.0 #1 armv6l", { "21317.1.5.1.0
 // A maker NerdPoll does not know (#286): only a MIB someone imports names it and its models.
 maker(183, "odd-sw1", "99986.1.48", "Edge switch, release 3.2", {});
 maker(184, "odd-sw2", "99986.1.24", "Edge switch, release 3.2", {});
+// A Nexus and a Catalyst that report no model (#291): NerdPoll knows it by their sysObjectID.
+maker(185, "mn-nx1", "9.12.3.1.3.2193", "Cisco NX-OS(tm) n9000, Software (n9000-dk9), Version 9.3(5), RELEASE SOFTWARE", {});
+maker(186, "mn-cat1", "9.1.2440", "Cisco IOS Software [Cupertino], Catalyst L3 Switch Software (CAT9K_IOSXE), Version 17.9.4a, RELEASE SOFTWARE (fc3)", {});
 
 // Branch: a router, a switch, and an access point that stops answering.
 add("198.51.100.1", {

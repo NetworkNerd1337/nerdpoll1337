@@ -1,29 +1,32 @@
-// Makers' own agents (#282 to #284): six devices whose sysObjectID or sysDescr alone would name wrongly, or without a
-// model, version, or serial number. This file adds its own network and deletes it at the end.
+// Makers' own agents (#282 to #284) and models known by sysObjectID (#291): six devices whose sysObjectID or sysDescr alone would name wrongly, or without a
+// model, version, or serial number, and two that report no model. This file adds its own networks and deletes them at the end.
 import type { Page } from "@playwright/test";
 import { api, ensureNetwork, ensureV2c, expect, scan, test } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
 let networkId = 0;
+let modelsId = 0;
 
 test.beforeAll(async ({ browser }) => {
   const context = await browser.newContext({ storageState: ".auth/admin.json" });
   const client = api(context.request);
   networkId = await ensureNetwork(client, "Makers site", { targets: "203.0.113.177-182", snmpCredentialIds: [await ensureV2c(client)] });
   expect((await scan(client, networkId)).status).toBe("completed");
+  modelsId = await ensureNetwork(client, "Models site", { targets: "203.0.113.185-186", snmpCredentialIds: [await ensureV2c(client)] });
+  expect((await scan(client, modelsId)).status).toBe("completed");
   await context.close();
 });
 
 test.afterAll(async ({ browser }) => {
   const context = await browser.newContext({ storageState: ".auth/admin.json" });
-  if (networkId) expect((await api(context.request).del(`/networks/${networkId}`)).status).toBeLessThan(300);
+  for (const id of [networkId, modelsId]) if (id) expect((await api(context.request).del(`/networks/${id}`)).status).toBeLessThan(300);
   await context.close();
 });
 
 /** Opens a device from the list, and reads its details: each name with its value. */
-async function details(page: Page, name: string): Promise<Record<string, string>> {
-  await page.goto(`/devices?networkId=${networkId}`);
+async function details(page: Page, name: string, network = networkId): Promise<Record<string, string>> {
+  await page.goto(`/devices?networkId=${network}`);
   await page.getByRole("link", { name: `${name}.example.com` }).click();
   await expect(page.getByRole("heading", { name: `${name}.example.com`, level: 1 })).toBeVisible();
   return page.locator("dl").first().evaluate((list) => Object.fromEntries([...list.querySelectorAll("dt")].map((term) => [term.textContent!.trim(), term.nextElementSibling!.textContent!.trim()])));
@@ -60,6 +63,18 @@ test.describe("makers' own agents", () => {
     for (const vendor of ["Zyxel", "DrayTek", "EnGenius", "Grandstream", "Peplink", "Sophos", "Allied Telesis", "Cradlepoint", "Supermicro", "NVIDIA"]) {
       await table.getByLabel("Filter vendors").fill(vendor);
       await expect(table.locator("tbody tr").first()).toContainText(vendor);
+    }
+  });
+
+  test("D31 a Nexus and a Catalyst that report no model have it with no MIB imported, with NX-OS and IOS-XE told apart, and the search finds them by it", async ({ page }) => {
+    expect(await details(page, "mn-nx1", modelsId)).toMatchObject({ Vendor: "Cisco", Platform: "Cisco NX-OS", Model: "N9K-C93180YC-FX3" });
+    expect(await details(page, "mn-cat1", modelsId)).toMatchObject({ Vendor: "Cisco", Platform: "Cisco IOS-XE", Version: "17.9.4a", Model: "C9300-48P" });
+    for (const [model, name] of [["c93180yc-fx3", "mn-nx1"], ["C9300-48P", "mn-cat1"]] as const) {
+      await page.goto(`/devices?networkId=${modelsId}`);
+      await expect(page.locator("tbody tr")).toHaveCount(2);
+      await page.getByLabel("Search devices").fill(model);
+      await expect(page.locator("tbody tr")).toHaveCount(1);
+      await expect(page.locator("tbody tr")).toContainText(name);
     }
   });
 });

@@ -89,7 +89,7 @@ async function main(): Promise<void> {
   if (ctx.cluster.active) {
     ctx.aiStore.closeInterrupted();
     ctx.agentInstalls.closeInterrupted();
-    // The names the imported MIBs have for devices an earlier version stored (#286).
+    // The names NerdPoll (#291) and the imported MIBs (#286) have for devices an earlier version stored.
     ctx.devices.nameByMibs((oid) => ctx.mibs.namesOf(oid), new Map());
   }
 

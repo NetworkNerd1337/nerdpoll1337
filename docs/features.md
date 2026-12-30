@@ -254,7 +254,7 @@ Each line has a count. Select it to open the list it counts, already filtered:
 | **Status** | `up`, `unreachable`, or `no management access` for a device that answers TCP but neither SNMP nor SSH. |
 | **Vendor** | The maker. |
 | **Platform** | The platform, with the OS version under it. A device read over [gNMI](discovery.md#gnmi-polling) has a `gNMI` tag. |
-| **Model** | The model, or the product name from an imported MIB when the device does not report one. |
+| **Model** | The model, or, when the device does not report one, the name NerdPoll [knows it by](discovery.md#models) or an imported MIB has for it. |
 | **Network** | The network it was found on. Select it to list its devices. |
 | **Last seen** | When it last answered. |
 

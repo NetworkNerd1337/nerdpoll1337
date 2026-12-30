@@ -73,6 +73,16 @@ describe("identification by the system group", () => {
     [`${E}.12356.120.10.23113`, "Lobby", "Fortinet", "FortiAP", "wireless"],
     [`${E}.12356.103.3.64`, "Logs", "Fortinet", "FortiAnalyzer", "server"],
     [`${E}.12356.103.1.64`, "", "Fortinet", "FortiManager", "server"],
+    // Cisco IOS-XE, which often calls itself IOS (#291), and classic IOS, which stays IOS.
+    [`${E}.9.1.2436`, "Cisco IOS Software [Everest], Catalyst L3 Switch Software (CAT9K_IOSXE), Version 16.6.7, RELEASE SOFTWARE (fc2)", "Cisco", "Cisco IOS-XE", "router", "16.6.7"],
+    [`${E}.9.1.2989`, "Cisco IOS Software [Dublin], c8000be Software (X86_64_LINUX_IOSD-UNIVERSALK9-M), Version 17.12.3, RELEASE SOFTWARE (fc7)", "Cisco", "Cisco IOS-XE", "router", "17.12.3"],
+    [`${E}.9.1.1641`, "Cisco IOS Software [Everest], Catalyst L3 Switch Software (CAT3K_CAA-UNIVERSALK9-M), Version 16.9.6, RELEASE SOFTWARE (fc2)", "Cisco", "Cisco IOS-XE", "router", "16.9.6"],
+    [`${E}.9.1.2068`, "Cisco IOS Software, ISR Software (X86_64_LINUX_IOSD-UNIVERSALK9-M), Version 15.5(3)S1a, RELEASE SOFTWARE (fc1)", "Cisco", "Cisco IOS-XE", "router", "15.5(3)S1a"],
+    [`${E}.9.1.2068`, "Cisco IOS Software, ISR4000 Software, Version 17.6.5", "Cisco", "Cisco IOS-XE", "router", "17.6.5"],
+    [`${E}.9.1.1`, "Cisco IOS Software, C800 Software (C800-UNIVERSALK9-M), Version 15.7(3)M8, RELEASE SOFTWARE (fc1)", "Cisco", "Cisco IOS", "router", "15.7(3)M8"],
+    [`${E}.9.1.1208`, "Cisco IOS Software, C2960S Software (C2960S-UNIVERSALK9-M), Version 12.2(55)SE3, RELEASE SOFTWARE (fc1)", "Cisco", "Cisco IOS", "router", "12.2(55)SE3"],
+    [`${E}.9.1.2658`, "Cisco IOS XR Software (8000), Version 24.1.2 Copyright (c) 2013-2024 by Cisco Systems, Inc.", "Cisco", "Cisco IOS-XR", "router", "24.1.2"],
+    [`${E}.30065.1.3011.7280`, "Arista Networks EOS version 4.33.6M running on an Arista Networks DCS-7280SR2A-48YC6-M", "Arista Networks", "Arista EOS", "switch", "4.33.6M", "DCS-7280SR2A-48YC6-M"],
     // NETGEAR, TP-Link, Meraki, Dell, F5.
     [`${E}.4526.100.4.32`, "GS724Tv4 ProSafe 24-port Gigabit Ethernet Smart Switch, 6.3.1.11, B1.0.0.4", "NETGEAR", "NETGEAR switch", "switch", "6.3.1.11", "GS724Tv4"],
     [`${E}.4526.100.1.45`, "NETGEAR M4350-24G4XF 24x1G Copper 4x10G SFP+ Managed Switch, 14.0.6.13, 1.0.0.15", "NETGEAR", "NETGEAR switch", "switch", "14.0.6.13", "M4350-24G4XF"],
@@ -240,6 +250,9 @@ describe("a role stored by an earlier version", () => {
     expect(roleToStore({ platform: "Check Point Gaia", role: "server" }, firewall)).toBe("server");
     expect(roleToStore({ platform: "Linux", role: "" }, firewall)).toBe("firewall");
     expect(roleToStore({ platform: "Linux", role: "server" }, { platform: "", role: "router" })).toBe("server");
+    // Neither Cisco platform gives a role: a switch that also routes stays the switch someone made it (#291).
+    expect(roleToStore({ platform: "Cisco IOS", role: "switch" }, { platform: "Cisco IOS-XE", role: "router" })).toBe("switch");
+    expect(roleToStore({ platform: "Cisco IOS", role: "" }, { platform: "Cisco IOS-XE", role: "router" })).toBe("router");
   });
 
   it("changes at the next scan, and what an administrator sets after that stays", async () => {

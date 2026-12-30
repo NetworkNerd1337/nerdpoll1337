@@ -156,14 +156,20 @@ const BY_OID: PlatformRule[] = [
 ];
 
 const BY_DESCRIPTION: PlatformRule[] = [
-  { pattern: /Cisco IOS[ -]XE|IOS-XE Software|IOSXE/i, platform: "Cisco IOS-XE", version: /Version\s+([\w.()-]+)/i },
+  // Many IOS-XE releases call themselves "Cisco IOS Software" in sysDescr (#291). Their image, their release's name in
+  // brackets, or a version from 16 on tells them from classic IOS, which ends at 15.
+  {
+    pattern: /Cisco IOS[ -]XE|IOS-XE Software|IOSXE|Cisco IOS Software(?: \[[A-Z][a-z]+\]|.*(?:LINUX_IOSD|\(CAT3K_CAA|Version (?:1[6-9]|[2-9]\d)\.\d))/i,
+    platform: "Cisco IOS-XE",
+    version: /Version\s+([\w.()-]+)/i,
+  },
   { pattern: /Cisco IOS XR|IOS-XR/i, platform: "Cisco IOS-XR", version: /Version\s+([\w.()-]+)/i, role: "router" },
   { pattern: /NX-OS|Cisco Nexus/i, platform: "Cisco NX-OS", version: /Version\s+([\w.()-]+)/i, role: "switch" },
   { pattern: /Adaptive Security Appliance|Cisco ASA/i, platform: "Cisco ASA", version: /Version\s+([\w.()-]+)/i, role: "firewall" },
   { pattern: /Cisco Controller|AireOS/i, platform: "Cisco AireOS", role: "wireless" },
   { pattern: /Cisco IOS Software|Cisco Internetwork Operating System/i, platform: "Cisco IOS", version: /Version\s+([\w.()-]+)/i },
   { pattern: /JUNOS|Juniper Networks/i, platform: "Junos", version: /JUNOS\s+([\w.-]+)/i },
-  { pattern: /Arista Networks EOS|\bEOS\b version/i, platform: "Arista EOS", version: /EOS version\s+([\w.-]+)/i, role: "switch" },
+  { pattern: /Arista Networks EOS|\bEOS\b version/i, platform: "Arista EOS", version: /EOS version\s+([\w.-]+)/i, model: /running on an? Arista Networks (\S+)/i, role: "switch" },
   { pattern: /FortiGate|FortiOS/i, platform: "FortiOS", version: /v?(\d+\.\d+\.\d+)/, role: "firewall" },
   { pattern: /Palo Alto Networks|PAN-OS/i, platform: "PAN-OS", version: /(\d+\.\d+\.\d+)/, role: "firewall" },
   { pattern: /RouterOS/i, platform: "MikroTik RouterOS", version: /RouterOS\s+([\w.]+)/i, role: "router" },
