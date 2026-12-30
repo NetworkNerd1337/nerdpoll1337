@@ -7,7 +7,7 @@ import { ipFamily, inSubnet } from "../discovery/ip.js";
 import { duplicatesTable, EXPORT_MAX, sendCsv, subnetsTable, vlansTable } from "../exports.js";
 import { httpFail, parseWith, route } from "../http.js";
 import { atSite, SiteFilter } from "./filter.js";
-import { gapsOf, sortedAddresses, type Subnet, type VlanUse } from "./subnets.js";
+import { gapsOf, sortedAddresses, type DuplicateAddress, type Subnet, type VlanUse } from "./subnets.js";
 
 const Page = { page: z.coerce.number().int().min(1).max(100_000).default(1), pageSize: z.coerce.number().int().min(5).max(200).default(25) };
 const Filter = {
@@ -50,22 +50,49 @@ function sorted<T>(items: T[], value: ((item: T) => string | number | null) | un
   });
 }
 
-const SUBNET_SORT: Record<(typeof SUBNET_SORTS)[number], ((item: Subnet) => string | number | null) | undefined> = {
-  subnet: undefined,
-  network: (item) => item.networkName,
-  vrf: (item) => item.vrf || null,
-  used: (item) => item.used,
-  share: (item) => item.share,
-  vlan: (item) => item.vlans[0] ?? null,
-};
-const VLAN_SORT: Record<(typeof VLAN_SORTS)[number], ((item: VlanUse) => string | number | null) | undefined> = {
-  vlan: undefined,
-  network: (item) => item.networkName,
-  name: (item) => item.names[0]?.name ?? null,
-  switches: (item) => item.switches,
-  ports: (item) => item.accessPorts + item.trunks,
-  hosts: (item) => item.hosts,
-};
+type SortValue = string | number | null;
+
+/** What a column sorts a subnet by. The list is in the order of `subnet` already. */
+function subnetValue(item: Subnet, sort: Exclude<(typeof SUBNET_SORTS)[number], "subnet">): SortValue {
+  switch (sort) {
+    case "network":
+      return item.networkName;
+    case "vrf":
+      return item.vrf || null;
+    case "used":
+      return item.used;
+    case "share":
+      return item.share;
+    case "vlan":
+      return item.vlans[0] ?? null;
+  }
+}
+
+function vlanValue(item: VlanUse, sort: Exclude<(typeof VLAN_SORTS)[number], "vlan">): SortValue {
+  switch (sort) {
+    case "network":
+      return item.networkName;
+    case "name":
+      return item.names[0]?.name ?? null;
+    case "switches":
+      return item.switches;
+    case "ports":
+      return item.accessPorts + item.trunks;
+    case "hosts":
+      return item.hosts;
+  }
+}
+
+function duplicateValue(item: DuplicateAddress, sort: Exclude<(typeof DUPLICATE_SORTS)[number], "address">): SortValue {
+  switch (sort) {
+    case "network":
+      return item.networkName;
+    case "vrf":
+      return item.vrf || null;
+    case "devices":
+      return item.devices.length;
+  }
+}
 
 function subnetsOf(ctx: AppContext, query: z.infer<typeof SubnetExportQuery>) {
   const text = query.search?.toLowerCase() ?? "";
@@ -75,7 +102,8 @@ function subnetsOf(ctx: AppContext, query: z.infer<typeof SubnetExportQuery>) {
     if (ipFamily(text)) return inSubnet(text, item.cidr.split("/")[0]!, Number(item.cidr.split("/")[1]));
     return item.search.includes(text) || item.vlans.some((vlan) => text === String(vlan) || text === `vlan ${vlan}`);
   });
-  return sorted(items, SUBNET_SORT[query.sort ?? "subnet"], query.dir);
+  const { sort = "subnet" } = query;
+  return sorted(items, sort === "subnet" ? undefined : (item) => subnetValue(item, sort), query.dir);
 }
 
 function vlansOf(ctx: AppContext, query: z.infer<typeof VlanExportQuery>) {
@@ -83,14 +111,15 @@ function vlansOf(ctx: AppContext, query: z.infer<typeof VlanExportQuery>) {
   const items = inScope(ctx.addressing.read().vlans, query).filter(
     (item) => (query.severalNames === undefined || (item.names.length > 1) === (query.severalNames === "true")) && (!text || text === String(item.vlan) || text === `vlan ${item.vlan}` || item.names.some(({ name }) => name.toLowerCase().includes(text)) || item.subnets.some((cidr) => cidr.includes(text))),
   );
-  return sorted(items, VLAN_SORT[query.sort ?? "vlan"], query.dir);
+  const { sort = "vlan" } = query;
+  return sorted(items, sort === "vlan" ? undefined : (item) => vlanValue(item, sort), query.dir);
 }
 
 function duplicatesOf(ctx: AppContext, query: z.infer<typeof DuplicateExportQuery>) {
   const text = query.search?.toLowerCase() ?? "";
   const items = inScope(ctx.addressing.read().duplicates, query).filter((item) => !text || [item.address, item.vrf, ...item.devices.flatMap((device) => [device.name, device.interface])].some((value) => value.toLowerCase().includes(text)));
-  const by = { address: undefined, network: (item: (typeof items)[number]) => item.networkName, vrf: (item: (typeof items)[number]) => item.vrf || null, devices: (item: (typeof items)[number]) => item.devices.length };
-  return sorted(items, by[query.sort ?? "address"], query.dir);
+  const { sort = "address" } = query;
+  return sorted(items, sort === "address" ? undefined : (item) => duplicateValue(item, sort), query.dir);
 }
 
 /** Without what is kept only to filter by. */
