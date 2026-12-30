@@ -47,7 +47,7 @@ Open **Settings & outputs** › **MCP server** and choose **Turn on**. The card 
 
 The server is off until then. **Turn off** ends every open session at once.
 
-![The MCP server card: on, changes allowed, the address, configurations for Claude Code and other clients, and the 90 tools by area, with the scan tools open.](images/mcp.png)
+![The MCP server card: on, changes allowed, the address, configurations for Claude Code and other clients, and the tools by area, with the scan tools open.](images/mcp.png)
 
 ### 2. Make a token
 
