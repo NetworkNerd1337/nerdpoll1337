@@ -15,7 +15,7 @@ const GROUPS: { id: McpTool["group"]; label: string }[] = [
 ];
 
 /** The API token a tool needs, in words. */
-const NEEDS: Record<McpTool["who"], string> = { user: "viewer token", scan: "scan token", admin: "admin token" };
+const NEEDS: Record<McpTool["who"], string> = { user: "viewer token", scan: "scan token", operator: "admin token", admin: "admin token" };
 
 /** The address clients connect to: this NerdPoll, as the browser reaches it. */
 export function mcpAddress(origin = window.location.origin): string {

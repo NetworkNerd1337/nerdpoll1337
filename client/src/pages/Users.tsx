@@ -3,6 +3,7 @@ import { ProfileFields, type ProfileForm } from "../components/ProfileFields";
 import { SsoCard } from "../components/SsoCard";
 import { Banner, ExportLink, ConfirmButton, Empty, Field, Modal, PageHead, Pager, When, Dash } from "../components/ui";
 import { del, errorText, get, post, put } from "../lib/api";
+import { ROLE_CHOICES, ROLE_NAMES } from "../lib/roles";
 import { useSession } from "../lib/session";
 import { usePaged } from "../lib/paging";
 import type { Role, User } from "../lib/types";
@@ -37,7 +38,7 @@ export function UsersPage() {
 
   return (
     <>
-      <PageHead title="Users" docs="users" lead="Administrators can change everything. Viewers can see data, and can run scans only if Settings allows it.">
+      <PageHead title="Users" docs="users" lead="Administrators can change everything. Operators can see data and manage MIB files. Viewers can see data. Operators and viewers can run scans only if Settings allows it.">
         <ExportLink href="/api/users/export.csv" title="Each user's name, contact, role, and state. No password or MFA secret." />
         <button type="button" className="btn btn-primary" onClick={() => setEditing("new")}>
           Add user
@@ -76,7 +77,7 @@ export function UsersPage() {
                     <div className="muted small mono">{user.username}</div>
                   </td>
                   <td>
-                    <span className={`pill${user.role === "admin" ? " pill-accent" : ""}`}>{user.role === "admin" ? "Administrator" : "Viewer"}</span>
+                    <span className={`pill${user.role === "admin" ? " pill-accent" : ""}`}>{ROLE_NAMES[user.role]}</span>
                     {user.builtin ? <div className="muted small">Built-in</div> : null}
                   </td>
                   <td className="small">
@@ -216,8 +217,11 @@ function UserForm({ user, self, onClose, onSaved }: { user: User | null; self: b
             }
           >
             <select value={role} onChange={(event) => setRole(event.target.value as Role)} disabled={protectedAccount}>
-              <option value="user">Viewer — sees data, no configuration</option>
-              <option value="admin">Administrator — every function</option>
+              {ROLE_CHOICES.map((choice) => (
+                <option key={choice.role} value={choice.role}>
+                  {choice.label}
+                </option>
+              ))}
             </select>
           </Field>
           {user ? (

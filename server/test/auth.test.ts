@@ -328,6 +328,22 @@ describe("user administration", () => {
     expect((await admin.get(`/api/users/${id}`)).status).toBe(404);
   });
 
+  it("makes an administrator an operator, who loses administrator access and their API tokens at once", async () => {
+    test = await makeTestApp();
+    const admin = await adminAgent(test);
+    const other = await userAgent(test, admin, "olga");
+    expect((await admin.put(`/api/users/${other.id}`).send({ role: "admin" })).status).toBe(200);
+    expect((await other.agent.get("/api/users")).status).toBe(200);
+    const { secret } = test.ctx.tokens.create({ name: "Old script", role: "admin", expiresInDays: 30 }, test.ctx.users.byId(other.id)!);
+    const byToken = () => request(test!.app).get("/api/devices").set("Authorization", `Bearer ${secret}`);
+    expect((await byToken()).status).toBe(200);
+    expect((await admin.put(`/api/users/${other.id}`).send({ role: "operator" })).body.user).toMatchObject({ role: "operator" });
+    expect((await other.agent.get("/api/users")).status).toBe(403);
+    expect((await byToken()).status).toBe(401);
+    expect((await other.agent.get("/api/auth/me")).body.user).toMatchObject({ username: "olga", role: "operator" });
+    expect((await admin.put(`/api/users/${other.id}`).send({ role: "owner" })).status).toBe(400);
+  });
+
   it("keeps non-admins out of user administration but lets them edit their own profile", async () => {
     test = await makeTestApp();
     const admin = await adminAgent(test);

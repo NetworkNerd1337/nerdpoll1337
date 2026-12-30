@@ -143,7 +143,8 @@ describe("the MIB reader", () => {
 });
 
 /** A download, as it is. */
-function bytes(res: NodeJS.ReadableStream, done: (error: Error | null, body: Buffer) => void): void {
+function bytes(answer: unknown, done: (error: Error | null, body: Buffer) => void): void {
+  const res = answer as NodeJS.ReadableStream;
   const parts: Buffer[] = [];
   res.on("data", (part: Buffer) => parts.push(Buffer.from(part)));
   res.on("end", () => done(null, Buffer.concat(parts)));
@@ -262,7 +263,7 @@ describe("importing MIBs", () => {
     expect((await admin.get("/api/mibs/archive?ids=1;2")).status).toBe(400);
   });
 
-  it("takes files up to 8 MB, from administrators only", async () => {
+  it("takes files up to 8 MB, and from no viewer", async () => {
     test = await makeTestApp();
     const admin = await adminAgent(test);
     const large = (bytes: number) => ROOT.replace("noc@example.com", "\n".repeat(bytes - ROOT.length));

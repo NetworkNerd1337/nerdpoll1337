@@ -150,6 +150,23 @@ describe("MIBs", () => {
     expect(vendors.body.items).toEqual(expect.arrayContaining([expect.objectContaining({ enterprise: 9, vendor: "Cisco" })]));
   });
 
+  it("lets an operator import and delete MIBs, and a viewer not", async () => {
+    test = await makeTestApp();
+    const admin = await adminAgent(test);
+    const { agent: operator } = await userAgent(test, admin, "olga", "operator");
+    const { agent: viewer } = await userAgent(test, admin);
+    const body = { fileName: "TINY-TEST-MIB.mib", source: TINY_MIB };
+    const refused = await viewer.post("/api/mibs").send(body);
+    expect([refused.status, refused.body.error]).toEqual([403, "This needs an operator or an administrator."]);
+    const imported = await operator.post("/api/mibs").send(body);
+    expect(imported.status, JSON.stringify(imported.body)).toBe(201);
+    expect(imported.body.mib).toMatchObject({ moduleName: "TINY-TEST-MIB", importedBy: "olga" });
+    expect((await viewer.delete(`/api/mibs/${imported.body.mib.id}`)).status).toBe(403);
+    expect((await operator.delete(`/api/mibs/${imported.body.mib.id}`)).status).toBe(200);
+    const entries = (await admin.get("/api/audit?search=mib.")).body.items as { action: string; username: string }[];
+    expect(entries.map((entry) => [entry.action, entry.username])).toEqual([["mib.delete", "olga"], ["mib.import", "olga"]]);
+  });
+
   it("reads names and certificates in a time that grows with their length only", () => {
     expect(["sysName.0", "ifName", "IF-MIB::ifName.3.1", "1.3.6", ".1.3", "a.b.2", "a."].map((name) => Object.values(splitInstance(name)))).toEqual([
       ["sysName", ".0"],

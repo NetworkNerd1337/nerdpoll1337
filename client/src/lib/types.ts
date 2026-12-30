@@ -1,6 +1,6 @@
 // Shapes the NerdPoll API returns. Kept in step with server/src by hand.
 
-export type Role = "admin" | "user";
+export type Role = "admin" | "operator" | "user";
 
 export type User = {
   id: number;
@@ -135,6 +135,7 @@ export type OidcSettings = {
   usernameClaim: string;
   groupsClaim: string;
   adminGroups: string;
+  operatorGroups: string;
   viewerGroups: string;
   defaultRole: "none" | "user";
   localSignIn: "everyone" | "builtin";
@@ -786,7 +787,7 @@ export type McpTool = {
   name: string;
   title: string;
   group: "inventory" | "scans" | "crypto" | "outputs" | "configuration";
-  who: "user" | "scan" | "admin";
+  who: "user" | "scan" | "operator" | "admin";
   changes: boolean;
   destructive: boolean;
   description: string;

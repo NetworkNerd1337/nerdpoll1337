@@ -18,6 +18,7 @@ type Row = {
   username_claim: string;
   groups_claim: string;
   admin_groups: string;
+  operator_groups: string;
   viewer_groups: string;
   default_role: "none" | "user";
   local_sign_in: "everyone" | "builtin";
@@ -37,6 +38,7 @@ export type OidcSettings = {
   usernameClaim: string;
   groupsClaim: string;
   adminGroups: string;
+  operatorGroups: string;
   viewerGroups: string;
   /** What a user in no listed group gets: no access, or viewer. */
   defaultRole: "none" | "user";
@@ -77,6 +79,7 @@ export const OidcSettingsBody = z
     usernameClaim: claimName.default("preferred_username"),
     groupsClaim: claimName.default("groups"),
     adminGroups: groups.default(""),
+    operatorGroups: groups.default(""),
     viewerGroups: groups.default(""),
     defaultRole: z.enum(["none", "user"]).default("none"),
     localSignIn: z.enum(["everyone", "builtin"]).default("everyone"),
@@ -97,6 +100,7 @@ const DEFAULTS: Omit<OidcSettings, "updatedAt"> = {
   usernameClaim: "preferred_username",
   groupsClaim: "groups",
   adminGroups: "",
+  operatorGroups: "",
   viewerGroups: "",
   defaultRole: "none",
   localSignIn: "everyone",
@@ -132,7 +136,7 @@ export function settingsProblem(input: OidcSettingsInput): string | null {
   if (input.enabled) {
     if (!input.issuer) return "issuer: Enter the provider's issuer to turn single sign-on on.";
     if (!input.clientId) return "clientId: Enter the client ID the provider gave NerdPoll.";
-    if (!groupLines(input.adminGroups).length && !groupLines(input.viewerGroups).length && input.defaultRole === "none") {
+    if (![input.adminGroups, input.operatorGroups, input.viewerGroups].some((list) => groupLines(list).length) && input.defaultRole === "none") {
       return "adminGroups: Name at least one group, or let users in no group sign in as viewers: otherwise no one could sign in.";
     }
   }
@@ -163,6 +167,7 @@ export class OidcStore {
       usernameClaim: row.username_claim,
       groupsClaim: row.groups_claim,
       adminGroups: row.admin_groups,
+      operatorGroups: row.operator_groups,
       viewerGroups: row.viewer_groups,
       defaultRole: row.default_role,
       localSignIn: row.local_sign_in,
@@ -192,6 +197,7 @@ export class OidcStore {
       input.usernameClaim,
       input.groupsClaim,
       groupLines(input.adminGroups).join("\n"),
+      groupLines(input.operatorGroups).join("\n"),
       groupLines(input.viewerGroups).join("\n"),
       input.defaultRole,
       input.localSignIn,
@@ -201,11 +207,12 @@ export class OidcStore {
     ];
     this.db.run(
       `INSERT INTO oidc_settings (id, enabled, name, issuer, client_id, client_secret_enc, scopes, username_claim, groups_claim, admin_groups,
-         viewer_groups, default_role, local_sign_in, redirect_uri, allow_http, updated_at)
-       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         operator_groups, viewer_groups, default_role, local_sign_in, redirect_uri, allow_http, updated_at)
+       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (id) DO UPDATE SET enabled = excluded.enabled, name = excluded.name, issuer = excluded.issuer, client_id = excluded.client_id,
          client_secret_enc = excluded.client_secret_enc, scopes = excluded.scopes, username_claim = excluded.username_claim,
-         groups_claim = excluded.groups_claim, admin_groups = excluded.admin_groups, viewer_groups = excluded.viewer_groups,
+         groups_claim = excluded.groups_claim, admin_groups = excluded.admin_groups,
+         operator_groups = excluded.operator_groups, viewer_groups = excluded.viewer_groups,
          default_role = excluded.default_role, local_sign_in = excluded.local_sign_in, redirect_uri = excluded.redirect_uri,
          allow_http = excluded.allow_http, updated_at = excluded.updated_at`,
       values,

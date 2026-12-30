@@ -137,7 +137,7 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 
 ## Tools that read
 
-**Who** is as in the API's [route tables](api.md#routes): `user` is any token, `admin` an admin token. An argument in **bold** is required.
+**Who** is as in the API's [route tables](api.md#routes): `user` is any token, `admin` an admin token. `operator`, on the tools that change MIBs, is an admin token too: no token has the operator role. An argument in **bold** is required.
 
 ### Networks and devices
 
@@ -300,8 +300,8 @@ An import only says what it would do until `apply` is `true`.
 | Tool | Who | What it does | Arguments |
 | --- | --- | --- | --- |
 | `test_credential` | admin | Tries a stored credential on a device in the inventory, or a cloud one on its provider. | **`credentialId`**, `deviceId`, `port` |
-| `import_mib` | admin | Imports a MIB module's text. | **`fileName`**, **`source`** |
-| `delete_mib` | admin | Deletes an imported MIB. | **`id`** |
+| `import_mib` | operator | Imports a MIB module's text. | **`fileName`**, **`source`** |
+| `delete_mib` | operator | Deletes an imported MIB. | **`id`** |
 | `update_settings` | admin | Changes [scan settings](api.md#scan-settings). One left out keeps its value. | The settings, but for those in [What no tool does](#what-no-tool-does) |
 
 ## What no tool does
@@ -442,7 +442,7 @@ The answer has the result twice, as MCP asks: `structuredContent` is JSON, and `
 | `401` | Check that `NERDPOLL_TOKEN` is set in the shell that started the client, and that the token has not expired |
 | No tool that changes something | Allow changes, use a scan or admin token, and connect the client again |
 | `… changes something, and changes over MCP are off.` | As above |
-| `… needs an administrator, or an API token with the admin role.` | Use an admin token |
+| `… needs an administrator, or an API token with the admin role.`<br>`… needs an operator or an administrator, or an API token with the admin role.` | Use an admin token |
 | Too many tools for the client | [Ask for fewer tools](#ask-for-fewer-tools) |
 | `The answer is … KB, over the 200 KB a tool answers with.` | Ask about one network, or for fewer items |
 | A `502` or `504` from a reverse proxy | Raise its timeout: a sync or preview waits for NerdGram or NetBox |

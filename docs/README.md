@@ -29,7 +29,7 @@ Guides for installing NerdPoll1337, using it, and working on it. They ship with 
 | [Using NerdPoll with other tools](integrations.md) | The topology export, HTTP feeds, Prometheus, NetBox, and Ansible |
 | [MCP server](mcp.md) | Connect an assistant such as Claude: setup, every tool, and what it can never do |
 | [Webhooks](webhooks.md) | Tell Slack, Microsoft Teams, or your own systems what changed or failed |
-| [Users, roles, and sign-in](users.md) | Administrators and viewers, passwords, two-factor sign-in, sessions, and the audit log |
+| [Users, roles, and sign-in](users.md) | Administrators, operators, and viewers, passwords, two-factor sign-in, sessions, and the audit log |
 
 ### Running NerdPoll
 

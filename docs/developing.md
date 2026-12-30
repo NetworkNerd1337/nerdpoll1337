@@ -154,7 +154,7 @@ The four repository scripts use Node built-ins only and need no install.
 
 ### Server and client tests
 
-Discovery tests use synthetic devices. One suite runs net-snmp's own agent on `127.0.0.1`. `server/test/routes.test.ts` calls every route in the API table as an anonymous caller and as a viewer, and checks that the server enforces its **Who**.
+Discovery tests use synthetic devices. One suite runs net-snmp's own agent on `127.0.0.1`. `server/test/routes.test.ts` calls every route in the API table as an anonymous caller, a viewer, and an operator, and checks that the server enforces its **Who**.
 
 Tests never touch a real network or cloud account. They use the documentation ranges (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`), `example.com` names, and placeholder credentials.
 

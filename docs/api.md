@@ -69,7 +69,7 @@ The JSON API that the web app uses, for scripts that read the inventory or start
 
 - The API is at `/api` on the same address as the web app, for example `http://127.0.0.1:8790/api`.
 - It is the web app's own API. It is not versioned yet and may change between releases. The [changelog](../CHANGELOG.md) names changes that affect it, so pin a version when you depend on it.
-- It uses the same sign-in and the same roles as the web app. A viewer can read. Changes to configuration need an administrator. See [Roles](users.md#roles).
+- It uses the same sign-in and the same roles as the web app. A viewer can read. An operator can also import and delete MIBs. Every other change to configuration needs an administrator. See [Roles](users.md#roles).
 - A script uses an [API token](#api-tokens), or [signs in](#sign-in-from-a-script) with a user name and password and keeps the session cookie.
 - Every call is checked and recorded like a click in the web app. Sign-ins, changes, scans, and CSV exports appear in the [audit log](users.md#audit-log).
 - An assistant such as Claude uses the [MCP server](mcp.md) instead. Its tools answer with the same data.
@@ -802,7 +802,8 @@ When you change a credential, a secret field you leave out keeps its value, `nul
 | --- | --- | --- |
 | *anyone* | No sign-in needed | No token needed |
 | *user* | Any signed-in user | Any token role |
-| *scan* | Administrators, and viewers when **Settings & outputs** allows them to scan | A `scan` or `admin` token |
+| *scan* | Administrators, and viewers and operators when **Settings & outputs** allows them to scan | A `scan` or `admin` token |
+| *operator* | Operators and administrators | An `admin` token |
 | *admin* | Administrators | An `admin` token |
 
 A token never reaches the routes in [What a token cannot do](#what-a-token-cannot-do), whatever **Who** says.
@@ -937,7 +938,7 @@ An API token reaches none of these routes.
 | Field | Default | What it is |
 | --- | --- | --- |
 | `username` | Required | 3 to 64 letters, digits, dots, dashes, or underscores. Unique. |
-| `role` | Required | `admin`, or `user` for a viewer. |
+| `role` | Required | `admin`, `operator`, or `user` for a viewer. |
 | `firstName`, `lastName` | Empty | At most 100 characters each. |
 | `email`, `phone`, `notes` | Empty | `notes` holds at most 4,000 characters. |
 | `password` | Made by NerdPoll | Must meet the [password rules](users.md#passwords). |
@@ -1050,16 +1051,16 @@ The file has each set's name, kind, an SNMPv3 or SSH user name and SNMPv3 protoc
 | --- | --- | --- |
 | `GET /api/mibs` | user | `{items, modules}`: the imported MIB files, and every loaded module's name. See [MIB fields](#mib-fields). |
 | `GET /api/mibs/vendors` | user | The vendor table used for identification. `module` and `given` are set on a vendor named by an imported MIB. |
-| `PUT /api/mibs/vendors/:enterprise` | admin | Name a vendor known only from a MIB: `{name}`. An empty name goes back to the MIB's. `409` for a vendor NerdPoll knows itself. |
+| `PUT /api/mibs/vendors/:enterprise` | operator | Name a vendor known only from a MIB: `{name}`. An empty name goes back to the MIB's. `409` for a vendor NerdPoll knows itself. |
 | `GET /api/mibs/translate` | user | `?oid=` or `?name=`. See [Translate an OID](#translate-an-oid). |
 | `GET /api/mibs/archive` | user | The imported files as a `.zip`. `?ids=1,2` gives only those. |
 | `GET /api/mibs/:id/source` | user | The text of an imported MIB. |
-| `POST /api/mibs` | admin | Import a MIB: `{fileName, source, replace}`, at most 8 MB. `409` when its module is imported already, unless `replace` is `true`. |
-| `POST /api/mibs/check` | admin | What importing files would do: `{files: [{fileName, source}]}`. Stores nothing. See [Import MIB files](#import-mib-files). |
-| `POST /api/mibs/import` | admin | Import files, all or none, in place of those with the same modules: `{files: [{fileName, source}]}`. |
-| `POST /api/mibs/impact` | admin | What deleting MIBs takes away: `{ids}`. Deletes nothing. |
-| `POST /api/mibs/delete` | admin | Delete several MIBs, all or none: `{ids}`. |
-| `DELETE /api/mibs/:id` | admin | Delete an imported MIB. MIBs that build on it stay, and list what they miss. |
+| `POST /api/mibs` | operator | Import a MIB: `{fileName, source, replace}`, at most 8 MB. `409` when its module is imported already, unless `replace` is `true`. |
+| `POST /api/mibs/check` | operator | What importing files would do: `{files: [{fileName, source}]}`. Stores nothing. See [Import MIB files](#import-mib-files). |
+| `POST /api/mibs/import` | operator | Import files, all or none, in place of those with the same modules: `{files: [{fileName, source}]}`. |
+| `POST /api/mibs/impact` | operator | What deleting MIBs takes away: `{ids}`. Deletes nothing. |
+| `POST /api/mibs/delete` | operator | Delete several MIBs, all or none: `{ids}`. |
+| `DELETE /api/mibs/:id` | operator | Delete an imported MIB. MIBs that build on it stay, and list what they miss. |
 
 #### MIB fields
 
@@ -2344,7 +2345,7 @@ NerdPoll looks once a day, and at once when the certificate changes.
 
 | Field | Default | Range | What it sets |
 | --- | --- | --- | --- |
-| `allowUserScans` | `false` | | Whether viewers may start and cancel scans. |
+| `allowUserScans` | `false` | | Whether viewers and operators may start and cancel scans. |
 | `scanHistoryPerNetwork` | 50 | 5–1000 | Scan runs kept for each network. |
 | `maxConcurrentScans` | 2 | 1–8 | Scans at once. |
 | `endpointsPerDevice` | 2000 | 100–50000 | Endpoints kept for each device. |
@@ -2375,7 +2376,7 @@ The [crypto scan limits](crypto.md#limits-and-settings):
 | `clientSecret` | | Left out keeps it, `null` removes it. |
 | `scopes` | `openid profile email` | Must hold `openid`. |
 | `usernameClaim`, `groupsClaim` | `preferred_username`, `groups` | The claims with the user name and the groups. |
-| `adminGroups`, `viewerGroups` | Empty | One group a line. |
+| `adminGroups`, `operatorGroups`, `viewerGroups` | Empty | One group a line. A user in several gets the highest role. |
 | `defaultRole` | `none` | What a user in no listed group gets: `none` (no access) or `user` (viewer). |
 | `localSignIn` | `everyone` | `everyone`, or `builtin`: only the built-in admin signs in with a password. |
 | `redirectUri` | Empty | The address the provider sends the browser back to. Empty for NerdPoll's own address. |

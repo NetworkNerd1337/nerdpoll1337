@@ -29,7 +29,7 @@ import * as webhooksRoutes from "../webhooks/routes.js";
 export type CatalogRoute = {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   path: string;
-  who: "anyone" | "user" | "admin" | "scan";
+  who: "anyone" | "user" | "operator" | "admin" | "scan";
   /** The section of docs/api.md the route is in. */
   tag: string;
   summary: string;
@@ -86,16 +86,16 @@ export const CATALOG: CatalogRoute[] = [
   { method: "POST", path: "/api/credentials/:id/test", who: "admin", tag: "Credentials", summary: "{host, port?, node?}: try the credential against one device.", body: credentialsRoutes.TestBody },
   { method: "GET", path: "/api/mibs", who: "user", tag: "MIBs", summary: "{items, modules}: the imported MIB files, and every loaded module's name." },
   { method: "GET", path: "/api/mibs/vendors", who: "user", tag: "MIBs", summary: "The vendor table used for identification. module and given are set on a vendor named by an imported MIB." },
-  { method: "PUT", path: "/api/mibs/vendors/:enterprise", who: "admin", tag: "MIBs", summary: "Name a vendor known only from a MIB: {name}. An empty name goes back to the MIB's. 409 for a vendor NerdPoll knows itself.", body: mibsRoutes.VendorBody },
+  { method: "PUT", path: "/api/mibs/vendors/:enterprise", who: "operator", tag: "MIBs", summary: "Name a vendor known only from a MIB: {name}. An empty name goes back to the MIB's. 409 for a vendor NerdPoll knows itself.", body: mibsRoutes.VendorBody },
   { method: "GET", path: "/api/mibs/translate", who: "user", tag: "MIBs", summary: "?oid= or ?name=.", query: mibsRoutes.TranslateQuery },
   { method: "GET", path: "/api/mibs/archive", who: "user", tag: "MIBs", summary: "The imported files as a .zip. ?ids=1,2 gives only those.", query: mibsRoutes.ArchiveQuery },
   { method: "GET", path: "/api/mibs/:id/source", who: "user", tag: "MIBs", summary: "The text of an imported MIB." },
-  { method: "POST", path: "/api/mibs", who: "admin", tag: "MIBs", summary: "Import a MIB: {fileName, source, replace}, at most 8 MB. 409 when its module is imported already, unless replace is true.", body: mibsRoutes.ImportBody },
-  { method: "POST", path: "/api/mibs/check", who: "admin", tag: "MIBs", summary: "What importing files would do: {files: [{fileName, source}]}. Stores nothing.", body: mibsRoutes.CheckBody },
-  { method: "POST", path: "/api/mibs/import", who: "admin", tag: "MIBs", summary: "Import files, all or none, in place of those with the same modules: {files: [{fileName, source}]}.", body: mibsRoutes.ImportFilesBody },
-  { method: "POST", path: "/api/mibs/impact", who: "admin", tag: "MIBs", summary: "What deleting MIBs takes away: {ids}. Deletes nothing.", body: mibsRoutes.MibIdsBody },
-  { method: "POST", path: "/api/mibs/delete", who: "admin", tag: "MIBs", summary: "Delete several MIBs, all or none: {ids}.", body: mibsRoutes.MibIdsBody },
-  { method: "DELETE", path: "/api/mibs/:id", who: "admin", tag: "MIBs", summary: "Delete an imported MIB. MIBs that build on it stay, and list what they miss." },
+  { method: "POST", path: "/api/mibs", who: "operator", tag: "MIBs", summary: "Import a MIB: {fileName, source, replace}, at most 8 MB. 409 when its module is imported already, unless replace is true.", body: mibsRoutes.ImportBody },
+  { method: "POST", path: "/api/mibs/check", who: "operator", tag: "MIBs", summary: "What importing files would do: {files: [{fileName, source}]}. Stores nothing.", body: mibsRoutes.CheckBody },
+  { method: "POST", path: "/api/mibs/import", who: "operator", tag: "MIBs", summary: "Import files, all or none, in place of those with the same modules: {files: [{fileName, source}]}.", body: mibsRoutes.ImportFilesBody },
+  { method: "POST", path: "/api/mibs/impact", who: "operator", tag: "MIBs", summary: "What deleting MIBs takes away: {ids}. Deletes nothing.", body: mibsRoutes.MibIdsBody },
+  { method: "POST", path: "/api/mibs/delete", who: "operator", tag: "MIBs", summary: "Delete several MIBs, all or none: {ids}.", body: mibsRoutes.MibIdsBody },
+  { method: "DELETE", path: "/api/mibs/:id", who: "operator", tag: "MIBs", summary: "Delete an imported MIB. MIBs that build on it stay, and list what they miss." },
   { method: "GET", path: "/api/networks", who: "user", tag: "Networks", summary: "All networks." },
   { method: "GET", path: "/api/networks/export.csv", who: "user", tag: "Networks", summary: "Every network as a CSV file: its kind, site, targets, credentials by name, schedule, last run, device count, and crypto settings." },
   { method: "GET", path: "/api/networks/:id", who: "user", tag: "Networks", summary: "One network: its network fields and its state." },

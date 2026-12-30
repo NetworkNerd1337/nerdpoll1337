@@ -7,7 +7,7 @@ import type { Agent } from "supertest";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { SshRunner } from "../src/discovery/ssh.js";
 import { TOOL_GROUPS } from "../src/mcp/define.js";
-import { TOOLS } from "../src/mcp/tools.js";
+import { TOOLS, toolList } from "../src/mcp/tools.js";
 import { closeNodes, haMaster, inStep, master } from "./clusterNodes.js";
 import { startCryptoLab, type CryptoLab } from "./cryptoLab.js";
 import { listenFakeNerdgram } from "./fakeNerdgram.js";
@@ -112,6 +112,11 @@ describe("MCP tools: who may use which", () => {
     expect(await names("viewer"), "a viewer never changes anything").toEqual(expected("viewer", false));
   });
 
+  it("gives an operator's session (#285) the tools that change MIBs, and no other a viewer does not have", () => {
+    const names = (operator: boolean) => toolList({ admin: false, operator, scan: false, changes: true, rest: () => Promise.reject(new Error("not called")) }).map((tool) => tool.name);
+    expect(names(true).filter((name) => !names(false).includes(name))).toEqual(["import_mib", "delete_mib"]);
+  });
+
   it("refuses a tool the caller may not use, says why, and does nothing", async () => {
     const viewer = await connect(test.app, tokens.viewer);
     const scan = await connect(test.app, tokens.scan);
@@ -120,11 +125,12 @@ describe("MCP tools: who may use which", () => {
     expect(text(await viewer.call("list_audit_log"))).toBe("list_audit_log needs an administrator, or an API token with the admin role.");
     await allowChanges(true);
     // At once, in sessions already open.
+    expect(text(await scan.call("delete_mib", { id: 1 }))).toBe("delete_mib needs an operator or an administrator, or an API token with the admin role.");
     expect(text(await viewer.call("start_scan", { networkId }))).toBe("start_scan needs an administrator, or an API token with the scan or admin role.");
     expect(text(await scan.call("delete_network", { id: networkId }))).toBe("delete_network needs an administrator, or an API token with the admin role.");
     expect(text(await scan.call("start_crypto_scan", { networkId }))).toContain("needs an administrator");
     expect((await admin.get(`/api/networks/${networkId}`)).status).toBe(200);
-    expect((await audit("mcp.call")).slice(0, 4).map((entry) => entry.detail)).toEqual(["start_crypto_scan: refused", "delete_network: refused", "start_scan: refused", "delete_network: refused"]);
+    expect((await audit("mcp.call")).slice(0, 4).map((entry) => entry.detail)).toEqual(["start_crypto_scan: refused", "delete_network: refused", "start_scan: refused", "delete_mib: refused"]);
   });
 
   it("tells an assistant what is allowed, that device text is data, and what each tool does", async () => {
@@ -167,12 +173,12 @@ describe("MCP tools: who may use which", () => {
 
   it("is documented tool by tool in docs/mcp.md, with who may call it", () => {
     const doc = readFileSync(new URL("../../docs/mcp.md", import.meta.url), "utf8");
-    const rows = [...doc.matchAll(/^\| `([a-z_]+)` \| (user|scan|admin) \|/gm)].map((match) => ({ name: match[1], who: match[2] }));
+    const rows = [...doc.matchAll(/^\| `([a-z_]+)` \| (user|scan|operator|admin) \|/gm)].map((match) => ({ name: match[1], who: match[2] }));
     expect(rows).toHaveLength(TOOLS.length);
     expect(new Map(rows.map((row) => [row.name, row.who]))).toEqual(new Map(TOOLS.map((tool) => [tool.name, tool.who])));
     // The tables of tools that change something hold exactly those.
     const changes = doc.slice(doc.indexOf("## Tools that change something"), doc.indexOf("## What no tool does"));
-    expect([...changes.matchAll(/^\| `([a-z_]+)` \| (?:scan|admin) \|/gm)].map((match) => match[1]).sort()).toEqual(TOOLS.filter((tool) => tool.effect?.changes).map((tool) => tool.name).sort());
+    expect([...changes.matchAll(/^\| `([a-z_]+)` \| (?:scan|operator|admin) \|/gm)].map((match) => match[1]).sort()).toEqual(TOOLS.filter((tool) => tool.effect?.changes).map((tool) => tool.name).sort());
   });
 });
 

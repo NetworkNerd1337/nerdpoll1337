@@ -441,6 +441,7 @@ function refusal(item: ToolDefinition, caller: ToolCaller): string | null {
   if (caller.groups && !caller.groups.includes(item.group)) return `${item.name} is in the group ${item.group}, which this session did not ask for.`;
   if (item.effect?.changes && !caller.changes) return `${item.name} changes something, and changes over MCP are off. An administrator allows them in Settings & outputs.`;
   if (item.who === "admin" && !caller.admin) return `${item.name} needs an administrator, or an API token with the admin role.`;
+  if (item.who === "operator" && !caller.operator) return `${item.name} needs an operator or an administrator, or an API token with the admin role.`;
   if (item.who === "scan" && !caller.scan) return `${item.name} needs an administrator, or an API token with the scan or admin role.`;
   return null;
 }

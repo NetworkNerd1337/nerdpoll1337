@@ -1064,7 +1064,7 @@ const configuration: ToolDefinition[] = [
     name: "import_mib",
     title: "Import a MIB",
     group: "configuration",
-    who: "admin",
+    who: "operator",
     effect: { changes: true },
     description: "Import a MIB file's text, so its OIDs get names, and its vendor and products are recognized. The order does not matter: names that wait for another module complete when it is imported.",
     input: z
@@ -1080,7 +1080,7 @@ const configuration: ToolDefinition[] = [
     name: "delete_mib",
     title: "Delete a MIB",
     group: "configuration",
-    who: "admin",
+    who: "operator",
     effect: { changes: true, destructive: true },
     description: "Delete an imported MIB. Devices lose the model and vendor it named, and MIBs that build on it lose names, until it is imported again.",
     input: z.object({ id: Id }).strict(),

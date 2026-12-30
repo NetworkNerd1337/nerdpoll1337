@@ -1932,6 +1932,50 @@ CREATE TABLE https_request (
   },
   {
     id: 66,
+    name: "Operator role",
+    rebuild: true,
+    sql: `
+-- A role between viewer and administrator (#285): users is rebuilt to allow 'operator'. Nobody's role changes.
+CREATE TABLE new_users (
+  id INTEGER PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  first_name TEXT NOT NULL DEFAULT '',
+  last_name TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL CHECK (role IN ('admin', 'operator', 'user')),
+  is_builtin INTEGER NOT NULL DEFAULT 0,
+  disabled INTEGER NOT NULL DEFAULT 0,
+  password_hash TEXT NOT NULL,
+  must_change_password INTEGER NOT NULL DEFAULT 0,
+  password_changed_at TEXT,
+  mfa_enabled INTEGER NOT NULL DEFAULT 0,
+  mfa_secret_enc TEXT,
+  mfa_pending_secret_enc TEXT,
+  mfa_last_counter INTEGER,
+  failed_logins INTEGER NOT NULL DEFAULT 0,
+  locked_until TEXT,
+  last_login_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  oidc_issuer TEXT,
+  oidc_subject TEXT
+);
+INSERT INTO new_users (id, username, first_name, last_name, email, phone, notes, role, is_builtin, disabled, password_hash, must_change_password, password_changed_at,
+  mfa_enabled, mfa_secret_enc, mfa_pending_secret_enc, mfa_last_counter, failed_logins, locked_until, last_login_at, created_at, updated_at, oidc_issuer, oidc_subject)
+SELECT id, username, first_name, last_name, email, phone, notes, role, is_builtin, disabled, password_hash, must_change_password, password_changed_at,
+  mfa_enabled, mfa_secret_enc, mfa_pending_secret_enc, mfa_last_counter, failed_logins, locked_until, last_login_at, created_at, updated_at, oidc_issuer, oidc_subject FROM users;
+DROP TABLE users;
+ALTER TABLE new_users RENAME TO users;
+CREATE UNIQUE INDEX users_one_builtin ON users (is_builtin) WHERE is_builtin = 1;
+CREATE UNIQUE INDEX users_oidc ON users (oidc_issuer, oidc_subject) WHERE oidc_subject IS NOT NULL;
+-- The groups whose members single sign-on makes operators, one per line.
+ALTER TABLE oidc_settings ADD COLUMN operator_groups TEXT NOT NULL DEFAULT '';
+`,
+  },
+  {
+    id: 67,
     name: "Vendor names from MIBs",
     sql: `
 -- A person's name for a vendor NerdPoll knows only from an imported MIB (#286), in place of the one the MIB gives.

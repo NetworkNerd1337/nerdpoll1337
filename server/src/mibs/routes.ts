@@ -1,6 +1,6 @@
 import express, { Router } from "express";
 import { z } from "zod";
-import { requireAdmin } from "../auth/middleware.js";
+import { requireOperator } from "../auth/middleware.js";
 import type { AppContext } from "../context.js";
 import { httpFail, parseWith, route } from "../http.js";
 import { zipOf } from "./archive.js";
@@ -56,7 +56,7 @@ export function mibRoutes(ctx: AppContext): Router {
 
   router.put(
     "/vendors/:enterprise",
-    requireAdmin,
+    requireOperator,
     route((req, res) => {
       const enterprise = parseWith(IdParam, req.params.enterprise);
       const { name } = parseWith(VendorBody, req.body);
@@ -105,7 +105,7 @@ export function mibRoutes(ctx: AppContext): Router {
 
   router.post(
     "/",
-    requireAdmin,
+    requireOperator,
     upload,
     route((req, res) => {
       const { replace = false, ...file } = parseWith(ImportBody, req.body);
@@ -118,7 +118,7 @@ export function mibRoutes(ctx: AppContext): Router {
 
   router.post(
     "/check",
-    requireAdmin,
+    requireOperator,
     upload,
     route((req, res) => {
       res.json({ items: ctx.mibs.check(parseWith(CheckBody, req.body).files) });
@@ -127,7 +127,7 @@ export function mibRoutes(ctx: AppContext): Router {
 
   router.post(
     "/import",
-    requireAdmin,
+    requireOperator,
     upload,
     route((req, res) => {
       const { files } = parseWith(ImportFilesBody, req.body);
@@ -141,7 +141,7 @@ export function mibRoutes(ctx: AppContext): Router {
 
   router.post(
     "/impact",
-    requireAdmin,
+    requireOperator,
     route((req, res) => {
       res.json(ctx.mibs.impact(parseWith(MibIdsBody, req.body).ids));
     }),
@@ -149,7 +149,7 @@ export function mibRoutes(ctx: AppContext): Router {
 
   router.post(
     "/delete",
-    requireAdmin,
+    requireOperator,
     route((req, res) => {
       const { ids } = parseWith(MibIdsBody, req.body);
       const { result } = change(() => ctx.mibs.delete(ids));
@@ -160,7 +160,7 @@ export function mibRoutes(ctx: AppContext): Router {
 
   router.delete(
     "/:id",
-    requireAdmin,
+    requireOperator,
     route((req, res) => {
       const { result } = change(() => ctx.mibs.delete([parseWith(IdParam, req.params.id)]));
       ctx.audit.record(req, "mib.delete", MibService.summary(result));
