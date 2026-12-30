@@ -773,7 +773,7 @@ function EditDevice({ device, onClose, onSaved }: { device: Device; onClose: () 
           <Field label="Role" hint="Used for the device's shape in NerdGram.">
             <input list="roles" value={role} onChange={(event) => setRole(event.target.value)} maxLength={40} />
             <datalist id="roles">
-              {["router", "switch", "firewall", "wireless", "server", "phone", "host"].map((value) => (
+              {["router", "switch", "firewall", "wireless", "server", "load balancer", "power", "phone", "host"].map((value) => (
                 <option key={value} value={value} />
               ))}
             </datalist>

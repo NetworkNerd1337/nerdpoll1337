@@ -91,6 +91,31 @@ describe("identification by the system group", () => {
     [`${E}.674.10895.5000.300.1.9`, "SONiC Software Version: SONiC.4.5.1-Enterprise_Standard - HwSku: DellEMC-S5248f-P-25G-DPB - Distribution: Debian 11.11", "Dell", "SONiC", "switch", "4.5.1-Enterprise_Standard", "DellEMC-S5248f-P-25G-DPB"],
     [`${E}.3375.2.1.3.4.43`, "BIG-IP Virtual Edition : Linux 3.10.0-862.14.4.el7.ve.x86_64 : BIG-IP software release 14.1.5.1, build 0.0.6", "F5", "F5 BIG-IP", "load balancer", "14.1.5.1"],
     [`${E}.12276.1.3.1.1`, "F5 rSeries-r5600 : Linux 3.10.0-1160.119.1.f5.8.el7.x86_64 : Appliance services version 1.8.4-28990", "F5", "F5OS", "load balancer", "1.8.4", "rSeries-r5600"],
+    // The vendors of #284.
+    [`${E}.890.1.15`, "XGS1935-52", "Zyxel", "Zyxel switch", "switch", "", "XGS1935-52"],
+    [`${E}.890.1.5.8.20`, "GS-4012F", "Zyxel", "Zyxel switch", "switch", "", "GS-4012F"],
+    [`${E}.890.1.6`, "ZyWALL USG 300", "Zyxel", "Zyxel firewall", "firewall", "", "ZyWALL USG 300"],
+    [NET_SNMP, "USG FLEX 100H", "Zyxel", "Zyxel firewall", "firewall", "", "USG FLEX 100H"],
+    [`${E}.890.1.15`, "NWA3560-N", "Zyxel", "Zyxel wireless", "wireless", "", "NWA3560-N"],
+    [`${E}.7367`, "DrayTek Corporation, Router Model: Vigor2920 Series, Version: 3.8.8.2, Build Date/Time:May 21 2018 16:45:55", "DrayTek", "DrayOS", "router", "3.8.8.2", "Vigor2920"],
+    [NET_SNMP, "DrayTek Corporation, Router Model: Vigor3900, Version: 1.4.4, Build Date/Time: 2019-07-08 03:36:57", "DrayTek", "DrayOS", "router", "1.4.4", "Vigor3900"],
+    [`${E}.44194.14.1.61`, "EnGenius ECS1528P", "EnGenius", "EnGenius switch", "switch", "", "ECS1528P"],
+    [`${E}.14125`, "Wireless Access Point", "EnGenius", "EnGenius wireless", "wireless"],
+    [`${E}.42397`, "GWN7822P", "Grandstream", "Grandstream switch", "switch", "", "GWN7822P"],
+    [NET_SNMP, "Linux HT8XX 3.4.20-rt31-dvf-v1.2.6.1-rc2 #54 PREEMPT armv5tejl", "Grandstream", "Grandstream voice", "phone", "", "HT8XX"],
+    [`${E}.27662`, "Pepwave MAX HD4", "Peplink", "Peplink", "router", "", "Pepwave MAX HD4"],
+    [`${E}.2604.5`, "Linux localhost 4.14.302 #2 SMP x86_64", "Sophos", "Sophos Firewall", "firewall"],
+    [NET_SNMP, "Linux utm.example.com 3.12.74-0.327535988.gc5bb1a9-smp64 #1 SMP x86_64", "Sophos", "Sophos UTM", "firewall"],
+    [`${E}.207.1.14.120`, "Allied Telesis router/switch, Software (AlliedWare Plus) Version 5.4.8-2.1", "Allied Telesis", "AlliedWare Plus", "switch", "5.4.8-2.1"],
+    [`${E}.207.1.14.114`, "Allied Telesis router/switch, AW+ v5.4.7-2.1", "Allied Telesis", "AlliedWare Plus", "switch", "5.4.7-2.1"],
+    [`${E}.207.1.4.167`, "AT-GS950/24 Gigabit Ethernet WebSmart Switch", "Allied Telesis", "Allied Telesis switch", "switch", "", "AT-GS950/24"],
+    [`${E}.207.1.13.27`, "AT-TQ4600 version 4.0.1.07", "Allied Telesis", "Allied Telesis wireless", "wireless", "4.0.1.07", "AT-TQ4600"],
+    [`${E}.20992.2.66`, "Cradlepoint W1855, Firmware Version 7.26.80.3e46056c17", "Cradlepoint", "NetCloud OS", "router", "7.26.80", "W1855"],
+    ["1.3.6.1.2.1", "SuperSwitch MBM-XEM-002 Firmware revision: 2.1.3-25", "Supermicro", "Supermicro switch", "switch", "2.1.3-25", "MBM-XEM-002"],
+    [`${E}.33049.1.1.1.1012`, "Mellanox SX1012,MLNX-OS,SWvSX_3.4.0012", "NVIDIA (Mellanox)", "NVIDIA Onyx", "switch", "3.4.0012", "SX1012"],
+    [`${E}.40310`, "Cumulus-Linux 5.16.1 (Linux Kernel 6.1.123-1+cl5.16.0u7)", "NVIDIA (Cumulus)", "Cumulus Linux", "switch", "5.16.1"],
+    [`${E}.40310`, "Linux", "NVIDIA (Cumulus)", "Cumulus Linux", "switch"],
+    [NET_SNMP, "Linux leaf1 4.19.0-cl-1-amd64 #1 SMP Cumulus 4.19.94-1+cl4.2.1u1 (2020-08-28) x86_64", "NVIDIA (Cumulus)", "Cumulus Linux", "switch", "4.2.1"],
   ])("%s %s", (oid, descr, vendor, platform, role, osVersion = "", model = "") => {
     expect(identify(oid, descr, 6)).toMatchObject({ vendor, platform, role, osVersion });
     expect(identify(oid, descr, 6).model ?? "").toBe(model);
@@ -145,6 +170,33 @@ describe("facts from the vendor's MIB", () => {
     expect(await poll(NET_SNMP, "Linux web1 6.1.0-18-amd64 #1 SMP")).toEqual({ vendor: "Net-SNMP", platform: "Linux", role: "server", osVersion: "6.1.0-18-amd64", model: "", serial: "" });
   });
 
+  it("come from the vendors of #284 too", async () => {
+    expect(await poll(`${E}.890.1.15`, "XGS4600-32F", { [`${E}.890.1.15.3.1.6.0`]: "V4.70(ABBI.2) | 12/17/2021", [`${E}.890.1.15.3.1.11.0`]: "XGS4600-32F", [`${E}.890.1.15.3.1.12.0`]: "S200Y00000001" }))
+      .toEqual({ vendor: "Zyxel", platform: "Zyxel switch", role: "switch", osVersion: "4.70(ABBI.2)", model: "XGS4600-32F", serial: "S200Y00000001" });
+    expect(await poll(NET_SNMP, "USG FLEX 100H", { [`${E}.890.1.15.3.1.6.0`]: "1.31(ABXF.0)" })).toMatchObject({ vendor: "Zyxel", osVersion: "1.31(ABXF.0)", model: "USG FLEX 100H" });
+    expect(await poll(NET_SNMP, "Linux Grandstream 4.4.60 #1 SMP PREEMPT aarch64", { [`${E}.42397.1.1.2.1.0`]: "GWN7660", [`${E}.42397.1.1.2.4.0`]: "1.0.25.41\0" }))
+      .toMatchObject({ vendor: "Grandstream", platform: "Grandstream wireless", role: "wireless", model: "GWN7660", osVersion: "1.0.25.41" });
+    expect(await poll(NET_SNMP, "Linux UCM6308 4.4.194 #1 SMP aarch64", { [`${E}.12581.2.2.1.0`]: "UCM6308", [`${E}.12581.2.2.3.0`]: "1.0.33.42", [`${E}.12581.2.2.4.0`]: "TESTSERIAL01" }))
+      .toMatchObject({ platform: "Grandstream voice", role: "server", model: "UCM6308", osVersion: "1.0.33.42", serial: "TESTSERIAL01" });
+    expect(await poll(`${E}.27662`, "Pepwave MAX HD4", { [`${E}.23695.200.1.1.1.1.1.0`]: "Pepwave MAX HD4", [`${E}.23695.200.1.1.1.1.2.0`]: "0000-0000-0001", [`${E}.23695.200.1.1.1.1.3.0`]: "8.0.0s010 build 4198" }))
+      .toMatchObject({ vendor: "Peplink", role: "router", osVersion: "8.0.0s010 build 4198", serial: "0000-0000-0001" });
+    expect(await poll(`${E}.2604.5`, "Linux localhost 6.6.116 #1 SMP x86_64", { [`${E}.2604.5.1.1.2.0`]: "XGS2100_RL01_SFOS", [`${E}.2604.5.1.1.3.0`]: "22.0.2 MR-2-Build546", [`${E}.2604.5.1.1.4.0`]: "X20000000000001" }))
+      .toMatchObject({ platform: "Sophos Firewall", model: "XGS2100", osVersion: "22.0.2 MR-2-Build546", serial: "X20000000000001" });
+    const board = `${E}.207.8.4.4.3.21.1.1`;
+    expect(await poll(`${E}.207.1.14.120`, "Allied Telesis router/switch, Software (AlliedWare Plus) Version 5.4.8-2.1", { [`${board}.4.1.1`]: "AT-SBx908 GEN2", [`${board}.4.1.3`]: "AT-PWR1200", [`${board}.8.1.1`]: "A00000000000001", [`${board}.8.1.3`]: "A00000000000002" }))
+      .toMatchObject({ platform: "AlliedWare Plus", model: "AT-SBx908 GEN2", osVersion: "5.4.8-2.1", serial: "A00000000000001" });
+  });
+
+  it("name a Supermicro management controller, whose agent is ATEN's or Net-SNMP's", async () => {
+    const values = { [`${E}.21317.1.5.1.0`]: 1, [`${E}.21317.1.5.2.0`]: 74, [`${E}.21317.1.5.7.0`]: 11, [`${E}.21317.1.16.3.4.0`]: "SYS-1019P-WTR", [`${E}.21317.1.16.3.6.0`]: "S01234567890123" };
+    for (const agent of [`${E}.21317`, NET_SNMP]) {
+      expect(await poll(agent, "Linux (none) 3.18.0 #1 armv6l", values)).toEqual({ vendor: "Supermicro", platform: "Supermicro BMC", role: "server", osVersion: "1.74.11", model: "SYS-1019P-WTR", serial: "S01234567890123" });
+    }
+    // Older firmware has no build number. An ATEN device without these objects is ATEN's.
+    expect(await poll(NET_SNMP, "Linux (none) 2.6.28.9 #1 armv5tejl", { [`${E}.21317.1.5.1.0`]: 3, [`${E}.21317.1.5.2.0`]: 88 })).toMatchObject({ platform: "Supermicro BMC", osVersion: "3.88" });
+    expect(await poll(`${E}.21317.1.3`, "ATEN PDU")).toMatchObject({ vendor: "ATEN", platform: "" });
+  });
+
   it("leave ENTITY-MIB's model and serial number first", async () => {
     const agent = syntheticDevice({ sysName: "fw1", sysObjectId: `${E}.12356.101.1.644`, sysDescr: "", interfaces: [], model: "FGT_60F", serial: "FGT60F0000000002" });
     agent.values.set(`${E}.12356.100.1.1.1.0`, Buffer.from("FGT60F0000000001"));
@@ -167,7 +219,11 @@ describe("facts from the vendor's MIB", () => {
       expect(identifyDevice(device)).toMatchObject({ platform: "FortiOS", osVersion: "7.2.6" });
     }
     let quiet = false;
-    const tracker = new ReadTracker({ ...main, get: async (oids) => ((quiet ||= isFact(oids)) ? Promise.reject(new SnmpTimeoutError()) : main.get(oids)) });
+    const tracker = new ReadTracker({ ...main, get: async (oids) => {
+      quiet = quiet || isFact(oids);
+      if (quiet) throw new SnmpTimeoutError();
+      return main.get(oids);
+    } });
     await collectDevice(tracker.wrap(), "192.0.2.10");
     expect(tracker.incomplete).toEqual(["the device"]);
   });
@@ -190,8 +246,8 @@ describe("a role stored by an earlier version", () => {
     const agents = { "192.0.2.10": agentOf(NET_SNMP, "Linux UBNT 4.4.153 #0 mips") };
     test = await makeTestApp({ snmpFactory: fakeSnmpFactory(agents) });
     const admin = await adminAgent(test);
-    const snmp = await admin.post("/api/credentials").send({ name: "Lab", kind: "snmp_v2c", community: agents["192.0.2.10"].community });
-    const network = await admin.post("/api/networks").send({ name: "Lab", targets: "192.0.2.10", credentialIds: [snmp.body.credential.id] });
+    const snmp = await admin.post("/api/credentials").send({ name: "Lab", kind: "snmp_v2c", secrets: { secret: agents["192.0.2.10"].community } });
+    const network = await admin.post("/api/networks").send({ name: "Lab", targets: "192.0.2.10", snmpCredentialIds: [snmp.body.credential.id] });
     const scan = async () => {
       await admin.post(`/api/networks/${network.body.network.id}/scan`).send();
       await test!.ctx.discovery.idle();

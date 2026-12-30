@@ -23,6 +23,8 @@ type Source = {
   mib: string;
   /** sysObjectID prefixes of the devices that are asked. */
   oid: readonly string[];
+  /** The vendor whose devices are asked too, when one with a generic agent names itself in sysDescr. */
+  vendor?: string;
   /** Scalars with their instance. The first with a value counts. */
   model?: readonly string[];
   version?: readonly string[];
@@ -66,7 +68,7 @@ const SOURCES: readonly Source[] = [
     version: [`${E}.41112.1.5.1.3.0`],
     versionText: /v(\d+\.\d+\.\d+)/,
     serial: [`${E}.41112.1.5.1.2.0`],
-    is: (model) => (/^EP-/.test(model) ? { vendor: "Ubiquiti", platform: "EdgePower", role: "power" } : undefined),
+    is: (model) => (model.startsWith("EP-") ? { vendor: "Ubiquiti", platform: "EdgePower", role: "power" } : undefined),
   },
   { mib: "UI-AF60-MIB", oid: [`${E}.41112`, `${E}.10002`], model: [`${E}.41112.1.11.1.2.2.1`], version: [`${E}.41112.1.11.1.2.4.1`], versionText: /v(\d+\.\d+\.\d+)/, is: ubiquitiRadio },
   { mib: "UBNT-AFLTU-MIB", oid: [GENERIC], model: [`${E}.41112.1.10.1.3.2.0`], version: [`${E}.41112.1.10.1.3.4.0`], versionText: /v(\d+\.\d+\.\d+)/, is: ubiquitiRadio },
@@ -103,7 +105,35 @@ const SOURCES: readonly Source[] = [
   { mib: "DELL-NETWORKING-CHASSIS-MIB", oid: [`${E}.6027.1`], version: [`${E}.6027.3.26.1.3.4.1.10.1`], serial: [`${E}.6027.3.26.1.3.4.1.23.1`, `${E}.6027.3.26.1.3.4.1.11.1`] },
   { mib: "DELLEMC-OS10-CHASSIS-MIB", oid: [`${E}.674.11000.5000.100`], serial: [`${E}.674.11000.5000.100.4.1.1.3.1.7.1`, `${E}.674.11000.5000.100.4.1.1.3.1.13.1`] },
   { mib: "F5-BIGIP-SYSTEM-MIB", oid: [`${E}.3375.2.1`], model: [`${E}.3375.2.1.3.5.2.0`], version: [`${E}.3375.2.1.4.2.0`], serial: [`${E}.3375.2.1.3.3.3.0`] },
+  {
+    mib: "ZYXEL-ES-COMMON",
+    oid: [`${E}.890`],
+    vendor: "Zyxel",
+    model: [`${E}.890.1.15.3.1.11.0`],
+    version: [`${E}.890.1.15.3.1.6.0`],
+    versionText: /^V?([^\s|]+)/,
+    serial: [`${E}.890.1.15.3.1.12.0`],
+  },
+  { mib: "GRANDSTREAM-GWN-PRODUCTS-AP-MIB", oid: [`${E}.42397`, GENERIC], model: [`${E}.42397.1.1.2.1.0`], version: [`${E}.42397.1.1.2.4.0`], is: () => ({ vendor: "Grandstream", platform: "Grandstream wireless", role: "wireless" }) },
+  { mib: "GS-UCM63XX-SNMP-MIB", oid: [GENERIC], model: [`${E}.12581.2.2.1.0`], version: [`${E}.12581.2.2.3.0`], serial: [`${E}.12581.2.2.4.0`], is: () => ({ vendor: "Grandstream", platform: "Grandstream voice", role: "server" }) },
+  { mib: "DEVICE (Peplink)", oid: [`${E}.23695`, `${E}.27662`], model: [`${E}.23695.200.1.1.1.1.1.0`], version: [`${E}.23695.200.1.1.1.1.3.0`], serial: [`${E}.23695.200.1.1.1.1.2.0`] },
+  {
+    mib: "SFOS-FIREWALL-MIB",
+    oid: [`${E}.2604.5`],
+    model: [`${E}.2604.5.1.1.2.0`],
+    // Such as XGS2100_RL01_SFOS.
+    modelText: /^([^_\s]+)/,
+    version: [`${E}.2604.5.1.1.3.0`],
+    serial: [`${E}.2604.5.1.1.4.0`],
+  },
+  // The first board is the base unit's.
+  { mib: "AT-RESOURCE-MIB", oid: [`${E}.207`], modelColumn: `${E}.207.8.4.4.3.21.1.1.4`, version: [`${E}.207.8.4.4.4.500.2.1.1.0`], serialColumn: `${E}.207.8.4.4.3.21.1.1.8` },
+  { mib: "WIPIPE-MIB", oid: [`${E}.20992`], version: [`${E}.20992.1.1.1.0`], versionText: /(\d+\.\d+\.\d+)/ },
 ];
+
+/** ATEN-IPMI-MIB, of Supermicro's management controllers: the firmware's version is in three numbers. */
+const BMC = { major: `${E}.21317.1.5.1.0`, minor: `${E}.21317.1.5.2.0`, build: `${E}.21317.1.5.7.0`, maker: `${E}.21317.1.16.3.2.0`, model: `${E}.21317.1.16.3.4.0`, serial: `${E}.21317.1.16.3.6.0`, board: `${E}.21317.1.16.2.5.0` };
+const BMC_AGENTS = [`${E}.21317`, `${E}.10876`, GENERIC];
 
 /** The most rows read of a table column. */
 const MAX_ROWS = 32;
@@ -128,8 +158,10 @@ export async function collectVendorFacts(client: SnmpClient, system: { sysObject
   const known = identify(system.sysObjectId, system.sysDescr);
   // A generic agent whose description names the product is not asked for what other makers have. One that gives its kernel is.
   const named = known.platform !== "" && !/^\s*Linux\b/i.test(system.sysDescr);
-  const sources = SOURCES.filter((source) => underAny(system.sysObjectId, named ? source.oid.filter((prefix) => prefix !== GENERIC) : source.oid));
+  const sources = SOURCES.filter((source) => (named && source.vendor === known.vendor) || underAny(system.sysObjectId, named ? source.oid.filter((prefix) => prefix !== GENERIC) : source.oid));
   const scalars = [...new Set(sources.flatMap((source) => [...(source.model ?? []), ...(source.version ?? []), ...(source.serial ?? [])]))];
+  const bmc = !named && underAny(system.sysObjectId, BMC_AGENTS);
+  if (bmc) scalars.push(...Object.values(BMC));
   if (scalars.length === 0 && sources.length === 0) return null;
   const values = new Map<string, string>();
   // A few at a time: small agents refuse a large answer.
@@ -140,6 +172,17 @@ export async function collectVendorFacts(client: SnmpClient, system: { sysObject
   }
   const column = (oid: string | undefined) => (oid ? first(client.walk(oid, MAX_ROWS).then((rows) => rows.map((row) => asText(row.value)))) : Promise.resolve(""));
   const scalar = (oids: readonly string[] | undefined, keep: (text: string) => string) => (oids ?? []).map((oid) => keep(values.get(oid) ?? "")).find((text) => text !== "") ?? "";
+  if (bmc && /^\d+$/.test(values.get(BMC.major) ?? "")) {
+    const maker = values.get(BMC.maker) ?? "";
+    return {
+      vendor: !maker || /super ?micro/i.test(maker) ? "Supermicro" : maker.slice(0, 64),
+      platform: "Supermicro BMC",
+      role: "server",
+      model: (values.get(BMC.model) || values.get(BMC.board) || "").slice(0, 100),
+      osVersion: [BMC.major, BMC.minor, BMC.build].map((oid) => values.get(oid) ?? "").filter((text) => /^\d+$/.test(text)).join("."),
+      serial: realSerial(values.get(BMC.serial) ?? ""),
+    };
+  }
   const facts: VendorFacts = { model: "", osVersion: "", serial: "" };
   for (const source of sources) {
     const part = (expression?: RegExp) => (text: string) => (expression ? capture(expression, text) : text);

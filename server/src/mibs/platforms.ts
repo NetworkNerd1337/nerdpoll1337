@@ -117,6 +117,42 @@ const BY_OID: PlatformRule[] = [
 
   { oid: [`${E}.3375.2.1`], platform: "F5 BIG-IP", version: /BIG-IP software release (\d+(?:\.\d+)+)/, role: "load balancer" },
   { oid: [`${E}.12276`], platform: "F5OS", version: /Appliance services version (\d+(?:\.\d+)+)/, model: /^F5 (\S+)/, role: "load balancer" },
+
+  // Zyxel (#284). sysDescr is the model. The newest firewalls (uOS) answer with Net-SNMP's agent.
+  { oid: [`${E}.890`, GENERIC], pattern: /^(?:USG|ZyWALL|ATP\d|VPN\d)[\w -]*$/, platform: "Zyxel firewall", vendor: "Zyxel", model: /^(.+)$/, role: "firewall" },
+  { oid: [`${E}.890`], pattern: /^(?:NWA|WAC|WAX|WBE|NXC)[\w-]*/, platform: "Zyxel wireless", model: /^([\w-]+)/, role: "wireless" },
+  { oid: [`${E}.890`], pattern: /^(?:GS|XGS|XS|ES|MES|MGS|GES|XMG)-?\d/, platform: "Zyxel switch", model: /^([\w-]+)/, role: "switch" },
+
+  { oid: [`${E}.7367`, GENERIC], pattern: /^DrayTek\b/, platform: "DrayOS", vendor: "DrayTek", version: /Version:\s*([\w.]+)/, model: /Router Model:\s*([\w -]+?)(?: Series)?,/, role: "router" },
+
+  { oid: [`${E}.44194`], platform: "EnGenius switch", model: /^EnGenius (\S+)/, role: "switch" },
+  { oid: [`${E}.14125`], platform: "EnGenius wireless", role: "wireless" },
+
+  { oid: [`${E}.42397`], pattern: /^GWN\d/, platform: "Grandstream switch", model: /^(GWN\w+)/, role: "switch" },
+  { oid: [GENERIC], pattern: /^Linux Grandstream\b/, platform: "Grandstream wireless", vendor: "Grandstream", role: "wireless" },
+  { oid: [GENERIC], pattern: /^Linux UCM\d/, platform: "Grandstream voice", vendor: "Grandstream", model: /^Linux (UCM\w+)/, role: "server" },
+  { oid: [GENERIC], pattern: /^Linux (?:HT\d|GXW\d)/, platform: "Grandstream voice", vendor: "Grandstream", model: /^Linux ((?:HT|GXW)\w+)/, role: "phone" },
+
+  { oid: [`${E}.23695`, `${E}.27662`], platform: "Peplink", model: /^((?:Pepwave|Peplink) .+)$/, role: "router" },
+
+  { oid: [`${E}.2604.5`], platform: "Sophos Firewall", role: "firewall" },
+  // Sophos UTM: only its kernel's name, which ends as no other maker's does.
+  { oid: [GENERIC], pattern: /^Linux \S+ [\w.-]+-smp64 #/, platform: "Sophos UTM", vendor: "Sophos", role: "firewall" },
+
+  { oid: [`${E}.207.1.13`], platform: "Allied Telesis wireless", version: /version (\S+)/, model: /^(AT-\S+)/, role: "wireless" },
+  { oid: [`${E}.207`], pattern: /AW\+|AlliedWare Plus/, platform: "AlliedWare Plus", version: /(?:AW\+ v|Version |\(TM\) )(\d[\w.-]*)/, role: "switch" },
+  { oid: [`${E}.207`], platform: "Allied Telesis switch", version: /version (\d[\w.-]*)/, model: /^((?:AT-|CentreCOM )[^\s,]+)/, role: "switch" },
+
+  { oid: [`${E}.20992`], platform: "NetCloud OS", version: /Firmware Version (\d+\.\d+\.\d+)/, model: /^Cradlepoint ([^\s,]+)/i, role: "router" },
+
+  // Supermicro's switches answer with other makers' numbers, or with none.
+  { oid: [`${E}.10876`, GENERIC], pattern: /^(?:Supermicro Switch|SuperSwitch|SSE-|SBM-|MBM-)/, platform: "Supermicro switch", vendor: "Supermicro", version: /Firmware revision:\s*([\w.-]+)/, model: /\b((?:SSE|SBM|MBM)-\w[\w-]*)/, role: "switch" },
+
+  // NVIDIA: Onyx (formerly MLNX-OS) and Cumulus Linux.
+  { oid: [`${E}.33049`], platform: "NVIDIA Onyx", version: /SWv(?:[A-Z]+_)?(\d+(?:\.\d+)+)/, model: /^Mellanox (\w+),/, role: "switch" },
+  { oid: [`${E}.40310`, GENERIC], pattern: /^Cumulus[- ]Linux\b/i, platform: "Cumulus Linux", vendor: "NVIDIA (Cumulus)", version: /^Cumulus[- ]Linux (\d[\d.]*)/i, role: "switch" },
+  { oid: [`${E}.40310`, GENERIC], pattern: /^Linux .*\bCumulus\b/, platform: "Cumulus Linux", vendor: "NVIDIA (Cumulus)", version: /\+cl(\d+\.\d+\.\d+)/, role: "switch" },
+  { oid: [`${E}.40310`], platform: "Cumulus Linux", role: "switch" },
 ];
 
 const BY_DESCRIPTION: PlatformRule[] = [

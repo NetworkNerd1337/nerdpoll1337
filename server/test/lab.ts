@@ -291,6 +291,21 @@ const hwSw = (swapped: boolean): FakeAgent =>
   });
 agents[HARDWARE] = hwSw(false);
 
+// Makers' own agents (#282 to #284): devices that sysObjectID and sysDescr alone name wrongly or not in full. Each has
+// its model, version, or serial number in its maker's MIB only.
+const MAKERS = "1.3.6.1.4.1";
+const maker = (last: number, sysName: string, sysObjectId: string, sysDescr: string, facts: Record<string, string | number>) => {
+  const ip = `203.0.113.${last}`;
+  const agent = add(ip, { sysName: `${sysName}.example.com`, sysObjectId: `${MAKERS}.${sysObjectId}`, sysDescr, interfaces: [{ ifIndex: 1, name: "port1", ip, mask: "255.255.255.240" }] });
+  for (const [oid, value] of Object.entries(facts)) agent.values.set(`${MAKERS}.${oid}`, typeof value === "number" ? value : Buffer.from(value));
+};
+maker(177, "mk-usw1", "8072.3.2.10", "Linux UBNT 4.4.153 #0 mips", {});
+maker(178, "mk-ap1", "8072.3.2.10", "Linux mk-ap1 5.4.164 #0 SMP PREEMPT aarch64", { "41112.1.6.3.3.0": "U6-Pro", "41112.1.6.3.6.0": "6.6.55.15189" });
+maker(179, "mk-fw1", "12356.101.1.644", "", { "12356.101.4.1.1.0": "v7.4.3,build2573,240201 (GA.F)", "12356.100.1.1.1.0": "LAB0000M003" });
+maker(180, "mk-sw1", "11.2.3.7.11.181", "Aruba JL253A 2930F-24G-4SFP+ Switch, revision WC.16.10.0009, ROM WC.16.01.0006", { "11.2.36.1.1.2.9.0": "LAB0000M004" });
+maker(181, "mk-zy1", "890.1.15", "XGS4600-32F", { "890.1.15.3.1.6.0": "V4.70(ABBI.2) | 12/17/2021", "890.1.15.3.1.11.0": "XGS4600-32F", "890.1.15.3.1.12.0": "LAB0000M005" });
+maker(182, "mk-bmc1", "21317", "Linux (none) 3.18.0 #1 armv6l", { "21317.1.5.1.0": 1, "21317.1.5.2.0": 74, "21317.1.5.7.0": 11, "21317.1.16.3.4.0": "SYS-1019P-WTR", "21317.1.16.3.6.0": "LAB0000M006" });
+
 // Branch: a router, a switch, and an access point that stops answering.
 add("198.51.100.1", {
   sysName: "br-rtr1.example.com", sysObjectId: "1.3.6.1.4.1.2636.1.1.1.2.135", sysDescr: "Juniper Networks, Inc. srx345 internet router, kernel JUNOS 22.4R2-S2", model: "SRX345", serial: "LAB0000E001",
