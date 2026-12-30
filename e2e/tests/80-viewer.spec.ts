@@ -125,7 +125,8 @@ test("R5 an operator imports and deletes a MIB, under their own name in the audi
   const { page } = operator;
   await page.goto("/mibs");
   await expect(page.getByText("Import MIB files")).toBeVisible();
-  await page.locator("input[type=file]").setInputFiles({ name: "OPERATOR-TEST-MIB.mib", mimeType: "text/plain", buffer: Buffer.from(OPERATOR_MIB) });
+  await page.getByLabel("MIB files", { exact: true }).setInputFiles({ name: "OPERATOR-TEST-MIB.mib", mimeType: "text/plain", buffer: Buffer.from(OPERATOR_MIB) });
+  await page.getByRole("dialog").getByRole("button", { name: "Import 1 MIB" }).click();
   await expect(page.locator(".banner-ok")).toHaveText(/^Imported OPERATOR-TEST-MIB/);
   const row = page.locator("tbody tr", { hasText: "OPERATOR-TEST-MIB.mib" });
   await expect(row).toContainText("olga");
@@ -138,6 +139,7 @@ test("R5 an operator imports and deletes a MIB, under their own name in the audi
   const { id } = listed.find((item) => item.moduleName === "OPERATOR-TEST-MIB")!;
   expect((await client.del(`/mibs/${id}`)).status).toBe(403);
   expect((await client.post("/mibs", { fileName: "x.mib", source: OPERATOR_MIB })).status).toBe(403);
+  expect((await client.post("/mibs/delete", { ids: [id] })).status).toBe(403);
 
   await row.getByRole("button", { name: "Delete" }).click();
   expect(await answerYes(page)).toBe("Delete OPERATOR-TEST-MIB?");

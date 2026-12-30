@@ -192,7 +192,7 @@ export function DeviceDetailPage() {
               </>
             )}
             <dt>Model</dt>
-            <dd>{device.model || <Dash />}</dd>
+            <dd>{device.model || device.productName || <Dash />}</dd>
             {isCloud ? null : (
               <>
                 <dt>Serial</dt>

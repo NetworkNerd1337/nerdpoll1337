@@ -1075,7 +1075,7 @@ FortiOS, PAN-OS, and MikroTik RouterOS have command sets of their own, and Huawe
 
 ## Vendor and platform
 
-NerdPoll names the vendor from the IANA enterprise number in sysObjectID (`1.3.6.1.4.1.<number>`), and the platform and OS version from sysObjectID and sysDescr. **MIBs & vendors** lists every enterprise number it knows.
+NerdPoll names the vendor from the IANA enterprise number in sysObjectID (`1.3.6.1.4.1.<number>`), and the platform and OS version from sysObjectID and sysDescr. **MIBs & vendors** lists every enterprise number it knows. A vendor that is not in the list gets its name from [an imported MIB](#mibs).
 
 - **Network vendors:** Cisco, Juniper, Arista, HPE and Aruba, Extreme, Fortinet, Palo Alto Networks, Check Point, Sophos, F5, Huawei, Dell, Nokia, NVIDIA, Allied Telesis, and more.
 - **Small office and home:** Ubiquiti, NETGEAR, TP-Link, MikroTik, Cisco Meraki, Zyxel, DrayTek, EnGenius, Grandstream, Peplink, and Cradlepoint.
@@ -1130,11 +1130,51 @@ Many devices leave the model, the OS version, or the serial number out of ENTITY
 
 ## MIBs
 
-Standard MIBs are built in. **Import MIB files** on **MIBs & vendors** adds vendor MIBs. Files can be `.mib`, `.my`, or `.txt`, and several can be imported at once.
+Standard MIBs are built in, and NerdPoll knows most vendors without a MIB. Import a vendor's MIBs to name its models, to name a vendor NerdPoll does not know, and to translate its OIDs. Operators and administrators can import them on **MIBs & vendors**.
 
-- **Order:** import a MIB after the MIBs it imports. NerdPoll checks each file and names any dependency that is missing. A MIB can be deleted only after the MIBs that import it.
-- **Product MIBs** (for example a vendor's `*-PRODUCTS-MIB`) let NerdPoll name a device's model from its sysObjectID. The name appears under the device's sysObjectID, and in the **Model** column when the device does not report a model. Importing or deleting a MIB updates these names at once, without a rescan.
-- **OID lookup** translates both ways: `1.3.6.1.2.1.31.1.1.1.1` to `IF-MIB::ifName`, or the name back to the OID.
+### Import MIBs
+
+Drop everything the vendor gave you on **Imported MIBs**: files, a folder, or a `.zip`. Or use **Import MIB files** and **Choose a folder**.
+
+- **Any order.** NerdPoll sorts out which file needs which.
+- **Any name.** It tells a MIB by its content, and leaves the rest out: guides, pictures, and other archives. It lists what it left out, with the reason.
+- **One bad file** never stops the others.
+
+Before it stores anything, NerdPoll says what each file would do:
+
+| Result | What it means |
+| --- | --- |
+| **New** | NerdPoll does not have this MIB. |
+| **Newer version** | It takes the place of the one you have, by the date in the file. |
+| **Different file** | It takes the place of the one you have. The dates are the same or missing, so NerdPoll cannot say which is newer. |
+| **Older version** | You have a newer one. Tick it to go back to this one. |
+| **Already imported**, **Built in** | There is nothing to do. |
+| **Works, some names missing** | It can be imported now. Some of its names wait for another MIB, which NerdPoll names. |
+| **Can't be read** | The reason, and the line in the file. |
+
+Untick what you do not want, and choose **Import**. When two of the files hold the same MIB, the newer one is ticked.
+
+**Names missing.** Most MIBs refer to others. NerdPoll asks for another file only when names depend on it, and says how many. Import that file at any time: the names complete by themselves.
+
+**Limits:** 8 MB a file, and 3,000 files or 100 MB of text at a time. NerdPoll does not download MIBs. Get them from the vendor's support site.
+
+### What imported MIBs change
+
+- **Models.** A product MIB (for example a vendor's `*-PRODUCTS-MIB`) names a device's model from its sysObjectID. The name is in the **Model** column when the device does not report a model itself, and in the search, exports, NerdGram diagrams, and other outputs.
+- **Vendors.** A MIB names the vendor of an enterprise number NerdPoll does not know, from the organization in the file. If that reads badly, choose **Rename** beside it under **Vendor identification**. The names NerdPoll knows itself come first and do not change.
+- **At once.** Devices get and lose these names as you import and delete, without a scan. The page says how many devices did, and **Show devices** lists them.
+
+### Manage MIB files
+
+**Imported MIBs** lists the files by vendor, with the version date, the size, who imported each and when, and how many devices it names.
+
+- **Replace** puts another file in place of one in a single step, for example when the vendor corrected an error. NerdPoll shows what changes first. If it can't read the new file, the old one stays.
+- **Delete** takes away one MIB. Tick several, or a vendor, and choose **Delete selected**. NerdPoll first says which devices lose a name, and which other MIBs would miss names.
+- **Source** shows a file, and **Download** gives a vendor's files, the selected ones, or all of them as a `.zip`.
+
+### OID lookup
+
+**OID lookup** translates both ways: `1.3.6.1.2.1.31.1.1.1.1` to `IF-MIB::ifName`, or the name back to the OID.
 
 ## The inventory
 

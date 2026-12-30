@@ -1258,7 +1258,8 @@ tr.asked td {
   min-width: 0;
 }
 
-.card + .card {
+.card + .card,
+.card + .grid-2 {
   margin-top: 1rem;
 }
 
@@ -3248,7 +3249,8 @@ svg.map text {
 }
 
 /* A list's export (Download CSV): at the right end of its filters, apart from them. */
-.toolbar .toolbar-end {
+.toolbar .toolbar-end,
+.mib-group-head > .toolbar-end {
   margin-left: auto;
 }
 
@@ -5057,6 +5059,93 @@ td.actions .open-nerdgram + .btn {
 }
 
 /* The schedule switch sits level with the minutes it turns on. */
+/* Where a vendor's MIBs are dropped (#286). */
+.mib-drop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+  margin-bottom: 1rem;
+  padding: 1rem 1.1rem;
+  border: 2px dashed var(--field-line);
+  border-radius: var(--radius);
+  background: var(--bg-muted);
+}
+
+.mib-drop.over {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.mib-drop > span:first-child {
+  display: grid;
+  gap: 0.2rem;
+  flex: 1 1 20rem;
+}
+
+.mib-group {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.mib-group-head,
+.mib-review-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.7rem;
+}
+
+.mib-review-head {
+  justify-content: space-between;
+}
+
+.mib-missing,
+.mib-missing-pill {
+  margin-top: 0.3rem;
+}
+
+.mib-review td .pill + .pill {
+  margin-left: 0.35rem;
+}
+
+.mib-vendor {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.6rem;
+  margin-left: 0.6rem;
+}
+
+/* The buttons stay in view under a long review. */
+.mib-review > .form-actions {
+  position: sticky;
+  bottom: -1.25rem;
+  margin: 0 -1.4rem -1.25rem;
+  padding: 0.8rem 1.4rem 1.1rem;
+  background: var(--bg-elevated);
+}
+
+/* On a phone the file and what happens to it fit side by side, without its date. */
+@media (max-width: 600px) {
+  .mib-review .table-wrap > table {
+    width: 100%;
+  }
+
+  .mib-review .table-wrap > table :is(th, td):nth-child(3) {
+    display: none;
+  }
+
+  .mib-review .pill {
+    white-space: normal;
+  }
+}
+
+.mib-impact > p {
+  margin: 0.6rem 0 0;
+}
+
 .import-schedule {
   align-items: end;
 }

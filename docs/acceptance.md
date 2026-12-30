@@ -137,6 +137,7 @@ Sign in, and scan these targets, with these values:
 | Changes target | `198.51.100.211`. See [Changing and ageing devices](#changing-and-ageing-devices). |
 | Ageing targets | `198.51.100.221-222`. See [Changing and ageing devices](#changing-and-ageing-devices). |
 | Makers targets | `203.0.113.177-182`. See [Makers devices](#makers-devices). |
+| Unknown maker's targets | `203.0.113.183-184`. See [An unknown maker's devices](#an-unknown-makers-devices). |
 | Loopbacks targets | `198.51.100.181-185`. See [Loopback devices](#loopback-devices). |
 | AWS | Account `111122223333`. See [AWS account](#aws-account). |
 | Azure | Subscriptions lab-connectivity and lab-locked. See [Azure tenant](#azure-tenant). |
@@ -267,6 +268,10 @@ These six devices keep their model, version, or serial number in their maker's o
 | mk-sw1 (`.180`) | Aruba 2930F |
 | mk-zy1 (`.181`) | Zyxel switch |
 | mk-bmc1 (`.182`) | Supermicro management controller |
+
+### An unknown maker's devices
+
+odd-sw1 (`203.0.113.183`) and odd-sw2 (`.184`) have enterprise number 99986, which NerdPoll does not know, and report no model. Only an imported MIB names them.
 
 ### Loopback devices
 
@@ -720,10 +725,13 @@ The rows raise the crypto scan rate on **Settings & outputs** so a scan takes se
 | ID | Check | Server test |
 | --- | --- | --- |
 | M1 | **Translate** turns `1.3.6.1.2.1.31.1.1.1.1` into `IF-MIB::ifName`, and `ifName`, `sysName.0`, and `IF-MIB::ifName` into OIDs. An unknown name answers `No loaded MIB defines …`. | config › translates standard OIDs<br>routes › GET /api/mibs/:id/source and name lookups |
-| M2 | **Import MIB files** imports one or several files. A file that imports a module not loaded is refused with that module's name. | config › imports a custom MIB, names products, and refuses bad or dependent files |
+| M2 | **Import MIB files** takes files in any order. Before anything is stored, a review says what each would do: `New`, `Already imported`, `Can't be read` with the line, or `Works, some names missing` with the MIB its names wait for. A file that is no MIB is left out and listed.<br>**Cancel** stores nothing. A MIB imported before the one it builds on says so in the list, until that one is imported. | mibs › takes files in any order, with one that waits for another, and says what would happen first<br>says what is wrong with a file, and on which line |
 | M3 | **Source** opens the imported file's text, for viewers too. | routes › GET /api/mibs/:id/source |
-| M4 | **Delete** refuses a MIB another MIB imports, and deletes it once nothing does. | config › imports a custom MIB |
+| M4 | **Delete** asks first, and names the MIBs that would miss names. Those stay, and say what they miss. **Select all** of a vendor and **Delete selected** delete them together. | mibs › deletes several at once, and says before what that takes away |
 | M5 | The vendor table filters by name or number. | config › translates standard OIDs out of the box |
+| M19 | A folder, a `.zip`, and files dropped on the page import in one go. Of two files with the same MIB, the newer one is ticked. **Download** gives a vendor's files back as `nerdpoll-mibs.zip`, which imports again. | mibs › gives the files back as a .zip<br>stores all files or none, and never one module twice |
+| M20 | With `203.0.113.183-184` scanned, importing their maker's MIB names the vendor `Odd Networks` and the models `oddEdge48` and `oddEdge24` at once. The page says `2 devices have a new model or vendor name.`, and **Show devices** lists them. The search on **Devices** finds a model.<br>**Rename** under **Vendor identification** changes the vendor's name on the devices too, and **Use the MIB's name** goes back. | mibs › get their vendor and model at once, are found by them, and lose them with the MIB<br>keep what NerdPoll or the device says itself |
+| M21 | **Replace** shows first whether the new file is newer or older. A file that can't be read changes nothing, and one with another MIB is pointed out. Deleting the MIB says which devices lose a name, and they do. | mibs › replaces a MIB in one step, and keeps the old one when the new one cannot be read |
 
 ## Settings and outputs
 
@@ -987,7 +995,7 @@ These rows then stop it, run `node server/dist/index.js rotate-key`, and start i
 
 | ID | Check | Server test |
 | --- | --- | --- |
-| K11 | `backup` beside the running server exits 0 with:<br>`Wrote backups/nerdpoll-<UTC time>.db in the data folder, and checked it:`<br>`Integrity check: ok.`<br>`Schema: migration 65, the current one.`<br>`Secrets: 4 stored secrets decrypt with the current key.`<br>The file is mode 600, and the output never shows the key.<br>`verify-backup` of it says `The backup is good.` It says the same when the backup comes on standard input (`verify-backup -`).<br>A copy with its pages overwritten fails with `It is damaged; use another backup.`<br>The audit log has `backup.create` with no user, the file name, and `4 stored secrets; checked with the current key`. | `backup.test.ts` copies a running NerdPoll into a standalone 0600 file in backups/, checks it, and records it<br>passes a good backup, read from a file or from input, and never changes it<br>fails a damaged file, a file that is not a NerdPoll backup, and one from a newer NerdPoll |
+| K11 | `backup` beside the running server exits 0 with:<br>`Wrote backups/nerdpoll-<UTC time>.db in the data folder, and checked it:`<br>`Integrity check: ok.`<br>`Schema: migration 67, the current one.`<br>`Secrets: 4 stored secrets decrypt with the current key.`<br>The file is mode 600, and the output never shows the key.<br>`verify-backup` of it says `The backup is good.` It says the same when the backup comes on standard input (`verify-backup -`).<br>A copy with its pages overwritten fails with `It is damaged; use another backup.`<br>The audit log has `backup.create` with no user, the file name, and `4 stored secrets; checked with the current key`. | `backup.test.ts` copies a running NerdPoll into a standalone 0600 file in backups/, checks it, and records it<br>passes a good backup, read from a file or from input, and never changes it<br>fails a damaged file, a file that is not a NerdPoll backup, and one from a newer NerdPoll |
 | K12 | With NerdPoll stopped, an empty data folder gets the key. `verify-backup` of the backup passes there, and the backup becomes its `nerdpoll.db`.<br>NerdPoll starts on it. The admin signs in with an authenticator code, and NerdGram **Test** and **Send test** on `Backup alerts` work.<br>A webhook endpoint added after the backup is not there. Neither is the backup's own `backup.create` entry. | `backup.test.ts` copies a running NerdPoll into a standalone 0600 file in backups/, checks it, and records it<br>fails under another key, says how to check a backup from before a rotation, and lists values it cannot read |
 
 ## Upgrades
@@ -996,7 +1004,7 @@ These rows then stop it, run `node server/dist/index.js rotate-key`, and start i
 
 | ID | Check | Server test |
 | --- | --- | --- |
-| K15 | `verify-backup` of a copy of the old database says `Schema: migration 1, from an older NerdPoll. The 64 newer migrations NerdPoll applies when it starts on it apply cleanly.`<br>It also says `Secrets: 3 stored secrets decrypt with the current key.`<br>NerdPoll starts on it. The admin signs in with the old password and authenticator code.<br>**Devices** lists the 2 devices of `Old HQ`. `old-core` shows its model, 2 interfaces with `192.0.2.1/24`, and a neighbor that links to `old-dist`.<br>**Credentials** lists `Old community` as `SNMP v2c`. NerdGram **Test** on `Old NerdGram` says `Connected as token "lab" with read-write scope.`<br>The audit log has the old `network.create` entry. | `upgrade.test.ts` upgrades a first-build database to the current schema with every row, value, and secret, and the app works on it<br>leaves the database as it was before a migration that fails |
+| K15 | `verify-backup` of a copy of the old database says `Schema: migration 1, from an older NerdPoll. The 66 newer migrations NerdPoll applies when it starts on it apply cleanly.`<br>It also says `Secrets: 3 stored secrets decrypt with the current key.`<br>NerdPoll starts on it. The admin signs in with the old password and authenticator code.<br>**Devices** lists the 2 devices of `Old HQ`. `old-core` shows its model, 2 interfaces with `192.0.2.1/24`, and a neighbor that links to `old-dist`.<br>**Credentials** lists `Old community` as `SNMP v2c`. NerdGram **Test** on `Old NerdGram` says `Connected as token "lab" with read-write scope.`<br>The audit log has the old `network.create` entry. | `upgrade.test.ts` upgrades a first-build database to the current schema with every row, value, and secret, and the app works on it<br>leaves the database as it was before a migration that fails |
 | K16 | Once a newer NerdPoll has changed the database, NerdPoll exits 1 at start with:<br>`This database was changed by a newer NerdPoll (migration <n>; this version knows up to <n-1>), so this version does not start on it. Start the newer version, or restore the backup made before the upgrade.`<br>The database is unchanged and holds no server presence.<br>With the database as it was before, NerdPoll starts and the admin signs in. | `upgrade.test.ts` refuses to start on a database a newer NerdPoll has changed, and changes nothing |
 ## Viewers
 

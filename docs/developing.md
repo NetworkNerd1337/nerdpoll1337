@@ -266,7 +266,7 @@ The stack below is approved. To add, remove, or swap a dependency, language, run
 | Node.js 24 LTS, 24.11.0 or later | runtime | The only supported runtime (issue #4). Its OpenSSL 3.5 gives outbound HTTPS a hybrid post-quantum key exchange. See [Security](security.md#post-quantum-readiness). `engines` and `engine-strict` enforce it at install, and the server at start. |
 | express | server | HTTP server and routing. The same as NerdGram. |
 | zod | server | Validates every request body and query. |
-| net-snmp | server | SNMP v2c and v3 client, MIB parsing. Pure JavaScript. |
+| net-snmp | server | SNMP v2c and v3 client. Pure JavaScript. |
 | ssh2 | server | SSH to read neighbors from the CLI, and to poll devices that answer only SSH. Uses its JavaScript crypto (install scripts are off). |
 | @aws-sdk/client-ec2, @aws-sdk/client-elastic-load-balancing-v2, @aws-sdk/client-network-firewall, @aws-sdk/client-direct-connect, @aws-sdk/client-sts | server | Read-only calls to AWS for the AWS collector, signed with SigV4. Approved in issue #9. |
 | @azure/identity, @azure/arm-resourcegraph | server | Sign-in with a service principal's client secret, and read-only Azure Resource Graph queries, for the Azure collector. Approved in issue #9. |

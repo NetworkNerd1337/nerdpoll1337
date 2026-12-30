@@ -1,18 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { del, errorText, get, post, put } from "../lib/api";
-import { dateTime } from "../lib/format";
+import { dateTime, fileSize } from "../lib/format";
 import { usePaged } from "../lib/paging";
 import type { Feed, FeedDelivery, Network } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 import { FoldCard, ListStatus } from "./FoldCard";
 import { Banner, ConfirmButton, Empty, Field, Modal, Pager, StatusPill, When } from "./ui";
-
-/** 1234 → 1.2 KB. */
-function size(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 /** Which networks a feed sends, by name. */
 function networkNames(feed: Feed, networks: Network[]): string {
@@ -335,7 +328,7 @@ function DeliveriesDialog({ feed, onClose }: { feed: Feed; onClose: () => void }
                     {delivery.bytes !== null ? (
                       <div className="muted">
                         {delivery.devices === null ? "" : `${delivery.devices} ${delivery.devices === 1 ? "device" : "devices"}, `}
-                        {size(delivery.bytes)}
+                        {fileSize(delivery.bytes)}
                         {delivery.gzipped ? " gzip" : ""}
                       </div>
                     ) : null}

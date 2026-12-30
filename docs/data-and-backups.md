@@ -504,11 +504,11 @@ An administrator sets the limits below on **Settings & outputs**. **Collect endp
 | --- | --- |
 | Audit log | Forever. NerdPoll never prunes it. |
 | Sessions | Until they expire (idle and maximum age), the user signs out, or they are revoked. |
-| Users, credentials, networks, MIBs, NerdGram connections, HTTP feeds, NetBox connections, webhook endpoints, API tokens | Until an administrator deletes them. Deleted rows are overwritten in the database (`secure_delete`). |
+| Users, credentials, networks, MIBs, NerdGram connections, HTTP feeds, NetBox connections, webhook endpoints, API tokens | Until an administrator deletes them, or an operator the MIBs. Deleted rows are overwritten in the database (`secure_delete`). |
 
 ### Outside the data folder
 
-NerdPoll writes nothing to disk outside the data folder, apart from short-lived temporary files while a MIB is imported or `verify-backup` checks a backup. Logs go to standard output and standard error. How long they are kept is up to systemd's journal or Docker's log driver.
+NerdPoll writes nothing to disk outside the data folder, apart from short-lived temporary files while `verify-backup` checks a backup. Logs go to standard output and standard error. How long they are kept is up to systemd's journal or Docker's log driver.
 
 ## Remove all data
 

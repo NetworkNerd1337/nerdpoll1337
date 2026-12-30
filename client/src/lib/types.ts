@@ -319,6 +319,8 @@ export type Device = {
   sysDescr: string;
   sysObjectId: string;
   sysObjectName: string;
+  /** The model's name in an imported MIB, without its module. */
+  productName: string;
   sysLocation: string;
   sysContact: string;
   uptimeSeconds: number | null;
@@ -450,7 +452,37 @@ export type Mib = {
   imports: string[];
   loaded: boolean;
   error: string;
+  size: number;
+  /** The date the file gives itself, or "". */
+  lastUpdated: string;
+  enterprise: number | null;
+  vendor: string;
+  missing: MibMissing[];
+  /** How many devices it gives a model or vendor name. */
+  devices: number;
 };
+
+/** A module that is not there, and how many names wait for it. */
+export type MibMissing = { module: string; names: number };
+
+/** What importing a file would do (#286). */
+export type MibVerdict = {
+  fileName: string;
+  size: number;
+  status: "new" | "newer" | "older" | "changed" | "same" | "builtIn" | "unreadable";
+  modules: string[];
+  objects: number;
+  lastUpdated: string;
+  error: string;
+  line: number | null;
+  replaces: { id: number; moduleName: string; lastUpdated: string; objects: number }[];
+  missing: MibMissing[];
+};
+
+export type MibImpact = { modules: string[]; devices: { id: number; name: string }[]; dependents: { moduleName: string; missing: MibMissing[] }[] };
+
+/** A vendor NerdPoll can name. `module` and `given` are set when only an imported MIB names it. */
+export type MibVendor = { enterprise: number; vendor: string; module: string; given: string; oid: string };
 
 export type ConsumerGroupBy = "" | "site" | "role" | "platform" | "vrf";
 

@@ -222,7 +222,7 @@ export function DeviceTable({ pageKey, showExport = false }: { pageKey?: string;
                     </div>
                   ) : null}
                 </td>
-                <td className="break-any">{device.model || device.sysObjectName || <Dash />}</td>
+                <td className="break-any">{device.model || device.productName || <Dash />}</td>
                 <td>{device.networkId && device.networkName ? <Link to={`/devices?networkId=${device.networkId}`}>{device.networkName}</Link> : <Dash />}</td>
                 <td>
                   <When at={device.lastSeenAt} />

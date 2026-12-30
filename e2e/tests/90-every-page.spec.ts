@@ -5,7 +5,6 @@ import { api, confirmDialog, ensureCryptoScanned, ensureUser, expect, signedIn, 
 
 test.describe.configure({ mode: "serial" });
 
-const JUNK_MIB = { name: "junk.txt", mimeType: "text/plain", buffer: Buffer.from("hello world") };
 const TINY_MIB = `E2E-TINY-MIB DEFINITIONS ::= BEGIN
 IMPORTS
     MODULE-IDENTITY, enterprises FROM SNMPv2-SMI;
@@ -144,11 +143,22 @@ const rgb = (color: string) => (color.match(/\d+/g) ?? []).slice(0, 3).map(Numbe
 
 test("E2 an error shows in a red banner near the top, scrolled into view; a success in a green banner", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 500 });
+  const file = { name: "E2E-TINY-MIB.mib", mimeType: "text/plain", buffer: Buffer.from(TINY_MIB) };
   await page.goto("/mibs");
+  const row = page.locator("tbody tr", { hasText: "E2E-TINY-MIB" });
+  const bring = async () => {
+    await page.getByLabel("MIB files", { exact: true }).setInputFiles(file);
+    await page.getByRole("dialog").getByRole("button", { name: "Import 1 MIB" }).click();
+    await expect(row).toHaveCount(1);
+  };
+  await bring();
+  // Someone else deletes it while this page is open.
+  const stored = ((await api(page.request).get("/mibs")).body.items as { id: number; moduleName: string }[]).find((item) => item.moduleName === "E2E-TINY-MIB")!;
+  expect((await api(page.request).del(`/mibs/${stored.id}`)).status).toBe(200);
   await expect(page.locator("main table").last().locator("tbody tr").first()).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
-  await page.locator("input[type=file]").setInputFiles(JUNK_MIB);
+  await row.getByRole("button", { name: "Delete" }).evaluate((button: HTMLElement) => button.click());
   const error = page.locator(".banner-error");
   await expect(error).toBeVisible();
   await expect(error).toHaveAttribute("role", "alert");
@@ -158,7 +168,7 @@ test("E2 an error shows in a red banner near the top, scrolled into view; a succ
   const firstCard = await page.locator("main .card").first().boundingBox();
   expect((await error.boundingBox())!.y, "the banner is above the page's cards").toBeLessThan(firstCard!.y);
 
-  await page.locator("input[type=file]").setInputFiles({ name: "E2E-TINY-MIB.mib", mimeType: "text/plain", buffer: Buffer.from(TINY_MIB) });
+  await bring();
   const ok = page.locator(".banner-ok");
   await expect(ok).toHaveText(/^Imported E2E-TINY-MIB/);
   await expect(ok).toHaveAttribute("role", "status");
@@ -292,7 +302,7 @@ test("E5 every destructive action asks first in NerdPoll's own dialog, says Dele
   }
   const deletes: string[] = [];
   page.on("request", (request) => {
-    if (request.method() === "DELETE") deletes.push(new URL(request.url()).pathname);
+    if (request.method() === "DELETE" || request.url().endsWith("/mibs/delete")) deletes.push(new URL(request.url()).pathname);
   });
   const destructive = /delete|remove|erase|destroy|drop/i;
   // Each page answers no a different way; the watch fixture fails the row if

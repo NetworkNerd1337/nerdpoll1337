@@ -1,49 +1,75 @@
-import { useMemo, useRef, useState, type FormEvent } from "react";
-import { Banner, ConfirmButton, Empty, PageHead, Pager, StatusPill, Dash } from "../components/ui";
-import { del, errorText, get, post, query } from "../lib/api";
-import { relativeTime } from "../lib/format";
-import { useSession } from "../lib/session";
+import { useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { Link } from "react-router-dom";
+import { MibImport, type Imported } from "../components/MibImport";
+import { MibDelete, MibList } from "../components/MibList";
+import { Banner, Empty, Field, Modal, PageHead, Pager, useBusy } from "../components/ui";
+import { errorText, get, put, query } from "../lib/api";
+import { droppedFiles, foundFile, someOf, type Found } from "../lib/mibFiles";
 import { usePaged } from "../lib/paging";
-import type { Mib } from "../lib/types";
+import { useSession } from "../lib/session";
+import type { Mib, MibVendor } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
-const MAX_BYTES = 2 * 1024 * 1024;
+type Choice = { found: Promise<Found[]>; replacing: Mib | null };
+type Done = { text: string; devices: number; to: string };
+
+/** Lets one input choose a folder: every browser has it, and React has no name for it. */
+const FOLDER = { webkitdirectory: "" } as Record<string, string>;
+
+/** `12 devices now have a model or vendor name.`, with the page that lists them. */
+function doneOf({ items, devices }: Imported): Done {
+  const vendors = new Set(items.filter((mib) => mib.devices > 0 && mib.vendor).map((mib) => mib.vendor));
+  return { text: `Imported ${someOf(items.map((mib) => mib.moduleName), 5)}.`, devices: devices.length, to: `/devices${query({ vendor: vendors.size === 1 ? [...vendors][0] : "" })}` };
+}
 
 export function MibsPage() {
   const { canManageMibs } = useSession();
   const { data, error, reload } = useLoad(() => get<{ items: Mib[]; modules: string[] }>("/mibs"), []);
-  const vendors = useLoad(() => get<{ items: { enterprise: number; vendor: string; oid: string }[] }>("/mibs/vendors"), []);
-  const [message, setMessage] = useState("");
+  const vendors = useLoad(() => get<{ items: MibVendor[] }>("/mibs/vendors"), []);
+  const [done, setDone] = useState<Done | null>(null);
   const [actionError, setActionError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [choice, setChoice] = useState<Choice | null>(null);
+  const [deleting, setDeleting] = useState<{ mibs: Mib[]; title: string } | null>(null);
+  const [naming, setNaming] = useState<MibVendor | null>(null);
+  const [over, setOver] = useState(false);
   const [lookup, setLookup] = useState("");
   const [answer, setAnswer] = useState("");
   const [lookupError, setLookupError] = useState("");
   const [vendorFilter, setVendorFilter] = useState("");
-  const fileRef = useRef<HTMLInputElement>(null);
+  const filesRef = useRef<HTMLInputElement>(null);
+  const folderRef = useRef<HTMLInputElement>(null);
+  const replaceRef = useRef<HTMLInputElement>(null);
+  const replacing = useRef<Mib | null>(null);
 
-  const upload = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    setBusy(true);
+  const begin = (found: Promise<Found[]>, instead: Mib | null = null) => {
     setActionError("");
-    setMessage("");
-    const done: string[] = [];
-    try {
-      // Import in the order chosen. A MIB that imports another must come after it.
-      for (const file of Array.from(files)) {
-        if (file.size > MAX_BYTES) throw new Error(`${file.name} is larger than 2 MB.`);
-        const source = await file.text();
-        const res = await post<{ mib: Mib }>("/mibs", { fileName: file.name, source });
-        done.push(`${res.mib.moduleName} (${res.mib.objectCount} objects)`);
-      }
-    } catch (failure) {
-      setActionError(errorText(failure));
-    } finally {
-      if (done.length) setMessage(`Imported ${done.join(", ")}.`);
-      setBusy(false);
-      if (fileRef.current) fileRef.current.value = "";
-      await reload();
-    }
+    setDone(null);
+    setChoice({ found, replacing: instead });
+  };
+  const take = (input: HTMLInputElement, instead: Mib | null = null) => {
+    const files = [...(input.files ?? [])];
+    // The same file can be chosen again, after it was corrected.
+    input.value = "";
+    if (files.length > 0) begin(Promise.resolve(files.map(foundFile)), instead);
+  };
+  const drop = (event: DragEvent) => {
+    event.preventDefault();
+    setOver(false);
+    if (event.dataTransfer.types.includes("Files")) begin(droppedFiles(event.dataTransfer));
+  };
+  const refresh = () => Promise.all([reload(), vendors.reload()]);
+  const say = (next: Done | null, problem = "") => {
+    setDone(next);
+    setActionError(problem);
+    void refresh();
+  };
+  const imported = (result: Imported) => {
+    setChoice(null);
+    say(doneOf(result), result.failed ? `The rest was not imported: ${result.failed}` : "");
+  };
+  const deleted = (names: string[], problem: string) => {
+    setDeleting(null);
+    say(names.length > 0 ? { text: `Deleted ${someOf(names, 5)}.`, devices: 0, to: "" } : null, problem);
   };
 
   const translate = async (event: FormEvent) => {
@@ -64,39 +90,83 @@ export function MibsPage() {
     }
   };
 
-  const remove = async (mib: Mib) => {
-    setActionError("");
-    setMessage("");
-    try {
-      await del(`/mibs/${mib.id}`);
-      setMessage(`Deleted ${mib.moduleName}.`);
-      await reload();
-    } catch (failure) {
-      setActionError(errorText(failure));
-    }
-  };
-
   const shownVendors = useMemo(() => {
     const filter = vendorFilter.trim().toLowerCase();
     return (vendors.data?.items ?? []).filter((item) => !filter || item.vendor.toLowerCase().includes(filter) || String(item.enterprise).includes(filter));
   }, [vendors.data, vendorFilter]);
-  const mibPages = usePaged(data?.items, "");
   const vendorPages = usePaged(vendors.data ? shownVendors : undefined, "vendors", [vendorFilter]);
 
   return (
     <>
-      <PageHead title="MIBs & vendors" docs="mibs" lead="Standard MIBs are built in. Import vendor MIBs to name products and translate OIDs.">
-        {canManageMibs ? (
+      <PageHead title="MIBs & vendors" docs="mibs" lead="NerdPoll knows the standard MIBs and most vendors. Add a vendor's own MIBs to name its models, and the vendor itself." />
+      <Banner>{error || actionError || vendors.error}</Banner>
+      <Banner kind="ok">
+        {done ? (
           <>
-            <input ref={fileRef} type="file" accept=".mib,.my,.txt,text/plain" multiple hidden onChange={(event) => void upload(event.target.files)} />
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => fileRef.current?.click()}>
-              {busy ? "Importing…" : "Import MIB files"}
-            </button>
+            {done.text}
+            {done.devices > 0 ? (
+              <>
+                {` ${done.devices} device${done.devices === 1 ? " has" : "s have"} a new model or vendor name. `}
+                <Link to={done.to}>Show devices</Link>
+              </>
+            ) : null}
           </>
         ) : null}
-      </PageHead>
-      <Banner>{error || actionError || vendors.error}</Banner>
-      <Banner kind="ok">{message}</Banner>
+      </Banner>
+
+      <section className="card">
+        <div className="card-head">
+          <h2>Imported MIBs</h2>
+        </div>
+        {canManageMibs ? (
+          <div
+            className={`mib-drop${over ? " over" : ""}`}
+            role="group"
+            aria-label="Import MIB files"
+            onDragOver={(event) => {
+              event.preventDefault();
+              setOver(true);
+            }}
+            onDragLeave={(event) => !event.currentTarget.contains(event.relatedTarget as Node | null) && setOver(false)}
+            onDrop={drop}
+          >
+            <span>
+              <strong>Drop MIB files, a folder, or a .zip here</strong>
+              <span className="muted small">Any order, everything the vendor gave you. NerdPoll picks out the MIBs and shows what it found before it stores anything.</span>
+            </span>
+            <span className="row">
+              <button type="button" className="btn btn-primary" onClick={() => filesRef.current?.click()}>
+                Import MIB files
+              </button>
+              <button type="button" className="btn" onClick={() => folderRef.current?.click()}>
+                Choose a folder
+              </button>
+            </span>
+            <input ref={filesRef} type="file" multiple hidden aria-label="MIB files" onChange={(event) => take(event.target)} />
+            <input ref={folderRef} type="file" multiple hidden aria-label="Folder of MIB files" {...FOLDER} onChange={(event) => take(event.target)} />
+            <input ref={replaceRef} type="file" hidden aria-label="Replacement file" onChange={(event) => take(event.target, replacing.current)} />
+          </div>
+        ) : null}
+        {!data ? (
+          error ? null : <Empty>Loading MIBs…</Empty>
+        ) : data.items.length === 0 ? (
+          <Empty>No custom MIBs imported.</Empty>
+        ) : (
+          <MibList
+            mibs={data.items}
+            canManage={canManageMibs}
+            onReplace={(mib) => {
+              replacing.current = mib;
+              replaceRef.current?.click();
+            }}
+            onDelete={(mibs, title) => {
+              setDone(null);
+              setActionError("");
+              setDeleting({ mibs, title });
+            }}
+          />
+        )}
+      </section>
 
       <div className="grid-2">
         <section className="card">
@@ -125,65 +195,6 @@ export function MibsPage() {
 
       <section className="card">
         <div className="card-head">
-          <h2>Imported MIBs</h2>
-        </div>
-        {canManageMibs ? (
-          <p className="muted small">
-            Import a MIB after the MIBs it imports. NerdPoll checks each file and tells you which dependency is missing. Product MIBs (for
-            example CISCO-PRODUCTS-MIB) let NerdPoll name devices by their sysObjectID.
-          </p>
-        ) : null}
-        {!data ? (
-          error ? null : <Empty>Loading MIBs…</Empty>
-        ) : data.items.length === 0 ? (
-          <Empty>No custom MIBs imported.</Empty>
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Module</th>
-                  <th>File</th>
-                  <th>Objects</th>
-                  <th>Imports</th>
-                  <th>Status</th>
-                  <th>Imported</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {mibPages.shown.map((mib) => (
-                  <tr key={mib.id}>
-                    <td>
-                      <strong>{mib.moduleName}</strong>
-                    </td>
-                    <td className="mono small">{mib.fileName}</td>
-                    <td>{mib.objectCount}</td>
-                    <td className="small">{mib.imports.join(", ") || <Dash />}</td>
-                    <td>
-                      <StatusPill status={mib.loaded ? "ok" : "failed"} />
-                      {mib.error ? <div className="small muted">{mib.error}</div> : null}
-                    </td>
-                    <td className="small">
-                      {relativeTime(mib.createdAt)} by {mib.importedBy}
-                    </td>
-                    <td className="actions">
-                      <a className="btn btn-small" href={`/api/mibs/${mib.id}/source`} target="_blank" rel="noreferrer">
-                        Source
-                      </a>
-                      {canManageMibs ? <ConfirmButton label="Delete" question={`Delete ${mib.moduleName}?`} onConfirm={() => remove(mib)} /> : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        <Pager state={mibPages.state} total={mibPages.total} label="MIB pages" />
-      </section>
-
-      <section className="card">
-        <div className="card-head">
           <h2>Vendor identification</h2>
           <input
             className="input"
@@ -195,7 +206,8 @@ export function MibsPage() {
           />
         </div>
         <p className="muted small">
-          NerdPoll names the vendor from the IANA enterprise number in sysObjectID, and the platform and OS version from sysDescr.
+          NerdPoll names the vendor from the IANA enterprise number in sysObjectID, and the platform and OS version from sysDescr. A vendor NerdPoll does not know gets its
+          name from an imported MIB.
         </p>
         <div className="table-wrap">
           <table>
@@ -209,7 +221,21 @@ export function MibsPage() {
             <tbody>
               {vendorPages.shown.map((item) => (
                 <tr key={item.enterprise}>
-                  <td>{item.vendor}</td>
+                  <td>
+                    {item.vendor}
+                    {item.module ? (
+                      <span className="mib-vendor small">
+                        <span className="pill pill-accent" title={`Named by the imported MIB ${item.module}`}>
+                          {item.vendor === item.given ? `from ${item.module}` : `${item.module} says ${item.given}`}
+                        </span>
+                        {canManageMibs ? (
+                          <button type="button" className="text-link" aria-label={`Rename ${item.vendor}`} onClick={() => setNaming(item)}>
+                            Rename
+                          </button>
+                        ) : null}
+                      </span>
+                    ) : null}
+                  </td>
                   <td>{item.enterprise}</td>
                   <td className="mono small">{item.oid}</td>
                 </tr>
@@ -221,6 +247,58 @@ export function MibsPage() {
         </div>
         <Pager state={vendorPages.state} total={vendorPages.total} label="Vendor pages" />
       </section>
+
+      {choice ? <MibImport found={choice.found} replacing={choice.replacing} onClose={() => setChoice(null)} onDone={imported} /> : null}
+      {deleting ? <MibDelete {...deleting} onClose={() => setDeleting(null)} onDone={deleted} /> : null}
+      {naming ? (
+        <VendorNaming
+          vendor={naming}
+          onClose={() => setNaming(null)}
+          onDone={(name, devices) => {
+            setNaming(null);
+            say({ text: `Enterprise ${naming.enterprise} is now ${name}.`, devices, to: `/devices${query({ vendor: name })}` });
+          }}
+        />
+      ) : null}
     </>
+  );
+}
+
+/** Corrects the name a MIB gives its vendor, such as "Example Networks, a division of Example Corporation". */
+function VendorNaming({ vendor, onClose, onDone }: { vendor: MibVendor; onClose: () => void; onDone: (name: string, devices: number) => void }) {
+  const [name, setName] = useState(vendor.vendor);
+  const [error, setError] = useState("");
+  const { busy, run, submit } = useBusy();
+  const save = async (value: string) => {
+    setError("");
+    try {
+      const answer = await put<{ vendor: { name: string }; devices: number[] }>(`/mibs/vendors/${vendor.enterprise}`, { name: value });
+      onDone(answer.vendor.name, answer.devices.length);
+    } catch (failure) {
+      setError(errorText(failure));
+    }
+  };
+  return (
+    <Modal title="Rename vendor" onClose={onClose} narrow>
+      <form className="stack" onSubmit={submit(() => save(name.trim()))}>
+        <Banner>{error}</Banner>
+        <Field label="Vendor name" hint={`${vendor.module} says ${vendor.given}. Its devices show the new name at once.`}>
+          <input value={name} onChange={(event) => setName(event.target.value)} maxLength={60} required />
+        </Field>
+        <div className="form-actions">
+          {vendor.vendor === vendor.given ? null : (
+            <button type="button" className="btn" disabled={busy} onClick={() => void run(() => save(""))}>
+              Use the MIB&apos;s name
+            </button>
+          )}
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy || name.trim() === ""}>
+            Save
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
