@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ApiError, get, onAuthProblem, post } from "./api";
+import { mayManageMibs } from "./roles";
 import type { NodeRole, User } from "./types";
 
 type SessionValue = {
@@ -7,6 +8,8 @@ type SessionValue = {
   user: User | null | undefined;
   /** Whether this user may change things here. Nobody may on an HA master (#165), whose data is the master's. */
   isAdmin: boolean;
+  /** Whether this user may import and delete MIB files here (#285): an operator or an administrator, and nobody on an HA master. */
+  canManageMibs: boolean;
   /** An administrator, on an HA master too: for the Cluster page. */
   isClusterAdmin: boolean;
   /** On a slave or an HA master, the name of the master. */
@@ -60,7 +63,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(() => {
     const isClusterAdmin = user?.role === "admin";
-    return { user, isAdmin: isClusterAdmin && nodeRole !== "standby", isClusterAdmin, nodeRole, masterName, setUser, refresh, signOut };
+    return { user, isAdmin: isClusterAdmin && nodeRole !== "standby", canManageMibs: mayManageMibs(user?.role) && nodeRole !== "standby", isClusterAdmin, nodeRole, masterName, setUser, refresh, signOut };
   }, [user, nodeRole, masterName, refresh, signOut]);
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

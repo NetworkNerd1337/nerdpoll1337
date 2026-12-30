@@ -46,6 +46,7 @@ test("U4 Single sign-on on Users is set up with the provider's issuer, client, a
   await modal.getByLabel("Client secret").fill(SECRET);
   await expect(modal.locator(".sso-redirect code")).toHaveText(`${BASE_URL}/api/auth/oidc/callback`);
   await modal.getByLabel("Administrator groups").fill("nerdpoll-admins");
+  await modal.getByLabel("Operator groups").fill("nerdpoll-operators");
   await modal.getByLabel("Viewer groups").fill("nerdpoll-viewers");
   // Plain HTTP is refused until allowed: the lab's provider has no TLS.
   await modal.getByRole("button", { name: "Save single sign-on" }).click();
@@ -59,7 +60,7 @@ test("U4 Single sign-on on Users is set up with the provider's issuer, client, a
   const summary = card.locator(".sso-summary");
   await expect(summary).toContainText("On");
   await expect(summary).toContainText(ISSUER);
-  await expect(summary).toContainText("1 administrator group and 1 viewer group; no one else");
+  await expect(summary).toContainText("1 administrator group, 1 operator group, and 1 viewer group; no one else");
   await expect(summary).toContainText(`${BASE_URL}/api/auth/oidc/callback`);
 
   await card.getByRole("button", { name: "Test" }).click();
@@ -105,7 +106,18 @@ test("U5 Sign in with the provider signs a new user in as the role their groups 
   await expect(row.locator(".pill", { hasText: "Single sign-on" })).toBeVisible();
   await expect(row.getByRole("button", { name: "Reset password" })).toHaveCount(0);
 
-  // Put in the admin group at the provider: the next sign-in makes Olive an administrator.
+  // Put in the operator group at the provider: the next sign-in makes Olive an operator.
+  await nextUser(page.request, { sub: "lab-sso-olive", preferred_username: "olive", email: "olive@example.com", groups: ["nerdpoll-viewers", "nerdpoll-operators"] });
+  const between = await stranger(browser);
+  await between.page.goto("/");
+  await between.page.getByRole("link", { name: "Sign in with Lab SSO" }).click();
+  await expect(between.page).toHaveURL(`${BASE_URL}/dashboard`);
+  expect((await api(between.context.request).get("/auth/me")).body.user).toMatchObject({ id: me.id, role: "operator" });
+  await between.context.close();
+  await page.reload();
+  await expect(row).toContainText("Operator");
+
+  // Put in the admin group: the next sign-in makes Olive an administrator.
   await nextUser(page.request, { sub: "lab-sso-olive", preferred_username: "olive", email: "olive@example.com", groups: ["nerdpoll-admins"] });
   const again = await stranger(browser);
   await again.page.goto("/");

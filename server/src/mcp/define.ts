@@ -11,12 +11,14 @@ export const MAX_ITEMS = 200;
 export const TOOL_GROUPS = ["inventory", "scans", "crypto", "outputs", "configuration"] as const;
 export type ToolGroup = (typeof TOOL_GROUPS)[number];
 
-/** Who may call a tool, as on the routes: anyone signed in, whoever may start scans, or an administrator. */
-export type ToolWho = "user" | "scan" | "admin";
+/** Who may call a tool, as on the routes: anyone signed in, whoever may start scans, whoever may manage MIBs, or an administrator. */
+export type ToolWho = "user" | "scan" | "operator" | "admin";
 
 export type ToolCaller = {
   /** An administrator, or an admin token. */
   admin: boolean;
+  /** An operator (#285) or an administrator. No token is an operator's, so by token this is an admin token. */
+  operator: boolean;
   /** May start and cancel scans. */
   scan: boolean;
   /** An administrator allowed tools that change something (the mcpChanges setting). */

@@ -193,7 +193,7 @@ export async function ensureCryptoScanned(client: Api): Promise<number> {
 }
 
 /** Create a user who does not have to change their password, if missing. */
-export async function ensureUser(client: Api, username: string, role: "user" | "admin" = "user"): Promise<number> {
+export async function ensureUser(client: Api, username: string, role: "user" | "operator" | "admin" = "user"): Promise<number> {
   const found = (await client.get("/users")).body.items.find((item: { username: string }) => item.username === username);
   if (found) return found.id;
   const created = await client.post("/users", { username, firstName: username[0]!.toUpperCase() + username.slice(1), email: `${username}@example.com`, role, password: USER_PASSWORD, mustChangePassword: false });

@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ProfileFields, type ProfileForm } from "../components/ProfileFields";
 import { Banner, ConfirmButton, CopyButton, Dash, Empty, Field, PageHead, Pager, useBusy, When } from "../components/ui";
 import { errorText, get, post, put } from "../lib/api";
+import { ROLE_NAMES } from "../lib/roles";
 import { qrDataUrl } from "../lib/qr";
 import { useSession } from "../lib/session";
 import { usePaged } from "../lib/paging";
@@ -18,7 +19,7 @@ export function ProfilePage() {
   if (!user) return null;
   return (
     <>
-      <PageHead title="Your profile" docs="profile" lead={`Signed in as ${user.username} · ${user.role === "admin" ? "Administrator" : "Viewer"}`} />
+      <PageHead title="Your profile" docs="profile" lead={`Signed in as ${user.username} · ${ROLE_NAMES[user.role]}`} />
       <DetailsCard user={user} onSaved={setUser} />
       {user.sso ? (
         <section className="card gap-top" aria-labelledby="sso-profile">

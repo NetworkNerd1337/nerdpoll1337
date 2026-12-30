@@ -29,7 +29,7 @@ import * as webhooksRoutes from "../webhooks/routes.js";
 export type CatalogRoute = {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   path: string;
-  who: "anyone" | "user" | "admin" | "scan";
+  who: "anyone" | "user" | "operator" | "admin" | "scan";
   /** The section of docs/api.md the route is in. */
   tag: string;
   summary: string;
@@ -88,8 +88,8 @@ export const CATALOG: CatalogRoute[] = [
   { method: "GET", path: "/api/mibs/vendors", who: "user", tag: "MIBs", summary: "The vendor table used for identification." },
   { method: "GET", path: "/api/mibs/translate", who: "user", tag: "MIBs", summary: "?oid= or ?name=.", query: mibsRoutes.TranslateQuery },
   { method: "GET", path: "/api/mibs/:id/source", who: "user", tag: "MIBs", summary: "The text of an imported MIB." },
-  { method: "POST", path: "/api/mibs", who: "admin", tag: "MIBs", summary: "Import a MIB: {fileName, source}, at most 2 MB.", body: mibsRoutes.ImportBody },
-  { method: "DELETE", path: "/api/mibs/:id", who: "admin", tag: "MIBs", summary: "Remove an imported MIB. 409 while another imports it." },
+  { method: "POST", path: "/api/mibs", who: "operator", tag: "MIBs", summary: "Import a MIB: {fileName, source}, at most 2 MB.", body: mibsRoutes.ImportBody },
+  { method: "DELETE", path: "/api/mibs/:id", who: "operator", tag: "MIBs", summary: "Remove an imported MIB. 409 while another imports it." },
   { method: "GET", path: "/api/networks", who: "user", tag: "Networks", summary: "All networks." },
   { method: "GET", path: "/api/networks/export.csv", who: "user", tag: "Networks", summary: "Every network as a CSV file: its kind, site, targets, credentials by name, schedule, last run, device count, and crypto settings." },
   { method: "GET", path: "/api/networks/:id", who: "user", tag: "Networks", summary: "One network: its network fields and its state." },

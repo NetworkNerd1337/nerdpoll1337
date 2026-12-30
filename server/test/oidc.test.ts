@@ -33,6 +33,7 @@ async function setUp(settings: Record<string, unknown> = {}) {
     clientId: provider.clientId,
     clientSecret: provider.clientSecret,
     adminGroups: "nerdpoll-admins",
+    operatorGroups: "nerdpoll-operators",
     viewerGroups: "nerdpoll-viewers",
     allowHttp: true,
     ...settings,
@@ -82,13 +83,19 @@ describe("single sign-on (#135)", () => {
     expect(audit(test!, "user.create").at(-1)).toMatchObject({ target: "oidc-viewer", detail: "first single sign-on, as viewer" });
     expect(audit(test!, "auth.login").at(-1)).toMatchObject({ username: "oidc-viewer", detail: "single sign-on (Lab SSO)" });
 
+    // In the operator group too: the higher role counts.
+    provider.user = { ...provider.user, groups: ["nerdpoll-viewers", "nerdpoll-operators"] };
+    const between = request.agent(test!.app);
+    expect(await signInThrough(between)).toBe("/");
+    expect((await between.get("/api/auth/me")).body.user).toMatchObject({ id: me.body.user.id, role: "operator" });
+
     // Moved to the admin group at the provider: the next sign-in makes them an administrator, the same user.
     provider.user = { ...provider.user, groups: ["nerdpoll-viewers", "nerdpoll-admins"] };
     const again = request.agent(test!.app);
     expect(await signInThrough(again)).toBe("/");
     const promoted = await again.get("/api/auth/me");
     expect(promoted.body.user).toMatchObject({ id: me.body.user.id, role: "admin" });
-    expect(audit(test!, "user.role_from_sso").at(-1)).toMatchObject({ target: "oidc-viewer", detail: "user → admin, from the groups" });
+    expect(audit(test!, "user.role_from_sso").at(-1)).toMatchObject({ target: "oidc-viewer", detail: "operator → admin, from the groups" });
     expect(test!.ctx.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM users WHERE oidc_subject = 'lab-sub-0001'")!.n).toBe(1);
   });
 
@@ -229,7 +236,7 @@ describe("single sign-on (#135)", () => {
     const { provider, admin } = await setUp();
     const read = await admin.get("/api/settings/oidc");
     expect(read.status).toBe(200);
-    expect(read.body.settings).toMatchObject({ enabled: true, name: "Lab SSO", clientId: "nerdpoll", hasClientSecret: true, adminGroups: "nerdpoll-admins", allowHttp: true });
+    expect(read.body.settings).toMatchObject({ enabled: true, name: "Lab SSO", clientId: "nerdpoll", hasClientSecret: true, adminGroups: "nerdpoll-admins", operatorGroups: "nerdpoll-operators", allowHttp: true });
     expect(read.body.redirectUri).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/api\/auth\/oidc\/callback$/);
     expect(JSON.stringify(read.body)).not.toContain(provider.clientSecret);
     const row = test!.ctx.db.get<{ client_secret_enc: string }>("SELECT client_secret_enc FROM oidc_settings")!;
@@ -261,7 +268,7 @@ describe("single sign-on (#135)", () => {
 
     // A form that could lock people out, or send a secret in the clear, is refused.
     const bad = (patch: Record<string, unknown>) => admin.put("/api/settings/oidc").send({ ...rest, ...patch });
-    expect((await bad({ adminGroups: "", viewerGroups: "", defaultRole: "none" })).body.error).toBe(
+    expect((await bad({ adminGroups: "", operatorGroups: "", viewerGroups: "", defaultRole: "none" })).body.error).toBe(
       "adminGroups: Name at least one group, or let users in no group sign in as viewers: otherwise no one could sign in.",
     );
     expect((await bad({ allowHttp: false })).body.error).toBe("issuer: Use an https:// address, or turn on Allow plain HTTP for single sign-on.");
@@ -355,9 +362,11 @@ describe("ID token checks (#135)", () => {
   });
 
   it("maps groups, makes user names, and checks the settings", () => {
-    const mapping = { adminGroups: "ops-admins\n/nerdpoll/admins", viewerGroups: "ops", defaultRole: "none" as const };
+    const mapping = { adminGroups: "ops-admins\n/nerdpoll/admins", operatorGroups: "ops-mibs", viewerGroups: "ops", defaultRole: "none" as const };
     expect(roleFor(["ops", "/nerdpoll/admins"], mapping)).toBe("admin");
     expect(roleFor(["ops"], mapping)).toBe("user");
+    expect(roleFor(["ops", "ops-mibs"], mapping)).toBe("operator");
+    expect(roleFor(["ops-mibs", "ops-admins"], mapping)).toBe("admin");
     expect(roleFor(["Ops"], mapping)).toBeNull();
     expect(roleFor([], { ...mapping, defaultRole: "user" })).toBe("user");
     expect(usernameFrom("ana@example.com")).toBe("ana_example.com");
@@ -366,6 +375,7 @@ describe("ID token checks (#135)", () => {
     expect(usernameFrom(42)).toBeNull();
     const base = OidcSettingsBody.parse({ enabled: true, issuer: "https://login.example.com/realms/ops", clientId: "nerdpoll", viewerGroups: "ops" });
     expect(settingsProblem(base)).toBeNull();
+    expect(settingsProblem({ ...base, viewerGroups: "", operatorGroups: "ops-mibs" })).toBeNull();
     expect(settingsProblem({ ...base, issuer: "https://login.example.com/realms/ops?x=1" })).toBe("issuer: Enter the issuer alone, with no user name, query, or fragment.");
     expect(settingsProblem({ ...base, clientId: "" })).toBe("clientId: Enter the client ID the provider gave NerdPoll.");
   });

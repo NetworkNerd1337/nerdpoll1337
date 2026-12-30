@@ -272,7 +272,7 @@ describe("the CBOM of a crypto scan", () => {
 
   it("answers an assistant over MCP as the page's routes do", async () => {
     const { callTool } = await import("../src/mcp/tools.js");
-    const caller = { admin: false, scan: false, changes: false, rest: () => Promise.reject(new Error("These tools read the store.")) };
+    const caller = { admin: false, operator: false, scan: false, changes: false, rest: () => Promise.reject(new Error("These tools read the store.")) };
     const ask = async (name: string, args: Body = {}): Promise<Body> => {
       const outcome = await callTool(test.ctx, name, args, caller);
       expect(outcome.kind, name).toBe("result");

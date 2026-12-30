@@ -13,7 +13,7 @@ import type { AppContext } from "../context.js";
 import { httpFail, parseWith, route } from "../http.js";
 import { readCookie, SESSION_COOKIE, setCookie } from "../security/sessions.js";
 import { Throttle } from "../security/throttle.js";
-import type { UserRow } from "../users/store.js";
+import { ROLE_WORDS, type UserRow } from "../users/store.js";
 import { requireAdmin } from "./middleware.js";
 import {
   authorizationUrl,
@@ -198,7 +198,7 @@ export function oidcAuthRoutes(ctx: AppContext): Router {
             return;
           }
           user = ctx.users.createFromOidc({ username, issuer: provider.issuer, subject: claims.sub, role, ...names });
-          ctx.audit.record(req, "user.create", user.username, `first single sign-on, as ${role === "admin" ? "administrator" : "viewer"}`, { id: user.id, username: user.username });
+          ctx.audit.record(req, "user.create", user.username, `first single sign-on, as ${ROLE_WORDS[role]}`, { id: user.id, username: user.username });
         }
         const session = ctx.sessions.create(user.id, "session", clientIp(req), String(req.headers["user-agent"] ?? ""));
         setCookie(res, req, ctx.config, SESSION_COOKIE, session.token, session.maxAgeMs);

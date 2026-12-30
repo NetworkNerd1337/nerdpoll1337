@@ -4,6 +4,7 @@ import type { AppContext } from "../context.js";
 import { parseWith, route } from "../http.js";
 import { mayScan } from "../routes.js";
 import { Throttle } from "../security/throttle.js";
+import { mayOperate } from "../users/store.js";
 import { acceptsJson, MCP_PROTOCOL_VERSIONS, negotiate, parseMessage, RPC, rpcError, rpcResult, type RpcId, type RpcResponse } from "./protocol.js";
 import { TOOL_GROUPS, type ToolCaller, type ToolGroup } from "./define.js";
 import { restFor } from "./dispatch.js";
@@ -58,7 +59,7 @@ function clientName(params: Record<string, unknown> | undefined): string {
 
 /** Who the tools of a request answer to: the caller's own role, and what the settings allow. */
 function toolCaller(ctx: AppContext, req: Request, groups: readonly ToolGroup[] | undefined): ToolCaller {
-  return { admin: req.auth!.user.role === "admin", scan: mayScan(ctx, req), changes: ctx.settings.get().mcpChanges, ...(groups ? { groups } : {}), rest: restFor(req) };
+  return { admin: req.auth!.user.role === "admin", operator: mayOperate(req.auth!.user.role), scan: mayScan(ctx, req), changes: ctx.settings.get().mcpChanges, ...(groups ? { groups } : {}), rest: restFor(req) };
 }
 
 function send(res: Response, status: number, body: RpcResponse): void {

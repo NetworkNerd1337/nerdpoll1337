@@ -8,7 +8,7 @@ import { generatePassword, PASSWORD_MAX, verifyPassword } from "../security/pass
 import { readCookie, SESSION_COOKIE } from "../security/sessions.js";
 import { generateTotpSecret, otpauthUri, verifyTotp } from "../security/totp.js";
 import { sendCsv, usersTable } from "../exports.js";
-import { removeInitialAdminPasswordFile, toPublicUser } from "./store.js";
+import { removeInitialAdminPasswordFile, ROLES, toPublicUser } from "./store.js";
 
 const username = z
   .string()
@@ -43,14 +43,14 @@ export const CreateUserBody = z
     email: email.default(""),
     phone: phone.default(""),
     notes: notes.default(""),
-    role: z.enum(["admin", "user"]),
+    role: z.enum(ROLES),
     password: password.optional(),
     mustChangePassword: z.boolean().default(true),
   })
   .strict();
 
 export const UpdateUserBody = ProfileBody.extend({
-  role: z.enum(["admin", "user"]).optional(),
+  role: z.enum(ROLES).optional(),
   disabled: z.boolean().optional(),
 }).strict();
 

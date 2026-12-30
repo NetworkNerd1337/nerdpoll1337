@@ -10,7 +10,7 @@ import { useLoad } from "../lib/useLoad";
 const MAX_BYTES = 2 * 1024 * 1024;
 
 export function MibsPage() {
-  const { isAdmin } = useSession();
+  const { canManageMibs } = useSession();
   const { data, error, reload } = useLoad(() => get<{ items: Mib[]; modules: string[] }>("/mibs"), []);
   const vendors = useLoad(() => get<{ items: { enterprise: number; vendor: string; oid: string }[] }>("/mibs/vendors"), []);
   const [message, setMessage] = useState("");
@@ -86,7 +86,7 @@ export function MibsPage() {
   return (
     <>
       <PageHead title="MIBs & vendors" docs="mibs" lead="Standard MIBs are built in. Import vendor MIBs to name products and translate OIDs.">
-        {isAdmin ? (
+        {canManageMibs ? (
           <>
             <input ref={fileRef} type="file" accept=".mib,.my,.txt,text/plain" multiple hidden onChange={(event) => void upload(event.target.files)} />
             <button type="button" className="btn btn-primary" disabled={busy} onClick={() => fileRef.current?.click()}>
@@ -127,7 +127,7 @@ export function MibsPage() {
         <div className="card-head">
           <h2>Imported MIBs</h2>
         </div>
-        {isAdmin ? (
+        {canManageMibs ? (
           <p className="muted small">
             Import a MIB after the MIBs it imports. NerdPoll checks each file and tells you which dependency is missing. Product MIBs (for
             example CISCO-PRODUCTS-MIB) let NerdPoll name devices by their sysObjectID.
@@ -171,7 +171,7 @@ export function MibsPage() {
                       <a className="btn btn-small" href={`/api/mibs/${mib.id}/source`} target="_blank" rel="noreferrer">
                         Source
                       </a>
-                      {isAdmin ? <ConfirmButton label="Delete" question={`Delete ${mib.moduleName}?`} onConfirm={() => remove(mib)} /> : null}
+                      {canManageMibs ? <ConfirmButton label="Delete" question={`Delete ${mib.moduleName}?`} onConfirm={() => remove(mib)} /> : null}
                     </td>
                   </tr>
                 ))}
