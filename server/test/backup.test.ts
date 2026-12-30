@@ -248,12 +248,12 @@ describe("verify-backup", () => {
       db.exec("DROP TABLE agent_installs; DROP TABLE answering_hosts");
       db.exec("DROP TRIGGER interfaces_addresses_insert; DROP TRIGGER interfaces_addresses_update; DROP TRIGGER interfaces_addresses_delete; DROP TABLE device_addresses; DROP INDEX devices_management_address; ALTER TABLE devices DROP COLUMN host_key_changed_at");
       db.exec("DROP INDEX change_events_source; DROP INDEX change_events_key; ALTER TABLE change_events DROP COLUMN source; ALTER TABLE change_events DROP COLUMN crypto_scan_id; ALTER TABLE change_events DROP COLUMN change_key");
-      // Migrations 64 (configuration rules), 63 (accepted findings), and 62 (webhooks limited to networks and sites).
-      db.exec("DROP TABLE config_rule_results; DROP TABLE config_rules; DROP TABLE accepted_findings");
+      // Migrations 65 (the signing request), 64 (configuration rules), 63 (accepted findings), and 62 (webhooks limited to networks and sites).
+      db.exec("DROP TABLE config_rule_results; DROP TABLE config_rules; DROP TABLE accepted_findings; DROP TABLE https_request");
       for (const column of ["all_networks", "network_ids", "sites"]) db.exec(`ALTER TABLE webhooks DROP COLUMN ${column}`);
     });
     // A migration after this one that changes a table above must be undone there too.
-    expect(LATEST).toBe(64);
+    expect(LATEST).toBe(65);
     const before = sha256(older);
     const result = await verify(t, older);
     expect(result.code, result.text()).toBe(0);

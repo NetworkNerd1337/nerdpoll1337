@@ -122,7 +122,7 @@ export function Step({ step, number, shell }: { step: GuideStep & { /** The same
 }
 
 /** How to make a certificate on macOS, Windows, or Linux, get the files, and trust the CA (#221). */
-export function HttpsGuide({ onClose, start = "make" }: { onClose: () => void; start?: "make" | "trust" }) {
+export function HttpsGuide({ onClose, onRequest, start = "make" }: { onClose: () => void; /** Opens the signing request; none while one waits. */ onRequest?: () => void; start?: "make" | "trust" }) {
   const [os, setOs] = useState<Os>(() => osOf(navigator.userAgent));
   const [typed, setTyped] = useState(() => startNames(window.location.hostname));
   const [key, setKey] = useState<KeyChoice>("rsa-4096");
@@ -140,9 +140,17 @@ export function HttpsGuide({ onClose, start = "make" }: { onClose: () => void; s
     <Modal title="How to make a certificate" onClose={onClose} wide>
       <div className="https-guide">
         <p className="muted">
-          Run these commands on the computer NerdPoll runs on, or on your own. They make a small CA of your own and a certificate for NerdPoll. A certificate from your
-          company's CA works just as well: then you only need the last steps.
+          Run these commands on the computer NerdPoll runs on, or on your own. They make a small CA of your own and a certificate for NerdPoll.
         </p>
+        {onRequest ? (
+          <section className="https-what" aria-labelledby={`${id}-ca`}>
+            <h3 id={`${id}-ca`}>Do you use a public CA or your company's CA?</h3>
+            <p className="small">Then you do not need these commands. NerdPoll can make the private key and the request that the CA signs.</p>
+            <button type="button" className="btn btn-small" onClick={onRequest}>
+              Create a signing request
+            </button>
+          </section>
+        ) : null}
         <WayPicture />
         <div className="https-guide-form">
           <Field label="Names and addresses people open NerdPoll at" hint="Everything that can stand in the browser's address, with commas between. The certificate is good for these only.">

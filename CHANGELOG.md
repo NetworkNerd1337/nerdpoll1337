@@ -6,7 +6,8 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
-_No unreleased items._
+- **Added:** **Create a signing request** in the HTTPS settings, for a certificate from a public CA or your company's. NerdPoll makes the request (CSR) and keeps its private key, encrypted. Copy or download the request, send it to the CA, and upload the signed certificate, without a key file. NerdPoll refuses a certificate that belongs to another key, and says which names the CA left out. See [Get a certificate from a CA](docs/https.md#get-a-certificate-from-a-ca).
+- **Upgrade:** the database upgrades itself at the first start, and `1.7.0` does not start on it afterwards. Make a [backup](docs/data-and-backups.md) first.
 
 ## 1.7.0 "Sounding" - 2026-12-30
 

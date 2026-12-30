@@ -299,6 +299,7 @@ NerdPoll needed a reverse proxy for HTTPS. This plan (built, #218) puts it in Ne
 
 5. **Generated certificates** (#223): one button makes the certificate, and NerdPoll can renew it by itself.
 6. **A warning on the dashboard** (#224) from 60 days before the expiry.
+7. **A signing request for a CA** (#278): NerdPoll makes the key and the request, and takes the certificate that comes back. See [Get a certificate from a CA](https.md#get-a-certificate-from-a-ca).
 
 It stays optional. Without a certificate, NerdPoll works over plain HTTP as before.
 

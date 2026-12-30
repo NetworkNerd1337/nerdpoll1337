@@ -234,7 +234,7 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 | --- | --- | --- | --- |
 | `list_credentials` | user | Which credentials exist, by ID, name, and kind. Never a secret. | None |
 | `get_settings` | user | The [scan settings](api.md#scan-settings), and what MCP may do. | None |
-| `get_https` | admin | Whether NerdPoll takes [HTTPS](https.md) only, its certificate and expiry, and the CAs it trusts. Never the private key. | None |
+| `get_https` | admin | Whether NerdPoll takes [HTTPS](https.md) only, its certificate and expiry, a signing request that waits for a CA, and the CAs it trusts. Never a private key. | None |
 | `list_mibs` | user | The MIB modules, built in and imported. | None |
 | `translate_oid` | user | An OID's name, or a name's OID. | `oid` or `name` |
 | `list_audit_log` | admin | Who did what, newest first. | `search`, `limit`, `page` |

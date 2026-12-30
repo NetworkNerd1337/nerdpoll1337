@@ -1076,6 +1076,7 @@ NerdPoll is on plain HTTP until you turn HTTPS on here. From then on the web int
 
 - **Generate my own certificate** turns HTTPS on without any file. NerdPoll makes the certificate, for the names it knows and those you add. Browsers warn until you accept it. See [Generate or upload](https.md#generate-or-upload).
 - **Upload a certificate** takes the identity certificate, its private key, and the CA certificate. NerdPoll checks the files as you add them, and shows what they are for and whether they fit together.
+- **Create a signing request** is for a certificate from a public CA or your company's. NerdPoll makes the request (CSR) and keeps its private key. **Copy** or **Download** the request, send it to the CA, and upload the signed certificate when it comes back. See [Get a certificate from a CA](https.md#get-a-certificate-from-a-ca).
 - **How to make a certificate** opens a guide with a picture and the commands for macOS, Windows, and Linux. It fills in your names, and each command has a **Copy** button.
 - **The certificate** shows its names, key, expiry, and chain of trust. **Replace certificate** and **Turn off HTTPS** are above it, and **Download CA certificate** is below it.
 - **Renew** makes a new certificate in place of a generated one, for the same names. **Renew automatically** does it 60 days before the expiry.

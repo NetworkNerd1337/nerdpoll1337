@@ -33,7 +33,7 @@ Every secret below, and every [configuration backup](#configuration-backups), is
 - **Outputs:** NerdGram tokens, NetBox API tokens, and the addresses and signing secrets of webhooks and HTTP feeds.
 - **AI identification:** the API key of each provider.
 - **Sign-in:** authenticator secrets, and the single sign-on client secret.
-- **HTTPS:** the private key of NerdPoll's certificate.
+- **HTTPS:** the private key of NerdPoll's certificate, and of a signing request that waits for one.
 - **Cluster:** the private key of the cluster's certificate authority.
 
 Each value has its own random nonce and is bound to its row and column. A value copied to another row or field does not decrypt.
@@ -154,9 +154,10 @@ NerdPoll runs on plain HTTP until an administrator generates or uploads a certif
 - **If the private key cannot be read** at start, NerdPoll stops with a message. It does not start on HTTP instead.
 - **Protocols:** TLS 1.2 and 1.3. TLS 1.3 offers the post-quantum key exchange `X25519MLKEM768`.
 - **A generated certificate** encrypts as well as any other. Nobody vouches for it, so compare the SHA-256 fingerprint the first time. It is no CA, so trusting it does not let NerdPoll vouch for other servers. Its key is made here, stored encrypted, and never shown.
+- **A signing request** holds no secret. Its private key is made here, stored encrypted, and never shown or downloaded. NerdPoll takes a certificate for it only when both have the same public key. The key is deleted with the request, or becomes the certificate's.
 - **Sessions** from before end when HTTPS is turned on or off.
 - **A token sent over plain HTTP** has already crossed the network when NerdPoll refuses it. Make a new one if that network is not yours.
-- **Who can change it:** administrators, and scripts with an administrator's token. No MCP tool can. Every change is in the audit log as `https.generate`, `https.renew`, `https.auto_renew`, `https.on`, `https.off`, `https.replace`, `https.certificate_delete`, `https.trust`, or `https.distrust`.
+- **Who can change it:** administrators, and scripts with an administrator's token. No MCP tool can. Every change is in the audit log as `https.generate`, `https.renew`, `https.auto_renew`, `https.on`, `https.off`, `https.replace`, `https.request`, `https.request_delete`, `https.certificate_delete`, `https.trust`, or `https.distrust`.
 - **`NERDPOLL_HTTPS=off`** turns it off from outside the app. Whoever can set it can restart NerdPoll on this machine anyway.
 
 ### Requests

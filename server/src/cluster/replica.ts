@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto";
 import { backup, constants, DatabaseSync, type Session } from "node:sqlite";
 import type { Database } from "../db/database.js";
 
-export const LOCAL_TABLES: ReadonlySet<string> = new Set(["schema_migrations", "sessions", "server_presence", "cluster_replica", "https_identity", "https_authorities"]);
+export const LOCAL_TABLES: ReadonlySet<string> = new Set(["schema_migrations", "sessions", "server_presence", "cluster_replica", "https_identity", "https_request", "https_authorities"]);
 
 /** How often the master looks for changes. */
 export const CUT_MS = 1_000;

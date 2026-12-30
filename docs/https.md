@@ -10,6 +10,9 @@ Encrypt the web interface, the API, and MCP, with a certificate NerdPoll makes f
 - [Generate or upload](#generate-or-upload)
 - [Generate a certificate](#generate-a-certificate)
   - [Open NerdPoll without the warning](#open-nerdpoll-without-the-warning)
+- [Get a certificate from a CA](#get-a-certificate-from-a-ca)
+  - [Create a signing request](#create-a-signing-request)
+  - [Upload the signed certificate](#upload-the-signed-certificate)
 - [What you need to upload](#what-you-need-to-upload)
 - [Make a certificate](#make-a-certificate)
   - [On macOS](#on-macos)
@@ -57,7 +60,7 @@ NerdPoll starts on plain HTTP. HTTPS is your choice, and it takes one button.
 | | **Generate my own certificate** | **Upload a certificate** |
 | --- | --- | --- |
 | Best for | A quick start, and people who accept the browser's warning once | Many computers, and companies with a CA |
-| What you need | Nothing | The certificate, its key, and the CA certificate |
+| What you need | Nothing | The certificate, its key, and the CA certificate. With a [signing request](#get-a-certificate-from-a-ca), no key |
 | Who signs it | NerdPoll, with the certificate's own key | Your CA, your company's, or a public one |
 | Browsers | Warn the first time | Open NerdPoll without a warning, once the computer trusts the CA |
 | The connection | Encrypted | Encrypted |
@@ -121,6 +124,41 @@ A script can be given the file as well: `curl --cacert nerdpoll.example.com.crt 
 
 The other settings of what connects to NerdPoll change as with any certificate. See [Change what connects to NerdPoll](#change-what-connects-to-nerdpoll).
 
+## Get a certificate from a CA
+
+A public CA, or your company's, signs a certificate for a **certificate signing request (CSR)**. NerdPoll makes the request and its private key. You send the request to the CA, and upload the certificate that comes back. The key never leaves NerdPoll.
+
+Making a request changes nothing else: HTTPS stays on or off, and the certificate in use stays in use.
+
+### Create a signing request
+
+1. Open **Settings & outputs** › **HTTPS** and choose **Create a signing request**.
+2. Check the names. NerdPoll fills in those of the certificate in use, or the ones it knows. List every name and address people type to open it.
+3. Choose the key. **RSA 4096** works everywhere.
+4. Fill in the organization details if your CA wants them. All are optional. The country is its code of two letters, such as `US`.
+5. Choose **Create signing request**.
+6. Choose **Copy** or **Download**, and give the request to your CA. It holds no secret.
+
+![The card with a signing request that waits for its certificate: the names it asks for, its key, the request itself, and the buttons to upload, copy, download, and discard.](images/https-request.png)
+
+- **A public CA does not sign private addresses or internal names**, such as `192.168.1.10`, `localhost`, or `nerdpoll.local`. NerdPoll names the ones in your list, and **Leave them out** removes them. Your company's CA can sign them.
+- **Take your time.** The request waits through restarts, and it is in every [backup](data-and-backups.md).
+- **One request at a time.** While one waits, the card shows it in place of **Create a signing request**. To make another, choose **Discard** first. That deletes the request and its key, so a certificate made from it can no longer be used.
+
+### Upload the signed certificate
+
+1. On the card, choose **Upload the signed certificate**.
+2. Choose the certificate your CA sent. Add the CA certificates, those in between included, if they are not in the same file. A public CA's own certificate is not needed.
+3. Read the result, and choose **Turn on HTTPS** or **Replace certificate**.
+
+NerdPoll checks that the certificate belongs to the key of the request:
+
+- **It does not belong to it:** NerdPoll refuses it and says so. The request keeps waiting for the right one.
+- **Your CA left out names you asked for:** NerdPoll says which, and you can use the certificate all the same. Browsers warn at those names.
+- **It fits:** the certificate is used at once, and the request is gone. See [what happens then](#upload-the-certificate).
+
+You can still upload or generate another certificate while a request waits. The request stays.
+
 ## What you need to upload
 
 | File | What it is |
@@ -130,6 +168,8 @@ The other settings of what connects to NerdPoll change as with any certificate. 
 | **CA certificate** | Belongs to the certificate authority (CA) that signed the identity certificate. Computers that trust the CA trust NerdPoll. |
 
 A Windows `.pfx` file holds the first two in one file.
+
+For a certificate made from a [signing request](#get-a-certificate-from-a-ca), NerdPoll has the private key already.
 
 You can make all of them yourself in a few minutes. NerdPoll never needs the key of your CA, so keep that key off this server.
 
@@ -330,7 +370,8 @@ Upload `nerdpoll.crt` as the **Identity certificate**, `nerdpoll.key` as the **P
 A certificate from a public CA, such as Let's Encrypt, or from your company's CA works the same way.
 
 - **Let's Encrypt with certbot:** upload `fullchain.pem` as the **Identity certificate** and `privkey.pem` as the **Private key**. Leave the CA box empty. Browsers trust it already.
-- **A company CA:** ask for a server certificate with a Subject Alternative Name for each name and address. Upload it with its key and the CA certificates, those in between included.
+- **A company CA, or a public one that takes a request:** [create a signing request](#create-a-signing-request) in NerdPoll and send it to them. The certificate needs a Subject Alternative Name for each name and address, and the request asks for them.
+- **A certificate somebody made for you, with its key:** upload it with its key and the CA certificates, those in between included.
 
 ## Upload the certificate
 
@@ -456,6 +497,8 @@ With **Renew automatically**, NerdPoll does that by itself 60 days before the ex
 To change the names or the key, choose **Generate my own certificate** again.
 
 ### Replace an uploaded certificate
+
+With a CA that takes requests, [create a signing request](#create-a-signing-request) again, and [upload the signed certificate](#upload-the-signed-certificate). Otherwise:
 
 1. Make a new certificate. With your own CA, run only the step **Make NerdPoll's certificate** again, in the same folder. Your computers trust it already.
    On Windows, a new PowerShell window no longer knows the CA. Get it back first, and run the export step again after:
@@ -710,6 +753,7 @@ Each node of a [cluster](distributed.md) has its own certificate, and turns HTTP
 
 - **On the master**, the card is on **Settings & outputs**. **On an HA master and a slave**, it is on their **Cluster** page.
 - **A certificate is never copied** between nodes, not even to the HA master. Give both masters one before you need the second, uploaded or [generated](#generate-a-certificate).
+- **A signing request** is each node's own too. Upload the certificate on the node that made the request.
 - **The trust store** is each node's own as well. Add the same CAs on the HA master, so that outputs work after a takeover.
 - **The cluster port** is not affected. Nodes always talk to each other over TLS, with certificates of the cluster's own.
 - **A polling agent** has no web interface, so it needs no certificate.
@@ -724,7 +768,10 @@ Each node of a [cluster](distributed.md) has its own certificate, and turns HTTP
 | `The certificate was signed by …, which is not here.` | Add that CA's certificate in the CA box. |
 | `The certificate was signed by another CA of the name …` | You made the CA more than once. Upload the one that signed this certificate, or make the certificate again. |
 | `This file has a password.` | Enter the password you chose at the export. |
-| `This is a certificate request (CSR), not a certificate.` | Upload the `.crt`, not the `.csr`. |
+| `The certificate … belongs to another key, not to the one of your signing request.` | Upload the certificate your CA made from the request on the card. If the request was discarded since, create a new one and send that. |
+| `Your CA left out names that the request asked for` | Use it all the same, or ask your CA for one with every name. |
+| `NerdPoll cannot read the private key of the signing request` | The secret key of NerdPoll changed. Discard the request and create a new one. |
+| `This is a certificate request (CSR), not a certificate.` | Send it to your CA, and upload the `.crt` you get back. |
 | `The certificate has no Subject Alternative Name …` | Browsers ignore the common name. Make it again with the names listed. |
 | A script gets `403` with `https_required` | Change its address to `https://`. |
 | A script reports an unknown issuer | Give it the CA certificate, such as `curl --cacert ca.crt`. For a generated certificate, give it that certificate. |

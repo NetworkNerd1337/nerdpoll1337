@@ -1,14 +1,14 @@
 import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { dayOf } from "../lib/format";
 import { del, errorText, get, patch, post, put } from "../lib/api";
-import { addressOver, expiryText, fileToBase64, holdJump, HTTPS_CHANGED, KEYS, readNames, type KeyChoice } from "../lib/https";
-import type { CertificateBrief, HttpsCheck, HttpsField, HttpsStatus } from "../lib/types";
+import { addressOver, expiryText, fileToBase64, holdJump, HTTPS_CHANGED, innerNames, KEYS, readNames, type KeyChoice } from "../lib/https";
+import type { CertificateBrief, HttpsCheck, HttpsField, HttpsStatus, RequestSubject } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 import { FoldCard } from "./FoldCard";
 import { AuthorityIcon, CertificateIcon, HttpsGuide, KeyIcon, LockIcon, TrustGuide } from "./HttpsGuide";
 import { InfoTip } from "./InfoTip";
 import { RestartHelp } from "./RestartHelp";
-import { Banner, ConfirmButton, DownloadLink, Empty, Field, Modal, useBusy, When } from "./ui";
+import { Banner, ConfirmButton, CopyButton, DownloadLink, Empty, Field, Modal, useBusy, When } from "./ui";
 
 type Answer = { https: HttpsStatus };
 const idOf = (fingerprint: string) => fingerprint.replaceAll(":", "").toLowerCase();
@@ -19,13 +19,21 @@ const MEANS = {
   "CA certificate": "Belongs to the certificate authority (CA) that signed the identity certificate. A computer that trusts the CA trusts NerdPoll. It is public.",
   "Chain of trust": "Who vouches for whom. The one at the top signed the next, down to NerdPoll's certificate. A browser that trusts the top trusts them all.",
   "Trusted CA certificates": "The trust store of NerdPoll itself, for servers it connects to. It does not change what your browser trusts.",
+  "Signing request": "What a CA needs to sign a certificate: the names, and the public half of a key. It is also called a CSR. It holds no secret.",
   "SHA-256 fingerprint": "A short sum of the whole certificate. Compare it with the one the browser shows, to be sure you see this certificate and not another.",
 } as const;
 const Means = ({ word }: { word: keyof typeof MEANS }) => <InfoTip about={word}>{MEANS[word]}</InfoTip>;
 
-/** On, and for how long yet: a folded card must not hide a certificate that runs out. */
+/** On, and for how long yet: a folded card must not hide a certificate that runs out, or a request that waits. */
 function Connected({ status }: { status: HttpsStatus }) {
-  if (!status.on) return <span className="pill">{status.heldOff ? "Held off" : "Plain HTTP"}</span>;
+  const waits = status.request ? <span className="pill pill-accent">Waiting for a CA</span> : null;
+  if (!status.on)
+    return (
+      <>
+        <span className="pill">{status.heldOff ? "Held off" : "Plain HTTP"}</span>
+        {waits}
+      </>
+    );
   const expiry = status.certificate ? expiryText(status.certificate) : null;
   return (
     <>
@@ -34,6 +42,7 @@ function Connected({ status }: { status: HttpsStatus }) {
         On
       </span>
       {expiry && expiry.pill !== "pill-ok" ? <span className={`pill ${expiry.pill}`}>{expiry.label}</span> : null}
+      {waits}
     </>
   );
 }
@@ -42,7 +51,9 @@ function Connected({ status }: { status: HttpsStatus }) {
 export function HttpsCard({ on }: { /** The page it is on: a slave and an HA master have it on Cluster. */ on: "settings" | "cluster" }) {
   const { data, error, setData } = useLoad(() => get<Answer>("/https"), []);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
-  const [setup, setSetup] = useState(false);
+  /** What is uploaded: a certificate with its own key, or the one a CA made from the signing request. */
+  const [setup, setSetup] = useState<"own" | "signed" | null>(null);
+  const [requesting, setRequesting] = useState(false);
   const [generate, setGenerate] = useState(false);
   const [guide, setGuide] = useState<"make" | "trust" | null>(null);
   const [adding, setAdding] = useState(false);
@@ -106,10 +117,15 @@ export function HttpsCard({ on }: { /** The page it is on: a slave and an HA mas
           </button>
           {status ? (
             <>
-              <button type="button" className="btn" onClick={() => setSetup(true)}>
+              <button type="button" className="btn" onClick={() => setSetup("own")}>
                 {certificate ? "Replace certificate" : "Upload a certificate"}
               </button>
-              <button type="button" className={certificate ? "btn" : "btn btn-primary"} onClick={() => setGenerate(true)}>
+              {status.request ? null : (
+                <button type="button" className="btn" onClick={() => setRequesting(true)}>
+                  Create a signing request
+                </button>
+              )}
+              <button type="button" className={certificate || status.request ? "btn" : "btn btn-primary"} onClick={() => setGenerate(true)}>
                 Generate my own certificate
               </button>
             </>
@@ -147,6 +163,13 @@ export function HttpsCard({ on }: { /** The page it is on: a slave and an HA mas
               When and how to restart
             </button>
           </p>
+          {status.request ? (
+            <WaitingRequest
+              request={status.request}
+              onUpload={() => setSetup("signed")}
+              onDiscard={() => act(() => del<Answer>("/https/request"), "Discarded the signing request and its private key.")}
+            />
+          ) : null}
           {certificate && root && expiry ? (
             <div className="https-identity">
               <div className="https-identity-main">
@@ -284,14 +307,32 @@ export function HttpsCard({ on }: { /** The page it is on: a slave and an HA mas
       )}
       {setup && status ? (
         <SetupDialog
+          key={setup}
           status={status}
-          onClose={() => setSetup(false)}
+          signed={setup === "signed"}
+          onClose={() => setSetup(null)}
           onGuide={() => setGuide("make")}
+          onRequest={() => {
+            setSetup(null);
+            setRequesting(true);
+          }}
+          onSigned={() => setSetup("signed")}
           onRestart={() => setRestart("restart")}
           onRescue={() => setRestart("rescue")}
           onDone={(answer) => {
-            setSetup(false);
+            setSetup(null);
             installed(answer);
+          }}
+        />
+      ) : null}
+      {requesting && status ? (
+        <RequestDialog
+          status={status}
+          onClose={() => setRequesting(false)}
+          onDone={(answer) => {
+            setRequesting(false);
+            setData(answer);
+            setMessage({ kind: "ok", text: "The signing request is ready. Send it to your CA." });
           }}
         />
       ) : null}
@@ -322,7 +363,19 @@ export function HttpsCard({ on }: { /** The page it is on: a slave and an HA mas
       {guide === "trust" && certificate?.selfSigned ? (
         <TrustGuide name={certificate.name} download={`/api/https/authorities/${idOf(certificate.fingerprint)}`} onClose={() => setGuide(null)} />
       ) : guide ? (
-        <HttpsGuide start={guide} onClose={() => setGuide(null)} />
+        <HttpsGuide
+          start={guide}
+          onClose={() => setGuide(null)}
+          onRequest={
+            status && !status.request
+              ? () => {
+                  setGuide(null);
+                  setSetup(null);
+                  setRequesting(true);
+                }
+              : undefined
+          }
+        />
       ) : null}
     </FoldCard>
   );
@@ -338,6 +391,65 @@ function Names({ names }: { names: string[] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The signing request that waits for a CA (#278): send it, then upload what comes back. */
+function WaitingRequest({ request, onUpload, onDiscard }: { request: NonNullable<HttpsStatus["request"]>; onUpload: () => void; onDiscard: () => Promise<void> }) {
+  const { organization, unit, city, state, country } = request.subject;
+  const about = [organization, unit, city, state, country].filter(Boolean).join(", ");
+  return (
+    <section className="https-request" aria-labelledby="https-request-title">
+      <div>
+        <h3 id="https-request-title">
+          Signing request <Means word="Signing request" />
+        </h3>
+        <p className="muted small">Send this request to your CA. When the signed certificate comes back, upload it here. NerdPoll keeps the private key, encrypted, so you need no key file.</p>
+      </div>
+      <dl className="mcp-facts">
+        <div>
+          <dt>Asks for</dt>
+          <dd>
+            <Names names={request.names} />
+          </dd>
+        </div>
+        <div>
+          <dt>Key</dt>
+          <dd>{request.key}</dd>
+        </div>
+        {about ? (
+          <div>
+            <dt>Organization details</dt>
+            <dd className="https-break">{about}</dd>
+          </div>
+        ) : null}
+        <div>
+          <dt>Created</dt>
+          <dd>
+            <When at={request.createdAt} /> by {request.createdBy}
+          </dd>
+        </div>
+      </dl>
+      <div className="https-shell">
+        {/* Scrolls, so the keyboard must reach it. */}
+        <pre tabIndex={0} aria-label="The signing request">
+          {request.csr}
+        </pre>
+      </div>
+      <div className="row">
+        <button type="button" className="btn btn-primary" onClick={onUpload}>
+          Upload the signed certificate
+        </button>
+        <CopyButton text={request.csr} name="Copy the signing request" />
+        <DownloadLink href="/api/https/request" name="Download the signing request" />
+        <ConfirmButton
+          label="Discard"
+          className="btn btn-danger"
+          question={`Discard the signing request for ${request.names[0]} and its private key? A certificate your CA makes from it, or made already, can then no longer be used.`}
+          onConfirm={onDiscard}
+        />
+      </div>
+    </section>
   );
 }
 
@@ -519,9 +631,9 @@ function FileSlot({
 
 const without = (files: Chosen[], at: number) => files.filter((_, index) => index !== at);
 
-type SetupProps = { status: HttpsStatus; onClose: () => void; onGuide: () => void; onRestart: () => void; onRescue: () => void; onDone: (answer: Answer) => void };
+type SetupProps = { status: HttpsStatus; /** The certificate made from the signing request: its key is here already. */ signed: boolean; onClose: () => void; onGuide: () => void; onRequest: () => void; onSigned: () => void; onRestart: () => void; onRescue: () => void; onDone: (answer: Answer) => void };
 
-function SetupDialog({ status, onClose, onGuide, onRestart, onRescue, onDone }: SetupProps) {
+function SetupDialog({ status, signed, onClose, onGuide, onRequest, onSigned, onRestart, onRescue, onDone }: SetupProps) {
   const [certificate, setCertificate] = useState<Chosen[]>([]);
   const [key, setKey] = useState<Chosen[]>([]);
   const [authorities, setAuthorities] = useState<Chosen[]>([]);
@@ -537,6 +649,7 @@ function SetupDialog({ status, onClose, onGuide, onRestart, onRescue, onDone }: 
     ...(key[0] ? { key: key[0].data } : {}),
     ...(password ? { password } : {}),
     authorities: authorities.map((file) => file.data),
+    ...(signed ? { signed } : {}),
   };
   const chosen = JSON.stringify(upload);
 
@@ -591,19 +704,34 @@ function SetupDialog({ status, onClose, onGuide, onRestart, onRescue, onDone }: 
   });
   const label = status.certificate ? "Replace certificate" : "Turn on HTTPS";
   return (
-    <Modal title={label} onClose={onClose} wide>
+    <Modal title={signed ? "Upload the signed certificate" : label} onClose={onClose} wide>
       <form className="https-setup" onSubmit={save}>
-        <div className="https-setup-lead">
-          <p className="muted">Upload NerdPoll's certificate, its private key, and the certificate of the CA that signed it. NerdPoll checks them before it changes anything.</p>
-          <button type="button" className="btn btn-small" onClick={onGuide}>
-            How to make a certificate
-          </button>
-        </div>
-        <div className="https-slots">
+        {signed ? (
+          <p className="muted">
+            Upload the certificate your CA made from the signing request, and the certificate of the CA. NerdPoll has the private key. It checks that the certificate belongs to it before it
+            changes anything.
+          </p>
+        ) : (
+          <div className="https-setup-lead">
+            <div>
+              <p className="muted">Upload NerdPoll's certificate, its private key, and the certificate of the CA that signed it. NerdPoll checks them before it changes anything.</p>
+              <p className="https-setup-hint muted small">
+                {status.request ? "Did your CA sign the request from NerdPoll?" : "No certificate yet? NerdPoll can make the request your CA signs, and keep the private key."}{" "}
+                <button type="button" className="text-link" onClick={status.request ? onSigned : onRequest}>
+                  {status.request ? "Upload the signed certificate" : "Create a signing request"}
+                </button>
+              </p>
+            </div>
+            <button type="button" className="btn btn-small" onClick={onGuide}>
+              How to make a certificate
+            </button>
+          </div>
+        )}
+        <div className={`https-slots${signed ? " two" : ""}`}>
           <FileSlot
             title="Identity certificate"
             about={<Means word="Identity certificate" />}
-            hint=".crt, .cer, .pem, .p7b, or a .pfx or .p12 with the key inside"
+            hint={signed ? "What your CA sent back: .crt, .cer, .pem, or .p7b" : ".crt, .cer, .pem, .p7b, or a .pfx or .p12 with the key inside"}
             icon={<CertificateIcon />}
             files={certificate}
             state={stateOf("certificate", certificate)}
@@ -611,21 +739,23 @@ function SetupDialog({ status, onClose, onGuide, onRestart, onRescue, onDone }: 
             onFiles={setCertificate}
             onRemove={() => setCertificate([])}
           />
-          <FileSlot
-            title="Private key"
-            about={<Means word="Private key" />}
-            hint=".key or .pem. Leave it empty when the key is in the .pfx file"
-            icon={<KeyIcon />}
-            files={key}
-            state={stateOf("key", key)}
-            notes={problems("key")}
-            onFiles={setKey}
-            onRemove={() => setKey([])}
-          />
+          {signed ? null : (
+            <FileSlot
+              title="Private key"
+              about={<Means word="Private key" />}
+              hint=".key or .pem. Leave it empty when the key is in the .pfx file"
+              icon={<KeyIcon />}
+              files={key}
+              state={stateOf("key", key)}
+              notes={problems("key")}
+              onFiles={setKey}
+              onRemove={() => setKey([])}
+            />
+          )}
           <FileSlot
             title="CA certificate"
             about={<Means word="CA certificate" />}
-            hint="Who signed it. With CAs in between, add them all"
+            hint={signed ? "Who signed it. Leave it empty for a public CA, or when it is in the same file" : "Who signed it. With CAs in between, add them all"}
             icon={<AuthorityIcon />}
             files={authorities}
             multiple
@@ -680,7 +810,7 @@ function SetupDialog({ status, onClose, onGuide, onRestart, onRescue, onDone }: 
                   </>
                 ) : null}
                 {check.warnings.length ? (
-                  <ul className="https-reasons small" aria-label="Worth knowing">
+                  <ul className="https-reasons https-warnings small" aria-label="Worth knowing">
                     {check.warnings.map((text) => (
                       <li key={text}>{text}</li>
                     ))}
@@ -741,6 +871,113 @@ function SetupDialog({ status, onClose, onGuide, onRestart, onRescue, onDone }: 
   );
 }
 
+/** The names and addresses for a certificate, and what is wrong with them. */
+function NamesField({ typed, onChange }: { typed: string; onChange: (typed: string) => void }) {
+  const { names, bad } = readNames(typed);
+  const here = window.location.hostname.replace(/^\[|\]$/g, "");
+  return (
+    <>
+      <Field label="Names and addresses people open NerdPoll at" hint="What can stand in the browser's address, with commas between. NerdPoll filled in what it knows.">
+        <textarea rows={3} value={typed} onChange={(event) => onChange(event.target.value)} spellCheck={false} autoComplete="off" aria-invalid={bad.length > 0 || names.length === 0 || undefined} />
+      </Field>
+      {bad.length > 0 || names.length === 0 ? (
+        <p className="https-inline-problem" role="alert">
+          {bad.length > 0 ? `Not a host name or an address: ${bad.join(", ")}` : "Enter at least one name or address."}
+        </p>
+      ) : !names.includes(here) ? (
+        <p className="small muted" role="status">
+          You opened NerdPoll at {here}, which is not in the list.
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+function KeyField({ value, onChange }: { value: KeyChoice; onChange: (key: KeyChoice) => void }) {
+  return (
+    <Field label="Key" hint={value === "rsa-8192" ? "This key can take a minute to make." : undefined}>
+      <select value={value} onChange={(event) => onChange(event.target.value as KeyChoice)}>
+        {KEYS.map((item) => (
+          <option key={item.id} value={item.id}>
+            {item.label}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+}
+
+const DETAILS: { id: keyof RequestSubject; label: string; max: number }[] = [
+  { id: "organization", label: "Organization", max: 64 },
+  { id: "unit", label: "Unit or department", max: 64 },
+  { id: "city", label: "City", max: 128 },
+  { id: "state", label: "State or province", max: 128 },
+  { id: "country", label: "Country, two letters", max: 2 },
+];
+
+/** For a certificate from a CA (#278): NerdPoll makes the key and the request, and keeps the key. */
+function RequestDialog({ status, onClose, onDone }: { status: HttpsStatus; onClose: () => void; onDone: (answer: Answer) => void }) {
+  const [typed, setTyped] = useState(() => (status.certificate?.names.length ? status.certificate.names : status.suggestedNames).join(", "));
+  const [key, setKey] = useState<KeyChoice>("rsa-4096");
+  const [subject, setSubject] = useState<RequestSubject>({ organization: "", unit: "", city: "", state: "", country: "" });
+  const [error, setError] = useState("");
+  const { busy, submit } = useBusy();
+  const { names, bad } = readNames(typed);
+  const inner = innerNames(names);
+  const save = submit(async () => {
+    setError("");
+    try {
+      onDone(await post<Answer>("/https/request", { names, key, ...subject }));
+    } catch (failure) {
+      setError(errorText(failure));
+    }
+  });
+  return (
+    <Modal title="Create a signing request" onClose={onClose}>
+      <form className="https-setup" onSubmit={save}>
+        <p className="muted">For a certificate from a public CA or your company's CA. NerdPoll makes the private key and the request (CSR). You send the request to the CA. The key stays here.</p>
+        <NamesField typed={typed} onChange={setTyped} />
+        {inner.length > 0 ? (
+          <Banner kind="warn">
+            A public CA does not sign private addresses or internal names: {inner.join(", ")}. Your company's CA can.{" "}
+            {inner.length < names.length ? (
+              <button type="button" className="text-link" onClick={() => setTyped([...names.filter((name) => !inner.includes(name)), ...bad].join(", "))}>
+                Leave them out
+              </button>
+            ) : null}
+          </Banner>
+        ) : null}
+        <KeyField value={key} onChange={setKey} />
+        <fieldset className="https-details">
+          <legend>Organization details</legend>
+          <p className="small muted">Optional. Some CAs want them in the request.</p>
+          <div className="form-grid">
+            {DETAILS.map((item) => (
+              <Field key={item.id} label={item.label}>
+                <input
+                  value={subject[item.id]}
+                  maxLength={item.max}
+                  autoComplete="off"
+                  onChange={(event) => setSubject((before) => ({ ...before, [item.id]: item.id === "country" ? event.target.value.toUpperCase() : event.target.value }))}
+                />
+              </Field>
+            ))}
+          </div>
+        </fieldset>
+        <Banner>{error}</Banner>
+        <div className="form-actions">
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy || bad.length > 0 || names.length === 0}>
+            {busy ? "Making the key…" : "Create signing request"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 /** One button to HTTPS: NerdPoll makes the certificate and its key (#223). */
 function GenerateDialog({ status, onClose, onRescue, onDone }: { status: HttpsStatus; onClose: () => void; onRescue: () => void; onDone: (answer: Answer) => void }) {
   const before = status.certificate?.generated ? status.certificate : null;
@@ -751,7 +988,6 @@ function GenerateDialog({ status, onClose, onRescue, onDone }: { status: HttpsSt
   const { busy, submit } = useBusy();
   const { names, bad } = readNames(typed);
   const turnsOn = !status.on && !status.offByEnvironment;
-  const here = window.location.hostname.replace(/^\[|\]$/g, "");
   const save = submit(async () => {
     setError("");
     holdJump(true);
@@ -766,27 +1002,8 @@ function GenerateDialog({ status, onClose, onRescue, onDone }: { status: HttpsSt
     <Modal title="Generate my own certificate" onClose={onClose}>
       <form className="https-setup https-generate" onSubmit={save}>
         <p className="muted">NerdPoll makes a certificate and its private key and signs it itself. You need no CA and no files.</p>
-        <Field label="Names and addresses people open NerdPoll at" hint="What can stand in the browser's address, with commas between. NerdPoll filled in what it knows.">
-          <textarea rows={3} value={typed} onChange={(event) => setTyped(event.target.value)} spellCheck={false} autoComplete="off" aria-invalid={bad.length > 0 || names.length === 0 || undefined} />
-        </Field>
-        {bad.length > 0 || names.length === 0 ? (
-          <p className="https-inline-problem" role="alert">
-            {bad.length > 0 ? `Not a host name or an address: ${bad.join(", ")}` : "Enter at least one name or address."}
-          </p>
-        ) : !names.includes(here) ? (
-          <p className="small muted" role="status">
-            You opened NerdPoll at {here}, which is not in the list.
-          </p>
-        ) : null}
-        <Field label="Key" hint={key === "rsa-8192" ? "This key can take a minute to make." : undefined}>
-          <select value={key} onChange={(event) => setKey(event.target.value as KeyChoice)}>
-            {KEYS.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </Field>
+        <NamesField typed={typed} onChange={setTyped} />
+        <KeyField value={key} onChange={setKey} />
         <label className="check https-auto-renew">
           <input type="checkbox" checked={autoRenew} onChange={(event) => setAutoRenew(event.target.checked)} />
           <span>

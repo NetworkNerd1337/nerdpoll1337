@@ -117,7 +117,7 @@ export function briefOf(certificate: X509Certificate): CertificateBrief {
   };
 }
 
-function keyName(key: KeyObject): string {
+export function keyName(key: KeyObject): string {
   const { asymmetricKeyType: type, asymmetricKeyDetails: details } = key;
   if (type === "ec") return `EC ${CURVES[details?.namedCurve ?? ""] ?? details?.namedCurve ?? ""}`.trim();
   return `${KINDS[type ?? ""] ?? type?.toUpperCase() ?? "unknown"} ${details?.modulusLength ?? ""}`.trim();
@@ -345,6 +345,12 @@ export function covers(certificate: X509Certificate, host: string): boolean {
   return certificate.checkHost(plain, { subject: "never" }) !== undefined;
 }
 
+/** Names that were asked for and that the certificate is not for. A wildcard covers the names under it. */
+function missingNames(certificate: X509Certificate, asked: string[]): string[] {
+  const listed = new Set(namesOf(certificate).map((name) => name.toLowerCase()));
+  return asked.filter((name) => !listed.has(name) && (name.startsWith("*.") || !covers(certificate, name)));
+}
+
 /** What stops every program from using it. */
 function problemsOf(certificate: X509Certificate, now: number): Problem[] {
   const out: string[] = [];
@@ -390,9 +396,13 @@ export type ReadOptions = {
   now?: number;
   /** An expiry within this many days is worth a warning. */
   warnDays?: number;
+  /** The signing request that waits for its certificate (#278). Its key is read only when it is needed. */
+  request?: { publicKey: KeyObject; names: string[]; key: () => KeyObject | null };
+  /** The certificate must be the one made from that request. A key in the files does not count. */
+  signed?: boolean;
 };
 
-export function readUpload(upload: Upload, { stored = [], host = "", now = Date.now(), warnDays = 30 }: ReadOptions = {}): Reading {
+export function readUpload(upload: Upload, { stored = [], host = "", now = Date.now(), warnDays = 30, request, signed = false }: ReadOptions = {}): Reading {
   const problems: Problem[] = [];
   const warnings: string[] = [];
   const refusals: string[] = [];
@@ -429,6 +439,25 @@ export function readUpload(upload: Upload, { stored = [], host = "", now = Date.
 
   // The certificate and its key: found by each other, in whichever file and order they are.
   const keys = [...(keyFile?.keys ?? []), ...main.keys];
+  const asked = (item: X509Certificate) => request?.publicKey.equals(item.publicKey) === true;
+  if (request && (signed || (keys.length === 0 && main.certificates.some(asked)))) {
+    if (!main.certificates.some(asked)) {
+      const swapped = uploaded.find(asked);
+      problems.push({
+        field: "certificate",
+        text: swapped
+          ? `The certificate of your signing request, ${nameOf(swapped)}, is among the CA certificates. The two files are the wrong way round.`
+          : `The certificate ${nameOf(main.certificates[0]!)} belongs to another key, not to the one of your signing request. Upload the certificate your CA made from this request. The request keeps waiting.`,
+      });
+      return done();
+    }
+    const key = request.key();
+    if (!key) {
+      problems.push({ field: "certificate", text: "NerdPoll cannot read the private key of the signing request: it was saved with another secret key. Discard the request and create a new one." });
+      return done();
+    }
+    keys.splice(0, keys.length, key);
+  }
   if (keys.length === 0) {
     problems.push({ field: "key", text: "Upload the private key that was made with this certificate too. Without it, NerdPoll cannot prove that the certificate is its own." });
     return done();
@@ -461,6 +490,8 @@ export function readUpload(upload: Upload, { stored = [], host = "", now = Date.
   }
   refusals.push(...refusalsOf(certificate, chain));
   warnings.push(...warningsOf(certificate, chain, host, now, warnDays));
+  const left = request && asked(certificate) ? missingNames(certificate, request.names) : [];
+  if (left.length > 0) warnings.push(`Your CA left out names that the request asked for: ${left.slice(0, 5).join(", ")}${left.length > 5 ? `, and ${left.length - 5} more` : ""}. Browsers will warn there.`);
 
   const { missing: _, ...served } = chain;
   // The trust store gets what computers must trust: a CA in the middle only when nothing above it is here.

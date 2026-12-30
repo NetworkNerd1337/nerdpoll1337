@@ -247,6 +247,7 @@ The session cookie is `HttpOnly` and `SameSite=Strict`, and `Secure` over HTTPS.
 | Settings changed | `settings.update` |
 | [HTTPS](https.md) turned on and off | `https.on`, `https.off` |
 | NerdPoll's certificate generated, renewed, uploaded in place of another, and deleted. A renewal NerdPoll did by itself has no user. | `https.generate`, `https.renew`, `https.replace`, `https.certificate_delete` |
+| A signing request created, and deleted with its key | `https.request`, `https.request_delete` |
 | **Renew automatically** turned on or off | `https.auto_renew` |
 | CA certificates trusted, and no longer trusted | `https.trust`, `https.distrust` |
 | Single sign-on settings changed, with whether the client secret changed, never the secret | `settings.oidc` |
