@@ -1,7 +1,7 @@
 // Rules that hold on every page: loading and empty states, banners, busy
 // buttons, dialogs, destructive actions, and a clean console.
 import type { Page, Request } from "@playwright/test";
-import { api, confirmDialog, ensureHqDevices, ensureUser, expect, signedIn, test, tokenAdmin, type Api, addCredential, visit } from "./lab.js";
+import { api, confirmDialog, ensureCryptoScanned, ensureUser, expect, signedIn, test, tokenAdmin, type Api, addCredential, visit } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -30,7 +30,8 @@ const pages = () => ["/dashboard", "/devices", `/devices/${deviceId}`, "/map", "
 test.beforeAll(async ({ browser }) => {
   const admin = await browser.newContext({ storageState: ".auth/admin.json" });
   const client = api(admin.request);
-  networkId = await ensureHqDevices(client);
+  // The CBOM pages have their buttons only once a crypto scan found something.
+  networkId = await ensureCryptoScanned(client);
   await ensureUser(client, "vera");
   deviceId = (await client.get("/devices?search=core1")).body.items[0].id;
   scanId = (await client.get("/scans")).body.items[0].id;

@@ -265,6 +265,7 @@ What is built must be shown to work before anything is added. These rules hold f
 - When a change is riskier than its files show, add the label `full browser tests` to its pull request. MUST NOT loosen a rule in the script to get a shorter run.
 - A new folder in `server/src/` that holds secrets, sign-in, or access goes in the script's `FULL` list.
 - A test tagged `@quick` MUST pass without the rows that are not. Tag only what most people use every day, and keep the quick set at about 5 minutes in CI.
+- CI runs the full set as four groups at once (`e2e/groups.json`), each with a lab of its own. A new spec file falls in a group by its name, and MUST pass with only the files before it in that group: `E2E_GROUP=2 npm test --prefix e2e`.
 - To run one file: `npm test --prefix e2e -- tests/30-devices.spec.ts`. Some files need rows of earlier ones. Run the full set for those.
 - `node scripts/check-acceptance.mjs` fails if a row has no test, a test has no row, or a test is skipped, focused, or marked fixme.
 - MUST NOT skip, loosen, or delete a browser test to get green. Fix the app, or the row if the row is wrong.

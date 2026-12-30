@@ -150,6 +150,7 @@ The four repository scripts use Node built-ins only and need no install.
 - every browser test has a row
 - every row is in a table with the columns **ID**, **Check**, and **Server test**
 - no test is skipped, focused, or marked fixme
+- CI runs every group of the full set
 
 ### Server and client tests
 
@@ -169,7 +170,7 @@ Build the client and the server first. Install the suite with `npm ci --prefix e
 
 ### Which browser tests run
 
-The full set takes up to 26 minutes, so CI runs it only where it is worth the wait. `scripts/browser-scope.mjs` decides from the files a pull request changes. The file that needs the most wins.
+The full set takes about 26 minutes of tests. CI runs it as [four groups at once](#the-groups-of-the-full-set), and only where it is worth it. `scripts/browser-scope.mjs` decides from the files a pull request changes. The file that needs the most wins.
 
 | What changes | Browser tests |
 | --- | --- |
@@ -188,6 +189,16 @@ The full set takes up to 26 minutes, so CI runs it only where it is worth the wa
 - **The quick set** is the tests tagged `@quick`: the first sign-in, credentials, networks and scans, devices, changes, MIBs, crypto inventory and CBOM, NerdGram connections, subnets, users, viewers, signing out, and every page opened once without an error. They pass without the rows that are not tagged.
 - **What it can miss.** A change to one page can break a row only the full set has. The release finds it, before anything is published.
 - **The guides.** The app shows them, but a change to them runs no browser test: `client/test/docs.test.ts` and `check-repo.mjs` check their Markdown, links, and pictures.
+
+### The groups of the full set
+
+Within a lab, the tests run one after another, because a file can use what an earlier one made. So CI splits the files into four groups, and runs each on a runner of its own with its own lab.
+
+- `e2e/groups.json` names the first file of each group. A group goes on to the start of the next one, in the order the files run, so a new file is always in exactly one.
+- Every group starts with the first sign-in (`first-run.spec.ts`).
+- `E2E_GROUP=2 npm test --prefix e2e` runs one group. Without it, the whole set runs, one file after another.
+- A file must pass with only the files before it in its group.
+- To even the groups out again, or add one, change `e2e/groups.json` and the list in `.github/workflows/browser-tests.yml`. `check-acceptance.mjs` fails when the two differ.
 
 ## Functional gates
 
