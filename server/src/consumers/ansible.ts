@@ -4,7 +4,7 @@
 // never calls the script with --host. The caller reads it, so this sends
 // nothing anywhere.
 import type { Database } from "../db/database.js";
-import { POLLED, type DeviceStatus } from "../devices/store.js";
+import { modelOf, POLLED, type DeviceStatus } from "../devices/store.js";
 
 export type AnsibleQuery = {
   networkId?: number;
@@ -39,6 +39,7 @@ type HostRow = {
   vendor: string;
   platform: string;
   model: string;
+  sys_object_name: string;
   os_version: string;
   role: string;
   site: string;
@@ -91,7 +92,7 @@ export function ansibleInventory(db: Database, query: AnsibleQuery): AnsibleInve
   }
   if (query.omitStale) where.push("d.stale_since IS NULL");
   const rows = db.all<HostRow>(
-    `SELECT d.id, d.management_ip, d.sys_name, d.vendor, d.platform, d.model, d.os_version, d.role, d.site, d.status, d.stale_since, d.polled_via,
+    `SELECT d.id, d.management_ip, d.sys_name, d.vendor, d.platform, d.model, d.sys_object_name, d.os_version, d.role, d.site, d.status, d.stale_since, d.polled_via,
             COALESCE(n.name, '') AS network_name
        FROM devices d LEFT JOIN networks n ON n.id = d.network_id
       WHERE ${where.join(" AND ")}
@@ -115,7 +116,7 @@ export function ansibleInventory(db: Database, query: AnsibleQuery): AnsibleInve
       nerdpoll_role: row.role,
       nerdpoll_vendor: row.vendor,
       nerdpoll_platform: row.platform,
-      nerdpoll_model: row.model,
+      nerdpoll_model: modelOf(row),
       nerdpoll_os_version: row.os_version,
       nerdpoll_status: row.status,
       nerdpoll_stale: row.stale_since !== null,

@@ -665,7 +665,9 @@ export class DiscoveryService {
             sshHostKey: "",
           };
         }
-        const { snapshot, identity } = found;
+        const { snapshot } = found;
+        // Here, not where the device was read: a slave of a cluster has no imported MIBs.
+        const identity = this.deps.mibs.withVendor(found.identity, snapshot.sysObjectId);
         if (crawl) await recoverAddresses(address, snapshot, reader);
         const snmpCredential = snmpCredentials.find((credential) => credential.id === found.snmpCredentialId);
         const existing = this.deps.devices.match(snapshot);
@@ -687,7 +689,7 @@ export class DiscoveryService {
             sshCredentialId: found.sshCredentialId,
             sshHostKey: found.sshHostKey,
             identity,
-            productName: snapshot.sysObjectId ? this.deps.mibs.productName(snapshot.sysObjectId) : "",
+            productName: this.deps.mibs.namesOf(snapshot.sysObjectId).product,
           },
           existing,
         );

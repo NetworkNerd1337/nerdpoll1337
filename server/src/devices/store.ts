@@ -5,6 +5,7 @@ import type { ComponentClass, ComponentSnapshot, DeviceSnapshot, FdbEntry } from
 import { canonicalIp, ipFamily, isLocalOnly } from "../discovery/ip.js";
 import { compressVlans, mergeVlans } from "../discovery/vlans.js";
 import { httpFail } from "../http.js";
+import { enterpriseOf } from "../mibs/platforms.js";
 import { roleToStore, type Identity } from "../mibs/vendors.js";
 import { joinHybrid, hybridName, isPolled, type HybridNote, type HybridResult } from "./hybrid.js";
 import { byPort } from "../discovery/endpoints.js";
@@ -258,6 +259,8 @@ export type PublicDevice = {
   sysDescr: string;
   sysObjectId: string;
   sysObjectName: string;
+  /** The model by the name an imported MIB has for it, without its module. */
+  productName: string;
   sysLocation: string;
   sysContact: string;
   uptimeSeconds: number | null;
@@ -326,12 +329,19 @@ const CREDENTIAL_DEVICES = `
   UNION SELECT d.id, n.cloud_credential_id FROM devices d JOIN networks n ON n.id = d.network_id
          WHERE n.cloud_credential_id IS NOT NULL AND d.polled_via IN ('aws', 'azure', 'gcp')`;
 
+/** A device's model: what it reports, else the name an imported MIB has for it (#286), as modelOf gives it. */
+const MODEL_SQL = "COALESCE(NULLIF(d.model, ''), CASE WHEN d.sys_object_name = '' THEN '' ELSE substr(d.sys_object_name, instr(d.sys_object_name, '::') + 2) END)";
+
+export function modelOf(row: { model: string; sys_object_name?: string }): string {
+  return row.model || (row.sys_object_name ?? "").slice((row.sys_object_name ?? "").indexOf("::") + 2);
+}
+
 const SORT_SQL: Record<NonNullable<DeviceQuery["sort"]>, string> = {
   name: "COALESCE(NULLIF(d.sys_name, ''), d.management_ip) COLLATE NOCASE",
   ip: "d.ip_sort",
   vendor: "d.vendor COLLATE NOCASE",
   platform: "d.platform COLLATE NOCASE",
-  model: "d.model COLLATE NOCASE",
+  model: `${MODEL_SQL} COLLATE NOCASE`,
   status: "d.status",
   lastSeen: "d.last_seen_at",
   network: "n.name COLLATE NOCASE",
@@ -1075,16 +1085,27 @@ export class DeviceStore {
     return row;
   }
 
-  refreshProductNames(translate: (oid: string) => string): void {
-    const rows = this.db.all<{ id: number; sys_object_id: string; sys_object_name: string }>(
-      "SELECT id, sys_object_id, sys_object_name FROM devices WHERE sys_object_id <> ''",
+  /**
+   * Give every device the model and vendor the MIBs name it by now (#286), without a scan. `before` has the vendors'
+   * names until now: only a vendor known by its number or by such a name changes. Returns the devices that got a name.
+   */
+  nameByMibs(names: (sysObjectId: string) => { product: string; vendor: string }, before: ReadonlyMap<number, string>): number[] {
+    const rows = this.db.all<{ id: number; sys_object_id: string; sys_object_name: string; vendor: string }>(
+      "SELECT id, sys_object_id, sys_object_name, vendor FROM devices WHERE sys_object_id <> ''",
     );
+    const named: number[] = [];
     this.db.transaction(() => {
       for (const row of rows) {
-        const name = translate(row.sys_object_id);
-        if (name !== row.sys_object_name) this.db.run("UPDATE devices SET sys_object_name = ? WHERE id = ?", [name, row.id]);
+        const now = names(row.sys_object_id);
+        const enterprise = enterpriseOf(row.sys_object_id) ?? 0;
+        const number = `Enterprise ${enterprise}`;
+        const vendor = row.vendor === number || (row.vendor !== "" && row.vendor === before.get(enterprise)) ? now.vendor || number : row.vendor;
+        if (now.product === row.sys_object_name && vendor === row.vendor) continue;
+        this.db.run("UPDATE devices SET sys_object_name = ?, vendor = ? WHERE id = ?", [now.product, vendor, row.id]);
+        if ((now.product && now.product !== row.sys_object_name) || (vendor !== row.vendor && vendor !== number)) named.push(row.id);
       }
     });
+    return named;
   }
 
   toPublic(
@@ -1101,6 +1122,7 @@ export class DeviceStore {
       sysDescr: row.sys_descr,
       sysObjectId: row.sys_object_id,
       sysObjectName: row.sys_object_name,
+      productName: modelOf({ model: "", sys_object_name: row.sys_object_name }),
       sysLocation: row.sys_location,
       sysContact: row.sys_contact,
       uptimeSeconds: row.uptime_seconds,
@@ -1168,7 +1190,7 @@ export class DeviceStore {
       const like = `%${likeEscape(query.search)}%`;
       where.push(
         `(d.sys_name LIKE ? ESCAPE '\\' OR d.management_ip LIKE ? ESCAPE '\\' OR d.vendor LIKE ? ESCAPE '\\' OR d.platform LIKE ? ESCAPE '\\'
-          OR d.model LIKE ? ESCAPE '\\' OR d.serial LIKE ? ESCAPE '\\' OR d.sys_location LIKE ? ESCAPE '\\' OR d.site LIKE ? ESCAPE '\\'
+          OR ${MODEL_SQL} LIKE ? ESCAPE '\\' OR d.serial LIKE ? ESCAPE '\\' OR d.sys_location LIKE ? ESCAPE '\\' OR d.site LIKE ? ESCAPE '\\'
           OR d.hostname LIKE ? ESCAPE '\\' OR d.role LIKE ? ESCAPE '\\' OR d.os_version LIKE ? ESCAPE '\\'
           OR d.id IN (SELECT i.device_id FROM interfaces i WHERE i.name LIKE ? ESCAPE '\\' OR i.descr LIKE ? ESCAPE '\\' OR i.alias LIKE ? ESCAPE '\\' OR i.mac LIKE ? ESCAPE '\\')
           OR d.id IN (SELECT a.device_id FROM device_addresses a WHERE a.address LIKE ? ESCAPE '\\')
@@ -1233,7 +1255,7 @@ export class DeviceStore {
     const forms = searchForms(search);
     const text = search.toLowerCase();
     const holds = (value: string) => value !== "" && (value.toLowerCase().includes(text) || (forms.mac !== "" && value.includes(forms.mac)) || (forms.ip !== "" && value.includes(forms.ip)));
-    const left = devices.filter((device) => ![device.name, device.managementIp, device.vendor, device.platform, device.osVersion, device.model || device.sysObjectName, device.role].some(holds));
+    const left = devices.filter((device) => ![device.name, device.managementIp, device.vendor, device.platform, device.osVersion, device.model || device.productName, device.role].some(holds));
     if (left.length === 0) return out;
     const ids = left.map((device) => device.id);
     const marks = ids.map(() => "?").join(", ");

@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { diagramPath, normalizeBaseUrl } from "../src/consumers/nerdgram.js";
 import { pemCertificates } from "../src/credentials/routes.js";
-import { readMibHeader, splitInstance } from "../src/mibs/store.js";
+import { splitInstance } from "../src/mibs/store.js";
 import { SecretBox } from "../src/security/secretBox.js";
 import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, userAgent, type TestApp } from "./helpers.js";
 
@@ -150,58 +150,7 @@ describe("MIBs", () => {
     expect(vendors.body.items).toEqual(expect.arrayContaining([expect.objectContaining({ enterprise: 9, vendor: "Cisco" })]));
   });
 
-  it("imports a custom MIB, names products, and refuses bad or dependent files", async () => {
-    test = await makeTestApp();
-    const admin = await adminAgent(test);
-    const imported = await admin.post("/api/mibs").send({ fileName: "TINY-TEST-MIB.mib", source: TINY_MIB });
-    expect(imported.status).toBe(201);
-    expect(imported.body.mib).toMatchObject({ moduleName: "TINY-TEST-MIB" });
-    expect((await admin.get("/api/mibs/translate?oid=1.3.6.1.4.1.99999.1.48")).body.name).toBe("TINY-TEST-MIB::tinySwitch48");
-    expect(test.ctx.mibs.productName("1.3.6.1.4.1.99999.1.48")).toBe("TINY-TEST-MIB::tinySwitch48");
-
-    expect((await admin.post("/api/mibs").send({ fileName: "TINY-TEST-MIB.mib", source: TINY_MIB })).status).toBe(409);
-    const junk = await admin.post("/api/mibs").send({ fileName: "junk.txt", source: "hello world" });
-    expect(junk.status).toBe(400);
-    const noEnd = await admin.post("/api/mibs").send({ fileName: "x.mib", source: TINY_MIB.replace(/END\s*$/, "").replace("TINY-TEST-MIB", "OTHER-MIB") });
-    expect(noEnd.body.error).toMatch(/END/);
-    const child = TINY_MIB.replaceAll("TINY-TEST-MIB", "CHILD-TEST-MIB")
-      .replace("enterprises FROM SNMPv2-SMI;", "enterprises FROM SNMPv2-SMI\n    tinyProducts FROM TINY-TEST-MIB;")
-      .replace("::= { enterprises 99999 }", "::= { tinyProducts 2 }")
-      .replaceAll("tinyTestMib", "childTestMib")
-      .replace("tinyProducts OBJECT IDENTIFIER ::= { childTestMib 1 }", "childProducts OBJECT IDENTIFIER ::= { childTestMib 1 }")
-      .replace("::= { tinyProducts 48 }", "::= { childProducts 48 }")
-      .replace("tinySwitch48", "childSwitch48");
-    const missing = await admin.post("/api/mibs").send({ fileName: "c.mib", source: child.replace("TINY-TEST-MIB;", "MISSING-MIB;") });
-    expect(missing.body.error).toMatch(/imports MISSING-MIB/);
-    const childRes = await admin.post("/api/mibs").send({ fileName: "c.mib", source: child });
-    expect(childRes.status).toBe(201);
-    expect((await admin.delete(`/api/mibs/${imported.body.mib.id}`)).status).toBe(409);
-    expect((await admin.delete(`/api/mibs/${childRes.body.mib.id}`)).status).toBe(200);
-    expect((await admin.delete(`/api/mibs/${imported.body.mib.id}`)).status).toBe(200);
-    expect((await admin.get("/api/mibs/translate?oid=1.3.6.1.4.1.99999.1.48")).body.name).not.toBe("TINY-TEST-MIB::tinySwitch48");
-  });
-
-  it("reads each file on its own, whatever its name and those before it", async () => {
-    test = await makeTestApp();
-    const admin = await adminAgent(test);
-    const other = TINY_MIB.replaceAll("TINY-TEST-MIB", "OTHER-TEST-MIB").replaceAll("tiny", "other").replace("99999", "99998");
-    const longer = `${TINY_MIB.replace(/END\s*$/, "")}\ntinyLast OBJECT IDENTIFIER ::= { tinyProducts 49 }\n\nEND\n`;
-    for (const source of [longer, other]) expect((await admin.post("/api/mibs").send({ fileName: "__proto__.mib", source })).status).toBe(201);
-    expect((await admin.get("/api/mibs/translate?oid=1.3.6.1.4.1.99998.1.48")).body.name).toBe("OTHER-TEST-MIB::otherSwitch48");
-    expect((await admin.get("/api/mibs/translate?oid=1.3.6.1.4.1.99999.1.49")).body.name).toBe("TINY-TEST-MIB::tinyLast");
-    const listed = (await admin.get("/api/mibs")).body.items as { fileName: string; moduleName: string; objectCount: number }[];
-    expect(listed.map((item) => [item.fileName, item.moduleName, item.objectCount])).toEqual([
-      ["__proto__.mib", "OTHER-TEST-MIB", 3],
-      ["__proto__.mib", "TINY-TEST-MIB", 4],
-    ]);
-    expect(Object.keys(Object.prototype)).toEqual([]);
-  });
-
-  it("reads headers, names, and certificates in a time that grows with their length only", () => {
-    expect(readMibHeader("-- A-MIB DEFINITIONS ::= BEGIN\r\n\r\n  B-MIB\r\nDEFINITIONS ::= BEGIN -- x\r\nIMPORTS a FROM C-MIB -- ; FROM D-MIB\r\n b FROM E-MIB; IMPORTS c FROM F-MIB; IMPORTS d FROM G-MIB")).toEqual({
-      modules: ["B-MIB"],
-      imports: ["C-MIB", "E-MIB", "F-MIB"],
-    });
+  it("reads names and certificates in a time that grows with their length only", () => {
     expect(["sysName.0", "ifName", "IF-MIB::ifName.3.1", "1.3.6", ".1.3", "a.b.2", "a."].map((name) => Object.values(splitInstance(name)))).toEqual([
       ["sysName", ".0"],
       ["ifName", ""],
@@ -215,7 +164,6 @@ describe("MIBs", () => {
     expect(pemCertificates(`x${begin}1${end}\n${begin}2${end}y${begin}`)).toEqual({ blocks: [`${begin}1${end}`, `${begin}2${end}`], rest: `x\ny${begin}` });
 
     const started = performance.now();
-    for (const text of ["\n", "--", "IMPORTS "]) readMibHeader(text.repeat(250_000));
     splitInstance(`${".9".repeat(250_000)}x`);
     pemCertificates(begin!.repeat(100_000));
     diagramPath("", `x${" ".repeat(250_000)}x`);

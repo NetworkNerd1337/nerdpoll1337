@@ -1930,4 +1930,15 @@ CREATE TABLE https_request (
 );
 `,
   },
+  {
+    id: 66,
+    name: "Vendor names from MIBs",
+    sql: `
+-- A person's name for a vendor NerdPoll knows only from an imported MIB (#286), in place of the one the MIB gives.
+CREATE TABLE mib_vendors (
+  enterprise INTEGER PRIMARY KEY,
+  name TEXT NOT NULL
+);
+`,
+  },
 ];

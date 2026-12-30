@@ -340,7 +340,7 @@ describe("upgrade path", () => {
     expect(ctx.credentials.resolve(2)).toMatchObject({ kind: "snmp_v3", username: "poller", level: "authPriv", authKey: "placeholder-v3-auth-key", privKey: "placeholder-v3-priv-key", context: "ctx" });
     expect(ctx.credentials.resolve(3)).toMatchObject({ kind: "ssh", username: "netops", password: "placeholder-ssh-password", privateKey: "placeholder-not-a-real-private-key", passphrase: "placeholder-key-passphrase" });
     expect(ctx.settings.get()).toMatchObject({ allowUserScans: true, scanHistoryPerNetwork: 20, maxConcurrentScans: 1, changeRetentionDays: 90, webhookLogDays: 30 });
-    expect(ctx.mibs.list().map((mib) => mib.module_name)).toEqual(["OLD-TEST-MIB"]);
+    expect(ctx.mibs.list().map((mib) => mib.moduleName)).toEqual(["OLD-TEST-MIB"]);
 
     // People stay signed in: a session from before the upgrade still works.
     const me = await request(app).get("/api/auth/me").set("Cookie", `${SESSION_COOKIE}=${sessionToken}`);

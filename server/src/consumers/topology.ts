@@ -1,6 +1,6 @@
 import type { Identified, IdentifiedHosts } from "../ai/names.js";
 import { addressesOf, deriveLinks } from "../devices/links.js";
-import { publicComponent, withoutStale, type DeviceStore, type NetworkData, type PublicComponent } from "../devices/store.js";
+import { modelOf, publicComponent, withoutStale, type DeviceStore, type NetworkData, type PublicComponent } from "../devices/store.js";
 import { storedSwitchport } from "../discovery/vlans.js";
 import type { NetworkRow } from "../networks/store.js";
 import { nowIso } from "../db/database.js";
@@ -188,7 +188,7 @@ export function buildTopology(devices: DeviceStore, networks: NetworkRow[], opti
       vendor: row.vendor,
       platform: row.platform,
       osVersion: row.os_version,
-      model: row.model,
+      model: modelOf(row),
       serial: row.serial,
       role: row.role,
       site: row.site,

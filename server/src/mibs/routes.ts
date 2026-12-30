@@ -1,40 +1,68 @@
-import { Router } from "express";
+import express, { Router } from "express";
 import { z } from "zod";
 import { requireAdmin } from "../auth/middleware.js";
 import type { AppContext } from "../context.js";
 import { httpFail, parseWith, route } from "../http.js";
+import { zipOf } from "./archive.js";
+import { MAX_MIB_BYTES, MibService } from "./store.js";
 import { ENTERPRISES } from "./vendors.js";
 
-export const ImportBody = z
-  .object({
-    fileName: z.string().trim().min(1).max(200),
-    source: z.string().min(1).max(2 * 1024 * 1024),
-  })
-  .strict();
+/** Room for the JSON around an 8 MB file, whose line ends and quotes take two characters each. */
+const BODY_BYTES = "12mb";
+/** The routes that read their body themselves, once they know who sent it. */
+export const MIB_UPLOAD = /^\/mibs(?:\/(?:check|import))?\/?$/i;
+
+const FileName = z.string().trim().min(1).max(200);
+const Source = z.string().min(1).max(MAX_MIB_BYTES);
+const Files = z.array(z.object({ fileName: FileName, source: Source }).strict()).min(1).max(500);
+const Id = z.number().int().positive();
+export const ImportBody = z.object({ fileName: FileName, source: Source, replace: z.boolean().optional() }).strict();
+export const CheckBody = z.object({ files: Files }).strict();
+export const ImportFilesBody = z.object({ files: Files }).strict();
+export const MibIdsBody = z.object({ ids: z.array(Id).min(1).max(10_000) }).strict();
+export const VendorBody = z.object({ name: z.string().trim().max(60).regex(/^[^\p{C}]*$/u, "Use letters, digits, and signs only.") }).strict();
+export const ArchiveQuery = z.object({ ids: z.string().regex(/^\d{1,15}(?:,\d{1,15})*$/, "Give MIB ids, separated by commas.").max(200_000).optional() }).strict();
 const IdParam = z.coerce.number().int().positive();
 export const TranslateQuery = z.object({ oid: z.string().trim().min(1).max(512).optional(), name: z.string().trim().min(1).max(256).optional() }).strict();
 
 export function mibRoutes(ctx: AppContext): Router {
   const router = Router();
+  const upload = express.json({ limit: BODY_BYTES, strict: true });
+
+  /** Changes the MIBs, then gives the devices their names anew. Returns the devices that got one or another one. */
+  const change = <T>(fn: () => T): { result: T; devices: number[] } => {
+    const before = new Map(ctx.mibs.vendorNames().map((vendor) => [vendor.enterprise, vendor.name]));
+    const result = fn();
+    return { result, devices: ctx.devices.nameByMibs((oid) => ctx.mibs.namesOf(oid), before) };
+  };
 
   router.get(
     "/",
     route((_req, res) => {
-      res.json({
-        items: ctx.mibs.list().map((row) => ctx.mibs.toPublic(row)),
-        modules: ctx.mibs.moduleNames(),
-      });
+      res.json({ items: ctx.mibs.list(), modules: ctx.mibs.moduleNames() });
     }),
   );
 
   router.get(
     "/vendors",
     route((_req, res) => {
+      const known = Object.entries(ENTERPRISES).map(([enterprise, vendor]) => ({ enterprise: Number(enterprise), vendor, module: "", given: "" }));
+      const named = ctx.mibs.vendorNames().map(({ enterprise, name, module, given }) => ({ enterprise, vendor: name, module, given }));
       res.json({
-        items: Object.entries(ENTERPRISES)
-          .map(([enterprise, vendor]) => ({ enterprise: Number(enterprise), vendor, oid: `1.3.6.1.4.1.${enterprise}` }))
-          .sort((a, b) => a.vendor.localeCompare(b.vendor)),
+        items: [...known, ...named].map((item) => ({ ...item, oid: `1.3.6.1.4.1.${item.enterprise}` })).sort((a, b) => a.vendor.localeCompare(b.vendor) || a.enterprise - b.enterprise),
       });
+    }),
+  );
+
+  router.put(
+    "/vendors/:enterprise",
+    requireAdmin,
+    route((req, res) => {
+      const enterprise = parseWith(IdParam, req.params.enterprise);
+      const { name } = parseWith(VendorBody, req.body);
+      const { result, devices } = change(() => ctx.mibs.renameVendor(enterprise, name));
+      ctx.audit.record(req, "mib.vendor", `Enterprise ${enterprise}`, `named ${result.name}`);
+      res.json({ vendor: result, devices });
     }),
   );
 
@@ -54,24 +82,79 @@ export function mibRoutes(ctx: AppContext): Router {
     }),
   );
 
+  /** The imported files as a .zip, each named after its module. */
+  router.get(
+    "/archive",
+    route(async (req, res) => {
+      const { ids } = parseWith(ArchiveQuery, req.query);
+      const wanted = ids === undefined ? null : new Set(ids.split(",").map(Number));
+      const rows = ctx.mibs.list().filter((mib) => !wanted || wanted.has(mib.id)).map((mib) => ctx.mibs.sourceOf(mib.id));
+      if (rows.length === 0) httpFail("not_found", "There is no imported MIB to download.");
+      const zip = await zipOf(rows.map((row) => ({ name: `${row.module_name.split(", ")[0]!.replace(/[^\w-]/g, "_")}.mib`, text: row.source })));
+      res.type("application/zip").setHeader("Content-Disposition", 'attachment; filename="nerdpoll-mibs.zip"');
+      res.send(zip);
+    }),
+  );
+
   router.get(
     "/:id/source",
     route((req, res) => {
-      const id = parseWith(IdParam, req.params.id);
-      const row = ctx.mibs.list().find((mib) => mib.id === id) ?? httpFail("not_found", "MIB not found.");
-      res.type("text/plain").send(row.source);
+      res.type("text/plain").send(ctx.mibs.sourceOf(parseWith(IdParam, req.params.id)).source);
     }),
   );
 
   router.post(
     "/",
     requireAdmin,
+    upload,
     route((req, res) => {
-      const body = parseWith(ImportBody, req.body);
-      const row = ctx.mibs.import(body.fileName, body.source, req.auth!.user.username);
-      ctx.audit.record(req, "mib.import", row.module_name, `${row.object_count} objects`);
-      ctx.devices.refreshProductNames((oid) => ctx.mibs.productName(oid));
-      res.status(201).json({ mib: ctx.mibs.toPublic(row) });
+      const { replace = false, ...file } = parseWith(ImportBody, req.body);
+      const { result, devices } = change(() => ctx.mibs.import([file], req.auth!.user.username, replace));
+      const mib = ctx.mibs.byId(result.ids[0]!);
+      ctx.audit.record(req, "mib.import", mib.moduleName, `${mib.objectCount} objects${result.replaced.length > 0 ? ", replaced the one before" : ""}`);
+      res.status(201).json({ mib, devices });
+    }),
+  );
+
+  router.post(
+    "/check",
+    requireAdmin,
+    upload,
+    route((req, res) => {
+      res.json({ items: ctx.mibs.check(parseWith(CheckBody, req.body).files) });
+    }),
+  );
+
+  router.post(
+    "/import",
+    requireAdmin,
+    upload,
+    route((req, res) => {
+      const { files } = parseWith(ImportFilesBody, req.body);
+      const { result, devices } = change(() => ctx.mibs.import(files, req.auth!.user.username, true));
+      const ids = new Set(result.ids);
+      const items = ctx.mibs.list().filter((mib) => ids.has(mib.id));
+      ctx.audit.record(req, "mib.import", MibService.summary(items.map((mib) => mib.moduleName)), `${items.reduce((sum, mib) => sum + mib.objectCount, 0)} objects${result.replaced.length > 0 ? `, replaced ${MibService.summary(result.replaced)}` : ""}`);
+      res.status(201).json({ items, devices });
+    }),
+  );
+
+  router.post(
+    "/impact",
+    requireAdmin,
+    route((req, res) => {
+      res.json(ctx.mibs.impact(parseWith(MibIdsBody, req.body).ids));
+    }),
+  );
+
+  router.post(
+    "/delete",
+    requireAdmin,
+    route((req, res) => {
+      const { ids } = parseWith(MibIdsBody, req.body);
+      const { result } = change(() => ctx.mibs.delete(ids));
+      ctx.audit.record(req, "mib.delete", MibService.summary(result));
+      res.json({ deleted: result });
     }),
   );
 
@@ -79,9 +162,8 @@ export function mibRoutes(ctx: AppContext): Router {
     "/:id",
     requireAdmin,
     route((req, res) => {
-      const row = ctx.mibs.delete(parseWith(IdParam, req.params.id));
-      ctx.audit.record(req, "mib.delete", row.module_name);
-      ctx.devices.refreshProductNames((oid) => ctx.mibs.productName(oid));
+      const { result } = change(() => ctx.mibs.delete([parseWith(IdParam, req.params.id)]));
+      ctx.audit.record(req, "mib.delete", MibService.summary(result));
       res.json({ ok: true });
     }),
   );
