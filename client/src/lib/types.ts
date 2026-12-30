@@ -942,6 +942,36 @@ export type Endpoint = { interface: string; vlan: number; mac: string; ips: stri
 
 export type InventoryEndpoint = Endpoint & { device: PartDevice };
 
+/** Subnets, VLANs, and duplicate addresses in use (#274). */
+export type SubnetDevice = { id: number; name: string; interface: string };
+export type Subnet = {
+  networkId: number;
+  networkName: string;
+  vrf: string;
+  cidr: string;
+  family: 4 | 6;
+  used: number;
+  devices: number;
+  hosts: number;
+  /** null for IPv6, as is share. */
+  usable: number | null;
+  share: number | null;
+  gateways: SubnetDevice[];
+  vlans: number[];
+  inside: string | null;
+};
+export type SubnetList = Paged<Subnet> & { unplaced: { outside: number; ambiguous: number } };
+export type AddressGap = { from: string; to: string; count: number };
+export type SubnetAddress = {
+  address: string;
+  devices: SubnetDevice[];
+  host: { mac: string; foundBy: string[]; connectedTo: { deviceId: number; device: string; interface: string; vlan: number | null } | null } | null;
+  identified: Identified | null;
+};
+export type SubnetDetail = Paged<SubnetAddress> & { subnet: Subnet; gaps: AddressGap[]; moreGaps: number; notSeen: number | null };
+export type VlanUse = { networkId: number; networkName: string; vlan: number; names: { name: string; switches: number }[]; switches: number; accessPorts: number; trunks: number; hosts: number; subnets: string[] };
+export type DuplicateAddress = { networkId: number; networkName: string; vrf: string; address: string; devices: SubnetDevice[] };
+
 export type AuditEntry = { id: number; at: string; userId: number | null; username: string; action: string; target: string; detail: string; ip: string };
 
 export type Dashboard = {

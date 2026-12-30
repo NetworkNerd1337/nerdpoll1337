@@ -14,6 +14,7 @@ import { toCsv } from "./crypto/csv.js";
 import { CHECK_KIND_TEXT, type ListedCheck } from "./consumers/checks.js";
 import type { PublicCredential } from "./credentials/store.js";
 import type { PublicComponent, PublicEndpoint } from "./devices/store.js";
+import type { DuplicateAddress, Subnet, VlanUse } from "./devices/subnets.js";
 import type { PublicNetwork } from "./networks/store.js";
 import type { PublicScanRun } from "./scans/store.js";
 import type { PublicUser } from "./users/store.js";
@@ -390,5 +391,27 @@ export function checksTable(rows: ListedCheck[]): Table {
       row.message,
       ...acceptedCells(row.accepted),
     ]),
+  };
+}
+
+export function subnetsTable(items: Subnet[]): Table {
+  return {
+    header: ["network", "vrf", "subnet", "used", "usable", "sharePercent", "devices", "hosts", "gateways", "vlans", "inside"],
+    rows: items.map((item) => [item.networkName, item.vrf, item.cidr, item.used, item.usable, item.share, item.devices, item.hosts, item.gateways.map((device) => device.name).join("; "), item.vlans.join(" "), item.inside]),
+  };
+}
+
+export function vlansTable(items: VlanUse[]): Table {
+  return {
+    header: ["network", "vlan", "names", "switches", "accessPorts", "trunks", "hosts", "subnets"],
+    rows: items.map((item) => [item.networkName, item.vlan, item.names.map((entry) => entry.name).join("; "), item.switches, item.accessPorts, item.trunks, item.hosts, item.subnets.join(" ")]),
+  };
+}
+
+/** One row per address, with every device that has it. */
+export function duplicatesTable(items: DuplicateAddress[]): Table {
+  return {
+    header: ["network", "vrf", "address", "count", "devices"],
+    rows: items.map((item) => [item.networkName, item.vrf, item.address, item.devices.length, item.devices.map((device) => `${device.name} ${device.interface}`.trim()).join("; ")]),
   };
 }

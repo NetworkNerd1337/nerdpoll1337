@@ -24,6 +24,7 @@ import { ProfilePage } from "./pages/Profile";
 import { ScanDetailPage, ScansPage } from "./pages/Scans";
 import { SettingsPage } from "./pages/Settings";
 import { SetupTwoFactorPage } from "./pages/SetupTwoFactor";
+import { SubnetsPage } from "./pages/Subnets";
 import { TokensPage } from "./pages/Tokens";
 import { UsersPage } from "./pages/Users";
 
@@ -97,6 +98,7 @@ export function App() {
             <Route path="/scans" element={<ScansPage />} />
             <Route path="/scans/:id" element={<ScanDetailPage />} />
             <Route path="/changes" element={<ChangesPage />} />
+            <Route path="/subnets" element={<SubnetsPage />} />
             <Route path="/checks" element={<ChecksPage />} />
             <Route path="/credentials" element={<CredentialsPage />} />
             <Route path="/mibs" element={<MibsPage />} />

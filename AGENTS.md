@@ -184,7 +184,7 @@ server/src/
   mibs/                          MIB import and OID translation, vendor identification
   discovery/                     targets, SNMP, SSH, and gNMI seams (gnmi.ts; its protos are vendored in server/proto/ and embedded in gnmiProto.ts by scripts/embed-gnmi-proto.mjs), collectors, the scan service (service.ts: queue, crawl, storing; it touches no device), and the poller that reads one address on whichever node (poller.ts: jobs and answers are plain JSON, every job only reads)
   cloud/                         the cloud model and shared builders (scrubKeys); aws/, azure/, gcp/: each seam, SDK adapter, collector
-  networks/, scans/, devices/    the neutral model and its stores; devices/addresses.ts is the one lookup from an address to the device that holds it
+  networks/, scans/, devices/    the neutral model and its stores; devices/addresses.ts is the one lookup from an address to the device that holds it; devices/subnets.ts works out the subnets, VLANs, and duplicate addresses in use (#274)
   crypto/                        crypto scans (#88 to #93) and the CBOM page (#185 to #189)
     probe.ts, reader.ts          the CryptoProbe seam with its UDP side; the reader of one port on whichever node, at its share of the scan's rate (the limits are totals for the scan, never per node)
     tls.ts, hello.ts, starttls.ts, ssh.ts   the TLS inventory, hand-built ClientHellos for SSL 3.0 and legacy suites, STARTTLS dialogues, SSH parsing

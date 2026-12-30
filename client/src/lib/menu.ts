@@ -15,6 +15,7 @@ const SECTIONS: MenuSection[] = [
       { to: "/dashboard", label: "Dashboard", icon: "dashboard" },
       { to: "/devices", label: "Devices", icon: "devices", count: "devices" },
       { to: "/map", label: "Map", icon: "map" },
+      { to: "/subnets", label: "Subnets & VLANs", icon: "subnets" },
       { to: "/changes", label: "Changes", icon: "changes" },
       { to: "/checks", label: "Checks", icon: "checks", nerdgram: true },
     ],

@@ -11,6 +11,7 @@ import { AttentionService } from "./attention.js";
 import { AiStore } from "./ai/store.js";
 import { AcceptanceStore } from "./acceptances/store.js";
 import { AuditLog } from "./audit.js";
+import { AddressingService } from "./devices/subnets.js";
 import { OidcService } from "./auth/oidcRoutes.js";
 import { OidcStore } from "./auth/oidcStore.js";
 import { cryptoChanges } from "./changes/crypto.js";
@@ -75,6 +76,8 @@ export type AppContext = {
   audit: AuditLog;
   /** Findings an administrator lets stand (#273). */
   acceptances: AcceptanceStore;
+  /** Subnets, VLANs, and duplicate addresses in use (#274). */
+  addressing: AddressingService;
   /** The MCP server's sessions (#139), in memory. */
   mcp: McpSessions;
   credentials: CredentialStore;
@@ -331,5 +334,5 @@ export function createContext(
   const agentFile = seams.agentFile ?? new AgentPackage({ version: config.version, runtime: config.agentRuntime ?? findRuntime(REPO_ROOT, config.install), app: REPO_ROOT, dist: join(REPO_ROOT, "server", "dist") });
   const agentInstalls = new InstallStore(db);
   const agents: AgentInstaller = new AgentInstaller({ store: agentInstalls, cluster, credentials, devices, audit, file: agentFile, access: seams.deviceAccess ?? ssh2Access, ...(seams.installerTimings ? { timings: seams.installerTimings } : {}) });
-  return { config, db, box, users, sessions, oidc, oidcService, audit, acceptances, mcp, credentials, mibs, networks, scans, devices, changes, settings, https, consumers, feeds, netbox, configs, discovery, crypto, cryptoScans, cryptoPolicy, cryptoPlan: new PlanStore(db), cryptoSnapshots, cryptoHistory, cryptoImports: new ImportStore(db), aiStore, attention, ai, certificateExpiry, webhooks, tokens, metrics, cluster, agentFile, agentInstalls, agents };
+  return { config, db, box, users, sessions, oidc, oidcService, audit, acceptances, addressing: new AddressingService(db), mcp, credentials, mibs, networks, scans, devices, changes, settings, https, consumers, feeds, netbox, configs, discovery, crypto, cryptoScans, cryptoPolicy, cryptoPlan: new PlanStore(db), cryptoSnapshots, cryptoHistory, cryptoImports: new ImportStore(db), aiStore, attention, ai, certificateExpiry, webhooks, tokens, metrics, cluster, agentFile, agentInstalls, agents };
 }

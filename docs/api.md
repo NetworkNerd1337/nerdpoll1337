@@ -49,6 +49,7 @@ The JSON API that the web app uses, for scripts that read the inventory or start
   - [Networks](#networks)
   - [Scans and changes](#scans-and-changes)
   - [Devices](#devices)
+  - [Subnets and VLANs](#subnets-and-vlans)
   - [Topology and integrations](#topology-and-integrations)
   - [Crypto inventory](#crypto-inventory)
   - [CBOM, policies, and migration plan](#cbom-policies-and-migration-plan)
@@ -1528,6 +1529,63 @@ Each entry in `documents` has:
 | `path`, `name`, `url` | The document. |
 | `by` | What found it: `name`, `address`, or both. |
 | `matches`, `more` | Up to 5 matches (`where`, `field`, `value`, `row`), and how many more there are. |
+
+### Subnets and VLANs
+
+From what is stored: no request asks a device. See [Subnets and VLANs](features.md#subnets-and-vlans).
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
+| `GET /api/subnets` | user | The subnets on interfaces, by network and VRF. See [Subnet fields](#subnet-fields). |
+| `GET /api/subnets/export.csv` | user | The same filters, as a [CSV file](features.md#exports). |
+| `GET /api/subnets/addresses` | user | One subnet's addresses seen in use, and the ranges nothing was seen in. |
+| `GET /api/vlans` | user | The VLANs of each network. See [VLAN and duplicate address fields](#vlan-and-duplicate-address-fields). |
+| `GET /api/vlans/export.csv` | user | The same filters, as a CSV file. |
+| `GET /api/duplicate-addresses` | user | Addresses that more than one device has on an interface, in one network and VRF. |
+| `GET /api/duplicate-addresses/export.csv` | user | The same filters, as a CSV file. |
+
+The three lists take `networkId`, `site`, `search`, `sort`, `dir`, `page`, and `pageSize` (25 by default, 5 to 200). They answer `{ items, total, page, pageSize }`.
+
+| List | `sort` |
+| --- | --- |
+| Subnets | `subnet` (the default), `network`, `vrf`, `used`, `share`, or `vlan` |
+| VLANs | `vlan` (the default), `network`, `name`, `switches`, `ports`, or `hosts` |
+| Duplicate addresses | `address` (the default), `network`, `vrf`, or `devices` |
+
+`GET /api/vlans` also takes `severalNames`: `true` for the VLANs with more than one name, `false` for the others.
+
+#### Subnet fields
+
+| Field | What it holds |
+| --- | --- |
+| `networkId`, `networkName`, `vrf`, `cidr`, `family` | The subnet. `vrf` is `""` for the global table, and the VPC's name for a cloud network. `family` is 4 or 6. |
+| `used`, `devices`, `hosts` | The addresses seen in use, how many are on devices, and how many are hosts NerdPoll does not poll. |
+| `usable`, `share` | How many addresses the subnet has for use, and the percentage seen in use. Both are `null` for IPv6. |
+| `gateways` | Devices with an address here and in another subnet of the VRF: `{ id, name, interface }`. |
+| `vlans` | The VLANs of the interfaces in it. |
+| `inside` | The smallest bigger subnet of the network and VRF that holds it, or `null`. |
+
+The answer also has `unplaced`: `{ outside, ambiguous }`, how many addresses are in no subnet of an interface, and how many are in one that more than one VRF has.
+
+`GET /api/subnets/addresses` takes `networkId`, `cidr`, and `vrf` as the list gives them, with `page` and `pageSize`. `404` when no interface has an address in that subnet now. It answers a page of addresses and:
+
+| Field | What it holds |
+| --- | --- |
+| `subnet` | The subnet, as in the list. |
+| `items` | `{ address, devices, host, identified }`. `host` is `null` for a device's address, or `{ mac, foundBy, connectedTo }`. `identified` is the [name](ai.md) someone accepted for the host, or `null`. |
+| `gaps`, `moreGaps` | Up to 500 ranges nothing was seen in, `{ from, to, count }`, and how many more there are. Empty for IPv6. |
+| `notSeen` | How many addresses those ranges have, or `null` for IPv6. Not seen does not mean free. |
+
+#### VLAN and duplicate address fields
+
+| Field of a VLAN | What it holds |
+| --- | --- |
+| `networkId`, `networkName`, `vlan` | The VLAN's number, in one network. |
+| `names` | `{ name, switches }` for each name, the most used first. |
+| `switches`, `accessPorts`, `trunks`, `hosts` | How many of each. |
+| `subnets` | The subnets of its interfaces. |
+
+A duplicate address has `networkId`, `networkName`, `vrf`, `address`, and `devices`: `{ id, name, interface }` for each device that has it.
 
 ### Topology and integrations
 

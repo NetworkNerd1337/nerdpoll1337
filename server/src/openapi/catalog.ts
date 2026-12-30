@@ -14,6 +14,7 @@ import * as credentialsRoutes from "../credentials/routes.js";
 import * as cryptoCbomRoutes from "../crypto/cbomRoutes.js";
 import * as cryptoPolicies from "../crypto/policies.js";
 import * as cryptoRoutes from "../crypto/routes.js";
+import * as devicesSubnetRoutes from "../devices/subnetRoutes.js";
 import * as httpsRoutes from "../https/routes.js";
 import * as mcpRoutes from "../mcp/routes.js";
 import * as mibsRoutes from "../mibs/routes.js";
@@ -139,6 +140,13 @@ export const CATALOG: CatalogRoute[] = [
   { method: "PATCH", path: "/api/devices/:id", who: "admin", tag: "Devices", summary: "{role?, site?}.", body: routes.DeviceUpdate },
   { method: "POST", path: "/api/devices/:id/clear-host-key", who: "admin", tag: "Devices", summary: "Forget the pinned SSH host key." },
   { method: "DELETE", path: "/api/devices/:id", who: "admin", tag: "Devices", summary: "Delete a device." },
+  { method: "GET", path: "/api/subnets", who: "user", tag: "Subnets and VLANs", summary: "The subnets on interfaces, by network and VRF.", query: devicesSubnetRoutes.SubnetQuery },
+  { method: "GET", path: "/api/subnets/export.csv", who: "user", tag: "Subnets and VLANs", summary: "The same filters, as a CSV file.", query: devicesSubnetRoutes.SubnetExportQuery },
+  { method: "GET", path: "/api/subnets/addresses", who: "user", tag: "Subnets and VLANs", summary: "One subnet's addresses seen in use, and the ranges nothing was seen in.", query: devicesSubnetRoutes.SubnetAddressQuery },
+  { method: "GET", path: "/api/vlans", who: "user", tag: "Subnets and VLANs", summary: "The VLANs of each network.", query: devicesSubnetRoutes.VlanQuery },
+  { method: "GET", path: "/api/vlans/export.csv", who: "user", tag: "Subnets and VLANs", summary: "The same filters, as a CSV file.", query: devicesSubnetRoutes.VlanExportQuery },
+  { method: "GET", path: "/api/duplicate-addresses", who: "user", tag: "Subnets and VLANs", summary: "Addresses that more than one device has on an interface, in one network and VRF.", query: devicesSubnetRoutes.DuplicateQuery },
+  { method: "GET", path: "/api/duplicate-addresses/export.csv", who: "user", tag: "Subnets and VLANs", summary: "The same filters, as a CSV file.", query: devicesSubnetRoutes.DuplicateExportQuery },
   { method: "GET", path: "/api/topology", who: "user", tag: "Topology and integrations", summary: "Several networks in one topology document: ?networkIds=1,2,3 (at most 200), with the same options as one network.", query: routes.CombinedTopologyQuery },
   { method: "GET", path: "/api/integrations/prometheus", who: "user", tag: "Topology and integrations", summary: "Prometheus HTTP service discovery: a JSON array of {targets, labels}, one per device polled over SNMP with an address. [] when none.", query: consumersIntegrationRoutes.PrometheusQuery },
   { method: "GET", path: "/api/integrations/ansible", who: "user", tag: "Topology and integrations", summary: "Ansible dynamic inventory: the JSON an inventory script prints for --list, one host per device polled over SNMP, SSH, or gNMI with an address.", query: consumersIntegrationRoutes.AnsibleQuery },

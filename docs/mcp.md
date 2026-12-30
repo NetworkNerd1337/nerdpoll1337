@@ -152,6 +152,10 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 | `list_device_filters` | user | The values in use for `site`, `vendor`, `platform`, `osVersion`, and `role`. | `networkId`, `platform` |
 | `list_interfaces` | user | [Interfaces of every device](api.md#interfaces-and-endpoints-of-every-device), such as each port that is down, or in a VLAN. | `search`, `networkId`, `deviceId`, `site`, `status` (`up`, `down`), `vlan`, `limit`, `page` |
 | `list_endpoints` | user | Hosts learned on every switch's access ports, with port, VLAN, MAC, and IP addresses. | `search`, `networkId`, `deviceId`, `site`, `vlan`, `seenSince`, `limit`, `page` |
+| `list_subnets` | user | [Subnets](features.md#subnets) on interfaces, by network and VRF: how many addresses were seen in use, the share, gateways, and VLANs. | `search`, `networkId`, `site`, `limit`, `page` |
+| `get_subnet` | user | One subnet's addresses seen in use, what has each, and the ranges nothing was seen in. | **`networkId`**, **`cidr`**, `vrf`, `limit`, `page` |
+| `list_vlans` | user | [VLANs](features.md#vlans) of each network, with their names, switches, ports, hosts, and subnets. | `search`, `networkId`, `site`, `severalNames`, `limit`, `page` |
+| `list_duplicate_addresses` | user | [Addresses](features.md#duplicate-addresses) that more than one device has, in one network and VRF. | `search`, `networkId`, `site`, `limit`, `page` |
 | `list_changes` | user | What scans and checks found had changed, newest first, as [Changes](features.md#changes) lists it. | `since` (`24h`, `7d`, `30d`, or an ISO 8601 time), `networkId`, `site`, `deviceId`, `kinds`, `limit`, `page` |
 | `get_topology` | user | The [topology document](integrations.md#read-the-topology) of one network, or of several as one. | **`networkIds`**, `omitStale`, `omit` (any of `interfaces`, `routingPeers`, `vlans`, `components`) |
 | `list_config_backups` | user | One device's [configuration backups](api.md#configuration-backup-fields), newest first. | **`deviceId`** |
