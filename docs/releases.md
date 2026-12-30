@@ -28,7 +28,7 @@ Releases use semantic versions, `X.Y.Z`:
 
 The root `package.json` `version` is the version of the tree you have. `server/package.json` and `client/package.json` carry the same number.
 
-A git tag and a GitHub Release use the same numbers with a leading `v`, such as `v1.6.0`.
+A git tag and a GitHub Release use the same numbers with a leading `v`, such as `v1.7.0`.
 
 ## Code names
 
@@ -38,6 +38,7 @@ From `1.6` on, each minor version has a code name. Its patches keep it, so `1.6.
 | --- | --- | --- |
 | `1.0` to `1.5` | None | `1.0.5` |
 | `1.6` | Lookout | `1.6.0` |
+| `1.7` | Sounding | `1.7.0` |
 
 The `codenames` in the root `package.json` are what NerdPoll reads. A changelog heading has the same name, and [the release check](#what-the-release-workflow-does) fails when they differ. The [roadmap](roadmap.md#milestones) says what each release was for.
 
@@ -55,9 +56,9 @@ The `codenames` in the root `package.json` are what NerdPoll reads. A changelog 
 
 ## Current state
 
-The newest release is `1.6.0`, Lookout. There are two images (see [Install](install.md#docker)):
+The newest release is `1.7.0`, Sounding. There are two images (see [Install](install.md#docker)):
 
-- **Published:** `ghcr.io/networknerd1337/nerdpoll1337:1.6.0`. `latest` names it until the next release, and `compose.yaml` runs `latest`.
+- **Published:** `ghcr.io/networknerd1337/nerdpoll1337:1.7.0`. `latest` names it until the next release, and `compose.yaml` runs `latest`.
 - **Built from your checkout:** `compose.build.yaml` builds `nerdpoll1337:local`.
 
 From here on the numbers follow [Version numbers](#version-numbers). A change that needs action from you, such as a change to the HTTP API, raises the major version.
