@@ -7,8 +7,9 @@ import { capture, enterpriseOf, isGenericAgent, PLATFORM_RULES, ruleFor } from "
  * IANA Private Enterprise Number of the vendor. sysDescr names the operating
  * system and version on most platforms. Together they give vendor, platform,
  * and version without any vendor MIB loaded (platforms.ts has the rules, and
- * discovery/vendorFacts.ts reads more from the vendor's own MIB). Imported product MIBs add a
- * model name for the exact sysObjectID (see mibs/store.ts).
+ * discovery/vendorFacts.ts reads more from the vendor's own MIB). models.ts
+ * and imported product MIBs name the model by the exact sysObjectID (see
+ * mibs/store.ts).
  */
 
 export const ENTERPRISES: Record<number, string> = {
@@ -145,7 +146,9 @@ export function roleToStore(stored: { platform: string; role: string }, identity
   if (!stored.role) return identity.role;
   if (!identity.role || !identity.platform || stored.platform === identity.platform) return stored.role;
   const former = new Set(PLATFORM_RULES.filter((rule) => rule.platform === stored.platform && rule.role).map((rule) => rule.role!));
-  // Without a role from its platform, a device had one from sysServices.
+  // Without a role from its platform, a device had one from sysServices. A platform that gives none either knows no
+  // better: Cisco IOS that turns out to be IOS-XE keeps the role it has (#291).
+  if (former.size === 0 && !PLATFORM_RULES.some((rule) => rule.platform === identity.platform && rule.role)) return stored.role;
   const given = former.size > 0 ? former : new Set(["router", "switch"]);
   return given.has(stored.role) ? identity.role : stored.role;
 }

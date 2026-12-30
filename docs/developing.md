@@ -41,6 +41,16 @@ The server keeps discovery and output apart:
 
 A new consumer needs no change to the collectors.
 
+### The model list
+
+`server/src/mibs/models.ts` holds the models NerdPoll knows by sysObjectID. A script writes it from the vendors' product MIBs, which are not in the repository:
+
+1. Get the MIBs, for example as a clone of [netdisco-mibs](https://github.com/netdisco/netdisco-mibs), in a folder outside the repository.
+2. Run `node scripts/build-model-names.mjs <folder>`. It takes more than one folder, and uses the newest copy of each MIB.
+3. Read the difference. The script puts back the hyphens a MIB cannot hold, and stops if a name has a letter or digit the MIB does not have.
+
+Refresh it now and then, such as before a release. Never commit a vendor's MIB file.
+
 ### The polling agent
 
 `server/src/agent/` holds the [polling agent](agent.md) and its installer:

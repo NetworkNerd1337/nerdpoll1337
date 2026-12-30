@@ -329,7 +329,7 @@ const CREDENTIAL_DEVICES = `
   UNION SELECT d.id, n.cloud_credential_id FROM devices d JOIN networks n ON n.id = d.network_id
          WHERE n.cloud_credential_id IS NOT NULL AND d.polled_via IN ('aws', 'azure', 'gcp')`;
 
-/** A device's model: what it reports, else the name an imported MIB has for it (#286), as modelOf gives it. */
+/** A device's model: what it reports, else the name NerdPoll (#291) or an imported MIB (#286) has for it, as modelOf gives it. */
 const MODEL_SQL = "COALESCE(NULLIF(d.model, ''), CASE WHEN d.sys_object_name = '' THEN '' ELSE substr(d.sys_object_name, instr(d.sys_object_name, '::') + 2) END)";
 
 export function modelOf(row: { model: string; sys_object_name?: string }): string {
@@ -1086,8 +1086,9 @@ export class DeviceStore {
   }
 
   /**
-   * Give every device the model and vendor the MIBs name it by now (#286), without a scan. `before` has the vendors'
-   * names until now: only a vendor known by its number or by such a name changes. Returns the devices that got a name.
+   * Give every device the model and vendor NerdPoll and the MIBs name it by now (#286, #291), without a scan. `before` has the
+   * vendors' names until now: only a vendor known by its number or by such a name changes. Returns the devices that got
+   * a name.
    */
   nameByMibs(names: (sysObjectId: string) => { product: string; vendor: string }, before: ReadonlyMap<number, string>): number[] {
     const rows = this.db.all<{ id: number; sys_object_id: string; sys_object_name: string; vendor: string }>(
@@ -1121,7 +1122,8 @@ export class DeviceStore {
       sysName: row.sys_name,
       sysDescr: row.sys_descr,
       sysObjectId: row.sys_object_id,
-      sysObjectName: row.sys_object_name,
+      // The MIB object, so nothing for a name from NerdPoll's own list.
+      sysObjectName: row.sys_object_name.startsWith("::") ? "" : row.sys_object_name,
       productName: modelOf({ model: "", sys_object_name: row.sys_object_name }),
       sysLocation: row.sys_location,
       sysContact: row.sys_contact,

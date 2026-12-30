@@ -205,7 +205,8 @@ describe("Ansible dynamic inventory", () => {
       nerdpoll_role: "router",
       nerdpoll_vendor: "Cisco",
       nerdpoll_platform: platform.platform,
-      nerdpoll_model: platform.model,
+      // It reports none: NerdPoll knows it by its sysObjectID (#291).
+      nerdpoll_model: "Catalyst 9200L stack",
       nerdpoll_os_version: platform.os_version,
       nerdpoll_status: "up",
       nerdpoll_stale: false,

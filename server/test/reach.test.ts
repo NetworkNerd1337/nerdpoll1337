@@ -549,7 +549,7 @@ describe("routed links", () => {
     const { admin, snmpId } = await setup({ "198.51.100.41": rtrA, "198.51.100.42": rtrB, "198.51.100.50": fw });
     const { run, log, networkId } = await scan(admin, { targets: "198.51.100.41\n198.51.100.50", snmpCredentialIds: [snmpId], crawlNeighbors: true, crawlScope: "198.51.100.0/24" });
     expect(run).toMatchObject({ status: "completed", devicesFound: 3 });
-    expect(log).toMatch(/198\.51\.100\.41: wan-a\.example\.com, Cisco IOS, 4 interfaces, 0 neighbors, 3 routing neighbors/);
+    expect(log).toMatch(/198\.51\.100\.41: wan-a\.example\.com, Cisco IOS-XE, 4 interfaces, 0 neighbors, 3 routing neighbors/);
     expect(log).toContain("198.51.100.41: following OSPF neighbor 198.51.100.42.");
     expect(log).toContain("198.51.100.41: not following 1 neighbor outside the crawl scope: 203.0.113.45.");
     // An idle BGP peer is not followed.

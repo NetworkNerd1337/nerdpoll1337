@@ -149,7 +149,9 @@ test("E2 an error shows in a red banner near the top, scrolled into view; a succ
   const bring = async () => {
     await page.getByLabel("MIB files", { exact: true }).setInputFiles(file);
     await page.getByRole("dialog").getByRole("button", { name: "Import 1 MIB" }).click();
-    await expect(row).toHaveCount(1);
+    // The dialog lists the file too, so a row alone does not say that the page has the MIB.
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(row.getByRole("button", { name: "Delete" })).toHaveCount(1);
   };
   await bring();
   // Someone else deletes it while this page is open.

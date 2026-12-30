@@ -164,7 +164,7 @@ It stays in the inventory until an administrator deletes it. With **Remove after
 
 ### Can I import my vendor's MIBs?
 
-Yes, on **MIBs & vendors**. Imported MIBs name products from sysObjectID and translate OIDs. They also name a vendor NerdPoll does not know. Drop the vendor's files, folder, or `.zip` on the page, in any order. See [MIBs](discovery.md#mibs).
+Yes, on **MIBs & vendors**. You often do not have to: NerdPoll knows [many models](discovery.md#models), Cisco Catalyst and Nexus included. Imported MIBs name the other products from sysObjectID, and translate OIDs. They also name a vendor NerdPoll does not know. Drop the vendor's files, folder, or `.zip` on the page, in any order. See [MIBs](discovery.md#mibs).
 
 ## Credentials and security
 

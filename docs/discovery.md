@@ -1084,7 +1084,7 @@ NerdPoll names the vendor from the IANA enterprise number in sysObjectID (`1.3.6
 
 Platforms recognized include:
 
-- **Cisco:** Cisco IOS, IOS-XE, IOS-XR, NX-OS, ASA, AireOS, and Meraki.
+- **Cisco:** Cisco IOS, IOS-XE, IOS-XR, NX-OS, ASA, AireOS, and Meraki. Many IOS-XE releases call themselves `Cisco IOS Software`. NerdPoll tells them from classic IOS by the image, the release name, or a version from 16 on.
 - **Other routers and switches:** Junos, Arista EOS, MikroTik RouterOS, ArubaOS-CX, HPE ProCurve (which includes Aruba 2530, 2930, and the other ArubaOS-Switch models), Huawei VRP, ExtremeXOS, Dell OS6, OS9, and OS10, SONiC, NVIDIA Onyx, Cumulus Linux, AlliedWare Plus, UniFi, EdgeSwitch, EdgeOS, DrayOS, Peplink, and NetCloud OS.
 - **Wireless:** ArubaOS controllers, UniFi, airOS, and the access points of Zyxel, EnGenius, Grandstream, and Allied Telesis.
 - **Firewalls:** FortiOS, PAN-OS, Check Point Gaia, Sophos Firewall, Zyxel, SonicOS, pfSense, and OPNsense.
@@ -1095,6 +1095,19 @@ The role is router, switch, firewall, wireless, server, load balancer, phone, or
 A UPS or PDU management card from one of the power vendors above is `power`: its sysServices would otherwise call it a router.
 
 When a later version of NerdPoll identifies a device better, the next scan corrects the vendor and platform. It corrects the role too, if the role is still the one the former identification gave. A role you set to that same value by hand is corrected once with it: set it again, and it stays.
+
+### Models
+
+Most devices report their model. For those that do not, NerdPoll knows about 6,000 models by the exact sysObjectID, so you do not have to import a MIB for them:
+
+- **Cisco:** Catalyst, Nexus, MDS, ISR, ASR, ASA, Firepower, and more. Nexus switches have numbers of their own, apart from the Catalyst line, and NerdPoll knows both.
+- **Juniper:** EX, QFX, MX, SRX, PTX, ACX, and NFX.
+- **HPE and Aruba:** ArubaOS-Switch and ProCurve switches, CX switches, controllers, and access points.
+- **Fortinet** FortiGate and FortiWiFi, **Palo Alto Networks**, and **Extreme Networks**.
+
+The model a device reports always comes first, then this list, then [an imported MIB](#mibs). Import the vendor's MIB for a model newer than your NerdPoll.
+
+Some numbers stand for a stack and not for one model, such as `Catalyst 9300 stack`. The names are the vendor's own, so a few are short forms. **Export**, the search, and every output have the same name.
 
 ### Generic agents
 
@@ -1130,7 +1143,7 @@ Many devices leave the model, the OS version, or the serial number out of ENTITY
 
 ## MIBs
 
-Standard MIBs are built in, and NerdPoll knows most vendors without a MIB. Import a vendor's MIBs to name its models, to name a vendor NerdPoll does not know, and to translate its OIDs. Operators and administrators can import them on **MIBs & vendors**.
+Standard MIBs are built in, and NerdPoll knows most vendors without a MIB. It also knows [many models](#models). Import a vendor's MIBs to name other models, to name a vendor NerdPoll does not know, and to translate its OIDs. Operators and administrators can import them on **MIBs & vendors**.
 
 ### Import MIBs
 
@@ -1160,7 +1173,7 @@ Untick what you do not want, and choose **Import**. When two of the files hold t
 
 ### What imported MIBs change
 
-- **Models.** A product MIB (for example a vendor's `*-PRODUCTS-MIB`) names a device's model from its sysObjectID. The name is in the **Model** column when the device does not report a model itself, and in the search, exports, NerdGram diagrams, and other outputs.
+- **Models.** Where NerdPoll does not [know the model](#models) itself, a product MIB (for example a vendor's `*-PRODUCTS-MIB`) names it from the sysObjectID. The name is in the **Model** column when the device does not report a model itself, and in the search, exports, NerdGram diagrams, and other outputs.
 - **Vendors.** A MIB names the vendor of an enterprise number NerdPoll does not know, from the organization in the file. If that reads badly, choose **Rename** beside it under **Vendor identification**. The names NerdPoll knows itself come first and do not change.
 - **At once.** Devices get and lose these names as you import and delete, without a scan. The page says how many devices did, and **Show devices** lists them.
 

@@ -138,6 +138,7 @@ Sign in, and scan these targets, with these values:
 | Ageing targets | `198.51.100.221-222`. See [Changing and ageing devices](#changing-and-ageing-devices). |
 | Makers targets | `203.0.113.177-182`. See [Makers devices](#makers-devices). |
 | Unknown maker's targets | `203.0.113.183-184`. See [An unknown maker's devices](#an-unknown-makers-devices). |
+| Models targets | `203.0.113.185-186`. See [Devices that report no model](#devices-that-report-no-model). |
 | Loopbacks targets | `198.51.100.181-185`. See [Loopback devices](#loopback-devices). |
 | AWS | Account `111122223333`. See [AWS account](#aws-account). |
 | Azure | Subscriptions lab-connectivity and lab-locked. See [Azure tenant](#azure-tenant). |
@@ -272,6 +273,10 @@ These six devices keep their model, version, or serial number in their maker's o
 ### An unknown maker's devices
 
 odd-sw1 (`203.0.113.183`) and odd-sw2 (`.184`) have enterprise number 99986, which NerdPoll does not know, and report no model. Only an imported MIB names them.
+
+### Devices that report no model
+
+mn-nx1 (`203.0.113.185`) is a Nexus and mn-cat1 (`.186`) a Catalyst whose IOS-XE calls itself `Cisco IOS Software`. Both report no model. NerdPoll knows it by their sysObjectID.
 
 ### Loopback devices
 
@@ -458,6 +463,7 @@ The fake NerdGram is also a webhook endpoint:
 | D28 | **Add rule** refuses a line with a community. With `20 deny ip any any log` in each `ip access-list extended *`, `cfg-rtr1` follows the rule.<br>After a scan with the older configuration, it breaks it: **Needs attention** counts one, **Why** has the missing line and the section, and the device's **Configuration** card lists the rule.<br>**Accept** takes it out of the list and the counts. **Delete** removes the rule. At 390 pixels the page stays inside, in both themes. | configRules › checks a new rule at once, and counts who follows it, who breaks it and why, and who was not checked<br>tells a webhook of a device that followed a rule and stops, once, and not of one never seen to follow it<br>lets an administrator accept a break, which then leaves the counts, and forgets it with the rule |
 | D29 | With `203.0.113.177-182` scanned, mk-usw1 is a Ubiquiti switch, mk-ap1 a Ubiquiti `U6-Pro` access point, mk-fw1 a Fortinet firewall on `7.4.3` with its serial number, and mk-sw1 a `JL253A 2930F-24G-4SFP+` switch with its serial number.<br>The platform and role filters of **Devices** list them that way. | vendors › what a device is, from sysObjectID and sysDescr<br>facts from the vendor's own MIB<br>changes at the next scan, and what an administrator sets after that stays |
 | D30 | mk-zy1 is a Zyxel `XGS4600-32F` switch and mk-bmc1 a Supermicro `SYS-1019P-WTR`, each with its serial number, and a search for one finds it.<br>**Vendor identification** on **MIBs & vendors** lists Zyxel, DrayTek, EnGenius, Grandstream, Peplink, Sophos, Allied Telesis, Cradlepoint, Supermicro, and NVIDIA. | vendors › come from the vendors of #284 too<br>name a Supermicro management controller, whose agent is ATEN's or Net-SNMP's |
+| D31 | With `203.0.113.185-186` scanned and no MIB imported for them, mn-nx1 is an `N9K-C93180YC-FX3` on Cisco NX-OS and mn-cat1 a `C9300-48P` on Cisco IOS-XE `17.9.4a`, in **Devices** and on their pages.<br>A search for either model finds the device. | models › get it after a scan, are found by it, and keep it when a MIB has another name<br>vendors › identification by the system group |
 
 ## Port-channels
 

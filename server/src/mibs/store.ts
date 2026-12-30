@@ -6,6 +6,7 @@ import { nowIso } from "../db/database.js";
 import { httpFail } from "../http.js";
 import { logger } from "../logger.js";
 import { MibIndex, type Missing } from "./index.js";
+import { modelNamed } from "./models.js";
 import { enterpriseOf, isGenericAgent } from "./platforms.js";
 import { MibReadError, readMib, type MibModule } from "./reader.js";
 import { ENTERPRISES, type Identity } from "./vendors.js";
@@ -412,16 +413,19 @@ export class MibService {
   }
 
   /**
-   * What the MIBs say of a device with this sysObjectID. A product is an object defined for that exact number below the
-   * vendor's own: not a table or a value, and not the number of the software that answers (Net-SNMP).
+   * What NerdPoll's own list (#291) and the MIBs say of a device with this sysObjectID. The list comes first, as its
+   * vendor names do, and its names have no module: `::N9K-C93180YC-FX3`. From a MIB, a product is an object
+   * defined for that exact number below the vendor's own: not a table or a value, and not the number of the software
+   * that answers (Net-SNMP).
    */
   namesOf(sysObjectId: string, view: View = this.#view): MibNames {
     const oid = sysObjectId.trim().replace(/^\./, "");
     const enterprise = enterpriseOf(oid);
     if (enterprise === null) return { product: "", vendor: "" };
-    const found = oid.split(".").length > 7 && !isGenericAgent(oid) ? view.index.at(oid) : undefined;
+    const known = modelNamed(oid);
+    const found = !known && oid.split(".").length > 7 && !isGenericAgent(oid) ? view.index.at(oid) : undefined;
     return {
-      product: found && (found.kind === "OBJECT IDENTIFIER" || found.kind === "OBJECT-IDENTITY") ? `${found.module}::${found.name}` : "",
+      product: known ? `::${known}` : found && (found.kind === "OBJECT IDENTIFIER" || found.kind === "OBJECT-IDENTITY") ? `${found.module}::${found.name}` : "",
       vendor: view.vendors.get(enterprise)?.name ?? "",
     };
   }
