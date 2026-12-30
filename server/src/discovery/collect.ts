@@ -1,5 +1,7 @@
+import { identify } from "../mibs/vendors.js";
 import { bytesToIpv6, inSubnet, ipFamily, isLocalOnly } from "./ip.js";
 import { asIp, asMac, asNumber, asText, indexOf, SnmpIncompleteError, SnmpTimeoutError, type SnmpClient, type SnmpVarbind } from "./snmp.js";
+import { collectVendorFacts, realSerial, type VendorFacts } from "./vendorFacts.js";
 import { isVlanId, mergeVlans, normalizeVlanList, setBits, type Switchport, type VlanSnapshot } from "./vlans.js";
 
 /**
@@ -12,7 +14,8 @@ import { isVlanId, mergeVlans, normalizeVlanList, setBits, type Switchport, type
  * IEEE8023-LAG-MIB for the members of port-channels, MPLS-L3VPN-STD-MIB
  * for the VRF of each interface, and Q-BRIDGE-MIB for VLANs, with
  * CISCO-VTP-MIB and CISCO-VLAN-MEMBERSHIP-MIB on Cisco switches that do not
- * implement Q-BRIDGE-MIB.
+ * implement Q-BRIDGE-MIB. A model, OS version, or serial number the standard
+ * MIBs lack comes from the vendor's own (vendorFacts.ts).
  */
 
 export const OID = {
@@ -202,6 +205,8 @@ export type DeviceSnapshot = {
   uptimeSeconds: number | null;
   model: string;
   serial: string;
+  /** What the vendor's own MIB says (#283). Absent for a device not read over SNMP, or that has none NerdPoll reads. */
+  vendorFacts?: VendorFacts;
   /** The hardware ENTITY-MIB lists (#132): chassis, modules, power supplies, fans, optics. Absent for a device not read over SNMP. */
   components?: ComponentSnapshot[];
   interfaces: InterfaceSnapshot[];
@@ -1072,5 +1077,11 @@ export async function collectDevice(
   // Cisco (enterprise 9) indexes BRIDGE-MIB per VLAN: community@vlan, or the SNMPv3 context vlan-N.
   const perVlan = system.sysObjectId.startsWith(CISCO_PREFIX) ? options.vlanClient : undefined;
   const fdb = options.fdb ? await collectFdb(client, interfaces, perVlan) : undefined;
-  return { ip, ...system, ...entity, interfaces, neighbors: [...lldp, ...cdp], routingPeers, arp, vlans, ...(fdb ? { fdb } : {}) };
+  const vendorFacts = await collectVendorFacts(client, system);
+  const model = entity.model || vendorFacts?.model || identify(system.sysObjectId, system.sysDescr).model || "";
+  const serial = realSerial(entity.serial) || vendorFacts?.serial || "";
+  return {
+    ip, ...system, ...entity, model, serial, interfaces, neighbors: [...lldp, ...cdp], routingPeers, arp, vlans,
+    ...(fdb ? { fdb } : {}), ...(vendorFacts ? { vendorFacts } : {}),
+  };
 }

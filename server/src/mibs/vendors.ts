@@ -1,10 +1,13 @@
+import { capture, enterpriseOf, isGenericAgent, PLATFORM_RULES, ruleFor } from "./platforms.js";
+
 /**
  * Vendor identification from SNMP system data.
  *
  * sysObjectID sits under 1.3.6.1.4.1.<enterprise>, where <enterprise> is the
  * IANA Private Enterprise Number of the vendor. sysDescr names the operating
  * system and version on most platforms. Together they give vendor, platform,
- * and version without any vendor MIB loaded. Imported product MIBs add a
+ * and version without any vendor MIB loaded (platforms.ts has the rules, and
+ * discovery/vendorFacts.ts reads more from the vendor's own MIB). Imported product MIBs add a
  * model name for the exact sysObjectID (see mibs/store.ts).
  */
 
@@ -56,11 +59,13 @@ export const ENTERPRISES: Record<number, string> = {
   10002: "Ubiquiti",
   10418: "Vertiv (Avocent)",
   11863: "TP-Link",
+  12276: "F5",
   12356: "Fortinet",
   13742: "Raritan",
   14179: "Cisco (Airespace)",
   14823: "Aruba",
   14988: "MikroTik",
+  16972: "TP-Link",
   17713: "Cambium Networks",
   19046: "Lenovo",
   24681: "QNAP",
@@ -72,43 +77,8 @@ export const ENTERPRISES: Record<number, string> = {
   30065: "Arista Networks",
   39165: "Hikvision",
   41112: "Ubiquiti",
+  47196: "HPE",
 };
-
-type PlatformRule = { pattern: RegExp; platform: string; version?: RegExp; role?: string };
-
-/** Ordered: the first match wins. Versions are captured from sysDescr when the pattern is known. */
-const PLATFORM_RULES: PlatformRule[] = [
-  { pattern: /Cisco IOS[ -]XE|IOS-XE Software|IOSXE/i, platform: "Cisco IOS-XE", version: /Version\s+([\w.()-]+)/i },
-  { pattern: /Cisco IOS XR|IOS-XR/i, platform: "Cisco IOS-XR", version: /Version\s+([\w.()-]+)/i, role: "router" },
-  { pattern: /NX-OS|Cisco Nexus/i, platform: "Cisco NX-OS", version: /Version\s+([\w.()-]+)/i, role: "switch" },
-  { pattern: /Adaptive Security Appliance|Cisco ASA/i, platform: "Cisco ASA", version: /Version\s+([\w.()-]+)/i, role: "firewall" },
-  { pattern: /Cisco Controller|AireOS/i, platform: "Cisco AireOS", role: "wireless" },
-  { pattern: /Cisco IOS Software|Cisco Internetwork Operating System/i, platform: "Cisco IOS", version: /Version\s+([\w.()-]+)/i },
-  { pattern: /JUNOS|Juniper Networks/i, platform: "Junos", version: /JUNOS\s+([\w.-]+)/i },
-  { pattern: /Arista Networks EOS|\bEOS\b version/i, platform: "Arista EOS", version: /EOS version\s+([\w.-]+)/i, role: "switch" },
-  { pattern: /FortiGate|FortiOS/i, platform: "FortiOS", version: /v?(\d+\.\d+\.\d+)/, role: "firewall" },
-  { pattern: /Palo Alto Networks|PAN-OS/i, platform: "PAN-OS", version: /(\d+\.\d+\.\d+)/, role: "firewall" },
-  { pattern: /RouterOS/i, platform: "MikroTik RouterOS", version: /RouterOS\s+([\w.]+)/i, role: "router" },
-  { pattern: /ArubaOS-CX|AOS-CX/i, platform: "ArubaOS-CX", version: /([A-Z]{2}\.\d+\.\d+\.\d+)/, role: "switch" },
-  { pattern: /ArubaOS|Aruba/i, platform: "ArubaOS", role: "wireless" },
-  { pattern: /ProCurve|HPE? .*Switch/i, platform: "HPE ProCurve", version: /revision\s+([\w.]+)/i, role: "switch" },
-  { pattern: /Huawei Versatile Routing Platform|VRP/i, platform: "Huawei VRP", version: /Version\s+([\w.()]+)/i },
-  { pattern: /ExtremeXOS/i, platform: "ExtremeXOS", version: /version\s+([\w.-]+)/i, role: "switch" },
-  { pattern: /SonicOS/i, platform: "SonicOS", role: "firewall" },
-  { pattern: /pfSense/i, platform: "pfSense", role: "firewall" },
-  { pattern: /OPNsense/i, platform: "OPNsense", role: "firewall" },
-  { pattern: /VMware ESXi/i, platform: "VMware ESXi", version: /ESXi\s+([\d.]+)/i, role: "server" },
-  { pattern: /Windows/i, platform: "Windows", role: "server" },
-  { pattern: /FreeBSD/i, platform: "FreeBSD", version: /FreeBSD\s+\S+\s+([\w.-]+)/i, role: "server" },
-  // UPS and PDU management cards: role power, so they are not taken for routers from sysServices.
-  { pattern: /APC Web\/SNMP Management Card|APC Embedded PowerNet|PowerNet SNMP Agent/i, platform: "APC NMC", version: /\bPF:v([\w.]+)/, role: "power" },
-  { pattern: /Eaton .*(?:UPS|ePDU|Network Card|Network Management Card)|Powerware/i, platform: "Eaton", role: "power" },
-  { pattern: /Liebert|Vertiv .*(?:UPS|PDU)|Geist .*PDU/i, platform: "Vertiv", role: "power" },
-  { pattern: /CyberPower|Cyber Power Systems/i, platform: "CyberPower", role: "power" },
-  { pattern: /Raritan .*PX|Raritan PDU/i, platform: "Raritan PX", role: "power" },
-  { pattern: /Sentry (?:Switched|Smart|PRO)|Server Technology/i, platform: "ServerTech Sentry", role: "power" },
-  { pattern: /^Linux\b/i, platform: "Linux", version: /^Linux\s+\S+\s+([\w.-]+)/i, role: "server" },
-];
 
 export type Identity = {
   vendor: string;
@@ -116,12 +86,9 @@ export type Identity = {
   osVersion: string;
   role: string;
   enterprise: number | null;
+  /** The model sysDescr names, for a device that gives it nowhere else. */
+  model?: string;
 };
-
-export function enterpriseOf(sysObjectId: string): number | null {
-  const match = /^\.?1\.3\.6\.1\.4\.1\.(\d+)(?:\.|$)/.exec(sysObjectId.trim());
-  return match ? Number(match[1]) : null;
-}
 
 /** Map LLDP or CDP capability text to a role. */
 export function roleFromCapabilities(capabilities: string): string {
@@ -136,22 +103,35 @@ export function roleFromCapabilities(capabilities: string): string {
 
 export function identify(sysObjectId: string, sysDescr: string, sysServices?: number | null): Identity {
   const enterprise = enterpriseOf(sysObjectId);
-  const vendor = enterprise !== null ? (ENTERPRISES[enterprise] ?? `Enterprise ${enterprise}`) : "";
   const descr = sysDescr.replace(/\s+/g, " ").trim();
-  let platform = "";
-  let osVersion = "";
-  let role = "";
-  for (const rule of PLATFORM_RULES) {
-    if (!rule.pattern.test(descr)) continue;
-    platform = rule.platform;
-    osVersion = rule.version?.exec(descr)?.[1]?.replace(/,$/, "") ?? "";
-    role = rule.role ?? "";
-    break;
-  }
+  const rule = ruleFor(sysObjectId, descr);
+  const platform = rule?.platform ?? "";
+  const osVersion = capture(rule?.version, descr).replace(/,$/, "");
+  const model = capture(rule?.model, descr).slice(0, 100);
+  let vendor = enterprise !== null ? (ENTERPRISES[enterprise] ?? `Enterprise ${enterprise}`) : "";
+  // The agent's number is its software's, not the maker's, or one NerdPoll does not know.
+  if (rule?.vendor && (isGenericAgent(sysObjectId) || !ENTERPRISES[enterprise ?? 0])) vendor = rule.vendor;
+  let role = rule?.role ?? "";
   if (!role && sysServices !== null && sysServices !== undefined) {
     // sysServices bit 2 (value 4) is the internet layer, bit 1 (value 2) is datalink.
     if (sysServices & 4) role = "router";
     else if (sysServices & 2) role = "switch";
   }
-  return { vendor: vendor || (platform ? platform.split(" ")[0]! : ""), platform, osVersion, role, enterprise };
+  return { vendor: vendor || (platform ? platform.split(" ")[0]! : ""), platform, osVersion, role, enterprise, ...(model ? { model } : {}) };
+}
+
+/**
+ * The role to store for a device NerdPoll knows. A stored role stays, because
+ * an administrator may have set it. The exception (#282): this scan identifies
+ * the device as something else than before, and the stored role is the one the
+ * former identification gave. Then that role was as wrong as the platform.
+ * Once the new platform is stored, a role is never changed this way again.
+ */
+export function roleToStore(stored: { platform: string; role: string }, identity: Pick<Identity, "platform" | "role">): string {
+  if (!stored.role) return identity.role;
+  if (!identity.role || !identity.platform || stored.platform === identity.platform) return stored.role;
+  const former = new Set(PLATFORM_RULES.filter((rule) => rule.platform === stored.platform && rule.role).map((rule) => rule.role!));
+  // Without a role from its platform, a device had one from sysServices.
+  const given = former.size > 0 ? former : new Set(["router", "switch"]);
+  return given.has(stored.role) ? identity.role : stored.role;
 }
