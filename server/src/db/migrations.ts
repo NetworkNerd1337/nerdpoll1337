@@ -1848,4 +1848,27 @@ ALTER TABLE webhooks ADD COLUMN network_ids TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE webhooks ADD COLUMN sites TEXT NOT NULL DEFAULT '[]';
 `,
   },
+  {
+    id: 63,
+    name: "Accepted findings",
+    sql: `
+-- Findings an administrator lets stand (#273): crypto (a crypto finding), check (a difference from NerdGram's plans), or config (a device that breaks a configuration rule).
+-- finding_key is the rule and the place, never a row a scan may write again. last_day is a date (UTC), or '' for no end.
+CREATE TABLE accepted_findings (
+  id INTEGER PRIMARY KEY,
+  source TEXT NOT NULL CHECK (source IN ('crypto', 'check', 'config')),
+  finding_key TEXT NOT NULL,
+  label TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL,
+  last_day TEXT NOT NULL DEFAULT '',
+  accepted_by TEXT NOT NULL DEFAULT '',
+  accepted_at TEXT NOT NULL,
+  network_id INTEGER REFERENCES networks (id) ON DELETE CASCADE,
+  device_id INTEGER REFERENCES devices (id) ON DELETE CASCADE,
+  UNIQUE (source, finding_key)
+);
+CREATE INDEX accepted_findings_network ON accepted_findings (network_id);
+CREATE INDEX accepted_findings_device ON accepted_findings (device_id);
+`,
+  },
 ];

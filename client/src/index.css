@@ -4741,6 +4741,22 @@ td.actions .open-nerdgram + .btn {
   min-width: 9rem;
 }
 
+/* Who accepted a finding, and why (#273). */
+.accepted-note {
+  margin-top: 0.3rem;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.checks-accept:not(:empty) {
+  margin-top: 0.4rem;
+}
+
+.accept-about {
+  overflow-wrap: anywhere;
+}
+
 .checks-unlisted {
   margin: 0 0 0.6rem;
 }

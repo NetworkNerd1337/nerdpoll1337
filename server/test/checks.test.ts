@@ -1,7 +1,7 @@
 // Every difference from NerdGram's plans in one list (#257): each one once however many diagrams report it, for
 // anyone signed in, filtered and exported, with the Map's Plans overlay counting the same rows.
 import { afterEach, describe, expect, it } from "vitest";
-import { plannedCable, type CheckRow, type CheckStatus } from "../src/consumers/checks.js";
+import { plannedCable, type CheckStatus, type ListedCheck } from "../src/consumers/checks.js";
 import { listenFakeNerdgram } from "./fakeNerdgram.js";
 import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, userAgent, type TestApp } from "./helpers.js";
 
@@ -18,7 +18,7 @@ afterEach(async () => {
   nerdgram = undefined;
 });
 
-type Listed = { items: CheckRow[]; total: number; withoutDevice: number | null; checks: CheckStatus[] };
+type Listed = { items: ListedCheck[]; total: number; withoutDevice: number | null; checks: CheckStatus[] };
 
 /** core1 and sw1 in HQ, sent as HQ's own diagram and in a combined one, both checked against one map and one plan. */
 async function setup() {
@@ -122,7 +122,7 @@ describe("differences from NerdGram's plans", () => {
     const csv = await viewer.get("/api/checks/export.csv?check=cabling");
     expect(csv.headers["content-disposition"]).toContain("nerdpoll-checks.csv");
     const lines = csv.text.trim().split("\r\n");
-    expect(lines[0]).toBe("checkedAt,network,device,subject,planned,found,kind,description,check,plan,planName,diagrams,message");
+    expect(lines[0]).toBe("checkedAt,network,device,subject,planned,found,kind,description,check,plan,planName,diagrams,message,acceptedBy,acceptedAt,acceptedReason,acceptedUntil");
     expect(lines).toHaveLength(3);
     expect(lines[1]).toContain("Main: NerdPoll/HQ.mmd; Main: NerdPoll/Everything.mmd");
     // A neighbor's name is no formula in a spreadsheet.
@@ -156,6 +156,26 @@ describe("differences from NerdGram's plans", () => {
     expect((await admin.put(`/api/nerdgram/${id}`).send({ ...body, token: undefined, cableCheck: false })).status).toBe(200);
     expect((await list()).items.some((item) => item.check === "cabling")).toBe(false);
     expect((await overlay()).links).toEqual([]);
+  });
+
+  it("leaves out a difference an administrator accepted, everywhere it counts, through the next check (#273)", async () => {
+    const { admin, id, network, deviceId, list } = await setup();
+    const all = await list();
+    const port = all.items.find((item) => item.kind === "port")!;
+    expect((await admin.post("/api/acceptances").send({ source: "check", key: port.key, reason: "Moved for the audit" })).status).toBe(201);
+    await admin.post(`/api/nerdgram/${id}/cabling/check`).send({});
+    const left = await list();
+    expect(left.total).toBe(all.total - 1);
+    expect(left.items.map((item) => item.key)).not.toContain(port.key);
+    expect((await list("?accepted=true")).items).toMatchObject([{ key: port.key, accepted: { reason: "Moved for the audit", by: "admin", until: null } }]);
+    expect((await list("?accepted=any")).total).toBe(all.total);
+    // Each check says how many of its differences the list leaves out.
+    expect(left.checks.map((check) => check.accepted)).toEqual([1, 1, 0, 0]);
+    expect((await admin.get("/api/dashboard")).body.attention.lines).toContainEqual({ id: "plans", count: left.total });
+    const overlay = (await admin.get(`/api/networks/${network}/topology?overlay=plans`)).body.overlay;
+    expect(overlay.links.map((link: { interface: string }) => link.interface)).toEqual(["Gi0/2"]);
+    expect(overlay.devices.find((device: { deviceId: number }) => device.deviceId === deviceId("core1")).count).toBe((await list(`?deviceId=${deviceId("core1")}`)).total);
+    expect((await admin.get("/api/checks/export.csv?accepted=true")).text).toMatch(/,admin,[^,]+,Moved for the audit,\r\n$/);
   });
 
   it("says how many findings of a check are not listed", async () => {

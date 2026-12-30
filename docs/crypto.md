@@ -47,6 +47,7 @@ Tell your security team before the first scan. [For your security team](#for-you
   - [Tunnel matches](#tunnel-matches)
   - [Tunnel findings](#tunnel-findings)
 - [Findings and post-quantum readiness](#findings-and-post-quantum-readiness)
+  - [Accept a finding](#accept-a-finding)
   - [Post-quantum readiness](#post-quantum-readiness)
   - [Finding rules](#finding-rules)
 - [CBOM and CSV exports](#cbom-and-csv-exports)
@@ -691,6 +692,26 @@ Findings are worked out each time you read them, from what crypto scans and disc
 
 **Certificate expiry warning (days)**, on **Settings & outputs** under **Crypto scans**, sets when a certificate counts as expiring: 30 days by default, 1 to 365. The Overview's expiring card, the `certificate-expiring` finding, and the [expiry alert](#certificate-expiry-alerts-and-metrics) all use it.
 
+### Accept a finding
+
+Some findings are known and stay for now, such as a printer that only has TLS 1.0. An administrator can accept one, so that it no longer hides what is new:
+
+1. Select **Accept** on its row.
+2. Give a **Reason**. Everyone who can see the finding can read it.
+3. Give a **Last day** if the finding should come back by itself. Without one, it stays accepted until someone stops it.
+4. Select **Accept**.
+
+An accepted finding leaves the list and every count of findings: the Overview, [Needs attention](features.md#needs-attention), the Map's Crypto overlay, NerdGram's crypto tags, and the metrics.
+
+- **To see it again,** choose **Accepted** in the filters. The row says who accepted it, when, why, and until when. **Accepted or not** lists both.
+- **It covers one finding in one place:** one rule, at one address and port, on one device, on one tunnel, or on one certificate. The same rule somewhere else is still a finding. So is a new certificate.
+- **A new scan keeps it.** The finding can go and come back, and is still accepted.
+- **After the last day,** in UTC, it counts again. **Stop accepting** does so at once.
+- **An expiring certificate** that expires is another rule, so it is a new finding.
+- **The CBOM, the policies, and the migration plan do not change.** Accepting a finding makes no cryptography stronger. The **Certificates** line of **Needs attention**, and webhooks about certificates, do not change either.
+
+The audit log records who accepted a finding, who stopped, and why. Differences on the [Checks page](nerdgram.md#the-checks-page) are accepted the same way.
+
 ### Post-quantum readiness
 
 The **Overview** has a **Post-quantum readiness** group:
@@ -914,6 +935,7 @@ A field that starts with `=`, `+`, `-`, `@`, a tab, or a carriage return gets a 
 - network, device, and certificate fingerprint
 - the fix, and its source
 - `device_interface` and `held_by`, as for endpoints
+- who [accepted](#accept-a-finding) it, when, why, and until when
 
 ## Certificate expiry alerts and metrics
 

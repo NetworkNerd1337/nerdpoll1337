@@ -619,6 +619,7 @@ Turn **Check what is in use against NerdGram's IP and VLAN plans** off on the co
 - **The newest check is first.** A difference that several diagrams report is one row that names each of them.
 - **Network** and **Kind** choose what to list. The address keeps them, so a link opens the same list. **Planned, but not seen** is under **Not a difference**, and is listed only when you choose it.
 - **Export CSV** saves what the filters match.
+- **Accept,** for an administrator, takes a known difference out of the list and its counts, with a reason. See [Accept a finding](crypto.md#accept-a-finding).
 - **Plans and cable maps**, below, says when each one was last checked, how many differences it has, and why a check failed.
 - **At most 500 findings** of each check are kept. When there are more, the page says how many are not listed.
 - **On the Map,** the [Plans overlay](features.md#plans-on-the-map) shows the same differences.

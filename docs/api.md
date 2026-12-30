@@ -811,7 +811,7 @@ The bodies of the create and change routes are the same as the forms in the web 
 - `server/src/credentials/routes.ts` and `server/src/mibs/routes.ts`
 - `server/src/users/routes.ts`, `server/src/tokens/routes.ts`, and `server/src/auth/oidcStore.ts`
 - `server/src/crypto/routes.ts` and `server/src/crypto/cbomRoutes.ts`
-- `server/src/ai/routes.ts`
+- `server/src/ai/routes.ts` and `server/src/acceptances/routes.ts`
 - `server/src/webhooks/routes.ts`, `server/src/consumers/feedRoutes.ts`, `server/src/consumers/integrationRoutes.ts`, and `server/src/consumers/netboxRoutes.ts`
 - `server/src/cluster/routes.ts` and `server/src/agent/routes.ts`
 - `server/src/https/routes.ts`
@@ -1265,6 +1265,8 @@ Both routes take the same body. The sites' prefixes become the networks' targets
 | `GET /api/changes/export.csv` | user | The same filters, as CSV, at most 100,000 rows. |
 | `GET /api/checks` | user | Every difference from NerdGram's cable maps and IP plans, newest check first, and when each was last checked. See [Plan difference fields](#plan-difference-fields). |
 | `GET /api/checks/export.csv` | user | The same filters, as a [CSV file](features.md#exports). |
+| `POST /api/acceptances` | admin | Accept a crypto finding or a plan difference, with a reason. See [Accepted findings](#accepted-findings). |
+| `DELETE /api/acceptances/:id` | admin | Stop accepting it. It counts again at once. |
 
 #### Scan filters
 
@@ -1284,11 +1286,14 @@ Both routes take the same body. The sites' prefixes become the networks' targets
 | `check` | `cabling` or `ipplan`. |
 | `kind` | One or more [cabling](nerdgram.md#what-the-findings-mean) or [plan](nerdgram.md#what-the-plan-findings-mean) kinds, separated by commas. Without it: every difference. `unseen` and `unnamed` are no differences, so they come only when you ask. |
 | `plan` | The path of one cable map or plan. |
+| `accepted` | `true`: only [accepted](#accepted-findings) differences. `any`: those too. Without it, or `false`: they are left out. |
 
 Each of `items` has:
 
 | Field | What it holds |
 | --- | --- |
+| `key` | What stays the same while the difference stands. |
+| `accepted` | [Who accepted it](#accepted-findings), or `null`. |
 | `check`, `kind` | Which check found it, and what it is. |
 | `deviceId`, `device`, `site`, `networkId`, `networkName` | The device. `deviceId` is `null` when NerdPoll has no such device. |
 | `subject` | The port, address, or VLAN. |
@@ -1297,7 +1302,22 @@ Each of `items` has:
 | `diagrams` | Each diagram whose check found it: `{ consumerName, networkId, networkName, path }`. |
 | `checkedAt` | When it was last found. |
 
-`checks` has one entry per diagram and plan: the diagram, the plan, `checkedAt`, `attemptedAt`, `error`, `matched`, `differences`, `unseen`, and `more`, the findings past the 500 that are kept.
+`checks` has one entry per diagram and plan: the diagram, the plan, `checkedAt`, `attemptedAt`, `error`, `matched`, `differences`, `unseen`, `more`, the findings past the 500 that are kept, and `accepted`, how many of its differences are accepted.
+
+#### Accepted findings
+
+A crypto finding and a plan difference each have a `key`, and `accepted`: `null`, or `{ id, reason, until, by, at }`. `until` is the last day, in UTC, or `null` for no end.
+
+`POST /api/acceptances` takes `{ "source", "key", "reason", "until" }`:
+
+| Field | What it holds |
+| --- | --- |
+| `source` | `crypto` for a [crypto finding](crypto.md#accept-a-finding), or `check` for a [plan difference](nerdgram.md#the-checks-page). |
+| `key` | The finding's `key`, as its list gives it. `404` when the finding is gone. |
+| `reason` | Why, up to 500 characters. |
+| `until` | A date from today on, or `null`. |
+
+It answers `201` with `{accepted}`. Accepting a finding again gives it the new reason and last day.
 
 #### Scan log fields
 
@@ -1559,6 +1579,7 @@ Every list here is [paged](#pages). The [crypto filters](#crypto-filters) narrow
 | `keyType`, `expiresBefore`, `expiresAfter` | Endpoints, certificates | A key type, or a date or time of expiry. |
 | `selfSigned` | Certificates | `true` or `false`. |
 | `severity`, `rule` | Findings | `critical`, `high`, `medium`, or `low`, or several with commas; or a [rule](crypto.md#finding-rules)'s id. |
+| `accepted` | Findings | `true`: only [accepted](#accepted-findings) ones. `any`: those too. Without it, or `false`: they are left out. |
 | `legacy` | SSH | `true` or `false`: offers a legacy algorithm, or none. |
 | `algorithm`, `hostKeyType` | SSH | An exact name in any list, or a host key type. |
 | `kind` | What discovery knows | `snmp`, `sshHostKey`, or `ipsec`. |

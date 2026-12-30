@@ -7,6 +7,7 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 ## Unreleased
 
 - **Added:** a webhook can be limited to networks and sites, so a team hears only of what it runs. Webhooks you have still get everything. See [Limit a webhook to networks and sites](docs/webhooks.md#limit-a-webhook-to-networks-and-sites).
+- **Added:** an administrator can accept a crypto finding, or a difference from NerdGram's plans, with a reason and a last day. It leaves the list, its counts, **Needs attention**, and the Map until then, so what is new stands out. The CBOM and its policies do not change. See [Accept a finding](docs/crypto.md#accept-a-finding).
 - **Changed:** the landing page says that NerdPoll1337 is part of [Nerd Fabric](https://getnerdfabric.com), and links to its website.
 
 ## 1.6.0 "Lookout" - 2026-12-29

@@ -6,7 +6,7 @@ import { requireAdmin } from "./auth/middleware.js";
 import { normalizeBaseUrl } from "./consumers/nerdgram.js";
 import { buildTopology, type Topology } from "./consumers/topology.js";
 import { changeOverlay, cryptoOverlay, type MapOverlay, type OverlayKind } from "./consumers/mapOverlay.js";
-import { CHECK_KINDS, checkRows, filterChecks, planOverlay, type CheckFilter, type CheckKind } from "./consumers/checks.js";
+import { CHECK_KINDS, checkRows, countAccepted, filterChecks, planOverlay, type CheckFilter, type CheckKind } from "./consumers/checks.js";
 import { TAG_FACTS } from "./consumers/nerdgramTags.js";
 import { isControl } from "./consumers/nerdgramCabling.js";
 import type { NerdgramLink } from "./consumers/store.js";
@@ -657,8 +657,8 @@ function nerdgramLinksFor(ctx: AppContext, req: Request): (networkId: number) =>
 /** The topology document with the Map's overlay (#137), when the query asks for one. */
 function withOverlay(ctx: AppContext, topology: Topology, query: { overlay: "none" | OverlayKind; since: string }): Topology & { overlay?: MapOverlay } {
   if (query.overlay === "changes") return { ...topology, overlay: changeOverlay(ctx.db, topology, query.since) };
-  if (query.overlay === "crypto") return { ...topology, overlay: cryptoOverlay(ctx.db, ctx.crypto, topology, ctx.settings.get().cryptoExpiryWarningDays) };
-  if (query.overlay === "plans") return { ...topology, overlay: planOverlay(ctx.db, ctx.consumers, topology.networks.map((network) => network.id), new Set(topology.devices.map((device) => device.id))) };
+  if (query.overlay === "crypto") return { ...topology, overlay: cryptoOverlay(ctx.db, ctx.crypto, topology, { expiringDays: ctx.settings.get().cryptoExpiryWarningDays, acceptances: ctx.acceptances }) };
+  if (query.overlay === "plans") return { ...topology, overlay: planOverlay(ctx.db, ctx.consumers, topology.networks.map((network) => network.id), new Set(topology.devices.map((device) => device.id)), ctx.acceptances) };
   return topology;
 }
 
@@ -1560,6 +1560,8 @@ const CheckFilterQuery = z.object({
   check: z.enum(["cabling", "ipplan"]).optional(),
   kind: CheckKindList.optional(),
   plan: z.string().max(500).optional(),
+  /** Accepted ones (#273): left out (false, as it is without this), only those (true), or both (any). */
+  accepted: z.enum(["false", "true", "any"]).optional(),
 });
 export const CheckExportQuery = CheckFilterQuery.strict();
 export const CheckQuery = CheckFilterQuery.extend(PageQuery.shape).strict();
@@ -1579,17 +1581,18 @@ export function checkRoutes(ctx: AppContext): Router {
     route((req, res) => {
       const query = parseWith(CheckQuery, req.query);
       const { rows, checks } = checkRows(ctx.db, ctx.consumers, req.auth!.user.role === "admin");
-      const items = filterChecks(rows, checkFilter(query));
+      const accepted = ctx.acceptances.current("check");
+      const items = filterChecks(rows, checkFilter(query), accepted);
       // A difference only the plan names is of no device, so of no site.
-      const withoutDevice = query.site ? filterChecks(rows, checkFilter({ ...query, site: undefined })).filter((row) => row.deviceId === null).length : null;
+      const withoutDevice = query.site ? filterChecks(rows, checkFilter({ ...query, site: undefined }), accepted).filter((row) => row.deviceId === null).length : null;
       const start = (query.page - 1) * query.pageSize;
-      res.json({ items: items.slice(start, start + query.pageSize), total: items.length, page: query.page, pageSize: query.pageSize, withoutDevice, checks });
+      res.json({ items: items.slice(start, start + query.pageSize), total: items.length, page: query.page, pageSize: query.pageSize, withoutDevice, checks: countAccepted(checks, rows, accepted) });
     }),
   );
   router.get(
     "/export.csv",
     route((req, res) => {
-      const items = filterChecks(checkRows(ctx.db, ctx.consumers).rows, checkFilter(parseWith(CheckExportQuery, req.query)));
+      const items = filterChecks(checkRows(ctx.db, ctx.consumers).rows, checkFilter(parseWith(CheckExportQuery, req.query)), ctx.acceptances.current("check"));
       ctx.audit.record(req, "check.export", "", `${items.length} rows`);
       sendCsv(res, "nerdpoll-checks.csv", checksTable(items));
     }),

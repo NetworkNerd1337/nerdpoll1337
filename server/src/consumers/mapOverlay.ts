@@ -2,7 +2,7 @@ import type { Database } from "../db/database.js";
 import { SINCE_LAST_SCAN } from "../changes/store.js";
 import { ownerSql } from "../devices/addresses.js";
 import type { ChangeKind } from "../devices/changes.js";
-import { cryptoFindings, SEVERITIES, type FindingCounts, type FindingSeverity } from "../crypto/findings.js";
+import { cryptoFindings, SEVERITIES, type FindingCounts, type FindingOptions, type FindingSeverity } from "../crypto/findings.js";
 import type { CryptoStore } from "../crypto/store.js";
 import type { PlanOverlay } from "./checks.js";
 import type { Topology } from "./topology.js";
@@ -155,7 +155,7 @@ export function changeOverlay(db: Database, topology: Topology, since: OverlaySi
   };
 }
 
-export function cryptoOverlay(db: Database, crypto: CryptoStore, topology: Topology, expiringDays: number, now = Date.now()): CryptoOverlay {
+export function cryptoOverlay(db: Database, crypto: CryptoStore, topology: Topology, options: FindingOptions): CryptoOverlay {
   const drawn = new Set(topology.devices.map((device) => device.id));
   const devices = new Map<number, CryptoOverlayDevice>();
   const entry = (deviceId: number) => {
@@ -192,7 +192,7 @@ export function cryptoOverlay(db: Database, crypto: CryptoStore, topology: Topol
   }
 
   for (const networkId of networkIds) {
-    for (const finding of cryptoFindings(db, crypto, { networkId }, { now, expiringDays }).items) {
+    for (const finding of cryptoFindings(db, crypto, { networkId }, options).items) {
       const deviceId = finding.device?.id;
       if (deviceId === undefined || !drawn.has(deviceId)) continue;
       const found = entry(deviceId);

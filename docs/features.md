@@ -230,6 +230,7 @@ Each line has a count. Select it to open the list it counts, already filtered:
 - `Not checked: crypto, plans` names what NerdPoll has never looked at. It has nothing to say about those: no crypto scan has finished, or no plan was compared. A finding from discovery, such as SNMP v2c, still shows.
 - **Changes since the last scan**, under the card, has the summary of what each network's last scan changed, and opens [Changes](#changes).
 - **Unreachable** and **No management access** are among the counts at the top, so the card does not repeat them.
+- An administrator can [accept](crypto.md#accept-a-finding) a crypto finding or a difference that is known. It no longer counts here.
 - In a large inventory, a count can be up to half a minute old while a scan runs.
 
 ## Devices
@@ -1261,6 +1262,7 @@ Every inventory list downloads as a file, with the list's search and filters and
 | Dashboard, devices, device details, the map, changes, and their exports | Yes | Yes |
 | Crypto inventory: endpoints, SSH servers, certificates, what discovery knows, crypto scans and their logs | Yes | Yes |
 | Allow, start, and cancel crypto scans | Yes | No |
+| Accept crypto findings and differences on **Checks**, and stop accepting them | Yes | View |
 | CBOM: read and download it | Yes | Yes |
 | CBOM: unknown hosts, their clues, and suggestions | Yes | View |
 | CBOM: set the policy and priorities, take and delete snapshots, import CBOMs | Yes | No |

@@ -277,7 +277,7 @@ describe("findings of a crypto scan", () => {
     expect(found.body.byRule).toMatchObject({ "tls-legacy-version": 4, "tls-untrusted": 4, "plain-text-only": 2, "snmp-unprotected": 2 });
     expect(found.body.rules).toHaveLength(FINDING_RULES.length);
     const item = found.body.items[0];
-    expect(item).toMatchObject({ key: expect.stringMatching(/^tls-ssl3:endpoint:\d+$/), title: "SSL 3.0 offered", networkId, networkName: "HQ", target: { kind: "endpoint", address: "192.0.2.250", port: 992 } });
+    expect(item).toMatchObject({ key: expect.stringMatching(/^tls-ssl3:endpoint:\d+:tcp:992:192\.0\.2\.250$/), title: "SSL 3.0 offered", networkId, networkName: "HQ", target: { kind: "endpoint", address: "192.0.2.250", port: 992 } });
 
     const list = async (query: string) => (await admin.get(`/api/crypto/findings?${query}`)).body.items.map((entry: { rule: string; label: string }) => `${entry.rule} ${entry.label}`);
     expect(await list("severity=critical")).toEqual(["tls-ssl3 192.0.2.250:992 Telnet over TLS", "certificate-expired access1.example.com (certificate)"]);

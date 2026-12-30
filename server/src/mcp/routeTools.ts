@@ -9,7 +9,7 @@ import { PORT_TIERS, type PortTier } from "../crypto/ports.js";
 import { CHANGES } from "../crypto/snapshots.js";
 import { NetboxImportBody, NetworkBody } from "../routes.js";
 import { SettingsSchema } from "../settings/store.js";
-import { ask, Id, paging, routeTool, tool, ToolError, type ToolCaller, type ToolDefinition } from "./define.js";
+import { Accepted, ask, Id, paging, routeTool, tool, ToolError, type ToolCaller, type ToolDefinition } from "./define.js";
 
 /**
  * MCP tools that are REST routes, called as the same caller (dispatch.ts).
@@ -633,10 +633,11 @@ const outputs: ToolDefinition[] = [
         deviceId: optionalDevice,
         check: z.enum(["cabling", "ipplan"]).optional().describe("Only cabling, or only IP and VLAN plans."),
         kinds: z.array(z.enum(CHECK_KINDS as [CheckKind, ...CheckKind[]])).optional().describe("Default: every difference."),
+        accepted: Accepted,
         ...paging,
       })
       .strict(),
-    call: ({ kinds, networkId, site, deviceId, check, ...args }) => ({ method: "GET", path: "/checks", query: { networkId, site, deviceId, check, kind: kinds?.join(","), ...page(args) } }),
+    call: ({ kinds, networkId, site, deviceId, check, accepted, ...args }) => ({ method: "GET", path: "/checks", query: { networkId, site, deviceId, check, kind: kinds?.join(","), accepted, ...page(args) } }),
   }),
   routeTool({
     name: "cabling_checks",

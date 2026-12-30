@@ -176,7 +176,7 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 | Tool | Who | What it answers | Arguments |
 | --- | --- | --- | --- |
 | `crypto_summary` | user | The [crypto inventory](crypto.md) in numbers. | `networkId` |
-| `crypto_findings` | user | What is wrong, worst first, with counts and post-quantum readiness. | `networkId`, `deviceId`, `severity`, `rule`, `q`, `limit`, `page` |
+| `crypto_findings` | user | What is wrong, worst first, with counts and post-quantum readiness. | `networkId`, `deviceId`, `severity`, `rule`, `q`, `accepted`, `limit`, `page` |
 | `list_crypto_endpoints` | user | Open ports and what each offers: versions, suites, key exchange, and certificate. | The [endpoint filters](api.md#crypto-filters), `limit`, `page` |
 | `get_crypto_endpoint` | user | One endpoint, with its certificate chain. | **`id`** |
 | `list_certificates` | user | Certificates, the soonest to expire first. | `q`, `networkId`, `keyType`, `expiresBefore`, `expiresAfter`, `selfSigned`, `limit`, `page` |
@@ -211,7 +211,7 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 | --- | --- | --- | --- |
 | `nerdgram_diagrams` | user | Where NerdGram draws each network: the connection and the diagram's path. | `networkId` |
 | `device_in_nerdgram` | user | What NerdGram knows about a device: rack, outage impact, and documents. Asks NerdGram. | **`deviceId`**, `refresh` |
-| `list_plan_differences` | user | Every difference from NerdGram's cable maps and IP plans, and when each was last checked, as [Checks](nerdgram.md#the-checks-page) lists them. | `networkId`, `deviceId`, `check` (`cabling`, `ipplan`), `kinds`, `limit`, `page` |
+| `list_plan_differences` | user | Every difference from NerdGram's cable maps and IP plans, and when each was last checked, as [Checks](nerdgram.md#the-checks-page) lists them. | `networkId`, `deviceId`, `check` (`cabling`, `ipplan`), `kinds`, `accepted`, `limit`, `page` |
 | `cabling_checks` | user | The last [cabling check](nerdgram.md) of each connection. | `deviceId` |
 | `ip_plan_checks` | user | The last check of each IP and VLAN plan. | `deviceId` |
 | `list_outputs` | admin | Every NerdGram, NetBox, HTTP feed, and webhook, with its ID, settings, and last result. | None |
@@ -311,6 +311,7 @@ These are left out on purpose, whatever the token's role. Do them in NerdPoll, o
 | Turning the MCP server or its changes on, and letting viewers scan | They decide what the assistant itself may do |
 | Choosing the AI provider, its key, and what it may be sent | An administrator decides where clues about your network go |
 | Naming an unknown host: by hand, from an IP plan, or by accepting, correcting, or rejecting what a model says | A person decides, not a model |
+| Accepting a finding or a plan difference | A person decides what may stand |
 | Uploading a CBOM file | It can be 20 MB. Use the CBOM page or [the API](api.md#import-a-cbom) |
 
 ## Use it safely

@@ -9,6 +9,7 @@ import { drawnHosts } from "./ai/names.js";
 import { AiService } from "./ai/service.js";
 import { AttentionService } from "./attention.js";
 import { AiStore } from "./ai/store.js";
+import { AcceptanceStore } from "./acceptances/store.js";
 import { AuditLog } from "./audit.js";
 import { OidcService } from "./auth/oidcRoutes.js";
 import { OidcStore } from "./auth/oidcStore.js";
@@ -72,6 +73,8 @@ export type AppContext = {
   oidc: OidcStore;
   oidcService: OidcService;
   audit: AuditLog;
+  /** Findings an administrator lets stand (#273). */
+  acceptances: AcceptanceStore;
   /** The MCP server's sessions (#139), in memory. */
   mcp: McpSessions;
   credentials: CredentialStore;
@@ -260,13 +263,14 @@ export function createContext(
     },
   });
   const crypto = new CryptoStore(db);
-  consumers.cryptoFacts = (networkIds) => deviceCrypto(db, crypto, networkIds, { expiringDays: settings.get().cryptoExpiryWarningDays });
+  const acceptances = new AcceptanceStore(db);
+  consumers.cryptoFacts = (networkIds) => deviceCrypto(db, crypto, networkIds, { expiringDays: settings.get().cryptoExpiryWarningDays, acceptances });
   const cryptoPolicy = new PolicyStore(db);
   const cryptoSnapshots = new SnapshotStore(db);
   const cryptoHistory = new CryptoHistory({ db, version: config.version, crypto, settings, policy: cryptoPolicy, snapshots: cryptoSnapshots, notify: (batch) => webhooks.notify(batch) });
   const certificateExpiry = new CertificateExpiry({ db, settings, notify: (batch) => webhooks.notify(batch) });
   const aiStore = new AiStore(db, box);
-  const attention = new AttentionService({ db, crypto, settings, consumers, devices, scans, changes, feeds, netbox, aiStore });
+  const attention = new AttentionService({ db, crypto, settings, consumers, devices, scans, changes, feeds, netbox, aiStore, acceptances });
   const ai = new AiService({ db, store: aiStore, crypto, api: seams.aiApi ?? httpAiFactory({ inContainer: config.install === "docker" }), inCharge: () => cluster.active });
   consumers.identified = () => drawnHosts(aiStore, true);
   feeds.identified = () => drawnHosts(aiStore, true);
@@ -327,5 +331,5 @@ export function createContext(
   const agentFile = seams.agentFile ?? new AgentPackage({ version: config.version, runtime: config.agentRuntime ?? findRuntime(REPO_ROOT, config.install), app: REPO_ROOT, dist: join(REPO_ROOT, "server", "dist") });
   const agentInstalls = new InstallStore(db);
   const agents: AgentInstaller = new AgentInstaller({ store: agentInstalls, cluster, credentials, devices, audit, file: agentFile, access: seams.deviceAccess ?? ssh2Access, ...(seams.installerTimings ? { timings: seams.installerTimings } : {}) });
-  return { config, db, box, users, sessions, oidc, oidcService, audit, mcp, credentials, mibs, networks, scans, devices, changes, settings, https, consumers, feeds, netbox, configs, discovery, crypto, cryptoScans, cryptoPolicy, cryptoPlan: new PlanStore(db), cryptoSnapshots, cryptoHistory, cryptoImports: new ImportStore(db), aiStore, attention, ai, certificateExpiry, webhooks, tokens, metrics, cluster, agentFile, agentInstalls, agents };
+  return { config, db, box, users, sessions, oidc, oidcService, audit, acceptances, mcp, credentials, mibs, networks, scans, devices, changes, settings, https, consumers, feeds, netbox, configs, discovery, crypto, cryptoScans, cryptoPolicy, cryptoPlan: new PlanStore(db), cryptoSnapshots, cryptoHistory, cryptoImports: new ImportStore(db), aiStore, attention, ai, certificateExpiry, webhooks, tokens, metrics, cluster, agentFile, agentInstalls, agents };
 }

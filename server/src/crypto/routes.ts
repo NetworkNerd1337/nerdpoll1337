@@ -106,6 +106,8 @@ export const FindingQuery = z
       .optional(),
     rule: z.enum(FINDING_RULES.map((rule) => rule.id) as [string, ...string[]]).optional(),
     q: z.string().trim().min(1).max(200).optional(),
+    /** Accepted ones (#273): left out (false, as it is without this), only those (true), or both (any). */
+    accepted: z.enum(["false", "true", "any"]).optional(),
   })
   .strict();
 
@@ -150,7 +152,7 @@ export function cryptoRoutes(ctx: AppContext): Router {
     route((req, res) => {
       const query = parseWith(SummaryQuery, req.query);
       const expiringDays = ctx.settings.get().cryptoExpiryWarningDays;
-      const { counts } = cryptoFindings(ctx.db, ctx.crypto, query, { expiringDays });
+      const { counts } = cryptoFindings(ctx.db, ctx.crypto, query, { expiringDays, acceptances: ctx.acceptances });
       res.json({ summary: { ...ctx.crypto.summary(query, Date.now(), expiringDays), findings: counts } });
     }),
   );
@@ -224,7 +226,7 @@ export function cryptoRoutes(ctx: AppContext): Router {
     "/findings",
     route((req, res) => {
       const { page, pageSize, ...filter } = parseWith(FindingQuery, req.query);
-      const { items, counts, byRule } = cryptoFindings(ctx.db, ctx.crypto, filter as Parameters<typeof cryptoFindings>[2], { expiringDays: ctx.settings.get().cryptoExpiryWarningDays });
+      const { items, counts, byRule } = cryptoFindings(ctx.db, ctx.crypto, filter as Parameters<typeof cryptoFindings>[2], { expiringDays: ctx.settings.get().cryptoExpiryWarningDays, acceptances: ctx.acceptances });
       const shown = items.slice((page - 1) * pageSize, page * pageSize);
       res.json({ items: findingsWithCredentials(ctx.db, shown, req.auth!.user.role === "admin"), total: items.length, page, pageSize, counts, byRule, rules: FINDING_RULES });
     }),
@@ -254,7 +256,7 @@ export function cryptoRoutes(ctx: AppContext): Router {
     "/findings.csv",
     route((req, res) => {
       const filter = parseWith(FindingCsvQuery, req.query);
-      const items = cryptoFindings(ctx.db, ctx.crypto, filter as Parameters<typeof cryptoFindings>[2], { expiringDays: ctx.settings.get().cryptoExpiryWarningDays }).items.slice(0, EXPORT_MAX);
+      const items = cryptoFindings(ctx.db, ctx.crypto, filter as Parameters<typeof cryptoFindings>[2], { expiringDays: ctx.settings.get().cryptoExpiryWarningDays, acceptances: ctx.acceptances }).items.slice(0, EXPORT_MAX);
       ctx.audit.record(req, "crypto.export", "", `findings, ${items.length} rows`);
       sendCsv(res, "nerdpoll-crypto-findings.csv", findingsCsv(items));
     }),

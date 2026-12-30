@@ -216,6 +216,7 @@ server/src/
   agent/                         the polling agent for network devices (#204): main.ts is the agent itself, package.ts makes its Docker archive
     iosxe.ts, session.ts         what a Catalyst says and the commands for it; the DeviceAccess seam (SSH and SCP)
     installer.ts, store.ts, routes.ts   check, install, update, remove; the list; the routes
+  acceptances/                   findings an administrator accepted (#273), by a stable key; the CBOM never reads them
   delivery/                      signed HTTP delivery shared by webhooks and feeds: address check, HMAC signature, one POST, retry schedule, the pump
   webhooks/                      webhook endpoints, events, payloads, signed delivery with retries
   tokens/                        API tokens: hashed bearer tokens with a role, for scripts

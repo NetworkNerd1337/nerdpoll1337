@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { AcceptButton, AcceptedFilter, AcceptedNote } from "../components/Acceptance";
 import { ClearFilters, SharedFilters } from "../components/SharedFilters";
 import { Banner, Dash, Empty, ExportLink, PageHead, Pager, When } from "../components/ui";
 import { get, query } from "../lib/api";
@@ -19,6 +21,8 @@ export function ChecksPage() {
   const kind = params.get("kind") ?? "";
   const deviceId = params.get("deviceId") ?? "";
   const plan = params.get("plan") ?? "";
+  const accepted = params.get("accepted") ?? "";
+  const [notDone, setNotDone] = useState("");
   const paging = usePageState("");
   const { page, pageSize } = paging;
 
@@ -34,8 +38,8 @@ export function ChecksPage() {
   };
   const choose = (key: string, value: string) => change({ [key]: value });
 
-  const filters = { ...checkFilters(kind), ...shared, deviceId, plan };
-  const { data, error } = useLoad(() => get<CheckList>(`/checks${query({ ...filters, page, pageSize })}`), [kind, ...Object.values(shared), deviceId, plan, page, pageSize]);
+  const filters = { ...checkFilters(kind), ...shared, deviceId, plan, accepted };
+  const { data, error, reload } = useLoad(() => get<CheckList>(`/checks${query({ ...filters, page, pageSize })}`), [kind, ...Object.values(shared), deviceId, plan, accepted, page, pageSize]);
   useKeepPage(paging, data?.total);
   const networks = useLoad(() => get<{ items: Network[] }>("/networks"), []);
   const device = useLoad(() => (deviceId ? get<{ device: { name: string } }>(`/devices/${deviceId}`) : Promise.resolve(undefined)), [deviceId]);
@@ -44,13 +48,13 @@ export function ChecksPage() {
   const unlisted = checks.filter((check) => check.more > 0 && (!plan || check.plan === plan));
   const left = leftOutText(data?.withoutDevice, "difference is", "differences are", "only the plan names it, not a device NerdPoll has, so it is at no site.");
   const failed = checks.filter((check) => check.error);
-  const filtered = Boolean(shared.networkId || shared.site || kind || deviceId || plan);
+  const filtered = Boolean(shared.networkId || shared.site || kind || deviceId || plan || accepted);
   const noun = kind === "unseen" ? "planned, but not seen" : kind === "unnamed" ? (data?.total === 1 ? "neighbor without a name" : "neighbors without a name") : data?.total === 1 ? "difference" : "differences";
 
   return (
     <>
       <PageHead title="Checks" docs="checks" lead="Where the network differs from NerdGram's cable maps and IP plans: what was planned, and what NerdPoll found." />
-      <Banner>{error || networks.error || device.error}</Banner>
+      <Banner>{error || networks.error || device.error || notDone}</Banner>
       {failed.length > 0 ? (
         <Banner kind="warn">{`${failed.length} of ${checks.length} ${checks.length === 1 ? "check" : "checks"} failed the last time. What is listed for ${failed.length === 1 ? "it" : "them"} is from the check before. The reasons are under Plans and cable maps.`}</Banner>
       ) : null}
@@ -70,7 +74,8 @@ export function ChecksPage() {
               </optgroup>
             ))}
           </select>
-          <ClearFilters when={filtered} onClear={() => change({ networkId: undefined, site: undefined, kind: undefined, deviceId: undefined, plan: undefined })} />
+          <AcceptedFilter value={accepted} onChange={(value) => choose("accepted", value)} />
+          <ClearFilters when={filtered} onClear={() => change({ networkId: undefined, site: undefined, kind: undefined, deviceId: undefined, plan: undefined, accepted: undefined })} />
           <ExportLink end href={`/api/checks/export.csv${query(filters)}`} />
         </div>
         {deviceId || plan ? (
@@ -115,7 +120,7 @@ export function ChecksPage() {
                 : "No differences: what NerdPoll found is as planned."}
           </Empty>
         ) : null}
-        {data && data.items.length > 0 ? <CheckTable items={data.items} /> : null}
+        {data && data.items.length > 0 ? <CheckTable items={data.items} onChanged={reload} onError={setNotDone} /> : null}
         {data ? <Pager state={paging} total={data.total} label="Check pages" /> : null}
       </section>
       {checks.length > 0 ? <Plans checks={checks} isAdmin={isAdmin} onChoose={(path) => choose("plan", path)} /> : null}
@@ -138,7 +143,7 @@ function PlanName({ item }: { item: Pick<CheckRow, "plan" | "planName" | "planUr
   );
 }
 
-function CheckTable({ items }: { items: CheckRow[] }) {
+function CheckTable({ items, onChanged, onError }: { items: CheckRow[]; onChanged: () => void; onError: (message: string) => void }) {
   return (
     <div className="table-wrap">
       <table className="checks-table" aria-label="Differences from the plans">
@@ -154,7 +159,7 @@ function CheckTable({ items }: { items: CheckRow[] }) {
         </thead>
         <tbody>
           {items.map((item) => (
-            <tr key={`${item.check} ${item.plan} ${item.kind} ${item.device} ${item.subject} ${item.message}`}>
+            <tr key={item.key}>
               <td>
                 {item.deviceId !== null ? <Link to={`/devices/${item.deviceId}`}>{item.device}</Link> : item.device || <span className="muted">In the plan</span>}
                 {item.networkName ? <div className="small muted">{item.networkName}</div> : null}
@@ -162,11 +167,17 @@ function CheckTable({ items }: { items: CheckRow[] }) {
               <td className="mono small">{item.subject || <Dash />}</td>
               <td className="small">{item.planned || <Dash />}</td>
               {/* A check kept by an older NerdPoll holds one sentence for both. */}
-              <td className="small">{item.found || item.message}</td>
+              <td className="small">
+                {item.found || item.message}
+                <AcceptedNote accepted={item.accepted} />
+              </td>
               <td>
                 <span className={`pill pill-${CHECK_KIND_LABEL[item.kind].tone}`} title={CHECK_KIND_LABEL[item.kind].title}>
                   {CHECK_KIND_LABEL[item.kind].short}
                 </span>
+                <div className="checks-accept">
+                  <AcceptButton source="check" item={item} about={[item.device, item.message].filter(Boolean).join(": ")} onChanged={onChanged} onError={onError} />
+                </div>
               </td>
               <td className="small">
                 <PlanName item={item} />
@@ -234,9 +245,9 @@ function Plans({ checks, isAdmin, onChoose }: { checks: CheckStatus[]; isAdmin: 
                   ) : (
                     <>
                       <button type="button" className="link-button" aria-label={`Show the differences from ${check.planName || check.plan}`} onClick={() => onChoose(check.plan)}>
-                        {`${check.differences.toLocaleString()} ${check.differences === 1 ? "difference" : "differences"}`}
+                        {`${(check.differences - check.accepted).toLocaleString()} ${check.differences - check.accepted === 1 ? "difference" : "differences"}`}
                       </button>
-                      <div className="muted">{`${check.matched.toLocaleString()} as planned, ${check.unseen.toLocaleString()} not seen`}</div>
+                      <div className="muted">{`${check.accepted ? `${check.accepted.toLocaleString()} accepted, ` : ""}${check.matched.toLocaleString()} as planned, ${check.unseen.toLocaleString()} not seen`}</div>
                     </>
                   )}
                 </td>

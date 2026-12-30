@@ -13,7 +13,7 @@ import { SITE_TEXT } from "../devices/filter.js";
 import { macSearch, type PublicDevice } from "../devices/store.js";
 import { HttpError } from "../http.js";
 import { deviceBody } from "../routes.js";
-import { Id, Limit, MAX_ANSWER_CHARS, MAX_ITEMS, Page, slice, tool, ToolError, type ToolCaller, type ToolDefinition } from "./define.js";
+import { Accepted, Id, Limit, MAX_ANSWER_CHARS, MAX_ITEMS, Page, slice, tool, ToolError, type ToolCaller, type ToolDefinition } from "./define.js";
 import { ROUTE_TOOLS } from "./routeTools.js";
 
 /**
@@ -283,6 +283,7 @@ const READ_TOOLS = [
           .optional()
           .describe("One rule's id, such as tls-old-version or no-pq-kex."),
         q: z.string().trim().min(1).max(200).optional().describe("Text in the finding, its place, or its device."),
+        accepted: Accepted,
         limit: Limit,
         page: Page,
       })
@@ -290,7 +291,7 @@ const READ_TOOLS = [
     run(ctx, args, caller) {
       const { limit, page, ...filter } = args;
       const expiringDays = ctx.settings.get().cryptoExpiryWarningDays;
-      const { items, counts, byRule } = cryptoFindings(ctx.db, ctx.crypto, filter as Parameters<typeof cryptoFindings>[2], { expiringDays });
+      const { items, counts, byRule } = cryptoFindings(ctx.db, ctx.crypto, filter as Parameters<typeof cryptoFindings>[2], { expiringDays, acceptances: ctx.acceptances });
       const summary = ctx.crypto.summary(args, Date.now(), expiringDays);
       const shown = slice(items, { limit, page });
       return {

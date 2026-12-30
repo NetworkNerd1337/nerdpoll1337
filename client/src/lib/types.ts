@@ -527,8 +527,16 @@ export type CablingResult = { diagramId: number; networkName: string; path: stri
 
 export type CheckKind = CableFindingKind | PlanFindingKind;
 
+/** What can be accepted (#273): a crypto finding, or a difference from NerdGram's plans. */
+export type AcceptanceSource = "crypto" | "check";
+
+/** Who let a finding stand, when, why, and its last day (null: until someone stops it). */
+export type Acceptance = { id: number; reason: string; until: string | null; by: string; at: string };
+
 /** One difference from NerdGram's cable maps or IP plans (GET /api/checks). */
 export type CheckRow = {
+  key: string;
+  accepted: Acceptance | null;
   check: "cabling" | "ipplan";
   kind: CheckKind;
   deviceId: number | null;
@@ -563,6 +571,8 @@ export type CheckStatus = {
   differences: number;
   unseen: number;
   more: number;
+  /** Of the differences, how many are accepted, so not listed. */
+  accepted: number;
 };
 
 export type CheckList = { items: CheckRow[]; total: number; page: number; pageSize: number; withoutDevice: number | null; checks: CheckStatus[] };
@@ -1334,6 +1344,7 @@ export type FindingRule = { id: string; severity: FindingSeverity; title: string
 
 export type CryptoFinding = {
   key: string;
+  accepted: Acceptance | null;
   rule: string;
   severity: FindingSeverity;
   title: string;

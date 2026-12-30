@@ -9,8 +9,9 @@
  * secret, or recovery code.
  */
 import type { Response } from "express";
+import { ACCEPTED_COLUMNS, acceptedCells } from "./acceptances/store.js";
 import { toCsv } from "./crypto/csv.js";
-import { CHECK_KIND_TEXT, type CheckRow } from "./consumers/checks.js";
+import { CHECK_KIND_TEXT, type ListedCheck } from "./consumers/checks.js";
 import type { PublicCredential } from "./credentials/store.js";
 import type { PublicComponent, PublicEndpoint } from "./devices/store.js";
 import type { PublicNetwork } from "./networks/store.js";
@@ -370,9 +371,9 @@ export function credentialsTable(credentials: (PublicCredential & { deviceCount:
 }
 
 /** Every difference from NerdGram's plans that a filter matches (#257). */
-export function checksTable(rows: CheckRow[]): Table {
+export function checksTable(rows: ListedCheck[]): Table {
   return {
-    header: ["checkedAt", "network", "device", "subject", "planned", "found", "kind", "description", "check", "plan", "planName", "diagrams", "message"],
+    header: ["checkedAt", "network", "device", "subject", "planned", "found", "kind", "description", "check", "plan", "planName", "diagrams", "message", ...ACCEPTED_COLUMNS],
     rows: rows.map((row) => [
       row.checkedAt,
       row.networkName,
@@ -387,6 +388,7 @@ export function checksTable(rows: CheckRow[]): Table {
       row.planName,
       row.diagrams.map((diagram) => `${diagram.consumerName}: ${diagram.path}`).join("; "),
       row.message,
+      ...acceptedCells(row.accepted),
     ]),
   };
 }
