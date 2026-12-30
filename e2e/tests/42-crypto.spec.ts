@@ -850,7 +850,7 @@ test("K41 Download CBOM saves a CycloneDX 1.7 CBOM of the network chosen, or 1.6
   await expect(page.locator("main .findings-table tbody tr.finding-row")).toHaveCount(2);
   const findings = await csv();
   expect(findings.name).toBe("nerdpoll-crypto-findings.csv");
-  expect(findings.lines[0]).toBe("severity,rule,title,about,detail,network,device,certificate_fingerprint_sha256,fix,source,device_interface,held_by");
+  expect(findings.lines[0]).toBe("severity,rule,title,about,detail,network,device,certificate_fingerprint_sha256,fix,source,device_interface,held_by,accepted_by,accepted_at,accepted_reason,accepted_until");
   expect(findings.lines.slice(1).map((line) => line.split(",").slice(0, 2).join(" "))).toEqual(["critical tls-ssl3", "critical certificate-expired"]);
   // Endpoints that take SSL 3.0, TLS 1.0, or 1.1.
   await page.goto(`/crypto?tab=endpoints&networkId=${networkId}&tlsVersion=legacy`);

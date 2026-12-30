@@ -239,7 +239,7 @@ test.describe("configuration backups", () => {
       await dialog.getByRole("textbox", { name: "Must have", exact: true }).fill("20 deny ip any any log");
       await dialog.getByRole("textbox", { name: "Must not have", exact: true }).fill("snmp-server community LABSECRETtyped");
       await dialog.getByLabel("In each section (optional)").fill("ip access-list extended *");
-      await dialog.getByLabel("Network").selectOption({ label: NETWORK });
+      await dialog.getByRole("combobox", { name: "Network", exact: true }).selectOption({ label: NETWORK });
       await dialog.getByRole("button", { name: "Save" }).click();
       await expect(dialog.locator(".banner-error")).toContainText("Put * in its place");
       await dialog.getByRole("textbox", { name: "Must not have", exact: true }).fill("");

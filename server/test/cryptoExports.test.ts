@@ -525,7 +525,7 @@ describe("CSV exports", () => {
     const found = records(findings.text);
     const listed = (await viewer.get("/api/crypto/findings?pageSize=500")).body.items as { rule: string; label: string }[];
     expect(found.map((item) => `${item.rule} ${item.about}`)).toEqual(listed.map((item) => `${item.rule} ${item.label}`));
-    expect(found[0]).toEqual({ severity: "critical", rule: "tls-ssl3", title: "SSL 3.0 offered", about: "192.0.2.250:992 Telnet over TLS", detail: "SSL 3.0", network: "HQ", device: "", certificate_fingerprint_sha256: "", fix: "Turn SSL 3.0 off.", source: "RFC 7568", device_interface: "", held_by: "" });
+    expect(found[0]).toEqual({ severity: "critical", rule: "tls-ssl3", title: "SSL 3.0 offered", about: "192.0.2.250:992 Telnet over TLS", detail: "SSL 3.0", network: "HQ", device: "", certificate_fingerprint_sha256: "", fix: "Turn SSL 3.0 off.", source: "RFC 7568", device_interface: "", held_by: "", accepted_by: "", accepted_at: "", accepted_reason: "", accepted_until: "" });
     expect(found.find((item) => item.rule === "snmp-unprotected")).toEqual(expect.objectContaining({ device: "core1.example.com", network: "HQ" }));
     expect(found.find((item) => item.rule === "certificate-expired")!.certificate_fingerprint_sha256).toMatch(/^[0-9A-F]{2}(:[0-9A-F]{2}){31}$/);
     expect(records((await viewer.get("/api/crypto/findings.csv?severity=low")).text).map((item) => item.rule)).toEqual(["ssh-weak-mac", "tls-cbc-only"]);

@@ -244,6 +244,12 @@ test("O9 a swapped part reaches an endpoint that chose hardware changes, once, a
 test("O10 a webhook limited to a network and a site gets only their events, and its row says so", async ({ page }) => {
   const client = api(page.request);
   const credentials = [await ensureV2c(client)];
+  // Earlier rows scanned these two, and a device outlives its network: a device that comes back has moved, it is not new.
+  for (const address of ["203.0.113.57", "203.0.113.53"]) {
+    for (const device of (await client.get(`/devices?search=${address}`)).body.items as { id: number; managementIp: string }[]) {
+      if (device.managementIp === address) await client.del(`/devices/${device.id}`);
+    }
+  }
   const here = await ensureNetwork(client, "Limit here", { site: "Limit site", targets: "203.0.113.57", snmpCredentialIds: credentials });
   const there = await ensureNetwork(client, "Limit there", { site: "Other site", targets: "203.0.113.53", snmpCredentialIds: credentials });
   try {

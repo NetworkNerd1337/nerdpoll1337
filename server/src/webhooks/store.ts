@@ -357,7 +357,7 @@ export class WebhookStore {
     for (const row of this.list()) {
       if (row.enabled !== 1) continue;
       const wanted = new Set(JSON.parse(row.events) as string[]);
-      const events = batch.events.filter((item) => wanted.has(item.event) && this.within(row, batch, item)).map(({ deviceIds: _, ...item }) => item);
+      const events = batch.events.filter((item) => wanted.has(item.event) && this.within(row, batch, item)).map(({ deviceIds: _deviceIds, ...item }) => item);
       if (events.length === 0) continue;
       this.enqueue(row, { ...batch, events });
       queued += 1;
