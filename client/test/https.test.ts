@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { addressOver, certificateFile, dismissExpiry, expiryText, expiryWarning, fileToBase64, guideFor, isDismissed, KEYS, osOf, readNames, startNames, SYSTEMS, trustOwn, type GuideStep } from "../src/lib/https";
+import { addressOver, certificateFile, dismissExpiry, expiryText, expiryWarning, fileToBase64, guideFor, innerNames, isDismissed, KEYS, osOf, readNames, startNames, SYSTEMS, trustOwn, type GuideStep } from "../src/lib/https";
 import guidePage from "../../docs/https.md?raw";
 import type { HttpsExpiry, HttpsStatus } from "../src/lib/types";
 
@@ -25,6 +25,14 @@ describe("names for the certificate", () => {
     expect(startNames("nerdpoll.example.com")).toBe("nerdpoll.example.com, localhost, 127.0.0.1");
     expect(startNames("[2001:db8::10]")).toBe("2001:db8::10, localhost, 127.0.0.1");
     expect(startNames("localhost")).toBe("localhost, 127.0.0.1");
+  });
+});
+
+describe("a signing request", () => {
+  it("tells the names and addresses a public CA does not sign from the others", () => {
+    const inner = ["localhost", "poller", "nerdpoll.local", "NerdPoll.Corp", "*.lan", "router.home.arpa", "10.0.0.1", "172.16.0.1", "172.31.0.1", "192.168.1.10", "127.0.0.1", "100.64.0.1", "169.254.1.1", "::1", "fd00::1", "fe80::1"];
+    const outer = ["nerdpoll.example.com", "*.example.com", "local.example.com", "homelab.example.org", "172.32.0.1", "100.128.0.1", "192.0.2.10", "11.0.0.1", "2001:db8::10"];
+    expect(innerNames([...inner, ...outer])).toEqual(inner);
   });
 });
 

@@ -1781,11 +1781,15 @@ export type AiState = {
 
 export type CertificateBrief = { name: string; subject: string; issuer: string; fingerprint: string; notBefore: string; notAfter: string };
 export type CertificateFacts = CertificateBrief & { names: string[]; key: string; selfSigned: boolean; chain: CertificateBrief[]; publicAuthority: boolean };
+/** Who asks for a certificate; '' for not given. */
+export type RequestSubject = { organization: string; unit: string; city: string; state: string; country: string };
 export type HttpsStatus = {
   on: boolean;
   heldOff: boolean;
   offByEnvironment: boolean;
   certificate: (CertificateFacts & { addedAt: string; addedBy: string; daysLeft: number; expired: boolean; expiring: boolean; /** NerdPoll made it (#223). */ generated: boolean; autoRenew: boolean }) | null;
+  /** The signing request that waits for its certificate (#278). Its key never leaves the server. */
+  request: { names: string[]; subject: RequestSubject; key: string; csr: string; createdAt: string; createdBy: string } | null;
   authorities: (CertificateBrief & { addedAt: string; addedBy: string; used: boolean })[];
   reached: "https" | "proxy" | "http";
   /** How NerdPoll runs, as far as it knows: in a container, under systemd, or neither. */

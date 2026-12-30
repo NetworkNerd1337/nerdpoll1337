@@ -2248,7 +2248,10 @@ These routes turn [HTTPS](https.md) on and off and keep the trust store. They wo
 | `POST /api/https/renew` | admin | Make a new certificate in place of a generated one, for the same names with the same kind of key. HTTPS stays on or off as it was. `409` for an uploaded certificate. |
 | `PATCH /api/https` | admin | `{autoRenew}`: whether NerdPoll renews its generated certificate by itself, 60 days before the expiry. `409` for an uploaded certificate. |
 | `POST /api/https/check` | admin | Read the [files](#https-files) and make a test connection with them. Changes nothing. Answers `{check}`. |
-| `PUT /api/https` | admin | Store the [files](#https-files), and serve HTTPS with them from the next connection on. Turning HTTPS on signs everyone out. Replacing a certificate does not. |
+| `PUT /api/https` | admin | Store the [files](#https-files), and serve HTTPS with them from the next connection on. A signing request is gone once its certificate is stored. Turning HTTPS on signs everyone out. Replacing a certificate does not. |
+| `POST /api/https/request` | admin | `{names, key, organization, unit, city, state, country}`: make a private key and a [signing request](https.md#get-a-certificate-from-a-ca) for a CA. `names` and `key` are as for `generate`. The rest is optional, and `country` is a code of two letters. Answers `201` with the state, and the request in it. HTTPS stays as it is. `409` while another request waits. |
+| `GET /api/https/request` | admin | Download the signing request as a `.csr` file (PEM). `404` when there is none. |
+| `DELETE /api/https/request` | admin | Delete the signing request and its private key. A certificate made from it can no longer be used. |
 | `POST /api/https/on` | admin | Turn HTTPS on again with the stored certificate. Signs everyone out. |
 | `POST /api/https/off` | admin | Go back to plain HTTP. The certificate stays stored. Signs everyone out. |
 | `DELETE /api/https/certificate` | admin | Delete the certificate and its key. `409` while HTTPS uses it. |
@@ -2265,6 +2268,7 @@ Each file is PEM text, or the file's bytes in base64. See [the files NerdPoll ta
 | `certificate` | Required. The identity certificate, or a PFX file with the certificate and its key. |
 | `key` | The private key, when it is in a file of its own. |
 | `password` | The password of the PFX file or the key. |
+| `signed` | `true` takes only the certificate a CA made from the signing request. It uses the key NerdPoll made, and no other. `409` when there is no request. Without `signed`, a certificate made from the request needs no `key` either. |
 | `authorities` | Up to 20 files with the CA certificates. |
 | `anyway` | `true` takes a certificate that browsers turn down. Without it, that is a `400` with the reasons in `details.refusals`. |
 
@@ -2273,7 +2277,7 @@ A check answers with:
 - `ok`: whether the files can be used.
 - `problems`: `{field, text}` for each reason they cannot.
 - `refusals`: why browsers turn the certificate down, though other programs may take it.
-- `warnings`: what else to know, such as a host name it does not cover.
+- `warnings`: what else to know, such as a host name it does not cover, or names of the signing request that the CA left out.
 - `certificate`: the certificate, with its `chain` up to the CA at the top.
 - `adds`: the CAs it would add to the trust store.
 
@@ -2284,6 +2288,7 @@ A check answers with:
 | `on` | `true` while NerdPoll takes HTTPS only. |
 | `heldOff`, `offByEnvironment` | `NERDPOLL_HTTPS=off` is set. `heldOff` is `true` when HTTPS would be on without it. |
 | `certificate` | `null`, or its `name`, `names`, `issuer`, `key`, `fingerprint`, dates, `chain`, `daysLeft`, `expiring` (60 days or less left), `expired`, `addedAt`, `addedBy`, `generated` (NerdPoll made it), and `autoRenew`. |
+| `request` | `null`, or the signing request that waits for a CA: its `names`, `subject`, `key`, `csr` (PEM), `createdAt`, and `createdBy`. |
 | `authorities` | The trust store. `used` marks the CA of NerdPoll's own certificate. |
 | `reached` | How this request came: `https`, `proxy` (through a proxy that speaks HTTPS), or `http`. |
 | `runs` | How NerdPoll runs, as far as it knows: `docker`, `service` (started by systemd), or `terminal`. |

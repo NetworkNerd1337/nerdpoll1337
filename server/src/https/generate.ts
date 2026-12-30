@@ -25,7 +25,7 @@ const makePair = promisify(generateKeyPair) as (type: string, options: object) =
 const CURVES = { "ec-256": "prime256v1", "ec-384": "secp384r1" } as const;
 
 /** Beside the event loop: 8192 bits take many seconds. */
-const newPair = (kind: KeyChoice) => (kind === "ec-256" || kind === "ec-384" ? makePair("ec", { namedCurve: CURVES[kind] }) : makePair("rsa", { modulusLength: Number(kind.slice(4)) }));
+export const newPair = (kind: KeyChoice) => (kind === "ec-256" || kind === "ec-384" ? makePair("ec", { namedCurve: CURVES[kind] }) : makePair("rsa", { modulusLength: Number(kind.slice(4)) }));
 
 /** The choice that makes a key like this one, for a renewal. */
 export function choiceOf(key: KeyObject): KeyChoice {
@@ -74,17 +74,32 @@ function addressBytes(address: string): Buffer {
   return Buffer.from(all.flatMap((group) => [group >> 8, group & 0xff]));
 }
 
+/** A common name holds 64 characters. What counts are the names listed beside it. */
+export const commonName = (names: string[]): string => names.find((name) => name.length <= 64) ?? "NerdPoll1337";
+
+/** How a key of this kind signs. */
+export function signatureOf(kind: KeyChoice): { hash: string; algorithm: Buffer } {
+  if (kind === "ec-384") return { hash: "sha384", algorithm: seq(oid("1.2.840.10045.4.3.3")) };
+  if (kind === "ec-256") return { hash: "sha256", algorithm: seq(oid("1.2.840.10045.4.3.2")) };
+  return { hash: "sha256", algorithm: seq(oid("1.2.840.113549.1.1.11"), nul()) };
+}
+
+const extension = (id: string, critical: boolean, value: Buffer) => seq(oid(id), ...(critical ? [bool(true)] : []), octets(value));
+
+/** What a certificate for a server says: how its key is used, that it is for servers, and the names it is for. */
+export const serverExtensions = (names: string[], kind: KeyChoice): Buffer[] => [
+  // digitalSignature, and keyEncipherment for the RSA suites of TLS 1.2.
+  extension("2.5.29.15", true, kind.startsWith("ec") ? bits(Buffer.from([0x80]), 7) : bits(Buffer.from([0xa0]), 5)),
+  extension("2.5.29.37", false, seq(oid("1.3.6.1.5.5.7.3.1"))),
+  extension("2.5.29.17", false, seq(...names.map((name) => (isIP(name) ? tlv(0x87, addressBytes(name)) : tlv(0x82, Buffer.from(name, "ascii")))))),
+];
+
 /** Make a certificate for these names, which readName gave. */
 export async function selfSignedCertificate(names: string[], kind: KeyChoice, now = Date.now()): Promise<Material> {
   const { privateKey, publicKey } = await newPair(kind);
-  const ec = kind.startsWith("ec");
-  const hash = kind === "ec-384" ? "sha384" : "sha256";
-  const algorithm = ec ? seq(oid(hash === "sha384" ? "1.2.840.10045.4.3.3" : "1.2.840.10045.4.3.2")) : seq(oid("1.2.840.113549.1.1.11"), nul());
+  const { hash, algorithm } = signatureOf(kind);
   const spki = publicKey.export({ type: "spki", format: "der" });
-  // A common name holds 64 characters. What counts are the names listed below.
-  const common = names.find((name) => name.length <= 64) ?? "NerdPoll1337";
-  const subject = seq(set(seq(oid("2.5.4.3"), utf8(common))));
-  const extension = (id: string, critical: boolean, value: Buffer) => seq(oid(id), ...(critical ? [bool(true)] : []), octets(value));
+  const subject = seq(set(seq(oid("2.5.4.3"), utf8(commonName(names)))));
   const tbs = seq(
     explicit(0, integer(Buffer.from([2]))),
     integer(Buffer.concat([Buffer.from([0x01]), randomBytes(15)])),
@@ -98,10 +113,7 @@ export async function selfSignedCertificate(names: string[], kind: KeyChoice, no
       3,
       seq(
         extension("2.5.29.19", true, seq()),
-        // digitalSignature, and keyEncipherment for the RSA suites of TLS 1.2.
-        extension("2.5.29.15", true, ec ? bits(Buffer.from([0x80]), 7) : bits(Buffer.from([0xa0]), 5)),
-        extension("2.5.29.37", false, seq(oid("1.3.6.1.5.5.7.3.1"))),
-        extension("2.5.29.17", false, seq(...names.map((name) => (isIP(name) ? tlv(0x87, addressBytes(name)) : tlv(0x82, Buffer.from(name, "ascii")))))),
+        ...serverExtensions(names, kind),
         extension("2.5.29.14", false, octets(createHash("sha1").update(spki).digest())),
       ),
     ),

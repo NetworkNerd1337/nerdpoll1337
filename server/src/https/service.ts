@@ -6,18 +6,20 @@
  * use without a restart. NERDPOLL_HTTPS=off keeps the port on plain HTTP
  * whatever is stored: the way back in.
  */
-import { X509Certificate } from "node:crypto";
+import { createPrivateKey, createPublicKey, X509Certificate } from "node:crypto";
 import type { AppConfig } from "../config.js";
 import type { Database } from "../db/database.js";
 import { httpFail } from "../http.js";
 import { logger } from "../logger.js";
+import { SecretUnreadableError } from "../security/secretBox.js";
 import type { SessionStore } from "../security/sessions.js";
 import type { SettingsStore } from "../settings/store.js";
 import type { WebhookEvent } from "../webhooks/events.js";
+import { signingRequest, type RequestSubject } from "./csr.js";
 import type { FrontDoor } from "./door.js";
 import { choiceOf, readName, selfSignedCertificate, type KeyChoice } from "./generate.js";
 import { keysOf, tryHandshake } from "./handshake.js";
-import { briefOf, covers, factsOf, nameOf, namesOf, readAuthorities, readUpload, type CertificateBrief, type CertificateFacts, type Material, type Problem, type Upload } from "./material.js";
+import { briefOf, covers, factsOf, keyName, nameOf, namesOf, readAuthorities, readUpload, type CertificateBrief, type CertificateFacts, type Material, type Problem, type ReadOptions, type Upload } from "./material.js";
 import type { HttpsStore, IdentityRow } from "./store.js";
 import { trustAuthorities } from "./trust.js";
 
@@ -33,6 +35,8 @@ export type HttpsStatus = {
   /** NERDPOLL_HTTPS is off for this process. */
   offByEnvironment: boolean;
   certificate: (CertificateFacts & { addedAt: string; addedBy: string; daysLeft: number; expired: boolean; expiring: boolean; /** NerdPoll made it. */ generated: boolean; autoRenew: boolean }) | null;
+  /** The signing request that waits for a CA (#278). */
+  request: { names: string[]; subject: RequestSubject; key: string; /** PEM. It is public. */ csr: string; createdAt: string; createdBy: string } | null;
   authorities: (CertificateBrief & { addedAt: string; addedBy: string; /** NerdPoll's own certificate leads to it. */ used: boolean })[];
 };
 
@@ -41,13 +45,20 @@ export type ExpiryResult = { checkedAt: string; notAfter: string; name: string; 
 
 export type CheckResult = { ok: boolean; problems: Problem[]; /** Why browsers turn it down. It can be used with `anyway`. */ refusals: string[]; warnings: string[]; certificate: CertificateFacts | null; adds: CertificateBrief[] };
 
+/** The names as a certificate holds them, each once. */
+function readNames(typed: string[]): string[] {
+  const bad = typed.find((name) => readName(name) === null);
+  if (bad !== undefined) httpFail("invalid", `${bad.slice(0, 100)} is not a host name or an address.`);
+  return [...new Set(typed.map((name) => readName(name)!))];
+}
+
 type Deps = { config: AppConfig; db: Database; store: HttpsStore; sessions: SessionStore; settings: SettingsStore };
 
 const pemOf = (text: string): X509Certificate => new X509Certificate(text);
 
 export class HttpsService {
   #door: FrontDoor | null = null;
-  /** A certificate is being made. Two at once would undo each other. */
+  /** A certificate or a signing request is being made. Two at once would undo each other. */
   #making = false;
 
   constructor(private readonly deps: Deps) {}
@@ -97,6 +108,7 @@ export class HttpsService {
       heldOff: row?.enabled === 1 && this.deps.config.https === "off",
       offByEnvironment: this.deps.config.https === "off",
       certificate,
+      request: this.#request(),
       authorities: this.deps.store.authorities().map((item) => ({ ...briefOf(pemOf(item.certificate)), addedAt: item.added_at, addedBy: item.added_by, used: item.fingerprint === root })),
     };
   }
@@ -112,36 +124,76 @@ export class HttpsService {
     return row ? covers(pemOf(row.certificate), host) : null;
   }
 
-  #read(upload: Upload, host: string) {
+  #request(): HttpsStatus["request"] {
+    const row = this.deps.store.request();
+    return row ? { names: JSON.parse(row.names) as string[], subject: JSON.parse(row.subject) as RequestSubject, key: keyName(createPublicKey(row.public_key)), csr: row.csr, createdAt: row.created_at, createdBy: row.created_by } : null;
+  }
+
+  #read(upload: Upload, host: string, signed: boolean) {
     const stored = this.deps.store.authorities().map((row) => pemOf(row.certificate));
-    return readUpload(upload, { stored, host, warnDays: this.deps.settings.get().cryptoExpiryWarningDays });
+    const row = this.deps.store.request();
+    if (signed && !row) httpFail("conflict", "There is no signing request. Create one first, or upload the certificate with its private key.");
+    const key = () => {
+      try {
+        return createPrivateKey(this.deps.store.requestKey(row!));
+      } catch (error) {
+        if (error instanceof SecretUnreadableError) return null;
+        throw error;
+      }
+    };
+    const request: ReadOptions["request"] = row && { publicKey: createPublicKey(row.public_key), names: JSON.parse(row.names) as string[], key };
+    return readUpload(upload, { stored, host, warnDays: this.deps.settings.get().cryptoExpiryWarningDays, ...(request ? { request } : {}), signed });
+  }
+
+  /** Make a key and the request a CA signs. HTTPS and the certificate in use stay as they are. */
+  async createRequest(about: { names: string[]; key: KeyChoice; subject: RequestSubject }, by: string): Promise<void> {
+    const names = readNames(about.names);
+    // Its key would be lost, and the certificate a CA may be making already with it.
+    const taken = () => this.deps.store.request() && httpFail("conflict", "A signing request is waiting already. Discard it first. A certificate made from it no longer fits then.");
+    taken();
+    await this.#once(async () => {
+      const made = await signingRequest(names, about.key, about.subject);
+      taken();
+      this.deps.store.addRequest(made, { ...about, names }, by);
+    });
+  }
+
+  /** Forget the request and its key. What it was for, for the audit log. */
+  deleteRequest(): NonNullable<HttpsStatus["request"]> {
+    const request = this.#request() ?? httpFail("not_found", "There is no signing request.");
+    this.deps.store.removeRequest();
+    return request;
   }
 
   /** What is right and wrong with files, before anything is stored. */
-  async check(upload: Upload, host: string): Promise<CheckResult> {
-    const { problems, refusals, warnings, facts, material } = this.#read(upload, host);
+  async check(upload: Upload, host: string, signed = false): Promise<CheckResult> {
+    const { problems, refusals, warnings, facts, material } = this.#read(upload, host, signed);
     const failed = material ? await tryHandshake(material) : null;
     if (failed) problems.push({ field: "certificate", text: failed });
     const known = new Set(this.deps.store.authorities().map((row) => row.fingerprint));
     return { ok: material !== null && !failed, problems, refusals, warnings, certificate: facts, adds: (material?.authorities ?? []).filter((item) => !known.has(item.fingerprint256)).map(briefOf) };
   }
 
-  /** Store the certificate and serve with it. `anyway` takes one that browsers turn down. */
-  async install(upload: Upload, host: string, by: string, anyway = false): Promise<{ replaced: boolean; warnings: string[] }> {
-    const { problems, refusals, warnings, material } = this.#read(upload, host);
+  /** Store the certificate and serve with it. `anyway` takes one that browsers turn down, `signed` only the one made from the signing request. */
+  async install(upload: Upload, host: string, by: string, { anyway = false, signed = false } = {}): Promise<{ replaced: boolean; warnings: string[]; /** It was made from the request, which is gone now. */ fromRequest: boolean }> {
+    const { problems, refusals, warnings, material } = this.#read(upload, host, signed);
     if (!material) httpFail("invalid", problems[0]!.text, { problems });
     const failed = await tryHandshake(material);
     if (failed) httpFail("invalid", failed, { problems: [{ field: "certificate", text: failed }] });
-    if (this.#making) httpFail("conflict", "NerdPoll is making a certificate. Try again in a moment.");
+    if (this.#making) httpFail("conflict", "NerdPoll is making a key. Try again in a moment.");
     if (refusals.length > 0 && !anyway) httpFail("invalid", `${refusals[0]} To use it all the same, confirm it.`, { refusals });
-    return { replaced: this.#use(material, by), warnings: [...refusals, ...warnings] };
+    const row = this.deps.store.request();
+    const fromRequest = row !== undefined && createPublicKey(row.public_key).equals(material.certificate.publicKey);
+    return { replaced: this.#use(material, by, { fromRequest }), warnings: [...refusals, ...warnings], fromRequest };
   }
 
   /** Store a certificate that passed the test connection, and serve with it. Whether HTTPS was on before. */
-  #use(material: Material, by: string, options: { generated?: boolean; autoRenew?: boolean; enabled?: boolean } = {}): boolean {
+  #use(material: Material, by: string, { fromRequest = false, ...options }: { generated?: boolean; autoRenew?: boolean; enabled?: boolean; fromRequest?: boolean } = {}): boolean {
     const before = this.on;
     this.deps.db.transaction(() => {
       this.deps.store.saveIdentity(material, by, options);
+      // Its key is the certificate's now.
+      if (fromRequest) this.deps.store.removeRequest();
       for (const authority of material.authorities) this.deps.store.addAuthority(authority.fingerprint256, authority.toString(), by);
       if (!before && this.on) this.deps.sessions.revokeEverySession();
       this.checkExpiry();
@@ -159,7 +211,7 @@ export class HttpsService {
   }
 
   async #once<T>(work: () => Promise<T>): Promise<T> {
-    if (this.#making) httpFail("conflict", "NerdPoll is making a certificate already. Wait until it is done.");
+    if (this.#making) httpFail("conflict", "NerdPoll is making a key already. Wait until it is done.");
     this.#making = true;
     try {
       return await work();
@@ -170,9 +222,7 @@ export class HttpsService {
 
   /** Make a certificate signed by itself, and serve with it (#223). */
   async generate(request: { names: string[]; key: KeyChoice; autoRenew?: boolean }, by: string): Promise<{ replaced: boolean }> {
-    const bad = request.names.find((name) => readName(name) === null);
-    if (bad !== undefined) httpFail("invalid", `${bad.slice(0, 100)} is not a host name or an address.`);
-    const names = [...new Set(request.names.map((name) => readName(name)!))];
+    const names = readNames(request.names);
     return this.#once(async () => {
       const material = await this.#make(names, request.key);
       return { replaced: this.#use(material, by, { generated: true, autoRenew: request.autoRenew ?? this.deps.store.identity()?.auto_renew === 1 }) };

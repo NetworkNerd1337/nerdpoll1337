@@ -104,6 +104,12 @@ export function readNames(text: string): { names: string[]; bad: string[] } {
   return { names: all.filter((item) => isAddress(item) || isName(item)), bad: all.filter((item) => !isAddress(item) && !isName(item)) };
 }
 
+const INNER_V4 = /^(?:0|10|127)\.|^192\.168\.|^172\.(?:1[6-9]|2\d|3[01])\.|^169\.254\.|^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./;
+const INNER_V6 = /^(?:::1?$|f[cd]|fe[89ab])/i;
+const INNER_NAME = /(?:^|\.)(?:localhost|local|localdomain|internal|intranet|lan|home|home\.arpa|corp|private|test|invalid)$/i;
+/** Names and addresses only a network's own CA signs (#278): nobody can prove to a public one that they are theirs. */
+export const innerNames = (names: string[]): string[] => names.filter((name) => (IPV4.test(name) ? INNER_V4.test(name) : name.includes(":") ? INNER_V6.test(name) : !name.includes(".") || INNER_NAME.test(name)));
+
 /** What the guide starts with: how this browser reaches NerdPoll, and the computer it runs on. */
 export function startNames(hostname: string): string {
   const here = hostname.replace(/^\[|\]$/g, "");

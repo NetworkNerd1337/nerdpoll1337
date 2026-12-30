@@ -65,7 +65,7 @@ Every plan below is built. Each step was its own issue and pull request. What is
 | The CBOM page | Assets, policies, and the migration plan (#185 to #187), history and drift (#188), CBOMs from other tools (#189) |
 | #199, AI identification | The providers and settings (#200, `server/src/ai/`), clues, runs, and suggestions (#201), the interface, MCP tools, and `docs/ai.md` (#202). Hosts discovery finds, and accepted names in the outputs (#238, `ai/unknown.ts`, `ai/names.ts`) |
 | #204, the polling agent | The agent, its file, and the image (#205, `server/src/agent/`), download and commands (#206), installation over SSH on Cisco Catalyst (#207), the interface and `docs/agent.md` (#208) |
-| #218, HTTPS | Certificates, keys, and the trust store (#219, `server/src/https/`), the one listener for HTTP and TLS (#220), the card and the certificate guide (#221), expiry warnings, metrics, and `docs/https.md` (#222). Restart help (#226), generated certificates and their renewal (#223, `https/generate.ts`), the daily expiry check and the dashboard warning (#224) |
+| #218, HTTPS | Certificates, keys, and the trust store (#219, `server/src/https/`), the one listener for HTTP and TLS (#220), the card and the certificate guide (#221), expiry warnings, metrics, and `docs/https.md` (#222). Restart help (#226), generated certificates and their renewal (#223, `https/generate.ts`), the daily expiry check and the dashboard warning (#224). The signing request for a CA (#278, `https/csr.ts`) |
 | #231 to #234, the interface | The menu, the settings pages, and the dashboard in NerdGram's pattern (`components/Sidebar.tsx`, `lib/menu.ts`, `components/FoldCard.tsx`), one look for the same feature on every page |
 | #243, the guides in the app | The **Docs** button on every page and the docs tab, as in NerdGram, with a Markdown renderer of our own |
 
@@ -82,11 +82,12 @@ Every plan below is built. Each step was its own issue and pull request. What is
 - Once it is on, nothing of the application is answered over plain HTTP. MUST NOT add a fallback, not for an expired certificate either. `NERDPOLL_HTTPS=off` is the one way back in from outside.
 - A real handshake on loopback (`handshake.ts`) decides what NerdPoll takes, not a list of key types. A certificate only browsers refuse needs `anyway`.
 - NerdPoll makes one certificate only, its own, signed with its own key (`generate.ts`). It MUST say that it is no CA. NerdPoll never asks for a CA's private key.
+- A signing request's key never leaves NerdPoll: no route, export, log, or MCP tool gives it. A certificate counts as the request's only when its public key is the same. The request goes in the transaction that stores its certificate.
 - A generated certificate renews by itself only when an administrator turned that on: everyone has to accept the new one.
 - Page loads read the kept result of the daily expiry check (`GET /api/https/expiry`). MUST NOT run the check for a page load.
 - The guide's commands are in `client/src/lib/https.ts`, and `docs/https.md` shows the same ones: `client/test/https.test.ts` fails when they differ.
 - The restart commands are in `client/src/lib/restart.ts`, and `docs/install.md` and `docs/https.md` show the same ones: `client/test/restart.test.ts` fails when they differ. Run a command before you add it.
-- The certificate and the trust store are each node's own (`LOCAL_TABLES`).
+- The certificate, the signing request, and the trust store are each node's own (`LOCAL_TABLES`).
 - Tests make their keys and certificates at run time.
 
 ### The interface
@@ -211,8 +212,9 @@ server/src/
   https/                         HTTPS for the whole application (#218)
     material.ts, pkcs12.ts, pbe.ts, rc2.ts   reading uploaded certificates and keys (PEM, DER, PKCS #7, PFX, encrypted), and the chain
     generate.ts                  the self-signed certificate NerdPoll makes, and the names it starts with
+    csr.ts                       the signing request (PKCS #10) for a certificate from a CA
     handshake.ts, door.ts        the test connection; the one listener that tells TLS from HTTP by its first byte
-    trust.ts, store.ts, service.ts, routes.ts   the trusted CAs for outbound TLS; the two tables; on, off, and expiry; the routes
+    trust.ts, store.ts, service.ts, routes.ts   the trusted CAs for outbound TLS; the three tables; on, off, and expiry; the routes
   agent/                         the polling agent for network devices (#204): main.ts is the agent itself, package.ts makes its Docker archive
     iosxe.ts, session.ts         what a Catalyst says and the commands for it; the DeviceAccess seam (SSH and SCP)
     installer.ts, store.ts, routes.ts   check, install, update, remove; the list; the routes

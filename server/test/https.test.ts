@@ -89,7 +89,7 @@ describe("without a certificate", () => {
     expect(door.secure).toBe(false);
     expect((await call(port, "/api/health")).body).toMatchObject({ ok: true });
     const { body } = await admin.get("/api/https");
-    expect(body.https).toEqual({ on: false, heldOff: false, offByEnvironment: false, certificate: null, authorities: [], reached: "http", host: "127.0.0.1", suggestedNames: expect.arrayContaining(["127.0.0.1", "localhost"]), coversHost: null, runs: "terminal" });
+    expect(body.https).toEqual({ on: false, heldOff: false, offByEnvironment: false, certificate: null, request: null, authorities: [], reached: "http", host: "127.0.0.1", suggestedNames: expect.arrayContaining(["127.0.0.1", "localhost"]), coversHost: null, runs: "terminal" });
     expect((await admin.post("/api/https/on").send()).body.error).toBe("Generate or upload a certificate first.");
     expect((await admin.delete("/api/https/certificate").send()).status).toBe(404);
   });

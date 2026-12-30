@@ -935,7 +935,7 @@ const configuration: ToolDefinition[] = [
     title: "Get the HTTPS status",
     group: "configuration",
     who: "admin",
-    description: "Whether this NerdPoll takes HTTPS only, its certificate and when that expires, and the CA certificates it trusts. Never the private key.",
+    description: "Whether this NerdPoll takes HTTPS only, its certificate and when that expires, a signing request that waits for a CA, and the CA certificates it trusts. Never a private key.",
     input: Nothing,
     call: () => ({ method: "GET", path: "/https" }),
   }),

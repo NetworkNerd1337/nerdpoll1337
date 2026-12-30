@@ -7853,6 +7853,39 @@ div + .ai-planned {
   overflow-wrap: anywhere;
 }
 
+/* The signing request that waits for a CA (#278). */
+.https-request {
+  display: grid;
+  gap: 1rem;
+  margin-bottom: 1rem;
+  padding: 1.1rem;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius);
+}
+
+.https-request h3 {
+  margin-bottom: 0.2rem;
+}
+
+.https-request p,
+.https-request .mcp-facts {
+  margin: 0;
+}
+
+.https-request .mcp-facts {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+}
+
+.https-request pre {
+  max-height: 11rem;
+  overflow: auto;
+}
+
+.https-details > p {
+  margin: 0 0 0.75rem;
+}
+
 .https-identity,
 .https-preview {
   display: grid;
@@ -8018,6 +8051,10 @@ div + .ai-planned {
   margin-top: 0;
 }
 
+.https-setup-lead .https-setup-hint {
+  margin-top: 0.5rem;
+}
+
 .https-setup-lead {
   display: flex;
   align-items: flex-start;
@@ -8033,6 +8070,10 @@ div + .ai-planned {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.9rem;
+}
+
+.https-slots.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .https-slot {
@@ -8181,6 +8222,18 @@ div + .ai-planned {
   gap: 0.35rem;
   margin: 0 0 0.75rem;
   padding-left: 1.1rem;
+}
+
+.https-warnings {
+  margin-bottom: 0;
+  padding: 0.7rem 0.9rem 0.7rem 1.9rem;
+  border-radius: 10px;
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.https-setup > .banner {
+  margin: 0;
 }
 
 .https-what {
@@ -8658,6 +8711,7 @@ div + .ai-planned {
   .https-identity,
   .https-preview,
   .https-slots,
+  .https-slots.two,
   .https-guide-form,
   .restart-when {
     grid-template-columns: minmax(0, 1fr);
@@ -8773,6 +8827,10 @@ div + .ai-planned {
 
 .https-what p {
   margin: 0;
+}
+
+.https-what > .btn {
+  margin-top: 0.75rem;
 }
 
 .https-guide section > .tabs {

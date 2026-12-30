@@ -7,6 +7,7 @@
 import { createHash, createPublicKey, generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
 import { isIPv4 } from "node:net";
 import { bits, bool, explicit, integer, nul, octets, oid, pem, seq, set, time, tlv, utf8 } from "../src/security/der.js";
+import { child, readDer } from "../src/security/derRead.js";
 
 export type KeySpec = { type: "rsa"; bits: number } | { type: "ec"; curve: "P-256" | "P-384" | "P-521" | "secp256k1" | "brainpoolP384r1" } | { type: "ed25519" | "ed448" | "ml-dsa-65" };
 
@@ -42,6 +43,8 @@ export type CertificateOptions = {
   usage?: "server" | "client";
   /** A key made before, as when a CA is renewed. */
   privateKey?: KeyObject;
+  /** For a key that stays with its owner, as a CA signs a request: only this half is here, so `key` holds the CA's. */
+  publicKey?: KeyObject;
   /** Its key may sign, but no certificates: as Windows makes a self-signed one. */
   signsOnly?: boolean;
 };
@@ -84,7 +87,7 @@ function algorithm(key: KeyObject, hash: "sha1" | "sha256" | "sha384" | "sha512"
 }
 
 export function makeCertificate(options: CertificateOptions): MadeCertificate {
-  const { publicKey, privateKey } = options.privateKey ? { privateKey: options.privateKey, publicKey: createPublicKey(options.privateKey) } : keyPair(options.key ?? { type: "ec", curve: "P-256" });
+  const { publicKey, privateKey } = options.publicKey && options.issuer ? { publicKey: options.publicKey, privateKey: options.issuer.privateKey } : options.privateKey ? { privateKey: options.privateKey, publicKey: createPublicKey(options.privateKey) } : keyPair(options.key ?? { type: "ec", curve: "P-256" });
   const signer = options.issuer?.privateKey ?? privateKey;
   const hash = options.hash ?? "sha256";
   const alg = algorithm(signer, hash);
@@ -128,4 +131,11 @@ export function makeCertificate(options: CertificateOptions): MadeCertificate {
     subjectName,
     fingerprint256,
   };
+}
+
+/** What a CA does with a signing request (PEM): a certificate for the key in it. */
+export function signRequest(csr: string, issuer: MadeCertificate, options: Omit<CertificateOptions, "issuer" | "publicKey" | "privateKey" | "key">): MadeCertificate {
+  const der = Buffer.from(csr.replace(/-----[A-Z ]+-----|\s/g, ""), "base64");
+  const publicKey = createPublicKey({ key: child(child(readDer(der), 0), 2).raw, format: "der", type: "spki" });
+  return makeCertificate({ usage: "server", ...options, issuer, publicKey });
 }

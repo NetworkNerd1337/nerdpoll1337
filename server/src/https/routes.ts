@@ -3,7 +3,8 @@ import { Router, type Request } from "express";
 import { z } from "zod";
 import { requireAdmin } from "../auth/middleware.js";
 import type { AppContext } from "../context.js";
-import { parseWith, route } from "../http.js";
+import { httpFail, parseWith, route } from "../http.js";
+import { SUBJECT_LIMITS } from "./csr.js";
 import { KEY_CHOICES, MAX_NAMES, suggestedNames } from "./generate.js";
 import { nameOf, type Upload } from "./material.js";
 import type { HttpsStatus } from "./service.js";
@@ -22,14 +23,29 @@ export const HttpsUploadBody = z
     authorities: z.array(File).max(20).optional(),
     /** Use it although browsers turn it down. */
     anyway: z.boolean().optional(),
+    /** Take only the certificate a CA made from the signing request that waits here (#278). */
+    signed: z.boolean().optional(),
   })
   .strict();
+/** The host names and addresses people open NerdPoll at. */
+const Names = z.array(z.string().trim().min(1).max(260)).min(1, "Give at least one name or address.").max(MAX_NAMES, `Give ${MAX_NAMES} names or fewer.`);
 export const HttpsGenerateBody = z
   .object({
-    /** The host names and addresses people open NerdPoll at. */
-    names: z.array(z.string().trim().min(1).max(260)).min(1, "Give at least one name or address.").max(MAX_NAMES, `Give ${MAX_NAMES} names or fewer.`),
+    names: Names,
     key: z.enum(KEY_CHOICES).default("rsa-4096"),
     autoRenew: z.boolean().optional(),
+  })
+  .strict();
+const SubjectPart = (max: number) => z.string().trim().max(max, `Use ${max} characters or fewer.`).regex(/^\P{Cc}*$/u, "Use one line of text.").default("");
+export const HttpsRequestBody = z
+  .object({
+    names: Names,
+    key: z.enum(KEY_CHOICES).default("rsa-4096"),
+    organization: SubjectPart(SUBJECT_LIMITS.organization),
+    unit: SubjectPart(SUBJECT_LIMITS.unit),
+    city: SubjectPart(SUBJECT_LIMITS.city),
+    state: SubjectPart(SUBJECT_LIMITS.state),
+    country: z.string().trim().toUpperCase().regex(/^([A-Z]{2})?$/, "Give the country's code of two letters, such as US.").default(""),
   })
   .strict();
 export const HttpsRenewalBody = z.object({ autoRenew: z.boolean() }).strict();
@@ -37,6 +53,9 @@ export const HttpsAuthoritiesBody = z.object({ authorities: z.array(File).min(1)
 const Id = z.string().regex(/^[0-9a-f]{64}$/i, "Give the SHA-256 fingerprint in hex, without colons.");
 
 const bytes = (text: string): Buffer => (text.includes("-----BEGIN ") ? Buffer.from(text, "utf8") : Buffer.from(text, "base64"));
+
+/** A name as a file can have it. */
+const fileName = (name: string, other: string): string => name.replace(/[^\w.-]+/g, "-").replace(/^[-.]+|-+$/g, "").slice(0, 80) || other;
 
 function uploadOf(body: z.infer<typeof HttpsUploadBody>): Upload {
   return {
@@ -124,7 +143,7 @@ export function httpsRoutes(ctx: AppContext): Router {
     requireAdmin,
     route(async (req, res) => {
       const body = parseWith(HttpsUploadBody, req.body);
-      res.json({ check: await ctx.https.check(uploadOf(body), req.hostname ?? "") });
+      res.json({ check: await ctx.https.check(uploadOf(body), req.hostname ?? "", body.signed) });
     }),
   );
 
@@ -134,10 +153,43 @@ export function httpsRoutes(ctx: AppContext): Router {
     requireAdmin,
     route(async (req, res) => {
       const body = parseWith(HttpsUploadBody, req.body);
-      const { replaced, warnings } = await ctx.https.install(uploadOf(body), req.hostname ?? "", req.auth!.user.username, body.anyway);
+      const { replaced, warnings, fromRequest } = await ctx.https.install(uploadOf(body), req.hostname ?? "", req.auth!.user.username, body);
       const { certificate, on } = ctx.https.status();
-      ctx.audit.record(req, replaced ? "https.replace" : "https.on", certificate!.name, `certificate ${certificate!.fingerprint.slice(0, 23)}…, from ${certificate!.selfSigned ? "itself" : certificate!.issuer}, until ${certificate!.notAfter.slice(0, 10)}${on ? "" : "; not in use while NERDPOLL_HTTPS=off"}`);
+      ctx.audit.record(req, replaced ? "https.replace" : "https.on", certificate!.name, `certificate ${certificate!.fingerprint.slice(0, 23)}…, from ${certificate!.selfSigned ? "itself" : certificate!.issuer}, until ${certificate!.notAfter.slice(0, 10)}${fromRequest ? ", made from the signing request" : ""}${on ? "" : "; not in use while NERDPOLL_HTTPS=off"}`);
       res.json({ ...answer(req), warnings });
+    }),
+  );
+
+  // A key and the request a CA signs (#278). The certificate in use stays.
+  router.post(
+    "/request",
+    requireAdmin,
+    route(async (req, res) => {
+      const { names, key, ...subject } = parseWith(HttpsRequestBody, req.body);
+      await ctx.https.createRequest({ names, key, subject }, req.auth!.user.username);
+      const request = ctx.https.status().request!;
+      ctx.audit.record(req, "https.request", request.names[0]!, `signing request, ${request.key}, for ${request.names.join(", ").slice(0, 200)}`);
+      res.status(201).json(answer(req));
+    }),
+  );
+
+  router.get(
+    "/request",
+    requireAdmin,
+    route((_req, res) => {
+      const request = ctx.https.status().request ?? httpFail("not_found", "There is no signing request.");
+      res.setHeader("Content-Disposition", `attachment; filename="${fileName(request.names[0]!, "nerdpoll")}.csr"`);
+      res.type("application/pkcs10").send(request.csr);
+    }),
+  );
+
+  router.delete(
+    "/request",
+    requireAdmin,
+    route((req, res) => {
+      const request = ctx.https.deleteRequest();
+      ctx.audit.record(req, "https.request_delete", request.names[0]!, "with its private key");
+      res.json(answer(req));
     }),
   );
 
@@ -199,8 +251,7 @@ export function httpsRoutes(ctx: AppContext): Router {
     "/authorities/:id",
     route((req, res) => {
       const certificate = ctx.https.authority(parseWith(Id, req.params.id).toLowerCase());
-      const name = nameOf(certificate).replace(/[^\w.-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "ca";
-      res.setHeader("Content-Disposition", `attachment; filename="${name}.crt"`);
+      res.setHeader("Content-Disposition", `attachment; filename="${fileName(nameOf(certificate), "ca")}.crt"`);
       // A computer opens it as a certificate and offers to trust it.
       res.type("application/x-x509-ca-cert").send(certificate.toString());
     }),
