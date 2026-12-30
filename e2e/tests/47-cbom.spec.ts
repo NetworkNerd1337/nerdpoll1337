@@ -46,7 +46,7 @@ test.afterAll(async ({ browser }) => {
 const panel = (page: Page) => page.getByRole("tabpanel");
 const rows = (page: Page, table: string) => panel(page).locator(`table.${table} > tbody > tr`);
 
-test("K71 CBOM lists every asset once, the broken ones first; the bar, the filters, and the search agree; it exports what they match", async ({ page }) => {
+test("K71 CBOM lists every asset once, the broken ones first; the bar, the filters, and the search agree; it exports what they match", { tag: "@quick" }, async ({ page }) => {
   const client = api(page.request);
   await page.goto("/dashboard");
   await page.locator("#sidebar").getByRole("link", { name: "CBOM" }).click();
@@ -104,7 +104,7 @@ test("K71 CBOM lists every asset once, the broken ones first; the bar, the filte
   await expect(network).toHaveValue(String(networkId));
 });
 
-test("K72 an asset's details say what stops if it is turned off, what the policies say, and what depends on it, each a step to the next", async ({ page }) => {
+test("K72 an asset's details say what stops if it is turned off, what the policies say, and what depends on it, each a step to the next", { tag: "@quick" }, async ({ page }) => {
   await page.goto(`/cbom?networkId=${networkId}&q=HMAC-SHA-1`);
   await panel(page).getByRole("button", { name: "Details of HMAC-SHA-1", exact: true }).click();
   const dialog = page.getByRole("dialog");
@@ -140,7 +140,7 @@ test("K72 an asset's details say what stops if it is turned off, what the polici
   await expect(dialog.getByRole("region", { name: "If you turn it off" })).toContainText(/Nothing stops\. All \d+ places that offer X448 have something else to use\./);
 });
 
-test("K73 Policies says what NIST's transition and CNSA 2.0 allow today, in 2031, and in 2036, why not, and what to do on each endpoint", async ({ page }) => {
+test("K73 Policies says what NIST's transition and CNSA 2.0 allow today, in 2031, and in 2036, why not, and what to do on each endpoint", { tag: "@quick" }, async ({ page }) => {
   const client = api(page.request);
   const { policies } = (await client.get(`/crypto/cbom/policies?networkIds=${networkId}`)).body as { policies: { id: string; days: { counts: Record<string, number> }[] }[] };
   const [today, , last] = policies[0]!.days;
@@ -178,7 +178,7 @@ test("K73 Policies says what NIST's transition and CNSA 2.0 allow today, in 2031
   await expect(page.getByRole("dialog").getByRole("heading", { level: 2 })).toHaveText("ECDSA-secp256r1");
 });
 
-test("K74 an administrator sets rules of their own, which are checked at once and recorded; a viewer reads them and cannot change them", async ({ page, browser }) => {
+test("K74 an administrator sets rules of their own, which are checked at once and recorded; a viewer reads them and cannot change them", { tag: "@quick" }, async ({ page, browser }) => {
   const client = api(page.request);
   await page.goto(`/cbom?tab=policies&networkId=${networkId}`);
   const card = page.getByRole("region", { name: "Your policy" });
@@ -217,7 +217,7 @@ test("K74 an administrator sets rules of their own, which are checked at once an
   await vera.context.close();
 });
 
-test("K75 Migration plan orders the steps with their dates, groups the work by software version, and says which version has ML-KEM", async ({ page }) => {
+test("K75 Migration plan orders the steps with their dates, groups the work by software version, and says which version has ML-KEM", { tag: "@quick" }, async ({ page }) => {
   await page.goto(`/cbom?networkId=${networkId}`);
   await page.getByRole("tab", { name: "Migration plan" }).click();
   const steps = panel(page).locator(".plan-step");
@@ -271,7 +271,7 @@ test("K75 Migration plan orders the steps with their dates, groups the work by s
   expect(lines[0]).toMatch(/^Network,Address,Service,Protocol,Device,Vendor,Model,Operating system,/);
 });
 
-test("K76 a network's data that must stay secret past the quantum computer shows as exposed, with the earlier dates; one device can differ", async ({ page }) => {
+test("K76 a network's data that must stay secret past the quantum computer shows as exposed, with the earlier dates; one device can differ", { tag: "@quick" }, async ({ page }) => {
   const client = api(page.request);
   await page.goto(`/cbom?tab=plan&networkId=${networkId}`);
   const tiles = page.getByRole("group", { name: "The plan at a glance" });

@@ -116,7 +116,7 @@ If the workflow fails:
 `.github/workflows/release.yml` runs on a `vX.Y.Z` tag:
 
 1. **Release checks**: the tag is on a commit of `main`. `scripts/release-notes.mjs` then checks that every `package.json` and lockfile is at `X.Y.Z`, and that `CHANGELOG.md` has its section, with the code name of `package.json` and at least one bullet.
-2. **Every check**: it runs `ci.yml`, exactly what a pull request runs.
+2. **Every check**: it runs `ci.yml`, as a pull request does, with [the full set of browser tests](developing.md#which-browser-tests-run).
 3. **Images**: it builds the linux/amd64 image and the linux/arm64 one (under emulation). It runs `scripts/docker-smoke.sh` on each, before anything is pushed.
 4. **Publish**: it pushes, attests, and signs the image. See below.
 5. **GitHub Release**: it is named `vX.Y.Z Code name`, as the tag's message is. Its notes are the changelog section, the image digest, and the commands to verify it.

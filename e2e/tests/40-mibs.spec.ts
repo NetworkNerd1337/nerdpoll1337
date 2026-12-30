@@ -44,7 +44,7 @@ END
 `;
 const file = (name: string, source: string) => ({ name, mimeType: "text/plain", buffer: Buffer.from(source) });
 
-test("M1 Translate turns OIDs into names and names into OIDs", async ({ page }) => {
+test("M1 Translate turns OIDs into names and names into OIDs", { tag: "@quick" }, async ({ page }) => {
   await page.goto("/mibs");
   const box = page.getByLabel("OID or name");
   const answer = page.locator("main p.mono");
@@ -60,7 +60,7 @@ test("M1 Translate turns OIDs into names and names into OIDs", async ({ page }) 
   await ask("noSuchObjectName", "No loaded MIB defines noSuchObjectName.");
 });
 
-test("M2 Import MIB files imports one or several files and names a missing dependency", async ({ page }) => {
+test("M2 Import MIB files imports one or several files and names a missing dependency", { tag: "@quick" }, async ({ page }) => {
   await page.goto("/mibs");
   await expect(page.locator(".empty", { hasText: "No custom MIBs imported." })).toBeVisible();
   const input = page.locator("input[type=file]");
@@ -80,7 +80,7 @@ test("M2 Import MIB files imports one or several files and names a missing depen
   await expect(page.locator("main p.mono")).toHaveText("1.3.6.1.4.1.99999.1.48 = TINY-TEST-MIB::tinySwitch48");
 });
 
-test("M3 Source opens the imported file's text, for viewers too", async ({ page, browser }) => {
+test("M3 Source opens the imported file's text, for viewers too", { tag: "@quick" }, async ({ page, browser }) => {
   await ensureUser(api(page.request), "vera");
   const viewer = await signedIn(browser, "vera");
   await viewer.page.goto("/mibs");
@@ -93,7 +93,7 @@ test("M3 Source opens the imported file's text, for viewers too", async ({ page,
   await viewer.context.close();
 });
 
-test("M4 Delete refuses a MIB another imports, and deletes it once nothing does", async ({ page }) => {
+test("M4 Delete refuses a MIB another imports, and deletes it once nothing does", { tag: "@quick" }, async ({ page }) => {
   const asked: string[] = [];
   await page.goto("/mibs");
   const rows = page.locator("section", { has: page.locator("h2", { hasText: "Imported MIBs" }) }).locator("tbody tr");
@@ -111,7 +111,7 @@ test("M4 Delete refuses a MIB another imports, and deletes it once nothing does"
   expect(asked).toEqual(["Delete TINY-TEST-MIB?", "Delete CHILD-TEST-MIB?", "Delete TINY-TEST-MIB?"]);
 });
 
-test("M5 the vendor table filters by name or number", async ({ page }) => {
+test("M5 the vendor table filters by name or number", { tag: "@quick" }, async ({ page }) => {
   await page.goto("/mibs");
   const table = page.locator("section", { has: page.locator("h2", { hasText: "Vendor identification" }) });
   const rows = table.locator("tbody tr");

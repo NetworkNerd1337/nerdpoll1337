@@ -356,7 +356,7 @@ async function sweep(page: Page, list: string[]): Promise<Set<string>> {
   return called;
 }
 
-test("E6 no page logs a script error, as an administrator or as a viewer", async ({ page, browser }) => {
+test("E6 no page logs a script error, as an administrator or as a viewer", { tag: "@quick" }, async ({ page, browser }) => {
   // The watched fixture fails this test on any script error or unexpected console message.
   await sweep(page, pages());
   const viewer = await signedIn(browser, "vera");

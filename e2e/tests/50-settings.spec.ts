@@ -10,7 +10,7 @@ test.beforeAll(async ({ browser }) => {
 
 const connections = (page: import("@playwright/test").Page) => page.locator("section", { has: page.locator("h2", { hasText: "NerdGram connections" }) });
 
-test("G1 Add NerdGram saves a connection, never shows the token again, and refuses a bad folder", async ({ page }) => {
+test("G1 Add NerdGram saves a connection, never shows the token again, and refuses a bad folder", { tag: "@quick" }, async ({ page }) => {
   await openSettings(page);
   await expect(connections(page).locator(".empty")).toHaveText("No NerdGram connection yet. Add one so NerdPoll knows where to send diagrams.");
   await page.getByRole("button", { name: "Add NerdGram" }).click();
@@ -48,7 +48,7 @@ test("G1 Add NerdGram saves a connection, never shows the token again, and refus
   await modal.getByRole("button", { name: "Cancel" }).click();
 });
 
-test("G2 Test reports the token's name and scope; a read-only token is reported as unusable", async ({ page }) => {
+test("G2 Test reports the token's name and scope; a read-only token is reported as unusable", { tag: "@quick" }, async ({ page }) => {
   const client = api(page.request);
   const created = await client.post("/nerdgram", { name: "Read-only NerdGram", baseUrl: NERDGRAM_URL, allowHttp: true, token: NERDGRAM_READONLY_TOKEN, folder: "NerdPoll" });
   expect(created.status).toBe(201);
@@ -60,7 +60,7 @@ test("G2 Test reports the token's name and scope; a read-only token is reported 
   await expect(card.locator(".banner-error")).toHaveText('Connected as token "lab-readonly", but its scope is read. NerdPoll needs a read-write token to write diagrams.');
 });
 
-test("G3 Sync now lists each network's result and path", async ({ page }) => {
+test("G3 Sync now lists each network's result and path", { tag: "@quick" }, async ({ page }) => {
   await openSettings(page);
   const card = connections(page);
   const client = api(page.request);
@@ -83,7 +83,7 @@ test("G3 Sync now lists each network's result and path", async ({ page }) => {
   await expect(results.filter({ hasText: "Skipped: no devices discovered yet." })).toHaveCount(networks.length - withDevices);
 });
 
-test("G4 Delete on a connection asks first and says diagrams in NerdGram stay", async ({ page }) => {
+test("G4 Delete on a connection asks first and says diagrams in NerdGram stay", { tag: "@quick" }, async ({ page }) => {
   const asked: string[] = [];
   await openSettings(page);
   const card = connections(page);
@@ -94,7 +94,7 @@ test("G4 Delete on a connection asks first and says diagrams in NerdGram stay", 
   await expect(card.locator("tbody tr")).toHaveCount(1);
 });
 
-test("G5 Scanning saves its settings and says Saved settings.", async ({ page }) => {
+test("G5 Scanning saves its settings and says Saved settings.", { tag: "@quick" }, async ({ page }) => {
   const client = api(page.request);
   const before = (await client.get("/settings")).body.settings;
   await openSettings(page);

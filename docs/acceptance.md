@@ -63,9 +63,9 @@ Each row has three cells:
 
 Every row is also a browser test. `e2e/tests/` has one Playwright test whose title starts with the row's ID, and it checks the row in Chromium against the lab.
 
-CI runs the suite on every pull request (the `browser acceptance` job). `node scripts/check-acceptance.mjs` fails if a row has no test, a test has no row, or a test is skipped, focused, or marked fixme.
+A pull request runs none of the suite, a quick set, or all of it, by the files it changes (the `browser acceptance` job). A release always runs all of it. See [Which browser tests run](developing.md#which-browser-tests-run). `node scripts/check-acceptance.mjs` fails if a row has no test, a test has no row, or a test is skipped, focused, or marked fixme.
 
-- A pull request that changes a page runs the suite and lists that page's row IDs under **Testing notes**.
+- A pull request that changes a page runs that page's rows and lists that page's row IDs under **Testing notes**.
 - A pull request that adds a feature adds its rows here, and a browser test for each, named by the ID.
 - A row that fails is a bug. Fix it, or open an issue, before new feature work. Do not skip or loosen a test to get green.
 
@@ -88,6 +88,8 @@ npm run build --prefix server
 ```bash
 npm test --prefix e2e
 ```
+
+`npm run test:quick --prefix e2e` runs the quick set alone, in about 3 minutes.
 
 The suite starts its own lab on ports 8797 and 8798, and stops it at the end. It needs Chromium: run `npx playwright install chromium` in `e2e/` once. Add `--with-deps` to install the system libraries with apt.
 

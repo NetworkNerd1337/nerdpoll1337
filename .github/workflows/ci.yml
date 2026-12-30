@@ -116,65 +116,57 @@ jobs:
       - name: Polling agent smoke test
         run: scripts/agent-smoke.sh nerdpoll1337:ci
 
-  # The browser gate: every row of docs/acceptance.md is a Playwright test in
-  # e2e/tests/, run in Chromium against the lab (server/test/lab.ts): synthetic
-  # devices on documentation ranges, a fake SSH device, and a fake NerdGram on
-  # loopback. Nothing leaves the runner. @playwright/test is approved in #2.
-  e2e:
-    name: browser acceptance
+  # Which browser tests this change needs: none, quick, or full. The files a
+  # pull request changes decide, or its label "full browser tests". A push to
+  # main gets none, and a release tag full. See scripts/browser-scope.mjs.
+  scope:
+    name: browser scope
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 5
+    outputs:
+      set: ${{ steps.scope.outputs.set }}
     steps:
+      # On a pull request this is the merge commit. Its first parent is the base.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
 
-      - name: Install from the lockfiles
-        run: |
-          npm ci --prefix server
-          npm ci --prefix client
-          npm ci --prefix e2e
+      - name: Decide which browser tests to run
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: node scripts/browser-scope.mjs
 
-      - name: Verify registry signatures
-        working-directory: e2e
-        run: npm audit signatures
-
-      - name: Build the web app the lab serves
-        run: npm run build --prefix client
-
-      - name: Build the server the key rotation rows run
-        run: npm run build --prefix server
-
-      - name: Install Chromium
-        working-directory: e2e
-        run: npx playwright install --with-deps chromium
-
-      - name: Typecheck and lint the suite
-        working-directory: e2e
-        run: npm run typecheck && npm run lint
-
-      - name: Run every acceptance row in the browser
-        working-directory: e2e
-        run: npm test
+  # The browser gate. See browser-tests.yml.
+  e2e:
+    name: browser acceptance
+    needs: scope
+    if: needs.scope.outputs.set != 'none'
+    uses: ./.github/workflows/browser-tests.yml
+    with:
+      set: ${{ needs.scope.outputs.set }}
 
   # The ruleset requires a check named exactly verify. It passes only when
   # every job in `needs` succeeded, so new jobs never change the required name.
+  # The one job that may be skipped is the browser tests, and only when the
+  # scope job succeeded and said none.
   verify:
     name: verify
-    needs: [repo-checks, app, docker, e2e]
+    needs: [repo-checks, app, docker, scope, e2e]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Require every job
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "Job results: $RESULTS"
-          for result in $RESULTS; do
-            test "$result" = "success" || exit 1
-          done
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e '.scope.outputs.set as $set | to_entries | all(.value.result == "success" or (.key == "e2e" and $set == "none" and .value.result == "skipped"))' <<< "$NEEDS"

@@ -20,7 +20,7 @@ test.beforeAll(async ({ browser }) => {
 test.afterAll(async () => viewer.context.close());
 test.afterEach(() => expect(viewer.watched.problems, "problems seen in the browser").toEqual([]));
 
-test("R1 a viewer has no Users, API tokens, Audit log, or Settings, and those addresses go to the dashboard", async () => {
+test("R1 a viewer has no Users, API tokens, Audit log, or Settings, and those addresses go to the dashboard", { tag: "@quick" }, async () => {
   const { page } = viewer;
   await page.goto("/dashboard");
   const nav = page.locator("#sidebar");
@@ -41,7 +41,7 @@ test("R1 a viewer has no Users, API tokens, Audit log, or Settings, and those ad
   }
 });
 
-test("R2 a viewer sees no add, edit, or delete buttons; credentials show name, kind, and description only", async () => {
+test("R2 a viewer sees no add, edit, or delete buttons; credentials show name, kind, and description only", { tag: "@quick" }, async () => {
   const { page, client } = viewer;
   const device = (await client.get("/devices?search=edge1")).body.items[0] ?? (await client.get("/devices")).body.items[0];
   const runs = (await client.get("/scans")).body.items as { id: number }[];
@@ -61,7 +61,7 @@ test("R2 a viewer sees no add, edit, or delete buttons; credentials show name, k
   for (const item of listed) expect(Object.keys(item).sort()).toEqual(["description", "id", "kind", "name"]);
 });
 
-test("R3 the server refuses administrator routes to a viewer, and scan routes unless viewers may scan", async ({ browser }) => {
+test("R3 the server refuses administrator routes to a viewer, and scan routes unless viewers may scan", { tag: "@quick" }, async ({ browser }) => {
   const { page, client } = viewer;
   const refused: [string, Promise<{ status: number }>][] = [
     ["GET /users", client.get("/users")],
@@ -100,7 +100,7 @@ test("R3 the server refuses administrator routes to a viewer, and scan routes un
   expect((await client.post(`/networks/${hqNetwork}/scan`)).status).toBe(403);
 });
 
-test("R4 with viewer scans off, Scans tells a viewer that an administrator starts scans", async () => {
+test("R4 with viewer scans off, Scans tells a viewer that an administrator starts scans", { tag: "@quick" }, async () => {
   const { page } = viewer;
   await page.goto("/scans");
   await page.getByLabel("Network").selectOption({ label: "Not scanned yet" });

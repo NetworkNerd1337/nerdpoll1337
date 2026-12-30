@@ -9,7 +9,7 @@ async function unlabeled(page: import("@playwright/test").Page): Promise<string[
   );
 }
 
-test("K1 each credential kind has its own form with a label on every field", async ({ page }) => {
+test("K1 each credential kind has its own form with a label on every field", { tag: "@quick" }, async ({ page }) => {
   await page.goto("/credentials");
   const modal = page.locator(".modal");
   for (const [button, field] of [
@@ -35,7 +35,7 @@ test("K1 each credential kind has its own form with a label on every field", asy
   await expect(row).not.toContainText(COMMUNITY);
 });
 
-test("K2 an empty secret field keeps the secret; clearing the only SSH secret is refused in the dialog", async ({ page }) => {
+test("K2 an empty secret field keeps the secret; clearing the only SSH secret is refused in the dialog", { tag: "@quick" }, async ({ page }) => {
   const client = api(page.request);
   await page.goto("/credentials");
   const modal = page.locator(".modal");
@@ -59,7 +59,7 @@ test("K2 an empty secret field keeps the secret; clearing the only SSH secret is
   expect((await client.get(`/credentials/${ssh.body.credential.id}`)).body.credential.has.secret).toBe(true);
 });
 
-test("K3 Run test reports an answering device by name and a silent one as silent", async ({ page }) => {
+test("K3 Run test reports an answering device by name and a silent one as silent", { tag: "@quick" }, async ({ page }) => {
   await page.goto("/credentials");
   await page.locator("tr", { hasText: "Lab v2c" }).getByRole("button", { name: "Test" }).click();
   const modal = page.locator(".modal");
@@ -74,7 +74,7 @@ test("K3 Run test reports an answering device by name and a silent one as silent
   await expect(modal).toHaveCount(0);
 });
 
-test("K4 a credential a network uses cannot be deleted until no network uses it", async ({ page }) => {
+test("K4 a credential a network uses cannot be deleted until no network uses it", { tag: "@quick" }, async ({ page }) => {
   const client = api(page.request);
   const spare = await client.post("/credentials", { kind: "snmp_v2c", name: "Spare v2c", secrets: { secret: "placeholder-spare" } });
   const networkId = await ensureNetwork(client, "Uses spare", { targets: "192.0.2.200", snmpCredentialIds: [spare.body.credential.id] });

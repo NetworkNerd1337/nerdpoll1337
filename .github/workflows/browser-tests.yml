@@ -1,0 +1,72 @@
+name: Browser tests
+
+# The browser gate: every row of docs/acceptance.md is a Playwright test in
+# e2e/tests/, run in Chromium against the lab (server/test/lab.ts): synthetic
+# devices on documentation ranges, a fake SSH device, and a fake NerdGram on
+# loopback. Nothing leaves the runner. @playwright/test is approved in #2.
+#
+# ci.yml calls this with the set a change needs. It also runs the full set by
+# itself when someone puts the label "full browser tests" on a pull request.
+# Any other label skips it.
+on:
+  workflow_call:
+    inputs:
+      set:
+        description: quick or full
+        required: true
+        type: string
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    name: ${{ inputs.set || 'full' }} set
+    if: github.event.action != 'labeled' || github.event.label.name == 'full browser tests'
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.set == 'quick' && 15 || 50 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Install from the lockfiles
+        run: |
+          npm ci --prefix server
+          npm ci --prefix client
+          npm ci --prefix e2e
+
+      - name: Verify registry signatures
+        working-directory: e2e
+        run: npm audit signatures
+
+      - name: Build the web app the lab serves
+        run: npm run build --prefix client
+
+      - name: Build the server the key rotation rows run
+        run: npm run build --prefix server
+
+      - name: Install Chromium
+        working-directory: e2e
+        run: npx playwright install --with-deps chromium
+
+      - name: Typecheck and lint the suite
+        working-directory: e2e
+        run: npm run typecheck && npm run lint
+
+      - name: Run the acceptance rows in the browser
+        working-directory: e2e
+        env:
+          SET: ${{ inputs.set || 'full' }}
+        run: |
+          case "$SET" in
+            quick) npm run test:quick ;;
+            full) npm test ;;
+            *) echo "Unknown set: $SET" >&2; exit 1 ;;
+          esac

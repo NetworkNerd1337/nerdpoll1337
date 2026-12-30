@@ -11,6 +11,7 @@
   },
   "scripts": {
     "test": "playwright test",
+    "test:quick": "playwright test --grep @quick",
     "typecheck": "../server/node_modules/.bin/tsc -p tsconfig.json --noEmit",
     "lint": "../server/node_modules/.bin/oxlint tests playwright.config.ts"
   },

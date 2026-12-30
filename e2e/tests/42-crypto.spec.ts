@@ -68,7 +68,7 @@ async function editNetwork(page: Page, name: string) {
   return page.getByRole("dialog", { name: `Edit ${name}` });
 }
 
-test("K28 an administrator allows crypto scans of a network after confirming they may, and the audit log records it", async ({ page }) => {
+test("K28 an administrator allows crypto scans of a network after confirming they may, and the audit log records it", { tag: "@quick" }, async ({ page }) => {
   const client = api(page.request);
   // Start from a network that is not allowed, whatever an earlier run left.
   const network = ((await client.get("/networks")).body.items as { id: number; cryptoAllowed: boolean }[]).find((item) => item.id === networkId)!;
@@ -114,7 +114,7 @@ test("K28 an administrator allows crypto scans of a network after confirming the
   await expect(page.locator("main tbody tr", { hasText: "network.crypto_authorize" }).first()).toContainText("HQ devices");
 });
 
-test("K51 before a network's first crypto scan, the overview shows how to start, and how far along it is, in place of empty cards", async ({ page }) => {
+test("K51 before a network's first crypto scan, the overview shows how to start, and how far along it is, in place of empty cards", { tag: "@quick" }, async ({ page }) => {
   const client = api(page.request);
   const startId = await ensureNetwork(client, "Crypto start", { site: "Lab", targets: "198.51.100.77", snmpCredentialIds: [await ensureV2c(client)], cryptoAllowed: true, cryptoUdp: true });
   const closedId = await ensureNetwork(client, "Crypto closed", { site: "Lab", targets: "198.51.100.78", snmpCredentialIds: [await ensureV2c(client)] });
@@ -149,7 +149,7 @@ test("K51 before a network's first crypto scan, the overview shows how to start,
   }
 });
 
-test("K29 Settings sets the crypto scan limits; Crypto scan shows what it will send, and its log says what it found", async ({ page }) => {
+test("K29 Settings sets the crypto scan limits; Crypto scan shows what it will send, and its log says what it found", { tag: "@quick" }, async ({ page }) => {
   await openSettings(page);
   const card = page.locator("section.card", { has: page.getByRole("heading", { name: "Crypto scans", exact: true }) });
   await expect(card).toContainText("no bursts and no random timing");
@@ -210,7 +210,7 @@ test("K29 Settings sets the crypto scan limits; Crypto scan shows what it will s
   await expect(page.locator("main tbody tr", { hasText: "crypto.scan_start" }).first()).toContainText(`crypto scan ${scanId}, discovered devices`);
 });
 
-test("K30 the overview counts what the scan found, each card opens what it counts, and an endpoint's details list its versions, groups, suites, and chain", async ({ page }) => {
+test("K30 the overview counts what the scan found, each card opens what it counts, and an endpoint's details list its versions, groups, suites, and chain", { tag: "@quick" }, async ({ page }) => {
   await page.goto("/crypto?tab=endpoints");
   await expect(page.locator("main h1")).toHaveText("Crypto inventory");
   await expect(page.getByRole("link", { name: "Crypto inventory" })).toHaveAttribute("aria-current", "page");
@@ -295,7 +295,7 @@ test("K30 the overview counts what the scan found, each card opens what it count
   await expect(detail).toHaveCount(0);
 });
 
-test("K31 Certificates lists each certificate once, filters by expiry, key, and self-signed, and downloads one as PEM", async ({ page }) => {
+test("K31 Certificates lists each certificate once, filters by expiry, key, and self-signed, and downloads one as PEM", { tag: "@quick" }, async ({ page }) => {
   await page.goto("/crypto?tab=certificates");
   await expect(page.getByRole("tab", { name: /Certificates/ })).toHaveAttribute("aria-selected", "true");
   const rows = page.locator("main .crypto-table tbody tr");
@@ -337,7 +337,7 @@ test("K31 Certificates lists each certificate once, filters by expiry, key, and 
   expect(readFileSync(path, "utf8")).toMatch(/^-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]+-----END CERTIFICATE-----\n$/);
 });
 
-test("K49 a certificate's Details show what it says and every endpoint that sends it, as its own or in its chain, each opening that endpoint", async ({ page }) => {
+test("K49 a certificate's Details show what it says and every endpoint that sends it, as its own or in its chain, each opening that endpoint", { tag: "@quick" }, async ({ page }) => {
   await page.goto("/crypto?tab=certificates");
   const rows = page.locator("main .crypto-table tbody tr");
   await expect(rows).toHaveCount(8);
@@ -393,7 +393,7 @@ test("K49 a certificate's Details show what it says and every endpoint that send
   }
 });
 
-test("K32 a device's page has a Cryptography card with the ports the crypto scan found on it and what discovery knows", async ({ page }) => {
+test("K32 a device's page has a Cryptography card with the ports the crypto scan found on it and what discovery knows", { tag: "@quick" }, async ({ page }) => {
   const core1 = (await api(page.request).get("/devices?search=core1")).body.items[0];
   await page.goto(`/devices/${core1.id}`);
   const card = page.locator("section.card", { has: page.getByRole("heading", { name: "Cryptography (3)" }) });
@@ -428,7 +428,7 @@ test("K32 a device's page has a Cryptography card with the ports the crypto scan
   await expect(page.locator("main .crypto-table tbody tr")).toHaveCount(1);
 });
 
-test("K34 the SSH tab lists each SSH server's software, key exchange, legacy algorithms, and host keys, filters them, and the overview's SSH cards open them", async ({ page }) => {
+test("K34 the SSH tab lists each SSH server's software, key exchange, legacy algorithms, and host keys, filters them, and the overview's SSH cards open them", { tag: "@quick" }, async ({ page }) => {
   await page.goto("/crypto");
   const stats = page.getByRole("group", { name: "SSH" });
   const card = (label: string) => stats.getByRole("button", { name: new RegExp(`^${label}: `) });
@@ -488,7 +488,7 @@ test("K34 the SSH tab lists each SSH server's software, key exchange, legacy alg
   await expect(page.locator(".crypto-filter-note")).toHaveText("Showing only SSH endpoints that offer 3des-cbc.");
 });
 
-test("K35 an SSH server's details list every algorithm, mark post-quantum and legacy ones, and show its host keys against the key discovery pinned", async ({ page }) => {
+test("K35 an SSH server's details list every algorithm, mark post-quantum and legacy ones, and show its host keys against the key discovery pinned", { tag: "@quick" }, async ({ page }) => {
   const client = api(page.request);
   await page.goto("/crypto?tab=ssh");
   const rows = page.locator("main .crypto-table tbody tr");
@@ -539,7 +539,7 @@ test("K35 an SSH server's details list every algorithm, mark post-quantum and le
   await changed.getByRole("button", { name: "Close" }).click();
 });
 
-test("K36 From discovery lists the SNMP, pinned SSH keys, and VPN crypto NerdPoll already knows, rated, with no secret", async ({ page }) => {
+test("K36 From discovery lists the SNMP, pinned SSH keys, and VPN crypto NerdPoll already knows, rated, with no secret", { tag: "@quick" }, async ({ page }) => {
   // 100 a page: every row on one page, so the check for secrets below reads them all.
   await page.goto("/crypto?tab=known&size=100");
   await expect(page.getByRole("tab", { name: "From discovery" })).toHaveAttribute("aria-selected", "true");
@@ -570,7 +570,7 @@ test("K36 From discovery lists the SNMP, pinned SSH keys, and VPN crypto NerdPol
   for (const text of [body, answer]) expect(text).not.toMatch(/placeholder-(community|auth|priv)/i);
 });
 
-test("K37 STARTTLS: the overview counts the ports that upgrade and those left in plain text, each card opens them, and the Protocol filter tells them apart", async ({ page }) => {
+test("K37 STARTTLS: the overview counts the ports that upgrade and those left in plain text, each card opens them, and the Protocol filter tells them apart", { tag: "@quick" }, async ({ page }) => {
   const client = api(page.request);
   await page.goto(`/crypto?networkId=${networkId}`);
   const group = page.getByRole("group", { name: "STARTTLS" });
@@ -615,7 +615,7 @@ test("K37 STARTTLS: the overview counts the ports that upgrade and those left in
   expect((await client.get(`/crypto/endpoints?networkId=${networkId}&starttls=missing`)).body.total).toBe(2);
 });
 
-test("K38 a STARTTLS endpoint's details say what NerdPoll sent before TLS and what came of it, with no login", async ({ page }) => {
+test("K38 a STARTTLS endpoint's details say what NerdPoll sent before TLS and what came of it, with no login", { tag: "@quick" }, async ({ page }) => {
   const client = api(page.request);
   await page.goto(`/crypto?tab=endpoints&networkId=${networkId}&starttls=any`);
   const rows = page.locator("main .crypto-table tbody tr");
@@ -663,7 +663,7 @@ test("K38 a STARTTLS endpoint's details say what NerdPoll sent before TLS and wh
   for (const item of items) for (const line of item.starttls.sent) expect(line).not.toMatch(/MAIL FROM|\bLOGIN\b|\bPASS\b|\bUSER\b|AUTHENTICATE/i);
 });
 
-test("K39 Findings lists what is past its time, most severe first, with its rule, why, what to do, and its source; filters by severity, rule, and text", async ({ page }) => {
+test("K39 Findings lists what is past its time, most severe first, with its rule, why, what to do, and its source; filters by severity, rule, and text", { tag: "@quick" }, async ({ page }) => {
   await page.goto(`/crypto?networkId=${networkId}`);
   // Findings is the first tab, and the overview counts them by severity.
   await expect(page.getByRole("tab", { name: /Findings/ })).toHaveAttribute("aria-selected", "true");
@@ -754,7 +754,7 @@ test("K39 Findings lists what is past its time, most severe first, with its rule
   await expect(page.locator("main .crypto-table tbody tr")).toContainText("access1.example.com");
 });
 
-test("K40 the overview's post-quantum readiness counts key exchange and the key types that authenticate, and the expiry warning follows its setting", async ({ page }) => {
+test("K40 the overview's post-quantum readiness counts key exchange and the key types that authenticate, and the expiry warning follows its setting", { tag: "@quick" }, async ({ page }) => {
   await page.goto(`/crypto?networkId=${networkId}`);
   const readiness = page.getByRole("group", { name: "Post-quantum readiness" });
   const kex = readiness.getByRole("region", { name: "Key exchange" });
@@ -795,7 +795,7 @@ test("K40 the overview's post-quantum readiness counts key exchange and the key 
   await expect(page.getByRole("group", { name: "TLS" }).getByRole("button", { name: /^Expire within 30 days: 1\./ })).toBeVisible();
 });
 
-test("K41 Download CBOM saves a CycloneDX 1.7 CBOM of the network chosen, or 1.6, and Export CSV saves every row a list's filters match", async ({ page }) => {
+test("K41 Download CBOM saves a CycloneDX 1.7 CBOM of the network chosen, or 1.6, and Export CSV saves every row a list's filters match", { tag: "@quick" }, async ({ page }) => {
   await page.goto(`/crypto?networkId=${networkId}`);
   const overview = page.getByRole("region", { name: "Overview" });
   const menu = overview.getByRole("button", { name: "Download CBOM" });
@@ -871,7 +871,7 @@ test("K41 Download CBOM saves a CycloneDX 1.7 CBOM of the network chosen, or 1.6
   expect(certificates.lines[1]).toMatch(/,-\d+,RSA,1024,,sha1WithRSAEncryption,yes,no,1,/);
 });
 
-test("K33 an administrator cancels a crypto scan and keeps what it found; revoking cancels one too; a viewer reads but cannot start or cancel", async ({ page, browser }) => {
+test("K33 an administrator cancels a crypto scan and keeps what it found; revoking cancels one too; a viewer reads but cannot start or cancel", { tag: "@quick" }, async ({ page, browser }) => {
   const client = api(page.request);
   // Slow enough to cancel: one connection a second.
   expect((await client.put("/settings", { cryptoConnectionsPerSecond: 1 })).status).toBe(200);

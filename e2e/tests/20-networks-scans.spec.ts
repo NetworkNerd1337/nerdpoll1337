@@ -4,7 +4,7 @@ test.describe.configure({ mode: "serial" });
 
 let hqRun = 0;
 
-test("N1 Add network and Edit save a network; bad target lines are listed before saving", async ({ page }) => {
+test("N1 Add network and Edit save a network; bad target lines are listed before saving", { tag: "@quick" }, async ({ page }) => {
   await ensureV2c(api(page.request));
   await page.goto("/networks?size=100");
   await page.getByRole("button", { name: "Add network" }).click();
@@ -24,7 +24,7 @@ test("N1 Add network and Edit save a network; bad target lines are listed before
   expect(network).toMatchObject({ targets: "192.0.2.0/24", exclusions: "192.0.2.200-192.0.2.210", crawlNeighbors: true, site: "HQ" });
 });
 
-test("N2 the network form keeps what you typed through background refreshes, and Tab stays inside it", async ({ page }) => {
+test("N2 the network form keeps what you typed through background refreshes, and Tab stays inside it", { tag: "@quick" }, async ({ page }) => {
   await page.goto("/networks?size=100");
   await page.locator("tr", { hasText: "HQ" }).getByRole("button", { name: "Edit" }).click();
   const modal = page.locator(".modal");
@@ -43,7 +43,7 @@ test("N2 the network form keeps what you typed through background refreshes, and
   expect((await api(page.request).get("/networks")).body.items.find((item: { name: string }) => item.name === "HQ").description).toBe("Core, distribution, and access");
 });
 
-test("N3 Scan now opens the new scan; on a network already scanning it opens that scan", async ({ page }) => {
+test("N3 Scan now opens the new scan; on a network already scanning it opens that scan", { tag: "@quick" }, async ({ page }) => {
   await page.goto("/networks?size=100");
   await page.locator("tr", { hasText: "HQ" }).getByRole("button", { name: "Scan now" }).click();
   await page.waitForURL(/\/scans\/\d+$/);
@@ -55,7 +55,7 @@ test("N3 Scan now opens the new scan; on a network already scanning it opens tha
   expect(runs.map((run) => run.id)).toEqual([hqRun]);
 });
 
-test("C2 a running scan's page updates its counters and log", async ({ page }) => {
+test("C2 a running scan's page updates its counters and log", { tag: "@quick" }, async ({ page }) => {
   await page.goto(`/scans/${hqRun}`);
   const stats = page.locator(".stats");
   await expect(stats).toContainText("Addresses probed");
@@ -65,21 +65,21 @@ test("C2 a running scan's page updates its counters and log", async ({ page }) =
   await expect(page.locator("main")).toContainText("core1.example.com");
 });
 
-test("C5 with the crawl on and an empty scope, the log names the neighbor outside the scope", async ({ page }) => {
+test("C5 with the crawl on and an empty scope, the log names the neighbor outside the scope", { tag: "@quick" }, async ({ page }) => {
   const run = await waitForRun(api(page.request), hqRun);
   expect(run).toMatchObject({ status: "completed", devicesFound: 7 });
   await page.goto(`/scans/${hqRun}`);
   await expect(page.locator("main")).toContainText("not following 1 neighbor outside the crawl scope: isp-edge.example.net (203.0.113.1).");
 });
 
-test("C4 Scan again starts a new run and opens it", async ({ page }) => {
+test("C4 Scan again starts a new run and opens it", { tag: "@quick" }, async ({ page }) => {
   await page.goto(`/scans/${hqRun}`);
   await page.getByRole("button", { name: "Scan again" }).click();
   await page.waitForURL((url) => /\/scans\/\d+$/.test(url.pathname) && !url.pathname.endsWith(`/${hqRun}`));
   await expect(page.locator("main")).toContainText("running");
 });
 
-test("C3 Cancel scan asks first, then the run ends cancelled", async ({ page }) => {
+test("C3 Cancel scan asks first, then the run ends cancelled", { tag: "@quick" }, async ({ page }) => {
   const runId = Number(page.url().split("/").pop()) || (await api(page.request).get("/scans")).body.items[0].id;
   await page.goto(`/scans/${runId}`);
   const asked: string[] = [];
@@ -90,7 +90,7 @@ test("C3 Cancel scan asks first, then the run ends cancelled", async ({ page }) 
   await expect(page.locator("main")).toContainText("cancelled");
 });
 
-test("C1 Scans lists runs newest first, filters by network, and pages", async ({ page }) => {
+test("C1 Scans lists runs newest first, filters by network, and pages", { tag: "@quick" }, async ({ page }) => {
   await page.goto("/scans");
   const rows = page.locator("tbody tr");
   await expect(rows).toHaveCount(2);
@@ -122,7 +122,7 @@ test("C1 Scans lists runs newest first, filters by network, and pages", async ({
   await expect(page.locator("main")).toContainText("No scans yet. Start one from the Networks page.");
 });
 
-test("C6 a device that stops answering is marked unreachable, and the dashboard counts it", async ({ page }) => {
+test("C6 a device that stops answering is marked unreachable, and the dashboard counts it", { tag: "@quick" }, async ({ page }) => {
   const client = api(page.request);
   const branch = await ensureNetwork(client, "Branch", { site: "Branch", targets: "198.51.100.0/28\n198.51.100.20", snmpTimeoutMs: 500, snmpCredentialIds: [await ensureV2c(client)] });
   expect((await scan(client, branch)).status).toBe("completed");
@@ -135,7 +135,7 @@ test("C6 a device that stops answering is marked unreachable, and the dashboard 
   await expect(page.locator(".stats")).toContainText(/1\s*Unreachable/);
 });
 
-test("C7 no page or answer shows a community, passphrase, or password", async ({ page }) => {
+test("C7 no page or answer shows a community, passphrase, or password", { tag: "@quick" }, async ({ page }) => {
   const client = api(page.request);
   const secrets = ["placeholder-lab", "placeholder-ssh-1"];
   for (const path of ["/scans", `/scans/${hqRun}`, "/credentials", "/networks", "/devices", "/dashboard", "/audit"]) {
@@ -150,7 +150,7 @@ test("C7 no page or answer shows a community, passphrase, or password", async ({
   }
 });
 
-test("N4 Delete on a network asks first and keeps its devices without a network", async ({ page }) => {
+test("N4 Delete on a network asks first and keeps its devices without a network", { tag: "@quick" }, async ({ page }) => {
   const asked: string[] = [];
   await page.goto("/networks?size=100");
   await page.locator("tr", { hasText: "Branch" }).getByRole("button", { name: "Delete" }).click();
