@@ -1985,7 +1985,12 @@ These problems leave the send a success. `message` gives the reason after:
 | `secret` | Empty | Signs each delivery. At most 200 characters. |
 | `clearSecret` | `false` | On a change, `clearSecret: true` removes the secret. |
 | `allowHttp` | `false` | Allow an `http://` address. |
+| `allNetworks` | `true` | Get the events of every network. |
+| `networkIds` | None | With `allNetworks: false`, the networks whose events it gets: at least one. |
+| `sites` | Empty | Only events at these sites. Empty is every site. See [Limit a webhook](webhooks.md#limit-a-webhook-to-networks-and-sites). |
 | `enabled` | `true` | Whether the endpoint is on. |
+
+On a change, `allNetworks`, `networkIds`, and `sites` stay as they are when left out.
 
 #### Webhook delivery fields
 

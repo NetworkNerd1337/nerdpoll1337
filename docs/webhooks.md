@@ -15,6 +15,7 @@ A webhook endpoint is an address NerdPoll sends an HTTP `POST` to. It can get Sl
   - [The events a new endpoint has](#the-events-a-new-endpoint-has)
   - [Slack](#slack)
   - [Microsoft Teams](#microsoft-teams)
+  - [Limit a webhook to networks and sites](#limit-a-webhook-to-networks-and-sites)
 - [Events](#events)
   - [Changes that send nothing](#changes-that-send-nothing)
   - [What counts as crypto drift](#what-counts-as-crypto-drift)
@@ -38,6 +39,7 @@ As an administrator, open **Settings & outputs** › **Webhooks** and choose **A
 | **Endpoint address** | The full address the service gave you, such as `https://hooks.slack.com/services/...`. It must start with `https://`, unless you tick **Allow plain HTTP for this endpoint**, and holds no user name or password. On edit, leave it empty to keep the stored address. |
 | **Signing secret (optional)** | A secret NerdPoll signs each delivery with, for your own endpoint to [check](#check-the-signature). Slack and Teams do not use one. On edit, leave it empty to keep it, or tick **Remove the stored secret**. |
 | **Send when** | The [events](#events) this endpoint gets. A new endpoint starts with [the ones that need attention](#the-events-a-new-endpoint-has). |
+| **Networks**, **Sites** | Everything, or [only the networks and sites you choose](#limit-a-webhook-to-networks-and-sites). |
 | **Allow plain HTTP for this endpoint** | Off by default. Over plain HTTP, device names and addresses cross the network unencrypted. Use it only on a network you control. |
 | **Enabled** | Off keeps the endpoint without sending it anything. **Send test** still works. |
 
@@ -71,6 +73,18 @@ In Slack, create an app with **Incoming Webhooks**, add a webhook to a channel, 
 3. In NerdPoll, choose the **Microsoft Teams** format.
 
 NerdPoll sends an Adaptive Card, the message such a workflow posts.
+
+### Limit a webhook to networks and sites
+
+A webhook gets the events of every network, unless you limit it. Under **Networks** and **Sites**, choose **Only the networks I choose** or **Only the sites I choose**, then tick them. With both, an event has to match both.
+
+- **A network's events** are those of its scans, its crypto scans, its syncs, and its feeds.
+- **An event about a device** is at the device's site. A lost link is at the site of either end. An expiring certificate is at the site of each device that sends it.
+- **An event about no device NerdPoll has**, such as a failed scan or a removed device, is at its network's site.
+- **An event of the whole installation** belongs to no network, such as `node.offline`, or a failed sync of a combined diagram. A limited webhook still gets it when it is ticked.
+- **A deleted network** leaves the webhook's list. When none is left, the webhook gets no network's events.
+
+**Send test** works whatever the limits. The row shows what a webhook is limited to.
 
 ## Events
 

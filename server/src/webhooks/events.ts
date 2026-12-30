@@ -75,6 +75,8 @@ export type WebhookEvent = {
   after?: string;
   /** The diagrams NerdGram holds that draw it (#138), for the events in NERDGRAM_LINKED_EVENTS. */
   nerdgram?: NerdgramLink[];
+  /** Every device it is about, when there are more than `device`: a link's two ends, or all that send a certificate. Tells which sites it is at (#272); never sent. */
+  deviceIds?: number[];
 };
 
 /** Events from one source at one time: a scan, a NerdGram or NetBox sync, a feed delivery, the cluster, or a test. */
@@ -206,6 +208,7 @@ export function eventsFromChanges(changes: ChangeEvent[], address: (deviceId: nu
       ...(change.subject ? { subject: change.subject } : {}),
       before: change.before,
       after: change.after,
+      ...(change.otherDeviceId !== null && change.deviceId !== null ? { deviceIds: [change.deviceId, change.otherDeviceId] } : {}),
     });
   }
   return out;

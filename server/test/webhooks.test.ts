@@ -673,6 +673,65 @@ describe("webhook payloads", () => {
     ]);
   });
 
+  it("sends a limited endpoint only the events of its networks and sites (#272)", async () => {
+    const agents: Record<string, FakeAgent> = { [SW1]: sw(1), [SW2]: sw(2) };
+    const { admin } = await setup({ snmpFactory: fakeSnmpFactory(agents) });
+    const hook = await receiver();
+    const credential = await admin.post("/api/credentials").send({ kind: "snmp_v2c", name: "Lab", secrets: { secret: COMMUNITY } });
+    const network = async (name: string, site: string, targets: string) =>
+      (await admin.post("/api/networks").send({ name, site, targets, snmpTimeoutMs: 250, snmpCredentialIds: [credential.body.credential.id] })).body.network.id as number;
+    const hq = await network("HQ", "Main", SW1);
+    const branch = await network("Branch", "Annex", SW2);
+    const events = ["device.new", "device.removed", "link.lost", "scan.failed", "node.offline", "crypto.certificate_expiring"];
+    await createHook(admin, `${hook.url}/hook/ok/all`, { name: "All", events });
+    await createHook(admin, `${hook.url}/hook/ok/hq`, { name: "HQ only", events, allNetworks: false, networkIds: [hq] });
+    await createHook(admin, `${hook.url}/hook/ok/annex`, { name: "Annex only", events, sites: ["Annex"] });
+    await createHook(admin, `${hook.url}/hook/ok/neither`, { name: "HQ at Annex", events, allNetworks: false, networkIds: [hq], sites: ["Annex"] });
+    await scan(admin, hq);
+    await scan(admin, branch);
+    const got = (path: string) => bodies(hook.received.filter((item) => item.path === `/hook/ok/${path}`)).flatMap((body) => body.events.map((event) => event.text));
+    expect(got("all")).toHaveLength(2);
+    expect(got("hq")).toEqual([expect.stringContaining("sw61.example.com")]);
+    expect(got("annex")).toEqual([expect.stringContaining("sw62.example.com")]);
+    expect(got("neither")).toEqual([]);
+
+    const { webhooks, devices } = test!.ctx;
+    const [one, two] = [devices.byIp(SW1)!.id, devices.byIp(SW2)!.id];
+    const tell = async (batch: WebhookBatch) => {
+      const before = hook.received.length;
+      webhooks.notify(batch);
+      await webhooks.idle();
+      const sent = hook.received.slice(before);
+      expect(sent.map((item) => item.body).join()).not.toContain("deviceIds");
+      return sent.map((item) => item.path.replace("/hook/ok/", "")).sort();
+    };
+    const at = (id: number, name: string) => ({ network: { id, name }, run: null });
+    // About no device: the network's site.
+    expect(await tell({ ...at(branch, "Branch"), events: [{ event: "scan.failed", text: "Scan failed" }] })).toEqual(["all", "annex"]);
+    expect(await tell({ ...at(branch, "Branch"), events: [{ event: "device.removed", text: "gone", device: { id: null, name: "gone", address: "" } }] })).toEqual(["all", "annex"]);
+    // A link is at the site of either end.
+    expect(await tell({ ...at(hq, "HQ"), events: [{ event: "link.lost", text: "lost", device: { id: one, name: "sw61", address: SW1 }, deviceIds: [one, two] }] })).toEqual(["all", "annex", "hq", "neither"]);
+    // The whole installation's: everyone who chose it. One with a device and no network is in the device's.
+    expect(await tell({ network: null, run: null, events: [{ event: "node.offline", text: "offline" }] })).toEqual(["all", "annex", "hq", "neither"]);
+    expect(await tell({ network: null, run: null, events: [{ event: "link.lost", text: "lost", device: { id: two, name: "sw62", address: SW2 } }] })).toEqual(["all", "annex"]);
+
+    // A test goes out whatever the limits.
+    const list = (await admin.get("/api/webhooks")).body.items as { id: number; name: string; networkIds: number[]; allNetworks: boolean; sites: string[] }[];
+    const only = list.find((item) => item.name === "HQ only")!;
+    expect(only).toMatchObject({ allNetworks: false, networkIds: [hq], sites: [] });
+    expect((await admin.post(`/api/webhooks/${only.id}/test`)).body.ok).toBe(true);
+    // A change that leaves the limits out keeps them.
+    const body = hookBody("", { name: "HQ only", events });
+    expect((await admin.put(`/api/webhooks/${only.id}`).send(body)).body.webhook).toMatchObject({ allNetworks: false, networkIds: [hq] });
+    expect((await admin.put(`/api/webhooks/${only.id}`).send({ ...body, allNetworks: false, networkIds: [] })).status).toBe(400);
+    expect((await admin.put(`/api/webhooks/${only.id}`).send({ ...body, networkIds: [999] })).body.error).toBe("networkIds: Network 999 does not exist.");
+    // With its only network deleted, it gets nothing rather than everything, also after such a change.
+    await admin.delete(`/api/networks/${hq}`);
+    expect((await admin.put(`/api/webhooks/${only.id}`).send(body)).body.webhook).toMatchObject({ allNetworks: false, networkIds: [] });
+    expect(await tell({ ...at(branch, "Branch"), events: [{ event: "scan.failed", text: "Scan failed" }] })).toEqual(["all", "annex"]);
+    expect((await admin.put(`/api/webhooks/${only.id}`).send({ ...body, allNetworks: true })).body.webhook).toMatchObject({ allNetworks: true });
+  });
+
   it("adds migration 16", () => {
     const migration = MIGRATIONS.find((item) => item.id === 16);
     expect(migration?.name).toBe("Webhooks");

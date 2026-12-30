@@ -821,6 +821,10 @@ export type Webhook = {
   events: WebhookEventName[];
   hasSecret: boolean;
   allowHttp: boolean;
+  /** Whose events it gets (#272): every network, or networkIds; and only at these sites, [] being every site. */
+  allNetworks: boolean;
+  networkIds: number[];
+  sites: string[];
   enabled: boolean;
   lastDeliveryAt: string | null;
   lastDeliveryStatus: "" | "pending" | "retrying" | "delivered" | "failed";

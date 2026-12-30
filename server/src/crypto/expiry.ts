@@ -94,6 +94,7 @@ export class CertificateExpiry {
       subject: name,
       after: date,
       ...(device ? { device: { id: device.device_id, name: device.device_name ?? "", address: device.address } } : {}),
+      deviceIds: places.flatMap((place) => (place.device_id === null ? [] : [place.device_id])),
     };
   }
 }

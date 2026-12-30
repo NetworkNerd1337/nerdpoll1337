@@ -241,6 +241,46 @@ test("O9 a swapped part reaches an endpoint that chose hardware changes, once, a
   }
 });
 
+test("O10 a webhook limited to a network and a site gets only their events, and its row says so", async ({ page }) => {
+  const client = api(page.request);
+  const credentials = [await ensureV2c(client)];
+  const here = await ensureNetwork(client, "Limit here", { site: "Limit site", targets: "203.0.113.57", snmpCredentialIds: credentials });
+  const there = await ensureNetwork(client, "Limit there", { site: "Other site", targets: "203.0.113.53", snmpCredentialIds: credentials });
+  try {
+    await openSettings(page);
+    await card(page).getByRole("button", { name: "Add webhook" }).click();
+    const modal = page.locator(".modal");
+    await modal.getByLabel("Name", { exact: true }).fill("Limited");
+    await modal.getByLabel("Endpoint address").fill(`${NERDGRAM_URL}/hook/ok/limited`);
+    await modal.getByLabel("Allow plain HTTP for this endpoint").check();
+    await modal.getByLabel("A new device is found").check();
+    await expect(modal.getByLabel("Every network, including ones added later")).toBeChecked();
+    await modal.getByLabel("Only the networks I choose").check();
+    await expect(modal.getByText("Choose at least one network.")).toBeVisible();
+    await expect(modal.getByRole("button", { name: "Save webhook" })).toBeDisabled();
+    await modal.getByLabel("Limit here", { exact: true }).check();
+    await modal.getByLabel("Only the sites I choose").check();
+    await modal.getByLabel("Limit site", { exact: true }).check();
+    await expect(modal.getByText("Events of the whole installation, such as a cluster node that goes offline, belong to no network.")).toBeVisible();
+    await modal.getByRole("button", { name: "Save webhook" }).click();
+    await expect(modal).toHaveCount(0);
+    await expect(row(page, "Limited")).toContainText("Only Limit here, at Limit site");
+
+    const before = (await received(page.request)).length;
+    for (const id of [there, here]) expect((await scan(client, id)).status).toBe("completed");
+    const got = async () => (await received(page.request)).slice(before).filter((item) => item.path === "/hook/ok/limited");
+    await expect.poll(async () => (await got()).length, { timeout: 15_000 }).toBe(1);
+    expect((await got())[0]!.body).toMatchObject({ network: { name: "Limit here" } });
+
+    await row(page, "Limited").getByRole("button", { name: "Edit" }).click();
+    await expect(modal.getByLabel("Limit here", { exact: true })).toBeChecked();
+    await modal.getByRole("button", { name: "Cancel" }).click();
+  } finally {
+    await client.del(`/webhooks/${await hookId(client, "Limited")}`);
+    for (const id of [here, there]) await client.del(`/networks/${id}`);
+  }
+});
+
 test("O6 a longer certificate expiry warning tells Lab alerts of each certificate it brings in, once", async ({ page }) => {
   const client = api(page.request);
   await ensureCryptoScanned(client);

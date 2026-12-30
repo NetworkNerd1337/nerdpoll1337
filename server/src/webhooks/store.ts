@@ -19,7 +19,7 @@ import { httpFail } from "../http.js";
 import { logger } from "../logger.js";
 import type { SecretBox } from "../security/secretBox.js";
 import type { NerdgramLink } from "../consumers/store.js";
-import { NERDGRAM_LINKED_EVENTS, WEBHOOK_EVENTS, type WebhookBatch, type WebhookEventName } from "./events.js";
+import { NERDGRAM_LINKED_EVENTS, WEBHOOK_EVENTS, type WebhookBatch, type WebhookEvent, type WebhookEventName } from "./events.js";
 import { buildPayload, type WebhookFormat } from "./payload.js";
 
 export type WebhookRow = {
@@ -32,6 +32,11 @@ export type WebhookRow = {
   events: string;
   secret_enc: string | null;
   allow_http: number;
+  /** 1: every network. 0: those of network_ids, JSON (#272). */
+  all_networks: number;
+  network_ids: string;
+  /** JSON: site names. [] is every site. */
+  sites: string;
   enabled: number;
   last_delivery_at: string | null;
   last_delivery_status: string;
@@ -49,6 +54,11 @@ export type PublicWebhook = {
   events: WebhookEventName[];
   hasSecret: boolean;
   allowHttp: boolean;
+  allNetworks: boolean;
+  /** The chosen networks that still exist, when allNetworks is false. */
+  networkIds: number[];
+  /** Only events at these sites; [] is every site. */
+  sites: string[];
   enabled: boolean;
   lastDeliveryAt: string | null;
   lastDeliveryStatus: string;
@@ -67,6 +77,10 @@ export type WebhookInput = {
   secret: string;
   clearSecret: boolean;
   allowHttp: boolean;
+  /** Whose events it gets (#272). Each left out: as it is (a new webhook: everything), so an older script does not widen one. */
+  allNetworks?: boolean;
+  networkIds?: number[];
+  sites?: string[];
   enabled: boolean;
 };
 
@@ -171,6 +185,9 @@ export class WebhookStore {
       events,
       hasSecret: row.secret_enc !== null,
       allowHttp: row.allow_http === 1,
+      allNetworks: row.all_networks === 1,
+      networkIds: row.all_networks === 1 ? [] : (JSON.parse(row.network_ids) as number[]).filter((id) => this.networkSite(id) !== undefined),
+      sites: JSON.parse(row.sites) as string[],
       enabled: row.enabled === 1,
       lastDeliveryAt: row.last_delivery_at,
       lastDeliveryStatus: row.last_delivery_status,
@@ -184,15 +201,34 @@ export class WebhookStore {
     if (this.db.get("SELECT id FROM webhooks WHERE name = ? COLLATE NOCASE AND id <> ?", [name, id])) httpFail("conflict", "A webhook with that name already exists.");
   }
 
+  /** A network's site, "" when it has none, or undefined when there is no such network. */
+  private networkSite(id: number): string | undefined {
+    return this.db.get<{ site: string }>("SELECT site FROM networks WHERE id = ?", [id])?.site;
+  }
+
+  /** The columns that say whose events it gets. */
+  private limits(input: WebhookInput, now?: WebhookRow): [number, string, string] {
+    const all = input.allNetworks ?? (input.networkIds ? false : now ? now.all_networks === 1 : true);
+    const sites = input.sites ? JSON.stringify([...new Set(input.sites)]) : (now?.sites ?? "[]");
+    if (all) return [1, "[]", sites];
+    // Left out, they stay as they are: of deleted networks too, so that it never widens.
+    if (!input.networkIds && now?.all_networks === 0) return [0, now.network_ids, sites];
+    const ids = [...new Set(input.networkIds ?? [])];
+    if (ids.length === 0) httpFail("invalid", "networkIds: Choose at least one network, or every network.");
+    for (const id of ids) if (this.networkSite(id) === undefined) httpFail("invalid", `networkIds: Network ${id} does not exist.`);
+    return [0, JSON.stringify(ids), sites];
+  }
+
   create(input: WebhookInput): WebhookRow {
     this.nameTaken(input.name);
+    const limits = this.limits(input);
     if (!input.url.trim()) httpFail("invalid", "url: Enter the endpoint's address.");
     const { url, origin } = checkWebhookUrl(input.url, input.allowHttp);
     return this.db.transaction(() => {
       const now = nowIso();
       const { lastInsertRowid: id } = this.db.run(
-        `INSERT INTO webhooks (name, url_origin, format, events, allow_http, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [input.name, origin, input.format, JSON.stringify(input.events), input.allowHttp ? 1 : 0, input.enabled ? 1 : 0, now, now],
+        `INSERT INTO webhooks (name, url_origin, format, events, allow_http, all_networks, network_ids, sites, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [input.name, origin, input.format, JSON.stringify(input.events), input.allowHttp ? 1 : 0, ...limits, input.enabled ? 1 : 0, now, now],
       );
       this.db.run("UPDATE webhooks SET url_enc = ?, secret_enc = ? WHERE id = ?", [
         this.box.encrypt(url, this.urlContext(id)),
@@ -207,18 +243,20 @@ export class WebhookStore {
   update(id: number, input: WebhookInput): { row: WebhookRow; changed: string[] } {
     const existing = this.byId(id) ?? httpFail("not_found", "Webhook not found.");
     this.nameTaken(input.name, id);
+    const limits = this.limits(input, existing);
     // The stored URL is checked again: turning plain HTTP off must not leave an http:// endpoint.
     const raw = input.url.trim() || (this.box.decryptOptional(existing.url_enc, this.urlContext(id)) ?? "");
     if (!raw) httpFail("invalid", "url: Enter the endpoint's address.");
     const { url, origin } = checkWebhookUrl(raw, input.allowHttp);
     const changed: string[] = [];
     this.db.transaction(() => {
-      this.db.run("UPDATE webhooks SET name = ?, url_origin = ?, format = ?, events = ?, allow_http = ?, enabled = ?, updated_at = ? WHERE id = ?", [
+      this.db.run("UPDATE webhooks SET name = ?, url_origin = ?, format = ?, events = ?, allow_http = ?, all_networks = ?, network_ids = ?, sites = ?, enabled = ?, updated_at = ? WHERE id = ?", [
         input.name,
         origin,
         input.format,
         JSON.stringify(input.events),
         input.allowHttp ? 1 : 0,
+        ...limits,
         input.enabled ? 1 : 0,
         nowIso(),
         id,
@@ -291,8 +329,26 @@ export class WebhookStore {
   }
 
   /**
+   * Whether an event is one a limited webhook gets (#272). Its networks: the batch's, else those of the devices it is
+   * about. Its sites: those of its devices, or the network's when it is about no device NerdPoll has. An event of no
+   * network, such as a cluster node that goes offline, is the whole installation's: every webhook that chose it gets it.
+   */
+  private within(row: WebhookRow, batch: WebhookBatch, event: WebhookEvent): boolean {
+    const sites = JSON.parse(row.sites) as string[];
+    if (row.all_networks === 1 && sites.length === 0) return true;
+    const about = event.deviceIds?.length ? event.deviceIds : event.device?.id ? [event.device.id] : [];
+    const devices = about.flatMap((id) => this.db.get<{ network_id: number | null; site: string }>("SELECT network_id, site FROM devices WHERE id = ?", [id]) ?? []);
+    const networks = batch.network ? [batch.network.id] : devices.flatMap((device) => device.network_id ?? []);
+    if (networks.length === 0) return true;
+    if (row.all_networks !== 1 && !networks.some((id) => (JSON.parse(row.network_ids) as number[]).includes(id))) return false;
+    if (sites.length === 0) return true;
+    const at = devices.length > 0 ? devices.map((device) => device.site) : networks.map((id) => this.networkSite(id) ?? "");
+    return at.some((site) => sites.includes(site));
+  }
+
+  /**
    * Queue a batch for every enabled endpoint that asked for one of its events,
-   * with only the events it asked for, and start sending.
+   * with only the events it asked for of its networks and sites, and start sending.
    */
   notify(batch: WebhookBatch): number {
     if (batch.events.length === 0) return 0;
@@ -301,7 +357,7 @@ export class WebhookStore {
     for (const row of this.list()) {
       if (row.enabled !== 1) continue;
       const wanted = new Set(JSON.parse(row.events) as string[]);
-      const events = batch.events.filter((item) => wanted.has(item.event));
+      const events = batch.events.filter((item) => wanted.has(item.event) && this.within(row, batch, item)).map(({ deviceIds: _, ...item }) => item);
       if (events.length === 0) continue;
       this.enqueue(row, { ...batch, events });
       queued += 1;

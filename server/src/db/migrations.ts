@@ -1838,4 +1838,14 @@ UPDATE ai_identities SET source = 'person' WHERE corrected = 1 AND status = 'acc
 ALTER TABLE nerdgram_plan_checks ADD COLUMN hosts TEXT NOT NULL DEFAULT '[]';
 `,
   },
+  {
+    id: 62,
+    name: "Webhooks limited to networks and sites",
+    sql: `
+-- Which networks' events a webhook gets (#272): every one, or those of network_ids. JSON: network ids, and site names ([] is every site).
+ALTER TABLE webhooks ADD COLUMN all_networks INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE webhooks ADD COLUMN network_ids TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE webhooks ADD COLUMN sites TEXT NOT NULL DEFAULT '[]';
+`,
+  },
 ];

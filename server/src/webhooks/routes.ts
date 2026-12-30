@@ -28,6 +28,10 @@ export const WebhookBody = z
     secret: z.string().max(200).default(""),
     clearSecret: z.boolean().default(false),
     allowHttp: z.boolean().default(false),
+    /** Whose events it gets (#272). Each left out: as it is, and for a new endpoint, everything. */
+    allNetworks: z.boolean().optional(),
+    networkIds: z.array(z.number().int().positive()).max(200).optional(),
+    sites: z.array(z.string().trim().min(1).max(80)).max(200).optional(),
     enabled: z.boolean().default(true),
   })
   .strict();
