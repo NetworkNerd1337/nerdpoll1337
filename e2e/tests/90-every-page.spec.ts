@@ -25,7 +25,7 @@ let networkId = 0;
 let scanId = 0;
 
 /** Every page of the app, with the ids of a device and a scan that exist. */
-const pages = () => ["/dashboard", "/devices", `/devices/${deviceId}`, "/map", "/crypto", "/cbom", "/networks", "/scans", `/scans/${scanId}`, "/changes", "/cluster", "/credentials", "/mibs", "/settings", "/users", "/tokens", "/audit", "/profile"];
+const pages = () => ["/dashboard", "/devices", `/devices/${deviceId}`, "/map", "/subnets", "/configurations?tab=rules", "/crypto", "/cbom", "/networks", "/scans", `/scans/${scanId}`, "/changes", "/cluster", "/credentials", "/mibs", "/settings", "/users", "/tokens", "/audit", "/profile"];
 
 test.beforeAll(async ({ browser }) => {
   const admin = await browser.newContext({ storageState: ".auth/admin.json" });
@@ -70,6 +70,9 @@ test("E1 every page shows Loading while it loads, and an empty state when there 
     "/api/audit": { items: [], total: 0, page: 1, pageSize: 50 },
     "/api/scans": { items: [], total: 0, page: 1, pageSize: 25 },
     "/api/devices": { items: [], total: 0, page: 1, pageSize: 25, pages: 0, vendors: [] },
+    "/api/subnets": { items: [], total: 0, page: 1, pageSize: 25, unplaced: { outside: 0, ambiguous: 0 } },
+    "/api/configs/rules": { items: [], checking: false },
+    "/api/configs/rules/results": { items: [], total: 0, page: 1, pageSize: 25, checking: false },
     "/api/changes": { items: [], total: 0, page: 1, pageSize: 25, counts: {}, summary: "" },
     "/api/crypto/endpoints": { items: [], total: 0, page: 1, pageSize: 25 },
     "/api/crypto/findings": { items: [], total: 0, page: 1, pageSize: 50, counts: { critical: 0, high: 0, medium: 0, low: 0 }, byRule: {}, rules: [] },
@@ -118,6 +121,8 @@ test("E1 every page shows Loading while it loads, and an empty state when there 
     ["/audit", "No entries."],
     ["/scans", "No scans yet. Start one from the Networks page."],
     ["/devices", "No devices discovered yet. Define a network and run a scan to fill this list."],
+    ["/subnets", "No subnets yet. A scan that reads interface addresses fills this list."],
+    ["/configurations?tab=rules", "No rule yet. Add one for a line that every device must have, or must not have."],
     ["/changes", "No changes since the last scan."],
     ["/map", "No networks yet. Add one and run a scan to see it here."],
     ["/crypto", "No findings. Run a crypto scan on Networks to read TLS and SSH; SNMP findings come from discovery, and a network without them has none to show."],
@@ -523,6 +528,8 @@ test("E10 every long list pages with the same control, 10 a page to start, with 
     ["/devices", "/api/devices", true, "Device pages"],
     ["/scans", "/api/scans", true, "Scan pages"],
     ["/changes?range=all", "/api/changes", true, "Change pages"],
+    ["/subnets", "/api/subnets", true, "Subnet pages"],
+    ["/configurations?tab=rules", "/api/configs/rules/results?status=unchecked", true, "Pages of devices by rule"],
     ["/audit", "/api/audit", true, "Audit log pages"],
     ["/crypto?tab=findings", "/api/crypto/findings", true, "Finding pages"],
     ["/crypto?tab=endpoints", "/api/crypto/endpoints", true, "Endpoint pages"],
@@ -546,6 +553,9 @@ test("E10 every long list pages with the same control, 10 a page to start, with 
   const scanned = { bomFormat: "CycloneDX", specVersion: "1.6", components: [{ type: "cryptographic-asset", name: "MD5", cryptoProperties: { assetType: "algorithm" } }] };
   const imported = await client.post("/crypto/cbom/imports?name=Paged", scanned);
   expect(imported.status, JSON.stringify(imported.body)).toBe(201);
+  // With a rule, the devices by rule have a row for each device, also for one with no backup yet.
+  const rule = await client.post("/configs/rules", { name: "Paged", must: ["hostname *"] });
+  expect(rule.status, JSON.stringify(rule.body)).toBe(201);
   for (const [address, path, paged, name] of lists) {
     const asked = await longList(page, path, 37, { paged });
     await page.goto(address);
@@ -563,6 +573,7 @@ test("E10 every long list pages with the same control, 10 a page to start, with 
     await page.unrouteAll({ behavior: "wait" });
   }
   await client.del(`/crypto/cbom/imports/${imported.body.import.id}`);
+  await client.del(`/configs/rules/${rule.body.rule.id}`);
   // A list that fits on one page has no control.
   await page.route(
     (url) => url.pathname === "/api/tokens",

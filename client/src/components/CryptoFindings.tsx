@@ -4,6 +4,7 @@ import { get, query } from "../lib/api";
 import { useKeepPage, usePageState } from "../lib/paging";
 import type { CryptoFindings, CryptoSummary, FindingCounts, FindingSeverity, KeyTypeCount } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
+import { AcceptButton, AcceptedFilter, AcceptedNote } from "./Acceptance";
 import { EndpointDetail, HeldBy, withoutPaging } from "./CryptoBits";
 import { CredentialLink } from "./CredentialLink";
 import { Banner, Empty, ExportLink, Pager } from "./ui";
@@ -161,6 +162,7 @@ export function FindingsPanel({ params, update, show }: PanelProps) {
     severity: params.get("severity") ?? "",
     rule: params.get("rule") ?? "",
     q: params.get("q") ?? "",
+    accepted: params.get("accepted") ?? "",
   };
   // The dashboard opens critical and high together (#258); a choice here is of one.
   const chosen = filters.severity.split(",");
@@ -168,10 +170,11 @@ export function FindingsPanel({ params, update, show }: PanelProps) {
   const [openRows, setOpenRows] = useState<Set<string>>(new Set());
   const [endpoint, setEndpoint] = useState<number | null>(null);
   const search = { page, pageSize, ...filters };
-  const { data, error } = useLoad(() => get<CryptoFindings>(`/crypto/findings${query(search)}`), [page, pageSize, ...Object.values(filters)], 15000);
+  const [failed, setFailed] = useState("");
+  const { data, error, reload } = useLoad(() => get<CryptoFindings>(`/crypto/findings${query(search)}`), [page, pageSize, ...Object.values(filters)], 15000);
   useKeepPage(paging, data?.total);
   const rules = data?.rules ?? [];
-  const filtered = Boolean(filters.severity || filters.rule || filters.q || filters.deviceId);
+  const filtered = Boolean(filters.severity || filters.rule || filters.q || filters.deviceId || filters.accepted);
   const toggle = (key: string) =>
     setOpenRows((current) => {
       const next = new Set(current);
@@ -219,13 +222,14 @@ export function FindingsPanel({ params, update, show }: PanelProps) {
             </option>
           ))}
         </select>
+        <AcceptedFilter value={filters.accepted} onChange={(accepted) => update({ accepted })} />
         {filtered ? (
           <button
             type="button"
             className="btn btn-small btn-ghost"
             onClick={() => {
               setText("");
-              update({ severity: undefined, rule: undefined, q: undefined, deviceId: undefined });
+              update({ severity: undefined, rule: undefined, q: undefined, deviceId: undefined, accepted: undefined });
             }}
           >
             Clear filters
@@ -233,7 +237,7 @@ export function FindingsPanel({ params, update, show }: PanelProps) {
         ) : null}
         <ExportLink end href={`/api/crypto/findings.csv${query(withoutPaging(search))}`} title="Every finding the filters match, not only this page" />
       </div>
-      <Banner>{error}</Banner>
+      <Banner>{error || failed}</Banner>
       {!data ? (
         error ? null : <Empty>Working out findings…</Empty>
       ) : data.items.length === 0 ? (
@@ -305,11 +309,13 @@ export function FindingsPanel({ params, update, show }: PanelProps) {
                       <td className="finding-detail">
                         {item.detail}
                         {item.credential ? <CredentialLink credential={item.credential} /> : null}
+                        <AcceptedNote accepted={item.accepted} />
                       </td>
-                      <td className="actions">
+                      <td className="actions stacked">
                         <button type="button" className="btn btn-small" aria-expanded={open} aria-controls={`finding-${item.key}`} onClick={() => toggle(item.key)}>
                           {open ? "Hide" : "Why and what to do"}
                         </button>
+                        <AcceptButton source="crypto" item={item} about={`${item.title}: ${item.label}.`} onChanged={reload} onError={setFailed} />
                       </td>
                     </tr>
                     {open && rule ? (

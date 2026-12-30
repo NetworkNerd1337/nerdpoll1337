@@ -47,7 +47,7 @@ Open **Settings & outputs** › **MCP server** and choose **Turn on**. The card 
 
 The server is off until then. **Turn off** ends every open session at once.
 
-![The MCP server card: on, changes allowed, the address, configurations for Claude Code and other clients, and the 90 tools by area, with the scan tools open.](images/mcp.png)
+![The MCP server card: on, changes allowed, the address, configurations for Claude Code and other clients, and the tools by area, with the scan tools open.](images/mcp.png)
 
 ### 2. Make a token
 
@@ -152,8 +152,15 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 | `list_device_filters` | user | The values in use for `site`, `vendor`, `platform`, `osVersion`, and `role`. | `networkId`, `platform` |
 | `list_interfaces` | user | [Interfaces of every device](api.md#interfaces-and-endpoints-of-every-device), such as each port that is down, or in a VLAN. | `search`, `networkId`, `deviceId`, `site`, `status` (`up`, `down`), `vlan`, `limit`, `page` |
 | `list_endpoints` | user | Hosts learned on every switch's access ports, with port, VLAN, MAC, and IP addresses. | `search`, `networkId`, `deviceId`, `site`, `vlan`, `seenSince`, `limit`, `page` |
+| `list_subnets` | user | [Subnets](features.md#subnets) on interfaces, by network and VRF: how many addresses were seen in use, the share, gateways, and VLANs. | `search`, `networkId`, `site`, `limit`, `page` |
+| `get_subnet` | user | One subnet's addresses seen in use, what has each, and the ranges nothing was seen in. | **`networkId`**, **`cidr`**, `vrf`, `limit`, `page` |
+| `list_vlans` | user | [VLANs](features.md#vlans) of each network, with their names, switches, ports, hosts, and subnets. | `search`, `networkId`, `site`, `severalNames`, `limit`, `page` |
+| `list_duplicate_addresses` | user | [Addresses](features.md#duplicate-addresses) that more than one device has, in one network and VRF. | `search`, `networkId`, `site`, `limit`, `page` |
 | `list_changes` | user | What scans and checks found had changed, newest first, as [Changes](features.md#changes) lists it. | `since` (`24h`, `7d`, `30d`, or an ISO 8601 time), `networkId`, `site`, `deviceId`, `kinds`, `limit`, `page` |
 | `get_topology` | user | The [topology document](integrations.md#read-the-topology) of one network, or of several as one. | **`networkIds`**, `omitStale`, `omit` (any of `interfaces`, `routingPeers`, `vlans`, `components`) |
+| `search_configs` | user | The devices whose newest configuration backup has a line with a text, or has none. Secrets are masked before the search. See [Search](configurations.md#search). | **`text`**, `without`, `networkId`, `site`, `vendor`, `platform`, `role`, `limit`, `page` |
+| `list_config_rules` | user | The [configuration rules](configurations.md#rules), with how many devices follow and break each. | None |
+| `list_config_rule_results` | user | The devices that break a rule, and why. With `status`: `follows`, `nothing`, or `unchecked`. | `ruleId`, `deviceId`, `networkId`, `site`, `status`, `accepted`, `limit`, `page` |
 | `list_config_backups` | user | One device's [configuration backups](api.md#configuration-backup-fields), newest first. | **`deviceId`** |
 | `get_config_backup` | user | The text of one backup, with secrets shown as `<masked>`. | **`deviceId`**, **`backupId`** |
 | `compare_config_backups` | user | What changed between two backups of a device, masked. | **`deviceId`**, **`from`**, **`to`** |
@@ -176,7 +183,7 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 | Tool | Who | What it answers | Arguments |
 | --- | --- | --- | --- |
 | `crypto_summary` | user | The [crypto inventory](crypto.md) in numbers. | `networkId` |
-| `crypto_findings` | user | What is wrong, worst first, with counts and post-quantum readiness. | `networkId`, `deviceId`, `severity`, `rule`, `q`, `limit`, `page` |
+| `crypto_findings` | user | What is wrong, worst first, with counts and post-quantum readiness. | `networkId`, `deviceId`, `severity`, `rule`, `q`, `accepted`, `limit`, `page` |
 | `list_crypto_endpoints` | user | Open ports and what each offers: versions, suites, key exchange, and certificate. | The [endpoint filters](api.md#crypto-filters), `limit`, `page` |
 | `get_crypto_endpoint` | user | One endpoint, with its certificate chain. | **`id`** |
 | `list_certificates` | user | Certificates, the soonest to expire first. | `q`, `networkId`, `keyType`, `expiresBefore`, `expiresAfter`, `selfSigned`, `limit`, `page` |
@@ -211,7 +218,7 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 | --- | --- | --- | --- |
 | `nerdgram_diagrams` | user | Where NerdGram draws each network: the connection and the diagram's path. | `networkId` |
 | `device_in_nerdgram` | user | What NerdGram knows about a device: rack, outage impact, and documents. Asks NerdGram. | **`deviceId`**, `refresh` |
-| `list_plan_differences` | user | Every difference from NerdGram's cable maps and IP plans, and when each was last checked, as [Checks](nerdgram.md#the-checks-page) lists them. | `networkId`, `deviceId`, `check` (`cabling`, `ipplan`), `kinds`, `limit`, `page` |
+| `list_plan_differences` | user | Every difference from NerdGram's cable maps and IP plans, and when each was last checked, as [Checks](nerdgram.md#the-checks-page) lists them. | `networkId`, `deviceId`, `check` (`cabling`, `ipplan`), `kinds`, `accepted`, `limit`, `page` |
 | `cabling_checks` | user | The last [cabling check](nerdgram.md) of each connection. | `deviceId` |
 | `ip_plan_checks` | user | The last check of each IP and VLAN plan. | `deviceId` |
 | `list_outputs` | admin | Every NerdGram, NetBox, HTTP feed, and webhook, with its ID, settings, and last result. | None |
@@ -258,6 +265,9 @@ An administrator has to [allow changes](#4-allow-changes-if-you-want-them) first
 | `import_networks_from_netbox` | admin | The same from a NetBox connection's [sites and prefixes](api.md#import-from-netbox). | **`connectionId`**, `tag`, `activeOnly`, `snmpCredentialIds`, `sshCredentialIds`, `scheduleEnabled`, `scheduleMinutes`, `apply` |
 | `update_device` | admin | Sets a device's role, site, or both. Scans keep them. | **`id`**, `role`, `site` |
 | `delete_device` | admin | Deletes a device and what belongs to it. A scan that finds it adds it as new. | **`id`** |
+| `create_config_rule` | admin | Adds a [configuration rule](configurations.md#rules), and checks the backups there are. No device changes. | **`name`**, `must`, `mustNot`, and the [other rule fields](api.md#configuration-rule-fields) |
+| `update_config_rule` | admin | Replaces a rule. A field left out goes back to its default. | **`id`**, **`name`**, and the rule fields |
+| `delete_config_rule` | admin | Deletes a rule, with what was found and accepted by it. | **`id`** |
 
 An import only says what it would do until `apply` is `true`.
 
@@ -311,6 +321,7 @@ These are left out on purpose, whatever the token's role. Do them in NerdPoll, o
 | Turning the MCP server or its changes on, and letting viewers scan | They decide what the assistant itself may do |
 | Choosing the AI provider, its key, and what it may be sent | An administrator decides where clues about your network go |
 | Naming an unknown host: by hand, from an IP plan, or by accepting, correcting, or rejecting what a model says | A person decides, not a model |
+| Accepting a finding or a plan difference | A person decides what may stand |
 | Uploading a CBOM file | It can be 20 MB. Use the CBOM page or [the API](api.md#import-a-cbom) |
 
 ## Use it safely

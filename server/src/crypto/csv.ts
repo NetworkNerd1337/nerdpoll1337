@@ -8,6 +8,7 @@
  * OWASP's advice on CSV injection says. A number is written as it is: a
  * negative number of days left is not a formula.
  */
+import { acceptedCells } from "../acceptances/store.js";
 import { FINDING_RULES, type CryptoFinding } from "./findings.js";
 import type { PublicCertificate, PublicCryptoEndpoint } from "./store.js";
 import { versionText } from "./tls.js";
@@ -181,7 +182,7 @@ export function certificatesCsv(certificates: PublicCertificate[], now: number):
 }
 
 export function findingsCsv(findings: CryptoFinding[]): string {
-  const header = ["severity", "rule", "title", "about", "detail", "network", "device", "certificate_fingerprint_sha256", "fix", "source", "device_interface", "held_by"];
+  const header = ["severity", "rule", "title", "about", "detail", "network", "device", "certificate_fingerprint_sha256", "fix", "source", "device_interface", "held_by", "accepted_by", "accepted_at", "accepted_reason", "accepted_until"];
   const rows = findings.map((finding) => {
     const rule = RULES.get(finding.rule);
     return [
@@ -197,6 +198,7 @@ export function findingsCsv(findings: CryptoFinding[]): string {
       rule?.source,
       finding.device?.interface,
       finding.heldBy.map((device) => device.name).join(" | "),
+      ...acceptedCells(finding.accepted),
     ];
   });
   return toCsv(header, rows);

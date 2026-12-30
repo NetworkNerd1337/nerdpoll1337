@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { del, errorText, get, post, put } from "../lib/api";
 import { dateTime } from "../lib/format";
 import { usePaged } from "../lib/paging";
-import type { NerdgramLink, Webhook, WebhookDelivery, WebhookEventName, WebhookFormat } from "../lib/types";
+import type { DeviceFilters, NerdgramLink, Network, Webhook, WebhookDelivery, WebhookEventName, WebhookFormat } from "../lib/types";
 import { FoldCard, ListStatus } from "./FoldCard";
 import { OpenInNerdGram } from "./NerdGramLinks";
 import { useLoad } from "../lib/useLoad";
@@ -23,6 +23,7 @@ export const WEBHOOK_EVENT_LABEL: Record<WebhookEventName, string> = {
   "serial.changed": "A device's serial number changes: it may have been replaced",
   "hardware.changed": "A device's hardware changes: a part is added, removed, or replaced",
   "config.changed": "A device's configuration changes (with configuration backups on)",
+  "config.rule_broken": "A device's configuration stops following one of your configuration rules",
   "host_key.changed": "A device presents a different SSH host key",
   "scan.failed": "A scan fails",
   "sync.failed": "A NerdGram sync fails",
@@ -40,11 +41,21 @@ export const WEBHOOK_EVENT_LABEL: Record<WebhookEventName, string> = {
 
 const EVENTS = Object.keys(WEBHOOK_EVENT_LABEL) as WebhookEventName[];
 /** A new endpoint starts with the events that need someone's attention. */
-const DEFAULT_EVENTS: WebhookEventName[] = ["device.unreachable", "device.back", "device.no_access", "peer.down", "serial.changed", "config.changed", "host_key.changed", "scan.failed", "sync.failed", "feed.failed", "netbox.failed", "cloud.failing", "crypto.certificate_expiring", "crypto.drift", "cabling.differs", "ipplan.differs", "node.offline", "node.back", "cluster.master_changed"];
+const DEFAULT_EVENTS: WebhookEventName[] = ["device.unreachable", "device.back", "device.no_access", "peer.down", "serial.changed", "config.changed", "config.rule_broken", "host_key.changed", "scan.failed", "sync.failed", "feed.failed", "netbox.failed", "cloud.failing", "crypto.certificate_expiring", "crypto.drift", "cabling.differs", "ipplan.differs", "node.offline", "node.back", "cluster.master_changed"];
 
 const FORMAT_LABEL: Record<WebhookFormat, string> = { json: "JSON (NerdPoll)", slack: "Slack", teams: "Microsoft Teams" };
 
+/** Whose events a webhook gets (#272), in words. "" when it gets everything. */
+export function webhookLimits(webhook: Pick<Webhook, "allNetworks" | "networkIds" | "sites">, networks: Pick<Network, "id" | "name">[]): string {
+  const names = webhook.networkIds.map((id) => networks.find((network) => network.id === id)?.name ?? `#${id}`);
+  const parts = [];
+  if (!webhook.allNetworks) parts.push(names.length > 0 ? `Only ${names.join(", ")}` : "None of its networks exist any more");
+  if (webhook.sites.length > 0) parts.push(`${parts.length > 0 ? "at" : "Only at"} ${webhook.sites.join(", ")}`);
+  return parts.join(", ");
+}
+
 export function WebhooksCard() {
+  const networks = useLoad(() => get<{ items: Network[] }>("/networks"), []);
   const { data, error, reload } = useLoad(() => get<{ items: Webhook[] }>("/webhooks"), []);
   const paged = usePaged(data?.items);
   const [editing, setEditing] = useState<Webhook | "new" | null>(null);
@@ -126,7 +137,9 @@ export function WebhooksCard() {
                     <span className="mono">{webhook.urlOrigin}/…</span>
                     <div className="muted">{FORMAT_LABEL[webhook.format]}</div>
                   </td>
-                  <td className="small">{webhook.events.length === EVENTS.length ? "All events" : webhook.events.map((name) => <div key={name} className="mono">{name}</div>)}</td>
+                  <td className="small">{webhook.events.length === EVENTS.length ? "All events" : webhook.events.map((name) => <div key={name} className="mono">{name}</div>)}
+                    {webhookLimits(webhook, networks.data?.items ?? []) ? <div className="muted">{webhookLimits(webhook, networks.data?.items ?? [])}</div> : null}
+                  </td>
                   <td className="small">
                     {webhook.lastDeliveryAt ? (
                       <>
@@ -159,6 +172,7 @@ export function WebhooksCard() {
       {editing ? (
         <WebhookForm
           webhook={editing === "new" ? null : editing}
+          networks={networks.data?.items ?? []}
           onClose={() => setEditing(null)}
           onSaved={(name) => {
             setEditing(null);
@@ -172,7 +186,7 @@ export function WebhooksCard() {
   );
 }
 
-function WebhookForm({ webhook, onClose, onSaved }: { webhook: Webhook | null; onClose: () => void; onSaved: (name: string) => void }) {
+function WebhookForm({ webhook, networks, onClose, onSaved }: { webhook: Webhook | null; networks: Network[]; onClose: () => void; onSaved: (name: string) => void }) {
   const [name, setName] = useState(webhook?.name ?? "");
   const [url, setUrl] = useState("");
   const [format, setFormat] = useState<WebhookFormat>(webhook?.format ?? "json");
@@ -180,6 +194,14 @@ function WebhookForm({ webhook, onClose, onSaved }: { webhook: Webhook | null; o
   const [secret, setSecret] = useState("");
   const [clearSecret, setClearSecret] = useState(false);
   const [allowHttp, setAllowHttp] = useState(webhook?.allowHttp ?? false);
+  const [allNetworks, setAllNetworks] = useState(webhook?.allNetworks ?? true);
+  const [networkIds, setNetworkIds] = useState<number[]>(webhook?.networkIds ?? []);
+  const [allSites, setAllSites] = useState(!webhook?.sites.length);
+  const [sites, setSites] = useState<string[]>(webhook?.sites ?? []);
+  const inUse = useLoad(() => get<{ filters: DeviceFilters }>("/devices/filters"), []);
+  // A network's site counts too: an event about no device, such as a failed scan, is at it.
+  const siteNames = [...new Set([...(inUse.data?.filters.site.values ?? []), ...networks.map((network) => network.site), ...(webhook?.sites ?? [])])].filter(Boolean).sort((a, b) => a.localeCompare(b));
+  const missing = (!allNetworks && networkIds.length === 0) || (!allSites && sites.length === 0);
   const [enabled, setEnabled] = useState(webhook?.enabled ?? true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -195,7 +217,7 @@ function WebhookForm({ webhook, onClose, onSaved }: { webhook: Webhook | null; o
     event.preventDefault();
     setBusy(true);
     setError("");
-    const body = { name, url, format, events: EVENTS.filter((item) => events.has(item)), secret: clearSecret ? "" : secret, clearSecret, allowHttp, enabled };
+    const body = { name, url, format, events: EVENTS.filter((item) => events.has(item)), secret: clearSecret ? "" : secret, clearSecret, allowHttp, allNetworks, networkIds: allNetworks ? [] : networkIds, sites: allSites ? [] : sites, enabled };
     try {
       if (webhook) await put(`/webhooks/${webhook.id}`, body);
       else await post("/webhooks", body);
@@ -268,6 +290,41 @@ function WebhookForm({ webhook, onClose, onSaved }: { webhook: Webhook | null; o
             </div>
             {events.size === 0 ? <p className="small muted">Choose at least one event.</p> : null}
           </fieldset>
+          <fieldset className="wide">
+            <legend>Networks</legend>
+            <label className="check">
+              <input type="radio" name="webhook-networks" checked={allNetworks} onChange={() => setAllNetworks(true)} />
+              <span>Every network, including ones added later</span>
+            </label>
+            <label className="check">
+              <input type="radio" name="webhook-networks" checked={!allNetworks} onChange={() => setAllNetworks(false)} />
+              <span>Only the networks I choose</span>
+            </label>
+            {allNetworks ? null : (
+              <>
+                <Choices items={networks.map((network) => ({ value: network.id, label: network.name }))} chosen={networkIds} onChange={setNetworkIds} />
+                {networkIds.length === 0 ? <p className="small muted">Choose at least one network.</p> : null}
+              </>
+            )}
+          </fieldset>
+          <fieldset className="wide">
+            <legend>Sites</legend>
+            <label className="check">
+              <input type="radio" name="webhook-sites" checked={allSites} onChange={() => setAllSites(true)} />
+              <span>Every site</span>
+            </label>
+            <label className="check">
+              <input type="radio" name="webhook-sites" checked={!allSites} onChange={() => setAllSites(false)} disabled={siteNames.length === 0} />
+              <span>Only the sites I choose</span>
+            </label>
+            {allSites ? null : (
+              <>
+                <Choices items={siteNames.map((site) => ({ value: site, label: site }))} chosen={sites} onChange={setSites} />
+                {sites.length === 0 ? <p className="small muted">Choose at least one site.</p> : null}
+              </>
+            )}
+            {allNetworks && allSites ? null : <p className="small muted">Events of the whole installation, such as a cluster node that goes offline, belong to no network. This webhook still gets those ticked above.</p>}
+          </fieldset>
           <label className="check wide">
             <input type="checkbox" checked={allowHttp} onChange={(event) => setAllowHttp(event.target.checked)} />
             <span>Allow plain HTTP for this endpoint</span>
@@ -286,12 +343,26 @@ function WebhookForm({ webhook, onClose, onSaved }: { webhook: Webhook | null; o
           <button type="button" className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="btn btn-primary" disabled={busy || events.size === 0}>
+          <button type="submit" className="btn btn-primary" disabled={busy || events.size === 0 || missing}>
             {busy ? "Saving…" : "Save webhook"}
           </button>
         </div>
       </form>
     </Modal>
+  );
+}
+
+/** Boxes to tick, for one or more of a list. */
+function Choices<T extends string | number>({ items, chosen, onChange }: { items: { value: T; label: string }[]; chosen: T[]; onChange: (chosen: T[]) => void }) {
+  return (
+    <div className="check-grid">
+      {items.map((item) => (
+        <label key={item.value} className="check">
+          <input type="checkbox" checked={chosen.includes(item.value)} onChange={(event) => onChange(event.target.checked ? [...chosen, item.value] : chosen.filter((value) => value !== item.value))} />
+          <span>{item.label}</span>
+        </label>
+      ))}
+    </div>
   );
 }
 

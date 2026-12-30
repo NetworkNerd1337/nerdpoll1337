@@ -17,6 +17,7 @@ export const ATTENTION: Record<Attention["lines"][number]["id"], Line> = {
   },
   hostKeys: { tone: "bad", text: say("device presented another SSH host key", "devices presented another SSH host key"), to: () => "/devices?status=hostkey" },
   plans: { tone: "warn", text: say("difference from the cabling and IP plans", "differences from the cabling and IP plans"), to: () => "/checks" },
+  configRules: { tone: "warn", text: say("time a device breaks a configuration rule", "times devices break a configuration rule"), to: () => "/configurations?tab=rules" },
   stale: { tone: "warn", text: say("stale device", "stale devices"), to: () => "/devices?status=stale" },
   scans: { tone: "bad", text: say("network whose last scan failed", "networks whose last scan failed"), to: () => "/scans?status=lastfailed" },
   outputs: { tone: "bad", text: say("output that failed last time", "outputs that failed last time"), to: () => "/settings" },

@@ -36,6 +36,8 @@ test("E21 Docs on every page opens the guide to that page in a new tab, at its s
     ["/devices", "Devices"],
     [`/devices/${deviceId}`, "Device details"],
     ["/map", "Map"],
+    ["/subnets", "Subnets and VLANs"],
+    ["/configurations", "Configurations"],
     ["/changes", "Changes"],
     ["/networks", "Networks"],
     ["/scans", "Scans"],

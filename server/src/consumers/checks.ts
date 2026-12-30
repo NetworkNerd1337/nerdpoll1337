@@ -7,6 +7,7 @@
  * - A difference several diagrams or connections report is one row that names each of them.
  * - Planned but not seen, and a neighbor without a name, are kept apart: neither is a difference.
  */
+import { withAcceptances, type Acceptance, type AcceptanceStore, type AcceptedFilter } from "../acceptances/store.js";
 import type { Database } from "../db/database.js";
 import { atSite } from "../devices/filter.js";
 import type { DifferenceCheck } from "./differences.js";
@@ -42,6 +43,8 @@ export const CHECK_KIND_TEXT: Record<CheckKind, string> = {
 export type CheckedDiagram = { consumerName: string; networkId: number | null; networkName: string; path: string };
 
 export type CheckRow = {
+  /** The same for every diagram that reports it, and after the next check. An acceptance (#273) is of this. */
+  key: string;
   check: DifferenceCheck;
   kind: CheckKind;
   /** The device in NerdPoll, or null when the plan names one it does not have. */
@@ -66,6 +69,9 @@ export type CheckRow = {
   checkedAt: string;
 };
 
+/** A row as the lists have it: with who accepted it, when, why, and until when. */
+export type ListedCheck = CheckRow & { accepted: Acceptance | null };
+
 /** One plan or cable map and when it was last checked for one diagram. */
 export type CheckStatus = CheckedDiagram & {
   check: DifferenceCheck;
@@ -80,9 +86,11 @@ export type CheckStatus = CheckedDiagram & {
   unseen: number;
   /** Findings past those NerdPoll keeps, so in no list. */
   more: number;
+  /** Of the differences, how many are accepted (#273), so not in the list. */
+  accepted: number;
 };
 
-export type CheckFilter = { networkId?: number; site?: string; deviceId?: number; kinds?: CheckKind[]; plan?: string; check?: DifferenceCheck };
+export type CheckFilter = { networkId?: number; site?: string; deviceId?: number; kinds?: CheckKind[]; plan?: string; check?: DifferenceCheck; accepted?: AcceptedFilter };
 
 /** What the cable map records, from NerdGram's sentence: `C-102 records cb-sw1 Gi1/0/2 to cb-sw2 Gi0/2.` */
 export function plannedCable(finding: Pick<CableFinding, "kind" | "cable" | "message">): string {
@@ -126,6 +134,7 @@ export function checkRows(db: Database, consumers: ConsumerStore, withUrls = fal
     // A device removed since the check has no page to open.
     const device = deviceId === null ? undefined : devices.get(deviceId);
     rows.set(id, {
+      key: id,
       check,
       ...item,
       deviceId: device?.id ?? null,
@@ -145,7 +154,7 @@ export function checkRows(db: Database, consumers: ConsumerStore, withUrls = fal
     if (on.get(item.consumerId)?.cable_check !== 1) continue;
     const diagram = { consumerName: item.consumerName, networkId: item.networkId, networkName: item.networkName, path: item.diagramPath };
     const kept: Kept = { diagram, networkId: item.networkId, plan: item.mapPath, planName: "", planUrl: null, checkedAt: item.checkedAt };
-    checks.push({ check: "cabling", ...diagram, plan: item.mapPath, planName: "", planUrl: null, checkedAt: item.checkedAt, attemptedAt: item.attemptedAt, error: item.error, matched: item.matched, differences: item.differences, unseen: item.unseen, more: item.more });
+    checks.push({ check: "cabling", ...diagram, plan: item.mapPath, planName: "", planUrl: null, checkedAt: item.checkedAt, attemptedAt: item.attemptedAt, error: item.error, matched: item.matched, differences: item.differences, unseen: item.unseen, more: item.more, accepted: 0 });
     for (const finding of item.findings) {
       add("cabling", kept, findingKey(finding), finding.deviceId, {
         kind: finding.kind,
@@ -161,7 +170,7 @@ export function checkRows(db: Database, consumers: ConsumerStore, withUrls = fal
     if (on.get(item.consumerId)?.plan_check !== 1) continue;
     const diagram = { consumerName: item.consumerName, networkId: item.networkId, networkName: item.networkName, path: item.diagramPath };
     const kept: Kept = { diagram, networkId: item.networkId, plan: item.planPath, planName: item.planName, planUrl: item.planUrl, checkedAt: item.checkedAt };
-    checks.push({ check: "ipplan", ...diagram, plan: item.planPath, planName: item.planName, planUrl: item.planUrl, checkedAt: item.checkedAt, attemptedAt: item.attemptedAt, error: item.error, matched: item.matched, differences: item.differences, unseen: item.unseen, more: item.more });
+    checks.push({ check: "ipplan", ...diagram, plan: item.planPath, planName: item.planName, planUrl: item.planUrl, checkedAt: item.checkedAt, attemptedAt: item.attemptedAt, error: item.error, matched: item.matched, differences: item.differences, unseen: item.unseen, more: item.more, accepted: 0 });
     for (const finding of item.findings) {
       add("ipplan", kept, planFindingKey(finding), finding.deviceId, {
         kind: finding.kind,
@@ -191,9 +200,10 @@ export function checkRows(db: Database, consumers: ConsumerStore, withUrls = fal
 /** A difference about no device is in the network of each diagram that reports it. */
 const inNetwork = (row: CheckRow, networkId: number) => (row.deviceId === null ? row.diagrams.some((diagram) => diagram.networkId === networkId) : row.networkId === networkId);
 
-export function filterChecks(rows: CheckRow[], filter: CheckFilter): CheckRow[] {
+/** The rows a list holds. An accepted one is left out, unless the filter asks for it. */
+export function filterChecks(rows: CheckRow[], filter: CheckFilter, accepted: ReadonlyMap<string, Acceptance>): ListedCheck[] {
   const kinds = new Set(filter.kinds?.length ? filter.kinds : DIFFERENCE_KINDS);
-  return rows.filter(
+  const shown = rows.filter(
     (row) =>
       kinds.has(row.kind) &&
       (filter.networkId === undefined || inNetwork(row, filter.networkId)) &&
@@ -202,6 +212,17 @@ export function filterChecks(rows: CheckRow[], filter: CheckFilter): CheckRow[] 
       (filter.plan === undefined || row.plan === filter.plan) &&
       (filter.check === undefined || row.check === filter.check),
   );
+  return withAcceptances(shown, accepted, filter.accepted);
+}
+
+/** Each check with how many of its differences are accepted, so that it can say how many its list holds. */
+export function countAccepted(checks: CheckStatus[], rows: CheckRow[], accepted: ReadonlyMap<string, Acceptance>): CheckStatus[] {
+  if (accepted.size === 0) return checks;
+  const known = filterChecks(rows, { accepted: "true" }, accepted);
+  return checks.map((check) => ({
+    ...check,
+    accepted: known.filter((row) => row.check === check.check && row.plan === check.plan && row.diagrams.some((diagram) => diagram.consumerName === check.consumerName && diagram.path === check.path)).length,
+  }));
 }
 
 export type PlanOverlay = {
@@ -217,11 +238,11 @@ export type PlanOverlay = {
 };
 
 /** The Map's Plans overlay (#257): the same rows as the page, counted by device. */
-export function planOverlay(db: Database, consumers: ConsumerStore, networkIds: number[], drawn: Set<number>): PlanOverlay {
+export function planOverlay(db: Database, consumers: ConsumerStore, networkIds: number[], drawn: Set<number>, acceptances: AcceptanceStore): PlanOverlay {
   const devices = new Map<number, PlanOverlay["devices"][number]>();
   const links: PlanOverlay["links"] = [];
   let withoutDevice = 0;
-  for (const row of filterChecks(checkRows(db, consumers).rows, {})) {
+  for (const row of filterChecks(checkRows(db, consumers).rows, {}, acceptances.current("check"))) {
     if (row.deviceId === null) {
       if (networkIds.some((id) => inNetwork(row, id))) withoutDevice += 1;
       continue;

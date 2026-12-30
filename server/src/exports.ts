@@ -9,10 +9,14 @@
  * secret, or recovery code.
  */
 import type { Response } from "express";
+import { ACCEPTED_COLUMNS, acceptedCells, type Acceptance } from "./acceptances/store.js";
 import { toCsv } from "./crypto/csv.js";
-import { CHECK_KIND_TEXT, type CheckRow } from "./consumers/checks.js";
+import { CHECK_KIND_TEXT, type ListedCheck } from "./consumers/checks.js";
+import { problemText, type RuleResult } from "./configs/rules.js";
+import type { ConfigMatch } from "./configs/search.js";
 import type { PublicCredential } from "./credentials/store.js";
 import type { PublicComponent, PublicEndpoint } from "./devices/store.js";
+import type { DuplicateAddress, Subnet, VlanUse } from "./devices/subnets.js";
 import type { PublicNetwork } from "./networks/store.js";
 import type { PublicScanRun } from "./scans/store.js";
 import type { PublicUser } from "./users/store.js";
@@ -370,9 +374,9 @@ export function credentialsTable(credentials: (PublicCredential & { deviceCount:
 }
 
 /** Every difference from NerdGram's plans that a filter matches (#257). */
-export function checksTable(rows: CheckRow[]): Table {
+export function checksTable(rows: ListedCheck[]): Table {
   return {
-    header: ["checkedAt", "network", "device", "subject", "planned", "found", "kind", "description", "check", "plan", "planName", "diagrams", "message"],
+    header: ["checkedAt", "network", "device", "subject", "planned", "found", "kind", "description", "check", "plan", "planName", "diagrams", "message", ...ACCEPTED_COLUMNS],
     rows: rows.map((row) => [
       row.checkedAt,
       row.networkName,
@@ -387,6 +391,49 @@ export function checksTable(rows: CheckRow[]): Table {
       row.planName,
       row.diagrams.map((diagram) => `${diagram.consumerName}: ${diagram.path}`).join("; "),
       row.message,
+      ...acceptedCells(row.accepted),
     ]),
+  };
+}
+
+export function subnetsTable(items: Subnet[]): Table {
+  return {
+    header: ["network", "vrf", "subnet", "used", "usable", "sharePercent", "devices", "hosts", "gateways", "vlans", "inside"],
+    rows: items.map((item) => [item.networkName, item.vrf, item.cidr, item.used, item.usable, item.share, item.devices, item.hosts, item.gateways.map((device) => device.name).join("; "), item.vlans.join(" "), item.inside]),
+  };
+}
+
+export function vlansTable(items: VlanUse[]): Table {
+  return {
+    header: ["network", "vlan", "names", "switches", "accessPorts", "trunks", "hosts", "subnets"],
+    rows: items.map((item) => [item.networkName, item.vlan, item.names.map((entry) => entry.name).join("; "), item.switches, item.accessPorts, item.trunks, item.hosts, item.subnets.join(" ")]),
+  };
+}
+
+/** One row per address, with every device that has it. */
+export function duplicatesTable(items: DuplicateAddress[]): Table {
+  return {
+    header: ["network", "vrf", "address", "count", "devices"],
+    rows: items.map((item) => [item.networkName, item.vrf, item.address, item.devices.length, item.devices.map((device) => `${device.name} ${device.interface}`.trim()).join("; ")]),
+  };
+}
+
+/** One row per line that matches; one per device, without a line, for the devices without it. */
+export function configMatchesTable(items: ConfigMatch[]): Table {
+  return {
+    header: ["device", "managementIp", "network", "site", "backup", "takenAt", "line", "text"],
+    rows: items
+      .flatMap(({ device, backup, lines }) => {
+        const start = [device.name, device.managementIp, device.networkName, device.site, backup.id, backup.takenAt];
+        return lines.length > 0 ? lines.map((line) => [...start, line.line, line.text]) : [[...start, "", ""]];
+      })
+      .slice(0, EXPORT_MAX),
+  };
+}
+
+export function configRuleResultsTable(items: (RuleResult & { accepted: Acceptance | null })[]): Table {
+  return {
+    header: ["device", "network", "site", "rule", "status", "problems", "backup", "checkedAt", ...ACCEPTED_COLUMNS],
+    rows: items.map((item) => [item.device.name, item.device.networkName, item.device.site, item.rule.name, item.status, `${item.problems.map(problemText).join("; ")}${item.more > 0 ? `; and ${item.more} more` : ""}`, item.backupId, item.checkedAt, ...acceptedCells(item.accepted)]),
   };
 }

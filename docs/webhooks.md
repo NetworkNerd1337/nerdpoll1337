@@ -15,6 +15,7 @@ A webhook endpoint is an address NerdPoll sends an HTTP `POST` to. It can get Sl
   - [The events a new endpoint has](#the-events-a-new-endpoint-has)
   - [Slack](#slack)
   - [Microsoft Teams](#microsoft-teams)
+  - [Limit a webhook to networks and sites](#limit-a-webhook-to-networks-and-sites)
 - [Events](#events)
   - [Changes that send nothing](#changes-that-send-nothing)
   - [What counts as crypto drift](#what-counts-as-crypto-drift)
@@ -38,6 +39,7 @@ As an administrator, open **Settings & outputs** › **Webhooks** and choose **A
 | **Endpoint address** | The full address the service gave you, such as `https://hooks.slack.com/services/...`. It must start with `https://`, unless you tick **Allow plain HTTP for this endpoint**, and holds no user name or password. On edit, leave it empty to keep the stored address. |
 | **Signing secret (optional)** | A secret NerdPoll signs each delivery with, for your own endpoint to [check](#check-the-signature). Slack and Teams do not use one. On edit, leave it empty to keep it, or tick **Remove the stored secret**. |
 | **Send when** | The [events](#events) this endpoint gets. A new endpoint starts with [the ones that need attention](#the-events-a-new-endpoint-has). |
+| **Networks**, **Sites** | Everything, or [only the networks and sites you choose](#limit-a-webhook-to-networks-and-sites). |
 | **Allow plain HTTP for this endpoint** | Off by default. Over plain HTTP, device names and addresses cross the network unencrypted. Use it only on a network you control. |
 | **Enabled** | Off keeps the endpoint without sending it anything. **Send test** still works. |
 
@@ -51,7 +53,7 @@ The row shows the endpoint's origin, its format, its events, and its last delive
 
 A new endpoint has these events ticked:
 
-- **Devices:** `device.unreachable`, `device.back`, `device.no_access`, `serial.changed`, `config.changed`, `host_key.changed`
+- **Devices:** `device.unreachable`, `device.back`, `device.no_access`, `serial.changed`, `config.changed`, `config.rule_broken`, `host_key.changed`
 - **Routing:** `peer.down`
 - **Failures:** `scan.failed`, `sync.failed`, `feed.failed`, `netbox.failed`, `cloud.failing`
 - **Cryptography:** `crypto.certificate_expiring`, `crypto.drift`
@@ -72,6 +74,18 @@ In Slack, create an app with **Incoming Webhooks**, add a webhook to a channel, 
 
 NerdPoll sends an Adaptive Card, the message such a workflow posts.
 
+### Limit a webhook to networks and sites
+
+A webhook gets the events of every network, unless you limit it. Under **Networks** and **Sites**, choose **Only the networks I choose** or **Only the sites I choose**, then tick them. With both, an event has to match both.
+
+- **A network's events** are those of its scans, its crypto scans, its syncs, and its feeds.
+- **An event about a device** is at the device's site. A lost link is at the site of either end. An expiring certificate is at the site of each device that sends it.
+- **An event about no device NerdPoll has**, such as a failed scan or a removed device, is at its network's site.
+- **An event of the whole installation** belongs to no network, such as `node.offline`, or a failed sync of a combined diagram. A limited webhook still gets it when it is ticked.
+- **A deleted network** leaves the webhook's list. When none is left, the webhook gets no network's events.
+
+**Send test** works whatever the limits. The row shows what a webhook is limited to.
+
 ## Events
 
 | Event | When | Example text |
@@ -89,6 +103,7 @@ NerdPoll sends an Adaptive Card, the message such a workflow posts.
 | `serial.changed` | A device's serial number changed. | `core1.example.com: serial number LAB0000A001 → LAB0000A002: the hardware may have been replaced` |
 | `hardware.changed` | A [part](discovery.md#hardware) was added, removed, or replaced. | `core1.example.com: hardware removed: Power Supply 2 (PWR-C1-715WAC)` |
 | `config.changed` | A device's configuration changed: a scan kept a new [configuration backup](discovery.md#configuration-backups). The first backup does not raise it. The text never holds a line of the configuration. | `edge1.example.com: configuration changed: backup 12 → backup 15 (+3 −1 lines)` |
+| `config.rule_broken` | A device that followed one of your [configuration rules](configurations.md#rules) no longer does. Once. Not for a new rule, a first backup, or a device accepted for that rule. The text has the rule's own line, never one of the configuration. | `edge1.example.com: no longer follows the rule Our NTP server: missing "ntp server 192.0.2.1"` |
 | `host_key.changed` | A device presented a different SSH host key than the one NerdPoll pinned, so NerdPoll did not sign in. | `edge1.example.com: presented a different SSH host key than the one stored. NerdPoll did not sign in.` |
 | `scan.failed` | A scan failed. | `Scan failed: No region could be read. See the log for each region's error.` |
 | `sync.failed` | A NerdGram sync, after a scan or by hand, could not send a network. | `<connection>: <network>: <the sync's error>` |
@@ -205,7 +220,7 @@ The `device` of two of them can be one NerdPoll does not hold:
 
 | Event | Diagrams linked |
 | --- | --- |
-| `device.*`, `link.lost`, `config.changed`, `host_key.changed`, `scan.failed` | Those that draw the event's network, from each connection that is on: the network's own diagram, then each combined diagram it is in. |
+| `device.*`, `link.lost`, `config.changed`, `config.rule_broken`, `host_key.changed`, `scan.failed` | Those that draw the event's network, from each connection that is on: the network's own diagram, then each combined diagram it is in. |
 | `sync.failed` | The diagram that failed, as NerdGram holds it from the send before. None for one it never took. |
 | `test` | One diagram NerdGram holds, if there is one, so you can see how a link looks. |
 

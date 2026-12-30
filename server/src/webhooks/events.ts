@@ -21,6 +21,7 @@ export const WEBHOOK_EVENTS = [
   "serial.changed",
   "hardware.changed",
   "config.changed",
+  "config.rule_broken",
   "host_key.changed",
   "scan.failed",
   "sync.failed",
@@ -56,6 +57,7 @@ export const NERDGRAM_LINKED_EVENTS: ReadonlySet<WebhookEventName | "test"> = ne
   "serial.changed",
   "hardware.changed",
   "config.changed",
+  "config.rule_broken",
   "host_key.changed",
   "scan.failed",
   "sync.failed",
@@ -75,6 +77,8 @@ export type WebhookEvent = {
   after?: string;
   /** The diagrams NerdGram holds that draw it (#138), for the events in NERDGRAM_LINKED_EVENTS. */
   nerdgram?: NerdgramLink[];
+  /** Every device it is about, when there are more than `device`: a link's two ends, or all that send a certificate. Tells which sites it is at (#272); never sent. */
+  deviceIds?: number[];
 };
 
 /** Events from one source at one time: a scan, a NerdGram or NetBox sync, a feed delivery, the cluster, or a test. */
@@ -101,6 +105,7 @@ const NOUNS: Record<WebhookEventName | "test", [string, string]> = {
   "serial.changed": ["serial number changed", "serial numbers changed"],
   "hardware.changed": ["hardware change", "hardware changes"],
   "config.changed": ["configuration changed", "configurations changed"],
+  "config.rule_broken": ["configuration rule broken", "configuration rules broken"],
   "host_key.changed": ["SSH host key changed", "SSH host keys changed"],
   "scan.failed": ["scan failed", "scans failed"],
   "sync.failed": ["NerdGram sync failed", "NerdGram syncs failed"],
@@ -206,6 +211,7 @@ export function eventsFromChanges(changes: ChangeEvent[], address: (deviceId: nu
       ...(change.subject ? { subject: change.subject } : {}),
       before: change.before,
       after: change.after,
+      ...(change.otherDeviceId !== null && change.deviceId !== null ? { deviceIds: [change.deviceId, change.otherDeviceId] } : {}),
     });
   }
   return out;

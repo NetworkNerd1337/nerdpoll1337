@@ -56,6 +56,8 @@ export class ToolError extends Error {}
 export const Id = z.number().int().positive();
 export const Limit = z.number().int().min(1).max(MAX_ITEMS).default(50).describe(`How many to answer with, at most ${MAX_ITEMS}. Default 50.`);
 export const Page = z.number().int().min(1).max(100_000).default(1).describe("Which page of limit items: 1 is the first.");
+/** The accepted filter of a list of findings (#273). No tool accepts one: a person decides. */
+export const Accepted = z.enum(["false", "true", "any"]).optional().describe("Findings an administrator accepted, with who, why, and until when: false leaves them out (the default), true gives only those, any gives both.");
 /** For a list a route pages: its pages hold at least 5. */
 export const paging = { limit: Limit.unwrap().min(5).default(50).describe(`How many to answer with, 5 to ${MAX_ITEMS}. Default 50.`), page: Page };
 

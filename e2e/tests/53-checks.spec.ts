@@ -2,7 +2,7 @@
 // list, each once however many diagrams report it, for administrators and viewers, and counted the same on the Map.
 // This file adds its own network and connection, and deletes both at the end.
 import type { Page } from "@playwright/test";
-import { NERDGRAM_TOKEN, NERDGRAM_URL, api, ensureNetwork, ensureUser, ensureV2c, expect, scan, signedIn, test } from "./lab.js";
+import { NERDGRAM_TOKEN, NERDGRAM_URL, api, answerYes, ensureNetwork, ensureUser, ensureV2c, expect, scan, signedIn, test } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -138,6 +138,30 @@ test("G36 a viewer lists, filters, and exports the differences, and sees no addr
   expect(await csv.text()).not.toContain(NERDGRAM_URL);
   expect(viewer.watched.problems).toEqual([]);
   await viewer.context.close();
+});
+
+test("G37 an accepted difference leaves Checks and its counts until someone stops accepting it", async ({ page }) => {
+  await page.goto(`/checks?networkId=${networkId}`);
+  const rows = table(page).locator("tbody tr");
+  await expect(rows).toHaveCount(3);
+  await rows.filter({ hasText: "Other port" }).getByRole("button", { name: "Accept" }).click();
+  const dialog = page.getByRole("dialog", { name: "Accept this finding" });
+  await expect(dialog).toContainText("df-sw1.example.com");
+  await dialog.getByLabel("Reason").fill("Moved for the audit");
+  await dialog.getByRole("button", { name: "Accept" }).click();
+  await expect(rows.locator(".pill")).toHaveText(["Not planned", "Not in map"]);
+  const map = page.getByRole("table", { name: "Plans and cable maps" }).locator("tbody tr", { hasText: MAP }).first();
+  await expect(map).toContainText("1 difference");
+  await expect(map).toContainText("1 accepted");
+  await page.getByLabel("Accepted", { exact: true }).selectOption("true");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("Moved for the audit");
+  await rows.getByRole("button", { name: "Stop accepting" }).click();
+  await answerYes(page);
+  await expect(rows).toHaveCount(0);
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await page.getByLabel("Network").selectOption({ label: NETWORK });
+  await expect(rows).toHaveCount(3);
 });
 
 test("M18 the Plans overlay marks each device by its differences and the link that is cabled otherwise, as Checks counts them", async ({ page }) => {

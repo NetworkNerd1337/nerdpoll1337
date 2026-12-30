@@ -619,6 +619,7 @@ Turn **Check what is in use against NerdGram's IP and VLAN plans** off on the co
 - **The newest check is first.** A difference that several diagrams report is one row that names each of them.
 - **Network** and **Kind** choose what to list. The address keeps them, so a link opens the same list. **Planned, but not seen** is under **Not a difference**, and is listed only when you choose it.
 - **Export CSV** saves what the filters match.
+- **Accept,** for an administrator, takes a known difference out of the list and its counts, with a reason. See [Accept a finding](crypto.md#accept-a-finding).
 - **Plans and cable maps**, below, says when each one was last checked, how many differences it has, and why a check failed.
 - **At most 500 findings** of each check are kept. When there are more, the page says how many are not listed.
 - **On the Map,** the [Plans overlay](features.md#plans-on-the-map) shows the same differences.
@@ -685,7 +686,7 @@ Each link is `{connection, path, url}`: the connection's name, where NerdGram ho
 
 ### Where the links appear
 
-- **[Webhooks](webhooks.md#json):** each event about a device or a link (`device.*`, `link.lost`, `config.changed`, `host_key.changed`), and `scan.failed`, carries the network's diagrams in `nerdgram`. `sync.failed` carries the diagram that failed.
+- **[Webhooks](webhooks.md#json):** each event about a device or a link (`device.*`, `link.lost`, `config.changed`, `config.rule_broken`, `host_key.changed`), and `scan.failed`, carries the network's diagrams in `nerdgram`. `sync.failed` carries the diagram that failed.
 - **Slack and Teams:** Slack messages end with an **Open in NerdGram:** line. Teams cards get an **Open in NerdGram** button for each diagram. **Deliveries** on the endpoint lists them too.
 - **[HTTP feeds](integrations.md#push-the-topology-after-each-scan) and the [topology export](api.md#topology-fields):** each network and device in the document lists the same diagrams in `nerdgram`. The format gains the field within schema version 1.
 

@@ -184,7 +184,7 @@ server/src/
   mibs/                          MIB import and OID translation, vendor identification
   discovery/                     targets, SNMP, SSH, and gNMI seams (gnmi.ts; its protos are vendored in server/proto/ and embedded in gnmiProto.ts by scripts/embed-gnmi-proto.mjs), collectors, the scan service (service.ts: queue, crawl, storing; it touches no device), and the poller that reads one address on whichever node (poller.ts: jobs and answers are plain JSON, every job only reads)
   cloud/                         the cloud model and shared builders (scrubKeys); aws/, azure/, gcp/: each seam, SDK adapter, collector
-  networks/, scans/, devices/    the neutral model and its stores; devices/addresses.ts is the one lookup from an address to the device that holds it
+  networks/, scans/, devices/    the neutral model and its stores; devices/addresses.ts is the one lookup from an address to the device that holds it; devices/subnets.ts works out the subnets, VLANs, and duplicate addresses in use (#274)
   crypto/                        crypto scans (#88 to #93) and the CBOM page (#185 to #189)
     probe.ts, reader.ts          the CryptoProbe seam with its UDP side; the reader of one port on whichever node, at its share of the scan's rate (the limits are totals for the scan, never per node)
     tls.ts, hello.ts, starttls.ts, ssh.ts   the TLS inventory, hand-built ClientHellos for SSL 3.0 and legacy suites, STARTTLS dialogues, SSH parsing
@@ -216,6 +216,8 @@ server/src/
   agent/                         the polling agent for network devices (#204): main.ts is the agent itself, package.ts makes its Docker archive
     iosxe.ts, session.ts         what a Catalyst says and the commands for it; the DeviceAccess seam (SSH and SCP)
     installer.ts, store.ts, routes.ts   check, install, update, remove; the list; the routes
+  configs/                       configuration backups, encrypted (store.ts), and masking them (mask.ts). Search and rules (#275) see masked text only: lines.ts matches lines without regular expressions, texts.ts keeps the masked text in memory, search.ts, and rules.ts, which checks after each scan. A rule never holds a secret, and never changes a device
+  acceptances/                   findings an administrator accepted (#273), by a stable key; the CBOM never reads them
   delivery/                      signed HTTP delivery shared by webhooks and feeds: address check, HMAC signature, one POST, retry schedule, the pump
   webhooks/                      webhook endpoints, events, payloads, signed delivery with retries
   tokens/                        API tokens: hashed bearer tokens with a role, for scripts

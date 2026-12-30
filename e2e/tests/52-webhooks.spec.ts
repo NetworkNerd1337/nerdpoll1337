@@ -58,7 +58,7 @@ test("O1 Add webhook refuses plain HTTP until it is allowed, warns about it, sav
   await modal.getByLabel("Format").selectOption("slack");
   await modal.getByLabel("Endpoint address").fill(ALERTS_URL);
   // A new endpoint starts with the events that need attention.
-  for (const label of ["A device stops answering", "A device answers again", "A device that was up answers, but gives no management access", "A routing session (OSPF or BGP) goes down, or is no longer reported", "A device's serial number changes: it may have been replaced", "A device's configuration changes (with configuration backups on)", "A device presents a different SSH host key", "A scan fails", "A NerdGram sync fails", "A feed delivery fails", "A NetBox sync fails, or NetBox refuses objects", "A cloud region, subscription, or project cannot be read", "A certificate an endpoint sends comes within the expiry warning, or expires", "A crypto scan finds weaker cryptography than the scan before: a new algorithm or old version, or an endpoint that no longer meets the policy"]) {
+  for (const label of ["A device stops answering", "A device answers again", "A device that was up answers, but gives no management access", "A routing session (OSPF or BGP) goes down, or is no longer reported", "A device's serial number changes: it may have been replaced", "A device's configuration changes (with configuration backups on)", "A device's configuration stops following one of your configuration rules", "A device presents a different SSH host key", "A scan fails", "A NerdGram sync fails", "A feed delivery fails", "A NetBox sync fails, or NetBox refuses objects", "A cloud region, subscription, or project cannot be read", "A certificate an endpoint sends comes within the expiry warning, or expires", "A crypto scan finds weaker cryptography than the scan before: a new algorithm or old version, or an endpoint that no longer meets the policy"]) {
     await expect(modal.getByLabel(label), label).toBeChecked();
   }
   for (const label of ["A new device is found", "A device turns stale", "A device is removed", "A link is lost", "A routing session that was down is up again", "A device's OS version changes", "A device's hardware changes: a part is added, removed, or replaced"]) await expect(modal.getByLabel(label), label).not.toBeChecked();
@@ -238,6 +238,52 @@ test("O9 a swapped part reaches an endpoint that chose hardware changes, once, a
     await swap(false);
     await client.del(`/webhooks/${hook.body.webhook.id}`);
     await client.del(`/networks/${networkId}`);
+  }
+});
+
+test("O10 a webhook limited to a network and a site gets only their events, and its row says so", async ({ page }) => {
+  const client = api(page.request);
+  const credentials = [await ensureV2c(client)];
+  // Earlier rows scanned these two, and a device outlives its network: a device that comes back has moved, it is not new.
+  for (const address of ["203.0.113.57", "203.0.113.53"]) {
+    for (const device of (await client.get(`/devices?search=${address}`)).body.items as { id: number; managementIp: string }[]) {
+      if (device.managementIp === address) await client.del(`/devices/${device.id}`);
+    }
+  }
+  const here = await ensureNetwork(client, "Limit here", { site: "Limit site", targets: "203.0.113.57", snmpCredentialIds: credentials });
+  const there = await ensureNetwork(client, "Limit there", { site: "Other site", targets: "203.0.113.53", snmpCredentialIds: credentials });
+  try {
+    await openSettings(page);
+    await card(page).getByRole("button", { name: "Add webhook" }).click();
+    const modal = page.locator(".modal");
+    await modal.getByLabel("Name", { exact: true }).fill("Limited");
+    await modal.getByLabel("Endpoint address").fill(`${NERDGRAM_URL}/hook/ok/limited`);
+    await modal.getByLabel("Allow plain HTTP for this endpoint").check();
+    await modal.getByLabel("A new device is found").check();
+    await expect(modal.getByLabel("Every network, including ones added later")).toBeChecked();
+    await modal.getByLabel("Only the networks I choose").check();
+    await expect(modal.getByText("Choose at least one network.")).toBeVisible();
+    await expect(modal.getByRole("button", { name: "Save webhook" })).toBeDisabled();
+    await modal.getByLabel("Limit here", { exact: true }).check();
+    await modal.getByLabel("Only the sites I choose").check();
+    await modal.getByLabel("Limit site", { exact: true }).check();
+    await expect(modal.getByText("Events of the whole installation, such as a cluster node that goes offline, belong to no network.")).toBeVisible();
+    await modal.getByRole("button", { name: "Save webhook" }).click();
+    await expect(modal).toHaveCount(0);
+    await expect(row(page, "Limited")).toContainText("Only Limit here, at Limit site");
+
+    const before = (await received(page.request)).length;
+    for (const id of [there, here]) expect((await scan(client, id)).status).toBe("completed");
+    const got = async () => (await received(page.request)).slice(before).filter((item) => item.path === "/hook/ok/limited");
+    await expect.poll(async () => (await got()).length, { timeout: 15_000 }).toBe(1);
+    expect((await got())[0]!.body).toMatchObject({ network: { name: "Limit here" } });
+
+    await row(page, "Limited").getByRole("button", { name: "Edit" }).click();
+    await expect(modal.getByLabel("Limit here", { exact: true })).toBeChecked();
+    await modal.getByRole("button", { name: "Cancel" }).click();
+  } finally {
+    await client.del(`/webhooks/${await hookId(client, "Limited")}`);
+    for (const id of [here, there]) await client.del(`/networks/${id}`);
   }
 });
 

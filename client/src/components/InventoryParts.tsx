@@ -12,18 +12,18 @@ import { Banner, Dash, Empty, ExportLink, Pager, StatusPill, When } from "./ui";
 
 // The Interfaces and Endpoints tabs of Devices (#261): every port, and every host on a port, across the inventory.
 
-type Update = (changes: Record<string, string | undefined>) => void;
+export type Update = (changes: Record<string, string | undefined>) => void;
 type Props = { params: URLSearchParams; update: Update; networks: Network[] | undefined };
 
 const SHARED = ["networkId", "site"] as const;
 
 /** Column headings that sort, the order kept in the address as `sort` and `dir`. */
-function SortHead<S extends string>({ columns, params, update, newestFirst = [] }: { columns: { key?: S; label: string }[]; params: URLSearchParams; update: Update; newestFirst?: S[] }) {
-  const sort = params.get("sort") ?? "device";
+export function SortHead<S extends string>({ columns, params, update, newestFirst = [], first = "device" as S }: { /** The column the list is in order of when nothing is chosen. */ first?: S; columns: { key?: S; label: string }[]; params: URLSearchParams; update: Update; newestFirst?: S[] }) {
+  const sort = params.get("sort") ?? first;
   const dir = params.get("dir") === "desc" ? "desc" : "asc";
   const sortBy = (key: S) => {
     const next = sort === key ? (dir === "asc" ? "desc" : "asc") : newestFirst.includes(key) ? "desc" : "asc";
-    update({ sort: key === "device" ? undefined : key, dir: next === "desc" ? "desc" : undefined });
+    update({ sort: key === first ? undefined : key, dir: next === "desc" ? "desc" : undefined });
   };
   return (
     <thead>

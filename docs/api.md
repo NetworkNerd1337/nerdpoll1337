@@ -49,6 +49,8 @@ The JSON API that the web app uses, for scripts that read the inventory or start
   - [Networks](#networks)
   - [Scans and changes](#scans-and-changes)
   - [Devices](#devices)
+  - [Subnets and VLANs](#subnets-and-vlans)
+  - [Configuration search and rules](#configuration-search-and-rules)
   - [Topology and integrations](#topology-and-integrations)
   - [Crypto inventory](#crypto-inventory)
   - [CBOM, policies, and migration plan](#cbom-policies-and-migration-plan)
@@ -811,7 +813,7 @@ The bodies of the create and change routes are the same as the forms in the web 
 - `server/src/credentials/routes.ts` and `server/src/mibs/routes.ts`
 - `server/src/users/routes.ts`, `server/src/tokens/routes.ts`, and `server/src/auth/oidcStore.ts`
 - `server/src/crypto/routes.ts` and `server/src/crypto/cbomRoutes.ts`
-- `server/src/ai/routes.ts`
+- `server/src/ai/routes.ts` and `server/src/acceptances/routes.ts`
 - `server/src/webhooks/routes.ts`, `server/src/consumers/feedRoutes.ts`, `server/src/consumers/integrationRoutes.ts`, and `server/src/consumers/netboxRoutes.ts`
 - `server/src/cluster/routes.ts` and `server/src/agent/routes.ts`
 - `server/src/https/routes.ts`
@@ -855,12 +857,13 @@ Each output has its id, name, whether it is on, and the time and status of its l
 | `certificates` | `GET /api/crypto/certificates?expiresBefore=`, with the time `expiringDays` from now |
 | `hostKeys` | `GET /api/devices?hostKeyChanged=true` |
 | `plans` | `GET /api/checks` |
+| `configRules` | `GET /api/configs/rules/results` |
 | `stale` | `GET /api/devices?stale=true` |
 | `scans` | `GET /api/scans?status=failed&latest=true` |
 | `outputs` | The outputs above that are on, with a last result of `failed` or `partial`. Administrators only. |
 | `names` | `GET /api/ai/hosts?status=suggested`, while AI identification is on. Administrators only. |
 
-`findings`, `plans`, and `names` are worked out again only after something stored changed. While a large inventory changes all the time, as in a scan, they can be up to half a minute old.
+`findings`, `plans`, `configRules`, and `names` are worked out again only after something stored changed. While a large inventory changes all the time, as in a scan, they can be up to half a minute old.
 
 ### MCP server
 
@@ -1265,6 +1268,8 @@ Both routes take the same body. The sites' prefixes become the networks' targets
 | `GET /api/changes/export.csv` | user | The same filters, as CSV, at most 100,000 rows. |
 | `GET /api/checks` | user | Every difference from NerdGram's cable maps and IP plans, newest check first, and when each was last checked. See [Plan difference fields](#plan-difference-fields). |
 | `GET /api/checks/export.csv` | user | The same filters, as a [CSV file](features.md#exports). |
+| `POST /api/acceptances` | admin | Accept a crypto finding, a plan difference, or a broken configuration rule, with a reason. See [Accepted findings](#accepted-findings). |
+| `DELETE /api/acceptances/:id` | admin | Stop accepting it. It counts again at once. |
 
 #### Scan filters
 
@@ -1284,11 +1289,14 @@ Both routes take the same body. The sites' prefixes become the networks' targets
 | `check` | `cabling` or `ipplan`. |
 | `kind` | One or more [cabling](nerdgram.md#what-the-findings-mean) or [plan](nerdgram.md#what-the-plan-findings-mean) kinds, separated by commas. Without it: every difference. `unseen` and `unnamed` are no differences, so they come only when you ask. |
 | `plan` | The path of one cable map or plan. |
+| `accepted` | `true`: only [accepted](#accepted-findings) differences. `any`: those too. Without it, or `false`: they are left out. |
 
 Each of `items` has:
 
 | Field | What it holds |
 | --- | --- |
+| `key` | What stays the same while the difference stands. |
+| `accepted` | [Who accepted it](#accepted-findings), or `null`. |
 | `check`, `kind` | Which check found it, and what it is. |
 | `deviceId`, `device`, `site`, `networkId`, `networkName` | The device. `deviceId` is `null` when NerdPoll has no such device. |
 | `subject` | The port, address, or VLAN. |
@@ -1297,7 +1305,22 @@ Each of `items` has:
 | `diagrams` | Each diagram whose check found it: `{ consumerName, networkId, networkName, path }`. |
 | `checkedAt` | When it was last found. |
 
-`checks` has one entry per diagram and plan: the diagram, the plan, `checkedAt`, `attemptedAt`, `error`, `matched`, `differences`, `unseen`, and `more`, the findings past the 500 that are kept.
+`checks` has one entry per diagram and plan: the diagram, the plan, `checkedAt`, `attemptedAt`, `error`, `matched`, `differences`, `unseen`, `more`, the findings past the 500 that are kept, and `accepted`, how many of its differences are accepted.
+
+#### Accepted findings
+
+A crypto finding, a plan difference, and a broken configuration rule each have a `key`, and `accepted`: `null`, or `{ id, reason, until, by, at }`. `until` is the last day, in UTC, or `null` for no end.
+
+`POST /api/acceptances` takes `{ "source", "key", "reason", "until" }`:
+
+| Field | What it holds |
+| --- | --- |
+| `source` | `crypto` for a [crypto finding](crypto.md#accept-a-finding), `check` for a [plan difference](nerdgram.md#the-checks-page), or `config` for a device that [breaks a configuration rule](configurations.md#accept-a-device-that-breaks-a-rule). |
+| `key` | The finding's `key`, as its list gives it. `404` when the finding is gone. |
+| `reason` | Why, up to 500 characters. |
+| `until` | A date from today on, or `null`. |
+
+It answers `201` with `{accepted}`. Accepting a finding again gives it the new reason and last day.
 
 #### Scan log fields
 
@@ -1509,6 +1532,127 @@ Each entry in `documents` has:
 | `by` | What found it: `name`, `address`, or both. |
 | `matches`, `more` | Up to 5 matches (`where`, `field`, `value`, `row`), and how many more there are. |
 
+### Subnets and VLANs
+
+From what is stored: no request asks a device. See [Subnets and VLANs](features.md#subnets-and-vlans).
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
+| `GET /api/subnets` | user | The subnets on interfaces, by network and VRF. See [Subnet fields](#subnet-fields). |
+| `GET /api/subnets/export.csv` | user | The same filters, as a [CSV file](features.md#exports). |
+| `GET /api/subnets/addresses` | user | One subnet's addresses seen in use, and the ranges nothing was seen in. |
+| `GET /api/vlans` | user | The VLANs of each network. See [VLAN and duplicate address fields](#vlan-and-duplicate-address-fields). |
+| `GET /api/vlans/export.csv` | user | The same filters, as a CSV file. |
+| `GET /api/duplicate-addresses` | user | Addresses that more than one device has on an interface, in one network and VRF. |
+| `GET /api/duplicate-addresses/export.csv` | user | The same filters, as a CSV file. |
+
+The three lists take `networkId`, `site`, `search`, `sort`, `dir`, `page`, and `pageSize` (25 by default, 5 to 200). They answer `{ items, total, page, pageSize }`.
+
+| List | `sort` |
+| --- | --- |
+| Subnets | `subnet` (the default), `network`, `vrf`, `used`, `share`, or `vlan` |
+| VLANs | `vlan` (the default), `network`, `name`, `switches`, `ports`, or `hosts` |
+| Duplicate addresses | `address` (the default), `network`, `vrf`, or `devices` |
+
+`GET /api/vlans` also takes `severalNames`: `true` for the VLANs with more than one name, `false` for the others.
+
+#### Subnet fields
+
+| Field | What it holds |
+| --- | --- |
+| `networkId`, `networkName`, `vrf`, `cidr`, `family` | The subnet. `vrf` is `""` for the global table, and the VPC's name for a cloud network. `family` is 4 or 6. |
+| `used`, `devices`, `hosts` | The addresses seen in use, how many are on devices, and how many are hosts NerdPoll does not poll. |
+| `usable`, `share` | How many addresses the subnet has for use, and the percentage seen in use. Both are `null` for IPv6. |
+| `gateways` | Devices with an address here and in another subnet of the VRF: `{ id, name, interface }`. |
+| `vlans` | The VLANs of the interfaces in it. |
+| `inside` | The smallest bigger subnet of the network and VRF that holds it, or `null`. |
+
+The answer also has `unplaced`: `{ outside, ambiguous }`, how many addresses are in no subnet of an interface, and how many are in one that more than one VRF has.
+
+`GET /api/subnets/addresses` takes `networkId`, `cidr`, and `vrf` as the list gives them, with `page` and `pageSize`. `404` when no interface has an address in that subnet now. It answers a page of addresses and:
+
+| Field | What it holds |
+| --- | --- |
+| `subnet` | The subnet, as in the list. |
+| `items` | `{ address, devices, host, identified }`. `host` is `null` for a device's address, or `{ mac, foundBy, connectedTo }`. `identified` is the [name](ai.md) someone accepted for the host, or `null`. |
+| `gaps`, `moreGaps` | Up to 500 ranges nothing was seen in, `{ from, to, count }`, and how many more there are. Empty for IPv6. |
+| `notSeen` | How many addresses those ranges have, or `null` for IPv6. Not seen does not mean free. |
+
+#### VLAN and duplicate address fields
+
+| Field of a VLAN | What it holds |
+| --- | --- |
+| `networkId`, `networkName`, `vlan` | The VLAN's number, in one network. |
+| `names` | `{ name, switches }` for each name, the most used first. |
+| `switches`, `accessPorts`, `trunks`, `hosts` | How many of each. |
+| `subnets` | The subnets of its interfaces. |
+
+A duplicate address has `networkId`, `networkName`, `vrf`, `address`, and `devices`: `{ id, name, interface }` for each device that has it.
+
+### Configuration search and rules
+
+Both read the masked text of each device's newest [configuration backup](discovery.md#configuration-backups). See [Configurations](configurations.md).
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
+| `GET /api/configs/search` | user | The devices whose configuration has a line with a text, or has none. See [Configuration search](#configuration-search). |
+| `GET /api/configs/search/export.csv` | user | The same filters, as a [CSV file](features.md#exports), one row for each line. `409` when not every configuration was read in time: ask again. |
+| `GET /api/configs/rules` | user | Every rule, with its devices counted, and `checking`: whether a check runs now. See [Configuration rule fields](#configuration-rule-fields). |
+| `POST /api/configs/rules` | admin | Add a rule. Answers `201` with `{rule}`, once it is checked or after 2 seconds. |
+| `PUT /api/configs/rules/:id` | admin | Replace a rule. A field left out goes back to its default. |
+| `DELETE /api/configs/rules/:id` | admin | Delete a rule, with what was found and accepted by it. |
+| `GET /api/configs/rules/results` | user | How devices stand to the rules that are on. See [Configuration rule results](#configuration-rule-results). |
+| `GET /api/configs/rules/results/export.csv` | user | The same filters, as a CSV file. |
+
+#### Configuration search
+
+| Parameter | What it does |
+| --- | --- |
+| `text` | Required. Part of a line, in any case, 2 to 200 characters. `*` stands for any characters. |
+| `without` | `true`: the devices with no such line. |
+| `networkId`, `site`, `vendor`, `platform`, `osVersion`, `role` | The [shared filters](#site-vendor-and-the-other-shared-filters). |
+| `page`, `pageSize` | 25 a page by default, 5 to 200. |
+
+Each of `items` has `device`, `backup` (`{ id, takenAt }`), `lines` (the first 20 that match, `{ line, text }`), and `count`, how many match. The answer also has:
+
+| Field | What it holds |
+| --- | --- |
+| `lines` | Lines that match, on every device. |
+| `searched` | Devices whose configuration was read. |
+| `withoutBackup` | Devices with no backup. They are in no list. |
+| `notSearched` | Configurations not read within 15 seconds. The same request again goes on from there. |
+
+#### Configuration rule fields
+
+| Field | Default | What it holds |
+| --- | --- | --- |
+| `name` | Required | Up to 120 characters. `409` when another rule has it. |
+| `description` | Empty | Up to 500 characters. |
+| `must`, `mustNot` | `[]` | Lines a device must have, and must not have: up to 50 each. At least one in all. [How lines match](configurations.md#how-lines-match). |
+| `section` | Empty | The heading of the sections to look in. |
+| `networkId` | `null` | One network of devices, or `null` for all. |
+| `site`, `vendor`, `platform`, `role` | Empty | Only devices with exactly this value. |
+| `enabled` | `true` | Whether devices are checked by it. |
+
+`400` for a line that holds a password or key: put `*` in its place. A rule also has `id`, `networkName`, `createdAt`, `updatedAt`, and in the list `counts`: `{ follows, breaks, accepted, nothing, unchecked }`. `breaks` leaves out those accepted.
+
+#### Configuration rule results
+
+| Parameter | What it keeps |
+| --- | --- |
+| `ruleId`, `deviceId`, `networkId`, `site` | One rule, device, network, or site. |
+| `status` | `breaks` (the default), `follows`, `nothing` (it has no such section), or `unchecked` (it has no backup, or was not checked yet). |
+| `accepted` | With `breaks`: `false` (the default), `true`, or `any`. See [Accepted findings](#accepted-findings). |
+| `page`, `pageSize` | 25 a page by default, 5 to 200. |
+
+| Field of a row | What it holds |
+| --- | --- |
+| `key`, `accepted` | What to accept it by, and [who did](#accepted-findings). |
+| `rule`, `device`, `status` | Which rule and device, and how it stands. |
+| `problems` | Up to 20 of `{ kind, pattern, section, line, sectionText, text }`. `kind` is `missing` or `present`. `pattern` is the rule's line. `section` and `line` are line numbers in the backup, and the two texts are those lines, masked. |
+| `more` | How many more problems there are. |
+| `backupId`, `checkedAt` | The backup it was checked by, and when. |
+
 ### Topology and integrations
 
 | Method and path | Who | What it does |
@@ -1559,6 +1703,7 @@ Every list here is [paged](#pages). The [crypto filters](#crypto-filters) narrow
 | `keyType`, `expiresBefore`, `expiresAfter` | Endpoints, certificates | A key type, or a date or time of expiry. |
 | `selfSigned` | Certificates | `true` or `false`. |
 | `severity`, `rule` | Findings | `critical`, `high`, `medium`, or `low`, or several with commas; or a [rule](crypto.md#finding-rules)'s id. |
+| `accepted` | Findings | `true`: only [accepted](#accepted-findings) ones. `any`: those too. Without it, or `false`: they are left out. |
 | `legacy` | SSH | `true` or `false`: offers a legacy algorithm, or none. |
 | `algorithm`, `hostKeyType` | SSH | An exact name in any list, or a host key type. |
 | `kind` | What discovery knows | `snmp`, `sshHostKey`, or `ipsec`. |
@@ -1985,7 +2130,12 @@ These problems leave the send a success. `message` gives the reason after:
 | `secret` | Empty | Signs each delivery. At most 200 characters. |
 | `clearSecret` | `false` | On a change, `clearSecret: true` removes the secret. |
 | `allowHttp` | `false` | Allow an `http://` address. |
+| `allNetworks` | `true` | Get the events of every network. |
+| `networkIds` | None | With `allNetworks: false`, the networks whose events it gets: at least one. |
+| `sites` | Empty | Only events at these sites. Empty is every site. See [Limit a webhook](webhooks.md#limit-a-webhook-to-networks-and-sites). |
 | `enabled` | `true` | Whether the endpoint is on. |
+
+On a change, `allNetworks`, `networkIds`, and `sites` stay as they are when left out.
 
 #### Webhook delivery fields
 

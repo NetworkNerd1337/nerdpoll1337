@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Banner, ConfirmDialog, DownloadIcon, Empty, When } from "./ui";
-import { errorText, get, getBlob } from "../lib/api";
+import { problemWords } from "../lib/configRules";
+import { errorText, get, getBlob, query } from "../lib/api";
 import { dateTime } from "../lib/format";
 import { useSession } from "../lib/session";
-import type { ConfigBackup, ConfigDiff, ConfigDiffLine } from "../lib/types";
+import type { ConfigBackup, ConfigDiff, ConfigDiffLine, ConfigResults } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 /** `+3 −1`, or `first backup`. */
@@ -79,6 +80,23 @@ function DiffView({ diff }: { diff: ConfigDiff }) {
   );
 }
 
+/** Why a device breaks a rule: here, and on Configurations. */
+export function Problems({ item }: { item: Pick<ConfigResults["items"][number], "problems" | "more"> }) {
+  return (
+    <ul className="plain-list config-problems">
+      {item.problems.map((problem, at) => {
+        const { say, line, where } = problemWords(problem);
+        return (
+          <li key={at}>
+            {say} <code>{line}</code> {where}
+          </li>
+        );
+      })}
+      {item.more > 0 ? <li className="muted">{`and ${item.more.toLocaleString()} more`}</li> : null}
+    </ul>
+  );
+}
+
 /** A device's configuration backups (#134): the latest, masked; the list; a side-by-side diff; and, for administrators, the audited download. */
 export function ConfigCard({ deviceId, deviceName }: { deviceId: number; deviceName: string }) {
   const { isAdmin } = useSession();
@@ -141,6 +159,7 @@ export function ConfigCard({ deviceId, deviceName }: { deviceId: number; deviceN
   };
 
   const latest = items[0];
+  const broken = useLoad(() => get<ConfigResults>(`/configs/rules/results${query({ deviceId, pageSize: 100 })}`), [deviceId]);
   return (
     <section ref={card} className="card config-card" aria-labelledby="device-config">
       <div className="card-head">
@@ -168,7 +187,22 @@ export function ConfigCard({ deviceId, deviceName }: { deviceId: number; deviceN
           </div>
         ) : null}
       </div>
-      <Banner>{error || list.error || text.error || diff.error}</Banner>
+      <Banner>{error || list.error || text.error || diff.error || broken.error}</Banner>
+      {broken.data && broken.data.total > 0 ? (
+        <div className="config-broken" role="group" aria-label="Broken rules">
+          <p>
+            <span className="pill pill-warn">{`${broken.data.total} ${broken.data.total === 1 ? "rule" : "rules"} broken`}</span> <Link to={`/configurations?tab=rules&deviceId=${deviceId}`}>Open on Configurations</Link>
+          </p>
+          <ul>
+            {broken.data.items.map((item) => (
+              <li key={item.key} className="small">
+                <strong>{item.rule.name}</strong>
+                <Problems item={item} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {items.length === 0 ? null : mode === "text" ? (
         <div className="config-layout">
           <div className="table-wrap config-list">

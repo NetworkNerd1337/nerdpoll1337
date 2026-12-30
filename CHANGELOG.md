@@ -6,6 +6,11 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
+- **Added:** a webhook can be limited to networks and sites, so a team hears only of what it runs. Webhooks you have still get everything. See [Limit a webhook to networks and sites](docs/webhooks.md#limit-a-webhook-to-networks-and-sites).
+- **Added:** an administrator can accept a crypto finding, or a difference from NerdGram's plans, with a reason and a last day. It leaves the list, its counts, **Needs attention**, and the Map until then, so what is new stands out. The CBOM and its policies do not change. See [Accept a finding](docs/crypto.md#accept-a-finding).
+- **Added:** a **Subnets & VLANs** page shows the addressing in use without a plan: how full each subnet is, what has each address, the ranges nothing was seen in, VLANs whose names differ between switches, and addresses on more than one device. It has exports, API routes, and MCP tools. See [Subnets and VLANs](docs/features.md#subnets-and-vlans).
+- **Added:** a **Configurations** page searches every device's newest configuration backup, and lists the devices with or without a line. Secrets are masked before the search. See [Search](docs/configurations.md#search).
+- **Added:** configuration rules: lines each device must have, or must not have, also inside sections such as each `line vty`. NerdPoll checks them after each scan, and says which devices break a rule and why, on the page, under **Needs attention**, and on the device's page. The new webhook event `config.rule_broken` tells when a device stops following one. Webhooks you have do not get it until you tick it. See [Rules](docs/configurations.md#rules).
 - **Changed:** the landing page says that NerdPoll1337 is part of [Nerd Fabric](https://getnerdfabric.com), and links to its website.
 
 ## 1.6.0 "Lookout" - 2026-12-29

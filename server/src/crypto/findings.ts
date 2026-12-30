@@ -1,3 +1,4 @@
+import { withAcceptances, type Acceptance, type AcceptanceStore, type AcceptedFilter } from "../acceptances/store.js";
 import type { Database } from "../db/database.js";
 import { ownerSql, type AddressHolder } from "../devices/addresses.js";
 import { helloSuiteByName, versionText } from "./tls.js";
@@ -336,7 +337,7 @@ export type FindingTarget =
   | { kind: "tunnel"; deviceId: number; interface: string; peerAddress: string; endpointId: number | null; peerDeviceId: number | null };
 
 export type CryptoFinding = {
-  /** Stable while the finding stands: the rule and what it is about. */
+  /** Stable while the finding stands: the rule and the place it is about, not a row a scan writes again. An acceptance (#273) is of this. */
   key: string;
   rule: string;
   severity: FindingSeverity;
@@ -352,9 +353,14 @@ export type CryptoFinding = {
   heldBy: AddressHolder[];
   networkId: number | null;
   networkName: string;
+  /** Who accepted it, when, why, and until when (#273); null while no one has. */
+  accepted: Acceptance | null;
 };
 
-export type FindingFilter = { networkId?: number; site?: string; deviceId?: number; severity?: FindingSeverity | FindingSeverity[]; rule?: string; q?: string };
+/** What the findings are worked out with. Without `acceptances` every finding is there, as the CBOM needs them. */
+export type FindingOptions = { now?: number; expiringDays: number; acceptances?: AcceptanceStore };
+
+export type FindingFilter = { networkId?: number; site?: string; deviceId?: number; severity?: FindingSeverity | FindingSeverity[]; rule?: string; q?: string; accepted?: AcceptedFilter };
 
 export type FindingCounts = Record<FindingSeverity, number>;
 
@@ -514,7 +520,7 @@ function matches(finding: CryptoFinding, filter: FindingFilter): boolean {
 function make(rule: string, detail: string, label: string, target: FindingTarget, device: CryptoFinding["device"], networkId: number | null, networkName: string, key: string, heldBy: AddressHolder[] = []): CryptoFinding {
   const found = RULES.get(rule);
   if (!found) throw new Error(`Unknown finding rule ${rule}`);
-  return { key: `${rule}:${key}`, rule, severity: found.severity, title: found.title, detail, label, target, device, heldBy, networkId, networkName };
+  return { key: `${rule}:${key}`, rule, severity: found.severity, title: found.title, detail, label, target, device, heldBy, networkId, networkName, accepted: null };
 }
 
 /** Most severe first, then by what they are about. */
@@ -522,21 +528,22 @@ function order(a: CryptoFinding, b: CryptoFinding): number {
   return SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || a.label.localeCompare(b.label, undefined, { numeric: true }) || a.rule.localeCompare(b.rule);
 }
 
-/** Every finding in scope, filtered, most severe first; counts are by severity before the severity and rule filters. */
+/** Every finding in scope, filtered, most severe first; counts are by severity before the severity and rule filters. An accepted one is in neither, unless the filter asks for it. */
 export function cryptoFindings(
   db: Database,
   store: CryptoStore,
   filter: FindingFilter,
-  options: { now?: number; expiringDays: number },
+  options: FindingOptions,
 ): { items: CryptoFinding[]; counts: FindingCounts; byRule: Record<string, number> } {
   const now = options.now ?? Date.now();
-  const all: CryptoFinding[] = [];
+  const found: CryptoFinding[] = [];
   const endpoints = store.endpoints({ networkId: filter.networkId, site: filter.site, deviceId: filter.deviceId }, 0, 1_000_000).items;
   for (const endpoint of endpoints) {
     const label = `${place(endpoint)}${endpoint.transport === "udp" ? " UDP" : ""} ${endpoint.service}`;
     const target: FindingTarget = { kind: "endpoint", endpointId: endpoint.id, address: endpoint.address, port: endpoint.port, service: endpoint.service };
-    for (const found of endpointFindings(endpoint)) {
-      all.push(make(found.rule, found.detail, label, target, endpoint.device, endpoint.networkId, endpoint.networkName, `endpoint:${endpoint.id}`, endpoint.heldBy));
+    const key = `endpoint:${endpoint.networkId}:${endpoint.transport}:${endpoint.port}:${endpoint.address}`;
+    for (const item of endpointFindings(endpoint)) {
+      found.push(make(item.rule, item.detail, label, target, endpoint.device, endpoint.networkId, endpoint.networkName, key, endpoint.heldBy));
     }
   }
   // A certificate once, wherever it is sent; with a device only when the scope is one device.
@@ -548,15 +555,15 @@ export function cryptoFindings(
   for (const cert of certificates) {
     const label = `${cert.commonName || cert.subject || "(no name)"} (certificate)`;
     const target: FindingTarget = { kind: "certificate", certificateId: cert.id, fingerprint: cert.fingerprint, commonName: cert.commonName, endpointCount: cert.endpointCount };
-    for (const found of certificateFindings(cert, now, options.expiringDays)) {
-      all.push(make(found.rule, found.detail, label, target, device, filter.networkId ?? null, "", `certificate:${cert.id}`));
+    for (const item of certificateFindings(cert, now, options.expiringDays)) {
+      found.push(make(item.rule, item.detail, label, target, device, filter.networkId ?? null, "", `certificate:${cert.fingerprint}`));
     }
   }
   for (const known of knownCrypto(db, { networkId: filter.networkId, site: filter.site, deviceId: filter.deviceId, kind: "snmp" })) {
     // authNoPriv proves who answered but hides nothing, so it counts as unprotected.
     const rule = known.tone === "bad" || known.detail.startsWith("authNoPriv") ? "snmp-unprotected" : known.tone === "warn" ? "snmp-weak-v3" : "";
     if (!rule) continue;
-    all.push(make(rule, `${known.subject}: ${known.detail}`, known.device.name, { kind: "device" }, known.device, known.networkId, known.networkName, `device:${known.device.id}`));
+    found.push(make(rule, `${known.subject}: ${known.detail}`, known.device.name, { kind: "device" }, known.device, known.networkId, known.networkName, `device:${known.device.id}`));
   }
   // Cloud tunnels checked against their gateways (#136), each about the cloud gateway's tunnel.
   for (const tunnel of cloudTunnels(db, store, { networkId: filter.networkId, site: filter.site, deviceId: filter.deviceId })) {
@@ -569,10 +576,11 @@ export function cryptoFindings(
       endpointId: tunnel.gateway?.endpointId ?? null,
       peerDeviceId: tunnel.peerDevice?.id ?? null,
     };
-    for (const found of tunnel.findings) {
-      all.push(make(found.rule, found.detail, label, target, { id: tunnel.device.id, name: tunnel.device.name }, tunnel.networkId, tunnel.networkName, `tunnel:${tunnel.device.id}:${tunnel.interface}`));
+    for (const item of tunnel.findings) {
+      found.push(make(item.rule, item.detail, label, target, { id: tunnel.device.id, name: tunnel.device.name }, tunnel.networkId, tunnel.networkName, `tunnel:${tunnel.device.id}:${tunnel.interface}`));
     }
   }
+  const all = options.acceptances ? withAcceptances(found, options.acceptances.current("crypto", now), filter.accepted) : found;
   const scoped = all.filter((finding) => matches(finding, { ...filter, severity: undefined, rule: undefined }));
   const counts: FindingCounts = { critical: 0, high: 0, medium: 0, low: 0 };
   const byRule: Record<string, number> = {};
@@ -592,13 +600,13 @@ export function findingsWithCredentials(db: Database, items: CryptoFinding[], ad
  * Each device's crypto in a few words (#127), for tags on NerdGram diagrams: the worst severity of the
  * findings about it (ok: NerdPoll holds crypto for it and found nothing), and pqReady: every endpoint
  * of it whose key exchange NerdPoll read offers a post-quantum one. A certificate finding counts for
- * each device that sends the certificate. Devices NerdPoll holds no crypto for are left out.
+ * each device that sends the certificate, and an accepted finding for none. Devices NerdPoll holds no crypto for are left out.
  */
 export function deviceCrypto(
   db: Database,
   store: CryptoStore,
   networkIds: number[],
-  options: { now?: number; expiringDays: number },
+  options: FindingOptions,
 ): Map<number, { worst: FindingSeverity | "ok"; pqReady: boolean }> {
   const out = new Map<number, { worst: FindingSeverity | "ok"; pqReady: boolean; read: number; pq: number }>();
   const entry = (id: number) => {

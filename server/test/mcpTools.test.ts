@@ -194,6 +194,13 @@ describe("MCP tools that read", () => {
       ["list_device_filters", { networkId }, `/api/devices/filters?networkId=${networkId}`],
       ["list_interfaces", { networkId, status: "up" }, `/api/interfaces?networkId=${networkId}&status=up&${paged}`],
       ["list_endpoints", {}, `/api/endpoints?${paged}`],
+      ["list_subnets", { networkId }, `/api/subnets?networkId=${networkId}&${paged}`],
+      ["get_subnet", { networkId, cidr: "192.0.2.0/24" }, `/api/subnets/addresses?networkId=${networkId}&cidr=192.0.2.0/24&${paged}`],
+      ["list_vlans", { severalNames: false }, `/api/vlans?severalNames=false&${paged}`],
+      ["list_duplicate_addresses", {}, `/api/duplicate-addresses?${paged}`],
+      ["search_configs", { text: "description *" }, `/api/configs/search?text=description *&${paged}`],
+      ["list_config_rules", {}, "/api/configs/rules"],
+      ["list_config_rule_results", { status: "unchecked" }, `/api/configs/rules/results?status=unchecked&${paged}`],
       ["list_config_backups", { deviceId: coreId }, `/api/devices/${coreId}/configs`],
       ["get_config_backup", { deviceId: coreId, backupId: newer }, `/api/devices/${coreId}/configs/${newer}`],
       ["compare_config_backups", { deviceId: coreId, from: older, to: newer }, `/api/devices/${coreId}/configs/diff?from=${older}&to=${newer}`],
@@ -411,6 +418,10 @@ describe("MCP tools that change something", () => {
     const imported = (await admin.get("/api/crypto/cbom/imports")).body.items[0].id;
     expect((await change("update_cbom_import", { id: imported, name: "payments", deviceId: coreId })).import).toMatchObject({ name: "payments", device: { id: coreId } });
     await change("delete_cbom_import", { id: imported });
+    const rule = (await change("create_config_rule", { name: "Has a name", must: ["hostname *"] })).rule;
+    expect((await change("update_config_rule", { id: rule.id, name: "Has a name", must: ["hostname core1"] })).rule).toMatchObject({ id: rule.id, must: ["hostname core1"] });
+    expect(data(await assistant.call("list_config_rules")).items[0].counts).toMatchObject({ follows: 1, breaks: 0 });
+    await change("delete_config_rule", { id: rule.id });
     const source = "PLACEHOLDER-MIB DEFINITIONS ::= BEGIN\nIMPORTS enterprises FROM SNMPv2-SMI;\nplaceholder OBJECT IDENTIFIER ::= { enterprises 99999 }\nEND\n";
     const mib = (await change("import_mib", { fileName: "PLACEHOLDER-MIB.txt", source })).mib;
     expect(data(await assistant.call("translate_oid", { name: "placeholder" }))).toMatchObject({ oid: "1.3.6.1.4.1.99999" });

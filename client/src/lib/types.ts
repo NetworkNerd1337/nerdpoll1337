@@ -527,8 +527,16 @@ export type CablingResult = { diagramId: number; networkName: string; path: stri
 
 export type CheckKind = CableFindingKind | PlanFindingKind;
 
+/** What can be accepted (#273): a crypto finding, or a difference from NerdGram's plans. */
+export type AcceptanceSource = "crypto" | "check" | "config";
+
+/** Who let a finding stand, when, why, and its last day (null: until someone stops it). */
+export type Acceptance = { id: number; reason: string; until: string | null; by: string; at: string };
+
 /** One difference from NerdGram's cable maps or IP plans (GET /api/checks). */
 export type CheckRow = {
+  key: string;
+  accepted: Acceptance | null;
   check: "cabling" | "ipplan";
   kind: CheckKind;
   deviceId: number | null;
@@ -563,6 +571,8 @@ export type CheckStatus = {
   differences: number;
   unseen: number;
   more: number;
+  /** Of the differences, how many are accepted, so not listed. */
+  accepted: number;
 };
 
 export type CheckList = { items: CheckRow[]; total: number; page: number; pageSize: number; withoutDevice: number | null; checks: CheckStatus[] };
@@ -796,6 +806,7 @@ export type WebhookEventName =
   | "serial.changed"
   | "hardware.changed"
   | "config.changed"
+  | "config.rule_broken"
   | "host_key.changed"
   | "scan.failed"
   | "sync.failed"
@@ -821,6 +832,10 @@ export type Webhook = {
   events: WebhookEventName[];
   hasSecret: boolean;
   allowHttp: boolean;
+  /** Whose events it gets (#272): every network, or networkIds; and only at these sites, [] being every site. */
+  allNetworks: boolean;
+  networkIds: number[];
+  sites: string[];
   enabled: boolean;
   lastDeliveryAt: string | null;
   lastDeliveryStatus: "" | "pending" | "retrying" | "delivered" | "failed";
@@ -928,6 +943,77 @@ export type Endpoint = { interface: string; vlan: number; mac: string; ips: stri
 
 export type InventoryEndpoint = Endpoint & { device: PartDevice };
 
+/** Subnets, VLANs, and duplicate addresses in use (#274). */
+export type SubnetDevice = { id: number; name: string; interface: string };
+export type Subnet = {
+  networkId: number;
+  networkName: string;
+  vrf: string;
+  cidr: string;
+  family: 4 | 6;
+  used: number;
+  devices: number;
+  hosts: number;
+  /** null for IPv6, as is share. */
+  usable: number | null;
+  share: number | null;
+  gateways: SubnetDevice[];
+  vlans: number[];
+  inside: string | null;
+};
+export type SubnetList = Paged<Subnet> & { unplaced: { outside: number; ambiguous: number } };
+export type AddressGap = { from: string; to: string; count: number };
+export type SubnetAddress = {
+  address: string;
+  devices: SubnetDevice[];
+  host: { mac: string; foundBy: string[]; connectedTo: { deviceId: number; device: string; interface: string; vlan: number | null } | null } | null;
+  identified: Identified | null;
+};
+export type SubnetDetail = Paged<SubnetAddress> & { subnet: Subnet; gaps: AddressGap[]; moreGaps: number; notSeen: number | null };
+export type VlanUse = { networkId: number; networkName: string; vlan: number; names: { name: string; switches: number }[]; switches: number; accessPorts: number; trunks: number; hosts: number; subnets: string[] };
+export type DuplicateAddress = { networkId: number; networkName: string; vrf: string; address: string; devices: SubnetDevice[] };
+
+/** Search configurations, and the rules they are checked against (#275). */
+export type ConfigSearch = Paged<{
+  device: { id: number; name: string; managementIp: string; networkId: number | null; networkName: string; site: string };
+  backup: { id: number; takenAt: string };
+  lines: { line: number; text: string }[];
+  count: number;
+}> & { lines: number; searched: number; withoutBackup: number; /** Not read in time: the next search goes on from there. */ notSearched: number };
+export type ConfigResultStatus = "breaks" | "follows" | "nothing" | "unchecked";
+export type ConfigRule = {
+  id: number;
+  name: string;
+  description: string;
+  must: string[];
+  mustNot: string[];
+  section: string;
+  networkId: number | null;
+  networkName: string;
+  site: string;
+  vendor: string;
+  platform: string;
+  role: string;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+  counts: Record<ConfigResultStatus | "accepted", number>;
+};
+export type ConfigRuleList = { items: ConfigRule[]; checking: boolean };
+/** sectionText and text are the masked backup's lines, or "" when it is no longer kept. */
+export type ConfigProblem = { kind: "missing" | "present"; pattern: string; section: number | null; line: number | null; sectionText: string; text: string };
+export type ConfigResults = Paged<{
+  key: string;
+  rule: { id: number; name: string };
+  device: { id: number; name: string; networkId: number | null; networkName: string; site: string };
+  status: ConfigResultStatus;
+  problems: ConfigProblem[];
+  more: number;
+  backupId: number | null;
+  checkedAt: string | null;
+  accepted: Acceptance | null;
+}> & { checking: boolean };
+
 export type AuditEntry = { id: number; at: string; userId: number | null; username: string; action: string; target: string; detail: string; ip: string };
 
 export type Dashboard = {
@@ -950,7 +1036,7 @@ export type Dashboard = {
   netbox: { id: number; name: string; enabled: boolean; lastSyncAt: string | null; lastSyncStatus: string }[];
   /** What needs attention (#258): only what is above zero and this user may open. */
   attention: {
-    lines: { id: "findings" | "certificates" | "hostKeys" | "plans" | "stale" | "scans" | "outputs" | "names"; count: number }[];
+    lines: { id: "findings" | "certificates" | "hostKeys" | "plans" | "configRules" | "stale" | "scans" | "outputs" | "names"; count: number }[];
     notChecked: ("discovery" | "crypto" | "plans")[];
     expiringDays: number;
     changes: { total: number; summary: string };
@@ -1330,6 +1416,7 @@ export type FindingRule = { id: string; severity: FindingSeverity; title: string
 
 export type CryptoFinding = {
   key: string;
+  accepted: Acceptance | null;
   rule: string;
   severity: FindingSeverity;
   title: string;

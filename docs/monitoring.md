@@ -176,7 +176,7 @@ Syncs and deliveries count whether they came after a scan or from **Sync now** o
 | Metric | Type | Labels | What it is |
 | --- | --- | --- | --- |
 | `nerdpoll_crypto_certificate_expiry_timestamp_seconds` | gauge | `network`, `endpoint`, `chain_position`, `fingerprint`, `subject` | When each certificate each endpoint sends expires, from the last [crypto scan](crypto.md). See [Certificate labels](#certificate-labels). |
-| `nerdpoll_crypto_findings` | gauge | `network`, `severity` | [Crypto findings](crypto.md#findings-and-post-quantum-readiness) now, by `critical`, `high`, `medium`, or `low`: the same counts as the Findings tab. Every network of devices has all four. |
+| `nerdpoll_crypto_findings` | gauge | `network`, `severity` | [Crypto findings](crypto.md#findings-and-post-quantum-readiness) now, without [accepted](crypto.md#accept-a-finding) ones, by `critical`, `high`, `medium`, or `low`: the same counts as the Findings tab. Every network of devices has all four. |
 | `nerdpoll_cbom_assets` | gauge | `network`, `quantum` | Assets in the network's [CBOM](cbom.md) at its last snapshot, by [quantum status](cbom.md#quantum-status): `weak`, `vulnerable`, `partly`, `safe`, or `unknown`. |
 | `nerdpoll_cbom_endpoints` | gauge | `network` | Endpoints with TLS, SSH, or IKE at that snapshot. |
 | `nerdpoll_cbom_post_quantum_endpoints` | gauge | `network` | Those that take post-quantum key exchange. Divide by the endpoints for the progress of the migration. |

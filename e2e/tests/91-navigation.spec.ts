@@ -16,7 +16,9 @@ const card = (page: Page, id: string) => page.locator(`#${id}`);
 test("E12 the menu has three sections, each folds to its icons, and the counts are the lists' own", async ({ page }) => {
   await page.goto("/dashboard");
   await expect(menu(page).getByRole("group")).toHaveCount(3);
-  await expect(menu(page).getByRole("link")).toHaveText([/^Dashboard/, /^Devices/, /^Map/, /^Changes/, /^Networks/, /^Scans/, /^Credentials/, /^MIBs & vendors/, /^Crypto inventory/, /^CBOM/]);
+  // Checks is there only with a NerdGram connection, and which rows ran before this one decides that.
+  const nerdgrams = ((await api(page.request).get("/nerdgram")).body.items as unknown[]).length;
+  await expect(menu(page).getByRole("link")).toHaveText([/^Dashboard/, /^Devices/, /^Map/, /^Subnets & VLANs/, /^Configurations/, /^Changes/, ...(nerdgrams > 0 ? [/^Checks/] : []), /^Networks/, /^Scans/, /^Credentials/, /^MIBs & vendors/, /^Crypto inventory/, /^CBOM/]);
   const total = (await api(page.request).get("/devices")).body.total as number;
   await expect(menu(page).getByRole("link", { name: "Devices" }).locator(".nav-count")).toHaveText(String(total));
 
@@ -258,7 +260,7 @@ test("K87 Add credential is one menu with a line on each kind, and closes on Esc
 });
 
 test("E20 every page sets its text in NerdGram's fonts, sizes, and weights", async ({ page }) => {
-  const paths = ["/dashboard", "/devices", "/map", "/crypto", "/crypto?tab=findings", "/cbom", "/cbom?tab=plan", "/networks", "/scans", "/changes", "/cluster", "/credentials", "/mibs", "/settings", "/users", "/tokens", "/audit", "/profile"];
+  const paths = ["/dashboard", "/devices", "/map", "/subnets", "/subnets?tab=vlans", "/configurations", "/configurations?tab=rules", "/crypto", "/crypto?tab=findings", "/cbom", "/cbom?tab=plan", "/networks", "/scans", "/changes", "/cluster", "/credentials", "/mibs", "/settings", "/users", "/tokens", "/audit", "/profile"];
   for (const path of paths) {
     await page.goto(path);
     await expect(page.locator("h1")).toBeVisible();
