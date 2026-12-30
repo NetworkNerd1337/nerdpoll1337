@@ -214,6 +214,8 @@ The sign-in, community, targets, and NerdGram tokens are in [The lab](acceptance
 - **browser acceptance** installs the server, client, and `e2e/` from their lockfiles, and builds the client and the server. It installs Chromium, checks the suite's types and lint, and runs every acceptance row in the browser against the lab.
 - **verify** passes only when every job it `needs` succeeded. The branch ruleset requires this one check by name, so a new job goes into its `needs` list and the required check never changes.
 
+Every job in both workflows has a time limit, `timeout-minutes`, of about twice its slowest normal run or more. A job that hangs then fails, instead of running for GitHub's default of 6 hours. A new job needs a limit too, and a job that has become slower needs a higher one.
+
 `ci.yml` can also be called by another workflow. `.github/workflows/release.yml` calls it on a release tag. It then builds, smoke-tests, signs, and publishes the image and the GitHub Release. See [What the release workflow does](releases.md#what-the-release-workflow-does).
 
 The release workflow also runs on some pull requests, without publishing: those that change the workflow, the `Dockerfile`, `.dockerignore`, `scripts/release-notes.mjs`, or the smoke tests.
