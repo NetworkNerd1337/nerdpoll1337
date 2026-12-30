@@ -6,7 +6,7 @@ It then sends that data to your other tools. The first is [NerdGram1337](https:/
 
 NerdPoll1337 is part of [Nerd Fabric](https://getnerdfabric.com). You can find more about it on the [NerdPoll1337 website](https://nerdpoll1337.com).
 
-> **Status:** `v1.7.0` Sounding is the newest release. Each release has a tested upgrade path and a signed multi-architecture image on GHCR. Work since then is in the [changelog](CHANGELOG.md).
+> **Status:** `v1.8.0` Spyglass is the newest release. Each release has a tested upgrade path and a signed multi-architecture image on GHCR. Work since then is in the [changelog](CHANGELOG.md).
 
 ![The NerdPoll dashboard: device counts, then the discovered-devices table with search and filters.](docs/images/dashboard.png)
 
