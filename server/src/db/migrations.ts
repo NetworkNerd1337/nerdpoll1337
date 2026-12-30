@@ -1911,4 +1911,23 @@ CREATE TABLE config_rule_results (
 CREATE INDEX config_rule_results_device ON config_rule_results (device_id);
 `,
   },
+  {
+    id: 65,
+    name: "Certificate signing request",
+    sql: `
+-- The one request that waits for a CA's signature (#278), with its key. It is gone once its certificate is stored.
+-- names and subject are JSON. public_key is PEM: a certificate belongs to the request when it holds the same one.
+CREATE TABLE https_request (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  names TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  key_kind TEXT NOT NULL,
+  csr TEXT NOT NULL,
+  public_key TEXT NOT NULL,
+  private_key_enc TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  created_by TEXT NOT NULL
+);
+`,
+  },
 ];

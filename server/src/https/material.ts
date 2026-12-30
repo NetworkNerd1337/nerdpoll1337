@@ -7,6 +7,7 @@
  * one can is not decided by a list here: handshake.ts makes a connection with
  * it. What browsers alone turn down is said, and is the administrator's to accept.
  */
+import { missingNames } from "./csr.js";
 import { createPrivateKey, X509Certificate, type KeyObject } from "node:crypto";
 import { isIP } from "node:net";
 import { rootCertificates } from "node:tls";
@@ -117,7 +118,7 @@ export function briefOf(certificate: X509Certificate): CertificateBrief {
   };
 }
 
-function keyName(key: KeyObject): string {
+export function keyName(key: KeyObject): string {
   const { asymmetricKeyType: type, asymmetricKeyDetails: details } = key;
   if (type === "ec") return `EC ${CURVES[details?.namedCurve ?? ""] ?? details?.namedCurve ?? ""}`.trim();
   return `${KINDS[type ?? ""] ?? type?.toUpperCase() ?? "unknown"} ${details?.modulusLength ?? ""}`.trim();
@@ -390,9 +391,13 @@ export type ReadOptions = {
   now?: number;
   /** An expiry within this many days is worth a warning. */
   warnDays?: number;
+  /** The signing request that waits for its certificate (#278). Its key is read only when the files have none. */
+  request?: { publicKey: KeyObject; names: string[]; key: () => KeyObject | null };
+  /** The certificate must be the one made from that request. */
+  signed?: boolean;
 };
 
-export function readUpload(upload: Upload, { stored = [], host = "", now = Date.now(), warnDays = 30 }: ReadOptions = {}): Reading {
+export function readUpload(upload: Upload, { stored = [], host = "", now = Date.now(), warnDays = 30, request, signed = false }: ReadOptions = {}): Reading {
   const problems: Problem[] = [];
   const warnings: string[] = [];
   const refusals: string[] = [];
@@ -429,6 +434,29 @@ export function readUpload(upload: Upload, { stored = [], host = "", now = Date.
 
   // The certificate and its key: found by each other, in whichever file and order they are.
   const keys = [...(keyFile?.keys ?? []), ...main.keys];
+  const own = keys.length > 0;
+  const asked = (item: X509Certificate) => request?.publicKey.equals(item.publicKey) === true;
+  if (request && (signed || !own)) {
+    if (!main.certificates.some(asked)) {
+      const swapped = uploaded.find(asked);
+      const other = `The certificate ${nameOf(main.certificates[0]!)} was not made from the signing request that waits here.`;
+      problems.push({
+        field: "certificate",
+        text: swapped
+          ? `The certificate of your signing request, ${nameOf(swapped)}, is among the CA certificates. The two files are the wrong way round.`
+          : `${other} Upload the one your CA made from that request${signed ? "." : ", or add this certificate's own private key."}`,
+      });
+      return done();
+    }
+    if (!own) {
+      const key = request.key();
+      if (!key) {
+        problems.push({ field: "certificate", text: "NerdPoll cannot read the private key of the signing request: it was saved with another secret key. Delete the request and create a new one." });
+        return done();
+      }
+      keys.push(key);
+    }
+  }
   if (keys.length === 0) {
     problems.push({ field: "key", text: "Upload the private key that was made with this certificate too. Without it, NerdPoll cannot prove that the certificate is its own." });
     return done();
@@ -461,6 +489,8 @@ export function readUpload(upload: Upload, { stored = [], host = "", now = Date.
   }
   refusals.push(...refusalsOf(certificate, chain));
   warnings.push(...warningsOf(certificate, chain, host, now, warnDays));
+  const left = request && asked(certificate) ? missingNames(request.names, namesOf(certificate)) : [];
+  if (left.length > 0) warnings.push(`Your CA left out names the request asked for: ${left.slice(0, 5).join(", ")}${left.length > 5 ? `, and ${left.length - 5} more` : ""}. Browsers will warn there.`);
 
   const { missing: _, ...served } = chain;
   // The trust store gets what computers must trust: a CA in the middle only when nothing above it is here.

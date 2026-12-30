@@ -1,14 +1,18 @@
 /**
  * What HTTPS needs, in the database: NerdPoll's own certificate with its key
- * (one row at most), and the trust store. Both tables belong to this node of a
+ * (one row at most), the signing request that waits for a CA (one at most),
+ * and the trust store. The tables belong to this node of a
  * cluster and are not copied to another (cluster/replica.ts): each has its own name.
  */
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
 import { SecretUnreadableError, type SecretBox } from "../security/secretBox.js";
+import type { RequestSubject, SigningRequest } from "./csr.js";
+import type { KeyChoice } from "./generate.js";
 import type { Material } from "./material.js";
 
 export const IDENTITY_KEY_CONTEXT = (id: number | string) => `https_identity:${id}:private_key`;
+export const REQUEST_KEY_CONTEXT = (id: number | string) => `https_request:${id}:private_key`;
 
 export type IdentityRow = {
   enabled: number;
@@ -30,6 +34,19 @@ export type IdentityRow = {
   /** When its expiry was last looked at, '' for not yet, and the days left then: below 0 after it. */
   checked_at: string;
   checked_days: number;
+};
+
+export type RequestRow = {
+  /** JSON, like the subject. */
+  names: string;
+  subject: string;
+  key_kind: KeyChoice;
+  /** PEM, like the public key. */
+  csr: string;
+  public_key: string;
+  private_key_enc: string;
+  created_at: string;
+  created_by: string;
 };
 
 export type AuthorityRow = { fingerprint: string; certificate: string; added_at: string; added_by: string };
@@ -91,6 +108,36 @@ export class HttpsStore {
     this.db.run("DELETE FROM https_identity");
   }
 
+  request(): RequestRow | undefined {
+    return this.db.get<RequestRow>("SELECT * FROM https_request WHERE id = 1");
+  }
+
+  /** Throws SecretUnreadableError when the secret key is another one. */
+  requestKey(row: RequestRow): string {
+    return this.box.decrypt(row.private_key_enc, REQUEST_KEY_CONTEXT(1));
+  }
+
+  addRequest(made: SigningRequest, about: { names: string[]; subject: RequestSubject; key: KeyChoice }, by: string): void {
+    this.db.run(
+      `INSERT INTO https_request (id, names, subject, key_kind, csr, public_key, private_key_enc, created_at, created_by)
+       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        JSON.stringify(about.names),
+        JSON.stringify(about.subject),
+        about.key,
+        made.csr,
+        made.publicKey.export({ type: "spki", format: "pem" }) as string,
+        this.box.encrypt(made.key.export({ type: "pkcs8", format: "pem" }) as string, REQUEST_KEY_CONTEXT(1)),
+        nowIso(),
+        by,
+      ],
+    );
+  }
+
+  removeRequest(): void {
+    this.db.run("DELETE FROM https_request");
+  }
+
   authorities(): AuthorityRow[] {
     return this.db.all<AuthorityRow>("SELECT * FROM https_authorities ORDER BY added_at, fingerprint");
   }
@@ -105,14 +152,16 @@ export class HttpsStore {
   }
 }
 
-/** An HA master takes the master's secret key over (#165). Its own certificate's key stays its own, so it goes under the new one. */
+/** An HA master takes the master's secret key over (#165). The keys of its own certificate and signing request stay its own, so they go under the new one. */
 export function rekeyIdentity(db: Database, from: SecretBox, to: SecretBox): void {
-  const row = db.get<{ private_key_enc: string }>("SELECT private_key_enc FROM https_identity WHERE id = 1");
-  if (!row) return;
-  try {
-    db.run("UPDATE https_identity SET private_key_enc = ? WHERE id = 1", [to.encrypt(from.decrypt(row.private_key_enc, IDENTITY_KEY_CONTEXT(1)), IDENTITY_KEY_CONTEXT(1))]);
-  } catch (error) {
-    // It could not be read before either: the start says so.
-    if (!(error instanceof SecretUnreadableError)) throw error;
+  for (const [table, context] of [["https_identity", IDENTITY_KEY_CONTEXT(1)], ["https_request", REQUEST_KEY_CONTEXT(1)]] as const) {
+    const row = db.get<{ private_key_enc: string }>(`SELECT private_key_enc FROM ${table} WHERE id = 1`);
+    if (!row) continue;
+    try {
+      db.run(`UPDATE ${table} SET private_key_enc = ? WHERE id = 1`, [to.encrypt(from.decrypt(row.private_key_enc, context), context)]);
+    } catch (error) {
+      // It could not be read before either: the start says so.
+      if (!(error instanceof SecretUnreadableError)) throw error;
+    }
   }
 }
