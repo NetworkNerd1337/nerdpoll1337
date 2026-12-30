@@ -5,6 +5,10 @@ name: Browser tests
 # devices on documentation ranges, a fake SSH device, and a fake NerdGram on
 # loopback. Nothing leaves the runner. @playwright/test is approved in #2.
 #
+# The full set runs as several groups at once, each on its own runner with its
+# own lab. e2e/groups.json says where each group starts, and
+# scripts/check-acceptance.mjs fails when the list below has another number.
+#
 # ci.yml calls this with the set a change needs. It also runs the full set by
 # itself when someone puts the label "full browser tests" on a pull request.
 # Any other label skips it.
@@ -23,10 +27,15 @@ permissions:
 
 jobs:
   browser:
-    name: ${{ inputs.set || 'full' }} set
+    name: ${{ inputs.set == 'quick' && 'quick set' || format('full set, group {0}', matrix.group) }}
     if: github.event.action != 'labeled' || github.event.label.name == 'full browser tests'
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.set == 'quick' && 15 || 50 }}
+    timeout-minutes: ${{ inputs.set == 'quick' && 15 || 20 }}
+    strategy:
+      # Every group runs to its end, so one run shows every failure.
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(inputs.set == 'quick' && '["quick"]' || '[1, 2, 3, 4]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,9 +73,10 @@ jobs:
         working-directory: e2e
         env:
           SET: ${{ inputs.set || 'full' }}
+          GROUP: ${{ matrix.group }}
         run: |
           case "$SET" in
             quick) npm run test:quick ;;
-            full) npm test ;;
+            full) E2E_GROUP="$GROUP" npm test ;;
             *) echo "Unknown set: $SET" >&2; exit 1 ;;
           esac

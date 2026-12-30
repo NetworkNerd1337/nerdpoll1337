@@ -11,6 +11,8 @@
 //    is not a gate. Fix the test or the app instead.
 // 5. A row outside a table of rows (| ID | Check | Server test |) fails: it
 //    would break the table it landed in, and nobody would find it.
+// 6. A group of the full set (e2e/groups.json) that CI does not run fails: its
+//    tests would be left out of a green run.
 //
 // The suite itself runs in the CI job `e2e` against the lab (server/test/lab.ts).
 
@@ -88,6 +90,15 @@ for (const id of rows) {
 for (const [id, file] of tests) {
   if (!seen.has(id)) problems.push(`e2e/tests/${file}: ${id} is not a row of docs/acceptance.md. Add the row or rename the test.`);
 }
+
+// The groups of the full set, and the ones .github/workflows/browser-tests.yml runs.
+const { starts } = JSON.parse(readFileSync(join(root, "e2e", "groups.json"), "utf8"));
+const files = readdirSync(testsDir);
+for (const start of starts) if (!files.includes(start)) problems.push(`e2e/groups.json: there is no e2e/tests/${start}.`);
+if (starts.length === 0 || starts.some((start, index) => index > 0 && start <= starts[index - 1])) problems.push("e2e/groups.json: name each group's first file once, in the order the files run.");
+const run = /'(\[[\d, ]+\])'/.exec(readFileSync(join(root, ".github", "workflows", "browser-tests.yml"), "utf8"))?.[1];
+const groups = JSON.stringify(starts.map((_, index) => index + 1));
+if (!run || JSON.stringify(JSON.parse(run)) !== groups) problems.push(`.github/workflows/browser-tests.yml runs the groups ${run ?? "(none found)"}, but e2e/groups.json has ${groups}.`);
 
 if (problems.length) {
   console.error(`Acceptance gate failed:\n- ${problems.join("\n- ")}`);
