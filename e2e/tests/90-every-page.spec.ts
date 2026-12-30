@@ -529,7 +529,7 @@ test("E10 every long list pages with the same control, 10 a page to start, with 
     ["/scans", "/api/scans", true, "Scan pages"],
     ["/changes?range=all", "/api/changes", true, "Change pages"],
     ["/subnets", "/api/subnets", true, "Subnet pages"],
-    ["/configurations?tab=rules", "/api/configs/rules/results", true, "Pages of devices by rule"],
+    ["/configurations?tab=rules", "/api/configs/rules/results?status=unchecked", true, "Pages of devices by rule"],
     ["/audit", "/api/audit", true, "Audit log pages"],
     ["/crypto?tab=findings", "/api/crypto/findings", true, "Finding pages"],
     ["/crypto?tab=endpoints", "/api/crypto/endpoints", true, "Endpoint pages"],
@@ -553,6 +553,9 @@ test("E10 every long list pages with the same control, 10 a page to start, with 
   const scanned = { bomFormat: "CycloneDX", specVersion: "1.6", components: [{ type: "cryptographic-asset", name: "MD5", cryptoProperties: { assetType: "algorithm" } }] };
   const imported = await client.post("/crypto/cbom/imports?name=Paged", scanned);
   expect(imported.status, JSON.stringify(imported.body)).toBe(201);
+  // With a rule, the devices by rule have a row for each device, also for one with no backup yet.
+  const rule = await client.post("/configs/rules", { name: "Paged", must: ["hostname *"] });
+  expect(rule.status, JSON.stringify(rule.body)).toBe(201);
   for (const [address, path, paged, name] of lists) {
     const asked = await longList(page, path, 37, { paged });
     await page.goto(address);
@@ -570,6 +573,7 @@ test("E10 every long list pages with the same control, 10 a page to start, with 
     await page.unrouteAll({ behavior: "wait" });
   }
   await client.del(`/crypto/cbom/imports/${imported.body.import.id}`);
+  await client.del(`/configs/rules/${rule.body.rule.id}`);
   // A list that fits on one page has no control.
   await page.route(
     (url) => url.pathname === "/api/tokens",
