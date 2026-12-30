@@ -4,7 +4,7 @@ test.describe.configure({ mode: "serial" });
 
 const row = (page: import("@playwright/test").Page, username: string) => page.locator("tbody tr", { has: page.locator(".mono", { hasText: new RegExp(`^${username}$`) }) });
 
-test("U1 Add user creates a viewer or an administrator; a generated password is shown once", async ({ page }) => {
+test("U1 Add user creates a viewer or an administrator; a generated password is shown once", { tag: "@quick" }, async ({ page }) => {
   await page.goto("/users");
   await page.getByRole("button", { name: "Add user" }).click();
   const modal = page.locator(".modal");
@@ -37,7 +37,7 @@ test("U1 Add user creates a viewer or an administrator; a generated password is 
   await expect(page.locator("tbody tr")).toHaveCount(accounts.length);
 });
 
-test("U2 editing your own name in Users updates the sidebar at once", async ({ page }) => {
+test("U2 editing your own name in Users updates the sidebar at once", { tag: "@quick" }, async ({ page }) => {
   const client = api(page.request);
   const me = (await client.get("/auth/me")).body.user as { id: number; firstName: string; lastName: string };
   await page.goto("/users");
@@ -56,7 +56,7 @@ test("U2 editing your own name in Users updates the sidebar at once", async ({ p
   expect((await client.put(`/users/${me.id}`, { firstName: me.firstName, lastName: me.lastName })).status).toBe(200);
 });
 
-test("U3 Reset password, Unlock, Reset 2FA, and Delete work; the built-in admin and yourself are protected", async ({ page, browser }) => {
+test("U3 Reset password, Unlock, Reset 2FA, and Delete work; the built-in admin and yourself are protected", { tag: "@quick" }, async ({ page, browser }) => {
   const client = api(page.request);
   const asked: string[] = [];
   // lou is locked out by five wrong passwords; mia has two-factor sign-in on.
@@ -127,7 +127,7 @@ test("U3 Reset password, Unlock, Reset 2FA, and Delete work; the built-in admin 
   await ada.context.close();
 });
 
-test("L1 Audit log lists sign-ins and changes, newest first, and searches", async ({ page }) => {
+test("L1 Audit log lists sign-ins and changes, newest first, and searches", { tag: "@quick" }, async ({ page }) => {
   await page.goto("/audit?size=50");
   const rows = page.locator("tbody tr");
   await expect(rows.first()).toBeVisible();

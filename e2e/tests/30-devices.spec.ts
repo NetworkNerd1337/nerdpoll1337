@@ -42,7 +42,7 @@ test.beforeAll(async ({ browser }) => {
   await context.close();
 });
 
-test("D2 the seven dashboard tiles sit on one row at 1280 pixels", async ({ page }) => {
+test("D2 the seven dashboard tiles sit on one row at 1280 pixels", { tag: "@quick" }, async ({ page }) => {
   await page.goto("/dashboard");
   const tiles = page.locator(".stats .stat");
   await expect(tiles).toHaveCount(7);
@@ -55,7 +55,7 @@ test("D2 the seven dashboard tiles sit on one row at 1280 pixels", async ({ page
   await expect(tiles.first().locator("strong")).toHaveText(String(total));
 });
 
-test("D3 the device table searches, filters, sorts by each column, and pages", async ({ page }) => {
+test("D3 the device table searches, filters, sorts by each column, and pages", { tag: "@quick" }, async ({ page }) => {
   await page.goto("/devices");
   const rows = page.locator("tbody tr");
   const total = (await api(page.request).get("/devices")).body.total as number;
@@ -126,7 +126,7 @@ test("D3 the device table searches, filters, sorts by each column, and pages", a
   await expect(pager.locator(".pager-count")).toHaveText(`1–${Math.min(20, total)} of ${total}`);
 });
 
-test("D4 Export, then Devices as CSV, downloads the filtered list", async ({ page }) => {
+test("D4 Export, then Devices as CSV, downloads the filtered list", { tag: "@quick" }, async ({ page }) => {
   await page.goto("/devices");
   await page.getByLabel("Network").selectOption({ label: "Edge" });
   await expect(page.locator("tbody tr")).toHaveCount(1);
@@ -140,7 +140,7 @@ test("D4 Export, then Devices as CSV, downloads the filtered list", async ({ pag
   expect(lines.join("\n")).not.toContain("core1.example.com");
 });
 
-test("D5 a device page shows details, interfaces with status pills, and neighbors that link to known devices", async ({ page }) => {
+test("D5 a device page shows details, interfaces with status pills, and neighbors that link to known devices", { tag: "@quick" }, async ({ page }) => {
   await page.goto("/devices");
   await page.getByRole("link", { name: "core1.example.com" }).click();
   await page.waitForURL(/\/devices\/\d+$/);
@@ -160,7 +160,7 @@ test("D5 a device page shows details, interfaces with status pills, and neighbor
   await expect(page.locator("h1")).toHaveText("dist1.example.com");
 });
 
-test("D6 Edit saves role and site, and a later scan keeps them", async ({ page }) => {
+test("D6 Edit saves role and site, and a later scan keeps them", { tag: "@quick" }, async ({ page }) => {
   const client = api(page.request);
   const dist2 = (await client.get("/devices?search=dist2")).body.items[0] as { id: number };
   await page.goto(`/devices/${dist2.id}`);
@@ -179,7 +179,7 @@ test("D6 Edit saves role and site, and a later scan keeps them", async ({ page }
   await expect(facts.locator("dt:text-is('Site') + dd")).toHaveText("HQ East");
 });
 
-test("D7 Delete asks first, returns to Devices, and a device that still answers comes back", async ({ page }) => {
+test("D7 Delete asks first, returns to Devices, and a device that still answers comes back", { tag: "@quick" }, async ({ page }) => {
   const client = api(page.request);
   const fw1 = (await client.get("/devices?search=fw1")).body.items[0] as { id: number };
   const asked: string[] = [];
@@ -195,7 +195,7 @@ test("D7 Delete asks first, returns to Devices, and a device that still answers 
   expect((await client.get("/devices?search=fw1")).body.items).toHaveLength(1);
 });
 
-test("D8 Forget host key clears the pinned SSH key", async ({ page }) => {
+test("D8 Forget host key clears the pinned SSH key", { tag: "@quick" }, async ({ page }) => {
   const client = api(page.request);
   const edge1 = (await client.get("/devices?search=edge1")).body.items[0] as { id: number };
   const asked: string[] = [];
@@ -216,7 +216,7 @@ test("D8 Forget host key clears the pinned SSH key", async ({ page }) => {
   expect((await client.get(`/devices/${edge1.id}`)).body.device.sshHostKey).toBe(EDGE_KEY);
 });
 
-test("D18 a device that presents another SSH host key says so on its page and in Changes once, until it presents the stored one again or an administrator forgets it", async ({ page }) => {
+test("D18 a device that presents another SSH host key says so on its page and in Changes once, until it presents the stored one again or an administrator forgets it", { tag: "@quick" }, async ({ page }) => {
   const client = api(page.request);
   const edge1 = (await client.get("/devices?search=edge1")).body.items[0] as { id: number };
   const present = async (changed: boolean) => expect((await page.request.post(`${NERDGRAM_URL}/lab/hostkey`, { data: { changed } })).ok()).toBe(true);
@@ -269,7 +269,7 @@ test("D18 a device that presents another SSH host key says so on its page and in
   expect((await client.get(`/devices/${edge1.id}`)).body.device).toMatchObject({ sshHostKey: EDGE_KEY, hostKeyChangedAt: null });
 });
 
-test("D19 the counts and names of networks and vendors open the devices they stand for, and a scan opens its network's", async ({ page }) => {
+test("D19 the counts and names of networks and vendors open the devices they stand for, and a scan opens its network's", { tag: "@quick" }, async ({ page }) => {
   const client = api(page.request);
   const total = (await client.get(`/devices?networkId=${hqNetwork}`)).body.total as number;
   const filtered = async (name: string) => {

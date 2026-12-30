@@ -87,7 +87,7 @@ test("E14 Find a device in the menu opens Devices with what matches, from any pa
   await expect(page.locator("main").getByRole("searchbox")).toHaveValue("192.0.2.254");
 });
 
-test("E15 Settings at the foot of the menu opens the settings pages, with tabs from one to the next", async ({ page }) => {
+test("E15 Settings at the foot of the menu opens the settings pages, with tabs from one to the next", { tag: "@quick" }, async ({ page }) => {
   await page.goto("/dashboard");
   const settings = page.locator("#sidebar").getByRole("link", { name: "Settings", exact: true });
   await settings.click();

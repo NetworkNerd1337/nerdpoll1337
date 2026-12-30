@@ -74,7 +74,7 @@ jobs:
             node scripts/release-notes.mjs --dry-run --out notes.md
           fi
 
-  # Exactly what a pull request runs.
+  # What a pull request runs, with every browser test.
   checks:
     name: every check
     if: github.event_name == 'push'

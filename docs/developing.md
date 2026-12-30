@@ -121,6 +121,8 @@ npm start
 | `npm test --prefix server` (and `client`) | Vitest. See [Server and client tests](#server-and-client-tests). |
 | `npm run build --prefix server` (and `client`) | The production build. |
 | `npm test --prefix e2e` | The browser gate: every acceptance row in Chromium. See [Browser tests](#browser-tests). |
+| `npm run test:quick --prefix e2e` | The quick set of those rows. |
+| `node scripts/browser-scope.mjs origin/main` | Says which browser tests your change needs. See [Which browser tests run](#which-browser-tests-run). |
 | `scripts/docker-smoke.sh <image>` | Runs a built image read-only as uid 1001: sign-in, the forced password change, an encrypted credential, a loopback SNMP scan, restart, the guides behind the **Docs** button, HTTPS with a certificate made by `openssl`, and an unwritable data directory. |
 | `scripts/agent-smoke.sh <image>` | Makes the [polling agent's](agent.md) file in a built image, loads it into Docker, and joins a master with it. Checks that it runs as uid 1001 and opens no port. |
 
@@ -163,6 +165,29 @@ Build the client and the server first. Install the suite with `npm ci --prefix e
 - The key rotation, backup, and upgrade rows also start a NerdPoll of their own (`e2e/tests/ownServer.ts`) from `server/dist` on port 8799.
 - The cluster rows start several of them, as a cluster, on ports 8799 to 8804. A synthetic switch on 8805 takes the polling agent.
 - `npm run typecheck --prefix e2e` and `npm run lint --prefix e2e` check the suite itself.
+- `npm test --prefix e2e -- tests/30-devices.spec.ts` runs one file, after the first sign-in. Some files need rows of earlier files, and pass only in the full set.
+
+### Which browser tests run
+
+The full set takes up to 26 minutes, so CI runs it only where it is worth the wait. `scripts/browser-scope.mjs` decides from the files a pull request changes. The file that needs the most wins.
+
+| What changes | Browser tests |
+| --- | --- |
+| Only `docs/`, the Markdown files at the root, `LICENSE`, or `.github/` | None |
+| Ordinary code: anything else in `client/src/` and `server/src/`, server and client tests, scripts, and container files | Quick |
+| Sign-in and security: `security`, `auth`, `users`, `tokens`, `credentials`, `https`, `cluster`, and `agent` in `server/src/` | Full |
+| The database: `server/src/db/` | Full |
+| Packages: a `package.json`, lockfile, or `.npmrc` | Full |
+| Code shared by many pages: a client file that 5 or more pages use, what is around every page, the styles, and the files directly in `client/src/` and `server/src/` | Full |
+| The browser tests, their lab, or how they run (`ci.yml`, `browser-tests.yml`, and the script) | Full |
+| A path no rule knows | Full |
+| A release: its pull request, which changes `package.json`, and its tag | Full |
+| A push to `main` | None: its pull request ran them |
+
+- **More than the files ask for.** Put the label `full browser tests` on the pull request. The full set starts at once, and every later push runs it too. The run the label starts is a check of its own, which **verify** does not wait for: wait for it before you merge.
+- **The quick set** is the tests tagged `@quick`: the first sign-in, credentials, networks and scans, devices, changes, MIBs, crypto inventory and CBOM, NerdGram connections, subnets, users, viewers, signing out, and every page opened once without an error. They pass without the rows that are not tagged.
+- **What it can miss.** A change to one page can break a row only the full set has. The release finds it, before anything is published.
+- **The guides.** The app shows them, but a change to them runs no browser test: `client/test/docs.test.ts` and `check-repo.mjs` check their Markdown, links, and pictures.
 
 ## Functional gates
 
@@ -171,7 +196,7 @@ What is built is shown to work before anything is added.
 - **Checks green first.** No feature work starts while a check fails, or while a row of the [acceptance checklist](acceptance.md) is known to fail.
 - **Routes.** A new route goes into the route table in [HTTP API](api.md#routes) with who may call it, and gets a server test of what it does. `check-routes.mjs` and `routes.test.ts` fail the build otherwise.
 - **Bug fixes.** Each fix comes with a test that fails without it: a server or client test, or a browser test when only a browser can show the bug.
-- **Pages.** Every row of the [acceptance checklist](acceptance.md) is a browser test, run in CI. A change to a page runs the suite and lists that page's row IDs in the pull request. No test is skipped or loosened to get green.
+- **Pages.** Every row of the [acceptance checklist](acceptance.md) is a browser test. A change to a page runs that page's rows and [the set the change needs](#which-browser-tests-run), and lists the page's row IDs in the pull request. No test is skipped or loosened to get green.
 - **New features.** A new feature adds its rows, each with a browser test named by its ID.
 - **Browser.** `check-acceptance.mjs` fails if a row has no browser test or a test has no row.
 - **Docs are claims.** When the docs and the app disagree, the change fixes whichever is wrong.
@@ -206,13 +231,14 @@ The sign-in, community, targets, and NerdGram tokens are in [The lab](acceptance
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every pull request and every push to `main`.
+`.github/workflows/ci.yml` runs on every pull request and every push to `main`. A push to `main` runs no browser tests.
 
 - **repo checks** runs the four repository scripts.
 - **server / client (node 24)** run `npm ci`, `npm audit signatures`, `npm audit --omit=dev --audit-level=high`, typecheck, lint, test, and build.
 - **docker image** builds the image and runs `scripts/docker-smoke.sh` and `scripts/agent-smoke.sh`.
-- **browser acceptance** installs the server, client, and `e2e/` from their lockfiles, and builds the client and the server. It installs Chromium, checks the suite's types and lint, and runs every acceptance row in the browser against the lab.
-- **verify** passes only when every job it `needs` succeeded. The branch ruleset requires this one check by name, so a new job goes into its `needs` list and the required check never changes.
+- **browser scope** runs `scripts/browser-scope.mjs`. See [Which browser tests run](#which-browser-tests-run).
+- **browser acceptance** calls `.github/workflows/browser-tests.yml`, unless the scope is none. It installs the server, client, and `e2e/` from their lockfiles, and builds the client and the server. It installs Chromium, checks the suite's types and lint, and runs the quick or the full set against the lab.
+- **verify** passes only when every job it `needs` succeeded. Only **browser acceptance** may be skipped, and only when the scope is none. The branch ruleset requires this one check by name, so a new job goes into its `needs` list and the required check never changes.
 
 Every job in both workflows has a time limit, `timeout-minutes`, of about twice its slowest normal run or more. A job that hangs then fails, instead of running for GitHub's default of 6 hours. A new job needs a limit too, and a job that has become slower needs a higher one.
 

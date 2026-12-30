@@ -3,7 +3,7 @@
 import { readFile } from "node:fs/promises";
 import { api, ensureHqDevices, ensureUser, expect, signedIn, test } from "./lab.js";
 
-test("D25 Subnets & VLANs lists what is in use in each subnet, what has each address, and the ranges nothing was seen in", async ({ page, browser }) => {
+test("D25 Subnets & VLANs lists what is in use in each subnet, what has each address, and the ranges nothing was seen in", { tag: "@quick" }, async ({ page, browser }) => {
   const client = api(page.request);
   const networkId = await ensureHqDevices(client);
   await ensureUser(client, "vera");
@@ -54,7 +54,7 @@ test("D25 Subnets & VLANs lists what is in use in each subnet, what has each add
   }
 });
 
-test("D26 VLANs joins what switches call a VLAN with its ports, and Duplicate addresses lists every device of one", async ({ page }) => {
+test("D26 VLANs joins what switches call a VLAN with its ports, and Duplicate addresses lists every device of one", { tag: "@quick" }, async ({ page }) => {
   const client = api(page.request);
   const networkId = await ensureHqDevices(client);
   await page.goto(`/subnets?tab=vlans&networkId=${networkId}&search=users`);

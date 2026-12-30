@@ -1,6 +1,6 @@
 import { api, ensureUser, expect, signedIn, test } from "./lab.js";
 
-test("S5 Sign out returns to the landing page, and Back does not show a signed-in page", async ({ page, browser }) => {
+test("S5 Sign out returns to the landing page, and Back does not show a signed-in page", { tag: "@quick" }, async ({ page, browser }) => {
   await ensureUser(api(page.request), "vera");
   const vera = await signedIn(browser, "vera");
   // Two signed-in pages in the history, so Back has one to return to.

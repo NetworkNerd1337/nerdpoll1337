@@ -28,7 +28,7 @@ const changeCells = (page: Page, scope = page.locator("main")) => scope.locator(
 const SECOND_SCAN = ["OS version 4.30.1F → 4.31.2F", "interface Ethernet2 added", "link gained: Ethernet2 to chg-ap1 eth0 (LLDP)"];
 const ALL_FOUR = [...SECOND_SCAN, "found, new to NerdPoll (up)"];
 
-test("X1 each scan logs what changed since the one before: a device found, then a new OS version, interface, and link, then nothing", async ({ page }) => {
+test("X1 each scan logs what changed since the one before: a device found, then a new OS version, interface, and link, then nothing", { tag: "@quick" }, async ({ page }) => {
   const [first, second, third] = (await scanned(api(page.request))).runIds;
 
   await page.goto(`/scans/${first}`);
@@ -47,7 +47,7 @@ test("X1 each scan logs what changed since the one before: a device found, then 
   await expect(main).not.toContainText("Changes since the last scan:");
 });
 
-test("X2 Settings saves Change history (days), and the server refuses values out of range", async ({ page }) => {
+test("X2 Settings saves Change history (days), and the server refuses values out of range", { tag: "@quick" }, async ({ page }) => {
   const client = api(page.request);
   const before = (await client.get("/settings")).body.settings;
   expect(before.changeRetentionDays).toBe(90);
@@ -65,7 +65,7 @@ test("X2 Settings saves Change history (days), and the server refuses values out
   expect((await client.put("/settings", { changeRetentionDays: 90 })).status).toBe(200);
 });
 
-test("X3 Scans shows each run's changes, and a scan's page lists them in a Changes card", async ({ page }) => {
+test("X3 Scans shows each run's changes, and a scan's page lists them in a Changes card", { tag: "@quick" }, async ({ page }) => {
   const { networkId, runIds } = await scanned(api(page.request));
   const [first, second, third] = runIds;
   await page.goto("/scans");
@@ -89,7 +89,7 @@ test("X3 Scans shows each run's changes, and a scan's page lists them in a Chang
   await expect(section(page, /^Changes \(0\)$/)).toContainText("No changes since the last scan.");
 });
 
-test("X4 the Changes page shows the changes since the last scan, in 24 hours, or in 7 days, by network and kind", async ({ page }) => {
+test("X4 the Changes page shows the changes since the last scan, in 24 hours, or in 7 days, by network and kind", { tag: "@quick" }, async ({ page }) => {
   const { networkId } = await scanned(api(page.request));
   await page.goto("/dashboard");
   await page.getByRole("navigation").getByRole("link", { name: "Changes" }).click();
@@ -119,7 +119,7 @@ test("X4 the Changes page shows the changes since the last scan, in 24 hours, or
   await expect(page.locator("h1")).toHaveText("chg-sw1.example.com");
 });
 
-test("X5 Export CSV downloads the changes the page shows", async ({ page }) => {
+test("X5 Export CSV downloads the changes the page shows", { tag: "@quick" }, async ({ page }) => {
   const { networkId } = await scanned(api(page.request));
   await page.goto(`/changes?range=7d&networkId=${networkId}`);
   await expect(changeCells(page)).toHaveCount(4);
@@ -132,7 +132,7 @@ test("X5 Export CSV downloads the changes the page shows", async ({ page }) => {
   expect(lines[4]).toContain(",Changes,chg-sw1.example.com,device_found,");
 });
 
-test("X6 a device's page has its History, and All changes opens them on the Changes page", async ({ page }) => {
+test("X6 a device's page has its History, and All changes opens them on the Changes page", { tag: "@quick" }, async ({ page }) => {
   const client = api(page.request);
   await scanned(client);
   const device = (await client.get("/devices?search=chg-sw1")).body.items[0];

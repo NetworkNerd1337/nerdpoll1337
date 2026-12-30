@@ -151,16 +151,18 @@ node scripts/check-routes.mjs
 node scripts/check-acceptance.mjs
 npm run typecheck --prefix server && npm run lint --prefix server && npm test --prefix server && npm run build --prefix server
 npm run typecheck --prefix client && npm run lint --prefix client && npm test --prefix client && npm run build --prefix client
-npm ci --prefix e2e && npm run typecheck --prefix e2e && npm run lint --prefix e2e && npm test --prefix e2e
+npm ci --prefix e2e && npm run typecheck --prefix e2e && npm run lint --prefix e2e
+node scripts/browser-scope.mjs origin/main
 ```
 
-The last line is the browser gate. It needs the client and server built (the line above does it) and Chromium (`npx playwright install chromium` in `e2e/` once).
+The last line says which browser tests the change needs: none, quick (`npm run test:quick --prefix e2e`), or full (`npm test --prefix e2e`). Run that set. See [The browser gate](#the-browser-gate). It needs the client and server built (the line above does it) and Chromium (`npx playwright install chromium` in `e2e/` once).
 
 If you changed the `Dockerfile`, `.dockerignore`, `compose.yaml`, `compose.build.yaml`, or anything the image runs, also build the image and run `scripts/docker-smoke.sh <image>` and `scripts/agent-smoke.sh <image>`.
 
 CI:
 
-- `.github/workflows/ci.yml` runs all of these on pull requests and pushes to `main`.
+- `.github/workflows/ci.yml` runs all of these on pull requests, with the browser tests the change needs. On pushes to `main` it runs all but the browser tests.
+- `.github/workflows/browser-tests.yml` runs the browser tests. `ci.yml` calls it, and the label `full browser tests` starts it with the full set.
 - The `verify` job is the one required check. Add each new CI job to its `needs` list. Do not rename it.
 - `.github/workflows/release.yml` calls `ci.yml` on a release tag before it publishes anything. You MUST NOT give it another trigger that publishes, or let it push an image or a release without that tag.
 
@@ -252,12 +254,18 @@ What is built must be shown to work before anything is added. These rules hold f
 - `server/test/upgrade.test.ts` must keep passing. It starts the current server on a database at migration 1 with data in every table, and checks that the upgrade keeps every row, value, and secret.
 - A migration that rebuilds a table, or a change to how secrets or passwords are stored, must keep the first build's data readable in that test and in `e2e/tests/97-upgrade.spec.ts`. The browser test writes the first build's stored formats itself.
 - A bug fix MUST come with a test that fails without the fix: a server or client test, or, if only a browser can show the bug, a browser test in `e2e/tests/` under its row in `docs/acceptance.md`.
-- A change to a page MUST run the browser suite (`npm test --prefix e2e`) and list that page's row IDs of `docs/acceptance.md` under **Testing notes**. A change that adds a feature MUST add its rows, each with a browser test named by its ID and the server test that covers it.
+- A change to a page MUST run the browser tests of that page's rows and the set `scripts/browser-scope.mjs` names, and list that page's row IDs of `docs/acceptance.md` under **Testing notes**. A change that adds a feature MUST add its rows, each with a browser test named by its ID and the server test that covers it.
 - A doc sentence that says what the app does is a claim. When the code and the docs disagree, find out which is right; fix the wrong one in the same change.
 
 ### The browser gate
 
 - Every row of `docs/acceptance.md` is a Playwright test in `e2e/tests/` whose title starts with the row's ID. The CI job `e2e` runs them in Chromium against the lab.
+- `scripts/browser-scope.mjs` decides which of them a pull request runs, from the files it changes: none, quick, or full. The rules are in `docs/developing.md#which-browser-tests-run`: change both together. A path it does not know gets full.
+- A release tag MUST run the full set. So does a release pull request, because it changes `package.json`.
+- When a change is riskier than its files show, add the label `full browser tests` to its pull request. MUST NOT loosen a rule in the script to get a shorter run.
+- A new folder in `server/src/` that holds secrets, sign-in, or access goes in the script's `FULL` list.
+- A test tagged `@quick` MUST pass without the rows that are not. Tag only what most people use every day, and keep the quick set at about 5 minutes in CI.
+- To run one file: `npm test --prefix e2e -- tests/30-devices.spec.ts`. Some files need rows of earlier ones. Run the full set for those.
 - `node scripts/check-acceptance.mjs` fails if a row has no test, a test has no row, or a test is skipped, focused, or marked fixme.
 - MUST NOT skip, loosen, or delete a browser test to get green. Fix the app, or the row if the row is wrong.
 - `@playwright/test` is approved for `e2e/` only (issue #2).
