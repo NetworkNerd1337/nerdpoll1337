@@ -216,6 +216,7 @@ server/src/
   agent/                         the polling agent for network devices (#204): main.ts is the agent itself, package.ts makes its Docker archive
     iosxe.ts, session.ts         what a Catalyst says and the commands for it; the DeviceAccess seam (SSH and SCP)
     installer.ts, store.ts, routes.ts   check, install, update, remove; the list; the routes
+  configs/                       configuration backups, encrypted (store.ts), and masking them (mask.ts). Search and rules (#275) see masked text only: lines.ts matches lines without regular expressions, texts.ts keeps the masked text in memory, search.ts, and rules.ts, which checks after each scan. A rule never holds a secret, and never changes a device
   acceptances/                   findings an administrator accepted (#273), by a stable key; the CBOM never reads them
   delivery/                      signed HTTP delivery shared by webhooks and feeds: address check, HMAC signature, one POST, retry schedule, the pump
   webhooks/                      webhook endpoints, events, payloads, signed delivery with retries

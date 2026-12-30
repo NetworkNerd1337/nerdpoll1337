@@ -25,7 +25,7 @@ let networkId = 0;
 let scanId = 0;
 
 /** Every page of the app, with the ids of a device and a scan that exist. */
-const pages = () => ["/dashboard", "/devices", `/devices/${deviceId}`, "/map", "/subnets", "/crypto", "/cbom", "/networks", "/scans", `/scans/${scanId}`, "/changes", "/cluster", "/credentials", "/mibs", "/settings", "/users", "/tokens", "/audit", "/profile"];
+const pages = () => ["/dashboard", "/devices", `/devices/${deviceId}`, "/map", "/subnets", "/configurations?tab=rules", "/crypto", "/cbom", "/networks", "/scans", `/scans/${scanId}`, "/changes", "/cluster", "/credentials", "/mibs", "/settings", "/users", "/tokens", "/audit", "/profile"];
 
 test.beforeAll(async ({ browser }) => {
   const admin = await browser.newContext({ storageState: ".auth/admin.json" });
@@ -71,6 +71,8 @@ test("E1 every page shows Loading while it loads, and an empty state when there 
     "/api/scans": { items: [], total: 0, page: 1, pageSize: 25 },
     "/api/devices": { items: [], total: 0, page: 1, pageSize: 25, pages: 0, vendors: [] },
     "/api/subnets": { items: [], total: 0, page: 1, pageSize: 25, unplaced: { outside: 0, ambiguous: 0 } },
+    "/api/configs/rules": { items: [], checking: false },
+    "/api/configs/rules/results": { items: [], total: 0, page: 1, pageSize: 25, checking: false },
     "/api/changes": { items: [], total: 0, page: 1, pageSize: 25, counts: {}, summary: "" },
     "/api/crypto/endpoints": { items: [], total: 0, page: 1, pageSize: 25 },
     "/api/crypto/findings": { items: [], total: 0, page: 1, pageSize: 50, counts: { critical: 0, high: 0, medium: 0, low: 0 }, byRule: {}, rules: [] },
@@ -120,6 +122,7 @@ test("E1 every page shows Loading while it loads, and an empty state when there 
     ["/scans", "No scans yet. Start one from the Networks page."],
     ["/devices", "No devices discovered yet. Define a network and run a scan to fill this list."],
     ["/subnets", "No subnets yet. A scan that reads interface addresses fills this list."],
+    ["/configurations?tab=rules", "No rule yet. Add one for a line that every device must have, or must not have."],
     ["/changes", "No changes since the last scan."],
     ["/map", "No networks yet. Add one and run a scan to see it here."],
     ["/crypto", "No findings. Run a crypto scan on Networks to read TLS and SSH; SNMP findings come from discovery, and a network without them has none to show."],
@@ -526,6 +529,7 @@ test("E10 every long list pages with the same control, 10 a page to start, with 
     ["/scans", "/api/scans", true, "Scan pages"],
     ["/changes?range=all", "/api/changes", true, "Change pages"],
     ["/subnets", "/api/subnets", true, "Subnet pages"],
+    ["/configurations?tab=rules", "/api/configs/rules/results", true, "Pages of devices by rule"],
     ["/audit", "/api/audit", true, "Audit log pages"],
     ["/crypto?tab=findings", "/api/crypto/findings", true, "Finding pages"],
     ["/crypto?tab=endpoints", "/api/crypto/endpoints", true, "Endpoint pages"],

@@ -15,7 +15,7 @@ const DAY = 86_400_000;
 /** While an inventory changes all the time, as in a scan, working a count out may take 1/20 of the time at most. */
 const REST = 20;
 
-export type AttentionId = "findings" | "certificates" | "hostKeys" | "plans" | "stale" | "scans" | "outputs" | "names";
+export type AttentionId = "findings" | "certificates" | "hostKeys" | "plans" | "configRules" | "stale" | "scans" | "outputs" | "names";
 export type AttentionLine = { id: AttentionId; count: number };
 export type Attention = {
   /** Only what is above zero, in the card's order. */
@@ -33,11 +33,11 @@ type Kept = { value: unknown; revision: number; until: number; at: number; took:
 export class AttentionService {
   readonly #kept = new Map<string, Kept>();
 
-  constructor(private readonly ctx: Pick<AppContext, "db" | "crypto" | "settings" | "consumers" | "devices" | "scans" | "changes" | "feeds" | "netbox" | "aiStore" | "acceptances">) {}
+  constructor(private readonly ctx: Pick<AppContext, "db" | "crypto" | "settings" | "consumers" | "devices" | "scans" | "changes" | "feeds" | "netbox" | "aiStore" | "acceptances" | "configRules">) {}
 
   /** What a viewer may open, and for an administrator the rest too. */
   overview(admin: boolean, now = Date.now()): Attention {
-    const { db, crypto, settings, consumers, devices, scans, changes, feeds, netbox, aiStore, acceptances } = this.ctx;
+    const { db, crypto, settings, consumers, devices, scans, changes, feeds, netbox, aiStore, acceptances, configRules } = this.ctx;
     const expiringDays = settings.get().cryptoExpiryWarningDays;
     const device = (filter: { stale?: boolean; hostKeyChanged?: boolean }) => devices.count(filter);
     const failed = (row: { enabled: number }, status: string) => row.enabled === 1 && (status === "failed" || status === "partial");
@@ -53,6 +53,7 @@ export class AttentionService {
       certificates: crypto.certificates({ expiresBefore: new Date(now + expiringDays * DAY).toISOString() }, 0, 1).total,
       hostKeys: device({ hostKeyChanged: true }),
       plans: plans.count,
+      configRules: this.#keep("configRules", now, () => configRules.broken(now), () => acceptances.nextEnd(now)),
       stale: device({ stale: true }),
       scans: scans.page({ status: "failed", latest: true, offset: 0, limit: 1 }).total,
       outputs: admin

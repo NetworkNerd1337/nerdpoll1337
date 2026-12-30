@@ -258,7 +258,7 @@ test("K87 Add credential is one menu with a line on each kind, and closes on Esc
 });
 
 test("E20 every page sets its text in NerdGram's fonts, sizes, and weights", async ({ page }) => {
-  const paths = ["/dashboard", "/devices", "/map", "/subnets", "/subnets?tab=vlans", "/crypto", "/crypto?tab=findings", "/cbom", "/cbom?tab=plan", "/networks", "/scans", "/changes", "/cluster", "/credentials", "/mibs", "/settings", "/users", "/tokens", "/audit", "/profile"];
+  const paths = ["/dashboard", "/devices", "/map", "/subnets", "/subnets?tab=vlans", "/configurations", "/configurations?tab=rules", "/crypto", "/crypto?tab=findings", "/cbom", "/cbom?tab=plan", "/networks", "/scans", "/changes", "/cluster", "/credentials", "/mibs", "/settings", "/users", "/tokens", "/audit", "/profile"];
   for (const path of paths) {
     await page.goto(path);
     await expect(page.locator("h1")).toBeVisible();

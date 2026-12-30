@@ -24,6 +24,7 @@ test("D24 Needs attention opens a list of as many for each line, and says what w
     certificates: { api: "/api/crypto/certificates", heading: "Crypto inventory" },
     hostKeys: { api: "/api/devices", heading: "Devices" },
     plans: { api: "/api/checks", heading: "Checks" },
+    configRules: { api: "/api/configs/rules/results", heading: "Configurations" },
     stale: { api: "/api/devices", heading: "Devices" },
     scans: { api: "/api/scans", heading: "Scans" },
   };
@@ -55,13 +56,13 @@ test("D24 Needs attention opens a list of as many for each line, and says what w
 
   // The lines this lab may have nothing for: each still opens its list with the filter chosen.
   await page.setViewportSize({ width: 1280, height: 800 });
-  const rest = ["hostKeys", "stale", "scans", "outputs", "names"].map((id) => ({ id, count: 1 }));
+  const rest = ["hostKeys", "configRules", "stale", "scans", "outputs", "names"].map((id) => ({ id, count: 1 }));
   await page.route("**/api/dashboard", async (route) => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...(await response.json()), attention: { ...now, lines: rest } } });
   });
   const status = page.locator("main").getByLabel("Status", { exact: true });
-  for (const [line, heading, chosen] of [["1 device presented another SSH host key", "Devices", "hostkey"], ["1 stale device", "Devices", "stale"], ["1 network whose last scan failed", "Scans", "lastfailed"], ["1 output that failed last time", "Settings", ""], ["1 suggested name waiting for a decision", "Devices", ""]] as const) {
+  for (const [line, heading, chosen] of [["1 device presented another SSH host key", "Devices", "hostkey"], ["1 time a device breaks a configuration rule", "Configurations", ""], ["1 stale device", "Devices", "stale"], ["1 network whose last scan failed", "Scans", "lastfailed"], ["1 output that failed last time", "Settings", ""], ["1 suggested name waiting for a decision", "Devices", ""]] as const) {
     await page.goto("/dashboard");
     await card.getByRole("link", { name: line.replace(/^1 /, "") }).click();
     await expect(page.locator("h1")).toContainText(heading);

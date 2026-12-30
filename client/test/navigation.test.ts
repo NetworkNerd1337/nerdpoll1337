@@ -21,12 +21,12 @@ const labels = (sections: ReturnType<typeof menuSections>) => sections.map((sect
 describe("the menu", () => {
   it("has three sections, and the settings pages behind one link", () => {
     expect(labels(menuSections("standalone", true, false))).toEqual([
-      "Workspace: Dashboard, Devices, Map, Subnets & VLANs, Changes",
+      "Workspace: Dashboard, Devices, Map, Subnets & VLANs, Configurations, Changes",
       "Discovery: Networks, Scans, Credentials, MIBs & vendors",
       "Cryptography: Crypto inventory, CBOM",
     ]);
     // Checks compares with NerdGram's plans, so it shows once there is a connection.
-    expect(labels(menuSections("standalone", false, true))[0]).toBe("Workspace: Dashboard, Devices, Map, Subnets & VLANs, Changes, Checks");
+    expect(labels(menuSections("standalone", false, true))[0]).toBe("Workspace: Dashboard, Devices, Map, Subnets & VLANs, Configurations, Changes, Checks");
     expect(settingsPages(true).map((item) => item.label)).toEqual(["Settings & outputs", "Cluster", "Users", "API tokens", "Audit log"]);
     expect(settingsLink("master", true)).toMatchObject({ to: "/settings", label: "Settings" });
     expect(inSettings("/tokens")).toBe(true);

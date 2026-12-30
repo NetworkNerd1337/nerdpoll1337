@@ -158,6 +158,9 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 | `list_duplicate_addresses` | user | [Addresses](features.md#duplicate-addresses) that more than one device has, in one network and VRF. | `search`, `networkId`, `site`, `limit`, `page` |
 | `list_changes` | user | What scans and checks found had changed, newest first, as [Changes](features.md#changes) lists it. | `since` (`24h`, `7d`, `30d`, or an ISO 8601 time), `networkId`, `site`, `deviceId`, `kinds`, `limit`, `page` |
 | `get_topology` | user | The [topology document](integrations.md#read-the-topology) of one network, or of several as one. | **`networkIds`**, `omitStale`, `omit` (any of `interfaces`, `routingPeers`, `vlans`, `components`) |
+| `search_configs` | user | The devices whose newest configuration backup has a line with a text, or has none. Secrets are masked before the search. See [Search](configurations.md#search). | **`text`**, `without`, `networkId`, `site`, `vendor`, `platform`, `role`, `limit`, `page` |
+| `list_config_rules` | user | The [configuration rules](configurations.md#rules), with how many devices follow and break each. | None |
+| `list_config_rule_results` | user | The devices that break a rule, and why. With `status`: `follows`, `nothing`, or `unchecked`. | `ruleId`, `deviceId`, `networkId`, `site`, `status`, `accepted`, `limit`, `page` |
 | `list_config_backups` | user | One device's [configuration backups](api.md#configuration-backup-fields), newest first. | **`deviceId`** |
 | `get_config_backup` | user | The text of one backup, with secrets shown as `<masked>`. | **`deviceId`**, **`backupId`** |
 | `compare_config_backups` | user | What changed between two backups of a device, masked. | **`deviceId`**, **`from`**, **`to`** |
@@ -262,6 +265,9 @@ An administrator has to [allow changes](#4-allow-changes-if-you-want-them) first
 | `import_networks_from_netbox` | admin | The same from a NetBox connection's [sites and prefixes](api.md#import-from-netbox). | **`connectionId`**, `tag`, `activeOnly`, `snmpCredentialIds`, `sshCredentialIds`, `scheduleEnabled`, `scheduleMinutes`, `apply` |
 | `update_device` | admin | Sets a device's role, site, or both. Scans keep them. | **`id`**, `role`, `site` |
 | `delete_device` | admin | Deletes a device and what belongs to it. A scan that finds it adds it as new. | **`id`** |
+| `create_config_rule` | admin | Adds a [configuration rule](configurations.md#rules), and checks the backups there are. No device changes. | **`name`**, `must`, `mustNot`, and the [other rule fields](api.md#configuration-rule-fields) |
+| `update_config_rule` | admin | Replaces a rule. A field left out goes back to its default. | **`id`**, **`name`**, and the rule fields |
+| `delete_config_rule` | admin | Deletes a rule, with what was found and accepted by it. | **`id`** |
 
 An import only says what it would do until `apply` is `true`.
 

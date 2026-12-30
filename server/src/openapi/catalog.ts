@@ -7,6 +7,7 @@ import * as authOidcRoutes from "../auth/oidcRoutes.js";
 import * as authOidcStore from "../auth/oidcStore.js";
 import * as authRoutes from "../auth/routes.js";
 import * as clusterRoutes from "../cluster/routes.js";
+import * as configsRoutes from "../configs/routes.js";
 import * as consumersFeedRoutes from "../consumers/feedRoutes.js";
 import * as consumersIntegrationRoutes from "../consumers/integrationRoutes.js";
 import * as consumersNetboxRoutes from "../consumers/netboxRoutes.js";
@@ -116,7 +117,7 @@ export const CATALOG: CatalogRoute[] = [
   { method: "GET", path: "/api/changes/export.csv", who: "user", tag: "Scans and changes", summary: "The same filters, as CSV, at most 100,000 rows.", query: routes.ChangeExportQuery },
   { method: "GET", path: "/api/checks", who: "user", tag: "Scans and changes", summary: "Every difference from NerdGram's cable maps and IP plans, newest check first, and when each was last checked.", query: routes.CheckQuery },
   { method: "GET", path: "/api/checks/export.csv", who: "user", tag: "Scans and changes", summary: "The same filters, as a CSV file.", query: routes.CheckExportQuery },
-  { method: "POST", path: "/api/acceptances", who: "admin", tag: "Scans and changes", summary: "Accept a crypto finding or a plan difference, with a reason.", body: acceptancesRoutes.AcceptanceBody },
+  { method: "POST", path: "/api/acceptances", who: "admin", tag: "Scans and changes", summary: "Accept a crypto finding, a plan difference, or a broken configuration rule, with a reason.", body: acceptancesRoutes.AcceptanceBody },
   { method: "DELETE", path: "/api/acceptances/:id", who: "admin", tag: "Scans and changes", summary: "Stop accepting it. It counts again at once." },
   { method: "GET", path: "/api/devices", who: "user", tag: "Devices", summary: "The inventory, with the device filters.", query: routes.DeviceQuery },
   { method: "GET", path: "/api/devices/export.csv", who: "user", tag: "Devices", summary: "The same filters, as CSV. The last column is staleSince.", query: routes.DeviceExportQuery },
@@ -147,6 +148,14 @@ export const CATALOG: CatalogRoute[] = [
   { method: "GET", path: "/api/vlans/export.csv", who: "user", tag: "Subnets and VLANs", summary: "The same filters, as a CSV file.", query: devicesSubnetRoutes.VlanExportQuery },
   { method: "GET", path: "/api/duplicate-addresses", who: "user", tag: "Subnets and VLANs", summary: "Addresses that more than one device has on an interface, in one network and VRF.", query: devicesSubnetRoutes.DuplicateQuery },
   { method: "GET", path: "/api/duplicate-addresses/export.csv", who: "user", tag: "Subnets and VLANs", summary: "The same filters, as a CSV file.", query: devicesSubnetRoutes.DuplicateExportQuery },
+  { method: "GET", path: "/api/configs/search", who: "user", tag: "Configuration search and rules", summary: "The devices whose configuration has a line with a text, or has none.", query: configsRoutes.ConfigSearchQuery },
+  { method: "GET", path: "/api/configs/search/export.csv", who: "user", tag: "Configuration search and rules", summary: "The same filters, as a CSV file, one row for each line. 409 when not every configuration was read in time: ask again.", query: configsRoutes.ConfigSearchExportQuery },
+  { method: "GET", path: "/api/configs/rules", who: "user", tag: "Configuration search and rules", summary: "Every rule, with its devices counted, and checking: whether a check runs now." },
+  { method: "POST", path: "/api/configs/rules", who: "admin", tag: "Configuration search and rules", summary: "Add a rule. Answers 201 with {rule}, once it is checked or after 2 seconds.", body: configsRoutes.ConfigRuleBody },
+  { method: "PUT", path: "/api/configs/rules/:id", who: "admin", tag: "Configuration search and rules", summary: "Replace a rule. A field left out goes back to its default.", body: configsRoutes.ConfigRuleBody },
+  { method: "DELETE", path: "/api/configs/rules/:id", who: "admin", tag: "Configuration search and rules", summary: "Delete a rule, with what was found and accepted by it." },
+  { method: "GET", path: "/api/configs/rules/results", who: "user", tag: "Configuration search and rules", summary: "How devices stand to the rules that are on.", query: configsRoutes.ConfigResultQuery },
+  { method: "GET", path: "/api/configs/rules/results/export.csv", who: "user", tag: "Configuration search and rules", summary: "The same filters, as a CSV file.", query: configsRoutes.ConfigResultExportQuery },
   { method: "GET", path: "/api/topology", who: "user", tag: "Topology and integrations", summary: "Several networks in one topology document: ?networkIds=1,2,3 (at most 200), with the same options as one network.", query: routes.CombinedTopologyQuery },
   { method: "GET", path: "/api/integrations/prometheus", who: "user", tag: "Topology and integrations", summary: "Prometheus HTTP service discovery: a JSON array of {targets, labels}, one per device polled over SNMP with an address. [] when none.", query: consumersIntegrationRoutes.PrometheusQuery },
   { method: "GET", path: "/api/integrations/ansible", who: "user", tag: "Topology and integrations", summary: "Ansible dynamic inventory: the JSON an inventory script prints for --list, one host per device polled over SNMP, SSH, or gNMI with an address.", query: consumersIntegrationRoutes.AnsibleQuery },

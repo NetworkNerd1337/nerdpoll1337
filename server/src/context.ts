@@ -28,7 +28,9 @@ import { ApiTokenStore } from "./tokens/store.js";
 import { WebhookStore } from "./webhooks/store.js";
 import { FeedStore } from "./consumers/feeds.js";
 import { NetboxStore } from "./consumers/netboxStore.js";
+import { ConfigRules } from "./configs/rules.js";
 import { ConfigStore } from "./configs/store.js";
+import { ConfigTexts } from "./configs/texts.js";
 import { ConsumerStore } from "./consumers/store.js";
 import { CredentialStore } from "./credentials/store.js";
 import { netCryptoProbe, type CryptoProbe } from "./crypto/probe.js";
@@ -94,6 +96,8 @@ export type AppContext = {
   netbox: NetboxStore;
   /** Configuration backups (#134). */
   configs: ConfigStore;
+  configTexts: ConfigTexts;
+  configRules: ConfigRules;
   discovery: DiscoveryService;
   /** The crypto inventory (#88): what crypto scans found, and the scans. */
   crypto: CryptoStore;
@@ -258,6 +262,8 @@ export function createContext(
     notify: (batch) => void webhooks.notify(batch),
     onScanCounted: (scan) => metrics.scanFinished(scan),
     onScanFinished: (run) => {
+      // A scan that failed or was cancelled can have kept backups too.
+      configRules.afterScan(run);
       if (run.status !== "completed") return undefined;
       feeds.afterScan(run.network_id);
       netbox.afterScan(run.network_id);
@@ -267,13 +273,15 @@ export function createContext(
   });
   const crypto = new CryptoStore(db);
   const acceptances = new AcceptanceStore(db);
+  const configTexts = new ConfigTexts(configs);
+  const configRules = new ConfigRules({ db, texts: configTexts, acceptances, notify: (batch) => void webhooks.notify(batch), onError: (error) => logger.warn("configuration rules not checked", { error: errorSummary(error) }) });
   consumers.cryptoFacts = (networkIds) => deviceCrypto(db, crypto, networkIds, { expiringDays: settings.get().cryptoExpiryWarningDays, acceptances });
   const cryptoPolicy = new PolicyStore(db);
   const cryptoSnapshots = new SnapshotStore(db);
   const cryptoHistory = new CryptoHistory({ db, version: config.version, crypto, settings, policy: cryptoPolicy, snapshots: cryptoSnapshots, notify: (batch) => webhooks.notify(batch) });
   const certificateExpiry = new CertificateExpiry({ db, settings, notify: (batch) => webhooks.notify(batch) });
   const aiStore = new AiStore(db, box);
-  const attention = new AttentionService({ db, crypto, settings, consumers, devices, scans, changes, feeds, netbox, aiStore, acceptances });
+  const attention = new AttentionService({ db, crypto, settings, consumers, devices, scans, changes, feeds, netbox, aiStore, acceptances, configRules });
   const ai = new AiService({ db, store: aiStore, crypto, api: seams.aiApi ?? httpAiFactory({ inContainer: config.install === "docker" }), inCharge: () => cluster.active });
   consumers.identified = () => drawnHosts(aiStore, true);
   feeds.identified = () => drawnHosts(aiStore, true);
@@ -334,5 +342,5 @@ export function createContext(
   const agentFile = seams.agentFile ?? new AgentPackage({ version: config.version, runtime: config.agentRuntime ?? findRuntime(REPO_ROOT, config.install), app: REPO_ROOT, dist: join(REPO_ROOT, "server", "dist") });
   const agentInstalls = new InstallStore(db);
   const agents: AgentInstaller = new AgentInstaller({ store: agentInstalls, cluster, credentials, devices, audit, file: agentFile, access: seams.deviceAccess ?? ssh2Access, ...(seams.installerTimings ? { timings: seams.installerTimings } : {}) });
-  return { config, db, box, users, sessions, oidc, oidcService, audit, acceptances, addressing: new AddressingService(db), mcp, credentials, mibs, networks, scans, devices, changes, settings, https, consumers, feeds, netbox, configs, discovery, crypto, cryptoScans, cryptoPolicy, cryptoPlan: new PlanStore(db), cryptoSnapshots, cryptoHistory, cryptoImports: new ImportStore(db), aiStore, attention, ai, certificateExpiry, webhooks, tokens, metrics, cluster, agentFile, agentInstalls, agents };
+  return { config, db, box, users, sessions, oidc, oidcService, audit, acceptances, addressing: new AddressingService(db), mcp, credentials, mibs, networks, scans, devices, changes, settings, https, consumers, feeds, netbox, configs, configTexts, configRules, discovery, crypto, cryptoScans, cryptoPolicy, cryptoPlan: new PlanStore(db), cryptoSnapshots, cryptoHistory, cryptoImports: new ImportStore(db), aiStore, attention, ai, certificateExpiry, webhooks, tokens, metrics, cluster, agentFile, agentInstalls, agents };
 }

@@ -47,6 +47,7 @@ A tour of every screen in NerdPoll, what it shows, and who can use it.
   - [Subnets](#subnets)
   - [VLANs](#vlans)
   - [Duplicate addresses](#duplicate-addresses)
+- [Configurations](#configurations)
 - [Changes](#changes)
 - [Credentials](#credentials)
 - [MIBs and vendors](#mibs-and-vendors)
@@ -95,6 +96,7 @@ The menu on the left has three sections, and **Settings** under them.
 | | **Devices** | The full device inventory |
 | | **Map** | A drawing of one network, or all of them together |
 | | **Subnets & VLANs** | What is in use: each subnet, VLAN, and duplicate address |
+| | **Configurations** | A line in any device's configuration, and the rules they are checked against |
 | | **Changes** | What each scan found had changed |
 | | **Checks** | Where the network differs from NerdGram's cable maps and IP plans. It shows once a NerdGram connection exists. See [The Checks page](nerdgram.md#the-checks-page). |
 | **Discovery** | **Networks** | The networks NerdPoll scans |
@@ -226,6 +228,7 @@ Each line has a count. Select it to open the list it counts, already filtered:
 | Certificates expired, or within the [expiry warning](crypto.md#certificate-expiry-alerts-and-metrics) | **Crypto inventory**, **Certificates** |
 | Devices that presented another SSH host key than the one stored | [Devices](#devices), **SSH host key changed** |
 | Differences from the cabling and IP plans | [Checks](nerdgram.md#the-checks-page) |
+| Times devices break a [configuration rule](configurations.md#rules) | **Configurations**, **Rules** |
 | Stale devices | **Devices**, **Stale** |
 | Networks whose last scan failed | [Scans](#scans), **Failed last time** |
 | Outputs that failed last time, for administrators | [Settings & outputs](#settings-and-outputs) |
@@ -235,7 +238,7 @@ Each line has a count. Select it to open the list it counts, already filtered:
 - `Not checked: crypto, plans` names what NerdPoll has never looked at. It has nothing to say about those: no crypto scan has finished, or no plan was compared. A finding from discovery, such as SNMP v2c, still shows.
 - **Changes since the last scan**, under the card, has the summary of what each network's last scan changed, and opens [Changes](#changes).
 - **Unreachable** and **No management access** are among the counts at the top, so the card does not repeat them.
-- An administrator can [accept](crypto.md#accept-a-finding) a crypto finding or a difference that is known. It no longer counts here.
+- An administrator can [accept](crypto.md#accept-a-finding) a crypto finding, a difference, or a broken rule that is known. It no longer counts here.
 - In a large inventory, a count can be up to half a minute old while a scan runs.
 
 ## Devices
@@ -290,7 +293,8 @@ These filters have the same order, names, and choices on every page that has the
 | Page | Filters |
 | --- | --- |
 | **Devices** | Network, site, vendor, platform, OS version, and role |
-| **Interfaces** and **Endpoints**, **Subnets & VLANs**, **Changes**, **Crypto inventory**, **CBOM**, and **Checks** | Network and site |
+| **Configurations** › **Search** | Network, site, vendor, platform, and role |
+| **Interfaces** and **Endpoints**, **Subnets & VLANs**, **Configurations** › **Rules**, **Changes**, **Crypto inventory**, **CBOM**, and **Checks** | Network and site |
 
 - Each lists only values in use. **None** finds the devices with no value set.
 - **Clear filters** takes them all away. On **Crypto inventory** and **CBOM**, **Clear network and site** does.
@@ -476,6 +480,7 @@ When a diagram was [checked against an IP and VLAN plan](nerdgram.md#ip-and-vlan
 - Each has when it was taken, its lines, and how many lines it changed (`+3 −1`, or `first backup`).
 - The selected backup shows with numbered lines and every secret it recognizes as `<masked>`.
 - **Compare** puts two backups side by side. Each removed line is in red beside the line added in its place in green, with three lines around each change. The page's address keeps the comparison, so it can be bookmarked or shared.
+- **Rules broken**, above the backups, lists each [configuration rule](configurations.md#rules) the device breaks, and why. It shows only when there are any.
 - An administrator's **Download** saves a backup as the device printed it, secrets included. It asks for confirmation, and the audit log records it.
 
 **History** shows the device's 10 most recent changes, its own and those of links that reach it. **All changes** opens them all on [Changes](#changes).
@@ -958,6 +963,10 @@ One number in two networks is two VLANs.
 
 **Duplicate addresses** lists each address that more than one device has on an interface, in one network and VRF. An address that a routing design shares on purpose, such as an anycast address or a shared gateway, is listed too.
 
+## Configurations
+
+**Configurations** finds a line in every device's newest configuration backup, and checks the devices against rules you set. See [Configurations](configurations.md).
+
 ## Changes
 
 **Changes** lists what scans and checks found had changed. See [Change history](discovery.md#change-history) for what counts as a change.
@@ -1291,6 +1300,7 @@ Every inventory list downloads as a file, with the list's search and filters and
 | **Networks** | **Export CSV** | `nerdpoll-networks.csv`: each network's kind, site, targets, exclusions, credentials by name, schedule, last scan, device count, and crypto settings |
 | **Scans** | **Export CSV** | `nerdpoll-scans.csv`: every run the network filter matches, newest first |
 | **Subnets & VLANs** | **Export CSV** on each tab | `nerdpoll-subnets.csv`, `nerdpoll-vlans.csv`, `nerdpoll-duplicate-addresses.csv` |
+| **Configurations** | **Export CSV** on each tab | `nerdpoll-configuration-search.csv`, `nerdpoll-configuration-rules.csv` |
 | **Changes** | **Export CSV** | `nerdpoll-changes.csv` |
 | **Checks** | **Export CSV** | `nerdpoll-checks.csv` |
 | **CBOM** | **Export CSV** on Assets, Migration plan, and History, **Download CBOM**, **Download** on a snapshot | See [CBOM](cbom.md) |
@@ -1322,6 +1332,8 @@ Every inventory list downloads as a file, with the list's search and filters and
 | MIBs: import and delete | Yes | No |
 | Add, change, or delete networks, credentials, devices | Yes | No |
 | A device's configuration backups: view masked | Yes | Yes |
+| [Configurations](configurations.md): search, and read the rules and results | Yes | Yes |
+| Configurations: add, change, and delete rules, and accept a device that breaks one | Yes | No |
 | A device's configuration backups: download with secrets | Yes | No |
 | Settings and outputs (NerdGram connections, HTTP feeds, NetBox, webhooks, the MCP server, AI identification), users, API tokens, audit log | Yes | No |
 | The cluster: see its nodes | Yes | Yes |

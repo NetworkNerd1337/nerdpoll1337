@@ -676,6 +676,7 @@ These are masked, on IOS-style platforms and on Junos, VRP and Comware, FortiOS,
 
 - **The device page's Configuration card** lists the backups, newest first, with how many lines each changed. It shows the selected one with numbered lines. **Compare** puts two backups side by side, each removed line beside the one added in its place. The address keeps the two, so a link opens the same comparison.
 - **History.** A new backup after the first is a change in the device's [history](#change-history): `configuration changed: backup 12 → backup 15 (+3 −1 lines)`. Select it to compare the two backups. It is under **Configuration** on [Changes](features.md#changes), and is the [webhook event](webhooks.md#events) `config.changed`. The first backup is the baseline and records nothing. A change never holds a line of the configuration.
+- **[Configurations](configurations.md)** searches every device's newest backup, and checks them against your rules.
 - **The scan log** says what happened for each device: `configuration backed up as backup 15 (53 lines, 10 secrets masked, +3 −1 lines since the last)`, `configuration unchanged since backup 12.`, or why it was not backed up.
 - **The [API](api.md#routes)** has the list, a backup, the diff, and the download.
 

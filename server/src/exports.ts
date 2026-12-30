@@ -9,9 +9,11 @@
  * secret, or recovery code.
  */
 import type { Response } from "express";
-import { ACCEPTED_COLUMNS, acceptedCells } from "./acceptances/store.js";
+import { ACCEPTED_COLUMNS, acceptedCells, type Acceptance } from "./acceptances/store.js";
 import { toCsv } from "./crypto/csv.js";
 import { CHECK_KIND_TEXT, type ListedCheck } from "./consumers/checks.js";
+import { problemText, type RuleResult } from "./configs/rules.js";
+import type { ConfigMatch } from "./configs/search.js";
 import type { PublicCredential } from "./credentials/store.js";
 import type { PublicComponent, PublicEndpoint } from "./devices/store.js";
 import type { DuplicateAddress, Subnet, VlanUse } from "./devices/subnets.js";
@@ -413,5 +415,25 @@ export function duplicatesTable(items: DuplicateAddress[]): Table {
   return {
     header: ["network", "vrf", "address", "count", "devices"],
     rows: items.map((item) => [item.networkName, item.vrf, item.address, item.devices.length, item.devices.map((device) => `${device.name} ${device.interface}`.trim()).join("; ")]),
+  };
+}
+
+/** One row per line that matches; one per device, without a line, for the devices without it. */
+export function configMatchesTable(items: ConfigMatch[]): Table {
+  return {
+    header: ["device", "managementIp", "network", "site", "backup", "takenAt", "line", "text"],
+    rows: items
+      .flatMap(({ device, backup, lines }) => {
+        const start = [device.name, device.managementIp, device.networkName, device.site, backup.id, backup.takenAt];
+        return lines.length > 0 ? lines.map((line) => [...start, line.line, line.text]) : [[...start, "", ""]];
+      })
+      .slice(0, EXPORT_MAX),
+  };
+}
+
+export function configRuleResultsTable(items: (RuleResult & { accepted: Acceptance | null })[]): Table {
+  return {
+    header: ["device", "network", "site", "rule", "status", "problems", "backup", "checkedAt", ...ACCEPTED_COLUMNS],
+    rows: items.map((item) => [item.device.name, item.device.networkName, item.device.site, item.rule.name, item.status, `${item.problems.map(problemText).join("; ")}${item.more > 0 ? `; and ${item.more} more` : ""}`, item.backupId, item.checkedAt, ...acceptedCells(item.accepted)]),
   };
 }

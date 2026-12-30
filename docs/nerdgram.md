@@ -686,7 +686,7 @@ Each link is `{connection, path, url}`: the connection's name, where NerdGram ho
 
 ### Where the links appear
 
-- **[Webhooks](webhooks.md#json):** each event about a device or a link (`device.*`, `link.lost`, `config.changed`, `host_key.changed`), and `scan.failed`, carries the network's diagrams in `nerdgram`. `sync.failed` carries the diagram that failed.
+- **[Webhooks](webhooks.md#json):** each event about a device or a link (`device.*`, `link.lost`, `config.changed`, `config.rule_broken`, `host_key.changed`), and `scan.failed`, carries the network's diagrams in `nerdgram`. `sync.failed` carries the diagram that failed.
 - **Slack and Teams:** Slack messages end with an **Open in NerdGram:** line. Teams cards get an **Open in NerdGram** button for each diagram. **Deliveries** on the endpoint lists them too.
 - **[HTTP feeds](integrations.md#push-the-topology-after-each-scan) and the [topology export](api.md#topology-fields):** each network and device in the document lists the same diagrams in `nerdgram`. The format gains the field within schema version 1.
 

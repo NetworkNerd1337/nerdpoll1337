@@ -4781,6 +4781,49 @@ td.actions .open-nerdgram + .btn {
   list-style: none;
 }
 
+/* Configurations (#275): the lines a search found, and how devices stand to the rules. */
+.config-matches td,
+.config-rules td,
+.config-results td {
+  vertical-align: top;
+}
+
+.config-found .config-row {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.config-rules code,
+.config-problems code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.config-counts .link-button {
+  padding: 0;
+  color: var(--accent);
+  text-align: left;
+  text-decoration: underline;
+}
+
+.config-rule-scope {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.config-rule-scope legend {
+  margin-bottom: 0.4rem;
+  font-weight: 600;
+}
+
+.config-broken {
+  margin-bottom: 1rem;
+}
+
 /* Who accepted a finding, and why (#273). */
 .accepted-note {
   margin-top: 0.3rem;

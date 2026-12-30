@@ -53,7 +53,7 @@ The row shows the endpoint's origin, its format, its events, and its last delive
 
 A new endpoint has these events ticked:
 
-- **Devices:** `device.unreachable`, `device.back`, `device.no_access`, `serial.changed`, `config.changed`, `host_key.changed`
+- **Devices:** `device.unreachable`, `device.back`, `device.no_access`, `serial.changed`, `config.changed`, `config.rule_broken`, `host_key.changed`
 - **Routing:** `peer.down`
 - **Failures:** `scan.failed`, `sync.failed`, `feed.failed`, `netbox.failed`, `cloud.failing`
 - **Cryptography:** `crypto.certificate_expiring`, `crypto.drift`
@@ -103,6 +103,7 @@ A webhook gets the events of every network, unless you limit it. Under **Network
 | `serial.changed` | A device's serial number changed. | `core1.example.com: serial number LAB0000A001 → LAB0000A002: the hardware may have been replaced` |
 | `hardware.changed` | A [part](discovery.md#hardware) was added, removed, or replaced. | `core1.example.com: hardware removed: Power Supply 2 (PWR-C1-715WAC)` |
 | `config.changed` | A device's configuration changed: a scan kept a new [configuration backup](discovery.md#configuration-backups). The first backup does not raise it. The text never holds a line of the configuration. | `edge1.example.com: configuration changed: backup 12 → backup 15 (+3 −1 lines)` |
+| `config.rule_broken` | A device that followed one of your [configuration rules](configurations.md#rules) no longer does. Once. Not for a new rule, a first backup, or a device accepted for that rule. The text has the rule's own line, never one of the configuration. | `edge1.example.com: no longer follows the rule Our NTP server: missing "ntp server 192.0.2.1"` |
 | `host_key.changed` | A device presented a different SSH host key than the one NerdPoll pinned, so NerdPoll did not sign in. | `edge1.example.com: presented a different SSH host key than the one stored. NerdPoll did not sign in.` |
 | `scan.failed` | A scan failed. | `Scan failed: No region could be read. See the log for each region's error.` |
 | `sync.failed` | A NerdGram sync, after a scan or by hand, could not send a network. | `<connection>: <network>: <the sync's error>` |
@@ -219,7 +220,7 @@ The `device` of two of them can be one NerdPoll does not hold:
 
 | Event | Diagrams linked |
 | --- | --- |
-| `device.*`, `link.lost`, `config.changed`, `host_key.changed`, `scan.failed` | Those that draw the event's network, from each connection that is on: the network's own diagram, then each combined diagram it is in. |
+| `device.*`, `link.lost`, `config.changed`, `config.rule_broken`, `host_key.changed`, `scan.failed` | Those that draw the event's network, from each connection that is on: the network's own diagram, then each combined diagram it is in. |
 | `sync.failed` | The diagram that failed, as NerdGram holds it from the send before. None for one it never took. |
 | `test` | One diagram NerdGram holds, if there is one, so you can see how a link looks. |
 

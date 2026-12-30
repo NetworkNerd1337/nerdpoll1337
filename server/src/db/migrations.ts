@@ -1871,4 +1871,44 @@ CREATE INDEX accepted_findings_network ON accepted_findings (network_id);
 CREATE INDEX accepted_findings_device ON accepted_findings (device_id);
 `,
   },
+  {
+    id: 64,
+    name: "Configuration rules",
+    sql: `
+-- Lines each device's configuration must have, or must not have (#275). must_have and must_not_have are JSON lists of lines, where * is any characters; none holds a secret.
+-- section is the heading of the sections to look in, or '' for the whole configuration. network_id NULL and '' are any. A rule of one network goes with it.
+-- version goes up with every change, so a check of the rule as it was keeps nothing.
+CREATE TABLE config_rules (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  description TEXT NOT NULL DEFAULT '',
+  must_have TEXT NOT NULL DEFAULT '[]',
+  must_not_have TEXT NOT NULL DEFAULT '[]',
+  section TEXT NOT NULL DEFAULT '',
+  network_id INTEGER REFERENCES networks (id) ON DELETE CASCADE,
+  site TEXT NOT NULL DEFAULT '',
+  vendor TEXT NOT NULL DEFAULT '',
+  platform TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL DEFAULT '',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX config_rules_network ON config_rules (network_id);
+-- How each device's newest backup stood to each rule when last checked. No row: not checked. problems is JSON: the rule's own lines and line numbers, never the configuration's text.
+-- backup_id is no reference: the verdict outlives a backup that is no longer kept, so that the next one can tell a change.
+CREATE TABLE config_rule_results (
+  rule_id INTEGER NOT NULL REFERENCES config_rules (id) ON DELETE CASCADE,
+  device_id INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+  backup_id INTEGER NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('follows', 'breaks', 'nothing')),
+  problems TEXT NOT NULL DEFAULT '[]',
+  more INTEGER NOT NULL DEFAULT 0,
+  checked_at TEXT NOT NULL,
+  PRIMARY KEY (rule_id, device_id)
+);
+CREATE INDEX config_rule_results_device ON config_rule_results (device_id);
+`,
+  },
 ];

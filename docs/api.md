@@ -50,6 +50,7 @@ The JSON API that the web app uses, for scripts that read the inventory or start
   - [Scans and changes](#scans-and-changes)
   - [Devices](#devices)
   - [Subnets and VLANs](#subnets-and-vlans)
+  - [Configuration search and rules](#configuration-search-and-rules)
   - [Topology and integrations](#topology-and-integrations)
   - [Crypto inventory](#crypto-inventory)
   - [CBOM, policies, and migration plan](#cbom-policies-and-migration-plan)
@@ -856,12 +857,13 @@ Each output has its id, name, whether it is on, and the time and status of its l
 | `certificates` | `GET /api/crypto/certificates?expiresBefore=`, with the time `expiringDays` from now |
 | `hostKeys` | `GET /api/devices?hostKeyChanged=true` |
 | `plans` | `GET /api/checks` |
+| `configRules` | `GET /api/configs/rules/results` |
 | `stale` | `GET /api/devices?stale=true` |
 | `scans` | `GET /api/scans?status=failed&latest=true` |
 | `outputs` | The outputs above that are on, with a last result of `failed` or `partial`. Administrators only. |
 | `names` | `GET /api/ai/hosts?status=suggested`, while AI identification is on. Administrators only. |
 
-`findings`, `plans`, and `names` are worked out again only after something stored changed. While a large inventory changes all the time, as in a scan, they can be up to half a minute old.
+`findings`, `plans`, `configRules`, and `names` are worked out again only after something stored changed. While a large inventory changes all the time, as in a scan, they can be up to half a minute old.
 
 ### MCP server
 
@@ -1266,7 +1268,7 @@ Both routes take the same body. The sites' prefixes become the networks' targets
 | `GET /api/changes/export.csv` | user | The same filters, as CSV, at most 100,000 rows. |
 | `GET /api/checks` | user | Every difference from NerdGram's cable maps and IP plans, newest check first, and when each was last checked. See [Plan difference fields](#plan-difference-fields). |
 | `GET /api/checks/export.csv` | user | The same filters, as a [CSV file](features.md#exports). |
-| `POST /api/acceptances` | admin | Accept a crypto finding or a plan difference, with a reason. See [Accepted findings](#accepted-findings). |
+| `POST /api/acceptances` | admin | Accept a crypto finding, a plan difference, or a broken configuration rule, with a reason. See [Accepted findings](#accepted-findings). |
 | `DELETE /api/acceptances/:id` | admin | Stop accepting it. It counts again at once. |
 
 #### Scan filters
@@ -1307,13 +1309,13 @@ Each of `items` has:
 
 #### Accepted findings
 
-A crypto finding and a plan difference each have a `key`, and `accepted`: `null`, or `{ id, reason, until, by, at }`. `until` is the last day, in UTC, or `null` for no end.
+A crypto finding, a plan difference, and a broken configuration rule each have a `key`, and `accepted`: `null`, or `{ id, reason, until, by, at }`. `until` is the last day, in UTC, or `null` for no end.
 
 `POST /api/acceptances` takes `{ "source", "key", "reason", "until" }`:
 
 | Field | What it holds |
 | --- | --- |
-| `source` | `crypto` for a [crypto finding](crypto.md#accept-a-finding), or `check` for a [plan difference](nerdgram.md#the-checks-page). |
+| `source` | `crypto` for a [crypto finding](crypto.md#accept-a-finding), `check` for a [plan difference](nerdgram.md#the-checks-page), or `config` for a device that [breaks a configuration rule](configurations.md#accept-a-device-that-breaks-a-rule). |
 | `key` | The finding's `key`, as its list gives it. `404` when the finding is gone. |
 | `reason` | Why, up to 500 characters. |
 | `until` | A date from today on, or `null`. |
@@ -1586,6 +1588,70 @@ The answer also has `unplaced`: `{ outside, ambiguous }`, how many addresses are
 | `subnets` | The subnets of its interfaces. |
 
 A duplicate address has `networkId`, `networkName`, `vrf`, `address`, and `devices`: `{ id, name, interface }` for each device that has it.
+
+### Configuration search and rules
+
+Both read the masked text of each device's newest [configuration backup](discovery.md#configuration-backups). See [Configurations](configurations.md).
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
+| `GET /api/configs/search` | user | The devices whose configuration has a line with a text, or has none. See [Configuration search](#configuration-search). |
+| `GET /api/configs/search/export.csv` | user | The same filters, as a [CSV file](features.md#exports), one row for each line. `409` when not every configuration was read in time: ask again. |
+| `GET /api/configs/rules` | user | Every rule, with its devices counted, and `checking`: whether a check runs now. See [Configuration rule fields](#configuration-rule-fields). |
+| `POST /api/configs/rules` | admin | Add a rule. Answers `201` with `{rule}`, once it is checked or after 2 seconds. |
+| `PUT /api/configs/rules/:id` | admin | Replace a rule. A field left out goes back to its default. |
+| `DELETE /api/configs/rules/:id` | admin | Delete a rule, with what was found and accepted by it. |
+| `GET /api/configs/rules/results` | user | How devices stand to the rules that are on. See [Configuration rule results](#configuration-rule-results). |
+| `GET /api/configs/rules/results/export.csv` | user | The same filters, as a CSV file. |
+
+#### Configuration search
+
+| Parameter | What it does |
+| --- | --- |
+| `text` | Required. Part of a line, in any case, 2 to 200 characters. `*` stands for any characters. |
+| `without` | `true`: the devices with no such line. |
+| `networkId`, `site`, `vendor`, `platform`, `osVersion`, `role` | The [shared filters](#site-vendor-and-the-other-shared-filters). |
+| `page`, `pageSize` | 25 a page by default, 5 to 200. |
+
+Each of `items` has `device`, `backup` (`{ id, takenAt }`), `lines` (the first 20 that match, `{ line, text }`), and `count`, how many match. The answer also has:
+
+| Field | What it holds |
+| --- | --- |
+| `lines` | Lines that match, on every device. |
+| `searched` | Devices whose configuration was read. |
+| `withoutBackup` | Devices with no backup. They are in no list. |
+| `notSearched` | Configurations not read within 15 seconds. The same request again goes on from there. |
+
+#### Configuration rule fields
+
+| Field | Default | What it holds |
+| --- | --- | --- |
+| `name` | Required | Up to 120 characters. `409` when another rule has it. |
+| `description` | Empty | Up to 500 characters. |
+| `must`, `mustNot` | `[]` | Lines a device must have, and must not have: up to 50 each. At least one in all. [How lines match](configurations.md#how-lines-match). |
+| `section` | Empty | The heading of the sections to look in. |
+| `networkId` | `null` | One network of devices, or `null` for all. |
+| `site`, `vendor`, `platform`, `role` | Empty | Only devices with exactly this value. |
+| `enabled` | `true` | Whether devices are checked by it. |
+
+`400` for a line that holds a password or key: put `*` in its place. A rule also has `id`, `networkName`, `createdAt`, `updatedAt`, and in the list `counts`: `{ follows, breaks, accepted, nothing, unchecked }`. `breaks` leaves out those accepted.
+
+#### Configuration rule results
+
+| Parameter | What it keeps |
+| --- | --- |
+| `ruleId`, `deviceId`, `networkId`, `site` | One rule, device, network, or site. |
+| `status` | `breaks` (the default), `follows`, `nothing` (it has no such section), or `unchecked` (it has no backup, or was not checked yet). |
+| `accepted` | With `breaks`: `false` (the default), `true`, or `any`. See [Accepted findings](#accepted-findings). |
+| `page`, `pageSize` | 25 a page by default, 5 to 200. |
+
+| Field of a row | What it holds |
+| --- | --- |
+| `key`, `accepted` | What to accept it by, and [who did](#accepted-findings). |
+| `rule`, `device`, `status` | Which rule and device, and how it stands. |
+| `problems` | Up to 20 of `{ kind, pattern, section, line, sectionText, text }`. `kind` is `missing` or `present`. `pattern` is the rule's line. `section` and `line` are line numbers in the backup, and the two texts are those lines, masked. |
+| `more` | How many more problems there are. |
+| `backupId`, `checkedAt` | The backup it was checked by, and when. |
 
 ### Topology and integrations
 

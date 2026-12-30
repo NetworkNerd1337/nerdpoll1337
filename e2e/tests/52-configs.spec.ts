@@ -4,7 +4,7 @@
 // a side-by-side diff, and a change in the device's history. Only an administrator downloads it unmasked, after
 // confirming, and the download is in the audit log. This file adds its own network and deletes it at the end.
 import type { Page } from "@playwright/test";
-import { NERDGRAM_URL, api, ensureNetwork, ensureUser, ensureV2c, expect, scan, signedIn, test, type Api } from "./lab.js";
+import { NERDGRAM_URL, answerYes, api, ensureNetwork, ensureUser, ensureV2c, expect, scan, signedIn, test, type Api } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -180,6 +180,123 @@ test.describe("configuration backups", () => {
       expect(viewer.watched.problems, "problems seen in the browser").toEqual([]);
     } finally {
       await viewer.context.close();
+    }
+  });
+
+  test("D27 Search finds the devices with a line in their newest backup, or without it, and never a secret", async ({ page, browser }) => {
+    const client = api(page.request);
+    await page.goto("/dashboard");
+    await page.getByRole("link", { name: "Configurations" }).click();
+    await expect(page.getByText("Type part of a line. * stands for any characters.")).toBeVisible();
+    await page.getByLabel("Network", { exact: true }).selectOption({ label: NETWORK });
+    const search = page.getByLabel("Search configurations");
+    const rows = page.locator(".config-matches tbody tr");
+    await search.fill("NTP server * key");
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText(DEVICE);
+    await expect(rows.locator(".config-row")).toHaveText([/^\d+\s*ntp server 192\.0\.2\.123 key 1$/]);
+    await page.reload();
+    await expect(rows).toHaveCount(1);
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Export CSV" }).click()]);
+    expect(download.suggestedFilename()).toBe("nerdpoll-configuration-search.csv");
+    expect(await (await download.createReadStream()).toArray().then((parts) => Buffer.concat(parts).toString("utf8"))).toContain("ntp server 192.0.2.123 key 1");
+
+    await page.getByLabel("Show", { exact: true }).selectOption({ label: "Devices without it" });
+    await expect(page.getByText("Every configuration searched has it.")).toBeVisible();
+    await search.fill("ntp server 192.0.2.124");
+    await expect(rows).toHaveCount(1);
+    // A secret the device printed is nowhere to be found.
+    await page.getByLabel("Show", { exact: true }).selectOption({ label: "Devices with it" });
+    await search.fill("LABSECRET");
+    await expect(page.getByText("No configuration searched has it.")).toBeVisible();
+    await search.fill("snmp-server community");
+    await expect(rows.locator(".config-row")).toHaveText([/snmp-server community <masked> RO$/]);
+    // A device of another network has no backup: the page says so, and lists it neither way.
+    const all = (await client.get("/configs/search?text=hostname")).body as { withoutBackup: number };
+    await page.goto("/configurations?text=hostname");
+    if (all.withoutBackup > 1) await expect(page.getByText(`${all.withoutBackup.toLocaleString("en-US")} devices have no backup, so nothing is said of them.`)).toBeVisible();
+
+    await ensureUser(client, "vera");
+    const vera = await signedIn(browser, "vera");
+    await vera.page.goto("/configurations?text=hostname cfg-rtr1");
+    await expect(vera.page.locator(".config-matches tbody tr")).toHaveCount(1);
+    await vera.page.goto("/configurations?tab=rules");
+    await expect(vera.page.getByText("No rule yet. An administrator adds them.")).toBeVisible();
+    await expect(vera.page.getByRole("button", { name: "Add rule" })).toHaveCount(0);
+    expect(vera.watched.problems).toEqual([]);
+    await vera.context.close();
+  });
+
+  test("D28 a rule says which devices follow and break it and why, a scan checks it again, and a broken one can be accepted", async ({ page }) => {
+    const client = api(page.request);
+    const deviceId = (await client.get("/devices?search=cfg-rtr1")).body.items[0].id as number;
+    const broken = async () => (((await client.get("/dashboard")).body.attention.lines as { id: string; count: number }[]).find((line) => line.id === "configRules")?.count ?? 0);
+    try {
+      await page.goto("/configurations?tab=rules");
+      await page.getByRole("button", { name: "Add rule" }).click();
+      const dialog = page.getByRole("dialog", { name: "Add rule" });
+      await dialog.getByLabel("Name", { exact: true }).fill("Log what is denied");
+      await dialog.getByRole("textbox", { name: "Must have", exact: true }).fill("20 deny ip any any log");
+      await dialog.getByRole("textbox", { name: "Must not have", exact: true }).fill("snmp-server community LABSECRETtyped");
+      await dialog.getByLabel("In each section (optional)").fill("ip access-list extended *");
+      await dialog.getByLabel("Network").selectOption({ label: NETWORK });
+      await dialog.getByRole("button", { name: "Save" }).click();
+      await expect(dialog.locator(".banner-error")).toContainText("Put * in its place");
+      await dialog.getByRole("textbox", { name: "Must not have", exact: true }).fill("");
+      await dialog.getByRole("button", { name: "Save" }).click();
+      await expect(page.getByText("Saved Log what is denied.")).toBeVisible();
+      const rule = page.locator(".config-rules tbody tr");
+      await expect(rule).toContainText("network Config site");
+      await expect(rule.getByRole("button", { name: "1 follows it" })).toBeVisible();
+      await expect(rule.getByRole("button", { name: "0 break it" })).toBeVisible();
+      await expect(page.getByText("No device that was checked breaks a rule.")).toBeVisible();
+      expect(await broken()).toBe(0);
+
+      // The device's configuration goes back to what it was: no line is logged.
+      await edit(page, false);
+      expect((await scan(client, networkId)).status).toBe("completed");
+      await expect.poll(broken).toBe(1);
+      await page.goto("/dashboard");
+      await page.getByRole("link", { name: "time a device breaks a configuration rule" }).click();
+      const result = page.locator(".config-results tbody tr");
+      await expect(result).toHaveCount(1);
+      await expect(result).toContainText(DEVICE);
+      await expect(result.locator(".config-problems")).toHaveText(/^Missing 20 deny ip any any log in ip access-list extended USERS-IN \(line \d+\)$/);
+      await result.getByRole("link", { name: DEVICE }).click();
+      await expect(page.getByRole("group", { name: "Broken rules" })).toContainText("1 rule broken");
+      await expect(page.getByRole("group", { name: "Broken rules" })).toContainText("Log what is denied");
+      await page.getByRole("link", { name: "Open on Configurations" }).click();
+      await expect(page).toHaveURL(new RegExp(`deviceId=${deviceId}`));
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      for (const theme of ["light", "dark"]) {
+        await page.evaluate((value) => localStorage.setItem("nerdpoll.appearance", value), theme);
+        for (const path of ["/configurations?tab=rules", "/configurations?text=snmp"]) {
+          await page.goto(path);
+          await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+          await expect(page.locator("main tbody tr").first()).toBeVisible();
+          expect(await page.evaluate(() => document.documentElement.scrollWidth), `${theme} ${path}`).toBeLessThanOrEqual(390);
+        }
+      }
+      await page.setViewportSize({ width: 1280, height: 800 });
+
+      await page.goto("/configurations?tab=rules");
+      await result.getByRole("button", { name: "Accept" }).click();
+      const accept = page.getByRole("dialog", { name: "Accept this finding" });
+      await accept.getByLabel("Reason").fill("Logged on the firewall");
+      await accept.getByRole("button", { name: "Accept" }).click();
+      await expect(result).toHaveCount(0);
+      await expect(rule).toContainText("1 accepted");
+      expect(await broken()).toBe(0);
+      await page.getByLabel("Accepted", { exact: true }).selectOption("true");
+      await expect(result.locator(".accepted-note")).toContainText("Logged on the firewall");
+
+      await rule.getByRole("button", { name: "Delete" }).click();
+      await answerYes(page);
+      await expect(page.getByText("Deleted Log what is denied.")).toBeVisible();
+      await expect(rule).toHaveCount(0);
+    } finally {
+      for (const item of (await client.get("/configs/rules")).body.items as { id: number }[]) await client.del(`/configs/rules/${item.id}`);
     }
   });
 });

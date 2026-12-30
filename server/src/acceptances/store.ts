@@ -9,8 +9,8 @@
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
 
-/** crypto: a crypto finding. check: a difference from NerdGram's cable maps and IP plans. */
-export const ACCEPTANCE_SOURCES = ["crypto", "check"] as const;
+/** crypto: a crypto finding. check: a difference from NerdGram's cable maps and IP plans. config: a device that breaks a configuration rule. */
+export const ACCEPTANCE_SOURCES = ["crypto", "check", "config"] as const;
 export type AcceptanceSource = (typeof ACCEPTANCE_SOURCES)[number];
 
 /** As the lists show it. */
@@ -62,6 +62,11 @@ export class AcceptanceStore {
     const row = this.db.get<{ label: string }>("SELECT label FROM accepted_findings WHERE id = ?", [id]);
     if (row) this.db.run("DELETE FROM accepted_findings WHERE id = ?", [id]);
     return row;
+  }
+
+  /** Forgets those whose key starts so: what they were of is deleted. */
+  forget(source: AcceptanceSource, start: string): void {
+    this.db.run("DELETE FROM accepted_findings WHERE source = ? AND substr(finding_key, 1, ?) = ?", [source, start.length, start]);
   }
 
   /** When the next one is over: a finding then counts again with nothing stored. */

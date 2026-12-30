@@ -28,6 +28,10 @@ function find(ctx: AppContext, source: AcceptanceSource, key: string): Acceptabl
     const device = found?.target.kind === "device" || found?.target.kind === "tunnel" ? (found.device?.id ?? null) : null;
     return found && { source, key, label: `${found.title}: ${found.label}`, networkId: found.target.kind === "certificate" ? null : found.networkId, deviceId: device };
   }
+  if (source === "config") {
+    const found = ctx.configRules.results({ status: "breaks" }).find((item) => item.key === key);
+    return found && { source, key, label: `${found.rule.name}: ${found.device.name}`, networkId: null, deviceId: found.device.id };
+  }
   // A plan names devices, not NerdPoll's rows of them, so this outlives a device that is found again.
   const found = checkRows(ctx.db, ctx.consumers).rows.find((item) => item.key === key);
   return found && { source, key, label: [found.device, found.subject, found.message].filter(Boolean).join(" "), networkId: null, deviceId: null };

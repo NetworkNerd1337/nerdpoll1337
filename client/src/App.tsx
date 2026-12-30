@@ -10,6 +10,7 @@ import { CbomPage } from "./pages/Cbom";
 import { ChecksPage } from "./pages/Checks";
 import { ChangesPage } from "./pages/Changes";
 import { ClusterPage } from "./pages/Cluster";
+import { ConfigurationsPage } from "./pages/Configurations";
 import { CredentialsPage } from "./pages/Credentials";
 import { CryptoPage } from "./pages/Crypto";
 import { DashboardPage } from "./pages/Dashboard";
@@ -99,6 +100,7 @@ export function App() {
             <Route path="/scans/:id" element={<ScanDetailPage />} />
             <Route path="/changes" element={<ChangesPage />} />
             <Route path="/subnets" element={<SubnetsPage />} />
+            <Route path="/configurations" element={<ConfigurationsPage />} />
             <Route path="/checks" element={<ChecksPage />} />
             <Route path="/credentials" element={<CredentialsPage />} />
             <Route path="/mibs" element={<MibsPage />} />

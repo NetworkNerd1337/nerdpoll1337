@@ -4,6 +4,8 @@ import { ASSET_KINDS, QUANTUM_STATUSES } from "../crypto/assets.js";
 import { HOST_FILTERS } from "../ai/store.js";
 import { CHECK_KINDS, type CheckKind } from "../consumers/checks.js";
 import { FOUND_BY } from "../ai/unknown.js";
+import { ConfigRuleBody } from "../configs/routes.js";
+import { RESULT_STATUSES } from "../configs/rules.js";
 import { SITE_TEXT } from "../devices/filter.js";
 import { PORT_TIERS, type PortTier } from "../crypto/ports.js";
 import { CHANGES } from "../crypto/snapshots.js";
@@ -175,6 +177,77 @@ const inventory: ToolDefinition[] = [
     description: "What changed between two configuration backups of one device, line by line, with secrets masked.",
     input: z.object({ deviceId: Id, from: Id.describe("The older backup's id."), to: Id.describe("The newer backup's id.") }).strict(),
     call: ({ deviceId, from, to }) => ({ method: "GET", path: `/devices/${deviceId}/configs/diff`, query: { from, to } }),
+  }),
+  routeTool({
+    name: "search_configs",
+    title: "Search configurations",
+    group: "inventory",
+    who: "user",
+    description:
+      "The devices whose newest configuration backup has a line with this text, with those lines, or with without: true the devices that have no such line. Secrets are masked before the search, so none can be found. withoutBackup counts devices with no backup: say of those that they were not searched. When notSearched is above 0, ask again to go on.",
+    input: z
+      .object({
+        text: z.string().trim().min(2).max(200).describe("Part of a line, in any case. * stands for any characters, such as ntp server *."),
+        without: z.boolean().optional(),
+        networkId: optionalNetwork,
+        site: optionalSite,
+        vendor: Search,
+        platform: Search,
+        role: z.string().trim().min(1).max(40).optional(),
+        ...paging,
+      })
+      .strict(),
+    call: ({ text, without, networkId, site, vendor, platform, role, ...rest }) => ({ method: "GET", path: "/configs/search", query: { text, without, networkId, site, vendor, platform, role, ...page(rest) } }),
+  }),
+  routeTool({
+    name: "list_config_rules",
+    title: "List configuration rules",
+    group: "inventory",
+    who: "user",
+    description: "Each configuration rule: the lines a device must have or must not have, which devices it covers, and how many follow it, break it, have nothing it is about, or were not checked because they have no backup.",
+    input: Nothing,
+    call: () => ({ method: "GET", path: "/configs/rules" }),
+  }),
+  routeTool({
+    name: "list_config_rule_results",
+    title: "List devices by configuration rule",
+    group: "inventory",
+    who: "user",
+    description: "The devices that break a configuration rule, and why, with the lines as the masked backup has them. With status, those that follow one, have nothing it is about, or were not checked.",
+    input: z
+      .object({ ruleId: Id.optional().describe("Only this rule."), deviceId: optionalDevice, networkId: optionalNetwork, site: optionalSite, status: z.enum(RESULT_STATUSES).optional().describe("Default breaks."), accepted: Accepted, ...paging })
+      .strict(),
+    call: ({ ruleId, deviceId, networkId, site, status, accepted, ...rest }) => ({ method: "GET", path: "/configs/rules/results", query: { ruleId, deviceId, networkId, site, status, accepted, ...page(rest) } }),
+  }),
+  routeTool({
+    name: "create_config_rule",
+    title: "Create a configuration rule",
+    group: "inventory",
+    who: "admin",
+    effect: { changes: true },
+    description: "Make a rule that NerdPoll checks each device's configuration by. A line must match from its first word to its last, in any case; * stands for any characters. Put * where a password or key would be. NerdPoll changes no device to follow it.",
+    input: ConfigRuleBody,
+    call: (body) => ({ method: "POST", path: "/configs/rules", body }),
+  }),
+  routeTool({
+    name: "update_config_rule",
+    title: "Update a configuration rule",
+    group: "inventory",
+    who: "admin",
+    effect: { changes: true, destructive: true, repeatable: true },
+    description: "Replace a configuration rule. Give every field: one left out goes back to its default. Read it with list_config_rules first.",
+    input: ConfigRuleBody.extend({ id: Id }),
+    call: ({ id, ...body }) => ({ method: "PUT", path: `/configs/rules/${id}`, body }),
+  }),
+  routeTool({
+    name: "delete_config_rule",
+    title: "Delete a configuration rule",
+    group: "inventory",
+    who: "admin",
+    effect: { changes: true, destructive: true },
+    description: "Delete a configuration rule, with what was found and accepted by it. It cannot be undone.",
+    input: z.object({ id: Id }).strict(),
+    call: ({ id }) => ({ method: "DELETE", path: `/configs/rules/${id}` }),
   }),
   routeTool({
     name: "update_device",

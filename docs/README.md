@@ -22,6 +22,7 @@ Guides for installing NerdPoll1337, using it, and working on it. They ship with 
 | [Discovering networks](discovery.md) | Credentials, targets, SNMP, SSH, gNMI, neighbors, schedules, MIBs, and what a scan reads |
 | [Reading cloud accounts](cloud.md) | AWS, Azure, and GCP: the read-only access each needs, what is read, and how it maps |
 | [Crypto inventory](crypto.md) | Allow and run crypto scans, read the findings, and what a scan sends |
+| [Configurations](configurations.md) | Search every configuration backup, and check devices against your own rules |
 | [CBOM](cbom.md) | Assets, policies, the post-quantum migration plan, history, and imported CBOMs |
 | [AI identification](ai.md) | Let a local or cloud AI model suggest what unknown hosts are: setup, what is sent, and how to decide |
 | [Sending diagrams to NerdGram](nerdgram.md) | Connect NerdGram, choose a view, and see what is sent |
