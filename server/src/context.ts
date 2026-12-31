@@ -1,3 +1,4 @@
+import { httpsGet, type ControllerGet } from "./controllers/http.js";
 import { join } from "node:path";
 import { AgentInstaller, type InstallerTimings } from "./agent/installer.js";
 import { AgentPackage, findRuntime } from "./agent/package.js";
@@ -130,7 +131,7 @@ export function createContext(
   config: AppConfig,
   db: Database,
   box: SecretBox,
-  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; tcpProbe?: TcpProbe; gnmiFactory?: GnmiClientFactory; cryptoProbe?: CryptoProbe; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory; gcpApi?: GcpApiFactory; aiApi?: AiApiFactory; clusterTimings?: ClusterTimings; agentFile?: AgentPackage; deviceAccess?: DeviceAccess; installerTimings?: InstallerTimings; nodeWaitMs?: number } = {},
+  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; tcpProbe?: TcpProbe; gnmiFactory?: GnmiClientFactory; cryptoProbe?: CryptoProbe; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory; gcpApi?: GcpApiFactory; controllerGet?: ControllerGet; aiApi?: AiApiFactory; clusterTimings?: ClusterTimings; agentFile?: AgentPackage; deviceAccess?: DeviceAccess; installerTimings?: InstallerTimings; nodeWaitMs?: number } = {},
 ): AppContext {
   const users = new UserStore(db, box);
   const oidc = new OidcStore(db, box);
@@ -255,6 +256,7 @@ export function createContext(
     awsApi: seams.awsApi ?? awsSdkFactory(),
     azureApi: seams.azureApi ?? azureSdkFactory(),
     gcpApi: seams.gcpApi ?? gcpSdkFactory(),
+    controllerGet: seams.controllerGet ?? httpsGet,
     // The cluster is made below; it is asked only once a scan runs.
     pollers: (network) => cluster.pollers(network),
     onStopped: () => cluster.scanStopped(),

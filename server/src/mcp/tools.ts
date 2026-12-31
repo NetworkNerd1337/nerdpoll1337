@@ -82,7 +82,7 @@ function deviceIdByName(ctx: AppContext, name: string): number {
 const without = (ctx: AppContext, networkId: number | undefined, site: string | undefined) => (site ? { endpointsWithoutDevice: leftOut(ctx, cbomScope(ctx, networkId, site)) } : {});
 
 function cbomScope(ctx: AppContext, id: number | undefined, site?: string): CbomScope {
-  if (id !== undefined && networkOrFail(ctx, id).kind !== "devices") throw new ToolError(`Network ${id} is a cloud account. A CBOM covers networks of devices.`);
+  if (id !== undefined && networkOrFail(ctx, id).kind !== "devices") throw new ToolError(`Network ${id} is not a network of devices. A CBOM covers only those.`);
   return { networkIds: id === undefined ? undefined : String(id), site };
 }
 
@@ -94,7 +94,7 @@ const READ_TOOLS = [
     title: "List networks",
     group: "inventory",
     who: "user",
-    description: "Every network NerdPoll polls: terrestrial networks of devices and cloud accounts. Each with its id (for the other tools), kind, site, device count, and its last and next scan.",
+    description: "Every network NerdPoll polls: terrestrial networks of devices, networks a UniFi or Meraki controller manages, and cloud accounts. Each with its id (for the other tools), kind, site, device count, and its last and next scan.",
     input: z.object({}).strict(),
     run(ctx) {
       const items = ctx.networks.list().map((row) => {
@@ -402,7 +402,7 @@ const READ_TOOLS = [
     title: "List scans",
     group: "scans",
     who: "user",
-    description: "Discovery and cloud scans, newest first: when each ran, who or what started it, its status, how many devices it found and how many were new, and what changed.",
+    description: "Discovery, controller, and cloud scans, newest first: when each ran, who or what started it, its status, how many devices it found and how many were new, and what changed.",
     input: z
       .object({
         networkId: Id.optional(),

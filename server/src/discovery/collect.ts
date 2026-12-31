@@ -207,7 +207,7 @@ export type InterfaceSnapshot = {
 
 export type NeighborSnapshot = {
   protocol: "cdp" | "lldp";
-  source: "snmp" | "ssh" | "gnmi";
+  source: "snmp" | "ssh" | "gnmi" | "controller";
   localInterface: string;
   remoteName: string;
   remoteInterface: string;
@@ -217,6 +217,8 @@ export type NeighborSnapshot = {
   remoteCapabilities: string;
   /** How remoteIp was learned: "" when the neighbor reported it, "arp" or "dns" when NerdPoll found it. */
   remoteIpSource?: "" | "arp" | "dns";
+  /** The neighbor's own ID, when the controller that named it manages it too (#305). */
+  remoteControllerId?: string;
 };
 
 export type RoutingProtocol = "bgp" | "ospf" | "eigrp" | "isis";

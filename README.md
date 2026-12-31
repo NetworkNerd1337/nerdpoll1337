@@ -1,6 +1,6 @@
 # NerdPoll1337
 
-NerdPoll1337 discovers your network and keeps an inventory of it. It polls devices with SNMP, SSH, and gNMI, reads cloud networks through their APIs, and records what changed after each scan.
+NerdPoll1337 discovers your network and keeps an inventory of it. It polls devices with SNMP, SSH, and gNMI, reads UniFi and Meraki controllers and cloud networks through their APIs, and records what changed after each scan.
 
 It then sends that data to your other tools. The first is [NerdGram1337](https://github.com/NetworkNerd1337/NerdGram1337), where NerdPoll draws your network diagrams and updates them after every scan. NerdPoll is also useful on its own, without NerdGram.
 
@@ -17,6 +17,7 @@ NerdPoll1337 is part of [Nerd Fabric](https://getnerdfabric.com). You can find m
 - **Networks:** scans CIDR blocks, ranges, single addresses, or host names, on demand or on a schedule. It can follow CDP and LLDP neighbors to new devices. See [Discovering networks](docs/discovery.md).
 - **Protocols:** SNMP v2c and v3, SSH for devices without SNMP, and gNMI with OpenConfig. IPv4 and IPv6.
 - **Devices:** vendor, platform, model, serial number, interfaces, addresses, VLANs, VRFs, and OSPF and BGP peers. Standard MIBs are built in, and you can import vendor MIBs.
+- **Controllers:** the gateways, switches, and access points of a UniFi console or the Meraki dashboard, with one read-only API key. See [Reading network controllers](docs/controllers.md).
 - **Clouds:** AWS accounts, Azure subscriptions, and GCP projects, with read-only access. NerdPoll links them to your on-premises devices. See [Reading cloud accounts](docs/cloud.md).
 - **Several sites:** a master shares the scans among NerdPolls at other sites, and a second master can take over. See [Distributed nodes](docs/distributed.md).
 - **On your switches:** a small polling agent runs inside a Cisco Catalyst 9000, for a site with no server. See [Polling agent](docs/agent.md).
@@ -91,7 +92,7 @@ This runs the newest release, `ghcr.io/networknerd1337/nerdpoll1337:latest`. To 
 | To | Read |
 | --- | --- |
 | Start | [Getting started](docs/getting-started.md), [Install](docs/install.md), [FAQ](docs/faq.md) |
-| Use it | [Features](docs/features.md), [Discovering networks](docs/discovery.md), [Reading cloud accounts](docs/cloud.md), [Crypto inventory](docs/crypto.md), [CBOM](docs/cbom.md), [AI identification](docs/ai.md) |
+| Use it | [Features](docs/features.md), [Discovering networks](docs/discovery.md), [Reading network controllers](docs/controllers.md), [Reading cloud accounts](docs/cloud.md), [Crypto inventory](docs/crypto.md), [CBOM](docs/cbom.md), [AI identification](docs/ai.md) |
 | Connect it | [NerdGram](docs/nerdgram.md), [Other tools](docs/integrations.md), [Webhooks](docs/webhooks.md), [HTTP API](docs/api.md) |
 | Run it | [HTTPS](docs/https.md), [Configuration](docs/configuration.md), [Users and sign-in](docs/users.md), [Data and backups](docs/data-and-backups.md), [Distributed nodes](docs/distributed.md), [Polling agent](docs/agent.md), [Monitoring](docs/monitoring.md), [Upgrading](docs/upgrading.md), [Troubleshooting](docs/troubleshooting.md), [Security](docs/security.md) |
 | Work on it | [Developing](docs/developing.md), [Roadmap](docs/roadmap.md), [Changelog](CHANGELOG.md) |

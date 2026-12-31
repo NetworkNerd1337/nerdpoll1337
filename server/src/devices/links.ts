@@ -1,13 +1,15 @@
+import { isController } from "../controllers/products.js";
 import { roleFromCapabilities } from "../mibs/vendors.js";
 import { PROTOCOL_NAME } from "../discovery/collect.js";
 import { inSubnet, ipFamily, isLocalOnly, subnetOf } from "../discovery/ip.js";
 import { accessPointFinder } from "./accessPoints.js";
 import type { HybridJoin } from "./hybrid.js";
+import { isCloudProvider } from "./providers.js";
 import { blockedPorts } from "./spanningTree.js";
 import type { DeviceRow, InterfaceRow, NetworkData, RoutingPeerRow } from "./store.js";
 
-/** Read from the device itself (SNMP, SSH, or gNMI), not from a cloud provider. */
-const isPolled = (device: Pick<DeviceRow, "polled_via">): boolean => device.polled_via === "snmp" || device.polled_via === "ssh" || device.polled_via === "gnmi";
+/** A device of its own, read from itself (SNMP, SSH, or gNMI) or through its controller, not a cloud provider's resource. */
+export const isPolled = (device: Pick<DeviceRow, "polled_via">): boolean => !isCloudProvider(device.polled_via);
 
 /**
  * Links between devices, worked out from the neutral model. Consumers draw
@@ -104,6 +106,13 @@ export function shortName(name: string): string {
   return trimmed.split(".")[0] ?? trimmed;
 }
 
+/**
+ * What a device that is no cloud resource is called: its name without the domain, or its address. A controller's device
+ * keeps its whole name: a person typed it there, and its dots are no domain ("AP 2.5G Lobby").
+ */
+export const deviceLabel = (device: Pick<DeviceRow, "sys_name" | "management_ip" | "polled_via">): string =>
+  (isController(device.polled_via) ? device.sys_name : shortName(device.sys_name)) || device.management_ip;
+
 type Address = { address: string; prefix: number };
 
 /** Whether two interfaces' VRFs can be the two ends of a link: unless both are named and differ. "" is the default table. */
@@ -156,10 +165,13 @@ export function deriveLinks(data: LinkData): DerivedLink[] {
   const byIp = new Map<string, number>();
   const byName = new Map<string, number>();
   const byResource = new Map<string, number>();
+  const byController = new Map<string, number>();
+  const elsewhere = new Map((data.managedElsewhere ?? []).map((row) => [row.controller_id, row]));
   for (const row of data.devices) {
     if (row.management_ip && !byIp.has(row.management_ip)) byIp.set(row.management_ip, row.id);
     if (row.cloud_resource_id) byResource.set(row.cloud_resource_id, row.id);
-    for (const key of [row.sys_name, row.hostname, shortName(row.sys_name)]) if (key) byName.set(key.toLowerCase(), row.id);
+    if (row.controller_id) byController.set(row.controller_id, row.id);
+    for (const key of [row.sys_name, row.hostname, isController(row.polled_via) ? "" : shortName(row.sys_name)]) if (key) byName.set(key.toLowerCase(), row.id);
   }
   const interfacesByDevice = new Map<number, InterfaceRow[]>();
   for (const item of data.interfaces) {
@@ -225,7 +237,7 @@ export function deriveLinks(data: LinkData): DerivedLink[] {
     const polled = isPolled(row);
     const external: ExternalEnd = {
       key: `device:${row.id}`,
-      label: (polled ? shortName(row.sys_name) || row.management_ip : row.sys_name || row.cloud_resource_id) || `device ${row.id}`,
+      label: (polled ? deviceLabel(row) : row.sys_name || row.cloud_resource_id) || `device ${row.id}`,
       platform: row.platform.slice(0, 120),
       role: row.role,
       ip: row.management_ip,
@@ -279,7 +291,15 @@ export function deriveLinks(data: LinkData): DerivedLink[] {
   const accessPointOf = accessPointFinder(data.accessPoints ?? [], (deviceId) => networkOf.get(deviceId));
   for (const neighbor of data.neighbors) {
     if (!deviceIds.has(neighbor.device_id) || !neighbor.local_interface || !neighbor.remote_interface) continue;
+    const managed = neighbor.remote_controller_id ? elsewhere.get(neighbor.remote_controller_id) : undefined;
+    if (managed) {
+      // The controller's own device, which NerdPoll reads in another network.
+      const external: ExternalEnd = { key: `device:${managed.id}`, label: deviceLabel(managed) || `device ${managed.id}`, platform: managed.platform.slice(0, 120), role: managed.role, ip: managed.management_ip, deviceId: managed.id };
+      add({ kind: neighbor.protocol, a: { deviceId: neighbor.device_id, interface: ownName(neighbor.device_id, neighbor.local_interface) }, b: { deviceId: null, interface: neighbor.remote_interface, external }, label: "", inferred: false }, `x:${external.key}`);
+      continue;
+    }
     const remoteId =
+      (neighbor.remote_controller_id ? byController.get(neighbor.remote_controller_id) : undefined) ??
       (neighbor.remote_ip ? byIp.get(neighbor.remote_ip) : undefined) ??
       byName.get(neighbor.remote_name.toLowerCase()) ??
       byName.get(shortName(neighbor.remote_name).toLowerCase());

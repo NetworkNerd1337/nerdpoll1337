@@ -114,7 +114,7 @@ https://nerdpoll.example.com/api/mcp?groups=inventory,scans
 | Group | What its tools are about |
 | --- | --- |
 | `inventory` | Networks, devices, interfaces, endpoints, changes, the topology, and configuration backups |
-| `scans` | Discovery and cloud scans, their logs, and the cluster |
+| `scans` | Discovery, controller, and cloud scans, their logs, and the cluster |
 | `crypto` | Crypto scans, certificates, findings, the CBOM, policies, and the migration plan |
 | `outputs` | NerdGram, NetBox, HTTP feeds, and webhooks |
 | `configuration` | Making and changing networks, credentials by name, MIBs, settings, and the audit log |
@@ -248,7 +248,7 @@ An administrator has to [allow changes](#4-allow-changes-if-you-want-them) first
 
 | Tool | Who | What it does | Arguments |
 | --- | --- | --- | --- |
-| `start_scan` | scan | Starts a discovery or cloud scan, and answers at once. `get_scan` follows it. | **`networkId`** |
+| `start_scan` | scan | Starts a discovery, controller, or cloud scan, and answers at once. `get_scan` follows it. | **`networkId`** |
 | `cancel_scan` | scan | Cancels a queued or running scan. What it stored stays. | **`id`** |
 | `start_crypto_scan` | admin | Starts a crypto scan where an administrator already allowed them. | **`networkId`**, `scope`: `devices` (default) or `all` |
 | `cancel_crypto_scan` | admin | Cancels a crypto scan. | **`id`** |
@@ -259,7 +259,7 @@ An administrator has to [allow changes](#4-allow-changes-if-you-want-them) first
 
 | Tool | Who | What it does | Arguments |
 | --- | --- | --- | --- |
-| `create_network` | admin | Adds a network of devices or a cloud account. It is not scanned until `start_scan` or its schedule. | **`name`**, and the [network fields](api.md#network-fields) |
+| `create_network` | admin | Adds a network of devices, a network a [controller](controllers.md) manages, or a cloud account. It is not scanned until `start_scan` or its schedule. | **`name`**, and the [network fields](api.md#network-fields) |
 | `update_network` | admin | Changes some fields. One left out keeps its value. A list is replaced whole. | **`id`**, and the fields to change |
 | `delete_network` | admin | Deletes a network with its scans and crypto inventory. Its devices stay. | **`id`** |
 | `import_networks` | admin | Creates and updates networks from [CSV text](api.md#import-networks). | **`csv`**, `apply` |
@@ -300,7 +300,7 @@ An import only says what it would do until `apply` is `true`.
 
 | Tool | Who | What it does | Arguments |
 | --- | --- | --- | --- |
-| `test_credential` | admin | Tries a stored credential on a device in the inventory, or a cloud one on its provider. | **`credentialId`**, `deviceId`, `port` |
+| `test_credential` | admin | Tries a stored credential on a device in the inventory, or a cloud or controller one on its provider or controller. | **`credentialId`**, `deviceId`, `port` |
 | `import_mib` | operator | Imports a MIB file's text, in any order. `replace` puts it in place of the version there is. | **`fileName`**, **`source`**, `replace` |
 | `delete_mib` | operator | Deletes an imported MIB. MIBs that build on it stay, and miss some names. | **`id`** |
 | `update_settings` | admin | Changes [scan settings](api.md#scan-settings). One left out keeps its value. | The settings, but for those in [What no tool does](#what-no-tool-does) |

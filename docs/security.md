@@ -14,6 +14,7 @@ NerdPoll holds the keys to your network: SNMP communities, SNMPv3 passphrases, S
 - [The web app](#the-web-app)
 - [Discovery](#discovery)
 - [Configuration backups](#configuration-backups)
+- [Network controllers](#network-controllers)
 - [Cloud accounts](#cloud-accounts)
 - [Distributed nodes](#distributed-nodes)
 - [Running it safely](#running-it-safely)
@@ -29,6 +30,7 @@ Every secret below, and every [configuration backup](#configuration-backups), is
 
 - **SNMP:** community strings, and SNMPv3 authentication and privacy passphrases.
 - **SSH and gNMI:** passwords, private keys, and their passphrases.
+- **Controllers:** UniFi and Meraki API keys.
 - **Cloud:** AWS secret access keys and external IDs, Azure client secrets, and GCP service account private keys.
 - **Outputs:** NerdGram tokens, NetBox API tokens, and the addresses and signing secrets of webhooks and HTTP feeds.
 - **AI identification:** the API key of each provider.
@@ -340,6 +342,15 @@ A device's configuration holds its secrets: passwords and their hashes, SNMP com
 - **Each download is recorded** in the audit log as `config.download` with the device and the backup, never the text.
 - **Nowhere else.** Configurations are not in the topology document, HTTP feeds, NerdGram diagrams, NetBox, webhooks, metrics, exports, or the scan log. A change event says how many lines changed, never which.
 - **Backups of the data folder** hold the encrypted configurations. The key opens them, so keep the key [apart](#if-the-database-or-the-key-is-lost).
+
+## Network controllers
+
+NerdPoll reads [UniFi and Meraki](controllers.md) with an API key.
+
+- **Access:** only `GET` calls, from the fixed lists in [the UniFi calls](controllers.md#the-calls-nerdpoll-makes-to-unifi) and [the Meraki calls](controllers.md#the-calls-nerdpoll-makes-to-meraki). Give Meraki the key of a read-only administrator.
+- **Where the key goes:** only to the address in the credential, over HTTPS, after its certificate is checked. NerdPoll follows no redirect and no link to another host. A changed address needs the key again.
+- **What is dropped:** a UniFi console's answers hold the keys its devices use with it. NerdPoll takes only the fields it stores. None of those keys is stored, logged, or returned.
+- **Offline machines:** a Meraki network needs the internet. A UniFi network needs only the console.
 
 ## Cloud accounts
 

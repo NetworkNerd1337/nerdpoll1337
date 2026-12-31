@@ -2,6 +2,7 @@ import { Fragment, useEffect, useId, useRef, useState, type FormEvent } from "re
 import { Link, useSearchParams } from "react-router-dom";
 import { Banner, ChoiceMenu, ExportLink, ConfirmButton, Empty, Field, Modal, PageHead, Pager, When, Dash } from "../components/ui";
 import { del, errorText, get, post, put, query } from "../lib/api";
+import { CONTROLLER_KINDS, CONTROLLERS, hostIn, isController, MERAKI_REGIONS } from "../lib/controllers";
 import { pillClass } from "../lib/crypto";
 import { KIND_LABEL } from "../lib/format";
 import { useSession } from "../lib/session";
@@ -20,6 +21,7 @@ const KINDS: { kind: CredentialKind; detail: string }[] = [
   { kind: "snmp_v3", detail: "A user with authentication and privacy keys." },
   { kind: "ssh", detail: "A login with a password or a private key." },
   { kind: "gnmi", detail: "A login or a client certificate, for devices that speak gNMI." },
+  ...CONTROLLER_KINDS.map((kind) => ({ kind, detail: CONTROLLERS[kind].detail })),
   { kind: "aws", detail: "An access key, with a role to assume if you use one." },
   { kind: "azure", detail: "A service principal: tenant, application, client secret." },
   { kind: "gcp", detail: "A service account's JSON key." },
@@ -67,7 +69,7 @@ export function CredentialsPage() {
         docs="credentials"
         lead={
           isAdmin
-            ? "SNMP communities, SNMPv3 users, SSH logins, gNMI logins and certificates, AWS access keys, Azure service principals, and GCP service accounts. Secrets are encrypted at rest and never shown again after you save them."
+            ? "SNMP communities, SNMPv3 users, SSH logins, gNMI logins and certificates, UniFi and Meraki API keys, AWS access keys, Azure service principals, and GCP service accounts. Secrets are encrypted at rest and never shown again after you save them."
             : "Credentials NerdPoll can use. Only administrators can see their details or change them."
         }
       >
@@ -143,6 +145,13 @@ export function CredentialsPage() {
                             {credential.has?.secret ? " · key stored" : ""}
                           </>
                         ) : null}
+                        {credential.controller ? (
+                          <>
+                            <span className="mono">{hostIn(credential.controller.url)}</span>
+                            {credential.has?.secret ? " · API key stored" : ""}
+                            {credential.controller.caCertificate ? " · own certificate" : ""}
+                          </>
+                        ) : null}
                         {credential.kind === "gnmi" ? <GnmiSummary credential={credential} /> : null}
                         {credential.kind === "ssh" ? (
                           <>
@@ -200,6 +209,7 @@ function answeredText(credential: Credential): string {
   const count = credential.deviceCount ?? 0;
   if (count === 0) return "";
   const one = count === 1;
+  if (isController(credential.kind)) return ` ${count.toLocaleString()} ${one ? "device was" : "devices were"} read with it.`;
   return isCloud(credential) ? ` ${count.toLocaleString()} cloud ${one ? "resource was" : "resources were"} read with it.` : ` ${count.toLocaleString()} ${one ? "device" : "devices"} last answered to it.`;
 }
 
@@ -216,7 +226,7 @@ function DeviceCount({ credential }: { credential: Credential }) {
   }
   if (!credential.usedBy?.length) return <span className="muted">0</span>;
   return (
-    <span className="pill pill-warn" title={isCloud(credential) ? "A network lists it, and nothing was read with it." : "Networks list it, and no device answers to it."}>
+    <span className="pill pill-warn" title={isCloud(credential) || isController(credential.kind) ? "A network lists it, and nothing was read with it." : "Networks list it, and no device answers to it."}>
       0
     </span>
   );
@@ -287,9 +297,10 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
   const [context, setContext] = useState(credential?.context ?? "");
   const [roleArn, setRoleArn] = useState(credential?.roleArn ?? "");
   const [tenantId, setTenantId] = useState(credential?.tenantId ?? "");
-  const [caCertificate, setCaCertificate] = useState(credential?.gnmi?.caCertificate ?? "");
+  const [url, setUrl] = useState(credential?.controller?.url ?? (kind === "meraki" ? MERAKI_REGIONS[0]!.url : ""));
+  const [caCertificate, setCaCertificate] = useState(credential?.gnmi?.caCertificate ?? credential?.controller?.caCertificate ?? "");
   const [clientCertificate, setClientCertificate] = useState(credential?.gnmi?.clientCertificate ?? "");
-  const [tlsServerName, setTlsServerName] = useState(credential?.gnmi?.tlsServerName ?? "");
+  const [tlsServerName, setTlsServerName] = useState(credential?.gnmi?.tlsServerName ?? credential?.controller?.tlsServerName ?? "");
   const [plaintext, setPlaintext] = useState(credential?.gnmi?.plaintext ?? false);
   const [secrets, setSecrets] = useState<Record<SecretField, string>>({ secret: "", authKey: "", privKey: "", privateKey: "", passphrase: "", externalId: "" });
   const [cleared, setCleared] = useState<Record<SecretField, boolean>>({
@@ -303,6 +314,8 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const has = credential?.has;
+  // A stored key goes to the address it was entered for, and to no other: another address needs it again.
+  const moved = !!credential?.controller && url.trim().replace(/\/$/, "") !== credential.controller.url;
   const setSecret = (field: SecretField) => (value: string) => setSecrets((current) => ({ ...current, [field]: value }));
   const setClear = (field: SecretField) => (value: boolean) => setCleared((current) => ({ ...current, [field]: value }));
 
@@ -339,6 +352,10 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
               ? { kind, name, description, tenantId: tenantId.trim(), username: username.trim(), secrets: secretPayload(["secret"]) }
               : kind === "gcp"
                 ? { kind, name, description, secrets: secretPayload(["secret"]) }
+                : kind === "unifi"
+                ? { kind, name, description, url: url.trim(), caCertificate, tlsServerName: tlsServerName.trim(), secrets: secretPayload(["secret"]) }
+                : kind === "meraki"
+                ? { kind, name, description, url, secrets: secretPayload(["secret"]) }
                 : kind === "gnmi"
                   ? {
                       kind,
@@ -429,6 +446,39 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
               />
             </div>
           ) : null}
+          {kind === "unifi" ? (
+            <>
+              <Field label="Console address" hint="The UniFi console's or self-hosted server's own address, such as https://192.0.2.1, with its port when it is not 443.">
+                <input value={url} onChange={(event) => setUrl(event.target.value)} required maxLength={300} autoComplete="off" spellCheck={false} placeholder="https://unifi.example.com" />
+              </Field>
+              <ControllerKey kind={kind} stored={!!has?.secret} moved={moved} value={secrets.secret} onChange={setSecret("secret")} />
+              <div className="wide">
+                <Field
+                  label="Certificate"
+                  hint="The PEM certificate the console shows, or that of the CA that signed it. A console makes its own until you give it one, and NerdPoll does not send the key before it has checked the certificate. Empty checks it against the system's trusted roots."
+                >
+                  <textarea value={caCertificate} onChange={(event) => setCaCertificate(event.target.value)} spellCheck={false} placeholder="-----BEGIN CERTIFICATE-----" />
+                </Field>
+              </div>
+              <Field label="TLS name" hint="Optional. The name in the certificate, when it is not the address above. A console's own certificate usually says unifi.local.">
+                <input value={tlsServerName} onChange={(event) => setTlsServerName(event.target.value)} maxLength={253} spellCheck={false} placeholder="unifi.local" />
+              </Field>
+            </>
+          ) : null}
+          {kind === "meraki" ? (
+            <>
+              <Field label="Region" hint="Where the dashboard account is. NerdPoll sends the key to this address only.">
+                <select value={url} onChange={(event) => setUrl(event.target.value)}>
+                  {MERAKI_REGIONS.map((region) => (
+                    <option key={region.url} value={region.url}>
+                      {region.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <ControllerKey kind={kind} stored={!!has?.secret} moved={moved} value={secrets.secret} onChange={setSecret("secret")} />
+            </>
+          ) : null}
           {kind === "gnmi" ? (
             <>
               <Field label="gNMI user name" hint="Sent with each call as gRPC metadata. Leave empty to sign in with a client certificate only.">
@@ -476,7 +526,7 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
               ) : null}
             </>
           ) : null}
-          {kind !== "snmp_v2c" && kind !== "aws" && kind !== "azure" && kind !== "gcp" && kind !== "gnmi" ? (
+          {kind === "ssh" || kind === "snmp_v3" ? (
             <Field label={kind === "ssh" ? "SSH user name" : "SNMPv3 user name"}>
               <input value={username} onChange={(event) => setUsername(event.target.value)} required maxLength={64} autoComplete="off" />
             </Field>
@@ -555,8 +605,13 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
   );
 }
 
+/** A controller's API key. A stored one is kept only while the address stays the same. */
+function ControllerKey({ kind, stored, moved, value, onChange }: { kind: "unifi" | "meraki"; stored: boolean; moved: boolean; value: string; onChange: (value: string) => void }) {
+  return <SecretInput label="API key" hint={moved ? "Enter the key again: NerdPoll sends a stored key only to the address it was saved for." : CONTROLLERS[kind].keyHint} stored={stored && !moved} value={value} onChange={onChange} cleared={false} />;
+}
+
 function TestCredential({ credential, onClose }: { credential: Credential; onClose: () => void }) {
-  const cloud = credential.kind === "aws" || credential.kind === "azure" || credential.kind === "gcp";
+  const cloud = isCloud(credential) || isController(credential.kind);
   const [host, setHost] = useState("");
   const [port, setPort] = useState("9339");
   // On the master of a cluster, a test can run from any node: a branch's devices may answer only its own.
@@ -583,7 +638,9 @@ function TestCredential({ credential, onClose }: { credential: Credential; onClo
   return (
     <Modal title={`Test ${credential.name}`} onClose={onClose}>
       <p className="muted">
-        {credential.kind === "aws"
+        {isController(credential.kind)
+          ? CONTROLLERS[credential.kind].testing
+          : credential.kind === "aws"
           ? "NerdPoll signs in to AWS now with this credential, and shows the account and identity it signs in as."
           : credential.kind === "azure"
             ? "NerdPoll signs in to Azure now with this credential, and lists the subscriptions it can read."

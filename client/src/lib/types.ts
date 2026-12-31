@@ -194,7 +194,7 @@ export type OidcTest = {
   message: string;
 };
 
-export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh" | "aws" | "azure" | "gcp" | "gnmi";
+export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh" | "aws" | "azure" | "gcp" | "gnmi" | "unifi" | "meraki";
 export type SnmpLevel = "noAuthNoPriv" | "authNoPriv" | "authPriv";
 export type SecretField = "secret" | "authKey" | "privKey" | "privateKey" | "passphrase" | "externalId";
 
@@ -216,6 +216,8 @@ export type Credential = {
   projectId?: string;
   /** gNMI (#155): how it connects. The client key is only reported as set (has.privateKey). */
   gnmi?: { caCertificate: string; clientCertificate: string; tlsServerName: string; plaintext: boolean } | null;
+  /** A controller (#305): its address, and how its certificate is checked. */
+  controller?: { url: string; caCertificate: string; tlsServerName: string } | null;
   has?: Record<SecretField, boolean>;
   usedBy?: { id: number; name: string }[];
   /** How many devices last answered to it, or cloud resources it read (#264). */
@@ -229,13 +231,13 @@ export type Credential = {
 export type SshMode = "off" | "fallback" | "always";
 /** gNMI polling (#156): off, only for devices that do not answer SNMP, or before SNMP. */
 export type GnmiMode = "off" | "fallback" | "prefer";
-export type NetworkKind = "devices" | "aws" | "azure" | "gcp";
+export type NetworkKind = "devices" | "aws" | "azure" | "gcp" | "unifi" | "meraki";
 
 export type NetworkInput = {
   name: string;
   kind: NetworkKind;
   cloudCredentialId: number | null;
-  /** AWS: regions, one per line. Azure: subscription IDs, one per line, or "" for every subscription the credential can read. GCP: project IDs, one per line. */
+  /** AWS: regions, one per line. Azure: subscription IDs, one per line, or "" for every subscription the credential can read. GCP: project IDs, one per line. UniFi: sites; Meraki: organizations, or their networks; "" for all. */
   cloudScope: string;
   includeInstances: boolean;
   description: string;
@@ -376,7 +378,10 @@ export type Device = {
   snmpCredentialName: string;
   /** For a device read over gNMI: the gNMI credential that answered (#156). */
   gnmiCredentialName: string;
-  polledVia: "snmp" | "ssh" | "gnmi" | "aws" | "azure" | "gcp";
+  polledVia: "snmp" | "ssh" | "gnmi" | "aws" | "azure" | "gcp" | "unifi" | "meraki";
+  /** Read through a controller (#305): the site, or the network of an organization, it is in; and the MAC address the controller knows it by. */
+  controllerSite: string;
+  baseMac: string;
   /** The node of a cluster that last read it (#163), or "". */
   polledNode: string;
   cloudResourceId: string;
@@ -436,7 +441,7 @@ export type CloudDetails = { facts: Record<string, string>; routes: { table: str
 
 export type DeviceNeighbor = {
   protocol: "cdp" | "lldp";
-  source: "snmp" | "ssh";
+  source: "snmp" | "ssh" | "controller";
   localInterface: string;
   remoteName: string;
   remoteInterface: string;

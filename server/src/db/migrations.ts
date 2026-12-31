@@ -2106,4 +2106,214 @@ CREATE TABLE cluster_events (
 CREATE INDEX cluster_events_node ON cluster_events (node_id, id);
 `,
   },
+  {
+    id: 71,
+    name: "Controllers",
+    rebuild: true,
+    sql: `
+-- Controllers (#305): devices read from a controller's API instead of from each device. credentials, networks, devices,
+-- and neighbors are rebuilt with the products in their CHECKs, keeping every row, id, and secret. The list names every
+-- product planned in #310, so that adding one does not rebuild these tables again. A credential gets the controller's
+-- address. A device gets its ID in the controller, the site or network it is in there (its ID and
+-- name), and its MAC address; a neighbor
+-- that is itself one of the controller's devices gets that device's ID. A device NerdPoll polls itself can have a
+-- controller_id too: the controller lists the same device, and its row stays one.
+CREATE TABLE new_credentials (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  kind TEXT NOT NULL CHECK (kind IN ('snmp_v2c', 'snmp_v3', 'ssh', 'aws', 'azure', 'gcp', 'gnmi',
+    'unifi', 'meraki', 'mist', 'aruba_central', 'catalyst_center', 'vcenter', 'proxmox')),
+  description TEXT NOT NULL DEFAULT '',
+  username TEXT NOT NULL DEFAULT '',
+  snmp_level TEXT,
+  auth_protocol TEXT,
+  priv_protocol TEXT,
+  snmp_context TEXT NOT NULL DEFAULT '',
+  secret_enc TEXT,
+  auth_key_enc TEXT,
+  priv_key_enc TEXT,
+  private_key_enc TEXT,
+  passphrase_enc TEXT,
+  cloud_role_arn TEXT NOT NULL DEFAULT '',
+  external_id_enc TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  cloud_tenant TEXT NOT NULL DEFAULT '',
+  gnmi_ca TEXT NOT NULL DEFAULT '',
+  gnmi_client_cert TEXT NOT NULL DEFAULT '',
+  gnmi_server_name TEXT NOT NULL DEFAULT '',
+  gnmi_plaintext INTEGER NOT NULL DEFAULT 0 CHECK (gnmi_plaintext IN (0, 1)),
+  controller_url TEXT NOT NULL DEFAULT ''
+);
+INSERT INTO new_credentials (id, name, kind, description, username, snmp_level, auth_protocol, priv_protocol, snmp_context, secret_enc, auth_key_enc, priv_key_enc,
+  private_key_enc, passphrase_enc, cloud_role_arn, external_id_enc, created_at, updated_at, cloud_tenant, gnmi_ca, gnmi_client_cert,
+  gnmi_server_name, gnmi_plaintext)
+SELECT id, name, kind, description, username, snmp_level, auth_protocol, priv_protocol, snmp_context, secret_enc, auth_key_enc, priv_key_enc,
+  private_key_enc, passphrase_enc, cloud_role_arn, external_id_enc, created_at, updated_at, cloud_tenant, gnmi_ca, gnmi_client_cert,
+  gnmi_server_name, gnmi_plaintext
+FROM credentials;
+DROP TABLE credentials;
+ALTER TABLE new_credentials RENAME TO credentials;
+
+CREATE TABLE new_networks (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  description TEXT NOT NULL DEFAULT '',
+  site TEXT NOT NULL DEFAULT '',
+  targets TEXT NOT NULL,
+  exclusions TEXT NOT NULL DEFAULT '',
+  snmp_credential_ids TEXT NOT NULL DEFAULT '[]',
+  ssh_credential_ids TEXT NOT NULL DEFAULT '[]',
+  ssh_mode TEXT NOT NULL DEFAULT 'off' CHECK (ssh_mode IN ('off', 'fallback', 'always')),
+  snmp_port INTEGER NOT NULL DEFAULT 161,
+  snmp_timeout_ms INTEGER NOT NULL DEFAULT 2000,
+  snmp_retries INTEGER NOT NULL DEFAULT 1,
+  concurrency INTEGER NOT NULL DEFAULT 32,
+  crawl_neighbors INTEGER NOT NULL DEFAULT 0,
+  crawl_scope TEXT NOT NULL DEFAULT '',
+  crawl_depth INTEGER NOT NULL DEFAULT 2,
+  schedule_enabled INTEGER NOT NULL DEFAULT 0,
+  schedule_minutes INTEGER NOT NULL DEFAULT 1440,
+  next_run_at TEXT,
+  last_run_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  ssh_discovery INTEGER NOT NULL DEFAULT 0,
+  kind TEXT NOT NULL DEFAULT 'devices' CHECK (kind IN ('devices', 'aws', 'azure', 'gcp',
+    'unifi', 'meraki', 'mist', 'aruba_central', 'catalyst_center', 'vcenter', 'proxmox')),
+  cloud_credential_id INTEGER,
+  cloud_scope TEXT NOT NULL DEFAULT '',
+  include_instances INTEGER NOT NULL DEFAULT 0,
+  collect_endpoints INTEGER NOT NULL DEFAULT 0,
+  stale_after_days INTEGER NOT NULL DEFAULT 0,
+  remove_after_days INTEGER NOT NULL DEFAULT 0,
+  omit_stale INTEGER NOT NULL DEFAULT 0,
+  crypto_allowed INTEGER NOT NULL DEFAULT 0,
+  crypto_authorized_by TEXT NOT NULL DEFAULT '',
+  crypto_authorized_at TEXT,
+  crypto_port_tier TEXT NOT NULL DEFAULT 'default',
+  crypto_custom_ports TEXT NOT NULL DEFAULT '',
+  crypto_schedule_enabled INTEGER NOT NULL DEFAULT 0,
+  crypto_schedule_minutes INTEGER NOT NULL DEFAULT 10080,
+  crypto_schedule_scope TEXT NOT NULL DEFAULT 'devices',
+  crypto_next_run_at TEXT,
+  crypto_last_run_at TEXT,
+  crypto_udp INTEGER NOT NULL DEFAULT 0,
+  netbox_connection_id INTEGER,
+  netbox_site_id INTEGER,
+  config_backups INTEGER NOT NULL DEFAULT 0,
+  gnmi_mode TEXT NOT NULL DEFAULT 'off' CHECK (gnmi_mode IN ('off', 'fallback', 'prefer')),
+  gnmi_port INTEGER NOT NULL DEFAULT 9339,
+  gnmi_credential_ids TEXT NOT NULL DEFAULT '[]',
+  poll_nodes TEXT NOT NULL DEFAULT '["master"]'
+);
+INSERT INTO new_networks (id, name, description, site, targets, exclusions, snmp_credential_ids, ssh_credential_ids, ssh_mode, snmp_port, snmp_timeout_ms,
+  snmp_retries, concurrency, crawl_neighbors, crawl_scope, crawl_depth, schedule_enabled, schedule_minutes, next_run_at, last_run_at,
+  created_at, updated_at, ssh_discovery, kind, cloud_credential_id, cloud_scope, include_instances, collect_endpoints, stale_after_days,
+  remove_after_days, omit_stale, crypto_allowed, crypto_authorized_by, crypto_authorized_at, crypto_port_tier, crypto_custom_ports,
+  crypto_schedule_enabled, crypto_schedule_minutes, crypto_schedule_scope, crypto_next_run_at, crypto_last_run_at, crypto_udp,
+  netbox_connection_id, netbox_site_id, config_backups, gnmi_mode, gnmi_port, gnmi_credential_ids, poll_nodes)
+SELECT id, name, description, site, targets, exclusions, snmp_credential_ids, ssh_credential_ids, ssh_mode, snmp_port, snmp_timeout_ms,
+  snmp_retries, concurrency, crawl_neighbors, crawl_scope, crawl_depth, schedule_enabled, schedule_minutes, next_run_at, last_run_at,
+  created_at, updated_at, ssh_discovery, kind, cloud_credential_id, cloud_scope, include_instances, collect_endpoints, stale_after_days,
+  remove_after_days, omit_stale, crypto_allowed, crypto_authorized_by, crypto_authorized_at, crypto_port_tier, crypto_custom_ports,
+  crypto_schedule_enabled, crypto_schedule_minutes, crypto_schedule_scope, crypto_next_run_at, crypto_last_run_at, crypto_udp,
+  netbox_connection_id, netbox_site_id, config_backups, gnmi_mode, gnmi_port, gnmi_credential_ids, poll_nodes
+FROM networks;
+DROP TABLE networks;
+ALTER TABLE new_networks RENAME TO networks;
+
+CREATE TABLE new_devices (
+  id INTEGER PRIMARY KEY,
+  network_id INTEGER REFERENCES networks (id) ON DELETE SET NULL,
+  management_ip TEXT NOT NULL DEFAULT '',
+  hostname TEXT NOT NULL DEFAULT '',
+  sys_name TEXT NOT NULL DEFAULT '',
+  sys_descr TEXT NOT NULL DEFAULT '',
+  sys_object_id TEXT NOT NULL DEFAULT '',
+  sys_object_name TEXT NOT NULL DEFAULT '',
+  sys_location TEXT NOT NULL DEFAULT '',
+  sys_contact TEXT NOT NULL DEFAULT '',
+  uptime_seconds INTEGER,
+  vendor TEXT NOT NULL DEFAULT '',
+  platform TEXT NOT NULL DEFAULT '',
+  os_version TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  serial TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL DEFAULT '',
+  site TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'up' CHECK (status IN ('up', 'reachable', 'unreachable')),
+  snmp_credential_id INTEGER REFERENCES credentials (id) ON DELETE SET NULL,
+  ssh_credential_id INTEGER REFERENCES credentials (id) ON DELETE SET NULL,
+  snmp_version TEXT NOT NULL DEFAULT '',
+  ssh_host_key TEXT NOT NULL DEFAULT '',
+  first_seen_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL,
+  last_polled_at TEXT NOT NULL,
+  last_scan_run_id INTEGER,
+  polled_via TEXT NOT NULL DEFAULT 'snmp' CHECK (polled_via IN ('snmp', 'ssh', 'gnmi', 'aws', 'azure', 'gcp',
+    'unifi', 'meraki', 'mist', 'aruba_central', 'catalyst_center', 'vcenter', 'proxmox')),
+  cloud_resource_id TEXT NOT NULL DEFAULT '',
+  cloud_account TEXT NOT NULL DEFAULT '',
+  cloud_region TEXT NOT NULL DEFAULT '',
+  cloud_details TEXT NOT NULL DEFAULT '{}',
+  tcp_answer TEXT NOT NULL DEFAULT '',
+  stale_since TEXT,
+  gnmi_credential_id INTEGER REFERENCES credentials (id) ON DELETE SET NULL,
+  polled_node TEXT NOT NULL DEFAULT '',
+  host_key_changed_at TEXT NOT NULL DEFAULT '',
+  controller_id TEXT NOT NULL DEFAULT '',
+  controller_scope TEXT NOT NULL DEFAULT '',
+  controller_site TEXT NOT NULL DEFAULT '',
+  base_mac TEXT NOT NULL DEFAULT ''
+);
+INSERT INTO new_devices (id, network_id, management_ip, hostname, sys_name, sys_descr, sys_object_id, sys_object_name, sys_location, sys_contact, uptime_seconds,
+  vendor, platform, os_version, model, serial, role, site, status, snmp_credential_id, ssh_credential_id, snmp_version, ssh_host_key,
+  first_seen_at, last_seen_at, last_polled_at, last_scan_run_id, polled_via, cloud_resource_id, cloud_account, cloud_region, cloud_details,
+  tcp_answer, stale_since, gnmi_credential_id, polled_node, host_key_changed_at)
+SELECT id, network_id, management_ip, hostname, sys_name, sys_descr, sys_object_id, sys_object_name, sys_location, sys_contact, uptime_seconds,
+  vendor, platform, os_version, model, serial, role, site, status, snmp_credential_id, ssh_credential_id, snmp_version, ssh_host_key,
+  first_seen_at, last_seen_at, last_polled_at, last_scan_run_id, polled_via, cloud_resource_id, cloud_account, cloud_region, cloud_details,
+  tcp_answer, stale_since, gnmi_credential_id, polled_node, host_key_changed_at
+FROM devices;
+DROP TABLE devices;
+ALTER TABLE new_devices RENAME TO devices;
+CREATE INDEX devices_network ON devices (network_id);
+CREATE INDEX devices_sys_name ON devices (sys_name COLLATE NOCASE);
+CREATE UNIQUE INDEX devices_management_ip ON devices (management_ip) WHERE polled_via IN ('snmp', 'ssh', 'gnmi');
+CREATE UNIQUE INDEX devices_cloud_resource ON devices (cloud_resource_id) WHERE cloud_resource_id <> '';
+CREATE INDEX devices_serial ON devices (serial);
+CREATE TRIGGER devices_id_high_water AFTER DELETE ON devices
+BEGIN
+  INSERT INTO id_high_water (name, value) VALUES ('devices', OLD.id)
+    ON CONFLICT (name) DO UPDATE SET value = MAX(value, excluded.value);
+END;
+CREATE INDEX devices_management_address ON devices (management_ip);
+CREATE UNIQUE INDEX devices_controller ON devices (controller_id) WHERE controller_id <> '';
+
+CREATE TABLE new_neighbors (
+  id INTEGER PRIMARY KEY,
+  device_id INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+  protocol TEXT NOT NULL CHECK (protocol IN ('cdp', 'lldp')),
+  source TEXT NOT NULL CHECK (source IN ('snmp', 'ssh', 'gnmi', 'controller')),
+  local_interface TEXT NOT NULL DEFAULT '',
+  remote_name TEXT NOT NULL DEFAULT '',
+  remote_interface TEXT NOT NULL DEFAULT '',
+  remote_platform TEXT NOT NULL DEFAULT '',
+  remote_ip TEXT NOT NULL DEFAULT '',
+  remote_chassis_id TEXT NOT NULL DEFAULT '',
+  remote_capabilities TEXT NOT NULL DEFAULT '',
+  remote_ip_source TEXT NOT NULL DEFAULT '',
+  remote_controller_id TEXT NOT NULL DEFAULT ''
+);
+INSERT INTO new_neighbors (id, device_id, protocol, source, local_interface, remote_name, remote_interface, remote_platform, remote_ip, remote_chassis_id,
+  remote_capabilities, remote_ip_source)
+SELECT id, device_id, protocol, source, local_interface, remote_name, remote_interface, remote_platform, remote_ip, remote_chassis_id,
+  remote_capabilities, remote_ip_source
+FROM neighbors;
+DROP TABLE neighbors;
+ALTER TABLE new_neighbors RENAME TO neighbors;
+CREATE INDEX neighbors_device ON neighbors (device_id);
+`,
+  },
 ];

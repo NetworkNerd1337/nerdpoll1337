@@ -119,7 +119,7 @@ export class CryptoScanService {
 
   /** Check a scan can start, and count what it would scan. Names in the targets count once each; they are resolved when it runs. */
   plan(network: NetworkRow, scope: CryptoScope, choice?: PortChoice): { addresses: number; devices: number; ports: number; udpPorts: number; nodes: string[] } {
-    if (network.kind !== "devices") throw new CryptoScanError("A crypto scan reads the TLS that addresses offer. A cloud network has no addresses NerdPoll scans.");
+    if (network.kind !== "devices") throw new CryptoScanError("A crypto scan reads the TLS that addresses offer. Only a network of devices has addresses NerdPoll scans.");
     if (network.crypto_allowed !== 1) {
       throw new CryptoScanError("Crypto scans of this network are not allowed. An administrator turns on Allow crypto scans in the network's settings first.");
     }

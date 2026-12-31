@@ -1,3 +1,4 @@
+import { CLOUD_SQL } from "../cloud/model.js";
 import type { Database } from "../db/database.js";
 import { deviceFieldSql } from "../devices/filter.js";
 
@@ -177,7 +178,7 @@ export function knownCrypto(db: Database, filter: KnownFilter): KnownCrypto[] {
          FROM interfaces i
          JOIN devices d ON d.id = i.device_id
          LEFT JOIN networks n ON n.id = d.network_id
-        WHERE d.polled_via IN ('aws', 'azure', 'gcp') AND i.alias LIKE '%IKEv%' ${clause}
+        WHERE d.polled_via IN ${CLOUD_SQL} AND i.alias LIKE '%IKEv%' ${clause}
         ORDER BY device_name COLLATE NOCASE, i.name`,
       params,
     );

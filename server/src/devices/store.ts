@@ -1,4 +1,6 @@
-import type { CloudDetails, CloudProvider, CloudResource } from "../cloud/model.js";
+import { CLOUD_SQL, type CloudDetails, type CloudProvider, type CloudResource } from "../cloud/model.js";
+import type { ControllerDevice } from "../controllers/model.js";
+import { CONTROLLER_SQL, isController, type ControllerKind } from "../controllers/products.js";
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
 import type { AccessPointSnapshot } from "../discovery/accessPoints.js";
@@ -11,12 +13,12 @@ import { httpFail } from "../http.js";
 import { enterpriseOf } from "../mibs/platforms.js";
 import { roleToStore, type Identity } from "../mibs/vendors.js";
 import { accessPointFinder, publicAccessPoint, type AccessPointRow } from "./accessPoints.js";
-import { joinHybrid, hybridName, isPolled, type HybridNote, type HybridResult } from "./hybrid.js";
+import { joinHybrid, hybridName, type HybridNote, type HybridResult } from "./hybrid.js";
 import { byPort } from "../discovery/endpoints.js";
 import type { NetworkState } from "./changes.js";
 import { linkKey, linkText } from "./changes.js";
 import { DEVICE_FIELDS, deviceFieldSql, FIELD_COLUMN, NOT_SET, type DeviceField, type DeviceFields, type FieldChoices } from "./filter.js";
-import { addressesOf, deriveLinks, type DerivedLink, type HybridLinkData } from "./links.js";
+import { addressesOf, deriveLinks, isPolled, shortName, type DerivedLink, type HybridLinkData } from "./links.js";
 import { redundancyGroups, redundancyOf, redundancyRole, redundancySubject, roleText, type DeviceRedundancy, type RedundancyRow } from "./redundancy.js";
 import { spanningTrees, type DeviceSpanningTree, type SpanningTreeRow } from "./spanningTree.js";
 
@@ -70,16 +72,25 @@ export type DeviceRow = {
   tcp_answer: string;
   /** When the device went stale (#40): not seen for its network's Stale after days. NULL: not stale. */
   stale_since: string | null;
+  /** The device's ID in the controller that manages it (#305), or "". A device NerdPoll polls itself can have one too. */
+  controller_id: string;
+  /** What the controller has it in: a UniFi site, a Meraki network. */
+  controller_scope: string;
+  /** That site's or network's name. */
+  controller_site: string;
+  /** The MAC address the device goes by, as its controller gives it. */
+  base_mac: string;
 };
 
-/** How NerdPoll read a device: SNMP, SSH alone, or a cloud provider's API. */
 /** `reachable`: answers TCP on a management port but neither SNMP nor SSH (shown as "no management access"). */
 export type DeviceStatus = "up" | "reachable" | "unreachable";
 
-export type PolledVia = "snmp" | "ssh" | "gnmi" | CloudProvider;
+/** How NerdPoll read a device: from the device itself, or through a cloud provider's or a controller's API. */
+export type PolledVia = "snmp" | "ssh" | "gnmi" | CloudProvider | ControllerKind;
 
-/** SQL for devices NerdPoll polls at an address, as opposed to cloud resources. */
+/** SQL for devices NerdPoll polls at an address, as opposed to cloud resources and what a controller lists. */
 export const POLLED = "polled_via IN ('snmp', 'ssh', 'gnmi')";
+const NOT_POLLED = "polled_via NOT IN ('snmp', 'ssh', 'gnmi')";
 
 export type DeclaredLinkRow = {
   id: number;
@@ -199,7 +210,7 @@ export type NeighborRow = {
   id: number;
   device_id: number;
   protocol: "cdp" | "lldp";
-  source: "snmp" | "ssh" | "gnmi";
+  source: "snmp" | "ssh" | "gnmi" | "controller";
   local_interface: string;
   remote_name: string;
   remote_interface: string;
@@ -208,6 +219,8 @@ export type NeighborRow = {
   remote_chassis_id: string;
   remote_capabilities: string;
   remote_ip_source: "" | "arp" | "dns";
+  /** The neighbor's own controller_id, when its controller manages both (#305). */
+  remote_controller_id: string;
 };
 
 export type RoutingPeerRow = {
@@ -295,6 +308,10 @@ export type PublicDevice = {
   cloudResourceId: string;
   cloudAccount: string;
   cloudRegion: string;
+  /** The site or network the device's controller has it in, for a device read through one (#305). */
+  controllerSite: string;
+  /** The MAC address the device goes by, for one its controller lists (#305). */
+  baseMac: string;
   sshHostKey: string;
   /** When the device first presented another SSH host key than the one stored; null when it does not, or none is stored. */
   hostKeyChangedAt: string | null;
@@ -336,7 +353,7 @@ const CREDENTIAL_DEVICES = `
   UNION SELECT id, ssh_credential_id FROM devices WHERE ssh_credential_id IS NOT NULL
   UNION SELECT id, gnmi_credential_id FROM devices WHERE gnmi_credential_id IS NOT NULL AND polled_via = 'gnmi'
   UNION SELECT d.id, n.cloud_credential_id FROM devices d JOIN networks n ON n.id = d.network_id
-         WHERE n.cloud_credential_id IS NOT NULL AND d.polled_via IN ('aws', 'azure', 'gcp')`;
+         WHERE n.cloud_credential_id IS NOT NULL AND d.${NOT_POLLED}`;
 
 /** A device's model: what it reports, else the name NerdPoll (#291) or an imported MIB (#286) has for it, as modelOf gives it. */
 const MODEL_SQL = "COALESCE(NULLIF(d.model, ''), CASE WHEN d.sys_object_name = '' THEN '' ELSE substr(d.sys_object_name, instr(d.sys_object_name, '::') + 2) END)";
@@ -391,9 +408,23 @@ export type NetworkData = {
   spanningTree?: SpanningTreeRow[];
   /** What the wireless controllers among the devices manage (#295). */
   accessPoints?: AccessPointRow[];
+  /** Devices of other networks that a controller here names as a neighbor (#305). */
+  managedElsewhere?: DeviceRow[];
   /** Hybrid joins that touch the network: a cloud link or BGP session that ends on a polled device. */
   hybrid?: HybridLinkData;
 };
+
+export type ControllerSyncContext = {
+  networkId: number;
+  runId: number;
+  site: string;
+  product: ControllerKind;
+  /** Endpoints kept per device, or null when the network does not collect them. */
+  endpointCap: number | null;
+};
+
+/** What a controller's scan stored. `elsewhere` is what NerdPoll already reads in another network, which was left as it is. */
+export type ControllerSyncResult = { found: number; added: number; offline: number; endpoints: number; elsewhere: { name: string; network: string }[] };
 
 export type CloudSyncContext = { networkId: number; runId: number; site: string; provider: CloudProvider };
 
@@ -546,6 +577,30 @@ export class DeviceStore {
    * so it matches by serial alone, or by name among devices that have none.
    */
   match(snapshot: DeviceSnapshot): DeviceRow | undefined {
+    return this.#matchPolled(snapshot) ?? this.#matchController(snapshot);
+  }
+
+  /**
+   * A device NerdPoll had only from its controller (#305) and now reads itself: one row, by its serial number, its MAC
+   * address, or its address and name together. An address alone says nothing: a controller's sites can share a range.
+   */
+  #matchController(snapshot: DeviceSnapshot): DeviceRow | undefined {
+    const macs = [...new Set(snapshot.interfaces.map((item) => item.mac).filter(Boolean))];
+    const name = GENERIC_NAMES.has(snapshot.sysName.toLowerCase()) ? "" : shortName(snapshot.sysName).toLowerCase();
+    const rows = this.db.all<DeviceRow>(`SELECT * FROM devices WHERE polled_via IN ${CONTROLLER_SQL}`);
+    if (rows.length === 0) return undefined;
+    for (const same of [
+      (row: DeviceRow) => row.serial !== "" && row.serial === snapshot.serial,
+      (row: DeviceRow) => row.base_mac !== "" && macs.includes(row.base_mac),
+      (row: DeviceRow) => name !== "" && row.management_ip === snapshot.ip && shortName(row.sys_name).toLowerCase() === name,
+    ]) {
+      const found = rows.filter(same);
+      if (found.length === 1) return found[0];
+    }
+    return undefined;
+  }
+
+  #matchPolled(snapshot: DeviceSnapshot): DeviceRow | undefined {
     const byIp = this.byIp(snapshot.ip);
     if (byIp) return byIp;
     if (!snapshot.sysObjectId) {
@@ -635,6 +690,13 @@ export class DeviceStore {
       this.db.run("UPDATE devices SET polled_node = ? WHERE id = ?", [context.polledNode ?? "", id]);
       // Kept when a later scan reads the device another way: the next gNMI attempt tries this credential first.
       if (context.gnmiCredentialId) this.db.run("UPDATE devices SET gnmi_credential_id = ? WHERE id = ?", [context.gnmiCredentialId, id]);
+      this.#storeSnapshot(id, snapshot, now);
+      return { id, isNew: !existing };
+    });
+  }
+
+  /** Replace what is stored of a device's interfaces, VLANs, neighbors, and the rest with a snapshot's. */
+  #storeSnapshot(id: number, snapshot: DeviceSnapshot, now: string): void {
       this.db.run("DELETE FROM interfaces WHERE device_id = ?", [id]);
       for (const item of snapshot.interfaces) {
         this.db.run(
@@ -672,7 +734,7 @@ export class DeviceStore {
       for (const neighbor of snapshot.neighbors) {
         this.db.run(
           `INSERT INTO neighbors (device_id, protocol, source, local_interface, remote_name, remote_interface, remote_platform, remote_ip,
-             remote_chassis_id, remote_capabilities, remote_ip_source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             remote_chassis_id, remote_capabilities, remote_ip_source, remote_controller_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             id,
             neighbor.protocol,
@@ -685,6 +747,7 @@ export class DeviceStore {
             neighbor.remoteChassisId,
             neighbor.remoteCapabilities,
             neighbor.remoteIpSource ?? "",
+            neighbor.remoteControllerId ?? "",
           ],
         );
       }
@@ -700,8 +763,134 @@ export class DeviceStore {
       if (snapshot.redundancy) this.storeRedundancy(id, snapshot.redundancy);
       if (snapshot.spanningTree !== undefined) this.storeSpanningTree(id, snapshot.spanningTree);
       if (snapshot.accessPoints) this.storeAccessPoints(id, snapshot.accessPoints);
-      return { id, isNew: !existing };
+  }
+
+  /**
+   * Store what a controller lists (#305). A device is matched by its ID in the controller. One that NerdPoll polls
+   * itself, or reads in another network, stays as it is there: it gets the ID, so that links to it are found, and no
+   * second row. One the controller does not hear from keeps what is stored of it and is unreachable.
+   */
+  syncController(devices: ControllerDevice[], context: ControllerSyncContext): ControllerSyncResult {
+    const now = nowIso();
+    const result: ControllerSyncResult = { found: 0, added: 0, offline: 0, endpoints: 0, elsewhere: [] };
+    const networks = new Map(this.db.all<{ id: number; name: string }>("SELECT id, name FROM networks").map((row) => [row.id, row.name]));
+    const polled = this.#polledIndex();
+    return this.db.transaction(() => {
+      for (const device of devices) {
+        const { snapshot, identity } = device;
+        let existing = this.db.get<DeviceRow>("SELECT * FROM devices WHERE controller_id = ?", [device.id]);
+        if (!existing) {
+          existing = polled(device);
+          if (existing) this.db.run("UPDATE devices SET controller_id = ?, base_mac = ? WHERE id = ?", [device.id, device.mac, existing.id]);
+        }
+        const home = existing?.network_id === null ? undefined : existing && networks.get(existing.network_id!);
+        if (existing && home !== undefined && (existing.polled_via !== context.product || existing.network_id !== context.networkId)) {
+          result.elsewhere.push({ name: existing.sys_name || snapshot.sysName, network: home });
+          continue;
+        }
+        result.found += 1;
+        if (!device.online) result.offline += 1;
+        const site = context.site || device.site;
+        let id: number;
+        if (existing && !device.online) {
+          id = existing.id;
+          this.db.run("UPDATE devices SET network_id = ?, sys_name = ?, status = 'unreachable', last_polled_at = ?, last_scan_run_id = ?, controller_scope = ?, controller_site = ?, polled_via = ? WHERE id = ?", [
+            context.networkId,
+            snapshot.sysName,
+            now,
+            context.runId,
+            device.scope,
+            device.site,
+            context.product,
+            id,
+          ]);
+          continue;
+        }
+        const values = [
+          context.networkId,
+          snapshot.ip,
+          snapshot.sysName,
+          snapshot.sysDescr.slice(0, 2000),
+          snapshot.uptimeSeconds,
+          identity.vendor,
+          identity.platform,
+          identity.osVersion,
+          snapshot.model,
+          snapshot.serial,
+          now,
+          context.runId,
+          context.product,
+          device.scope,
+          device.site,
+          device.mac,
+        ];
+        if (existing) {
+          id = existing.id;
+          this.db.run(
+            `UPDATE devices SET network_id = ?, management_ip = ?, sys_name = ?, sys_descr = ?, uptime_seconds = ?, vendor = ?, platform = ?, os_version = ?,
+               model = ?, serial = ?, last_polled_at = ?, last_scan_run_id = ?, polled_via = ?, controller_scope = ?, controller_site = ?, base_mac = ?, last_seen_at = ?,
+               status = 'up', tcp_answer = '', stale_since = NULL, snmp_credential_id = NULL, snmp_version = '', ssh_credential_id = NULL,
+               role = CASE WHEN role = '' THEN ? ELSE role END, site = CASE WHEN site = '' THEN ? ELSE site END
+             WHERE id = ?`,
+            [...values, now, identity.role, site, id] as never[],
+          );
+        } else {
+          id = this.db.run(
+            `INSERT INTO devices (id, network_id, management_ip, sys_name, sys_descr, uptime_seconds, vendor, platform, os_version, model, serial,
+               last_polled_at, last_scan_run_id, polled_via, controller_scope, controller_site, base_mac, last_seen_at, first_seen_at, role, site, controller_id, status)
+             VALUES (${NEXT_DEVICE_ID}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [...values, now, now, identity.role, site, device.id, device.online ? "up" : "unreachable"] as never[],
+          ).lastInsertRowid;
+          result.added += 1;
+        }
+        this.#storeSnapshot(id, snapshot, now);
+        if (context.endpointCap !== null) {
+          const hosts = [...device.clients].sort(byPort);
+          result.endpoints += this.storeEndpoints(id, hosts, context.endpointCap);
+          this.fillEndpointAddresses([id], new Map(hosts.filter((host) => host.ips.length > 0).map((host) => [host.mac, host.ips])));
+        }
+      }
+      return result;
     });
+  }
+
+  /**
+   * Remove the devices a controller no longer has: those last in one of the scopes that were read in full, and in none of
+   * what the scan read. After every scope is read, so that a device that moved to another one is not taken for gone.
+   */
+  removeGoneFromController(networkId: number, product: ControllerKind, scopes: string[], seen: ReadonlySet<string>): number {
+    const whole = new Set(scopes);
+    const gone = this.db
+      .all<{ id: number; controller_id: string; controller_scope: string }>("SELECT id, controller_id, controller_scope FROM devices WHERE network_id = ? AND polled_via = ?", [networkId, product])
+      .filter((row) => whole.has(row.controller_scope) && !seen.has(row.controller_id));
+    this.db.transaction(() => {
+      for (const row of gone) this.db.run("DELETE FROM devices WHERE id = ?", [row.id]);
+    });
+    return gone.length;
+  }
+
+  /** Finds the device NerdPoll polls itself that a controller lists too: by serial number, MAC address, or address and name. None when two fit. */
+  #polledIndex(): (device: ControllerDevice) => DeviceRow | undefined {
+    const rows = this.db.all<DeviceRow>(`SELECT * FROM devices WHERE ${POLLED} AND controller_id = ''`);
+    const byKey = new Map<string, Set<DeviceRow>>();
+    const add = (key: string, row: DeviceRow) => byKey.set(key, (byKey.get(key) ?? new Set()).add(row));
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    for (const row of rows) {
+      if (row.serial) add(`serial ${row.serial.toLowerCase()}`, row);
+      if (row.management_ip && !GENERIC_NAMES.has(row.sys_name.toLowerCase())) add(`at ${row.management_ip} ${shortName(row.sys_name).toLowerCase()}`, row);
+    }
+    for (const { device_id: id, mac } of this.db.all<{ device_id: number; mac: string }>("SELECT DISTINCT device_id, mac FROM interfaces WHERE mac <> ''")) {
+      const row = byId.get(id);
+      if (row) add(`mac ${mac}`, row);
+    }
+    return ({ mac, snapshot }) => {
+      const keys = [snapshot.serial && `serial ${snapshot.serial.toLowerCase()}`, mac && `mac ${mac}`, snapshot.ip && `at ${snapshot.ip} ${shortName(snapshot.sysName).toLowerCase()}`];
+      for (const key of keys) {
+        const found = key ? byKey.get(key) : undefined;
+        if (found?.size === 1) return [...found][0];
+      }
+      return undefined;
+    };
   }
 
   /**
@@ -1252,6 +1441,8 @@ export class DeviceStore {
       cloudResourceId: row.cloud_resource_id ?? "",
       cloudAccount: row.cloud_account ?? "",
       cloudRegion: row.cloud_region ?? "",
+      controllerSite: isController(row.polled_via) ? row.controller_site ?? "" : "",
+      baseMac: isController(row.polled_via) ? row.base_mac ?? "" : "",
       sshHostKey: row.ssh_host_key,
       hostKeyChangedAt: row.host_key_changed_at || null,
       interfaceCount: row.interface_count ?? 0,
@@ -1770,6 +1961,10 @@ export class DeviceStore {
       spanningTree: this.db.all<SpanningTreeRow>(`SELECT * FROM spanning_tree WHERE device_id IN (${marks}) ORDER BY device_id`, ids),
       accessPoints: this.db.all<AccessPointRow>(`SELECT * FROM access_points WHERE device_id IN (${marks}) ORDER BY device_id, id`, ids),
     };
+    const named = [...new Set(data.neighbors.map((item) => item.remote_controller_id).filter(Boolean))].filter((id) => !devices.some((device) => device.controller_id === id));
+    if (named.length > 0) {
+      data.managedElsewhere = this.db.all<DeviceRow>(`SELECT * FROM devices WHERE controller_id IN (${named.map(() => "?").join(",")})`, named);
+    }
     const { joins, devices: rows } = this.hybrid();
     const own = new Set(ids);
     const touching = joins.filter((join) => own.has(join.cloud.deviceId) || own.has(join.terrestrial.deviceId));
@@ -1786,12 +1981,12 @@ export class DeviceStore {
    * each time it is asked for, so they follow every scan of either side.
    */
   hybrid(): HybridResult & { devices: Map<number, DeviceRow> } {
-    const cloudCount = this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM devices WHERE NOT (${POLLED})`)?.n ?? 0;
+    const cloudCount = this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM devices WHERE polled_via IN ${CLOUD_SQL}`)?.n ?? 0;
     if (cloudCount === 0) return { joins: [], notes: [], devices: new Map() };
     // Polled devices' interfaces with an address: ipv4 and ipv6 hold JSON arrays, "[]" when empty.
     const devices = this.db.all<DeviceRow>("SELECT * FROM devices");
     const interfaces = this.db.all<InterfaceRow>(
-      `SELECT i.* FROM interfaces i JOIN devices d ON d.id = i.device_id WHERE d.polled_via IN ('snmp', 'ssh', 'gnmi') AND (i.ipv4 NOT IN ('', '[]') OR i.ipv6 NOT IN ('', '[]'))`,
+      `SELECT i.* FROM interfaces i JOIN devices d ON d.id = i.device_id WHERE d.polled_via NOT IN ${CLOUD_SQL} AND (i.ipv4 NOT IN ('', '[]') OR i.ipv6 NOT IN ('', '[]'))`,
     );
     const declaredLinks = this.db.all<DeclaredLinkRow>("SELECT * FROM declared_links ORDER BY device_id, id");
     const routingPeers = this.db.all<RoutingPeerRow>("SELECT * FROM routing_peers WHERE protocol = 'bgp' ORDER BY device_id, id");

@@ -7,6 +7,7 @@ import { Banner, ExportLink, ConfirmButton, ConfirmDialog, Empty, Field, Modal, 
 import { del, errorText, get, post, put, query } from "../lib/api";
 import { NODE_STATE, cryptoFrom, pollersText, polls } from "../lib/cluster";
 import { scanEstimate, tierTitle } from "../lib/crypto";
+import { CONTROLLER_KINDS, CONTROLLERS, isController } from "../lib/controllers";
 import { every, KIND_LABEL } from "../lib/format";
 import { useSession } from "../lib/session";
 import { usePaged } from "../lib/paging";
@@ -134,7 +135,7 @@ export function NetworksPage() {
 
   return (
     <>
-      <PageHead title="Networks" docs="networks" lead="Address ranges and cloud accounts NerdPoll scans, with the credentials and schedule for each.">
+      <PageHead title="Networks" docs="networks" lead="Address ranges, controllers, and cloud accounts NerdPoll scans, with the credentials and schedule for each.">
         <ExportLink href="/api/networks/export.csv" title="Every network's targets, credentials by name, schedule, and last scan" />
         {isAdmin ? (
           <button type="button" className="btn" onClick={() => setImporting(true)} title="Networks from a CSV file, or from NetBox's sites and prefixes">
@@ -212,7 +213,7 @@ export function NetworksPage() {
                     </td>
                     <td className="mono small">
                       {network.kind !== "devices" ? <span className="pill">{KIND_LABEL[network.kind]}</span> : null}{" "}
-                      {network.kind === "azure" && scopeOf(network).length === 0 ? <span className="muted">Every subscription</span> : scopeOf(network).slice(0, 3).join(", ")}
+                      {(network.kind === "azure" || isController(network.kind)) && scopeOf(network).length === 0 ? <span className="muted">Every {isController(network.kind) ? CONTROLLERS[network.kind].scope : "subscription"}</span> : scopeOf(network).slice(0, 3).join(", ")}
                       {scopeOf(network).length > 3 ? " …" : ""}
                     </td>
                     <td className="small">
@@ -387,8 +388,9 @@ function NetworkForm({ network, nodes, onClose, onSaved }: { network: Network | 
   const ssh = (credentials.data?.items ?? []).filter((item) => item.kind === "ssh");
   const gnmi = (credentials.data?.items ?? []).filter((item) => item.kind === "gnmi");
   const cloudCredentials = (credentials.data?.items ?? []).filter((item) => item.kind === form.kind);
-  const provider = form.kind === "azure" ? "Azure" : form.kind === "gcp" ? "GCP" : "AWS";
+  const provider = isController(form.kind) ? CONTROLLERS[form.kind].name : form.kind === "azure" ? "Azure" : form.kind === "gcp" ? "GCP" : "AWS";
   const isCloud = form.kind !== "devices";
+  const controller = isController(form.kind) ? CONTROLLERS[form.kind] : null;
   const set = <K extends keyof NetworkInput>(key: K, value: NetworkInput[K]) => setForm((current) => ({ ...current, [key]: value }));
 
   useEffect(() => {
@@ -432,6 +434,26 @@ function NetworkForm({ network, nodes, onClose, onSaved }: { network: Network | 
     }
   };
 
+  // The same option for a network of devices and for a controller's; a cloud has no such hosts.
+  const endpoints = (
+    <fieldset>
+      <legend>Endpoints</legend>
+      <label className="check">
+        <input type="checkbox" checked={form.collectEndpoints} onChange={(event) => set("collectEndpoints", event.target.checked)} />
+        <span>Collect endpoints: the hosts on each switch&apos;s access ports</span>
+      </label>
+      <p className="muted small">
+        {controller
+          ? `Asks the ${controller.name} controller for its wired clients, with the port and the IP address it knows for each. `
+          : "Reads each switch's forwarding table over SNMP, SSH, or gNMI, however the switch is polled, and the ARP and IPv6 neighbor tables for the hosts' IP addresses. Ports with a neighbor, trunks, and port-channels are left out. "} MAC and IP addresses of people&apos;s computers and phones are personal data in some places: collect them only
+        where you may. Settings says how many are kept and for how long.
+      </p>
+      {network?.collectEndpoints && !form.collectEndpoints ? (
+        <Banner kind="warn">Saving deletes the endpoints already collected in this network.</Banner>
+      ) : null}
+    </fieldset>
+  );
+
   return (
     <Modal title={network ? `Edit ${network.name}` : "Add network"} onClose={onClose} wide>
       <Banner>{error}</Banner>
@@ -442,14 +464,19 @@ function NetworkForm({ network, nodes, onClose, onSaved }: { network: Network | 
           </Field>
           <Field
             label="Kind"
-            hint={network ? "Fixed once the network is saved." : "Devices are polled with SNMP and SSH. A cloud account is read through its API."}
+            hint={network ? "Fixed once the network is saved." : "Devices are polled with SNMP and SSH. A controller or a cloud account is read through its API."}
           >
             <select
               value={form.kind}
               disabled={!!network}
-              onChange={(event) => setForm((current) => ({ ...current, kind: event.target.value as NetworkInput["kind"], cloudCredentialId: null }))}
+              onChange={(event) => setForm((current) => ({ ...current, kind: event.target.value as NetworkInput["kind"], cloudCredentialId: null, cloudScope: "", includeInstances: false }))}
             >
               <option value="devices">Devices (SNMP and SSH)</option>
+              {CONTROLLER_KINDS.map((kind) => (
+                <option key={kind} value={kind}>
+                  {CONTROLLERS[kind].option}
+                </option>
+              ))}
               <option value="aws">AWS account</option>
               <option value="azure">Azure subscriptions</option>
               <option value="gcp">GCP projects</option>
@@ -457,7 +484,7 @@ function NetworkForm({ network, nodes, onClose, onSaved }: { network: Network | 
           </Field>
           <Field
             label="Site"
-            hint={isCloud ? `Given to resources found here. Empty gives each its ${form.kind === "azure" ? "Azure location" : form.kind === "gcp" ? "region or zone" : "region"}.` : "Given to devices found here. Shown in NerdGram."}
+            hint={controller ? `Given to devices found here. Empty gives each its ${controller.name} ${form.kind === "meraki" ? "network" : "site"}.` : isCloud ? `Given to resources found here. Empty gives each its ${form.kind === "azure" ? "Azure location" : form.kind === "gcp" ? "region or zone" : "region"}.` : "Given to devices found here. Shown in NerdGram."}
           >
             <input value={form.site} onChange={(event) => set("site", event.target.value)} maxLength={80} />
           </Field>
@@ -497,10 +524,13 @@ function NetworkForm({ network, nodes, onClose, onSaved }: { network: Network | 
         </div>
 
         {isCloud ? (
+          <>
           <fieldset>
             <legend>{provider}</legend>
             <p className="muted small">
-              {form.kind === "azure"
+              {controller
+                ? controller.reads
+                : form.kind === "azure"
                 ? "NerdPoll reads VNets, subnets, VPN and ExpressRoute gateways, connections, peering, Virtual WAN hubs, load balancers, firewalls, and private endpoints through Azure Resource Graph, with read-only queries. The service principal needs only the Reader role."
                 : form.kind === "gcp"
                   ? "NerdPoll reads VPC networks, subnets, peering, Cloud Routers and their BGP sessions, HA and Classic VPN, VLAN attachments, and forwarding rules through the Compute Engine API, with list and get calls only. See the documentation for the custom role."
@@ -522,7 +552,11 @@ function NetworkForm({ network, nodes, onClose, onSaved }: { network: Network | 
                 </select>
               </Field>
               <div className="wide">
-                {form.kind === "azure" ? (
+                {controller ? (
+                  <Field label={controller.scopes} hint={controller.scopeHint}>
+                    <textarea value={form.cloudScope} onChange={(event) => set("cloudScope", event.target.value)} rows={3} spellCheck={false} placeholder={controller.scopeExample} />
+                  </Field>
+                ) : form.kind === "azure" ? (
                   <Field label="Subscriptions" hint="Optional. One subscription ID per line. Leave it empty to read every subscription the credential can read.">
                     <textarea
                       value={form.cloudScope}
@@ -557,11 +591,15 @@ function NetworkForm({ network, nodes, onClose, onSaved }: { network: Network | 
               </div>
             </div>
             {cloudCredentials.length === 0 ? <p className="muted small">No {provider} credential yet. Add one on the Credentials page.</p> : null}
-            <label className="check gap-top">
-              <input type="checkbox" checked={form.includeInstances} onChange={(event) => set("includeInstances", event.target.checked)} />
-              <span>{form.kind === "azure" ? "Include virtual machines" : form.kind === "gcp" ? "Include VM instances" : "Include EC2 instances"}</span>
-            </label>
+            {controller ? null : (
+              <label className="check gap-top">
+                <input type="checkbox" checked={form.includeInstances} onChange={(event) => set("includeInstances", event.target.checked)} />
+                <span>{form.kind === "azure" ? "Include virtual machines" : form.kind === "gcp" ? "Include VM instances" : "Include EC2 instances"}</span>
+              </label>
+            )}
           </fieldset>
+          {controller ? endpoints : null}
+          </>
         ) : (
           <>
             {nodes ? <NodePicker nodes={nodes} selected={form.pollNodes} onChange={(ids) => set("pollNodes", ids)} /> : null}
@@ -682,21 +720,7 @@ function NetworkForm({ network, nodes, onClose, onSaved }: { network: Network | 
               ) : null}
             </fieldset>
 
-            <fieldset>
-              <legend>Endpoints</legend>
-              <label className="check">
-                <input type="checkbox" checked={form.collectEndpoints} onChange={(event) => set("collectEndpoints", event.target.checked)} />
-                <span>Collect endpoints: the hosts on each switch&apos;s access ports</span>
-              </label>
-              <p className="muted small">
-                Reads each switch&apos;s forwarding table over SNMP, SSH, or gNMI, however the switch is polled, and the ARP and IPv6 neighbor tables for the hosts&apos; IP addresses. Ports with a neighbor, trunks, and
-                port-channels are left out. MAC and IP addresses of people&apos;s computers and phones are personal data in some places: collect them only
-                where you may. Settings says how many are kept and for how long.
-              </p>
-              {network?.collectEndpoints && !form.collectEndpoints ? (
-                <Banner kind="warn">Saving deletes the endpoints already collected in this network.</Banner>
-              ) : null}
-            </fieldset>
+            {endpoints}
 
             <fieldset>
               <legend>Configuration backups</legend>

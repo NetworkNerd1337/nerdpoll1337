@@ -5,6 +5,7 @@ import { LogView } from "../components/LogView";
 import { OpenInNerdGram } from "../components/NerdGramLinks";
 import { Banner, ExportLink, ConfirmButton, Empty, PageHead, Pager, ResumedTag, StatusPill, When, useBusy, Dash } from "../components/ui";
 import { errorText, get, post, query } from "../lib/api";
+import { CONTROLLERS, isController } from "../lib/controllers";
 import { useSession } from "../lib/session";
 import { useKeepPage, usePageState } from "../lib/paging";
 import type { ChangeList, Network, ScanBaseline, ScanRun, Settings } from "../lib/types";
@@ -267,6 +268,7 @@ export function ScanDetailPage() {
   const { run } = data;
   const active = run.status === "running" || run.status === "queued";
   const cloud = run.networkKind !== undefined && run.networkKind !== "devices";
+  const controller = isController(run.networkKind) ? CONTROLLERS[run.networkKind] : null;
   const left = run.status === "running" ? timeLeft(run.hostsDone, run.hostsTotal, run.startedAt) : null;
 
   const cancel = async () => {
@@ -313,16 +315,16 @@ export function ScanDetailPage() {
           <strong>
             {run.hostsDone.toLocaleString()}/{run.hostsTotal.toLocaleString()}
           </strong>
-          <span>{run.networkKind === "azure" ? "Subscriptions read" : run.networkKind === "gcp" ? "Projects read" : cloud ? "Regions read" : "Addresses probed"}</span>
+          <span>{controller ? `${controller.scope === "site" ? "Sites" : "Organizations"} read` : run.networkKind === "azure" ? "Subscriptions read" : run.networkKind === "gcp" ? "Projects read" : cloud ? "Regions read" : "Addresses probed"}</span>
           {left ? <span className="time-left">{left}</span> : null}
         </div>
         <div className="stat accent">
           <strong>{run.devicesFound}</strong>
-          <span>{cloud ? "Resources found" : "Devices answered"}</span>
+          <span>{controller ? "Devices found" : cloud ? "Resources found" : "Devices answered"}</span>
         </div>
         <div className="stat">
           <strong>{run.devicesNew}</strong>
-          <span>{cloud ? "New resources" : "New devices"}</span>
+          <span>{cloud && !controller ? "New resources" : "New devices"}</span>
         </div>
         <div className="stat">
           <strong className="small">

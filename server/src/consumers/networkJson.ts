@@ -1,5 +1,5 @@
 import type { Identified, IdentifiedHosts } from "../ai/names.js";
-import { addressesOf, canonicalInterface, deriveLinks, shortName } from "../devices/links.js";
+import { addressesOf, canonicalInterface, deriveLinks, deviceLabel } from "../devices/links.js";
 import { redundancyTexts } from "../devices/redundancy.js";
 import { modelOf, type NetworkData } from "../devices/store.js";
 import { ipFamily, isLocalOnly } from "../discovery/ip.js";
@@ -94,7 +94,7 @@ export function buildNetworkJson(
   const devices: NetworkDevice[] = [];
   for (const row of full.devices) {
     // A cloud resource keeps its whole name: its dots are not a domain.
-    const name = unique((row.cloud_resource_id ? row.sys_name : shortName(row.sys_name)) || row.management_ip || row.cloud_resource_id);
+    const name = unique((row.cloud_resource_id ? row.sys_name : deviceLabel(row)) || row.cloud_resource_id);
     nameById.set(row.id, name);
     names?.set(row.id, name);
     const device: NetworkDevice = { name };

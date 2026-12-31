@@ -246,7 +246,8 @@ The answer has `items`, `total`, `page`, `pageSize`, `pages`, and `vendors` (eve
 | `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site` | What NerdPoll identified, and the role and site. |
 | `status` | `up`, `unreachable`, or `reachable`: it answers TCP but neither SNMP nor SSH, shown as **no management access**. |
 | `tcpAnswer` | With `reachable`, the ports that answered, such as `22 open, 443 refused`. Empty otherwise. |
-| `polledVia` | `snmp`, `ssh` for a device that answers only SSH, `gnmi` for one read over gNMI, or `aws`, `azure`, or `gcp`. |
+| `polledVia` | `snmp`, `ssh` for a device that answers only SSH, `gnmi` for one read over gNMI, `unifi` or `meraki` for one read through its [controller](controllers.md), or `aws`, `azure`, or `gcp`. |
+| `controllerSite`, `baseMac` | For a device read through a controller: its UniFi site or Meraki network, and the MAC address the controller knows it by. Empty otherwise. |
 | `snmpVersion`, `snmpCredentialName` | The SNMP version and credential that answered. |
 | `gnmiCredentialName` | The gNMI credential that answered, for a device read over gNMI. Empty otherwise. |
 | `sshHostKey` | The pinned SSH host key. |
@@ -421,8 +422,8 @@ Poll every few seconds until `run.status` is `completed`, `failed`, or `cancelle
 | `status` | `queued`, `running`, `completed`, `failed`, or `cancelled`. |
 | `changeCount` | How many changes the scan found since the scan before. `null` while the scan runs, and for a run from before change history. |
 | `changeSummary` | Those changes in words, such as `1 device found, 1 link lost`. Empty when there were none. |
-| `networkKind` | `devices`, `aws`, `azure`, or `gcp`. |
-| `hostsTotal`, `hostsDone` | Addresses for a network of devices, regions for AWS, subscriptions for Azure, and projects for GCP. |
+| `networkKind` | `devices`, `unifi`, `meraki`, `aws`, `azure`, or `gcp`. |
+| `hostsTotal`, `hostsDone` | Addresses for a network of devices, sites for UniFi, organizations for Meraki, regions for AWS, subscriptions for Azure, and projects for GCP. |
 | `devicesFound` | Devices found. For a cloud network, resources. |
 | `resumes` | How many times the run resumed after NerdPoll restarted. |
 
@@ -623,7 +624,7 @@ The document is JSON. Fields are never removed or renamed within one `schemaVers
 | `format` | Always `nerdpoll.topology`. |
 | `schemaVersion` | `1`. A change that removes or renames a field raises it. |
 | `generatedAt` | When NerdPoll built the document, in ISO 8601. |
-| `networks` | The networks asked for, in that order: `{id, name, kind, nerdgram}`. `kind` is `devices`, `aws`, `azure`, or `gcp`. |
+| `networks` | The networks asked for, in that order: `{id, name, kind, nerdgram}`. `kind` is `devices`, `unifi`, `meraki`, `aws`, `azure`, or `gcp`. |
 | `devices` | One per device, by name. See [Topology devices](#topology-devices). |
 | `interfaces` | Every interface of every device, not only those with an address or a link. See [Topology interfaces](#topology-interfaces). |
 | `links` | One per link, each listed once. See [Topology links](#topology-links). |
@@ -645,7 +646,7 @@ Each device has these fields, as in the [device list](#device-fields):
 - **What it is:** `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site`.
 - **State:** `status` (`up`, `reachable`, or `unreachable`), `firstSeenAt`, `lastSeenAt`, `staleSince` (or `null`).
 - **Redundancy:** `redundancy`, in words, such as `HSRP active` or `HA standby`. Empty for none.
-- **How it was read:** `polledVia` (`snmp`, `ssh`, `gnmi`, `aws`, `azure`, or `gcp`).
+- **How it was read:** `polledVia` (`snmp`, `ssh`, `gnmi`, `unifi`, `meraki`, `aws`, `azure`, or `gcp`).
 - **Cloud:** `cloudResourceId`, `cloudAccount`, `cloudRegion`. Empty for a polled device.
 
 Networks and devices also have `nerdgram`, so an app can link to the drawing. It has one `{connection, path, url}` for each [diagram NerdGram holds](nerdgram.md#links-back-to-nerdgram) that draws the network, from each connection that is on. It was added within schema version 1.
@@ -813,7 +814,7 @@ These keep the stored value when you leave them out:
 | Item | What it keeps |
 | --- | --- |
 | A network | Its crypto settings (`cryptoAllowed`, `cryptoUdp`, and the crypto port and schedule fields), its gNMI settings, and `pollNodes`. |
-| A credential set | Its secrets, `description`, and the user name, certificates, TLS name, and `plaintext` of a `gnmi` set. |
+| A credential set | Its secrets, `description`, and the user name, certificates, TLS name, and `plaintext` of a `gnmi` set. A `unifi` or `meraki` set keeps its key only while its `url` stays the same. |
 | A NerdGram connection | Its `token`. |
 | A webhook or an HTTP feed | Its `url` and `secret`. An empty value keeps them too. |
 | A NetBox connection | Its `url` and `token`. An empty value keeps them too. |
@@ -1035,6 +1036,8 @@ Every set has a `name` (at most 80 characters), a `kind`, and an optional `descr
 | `snmp_v3` | `username`, `snmpLevel`, `authProtocol`, `privProtocol`, and an optional `context` | `secrets.authKey`, `secrets.privKey` |
 | `ssh` | `username` | `secrets.secret` (the password), `secrets.privateKey`, or both, and `secrets.passphrase` |
 | `gnmi` | See [gNMI credentials](#gnmi-credentials) | `secrets.secret`, `secrets.privateKey`, `secrets.passphrase` |
+| `unifi` | `url`, and optional `caCertificate` and `tlsServerName`. See [Controller credentials](#controller-credentials) | `secrets.secret`, the API key |
+| `meraki` | `url` | `secrets.secret`, the API key |
 | `aws` | `username` (the access key ID) and an optional `roleArn` | `secrets.secret` (the secret access key) and an optional `secrets.externalId` |
 | `azure` | `tenantId` (the directory ID) and `username` (the application ID) | `secrets.secret`, the client secret |
 | `gcp` | None | `secrets.secret`, the whole service account key file, as text |
@@ -1062,19 +1065,32 @@ A `gnmi` set needs a user name and password, a client certificate and key, or bo
 
 The set is returned with `gnmi`: `{caCertificate, clientCertificate, tlsServerName, plaintext}`. The certificates are public. The key is only reported in `has.privateKey`.
 
+#### Controller credentials
+
+For [UniFi and Meraki](controllers.md):
+
+| Field | What it is |
+| --- | --- |
+| `url` | `https://`, a host, and a port when it is not 443. For `meraki`, one of the dashboard's API addresses, `https://api.meraki.com` by default. |
+| `caCertificate` | Only for `unifi`. Optional PEM: the console's certificate, or the CA that signed it. Without it, NerdPoll uses the system's trusted roots. |
+| `tlsServerName` | Only for `unifi`. Optional: the name in the certificate, when it is not the host in `url`. |
+
+The set is returned with `controller`: `{url, caCertificate, tlsServerName}`. A `PUT` that changes `url` needs `secrets.secret` again: NerdPoll sends a stored key to no other address.
+
 #### Test a credential
 
 The answer is `{ok, message, details}`. A device that does not answer shows as `"ok":false`, not as an error.
 
 | Field | What it is |
 | --- | --- |
-| `host` | The device's address or host name. Not needed for a cloud credential. |
+| `host` | The device's address or host name. Not needed for a controller or cloud credential. |
 | `port` | Optional: the port to try. A `gnmi` set uses 9339 by default. |
 | `node` | Optional: the [cluster](distributed.md) node to do it from, an id from `GET /api/cluster` or `master`. Left out, the NerdPoll that is asked. `400` when that node is not online. |
 
 What each kind does:
 
 - **`gnmi`:** asks the device for its gNMI capabilities and returns the version, encodings, and models in `details`.
+- **`unifi`, `meraki`:** takes `{}`, and lists the sites or organizations the key can read.
 - **`aws`:** takes `{}` and signs in to AWS.
 - **`azure`:** takes `{}`, signs in to Azure, and returns the subscriptions it can read in `details`, by name.
 - **`gcp`:** takes `{}`, signs in to GCP, and counts the VPC networks in the key's project.
@@ -1086,7 +1102,7 @@ An administrator's `GET /api/credentials` also has, for each set:
 | Field | What it is |
 | --- | --- |
 | `usedBy` | The networks that list it. |
-| `deviceCount` | How many devices last answered to it, or cloud resources read with it: the total of `GET /api/devices?credentialId=`. |
+| `deviceCount` | How many devices last answered to it, or cloud resources or controller devices read with it: the total of `GET /api/devices?credentialId=`. |
 | `protection` | For SNMP: `{rating, detail, advice}`, as [what discovery knows](#what-discovery-knows) rates a device that answers to it. `rating` is `current`, `weak`, or `unprotected`. `null` for the other kinds. |
 
 `GET /api/devices/:id` has `credentials`, the sets the device last answered to. In `GET /api/crypto/findings` and `GET /api/crypto/known`, `credential` is the SNMP set a row is about. Each is `{id, name}`, with a `kind` on the device. A viewer gets `[]` and `null`.
@@ -1167,7 +1183,7 @@ These fields are the body of `POST` and `PUT`. Every network takes:
 | Field | Default | What it sets |
 | --- | --- | --- |
 | `name` | Required | Unique, at most 80 characters. |
-| `kind` | `devices` | `devices`, `aws`, `azure`, or `gcp`. |
+| `kind` | `devices` | `devices`, `unifi`, `meraki`, `aws`, `azure`, or `gcp`. |
 | `description`, `site` | Empty | At most 1,000 and 80 characters. |
 | `scheduleEnabled`, `scheduleMinutes` | `false`, 1440 | Scan on a schedule, every 15 to 43,200 minutes. |
 | `staleAfterDays` | 0 (off) | Days before a device that does not answer is [stale](discovery.md#stale-devices): 1 to 3650. |
@@ -1204,7 +1220,7 @@ A `PUT` that leaves one of these out keeps it as it was. See [gNMI polling](disc
 
 | Field | Default | What it sets |
 | --- | --- | --- |
-| `gnmiMode` | `off` | `off`, `fallback` (gNMI for devices that do not answer SNMP), or `prefer` (gNMI before SNMP). A cloud network refuses any but `off`. |
+| `gnmiMode` | `off` | `off`, `fallback` (gNMI for devices that do not answer SNMP), or `prefer` (gNMI before SNMP). Any other kind of network refuses all but `off`. |
 | `gnmiPort` | 9339 | 1 to 65535. |
 | `gnmiCredentialIds` | `[]` | `gnmi` sets, tried in order. At least one unless `gnmiMode` is `off`. |
 | `pollNodes` | `["master"]` | Which [nodes of a cluster](distributed.md#choose-which-nodes-poll-a-network) poll the network. |
@@ -1213,23 +1229,26 @@ With gNMI on, a network may have no SNMP credential.
 
 `pollNodes` holds node ids from `GET /api/cluster`, `master` for the master, or `all` on its own. It has no effect on a NerdPoll that is in no cluster. It is `[]` when the only node was removed.
 
-#### Fields of a cloud network
+#### Fields of a controller or cloud network
 
 | Field | What it sets |
 | --- | --- |
 | `cloudCredentialId` | Required: a credential set of the network's own `kind`. |
 | `cloudScope` | What to read, one per line. |
-| `includeInstances` | Also read instances. `false` by default. |
+| `includeInstances` | Only for a cloud network: also read instances. `false` by default. |
+| `collectEndpoints` | Only for a controller: also store the wired hosts it lists. `false` by default. |
 
 | `kind` | `cloudScope` | `includeInstances` adds |
 | --- | --- | --- |
+| `unifi` | Site names, or empty for every site. | |
+| `meraki` | Organizations, or `Organization / Network`, or empty for all the key can read. | |
 | `aws` | Regions. At least one. | EC2 instances |
 | `azure` | Subscription IDs, or empty for every subscription the credential can read. | Virtual machines |
 | `gcp` | Project IDs. At least one. Returned lowercase. | VM instances |
 
 #### Crypto scan fields
 
-These are for a network of devices. A cloud network cannot turn on `cryptoAllowed`, `cryptoUdp`, or a crypto schedule. A `PUT` that leaves one out keeps it as it was.
+These are for a network of devices. A controller or cloud network cannot turn on `cryptoAllowed`, `cryptoUdp`, or a crypto schedule. A `PUT` that leaves one out keeps it as it was.
 
 | Field | Default | What it sets |
 | --- | --- | --- |

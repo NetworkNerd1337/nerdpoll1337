@@ -322,7 +322,7 @@ This is about your network's devices. To watch NerdPoll itself, see [Monitoring]
 
 `GET /api/integrations/prometheus` answers with one entry per device that NerdPoll reads over SNMP and has a management address for. They are in order of network, then name.
 
-- **Left out:** devices read only over SSH or gNMI, and cloud resources. snmp_exporter could not poll them.
+- **Left out:** devices read only over SSH, over gNMI, or through a controller, and cloud resources. snmp_exporter could not poll them.
 - **Kept on the list:** a device that stopped answering. Prometheus keeps trying it, and a failing check shows it. Add `?status=up` to leave such devices out.
 
 ```json
@@ -515,7 +515,7 @@ NerdPoll encrypts the token and never shows it again. **Edit** keeps it unless y
 
 ### What NerdPoll writes
 
-Each sync looks at every device NerdPoll read over SNMP, SSH, or gNMI in the connection's networks, as one inventory. A cable between two networks is found too. Cloud resources are not synced.
+Each sync looks at every device NerdPoll read over SNMP, SSH, or gNMI, or through a [controller](controllers.md), in the connection's networks, as one inventory. A cable between two networks is found too. Cloud resources are not synced.
 
 NerdPoll marks what is its own:
 
@@ -669,7 +669,7 @@ NerdPoll can be Ansible's inventory. Every device NerdPoll found becomes a host,
 
 There is one host per device that NerdPoll reads over SNMP, SSH, or gNMI and has a management address for.
 
-- **Left out:** cloud resources, because Ansible would have no way in.
+- **Left out:** cloud resources and devices read through a [controller](controllers.md), because Ansible would have no way in.
 - **Host name:** the device's name, or its address when it has none.
 - **Shared names:** when two devices share a name, in any case, each host gets its device ID after the name (`core1.example.com_12`). No host stands for two devices.
 

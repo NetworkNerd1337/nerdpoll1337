@@ -247,7 +247,7 @@ test("K87 Add credential is one menu with a line on each kind, and closes on Esc
   const add = page.getByRole("button", { name: "Add credential" });
   await add.click();
   const kinds = page.getByRole("list", { name: "Add credential" });
-  await expect(kinds.locator(".choice-menu-label")).toHaveText(["Add SNMP v2c", "Add SNMP v3", "Add SSH", "Add gNMI", "Add AWS", "Add Azure", "Add GCP"]);
+  await expect(kinds.locator(".choice-menu-label")).toHaveText(["Add SNMP v2c", "Add SNMP v3", "Add SSH", "Add gNMI", "Add UniFi", "Add Meraki", "Add AWS", "Add Azure", "Add GCP"]);
   await expect(kinds.getByRole("button", { name: /^Add SSH/ })).toContainText("A login with a password or a private key.");
   const box = (await kinds.boundingBox())!;
   expect(box.x + box.width).toBeLessThanOrEqual(1280);

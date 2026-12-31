@@ -5,7 +5,7 @@
  * consumers know nothing about the provider.
  */
 
-export type CloudProvider = "aws" | "azure" | "gcp";
+export { CLOUD_PROVIDERS, CLOUD_SQL, isCloudProvider, type CloudProvider } from "../devices/providers.js";
 
 export type CloudAddress = { address: string; prefix: number };
 
