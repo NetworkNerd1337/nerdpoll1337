@@ -1971,13 +1971,18 @@ dl.facts dt {
 
 dl.facts dd {
   margin: 0;
-  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-/* An exact time is long: in a narrow card it goes on to a second line (#344). */
-dl.facts .when {
-  white-space: normal;
+/* An exact time is long: where a window is too narrow for it, it goes on to a second line (#344). */
+@media (max-width: 1279px) {
+  dl.facts dd {
+    min-width: 0;
+  }
+
+  dl.facts .when {
+    white-space: normal;
+  }
 }
 
 /* On a phone a label sits above its value, so a one-line time never widens the page (#101). */
