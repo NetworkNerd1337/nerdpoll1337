@@ -125,6 +125,123 @@ test("L22 the sign-in page says whose accounts a slave and an HA master take", a
   await context.close();
 });
 
+/** Name cards that cover each other, or reach out of the picture. */
+const crowded = (page: Page) =>
+  page.locator(".fabric-stage").evaluate((stage) => {
+    const edge = stage.getBoundingClientRect();
+    const cards = [...stage.querySelectorAll(".fabric-card:not(.fabric-dot)")].map((card) => ({ name: card.textContent, box: card.getBoundingClientRect() }));
+    const out = cards.filter(({ box }) => box.left < edge.left || box.right > edge.right || box.top < edge.top || box.bottom > edge.bottom).map(({ name }) => `${name} is cut off`);
+    const over = cards.flatMap((a, at) => cards.slice(at + 1).filter((b) => a.box.left < b.box.right && b.box.left < a.box.right && a.box.top < b.box.bottom && b.box.top < a.box.bottom).map((b) => `${a.name} covers ${b.name}`));
+    return [...out, ...over];
+  });
+
+test("L28 the picture of the cluster shows each node and connection, turns and zooms, and keeps its name cards apart", async () => {
+  const { page } = one;
+  await page.goto("/cluster");
+  const picture = page.locator(".fabric");
+  const panel = page.getByLabel("About the picture");
+  const card = (name: string) => picture.getByRole("button", { name: new RegExp(`^${name}, `) });
+  await expect(card("poller1")).toHaveAccessibleName("poller1, Master, Online");
+  await expect(card("poller2")).toHaveAccessibleName("poller2, HA master, Online");
+  await expect(card("branch-poller")).toHaveAccessibleName("branch-poller, Slave, Online");
+  await expect(panel).toContainText("3 of 3 online");
+  await expect(panel).toContainText("3 of 3 working", { timeout: 20_000 });
+
+  await card("branch-poller").click();
+  await expect(panel.getByRole("button", { name: "poller1 Connected" })).toBeVisible();
+  await panel.getByRole("button", { name: "poller2 Ready" }).click();
+  await expect(panel).toContainText("branch-poller reaches poller2, and works for it after a takeover.");
+  await panel.getByRole("button", { name: "Back to the overview" }).click();
+
+  const face = page.locator(".fabric-device").first().locator(".fabric-face").first();
+  const moved = async (act: () => Promise<unknown>) => {
+    const before = await face.getAttribute("points");
+    await act();
+    await expect.poll(() => face.getAttribute("points")).not.toBe(before);
+  };
+  await moved(() => picture.getByRole("button", { name: "Zoom in" }).click());
+  await moved(() => picture.getByRole("button", { name: "Reset view" }).click());
+  const stage = page.locator(".fabric-stage");
+  await moved(async () => {
+    const box = (await stage.boundingBox())!;
+    await page.mouse.move(box.x + 30, box.y + 40);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 150, box.y + 60, { steps: 4 });
+    await page.mouse.up();
+  });
+  await moved(async () => {
+    await stage.focus();
+    await page.keyboard.press("ArrowLeft");
+  });
+  await picture.getByRole("button", { name: "Reset view" }).click();
+
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const theme of ["dark", "light"]) {
+      await page.evaluate((name) => document.documentElement.setAttribute("data-theme", name), theme);
+      for (const view of ["2-D view", "3-D view"]) {
+        await picture.getByRole("button", { name: view }).click();
+        await expect(card("poller1")).toBeVisible();
+        await expect.poll(() => crowded(page), { message: `${view} at ${width}, ${theme}` }).toEqual([]);
+      }
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await picture.getByRole("button", { name: "2-D view" }).click();
+  await page.reload();
+  await expect(picture.getByRole("button", { name: "2-D view" })).toHaveAttribute("aria-pressed", "true");
+  await picture.getByRole("button", { name: "3-D view" }).click();
+
+  await two.page.goto("/cluster");
+  await expect(two.page.locator(".fabric")).toContainText("branch-poller");
+  expect(one.watched.problems).toEqual([]);
+});
+
+test("L29 a node's name opens its page: what it runs on, its addresses, its connections, and its history", async () => {
+  const { page } = one;
+  await page.goto("/cluster");
+  await tile(page, "branch-poller").getByRole("link", { name: "branch-poller" }).click();
+  await expect(page.getByRole("heading", { name: "branch-poller", level: 1 })).toBeVisible();
+  const section = (name: string) => page.locator("section", { has: page.getByRole("heading", { name, exact: true }) });
+  await expect(section("What it runs on")).toContainText(process.version.slice(1));
+  await expect(section("What it runs on")).toContainText(/\d+ cores?, /);
+  await expect(section("Addresses")).toContainText("Connects from127.0.0.1");
+  await expect(section("Now")).toContainText(/Running for\d+/);
+  await expect(section("Connections")).toContainText("branch-poller reaches poller2, and works for it after a takeover.");
+  await expect(section("History in the cluster")).toContainText("Joined the cluster");
+  await expect(section("Latest warnings and errors")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await section("Connections").getByRole("link", { name: "poller1" }).click();
+  await expect(page.getByRole("heading", { name: "poller1", level: 1 })).toBeVisible();
+  await expect(section("Networks it polls")).toContainText("Branch");
+  await page.getByRole("link", { name: "← Cluster" }).click();
+  await expect(page.getByRole("heading", { name: "Cluster", level: 1 })).toBeVisible();
+  expect(one.watched.problems).toEqual([]);
+});
+
+test("L30 Compare the copies says they are the same, and Copy again makes a whole new one", async () => {
+  const { page } = one;
+  await page.goto("/cluster");
+  await expect(ha(page)).toContainText("In step", { timeout: 20_000 });
+  await ha(page).getByRole("button", { name: "Compare the copies" }).click();
+  await expect(ha(page)).toContainText(/The copies are the same: [\d,]+ rows in \d+ tables\./, { timeout: 30_000 });
+  await ha(page).getByRole("button", { name: "Copy again" }).click();
+  await expect(confirmDialog(page)).toContainText("Copy everything from poller1 to poller2 again?");
+  await answerYes(page);
+  await expect(page.locator(".banner-ok")).toHaveText("poller2 takes a whole new copy now.");
+  const node = (await ownApi(page.request, first.base)("GET", "/cluster")).body.nodes.find((each: { name: string }) => each.name === "poller2") as { id: string };
+  const kinds = async () => ((await ownApi(page.request, first.base)("GET", `/cluster/nodes/${node.id}`)).body.history as { kind: string }[]).map((event) => event.kind);
+  await expect.poll(kinds, { timeout: 30_000 }).toEqual(expect.arrayContaining(["compared", "copied"]));
+  await expect.poll(async () => (await kinds())[0], { timeout: 30_000 }).toBe("copied");
+  await expect(ha(page)).toContainText("In step", { timeout: 20_000 });
+  await two.page.goto("/cluster");
+  await expect(two.page.getByRole("button", { name: "Copy again" })).toBeEnabled({ timeout: 20_000 });
+  expect(one.watched.problems).toEqual([]);
+});
+
 test("L15 Switch over makes the HA master the master, and the slave follows it", async () => {
   await one.page.goto("/cluster");
   await expect(ha(one.page)).toContainText("In step");

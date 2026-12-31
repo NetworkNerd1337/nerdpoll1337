@@ -54,6 +54,37 @@ export type ClusterNode = {
   networks: { id: number; name: string; only: boolean }[];
 };
 
+/** A connection between two nodes (#315): of a slave to its master (work) or to the other one (spare), or the copy from the master to the HA master. */
+export type ClusterLink = { from: string; to: string; kind: "work" | "spare" | "copy"; state: "up" | "down" | "unknown"; ms: number | null };
+
+/** The last comparison of the two masters' copies (#313). */
+export type ClusterComparison = { running: boolean; at: string | null; tables: number; rows: number; differ: { table: string; here: number; there: number }[]; problem: string };
+
+/** One node with everything known about it (#314). */
+export type ClusterNodeDetails = {
+  node: ClusterNode;
+  facts: {
+    host: string;
+    container: boolean;
+    os: string;
+    kernel: string;
+    arch: string;
+    node: string;
+    cpus: number;
+    memory: number;
+    addresses: { name: string; address: string }[];
+    startedAt: string;
+  } | null;
+  runningSince: string | null;
+  reads: { done: number; since: string } | null;
+  links: ClusterLink[];
+  /** Null for anyone but an administrator. */
+  problems: { at: string; level: "warn" | "error"; text: string }[] | null;
+  history: { at: string; kind: string; detail: string }[];
+  /** The switch NerdPoll installed the agent on. */
+  installedOn: { address: string; device: string } | null;
+};
+
 /** The polling agents (#204): the file, and the ones NerdPoll installed. */
 export type AgentFile = { name: string; image: string; version: string; arch: string; size: number; sha256: string };
 export type AgentSettings = {
@@ -109,12 +140,18 @@ export type ClusterStatus = {
     behindSeconds: number;
     problem: string;
     takeover: { note: string; inSeconds: number | null } | null;
+    /** On the master. */
+    comparison: ClusterComparison | null;
   } | null;
+  /** On a slave: every master it knows. */
+  masters: { id: string; name: string; address: string; active: boolean; state: ClusterLink["state"]; ms: number | null }[];
   master: { name: string; address: string; reachable: boolean; lastContactAt: string | null; error: string; removed: boolean } | null;
   joining: { addresses: string[]; error: string } | null;
   /** On a slave: how many addresses it is reading for the master now (#163). */
   jobs: number;
   nodes: ClusterNode[];
+  /** On either master. */
+  links: ClusterLink[];
   joinTokens: { id: string; role: "master" | "slave"; createdBy: string; expiresAt: string; replaces: string }[];
   restored: { name: string; slaves: number } | null;
   defaults: { nodeName: string; port: number; address: string };

@@ -2,7 +2,7 @@
  * The Cluster page's API (#162). Anyone signed in may read what this node is
  * and see its nodes; only an administrator signed in to the web interface may
  * change it, never an API token: a join token lets a machine into the cluster.
- * One change is open to an administrator's token: the switchover to the HA master.
+ * One change is open to an administrator's token: the switchover, which a maintenance script does.
  */
 import { Router } from "express";
 import { z } from "zod";
@@ -61,6 +61,17 @@ export function clusterRoutes(ctx: AppContext): Router {
     }),
   );
 
+  // One node, with everything known about it (#314). Its log's problems are for administrators, like the audit log.
+  router.get(
+    "/nodes/:id",
+    route((req, res) => {
+      const id = String(req.params.id);
+      const details = ctx.cluster.details(id) ?? httpFail("not_found", "Node not found.");
+      const install = ctx.agentInstalls.list().find((each) => each.node_id === id);
+      res.json({ ...details, problems: req.auth!.user.role === "admin" ? details.problems : null, installedOn: install ? { address: install.address, device: install.device } : null });
+    }),
+  );
+
   router.use(requireAdmin);
 
   // Before the routes for a signed-in administrator only: planned maintenance is a script's work (#166), and it lets no machine in.
@@ -76,6 +87,26 @@ export function clusterRoutes(ctx: AppContext): Router {
   );
 
   router.use(requireSession);
+
+  router.post(
+    "/copy",
+    route((req, res) => {
+      parseWith(NoBody, req.body ?? {});
+      const { standby } = ctx.cluster.copyAgain();
+      ctx.audit.record(req, "cluster.copy", standby, "a whole copy of the master's database");
+      res.status(202).json(ctx.cluster.status());
+    }),
+  );
+
+  router.post(
+    "/compare",
+    route((req, res) => {
+      parseWith(NoBody, req.body ?? {});
+      const { standby } = ctx.cluster.compare();
+      ctx.audit.record(req, "cluster.compare", standby);
+      res.status(202).json(ctx.cluster.status());
+    }),
+  );
 
   router.post(
     "/master",

@@ -25,7 +25,7 @@ export const CONTROLLERS: Record<ControllerKind, ControllerText> = {
     name: "UniFi",
     scope: "site",
     scopes: "Sites",
-    option: "UniFi sites",
+    option: "UniFi console",
     detail: "An API key of a UniFi console on your network.",
     reads: "NerdPoll asks the UniFi console for its sites' gateways, switches, and access points, with their ports, addresses, and LLDP neighbors. It only reads, and signs in to none of the devices.",
     scopeHint: "Optional. One site name per line. Leave it empty to read every site of the console.",

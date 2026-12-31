@@ -216,6 +216,7 @@ server/src/
     certificates.ts, identity.ts, channel.ts   the cluster's certificate authority, node.json, the mutual-TLS channel; join tokens
     service.ts                   roles, joining, heartbeats, and what the two masters say to each other
     replica.ts                   the HA master's copy of the database by SQLite changesets; every table needs a primary key, and tables that must stay on one node go in LOCAL_TABLES
+    compare.ts, facts.ts         comparing the two masters' copies, by a digest of each row (#313); what a node says about itself (#314). The picture of the cluster (#315) is client/src/lib/fabric.ts, FabricMarks.tsx, and ClusterFabric.tsx: SVG with a small camera of its own, no 3-D library
     takeover.ts, work.ts         when the HA master takes over by itself; the jobs a master gives its slaves
   https/                         HTTPS for the whole application (#218)
     material.ts, pkcs12.ts, pbe.ts, rc2.ts   reading uploaded certificates and keys (PEM, DER, PKCS #7, PFX, encrypted), and the chain

@@ -2458,17 +2458,20 @@ The test reports the endpoints, signing algorithms, PKCE, and the number of sign
 
 ### Cluster
 
-An API token reaches only `GET /api/cluster` here. Except for a new join token, each change answers with the cluster as it is afterwards.
+An API token reaches the two `GET` routes here. An `admin` token also reaches `switchover`. Except for a new join token, each change answers with the cluster as it is afterwards.
 
 | Method and path | Who | What it does |
 | --- | --- | --- |
 | `GET /api/cluster` | user | What this NerdPoll is among [distributed nodes](distributed.md). See [Cluster fields](#cluster-fields). |
+| `GET /api/cluster/nodes/:id` | user | One node on either master. See [Node details](#node-details). |
 | `POST /api/cluster/master` | admin | Make this NerdPoll the master of a new cluster, or of the one a restored database holds. Answers `201`. See [Make or join a cluster](#make-or-join-a-cluster). |
 | `PUT /api/cluster` | admin | Change the master's cluster name and address: `{clusterName, address}`. |
 | `POST /api/cluster/join` | admin | Join a cluster: `{token, nodeName, address?}`. See [Make or join a cluster](#make-or-join-a-cluster). |
 | `POST /api/cluster/leave` | admin | Leave the cluster. The master must be its last node. `note` says what is left to do, such as removing this node on a master that did not answer. |
 | `PUT /api/cluster/ha` | admin | On the master: `{autoTakeover}`, whether the HA master takes over by itself. |
 | `POST /api/cluster/switchover` | admin | On the master: hand the master role to the HA master, with every change. `409` when its copy is not in step. |
+| `POST /api/cluster/copy` | admin | On either master: the HA master takes a whole new copy. Answers `202` at once. `409` when the two are not connected, or a copy is under way. |
+| `POST /api/cluster/compare` | admin | On the master: compare the HA master's copy with this one. Answers `202` at once, and the result is in `ha.comparison`. `409` when the copy is not in step, or a comparison is under way. |
 | `POST /api/cluster/takeover` | admin | On the HA master: take the master's place. `409` while the master answers, and while there is no copy yet. |
 | `POST /api/cluster/tokens` | admin | Make a [join token](#join-tokens): `{code, role?, replaces?}`. Answers `201` with `{token, expiresAt}`. |
 | `DELETE /api/cluster/tokens/:id` | admin | Withdraw a join token that was not used. |
@@ -2482,11 +2485,13 @@ An API token reaches only `GET /api/cluster` here. Except for a new join token, 
 | `role` | `standalone`, `master`, `standby` (the HA master), or `slave`. |
 | `cluster`, `node` | The cluster's name, and this node's id and name. |
 | `listener` | On either master, its cluster port: `{address, port, open, error, localOnly}`. |
-| `ha` | `null` without an HA master, else `{autoTakeover, standby, copy, behindSeconds, problem, takeover}`. |
+| `ha` | `null` without an HA master, else `{autoTakeover, standby, copy, behindSeconds, problem, takeover, comparison}`. |
 | `master` | On a slave or the HA master: `{name, address, reachable, lastContactAt, error, removed}`. |
 | `joining` | A join with `NERDPOLL_JOIN` that has not worked yet. |
+| `masters` | On a slave, each master it knows: `{id, name, address, active, state, ms}`. |
 | `jobs` | On a slave, how many reads it has under way. |
 | `nodes` | On either master, every node, with the [node fields](#node-fields). |
+| `links` | On either master, every [connection](#node-details) between two nodes. |
 | `joinTokens` | Administrators only: the ones not used yet, never the token. |
 | `restored` | The cluster a restored backup holds, which this NerdPoll can take up again. |
 | `defaults` | The name, port, and address the forms start with. |
@@ -2496,6 +2501,7 @@ In `ha`:
 - `standby` is the HA master's name.
 - `copy` is `in_step`, `copying`, `behind`, or `offline`.
 - `takeover`, on the HA master while the master is silent, is `{note, inSeconds}`.
+- `comparison`, on the master, is `{running, at, tables, rows, differ, problem}`. `at` is `null` before the first one. `differ` lists the tables that are not the same, each `{table, here, there}` with its number of rows on the master and on the HA master. `here` and `there` are equal when only values differ.
 
 #### Node fields
 
@@ -2510,6 +2516,26 @@ In `ha`:
 
 - **`version`:** the node answers but runs another version, so it gets no work.
 - **`away`:** the node answers but works for another master, which took over while this one was cut off from it.
+
+#### Node details
+
+| Field | What it holds |
+| --- | --- |
+| `node` | The [node fields](#node-fields). |
+| `facts` | What the node says of itself: `{host, container, os, kernel, arch, node, cpus, memory, addresses, startedAt}`. `memory` is in bytes, and `node` is the Node.js version. Each address is `{name, address}`, with the name of its interface. `null` until it has said so. |
+| `runningSince` | When NerdPoll started on it, by the master's clock. |
+| `reads` | The reads it finished: `{done, since}`, or `null`. |
+| `links` | Its connections: `{from, to, kind, state, ms}`. |
+| `problems` | Its latest warnings and errors since it started, newest first: `{at, level, text}`. At most 20, and `null` unless you are an administrator. |
+| `history` | What happened to it in the cluster, newest first: `{at, kind, detail}`. At most 200. |
+| `installedOn` | For a [polling agent](agent.md) NerdPoll installed, its switch: `{address, device}`. |
+
+In a connection:
+
+- `from` and `to` are node ids.
+- `kind` is `work` (a slave to its master), `spare` (a slave to the HA master), or `copy` (the master to the HA master).
+- `state` is `up`, `down`, or `unknown`.
+- `ms` is how long the last answer took, or `null`.
 
 #### Make or join a cluster
 

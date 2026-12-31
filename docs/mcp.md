@@ -176,6 +176,7 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 | `get_scan_log` | user | A scan's log, line by line. | **`id`**, `q`, `problems`, `last`, `limit` (10 to 500), `page` |
 | `estimate_scan` | user | How many addresses a list of targets covers, lines it cannot read, and how long a scan takes. Sends nothing. | **`targets`**, `exclusions`, `snmpCredentials`, `snmpTimeoutMs`, `snmpRetries`, `concurrency` |
 | `get_cluster` | user | Each [distributed node](distributed.md): role, state, version, and what it is doing. | None |
+| `get_cluster_node` | user | One node: its addresses, what it runs on, its connections, its latest warnings and errors for an administrator, and its history. | `id` |
 | `list_polling_agents` | user | The [polling agents](agent.md) NerdPoll installed on switches: where each runs, its version, and whether it is online. | None |
 
 ### Cryptography

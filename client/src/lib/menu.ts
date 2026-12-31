@@ -71,4 +71,4 @@ export function settingsLink(role: NodeRole | null, isAdmin: boolean): MenuItem 
   return pages.length > 1 ? { ...pages[0]!, label: "Settings" } : (pages[0] ?? null);
 }
 
-export const inSettings = (path: string): boolean => SETTINGS.some((item) => path === item.to);
+export const inSettings = (path: string): boolean => SETTINGS.some((item) => path === item.to) || path.startsWith("/cluster/");

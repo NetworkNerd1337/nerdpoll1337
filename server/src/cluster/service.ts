@@ -21,7 +21,7 @@ import { nowIso, type Database } from "../db/database.js";
 import type { DeviceStore } from "../devices/store.js";
 import type { Pollers } from "../discovery/service.js";
 import { errorSummary, httpFail } from "../http.js";
-import { logger } from "../logger.js";
+import { logger, recentProblems } from "../logger.js";
 import type { ClusterMetrics } from "../metrics/metrics.js";
 import type { WebhookEvent } from "../webhooks/events.js";
 import type { NetworkRow, NetworkStore } from "../networks/store.js";
@@ -34,8 +34,10 @@ import { daysLeft, fingerprint, newKeyPair, publicKeyHash, readPublicKey, RENEW_
 import { callJoin, ChannelCallError, ChannelClient, ChannelRefusal, ChannelServer, FileAnswer, type Peer } from "./channel.js";
 import { loadIdentity, removeIdentity, rotateIdentity, saveIdentity, type KnownMaster, type NodeIdentity } from "./identity.js";
 import { readJoinToken, writeJoinToken, type JoinToken } from "./joinToken.js";
+import { differences, Snapshot, type Difference, type TableDigest } from "./compare.js";
+import { About, ownAbout, ownFacts, readFacts, type NodeFacts, type Problem } from "./facts.js";
 import { applyChanges, ChangeFeed, CopyDiffersError, CUT_MS, forgetPosition, keepCopy, loadCopy, position } from "./replica.js";
-import { ClusterStore, newNodeId, type NodeRow, type NodeKind } from "./store.js";
+import { ClusterStore, newNodeId, type NodeEvent, type NodeRow, type NodeKind } from "./store.js";
 import { takeoverVerdict, type Verdict } from "./takeover.js";
 import { AnswersBody, WorkAsk, WorkBoard, Worker, type WorkAnswer, type WorkNode } from "./work.js";
 
@@ -68,6 +70,12 @@ const HAND_OVER_MS = 15_000;
 const RECENT_MS = 5 * 60_000;
 /** Copies of the database under way, in the data folder. */
 const COPY_FILE = "cluster-copy";
+/** Comparing the copies (#313): how long the HA master may take to reach the number, how long one call waits for its result, and when it is given up. */
+const COMPARE_REACH_MS = 10_000;
+const COMPARE_WAIT_MS = 5_000;
+const COMPARE_LIMIT_MS = 30 * 60_000;
+/** How often the master looks whether what it is itself changed (#314), such as its addresses. */
+const SELF_MS = 60_000;
 
 /** last_seen_at is written this often at most; between writes it is in memory. */
 const PERSIST_SEEN_MS = 60_000;
@@ -108,6 +116,48 @@ export type PublicNode = {
   networks: { id: number; name: string; only: boolean }[];
 };
 
+/**
+ * A connection between two nodes (#315), as they last said it is.
+ *
+ * - work: from a slave to the master it works for;
+ * - spare: from a slave to the other master, which it works for after a takeover;
+ * - copy: from the master in charge to the HA master, which copies it.
+ */
+export type ClusterLink = {
+  from: string;
+  to: string;
+  kind: "work" | "spare" | "copy";
+  /** unknown: nobody can say, as the node that would is offline or has not said yet. */
+  state: "up" | "down" | "unknown";
+  /** How long the master took to answer the node's last call, in milliseconds. */
+  ms: number | null;
+};
+
+/** One node with everything known about it (#314). */
+export type NodeDetails = {
+  node: PublicNode;
+  facts: NodeFacts | null;
+  /** Since when it runs, by the clock of the node that answers. Null when it is offline. */
+  runningSince: string | null;
+  /** The reads it finished, and since when they are counted. Null where nobody counts them. */
+  reads: { done: number; since: string } | null;
+  links: ClusterLink[];
+  problems: Problem[];
+  history: NodeEvent[];
+};
+
+export type Comparison = {
+  running: boolean;
+  /** When the last one ended. Null when there was none since this node is the master. */
+  at: string | null;
+  tables: number;
+  rows: number;
+  /** The tables that are not the same, with the rows on the master and on the HA master. */
+  differ: Difference[];
+  /** Why the last one could not be done. */
+  problem: string;
+};
+
 export type HaStatus = {
   /** Whether the HA master takes over by itself. */
   autoTakeover: boolean;
@@ -121,6 +171,8 @@ export type HaStatus = {
   problem: string;
   /** On the HA master while the master is silent: what it waits for, and how long until it takes over. */
   takeover: { note: string; inSeconds: number | null } | null;
+  /** On the master (#313): the comparison of the two copies. */
+  comparison: Comparison | null;
 };
 
 export type ClusterStatus = {
@@ -133,11 +185,15 @@ export type ClusterStatus = {
   ha: HaStatus | null;
   /** On a slave or an HA master: the master it works for. */
   master: { name: string; address: string; reachable: boolean; lastContactAt: string | null; error: string; removed: boolean } | null;
+  /** On a slave: every master it knows, and whether each answers it. */
+  masters: { id: string; name: string; address: string; active: boolean; state: ClusterLink["state"]; ms: number | null }[];
   /** A join with NERDPOLL_JOIN that has not worked yet. */
   joining: { addresses: string[]; error: string } | null;
   /** How many addresses this node is reading for the master now (#163). */
   jobs: number;
   nodes: PublicNode[];
+  /** On either master: the connections between the nodes. */
+  links: ClusterLink[];
   /** Join tokens not used yet: what they are for and until when, never the token. */
   joinTokens: { id: string; role: NodeRole; createdBy: string; expiresAt: string; /** The slave it replaces, by name (#173). */ replaces: string }[];
   /** A standalone installation whose database, a restored backup, holds a cluster it can take up again. */
@@ -183,8 +239,13 @@ const HeartbeatBody = z.object({
   epoch: z.number().int().min(0).max(1_000_000_000).default(0),
   /** The id of the master it follows under that epoch. */
   follows: z.string().max(40).default(""),
+  /** How long each master took to answer, by its id (#315). */
+  ms: z.record(z.string().max(40), z.number().min(0).max(3_600_000)).default({}),
+  /** What it is (#314): the key always, the rest when the master does not have it under that key. */
+  aboutKey: z.string().max(40).default(""),
+  about: About.optional().catch(undefined),
 });
-const HeartbeatAnswer = z.object({ clusterName: z.string(), name: z.string().min(1), masters: MasterList, epoch: z.number().int(), active: z.boolean().default(true) });
+const HeartbeatAnswer = z.object({ clusterName: z.string(), name: z.string().min(1), masters: MasterList, epoch: z.number().int(), active: z.boolean().default(true), aboutKey: z.string().default("") });
 type HeartbeatAnswer = z.infer<typeof HeartbeatAnswer>;
 
 /** What one master tells the other about itself (#165). */
@@ -193,6 +254,10 @@ type MasterState = z.infer<typeof MasterState>;
 
 const ChangesBody = z.object({ version: z.string().max(60), stream: z.string().max(60), seq: z.number().int() });
 const ChangesReply = z.object({ copyAgain: z.boolean(), seq: z.number().int(), changes: z.array(z.object({ seq: z.number().int(), data: z.string() })) });
+const CompareBody = z.object({ version: z.string().max(60), stream: z.string().max(60), seq: z.number().int() });
+const CompareStarted = z.object({ id: z.string() });
+const ComparedBody = z.object({ id: z.string().max(60) });
+const ComparedReply = z.object({ tables: z.array(z.object({ name: z.string(), rows: z.number().int(), hash: z.string() })).nullable() });
 const VersionBody = z.object({ version: z.string().max(60) });
 const PromoteBody = z.object({ stream: z.string().max(60), seq: z.number().int(), by: z.string().max(60) });
 const AuditBody = z.object({
@@ -206,7 +271,7 @@ const AuditBody = z.object({
 });
 
 /** What was last heard from a node. pausedMs: how long this node itself stood still since, which is not the other's silence. */
-type Live = { at: number; persistedAt: number; pausedMs: number; version: string; ip: string; skewSeconds: number; reaches: boolean; misses: string[]; away: boolean };
+type Live = { at: number; persistedAt: number; pausedMs: number; version: string; ip: string; skewSeconds: number; reaches: boolean; misses: string[]; away: boolean; ms: Record<string, number>; aboutKey: string; problems: Problem[] };
 
 export type ClusterDeps = {
   config: AppConfig;
@@ -258,6 +323,12 @@ export class ClusterService {
   readonly #done = new Map<string, number>();
   /** Since when this node is in charge: the others need a moment to call. */
   #leadingSince = 0;
+  /** Comparing the copies (#313): on the master, the last result; on the HA master, the reading under way. */
+  #comparison: Comparison = NO_COMPARISON;
+  #reading: { id: string; result: Promise<TableDigest[]>; stop: AbortController } | null = null;
+  /** On a slave or the HA master: how fast each master answered, and the facts the master in charge has. */
+  readonly #ms = new Map<string, number>();
+  #toldAbout = "";
   readonly #joinThrottle = new Throttle(20, 60_000);
   #listenTimer: NodeJS.Timeout | null = null;
   /** Between the masters (#165). On the master: what changed, the HA master's place in it, and the calls to it. */
@@ -268,6 +339,9 @@ export class ClusterService {
   /** The master role is on its way to the other master: nothing changes here meanwhile. */
   #handing = false;
   #stepping = false;
+  /** On the HA master: a whole copy was asked for (#312), and what ends the call for changes that waits meanwhile. */
+  #copyAsked = false;
+  #waiting: AbortController | null = null;
   /** On the HA master: the copying, when the master was last heard, and when the copy was last in step. */
   #copying: AbortController | null = null;
   #copy = { state: "copying" as "in_step" | "copying" | "behind", problem: "" };
@@ -362,6 +436,12 @@ export class ClusterService {
     this.#meeting = this.#considering = this.#others = null;
     this.#feed?.close();
     this.#feed = null;
+    this.#reading?.stop.abort();
+    this.#reading = null;
+    this.#comparison = NO_COMPARISON;
+    this.#copyAsked = false;
+    this.#ms.clear();
+    this.#toldAbout = "";
     this.#standbyAt = null;
     this.#peerProblem = "";
     this.#verdict = { take: false, note: "", inSeconds: null };
@@ -421,6 +501,8 @@ export class ClusterService {
         changes: (body, peer, aborted) => this.#changesFor(body, peer, aborted),
         key: (body, peer) => this.#keyFor(body, peer),
         copy: (body, peer) => this.#copyFor(body, peer),
+        compare: (body, peer) => this.#compareAsked(body, peer),
+        compared: (body, peer) => this.#compared(body, peer),
         promote: (body, peer) => this.#promoteAsked(body, peer),
         audit: (body, peer) => this.#auditFrom(body, peer),
       },
@@ -451,6 +533,7 @@ export class ClusterService {
     if (this.#watch) clearInterval(this.#watch);
     const every = Math.max(50, this.#timings.offlineMs / 8);
     let last = Date.now();
+    let looked = last;
     this.#watch = setInterval(() => {
       const now = Date.now();
       // This node itself stood still (a computer that slept, a paused virtual machine): it could hear nobody, so that time is no node's silence.
@@ -459,6 +542,10 @@ export class ClusterService {
       last = now;
       this.#noteOnline();
       this.#tellAway(now);
+      if (now - looked >= SELF_MS) {
+        looked = now;
+        this.#noteSelf();
+      }
     }, every);
     this.#watch.unref();
   }
@@ -474,6 +561,7 @@ export class ClusterService {
       if (away === (node.told_offline === 1)) continue;
       if (away && now - this.#leadingSince < 2 * this.#timings.offlineMs) continue;
       this.store.setToldOffline(node.id, away);
+      this.store.event(node.id, away ? "offline" : "back", "", away ? (this.#lastSeen(node) ?? nowIso()) : nowIso());
       const who = `${node.name} (${node.role === "master" ? "HA master" : "slave"})`;
       this.deps.onEvent({
         event: away ? "node.offline" : "node.back",
@@ -483,6 +571,31 @@ export class ClusterService {
         after: away ? "offline" : "online",
       });
     }
+  }
+
+  #lastSeen(node: NodeRow): string | null {
+    const live = this.#live.get(node.id);
+    return live ? new Date(live.at).toISOString() : node.last_seen_at;
+  }
+
+  /** The master keeps the facts about itself with those of the others (#314). */
+  #noteSelf(): void {
+    const node = this.store.node(this.#identity!.nodeId);
+    if (!node) return;
+    const { version } = this.deps.config;
+    if (node.version !== version) {
+      if (node.version) this.store.event(node.id, "updated", `${node.version} to ${version}`);
+      this.store.seen(node.id, nowIso(), version, node.last_ip);
+    }
+    this.#noteFacts(node, ownFacts(this.deps.config.install), 0);
+  }
+
+  #noteFacts(node: NodeRow, facts: NodeFacts, skewSeconds: number): void {
+    const text = JSON.stringify(facts);
+    if (text === node.facts) return;
+    const before = readFacts(node.facts);
+    if (before && before.startedAt !== facts.startedAt) this.store.event(node.id, "started", "", byOurClock(facts.startedAt, skewSeconds));
+    this.store.setFacts(node.id, text);
   }
 
   /** What cannot go on without this node, to say with the news. */
@@ -639,6 +752,7 @@ export class ClusterService {
           this.store.create(input.clusterName, node);
           this.deps.networks.resetNodes();
         }
+        this.store.event(node.id, "master", restored ? `Took up ${input.clusterName} from its database` : `Made ${input.clusterName}`);
       });
       const cluster = this.store.cluster()!;
       const name = this.store.node(node.id)!.name;
@@ -706,12 +820,14 @@ export class ClusterService {
       if (token.replaces && !old) throw refused();
       if (old) {
         this.store.replaceNode(old.id, publicKeyHash(ask.publicKey), ask.version, ask.kind);
+        this.store.event(old.id, "replaced", `Now the machine at ${ip}`);
         this.deps.audit.record(null, "cluster.node_replaced", old.name, `slave, now the machine at ${ip}, with the join token ${token.created_by} made`);
         return { id: old.id, role: old.role, name: old.name, replaced: true };
       }
       const id = newNodeId();
       const free = this.store.freeName(ask.name.trim() || "node");
       this.store.addNode({ id, name: free, role: token.role, address: address ? formatAddress(address) : "", publicKeyHash: publicKeyHash(ask.publicKey), version: ask.version, kind: ask.kind });
+      this.store.event(id, "joined", `As ${token.role === "master" ? "the HA master" : ask.kind === "agent" ? "a polling agent" : "a slave"}, from ${ip}`);
       this.deps.audit.record(null, "cluster.node_joined", free, `${token.role === "master" ? "HA master" : "slave"}, from ${ip}, with the join token ${token.created_by} made`);
       return { id, role: token.role, name: free, replaced: false };
     });
@@ -723,7 +839,7 @@ export class ClusterService {
     }
     const now = Date.now();
     this.#joinedWith.set(ask.tokenId, id);
-    this.#live.set(id, { at: now, persistedAt: now, pausedMs: 0, version: ask.version, ip, skewSeconds: 0, reaches: true, misses: [], away: false });
+    this.#live.set(id, { at: now, persistedAt: now, pausedMs: 0, version: ask.version, ip, skewSeconds: 0, reaches: true, misses: [], away: false, ms: {}, aboutKey: "", problems: [] });
     this.#noteOnline();
     this.#tendStandby();
     logger.info(replaced ? "Another machine took a node's place" : "A node joined the cluster", { node: name, role, ip });
@@ -757,7 +873,7 @@ export class ClusterService {
     const now = Date.now();
     const before = this.#live.get(node.id);
     const sent = Date.parse(beat.data.time);
-    const live: Live = { at: now, persistedAt: before?.persistedAt ?? 0, pausedMs: 0, version: beat.data.version, ip: peer.ip, skewSeconds: Number.isFinite(sent) ? Math.round((sent - now) / 1000) : 0, reaches: beat.data.reaches, misses: beat.data.misses, away: false };
+    const live: Live = { at: now, persistedAt: before?.persistedAt ?? 0, pausedMs: 0, version: beat.data.version, ip: peer.ip, skewSeconds: Number.isFinite(sent) ? Math.round((sent - now) / 1000) : 0, reaches: beat.data.reaches, misses: beat.data.misses, away: false, ms: beat.data.ms, aboutKey: before?.aboutKey ?? "", problems: before?.problems ?? [] };
     if (!before || now - before.at - before.pausedMs > this.#timings.offlineMs) logger.info("A node is online", { node: node.name });
     const inCharge = this.role === "master";
     const { epoch: own } = this.store.cluster()!;
@@ -777,15 +893,21 @@ export class ClusterService {
     // The HA master writes nothing: it only hears who still reaches the master.
     if (!inCharge) {
       this.#live.set(node.id, live);
-      return { clusterName: cluster.name, name: node.name, masters: this.#identity!.masters, epoch: this.#identity!.epoch, active: false };
+      return { clusterName: cluster.name, name: node.name, masters: this.#identity!.masters, epoch: this.#identity!.epoch, active: false, aboutKey: "" };
     }
+    if (live.version !== node.version && node.version) this.store.event(node.id, "updated", `${node.version} to ${live.version}`);
     if (now - live.persistedAt > PERSIST_SEEN_MS || live.version !== node.version || live.ip !== node.last_ip) {
       this.store.seen(node.id, new Date(now).toISOString(), live.version, live.ip);
       live.persistedAt = now;
     }
+    if (beat.data.about) {
+      this.#noteFacts(node, beat.data.about.facts, live.skewSeconds);
+      live.aboutKey = beat.data.aboutKey;
+      live.problems = beat.data.about.problems;
+    }
     this.#live.set(node.id, live);
     this.#noteOnline();
-    return { clusterName: cluster.name, name: node.name, masters: this.#masters(), epoch: cluster.epoch, active: true };
+    return { clusterName: cluster.name, name: node.name, masters: this.#masters(), epoch: cluster.epoch, active: true, aboutKey: live.aboutKey };
   }
 
   /** A slave or the HA master leaves on its own. */
@@ -849,6 +971,7 @@ export class ClusterService {
     }
     if (this.store.nameTaken(name, id)) httpFail("conflict", `Another node is called ${name}.`);
     this.store.renameNode(id, name);
+    if (node.name !== name) this.store.event(id, "renamed", `${node.name} to ${name}`);
     this.deps.devices.renamePolledNode(node.name, name);
     this.#save({ ...this.#identity!, ...(id === this.#identity!.nodeId ? { name } : {}), masters: this.#masters() });
     return node;
@@ -905,6 +1028,7 @@ export class ClusterService {
     if (cluster.active_node_id !== identity.nodeId || cluster.epoch !== epoch) this.store.promote(identity.nodeId, epoch);
     if (identity.epoch !== epoch) this.#save({ ...identity, epoch });
     this.#leadingSince = Date.now();
+    this.#noteSelf();
     this.#watchNodes();
     this.#noteOnline();
     this.#tendStandby();
@@ -1022,6 +1146,7 @@ export class ClusterService {
     const feed = this.#feed;
     if (!feed) throw new ChannelRefusal("not_active", "This master records no changes now.");
     this.#standbyAt = { seq: -1, at: Date.now(), copying: true };
+    this.store.event(peer.nodeId, "copied", "A whole copy of the master's database");
     const file = this.#copyFile();
     try {
       const at = await feed.copyTo(file);
@@ -1029,6 +1154,128 @@ export class ClusterService {
     } catch (error) {
       rmSync(file, { force: true });
       throw error;
+    }
+  }
+
+  /** Have the HA master take a whole copy (#312). What it holds stays until the new one is there. */
+  copyAgain(): { standby: string } {
+    const ha = this.#haStatus() ?? httpFail("conflict", this.role === "master" ? "This cluster has no HA master." : "Only the master and the HA master can do this.");
+    if (this.#handing) httpFail("conflict", this.elsewhere);
+    if (this.#identity!.removed || ha.copy === "offline") httpFail("conflict", this.role === "master" ? `${ha.standby} does not answer. It takes a copy by itself when it is back, if it needs one.` : "The master does not answer, so there is nothing to copy from.");
+    if (ha.copy === "copying") httpFail("conflict", `${ha.standby} is taking a whole copy already.`);
+    if (this.role === "master") {
+      const other = this.#otherMaster()!;
+      if (this.#nodeState(other, Date.now()) === "version") httpFail("conflict", ha.problem);
+      this.#standbyAt = { seq: -1, at: Date.now(), copying: true };
+      this.#feed!.restart();
+    } else {
+      this.#copyAsked = true;
+      this.#copy = { ...this.#copy, state: "copying" };
+      this.#waiting?.abort();
+    }
+    logger.info("A whole copy was asked for", { standby: ha.standby });
+    return { standby: ha.standby };
+  }
+
+  /** Compare what the two masters hold (#313). It goes on by itself: the status has the result. */
+  compare(): { standby: string } {
+    this.#requireMaster();
+    const other = this.#otherMaster() ?? httpFail("conflict", "This cluster has no HA master to compare with.");
+    const { copy } = this.#haStatus()!;
+    const address = parseAddress(other.address);
+    if (this.#comparison.running) httpFail("conflict", "The copies are being compared already.");
+    if (copy !== "in_step" || !address || !this.#client || !this.#feed) httpFail("conflict", `${other.name} is not in step with this master now. Wait until its copy is up to date.`);
+    if (this.#peerProblem) httpFail("conflict", this.#peerProblem);
+    this.#comparison = { ...this.#comparison, running: true, problem: "" };
+    void this.#runComparison(other, address, this.#client, this.#feed);
+    return { standby: other.name };
+  }
+
+  async #runComparison(other: NodeRow, address: NonNullable<ReturnType<typeof parseAddress>>, client: ChannelClient, feed: ChangeFeed): Promise<void> {
+    const stop = new AbortController();
+    const current = () => this.#client === client && this.role === "master";
+    let snapshot: Snapshot | null = null;
+    let next: Comparison;
+    try {
+      // Nothing after this number reaches the HA master until it has fixed what it holds at it, too.
+      const release = feed.hold();
+      let id: string;
+      let ours: Promise<TableDigest[]>;
+      try {
+        const seq = feed.cut();
+        snapshot = new Snapshot(this.deps.db);
+        ({ id } = CompareStarted.parse(await client.call(address, "compare", { version: this.deps.config.version, stream: feed.stream, seq }, { timeoutMs: COMPARE_REACH_MS + this.#timings.callMs })));
+      } finally {
+        release();
+      }
+      ours = snapshot.digests(stop.signal);
+      ours.catch(() => undefined);
+      const end = Date.now() + COMPARE_LIMIT_MS;
+      let theirs: TableDigest[] | null = null;
+      while (!theirs) {
+        if (!current()) return;
+        if (Date.now() > end) throw new Error(`${other.name} took too long.`);
+        theirs = ComparedReply.parse(await client.call(address, "compared", { id }, { timeoutMs: COMPARE_WAIT_MS + this.#timings.callMs })).tables;
+      }
+      const own = await ours;
+      if (!current()) return;
+      const differ = differences(own, theirs);
+      const rows = own.reduce((sum, table) => sum + table.rows, 0);
+      next = { running: false, at: nowIso(), tables: own.length, rows, differ, problem: "" };
+      const names = differ.map((each) => each.table);
+      this.store.event(other.id, "compared", differ.length === 0 ? "The same as the master" : `Different in ${names.slice(0, 8).join(", ")}${names.length > 8 ? `, and ${names.length - 8} more` : ""}`);
+      if (differ.length) logger.warn("The HA master's copy differs from this database", { tables: names });
+    } catch (error) {
+      const problem = error instanceof ChannelCallError ? error.message : errorSummary(error);
+      logger.warn("The copies could not be compared", { problem });
+      next = { ...this.#comparison, running: false, problem };
+    } finally {
+      stop.abort();
+      snapshot?.close();
+    }
+    if (current()) this.#comparison = next;
+  }
+
+  /** The master asks this HA master to read what it holds at a number. */
+  async #compareAsked(body: unknown, peer: Peer): Promise<{ id: string }> {
+    this.#fromMaster(peer);
+    const ask = CompareBody.parse(body);
+    this.#sameVersion(ask.version);
+    const { db } = this.deps;
+    const end = Date.now() + COMPARE_REACH_MS;
+    for (;;) {
+      const at = this.role === "standby" && !this.#copyAsked ? position(db) : null;
+      if (!at || at.stream !== ask.stream || at.seq > ask.seq) throw new ChannelRefusal("conflict", "The HA master is not in step with the master now. Try again in a moment.");
+      if (at.seq === ask.seq) break;
+      if (Date.now() > end) throw new ChannelRefusal("conflict", "The HA master did not take the last changes in time. Try again in a moment.");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    this.#reading?.stop.abort();
+    const stop = new AbortController();
+    const snapshot = new Snapshot(db);
+    const id = newNodeId();
+    const result = snapshot.digests(stop.signal).finally(() => snapshot.close());
+    result.catch(() => undefined);
+    this.#reading = { id, result, stop };
+    return { id };
+  }
+
+  /** The master asks for the result: null while the reading goes on. */
+  async #compared(body: unknown, peer: Peer): Promise<z.infer<typeof ComparedReply>> {
+    this.#fromMaster(peer);
+    const { id } = ComparedBody.parse(body);
+    const reading = this.#reading;
+    if (reading?.id !== id) throw new ChannelRefusal("conflict", "The HA master no longer knows of this comparison. Compare again.");
+    let timer: NodeJS.Timeout | undefined;
+    const wait = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), COMPARE_WAIT_MS);
+    });
+    try {
+      const tables = await Promise.race([reading.result, wait]);
+      if (tables && this.#reading === reading) this.#reading = null;
+      return { tables };
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -1082,6 +1329,12 @@ export class ClusterService {
     // The copy at hand stays, and can still take over, until a new one replaces it.
     let whole = false;
     while (!gone.aborted) {
+      const waiting = new AbortController();
+      this.#waiting = waiting;
+      if (this.#copyAsked) {
+        this.#copyAsked = false;
+        whole = true;
+      }
       try {
         const address = this.#activeAddress();
         if (!address) throw new ChannelCallError("unreachable", "This node knows no address of the master.");
@@ -1092,7 +1345,7 @@ export class ClusterService {
           whole = false;
           continue;
         }
-        const answer = ChangesReply.parse(await client.call(address, "changes", { version: config.version, stream: at.stream, seq: at.seq }, { timeoutMs: CHANGES_WAIT_MS + this.#timings.callMs, signal: gone }));
+        const answer = ChangesReply.parse(await client.call(address, "changes", { version: config.version, stream: at.stream, seq: at.seq }, { timeoutMs: CHANGES_WAIT_MS + this.#timings.callMs, signal: AbortSignal.any([gone, waiting.signal]) }));
         if (gone.aborted) return;
         this.#heard();
         if (answer.copyAgain) {
@@ -1109,6 +1362,7 @@ export class ClusterService {
         this.#copy = { state: seq === answer.seq ? "in_step" : "behind", problem: "" };
       } catch (error) {
         if (gone.aborted) return;
+        if (waiting.signal.aborted) continue;
         if (error instanceof CopyDiffersError) whole = true;
         const problem = error instanceof ChannelCallError ? error.message : errorSummary(error);
         if (this.#copy.problem !== problem) logger.warn("Copying the master's database does not go on; trying again", { problem });
@@ -1223,6 +1477,8 @@ export class ClusterService {
       this.store.setToldOffline(identity.nodeId, false);
       // The news of a takeover says that the old master is gone. After a switch it is still there.
       if (before && !handedOver) this.store.setToldOffline(before.id, true);
+      if (before && this.store.node(before.id)) this.store.event(before.id, handedOver ? "standby" : "offline", handedOver ? `Handed over to ${identity.name}` : "", handedOver ? nowIso() : (heard ?? nowIso()));
+      this.store.event(identity.nodeId, "master", before ? `${handedOver ? "Switched over" : "Took over"} from ${before.name}` : "");
       // The copy says when the old master was last written down, not when this node last heard it.
       const old = before && heard ? this.store.node(before.id) : undefined;
       if (old && heard) this.store.seen(old.id, heard, old.version, old.last_ip);
@@ -1392,6 +1648,7 @@ export class ClusterService {
         behindSeconds: copy === "behind" ? Math.round(behind / 1000) : 0,
         problem: state === "version" ? `${other.name} runs another version, so it copies nothing until both run the same.` : this.#replacedBy(other, now) || this.#peerProblem,
         takeover: null,
+        comparison: this.#comparison,
       };
     }
     if (this.role !== "standby") return null;
@@ -1404,6 +1661,7 @@ export class ClusterService {
       behindSeconds: at && silent ? Math.max(0, Math.round((Date.now() - Date.parse(at.copiedAt)) / 1000)) : 0,
       problem: this.#copy.problem,
       takeover: silent ? { note: this.#verdict.note, inSeconds: this.#verdict.inSeconds } : null,
+      comparison: null,
     };
   }
 
@@ -1552,15 +1810,17 @@ export class ClusterService {
 
   /** A slave calls the masters that are not in charge too: the HA master learns from it whether the master still answers. */
   async #beatOthers(client: ChannelClient): Promise<void> {
-    const body = () => ({ version: this.deps.config.version, time: nowIso(), reaches: this.#contact.reachable, epoch: this.#identity!.epoch, follows: this.#activeMaster()?.id ?? "" });
+    const body = () => ({ version: this.deps.config.version, time: nowIso(), reaches: this.#contact.reachable, epoch: this.#identity!.epoch, follows: this.#activeMaster()?.id ?? "", ms: Object.fromEntries(this.#ms) });
     const others = this.#identity!.masters.filter((master) => master.id !== this.#activeMaster()?.id);
     await Promise.all(
       others.map(async (other) => {
         try {
           const address = parseAddress(other.address);
           if (!address) return;
+          const sent = performance.now();
           const answer = HeartbeatAnswer.parse(await client.call(address, "heartbeat", body(), { timeoutMs: this.#timings.callMs }));
           if (this.#client !== client) return;
+          this.#ms.set(other.id, tookMs(sent));
           this.#misses.delete(other.id);
           // It took over: work for it from now on.
           if (answer.active && answer.epoch > this.#identity!.epoch) {
@@ -1573,7 +1833,10 @@ export class ClusterService {
             this.#learn(answer);
           }
         } catch (error) {
-          if (this.#client === client && !(error instanceof ChannelCallError && error.code === "not_active")) this.#misses.add(other.id);
+          if (this.#client === client && !(error instanceof ChannelCallError && error.code === "not_active")) {
+            this.#misses.add(other.id);
+            this.#ms.delete(other.id);
+          }
         }
       }),
     );
@@ -1585,13 +1848,18 @@ export class ClusterService {
     if (this.#stopped || !identity || !client || identity.removed) return;
     const address = this.#activeAddress();
     let wait = this.#timings.heartbeatMs;
+    const asked = this.#activeMaster()?.id ?? "";
     try {
+      const { key, about } = ownAbout(this.deps.config.install);
+      const sent = performance.now();
       if (!address) throw new ChannelCallError("unreachable", "This node knows no address of the master.");
       const answer = HeartbeatAnswer.safeParse(
-        await client.call(address, "heartbeat", { version: this.deps.config.version, time: nowIso(), reaches: true, misses: [...this.#misses], epoch: identity.epoch, follows: this.#activeMaster()?.id ?? "" }, { timeoutMs: this.#timings.callMs }),
+        await client.call(address, "heartbeat", { version: this.deps.config.version, time: nowIso(), reaches: true, misses: [...this.#misses], epoch: identity.epoch, follows: asked, ms: Object.fromEntries(this.#ms), aboutKey: key, ...(this.#toldAbout === key ? {} : { about }) }, { timeoutMs: this.#timings.callMs }),
       );
       if (this.#client !== client) return;
       if (!answer.success) throw new ChannelCallError("untrusted", "The master answered in a way this version does not know. Run the same version on every node.");
+      this.#ms.set(asked, tookMs(sent));
+      this.#toldAbout = answer.data.aboutKey;
       const name = this.#activeMaster()?.name ?? "";
       // Of two masters, only the one in charge under the newest epoch is followed.
       if (answer.data.epoch < this.#identity!.epoch) throw new ChannelCallError("refused", `${name} answers, but another master took over from it.`, "not_active");
@@ -1613,6 +1881,7 @@ export class ClusterService {
     } catch (error) {
       if (this.#client !== client) return;
       const problem = error instanceof ChannelCallError ? error.message : errorSummary(error);
+      this.#ms.delete(asked);
       if (this.#contact.reachable || this.#contact.error !== problem) logger.warn("The master does not answer", { problem });
       this.#contact = { ...this.#contact, reachable: false, error: problem };
       if (error instanceof ChannelCallError && error.code === "removed") {
@@ -1724,6 +1993,77 @@ export class ClusterService {
     });
   }
 
+  /** The connections between the nodes, as this master knows them (#315). */
+  links(now = Date.now()): ClusterLink[] {
+    if (this.role !== "master" && !(this.role === "standby" && position(this.deps.db))) return [];
+    const own = this.#identity!.nodeId;
+    const other = this.#otherMaster();
+    const inCharge = this.role === "master" ? own : (this.#activeMaster()?.id ?? "");
+    const otherUp = other !== undefined && this.#nodeState(other, now) !== "offline";
+    const links: ClusterLink[] = [];
+    if (other) {
+      const standby = this.role === "master" ? other.id : own;
+      const ms = this.role === "master" ? this.#live.get(other.id)?.ms[own] : this.#ms.get(other.id);
+      links.push({ from: inCharge, to: standby, kind: "copy", state: otherUp && !this.#identity!.removed ? "up" : "down", ms: otherUp ? (ms ?? null) : null });
+    }
+    for (const slave of this.#slaves()) {
+      const state = this.#nodeState(slave, now);
+      const live = this.#live.get(slave.id);
+      const heard = state !== "offline";
+      // A slave that follows the other master after a takeover this one missed works for that one (#177).
+      const worksFor = state === "away" && other ? other.id : inCharge;
+      const here: ClusterLink = { from: slave.id, to: own, kind: worksFor === own ? "work" : "spare", state: heard ? "up" : "down", ms: heard ? (live?.ms[own] ?? null) : null };
+      links.push(here);
+      if (!other) continue;
+      const ms = heard ? (live?.ms[other.id] ?? null) : null;
+      // To the other master, only the slave itself can tell.
+      const said = !heard ? "unknown" : state === "away" ? "up" : this.role === "standby" ? (live!.reaches ? "up" : "down") : live!.misses.includes(other.id) ? "down" : ms === null ? "unknown" : "up";
+      links.push({ from: slave.id, to: other.id, kind: worksFor === other.id ? "work" : "spare", state: said, ms: said === "up" ? ms : null });
+    }
+    return links;
+  }
+
+  /** On a slave: the masters it knows. */
+  #mastersHere(): ClusterStatus["masters"] {
+    if (this.role !== "slave") return [];
+    const active = this.#activeMaster()?.id;
+    return this.#identity!.masters.map(({ id, name, address }) => {
+      const removed = this.#identity!.removed;
+      const up = !removed && (id === active ? this.#contact.reachable : this.#ms.has(id) && !this.#misses.has(id));
+      const down = removed || (id === active ? this.#contact.error !== "" : this.#misses.has(id));
+      return { id, name, address, active: id === active, state: up ? ("up" as const) : down ? ("down" as const) : ("unknown" as const), ms: up ? (this.#ms.get(id) ?? null) : null };
+    });
+  }
+
+  /** Everything known about one node (#314). A slave knows only itself. */
+  details(id: string): NodeDetails | null {
+    const identity = this.#identity;
+    if (!identity) return null;
+    const now = Date.now();
+    const self = id === identity.nodeId;
+    if (this.role === "slave") {
+      if (!self) return null;
+      const facts = ownFacts(this.deps.config.install);
+      const node: PublicNode = { id, name: identity.name, role: "slave", agent: this.deps.kind === "agent", self, active: false, misses: [], state: "online", address: "", ip: "", version: this.deps.config.version, lastSeenAt: new Date(now).toISOString(), joinedAt: "", clockSkewSeconds: null, jobs: this.#worker?.jobs ?? 0, networks: [] };
+      const links = this.#mastersHere().map((master): ClusterLink => ({ from: id, to: master.id, kind: master.active ? "work" : "spare", state: master.state, ms: master.ms }));
+      return { node, facts, runningSince: facts.startedAt, reads: null, links, problems: recentProblems(), history: [] };
+    }
+    const node = this.nodes(now).find((each) => each.id === id);
+    const row = node ? this.store.node(id) : undefined;
+    if (!node || !row) return null;
+    const live = this.#live.get(id);
+    const facts = self ? ownFacts(this.deps.config.install) : readFacts(row.facts);
+    return {
+      node,
+      facts,
+      runningSince: facts && node.state !== "offline" ? byOurClock(facts.startedAt, self ? 0 : (live?.skewSeconds ?? 0)) : null,
+      reads: this.role === "master" && (node.role === "slave" || self) ? { done: this.#done.get(id) ?? 0, since: new Date(this.#leadingSince).toISOString() } : null,
+      links: this.links(now).filter((link) => link.from === id || link.to === id),
+      problems: self ? recentProblems() : (live?.problems ?? []),
+      history: this.store.events(id),
+    };
+  }
+
   status(): ClusterStatus {
     const { config } = this.deps;
     const identity = this.#identity;
@@ -1739,9 +2079,11 @@ export class ClusterService {
       listener: own ? { address: own.address, port: this.#server?.port ?? config.clusterPort, open: this.#server !== null, error: this.#serverError, localOnly: address !== null && onlyLocal(address) } : null,
       ha: this.#haStatus(),
       master: identity && follows ? { name: master?.name ?? "", address: master?.address ?? "", ...this.#contact, removed: identity.removed } : null,
+      masters: this.#mastersHere(),
       joining: this.#joining,
       jobs: this.#worker?.jobs ?? 0,
       nodes: this.nodes(),
+      links: this.links(),
       joinTokens: this.role === "master" ? this.store.joinTokens().map((row) => ({ id: row.id, role: row.role, createdBy: row.created_by, expiresAt: row.expires_at, replaces: row.replaces ? (this.store.node(row.replaces)?.name ?? "") : "" })) : [],
       restored: kept ? { name: kept.name, slaves: this.store.nodes().filter((node) => node.role === "slave").length } : null,
       defaults: { nodeName: config.nodeName, port: config.clusterPort, address: config.clusterAddress ?? "" },
@@ -1759,6 +2101,17 @@ const QUIET = [
   "UPDATE scan_runs SET status = 'cancelled', error = 'This node left its cluster.' WHERE status IN ('queued', 'running')",
   "UPDATE crypto_scans SET status = 'cancelled', error = 'This node left its cluster.' WHERE status IN ('queued', 'running')",
 ];
+
+const NO_COMPARISON: Comparison = { running: false, at: null, tables: 0, rows: 0, differ: [], problem: "" };
+
+const tookMs = (since: number): number => Math.max(1, Math.round(performance.now() - since));
+
+/** A time a node gave by its own clock, by this one's. A small difference is only the way there. */
+function byOurClock(at: string, skewSeconds: number): string {
+  const time = Date.parse(at);
+  if (!Number.isFinite(time)) return nowIso();
+  return new Date(time - (Math.abs(skewSeconds) > SKEW_WARN_SECONDS ? skewSeconds * 1000 : 0)).toISOString();
+}
 
 function portProblem(error: unknown, port: number): string {
   const code = (error as { code?: unknown })?.code;

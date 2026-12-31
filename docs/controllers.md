@@ -88,7 +88,7 @@ A certificate from your own CA works too: paste the CA's certificate, or [add th
 
 ### Add a UniFi network
 
-On **Networks**, choose **Add network**, and set **Kind** to **UniFi sites**.
+On **Networks**, choose **Add network**, and set **Kind** to **UniFi console**.
 
 | Field | What to enter |
 | --- | --- |

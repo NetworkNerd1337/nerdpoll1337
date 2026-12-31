@@ -1,5 +1,5 @@
 /** What the Cluster page (#162) says about this node and the others, kept apart from the page so it can be tested. */
-import type { ClusterNode, ClusterStatus } from "./types";
+import type { ClusterComparison, ClusterNode, ClusterStatus } from "./types";
 
 /** The pages a slave still has, the guides among them: everything else is on the master. */
 const SLAVE_PAGES = /^\/(cluster|users|tokens|audit|profile|docs)(\/|$)/;
@@ -139,4 +139,36 @@ export function dockerMaster(token: string, version: string, address: string): s
     `  -e NERDPOLL_JOIN=${token} \\`,
     `  ghcr.io/networknerd1337/nerdpoll1337:${version}`,
   ].join("\n");
+}
+
+/** The question before a whole new copy (#312). */
+export const copyQuestion = (standby: string, master: string): string =>
+  `Copy everything from ${master} to ${standby} again? The copy on ${standby} is replaced. Scans go on, but ${standby} cannot take over until it is done.`;
+
+/** What a comparison of the two copies says, in one line (#313). */
+export function comparisonText(found: ClusterComparison, standby: string): { kind: "busy" | "ok" | "warn"; text: string } {
+  if (found.running) return { kind: "busy", text: `Comparing with the copy on ${standby}…` };
+  if (found.problem) return { kind: "warn", text: found.problem };
+  if (found.differ.length === 0) return { kind: "ok", text: `The copies are the same: ${found.rows.toLocaleString()} rows in ${found.tables.toLocaleString()} tables.` };
+  return { kind: "warn", text: `The copies differ in ${found.differ.length.toLocaleString()} of ${found.tables.toLocaleString()} tables.` };
+}
+
+const EVENTS: Record<string, { label: string; tone: "ok" | "bad" | "warn" | "info" }> = {
+  joined: { label: "Joined the cluster", tone: "ok" },
+  replaced: { label: "Replaced by another machine", tone: "info" },
+  started: { label: "Started", tone: "info" },
+  offline: { label: "Stopped answering", tone: "bad" },
+  back: { label: "Answers again", tone: "ok" },
+  updated: { label: "Changed its version", tone: "info" },
+  renamed: { label: "Renamed", tone: "info" },
+  master: { label: "Became the master", tone: "ok" },
+  standby: { label: "Became the HA master", tone: "info" },
+  copied: { label: "Copied the master", tone: "info" },
+  compared: { label: "Compared with the master", tone: "info" },
+};
+
+/** What happened to a node, in words. A comparison that found differences stands out. */
+export function eventText(event: { kind: string; detail: string }): { label: string; tone: "ok" | "bad" | "warn" | "info" } {
+  const known = EVENTS[event.kind] ?? { label: event.kind, tone: "info" as const };
+  return event.kind === "compared" && event.detail.startsWith("Different") ? { ...known, tone: "warn" } : known;
 }

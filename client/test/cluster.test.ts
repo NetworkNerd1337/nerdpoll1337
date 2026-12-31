@@ -64,7 +64,7 @@ describe("the Cluster page's words", () => {
     expect(nodes.map(polls)).toEqual([true, false, true]);
   });
   it("says how the HA master's copy stands", () => {
-    const ha = { autoTakeover: true, standby: "poller2", behindSeconds: 0, problem: "", takeover: null };
+    const ha = { autoTakeover: true, standby: "poller2", behindSeconds: 0, problem: "", takeover: null, comparison: null };
     expect(copyText({ ...ha, copy: "in_step" }).label).toBe("In step");
     expect(copyText({ ...ha, copy: "behind", behindSeconds: 300 }).label).toBe("5 minutes behind");
     expect(copyText({ ...ha, copy: "offline", behindSeconds: 45 }).detail).toBe("The last change arrived 45 seconds ago.");

@@ -97,7 +97,7 @@ test("D47 a UniFi network asks for a UniFi credential and optional sites instead
   await page.getByRole("button", { name: "Add network" }).click();
   const modal = page.locator(".modal");
   await modal.getByLabel("Name", { exact: true }).fill("UniFi lab");
-  await modal.getByLabel("Kind").selectOption({ label: "UniFi sites" });
+  await modal.getByLabel("Kind").selectOption({ label: "UniFi console" });
   await expect(modal.getByLabel("Targets")).toHaveCount(0);
   await expect(modal.locator("legend", { hasText: "SNMP" })).toHaveCount(0);
   await expect(modal.getByText("Include EC2 instances")).toHaveCount(0);
