@@ -10071,6 +10071,24 @@ div + .ai-planned {
   stroke-linejoin: round;
 }
 
+/* About (#325) is a button beside it, with the same look. */
+button.docs-button {
+  cursor: pointer;
+}
+
+.about {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.about > * {
+  margin: 0;
+}
+
+.about .brand {
+  padding: 0;
+}
+
 .docs-page {
   min-height: 100vh;
   overflow-x: clip;
@@ -10227,7 +10245,7 @@ div + .ai-planned {
   margin-bottom: 0;
 }
 
-/* From here down the sidebar is a drawer, and the button is its icon alone, as in NerdGram. */
+/* From here down the sidebar is a drawer, and each button is its icon alone, as in NerdGram. */
 @media (max-width: 960px) {
   .docs-button {
     padding: 0.4rem;

@@ -146,6 +146,20 @@ In a cluster, the menu depends on the node:
 
 On a narrow window the button is its icon alone.
 
+### The About button
+
+**About**, beside **Docs**, opens a pop-up that says what is running:
+
+- the version, its [code name](releases.md#code-names), and how NerdPoll was installed
+- the commit it was built from, when the build says so
+- the version of three.js, when this NerdPoll has it
+
+It also links to the project on GitHub, the releases, bug reports, these guides, and the license.
+
+NerdPoll never checks for a newer version by itself. To see whether there is one, open **Releases** in the pop-up.
+
+On a narrow window the button is its icon alone.
+
 ### Appearance
 
 Choose **Light**, **Dark**, or **Auto** (follow the operating system). The choice is kept in this browser and also applies to the landing page.

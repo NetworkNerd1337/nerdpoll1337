@@ -26,6 +26,7 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 - **Added:** an interactive picture of a cluster on the **Cluster** page, in 3-D and 2-D: each node as the device it is, with light, shadows, and reflections, and every connection as it is now. Turn it, zoom it, and choose a node or a connection to see more. See [The picture of the cluster](docs/distributed.md#the-picture-of-the-cluster).
 - **Added:** a page for each node of a cluster, with all its IP addresses, what it runs on, how long it has run, its latest warnings and errors, and its history in the cluster. See [The page of a node](docs/distributed.md#the-page-of-a-node).
 - **Added:** **Compare the copies** and **Copy again** for the two masters of a cluster. The first says whether the HA master's copy is the same as the master's, and the second makes a whole new one. See [Compare the copies, or copy again](docs/distributed.md#compare-the-copies-or-copy-again).
+- **Added:** an **About** button on every page. It opens a pop-up with the version, code name, and install type, and links to the project, the releases, and the license. See [The About button](docs/features.md#the-about-button).
 - **Changed:** the **Cluster** page has more room and a clearer order on every screen size.
 - **Changed:** an address that gateways share on purpose is no longer listed as a duplicate address.
 

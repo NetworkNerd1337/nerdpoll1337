@@ -1190,11 +1190,12 @@ The **Docs** button and the docs tab, as in NerdGram. The guides are those of th
 
 | ID | Check | Server test |
 | --- | --- | --- |
-| E21 | Every page has **Docs** at the top right, before the page's own buttons. It opens that page's guide in a new tab, at the section about it, and the page stays where it was. The dashboard's opens the documentation index. | — |
+| E21 | Every page has **About** and **Docs** at the top right, before the page's own buttons. **Docs** opens that page's guide in a new tab, at the section about it, and the page stays where it was. The dashboard's opens the documentation index. | — |
 | E22 | The docs tab shows the brand, **Docs**, the version with its code name, and the guide, with no menu.<br>A link to another guide opens it in the same tab, at its section, and one to a section moves there. Back returns to where the reader was.<br>A link out of NerdPoll is marked, and opens a tab of its own. | — |
 | E23 | No guide asks another host for anything, or logs an error. Every screenshot loads. An address of no guide says so in a red banner. | — |
 | E24 | In the light and the dark theme, a guide is set in NerdPoll's fonts and colors.<br>At 390 px no guide is wider than the screen: a wide table or command scrolls in its own box. **Docs** is its icon alone. | — |
 | E25 | A viewer has **Docs** on every page they see, and can read the guides. Without signing in, a guide's address leads to the sign-in page. A slave is checked in L4. | — |
+| E26 | **About**, before **Docs** on every page and in the docs tab, opens a pop-up with the version and code name `GET /api/about` gives, and how NerdPoll is installed. Escape and **Close** close it, with the focus back on the button.<br>It lists three.js with the version that is installed, when NerdPoll has it. It links to the project on GitHub, the releases, bug reports, the license, and the guides, each in a new tab.<br>It asks no other host for anything. A viewer has it too. At 390 px the button is its icon, and the pop-up fits. A slave is checked in L4. | GET /api/about answers a signed-in user |
 
 ## See also
 

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { Navigate, NavigationType, useLocation, useNavigationType, useParams } from "react-router-dom";
+import { AboutButton } from "../components/About";
 import { Brand } from "../components/Brand";
 import { DocMarkdown } from "../components/DocMarkdown";
 import { DocsButton } from "../components/DocsButton";
@@ -35,6 +36,7 @@ function Guide({ path }: { path: string }) {
       <header className="docs-top">
         <Brand to="/dashboard" />
         <h1>Docs</h1>
+        <AboutButton />
         <DocsButton page="dashboard" />
       </header>
       <p className="docs-version">{version ? `Docs for v${version}${about.data?.codename ? ` ${about.data.codename}` : ""}` : "Docs for this version"}</p>

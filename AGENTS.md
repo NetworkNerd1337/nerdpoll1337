@@ -102,6 +102,7 @@ Every plan below is built. Each step was its own issue and pull request. What is
 - Write a color only in the light and dark themes at the top of `client/src/index.css`, as a variable. Check a changed page in both themes and at 390 pixels.
 - A new page goes in `lib/menu.ts`: in a section of the menu if people work in it, or among the settings pages if an administrator sets something up there.
 - Every page has the **Docs** button: `PageHead` takes `docs`, the page's guide in `client/src/lib/docsLinks.ts`. A new page adds its section to the guides and its line there. The button and the docs tab look and work as NerdGram's do.
+- **About** (#325, `components/About.tsx`, `lib/about.ts`) is NerdGram's pop-up without the update check. It asks no other host for anything. The three.js version comes from the installed package at build time.
 - The interface links to a guide with `GuideLink`, never to GitHub.
 - The guides are built into the client. `client/src/lib/markdown.ts` draws only the Markdown they use, as React elements. MUST NOT set HTML from it. New syntax in a guide needs the parser and its test first.
 - A new settings card is a `FoldCard` with a state that shows while it is closed.
