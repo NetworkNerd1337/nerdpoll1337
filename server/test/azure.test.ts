@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { AZURE_NETWORK_TYPES, AZURE_SUBSCRIPTIONS_QUERY, AZURE_TYPES, azureResourcesQuery, scrubKeys } from "../src/cloud/azure/api.js";
+import { AZURE_CLOUDS, AZURE_NETWORK_TYPES, AZURE_SUBSCRIPTIONS_QUERY, AZURE_TYPES, azureResourcesQuery, scrubKeys } from "../src/cloud/azure/api.js";
 import { collectAzure } from "../src/cloud/azure/collect.js";
 import { azureSdkFactory, toAzureResource } from "../src/cloud/azure/sdk.js";
 import { subscriptionErrors } from "../src/cloud/azure/subscriptions.js";
@@ -21,6 +21,7 @@ import {
   fakeAzureFactory,
   LAB_AZURE_CLIENT,
   LAB_AZURE_ER_KEY,
+  LAB_AZURE_GOV_TENANT,
   LAB_AZURE_HIDDEN_SUBSCRIPTION,
   LAB_AZURE_IDS,
   LAB_AZURE_PARTNER_SUBSCRIPTION,
@@ -30,6 +31,7 @@ import {
   LAB_AZURE_SUBSCRIPTION,
   LAB_AZURE_TENANT,
   labAzureRows,
+  labAzureGovTenant,
   labAzureTenant,
   type FakeAzureTenant,
 } from "./fakeAzure.js";
@@ -46,7 +48,7 @@ const SUB = LAB_AZURE_SUBSCRIPTION;
 const LOCKED = "00000000-0000-0000-0000-000000000002";
 const KEYS = [LAB_AZURE_PSK, LAB_AZURE_ER_KEY, LAB_AZURE_SERVICE_KEY, LAB_AZURE_SECRET];
 
-async function setup(tenants: FakeAzureTenant[] = [labAzureTenant()]) {
+async function setup(tenants: FakeAzureTenant[] = [labAzureTenant(), labAzureGovTenant()]) {
   const calls: string[] = [];
   test = await makeTestApp({ azureApi: fakeAzureFactory(tenants, calls), awsApi: fakeAwsFactory([labAwsAccount()]) });
   const admin = await adminAgent(test);
@@ -140,6 +142,31 @@ describe("Azure credentials", () => {
     expect(failed.body.message).toMatch(/^Azure sign-in failed: ClientSecretCredential authentication failed: AADSTS7000215: Invalid client secret provided\./);
     expect(failed.body.message).not.toMatch(/Trace ID|Correlation ID|Timestamp/);
     expect(failed.body.message).not.toContain("placeholder-wrong-secret");
+  });
+
+  it("sign in to the cloud they are for, and ask for the secret again before it goes to another one (#330)", async () => {
+    const { admin, azureId } = await setup();
+    // One saved without a cloud is for the worldwide Azure.
+    expect((await admin.get(`/api/credentials/${azureId}`)).body.credential.cloud).toBe("public");
+    const body = { kind: "azure", name: "Gov", cloud: "usgovernment", tenantId: LAB_AZURE_GOV_TENANT, username: LAB_AZURE_CLIENT };
+    const created = await admin.post("/api/credentials").send({ ...body, secrets: { secret: LAB_AZURE_SECRET } });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const id = created.body.credential.id as number;
+    expect(created.body.credential).toMatchObject({ cloud: "usgovernment", tenantId: LAB_AZURE_GOV_TENANT });
+    expect((await admin.post(`/api/credentials/${id}/test`).send({})).body).toMatchObject({ ok: true, message: `Signed in to Azure Government tenant ${LAB_AZURE_GOV_TENANT}. The credential can read 1 subscription.` });
+    const { log } = await scanAzure(admin, id);
+    expect(log).toContain(`Signing in to Azure Government tenant ${LAB_AZURE_GOV_TENANT} with Gov.`);
+
+    const moved = await admin.put(`/api/credentials/${id}`).send({ ...body, cloud: "china", secrets: {} });
+    expect(moved.status).toBe(400);
+    expect(moved.body.error).toBe("secrets.secret: Enter the client secret again. NerdPoll does not send a stored one to another cloud.");
+    // A change of anything else keeps the secret, and one that names no cloud keeps the cloud.
+    expect((await admin.put(`/api/credentials/${id}`).send({ ...body, cloud: undefined, description: "East", secrets: {} })).body.credential).toMatchObject({ cloud: "usgovernment", description: "East" });
+    const china = await admin.put(`/api/credentials/${id}`).send({ ...body, cloud: "china", secrets: { secret: LAB_AZURE_SECRET } });
+    expect(china.body.credential.cloud).toBe("china");
+    // Azure China does not know a tenant of Azure Government.
+    expect((await admin.post(`/api/credentials/${id}/test`).send({})).body).toMatchObject({ ok: false, message: expect.stringContaining("AADSTS90002") });
+    expect((await admin.post("/api/credentials").send({ ...body, name: "Other", cloud: "https://login.example.com", secrets: { secret: LAB_AZURE_SECRET } })).status).toBe(400);
   });
 
   it("reject a tenant or client ID that is not a GUID, and a missing secret", async () => {
@@ -501,7 +528,7 @@ describe("the Azure SDK adapter", () => {
     const { httpClient, sent } = cannedAzure([{ subscriptionId: SUB, name: "lab-connectivity", state: "Enabled" }], [[connection], [{ ...connection, id: `${ID.vpnConnection}-2`, name: "second" }]], {
       throttleFirst: true,
     });
-    const api = azureSdkFactory({ httpClient: httpClient as never })({ tenantId: LAB_AZURE_TENANT, clientId: LAB_AZURE_CLIENT, clientSecret: LAB_AZURE_SECRET });
+    const api = azureSdkFactory({ httpClient: httpClient as never })({ cloud: "public", tenantId: LAB_AZURE_TENANT, clientId: LAB_AZURE_CLIENT, clientSecret: LAB_AZURE_SECRET });
     expect(await api.subscriptions()).toEqual([{ id: SUB, name: "lab-connectivity", state: "Enabled" }]);
     const rows = await api.resources(SUB, ["microsoft.network/connections"]);
     expect(rows.map((row) => row.name)).toEqual(["hub-to-branch", "second"]);
@@ -529,6 +556,24 @@ describe("the Azure SDK adapter", () => {
     expect(bodies[1]).toEqual(bodies[0]);
     expect(bodies[2]).toEqual({ query: azureResourcesQuery(["microsoft.network/connections"]), subscriptions: [SUB], options: { $top: 1000 } });
     expect(bodies[3]).toEqual({ ...bodies[2], options: { $top: 1000, $skipToken: "page-2" } });
+  });
+
+  it("talks only to the hosts of the credential's cloud, with a token for them (#330)", async () => {
+    const hosts = { usgovernment: ["login.microsoftonline.us", "management.usgovcloudapi.net"], china: ["login.partner.microsoftonline.cn", "management.chinacloudapi.cn"] } as const;
+    for (const cloud of ["usgovernment", "china"] as const) {
+      const { httpClient, sent } = cannedAzure([{ subscriptionId: SUB, name: "lab-connectivity", state: "Enabled" }], [[]]);
+      const api = azureSdkFactory({ httpClient: httpClient as never })({ cloud, tenantId: LAB_AZURE_TENANT, clientId: LAB_AZURE_CLIENT, clientSecret: LAB_AZURE_SECRET });
+      expect(await api.subscriptions()).toHaveLength(1);
+      expect(sent.map((item) => item.host)).toEqual(hosts[cloud]);
+      expect(sent[0]!.path).toBe(`/${LAB_AZURE_TENANT}/oauth2/v2.0/token`);
+      expect(new URLSearchParams(sent[0]!.body).get("scope")).toBe(`https://${hosts[cloud][1]}/.default`);
+      expect(sent[1]!.body).not.toContain(LAB_AZURE_SECRET);
+    }
+    // The guides name every host.
+    for (const guide of ["cloud.md", "security.md"]) {
+      const doc = readFileSync(new URL(`../../docs/${guide}`, import.meta.url), "utf8");
+      for (const { signIn, manager } of Object.values(AZURE_CLOUDS)) for (const host of [signIn, manager]) expect(doc, `docs/${guide} names ${host}`).toContain(`\`${host}\``);
+    }
   });
 
   it("sends only the queries it builds from the types NerdPoll reads", () => {

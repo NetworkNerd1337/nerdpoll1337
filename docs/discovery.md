@@ -392,7 +392,7 @@ Every command is read-only: `show`, `display`, `get`, or a RouterOS `print`. Ner
 
 | Platform | Identity | Interfaces | Port-channels | VRFs | VLANs | Neighbors | ARP | OSPF | BGP |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Cisco IOS and IOS-XE | `show version` | `show interfaces` | `show etherchannel summary` | `show ip vrf interfaces` | `show vlan brief`, `show interfaces trunk` | `show cdp neighbors detail`, `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbor`, `show ipv6 ospf neighbor` | `show ip bgp summary`, `show bgp ipv6 unicast summary` |
+| Cisco IOS and IOS-XE | `show version` | `show interfaces` | `show etherchannel summary` | `show ip vrf interfaces` | `show vlan brief`, `show interfaces trunk` | `show cdp neighbors detail`, `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbor`, `show ipv6 ospf neighbor` | `show ip bgp summary`, `show bgp ipv6 unicast summary`; `show ip bgp vpnv4 all neighbors` and `show bgp vpnv6 unicast all neighbors`, cut to four lines a session with `\| include` |
 | Cisco NX-OS | `show version` | `show interface` | `show port-channel summary` | `show vrf interface` | `show vlan brief`, `show interface trunk` | `show cdp neighbors detail`, `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbors`, `show ospfv3 neighbors vrf all` | `show ip bgp summary vrf all`, `show bgp ipv6 unicast summary vrf all` |
 | Arista EOS | `show version`, `show hostname` | `show interfaces` | `show port-channel` | `show vrf` | `show vlan brief`, `show interfaces trunk` | `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbor`, `show ipv6 ospf neighbor` | `show ip bgp summary vrf all`, `show ipv6 bgp summary vrf all` |
 | Juniper Junos | `show version`, `show chassis hardware` | `show interfaces terse` | `show lacp interfaces` (and `aenet` units in `show interfaces terse`) | `show route instance detail` | `show vlans extensive` | `show lldp neighbors` | `show arp no-resolve` | `show ospf neighbor`, `show ospf3 neighbor` | `show bgp summary` (IPv4 and IPv6) |
@@ -1116,8 +1116,8 @@ A VRF (a routing instance, VPN instance, or virtual router) keeps its own routin
 - **A device without the MIB or the command** shows no VRFs, and its links are drawn as if it had none.
 - **OSPF and IS-IS neighbors** are in the VRF of the interface the device names for them.
 - **EIGRP neighbors** are in the VRF CISCO-EIGRP-MIB names.
-- **BGP peers** are in the VRF their output names. Over SNMP, Cisco's `cbgpPeer3Table` names it, on releases that have that table. NX-OS and EOS read `show ip bgp summary vrf all`. Junos lists each peer's routing instance under it in `show bgp summary`.
-- **The default table only:** BGP4-MIB, OSPF-MIB, and IOS `show ip bgp summary` read no other, so their peers are in no VRF.
+- **BGP peers** are in the VRF their output names. Over SNMP, Cisco's `cbgpPeer3Table` names it, on releases that have that table. NX-OS and EOS read `show ip bgp summary vrf all`. IOS names it in `show ip bgp vpnv4 all neighbors` and `show bgp vpnv6 unicast all neighbors`. Junos lists each peer's routing instance under it in `show bgp summary`.
+- **The default table only:** BGP4-MIB and OSPF-MIB read no other, so their peers are in no VRF.
 
 On the device page, **Interfaces** gets a **VRF** column when any interface is in one, and so does **Routing peers**. In NerdGram, each interface carries its VRF, and a subnet link within one VRF names it in its label.
 
@@ -1135,7 +1135,7 @@ Two VRF-lite routers that call the same VRF by different names get no subnet lin
 
 #### VRFs not yet read
 
-- IOS BGP sessions inside a VRF over SSH, and over SNMP on a release without `cbgpPeer3Table`.
+- IOS BGP sessions inside a VRF over SNMP, on a release without `cbgpPeer3Table`. Over SSH they are read.
 - Per-VRF OSPF over SNMP, and per-VRF BGP on other vendors' devices, which need SNMPv3 contexts.
 - Comware VRFs over SSH, on a release whose `display ip interface brief` has no **VPN instance** column.
 
@@ -1207,7 +1207,7 @@ These commands run on devices polled over SSH alone:
 
 | Platform | OSPFv3 | IPv6 BGP |
 | --- | --- | --- |
-| IOS | `show ipv6 ospf neighbor` | `show bgp ipv6 unicast summary` |
+| IOS | `show ipv6 ospf neighbor` | `show bgp ipv6 unicast summary`, `show bgp vpnv6 unicast all neighbors` for those in a VRF |
 | NX-OS | `show ospfv3 neighbors vrf all` | `show bgp ipv6 unicast summary vrf all` |
 | EOS | `show ipv6 ospf neighbor` | `show ipv6 bgp summary vrf all` |
 | Junos | `show ospf3 neighbor` | `show bgp summary`, which already lists IPv6 sessions |

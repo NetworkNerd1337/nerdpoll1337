@@ -1060,7 +1060,7 @@ Every set has a `name` (at most 80 characters), a `kind`, and an optional `descr
 | `vcenter` | `url`, `username`, and optional `caCertificate` and `tlsServerName` | `secrets.secret`, the password |
 | `proxmox` | `url`, `username` (the token ID, as `user@realm!name`), and optional `caCertificate` and `tlsServerName` | `secrets.secret`, the token secret |
 | `aws` | `username` (the access key ID) and an optional `roleArn` | `secrets.secret` (the secret access key) and an optional `secrets.externalId` |
-| `azure` | `tenantId` (the directory ID) and `username` (the application ID) | `secrets.secret`, the client secret |
+| `azure` | `tenantId` (the directory ID), `username` (the application ID), and an optional `cloud` | `secrets.secret`, the client secret |
 | `gcp` | None | `secrets.secret`, the whole service account key file, as text |
 
 - **SNMPv3:** `snmpLevel` is `noAuthNoPriv`, `authNoPriv`, or `authPriv`.
@@ -1068,7 +1068,7 @@ Every set has a `name` (at most 80 characters), a `kind`, and an optional `descr
   - `privProtocol` is `des`, `aes`, `aes256b`, or `aes256r`.
   - Each key has at least 8 characters.
 - **AWS:** an external ID is used only with a role.
-- **Azure:** both IDs, the directory (tenant) ID and the application (client) ID, are GUIDs, returned lowercase.
+- **Azure:** both IDs, the directory (tenant) ID and the application (client) ID, are GUIDs, returned lowercase. `cloud` is `public` (the default), `usgovernment`, or `china`. Changing it needs `secrets.secret` again.
 - **GCP:** NerdPoll keeps the file's `client_email` (returned as `username`), its `project_id` (returned as `projectId`), and its private key, and drops the rest. Saving a set without `secrets.secret` keeps the stored key.
 
 #### gNMI credentials

@@ -8,6 +8,7 @@ import { NodeLostError } from "../cluster/work.js";
 import { CONTROLLERS, isController, REGION_HOSTS } from "../controllers/products.js";
 import type { AppContext } from "../context.js";
 import { httpFail, parseWith, route } from "../http.js";
+import { AZURE_CLOUDS, type AzureCloud } from "../cloud/azure/api.js";
 import { parseGcpKey } from "../cloud/gcp/key.js";
 import { credentialsTable, sendCsv } from "../exports.js";
 import { AUTH_PROTOCOLS, PRIV_PROTOCOLS, type CredentialInput } from "./store.js";
@@ -104,9 +105,10 @@ const Aws = Base.extend({
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/** Azure: a service principal (application) with a client secret, in one directory (tenant). */
+/** Azure: a service principal (application) with a client secret, in one directory (tenant) of one of Azure's clouds (#330). */
 const Azure = Base.extend({
   kind: z.literal("azure"),
+  cloud: z.enum(Object.keys(AZURE_CLOUDS) as AzureCloud[]).optional(),
   tenantId: z.string().trim().toLowerCase().regex(GUID, "The directory (tenant) ID is a GUID, such as 00000000-0000-0000-0000-000000000000."),
   username: z.string().trim().toLowerCase().regex(GUID, "The application (client) ID is a GUID, such as 00000000-0000-0000-0000-000000000000."),
   secrets: z
@@ -295,7 +297,7 @@ function toInput(body: z.infer<typeof CredentialBody>): CredentialInput {
   const base = { name: body.name, kind: body.kind, description: body.description };
   if (body.kind === "snmp_v2c") return { ...base, secrets: body.secrets };
   if (body.kind === "aws") return { ...base, username: body.username, roleArn: body.roleArn, secrets: body.secrets };
-  if (body.kind === "azure") return { ...base, username: body.username, tenantId: body.tenantId, secrets: body.secrets };
+  if (body.kind === "azure") return { ...base, username: body.username, tenantId: body.tenantId, cloud: body.cloud, secrets: body.secrets };
   if (body.kind === "unifi") return { ...base, controller: { url: body.url, caCertificate: body.caCertificate, tlsServerName: body.tlsServerName }, secrets: body.secrets };
   if (body.kind === "meraki" || body.kind === "mist") return { ...base, controller: { url: body.url }, secrets: body.secrets };
   if (body.kind === "aruba_central") return { ...base, username: body.username, controller: { url: body.url }, secrets: body.secrets };
@@ -412,6 +414,9 @@ export function credentialRoutes(ctx: AppContext): Router {
       // A stored key goes only to the controller it was entered for: another address needs the key again.
       if (input.controller && input.controller.url !== existing.controller_url && typeof input.secrets.secret !== "string") {
         httpFail("invalid", `secrets.secret: Enter the ${isController(body.kind) ? CONTROLLERS[body.kind].secret : "secret"} again. NerdPoll does not send a stored one to another address.`);
+      }
+      if (input.cloud && input.cloud !== existing.azure_cloud && typeof input.secrets.secret !== "string") {
+        httpFail("invalid", "secrets.secret: Enter the client secret again. NerdPoll does not send a stored one to another cloud.");
       }
       const row = ctx.credentials.update(id, input);
       const changedSecrets = Object.entries(input.secrets)

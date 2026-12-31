@@ -129,13 +129,15 @@ describe("finding rules", () => {
     expect(endpointFindings(endpoint({ tlsVersions: ["TLSv1.2"], suites: [...cbc, { version: "TLSv1.2", name: "x", standardName: "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256" }] }))).toEqual([]);
   });
 
-  it("checks the chain and the name only where a handshake completed, and the name only where NerdPoll sent one", () => {
+  it("checks the chain and the name only where a certificate was read, and the name only where NerdPoll sent one", () => {
     expect(endpointFindings(endpoint({ trusted: false, trustError: "DEPTH_ZERO_SELF_SIGNED_CERT" }))).toEqual([{ rule: "tls-untrusted", detail: "DEPTH_ZERO_SELF_SIGNED_CERT" }]);
     expect(endpointFindings(endpoint({ nameMatches: false, servername: "other.example.com" }))).toEqual([
       { rule: "tls-name-mismatch", detail: "Reached as other.example.com; it names host.example.com" },
     ]);
     expect(endpointFindings(endpoint({ nameMatches: false, servername: "" }))).toEqual([]);
-    expect(endpointFindings(endpoint({ negotiated: null, trusted: false, nameMatches: false }))).toEqual([]);
+    expect(endpointFindings(endpoint({ negotiated: null, certificate: null, trusted: false, nameMatches: false }))).toEqual([]);
+    // A legacy server's certificate counts too, though no handshake finished (#328).
+    expect(endpointFindings(endpoint({ negotiated: null, trusted: false, trustError: "Self-signed certificate" }))).toEqual([{ rule: "tls-untrusted", detail: "Self-signed certificate" }]);
   });
 
   it("finds plain text where a service offers no STARTTLS, and Remote Desktop without TLS", () => {

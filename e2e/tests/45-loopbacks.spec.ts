@@ -92,6 +92,16 @@ test("K91 a crypto endpoint on a router's loopback names the router and its port
   await expect(row(GATEWAY)).toContainText("held by 2 devices: lo-gw1.example.com, lo-gw2.example.com");
   await expect(row(GATEWAY).getByRole("link")).toHaveCount(2);
 
+  // The gateways take only legacy TLS, and their certificate shows all the same (#328).
+  await expect(row(GATEWAY)).toContainText("lo-gw.example.com");
+  await expect(row(GATEWAY)).toContainText("Legacy only");
+  await row(GATEWAY).getByRole("button").first().click();
+  const details = page.getByRole("dialog");
+  await expect(details).toContainText("Certificate chain (1)");
+  await expect(details).toContainText("which stop before any key exchange");
+  await expect(details).not.toContainText("It sent no certificate");
+  await page.keyboard.press("Escape");
+
   // The router's own page has it; the gateways' pages do not claim theirs.
   await page.goto(`/devices/${router}`);
   await expect(page.locator("section", { has: page.locator("h2", { hasText: "Cryptography" }) })).toContainText(`${LOOPBACK}:443HTTPS · Loopback0`);

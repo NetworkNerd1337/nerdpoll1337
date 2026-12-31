@@ -1,6 +1,7 @@
 import { ResourceGraphClient } from "@azure/arm-resourcegraph";
 import { ClientSecretCredential } from "@azure/identity";
 import {
+  AZURE_CLOUDS,
   AZURE_SUBSCRIPTIONS_QUERY,
   azureResourcesQuery,
   scrubKeys,
@@ -42,9 +43,9 @@ export function toAzureResource(row: Row): AzureResource {
 
 /**
  * The Azure SDK behind the AzureApi seam: a client-secret credential (the
- * OAuth 2.0 client-credentials flow with login.microsoftonline.com, its token
- * cached in memory until shortly before it expires) and the Resource Graph
- * client on management.azure.com. The SDK's pipeline retries throttled
+ * OAuth 2.0 client-credentials flow with the sign-in of the credential's cloud,
+ * its token cached in memory until shortly before it expires) and the Resource
+ * Graph client on that cloud's Resource Manager (AZURE_CLOUDS). The SDK's pipeline retries throttled
  * requests (HTTP 429) after the Retry-After the service sends.
  *
  * httpClient replaces the network, for tests with canned responses.
@@ -52,13 +53,21 @@ export function toAzureResource(row: Row): AzureResource {
 export function azureSdkFactory(options: { httpClient?: HttpClient } = {}): AzureApiFactory {
   return (credential: AzureCredential): AzureApi => {
     const common = options.httpClient ? { httpClient: options.httpClient } : {};
+    const { signIn, manager } = AZURE_CLOUDS[credential.cloud];
     const identity = new ClientSecretCredential(credential.tenantId, credential.clientId, credential.clientSecret, {
       ...common,
-      // The public cloud's authority is known; no discovery call is needed.
+      authorityHost: `https://${signIn}`,
+      // Each cloud's authority is known; no discovery call is needed.
       disableInstanceDiscovery: true,
       retryOptions: { maxRetries: 2 },
     });
-    const client = new ResourceGraphClient(identity, { ...common, retryOptions: { maxRetries: 3 } });
+    const client = new ResourceGraphClient(identity, {
+      ...common,
+      endpoint: `https://${manager}`,
+      // The SDK asks for the worldwide cloud's token unless it is told.
+      credentials: { scopes: [`https://${manager}/.default`] },
+      retryOptions: { maxRetries: 3 },
+    });
 
     const query = async (body: { query: string; subscriptions?: string[] }): Promise<Row[]> => {
       const rows: Row[] = [];

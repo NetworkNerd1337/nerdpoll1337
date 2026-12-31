@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { alertName, buildClientHello, LEGACY_SUITES, readServerHello, SSL3_CBC_SUITES } from "../src/crypto/hello.js";
+import { alertName, buildClientHello, LEGACY_SUITES, readCertificates, readServerHello, SSL3_CBC_SUITES } from "../src/crypto/hello.js";
 import { inventoryTls } from "../src/crypto/tls.js";
 import { parseClientHello, startCryptoLab, type CryptoLab } from "./cryptoLab.js";
 
@@ -91,6 +91,26 @@ describe("readServerHello", () => {
   });
 });
 
+describe("readCertificates", () => {
+  const message = (type: number, body: Buffer) => Buffer.concat([Buffer.from([type, body.length >> 16, (body.length >> 8) & 0xff, body.length & 0xff]), body]);
+  const sized = (body: Buffer) => Buffer.concat([Buffer.from([body.length >> 16, (body.length >> 8) & 0xff, body.length & 0xff]), body]);
+  const hello = message(2, Buffer.alloc(38, 1));
+  const certificate = message(11, sized(Buffer.concat([sized(Buffer.from("leaf")), sized(Buffer.from("issuer"))])));
+
+  it("reads the chain across records, waits for the rest of it, and gives up on what is not one", () => {
+    const whole = Buffer.concat([record(0x16, 0x0301, hello), record(0x16, 0x0301, certificate.subarray(0, 9)), record(0x16, 0x0301, certificate.subarray(9))]);
+    expect(readCertificates(whole)?.map(String)).toEqual(["leaf", "issuer"]);
+    expect(readCertificates(record(0x16, 0x0301, Buffer.concat([hello, certificate])))?.map(String)).toEqual(["leaf", "issuer"]);
+    for (const cut of [3, 20, 60, whole.length - 1]) expect(readCertificates(whole.subarray(0, cut)), String(cut)).toBeNull();
+    // An anonymous suite sends no certificate; an alert ends it; a length no server sends is not waited for.
+    expect(readCertificates(record(0x16, 0x0301, Buffer.concat([hello, message(12, Buffer.alloc(4))])))).toEqual([]);
+    expect(readCertificates(Buffer.concat([record(0x16, 0x0301, hello), record(0x15, 0x0301, Buffer.from([2, 40]))]))).toEqual([]);
+    expect(readCertificates(record(0x16, 0x0301, Buffer.concat([hello, Buffer.from([11, 0xff, 0xff, 0xff])])))).toEqual([]);
+    // A certificate whose length runs past the message is left out.
+    expect(readCertificates(record(0x16, 0x0301, Buffer.concat([hello, message(11, sized(Buffer.from([0, 0xff, 0xff, 1])))])))).toEqual([]);
+  });
+});
+
 describe("legacy TLS on the lab", () => {
   let lab: CryptoLab;
   beforeAll(async () => {
@@ -117,6 +137,18 @@ describe("legacy TLS on the lab", () => {
       { version: "SSLv3", name: "DES-CBC3-SHA", standardName: "TLS_RSA_WITH_3DES_EDE_CBC_SHA" },
       { version: "SSLv3", name: "RC4-SHA", standardName: "TLS_RSA_WITH_RC4_128_SHA" },
     ]);
+  });
+
+  it("reads the certificate such a server sends right after its ServerHello (#328)", async () => {
+    const asked: (boolean | undefined)[] = [];
+    const counting = { ...lab.probe, hello: async (...args: Parameters<typeof lab.probe.hello>) => (asked.push(args[2].certificate), lab.probe.hello(...args)) };
+    const found = await inventoryTls(counting, "198.51.100.185", 443, { timeoutMs: 2000, take });
+    expect(found).toMatchObject({ tls: true, negotiated: null, versions: ["TLSv1", "SSLv3"], chain: [lab.certs.gateway.der], trusted: false, trustError: "Self-signed certificate", incomplete: false });
+    // One answer gives it: the handshakes after that do not wait for it.
+    expect(asked[0]).toBe(true);
+    expect(asked.slice(1).every((certificate) => !certificate)).toBe(true);
+    // A CA NerdPoll trusts verifies here too.
+    expect(await inventoryTls({ ...lab.probe, extraCa: [lab.certs.gateway.cert] }, "198.51.100.185", 443, { timeoutMs: 2000, take })).toMatchObject({ trusted: true, trustError: "" });
   });
 
   it("finds nothing more on a modern server, at the cost of two connections", async () => {

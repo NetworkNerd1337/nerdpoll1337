@@ -1,7 +1,7 @@
 import { generateKeyPairSync, randomBytes, X509Certificate } from "node:crypto";
 import { rootCertificates } from "node:tls";
 import type { UdpSession } from "./probe.js";
-import { alertName } from "./hello.js";
+import { alertName, certificatesOf } from "./hello.js";
 import { versionText, type TlsGroupFound, type TlsInventory, type TlsSuiteFound } from "./tls.js";
 
 /**
@@ -262,21 +262,6 @@ function readServerHelloBody(body: Buffer): ServerHelloRead | null {
   }
   if (!version) return null;
   return { version, suite, group, retry: random.equals(RETRY_RANDOM), cookie };
-}
-
-/** The certificates of a Certificate message (DTLS 1.0 and 1.2): a 3-byte length, then each certificate with its own. */
-function certificatesOf(body: Buffer): Buffer[] {
-  const out: Buffer[] = [];
-  if (body.length < 3) return out;
-  const total = Math.min(body.length - 3, (body[0]! << 16) | (body[1]! << 8) | body[2]!);
-  let at = 3;
-  while (at + 3 <= 3 + total && out.length < 10) {
-    const size = (body[at]! << 16) | (body[at + 1]! << 8) | body[at + 2]!;
-    if (at + 3 + size > 3 + total) break;
-    out.push(Buffer.from(body.subarray(at + 3, at + 3 + size)));
-    at += 3 + size;
-  }
-  return out;
 }
 
 export type DtlsHelloOutcome =

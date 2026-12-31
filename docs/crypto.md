@@ -143,8 +143,9 @@ The OpenSSL in Node.js leaves out SSL 3.0, and RC4, 3DES, single DES, export, an
 1. NerdPoll sends one ClientHello for SSL 3.0, and one for versions up to TLS 1.2.
 2. It repeats each without the suite the server picked, until the server refuses.
 3. It reads the server's first answer, a ServerHello or an alert, and closes the connection. No key exchange starts.
+4. When no ordinary handshake gave a certificate, one of these connections also waits for the certificates the server sends after its ServerHello, in clear text.
 
-A server that takes only these refuses every ordinary handshake. NerdPoll finds it too, and shows it as **Legacy only**, with what it takes.
+A server that takes only these refuses every ordinary handshake. NerdPoll finds it too, and shows it as **Legacy only**, with what it takes and its certificate. The chain is checked as any other.
 
 ![A legacy-only endpoint's details in the dark theme: 192.0.2.250:992, Telnet over TLS, trust Legacy only in red; TLS 1.3, 1.2, and 1.1 refused, TLS 1.0 and SSL 3.0 accepted in red; a note that a modern client is refused and NerdPoll found these with ClientHellos it builds itself; and four suites, 3DES and RC4, in TLS 1.0 and SSL 3.0.](images/crypto-legacy-dark.png)
 
@@ -216,8 +217,17 @@ On their ports, NerdPoll speaks the protocol just far enough to ask, then reads 
 | **LDAP** | 389 | One `StartTLS extended request` (OID `1.3.6.1.4.1.1466.20037`, RFC 4511) |
 | **PostgreSQL** | 5432 | One `SSLRequest` (8 bytes). The server answers `S` or `N`. |
 | **RDP** | 3389 | One `X.224 Connection Request asking for TLS or CredSSP` (19 bytes; MS-RDPBCGR 2.2.1.1). It has no cookie or routing token, so no user name. |
+| **MySQL** | 3306 | `SSLRequest`: 36 bytes, which name no user, once the greeting offers TLS |
+| **SQL Server** | 1433 | `PRELOGIN asking for encryption`: 47 bytes; then the TLS handshake in PRELOGIN packets |
 
 `nerdpoll-crypto.invalid` is a reserved name (RFC 2606) that says what is asking. CredSSP's authentication runs inside TLS, after the handshake NerdPoll reads, so NerdPoll never reaches it.
+
+#### MySQL in few connections
+
+MySQL and MariaDB block an address after 100 connections in a row that end before a login (`max_connect_errors`). A TLS handshake alone is one. So NerdPoll asks a MySQL port only for what a modern client gets and which versions it takes: about 7 connections a scan.
+
+- Its suites and groups are the ones it chose, not all it takes. The endpoint's details say so.
+- A login from the NerdPoll host sets MySQL's count back to zero. NerdPoll never logs in, so many scans of one server can still add up: after about 14, MySQL answers `Host … is blocked`, and NerdPoll shows **STARTTLS refused**. Run `FLUSH HOSTS` (from MySQL 8.4 on, `TRUNCATE TABLE performance_schema.host_cache`) there, or raise `max_connect_errors` on a server that you scan often.
 
 #### What a STARTTLS port shows
 
@@ -229,7 +239,7 @@ On their ports, NerdPoll speaks the protocol just far enough to ask, then reads 
 | **TLS · RDP** | Remote Desktop with TLS. |
 | **No TLS · RDP** | Remote Desktop without TLS, in red, with the server's reason (`SSL_NOT_ALLOWED_BY_SERVER`, `SSL_CERT_NOT_ON_SERVER`). |
 
-- NerdPoll records **No STARTTLS** when the capability list does not name it, LDAP answers `protocolError`, or PostgreSQL answers `N`.
+- NerdPoll records **No STARTTLS** when the capability list does not name it, LDAP answers `protocolError`, PostgreSQL answers `N`, MySQL's greeting does not offer TLS, or SQL Server answers that encryption is not available.
 - A Remote Desktop server without TLS uses Standard RDP Security. That encrypts with RC4 and does not prove the server is who it says.
 
 ![The Endpoints tab filtered to Any STARTTLS port: FTP, SMTP, IMAP, and LDAP each marked with a green STARTTLS pill, LDAP's TLS 1.1 and 1.0 in red, and Remote Desktop marked TLS · RDP with a self-signed RSA 2048 certificate; most take TLS 1.3 with the post-quantum group X25519MLKEM768.](images/crypto-starttls.png)
@@ -890,7 +900,6 @@ A cloud VPN tunnel whose gateway is in the CBOM's networks is a protocol compone
 
 - a port that answered in plain text
 - what NerdPoll knows only [from discovery](#from-discovery): SNMP, and a tunnel whose gateway is in none of its networks
-- the certificate of a [legacy-only server](#what-it-cannot-see-yet)
 
 #### Download a CBOM from a script
 
@@ -1055,8 +1064,7 @@ Tell the people who run the VPN first. Allowlist the NerdPoll host if their gate
 
 ## What it cannot see yet
 
-- **The certificate of a legacy-only server.** NerdPoll reads a server that takes only SSL 3.0, or suites OpenSSL cannot offer, with hand-built ClientHellos that stop at its first answer. Its versions and suites are listed but not its certificate.
-- **MySQL's and Microsoft SQL Server's TLS**, which start inside their own protocols' handshakes. Their ports show as open and not TLS.
+- **Every suite and group MySQL takes.** NerdPoll reads its versions and certificate, and [stops there](#mysql-in-few-connections).
 - **A VPN gateway's authentication.** NerdPoll stops before IKE_AUTH. So it does not read the gateway's certificate, the kind of pre-shared key it uses, or the IPsec (ESP) proposals of its tunnels. No IPsec MIB is read over SNMP.
 - **A tunnel between two gateways that are not in a cloud.** Only a cloud VPN tunnel's IKE settings, from the provider's API, are compared with its gateway, under [VPNs checked from both ends](#vpns-checked-from-both-ends).
 - **QUIC** on UDP 443, which needs a QUIC client.
@@ -1095,7 +1103,7 @@ Every crypto scan tries these.
 | 993 | IMAP over TLS |
 | 994 | IRC over TLS |
 | 995 | POP3 over TLS |
-| 1433 | Microsoft SQL Server |
+| 1433 | Microsoft SQL Server (PRELOGIN) |
 | 1521 | Oracle listener |
 | 2083 | cPanel over TLS |
 | 2087 | WHM over TLS |
@@ -1104,7 +1112,7 @@ Every crypto scan tries these.
 | 2380 | etcd peer |
 | 2484 | Oracle over TLS |
 | 3269 | Global Catalog over TLS |
-| 3306 | MySQL |
+| 3306 | MySQL (SSLRequest) |
 | 3389 | Remote Desktop (X.224, then TLS) |
 | 4343 | HTTPS (Aruba) |
 | 4443 | HTTPS (alternate) |

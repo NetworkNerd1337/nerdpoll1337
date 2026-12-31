@@ -57,6 +57,14 @@ test("D41 a switch read over SSH alone has the hosts on its access ports, with t
   await expect(page.getByRole("link", { name: "sd-mt1", exact: true })).toBeVisible();
 });
 
+test("D60 a Cisco IOS switch read over SSH alone has its BGP session inside a VRF, on the interface in that VRF", async ({ page }) => {
+  await open(page, "sd-cat1");
+  await expect(port(page, "Vlan30")).toContainText("CUST-A");
+  const peer = card(page, /^Routing peers/).locator("tbody tr");
+  await expect(peer).toHaveCount(1);
+  for (const text of ["BGP", "192.0.2.234", "Vlan30", "CUST-A", "64999", "Established"]) await expect(peer).toContainText(text);
+});
+
 test("D42 a wireless controller read over SSH alone lists its access points", async ({ page }) => {
   await open(page, "sd-wlc1");
   const points = card(page, /^Access points/);

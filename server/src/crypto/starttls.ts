@@ -1,3 +1,5 @@
+import { Duplex } from "node:stream";
+
 /**
  * STARTTLS (#90): the few plain-text messages a service needs before it
  * upgrades a connection to TLS. Each protocol is a small dialogue: it reads
@@ -12,7 +14,7 @@
  * STARTTLS_SENDS, and crypto.test.ts fails if the two differ.
  */
 
-export type StartTlsProtocol = "smtp" | "imap" | "pop3" | "ftp" | "xmpp" | "ldap" | "postgres" | "rdp";
+export type StartTlsProtocol = "smtp" | "imap" | "pop3" | "ftp" | "xmpp" | "ldap" | "postgres" | "rdp" | "mysql" | "mssql";
 
 /** The ports where a service upgrades a plain-text connection, and the dialogue for each. */
 export const STARTTLS_PORTS: Readonly<Record<number, StartTlsProtocol>> = {
@@ -22,6 +24,8 @@ export const STARTTLS_PORTS: Readonly<Record<number, StartTlsProtocol>> = {
   143: "imap",
   389: "ldap",
   587: "smtp",
+  1433: "mssql",
+  3306: "mysql",
   3389: "rdp",
   5222: "xmpp",
   5432: "postgres",
@@ -36,6 +40,8 @@ export const STARTTLS_LABELS: Readonly<Record<StartTlsProtocol, string>> = {
   ldap: "LDAP",
   postgres: "PostgreSQL",
   rdp: "RDP",
+  mysql: "MySQL",
+  mssql: "SQL Server",
 };
 
 /** The name NerdPoll gives itself where a protocol asks for one: a reserved name (RFC 2606) that says what it is. */
@@ -51,6 +57,8 @@ export const STARTTLS_SENDS: Readonly<Record<StartTlsProtocol, readonly string[]
   ldap: ["StartTLS extended request (OID 1.3.6.1.4.1.1466.20037)"],
   postgres: ["SSLRequest (8 bytes)"],
   rdp: ["X.224 Connection Request asking for TLS or CredSSP (19 bytes, with no cookie or routing token)"],
+  mysql: ["SSLRequest (36 bytes, which name no one)"],
+  mssql: ["PRELOGIN asking for encryption (47 bytes)"],
 };
 
 /**
@@ -484,6 +492,150 @@ function rdp(): StartTlsDialogue {
 }
 
 /**
+ * MySQL's SSLRequest (#327): the header (32 bytes, sequence 1), then the
+ * capabilities CLIENT_SSL, CLIENT_PROTOCOL_41, and CLIENT_SECURE_CONNECTION,
+ * the largest packet, the character set (utf8mb4), and 23 zeros. It is a login
+ * cut off before the user name: the TLS handshake follows at once.
+ */
+export const MYSQL_SSL_REQUEST = Buffer.concat([Buffer.from([0x20, 0x00, 0x00, 0x01, 0x00, 0x8a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x2d]), Buffer.alloc(23)]);
+const MYSQL_CLIENT_SSL = 0x0800;
+
+/** MySQL and MariaDB: the server greets with its version and what it can do; CLIENT_SSL among that says it takes TLS. */
+function mysql(): StartTlsDialogue {
+  return {
+    open: () => null,
+    receive(received) {
+      const not: StartTlsTurn = { end: { state: "notService", detail: "Not MySQL" } };
+      if (received.length < 5) return null;
+      const length = received.readUIntLE(0, 3);
+      // The greeting is the first packet, version 10; an error in its place says why the server will not talk.
+      if (received[3] !== 0 || length < 3 || length > 4096 || (received[4] !== 0x0a && received[4] !== 0xff)) return not;
+      if (received.length < 4 + length) return null;
+      const body = received.subarray(4, 4 + length);
+      if (body[0] === 0xff) return { end: { state: "refused", detail: said(body.subarray(3).toString("latin1")) || `Error ${body.readUInt16LE(1)}` } };
+      const end = body.indexOf(0, 1);
+      // After the version: the connection's number (4), the first part of the challenge (8), a zero, and the lower capabilities (2).
+      if (end < 0 || body.length < end + 16) return not;
+      if (!(body.readUInt16LE(end + 14) & MYSQL_CLIENT_SSL)) return { end: { state: "notOffered", detail: "Its greeting does not offer TLS" } };
+      if (received.length > 4 + length) return { end: { state: "refused", detail: "It sent data after its greeting, before TLS" } };
+      return { send: MYSQL_SSL_REQUEST, end: { state: "upgrade" } };
+    },
+  };
+}
+
+/** A TDS packet (MS-TDS 2.2.3.1) of type PRELOGIN; `last` ends the message. */
+function tdsPacket(body: Buffer, id: number, last: boolean): Buffer {
+  const header = Buffer.from([0x12, last ? 1 : 0, 0, 0, 0, 0, id & 0xff, 0]);
+  header.writeUInt16BE(body.length + 8, 2);
+  return Buffer.concat([header, body]);
+}
+
+/**
+ * SQL Server's PRELOGIN (#327, MS-TDS 2.2.6.5): the version, encryption on, no
+ * instance name, no thread, and no MARS. It names no user, computer, or program.
+ */
+export const MSSQL_PRELOGIN = tdsPacket(
+  Buffer.from([
+    0x00, 0x00, 0x1a, 0x00, 0x06, // VERSION, 6 bytes at 26
+    0x01, 0x00, 0x20, 0x00, 0x01, // ENCRYPTION, 1 byte at 32
+    0x02, 0x00, 0x21, 0x00, 0x01, // INSTOPT, 1 byte at 33
+    0x03, 0x00, 0x22, 0x00, 0x04, // THREADID, 4 bytes at 34
+    0x04, 0x00, 0x26, 0x00, 0x01, // MARS, 1 byte at 38
+    0xff, // TERMINATOR
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // the version
+    0x01, // ENCRYPT_ON
+    0x00, // no instance name
+    0x00, 0x00, 0x00, 0x00, // no thread
+    0x00, // MARS off
+  ]),
+  0,
+  true,
+);
+
+/** SQL Server (TDS 7.x): one PRELOGIN; the server's ENCRYPTION option says whether TLS follows. */
+function mssql(): StartTlsDialogue {
+  return {
+    open: () => MSSQL_PRELOGIN,
+    receive(received) {
+      const not: StartTlsTurn = { end: { state: "notService", detail: "Not SQL Server" } };
+      if (received[0] !== 0x04) return not;
+      if (received.length < 8) return null;
+      const length = received.readUInt16BE(2);
+      if (length < 14 || length > 4096) return not;
+      if (received.length < length) return null;
+      const body = received.subarray(8, length);
+      for (let at = 0; at < body.length && body[at] !== 0xff; at += 5) {
+        if (at + 5 > body.length) return not;
+        const offset = body.readUInt16BE(at + 1);
+        if (body[at] !== 0x01) continue;
+        const encryption = body[offset];
+        if (encryption === undefined || body.readUInt16BE(at + 3) !== 1) return not;
+        if (encryption === 0x02) return { end: { state: "notOffered", detail: "It answered that encryption is not available" } };
+        if (![0x00, 0x01, 0x03].includes(encryption)) return not;
+        if (received.length > length) return { end: { state: "refused", detail: "It sent data after its answer, before TLS" } };
+        return { end: { state: "upgrade" } };
+      }
+      return not;
+    },
+  };
+}
+
+/** The most TLS one TDS packet carries: SQL Server's packets are 4096 bytes until a login agrees on another size. */
+const TDS_BODY = 4096 - 8;
+
+/**
+ * A connection to SQL Server as TLS sees it: what is written goes out in
+ * PRELOGIN packets, and what comes in is taken out of them. Only the handshake
+ * travels this way, and NerdPoll closes when it ends.
+ */
+export function tdsTunnel(socket: Duplex): Duplex {
+  let waiting = Buffer.alloc(0);
+  const tunnel = new Duplex({
+    read() {
+      socket.resume();
+    },
+    write(chunk: Buffer, _encoding, done) {
+      const packets: Buffer[] = [];
+      for (let at = 0; at < chunk.length; at += TDS_BODY) packets.push(tdsPacket(chunk.subarray(at, at + TDS_BODY), packets.length + 1, at + TDS_BODY >= chunk.length));
+      socket.write(Buffer.concat(packets), done);
+    },
+    final(done) {
+      socket.end(done);
+    },
+    destroy(error, done) {
+      socket.destroy();
+      done(error);
+    },
+  });
+  socket.on("data", (chunk: Buffer) => {
+    waiting = Buffer.concat([waiting, chunk]);
+    while (waiting.length >= 8) {
+      const length = waiting.readUInt16BE(2);
+      // SQL Server 2005 and later answer in PRELOGIN packets, older ones in table responses.
+      if ((waiting[0] !== 0x12 && waiting[0] !== 0x04) || length < 8) {
+        tunnel.destroy();
+        return;
+      }
+      if (waiting.length < length) return;
+      if (length > 8 && !tunnel.push(waiting.subarray(8, length))) socket.pause();
+      waiting = waiting.subarray(length);
+    }
+  });
+  socket.on("end", () => tunnel.push(null));
+  socket.on("error", (error) => tunnel.destroy(error));
+  socket.on("close", () => tunnel.destroy());
+  return tunnel;
+}
+
+/**
+ * MySQL blocks an address after 100 connections in a row that end before a
+ * login (max_connect_errors), and a handshake is one. So it is asked only what
+ * a modern client gets and which versions it takes, and its details say so.
+ */
+export const BRIEF_PROTOCOLS: ReadonlySet<StartTlsProtocol> = new Set(["mysql"]);
+export const BRIEF_NOTE = "NerdPoll asks MySQL for its versions only, because MySQL blocks an address after 100 connections without a login. The suites and groups listed are the ones it chose, not all it takes";
+
+/**
  * One message NerdPoll sent, as a reader wants it: a text command as sent,
  * the XMPP stream header by its address, a binary request by its name.
  * Recorded with each endpoint, so its details show exactly what was sent.
@@ -492,6 +644,8 @@ export function describeSent(protocol: StartTlsProtocol, message: Buffer): strin
   if (protocol === "ldap") return STARTTLS_SENDS.ldap[0]!;
   if (protocol === "postgres") return STARTTLS_SENDS.postgres[0]!;
   if (protocol === "rdp") return STARTTLS_SENDS.rdp[0]!;
+  if (protocol === "mysql") return STARTTLS_SENDS.mysql[0]!;
+  if (protocol === "mssql") return STARTTLS_SENDS.mssql[0]!;
   const text = message.toString("latin1").replace(/\r?\n$/, "");
   if (protocol === "xmpp") {
     const to = /<stream:stream\b[^>]*\bto='([^']*)'/.exec(text);
@@ -519,6 +673,10 @@ export function startTlsDialogue(protocol: StartTlsProtocol, to: string): StartT
       return postgres();
     case "rdp":
       return rdp();
+    case "mysql":
+      return mysql();
+    case "mssql":
+      return mssql();
   }
 }
 

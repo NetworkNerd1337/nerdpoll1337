@@ -2,10 +2,11 @@
 // are written the way Resource Graph returns them and pass through the real
 // adapter's toAzureResource, so the key scrubbing under test is the real one.
 // Every ID, name, and address is a placeholder: documentation ranges only.
-import type { AzureApi, AzureApiFactory, AzureCredential, AzureType } from "../src/cloud/azure/api.js";
+import type { AzureApi, AzureCloud, AzureApiFactory, AzureCredential, AzureType } from "../src/cloud/azure/api.js";
 import { toAzureResource } from "../src/cloud/azure/sdk.js";
 
 export const LAB_AZURE_TENANT = "aaaaaaaa-0000-4000-8000-000000000001";
+export const LAB_AZURE_GOV_TENANT = "aaaaaaaa-0000-4000-8000-000000000002";
 export const LAB_AZURE_CLIENT = "bbbbbbbb-0000-4000-8000-000000000001";
 export const LAB_AZURE_SECRET = "placeholder-azure-client-secret-0001";
 export const LAB_AZURE_SUBSCRIPTION = "00000000-0000-0000-0000-000000000000";
@@ -23,6 +24,8 @@ type Row = Record<string, unknown>;
 export type FakeAzureSubscription = { id: string; name: string; rows: Row[] } | { id: string; name: string; error: { code: string; message: string } };
 
 export type FakeAzureTenant = {
+  /** The cloud it is in (#330): another cloud does not know it. The worldwide one when it is left out. */
+  cloud?: AzureCloud;
   tenantId: string;
   clientId: string;
   clientSecret: string;
@@ -36,7 +39,7 @@ function azureError(code: string, message: string): Error {
 export function fakeAzureFactory(tenants: FakeAzureTenant[], calls: string[] = []): AzureApiFactory {
   return (credential: AzureCredential): AzureApi => {
     const signIn = () => {
-      const tenant = tenants.find((item) => item.tenantId === credential.tenantId);
+      const tenant = tenants.find((item) => item.tenantId === credential.tenantId && (item.cloud ?? "public") === credential.cloud);
       if (!tenant) {
         throw Object.assign(new Error(`ClientSecretCredential authentication failed: AADSTS90002: Tenant '${credential.tenantId}' not found. Trace ID: 0000 Correlation ID: 0000 Timestamp: 2026-01-01 00:00:00Z`), {
           name: "AuthenticationError",
@@ -308,6 +311,11 @@ export function labAzureRows(): Row[] {
       extended: { instanceView: { powerState: { code: "PowerState/deallocated" } } },
     }),
   ];
+}
+
+/** A tenant in Azure Government (#330), with one subscription. No other cloud knows it. */
+export function labAzureGovTenant(): FakeAzureTenant {
+  return { cloud: "usgovernment", tenantId: LAB_AZURE_GOV_TENANT, clientId: LAB_AZURE_CLIENT, clientSecret: LAB_AZURE_SECRET, subscriptions: [{ id: "00000000-0000-0000-0000-000000000003", name: "gov-connectivity", rows: [] }] };
 }
 
 /** The lab's tenant: one subscription that reads, and one whose reads are refused. */

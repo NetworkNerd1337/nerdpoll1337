@@ -7,7 +7,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  BRIEF_NOTE,
   LDAP_STARTTLS_REQUEST,
+  MSSQL_PRELOGIN,
+  MYSQL_SSL_REQUEST,
   playDialogue,
   POSTGRES_SSL_REQUEST,
   RDP_CONNECTION_REQUEST,
@@ -19,7 +22,7 @@ import {
   type StartTlsProtocol,
 } from "../src/crypto/starttls.js";
 import { inventoryTls } from "../src/crypto/tls.js";
-import { startCryptoLab, type CryptoLab } from "./cryptoLab.js";
+import { DB_ADDRESS, DB_PLAIN_ADDRESS, mssqlAnswer, mysqlGreeting, startCryptoLab, type CryptoLab } from "./cryptoLab.js";
 import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, type TestApp } from "./helpers.js";
 
 const COMMUNITY = "placeholder-community";
@@ -205,6 +208,40 @@ describe("STARTTLS dialogues", () => {
     expect(startTlsDialogue("rdp", "x").receive(Buffer.from(confirm(0x02, 1), "latin1").subarray(0, 10))).toBeNull();
   });
 
+  it("MySQL: one SSLRequest with no user name, only when the greeting offers TLS", () => {
+    expect(MYSQL_SSL_REQUEST.length).toBe(36);
+    expect(MYSQL_SSL_REQUEST.readUIntLE(0, 3)).toBe(32);
+    expect(MYSQL_SSL_REQUEST[3]).toBe(1);
+    // CLIENT_SSL is asked for, and CLIENT_CONNECT_WITH_DB is not.
+    expect(MYSQL_SSL_REQUEST.readUInt32LE(4) & 0x0808).toBe(0x0800);
+    const text = (bytes: Buffer) => bytes.toString("latin1");
+    expect(play("mysql", text(mysqlGreeting(true)), [])).toEqual({ sent: [text(MYSQL_SSL_REQUEST)], end: { state: "upgrade" } });
+    expect(play("mysql", text(mysqlGreeting(false)), [])).toEqual({ sent: [], end: { state: "notOffered", detail: "Its greeting does not offer TLS" } });
+    const blocked = Buffer.from("\xffi\x04Host '192.0.2.5' is not allowed to connect to this MySQL server", "latin1");
+    expect(play("mysql", text(Buffer.concat([Buffer.from([blocked.length, 0, 0, 0]), blocked])), []).end).toEqual({ state: "refused", detail: "Host '192.0.2.5' is not allowed to connect to this MySQL server" });
+    expect(play("mysql", `${text(mysqlGreeting(true))}extra`, []).end).toMatchObject({ state: "refused" });
+    expect(play("mysql", "SSH-2.0-OpenSSH_9.6\r\n", []).end).toEqual({ state: "notService", detail: "Not MySQL" });
+    expect(play("mysql", "\x03\x00\x00\x00\x0a8\x00", []).end).toEqual({ state: "notService", detail: "Not MySQL" });
+    // A greeting in pieces waits for the rest.
+    expect(startTlsDialogue("mysql", "x").receive(mysqlGreeting(true).subarray(0, 20))).toBeNull();
+  });
+
+  it("SQL Server: one PRELOGIN; its encryption option says whether TLS follows", () => {
+    expect(MSSQL_PRELOGIN.length).toBe(47);
+    expect(MSSQL_PRELOGIN.readUInt16BE(2)).toBe(47);
+    const answer = (encryption: number) => mssqlAnswer(encryption).toString("latin1");
+    for (const yes of [0, 1, 3]) expect(play("mssql", "", [[/^/, answer(yes)]])).toEqual({ sent: [MSSQL_PRELOGIN.toString("latin1")], end: { state: "upgrade" } });
+    expect(play("mssql", "", [[/^/, answer(2)]]).end).toEqual({ state: "notOffered", detail: "It answered that encryption is not available" });
+    expect(play("mssql", "", [[/^/, answer(9)]]).end).toEqual({ state: "notService", detail: "Not SQL Server" });
+    expect(play("mssql", "", [[/^/, `${answer(1)}extra`]]).end).toMatchObject({ state: "refused" });
+    expect(play("mssql", "", [[/^/, "HTTP/1.1 400 Bad Request\r\n\r\n"]]).end).toEqual({ state: "notService", detail: "Not SQL Server" });
+    expect(startTlsDialogue("mssql", "x").receive(mssqlAnswer(1).subarray(0, 12))).toBeNull();
+    // An option that points outside the message is not read.
+    const wrong = mssqlAnswer(1);
+    wrong.writeUInt16BE(4000, 8 + 6);
+    expect(startTlsDialogue("mssql", "x").receive(wrong)).toEqual({ end: { state: "notService", detail: "Not SQL Server" } });
+  });
+
   it("never sends a sender, a login, or a query; docs/crypto.md lists what is sent to each", () => {
     const sent = (Object.keys(STARTTLS_SENDS) as StartTlsProtocol[]).flatMap((protocol) => [...STARTTLS_SENDS[protocol]]);
     for (const line of sent) expect(line).not.toMatch(NEVER);
@@ -243,6 +280,27 @@ describe("STARTTLS in a crypto scan", () => {
     // Spoken to as SMTP, a server that waits for a TLS ClientHello says nothing: no STARTTLS result.
     const https = await inventoryTls(lab.probe, "192.0.2.1", 443, { starttls: "smtp", timeoutMs: 500, take: async () => true });
     expect(https).toMatchObject({ tls: false, starttls: null });
+  });
+
+  it("reads MySQL in few connections, and SQL Server through its own packets", async () => {
+    lab = await startCryptoLab();
+    const read = (address: string, port: number) => inventoryTls(lab!.probe, address, port, { servername: "db1.example.com", starttls: STARTTLS_PORTS[port], timeoutMs: 3000, take: async () => true });
+    const mysql = await read(DB_ADDRESS, 3306);
+    expect(mysql).toMatchObject({
+      tls: true,
+      trusted: true,
+      versions: ["TLSv1.3", "TLSv1.2"],
+      starttls: { protocol: "mysql", status: "upgraded", detail: BRIEF_NOTE, sent: ["SSLRequest (36 bytes, which name no one)"] },
+    });
+    // MySQL shuts an address out after 100 connections with no login: far fewer than a full inventory's.
+    expect(mysql.handshakes).toBeLessThanOrEqual(6);
+    const mssql = await read(DB_ADDRESS, 1433);
+    expect(mssql).toMatchObject({ tls: true, trusted: true, versions: ["TLSv1.3", "TLSv1.2"], incomplete: false, starttls: { protocol: "mssql", status: "upgraded", detail: "" } });
+    expect(mssql.chain[0]!.equals(lab.certs.db.der)).toBe(true);
+    expect(mssql.groups.map((group) => group.name)).toContain("X25519MLKEM768");
+    expect(mssql.suites.length).toBeGreaterThan(5);
+    expect(await read(DB_PLAIN_ADDRESS, 3306)).toMatchObject({ tls: false, starttls: { status: "notOffered", sent: [] }, handshakes: 1 });
+    expect(await read(DB_PLAIN_ADDRESS, 1433)).toMatchObject({ tls: false, starttls: { status: "notOffered" }, handshakes: 1 });
   });
 
   it("records each STARTTLS port, filters by it, counts it, and logs what each did", async () => {

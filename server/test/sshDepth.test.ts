@@ -230,6 +230,10 @@ describe("a scan over SSH alone", () => {
     expect(list.find((item) => item.name === "sd-wlc1")).toMatchObject({ role: "wireless" });
     expect((await admin.get(`/api/devices/${id("sd-wlc1")}/access-points`)).body.items.map((item: { name: string; status: string }) => [item.name, item.status])).toEqual([["sd ap roof", "down"], ["sd-ap-hall", "up"]]);
 
+    // A BGP session inside a VRF, which IOS's summaries leave out (#329).
+    const peers = (await admin.get(`/api/devices/${id("sd-cat1")}`)).body.routingPeers as Record<string, unknown>[];
+    expect(peers).toHaveLength(1);
+    expect(peers[0]).toMatchObject({ protocol: "bgp", remoteAddress: "192.0.2.234", vrf: "CUST-A", localInterface: "Vlan30", remoteAs: 64999, state: "Established" });
     const pair = await detail("sd-ar1");
     expect(pair.redundancy).toMatchObject([{ kind: "mlag", group: null, mode: "domain rack1", state: "Primary", interface: "Port-Channel999", ports: ["Port-Channel20"], members: [{ deviceId: id("sd-ar2"), state: "Secondary" }], others: [] }]);
 

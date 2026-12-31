@@ -1,18 +1,19 @@
 import { createSocket } from "node:dgram";
-import { connect as netConnect, isIP, type Socket } from "node:net";
+import { connect as netConnect, isIP } from "node:net";
+import type { Duplex } from "node:stream";
 import ssh2 from "ssh2";
 import { rootCertificates, connect as tlsConnect, type PeerCertificate, type TLSSocket } from "node:tls";
 import { netTcpProbe, type TcpAnswer, type TcpProbe } from "../discovery/tcp.js";
 import { contextWithoutTrustStore } from "../https/trust.js";
 import { readHello, SSH_BANNER, SSH_IDENT, type SshAlgorithms } from "./ssh.js";
-import { buildClientHello, HELLO_MAX_BYTES, readServerHello, type LegacyVersion } from "./hello.js";
-import { describeSent, STARTTLS_MAX_BYTES, startTlsDialogue, type StartTlsEnd, type StartTlsProtocol } from "./starttls.js";
+import { buildClientHello, CERTIFICATE_MAX_BYTES, HELLO_MAX_BYTES, readCertificates, readServerHello, type LegacyVersion } from "./hello.js";
+import { describeSent, STARTTLS_MAX_BYTES, startTlsDialogue, tdsTunnel, type StartTlsEnd, type StartTlsProtocol } from "./starttls.js";
 
 /**
  * The crypto inventory's seam (#88, #89, #90): how a crypto scan talks to an
  * address. A plain TCP connect; one TLS handshake with the options it is
  * given, after a STARTTLS dialogue when it names one; a hand-built ClientHello
- * for what OpenSSL cannot offer (#91), closed at the server's first answer; SSH's opening (identification lines and the server's KEXINIT); and
+ * for what OpenSSL cannot offer (#91), closed at the server's first answer or the certificate after it; SSH's opening (identification lines and the server's KEXINIT); and
  * an SSH key exchange far enough to see one host key. Nothing else: no
  * request is sent after a TLS handshake, no certificate of NerdPoll's is
  * offered, no SSH login is tried, and each connection closes as soon as the
@@ -75,11 +76,11 @@ export type SshHelloOutcome =
 /** One host key, as the server sent it during a key exchange limited to the given host key algorithms. */
 export type SshHostKeyOutcome = { ok: true; key: Buffer } | { ok: false; detail: string };
 
-/** A hand-built ClientHello (#91): the version and suites it offers, by IANA code. */
-export type HelloAttempt = { version: LegacyVersion; suites: number[]; servername?: string; starttls?: StartTlsProtocol };
+/** A hand-built ClientHello (#91): the version and suites it offers, by IANA code. certificate: also wait for the chain after the ServerHello (#328). */
+export type HelloAttempt = { version: LegacyVersion; suites: number[]; certificate?: boolean; servername?: string; starttls?: StartTlsProtocol };
 
-/** The server's first answer: the version and suite it chose, or why it did not choose one. */
-export type HelloOutcome = { ok: true; version: LegacyVersion; suite: number } | TlsFailure;
+/** The server's first answer: the version and suite it chose, with its chain (DER, its own certificate first) when that was asked for, or why it did not choose one. */
+export type HelloOutcome = { ok: true; version: LegacyVersion; suite: number; chain?: Buffer[] } | TlsFailure;
 
 /**
  * One UDP conversation with an address and port (#93): the datagrams NerdPoll
@@ -100,7 +101,7 @@ export type CryptoProbe = {
   /** CAs to trust besides Node's own when checking a chain read by hand (DTLS): the lab's CA. */
   extraCa?: string[];
   tls(address: string, port: number, attempt: TlsAttempt, timeoutMs: number): Promise<TlsOutcome>;
-  /** One hand-built ClientHello; the connection closes at the server's first answer. */
+  /** One hand-built ClientHello; the connection closes at the server's first answer, or at its certificate when that is asked for. */
   hello(address: string, port: number, attempt: HelloAttempt, timeoutMs: number): Promise<HelloOutcome>;
   sshHello(address: string, port: number, timeoutMs: number): Promise<SshHelloOutcome>;
   sshHostKey(address: string, port: number, algorithms: string[], timeoutMs: number): Promise<SshHostKeyOutcome>;
@@ -148,7 +149,7 @@ export function classifyTlsError(error: NodeJS.ErrnoException): TlsFailure {
 /** extraCa: CAs to trust besides Node's own, for the lab's CA. */
 export async function netTlsAttempt(host: string, port: number, attempt: TlsAttempt, timeoutMs: number, extraCa: string[] = []): Promise<TlsOutcome> {
   const started = Date.now();
-  let plain: Socket | undefined;
+  let plain: Duplex | undefined;
   let sent: string[] | undefined;
   if (attempt.starttls) {
     const upgraded = await netStartTls(host, port, attempt.starttls, attempt.servername || host, timeoutMs);
@@ -205,11 +206,12 @@ export async function netTlsAttempt(host: string, port: number, attempt: TlsAtte
 
 /**
  * A hand-built ClientHello (#91), after the STARTTLS dialogue when the port
- * needs one: read the server's first answer and close. No key exchange starts.
+ * needs one: read the server's first answer, and its certificate when that is
+ * asked for, and close. No key exchange starts.
  */
 export async function netHelloAttempt(host: string, port: number, attempt: HelloAttempt, timeoutMs: number): Promise<HelloOutcome> {
   const started = Date.now();
-  let plain: Socket | undefined;
+  let plain: Duplex | undefined;
   if (attempt.starttls) {
     const upgraded = await netStartTls(host, port, attempt.starttls, attempt.servername || host, timeoutMs);
     if (!upgraded.ok) return upgraded.failure;
@@ -230,25 +232,37 @@ export async function netHelloAttempt(host: string, port: number, attempt: Hello
       socket.destroy();
       resolve(outcome);
     };
-    const timer = setTimeout(() => finish({ ok: false, reason: "timeout", detail: "No answer" }), left);
+    /** The ServerHello, while the certificate after it is still to come. A server that sends none is known by its ServerHello alone. */
+    let chosen: { ok: true; version: LegacyVersion; suite: number } | null = null;
+    const timer = setTimeout(() => finish(chosen ?? { ok: false, reason: "timeout", detail: "No answer" }), left);
     const send = () => socket.write(hello);
+    const certificate = (hello: { ok: true; version: LegacyVersion; suite: number }) => {
+      const chain = readCertificates(received);
+      if (chain) finish({ ...hello, chain });
+      else if (received.length > CERTIFICATE_MAX_BYTES) finish(hello);
+    };
     if (plain) send();
     else socket.once("connect", send);
     socket.on("data", (chunk: Buffer) => {
       received = Buffer.concat([received, chunk]);
+      if (chosen) return certificate(chosen);
       const reply = readServerHello(received, attempt.version);
       if (reply === null) {
         if (received.length > HELLO_MAX_BYTES) finish({ ok: false, reason: "notTls", detail: "Too long" });
         return;
       }
-      if (reply.kind === "hello") finish({ ok: true, version: reply.version, suite: reply.suite });
+      if (reply.kind === "hello") {
+        chosen = { ok: true, version: reply.version, suite: reply.suite };
+        if (attempt.certificate) certificate(chosen);
+        else finish(chosen);
+      }
       else if (reply.kind === "alert") finish({ ok: false, reason: "alert", detail: `Alert: ${reply.detail}` });
       else finish({ ok: false, reason: "notTls", detail: reply.detail });
     });
     socket.once("error", (error: NodeJS.ErrnoException) =>
-      finish(error.code === "ECONNREFUSED" ? { ok: false, reason: "refused", detail: "Connection refused" } : { ok: false, reason: "closed", detail: "Closed before it answered" }),
+      finish(chosen ?? (error.code === "ECONNREFUSED" ? { ok: false, reason: "refused", detail: "Connection refused" } : { ok: false, reason: "closed", detail: "Closed before it answered" })),
     );
-    socket.once("close", () => finish({ ok: false, reason: "closed", detail: "Closed before it answered" }));
+    socket.once("close", () => finish(chosen ?? { ok: false, reason: "closed", detail: "Closed before it answered" }));
   });
 }
 
@@ -270,7 +284,7 @@ export function netStartTls(
   protocol: StartTlsProtocol,
   to: string,
   timeoutMs: number,
-): Promise<({ ok: true; socket: Socket } | { ok: false; failure: TlsFailure }) & { sent: string[] }> {
+): Promise<({ ok: true; socket: Duplex } | { ok: false; failure: TlsFailure }) & { sent: string[] }> {
   return new Promise((resolve) => {
     const dialogue = startTlsDialogue(protocol, to);
     const sent: string[] = [];
@@ -280,7 +294,7 @@ export function netStartTls(
     };
     let settled = false;
     let received = Buffer.alloc(0);
-    const finish = (result: { ok: true; socket: Socket } | { ok: false; failure: TlsFailure }, goodbye?: Buffer) => {
+    const finish = (result: { ok: true; socket: Duplex } | { ok: false; failure: TlsFailure }, goodbye?: Buffer) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -290,7 +304,8 @@ export function netStartTls(
       socket.removeAllListeners("connect");
       if (result.ok) {
         socket.on("error", () => undefined);
-        return resolve({ ...result, sent });
+        // SQL Server carries the handshake inside its own packets.
+        return resolve({ ok: true, socket: protocol === "mssql" ? tdsTunnel(socket) : socket, sent });
       }
       socket.on("error", () => undefined);
       if (goodbye) {
@@ -314,7 +329,11 @@ export function netStartTls(
       if (received.length > STARTTLS_MAX_BYTES) return finish({ ok: false, failure: { ok: false, reason: "notService", detail: "It sent more than the protocol does" } });
       const turn = dialogue.receive(received);
       if (!turn) return;
-      if (turn.end?.state === "upgrade") return finish({ ok: true, socket });
+      if (turn.end?.state === "upgrade") {
+        // MySQL answers its last message with TLS alone.
+        if (turn.send) write(turn.send);
+        return finish({ ok: true, socket });
+      }
       if (turn.end) return finish({ ok: false, failure: startTlsFailure(turn.end) }, turn.send);
       if (turn.send) write(turn.send);
     });

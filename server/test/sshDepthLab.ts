@@ -2,7 +2,8 @@
 // SSH. Synthetic: laid out like each platform's documented output, with documentation addresses, example.com names,
 // and placeholder serial numbers.
 //
-//   sd-cat1 (.80)   Catalyst switch: hosts on Gi1/0/5 and Gi1/0/6, an uplink with a CDP neighbor, a trunk
+//   sd-cat1 (.80)   Catalyst switch: hosts on Gi1/0/5 and Gi1/0/6, an uplink with a CDP neighbor, a trunk,
+//                   and a BGP session in the VRF CUST-A
 //   sd-wlc1 (.81)   Catalyst 9800 with two access points, one that left
 //   sd-ar1 (.82)    Arista switches in the MLAG domain rack1; sd-ar1 is the primary
 //   sd-ar2 (.83)
@@ -383,7 +384,12 @@ export const SSH_DEPTH_DEVICES: Record<string, Device> = {
         ...[1, 2, 5, 6].flatMap((port) => [`GigabitEthernet1/0/${port} is up, line protocol is up (connected)`, `  Hardware is Gigabit Ethernet, address is 0200.5e00.80a${port} (bia 0200.5e00.80a${port})`]),
         "Vlan10 is up, line protocol is up",
         "  Internet address is 203.0.113.80/28",
+        "Vlan30 is up, line protocol is up",
+        "  Internet address is 192.0.2.233/30",
       ].join("\n"),
+      "show ip vrf interfaces": "Interface              IP-Address      VRF                              Protocol\nVl30                   192.0.2.233     CUST-A                           up",
+      "show ip bgp vpnv4 all neighbors | include BGP neighbor is|remote router ID|BGP state|Local host:":
+        "BGP neighbor is 192.0.2.234,  vrf CUST-A,  remote AS 64999, external link\n  BGP version 4, remote router ID 192.0.2.234\n  BGP state = Established, up for 2w3d\nLocal host: 192.0.2.233, Local port: 179",
       "show cdp neighbors detail": "Device ID: sd-up1.example.com\nEntry address(es):\n  IP address: 203.0.113.94\nPlatform: cisco C9500-24Y4C,  Capabilities: Router Switch\nInterface: GigabitEthernet1/0/1,  Port ID (outgoing port): TwentyFiveGigE1/0/1\n",
       "show vlan brief": "VLAN Name                             Status    Ports\n---- -------------------------------- --------- -------------------------------\n1    default                          active    \n10   USERS                            active    Gi1/0/5, Gi1/0/6",
       "show interfaces trunk": "Port        Mode             Encapsulation  Status        Native vlan\nGi1/0/2     on               802.1q         trunking      1\n\nPort        Vlans allowed on trunk\nGi1/0/2     10,20",

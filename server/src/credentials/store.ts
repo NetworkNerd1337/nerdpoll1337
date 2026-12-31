@@ -1,3 +1,4 @@
+import type { AzureCloud } from "../cloud/azure/api.js";
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
 import { CONTROLLERS, isController, type ControllerKind } from "../controllers/products.js";
@@ -52,6 +53,8 @@ export type CredentialRow = {
   gnmi_plaintext: number;
   /** A controller's address (#305). Its trusted certificate and TLS name are gnmi_ca and gnmi_server_name. */
   controller_url: string;
+  /** Azure (#330): the cloud the service principal signs in to. */
+  azure_cloud: AzureCloud;
   created_at: string;
   updated_at: string;
 };
@@ -74,6 +77,8 @@ export type PublicCredential = {
   roleArn: string;
   /** Azure: the directory (tenant) ID the service principal signs in to. */
   tenantId: string;
+  /** Azure: the cloud it signs in to (#330), or null for another kind. */
+  cloud: AzureCloud | null;
   /** GCP: the project the service account key belongs to. The service account's email is username. */
   projectId: string;
   /** gNMI: how it connects. The certificates are public; the client key is only reported as set (has.privateKey). */
@@ -105,7 +110,7 @@ export type ResolvedCredential =
     }
   | { id: number; name: string; kind: "ssh"; username: string; password: string | null; privateKey: string | null; passphrase: string | null }
   | { id: number; name: string; kind: "aws"; accessKeyId: string; secretAccessKey: string; roleArn: string; externalId: string | null }
-  | { id: number; name: string; kind: "azure"; tenantId: string; clientId: string; clientSecret: string }
+  | { id: number; name: string; kind: "azure"; cloud: AzureCloud; tenantId: string; clientId: string; clientSecret: string }
   | { id: number; name: string; kind: "gcp"; clientEmail: string; projectId: string; privateKey: string }
   | {
       id: number;
@@ -137,6 +142,8 @@ export type CredentialInput = {
   roleArn?: string;
   /** Azure: the tenant ID. GCP: the key file's project. Stored in cloud_tenant. */
   tenantId?: string;
+  /** Azure: its cloud. */
+  cloud?: AzureCloud;
   /** gNMI: how it connects. */
   gnmi?: Partial<{ caCertificate: string; clientCertificate: string; tlsServerName: string; plaintext: boolean }>;
   /** A controller (#305): its address, a certificate to trust, and the name that must be in it. */
@@ -189,6 +196,7 @@ export class CredentialStore {
       context: row.snmp_context,
       roleArn: row.cloud_role_arn,
       tenantId: row.kind === "azure" ? row.cloud_tenant : "",
+      cloud: row.kind === "azure" ? row.azure_cloud : null,
       projectId: row.kind === "gcp" ? row.cloud_tenant : "",
       gnmi:
         row.kind === "gnmi"
@@ -218,8 +226,8 @@ export class CredentialStore {
       const now = nowIso();
       const { lastInsertRowid: id } = this.db.run(
         `INSERT INTO credentials (name, kind, description, username, snmp_level, auth_protocol, priv_protocol, snmp_context, cloud_role_arn,
-           cloud_tenant, gnmi_ca, gnmi_client_cert, gnmi_server_name, gnmi_plaintext, controller_url, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           cloud_tenant, gnmi_ca, gnmi_client_cert, gnmi_server_name, gnmi_plaintext, controller_url, azure_cloud, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           input.name,
           input.kind,
@@ -236,6 +244,7 @@ export class CredentialStore {
           input.gnmi?.tlsServerName ?? input.controller?.tlsServerName ?? "",
           input.gnmi?.plaintext ? 1 : 0,
           input.controller?.url ?? "",
+          input.cloud ?? "public",
           now,
           now,
         ],
@@ -255,7 +264,7 @@ export class CredentialStore {
     return this.db.transaction(() => {
       this.db.run(
         `UPDATE credentials SET name = ?, description = ?, username = ?, snmp_level = ?, auth_protocol = ?, priv_protocol = ?,
-           snmp_context = ?, cloud_role_arn = ?, cloud_tenant = ?, gnmi_ca = ?, gnmi_client_cert = ?, gnmi_server_name = ?, gnmi_plaintext = ?, controller_url = ?,
+           snmp_context = ?, cloud_role_arn = ?, cloud_tenant = ?, gnmi_ca = ?, gnmi_client_cert = ?, gnmi_server_name = ?, gnmi_plaintext = ?, controller_url = ?, azure_cloud = ?,
            updated_at = ? WHERE id = ?`,
         [
           input.name,
@@ -272,6 +281,7 @@ export class CredentialStore {
           input.gnmi?.tlsServerName ?? input.controller?.tlsServerName ?? existing.gnmi_server_name,
           input.gnmi?.plaintext === undefined ? existing.gnmi_plaintext : input.gnmi.plaintext ? 1 : 0,
           input.controller?.url ?? existing.controller_url,
+          input.cloud ?? existing.azure_cloud,
           nowIso(),
           id,
         ],
@@ -343,7 +353,7 @@ export class CredentialStore {
           externalId: read("externalId"),
         };
       case "azure":
-        return { id, name: row.name, kind: "azure", tenantId: row.cloud_tenant, clientId: row.username, clientSecret: read("secret") ?? "" };
+        return { id, name: row.name, kind: "azure", cloud: row.azure_cloud, tenantId: row.cloud_tenant, clientId: row.username, clientSecret: read("secret") ?? "" };
       case "gcp":
         return { id, name: row.name, kind: "gcp", clientEmail: row.username, projectId: row.cloud_tenant, privateKey: read("secret") ?? "" };
       case "gnmi":

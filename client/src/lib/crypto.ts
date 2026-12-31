@@ -82,11 +82,11 @@ export function expiryText(notAfter: string, now = Date.now()): string {
 
 /** What the trust check says, in words, and how it reads. */
 export function trustOf(
-  endpoint: Pick<CryptoEndpoint, "tls" | "negotiated" | "trusted" | "trustError" | "nameMatches"> & { tlsVersions?: string[] },
+  endpoint: Pick<CryptoEndpoint, "tls" | "negotiated" | "trusted" | "trustError" | "nameMatches"> & { tlsVersions?: string[]; certificate?: CryptoEndpoint["certificate"] },
 ): { label: string; tone: Tone; detail: string } {
   if (!endpoint.tls) return { label: "—", tone: "", detail: "" };
   if (!endpoint.negotiated && endpoint.tlsVersions?.length) {
-    return { label: "Legacy only", tone: "bad", detail: "A modern client is refused; only a ClientHello for SSL 3.0 or legacy suites got an answer, so no certificate was read." };
+    return { label: "Legacy only", tone: "bad", detail: `A modern client is refused; only a ClientHello for SSL 3.0 or legacy suites got an answer.${endpoint.certificate ? "" : " No certificate came with it."}` };
   }
   if (!endpoint.negotiated) return { label: "Handshake refused", tone: "", detail: "The server refused every handshake NerdPoll offered." };
   if (endpoint.trusted) {
@@ -120,12 +120,12 @@ export function starttlsOf(starttls: CryptoEndpoint["starttls"]): { label: strin
     };
   }
   if (starttls.status === "upgraded") {
-    return { label: `STARTTLS · ${starttls.label}`, tone: "ok", detail: `It took STARTTLS: ${starttls.label} switched to TLS before anything else was sent.` };
+    return { label: `STARTTLS · ${starttls.label}`, tone: "ok", detail: `It took STARTTLS: ${starttls.label} switched to TLS before anything else was sent.${starttls.detail ? ` ${starttls.detail}.` : ""}` };
   }
   if (starttls.status === "refused") {
     return { label: `Plain text · ${starttls.label}`, tone: "bad", detail: `It offers STARTTLS but refused it${starttls.detail ? `: ${starttls.detail}` : ""}. Everything on this port travels in plain text.` };
   }
-  return { label: `Plain text · ${starttls.label}`, tone: "bad", detail: `${starttls.detail || "It does not offer STARTTLS"}. Everything on this port, passwords included, travels in plain text.` };
+  return { label: `Plain text · ${starttls.label}`, tone: "bad", detail: `${starttls.detail || "It does not offer STARTTLS"}. Everything on this port${starttls.protocol === "mysql" ? "" : ", passwords included,"} travels in plain text.` };
 }
 
 export function pillClass(tone: Tone): string {
