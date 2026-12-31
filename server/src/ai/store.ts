@@ -328,8 +328,10 @@ export class AiStore {
     const planned = plannedNames(this.db);
     // An access point is known: its wireless controller says what it is (#295).
     const accessPoints = new Set(this.db.all<{ network_id: number; ip: string }>("SELECT d.network_id, ap.ip FROM access_points ap JOIN devices d ON d.id = ap.device_id WHERE ap.ip <> ''").map((row) => `${row.network_id} ${row.ip}`));
+    // So is a virtual machine (#308), by its MAC address.
+    const machines = new Set(this.db.all<{ mac: string }>("SELECT mac FROM virtual_machine_nics").map((row) => row.mac));
     const all = foundHosts(this.db, { networkId: filter.networkId, includeNames, includeLabels })
-      .filter((host) => !accessPoints.has(`${host.networkId} ${host.address}`))
+      .filter((host) => !accessPoints.has(`${host.networkId} ${host.address}`) && !(host.mac && machines.has(host.mac)))
       .filter((host) => !filter.foundBy || host.foundBy.includes(filter.foundBy))
       .map((host): UnknownHost => {
         const identity = identities.get(`${host.networkId} ${host.address}`);

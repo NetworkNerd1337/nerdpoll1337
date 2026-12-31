@@ -122,7 +122,7 @@ Times are in seconds since 1970. A metric about the last scan, sync, or delivery
 | `nerdpoll_build_info` | gauge | `version`, `commit`, `install` | Always 1. The running version, its git commit (empty when not set at build time), and `docker` or `node`. |
 | `nerdpoll_https_enabled` | gauge | | 1 while NerdPoll takes [HTTPS](https.md) only, 0 on plain HTTP. |
 | `nerdpoll_https_certificate_expiry_timestamp_seconds` | gauge | `fingerprint`, `subject` | When NerdPoll's own certificate expires. Missing without one. |
-| `nerdpoll_network_info` | gauge | `network`, `kind` | Always 1, one per network. `kind` is `devices`, `unifi`, `meraki`, `mist`, `aruba_central`, `catalyst_center`, `aws`, `azure`, or `gcp`. Join on `network` to split other metrics by kind. |
+| `nerdpoll_network_info` | gauge | `network`, `kind` | Always 1, one per network. `kind` is `devices`, `unifi`, `meraki`, `mist`, `aruba_central`, `catalyst_center`, `vcenter`, `proxmox`, `aws`, `azure`, or `gcp`. Join on `network` to split other metrics by kind. |
 
 ### Devices and scans
 
@@ -139,11 +139,11 @@ Times are in seconds since 1970. A metric about the last scan, sync, or delivery
 
 ### Cloud reads
 
-These count [controllers](controllers.md) too. `provider` is `unifi`, `meraki`, `mist`, `aruba_central`, `catalyst_center`, `aws`, `azure`, or `gcp`.
+These count [controllers](controllers.md) and [virtualization products](virtualization.md) too. `provider` is `unifi`, `meraki`, `mist`, `aruba_central`, `catalyst_center`, `vcenter`, `proxmox`, `aws`, `azure`, or `gcp`.
 
 | Metric | Type | Labels | What it is |
 | --- | --- | --- | --- |
-| `nerdpoll_cloud_collection_errors_total` | counter | `network`, `provider` | Cloud and controller scans that failed, or that could not read a region, subscription, project, site, or organization. The same scans send the `cloud.failing` [webhook event](webhooks.md#events). |
+| `nerdpoll_cloud_collection_errors_total` | counter | `network`, `provider` | Cloud and controller scans that failed, or that could not read a region, subscription, project, site, organization, datacenter, or node. The same scans send the `cloud.failing` [webhook event](webhooks.md#events). |
 | `nerdpoll_cloud_scopes_unread` | gauge | `network`, `provider` | Regions, subscriptions, or projects the network's last cloud scan could not read. Missing until a cloud scan runs after NerdPoll starts. |
 
 ### NerdGram, NetBox, and feeds

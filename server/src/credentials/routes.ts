@@ -237,6 +237,32 @@ const CatalystCenter = Base.extend({
     .default({}),
 }).strict();
 
+/** vCenter (#308): its address, and a user with the read-only role, such as nerdpoll@vsphere.local. */
+const Vcenter = Base.extend({
+  kind: z.literal("vcenter"),
+  url: controllerUrl,
+  username: printable(256, "The user name").min(1),
+  caCertificate: certificates("The certificate"),
+  tlsServerName: tlsName,
+  secrets: z
+    .object({ secret: secret(256, "The password") })
+    .strict()
+    .default({}),
+}).strict();
+
+/** Proxmox VE (#308): a node's address, and an API token's ID and secret. */
+const Proxmox = Base.extend({
+  kind: z.literal("proxmox"),
+  url: controllerUrl,
+  username: z.string().trim().max(200).regex(/^[^\s:/!=@]+@[\w.-]+![\w.-]+$/, "Enter the whole token ID, such as nerdpoll@pve!discovery."),
+  caCertificate: certificates("The certificate"),
+  tlsServerName: tlsName,
+  secrets: z
+    .object({ secret: secret(256, "The token secret", 8) })
+    .strict()
+    .default({}),
+}).strict();
+
 /**
  * gNMI (#155): a user name and password sent as gRPC metadata, mutual TLS with a client certificate and key, or both.
  * TLS is on and checks the device's certificate unless plaintext is true; nothing turns that check off.
@@ -258,7 +284,7 @@ const Gnmi = Base.extend({
     .default({}),
 }).strict();
 
-export const CredentialBody = z.discriminatedUnion("kind", [SnmpV2c, SnmpV3, Ssh, Aws, Azure, Gcp, Gnmi, Unifi, Meraki, Mist, ArubaCentral, CatalystCenter]);
+export const CredentialBody = z.discriminatedUnion("kind", [SnmpV2c, SnmpV3, Ssh, Aws, Azure, Gcp, Gnmi, Unifi, Meraki, Mist, ArubaCentral, CatalystCenter, Vcenter, Proxmox]);
 const IdParam = z.coerce.number().int().positive();
 /** host is the device to try; a cloud credential needs none. */
 /** How long a test on another node may take: longer than any one protocol's own limit. */
@@ -273,7 +299,7 @@ function toInput(body: z.infer<typeof CredentialBody>): CredentialInput {
   if (body.kind === "unifi") return { ...base, controller: { url: body.url, caCertificate: body.caCertificate, tlsServerName: body.tlsServerName }, secrets: body.secrets };
   if (body.kind === "meraki" || body.kind === "mist") return { ...base, controller: { url: body.url }, secrets: body.secrets };
   if (body.kind === "aruba_central") return { ...base, username: body.username, controller: { url: body.url }, secrets: body.secrets };
-  if (body.kind === "catalyst_center") return { ...base, username: body.username, controller: { url: body.url, caCertificate: body.caCertificate, tlsServerName: body.tlsServerName }, secrets: body.secrets };
+  if (body.kind === "catalyst_center" || body.kind === "vcenter" || body.kind === "proxmox") return { ...base, username: body.username, controller: { url: body.url, caCertificate: body.caCertificate, tlsServerName: body.tlsServerName }, secrets: body.secrets };
   if (body.kind === "gcp") {
     const file = body.secrets.secret;
     if (typeof file !== "string") return { ...base, secrets: { secret: file } };

@@ -2316,4 +2316,44 @@ ALTER TABLE new_neighbors RENAME TO neighbors;
 CREATE INDEX neighbors_device ON neighbors (device_id);
 `,
   },
+  {
+    id: 72,
+    // Virtual machines on the hosts vCenter and Proxmox VE list (#308), and where a switch learned a host's or a virtual machine's MAC address, trunks included.
+    name: "virtual machines",
+    sql: `
+CREATE TABLE virtual_machines (
+  id INTEGER PRIMARY KEY,
+  device_id INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+  network_id INTEGER REFERENCES networks (id) ON DELETE SET NULL,
+  vm_id TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('vm', 'container')),
+  status TEXT NOT NULL DEFAULT '' CHECK (status IN ('up', 'down', '')),
+  guest_os TEXT NOT NULL DEFAULT '',
+  host_name TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX virtual_machines_device ON virtual_machines (device_id);
+CREATE INDEX virtual_machines_network ON virtual_machines (network_id);
+CREATE TABLE virtual_machine_nics (
+  id INTEGER PRIMARY KEY,
+  virtual_machine_id INTEGER NOT NULL REFERENCES virtual_machines (id) ON DELETE CASCADE,
+  name TEXT NOT NULL DEFAULT '',
+  mac TEXT NOT NULL,
+  ips TEXT NOT NULL DEFAULT '',
+  network TEXT NOT NULL DEFAULT '',
+  vlan INTEGER NOT NULL DEFAULT 0,
+  uplink TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX virtual_machine_nics_machine ON virtual_machine_nics (virtual_machine_id);
+CREATE INDEX virtual_machine_nics_mac ON virtual_machine_nics (mac);
+CREATE TABLE host_sightings (
+  id INTEGER PRIMARY KEY,
+  device_id INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+  interface TEXT NOT NULL,
+  mac TEXT NOT NULL
+);
+CREATE INDEX host_sightings_device ON host_sightings (device_id);
+CREATE INDEX host_sightings_mac ON host_sightings (mac);
+`,
+  },
 ];

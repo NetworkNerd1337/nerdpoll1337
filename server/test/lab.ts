@@ -743,7 +743,7 @@ const awsApi = fakeAwsFactory([labAwsAccount()]);
 const azureApi = fakeAzureFactory([labAzureTenant()]);
 // GCP: one service account (see fakeGcp.ts), which signs in with any RSA key. lab-network-01 reads; lab-locked-01 refuses.
 const gcpApi = fakeGcpFactory([labGcpAccount()]);
-// A UniFi console, the Meraki dashboard, Mist, Aruba Central, and Catalyst Center (see fakeControllers.ts).
+// A UniFi console, the Meraki dashboard, Mist, Aruba Central, Catalyst Center, vCenter, and Proxmox VE (see fakeControllers.ts).
 const { get: controllerGet, signIn: controllerSignIn } = fakeControllers();
 // Crypto scans (#88): TLS servers on 127.0.0.1 answer for HQ's devices (see cryptoLab.ts); every other address answers nothing.
 const cryptoLab = await startCryptoLab();

@@ -246,8 +246,8 @@ The answer has `items`, `total`, `page`, `pageSize`, `pages`, and `vendors` (eve
 | `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site` | What NerdPoll identified, and the role and site. |
 | `status` | `up`, `unreachable`, or `reachable`: it answers TCP but neither SNMP nor SSH, shown as **no management access**. |
 | `tcpAnswer` | With `reachable`, the ports that answered, such as `22 open, 443 refused`. Empty otherwise. |
-| `polledVia` | `snmp`, `ssh` for a device that answers only SSH, `gnmi` for one read over gNMI, `unifi`, `meraki`, `mist`, `aruba_central`, or `catalyst_center` for one read through its [controller](controllers.md), or `aws`, `azure`, or `gcp`. |
-| `controllerSite`, `baseMac` | For a device read through a controller: its site there, or its Meraki network, and the MAC address the controller knows it by. Empty otherwise. |
+| `polledVia` | `snmp`, `ssh` for a device that answers only SSH, `gnmi` for one read over gNMI, `unifi`, `meraki`, `mist`, `aruba_central`, or `catalyst_center` for one read through its [controller](controllers.md), `vcenter` or `proxmox` for a [virtualization host](virtualization.md), or `aws`, `azure`, or `gcp`. |
+| `controllerSite`, `baseMac` | For a device read through a controller: its site there, its Meraki network, its vCenter datacenter, or its Proxmox VE cluster, and the MAC address the controller knows it by. Empty otherwise. |
 | `snmpVersion`, `snmpCredentialName` | The SNMP version and credential that answered. |
 | `gnmiCredentialName` | The gNMI credential that answered, for a device read over gNMI. Empty otherwise. |
 | `sshHostKey` | The pinned SSH host key. |
@@ -278,6 +278,7 @@ curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" http://127.0.0.1:8790/api/dev
 | `redundancy` | Its [gateway groups, firewall pair, and MLAG pair](#redundancy-fields). |
 | `spanningTree` | Its place in the [spanning tree](#spanning-tree-fields), or `null` for none. |
 | `accessPointCount`, `accessPointsDown` | For a wireless controller, how many [access points](#access-point-fields) it manages, and how many of them are down. |
+| `virtualMachineCount`, `virtualMachinesDown` | For a [virtualization host](virtualization.md), how many [virtual machines](#virtual-machine-fields) it has, and how many of them are off. |
 | `links` | The [lines NerdGram draws](#link-fields). |
 | `nerdgramConnections` | How many NerdGram connections that are on draw the device's network, as its own diagram or in a combined one. No NerdGram is asked. |
 | `componentCount` | How many parts the device's [hardware](discovery.md#hardware) lists. |
@@ -309,6 +310,7 @@ In `switchport`, `mode` is one of:
 | `remoteIp`, `remoteIpSource` | Its address and where that came from. The source is empty when the neighbor reported it, and `arp` or `dns` when NerdPoll found it. |
 | `knownDeviceId` | Set when NerdPoll polled the neighbor. |
 | `accessPoint` | What a wireless controller says of the neighbor, when it is one of its [access points](discovery.md#access-points): `{controllerId, controllerName}` and the [access point fields](#access-point-fields). `null` otherwise. |
+| `virtualMachine` | The virtual machine the neighbor is, by its MAC address, and its host: `{name, kind, hostId, hostName}`. `kind` is `vm` or `container`. `null` otherwise. |
 | `identified` | What the neighbor was [identified as](features.md#unknown-hosts), when NerdPoll does not poll it: the [identified fields](#identified-fields). `null` otherwise. |
 
 #### Routing peer fields
@@ -369,11 +371,24 @@ What a switch says of its [spanning tree](discovery.md#spanning-tree).
 | `ip` | Its IP address. |
 | `status` | `up` or `down`, or empty when the controller does not say. |
 
+#### Virtual machine fields
+
+`GET /api/devices/:id/virtual-machines` answers `{items}`: the virtual machines and containers on a [virtualization host](virtualization.md), by name. Each has:
+
+| Field | What it holds |
+| --- | --- |
+| `id` | The same in every scan, on whichever host it runs. |
+| `name`, `kind` | Its name in vCenter or Proxmox VE, and `vm` or `container`. |
+| `status` | `up`, `down` when it is off or paused, or empty when the product does not say. |
+| `guestOs`, `hostName` | Its operating system, and the name it gives itself. Empty when unknown. |
+| `interfaces` | Its network cards: `{name, mac, ips, network, vlan}`. `network` is the port group or bridge. `vlan` is 0 without a VLAN. |
+| `deviceId` | The device, when NerdPoll also polls the virtual machine. `null` otherwise. |
+
 #### Link fields
 
 | Field | What it holds |
 | --- | --- |
-| `kind` | `cloud`, `cdp`, `lldp`, `ospf`, `bgp`, `eigrp`, `isis`, or `subnet`. |
+| `kind` | `cloud`, `cdp`, `lldp`, `ospf`, `bgp`, `eigrp`, `isis`, `mac`, or `subnet`. |
 | `inferred`, `label` | Whether the link is inferred, and its label. |
 | `localInterface`, `remoteName`, `remoteInterface` | The two ends. |
 | `remoteDeviceId` | The far device, or `null` for one NerdPoll did not poll. Set for a device in another network that a [hybrid link](cloud.md#hybrid-links) reaches. |
@@ -422,8 +437,8 @@ Poll every few seconds until `run.status` is `completed`, `failed`, or `cancelle
 | `status` | `queued`, `running`, `completed`, `failed`, or `cancelled`. |
 | `changeCount` | How many changes the scan found since the scan before. `null` while the scan runs, and for a run from before change history. |
 | `changeSummary` | Those changes in words, such as `1 device found, 1 link lost`. Empty when there were none. |
-| `networkKind` | `devices`, `unifi`, `meraki`, `mist`, `aruba_central`, `catalyst_center`, `aws`, `azure`, or `gcp`. |
-| `hostsTotal`, `hostsDone` | Addresses for a network of devices, sites or organizations for a controller, regions for AWS, subscriptions for Azure, and projects for GCP. |
+| `networkKind` | `devices`, `unifi`, `meraki`, `mist`, `aruba_central`, `catalyst_center`, `vcenter`, `proxmox`, `aws`, `azure`, or `gcp`. |
+| `hostsTotal`, `hostsDone` | Addresses for a network of devices, sites or organizations for a controller, datacenters for vCenter, nodes for Proxmox VE, regions for AWS, subscriptions for Azure, and projects for GCP. |
 | `devicesFound` | Devices found. For a cloud network, resources. |
 | `resumes` | How many times the run resumed after NerdPoll restarted. |
 
@@ -624,7 +639,7 @@ The document is JSON. Fields are never removed or renamed within one `schemaVers
 | `format` | Always `nerdpoll.topology`. |
 | `schemaVersion` | `1`. A change that removes or renames a field raises it. |
 | `generatedAt` | When NerdPoll built the document, in ISO 8601. |
-| `networks` | The networks asked for, in that order: `{id, name, kind, nerdgram}`. `kind` is `devices`, `unifi`, `meraki`, `mist`, `aruba_central`, `catalyst_center`, `aws`, `azure`, or `gcp`. |
+| `networks` | The networks asked for, in that order: `{id, name, kind, nerdgram}`. `kind` is `devices`, `unifi`, `meraki`, `mist`, `aruba_central`, `catalyst_center`, `vcenter`, `proxmox`, `aws`, `azure`, or `gcp`. |
 | `devices` | One per device, by name. See [Topology devices](#topology-devices). |
 | `interfaces` | Every interface of every device, not only those with an address or a link. See [Topology interfaces](#topology-interfaces). |
 | `links` | One per link, each listed once. See [Topology links](#topology-links). |
@@ -632,6 +647,7 @@ The document is JSON. Fields are never removed or renamed within one `schemaVers
 | `redundancyGroups` | Each [gateway group, firewall pair, and MLAG pair](discovery.md#redundancy) once: `{kind, group, addresses, mode, members, others}`. A member is `{deviceId, name, interface, role, state, priority, unit, ports}`. The fields are those of [a device's](#redundancy-fields). Added within schema version 1. |
 | `spanningTree` | `deviceId`, then the [spanning tree fields](#spanning-tree-fields). Added within schema version 1. |
 | `accessPoints` | `deviceId`, the wireless controller, then the [access point fields](#access-point-fields). Added within schema version 1. |
+| `virtualMachines` | `deviceId`, the [virtualization host](virtualization.md), then the [virtual machine fields](#virtual-machine-fields), with `knownDeviceId` for the virtual machine as a device of its own. Added within schema version 1. |
 | `vlans` | Each switch's VLANs: `{deviceId, id, name}`. |
 | `components` | Each device's [hardware](discovery.md#hardware), in ENTITY-MIB order: `deviceId`, then the [hardware fields](#hardware-fields). |
 | `endpoints` | Only with `endpoints=true`: `{deviceId, interface, vlan, mac, ips, firstSeenAt, lastSeenAt}`, by device and then by port. |
@@ -646,7 +662,7 @@ Each device has these fields, as in the [device list](#device-fields):
 - **What it is:** `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site`.
 - **State:** `status` (`up`, `reachable`, or `unreachable`), `firstSeenAt`, `lastSeenAt`, `staleSince` (or `null`).
 - **Redundancy:** `redundancy`, in words, such as `HSRP active` or `HA standby`. Empty for none.
-- **How it was read:** `polledVia` (`snmp`, `ssh`, `gnmi`, `unifi`, `meraki`, `mist`, `aruba_central`, `catalyst_center`, `aws`, `azure`, or `gcp`).
+- **How it was read:** `polledVia` (`snmp`, `ssh`, `gnmi`, `unifi`, `meraki`, `mist`, `aruba_central`, `catalyst_center`, `vcenter`, `proxmox`, `aws`, `azure`, or `gcp`).
 - **Cloud:** `cloudResourceId`, `cloudAccount`, `cloudRegion`. Empty for a polled device.
 
 Networks and devices also have `nerdgram`, so an app can link to the drawing. It has one `{connection, path, url}` for each [diagram NerdGram holds](nerdgram.md#links-back-to-nerdgram) that draws the network, from each connection that is on. It was added within schema version 1.
@@ -666,8 +682,8 @@ Each interface has:
 
 | Field | What it holds |
 | --- | --- |
-| `kind` | `cloud`, `cdp`, `lldp`, `ospf`, `bgp`, `eigrp`, `isis`, `subnet`, or `port`. |
-| `inferred` | `true` for routing, shared-subnet, and `port` links, which NerdGram draws dashed. |
+| `kind` | `cloud`, `cdp`, `lldp`, `ospf`, `bgp`, `eigrp`, `isis`, `mac`, `subnet`, or `port`. |
+| `inferred` | `true` for routing, MAC address, shared-subnet, and `port` links, which NerdGram draws dashed. |
 | `label` | The link's label. |
 | `a` | The first end: `{deviceId, interface}`. |
 | `b` | The far end: `{deviceId, interface, external}`. |
@@ -1041,6 +1057,8 @@ Every set has a `name` (at most 80 characters), a `kind`, and an optional `descr
 | `mist` | `url` | `secrets.secret`, the API token |
 | `aruba_central` | `url` and `username` (the client ID) | `secrets.secret`, the client secret |
 | `catalyst_center` | `url`, `username`, and optional `caCertificate` and `tlsServerName` | `secrets.secret`, the password |
+| `vcenter` | `url`, `username`, and optional `caCertificate` and `tlsServerName` | `secrets.secret`, the password |
+| `proxmox` | `url`, `username` (the token ID, as `user@realm!name`), and optional `caCertificate` and `tlsServerName` | `secrets.secret`, the token secret |
 | `aws` | `username` (the access key ID) and an optional `roleArn` | `secrets.secret` (the secret access key) and an optional `secrets.externalId` |
 | `azure` | `tenantId` (the directory ID) and `username` (the application ID) | `secrets.secret`, the client secret |
 | `gcp` | None | `secrets.secret`, the whole service account key file, as text |
@@ -1070,13 +1088,13 @@ The set is returned with `gnmi`: `{caCertificate, clientCertificate, tlsServerNa
 
 #### Controller credentials
 
-For the [network controllers](controllers.md):
+For the [network controllers](controllers.md) and the [virtualization products](virtualization.md):
 
 | Field | What it is |
 | --- | --- |
 | `url` | `https://`, a host, and a port when it is not 443. For `meraki`, `mist`, and `aruba_central`, one of the maker's API addresses. By default `https://api.meraki.com`, `https://api.mist.com`, or `https://us1.api.central.arubanetworks.com`. An address that is not one is refused, with the list. |
-| `caCertificate` | Only for `unifi` and `catalyst_center`. Optional PEM: the controller's certificate, or the CA that signed it. Without it, NerdPoll uses the system's trusted roots. |
-| `tlsServerName` | Only for `unifi` and `catalyst_center`. Optional: the name in the certificate, when it is not the host in `url`. |
+| `caCertificate` | Only for `unifi`, `catalyst_center`, `vcenter`, and `proxmox`. Optional PEM: the server's certificate, or the CA that signed it. Without it, NerdPoll uses the system's trusted roots. |
+| `tlsServerName` | Only for `unifi`, `catalyst_center`, `vcenter`, and `proxmox`. Optional: the name in the certificate, when it is not the host in `url`. |
 
 The set is returned with `controller`: `{url, caCertificate, tlsServerName}`. A `PUT` that changes `url` needs `secrets.secret` again: NerdPoll sends a stored secret to no other address.
 
@@ -1186,7 +1204,7 @@ These fields are the body of `POST` and `PUT`. Every network takes:
 | Field | Default | What it sets |
 | --- | --- | --- |
 | `name` | Required | Unique, at most 80 characters. |
-| `kind` | `devices` | `devices`, `unifi`, `meraki`, `mist`, `aruba_central`, `catalyst_center`, `aws`, `azure`, or `gcp`. |
+| `kind` | `devices` | `devices`, `unifi`, `meraki`, `mist`, `aruba_central`, `catalyst_center`, `vcenter`, `proxmox`, `aws`, `azure`, or `gcp`. |
 | `description`, `site` | Empty | At most 1,000 and 80 characters. |
 | `scheduleEnabled`, `scheduleMinutes` | `false`, 1440 | Scan on a schedule, every 15 to 43,200 minutes. |
 | `staleAfterDays` | 0 (off) | Days before a device that does not answer is [stale](discovery.md#stale-devices): 1 to 3650. |
@@ -1239,7 +1257,7 @@ With gNMI on, a network may have no SNMP credential.
 | `cloudCredentialId` | Required: a credential set of the network's own `kind`. |
 | `cloudScope` | What to read, one per line. |
 | `includeInstances` | Only for a cloud network: also read instances. `false` by default. |
-| `collectEndpoints` | Only for a controller: also store the wired hosts it lists. `false` by default. |
+| `collectEndpoints` | Only for a network controller: also store the wired hosts it lists. `false` by default. |
 
 | `kind` | `cloudScope` | `includeInstances` adds |
 | --- | --- | --- |
@@ -1248,6 +1266,8 @@ With gNMI on, a network may have no SNMP credential.
 | `mist` | Organizations, or `Organization / Site`, or empty for all the token can read. | |
 | `aruba_central` | Site names, `No site`, or empty for everything. | |
 | `catalyst_center` | Sites as `Area/Building/Floor`, each with everything below it, `No site`, or empty for everything. | |
+| `vcenter` | Datacenter names, or empty for every one the user can read. | |
+| `proxmox` | Node names, or empty for every node of the cluster. | |
 | `aws` | Regions. At least one. | EC2 instances |
 | `azure` | Subscription IDs, or empty for every subscription the credential can read. | Virtual machines |
 | `gcp` | Project IDs. At least one. Returned lowercase. | VM instances |
@@ -1486,6 +1506,7 @@ Crypto scan logs answer the same way.
 | `GET /api/devices/:id/nerdgram` | user | [What NerdGram knows about the device](nerdgram.md#nerdgram-facts-on-a-device-page). `?refresh=true` asks again. See [NerdGram facts](#nerdgram-facts). |
 | `GET /api/devices/:id/components` | user | `{items}`: the device's [hardware](discovery.md#hardware) from ENTITY-MIB, in ENTITY-MIB order. See [Hardware fields](#hardware-fields). |
 | `GET /api/devices/:id/access-points` | user | `{items}`: the [access points](discovery.md#access-points) a wireless controller manages, by name. See [Access point fields](#access-point-fields). |
+| `GET /api/devices/:id/virtual-machines` | user | `{items}`: the [virtual machines and containers](virtualization.md#virtual-machines) on a virtualization host, by name. See [Virtual machine fields](#virtual-machine-fields). |
 | `GET /api/devices/:id/configs` | user | `{items}`: the device's [configuration backups](discovery.md#configuration-backups), newest first, without their text. See [Configuration backup fields](#configuration-backup-fields). |
 | `GET /api/devices/:id/configs/diff` | user | `?from=<backup id>&to=<backup id>`, both of the device: the [changes between the two](#configuration-diff) masked texts. |
 | `GET /api/devices/:id/configs/:configId` | user | `{config}`: one backup, and `text`, the configuration with every secret it recognizes shown as `<masked>`. |
@@ -1533,7 +1554,7 @@ Crypto scan logs answer the same way.
 - **JSON:** `{format: "nerdpoll-devices", schemaVersion: 1, exportedAt, count, devices}`.
 - **Interfaces:** the device, its address and network, then the interface's index, name, description, alias, type, states, speed, MTU, MAC, IPv4 and IPv6 addresses, VRF, port-channel, and switch port. The switch port reads `access 10`, `trunk all`, or `trunk 10 20 native 1`.
 - **Endpoints:** the device, then the port, VLAN, MAC, IP addresses, and when it was first and last seen.
-- **One device's table:** `?table=interfaces`, `neighbors`, `routingPeers`, `links`, `vlans`, `endpoints`, `components`, `redundancy`, or `accessPoints`. The file is named for the device and the table. The hardware is `nerdpoll-<device>-hardware.csv`, and the access points are `nerdpoll-<device>-access-points.csv`.
+- **One device's table:** `?table=interfaces`, `neighbors`, `routingPeers`, `links`, `vlans`, `endpoints`, `components`, `redundancy`, `accessPoints`, or `virtualMachines`. The file is named for the device and the table. The hardware is `nerdpoll-<device>-hardware.csv`, the access points are `nerdpoll-<device>-access-points.csv`, and the virtual machines are `nerdpoll-<device>-virtual-machines.csv`.
 
 #### Hardware fields
 
@@ -1552,7 +1573,7 @@ Each part has:
 
 Each host is `{interface, vlan, mac, ips, firstSeenAt, lastSeenAt}`. `vlan` is 0 when the switch does not say.
 
-Each also has `identified`, as a [neighbor](#neighbor-fields) has.
+Each also has `virtualMachine` and `identified`, as a [neighbor](#neighbor-fields) has.
 
 #### Interfaces and endpoints of every device
 

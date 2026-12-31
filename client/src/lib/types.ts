@@ -194,7 +194,7 @@ export type OidcTest = {
   message: string;
 };
 
-export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh" | "aws" | "azure" | "gcp" | "gnmi" | "unifi" | "meraki" | "mist" | "aruba_central" | "catalyst_center";
+export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh" | "aws" | "azure" | "gcp" | "gnmi" | "unifi" | "meraki" | "mist" | "aruba_central" | "catalyst_center" | "vcenter" | "proxmox";
 export type SnmpLevel = "noAuthNoPriv" | "authNoPriv" | "authPriv";
 export type SecretField = "secret" | "authKey" | "privKey" | "privateKey" | "passphrase" | "externalId";
 
@@ -231,7 +231,7 @@ export type Credential = {
 export type SshMode = "off" | "fallback" | "always";
 /** gNMI polling (#156): off, only for devices that do not answer SNMP, or before SNMP. */
 export type GnmiMode = "off" | "fallback" | "prefer";
-export type NetworkKind = "devices" | "aws" | "azure" | "gcp" | "unifi" | "meraki" | "mist" | "aruba_central" | "catalyst_center";
+export type NetworkKind = "devices" | "aws" | "azure" | "gcp" | "unifi" | "meraki" | "mist" | "aruba_central" | "catalyst_center" | "vcenter" | "proxmox";
 
 export type NetworkInput = {
   name: string;
@@ -378,7 +378,7 @@ export type Device = {
   snmpCredentialName: string;
   /** For a device read over gNMI: the gNMI credential that answered (#156). */
   gnmiCredentialName: string;
-  polledVia: "snmp" | "ssh" | "gnmi" | "aws" | "azure" | "gcp" | "unifi" | "meraki" | "mist" | "aruba_central" | "catalyst_center";
+  polledVia: "snmp" | "ssh" | "gnmi" | "aws" | "azure" | "gcp" | "unifi" | "meraki" | "mist" | "aruba_central" | "catalyst_center" | "vcenter" | "proxmox";
   /** Read through a controller (#305): the site, or the network of an organization, it is in; and the MAC address the controller knows it by. */
   controllerSite: string;
   baseMac: string;
@@ -455,6 +455,22 @@ export type DeviceNeighbor = {
   identified: Identified | null;
   /** The access point it is, as its wireless controller says (#295). */
   accessPoint: { name: string; model: string; serial: string; controllerId: number; controllerName: string } | null;
+  virtualMachine: NamedVirtualMachine | null;
+};
+
+/** The virtual machine a host is, by its MAC address, and the hypervisor's host it is on (#308). */
+export type NamedVirtualMachine = { name: string; kind: "vm" | "container"; hostId: number; hostName: string };
+
+/** A virtual machine or container on a hypervisor's host (#308). deviceId is set when NerdPoll polls it as a device too. */
+export type VirtualMachine = {
+  id: string;
+  name: string;
+  kind: "vm" | "container";
+  status: "up" | "down" | "";
+  guestOs: string;
+  hostName: string;
+  interfaces: { name: string; mac: string; ips: string[]; network: string; vlan: number }[];
+  deviceId: number | null;
 };
 
 /** An access point a wireless controller manages (#295). NerdPoll does not poll it. */
@@ -506,7 +522,7 @@ export type RoutingPeer = {
 };
 
 export type DeviceLink = {
-  kind: "cloud" | "cdp" | "lldp" | "ospf" | "bgp" | "eigrp" | "isis" | "subnet";
+  kind: "cloud" | "cdp" | "lldp" | "ospf" | "bgp" | "eigrp" | "isis" | "mac" | "subnet";
   label: string;
   inferred: boolean;
   localInterface: string;
@@ -1050,7 +1066,7 @@ export type FeedDelivery = {
 };
 
 /** A host a switch learned on an access port, with the addresses ARP gives it. vlan 0: the switch did not say. */
-export type Endpoint = { interface: string; vlan: number; mac: string; ips: string[]; firstSeenAt: string; lastSeenAt: string; identified: Identified | null };
+export type Endpoint = { interface: string; vlan: number; mac: string; ips: string[]; firstSeenAt: string; lastSeenAt: string; identified: Identified | null; virtualMachine: NamedVirtualMachine | null };
 
 export type InventoryEndpoint = Endpoint & { device: PartDevice };
 

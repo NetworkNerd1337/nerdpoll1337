@@ -1,12 +1,12 @@
 import type { CredentialKind, NetworkKind } from "./types";
 
 /** The controllers NerdPoll reads (#305), as the server's controllers/products.ts lists them, and what their forms say. */
-export type ControllerKind = "unifi" | "meraki" | "mist" | "aruba_central" | "catalyst_center";
+export type ControllerKind = "unifi" | "meraki" | "mist" | "aruba_central" | "catalyst_center" | "vcenter" | "proxmox";
 
 export type ControllerText = {
   name: string;
   /** What a network of it reads, in the singular and as the form's field calls it. */
-  scope: "site" | "organization";
+  scope: "site" | "organization" | "datacenter" | "node";
   scopes: string;
   /** Where the controller says a device is, as the device's page and the network's form call it. */
   place: string;
@@ -27,6 +27,8 @@ export type ControllerText = {
   region?: string;
   address?: { label: string; hint: string; placeholder: string; certificateHint: string; tlsNameHint: string; tlsNamePlaceholder: string };
   testing: string;
+  /** Its devices are the hosts of virtual machines (#308): it knows of no hosts on switch ports. */
+  hosts?: true;
 };
 
 export const CONTROLLERS: Record<ControllerKind, ControllerText> = {
@@ -120,6 +122,54 @@ export const CONTROLLERS: Record<ControllerKind, ControllerText> = {
       tlsNamePlaceholder: "catalyst.example.com",
     },
     testing: "NerdPoll signs in to Catalyst Center now with this user, and lists the sites it can read.",
+  },
+  vcenter: {
+    name: "vCenter",
+    scope: "datacenter",
+    scopes: "Datacenters",
+    place: "Datacenter",
+    readBy: "vCenter",
+    option: "VMware vCenter",
+    detail: "A read-only user of VMware vCenter, for its hosts and virtual machines.",
+    reads: "NerdPoll asks vCenter for its ESXi hosts, with their network cards and addresses, and for the virtual machines on each. It only reads, and signs in to none of the hosts.",
+    scopeHint: "Optional. One datacenter name per line. Leave it empty to read every datacenter the user can read.",
+    scopeExample: "Example East\nExample West",
+    username: { label: "User name", hint: "With its domain. The role Read-only on the top level, propagated to children, is enough.", short: "User", maxLength: 256, placeholder: "nerdpoll@vsphere.local" },
+    secret: { label: "Password", hint: "NerdPoll signs in with it for a session, once for each scan." },
+    address: {
+      label: "vCenter address",
+      hint: "Its own address, such as https://vcenter.example.com. NerdPoll reads vCenter 8.0 Update 1 and later.",
+      placeholder: "https://vcenter.example.com",
+      certificateHint: "The PEM certificate vCenter shows, or that of the CA that signed it, which is usually vCenter's own. NerdPoll does not send the password before it has checked the certificate. Empty checks it against the system's trusted roots.",
+      tlsNameHint: "Optional. The name in the certificate, when it is not the address above.",
+      tlsNamePlaceholder: "vcenter.example.com",
+    },
+    testing: "NerdPoll signs in to vCenter now with this user, and lists the datacenters it can read.",
+    hosts: true,
+  },
+  proxmox: {
+    name: "Proxmox VE",
+    scope: "node",
+    scopes: "Nodes",
+    place: "Cluster",
+    readBy: "Proxmox VE",
+    option: "Proxmox VE",
+    detail: "An API token of a Proxmox VE node or cluster, for its virtual machines and containers.",
+    reads: "NerdPoll asks one node for all nodes of its cluster, with their network interfaces and addresses, and for the virtual machines and containers on each. It only reads, and signs in to none of them.",
+    scopeHint: "Optional. One node name per line. Leave it empty to read every node of the cluster.",
+    scopeExample: "pve1\npve2",
+    username: { label: "Token ID", hint: "The whole ID, as user@realm!name. The role PVEAuditor on / is enough, for the user and for the token.", short: "Token", maxLength: 200, placeholder: "nerdpoll@pve!discovery" },
+    secret: { label: "Token secret", hint: "Proxmox VE shows it once, when the token is made." },
+    address: {
+      label: "Proxmox VE address",
+      hint: "One node's address with its port, such as https://192.0.2.1:8006. It answers for the whole cluster.",
+      placeholder: "https://pve.example.com:8006",
+      certificateHint: "The PEM certificate the node shows, or that of the CA that signed it. A cluster makes its own CA: its certificate is /etc/pve/pve-root-ca.pem on every node. NerdPoll does not send the token before it has checked the certificate. Empty checks it against the system's trusted roots.",
+      tlsNameHint: "Optional. The name in the certificate, when it is not the address above.",
+      tlsNamePlaceholder: "pve1.example.com",
+    },
+    testing: "NerdPoll signs in to Proxmox VE now with this token, and lists the nodes it can read.",
+    hosts: true,
   },
 };
 

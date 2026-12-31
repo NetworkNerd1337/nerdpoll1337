@@ -21,7 +21,7 @@ describe("the controllers' forms (#305)", () => {
   });
 
   it("name a secret as a sentence does", () => {
-    expect(CONTROLLER_KINDS.map((kind) => inSentence(CONTROLLERS[kind].secret.label))).toEqual(["API key", "API key", "API token", "client secret", "password"]);
+    expect(CONTROLLER_KINDS.map((kind) => inSentence(CONTROLLERS[kind].secret.label))).toEqual(["API key", "API key", "API token", "client secret", "password", "password", "token secret"]);
   });
 
   it("take no other kind for a controller", () => {

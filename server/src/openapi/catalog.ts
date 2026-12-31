@@ -136,6 +136,7 @@ export const CATALOG: CatalogRoute[] = [
   { method: "GET", path: "/api/devices/:id/nerdgram", who: "user", tag: "Devices", summary: "What NerdGram knows about the device. ?refresh=true asks again.", query: routes.DeviceFactsQuery },
   { method: "GET", path: "/api/devices/:id/components", who: "user", tag: "Devices", summary: "{items}: the device's hardware from ENTITY-MIB, in ENTITY-MIB order." },
   { method: "GET", path: "/api/devices/:id/access-points", who: "user", tag: "Devices", summary: "{items}: the access points a wireless controller manages, by name." },
+  { method: "GET", path: "/api/devices/:id/virtual-machines", who: "user", tag: "Devices", summary: "{items}: the virtual machines and containers on a virtualization host, by name." },
   { method: "GET", path: "/api/devices/:id/configs", who: "user", tag: "Devices", summary: "{items}: the device's configuration backups, newest first, without their text." },
   { method: "GET", path: "/api/devices/:id/configs/diff", who: "user", tag: "Devices", summary: "?from=<backup id>&to=<backup id>, both of the device: the changes between the two masked texts.", query: routes.ConfigDiffQuery },
   { method: "GET", path: "/api/devices/:id/configs/:configId", who: "user", tag: "Devices", summary: "{config}: one backup, and text, the configuration with every secret it recognizes shown as <masked>." },

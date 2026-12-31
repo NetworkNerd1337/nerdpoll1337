@@ -17,7 +17,7 @@ Short answers to common questions, with links to the full explanation.
 
 ### What is NerdPoll1337?
 
-A polling engine. It finds devices on your networks with SNMP, SSH, and gNMI, reads network controllers such as UniFi, Meraki, and Catalyst Center, and reads your cloud accounts. It keeps an inventory of them, and sends that data to other NetworkNerd1337 apps. The first is NerdGram1337, which turns each network into a diagram. See [Features](features.md).
+A polling engine. It finds devices on your networks with SNMP, SSH, and gNMI, reads network controllers such as UniFi, Meraki, and Catalyst Center, reads the hosts of VMware vCenter and Proxmox VE, and reads your cloud accounts. It keeps an inventory of them, and sends that data to other NetworkNerd1337 apps. The first is NerdGram1337, which turns each network into a diagram. See [Features](features.md).
 
 ### Does it need NerdGram?
 
@@ -51,6 +51,10 @@ To edit, arrange, and share diagrams, and to keep your edits when the network ch
 ### Does it read UniFi, Meraki, Mist, Aruba Central, and Catalyst Center?
 
 Yes, with an API key, an API client, or a user that can only view. NerdPoll asks the controller for its gateways, switches, and access points, and their ports and neighbors. The devices themselves need no SNMP. See [Reading network controllers](controllers.md).
+
+### Does it read VMware and Proxmox VE?
+
+Yes. NerdPoll reads the hosts of vCenter 8.0 Update 1 or later, and of Proxmox VE, with their virtual machines, and finds the switch port each host is on. See [Reading virtualization hosts](virtualization.md).
 
 ### Does it scan cloud accounts (AWS, Azure, GCP)?
 

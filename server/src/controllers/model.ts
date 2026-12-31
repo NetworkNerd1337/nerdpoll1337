@@ -1,5 +1,5 @@
 import type { DeviceSnapshot, InterfaceSnapshot, NeighborSnapshot } from "../discovery/collect.js";
-import { ipFamily, normalizeMac } from "../discovery/ip.js";
+import { ipFamily, isLocalOnly, normalizeMac } from "../discovery/ip.js";
 import type { Identity } from "../mibs/vendors.js";
 import { ControllerError } from "./http.js";
 
@@ -70,6 +70,9 @@ export const ipOf = (value: unknown): string => {
   const text = textOf(value);
   return ipFamily(text) && text !== "0.0.0.0" && text !== "::" ? text : "";
 };
+
+/** The addresses of a virtual machine that other hosts reach it by: no loopback, and none that only its own link knows. */
+export const guestIps = (values: unknown[]): string[] => [...new Set(values.map((value) => ipOf(textOf(value).split("/")[0])).filter((ip) => ip && !isLocalOnly(ip)))];
 
 export function emptySnapshot(fields: Partial<DeviceSnapshot>): DeviceSnapshot {
   return {
@@ -170,6 +173,12 @@ export async function chooseParts(lines: string[], scopes: ControllerScope[], pa
     chosen.set(owner.id, { ...owner, only: [...(before?.only ?? []), part.id] });
   }
   return { chosen: [...chosen.values()], unknown };
+}
+
+/** Lines that each name a scope, by its ID, its name, or another name it has. */
+export function chooseNamed(lines: string[], scopes: ControllerScope[]): { chosen: ControllerScope[]; unknown: string[] } {
+  const found = lines.map((line) => scopes.find((scope) => [scope.id, scope.name, ...scope.aliases].some((name) => name.toLowerCase() === line.toLowerCase())));
+  return { chosen: [...new Set(found.filter((scope) => scope !== undefined))], unknown: lines.filter((_line, i) => found[i] === undefined) };
 }
 
 /** The scope of what is in no site. */

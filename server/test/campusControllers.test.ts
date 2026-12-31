@@ -60,7 +60,7 @@ describe("signing in for a token", () => {
     expect(fake.campus.signIns.slice(2)).toEqual([`${LAB_CATALYST_URL}/dna/system/api/v1/auth/token`]);
     await readAll(fake, "mist", ["Example Campus"]);
     expect(fake.campus.signIns.length).toBe(3);
-    expect(Object.keys(SIGN_INS)).toEqual(["aruba_central", "catalyst_center"]);
+    expect(Object.keys(SIGN_INS)).toEqual(["aruba_central", "catalyst_center", "vcenter"]);
   });
 
   it("says who was refused, without the secret, and does not try a refused token for ever", async () => {

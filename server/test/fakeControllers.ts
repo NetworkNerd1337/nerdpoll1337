@@ -3,6 +3,7 @@
 // must not keep (an access point's sign-in key) is in the answers, so a test can look for it. The labs of the acceptance
 // guide use the same ones. Field names follow Ubiquiti's and Meraki's published API and recorded answers.
 import type { ControllerGet, ControllerRequest, ControllerResponse, ControllerSignIn } from "../src/controllers/http.js";
+import { fakeHypervisors, hypervisorGet, hypervisorSignIn, type FakeHypervisors } from "./fakeHypervisors.js";
 import { campusGet, campusSignIn, fakeCampus, type FakeCampus } from "./fakeCampusControllers.js";
 
 export const LAB_UNIFI_URL = "https://unifi.example.com";
@@ -202,6 +203,7 @@ export type FakeControllers = {
   signIn: ControllerSignIn;
   /** Mist, Aruba Central, and Catalyst Center (#307). */
   campus: FakeCampus;
+  hypervisors: FakeHypervisors;
   /** Every request, as its path and query. */
   calls: string[];
   unifi: UnifiSite[];
@@ -217,15 +219,15 @@ export type FakeControllers = {
 /** Every controller in one. A host that is none of them does not exist. */
 export function fakeControllers(): FakeControllers {
   const nowhere = () => Object.assign(new Error("getaddrinfo ENOTFOUND"), { code: "ENOTFOUND" });
-  const fake: FakeControllers = { campus: fakeCampus(), signIn: async (request) => {
-    const answer = campusSignIn(fake.campus, request);
+  const fake: FakeControllers = { campus: fakeCampus(), hypervisors: fakeHypervisors(), signIn: async (request) => {
+    const answer = campusSignIn(fake.campus, request) ?? hypervisorSignIn(fake.hypervisors, request);
     if (!answer) throw nowhere();
     return answer;
   }, calls: [], unifi: labUnifiSites(), meraki: labMerakiOrganizations(), refuseDetails: false, slowDown: 0, pageSize: 2, get: async (request) => {
     fake.calls.push(`${request.url.host}${request.url.pathname}${request.url.search}`);
     if (request.url.origin === LAB_UNIFI_URL) return unifi(fake, request);
     if (request.url.origin === LAB_MERAKI_URL) return meraki(fake, request);
-    const answer = campusGet(fake.campus, request);
+    const answer = campusGet(fake.campus, request) ?? hypervisorGet(fake.hypervisors, request);
     if (!answer) throw nowhere();
     return answer;
   } };

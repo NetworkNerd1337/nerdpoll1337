@@ -4,7 +4,7 @@ How NerdPoll finds devices with SNMP and SSH, what you set up for it, and what e
 
 [Back to the documentation index](README.md)
 
-Administrators set up credentials and networks. Everyone can browse the results. Controllers and cloud accounts are read through their API instead: see [Reading network controllers](controllers.md) and [Reading cloud accounts](cloud.md) for AWS, Azure, and GCP.
+Administrators set up credentials and networks. Everyone can browse the results. Controllers, virtualization hosts, and cloud accounts are read through their API instead: see [Reading network controllers](controllers.md), [Reading virtualization hosts](virtualization.md), and [Reading cloud accounts](cloud.md) for AWS, Azure, and GCP.
 
 ## Contents
 
@@ -189,7 +189,7 @@ Open **Networks**, then **Add network**. A network is a set of targets, the cred
 | Field | What it does |
 | --- | --- |
 | **Name** | A unique label, up to 80 characters. NerdGram uses it for the diagram's file name. |
-| **Kind** | **Devices (SNMP and SSH)**, a [controller](controllers.md), or a [cloud account](cloud.md). Fixed once the network is saved. |
+| **Kind** | **Devices (SNMP and SSH)**, a [controller](controllers.md), a [virtualization product](virtualization.md), or a [cloud account](cloud.md). Fixed once the network is saved. |
 | **Site** | Given to devices found here, up to 80 characters. Shown in NerdGram. |
 | **Description** | Free text for people, up to 1,000 characters. |
 
@@ -974,6 +974,7 @@ A device's page lists its **Links**: the lines the [Map](features.md#map) and Ne
 | Cloud | What a cloud provider's API says is attached, such as a subnet to its gateway or a VPN tunnel to the customer gateway. See [Links](cloud.md#links). | Solid. |
 | CDP and LLDP | A neighbor the device reported. Neighbors on the member ports of a port-channel make one link: see [Port-channels](#port-channels). | Solid. |
 | Routing | An OSPF neighbor in the Full or 2-Way state, an established BGP peer, an EIGRP neighbor, or an IS-IS neighbor that is up: see [Routing links](#routing-links). | Dashed (inferred). |
+| MAC address | The one switch port that learned the address of a [virtualization host](virtualization.md#links-to-switch-ports), or of a virtual machine on it. | Dashed (inferred). |
 | Shared subnet | Two polled devices with addresses in the same point-to-point subnet, and no one else in it: see [Subnet links](#subnet-links). | Dashed (inferred). |
 
 **Drawn** is how the Map and NerdGram draw each kind. The map's **Tables** view says it in words for each link.

@@ -4,6 +4,7 @@ import { speed, switchportText } from "../lib/format";
 import { sharedIn } from "../lib/filters";
 import { useKeepPage, usePageState } from "../lib/paging";
 import { useSession } from "../lib/session";
+import { VirtualMachineOn } from "./VirtualMachinesCard";
 import type { InventoryEndpoint, InventoryInterface, Network, Paged } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 import { IdentifiedAs } from "./AiBits";
@@ -210,7 +211,10 @@ export function EndpointsPanel({ params, update, networks }: Props) {
                   <td className="mono">{item.vlan || <Dash />}</td>
                   <td className="mono small nowrap-text">{item.mac}</td>
                   <td className="mono small">{item.ips.join(", ") || <Dash />}</td>
-                  <td className="small">{item.identified ? <IdentifiedAs identified={item.identified} address={item.ips[0]!} /> : <Dash />}</td>
+                  <td className="small">
+                    {item.virtualMachine ? <VirtualMachineOn machine={item.virtualMachine} /> : null}
+                    {item.identified ? <IdentifiedAs identified={item.identified} address={item.ips[0]!} /> : item.virtualMachine ? null : <Dash />}
+                  </td>
                   <td className="small">
                     <When at={item.firstSeenAt} />
                   </td>

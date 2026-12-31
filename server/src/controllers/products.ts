@@ -2,7 +2,7 @@
  * The controllers NerdPoll reads (#305): products that manage a network's devices and know what each of them does.
  * A product is one kind of credential and one kind of network, and polled_via on the devices read through it.
  */
-export const CONTROLLER_KINDS = ["unifi", "meraki", "mist", "aruba_central", "catalyst_center"] as const;
+export const CONTROLLER_KINDS = ["unifi", "meraki", "mist", "aruba_central", "catalyst_center", "vcenter", "proxmox"] as const;
 export type ControllerKind = (typeof CONTROLLER_KINDS)[number];
 
 export type ControllerProduct = {
@@ -24,7 +24,14 @@ export const CONTROLLERS: Record<ControllerKind, ControllerProduct> = {
   mist: { name: "Juniper Mist", scope: "organization", who: "token", whoInFull: "the API token", secret: "API token" },
   aruba_central: { name: "Aruba Central", scope: "site", who: "client", whoInFull: "the API client", secret: "client secret" },
   catalyst_center: { name: "Catalyst Center", scope: "site", who: "user", whoInFull: "the user", secret: "password" },
+  vcenter: { name: "vCenter", scope: "datacenter", who: "user", whoInFull: "the user", secret: "password" },
+  proxmox: { name: "Proxmox VE", scope: "node", who: "token", whoInFull: "the API token", secret: "token secret" },
 };
+
+/** The controllers whose devices are the hosts of virtual machines (#308). They know of no switch port, and so of no endpoints. */
+export const HYPERVISOR_KINDS = ["vcenter", "proxmox"] as const satisfies readonly ControllerKind[];
+export const isHypervisor = (kind: string): boolean => (HYPERVISOR_KINDS as readonly string[]).includes(kind);
+export const HYPERVISOR_SQL = `(${HYPERVISOR_KINDS.map((kind) => `'${kind}'`).join(", ")})`;
 
 export const isController = <K extends string>(kind: K): kind is K & ControllerKind => (CONTROLLER_KINDS as readonly string[]).includes(kind);
 

@@ -171,7 +171,7 @@ export class Metrics {
       }
     }
 
-    out.family("nerdpoll_network_info", "gauge", "Each network and its kind: devices, unifi, meraki, mist, aruba_central, catalyst_center, aws, azure, or gcp.");
+    out.family("nerdpoll_network_info", "gauge", "Each network and its kind: devices, unifi, meraki, mist, aruba_central, catalyst_center, vcenter, proxmox, aws, azure, or gcp.");
     for (const network of networks) out.sample("nerdpoll_network_info", { network: network.name, kind: network.kind }, 1);
 
     // Devices, from the inventory. A device whose network was deleted has an empty network label.

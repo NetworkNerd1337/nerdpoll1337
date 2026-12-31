@@ -1,6 +1,6 @@
 import { CLOUD_SQL, type CloudDetails, type CloudProvider, type CloudResource } from "../cloud/model.js";
 import type { ControllerDevice } from "../controllers/model.js";
-import { CONTROLLER_SQL, isController, type ControllerKind } from "../controllers/products.js";
+import { CONTROLLER_SQL, HYPERVISOR_SQL, isController, type ControllerKind } from "../controllers/products.js";
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
 import type { AccessPointSnapshot } from "../discovery/accessPoints.js";
@@ -18,9 +18,10 @@ import { byPort } from "../discovery/endpoints.js";
 import type { NetworkState } from "./changes.js";
 import { linkKey, linkText } from "./changes.js";
 import { DEVICE_FIELDS, deviceFieldSql, FIELD_COLUMN, NOT_SET, type DeviceField, type DeviceFields, type FieldChoices } from "./filter.js";
-import { addressesOf, deriveLinks, isPolled, shortName, type DerivedLink, type HybridLinkData } from "./links.js";
+import { addressesOf, deriveLinks, isPolled, shortName, type DerivedLink, type HostLinkData, type HybridLinkData } from "./links.js";
 import { redundancyGroups, redundancyOf, redundancyRole, redundancySubject, roleText, type DeviceRedundancy, type RedundancyRow } from "./redundancy.js";
 import { spanningTrees, type DeviceSpanningTree, type SpanningTreeRow } from "./spanningTree.js";
+import { hostLinks, type HostLink, type HostMac, type NamedVirtualMachine, type PublicVirtualMachine, type Sighting, type VirtualMachineNicRow, type VirtualMachineRow, type VirtualMachineSnapshot } from "./virtualMachines.js";
 
 /**
  * The id a new device gets: above every device there is and every device ever
@@ -408,6 +409,10 @@ export type NetworkData = {
   spanningTree?: SpanningTreeRow[];
   /** What the wireless controllers among the devices manage (#295). */
   accessPoints?: AccessPointRow[];
+  /** The virtual machines on the hypervisor hosts among the devices (#308). */
+  virtualMachines?: (PublicVirtualMachine & { device_id: number })[];
+  /** Hypervisor hosts and the switch ports that learned them (#308), when either end is here. */
+  hosts?: HostLinkData;
   /** Devices of other networks that a controller here names as a neighbor (#305). */
   managedElsewhere?: DeviceRow[];
   /** Hybrid joins that touch the network: a cloud link or BGP session that ends on a polled device. */
@@ -453,7 +458,7 @@ function ipSortKey(ip: string): string {
  */
 export function withoutStale(data: NetworkData, leaveOut: (row: DeviceRow) => boolean = (row) => row.stale_since !== null): { data: NetworkData; left: number } {
   const stale = new Set(data.devices.filter(leaveOut).map((row) => row.id));
-  for (const row of data.hybrid?.devices ?? []) if (leaveOut(row)) stale.add(row.id);
+  for (const row of [...(data.hybrid?.devices ?? []), ...(data.hosts?.devices ?? [])]) if (leaveOut(row)) stale.add(row.id);
   if (stale.size === 0) return { data, left: 0 };
   const keep = <T extends { device_id: number }>(rows: T[]) => rows.filter((row) => !stale.has(row.device_id));
   const out: NetworkData = {
@@ -467,6 +472,11 @@ export function withoutStale(data: NetworkData, leaveOut: (row: DeviceRow) => bo
   if (data.redundancy) out.redundancy = keep(data.redundancy);
   if (data.spanningTree) out.spanningTree = keep(data.spanningTree);
   if (data.accessPoints) out.accessPoints = keep(data.accessPoints);
+  if (data.virtualMachines) out.virtualMachines = keep(data.virtualMachines);
+  if (data.hosts) {
+    const links = data.hosts.links.filter((link) => !stale.has(link.switchId) && !stale.has(link.hostId));
+    if (links.length > 0) out.hosts = { links, devices: data.hosts.devices.filter((row) => !stale.has(row.id)) };
+  }
   if (data.hybrid) {
     const joins = data.hybrid.joins.filter((join) => !stale.has(join.cloud.deviceId) && !stale.has(join.terrestrial.deviceId));
     if (joins.length > 0) out.hybrid = { joins, devices: data.hybrid.devices.filter((row) => !stale.has(row.id)) };
@@ -763,6 +773,7 @@ export class DeviceStore {
       if (snapshot.redundancy) this.storeRedundancy(id, snapshot.redundancy);
       if (snapshot.spanningTree !== undefined) this.storeSpanningTree(id, snapshot.spanningTree);
       if (snapshot.accessPoints) this.storeAccessPoints(id, snapshot.accessPoints);
+      if (snapshot.virtualMachines) this.storeVirtualMachines(id, null, snapshot.virtualMachines);
   }
 
   /**
@@ -786,6 +797,8 @@ export class DeviceStore {
         const home = existing?.network_id === null ? undefined : existing && networks.get(existing.network_id!);
         if (existing && home !== undefined && (existing.polled_via !== context.product || existing.network_id !== context.networkId)) {
           result.elsewhere.push({ name: existing.sys_name || snapshot.sysName, network: home });
+          // Only the hypervisor's manager knows them (#308).
+          if (device.online && snapshot.virtualMachines) this.storeVirtualMachines(existing.id, context.networkId, snapshot.virtualMachines);
           continue;
         }
         result.found += 1;
@@ -844,6 +857,7 @@ export class DeviceStore {
           result.added += 1;
         }
         this.#storeSnapshot(id, snapshot, now);
+        if (snapshot.virtualMachines) this.db.run("UPDATE virtual_machines SET network_id = ? WHERE device_id = ?", [context.networkId, id]);
         if (context.endpointCap !== null) {
           const hosts = [...device.clients].sort(byPort);
           result.endpoints += this.storeEndpoints(id, hosts, context.endpointCap);
@@ -865,6 +879,11 @@ export class DeviceStore {
       .filter((row) => (!whole || whole.has(row.controller_scope)) && !seen.has(row.controller_id));
     this.db.transaction(() => {
       for (const row of gone) this.db.run("DELETE FROM devices WHERE id = ?", [row.id]);
+      // A host that NerdPoll polls itself stays when it leaves its manager (#308); what was read there does not.
+      if (scopes === null) {
+        const left = this.db.all<{ id: number; controller_id: string }>("SELECT DISTINCT d.id, d.controller_id FROM virtual_machines vm JOIN devices d ON d.id = vm.device_id WHERE vm.network_id = ?", [networkId]);
+        for (const row of left) if (!seen.has(row.controller_id)) this.db.run("DELETE FROM virtual_machines WHERE device_id = ?", [row.id]);
+      }
     });
     return gone.length;
   }
@@ -995,6 +1014,89 @@ export class DeviceStore {
         item.status,
       ]);
     }
+  }
+
+  /** Replace the virtual machines of a host (#308). One that moved here leaves the host it was on. */
+  private storeVirtualMachines(deviceId: number, networkId: number | null, items: VirtualMachineSnapshot[]): void {
+    this.db.run("DELETE FROM virtual_machines WHERE device_id = ?", [deviceId]);
+    for (const item of items) {
+      this.db.run("DELETE FROM virtual_machines WHERE vm_id = ?", [item.id]);
+      const id = this.db.run("INSERT INTO virtual_machines (device_id, network_id, vm_id, name, kind, status, guest_os, host_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [
+        deviceId,
+        networkId,
+        item.id,
+        item.name,
+        item.kind,
+        item.status,
+        item.guestOs,
+        item.hostName,
+      ]).lastInsertRowid;
+      for (const nic of item.interfaces) {
+        this.db.run("INSERT INTO virtual_machine_nics (virtual_machine_id, name, mac, ips, network, vlan, uplink) VALUES (?, ?, ?, ?, ?, ?, ?)", [id, nic.name, nic.mac, nic.ips.join(","), nic.network, nic.vlan, nic.uplink]);
+      }
+    }
+  }
+
+  /** The virtual machines on these hosts (#308), by name. */
+  virtualMachinesOf(deviceIds: number[]): (PublicVirtualMachine & { device_id: number })[] {
+    if (deviceIds.length === 0) return [];
+    const marks = deviceIds.map(() => "?").join(", ");
+    const rows = this.db.all<VirtualMachineRow>(`SELECT * FROM virtual_machines WHERE device_id IN (${marks}) ORDER BY device_id, name COLLATE NOCASE, id`, deviceIds);
+    if (rows.length === 0) return [];
+    const nics = new Map<number, (VirtualMachineNicRow & { known: number | null })[]>();
+    // A machine that NerdPoll polls too, such as a virtual firewall, is found by its MAC address.
+    const own = new Map(
+      this.db
+        .all<{ mac: string; id: number }>(`SELECT i.mac, MIN(d.id) AS id FROM interfaces i JOIN devices d ON d.id = i.device_id WHERE i.mac IN (SELECT mac FROM virtual_machine_nics) AND d.${POLLED} GROUP BY i.mac HAVING COUNT(DISTINCT d.id) = 1`)
+        .map((row) => [row.mac, row.id]),
+    );
+    for (const nic of this.db.all<VirtualMachineNicRow>(`SELECT n.* FROM virtual_machine_nics n JOIN virtual_machines vm ON vm.id = n.virtual_machine_id WHERE vm.device_id IN (${marks}) ORDER BY n.id`, deviceIds)) {
+      const list = nics.get(nic.virtual_machine_id) ?? [];
+      list.push({ ...nic, known: own.get(nic.mac) ?? null });
+      nics.set(nic.virtual_machine_id, list);
+    }
+    return rows.map((row) => {
+      const cards = nics.get(row.id) ?? [];
+      return {
+        device_id: row.device_id,
+        id: row.vm_id,
+        name: row.name,
+        kind: row.kind,
+        status: row.status,
+        guestOs: row.guest_os,
+        hostName: row.host_name,
+        interfaces: cards.map((nic) => ({ name: nic.name, mac: nic.mac, ips: nic.ips ? nic.ips.split(",") : [], network: nic.network, vlan: nic.vlan })),
+        deviceId: cards.map((nic) => nic.known).find((id) => id !== null && id !== row.device_id) ?? null,
+      };
+    });
+  }
+
+  virtualMachines(deviceId: number): PublicVirtualMachine[] {
+    if (!this.byId(deviceId)) httpFail("not_found", "Device not found.");
+    return this.virtualMachinesOf([deviceId]).map(({ device_id: _host, ...item }) => item);
+  }
+
+  /** How many virtual machines and containers a host has, and how many of them do not run. */
+  virtualMachineCounts(deviceId: number): { total: number; down: number } {
+    return this.db.get<{ total: number; down: number }>("SELECT COUNT(*) AS total, COALESCE(SUM(status = 'down'), 0) AS down FROM virtual_machines WHERE device_id = ?", [deviceId]) ?? { total: 0, down: 0 };
+  }
+
+  /** Which virtual machine each of these MAC addresses is, on whichever host. An address that two have is none. */
+  virtualMachinesByMac(macs: string[]): Map<string, NamedVirtualMachine> {
+    const wanted = JSON.stringify([...new Set(macs.filter(Boolean))]);
+    const out = new Map<string, NamedVirtualMachine>();
+    const twice = new Set<string>();
+    const rows = this.db.all<{ mac: string; vm: number; name: string; kind: VirtualMachineRow["kind"]; host_id: number; host: string }>(
+      `SELECT DISTINCT n.mac, vm.id AS vm, vm.name, vm.kind, d.id AS host_id, ${DEVICE_NAME_SQL} AS host
+       FROM virtual_machine_nics n JOIN virtual_machines vm ON vm.id = n.virtual_machine_id JOIN devices d ON d.id = vm.device_id WHERE n.mac IN (SELECT value FROM json_each(?))`,
+      [wanted],
+    );
+    for (const row of rows) {
+      if (out.has(row.mac)) twice.add(row.mac);
+      out.set(row.mac, { name: row.name, kind: row.kind, hostId: row.host_id, hostName: row.host });
+    }
+    for (const mac of twice) out.delete(mac);
+    return out;
   }
 
   /** The access points a wireless controller manages (#295), by name. */
@@ -1251,6 +1353,67 @@ export class DeviceStore {
     return named;
   }
 
+  /** Every MAC address of a hypervisor's hosts and their virtual machines (#308): what a scan looks for on a switch's ports. */
+  hostMacs(): Set<string> {
+    return new Set(this.#hostMacs().map((item) => item.mac));
+  }
+
+  #hostMacs(): HostMac[] {
+    return [
+      ...this.db
+        .all<{ mac: string; device_id: number; name: string }>(
+          `SELECT i.mac, i.device_id, i.name FROM interfaces i JOIN devices d ON d.id = i.device_id
+           WHERE i.mac <> '' AND (d.polled_via IN ${HYPERVISOR_SQL} OR d.id IN (SELECT device_id FROM virtual_machines)) ORDER BY i.device_id, i.if_index`,
+        )
+        .map((row) => ({ mac: row.mac, hostId: row.device_id, interface: row.name, own: true })),
+      ...this.db
+        .all<{ mac: string; device_id: number; uplink: string }>(
+          "SELECT n.mac, vm.device_id, n.uplink FROM virtual_machine_nics n JOIN virtual_machines vm ON vm.id = n.virtual_machine_id ORDER BY vm.device_id, n.id",
+        )
+        .map((row) => ({ mac: row.mac, hostId: row.device_id, interface: row.uplink, own: false })),
+    ];
+  }
+
+  /** Replace where a switch learned the hosts and their virtual machines. */
+  storeSightings(deviceId: number, items: { interface: string; mac: string }[]): void {
+    this.db.transaction(() => {
+      this.db.run("DELETE FROM host_sightings WHERE device_id = ?", [deviceId]);
+      for (const item of items) this.db.run("INSERT INTO host_sightings (device_id, interface, mac) VALUES (?, ?, ?)", [deviceId, item.interface, item.mac]);
+    });
+  }
+
+  /** Which switch port each hypervisor host is on, across the inventory (#308): from the endpoints, and what the switches' other ports learned. */
+  hostLinks(): HostLink[] {
+    const hosts = this.db.all<{ id: number; management_ip: string; own: number }>(
+      `SELECT d.id, d.management_ip, EXISTS (SELECT 1 FROM interfaces i WHERE i.device_id = d.id AND i.mac <> '') AS own
+       FROM devices d WHERE d.polled_via IN ${HYPERVISOR_SQL} OR d.id IN (SELECT device_id FROM virtual_machines)`,
+    );
+    if (hosts.length === 0) return [];
+    const macs = this.#hostMacs();
+    const sightings = this.db.all<Sighting>(
+      `SELECT device_id AS deviceId, interface, mac FROM host_sightings
+       UNION SELECT device_id, interface, mac FROM endpoints WHERE mac IN (SELECT mac FROM virtual_machine_nics UNION
+         SELECT i.mac FROM interfaces i JOIN devices d ON d.id = i.device_id WHERE i.mac <> '' AND (d.polled_via IN ${HYPERVISOR_SQL} OR d.id IN (SELECT device_id FROM virtual_machines)))
+       ORDER BY 1, 2, 3`,
+    );
+    // Proxmox VE does not say its hosts' MAC addresses: the address a host is managed at finds it among the endpoints.
+    for (const host of hosts) {
+      if (host.own || !host.management_ip) continue;
+      const found = this.db.all<Sighting>("SELECT device_id AS deviceId, interface, mac FROM endpoints WHERE instr(',' || ips || ',', ?) > 0", [`,${host.management_ip},`]);
+      if (new Set(found.map((item) => item.mac)).size !== 1) continue;
+      const holder = this.interfacesOf([host.id]).find((item) => addressesOf(item).some((entry) => entry.address === host.management_ip));
+      macs.push({ mac: found[0]!.mac, hostId: host.id, interface: holder?.name ?? "", own: true });
+      sightings.push(...found);
+    }
+    return hostLinks(macs, sightings);
+  }
+
+  /** How many of these a network's hosts have, for its scan's log. */
+  hostLinkCount(networkId: number): number {
+    const own = new Set(this.db.all<{ id: number }>("SELECT id FROM devices WHERE network_id = ?", [networkId]).map((row) => row.id));
+    return this.hostLinks().filter((link) => own.has(link.hostId)).length;
+  }
+
   /** How many endpoints these devices hold, and how many of the devices hold one. */
   endpointTotals(deviceIds: number[]): { endpoints: number; devices: number } {
     if (deviceIds.length === 0) return { endpoints: 0, devices: 0 };
@@ -1269,6 +1432,7 @@ export class DeviceStore {
 
   /** Delete the endpoints of a network's devices, when the network stops collecting them. Returns how many. */
   purgeEndpoints(networkId: number): number {
+    this.db.run("DELETE FROM host_sightings WHERE device_id IN (SELECT id FROM devices WHERE network_id = ?)", [networkId]);
     return Number(this.db.run("DELETE FROM endpoints WHERE device_id IN (SELECT id FROM devices WHERE network_id = ?)", [networkId]).changes);
   }
 
@@ -1497,12 +1661,14 @@ export class DeviceStore {
           OR d.id IN (SELECT e.device_id FROM endpoints e WHERE e.mac LIKE ? ESCAPE '\\' OR e.ips LIKE ? ESCAPE '\\')
           OR d.id IN (SELECT dc.device_id FROM device_components dc WHERE dc.serial LIKE ? ESCAPE '\\')
           OR d.id IN (SELECT ap.device_id FROM access_points ap WHERE ap.name LIKE ? ESCAPE '\\' OR ap.serial LIKE ? ESCAPE '\\' OR ap.ip LIKE ? ESCAPE '\\'
-            OR ap.mac LIKE ? ESCAPE '\\' OR ap.ethernet_mac LIKE ? ESCAPE '\\'))`,
+            OR ap.mac LIKE ? ESCAPE '\\' OR ap.ethernet_mac LIKE ? ESCAPE '\\')
+          OR d.id IN (SELECT vm.device_id FROM virtual_machines vm LEFT JOIN virtual_machine_nics n ON n.virtual_machine_id = vm.id
+            WHERE vm.name LIKE ? ESCAPE '\\' OR vm.host_name LIKE ? ESCAPE '\\' OR n.mac LIKE ? ESCAPE '\\' OR n.ips LIKE ? ESCAPE '\\'))`,
       );
-      // An endpoint's MAC matches in any common form: aa:bb:cc, aa-bb-cc, aabb.cc. A component's serial number finds its device (#132), and an access point its controller (#295).
+      // An endpoint's MAC matches in any common form: aa:bb:cc, aa-bb-cc, aabb.cc. A component's serial number finds its device (#132), an access point its controller (#295), and a virtual machine its host (#308).
       const mac = forms.mac ? `%${likeEscape(forms.mac)}%` : like;
       const ip = forms.ip ? `%${likeEscape(forms.ip)}%` : like;
-      params.push(like, ip, like, like, like, like, like, like, like, like, like, like, like, like, mac, ip, mac, ip, like, like, like, ip, mac, mac);
+      params.push(like, ip, like, like, like, like, like, like, like, like, like, like, like, like, mac, ip, mac, ip, like, like, like, ip, mac, mac, like, like, mac, ip);
     }
     if (query.status) {
       where.push("d.status = ?");
@@ -1580,6 +1746,10 @@ export class DeviceStore {
     for (const row of this.db.all<AccessPointRow>(`SELECT * FROM access_points WHERE device_id IN (${marks}) ORDER BY id`, ids)) {
       const value = [row.serial, row.ip, row.mac, row.ethernet_mac].find(holds);
       if (value !== undefined || holds(row.name)) add(row.device_id, `Access point ${row.name || row.mac}${value === undefined ? "" : ` · ${value}`}`);
+    }
+    for (const item of this.virtualMachinesOf(ids)) {
+      const value = [item.hostName, ...item.interfaces.flatMap((nic) => [...nic.ips, nic.mac])].find(holds);
+      if (value !== undefined || holds(item.name)) add(item.device_id, `${item.kind === "container" ? "Container" : "Virtual machine"} ${item.name}${value === undefined ? "" : ` · ${value}`}`);
     }
     for (const [id, matches] of found) out.set(id, { text: matches[0]!, more: matches.length - 1 });
     return out;
@@ -1768,7 +1938,7 @@ export class DeviceStore {
     cloud: CloudDetails | null;
     interfaces: InterfaceRow[];
     vlans: VlanRow[];
-    neighbors: (NeighborRow & { known_device_id: number | null; access_point: NeighborAccessPoint | null })[];
+    neighbors: (NeighborRow & { known_device_id: number | null; access_point: NeighborAccessPoint | null; virtual_machine: NamedVirtualMachine | null })[];
     routingPeers: (RoutingPeerRow & { known_device_id: number | null })[];
   } {
     const row = this.db.get<DeviceRow>(`${DeviceStore.SELECT} WHERE d.id = ?`, [id]) ?? httpFail("not_found", "Device not found.");
@@ -1784,9 +1954,10 @@ export class DeviceStore {
       [row.network_id],
     );
     const accessPointOf = accessPointFinder(accessPoints, () => row.network_id);
+    const machines = this.virtualMachinesByMac(neighbors.map((neighbor) => neighbor.remote_chassis_id));
     const named = neighbors.map((neighbor) => {
       const found = neighbor.known_device_id === null ? (accessPointOf(neighbor) as (typeof accessPoints)[number] | undefined) : undefined;
-      return { ...neighbor, access_point: found ? { name: found.name, model: found.model, serial: found.serial, controllerId: found.device_id, controllerName: found.controller } : null };
+      return { ...neighbor, access_point: found ? { name: found.name, model: found.model, serial: found.serial, controllerId: found.device_id, controllerName: found.controller } : null, virtual_machine: machines.get(neighbor.remote_chassis_id) ?? null };
     });
     const peers = this.db.all<RoutingPeerRow>("SELECT * FROM routing_peers WHERE device_id = ? ORDER BY protocol, remote_address", [id]);
     const known = this.knownPeerDevices(peers);
@@ -1899,6 +2070,8 @@ export class DeviceStore {
       state.spanningTree!.set(deviceId, { rootMac: tree.root.mac, root: tree.root.name || tree.root.mac, blocked: tree.blocked });
     }
     for (const link of deriveLinks(data)) {
+      // A switch forgets a quiet MAC address in minutes: that is no change to the network (#308).
+      if (link.kind === "mac") continue;
       const other = link.b.deviceId ?? link.b.external?.deviceId ?? null;
       state.links.set(linkKey(link), {
         a: link.a.deviceId,
@@ -1961,6 +2134,14 @@ export class DeviceStore {
       spanningTree: this.db.all<SpanningTreeRow>(`SELECT * FROM spanning_tree WHERE device_id IN (${marks}) ORDER BY device_id`, ids),
       accessPoints: this.db.all<AccessPointRow>(`SELECT * FROM access_points WHERE device_id IN (${marks}) ORDER BY device_id, id`, ids),
     };
+    const here = new Set(ids);
+    const machines = this.virtualMachinesOf(ids);
+    if (machines.length > 0) data.virtualMachines = machines;
+    const placed = this.hostLinks().filter((link) => here.has(link.switchId) || here.has(link.hostId));
+    if (placed.length > 0) {
+      const away = [...new Set(placed.flatMap((link) => [link.switchId, link.hostId]))].filter((id) => !here.has(id));
+      data.hosts = { links: placed, devices: away.length > 0 ? this.db.all<DeviceRow>(`SELECT * FROM devices WHERE id IN (${away.map(() => "?").join(",")})`, away) : [] };
+    }
     const named = [...new Set(data.neighbors.map((item) => item.remote_controller_id).filter(Boolean))].filter((id) => !devices.some((device) => device.controller_id === id));
     if (named.length > 0) {
       data.managedElsewhere = this.db.all<DeviceRow>(`SELECT * FROM devices WHERE controller_id IN (${named.map(() => "?").join(",")})`, named);

@@ -11,6 +11,8 @@ import { ControllerError, controllerReader, httpsGet, type ControllerGet } from 
 import { MERAKI_CALLS, merakiApi, nextPage } from "../src/controllers/meraki.js";
 import { ARUBA_CENTRAL_CALLS } from "../src/controllers/arubaCentral.js";
 import { CATALYST_CENTER_CALLS } from "../src/controllers/catalystCenter.js";
+import { PROXMOX_CALLS } from "../src/controllers/proxmox.js";
+import { VCENTER_CALLS } from "../src/controllers/vcenter.js";
 import { MIST_CALLS } from "../src/controllers/mist.js";
 import { SIGN_INS } from "../src/controllers/signIn.js";
 import { UNIFI_CALLS, unifiApi } from "../src/controllers/unifi.js";
@@ -114,8 +116,10 @@ describe("the controller seam", () => {
     const guide = readFileSync(new URL("../../docs/controllers.md", import.meta.url), "utf8");
     const listed = [...guide.matchAll(/^\| `GET (\/[^`]+)` \|/gm)].map((match) => match[1]!);
     expect(listed.sort()).toEqual([UNIFI_CALLS, MERAKI_CALLS, MIST_CALLS, ARUBA_CENTRAL_CALLS, CATALYST_CENTER_CALLS].flatMap((calls) => Object.values(calls)).sort());
-    // The sign-ins are the only POSTs, and the guide names both.
-    expect([...guide.matchAll(/one `POST` to `([^`]+)`/g)].map((match) => match[1])).toEqual(Object.values(SIGN_INS));
+    const hosts = readFileSync(new URL("../../docs/virtualization.md", import.meta.url), "utf8");
+    expect([...hosts.matchAll(/^\| `GET (\/[^`]+)` \|/gm)].map((match) => match[1]!).sort()).toEqual([VCENTER_CALLS, PROXMOX_CALLS].flatMap((calls) => Object.values(calls)).sort());
+    // The sign-ins are the only POSTs, and the guides name each.
+    expect([...(guide + hosts).matchAll(/one `POST` to `([^`]+)`/g)].map((match) => match[1])).toEqual(Object.values(SIGN_INS));
   });
 });
 
