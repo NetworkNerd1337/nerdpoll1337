@@ -10,10 +10,12 @@
 //   198.51.100.233:57400  TLS, certificate for leaf2.example.com and 198.51.100.233 from the same CA. A Nokia SR Linux
 //                         leaf (#157) that answers SNMP too (lab.ts), so the network's gNMI mode decides which reads
 //                         it; its LLDP neighbor on ethernet-1/1 is br-sw1.example.com (198.51.100.2).
+//   203.0.113.87:9339     TLS, certificate for sd-gn1.example.com and 203.0.113.87 from the same CA. An Arista switch
+//                         with hosts, a VRRP group, and an IS-IS neighbor (#304).
 import { redirectGnmiFactory, type GnmiClientFactory } from "../src/discovery/gnmi.js";
 import { makeCertificate } from "./certs.js";
 import { startFakeGnmi, type FakeGnmi, type FakeGnmiDevice } from "./fakeGnmi.js";
-import { ARISTA_LEAF, NOKIA_SRL, type OpenConfigDevice } from "./openconfigFixtures.js";
+import { ARISTA_DEPTH, ARISTA_LEAF, NOKIA_SRL, type OpenConfigDevice } from "./openconfigFixtures.js";
 
 /**
  * gnmi1's OpenConfig: the test fixture's Arista switch, renamed and readdressed into the lab's own ranges so that
@@ -61,6 +63,7 @@ export const LAB_GNMI_PASSWORD = "placeholder-lab-gnmi";
 export const LAB_GNMI_TLS = "198.51.100.231";
 export const LAB_GNMI_PLAIN = "198.51.100.232";
 export const LAB_GNMI_DUAL = "198.51.100.233";
+export const LAB_GNMI_DEPTH = "203.0.113.87";
 
 export type GnmiLab = { factory: GnmiClientFactory; ca: string; otherCa: string; servers: FakeGnmi[]; close(): Promise<void> };
 
@@ -74,13 +77,15 @@ export async function startGnmiLab(): Promise<GnmiLab> {
     paths: { "/system/state": { "openconfig-system:hostname": hostname } },
   });
   const leaf2 = makeCertificate({ commonName: "leaf2.example.com", dnsNames: ["leaf2.example.com"], ipAddresses: [LAB_GNMI_DUAL], issuer: ca });
+  const depthLeaf = makeCertificate({ commonName: "sd-gn1.example.com", dnsNames: ["sd-gn1.example.com"], ipAddresses: [LAB_GNMI_DEPTH], issuer: ca });
   const sign = { username: LAB_GNMI_USER, password: LAB_GNMI_PASSWORD };
   const tls = await startFakeGnmi({ ...renamed(ARISTA_LEAF, GNMI1_RENAMES, "gnmi1"), ...sign }, { leaf });
   const plain = await startFakeGnmi(device("gnmi2"), "plaintext");
   const dual = await startFakeGnmi({ ...renamed(NOKIA_SRL, LEAF2_RENAMES, "leaf2"), ...sign }, { leaf: leaf2 });
-  const servers = [tls, plain, dual];
+  const depth = await startFakeGnmi({ ...ARISTA_DEPTH, ...sign }, { leaf: depthLeaf });
+  const servers = [tls, plain, dual, depth];
   return {
-    factory: redirectGnmiFactory({ [LAB_GNMI_TLS]: { 9339: tls.port }, [LAB_GNMI_PLAIN]: { 57400: plain.port }, [LAB_GNMI_DUAL]: { 57400: dual.port } }),
+    factory: redirectGnmiFactory({ [LAB_GNMI_TLS]: { 9339: tls.port }, [LAB_GNMI_PLAIN]: { 57400: plain.port }, [LAB_GNMI_DUAL]: { 57400: dual.port }, [LAB_GNMI_DEPTH]: { 9339: depth.port } }),
     ca: ca.cert,
     otherCa: otherCa.cert,
     servers,

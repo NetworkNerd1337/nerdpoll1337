@@ -4,10 +4,10 @@
 // Synthetic devices only: documentation addresses, example.com names, placeholder credentials.
 import { afterEach, describe, expect, it } from "vitest";
 import { redirectGnmiFactory, type GnmiCapabilities, type GnmiUpdate } from "../src/discovery/gnmi.js";
-import { componentsOf, instancesOf, interfacesOf, lldpNeighborsOf, mergeUpdates, OPENCONFIG_PATHS, snapshotFromGnmi, stripPrefixes } from "../src/discovery/openconfig.js";
+import { addressTableOf, componentsOf, forwardingOf, instancesOf, interfacesOf, lldpNeighborsOf, mergeUpdates, OPENCONFIG_PATHS, snapshotFromGnmi, stripPrefixes, vrrpOf } from "../src/discovery/openconfig.js";
 import { startFakeGnmi, type FakeGnmi } from "./fakeGnmi.js";
 import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, type FakeAgent, type TestApp } from "./helpers.js";
-import { ARISTA_LEAF, CISCO_XR, JUNIPER_MX, NOKIA_SRL, type OpenConfigDevice } from "./openconfigFixtures.js";
+import { ARISTA_DEPTH, ARISTA_LEAF, CISCO_XR, JUNIPER_MX, NOKIA_SRL, type OpenConfigDevice } from "./openconfigFixtures.js";
 
 /** What a Get of every path answers, as the seam hands it over: one update per table key. */
 function updatesOf(device: OpenConfigDevice): GnmiUpdate[] {
@@ -239,6 +239,43 @@ const spine = (agentName = "spine1.example.com") =>
     bgp: [{ remote: "192.0.2.130", as: 65031, state: 6, local: "192.0.2.131" }],
   });
 
+describe("hosts, VRRP, and IS-IS in OpenConfig (#304)", () => {
+  const tree = mergeUpdates(updatesOf(ARISTA_DEPTH));
+
+  it("reads the learned MAC addresses, and the ARP and IPv6 neighbor tables without link-local addresses", () => {
+    expect(forwardingOf(tree, interfacesOf(tree))).toEqual([
+      { mac: "02:00:5e:00:87:50", interface: "Ethernet5", vlan: 10 },
+      { mac: "02:00:5e:00:87:51", interface: "Ethernet6", vlan: 10 },
+      { mac: "02:00:5e:00:87:e5", interface: "Ethernet1", vlan: 10 },
+    ]);
+    expect(addressTableOf(tree)).toEqual([
+      { ip: "192.0.2.229", mac: "02:00:5e:00:87:e5", interface: "Ethernet1" },
+      { ip: "203.0.113.89", mac: "02:00:5e:00:87:50", interface: "Vlan10" },
+      { ip: "2001:db8:87::51", mac: "02:00:5e:00:87:51", interface: "Vlan10" },
+    ]);
+  });
+
+  it("reads a VRRP group without saying who is the master, which OpenConfig does not", () => {
+    expect(vrrpOf(tree)).toEqual([{ kind: "vrrp", interface: "Vlan10", group: 10, addresses: ["203.0.113.92"], role: "", state: "", priority: 120, unit: "", mode: "", peers: [] }]);
+    expect(interfacesOf(tree).find((item) => item.name === "Vlan10")!.ipv4).toEqual([{ address: "203.0.113.87", prefix: 28 }]);
+  });
+
+  it("reads one IS-IS neighbor for the two levels of a circuit, with the level that is up", () => {
+    expect(instancesOf(tree).peers).toEqual([
+      { protocol: "isis", source: "gnmi", localInterface: "Ethernet1", localAddress: "", remoteAddress: "192.0.2.229", remoteId: "1980.5110.0229", localId: "1980.5110.0087", remoteAs: null, state: "Up", up: true, vrf: "" },
+    ]);
+  });
+
+  it("collects hosts only when asked, and keeps what is stored when the device does not answer for its instances", () => {
+    const depth = (reads?: { arp: boolean; fdb: boolean }, from = tree) => snapshotFromGnmi("203.0.113.87", from, capabilitiesOf(ARISTA_DEPTH), reads).snapshot;
+    expect(depth().fdb).toBeUndefined();
+    expect(depth().arp).toEqual([]);
+    expect(depth({ arp: true, fdb: true }).fdb).toHaveLength(3);
+    const { ["network-instances"]: _gone, ...rest } = tree;
+    expect(depth({ arp: true, fdb: true }, rest).fdb).toBeUndefined();
+  });
+});
+
 describe("gNMI network settings", () => {
   it("validates the mode, port, and credentials, and keeps them when a script leaves them out", async () => {
     const { admin, gnmiId, snmpId } = await setup({});
@@ -321,6 +358,22 @@ describe("scans over gNMI", () => {
     expect(detail("leaf1.example.com").routingPeers.map((peer) => peer.source)).toEqual(["gnmi", "gnmi"]);
     // A device read over gNMI keeps the credential that answered, for the next scan to try first.
     expect(test!.ctx.db.get<{ gnmi_credential_id: number }>("SELECT gnmi_credential_id FROM devices WHERE management_ip = '192.0.2.31'")?.gnmi_credential_id).toBe(gnmiId);
+  });
+
+  it("stores a switch's hosts with their addresses, its VRRP group, and its IS-IS neighbor (#304)", async () => {
+    const { admin, gnmiId } = await setup({ "203.0.113.87": ARISTA_DEPTH });
+    const { run, log } = await scan(admin, { targets: "203.0.113.87", gnmiMode: "prefer", gnmiCredentialIds: [gnmiId], collectEndpoints: true });
+    expect(run.devicesFound, log).toBe(1);
+    const id = (await admin.get("/api/devices")).body.items[0].id as number;
+    const hosts = (await admin.get(`/api/devices/${id}/endpoints`)).body.items as { interface: string; vlan: number; mac: string; ips: string[] }[];
+    // Not the router behind Ethernet1, which has an LLDP neighbor.
+    expect(hosts.map((host) => [host.interface, host.vlan, host.mac, host.ips])).toEqual([
+      ["Ethernet5", 10, "02:00:5e:00:87:50", ["203.0.113.89"]],
+      ["Ethernet6", 10, "02:00:5e:00:87:51", ["2001:db8:87::51"]],
+    ]);
+    const detail = (await admin.get(`/api/devices/${id}`)).body;
+    expect(detail.redundancy).toMatchObject([{ kind: "vrrp", group: 10, interface: "Vlan10", addresses: ["203.0.113.92"], role: "", priority: 120 }]);
+    expect(detail.routingPeers).toMatchObject([{ protocol: "isis", state: "Up", remoteAddress: "192.0.2.229" }]);
   });
 
   it("asks a device that offers only JSON in JSON", async () => {

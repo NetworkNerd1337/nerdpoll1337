@@ -1,3 +1,4 @@
+import { canonicalInterface } from "../devices/links.js";
 import type { ArpEntry, DeviceSnapshot, FdbEntry } from "./collect.js";
 
 /**
@@ -9,19 +10,19 @@ import type { ArpEntry, DeviceSnapshot, FdbEntry } from "./collect.js";
  */
 export function edgeEndpoints(snapshot: DeviceSnapshot): FdbEntry[] {
   const uplinks = new Set<string>();
-  for (const neighbor of snapshot.neighbors) uplinks.add(neighbor.localInterface);
+  for (const neighbor of snapshot.neighbors) uplinks.add(canonicalInterface(neighbor.localInterface));
   for (const item of snapshot.interfaces) {
-    if (item.switchport?.mode === "trunk") uplinks.add(item.name);
+    if (item.switchport?.mode === "trunk") uplinks.add(canonicalInterface(item.name));
     if (item.memberOf) {
-      uplinks.add(item.name);
-      uplinks.add(item.memberOf);
+      uplinks.add(canonicalInterface(item.name));
+      uplinks.add(canonicalInterface(item.memberOf));
     }
   }
   const own = new Set(snapshot.interfaces.map((item) => item.mac).filter(Boolean));
   const seen = new Set<string>();
   const out: FdbEntry[] = [];
   for (const entry of [...(snapshot.fdb ?? [])].sort(byPort)) {
-    if (uplinks.has(entry.interface) || own.has(entry.mac)) continue;
+    if (uplinks.has(canonicalInterface(entry.interface)) || own.has(entry.mac)) continue;
     const key = `${entry.mac}/${entry.vlan}`;
     if (seen.has(key)) continue;
     seen.add(key);

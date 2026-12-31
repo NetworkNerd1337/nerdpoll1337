@@ -2,6 +2,7 @@ import { isIP } from "node:net";
 import { addAddress, asNumber, blankInterface, lines, ospfStateWord, uniqueMembers, vrfMembers, type BundleMember, type VrfMember } from "./cli.js";
 import { vrfName, type InterfaceSnapshot, type NeighborSnapshot, type RoutingPeerSnapshot } from "./collect.js";
 import { canonicalIp, normalizeMac } from "./ip.js";
+import { isVlanId, mergeVlans, parseVlanList, type PortVlans, type VlanReading } from "./vlans.js";
 
 /**
  * Parsers for the firewall and router platforms whose CLI is not Cisco-like:
@@ -76,6 +77,89 @@ export function parseFortiInterfaces(text: string): InterfaceSnapshot[] {
   }
   finish();
   return out;
+}
+
+/** One interface of FortiOS `show system interface`: the settings NerdPoll reads, and no other. */
+export type FortiInterface = { name: string; type: string; ip: string; ip6: string; alias: string; down: boolean; vlanId: number | null; vrf: number; members: string[] };
+
+/** The words of a setting, in or out of quotes: `"port3" "port4"`. */
+const words = (value: string): string[] => [...value.matchAll(/"((?:[^"\\]|\\.)*)"|(\S+)/g)].map((match) => match[1] ?? match[2]!);
+
+/**
+ * FortiOS `show system interface`: an `edit "name"` block for each interface
+ * with its settings, which end with `next`. A nested block, such as `config
+ * ipv6`, has settings of its own. Only the settings below are taken: the
+ * output can hold a PPPoE password, which is never kept.
+ */
+export function fortiInterfaces(text: string): FortiInterface[] {
+  const out: FortiInterface[] = [];
+  let current: FortiInterface | null = null;
+  const nested: string[] = [];
+  for (const line of lines(text)) {
+    const clean = line.trim();
+    if (/^config\s/.test(clean)) {
+      if (current) nested.push(clean.slice(7).trim());
+      continue;
+    }
+    if (clean === "end") {
+      nested.pop();
+      continue;
+    }
+    if (nested.length === 0 && clean === "next") {
+      current = null;
+      continue;
+    }
+    const edit = nested.length === 0 ? /^edit\s+(.+)$/.exec(clean) : null;
+    if (edit) {
+      current = { name: words(edit[1]!)[0] ?? "", type: "", ip: "", ip6: "", alias: "", down: false, vlanId: null, vrf: 0, members: [] };
+      if (current.name) out.push(current);
+      continue;
+    }
+    const setting = /^set\s+(\S+)\s+(.+)$/.exec(clean);
+    if (!current || !setting) continue;
+    const [key, value] = [setting[1]!, words(setting[2]!)];
+    if (nested.length > 0) {
+      if (nested.length === 1 && nested[0] === "ipv6" && key === "ip6-address") current.ip6 = value[0] ?? "";
+      continue;
+    }
+    if (key === "type") current.type = value[0] ?? "";
+    else if (key === "ip") {
+      const prefix = maskPrefix(value[1] ?? "");
+      if (value[0] && value[0] !== "0.0.0.0" && prefix !== null) current.ip = `${value[0]}/${prefix}`;
+    } else if (key === "alias") current.alias = value[0] ?? "";
+    else if (key === "status") current.down = value[0] === "down";
+    else if (key === "vlanid") current.vlanId = Number(value[0]);
+    else if (key === "vrf") current.vrf = Number(value[0]) || 0;
+    else if (key === "member") current.members = value;
+  }
+  return out;
+}
+
+/** Every interface FortiOS has settings for: VLAN interfaces, aggregates, loopbacks, and tunnels beside the physical ports. */
+export function parseFortiSettings(text: string): InterfaceSnapshot[] {
+  return fortiInterfaces(text).map((entry, index) => {
+    const item = blankInterface(index + 1, entry.name);
+    item.alias = entry.alias.slice(0, 200);
+    item.adminStatus = entry.down ? "down" : "up";
+    if (entry.ip) addAddress(item, entry.ip);
+    if (entry.ip6 && !entry.ip6.startsWith("::/")) addAddress(item, entry.ip6);
+    return item;
+  });
+}
+
+/** FortiOS aggregates (type aggregate). A redundant interface is no port-channel: one of its ports works at a time. */
+export function parseFortiAggregates(text: string): BundleMember[] {
+  return uniqueMembers(fortiInterfaces(text).flatMap((entry) => (entry.type === "aggregate" ? entry.members.map((member) => ({ bundle: entry.name, member })) : [])));
+}
+
+/** FortiOS VRFs, which have a number and no name. 0 is the default table. */
+export function parseFortiVrfs(text: string): VrfMember[] {
+  return vrfMembers(fortiInterfaces(text).flatMap((entry) => (entry.vrf > 0 ? [{ vrf: String(entry.vrf), interface: entry.name }] : [])));
+}
+
+/** FortiOS VLANs, one for each VLAN interface, by its name. Its ports are routed, so none is an access port or a trunk. */
+export function parseFortiVlans(text: string): VlanReading {
+  return { vlans: mergeVlans(fortiInterfaces(text).flatMap((entry) => (isVlanId(entry.vlanId) ? [{ id: entry.vlanId, name: entry.name }] : []))), ports: [] };
 }
 
 // --- PAN-OS -------------------------------------------------------------------
@@ -391,4 +475,86 @@ export function parseRouterOsBgpSessions(text: string): RoutingPeerSnapshot[] {
     });
   }
   return out;
+}
+
+/** IF-MIB's types for RouterOS's. */
+const ROUTEROS_TYPES: Record<string, number> = { ether: 6, bond: 161, bridge: 209, vlan: 135, loopback: 24, wlan: 71, wifi: 71, vrrp: 6 };
+
+/** RouterOS `/interface print terse`: every interface, with an address or without. R is running, X disabled. */
+export function parseRouterOsInterfaces(text: string): InterfaceSnapshot[] {
+  const out: InterfaceSnapshot[] = [];
+  for (const { flags, comment, fields } of routerOsItems(text)) {
+    const name = fields["name"];
+    if (!name) continue;
+    const item = blankInterface(out.length + 1, name);
+    item.alias = (fields["comment"] || comment).slice(0, 200);
+    item.type = ROUTEROS_TYPES[fields["type"] ?? ""] ?? null;
+    item.mtu = Number(fields["actual-mtu"] ?? fields["mtu"]) || null;
+    item.mac = normalizeMac(fields["mac-address"] ?? "");
+    item.adminStatus = flags.includes("X") ? "down" : "up";
+    item.operStatus = flags.includes("R") ? "up" : "down";
+    out.push(item);
+  }
+  return out;
+}
+
+const names = (value: string | undefined): string[] => (value ?? "").split(",").map((name) => name.trim()).filter(Boolean);
+
+/** RouterOS `/interface bonding print terse`: a bond and its slaves. */
+export function parseRouterOsBonds(text: string): BundleMember[] {
+  return uniqueMembers(routerOsItems(text).flatMap(({ flags, fields }) => (fields["name"] && !flags.includes("X") ? names(fields["slaves"]).map((member) => ({ bundle: fields["name"]!, member })) : [])));
+}
+
+/** RouterOS 7 `/ip vrf print terse`: each VRF's interfaces. The one named main is the default table, and has the rest. */
+export function parseRouterOsVrfs(text: string): VrfMember[] {
+  return vrfMembers(
+    routerOsItems(text).flatMap(({ flags, fields }) => {
+      const vrf = fields["name"] ?? "";
+      return vrf && vrf !== "main" && !flags.includes("X") ? names(fields["interfaces"]).map((name) => ({ vrf, interface: name })) : [];
+    }),
+  );
+}
+
+/**
+ * RouterOS VLANs: the bridges that filter by VLAN (`/interface bridge print
+ * terse`), their VLAN table, each bridge port's PVID, and the VLAN interfaces.
+ * On a bridge that does not filter, the table does nothing, so its ports are
+ * left out. A port is a trunk when a VLAN is tagged on it.
+ */
+export function parseRouterOsVlans([bridges = "", table = "", bridgePorts = "", vlanInterfaces = ""]: string[]): VlanReading {
+  const filtering = new Set(routerOsItems(bridges).flatMap(({ flags, fields }) => (fields["name"] && !flags.includes("X") && /^(?:yes|true)$/.test(fields["vlan-filtering"] ?? "") ? [fields["name"]] : [])));
+  const vlans = new Map<number, string>();
+  for (const { flags, fields } of routerOsItems(vlanInterfaces)) {
+    const id = Number(fields["vlan-id"]);
+    if (isVlanId(id) && !flags.includes("X")) vlans.set(id, fields["name"] ?? "");
+  }
+  const tagged = new Map<string, Set<number>>();
+  for (const { flags, comment, fields } of routerOsItems(table)) {
+    const bridge = fields["bridge"] ?? "";
+    if (/[XI]/.test(flags) || !filtering.has(bridge)) continue;
+    const ids = parseVlanList(fields["vlan-ids"] ?? "") ?? [];
+    for (const id of ids) vlans.set(id, (ids.length === 1 ? fields["comment"] || comment : "") || vlans.get(id) || "");
+    for (const port of [...names(fields["tagged"]), ...names(fields["current-tagged"])]) {
+      if (port === bridge) continue;
+      const own = tagged.get(port) ?? new Set();
+      for (const id of ids) own.add(id);
+      tagged.set(port, own);
+    }
+  }
+  const ports: PortVlans[] = [];
+  for (const { flags, fields } of routerOsItems(bridgePorts)) {
+    const port = fields["interface"];
+    if (!port || flags.includes("X") || !filtering.has(fields["bridge"] ?? "")) continue;
+    const pvid = Number(fields["pvid"] ?? 1);
+    const carried = [...(tagged.get(port) ?? [])];
+    // Untagged frames go into the PVID, unless the port takes none, or sends that VLAN tagged.
+    const native = fields["frame-types"] === "admit-only-vlan-tagged" || carried.includes(pvid) || !isVlanId(pvid) ? null : pvid;
+    if (carried.length === 0 && native === null) continue;
+    ports.push(
+      carried.length === 0
+        ? { interface: port, mode: "access", accessVlan: native, nativeVlan: null, trunkVlans: null }
+        : { interface: port, mode: "trunk", accessVlan: null, nativeVlan: native, trunkVlans: [...carried, ...(native === null ? [] : [native])].sort((a, b) => a - b) },
+    );
+  }
+  return { vlans: mergeVlans([...vlans].map(([id, name]) => ({ id, name }))), ports };
 }

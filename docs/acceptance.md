@@ -141,6 +141,7 @@ Sign in, and scan these targets, with these values:
 | Models targets | `203.0.113.185-186`. See [Devices that report no model](#devices-that-report-no-model). |
 | SNMP depth targets | `203.0.113.65-66` and `203.0.113.68-75`. See [SNMP depth devices](#snmp-depth-devices). |
 | Switching targets | `203.0.113.76-78`, with endpoints collected. See [Switching devices](#switching-devices). |
+| SSH and gNMI depth targets | `203.0.113.80-87`, over SSH and gNMI, with endpoints collected. See [SSH and gNMI depth devices](#ssh-and-gnmi-depth-devices). |
 | Loopbacks targets | `198.51.100.181-185`. See [Loopback devices](#loopback-devices). |
 | AWS | Account `111122223333`. See [AWS account](#aws-account). |
 | Azure | Subscriptions lab-connectivity and lab-locked. See [Azure tenant](#azure-tenant). |
@@ -301,6 +302,20 @@ mn-nx1 (`203.0.113.185`) is a Nexus and mn-cat1 (`.186`) a Catalyst whose IOS-XE
 | dp-acc1 (`.78`) | Catalyst access switch with an uplink to each. It blocks GigabitEthernet1/0/2, to dp-nx2. The host is on GigabitEthernet1/0/5 |
 
 `POST /lab/depth` with `{"switched": true}` makes dp-nx2 the primary and the root, and dp-acc1 blocks its other uplink.
+
+### SSH and gNMI depth devices
+
+All but sd-gn1 answer only SSH, with any credential.
+
+| Device | What it is |
+| --- | --- |
+| sd-cat1 (`203.0.113.80`) | Catalyst switch with hosts on GigabitEthernet1/0/5 and 1/0/6, and an uplink with a CDP neighbor |
+| sd-wlc1 (`.81`) | Catalyst 9800 with the access points sd-ap-hall and `sd ap roof`, which is down |
+| sd-ar1 (`.82`) and sd-ar2 (`.83`) | Arista switches in the MLAG domain rack1, with the peer link Port-Channel999. They share Port-Channel20. sd-ar1 is the primary |
+| sd-hc1 (`.84`) | Comware switch with VLANs, the VPN instance CUST-A, and an aggregate |
+| sd-fg1 (`.85`) | FortiGate with VLAN interfaces on the aggregate agg1, one of them in VRF 10 |
+| sd-mt1 (`.86`) | MikroTik router with a bridge that filters by VLAN, the VRF CUST-A, and a bond |
+| sd-gn1 (`.87`) | Arista switch that answers gNMI on port `9339`, with a certificate from the lab's CA. It has two hosts, VRRP group 10, and an IS-IS neighbor |
 
 ### Loopback devices
 
@@ -497,6 +512,11 @@ The fake NerdGram is also a webhook endpoint:
 | D38 | dp-nx1's **Redundancy** has `MLAG domain 10`, vPC, with its peer link, the port-channel both share, **Primary**, and dp-nx2 as Secondary. dp-nx2's says the reverse.<br>The Map has `MLAG primary` and `MLAG secondary` under them. | switching › reading a vPC pair |
 | D39 | dp-acc1's **Endpoints** has the host on GigabitEthernet1/0/5 with its only address, `2001:db8:76::50`. | switching › IPv6 neighbors |
 | D40 | After dp-nx2 takes over, a scan records five **Spanning tree** changes: another root on each switch, and the port that starts and the one that stops blocking. **Redundancy** has one for each vPC switch. | switching › a network with a vPC pair and a blocked uplink |
+| D41 | sd-cat1, read over SSH alone, has two **Endpoints**: one on GigabitEthernet1/0/5 with `203.0.113.93`, and one with only `2001:db8:80::51`. Its uplink has none.<br>Searching **Devices** for `0200.5e00.8650` finds sd-mt1, the switch that host is on. | sshDepth › MAC address tables over SSH<br>IPv6 neighbor tables over SSH<br>a scan over SSH alone |
+| D42 | sd-wlc1's page has **Access points (2)**. sd-ap-hall has its model, address, and location, and `sd ap roof` is down. | sshDepth › access points over SSH |
+| D43 | sd-ar1's **Redundancy** has one MLAG pair, `domain rack1`, with its peer link Port-Channel999, the port-channel both share, **Primary**, and sd-ar2 as Secondary. sd-ar2's names sd-ar1 as Primary. | sshDepth › Arista MLAG over SSH<br>an Arista switch that answers SNMP |
+| D44 | sd-hc1 has VLAN USERS with GE1/0/5 in it, BAGG1 with 2 members, and Vlan30 in the VRF CUST-A.<br>sd-fg1 has VLAN voice, cust-a in VRF 10, and port3 in agg1.<br>sd-mt1 has ether5 in VLAN users, cust-a in the VRF CUST-A, and bond1 with 2 members. | sshDepth › Comware's ports, VLANs, VPN instances, and aggregates<br>FortiOS interface settings<br>RouterOS interfaces, VLANs, VRFs, and bonds |
+| D45 | sd-gn1, read over gNMI, has a host with `203.0.113.89` in **Endpoints**, VRRP group 10 with `203.0.113.92` and the role **Unknown**, and one IS-IS neighbor that is up. | openconfig › hosts, VRRP, and IS-IS in OpenConfig (#304)<br>scans over gNMI › stores a switch's hosts with their addresses, its VRRP group, and its IS-IS neighbor (#304) |
 
 ## Port-channels
 

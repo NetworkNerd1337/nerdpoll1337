@@ -221,9 +221,6 @@ function validateNetwork(ctx: AppContext, sent: z.infer<typeof NetworkBody>, exi
   }
   if (body.sshMode !== "off" && body.sshCredentialIds.length === 0) httpFail("invalid", "sshCredentialIds: Choose an SSH credential, or turn SSH neighbor collection off.");
   if (body.sshDiscovery && body.sshCredentialIds.length === 0) httpFail("invalid", "sshCredentialIds: Choose an SSH credential, or turn SSH discovery off.");
-  if (body.collectEndpoints && body.snmpCredentialIds.length === 0) {
-    httpFail("invalid", "collectEndpoints: Endpoints are read over SNMP. Choose an SNMP credential, or turn endpoint collection off.");
-  }
   if (body.configBackups && body.sshCredentialIds.length === 0) {
     httpFail("invalid", "configBackups: Configurations are read over SSH. Choose an SSH credential, or turn configuration backups off.");
   }

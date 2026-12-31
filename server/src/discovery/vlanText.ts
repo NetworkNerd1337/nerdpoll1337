@@ -1,4 +1,5 @@
-import { mergeVlans, parseVlanList, type PortVlans, type VlanReading, type VlanSnapshot } from "./vlans.js";
+import { parseComwareBrief } from "./cli.js";
+import { isVlanId, mergeVlans, parseVlanList, type PortVlans, type VlanReading, type VlanSnapshot } from "./vlans.js";
 
 /**
  * VLAN commands' text output. Each parser returns the device's VLANs and the
@@ -238,4 +239,75 @@ export function parseDisplayVlan(text: string): VlanReading {
     });
   }
   return { vlans: mergeVlans([...names].map(([id, name]) => ({ id, name }))), ports };
+}
+
+/** Comware `display port trunk` and `display port hybrid`: each port's PVID and its VLANs, tagged and untagged. A list wraps onto lines that start with spaces. */
+function comwarePassing(text: string): Map<string, { pvid: number; tagged: string; untagged: string }> {
+  const out = new Map<string, { pvid: number; tagged: string; untagged: string }>();
+  let table = false;
+  let current: { pvid: number; tagged: string; untagged: string } | null = null;
+  let into: "tagged" | "untagged" = "tagged";
+  for (const line of lines(text)) {
+    if (/^Interface\s+PVID\s/i.test(line)) {
+      table = true;
+      continue;
+    }
+    if (!table || !line.trim()) continue;
+    let rest = line.trim();
+    if (!/^\s/.test(line)) {
+      const row = /^(\S+)\s+(\d{1,4})\s*(.*)$/.exec(line);
+      current = row && PORT.test(row[1]!) ? { pvid: Number(row[2]), tagged: "", untagged: "" } : null;
+      if (!row || !current) continue;
+      out.set(row[1]!, current);
+      into = "tagged";
+      rest = row[3]!;
+    }
+    const label = /^(Tagged|Untagged):\s*(.*)$/i.exec(rest);
+    if (label) {
+      into = label[1]!.toLowerCase() as typeof into;
+      rest = label[2]!;
+    }
+    if (current && /^[\d\s,-]+$|^none$/i.test(rest)) current[into] += `,${rest}`;
+  }
+  return out;
+}
+
+/**
+ * H3C and HPE Comware: names from `display vlan brief`; each port's type and
+ * PVID from `display interface brief`; the VLANs of trunk and hybrid ports
+ * from `display port trunk` and `display port hybrid`. A trunk no command
+ * gives the VLANs of is left out.
+ */
+export function parseComwareVlans(vlanBrief: string, interfaceBrief: string, trunk: string, hybrid: string): VlanReading {
+  const vlans: VlanSnapshot[] = [];
+  let columns: { name: number; port: number } | null = null;
+  for (const line of lines(vlanBrief)) {
+    if (/^VLAN ID\s+Name\s+Port/i.test(line)) {
+      columns = { name: line.search(/Name/), port: line.search(/Port/) };
+      continue;
+    }
+    const id = columns ? Number(/^(\d{1,4})\s/.exec(line)?.[1]) : NaN;
+    if (columns && isVlanId(id)) vlans.push({ id, name: line.slice(columns.name, columns.port).trim() });
+  }
+  const passing = new Map([...comwarePassing(trunk), ...comwarePassing(hybrid)]);
+  const ports: PortVlans[] = [];
+  const list = (text: string) => parseVlanList(text.replace(/\s+/g, "").replace(/,{2,}/g, ",").replace(/^,|,$/g, ""));
+  for (const port of parseComwareBrief(interfaceBrief).ports) {
+    if (port.type === "A") {
+      if (isVlanId(port.pvid)) ports.push({ interface: port.interface, mode: "access", accessVlan: port.pvid, nativeVlan: null, trunkVlans: null });
+      continue;
+    }
+    const carried = passing.get(port.interface);
+    const [tagged, untagged] = [carried ? list(carried.tagged) : undefined, carried ? list(carried.untagged) : undefined];
+    if (tagged === undefined || untagged === undefined) continue;
+    // A trunk's one list has its PVID in it when the PVID passes, untagged. A hybrid port lists the two apart.
+    const all = tagged === null || untagged === null ? null : [...new Set([...tagged, ...untagged])].sort((a, b) => a - b);
+    const plain = port.type === "T" ? all === null || all.includes(port.pvid) : untagged === null || untagged.includes(port.pvid);
+    if (port.type === "H" && tagged?.length === 0 && untagged?.length === 1) {
+      ports.push({ interface: port.interface, mode: "access", accessVlan: untagged[0]!, nativeVlan: null, trunkVlans: null });
+      continue;
+    }
+    ports.push({ interface: port.interface, mode: "trunk", accessVlan: null, nativeVlan: plain ? port.pvid : null, trunkVlans: all });
+  }
+  return { vlans: mergeVlans(vlans), ports };
 }

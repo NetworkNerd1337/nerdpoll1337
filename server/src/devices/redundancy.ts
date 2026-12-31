@@ -62,10 +62,10 @@ export const roleText = (row: Pick<RedundancyRow, "role" | "state">): string => 
 /** What a failover changes: the role, or in an MLAG pair, where both switches forward, which of them is the primary. */
 export const redundancyRole = (row: Pick<RedundancyRow, "kind" | "role" | "state">): string => (row.kind === "mlag" ? row.state : row.role);
 
-/** A group or pair as a change names it: `HSRP group 10 on Vlan10 (192.0.2.1)`, `HA pair`, `MLAG domain 10`. */
+/** A group or pair as a change names it: `HSRP group 10 on Vlan10 (192.0.2.1)`, `HA pair`, `MLAG domain 10`. Arista names the domain. */
 export function redundancySubject(row: RedundancyRow): string {
   if (row.kind === "ha") return "HA pair";
-  if (row.kind === "mlag") return `MLAG domain ${row.group_id}`;
+  if (row.kind === "mlag") return row.group_id === null ? `MLAG ${row.mode || "pair"}` : `MLAG domain ${row.group_id}`;
   const addresses = sharedAddresses(row);
   return `${REDUNDANCY_NAME[row.kind]} group ${row.group_id} on ${row.interface}${addresses.length > 0 ? ` (${addresses.join(", ")})` : ""}`;
 }
