@@ -182,7 +182,7 @@ describe("list exports", () => {
     expect(answer.headers["content-disposition"]).toBe('attachment; filename="nerdpoll-networks.csv"');
     const rows = lines(answer.text);
     expect(rows[0]).toBe(
-      "name,kind,site,description,targets,exclusions,cloudScope,snmpCredentials,sshCredentials,cloudCredential,deviceCount,scheduleEnabled,scheduleMinutes,nextRunAt,lastRunAt,lastRunStatus,staleAfterDays,removeAfterDays,cryptoAllowed,cryptoUdp,cryptoPortTier,cryptoAuthorizedBy",
+      "name,kind,site,description,targets,exclusions,cloudScope,snmpCredentials,sshCredentials,cloudCredential,deviceCount,scheduleEnabled,scheduleMinutes,nextRunAt,lastRunAt,lastRunStatus,staleAfterDays,removeAfterDays,cryptoAllowed,cryptoUdp,cryptoPortTier,cryptoAuthorizedBy,rescanOnMessages",
     );
     expect(rows[1]).toMatch(/^Lab,devices,HQ,,192\.0\.2\.1-192\.0\.2\.2,,,Lab SNMP,Lab SSH,,2,no,/);
     expect(rows[1]).toContain(",completed,");

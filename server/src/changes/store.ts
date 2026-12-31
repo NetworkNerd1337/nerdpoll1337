@@ -67,11 +67,13 @@ export type ChangeContext = { networkId: number | null; runId?: number; cryptoSc
 
 /**
  * SQL for "since the last scan" on `change_events c`: what each network's most recent finished discovery scan found, and what
- * was recorded by anything else since that scan started. Two terms, each with an index of its own.
+ * was recorded by anything else since that scan started, scans of single devices (#309) among it. Two terms, each with an
+ * index of its own.
  */
-export const SINCE_LAST_SCAN = `(c.run_id IN (SELECT MAX(id) FROM scan_runs WHERE status IN ('completed', 'failed', 'cancelled') GROUP BY network_id)
+export const SINCE_LAST_SCAN = `(c.run_id IN (SELECT s.id FROM scan_runs s WHERE s.status IN ('completed', 'failed', 'cancelled') AND s.id >= COALESCE((SELECT MAX(w.id) FROM scan_runs w
+    WHERE w.network_id = s.network_id AND w.only_devices = '' AND w.status IN ('completed', 'failed', 'cancelled')), 0))
   OR (c.source IN ('crypto', 'check') AND c.at >= (SELECT COALESCE(r.started_at, r.created_at) FROM scan_runs r
-    WHERE r.network_id = c.network_id AND r.status IN ('completed', 'failed', 'cancelled') ORDER BY r.id DESC LIMIT 1)))`;
+    WHERE r.network_id = c.network_id AND r.only_devices = '' AND r.status IN ('completed', 'failed', 'cancelled') ORDER BY r.id DESC LIMIT 1)))`;
 
 /** Change history (#36): one row per difference a scan or a check found. Rows never hold a secret. */
 export class ChangeStore {

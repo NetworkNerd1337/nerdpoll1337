@@ -44,6 +44,7 @@ Every environment variable, the settings an administrator changes in the app, lo
 | `NERDPOLL_SESSION_IDLE_MINUTES` | `30` | Sign out after this long without activity, 5 to 1440. |
 | `NERDPOLL_SESSION_MAX_HOURS` | `12` | Sign out after this long in any case, 1 to 720. |
 | `NERDPOLL_SCHEDULER` | on | `off` stops the 30-second background check. See [Turning the scheduler off](#turning-the-scheduler-off). |
+| `NERDPOLL_MESSAGES_HOST` | unset | The address the ports for [SNMP traps and syslog](discovery.md#device-messages) listen on. Unset: every address of the machine. The ports open only when an administrator turns device messages on. |
 | `NERDPOLL_CLUSTER_PORT` | `8791` | The port the master of a [cluster](distributed.md) listens on for its other nodes, 1 to 65535. Open only while this NerdPoll is a master, or the HA master. |
 | `NERDPOLL_CLUSTER_HOST` | unset | The address the cluster port listens on. Unset: every address of the machine. |
 | `NERDPOLL_CLUSTER_ADDRESS` | unset | Where the other nodes reach this one, such as `poller2.example.com:8791`. Needed only to join as the [HA master](distributed.md#add-an-ha-master) with `NERDPOLL_JOIN`. Otherwise it only fills in the form. |
@@ -75,7 +76,8 @@ The image also sets `NERDPOLL_INSTALL=docker` and `NERDPOLL_COMMIT` (the git com
 - ending expired sessions;
 - certificate expiry warnings, and the daily look at NerdPoll's own certificate with its automatic renewal;
 - retries of webhook and HTTP feed deliveries;
-- pruning their delivery logs.
+- pruning their delivery logs;
+- another try for a [device message](discovery.md#device-messages) port that did not open.
 
 Scans started by hand still run. Use it to keep a second copy of a data folder quiet, not on the NerdPoll that does the work.
 
@@ -99,6 +101,7 @@ Administrators change these on **Settings & outputs**. They are stored in the da
 | **Let viewers (non-admin users) start and cancel scans** | Off | | It counts for operators too. They still cannot change networks or credentials. |
 | **MCP server** | Off | | Whether an assistant can read the inventory over MCP at `/api/mcp`. Turning it off ends the sessions open now. See [MCP server](mcp.md). |
 | **MCP server** › **Changes** | Not allowed | | Whether an assistant with a scan or admin token can also change things. See [Tools that change something](mcp.md#tools-that-change-something). |
+| **Device messages** | Off | | Whether NerdPoll listens for SNMP traps and syslog, and scans a device again when it says that something changed. See [Device messages](discovery.md#device-messages) for the ports. |
 | **AI identification** | Off | | Whether an AI model may suggest what unknown hosts are. See [AI identification](ai.md#settings) for the provider, the model, and the limits. |
 
 The rest of the scan settings are in [Features](features.md#settings-and-outputs), and the crypto scan limits in [Crypto inventory](crypto.md#limits-and-settings).

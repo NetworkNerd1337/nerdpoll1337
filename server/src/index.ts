@@ -93,6 +93,8 @@ async function main(): Promise<void> {
     ctx.devices.nameByMibs((oid) => ctx.mibs.namesOf(oid), new Map());
   }
 
+  await ctx.messages.sync();
+
   const stopScheduler = config.scheduler ? startScheduler(ctx) : () => undefined;
   const app = createApp(ctx);
   const server = new FrontDoor(app);
@@ -115,7 +117,7 @@ async function main(): Promise<void> {
     const force = setTimeout(() => process.exit(1), 15000);
     force.unref();
     server.close(() => {
-      void Promise.all([ctx.cluster.stop(), ctx.discovery.stop(), ctx.cryptoScans.stop(), ctx.ai.stop(), ctx.agents.stop()])
+      void Promise.all([ctx.messages.stop(), ctx.cluster.stop(), ctx.discovery.stop(), ctx.cryptoScans.stop(), ctx.ai.stop(), ctx.agents.stop()])
         .catch(() => undefined)
         // A delivery under way finishes; the rest wait in the database for the next start.
         .then(async () => {

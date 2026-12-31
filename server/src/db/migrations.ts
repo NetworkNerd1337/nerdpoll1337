@@ -2356,4 +2356,14 @@ CREATE INDEX host_sightings_device ON host_sightings (device_id);
 CREATE INDEX host_sightings_mac ON host_sightings (mac);
 `,
   },
+  {
+    id: 73,
+    // Devices read again after a trap or a syslog message (#309): which networks ask for it, and the devices of a scan that read only some of
+    // them, as a JSON list of ids. Empty: the whole network.
+    name: "scans after device messages",
+    sql: `
+ALTER TABLE networks ADD COLUMN rescan_on_messages INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE scan_runs ADD COLUMN only_devices TEXT NOT NULL DEFAULT '';
+`,
+  },
 ];

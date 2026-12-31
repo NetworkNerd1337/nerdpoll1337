@@ -49,7 +49,7 @@ The first consumer is NerdGram1337 (`NetworkNerd1337/nerdgram1337`), a Mermaid n
 
 The newest release is `1.8.0`, code name Spyglass. `codenames` in the root `package.json` names each minor version (`docs/releases.md#code-names`), and only the maintainer picks a name. Only the maintainer cuts a release (see [Releases](#releases)). The release workflow publishes nothing until they push a `vX.Y.Z` tag. NerdGram stays the first consumer.
 
-Every plan below is built, unless its row says that it is under way. Each step was its own issue and pull request. What is next is in `docs/roadmap.md`.
+Every plan below is built. Each step was its own issue and pull request. What is next is in `docs/roadmap.md`.
 
 | Plan | What it built |
 | --- | --- |
@@ -71,7 +71,7 @@ Every plan below is built, unless its row says that it is under way. Each step w
 | #231 to #234, the interface | The menu, the settings pages, and the dashboard in NerdGram's pattern (`components/Sidebar.tsx`, `lib/menu.ts`, `components/FoldCard.tsx`), one look for the same feature on every page |
 | #286, vendor MIBs | A MIB reader of our own in place of net-snmp's, which froze the server and refused correct files. Import in any order after a review, replace, and delete with what loses its name. Vendors and models named from MIBs, never over NerdPoll's own table |
 | #294 to #297, depth over SNMP | Cisco's other platforms, access points behind wireless controllers (`discovery/accessPoints.ts`, `devices/accessPoints.ts`), HSRP, VRRP, and firewall pairs (`discovery/redundancy.ts`, `devices/redundancy.ts`), EIGRP, IS-IS, and Cisco's VRFs. An access point is part of its controller, never a device. A pair's peer that the firewall does not name is said to be unknown, never guessed |
-| #310, new ways to discover (under way) | IPv6 neighbors, spanning tree (`discovery/spanningTree.ts`, `devices/spanningTree.ts`), and MLAG pairs, a kind of redundancy (#299 to #301). MAC address tables, access points, and Arista MLAG over SSH (`discovery/cliTables.ts`), VLANs and VRFs of Comware, FortiOS, and RouterOS, and endpoints, VRRP, and IS-IS over gNMI (#302 to #304). UniFi, Meraki, Mist, Aruba Central, and Catalyst Center through their controllers (#305 to #307, `server/src/controllers/`): what a controller does not say is not guessed. vCenter and Proxmox VE the same way (#308): a virtual machine is part of its host, never a device (`devices/virtualMachines.ts`), and a host joins the one switch port that learned its MAC address. `show system interface` can print a password: take only the settings `cliPlatforms.ts` lists |
+| #310, new ways to discover | IPv6 neighbors, spanning tree (`discovery/spanningTree.ts`, `devices/spanningTree.ts`), and MLAG pairs, a kind of redundancy (#299 to #301). MAC address tables, access points, and Arista MLAG over SSH (`discovery/cliTables.ts`), VLANs and VRFs of Comware, FortiOS, and RouterOS, and endpoints, VRRP, and IS-IS over gNMI (#302 to #304). UniFi, Meraki, Mist, Aruba Central, and Catalyst Center through their controllers (#305 to #307, `server/src/controllers/`): what a controller does not say is not guessed. vCenter and Proxmox VE the same way (#308): a virtual machine is part of its host, never a device (`devices/virtualMachines.ts`), and a host joins the one switch port that learned its MAC address. `show system interface` can print a password: take only the settings `cliPlatforms.ts` lists. A trap or a syslog message starts a scan of its device alone (#309, `server/src/messages/`) |
 | #243, the guides in the app | The **Docs** button on every page and the docs tab, as in NerdGram, with a Markdown renderer of our own |
 
 ### Polling agents
@@ -116,6 +116,12 @@ Every plan below is built, unless its row says that it is under way. Each step w
 - The list of unknown hosts and naming one by hand (#259) or from an IP plan (#260, `server/src/ai/planned.ts`) work without AI. While it is off, nothing on the page speaks of a model. A model is never asked about a host named that way, and no planned name is sent.
 - A name is shown beside what NerdPoll read, always marked with who or what gave it. It MUST NOT be stored in `devices`, `neighbors`, or `endpoints`, and stays out of NetBox, Prometheus, Ansible, and the change history. Outputs read it through `server/src/ai/names.ts`.
 - A provider is sent only the clues `server/src/ai/clues.ts` makes, which the interface shows word for word. A new clue goes in that file, with its masking tested, and in `docs/ai.md`.
+
+### Device messages
+
+- Off by default, as a whole and for each network. A message is never believed: it MUST NOT do more than start a scan of a device NerdPoll polls anyway.
+- MUST NOT store, show, log, or alert on a message, its values, or its community. Only its kind (`MessageTopic`) goes on.
+- MUST NOT add a message that NerdPoll's own reading makes a device send, such as one for a shown configuration: the scans would never end.
 
 ### Crypto scans
 
@@ -191,6 +197,7 @@ server/src/
   credentials/                   encrypted SNMP, SSH, and cloud credential sets
   mibs/                          MIB import and OID translation (#286): reader.ts reads a file, index.ts numbers the names across files, store.ts checks, imports, replaces, and deletes, archive.ts makes the .zip. The browser unpacks an uploaded .zip (client/src/lib/mibFiles.ts), never the server. vendors.ts and platforms.ts, the rules that say what a device is. models.ts, the models known by sysObjectID (#291), which scripts/build-model-names.mjs writes: change the script, never the file. The vendors' own objects NerdPoll reads are in discovery/vendorFacts.ts: facts only, never a vendor's MIB file
   discovery/                     targets, SNMP, SSH, and gNMI seams (gnmi.ts; its protos are vendored in server/proto/ and embedded in gnmiProto.ts by scripts/embed-gnmi-proto.mjs), collectors, the scan service (service.ts: queue, crawl, storing; it touches no device), and the poller that reads one address on whichever node (poller.ts: jobs and answers are plain JSON, every job only reads)
+  messages/                      SNMP traps and syslog as a reason to read a device again (#309): read.ts says what a message is about by fixed lists, service.ts holds the ports, finds the device, and joins messages into one scan. A run with only_devices is not a scan of the network: whatever asks for the last scan leaves it out
   cloud/                         the cloud model and shared builders (scrubKeys); aws/, azure/, gcp/: each seam, SDK adapter, collector
   controllers/                   controllers that manage devices (#305 to #307): products.ts lists them, http.ts the seams and the paced reader, signIn.ts the sign-ins for a token, model.ts what a collector answers and shares, unifi.ts, meraki.ts, mist.ts, arubaCentral.ts, catalystCenter.ts, vcenter.ts, proxmox.ts, open.ts. DeviceStore.syncController stores them, by controller_id, and never twice a device NerdPoll polls itself
   networks/, scans/, devices/    the neutral model and its stores; devices/addresses.ts is the one lookup from an address to the device that holds it; devices/subnets.ts works out the subnets, VLANs, and duplicate addresses in use (#274)

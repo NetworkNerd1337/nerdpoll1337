@@ -126,13 +126,27 @@ export class DiscoveryService {
 
   /** Queue a scan. Returns the run, or the run already queued or running for this network. */
   request(networkId: number, trigger: "manual" | "schedule", requestedBy: string): { run: ScanRunRow; alreadyRunning: boolean } {
-    const existing = this.deps.scans.active(networkId);
+    // One of single devices (#309) is not what was asked for: this scan waits until it is done.
+    const existing = this.deps.scans.activeWhole(networkId);
     if (existing) return { run: existing, alreadyRunning: true };
     const run = this.deps.scans.create(networkId, trigger, requestedBy);
     this.deps.networks.markRun(networkId, run.created_at);
     this.#queue.push(run.id);
     this.pump();
     return { run, alreadyRunning: false };
+  }
+
+  /**
+   * Queue a scan of single devices, which said that something changed (#309). Nothing else of the network is touched: no
+   * other device is probed, aged, or marked, and its schedule stays as it is. Returns none when the devices are gone.
+   */
+  requestDevices(networkId: number, deviceIds: number[], topics: string): ScanRunRow | undefined {
+    const ids = deviceIds.filter((id) => this.deps.devices.byId(id)?.network_id === networkId);
+    if (ids.length === 0) return undefined;
+    const run = this.deps.scans.create(networkId, "manual", topics, ids);
+    this.#queue.push(run.id);
+    this.pump();
+    return run;
   }
 
   cancel(runId: number): boolean {
@@ -201,8 +215,12 @@ export class DiscoveryService {
   private pump(): void {
     if (this.#stopped) return;
     const limit = this.deps.settings.get().maxConcurrentScans;
-    while (this.#active.size < limit && this.#queue.length > 0) {
-      const runId = this.#queue.shift()!;
+    while (this.#active.size < limit) {
+      // Two scans of one network never run together: a scan of single devices and one of all of it can both be asked for (#309).
+      const busy = new Set([...this.#active.keys()].map((id) => this.deps.scans.byId(id)?.network_id));
+      const at = this.#queue.findIndex((id) => !busy.has(this.deps.scans.byId(id)?.network_id));
+      if (at < 0) return;
+      const [runId] = this.#queue.splice(at, 1) as [number];
       const scan: ActiveScan = {
         runId,
         cancelled: false,
@@ -285,8 +303,9 @@ export class DiscoveryService {
         return;
       }
       // Where this network meets another: cloud links and BGP sessions that end on a polled device.
-      if (!scan.cancelled) for (const line of this.deps.devices.hybridLog(network.id)) log(line);
-      changes = this.recordChanges(network.id, run.id, before, since, log, !scan.cancelled);
+      const partial = run.only_devices !== "";
+      if (!scan.cancelled && !partial) for (const line of this.deps.devices.hybridLog(network.id)) log(line);
+      changes = this.recordChanges(network.id, run.id, before, since, log, !scan.cancelled && !partial);
       this.deps.scans.appendLog(run.id, pendingLog.splice(0));
       this.deps.scans.finish(run.id, scan.cancelled ? "cancelled" : "completed", scan.cancelled ? "Cancelled." : "");
     } catch (error) {
@@ -311,7 +330,8 @@ export class DiscoveryService {
 
   /** Count a finished scan for the metrics (#50). A metrics problem never fails a scan. */
   private count(run: ScanRunRow | undefined, network: NetworkRow | undefined, cloud: FinishedScan["cloud"] | null): void {
-    if (!this.deps.onScanCounted || !run || !network || !["completed", "failed", "cancelled"].includes(run.status)) return;
+    // The scan metrics are about whole networks (#309).
+    if (!this.deps.onScanCounted || !run || run.only_devices || !network || !["completed", "failed", "cancelled"].includes(run.status)) return;
     const started = run.started_at ? Date.parse(run.started_at) : NaN;
     const finished = run.finished_at ? Date.parse(run.finished_at) : NaN;
     const seconds = Number.isNaN(started) || Number.isNaN(finished) ? null : (finished - started) / 1000;
@@ -398,6 +418,9 @@ export class DiscoveryService {
       throw new Error("The network has no SNMP credential. Add one, or turn on SSH discovery or gNMI with a credential.");
     }
     const crawl = network.crawl_neighbors === 1;
+    // A device that said something changed (#309) is read alone: its neighbors' addresses are looked up, and not followed.
+    const only = run.only_devices ? (JSON.parse(run.only_devices) as number[]).map((id) => this.deps.devices.byId(id)).filter((device) => device !== undefined) : null;
+    const crawlDepth = only ? 0 : network.crawl_depth;
     // Endpoints (#34): read the forwarding table, and the ARP table for the hosts' addresses.
     const collectEndpoints = network.collect_endpoints === 1;
     // Hypervisor hosts are looked for on every port, not only the access ports (#308).
@@ -410,7 +433,7 @@ export class DiscoveryService {
     let arpAddresses = new ArpAddresses();
     const endpointDevices = new Set<number>();
 
-    const queue: { host: string; depth: number }[] = [...expandTargets(parsed.specs, exclusions)].map((host) => ({ host, depth: 0 }));
+    const queue: { host: string; depth: number }[] = (only ? only.map((device) => device.management_ip).filter((ip) => ip && !exclusions.has(ip)) : [...expandTargets(parsed.specs, exclusions)]).map((host) => ({ host, depth: 0 }));
     const queued = new Set(queue.map((item) => item.host));
     const probed = new Set<string>();
     const answered = new Set<number>();
@@ -441,7 +464,7 @@ export class DiscoveryService {
     // Resume (#110): the queue as the targets give it, then the neighbors the crawl had added; the items
     // before the checkpoint's mark are done. A checkpoint is used only for the same targets and crawl.
     const initial = queue.length;
-    const targetsPrint = fingerprint([network.targets, network.exclusions, network.crawl_scope, network.crawl_neighbors, network.crawl_depth, initial]);
+    const targetsPrint = fingerprint([network.targets, network.exclusions, network.crawl_scope, network.crawl_neighbors, network.crawl_depth, initial, ...(only ? [run.only_devices] : [])]);
     const saved = resuming ? readStored<DiscoveryCheckpoint>(run.checkpoint, 1) : null;
     const fits = saved !== null && saved.fingerprint === targetsPrint && saved.initial === initial && saved.done <= initial + saved.crawled.length;
     let water = new LowWater(0);
@@ -488,6 +511,7 @@ export class DiscoveryService {
         ...(sshDiscovery ? [`SSH discovery (${count(sshCredentials.length, "SSH credential")})`] : []),
         ...(gnmiMode !== "off" ? [`gNMI on port ${network.gnmi_port}${gnmiMode === "prefer" ? " first" : " when SNMP does not answer"} (${count(gnmiCredentials.length, "gNMI credential")})`] : []),
       ];
+      if (only) log(`Reading ${only.map((device) => `${device.sys_name || "(no name)"} (${device.management_ip})`).join(", ")} again: ${only.length === 1 ? "it" : "they"} sent a message about this: ${run.requested_by}. The rest of the network stays as it is.`);
       log(`Scanning ${count(queue.length, "address", "addresses")} with ${methods.join(" and ")}${configBackups ? ", backing up configurations over SSH" : ""}.`);
     }
 
@@ -662,7 +686,7 @@ export class DiscoveryService {
               `${address}: ${known.sys_name || "(no name)"} answered SNMP, then stopped answering while NerdPoll read ${what}. ` +
                 "Kept what NerdPoll stored before; it is read again on the next scan.",
             );
-            if (partial && crawl && item.depth < network.crawl_depth) follow(address, item, partial);
+            if (partial && crawl && item.depth < crawlDepth) follow(address, item, partial);
             return;
           }
           if (!partial) {
@@ -732,7 +756,7 @@ export class DiscoveryService {
             }
           }
         }
-        if (crawl && item.depth < network.crawl_depth) follow(address, item, snapshot);
+        if (crawl && item.depth < crawlDepth) follow(address, item, snapshot);
         return;
       }
       if (addresses.length > 1) log(`${item.host}: none of its addresses answered.`);
@@ -878,7 +902,7 @@ export class DiscoveryService {
         );
       }
     }
-    if (!scan.cancelled && devicesFound === 0) {
+    if (!scan.cancelled && devicesFound === 0 && !only) {
       // The usual reason in a cluster: another node is the one that reaches these addresses.
       const { chosen, others = [] } = pollers();
       if (others.length > 0) {

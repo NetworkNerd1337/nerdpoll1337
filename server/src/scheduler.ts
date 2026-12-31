@@ -53,6 +53,8 @@ export function startScheduler(ctx: AppContext): () => void {
       // Every node has its own certificate (#218). Only the one in charge sends webhooks; the others say it in their log.
       const expiry = ctx.https.expiryEvent();
       if (expiry && ctx.cluster.active) ctx.webhooks.notify({ network: null, run: null, events: [expiry] });
+      // The ports for traps and syslog (#309) follow this node's role, and one that was taken is tried again.
+      void ctx.messages.sync();
       // A slave starts nothing on its own and sends nothing out: the master does (#162).
       if (!ctx.cluster.active) return;
       for (const network of ctx.networks.due()) {

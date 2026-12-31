@@ -31,6 +31,12 @@ export const SettingsSchema = z
     mcpEnabled: z.boolean(),
     /** MCP tools that change something: only while an administrator allows them, and only for a token whose role may. */
     mcpChanges: z.boolean(),
+    /** Traps and syslog as a reason to read a device again (#309): off until an administrator turns it on. A port of 0 is not opened. */
+    deviceMessages: z.boolean(),
+    trapPort: z.number().int().min(0).max(65535),
+    syslogPort: z.number().int().min(0).max(65535),
+    /** A device is read again at most once in this many minutes. */
+    messageRescanMinutes: z.number().int().min(1).max(1440),
   })
   .strict();
 
@@ -52,6 +58,10 @@ export const DEFAULT_SETTINGS: Settings = {
   configBackupsPerDevice: 50,
   mcpEnabled: false,
   mcpChanges: false,
+  deviceMessages: false,
+  trapPort: 1162,
+  syslogPort: 1514,
+  messageRescanMinutes: 5,
 };
 
 export class SettingsStore {

@@ -252,6 +252,8 @@ export type NetworkInput = {
   collectEndpoints: boolean;
   /** Back up each device's configuration over SSH on every scan (#134). */
   configBackups: boolean;
+  /** Read a device again when it sends a trap or a syslog message about a change (#309). */
+  rescanOnMessages: boolean;
   /** Days without an answer before a device is marked stale. 0: off. */
   staleAfterDays: number;
   /** Days without an answer before a device is removed. 0: off. */
@@ -328,7 +330,8 @@ export type ScanRun = {
   networkName: string;
   /** For a cloud network, hostsTotal and hostsDone count regions. */
   networkKind: NetworkKind;
-  trigger: "manual" | "schedule";
+  /** message: a device sent a trap or a syslog message, and only it was read (#309). requestedBy then says what about. */
+  trigger: "manual" | "schedule" | "message";
   requestedBy: string;
   status: ScanStatus;
   startedAt: string | null;
@@ -905,6 +908,21 @@ export type Settings = {
   mcpEnabled: boolean;
   /** Tools of the MCP server that change something: off until an administrator allows them. */
   mcpChanges: boolean;
+  /** Traps and syslog as a reason to read a device again (#309). A port of 0 is not opened. */
+  deviceMessages: boolean;
+  trapPort: number;
+  syslogPort: number;
+  messageRescanMinutes: number;
+};
+
+export type MessageCounts = { rescan: number; ignored: number; unknown: number; dropped: number };
+
+/** Whether NerdPoll listens for traps and syslog, and what came of them since it started. */
+export type DeviceMessageStatus = {
+  listeners: Record<"trap" | "syslog", { state: "off" | "open" | "failed"; port: number; error: string }>;
+  counts: Record<"trap" | "syslog", MessageCounts>;
+  scans: number;
+  lastUnknown: string;
 };
 
 /** A tool of the MCP server, as GET /api/mcp/tools gives it. */

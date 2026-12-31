@@ -71,6 +71,8 @@ A NerdPoll that is not in a cluster works on its own. Nothing changes until an a
 
 [Crypto scans](crypto.md) are shared the same way. Controllers and cloud networks are read by the master, through their API.
 
+[Device messages](discovery.md#device-messages) also go to the master: slaves do not listen for them. Have your devices send to both masters. Only the one in charge listens.
+
 ## What each node needs
 
 - **The same version** of NerdPoll as the master. A node with another version stays in the cluster, shows as **Other version**, and is given no work.

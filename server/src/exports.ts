@@ -311,6 +311,7 @@ export function networksTable(networks: PublicNetwork[], credentialName: (id: nu
       "cryptoUdp",
       "cryptoPortTier",
       "cryptoAuthorizedBy",
+      "rescanOnMessages",
     ],
     rows: networks.map((network) => [
       network.name,
@@ -335,6 +336,7 @@ export function networksTable(networks: PublicNetwork[], credentialName: (id: nu
       network.cryptoUdp,
       network.cryptoPortTier,
       network.cryptoAuthorizedBy,
+      network.rescanOnMessages,
     ]),
   };
 }

@@ -28,6 +28,8 @@ export type ScanRunRow = {
   checkpoint: string;
   /** How many times it resumed after NerdPoll restarted. */
   resumes: number;
+  /** The devices of a scan that a message started (#309), as a JSON list of ids; empty for a scan of the whole network. */
+  only_devices: string;
 };
 
 export type PublicScanRun = {
@@ -36,7 +38,8 @@ export type PublicScanRun = {
   networkName: string;
   /** devices: hostsTotal and hostsDone count addresses. A cloud kind: they count regions. */
   networkKind: NetworkKind;
-  trigger: "manual" | "schedule";
+  /** message: a device sent a trap or a syslog message (#309), and the scan read only that device. */
+  trigger: "manual" | "schedule" | "message";
   requestedBy: string;
   status: ScanStatus;
   startedAt: string | null;
@@ -53,6 +56,8 @@ export type PublicScanRun = {
   createdAt: string;
   /** How many times the scan resumed after NerdPoll restarted (#110). */
   resumes: number;
+  /** The devices of a scan that read only some (#309), or null for a scan of the whole network. */
+  deviceIds: number[] | null;
 };
 
 export class ScanRunStore {
@@ -63,10 +68,10 @@ export class ScanRunStore {
     this.log = new ScanLog(db, DISCOVERY_LOG);
   }
 
-  create(networkId: number, trigger: "manual" | "schedule", requestedBy: string): ScanRunRow {
+  create(networkId: number, trigger: "manual" | "schedule", requestedBy: string, onlyDevices: number[] = []): ScanRunRow {
     const { lastInsertRowid } = this.db.run(
-      "INSERT INTO scan_runs (network_id, trigger, requested_by, status, created_at) VALUES (?, ?, ?, 'queued', ?)",
-      [networkId, trigger, requestedBy, nowIso()],
+      "INSERT INTO scan_runs (network_id, trigger, requested_by, only_devices, status, created_at) VALUES (?, ?, ?, ?, 'queued', ?)",
+      [networkId, trigger, requestedBy, onlyDevices.length > 0 ? JSON.stringify(onlyDevices) : "", nowIso()],
     );
     return this.byId(lastInsertRowid)!;
   }
@@ -86,6 +91,16 @@ export class ScanRunStore {
     ]);
   }
 
+  /** Every scan of a network that is queued or running. */
+  allActive(networkId: number): ScanRunRow[] {
+    return this.db.all<ScanRunRow>("SELECT * FROM scan_runs WHERE network_id = ? AND status IN ('queued', 'running') ORDER BY id", [networkId]);
+  }
+
+  /** The scan of the whole network that is queued or running, not one of single devices (#309). */
+  activeWhole(networkId: number): ScanRunRow | undefined {
+    return this.db.get<ScanRunRow>("SELECT * FROM scan_runs WHERE network_id = ? AND only_devices = '' AND status IN ('queued', 'running') ORDER BY id LIMIT 1", [networkId]);
+  }
+
   toPublic(row: ScanRunRow): PublicScanRun {
     const network = this.db.get<{ name: string; kind: NetworkKind }>("SELECT name, kind FROM networks WHERE id = ?", [row.network_id]);
     return {
@@ -93,7 +108,7 @@ export class ScanRunStore {
       networkId: row.network_id,
       networkName: network?.name ?? "",
       networkKind: network?.kind ?? "devices",
-      trigger: row.trigger,
+      trigger: row.only_devices ? "message" : row.trigger,
       requestedBy: row.requested_by,
       status: row.status,
       startedAt: row.started_at,
@@ -107,6 +122,7 @@ export class ScanRunStore {
       error: row.error,
       createdAt: row.created_at,
       resumes: row.resumes,
+      deviceIds: row.only_devices ? (JSON.parse(row.only_devices) as number[]) : null,
     };
   }
 
@@ -122,7 +138,7 @@ export class ScanRunStore {
       wanted.push("status = ?");
       params.push(options.status);
     }
-    if (options.latest) wanted.push("id IN (SELECT MAX(id) FROM scan_runs WHERE status NOT IN ('queued', 'running') GROUP BY network_id)");
+    if (options.latest) wanted.push("id IN (SELECT MAX(id) FROM scan_runs WHERE only_devices = '' AND status NOT IN ('queued', 'running') GROUP BY network_id)");
     const where = wanted.length > 0 ? `WHERE ${wanted.join(" AND ")}` : "";
     const total = this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM scan_runs ${where}`, params)?.n ?? 0;
     const items = this.db.all<ScanRunRow>(`SELECT * FROM scan_runs ${where} ORDER BY id DESC LIMIT ? OFFSET ?`, [
@@ -184,13 +200,15 @@ export class ScanRunStore {
     return this.byId(id)?.resumes ?? 0;
   }
 
-  /** Keep the newest `keep` runs per network. */
+  /** Keep the newest `keep` runs per network, and as many of single devices (#309): a busy port does not push the others out. */
   prune(networkId: number, keep: number): void {
-    this.db.run(
-      `DELETE FROM scan_runs WHERE network_id = ? AND status NOT IN ('queued', 'running') AND id NOT IN (
-         SELECT id FROM scan_runs WHERE network_id = ? ORDER BY id DESC LIMIT ?)`,
-      [networkId, networkId, keep],
-    );
+    for (const kind of ["only_devices = ''", "only_devices <> ''"]) {
+      this.db.run(
+        `DELETE FROM scan_runs WHERE network_id = ? AND ${kind} AND status NOT IN ('queued', 'running') AND id NOT IN (
+           SELECT id FROM scan_runs WHERE network_id = ? AND ${kind} ORDER BY id DESC LIMIT ?)`,
+        [networkId, networkId, keep],
+      );
+    }
   }
 
   runningCount(): number {

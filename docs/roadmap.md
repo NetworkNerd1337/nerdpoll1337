@@ -28,7 +28,7 @@ What is built, what comes next, and what NerdPoll will not do. This is a plan, n
 
 ## Where we are
 
-NerdPoll's newest release is `1.8.0` Spyglass. See [Releases](releases.md). Every plan on this page is built, except [new ways to discover](#new-ways-to-discover), which is under way. The plans keep their issue numbers, so you can read why each step was made.
+NerdPoll's newest release is `1.8.0` Spyglass. See [Releases](releases.md). Every plan on this page is built. The plans keep their issue numbers, so you can read why each step was made.
 
 What is built and documented:
 
@@ -44,7 +44,7 @@ See [Discovering networks](discovery.md).
 - **Links:** inferred routed and subnet links, and port-channels drawn as one link.
 - **Layer 2 and VRFs:** VRFs on interfaces and routing peers, and VLANs on switches and switch ports, and the spanning tree with the links it blocks.
 - **Endpoints:** optionally, the hosts on access ports, with their MAC and IP addresses.
-- **Scans:** on demand or on a schedule.
+- **Scans:** on demand, on a schedule, or of one device when its [SNMP trap or syslog message](discovery.md#device-messages) says that something changed.
 - **Change history:** what each scan found had changed, on a Changes page, each device's History, and each scan.
 - **Inventory:** devices, interfaces, addresses, and neighbors, with search, filters, and CSV export.
 - **Hardware:** each device's chassis, modules, power supplies, fans, and optics, with serial numbers.
@@ -327,14 +327,14 @@ What devices say over SNMP that NerdPoll did not read yet (built):
 
 ## New ways to discover
 
-More from the ways NerdPoll reads devices now, then sources it does not use yet (#310, under way). The steps come in this order:
+More from the ways NerdPoll reads devices now, then sources it does not use yet (#310, built). The steps come in this order:
 
 1. **More over SNMP** (built): IPv6 neighbors (#299), spanning tree (#300), and vPC pairs (#301).
 2. **More over SSH and gNMI** (built): Arista MLAG pairs (#301), endpoints and access points over SSH (#302), VLANs and VRFs on Fortinet and MikroTik, and more from Comware (#303), and endpoints, IS-IS, and VRRP over gNMI (#304).
 3. **Network controllers** (built): [UniFi and Meraki](controllers.md) (#305, #306).
 4. **More controllers** (built): [Juniper Mist, Aruba Central, and Cisco Catalyst Center](controllers.md) (#307).
 5. **Virtualization hosts** (built): [VMware vCenter and Proxmox VE](virtualization.md) (#308).
-6. **A rescan on a trap or a syslog message** (#309): the message only says which device to read again. NerdPoll keeps no messages and raises no alerts from them.
+6. **A scan when a device says so** (built): an SNMP trap or a syslog message starts a [scan of that device alone](discovery.md#device-messages) (#309). NerdPoll keeps no messages and raises no alerts from them.
 
 Left out on purpose: NETCONF and RESTCONF, live gNMI streams, ping sweeps, mDNS, and signing in to Windows hosts.
 

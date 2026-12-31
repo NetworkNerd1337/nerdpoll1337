@@ -1235,7 +1235,7 @@ A `devices` network needs `targets` and at least one way to read a device:
 | `configBackups` | `false` | [Back up each device's configuration](discovery.md#configuration-backups) over SSH on every scan. Needs an SSH credential. |
 | `crawlNeighbors`, `crawlScope`, `crawlDepth` | `false`, empty, 2 | [Also poll neighbors](discovery.md#neighbor-crawl), within which addresses, and 1 to 5 hops away. |
 
-#### gNMI and node fields
+#### gNMI, message, and node fields
 
 A `PUT` that leaves one of these out keeps it as it was. See [gNMI polling](discovery.md#gnmi-polling).
 
@@ -1244,6 +1244,7 @@ A `PUT` that leaves one of these out keeps it as it was. See [gNMI polling](disc
 | `gnmiMode` | `off` | `off`, `fallback` (gNMI for devices that do not answer SNMP), or `prefer` (gNMI before SNMP). Any other kind of network refuses all but `off`. |
 | `gnmiPort` | 9339 | 1 to 65535. |
 | `gnmiCredentialIds` | `[]` | `gnmi` sets, tried in order. At least one unless `gnmiMode` is `off`. |
+| `rescanOnMessages` | `false` | Scan a device again when it sends a [trap or a syslog message](discovery.md#device-messages) about a change. |
 | `pollNodes` | `["master"]` | Which [nodes of a cluster](distributed.md#choose-which-nodes-poll-a-network) poll the network. |
 
 With gNMI on, a network may have no SNMP credential.
@@ -2361,7 +2362,7 @@ The answer is `{dryRun, status, message, version, counts, lines, moreLines, conn
 
 | Method and path | Who | What it does |
 | --- | --- | --- |
-| `GET /api/settings` | user | The [scan settings](#scan-settings). |
+| `GET /api/settings` | user | The [scan settings](#scan-settings), and the state of [device messages](#device-messages). |
 | `PUT /api/settings` | admin | Change scan settings. A field left out keeps its value. |
 | `GET /api/settings/oidc` | admin | The [single sign-on](users.md#single-sign-on) settings, `{settings, redirectUri}`. Not with an API token. |
 | `PUT /api/settings/oidc` | admin | Change the [single sign-on fields](#single-sign-on-fields). Not with an API token. |
@@ -2452,6 +2453,29 @@ NerdPoll looks once a day, and at once when the certificate changes.
 | `configBackupsPerDevice` | 50 | 1–1000 | The [configuration backups](discovery.md#configuration-backups) each device keeps. |
 | `mcpEnabled` | `false` | | Whether the [MCP server](mcp.md) answers. Turning it off ends its open sessions. |
 | `mcpChanges` | `false` | | Whether its [tools that change something](mcp.md#tools-that-change-something) work, for a scan or admin token. |
+
+#### Device messages
+
+A device's SNMP trap or syslog message can [start a scan of it](discovery.md#device-messages). The settings:
+
+| Field | Default | Range | What it sets |
+| --- | --- | --- | --- |
+| `deviceMessages` | `false` | | Whether NerdPoll listens. |
+| `trapPort`, `syslogPort` | 1162, 1514 | 0–65535 | The UDP ports. 0 leaves one out. They cannot be the same. |
+| `messageRescanMinutes` | 5 | 1–1440 | A device is scanned at most once in this many minutes. |
+
+`GET` and `PUT /api/settings` also answer with `deviceMessages`, beside `settings`. Its counts are since NerdPoll started:
+
+| Field | What it is |
+| --- | --- |
+| `listeners` | For `trap` and `syslog`: `state` (`off`, `open`, or `failed`), `port`, and `error`. |
+| `counts` | For `trap` and `syslog`: `rescan` (about a change), `ignored` (about something else), `unknown` (from no device's address), and `dropped` (more than 1,000 a second). |
+| `scans` | The scans messages started. |
+| `lastUnknown` | The last address that was no device's. Empty for anyone but an administrator. |
+
+A scan that a message started has the `trigger` `message`, the subjects in `requestedBy`, such as `link`, and the devices it read in `deviceIds`. For every other scan, `deviceIds` is `null`.
+
+#### Crypto scan limits
 
 The [crypto scan limits](crypto.md#limits-and-settings):
 

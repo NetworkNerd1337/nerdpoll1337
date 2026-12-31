@@ -30,6 +30,7 @@ const BLANK: NetworkInput = {
   sshDiscovery: false,
   collectEndpoints: false,
   configBackups: false,
+  rescanOnMessages: false,
   staleAfterDays: 0,
   removeAfterDays: 0,
   omitStale: false,
@@ -423,7 +424,7 @@ function NetworkForm({ network, nodes, onClose, onSaved }: { network: Network | 
       // Sent only when it changes: an unchanged form neither authorizes again nor revokes.
       const crypto = !isCloud && cryptoAllowed !== (network?.cryptoAllowed ?? false) ? { cryptoAllowed } : {};
       // The nodes only where the form shows them: elsewhere they stay as they are.
-      const body = { ...form, ...crypto, pollNodes: nodes && !isCloud ? form.pollNodes : undefined };
+      const body = { ...form, ...crypto, rescanOnMessages: !isCloud && form.rescanOnMessages, pollNodes: nodes && !isCloud ? form.pollNodes : undefined };
       if (network) await put(`/networks/${network.id}`, body);
       else await post("/networks", body);
       onSaved(form.name);
@@ -737,6 +738,18 @@ function NetworkForm({ network, nodes, onClose, onSaved }: { network: Network | 
               {network?.configBackups && !form.configBackups ? (
                 <p className="muted small">Turning backups off keeps the backups already taken.</p>
               ) : null}
+            </fieldset>
+
+            <fieldset>
+              <legend>Device messages</legend>
+              <label className="check">
+                <input type="checkbox" checked={form.rescanOnMessages} onChange={(event) => set("rescanOnMessages", event.target.checked)} />
+                <span>Read a device again when it says that something changed</span>
+              </label>
+              <p className="muted small">
+                An SNMP trap or a syslog message about a link, a neighbor, or the configuration starts a scan of the device that sent it, and of no other. NerdPoll
+                keeps nothing of the message. It listens only while <Link to="/settings#messages">Device messages</Link> is on, and your devices have to send there.
+              </p>
             </fieldset>
           </>
         )}
