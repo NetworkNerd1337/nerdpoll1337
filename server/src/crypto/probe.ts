@@ -6,6 +6,7 @@ import { rootCertificates, connect as tlsConnect, type PeerCertificate, type TLS
 import { netTcpProbe, type TcpAnswer, type TcpProbe } from "../discovery/tcp.js";
 import { contextWithoutTrustStore } from "../https/trust.js";
 import { readHello, SSH_BANNER, SSH_IDENT, type SshAlgorithms } from "./ssh.js";
+import { netSshHybridHostKey } from "./sshHybrid.js";
 import { buildClientHello, CERTIFICATE_MAX_BYTES, HELLO_MAX_BYTES, readCertificates, readServerHello, type LegacyVersion } from "./hello.js";
 import { describeSent, STARTTLS_MAX_BYTES, startTlsDialogue, tdsTunnel, type StartTlsEnd, type StartTlsProtocol } from "./starttls.js";
 
@@ -14,7 +15,7 @@ import { describeSent, STARTTLS_MAX_BYTES, startTlsDialogue, tdsTunnel, type Sta
  * address. A plain TCP connect; one TLS handshake with the options it is
  * given, after a STARTTLS dialogue when it names one; a hand-built ClientHello
  * for what OpenSSL cannot offer (#91), closed at the server's first answer or the certificate after it; SSH's opening (identification lines and the server's KEXINIT); and
- * an SSH key exchange far enough to see one host key. Nothing else: no
+ * an SSH key exchange far enough to see one host key, by hand where the server takes only one ssh2 lacks (#333). Nothing else: no
  * request is sent after a TLS handshake, no certificate of NerdPoll's is
  * offered, no SSH login is tried, and each connection closes as soon as the
  * server has answered. Tests and the lab use redirectCryptoProbe, which sends the
@@ -105,7 +106,12 @@ export type CryptoProbe = {
   hello(address: string, port: number, attempt: HelloAttempt, timeoutMs: number): Promise<HelloOutcome>;
   sshHello(address: string, port: number, timeoutMs: number): Promise<SshHelloOutcome>;
   sshHostKey(address: string, port: number, algorithms: string[], timeoutMs: number): Promise<SshHostKeyOutcome>;
+  /** The same with a key exchange NerdPoll's SSH client does not have, opened by hand (#333, sshHybrid.ts). */
+  sshHybridHostKey(address: string, port: number, kex: string, algorithms: string[], offered: SshAlgorithms, timeoutMs: number): Promise<SshHostKeyOutcome>;
 };
+
+/** Why netSshHostKey read no key when the server has no key exchange that NerdPoll's SSH client has. */
+export const NO_SHARED_KEX = "No key exchange in common with NerdPoll's SSH client";
 
 /** A ciphers string that also offers what OpenSSL leaves out by default, so a weak server is seen as it is. */
 export const OFFER_ALL = "ALL:!aNULL:@SECLEVEL=0";
@@ -445,7 +451,7 @@ const EVERY_ALGORITHM = { append: /./ } as never;
 /** An ssh2 error as a short reason, without addresses or paths. */
 function sshErrorText(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
-  if (/no matching key exchange/i.test(text)) return "No key exchange in common with NerdPoll's SSH client";
+  if (/no matching key exchange/i.test(text)) return NO_SHARED_KEX;
   if (/no matching host key/i.test(text)) return "The server did not use this host key type";
   if (/no matching (cipher|C->S cipher|S->C cipher)/i.test(text)) return "No cipher in common with NerdPoll's SSH client";
   if (/no matching (MAC|C->S MAC|S->C MAC)/i.test(text)) return "No MAC in common with NerdPoll's SSH client";
@@ -529,6 +535,7 @@ export const netCryptoProbe: CryptoProbe = {
   hello: netHelloAttempt,
   sshHello: netSshHello,
   sshHostKey: netSshHostKey,
+  sshHybridHostKey: netSshHybridHostKey,
 };
 
 /**
@@ -573,6 +580,11 @@ export function redirectCryptoProbe(
       const target = local(address, port);
       if (target === undefined) return { ok: false, detail: "Connection refused" };
       return netSshHostKey("127.0.0.1", target, algorithms, timeoutMs);
+    },
+    sshHybridHostKey: async (address, port, kex, algorithms, offered, timeoutMs) => {
+      const target = local(address, port);
+      if (target === undefined) return { ok: false, detail: "Connection refused" };
+      return netSshHybridHostKey("127.0.0.1", target, kex, algorithms, offered, timeoutMs);
     },
   };
 }

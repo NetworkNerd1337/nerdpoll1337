@@ -56,7 +56,7 @@ export type NetworkRow = {
   crypto_schedule_scope: CryptoScheduleScope;
   crypto_next_run_at: string | null;
   crypto_last_run_at: string | null;
-  /** Crypto scans (#93): also try UDP, IKE and DTLS. */
+  /** Crypto scans (#93): also try UDP: IKE, DTLS, and QUIC. */
   crypto_udp: number;
   /** Network import (#133): the NetBox connection and site it was imported from, or null. */
   netbox_connection_id: number | null;
@@ -118,7 +118,7 @@ export type NetworkInput = {
   cryptoScheduleEnabled: boolean;
   cryptoScheduleMinutes: number;
   cryptoScheduleScope: CryptoScheduleScope;
-  /** Crypto scans also try UDP (#93): IKE on VPN gateways, and DTLS. */
+  /** Crypto scans also try UDP (#93): IKE on VPN gateways, DTLS, and QUIC. */
   cryptoUdp: boolean;
   /** gNMI polling (#156): off, fallback (when SNMP does not answer), or prefer (gNMI first, SNMP when gNMI does not answer). */
   gnmiMode: GnmiMode;

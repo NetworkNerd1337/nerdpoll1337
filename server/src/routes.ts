@@ -24,6 +24,7 @@ import { CHANGE_KINDS, type ChangeKind } from "./devices/changes.js";
 import { parseCustomPorts, portCount, PORT_TIERS, tierLabel, UDP_DATAGRAMS_PER_ADDRESS, UDP_PORTS, type PortTier } from "./crypto/ports.js";
 import { countCryptoAddresses, CryptoScanError, MAX_CRYPTO_HOSTS } from "./crypto/service.js";
 import type { ChangeFilter } from "./changes/store.js";
+import { tunnelsOf } from "./devices/ipsec.js";
 import { DeviceFieldFilter, SiteFilter } from "./devices/filter.js";
 import { ENDPOINT_SORTS, INTERFACE_SORTS, type InterfaceRow, type PartDevice, type PublicDevice } from "./devices/store.js";
 import {
@@ -98,7 +99,7 @@ export const NetworkBody = z
     cryptoScheduleEnabled: z.boolean().optional(),
     cryptoScheduleMinutes: z.number().int().min(60).max(43200).optional(),
     cryptoScheduleScope: z.enum(["devices", "all"]).optional(),
-    /** Crypto scans also try UDP: IKE on 500 and 4500, DTLS on 4433, 3391, and 5684 (#93). Left out: as it is (a new network: off). */
+    /** Crypto scans also try UDP: IKE on 500 and 4500, DTLS on 4433, 3391, and 5684 (#93), QUIC on 443 and 853 (#332). Left out: as it is (a new network: off). */
     cryptoUdp: z.boolean().optional(),
     /** gNMI polling (#156): off, fallback when SNMP does not answer, or prefer gNMI. Each left out: as it is (a new network: off, 9339, none). */
     gnmiMode: z.enum(["off", "fallback", "prefer"]).optional(),
@@ -1254,6 +1255,7 @@ const TABLE_FILE: Record<(typeof DEVICE_TABLES)[number], string> = {
   endpoints: "endpoints",
   components: "hardware",
   redundancy: "redundancy",
+  ipsecTunnels: "ipsec-tunnels",
   accessPoints: "access-points",
   virtualMachines: "virtual-machines",
 };
@@ -1310,7 +1312,7 @@ function neighborsWithNames(ctx: AppContext, detail: ReturnType<AppContext["devi
   return neighborsOf(detail).map((item) => ({ ...item, identified: (item.knownDeviceId === null && hosts?.at(detail.device.networkId, item.remoteIp)) || null }));
 }
 
-/** The tables of a device's page: interfaces, VLANs, neighbors, routing peers, redundancy, spanning tree, and links. */
+/** The tables of a device's page: interfaces, VLANs, neighbors, routing peers, redundancy, IPsec tunnels, spanning tree, and links. */
 function deviceTables(ctx: AppContext, id: number, detail: ReturnType<AppContext["devices"]["detail"]>) {
   return {
     interfaces: detail.interfaces.map(publicInterface),
@@ -1331,6 +1333,7 @@ function deviceTables(ctx: AppContext, id: number, detail: ReturnType<AppContext
       knownDeviceId: item.known_device_id,
     })),
     redundancy: ctx.devices.redundancy(id),
+    ipsecTunnels: tunnelsOf(ctx.db, id),
     spanningTree: ctx.devices.spanningTree(id),
     links: ctx.devices.linksOf(id),
   };

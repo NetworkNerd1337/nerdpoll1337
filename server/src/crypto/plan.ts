@@ -40,7 +40,7 @@ export type PlanItem = {
   networkName: string;
   location: string;
   service: string;
-  protocol: "TLS" | "DTLS" | "SSH" | "IKE";
+  protocol: "TLS" | "DTLS" | "QUIC" | "SSH" | "IKE";
   device: PlanDevice | null;
   /** The port of the device that has the address, or "" for its management address (#253). */
   interface: string;
@@ -166,7 +166,7 @@ function stepsOf(endpoint: PublicCryptoEndpoint, priority: boolean): PlanStep[] 
     if (endpoint.sshPostQuantum && kex.some((name) => !/^(mlkem|sntrup)/.test(name))) steps.push(step("classical-off", "Once every client takes ML-KEM", priority));
     return steps;
   }
-  const dtls = endpoint.transport === "udp";
+  const dtls = endpoint.transport === "udp" && !endpoint.quic;
   const legacy = endpoint.tlsVersions.filter((version) => LEGACY.has(version));
   if (legacy.length > 0) steps.push(step("legacy-off", `It takes ${legacy.map((version) => LABELS[version] ?? version).join(", ")}`, priority));
   const leaf = endpoint.certificate;
@@ -223,7 +223,7 @@ export function planItems(db: Database, crypto: CryptoStore, settings: PlanSetti
       networkName: endpoint.networkName,
       location: `${host}:${endpoint.port}${endpoint.transport === "udp" ? "/udp" : ""}`,
       service: endpoint.service,
-      protocol: endpoint.ike ? "IKE" : endpoint.ssh ? "SSH" : endpoint.transport === "udp" ? "DTLS" : "TLS",
+      protocol: endpoint.ike ? "IKE" : endpoint.ssh ? "SSH" : endpoint.quic ? "QUIC" : endpoint.transport === "udp" ? "DTLS" : "TLS",
       device,
       interface: endpoint.device?.interface ?? "",
       heldBy: endpoint.heldBy,

@@ -220,7 +220,7 @@ function algorithmQuantum(role: AlgorithmRole, family: string, postQuantum: bool
 
 const ROLE_NAMES: Record<AlgorithmRole, string> = { kex: "Key exchange", signature: "Signature", cipher: "Encryption", mac: "Message authentication", hash: "Hash", other: "Algorithm" };
 
-const PROTOCOL_NAMES: Record<string, string> = { tls: "TLS", dtls: "DTLS", ssh: "SSH", ike: "IKE", ipsec: "IPsec", sstp: "SSTP", wpa: "WPA" };
+const PROTOCOL_NAMES: Record<string, string> = { tls: "TLS", dtls: "DTLS", quic: "QUIC", ssh: "SSH", ike: "IKE", ipsec: "IPsec", sstp: "SSTP", wpa: "WPA" };
 
 /** `TLS 1.3`, `SSL 3.0`, `IKEv2`, `SSH 2.0`. */
 export function protocolName(component: CbomComponent): string {

@@ -14,7 +14,7 @@ const SOURCES: Item[] = [
   { title: "gNMI", text: "OpenConfig models, read only" },
   { title: "AWS, Azure, and Google Cloud", text: "Read-only access to their networks" },
   { title: "Agents on your switches", text: "For a site with no server" },
-  { title: "TLS, SSH, IKE, and DTLS", text: "Crypto scans, where you allow them" },
+  { title: "TLS, SSH, IKE, and QUIC", text: "Crypto scans, where you allow them" },
 ];
 
 const OUTPUTS: Item[] = [

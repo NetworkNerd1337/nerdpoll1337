@@ -146,6 +146,7 @@ const ALERTS: Record<number, string> = {
   86: "inappropriate_fallback",
   90: "user_canceled",
   112: "unrecognized_name",
+  120: "no_application_protocol",
 };
 
 export function alertName(description: number): string {

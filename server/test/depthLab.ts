@@ -3,7 +3,7 @@
 // controllers, three Cisco products that are neither switch nor router, and a
 // vPC pair with an access switch that spanning tree blocks to one of them.
 // Documentation addresses and made-up serial numbers only.
-import { setAccessPoints, setAddressTable, setBgpPeer3, setCiscoVrfs, setEigrp, setFortiHa, setHsrp, setIsis, setSpanningTree, setVpc } from "./depthMibs.js";
+import { setAccessPoints, setAddressTable, setBgpPeer3, setCiscoVrfs, setContextOspf, setEigrp, setFortiHa, setHsrp, setIsis, setSpanningTree, setVpc } from "./depthMibs.js";
 import { esxMac, pveMac } from "./fakeHypervisors.js";
 import { syntheticDevice, type FakeAgent } from "./helpers.js";
 
@@ -53,6 +53,8 @@ export function depthDevices(community: string, state: DepthState = { failover: 
   // IOS-XE before 16.x has the VRF of an interface in Cisco's own MIB only, and so has the VRF of a BGP session.
   setCiscoVrfs(gateway, { 1: { name: "GUEST", ifIndexes: [2] } });
   setBgpPeer3(gateway, [{ vrfId: 1, vrf: "GUEST", remote: "198.51.100.106", as: 64510 }]);
+  // Read with SNMPv3, the VRF's OSPF neighbor is in a context of its own. The lab's SNMP v2c credential does not see it.
+  setContextOspf(gateway, [{ context: "guest-ctx", vrf: "GUEST", routerId: "198.51.100.105", neighbors: [{ address: "198.51.100.106", routerId: "192.0.2.106" }] }]);
   setIsis(gateway, "cisco", "2030.0113.0065", [{ ifIndex: 1, systemId: "2030.0113.0068" }]);
 
   const router = add(68, "dp-rtr1", "ge-0/0/0", {

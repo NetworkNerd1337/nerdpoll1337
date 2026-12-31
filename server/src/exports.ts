@@ -10,6 +10,7 @@
  */
 import type { PublicVirtualMachine } from "./devices/virtualMachines.js";
 import type { AccessPointSnapshot } from "./discovery/accessPoints.js";
+import type { DeviceTunnel } from "./devices/ipsec.js";
 import type { DeviceRedundancy } from "./devices/redundancy.js";
 import type { Response } from "express";
 import { ACCEPTED_COLUMNS, acceptedCells, type Acceptance } from "./acceptances/store.js";
@@ -123,7 +124,7 @@ export function inventoryEndpointsTable(items: { device: ExportDevice; endpoint:
 }
 
 /** The tables of a device's page that export on their own. */
-export const DEVICE_TABLES = ["interfaces", "neighbors", "routingPeers", "links", "vlans", "endpoints", "components", "redundancy", "accessPoints", "virtualMachines"] as const;
+export const DEVICE_TABLES = ["interfaces", "neighbors", "routingPeers", "links", "vlans", "endpoints", "components", "redundancy", "ipsecTunnels", "accessPoints", "virtualMachines"] as const;
 export type DeviceTableName = (typeof DEVICE_TABLES)[number];
 
 export type DeviceTables = {
@@ -165,6 +166,7 @@ export type DeviceTables = {
   endpoints: PublicEndpoint[];
   components: PublicComponent[];
   redundancy: DeviceRedundancy[];
+  ipsecTunnels: DeviceTunnel[];
   accessPoints: AccessPointSnapshot[];
   virtualMachines: PublicVirtualMachine[];
 };
@@ -242,6 +244,25 @@ export function deviceTable(name: DeviceTableName, data: DeviceTables): Table {
           item.fru,
           item.firstSeenAt,
           item.lastSeenAt,
+        ]),
+      };
+    case "ipsecTunnels":
+      return {
+        header: ["name", "interface", "localAddress", "remoteAddress", "remoteDevice", "state", "ikeVersion", "ikeEncryption", "ikeIntegrity", "ikeGroup", "espEncryption", "espIntegrity", "weak"],
+        rows: data.ipsecTunnels.map((item) => [
+          item.a.name,
+          item.a.interface,
+          item.a.address,
+          item.remoteAddress,
+          item.b?.deviceName ?? "",
+          item.state,
+          item.ikeVersion || "",
+          item.ike.encryption,
+          item.ike.integrity,
+          item.ike.group,
+          item.esp.encryption,
+          item.esp.integrity,
+          item.weak.join("; "),
         ]),
       };
     case "redundancy":

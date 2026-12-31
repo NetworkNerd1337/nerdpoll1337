@@ -72,6 +72,7 @@ Every plan below is built. Each step was its own issue and pull request. What is
 | #286, vendor MIBs | A MIB reader of our own in place of net-snmp's, which froze the server and refused correct files. Import in any order after a review, replace, and delete with what loses its name. Vendors and models named from MIBs, never over NerdPoll's own table |
 | #294 to #297, depth over SNMP | Cisco's other platforms, access points behind wireless controllers (`discovery/accessPoints.ts`, `devices/accessPoints.ts`), HSRP, VRRP, and firewall pairs (`discovery/redundancy.ts`, `devices/redundancy.ts`), EIGRP, IS-IS, and Cisco's VRFs. An access point is part of its controller, never a device. A pair's peer that the firewall does not name is said to be unknown, never guessed |
 | #310, new ways to discover | IPv6 neighbors, spanning tree (`discovery/spanningTree.ts`, `devices/spanningTree.ts`), and MLAG pairs, a kind of redundancy (#299 to #301). MAC address tables, access points, and Arista MLAG over SSH (`discovery/cliTables.ts`), VLANs and VRFs of Comware, FortiOS, and RouterOS, and endpoints, VRRP, and IS-IS over gNMI (#302 to #304). UniFi, Meraki, Mist, Aruba Central, and Catalyst Center through their controllers (#305 to #307, `server/src/controllers/`): what a controller does not say is not guessed. vCenter and Proxmox VE the same way (#308): a virtual machine is part of its host, never a device (`devices/virtualMachines.ts`), and a host joins the one switch port that learned its MAC address. `show system interface` can print a password: take only the settings `cliPlatforms.ts` lists. A trap or a syslog message starts a scan of its device alone (#309, `server/src/messages/`) |
+| #337, the larger gaps | QUIC in crypto scans (#332, `crypto/quic.ts`), SSH host keys behind post-quantum key exchange (#333, `crypto/sshHybrid.ts`), IPsec tunnels between devices (#334), OSPF in Cisco's VRFs through SNMPv3 contexts (#335, `collectContextOspf`), and OSPF, LLDP, and BGP that PAN-OS, FortiOS, and RouterOS 6 left out (#336). FortiOS's two `diagnose` LLDP commands are the only ones outside `show`, `get`, `display`, and `print` |
 | #243, the guides in the app | The **Docs** button on every page and the docs tab, as in NerdGram, with a Markdown renderer of our own |
 
 ### Polling agents
@@ -128,7 +129,7 @@ Every plan below is built. Each step was its own issue and pull request. What is
 
 - They are opt-in per network, with an administrator's recorded authorization. They are never part of discovery.
 - They are visible by design: plain TCP connects and standard handshakes at a fixed rate, with no evasion.
-- UDP (IKE and DTLS) is a second opt-in per network. It never goes past the first message: no IKE_AUTH, no tunnel.
+- UDP (IKE, DTLS, and QUIC) is a second opt-in per network. It never goes past the first message: no IKE_AUTH, no tunnel, no finished QUIC handshake.
 
 ## Stack
 
@@ -201,11 +202,13 @@ server/src/
   messages/                      SNMP traps and syslog as a reason to read a device again (#309): read.ts says what a message is about by fixed lists, service.ts holds the ports, finds the device, and joins messages into one scan. A run with only_devices is not a scan of the network: whatever asks for the last scan leaves it out
   cloud/                         the cloud model and shared builders (scrubKeys); aws/, azure/, gcp/: each seam, SDK adapter, collector
   controllers/                   controllers that manage devices (#305 to #307): products.ts lists them, http.ts the seams and the paced reader, signIn.ts the sign-ins for a token, model.ts what a collector answers and shares, unifi.ts, meraki.ts, mist.ts, arubaCentral.ts, catalystCenter.ts, vcenter.ts, proxmox.ts, open.ts. DeviceStore.syncController stores them, by controller_id, and never twice a device NerdPoll polls itself
-  networks/, scans/, devices/    the neutral model and its stores; devices/addresses.ts is the one lookup from an address to the device that holds it; devices/subnets.ts works out the subnets, VLANs, and duplicate addresses in use (#274)
+  networks/, scans/, devices/    the neutral model and its stores; devices/addresses.ts is the one lookup from an address to the device that holds it; devices/subnets.ts works out the subnets, VLANs, and duplicate addresses in use (#274); discovery/ipsec.ts reads the IPsec tunnels devices list and devices/ipsec.ts joins their ends (#334): never a key or an SPI, and what a device does not say is not guessed
   crypto/                        crypto scans (#88 to #93) and the CBOM page (#185 to #189)
     probe.ts, reader.ts          the CryptoProbe seam with its UDP side; the reader of one port on whichever node, at its share of the scan's rate (the limits are totals for the scan, never per node)
     tls.ts, hello.ts, starttls.ts, ssh.ts   the TLS inventory, hand-built ClientHellos for SSL 3.0 and legacy suites, STARTTLS dialogues (MySQL gets few connections, or it blocks the host), SSH parsing
     ike.ts, dtls.ts              IKEv2 IKE_SA_INIT and IKEv1 Main Mode; DTLS ClientHellos
+    quic.ts                      QUIC's first packets and the TLS 1.3 in them (#332), by hand: Node has no QUIC client
+    sshHybrid.ts                 the host keys of a server that takes only post-quantum key exchange (#333), which ssh2 cannot read
     known.ts, ports.ts           known crypto from discovery; the port lists and tiers
     findings.ts, expiry.ts, csv.ts   findings and their rules, certificate expiry alerts, CSV exports
     cbom.ts, cbomSource.ts, cbom16.ts, algorithms.ts   the CycloneDX 1.7 CBOM, what it is made from, the same as 1.6, algorithm facts

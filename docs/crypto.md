@@ -26,7 +26,7 @@ Tell your security team before the first scan. [For your security team](#for-you
   - [TLS](#tls)
   - [SSH](#ssh)
   - [STARTTLS](#starttls)
-  - [UDP: IKE and DTLS](#udp-ike-and-dtls)
+  - [UDP: IKE, DTLS, and QUIC](#udp-ike-dtls-and-quic)
 - [Allow crypto scans of a network](#allow-crypto-scans-of-a-network)
 - [Choose the ports](#choose-the-ports)
   - [The estimate](#the-estimate)
@@ -46,6 +46,7 @@ Tell your security team before the first scan. [For your security team](#for-you
 - [VPNs checked from both ends](#vpns-checked-from-both-ends)
   - [Tunnel matches](#tunnel-matches)
   - [Tunnel findings](#tunnel-findings)
+  - [Tunnels between devices](#tunnels-between-devices)
 - [Findings and post-quantum readiness](#findings-and-post-quantum-readiness)
   - [Accept a finding](#accept-a-finding)
   - [Post-quantum readiness](#post-quantum-readiness)
@@ -188,12 +189,16 @@ A server that offers one of these gives it to a client that asks for it:
 
 NerdPoll makes one connection for each host key type the server offers that its SSH client can use: Ed25519, ECDSA P-256, P-384, and P-521, RSA, and DSA. Each runs a key exchange up to the server's signed reply, which carries its host key. NerdPoll then hangs up, before it would log in.
 
+Some servers take only post-quantum key exchanges that NerdPoll's SSH client does not have: `sntrup761x25519-sha512`, `mlkem768nistp256-sha256`, or `mlkem1024nistp384-sha384`. There NerdPoll opens the key exchange itself. It sends the client's public keys, reads the host key from the server's reply, and hangs up. This takes one more connection for the first key type.
+
+NerdPoll records the host key a server presents. It does not check the signature that proves the server holds the private half, so an inventory entry is not proof of who answered.
+
 For each key it records the type, the size (RSA and DSA bits, or the curve), and the SHA-256 fingerprint, written as OpenSSH writes it (`SHA256:…`). RSA is read once, with the best signature the server offers.
 
 #### What it cannot read from an SSH server
 
 - **A broken KEXINIT**, such as a list that runs past its message or a packet length out of range. The server is recorded as SSH with what went wrong, and the scan moves on.
-- **A host key NerdPoll's SSH client cannot read.** It is listed with the reason. A server that offers only `sntrup761x25519-sha512`, for example, has no key exchange in common with that client. Its algorithms are read but its host key is not.
+- **A host key behind a key exchange NerdPoll does not have.** It is listed with the reason. The algorithms are read all the same.
 - **Host key certificates.** They are listed among the algorithms but not read.
 
 Two markers sit in the key exchange list but are not key exchanges. NerdPoll keeps them as sent and does not count or show them:
@@ -250,13 +255,13 @@ When what answers is not that protocol (an HTTPS server on 25, say), NerdPoll re
 
 A PostgreSQL server that sends anything after its `S`, before TLS starts, is recorded as refusing. Those bytes could not be trusted (CVE-2021-23222).
 
-### UDP: IKE and DTLS
+### UDP: IKE, DTLS, and QUIC
 
-VPN gateways negotiate IPsec in IKE. Some VPNs, Remote Desktop gateways, and IoT devices speak DTLS, which is TLS over UDP. Neither listens on TCP.
+VPN gateways negotiate IPsec in IKE. Some VPNs, Remote Desktop gateways, and IoT devices speak DTLS, which is TLS over UDP. Web servers, DNS servers, and Windows file servers may also speak QUIC, which carries TLS 1.3. None of the three listens on TCP.
 
-A crypto scan reads them only when the network asks for it, and that is off by default. Under **Crypto inventory** on the network's form, tick **Also probe UDP (IKEv2 on 500 and 4500, DTLS on 4433, 3391, and 5684)**. NerdPoll then tries the [UDP ports](#udp-ports) on each address after its TCP ports.
+A crypto scan reads them only when the network asks for it, and that is off by default. Under **Crypto inventory** on the network's form, tick **Also probe UDP (IKEv2 on 500 and 4500, DTLS on 4433, 3391, and 5684, QUIC on 443 and 853)**. NerdPoll then tries the [UDP ports](#udp-ports) on each address after its TCP ports.
 
-![The Crypto inventory part of a network's form in the light theme: Ports to scan on Default, then Also probe UDP (IKEv2 on 500 and 4500, DTLS on 4433, 3391, and 5684) ticked in teal, with its warning that gateways log each probe as a failed negotiation; the estimate below counts 4 addresses, 61 TCP ports each, 244 connections at least, 420 UDP datagrams at most, 5 ports each (in teal), and about 2 s at 500 a second.](images/crypto-udp.png)
+![The Crypto inventory part of a network's form in the light theme: Ports to scan on Default, then Also probe UDP (IKEv2 on 500 and 4500, DTLS on 4433, 3391, and 5684, QUIC on 443 and 853) ticked in teal, with its warning that gateways log each probe as a failed negotiation; the estimate below counts 4 addresses, 61 TCP ports each, 244 connections at least, 620 UDP datagrams at most, 7 ports each (in teal), and about 2 s at 500 a second.](images/crypto-udp.png)
 
 #### IKE on UDP 500
 
@@ -307,11 +312,27 @@ NerdPoll answers a HelloVerifyRequest's cookie, as every DTLS client must. It pu
 
 A DTLS endpoint is listed with the TLS ones. Its versions read `DTLS 1.3`, `DTLS 1.2`, and `DTLS 1.0`, and its chain is checked against the same CAs.
 
+#### QUIC on UDP 443 and 853
+
+HTTP/3 and SMB over QUIC use UDP 443, and DNS over QUIC uses 853. A service can offer other suites and groups there than on TCP, so reading TCP 443 does not answer for it. Node.js has no QUIC client, so NerdPoll builds the first packets itself (RFC 9000, RFC 9001, and RFC 9369).
+
+| What | How NerdPoll finds it |
+| --- | --- |
+| **QUIC versions** | It asks with a version number that no server has, and the server lists its own. A server that does not answer that is tried in QUIC 1. |
+| **Certificate chain** | One connection as a client makes it. TLS 1.3 encrypts the certificate, so NerdPoll agrees on the handshake keys, reads it, and closes the connection. |
+| **Key exchange groups** | One question per group, ML-KEM included, by leaving out the ones the server already chose. |
+| **Cipher suites** | One question per TLS 1.3 suite, the same way. |
+| **Protocol** | Which of `h3`, `doq`, and `smb` the server picks (ALPN). |
+
+NerdPoll closes each connection before the handshake is finished, so no request can be sent. It answers a server that first checks the address (Retry), as every client must.
+
+A QUIC endpoint is listed with the TLS ones, with the pill `UDP · QUIC`. Its **Details** names the versions of QUIC. A server that lists only versions NerdPoll does not speak, such as an old draft, is recorded as QUIC, with its versions and no certificate.
+
 #### When a UDP port does not answer
 
 UDP gives no sign of a closed port unless the host sends an ICMP port unreachable. Many hosts and firewalls drop UDP they do not want. So a UDP port that does not answer is never recorded as closed:
 
-- **No answer:** NerdPoll sends each first message twice, then logs `No answer: open or filtered, UDP cannot tell` and moves on.
+- **No answer:** NerdPoll sends two first messages, then logs `No answer: open or filtered, UDP cannot tell` and moves on.
 - **ICMP port unreachable:** the port is logged as closed.
 - **An answer:** only then is the port an endpoint.
 
@@ -371,8 +392,8 @@ For a /24 on **All ports** at 100 a second, that is 254 addresses, 65,535 ports 
 
 With **Also probe UDP** ticked, it adds the UDP ports and their datagrams, counted in the time at the same rate:
 
-- It counts 105 datagrams for each address. That is about the most an address takes when it answers on every UDP port. A gateway that asks for a cookie each time takes more.
-- An address that answers nothing takes 18.
+- It counts 155 datagrams for each address. That is about the most an address takes when it answers on every UDP port. A gateway that asks for a cookie each time takes more.
+- An address that answers nothing takes 22.
 
 **All ports**, or a custom list of 1,000 ports or more, adds a warning with the count and the time, and asks you to tell your security team first. The [Crypto scan](#run-a-crypto-scan) dialog shows the same warning before such a scan starts.
 
@@ -482,7 +503,7 @@ The **Overview** counts, for one network or all, [findings](#findings-and-post-q
 | **TLS** | TLS endpoints: all, with a post-quantum group (and their share), with TLS 1.3, still taking SSL 3.0, TLS 1.0, or 1.1, and with a chain that does not verify. Certificates: expired, expiring within the warning window, and self-signed. |
 | **SSH** | SSH endpoints, those that offer a post-quantum key exchange (with their share), those that offer a legacy algorithm, and distinct host keys. |
 | **STARTTLS** | The ports where a service starts in plain text and can switch to TLS, and those that did (with their share). Those left in **plain text only** (no STARTTLS, or it refused) are in red. |
-| **VPN and DTLS** | IKE endpoints, post-quantum IKE, those that still take IKEv1, and DTLS endpoints. Shown once a network allows UDP or a scan found IKE or DTLS. |
+| **VPN, DTLS, and QUIC** | IKE endpoints, post-quantum IKE, those that still take IKEv1, DTLS endpoints, and QUIC endpoints. Shown once a network allows UDP or a scan found one of them. |
 
 The warning window is 30 days unless you [change it](#limits-and-settings). Below the groups is [**Post-quantum readiness**](#post-quantum-readiness).
 
@@ -557,7 +578,7 @@ Filter by key exchange, legacy algorithms or not, host key type, and text (addre
 - each host key with its whole fingerprint, and why any key could not be read
 - whether the server still presents the key discovery pinned
 
-![The SSH tab: four servers. OpenSSH_9.6 with ECDSA P-384 and Ed25519 keys; Cisco-1.25 offering seven legacy algorithms and a 1024-bit RSA key in red; dropbear, whose KEXINIT is malformed; and OpenSSH_10.0 with post-quantum key exchange only, its key not read.](images/crypto-ssh.png)
+![The SSH tab: four servers. OpenSSH_9.6 with ECDSA P-384 and Ed25519 keys; Cisco-1.25 offering seven legacy algorithms and a 1024-bit RSA key in red; dropbear, whose KEXINIT is malformed; and OpenSSH_10.0 with post-quantum key exchange only and an Ed25519 key.](images/crypto-ssh.png)
 
 ### Certificates
 
@@ -580,14 +601,14 @@ Before any crypto scan, NerdPoll already knows some of your crypto. **From disco
 | --- | --- |
 | **SNMP** | The version each device answered. For SNMPv3, also the security level and the authentication and privacy protocols of its credential. |
 | **SSH host key** | The key discovery pinned when it signed in over SSH. |
-| **IPsec tunnel** | The IKE version the cloud provider reports for a VPN tunnel (Google Cloud VPN). |
+| **IPsec tunnel** | The IKE version the cloud provider reports for a VPN tunnel (Google Cloud VPN), and what each [tunnel a router or firewall lists](#tunnels-between-devices) runs with. |
 
 Each has a rating:
 
 | Rating | SNMP | SSH host key | IPsec tunnel |
 | --- | --- | --- | --- |
 | **Unprotected** | SNMP v1 and v2c, which send the community in clear text. SNMPv3 `noAuthNoPriv`. | | |
-| **Weak** | SNMPv3 `authNoPriv` (no encryption), or MD5, SHA-1, or DES. | The last crypto scan saw other keys at the address. | IKEv1 |
+| **Weak** | SNMPv3 `authNoPriv` (no encryption), or MD5, SHA-1, or DES. | The last crypto scan saw other keys at the address. | IKEv1, or a weak cipher, hash, or group in use |
 | **Current** | SNMPv3 `authPriv` with SHA-2 (SHA-224 or stronger) and AES. | | IKEv2 |
 | **Noted** | | A crypto scan saw the same key, or has read none yet. | |
 
@@ -622,7 +643,7 @@ A device's page has a **Cryptography** card once a crypto scan has found an open
 
 A site-to-site VPN has two ends. A [cloud scan](cloud.md) reads the cloud gateway. A crypto scan with **Also probe UDP** reads the router or firewall at its peer address. Each end alone can look fine.
 
-**Cloud tunnels**, a view on the **VPN (IKE)** tab, puts the two side by side. You see whether they can agree, what they would agree on, and whether one end takes something weaker than the other asks for. The tab's other view, **Gateways**, lists the IKE endpoints.
+**Cloud tunnels**, a view on the **VPN (IKE)** tab, puts the two side by side. You see whether they can agree, what they would agree on, and whether one end takes something weaker than the other asks for. The tab's other views are **Gateways**, the IKE endpoints, and **Device tunnels**: see [Tunnels between devices](#tunnels-between-devices).
 
 NerdPoll reads the two ends like this:
 
@@ -682,6 +703,18 @@ From a script, with a Viewer token, list every tunnel whose two ends disagree:
 ```bash
 curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" 'http://127.0.0.1:8790/api/crypto/tunnels?status=findings&pageSize=200' | jq -r '.items[] | "\(.device.name) \(.interface) -> \(.peerAddress): \([.findings[].rule] | join(", "))"'
 ```
+
+### Tunnels between devices
+
+**Device tunnels**, the third view on the **VPN (IKE)** tab, lists the IPsec tunnels your own routers and firewalls say they have, each once for both of its ends. It comes from discovery, so it needs no crypto scan and no UDP. [IPsec tunnels](discovery.md#ipsec-tunnels) says which devices tell, and how.
+
+- **One end and Other end:** the device, its name for the tunnel, its interface, and its address. *Not a device here* means that NerdPoll holds no single device with the far address.
+- **State:** *Up*, *Down*, or *Not said*. When the two ends differ, the tunnel is down only if neither says that it is up.
+- **In use:** the IKE version and the algorithms the tunnel runs with now, as far as one end says them. *Weak* names what is past its time.
+
+Filter by state, or by **Weak algorithm in use**, and search by device, tunnel, address, or algorithm.
+
+A tunnel that runs with a weak algorithm is the finding `ipsec-weak`. A tunnel that is down is not one. A crypto scan of the same gateway says more: what it would *take*, not only what it uses. The [CBOM](#cbom) holds what crypto scans and clouds say, not these tunnels.
 
 ## Findings and post-quantum readiness
 
@@ -758,6 +791,7 @@ Each key type opens the certificates or SSH servers that use it. **TLS without i
 | `vpn-version-mismatch` | High | VPN: no common IKE version | The cloud side and the gateway do not speak the same IKE version. The tunnel cannot come up, or comes up only through a setting NerdPoll did not see. Set the tunnel's IKE versions on both ends to IKEv2. | RFC 9395; NIST SP 800-77 Rev. 1, section 3 |
 | `vpn-no-common` | High | VPN: no common proposal | The gateway takes nothing the cloud side asks for, in the version both speak. The tunnel cannot come up, or flaps between rekeys. Give both ends a common proposal, preferring AES-GCM, SHA-2, and group 19, 20, or 14. | RFC 7296, section 2.7; RFC 8247 |
 | `vpn-weak-common` | High | VPN: weak proposal in common | Both ends take IKEv1, 3DES, DES, MD5, SHA-1, or group 1, 2, or 5, so the tunnel can use it. Remove these from both. Keep a common strong proposal: IKEv2 with AES-GCM or AES-CBC, SHA-2, and group 19, 20, or 14. | RFC 8247; RFC 9395 |
+| `ipsec-weak` | High | IPsec tunnel with a weak algorithm in use | The device says that the tunnel runs now with IKEv1, or with DES, 3DES, NULL, MD5, SHA-1, or group 1, 2, 5, or 22 to 24. Change both ends to IKEv2 with AES-GCM or AES-CBC, SHA-2, and group 19, 20, or 14, then remove the weak proposals. | RFC 8247; RFC 8221; RFC 9395 |
 | `certificate-rsa-small` | High | RSA key under 2048 bits | RSA keys under 2048 bits give under 112 bits of security, which NIST disallows. Issue a new certificate with an RSA 3072 or EC P-256 key. | NIST SP 800-131A Rev. 2, section 3 |
 | `certificate-weak-signature` | High | SHA-1 or MD5 signature | SHA-1 and MD5 collisions are practical, so a certificate signed with them can be forged. Reissue the certificate signed with SHA-256 or stronger. | NIST SP 800-131A Rev. 2, section 9; CA/Browser Forum Baseline Requirements, section 7.1.3 |
 | `plain-text-only` | High | Plain text only: no STARTTLS | A mail, file, chat, directory, or database service without STARTTLS sends passwords and data in clear text. Turn on STARTTLS, or the service's TLS port, and require it. | RFC 8314 (mail); RFC 4513, section 3 (LDAP); RFC 4217 (FTP) |
@@ -1001,11 +1035,13 @@ On the default ports and at the default limits, unless the table says otherwise:
 
 For large ranges, scan the discovered devices only, or raise the rate where your network and its intrusion detection allow.
 
-With UDP, an address that answers nothing takes 18 datagrams more, and NerdPoll waits for each answer, two ports at a time. Each first message is sent twice:
+With UDP, an address that answers nothing takes 22 datagrams more, and NerdPoll waits for each answer, two ports at a time. Each first message is sent twice:
 
 - IKEv2 and IKEv1 on 500
 - IKEv2 on 4500
 - DTLS 1.2 and 1.3 on each DTLS port
+
+On each QUIC port it sends the version question and one QUIC 1 opening.
 
 ## For your security team
 
@@ -1031,6 +1067,7 @@ A crypto scan reads only the addresses of a network an administrator allowed. Th
 - **IKE_SA_INIT** to UDP 500 and 4500. It carries a real public key, as the protocol requires. NerdPoll sends it again when the gateway asks for a cookie or another group.
 - **IKEv1 Main Mode first messages** to UDP 500.
 - **DTLS ClientHellos** to UDP 4433, 3391, and 5684.
+- **QUIC openings** to UDP 443 and 853: a version question, then Initial packets. One connection goes on until NerdPoll has the server's certificate, which takes acknowledgements. Each ends with a CONNECTION_CLOSE.
 
 Each IKE message has the Vendor ID `NerdPoll_crypto`.
 
@@ -1046,6 +1083,7 @@ Each IKE message has the Vendor ID `NerdPoll_crypto`.
 - **No mail or query over STARTTLS:** no sender, login, user name, password, or query.
 - **No IKE_AUTH**, and no message after IKE_SA_INIT or the first of Main Mode. No IKE SA is completed and no tunnel is made.
 - **No finished DTLS key exchange:** NerdPoll stops after the server's first flight.
+- **No finished QUIC handshake:** NerdPoll never sends its Finished message, so the connection is not made and no request goes with it.
 
 ### What your tools will see
 
@@ -1058,18 +1096,17 @@ IDS rules for TLS version or cipher probing, or for SSH connections without a lo
 
 - A gateway may count these toward a rate limit, or a ban of the address for a while.
 - About 33 messages reach a gateway that answers on 500, and up to 3 on 4500. A gateway that asks for a cookie each time gets more.
-- DTLS servers log a handshake that stopped after the server's first flight.
+- DTLS and QUIC servers log handshakes that stopped before they were finished.
 
 Tell the people who run the VPN first. Allowlist the NerdPoll host if their gateway blocks peers that fail often.
 
 ## What it cannot see yet
 
 - **Every suite and group MySQL takes.** NerdPoll reads its versions and certificate, and [stops there](#mysql-in-few-connections).
-- **A VPN gateway's authentication.** NerdPoll stops before IKE_AUTH. So it does not read the gateway's certificate, the kind of pre-shared key it uses, or the IPsec (ESP) proposals of its tunnels. No IPsec MIB is read over SNMP.
-- **A tunnel between two gateways that are not in a cloud.** Only a cloud VPN tunnel's IKE settings, from the provider's API, are compared with its gateway, under [VPNs checked from both ends](#vpns-checked-from-both-ends).
-- **QUIC** on UDP 443, which needs a QUIC client.
+- **A VPN gateway's authentication.** NerdPoll stops before IKE_AUTH. So it does not read the gateway's certificate, the kind of pre-shared key it uses, or the IPsec (ESP) proposals it would take. What its tunnels run with now, the device itself can say: see [Tunnels between devices](#tunnels-between-devices).
+- **What a gateway outside a cloud is configured to offer.** Only a cloud VPN tunnel's IKE settings, from the provider's API, are compared with its gateway, under [VPNs checked from both ends](#vpns-checked-from-both-ends). A tunnel between two devices shows what it runs with, not what else its ends would take.
 - **A UDP service that answers only peers it knows**: silence is recorded as silence, never as closed.
-- **The host key of an SSH server that offers only post-quantum key exchanges NerdPoll does not have.** Its SSH client has `mlkem768x25519-sha256`, and not `sntrup761x25519-sha512`. The key is listed as not read. Its algorithms are read.
+- **The host key of an SSH server that offers only key exchanges NerdPoll does not have.** The key is listed as not read. Its algorithms are read.
 
 The plan is [issue #87](https://github.com/NetworkNerd1337/nerdpoll1337/issues/87).
 
@@ -1209,13 +1246,13 @@ Only when the network asks for UDP. **Datagrams** is about the most the port tak
 
 | Port | Service | Protocol | Datagrams |
 | --- | --- | --- | --- |
+| 443 | HTTP/3 and SMB over QUIC | QUIC | 25 |
 | 500 | IKE (IPsec VPN) | IKE | 33 |
+| 853 | DNS over QUIC | QUIC | 25 |
 | 3391 | Remote Desktop Gateway (DTLS) | DTLS | 23 |
 | 4433 | DTLS VPN (F5 and others) | DTLS | 23 |
 | 4500 | IKE NAT traversal (IPsec VPN) | IKE | 3 |
 | 5684 | CoAP over DTLS | DTLS | 23 |
-
-UDP 443 is not tried: QUIC there needs a QUIC client.
 
 ## The API
 
@@ -1235,6 +1272,7 @@ Every user may read; an administrator starts and cancels crypto scans. Each rout
 | `GET /api/crypto/ssh` | SSH servers, paged, with their algorithms, legacy algorithms, and host keys. The endpoint list takes `ssh=true` too. |
 | `GET /api/crypto/known` | What discovery knows, paged. |
 | `GET /api/crypto/tunnels` | [Cloud tunnels](#vpns-checked-from-both-ends), paged. |
+| `GET /api/crypto/device-tunnels` | [Tunnels between devices](#tunnels-between-devices), paged. Its [fields and filters](api.md#device-tunnel-fields). |
 | `GET /api/crypto/certificates` | Certificates, paged, soonest expiry first. |
 | `GET /api/crypto/certificates/:id` | One certificate, and every endpoint that sends it: its network, device, and `position` in that endpoint's chain (`0` its own certificate, `1` the CA that signed it). |
 | `GET /api/crypto/certificates/:id/pem` | The certificate as a PEM file. |
@@ -1262,6 +1300,7 @@ Paged lists take `page` and `pageSize`, up to 200. The findings and a scan's log
 | `ike` | `true`: IKE endpoints only |
 | `ikeVersion` | `IKEv2` or `IKEv1`: answered in it |
 | `ikePostQuantum` | Takes ML-KEM, or `false` |
+| `quic` | `true`: QUIC endpoints only |
 | `keyType` | `RSA`, `EC`, `Ed25519`, … |
 | `expiresBefore`, `expiresAfter` | A date or time |
 | `tls`, `ssh` | Flags |
@@ -1320,7 +1359,7 @@ A paged answer also has the `page` and `pageSize` it was given.
 - `expiringSoon`: certificates that expire within `expiringDays`, the setting.
 - `readiness.keyExchange`: the `endpoints` read, and how many are `postQuantum`. An IKE endpoint counts once its gateway chose a proposal.
 - `readiness.certificateKeys` and `readiness.hostKeys`: each `{type, count, postQuantum}`.
-- With UDP: `ikeEndpoints`, `ikePostQuantum`, `ikeV1` (still takes IKEv1), and `dtlsEndpoints`.
+- With UDP: `ikeEndpoints`, `ikePostQuantum`, `ikeV1` (still takes IKEv1), `dtlsEndpoints`, and `quicEndpoints`.
 
 #### Findings
 
@@ -1356,6 +1395,10 @@ Each endpoint has `transport` (`tcp` or `udp`) and `ike`. On an IKE port, `ike` 
 - `accepted` is each transform it takes, by those types.
 - `v1` is `{chosen, weak}`, each `{encr, hash, auth, group}`.
 
+#### QUIC endpoints
+
+On a QUIC port, `quic` is the list of its versions, such as `["QUICv1", "QUICv2"]`; it is `null` elsewhere. The TLS 1.3 it carries is in the fields every TLS endpoint has.
+
 #### What discovery knows
 
 The answer is `{items, total}`, each item `{kind, device, networkId, networkName, subject, detail, tone, advice}`.
@@ -1380,7 +1423,7 @@ The answer is `{items, total, page, pageSize, counts}`. `counts` is `{all, match
 - `trigger` is `manual` or `schedule`, and `portTier` the port choice.
 - In the list, `changes` is `{endpointsNew, endpointsGone, certificatesChanged}`, or `null` for a network's first.
 - For one scan, the top-level `changes` lists each `{kind, address, port, transport, service, detail}`. `kind` is `new`, `gone`, or `certificate`.
-- With UDP, a scan has `udpPorts`, `datagrams`, `ikeEndpoints`, and `dtlsEndpoints`.
+- With UDP, a scan has `udpPorts`, `datagrams`, `ikeEndpoints`, `dtlsEndpoints`, and `quicEndpoints`.
 
 ### A network's crypto settings
 

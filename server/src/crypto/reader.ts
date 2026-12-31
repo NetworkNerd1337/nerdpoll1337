@@ -14,6 +14,7 @@ import { inventoryIke, type IkeInventory } from "./ike.js";
 import { ConnectionPacer } from "./limiter.js";
 import type { CryptoPort, UdpPort } from "./ports.js";
 import type { CryptoProbe } from "./probe.js";
+import { inventoryQuic, type QuicInventory } from "./quic.js";
 import { inventorySsh, type SshFound } from "./ssh.js";
 import { STARTTLS_PORTS } from "./starttls.js";
 import { inventoryTls, type TlsInventory } from "./tls.js";
@@ -42,7 +43,8 @@ type WireFound =
   /** An open TCP port: what TLS and SSH said. `extra` counts the connections that showed it is neither. */
   | { kind: "tcp"; tls: Wire<TlsInventory> | null; ssh: SshFound | null; extra: number }
   | ({ kind: "ike" } & IkeInventory)
-  | ({ kind: "dtls" } & Omit<DtlsInventory, "found"> & { found: Wire<TlsInventory> | null });
+  | ({ kind: "dtls" } & Omit<DtlsInventory, "found"> & { found: Wire<TlsInventory> | null })
+  | ({ kind: "quic" } & Omit<QuicInventory, "found"> & { found: Wire<TlsInventory> | null });
 
 export type CryptoAnswer = {
   /** New TCP connections, and UDP datagrams, that took a slot of the rate. */
@@ -55,7 +57,8 @@ export type CryptoAnswer = {
 export type CryptoFound =
   | { kind: "tcp"; tls: TlsInventory | null; ssh: SshFound | null; extra: number }
   | ({ kind: "ike" } & IkeInventory)
-  | ({ kind: "dtls" } & DtlsInventory);
+  | ({ kind: "dtls" } & DtlsInventory)
+  | ({ kind: "quic" } & QuicInventory);
 
 const pack = (found: TlsInventory): Wire<TlsInventory> => ({ ...found, chain: found.chain.map((der) => der.toString("base64")) });
 const unpack = (found: Wire<TlsInventory>): TlsInventory => ({ ...found, chain: found.chain.map((der) => Buffer.from(der, "base64")) });
@@ -64,7 +67,7 @@ const unpack = (found: Wire<TlsInventory>): TlsInventory => ({ ...found, chain: 
 export function cryptoFound(answer: CryptoAnswer): CryptoFound | null {
   const { found } = answer;
   if (found?.kind === "tcp") return { ...found, tls: found.tls ? unpack(found.tls) : null };
-  if (found?.kind === "dtls") return { ...found, found: found.found ? unpack(found.found) : null };
+  if (found?.kind === "dtls" || found?.kind === "quic") return { ...found, found: found.found ? unpack(found.found) : null };
   return found;
 }
 
@@ -129,7 +132,7 @@ export class CryptoReader {
     return { kind: "tcp", tls: tls ? pack(tls) : null, ssh, extra };
   }
 
-  /** One UDP port (#93): IKE on 500 and 4500, DTLS on the others. */
+  /** One UDP port (#93): IKE on 500 and 4500, QUIC on 443 and 853 (#332), DTLS on the others. */
   async #udp(job: CryptoJob, entry: UdpPort, take: () => Promise<boolean>): Promise<WireFound> {
     const { probe } = this;
     const { address, servername, timeoutMs } = job;
@@ -142,6 +145,10 @@ export class CryptoReader {
       } finally {
         session.close();
       }
+    }
+    if (entry.protocol === "quic") {
+      const result = await inventoryQuic(() => probe.udp(address, port), { servername, timeoutMs, take, extraCa: probe.extraCa });
+      return { kind: "quic", ...result, found: result.found ? pack(result.found) : null };
     }
     const result = await inventoryDtls(() => probe.udp(address, port), { servername, timeoutMs, take, extraCa: probe.extraCa });
     return { kind: "dtls", ...result, found: result.found ? pack(result.found) : null };

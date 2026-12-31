@@ -234,6 +234,9 @@ describe("a scan over SSH alone", () => {
     const peers = (await admin.get(`/api/devices/${id("sd-cat1")}`)).body.routingPeers as Record<string, unknown>[];
     expect(peers).toHaveLength(1);
     expect(peers[0]).toMatchObject({ protocol: "bgp", remoteAddress: "192.0.2.234", vrf: "CUST-A", localInterface: "Vlan30", remoteAs: 64999, state: "Established" });
+    // What no command listed before (#336).
+    expect((await detail("sd-fg1")).neighbors).toMatchObject([{ protocol: "lldp", localInterface: "port3", remoteName: "sd-core9.example.com", remoteInterface: "Ethernet1/7" }]);
+    expect((await detail("sd-mt1")).routingPeers).toMatchObject([{ protocol: "bgp", remoteAddress: "192.0.2.226", localInterface: "cust-a", remoteAs: 64996, up: true }]);
     const pair = await detail("sd-ar1");
     expect(pair.redundancy).toMatchObject([{ kind: "mlag", group: null, mode: "domain rack1", state: "Primary", interface: "Port-Channel999", ports: ["Port-Channel20"], members: [{ deviceId: id("sd-ar2"), state: "Secondary" }], others: [] }]);
 

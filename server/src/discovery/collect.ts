@@ -2,9 +2,10 @@ import { identify } from "../mibs/vendors.js";
 import { bytesToIpv6, inSubnet, ipFamily, isLocalOnly } from "./ip.js";
 import type { VirtualMachineSnapshot } from "../devices/virtualMachines.js";
 import { collectAccessPoints, type AccessPointSnapshot } from "./accessPoints.js";
+import { collectIpsec, type IpsecTunnelSnapshot } from "./ipsec.js";
 import { collectRedundancy, type RedundancyRead } from "./redundancy.js";
 import { collectSpanningTree, type SpanningTreeSnapshot } from "./spanningTree.js";
-import { asIp, asMac, asNumber, asText, indexOf, SnmpIncompleteError, SnmpTimeoutError, type SnmpClient, type SnmpVarbind } from "./snmp.js";
+import { asIp, asMac, asNumber, asText, indexOf, SnmpIncompleteError, SnmpTimeoutError, type SnmpClient, type SnmpValue, type SnmpVarbind } from "./snmp.js";
 import { collectVendorFacts, realSerial, type VendorFacts } from "./vendorFacts.js";
 import { isVlanId, mergeVlans, normalizeVlanList, setBits, type Switchport, type VlanSnapshot } from "./vlans.js";
 
@@ -103,6 +104,8 @@ export const OID = {
   ospfNbrIpAddr: "1.3.6.1.2.1.14.10.1.1",
   ospfNbrRtrId: "1.3.6.1.2.1.14.10.1.3",
   ospfNbrState: "1.3.6.1.2.1.14.10.1.6",
+  /** CISCO-CONTEXT-MAPPING-MIB cContextMappingVrfName, index the SNMPv3 context. */
+  contextVrfName: "1.3.6.1.4.1.9.9.468.1.1.1.2",
   /** The device's own router IDs: OSPF-MIB, OSPFV3-MIB (an Unsigned32), and BGP4-MIB. */
   ospfRouterId: "1.3.6.1.2.1.14.1.1.0",
   ospfv3RouterId: "1.3.6.1.2.1.191.1.1.1.0",
@@ -271,6 +274,8 @@ export type DeviceSnapshot = {
   redundancy?: RedundancyRead;
   /** The access points of a wireless controller (#295). Absent for any other device, and for one that did not answer for them. */
   accessPoints?: AccessPointSnapshot[];
+  /** The device's IPsec tunnels (#334), or undefined when it did not say: what is stored of them stays. */
+  ipsecTunnels?: IpsecTunnelSnapshot[];
   /** The virtual machines of a hypervisor host (#308). Absent for any other device. */
   virtualMachines?: VirtualMachineSnapshot[];
   /** The switch's place in its spanning tree (#300), or null for none. Absent when it was not read: what is stored stays. */
@@ -1104,6 +1109,66 @@ async function collectIsis(client: SnmpClient, interfaces: InterfaceSnapshot[], 
  * default routing table only, so these peers have no VRF, and the interface
  * facing them is looked for there first. Then IS-IS, and EIGRP on Cisco.
  */
+/** The rows of ospfNbrTable, in the VRF the table was read for. */
+function ospfPeers(rows: Record<"address" | "id" | "state", Map<string, SnmpValue>>, interfaces: InterfaceSnapshot[], localId: string, vrf: string): RoutingPeerSnapshot[] {
+  return [...rows.state].map(([index, value]) => {
+    const state = asNumber(value) ?? 0;
+    const remoteAddress = asIp(rows.address.get(index) ?? null) || index.split(".").slice(0, 4).join(".");
+    return {
+      protocol: "ospf",
+      source: "snmp",
+      localInterface: interfaceFacing(interfaces, remoteAddress, vrf)?.name ?? "",
+      localAddress: "",
+      remoteAddress,
+      remoteId: asIp(rows.id.get(index) ?? null),
+      localId,
+      remoteAs: null,
+      state: OSPF_STATES[state] ?? String(state),
+      up: state === 8 || state === 4,
+      vrf,
+    };
+  });
+}
+
+/** Opens a client that reads one SNMPv3 context of the device. */
+export type ContextClientFactory = (context: string) => SnmpClient;
+
+/** More contexts than this are not read: each is three tables of its own. */
+const MAX_CONTEXTS = 256;
+
+/**
+ * OSPF neighbors inside a VRF (#335). OSPF-MIB shows one instance: IOS and NX-OS show a VRF's through an SNMPv3 context,
+ * and CISCO-CONTEXT-MAPPING-MIB says which context is which VRF. A context the credential may not read is skipped.
+ */
+export async function collectContextOspf(client: SnmpClient, interfaces: InterfaceSnapshot[], contextClient: ContextClientFactory): Promise<RoutingPeerSnapshot[]> {
+  const contexts = new Map<string, string>();
+  for (const [index, value] of await walkColumn(client, OID.contextVrfName, 2000)) {
+    // The index is the context's name: its length, then its characters.
+    const parts = index.split(".").map(Number);
+    const name = String.fromCharCode(...parts.slice(1));
+    const vrf = asText(value).trim();
+    if (vrf && name && parts[0] === name.length && ![...contexts.values()].includes(vrf)) contexts.set(name, vrf);
+  }
+  const out: RoutingPeerSnapshot[] = [];
+  let silent = 0;
+  for (const [name, vrf] of [...contexts].slice(0, MAX_CONTEXTS)) {
+    if (silent > 2) break;
+    const inside = contextClient(name);
+    try {
+      const state = await walkColumn(inside, OID.ospfNbrState, 2000);
+      if (state.size === 0) continue;
+      const [address, id, own] = await Promise.all([walkColumn(inside, OID.ospfNbrIpAddr, 2000), walkColumn(inside, OID.ospfNbrRtrId, 2000), collectRouterIds(inside)]);
+      out.push(...ospfPeers({ address, id, state }, interfaces, own.ospf, vrf));
+    } catch (error) {
+      // No view of this context, or no such context: the rest are read. An agent that is silent about it is not asked forever.
+      if (error instanceof SnmpTimeoutError) silent += 1;
+    } finally {
+      inside.close();
+    }
+  }
+  return out;
+}
+
 export async function collectRoutingPeers(client: SnmpClient, interfaces: InterfaceSnapshot[], options: { cisco?: boolean } = {}): Promise<RoutingPeerSnapshot[]> {
   const [bgpState, bgpRemote, bgpLocal, bgpAs, bgpId, ospfAddr, ospfId, ospfState, v3Address, v3State, ids] = await Promise.all([
     walkColumn(client, OID.bgpPeerState, 2000),
@@ -1144,24 +1209,7 @@ export async function collectRoutingPeers(client: SnmpClient, interfaces: Interf
       vrf: "",
     });
   }
-  peers.push(...vendor);
-  for (const [index, stateValue] of ospfState) {
-    const state = asNumber(stateValue) ?? 0;
-    const remoteAddress = asIp(ospfAddr.get(index) ?? null) || index.split(".").slice(0, 4).join(".");
-    peers.push({
-      protocol: "ospf",
-      source: "snmp",
-      localInterface: interfaceFacing(interfaces, remoteAddress, "")?.name ?? "",
-      localAddress: "",
-      remoteAddress,
-      remoteId: asIp(ospfId.get(index) ?? null),
-      localId: ids.ospf,
-      remoteAs: null,
-      state: OSPF_STATES[state] ?? String(state),
-      up: state === 8 || state === 4,
-      vrf: "",
-    });
-  }
+  peers.push(...vendor, ...ospfPeers({ address: ospfAddr, id: ospfId, state: ospfState }, interfaces, ids.ospf, ""));
   // OSPFv3 neighbors are on the link by a link-local address: the interface comes from the index.
   const byIfIndex = new Map(interfaces.map((item) => [item.ifIndex, item.name]));
   for (const [index, stateValue] of v3State) {
@@ -1307,7 +1355,7 @@ export async function collectDevice(
   client: SnmpClient,
   ip: string,
   known?: SystemSnapshot,
-  options: { arp?: boolean; fdb?: boolean; vlanClient?: VlanClientFactory } = {},
+  options: { arp?: boolean; fdb?: boolean; vlanClient?: VlanClientFactory; contextClient?: ContextClientFactory } = {},
 ): Promise<DeviceSnapshot> {
   const system = known ?? (await collectSystem(client));
   // Cisco is enterprise 9.
@@ -1325,17 +1373,25 @@ export async function collectDevice(
   // Cisco (enterprise 9) indexes BRIDGE-MIB per VLAN: community@vlan, or the SNMPv3 context vlan-N.
   const perVlan = cisco ? options.vlanClient : undefined;
   const fdb = options.fdb ? await collectFdb(client, interfaces, perVlan) : undefined;
+  if (cisco && options.contextClient) {
+    // A device that shows a VRF's neighbors in its plain view too has them once.
+    const inside = await collectContextOspf(client, interfaces, options.contextClient);
+    const same = (a: RoutingPeerSnapshot, b: RoutingPeerSnapshot) => a.remoteAddress === b.remoteAddress && a.remoteId === b.remoteId;
+    const plain = routingPeers.filter((peer) => peer.protocol !== "ospf" || !inside.some((other) => same(peer, other)));
+    routingPeers.splice(0, routingPeers.length, ...plain, ...inside);
+  }
   const vendorFacts = await collectVendorFacts(client, system);
   const model = entity.model || vendorFacts?.model || identify(system.sysObjectId, system.sysDescr).model || "";
   const serial = realSerial(entity.serial) || vendorFacts?.serial || "";
   const neighbors = [...lldp, ...cdp];
-  const [redundancy, accessPoints, spanningTree] = await Promise.all([
+  const [redundancy, accessPoints, spanningTree, ipsecTunnels] = await Promise.all([
     collectRedundancy(client, system, interfaces, serial, neighbors),
     collectAccessPoints(client, system),
     collectSpanningTree(client, interfaces),
+    collectIpsec(client, system),
   ]);
   return {
     ip, ...system, ...entity, model, serial, interfaces, neighbors, routingPeers, arp, vlans, redundancy,
-    ...(accessPoints ? { accessPoints } : {}), ...(spanningTree !== undefined ? { spanningTree } : {}), ...(fdb ? { fdb } : {}), ...(vendorFacts ? { vendorFacts } : {}),
+    ...(accessPoints ? { accessPoints } : {}), ...(ipsecTunnels ? { ipsecTunnels } : {}), ...(spanningTree !== undefined ? { spanningTree } : {}), ...(fdb ? { fdb } : {}), ...(vendorFacts ? { vendorFacts } : {}),
   };
 }

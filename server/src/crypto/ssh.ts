@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import type { CryptoProbe, SshHelloOutcome } from "./probe.js";
+import { NO_SHARED_KEX, type CryptoProbe, type SshHelloOutcome } from "./probe.js";
+import { hybridKex } from "./sshHybrid.js";
 
 /**
  * SSH in the crypto inventory (#89). A crypto scan reads what an SSH server
@@ -7,7 +8,7 @@ import type { CryptoProbe, SshHelloOutcome } from "./probe.js";
  * and its SSH_MSG_KEXINIT, the lists of algorithms it takes (RFC 4253,
  * section 7.1). NerdPoll sends its own identification line, SSH-2.0-NerdPoll_crypto,
  * so a server's log names it, and closes the connection after the KEXINIT:
- * no key exchange, no login. Host keys are read separately (probe.ts).
+ * no key exchange, no login. Host keys are read separately (probe.ts, sshHybrid.ts).
  *
  * This module only parses. It never throws on what a server sends: anything
  * malformed comes back as a result that says so, and the scan logs it and
@@ -322,13 +323,23 @@ export async function inventorySsh(
   found.ssh = true;
   found.banner = hello.banner;
   found.algorithms = hello.algorithms;
+  // The key exchange to open by hand, once NerdPoll's client turns out to have none of the server's (#333).
+  let byHand: string | null = null;
   for (const read of hostKeyReads(hello.algorithms.hostKey)) {
     if (!(await options.take())) {
       found.note = "Cancelled before every host key was read.";
       break;
     }
     found.connections += 1;
-    const outcome = await probe.sshHostKey(address, port, read.algorithms, options.timeoutMs);
+    const open = (kex: string) => probe.sshHybridHostKey(address, port, kex, read.algorithms, hello.algorithms, options.timeoutMs);
+    let outcome = byHand ? await open(byHand) : await probe.sshHostKey(address, port, read.algorithms, options.timeoutMs);
+    if (!byHand && !outcome.ok && outcome.detail === NO_SHARED_KEX) {
+      byHand = hybridKex(hello.algorithms.kex);
+      if (byHand && (await options.take())) {
+        found.connections += 1;
+        outcome = await open(byHand);
+      }
+    }
     const facts = outcome.ok ? describeHostKey(outcome.key) : null;
     if (facts) found.hostKeys.push({ ...facts, algorithm: read.algorithms[0]! });
     else found.hostKeyNotes.push({ family: read.family, detail: outcome.ok ? "The key could not be read" : outcome.detail });

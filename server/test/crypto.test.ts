@@ -257,7 +257,7 @@ describe("SSH parsing", () => {
     ]);
   });
 
-  it("reads real SSH servers' algorithms and host keys without signing in, and says why a key could not be read", async () => {
+  it("reads real SSH servers' algorithms and host keys without signing in, and says why an opening could not be read", async () => {
     lab = await startCryptoLab();
     const read = (address: string) => inventorySsh(lab!.probe, address, 22, { timeoutMs: 3000, take });
     const core = await read("192.0.2.1");
@@ -271,7 +271,7 @@ describe("SSH parsing", () => {
     expect(dist.hostKeys).toMatchObject([{ type: "ssh-rsa", bits: 1024, algorithm: "ssh-rsa" }]);
     expect(legacySshAlgorithms(dist.algorithms!)).toEqual(["diffie-hellman-group14-sha1", "diffie-hellman-group1-sha1", "ssh-rsa", "aes128-cbc", "3des-cbc", "hmac-sha1", "hmac-md5"]);
     const fw = await read("192.0.2.254");
-    expect(fw).toMatchObject({ banner: "SSH-2.0-OpenSSH_10.0", hostKeys: [], hostKeyNotes: [{ family: "ssh-ed25519", detail: "No key exchange in common with NerdPoll's SSH client" }] });
+    expect(fw).toMatchObject({ banner: "SSH-2.0-OpenSSH_10.0", hostKeys: [{ type: "ssh-ed25519", bits: 256 }], hostKeyNotes: [] });
     expect(fw.algorithms!.kex.filter(isPostQuantumKex)).toHaveLength(3);
     expect(await read("192.0.2.250")).toMatchObject({ ssh: true, banner: "SSH-2.0-dropbear_2012.55", algorithms: null, note: "SSH, but its KEXINIT is malformed: the message ends early." });
     // A TLS port is not SSH: one connection, nothing recorded.
@@ -492,7 +492,8 @@ describe("crypto scans", () => {
     expect(log).toContain("certificate core1.example.com, EC P-256");
     expect(log).toMatch(/192\.0\.2\.1:22 \(core1\.example\.com\) SSH: SSH, OpenSSH_9\.6\. \d+ key exchanges, none post-quantum; .*host keys ssh-ed25519 SHA256:/);
     expect(log).toContain("192.0.2.254:22 (fw1.example.com) SSH: SSH, OpenSSH_10.0. 3 key exchanges, post-quantum mlkem768nistp256-sha256, sntrup761x25519-sha512, sntrup761x25519-sha512@openssh.com;");
-    expect(log).toContain("ssh-ed25519 not read: no key exchange in common with NerdPoll's SSH client.");
+    // fw1 takes only post-quantum key exchanges NerdPoll's client does not have: its key is read by hand (#333).
+    expect(log).toMatch(/192\.0\.2\.254:22 .*host keys ssh-ed25519 SHA256:/);
     expect(log).toMatch(/Done: 2 addresses, 5 open ports, 3 speaking TLS, 2 speaking SSH, 0 STARTTLS ports, 3 certificates, \d+ connections\./);
     expect(test!.ctx.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'crypto.scan_start'")!.n).toBe(1);
 
@@ -607,7 +608,7 @@ describe("crypto scans", () => {
       sshEndpoints: 4,
       sshPostQuantum: 1,
       sshLegacy: 1,
-      hostKeys: 3,
+      hostKeys: 4,
       starttlsEndpoints: 9,
       starttlsUpgraded: 7,
       starttlsMissing: 2,
@@ -650,7 +651,7 @@ describe("crypto scans", () => {
     const dist = (await admin.get("/api/crypto/ssh?address=192.0.2.11")).body.items[0];
     expect(dist).toMatchObject({ sshLegacy: ["diffie-hellman-group14-sha1", "diffie-hellman-group1-sha1", "ssh-rsa", "aes128-cbc", "3des-cbc", "hmac-sha1", "hmac-md5"], hostKeys: [{ type: "ssh-rsa", bits: 1024 }] });
     const fw = (await admin.get(`/api/crypto/endpoints/${(await admin.get("/api/crypto/ssh?address=192.0.2.254")).body.items[0].id}`)).body.endpoint;
-    expect(fw).toMatchObject({ sshPostQuantum: true, hostKeys: [], hostKeyNotes: [{ family: "ssh-ed25519", detail: "No key exchange in common with NerdPoll's SSH client" }] });
+    expect(fw).toMatchObject({ sshPostQuantum: true, hostKeys: [{ type: "ssh-ed25519", bits: 256 }], hostKeyNotes: [] });
     const ups = (await admin.get("/api/crypto/ssh?address=192.0.2.250")).body.items[0];
     expect(ups).toMatchObject({ sshAlgorithms: null, note: "SSH, but its KEXINIT is malformed: the message ends early." });
 
@@ -669,11 +670,11 @@ describe("crypto scans", () => {
       "core1.example.com SNMP v2c bad",
       "core1.example.com SSH host key ",
       "fw1.example.com SNMP v2c bad",
-      "fw1.example.com SSH host key ",
+      "fw1.example.com SSH host key warn",
     ]);
     expect(known.items[1].advice).toContain("the last crypto scan saw the same key");
-    // fw1's key exchange is post-quantum only, so the scan read no key to compare.
-    expect(known.items[3].advice).toContain("No crypto scan has read this address's host keys yet.");
+    // fw1's key exchange is post-quantum only, and the scan read its key all the same: not the pinned one.
+    expect(known.items[3].advice).toContain("the last crypto scan saw other keys");
     test!.ctx.db.run("UPDATE devices SET ssh_host_key = ? WHERE id = ?", ["SHA256:PlaceholderPinnedKeyThatNoScanSaw0000000000", core.id]);
     const changed = (await admin.get(`/api/crypto/known?deviceId=${core.id}&kind=sshHostKey`)).body.items[0];
     expect(changed).toMatchObject({ tone: "warn" });
@@ -683,7 +684,7 @@ describe("crypto scans", () => {
     expect((await admin.get(`/api/crypto/known?deviceId=${core.id}&kind=sshHostKey`)).body.items).toMatchObject([{ detail: ed.fingerprint }]);
     expect((await admin.get("/api/crypto/known?kind=tls")).status).toBe(400);
     const summary = (await admin.get(`/api/crypto/summary?networkId=${networkId}`)).body.summary;
-    expect(summary).toMatchObject({ sshEndpoints: 4, sshPostQuantum: 1, sshLegacy: 1, hostKeys: 3 });
+    expect(summary).toMatchObject({ sshEndpoints: 4, sshPostQuantum: 1, sshLegacy: 1, hostKeys: 4 });
   });
 
   it("forgets a port a later scan no longer finds, and certificates no endpoint sends; deleting the network removes the rest", async () => {

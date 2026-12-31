@@ -446,6 +446,8 @@ A device that presents a [different SSH host key](discovery.md#ssh-host-keys) th
 - **Other members** names the others and what they do, linked when NerdPoll polls them. When a firewall does not say which device its peer is, the card says so.
 - See [Redundancy](discovery.md#redundancy).
 
+**IPsec tunnels**, on a router or a firewall that has site-to-site VPNs: each tunnel with its far end, linked when NerdPoll polls it, whether it is up, and the algorithms it runs with, as far as the device says. A weak one is marked. See [IPsec tunnels](discovery.md#ipsec-tunnels).
+
 **Routing peers** lists OSPF neighbors (OSPFv2 and OSPFv3), BGP peers over IPv4 and IPv6, and EIGRP and IS-IS neighbors.
 
 | Column | What it shows |
@@ -579,7 +581,7 @@ The address keeps what you chose, so a link to the map opens the same view. The 
 
 **Links** follow the rule in [Links](discovery.md#links):
 
-- CDP, LLDP, and cloud links are solid. Routing and shared-subnet links are dashed, as inferred. So is the line from a switch port to an identified host.
+- CDP, LLDP, IPsec tunnel, and cloud links are solid. Routing and shared-subnet links are dashed, as inferred. So is the line from a switch port to an identified host.
 - A port-channel is one thicker line. Two links between the same devices curve apart.
 - A red cross near one end of a link means that the switch there blocks it: see [Spanning tree](discovery.md#spanning-tree).
 - Hover over a link for both ends' interfaces and its label.
@@ -710,7 +712,7 @@ What it finds:
 - **TLS**: each port's versions, cipher suites, key exchange groups (post-quantum ones marked **PQ**), ALPN, certificate chain, and whether the chain verifies.
 - **SSH**: each server's software, algorithms (legacy ones in red), and host keys.
 - **STARTTLS**: which mail, file, chat, directory, database, and Remote Desktop services switch to TLS, and which stay in plain text.
-- **VPN gateways and DTLS**, on networks that also ask for UDP: what each gateway takes in IKE (IKEv2 and IKEv1, every transform, and ML-KEM), and what DTLS services offer.
+- **VPN gateways, DTLS, and QUIC**, on networks that also ask for UDP: what each gateway takes in IKE (IKEv2 and IKEv1, every transform, and ML-KEM), and what DTLS and QUIC services offer. QUIC is HTTP/3, DNS over QUIC, and SMB over QUIC.
 - **Cloud VPN tunnels**, each checked against the gateway at its other end.
 - **From discovery**: SNMP, pinned SSH keys, and cloud VPN tunnels.
 
@@ -722,7 +724,7 @@ The **Overview** at the top is for one network or all. Each card opens what it c
 | TLS | Endpoints, post-quantum key exchange with a bar for its share, TLS 1.3, and SSL 3.0, TLS 1.0, or 1.1. Certificates that are expired, expire within the warning window (30 days by default), or are self-signed. Endpoints that do not verify. |
 | SSH | Endpoints, post-quantum key exchange, legacy algorithms, and host keys. |
 | STARTTLS | Ports, those that upgrade to TLS, and those left in plain text, in red. |
-| **VPN and DTLS** | Once a network asks for UDP: IKE endpoints, post-quantum IKE, gateways that still take IKEv1, and DTLS endpoints. |
+| **VPN, DTLS, and QUIC** | Once a network asks for UDP: IKE endpoints, post-quantum IKE, gateways that still take IKEv1, and DTLS and QUIC endpoints. |
 | **Post-quantum readiness** | The share of endpoints with post-quantum key exchange, and each certificate and SSH host key type, classical or post-quantum. |
 
 Under it are the tabs. Most have filters and a search, and **Details** on each row:
@@ -732,13 +734,13 @@ Under it are the tabs. Most have filters and a search, and **Details** on each r
 | **Findings**, the first | Every rule an endpoint, certificate, or device breaks, most severe first. There are 36 rules, each with its severity. **Why and what to do** gives the reason, the fix, and the source (an RFC, a NIST publication, or a CVE). See [Findings](crypto.md#findings-and-post-quantum-readiness). |
 | **Endpoints** | One row per open port. Pills mark STARTTLS and UDP ports. **Details** shows every version, group, and suite, and the chain, each certificate with **Download PEM**. See [Endpoints](crypto.md#endpoints). |
 | **SSH** | One row per SSH server: its software, **Post-quantum** or **Classical only** key exchange, legacy algorithms, and host keys, with **Pinned** on the key discovery pinned. See [The SSH tab](crypto.md#the-ssh-tab). |
-| **VPN (IKE)** | One row per IKE endpoint on UDP 500 or 4500: its IKE versions, the proposal it chose, and the transforms it takes. **Cloud tunnels**, beside it, compares each cloud tunnel with its gateway. |
+| **VPN (IKE)** | One row per IKE endpoint on UDP 500 or 4500: its IKE versions, the proposal it chose, and the transforms it takes. **Cloud tunnels**, beside it, compares each cloud tunnel with its gateway, and **Device tunnels** lists the [tunnels between your own devices](crypto.md#tunnels-between-devices). |
 | **Certificates** | Each certificate once, soonest expiry first, with weak keys and SHA-1 signatures in red. **Download** saves it as PEM. See [Certificates](crypto.md#certificates). |
-| **From discovery** | Without a crypto scan: SNMP versions and protocols, pinned SSH host keys, and cloud VPN tunnels' IKE versions. Each is rated **Current**, **Weak**, **Unprotected**, or **Noted**. No secret is shown. |
+| **From discovery** | Without a crypto scan: SNMP versions and protocols, pinned SSH host keys, and the IPsec tunnels of clouds and devices. Each is rated **Current**, **Weak**, **Unprotected**, or **Noted**. No secret is shown. |
 | **Crypto scans** | Every crypto scan with its ports, progress, and log, and who started it (**Scheduled** for its schedule). [What changed](crypto.md#what-changed) counts what differs from the scan before. **Log** lists each change. |
 
-- **Pills on Endpoints:** `STARTTLS · SMTP` in green switched to TLS, and `Plain text · POP3` in red did not. `UDP · DTLS` and `UDP · IKE` are in teal, with the address ending `/udp`. **Details** of a STARTTLS port shows exactly what NerdPoll sent before TLS.
-- **Cloud tunnels** covers AWS, Azure, and Google Cloud IPsec tunnels. It shows the IKE policy the cloud side asks for (configured, or the provider's defaults) against what the gateway takes. Where their versions, proposals, or ML-KEM do not meet, it is a finding. See [VPNs checked from both ends](crypto.md#vpns-checked-from-both-ends) and [UDP: IKE and DTLS](crypto.md#udp-ike-and-dtls).
+- **Pills on Endpoints:** `STARTTLS · SMTP` in green switched to TLS, and `Plain text · POP3` in red did not. `UDP · DTLS`, `UDP · QUIC`, and `UDP · IKE` are in teal, with the address ending `/udp`. **Details** of a STARTTLS port shows exactly what NerdPoll sent before TLS.
+- **Cloud tunnels** covers AWS, Azure, and Google Cloud IPsec tunnels. It shows the IKE policy the cloud side asks for (configured, or the provider's defaults) against what the gateway takes. Where their versions, proposals, or ML-KEM do not meet, it is a finding. See [VPNs checked from both ends](crypto.md#vpns-checked-from-both-ends) and [UDP: IKE, DTLS, and QUIC](crypto.md#udp-ike-dtls-and-quic).
 - **Changes on Crypto scans** read like `1 new`, `1 gone`, `1 certificate`. An administrator can **Cancel scan**.
 
 To take it elsewhere:
@@ -833,7 +835,7 @@ As you type targets, it shows how many addresses they add up to, and how long a 
 **Crypto inventory** is where an administrator [allows crypto scans](crypto.md#allow-crypto-scans-of-a-network) of a network of devices. It then also has:
 
 - **The ports** a crypto scan tries: **Default**, **Extended**, **Custom**, or **All ports**. See [Choose the ports](crypto.md#choose-the-ports).
-- **Also probe UDP**, off by default, for [IKE and DTLS](crypto.md#udp-ike-and-dtls). VPN gateways log each probe, so tell the people who run them first.
+- **Also probe UDP**, off by default, for [IKE, DTLS, and QUIC](crypto.md#udp-ike-dtls-and-quic). VPN gateways log each probe, so tell the people who run them first.
 - **An estimate**, before you save, of what a crypto scan of every target address would send: addresses, ports, connections, UDP datagrams, and time. It warns before All ports or a wide custom range.
 - **A schedule** of its own, apart from discovery. See [Scheduled crypto scans](crypto.md#scheduled-crypto-scans).
 

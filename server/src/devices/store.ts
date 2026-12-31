@@ -19,6 +19,7 @@ import type { NetworkState } from "./changes.js";
 import { linkKey, linkText } from "./changes.js";
 import { DEVICE_FIELDS, deviceFieldSql, FIELD_COLUMN, NOT_SET, type DeviceField, type DeviceFields, type FieldChoices } from "./filter.js";
 import { addressesOf, deriveLinks, isPolled, shortName, type DerivedLink, type HostLinkData, type HybridLinkData } from "./links.js";
+import { storeTunnels, type IpsecTunnelRow } from "./ipsec.js";
 import { redundancyGroups, redundancyOf, redundancyRole, redundancySubject, roleText, type DeviceRedundancy, type RedundancyRow } from "./redundancy.js";
 import { spanningTrees, type DeviceSpanningTree, type SpanningTreeRow } from "./spanningTree.js";
 import { hostLinks, type HostLink, type HostMac, type NamedVirtualMachine, type PublicVirtualMachine, type Sighting, type VirtualMachineNicRow, type VirtualMachineRow, type VirtualMachineSnapshot } from "./virtualMachines.js";
@@ -409,6 +410,8 @@ export type NetworkData = {
   spanningTree?: SpanningTreeRow[];
   /** What the wireless controllers among the devices manage (#295). */
   accessPoints?: AccessPointRow[];
+  /** The IPsec tunnels the devices list (#334). */
+  ipsecTunnels?: IpsecTunnelRow[];
   /** The virtual machines on the hypervisor hosts among the devices (#308). */
   virtualMachines?: (PublicVirtualMachine & { device_id: number })[];
   /** Hypervisor hosts and the switch ports that learned them (#308), when either end is here. */
@@ -472,6 +475,7 @@ export function withoutStale(data: NetworkData, leaveOut: (row: DeviceRow) => bo
   if (data.redundancy) out.redundancy = keep(data.redundancy);
   if (data.spanningTree) out.spanningTree = keep(data.spanningTree);
   if (data.accessPoints) out.accessPoints = keep(data.accessPoints);
+  if (data.ipsecTunnels) out.ipsecTunnels = keep(data.ipsecTunnels);
   if (data.virtualMachines) out.virtualMachines = keep(data.virtualMachines);
   if (data.hosts) {
     const links = data.hosts.links.filter((link) => !stale.has(link.switchId) && !stale.has(link.hostId));
@@ -773,6 +777,7 @@ export class DeviceStore {
       if (snapshot.redundancy) this.storeRedundancy(id, snapshot.redundancy);
       if (snapshot.spanningTree !== undefined) this.storeSpanningTree(id, snapshot.spanningTree);
       if (snapshot.accessPoints) this.storeAccessPoints(id, snapshot.accessPoints);
+      if (snapshot.ipsecTunnels) storeTunnels(this.db, id, snapshot.ipsecTunnels);
       if (snapshot.virtualMachines) this.storeVirtualMachines(id, null, snapshot.virtualMachines);
   }
 
@@ -2133,6 +2138,7 @@ export class DeviceStore {
       redundancy: this.db.all<RedundancyRow>(`SELECT * FROM redundancy WHERE device_id IN (${marks}) ORDER BY device_id, id`, ids),
       spanningTree: this.db.all<SpanningTreeRow>(`SELECT * FROM spanning_tree WHERE device_id IN (${marks}) ORDER BY device_id`, ids),
       accessPoints: this.db.all<AccessPointRow>(`SELECT * FROM access_points WHERE device_id IN (${marks}) ORDER BY device_id, id`, ids),
+      ipsecTunnels: this.db.all<IpsecTunnelRow>(`SELECT * FROM ipsec_tunnels WHERE device_id IN (${marks}) ORDER BY device_id, id`, ids),
     };
     const here = new Set(ids);
     const machines = this.virtualMachinesOf(ids);

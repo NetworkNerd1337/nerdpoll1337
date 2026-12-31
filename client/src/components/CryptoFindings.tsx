@@ -280,7 +280,7 @@ export function FindingsPanel({ params, update, show }: PanelProps) {
                             {item.label}
                           </button>
                         ) : item.target.kind === "tunnel" ? (
-                          <button type="button" className="link-button" onClick={() => show("ike", { view: "tunnels", q: (item.target as { interface: string }).interface })}>
+                          <button type="button" className="link-button" onClick={() => show("ike", { view: item.rule === "ipsec-weak" ? "device-tunnels" : "tunnels", q: (item.target as { interface: string }).interface })}>
                             {item.label}
                           </button>
                         ) : item.target.kind === "certificate" ? (
@@ -296,7 +296,7 @@ export function FindingsPanel({ params, update, show }: PanelProps) {
                           {item.target.kind === "certificate"
                             ? `Sent by ${item.target.endpointCount} endpoint${item.target.endpointCount === 1 ? "" : "s"}`
                             : item.target.kind === "tunnel"
-                              ? `Cloud VPN tunnel · ${item.networkName}`
+                              ? `${item.rule === "ipsec-weak" ? "IPsec tunnel" : "Cloud VPN tunnel"} · ${item.networkName}`
                               : item.target.kind === "endpoint" && (item.device || item.heldBy.length > 0) ? (
                                 <>
                                   <HeldBy device={item.device} heldBy={item.heldBy} /> · {item.networkName}

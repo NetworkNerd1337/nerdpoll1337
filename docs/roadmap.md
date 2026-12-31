@@ -21,6 +21,7 @@ What is built, what comes next, and what NerdPoll will not do. This is a plan, n
 - [HTTPS in NerdPoll](#https-in-nerdpoll)
 - [More depth over SNMP](#more-depth-over-snmp)
 - [New ways to discover](#new-ways-to-discover)
+- [The larger gaps](#the-larger-gaps)
 - [Future ideas (not committed)](#future-ideas-not-committed)
 - [What NerdPoll will not do](#what-nerdpoll-will-not-do)
 - [Suggest something](#suggest-something)
@@ -41,7 +42,8 @@ See [Discovering networks](discovery.md).
 - **Wireless:** the [access points](discovery.md#access-points) of Cisco and Aruba wireless controllers.
 - **Redundancy:** which gateway of an HSRP or VRRP group, and which firewall of a pair, is active, and vPC and Arista MLAG pairs. See [Redundancy](discovery.md#redundancy).
 - **Crawling:** NerdPoll follows neighbors, over IPv6 too, with ARP, IPv6 neighbor, and DNS lookups for neighbors without an address.
-- **Links:** inferred routed and subnet links, and port-channels drawn as one link.
+- **Links:** IPsec tunnels, inferred routed and subnet links, and port-channels drawn as one link.
+- **IPsec tunnels:** what routers and firewalls run, and with which algorithms. See [IPsec tunnels](discovery.md#ipsec-tunnels).
 - **Layer 2 and VRFs:** VRFs on interfaces and routing peers, and VLANs on switches and switch ports, and the spanning tree with the links it blocks.
 - **Endpoints:** optionally, the hosts on access ports, with their MAC and IP addresses.
 - **Scans:** on demand, on a schedule, or of one device when its [SNMP trap or syslog message](discovery.md#device-messages) says that something changed.
@@ -82,7 +84,7 @@ An administrator allows crypto scans per network. See [Crypto inventory](crypto.
 - **Ports and schedules:** the default list, an extended list, your own ports and ranges, or all of them, with an estimate first. Scans can have a schedule of their own, and each lists what changed since the one before.
 - **STARTTLS and findings:** graded findings with post-quantum readiness, a CycloneDX CBOM, CSV exports, and certificate expiry alerts and metrics. See [Findings and post-quantum readiness](crypto.md#findings-and-post-quantum-readiness).
 - **AI identification:** a local or cloud model suggests what hosts are that NerdPoll does not poll, off by default. See [AI identification](ai.md).
-- **IKE and DTLS over UDP:** only on networks that ask for it, and never past the first message. NerdPoll reads what each VPN gateway takes in IKEv2 and IKEv1, ML-KEM included, and DTLS on VPN, Remote Desktop, and CoAP ports. See [UDP: IKE and DTLS](crypto.md#udp-ike-and-dtls).
+- **IKE, DTLS, and QUIC over UDP:** only on networks that ask for it, and never past the first message. NerdPoll reads what each VPN gateway takes in IKEv2 and IKEv1, ML-KEM included, DTLS on VPN, Remote Desktop, and CoAP ports, and QUIC on 443 and 853. See [UDP: IKE, DTLS, and QUIC](crypto.md#udp-ike-dtls-and-quic).
 
 ### Outputs
 
@@ -212,7 +214,7 @@ In order, each its own issue and pull request:
 3. **STARTTLS** (built, #90): TLS after STARTTLS on SMTP, IMAP, POP3, FTP, XMPP, LDAP, and PostgreSQL, and Remote Desktop's TLS. It also shows which of those services are left in plain text.
 4. **Findings and exports** (built, #91): graded findings, post-quantum readiness, a CycloneDX 1.6 CBOM, and CSV exports. A hand-written ClientHello finds SSL 3.0 and legacy suites, and a webhook and metrics cover expiring certificates.
 5. **Port tiers and schedules** (built, #92): the default, extended, and custom port lists and all ports, with an estimate before a wide scan is saved or started. Crypto scans have schedules apart from discovery, and list what changed since the scan before. See [Choose the ports](crypto.md#choose-the-ports).
-6. **IKEv2 and DTLS** (built, #93): only on networks that ask for UDP, with findings, the CBOM, and the CSV. See [UDP: IKE and DTLS](crypto.md#udp-ike-and-dtls).
+6. **IKEv2 and DTLS** (built, #93): only on networks that ask for UDP, with findings, the CBOM, and the CSV. See [UDP: IKE, DTLS, and QUIC](crypto.md#udp-ike-dtls-and-quic).
    - **IKE:** what each VPN gateway takes in IKEv2 and IKEv1, never past the first message. That is every transform, the weak ones, and ML-KEM as an additional key exchange (RFC 9370).
    - **DTLS:** 1.0 to 1.3 on VPN, Remote Desktop, and CoAP ports.
 
@@ -337,6 +339,18 @@ More from the ways NerdPoll reads devices now, then sources it does not use yet 
 6. **A scan when a device says so** (built): an SNMP trap or a syslog message starts a [scan of that device alone](discovery.md#device-messages) (#309). NerdPoll keeps no messages and raises no alerts from them.
 
 Left out on purpose: NETCONF and RESTCONF, live gNMI streams, ping sweeps, mDNS, and signing in to Windows hosts.
+
+## The larger gaps
+
+What the guides said NerdPoll could not see yet (#337, built):
+
+1. **QUIC** (built, #332): crypto scans read HTTP/3, SMB over QUIC, and DNS over QUIC. See [QUIC](crypto.md#quic-on-udp-443-and-853).
+2. **SSH host keys behind post-quantum key exchange** (built, #333): a server that takes no classical key exchange shows its keys too.
+3. **IPsec tunnels between devices** (built, #334): what routers and firewalls say of their own tunnels, joined at both ends. See [IPsec tunnels](discovery.md#ipsec-tunnels).
+4. **OSPF inside a VRF** (built, #335): on Cisco, through SNMPv3 contexts. See [OSPF inside a VRF](discovery.md#ospf-inside-a-vrf).
+5. **What three platforms left out over SSH** (built, #336): OSPF on PAN-OS, LLDP on FortiOS, and BGP on RouterOS 6.
+
+Left out on purpose: every cipher suite a MySQL server takes, because MySQL blocks a host after many connections without a login, and a VPN gateway's authentication, because NerdPoll never goes past the first message of IKE.
 
 ## Future ideas (not committed)
 

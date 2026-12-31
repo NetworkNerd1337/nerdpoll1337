@@ -82,7 +82,7 @@ test("F2 a FortiGate read over SSH shows its model, build, serial, firewall role
   await expect(toFirewall).toContainText(/BGP AS 650[12]0/);
 });
 
-test("F3 a PAN-OS firewall shows its aggregate group, a subinterface in a virtual router with its BGP peer, and its LLDP neighbor", async ({ page }) => {
+test("F3 a PAN-OS firewall shows its aggregate group, a subinterface in a virtual router with its BGP peer, its OSPF neighbor, and its LLDP neighbor", async ({ page }) => {
   const client = api(page.request);
   await page.goto(`/devices/${await deviceId(client, "pa-fw9")}`);
   await expect(page.locator("h1")).toHaveText("pa-fw9");
@@ -102,6 +102,9 @@ test("F3 a PAN-OS firewall shows its aggregate group, a subinterface in a virtua
   await expect(peer).toContainText("dmz-vr");
   await expect(peer).toContainText("65021");
   await expect(peer).toContainText("Active");
+
+  const ospf = section(page, "Routing peers (").locator("tbody tr", { hasText: "198.51.100.169" });
+  for (const text of ["OSPF", "ethernet1/2", "198.51.100.161", "Full"]) await expect(ospf).toContainText(text);
 
   const neighbor = section(page, "Neighbors (").locator("tbody tr", { hasText: "core-rtr9" });
   await expect(neighbor).toContainText("ethernet1/2");

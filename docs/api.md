@@ -276,6 +276,7 @@ curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" http://127.0.0.1:8790/api/dev
 | `neighbors` | Its [CDP and LLDP neighbors](#neighbor-fields). |
 | `routingPeers` | Its [OSPF, BGP, EIGRP, and IS-IS peers](#routing-peer-fields). |
 | `redundancy` | Its [gateway groups, firewall pair, and MLAG pair](#redundancy-fields). |
+| `ipsecTunnels` | Its [IPsec tunnels](#device-tunnel-fields), with this device as `a`. |
 | `spanningTree` | Its place in the [spanning tree](#spanning-tree-fields), or `null` for none. |
 | `accessPointCount`, `accessPointsDown` | For a wireless controller, how many [access points](#access-point-fields) it manages, and how many of them are down. |
 | `virtualMachineCount`, `virtualMachinesDown` | For a [virtualization host](virtualization.md), how many [virtual machines](#virtual-machine-fields) it has, and how many of them are off. |
@@ -388,7 +389,7 @@ What a switch says of its [spanning tree](discovery.md#spanning-tree).
 
 | Field | What it holds |
 | --- | --- |
-| `kind` | `cloud`, `cdp`, `lldp`, `ospf`, `bgp`, `eigrp`, `isis`, `mac`, or `subnet`. |
+| `kind` | `cloud`, `cdp`, `lldp`, `ipsec`, `ospf`, `bgp`, `eigrp`, `isis`, `mac`, or `subnet`. |
 | `inferred`, `label` | Whether the link is inferred, and its label. |
 | `localInterface`, `remoteName`, `remoteInterface` | The two ends. |
 | `remoteDeviceId` | The far device, or `null` for one NerdPoll did not poll. Set for a device in another network that a [hybrid link](cloud.md#hybrid-links) reaches. |
@@ -682,7 +683,7 @@ Each interface has:
 
 | Field | What it holds |
 | --- | --- |
-| `kind` | `cloud`, `cdp`, `lldp`, `ospf`, `bgp`, `eigrp`, `isis`, `mac`, `subnet`, or `port`. |
+| `kind` | `cloud`, `cdp`, `lldp`, `ipsec`, `ospf`, `bgp`, `eigrp`, `isis`, `mac`, `subnet`, or `port`. |
 | `inferred` | `true` for routing, MAC address, shared-subnet, and `port` links, which NerdGram draws dashed. |
 | `label` | The link's label. |
 | `a` | The first end: `{deviceId, interface}`. |
@@ -1280,7 +1281,7 @@ These are for a network of devices. A controller or cloud network cannot turn on
 | Field | Default | What it sets |
 | --- | --- | --- |
 | `cryptoAllowed` | `false` | `true` confirms you are authorized to run [crypto scans](crypto.md) of the network, and records who and when. `false` stops them and their schedule. |
-| `cryptoUdp` | `false` | Also [probe UDP](crypto.md#udp-ike-and-dtls). |
+| `cryptoUdp` | `false` | Also [probe UDP](crypto.md#udp-ike-dtls-and-quic). |
 | `cryptoPortTier` | `default` | Which [ports](crypto.md#choose-the-ports) to try: `default`, `extended`, `custom`, or `all`. |
 | `cryptoCustomPorts` | Empty | With `custom`, the ports and ranges, such as `8000-8100, 9999`. |
 | `cryptoScheduleEnabled` | `false` | Run crypto scans on a [schedule](crypto.md#scheduled-crypto-scans). Needs crypto scans allowed. |
@@ -1332,7 +1333,7 @@ See [How long a scan takes](discovery.md#how-long-a-scan-takes).
 | --- | --- | --- |
 | `scope` | `all` | `?scope=all`, every target address, or `devices`, the discovered devices. |
 | `portTier`, `customPorts` | As saved | Another [port choice](crypto.md#choose-the-ports). |
-| `udp` | As saved | `true` or `false`: with [IKE and DTLS](crypto.md#udp-ike-and-dtls) or without. |
+| `udp` | As saved | `true` or `false`: with [IKE, DTLS, and QUIC](crypto.md#udp-ike-dtls-and-quic) or without. |
 
 Both answer:
 
@@ -1502,7 +1503,7 @@ Crypto scan logs answer the same way.
 | `GET /api/devices/interfaces.csv` | user | Every interface of every device the same filters match, as CSV. See [Inventory exports](#inventory-exports). |
 | `GET /api/devices/endpoints.csv` | user | Every [endpoint](discovery.md#endpoints) learned on the access ports of every device the same filters match, as CSV. |
 | `GET /api/devices/filters` | user | The values in use for the [filters pages share](#site-vendor-and-the-other-shared-filters). |
-| `GET /api/devices/:id` | user | One device, with its interfaces, neighbors, routing peers, redundancy, and links. See [Read one device](#read-one-device). |
+| `GET /api/devices/:id` | user | One device, with its interfaces, neighbors, routing peers, redundancy, IPsec tunnels, and links. See [Read one device](#read-one-device). |
 | `GET /api/devices/:id/export.csv` | user | One table of the device's page as CSV, named by `?table=`. See [Inventory exports](#inventory-exports). |
 | `GET /api/devices/:id/nerdgram` | user | [What NerdGram knows about the device](nerdgram.md#nerdgram-facts-on-a-device-page). `?refresh=true` asks again. See [NerdGram facts](#nerdgram-facts). |
 | `GET /api/devices/:id/components` | user | `{items}`: the device's [hardware](discovery.md#hardware) from ENTITY-MIB, in ENTITY-MIB order. See [Hardware fields](#hardware-fields). |
@@ -1555,7 +1556,7 @@ Crypto scan logs answer the same way.
 - **JSON:** `{format: "nerdpoll-devices", schemaVersion: 1, exportedAt, count, devices}`.
 - **Interfaces:** the device, its address and network, then the interface's index, name, description, alias, type, states, speed, MTU, MAC, IPv4 and IPv6 addresses, VRF, port-channel, and switch port. The switch port reads `access 10`, `trunk all`, or `trunk 10 20 native 1`.
 - **Endpoints:** the device, then the port, VLAN, MAC, IP addresses, and when it was first and last seen.
-- **One device's table:** `?table=interfaces`, `neighbors`, `routingPeers`, `links`, `vlans`, `endpoints`, `components`, `redundancy`, `accessPoints`, or `virtualMachines`. The file is named for the device and the table. The hardware is `nerdpoll-<device>-hardware.csv`, the access points are `nerdpoll-<device>-access-points.csv`, and the virtual machines are `nerdpoll-<device>-virtual-machines.csv`.
+- **One device's table:** `?table=interfaces`, `neighbors`, `routingPeers`, `links`, `vlans`, `endpoints`, `components`, `redundancy`, `ipsecTunnels`, `accessPoints`, or `virtualMachines`. The file is named for the device and the table. The hardware is `nerdpoll-<device>-hardware.csv`, the IPsec tunnels are `nerdpoll-<device>-ipsec-tunnels.csv`, the access points are `nerdpoll-<device>-access-points.csv`, and the virtual machines are `nerdpoll-<device>-virtual-machines.csv`.
 
 #### Hardware fields
 
@@ -1810,6 +1811,7 @@ Every list here is [paged](#pages). The [crypto filters](#crypto-filters) narrow
 | `GET /api/crypto/ssh` | user | The [SSH servers](crypto.md#ssh) crypto scans read, with their [algorithms and host keys](#ssh-server-fields). |
 | `GET /api/crypto/known` | user | [What NerdPoll already knows](crypto.md#from-discovery) from discovery, with no crypto scan. Never a secret. See [What discovery knows](#what-discovery-knows). |
 | `GET /api/crypto/tunnels` | user | [Cloud VPN tunnels checked from both ends](crypto.md#vpns-checked-from-both-ends), with `counts` by match. Never the pre-shared key. See [Tunnel fields](#tunnel-fields). |
+| `GET /api/crypto/device-tunnels` | user | The [IPsec tunnels routers and firewalls list](crypto.md#tunnels-between-devices), each once with both of its ends, with `counts`. Never a key. See [Device tunnel fields](#device-tunnel-fields). |
 | `GET /api/crypto/certificates` | user | Certificates, once each by fingerprint, soonest expiry first, with how many endpoints send each. |
 | `GET /api/crypto/certificates/:id` | user | One certificate, and every endpoint that sends it: its network, device, and `position` in that endpoint's chain (`0` the leaf, `1` the CA that signed it, and so on). |
 | `GET /api/crypto/certificates/:id/pem` | user | One certificate as a PEM file. |
@@ -1845,7 +1847,7 @@ Endpoints also take:
 
 | Filter | Values |
 | --- | --- |
-| `tls`, `ssh`, `ike`, `trusted`, `ikePostQuantum` | `true` or `false`. |
+| `tls`, `ssh`, `ike`, `quic`, `trusted`, `ikePostQuantum` | `true` or `false`. |
 | `tlsVersion` | `TLSv1.3`, `TLSv1.2`, `TLSv1.1`, `TLSv1`, `SSLv3`, `DTLSv1.3`, `DTLSv1.2`, `DTLSv1`, or `legacy`: SSL 3.0, TLS 1.0 or 1.1, or DTLS 1.0. |
 | `transport` | `tcp` or `udp`. |
 | `ikeVersion` | `IKEv2` or `IKEv1`. |
@@ -1855,7 +1857,7 @@ Endpoints also take:
 
 - **TLS port:** its TLS versions, suites, groups, ALPN, trust, and the server's certificate.
 - **SSH port:** its software, algorithms, and host keys.
-- **UDP port** (`transport` is `udp`): DTLS, with the fields of TLS, or `ike`. `ike` has the IKE versions, the chosen proposal, each transform taken, and IKEv1.
+- **UDP port** (`transport` is `udp`): DTLS or QUIC, with the fields of TLS, or `ike`. `quic` lists the versions of a QUIC port, and is `null` elsewhere. `ike` has the IKE versions, the chosen proposal, each transform taken, and IKEv1.
 - **`starttls`:** the protocol, whether it upgraded, why not, and what NerdPoll sent.
 
 #### SSH server fields
@@ -1871,13 +1873,36 @@ Each server has:
 
 - Each device's SNMP version and SNMPv3 protocols.
 - Its pinned SSH host key, and whether a crypto scan saw it.
-- Cloud VPN tunnels' IKE versions.
+- Cloud VPN tunnels' IKE versions, and the algorithms of the [IPsec tunnels](discovery.md#ipsec-tunnels) devices list.
 
 `total` counts every row that matches, not only the page.
 
 #### Tunnel fields
 
 Each cloud IPsec tunnel has its IKE policy (configured, or the provider's defaults), the IKE endpoint at its peer address, what they share, and the tunnel findings.
+
+#### Device tunnel fields
+
+`GET /api/crypto/device-tunnels` answers `{items, total, page, pageSize, counts}`. `counts` is `{all, up, down, weak}` before the `state` filter.
+
+| Filter | Values |
+| --- | --- |
+| `networkId`, `site`, `deviceId` | A tunnel with an end there. |
+| `state` | `up`, `down`, `unknown`, or `weak`: with a weak algorithm in use, and not down. |
+| `q` | A device, tunnel, interface, address, or algorithm. |
+
+Each tunnel has:
+
+| Field | What it holds |
+| --- | --- |
+| `a` | The device that lists it: `{deviceId, deviceName, networkId, networkName, name, interface, address, state}`. `name` is the device's own name for the tunnel. |
+| `b` | The other end, with the same fields, or `null` when no single device has the far address. `listed` says whether that device lists the tunnel too, and `cloud` whether it is a cloud gateway. |
+| `remoteAddress` | The far end's address. |
+| `state` | `up`, `down`, or `unknown` when no end says. |
+| `ikeVersion` | `1`, `2`, or `0` when no end says. |
+| `ike` | `{encryption, integrity, group}` in use. Empty where no end says. |
+| `esp` | `{encryption, integrity}` of what protects the traffic. |
+| `weak` | What of it is weak, such as `["IKEv1", "ESP 3DES"]`. |
 
 ### CBOM, policies, and migration plan
 

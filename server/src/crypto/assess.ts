@@ -35,7 +35,7 @@ export type Assessment = {
   notes: string[];
 };
 
-export type Place = { key: string; location: string; network: string; device: string; service: string; protocol: "tls" | "dtls" | "ssh" | "ike" | "other"; refs: string[] };
+export type Place = { key: string; location: string; network: string; device: string; service: string; protocol: "tls" | "dtls" | "quic" | "ssh" | "ike" | "other"; refs: string[] };
 
 export type PlaceAssessment = Assessment & { place: Place };
 
@@ -47,7 +47,7 @@ export function places(index: CbomIndex): Place[] {
     if (!index.onNetwork(ref)) continue;
     const component = index.component(ref)!;
     const type = asText(asRecord(component.cryptoProperties?.protocolProperties).type);
-    const protocol = type === "tls" || type === "dtls" || type === "ssh" || type === "ike" ? type : "other";
+    const protocol = type === "tls" || type === "dtls" || type === "quic" || type === "ssh" || type === "ike" ? type : "other";
     const network = propertyOf(component, "network");
     const location = component.evidence?.occurrences[0]?.location ?? component.name;
     const key = `${network}\n${location}\n${protocol}`;
@@ -81,7 +81,7 @@ export function assessProtocol(index: CbomIndex, ref: string, rules: Rules): Ass
   };
   if (rules.protocol && !rules.protocol(component)) missing.add("protocol version");
 
-  if (type === "tls" || type === "dtls") {
+  if (type === "tls" || type === "dtls" || type === "quic") {
     const suites = asList(props.cipherSuites).map((raw) => {
       const suite = asRecord(raw);
       const refs = asList(suite.algorithms).filter((item): item is string => typeof item === "string" && !!index.traits(item));

@@ -5,6 +5,7 @@ import { helloSuiteByName, versionText } from "./tls.js";
 import { isWeakEncryption, isWeakGroup, isWeakHash, keId, type IkeFound } from "./ike.js";
 import { knownCrypto, withCredentials } from "./known.js";
 import { cloudTunnels } from "./vpn.js";
+import { deviceTunnels, tunnelName } from "../devices/ipsec.js";
 import type { CryptoStore, PublicCertificate, PublicCryptoEndpoint } from "./store.js";
 
 /**
@@ -156,6 +157,14 @@ export const FINDING_RULES: readonly FindingRule[] = [
     why: "The two ends share a weak proposal (IKEv1, 3DES, DES, MD5, SHA-1, or group 1, 2, or 5), so the tunnel can be set up with it.",
     fix: "Remove the weak transforms from both ends, keeping a common strong proposal: IKEv2 with AES-GCM or AES-CBC, SHA-2, and group 19, 20, or 14.",
     source: "RFC 8247; RFC 9395",
+  },
+  {
+    id: "ipsec-weak",
+    severity: "high",
+    title: "IPsec tunnel with a weak algorithm in use",
+    why: "The device says that the tunnel runs now with IKEv1, or with a cipher, hash, or group that is past its time (DES, 3DES, NULL, MD5, SHA-1, or group 1, 2, 5, or 22 to 24), so what crosses it is not well protected.",
+    fix: "Change both ends of the tunnel to IKEv2 with AES-GCM or AES-CBC, SHA-2, and group 19, 20, or 14, then remove the weak proposals.",
+    source: "RFC 8247; RFC 8221; RFC 9395",
   },
   {
     id: "certificate-rsa-small",
@@ -579,6 +588,15 @@ export function cryptoFindings(
     for (const item of tunnel.findings) {
       found.push(make(item.rule, item.detail, label, target, { id: tunnel.device.id, name: tunnel.device.name }, tunnel.networkId, tunnel.networkName, `tunnel:${tunnel.device.id}:${tunnel.interface}`));
     }
+  }
+  // Tunnels between the devices themselves (#334), each once, about the end whose name comes first. What is down runs with nothing.
+  for (const tunnel of deviceTunnels(db, { networkId: filter.networkId, site: filter.site, deviceId: filter.deviceId })) {
+    if (tunnel.weak.length === 0 || tunnel.state === "down") continue;
+    const name = tunnelName(tunnel.a, tunnel.remoteAddress);
+    const target: FindingTarget = { kind: "tunnel", deviceId: tunnel.a.deviceId, interface: name, peerAddress: tunnel.remoteAddress, endpointId: null, peerDeviceId: tunnel.b?.deviceId ?? null };
+    found.push(
+      make("ipsec-weak", tunnel.weak.join(", "), `${tunnel.a.deviceName} ${name} to ${tunnel.remoteAddress}`, target, { id: tunnel.a.deviceId, name: tunnel.a.deviceName }, tunnel.a.networkId, tunnel.a.networkName, `ipsec:${tunnel.a.deviceId}:${name}:${tunnel.remoteAddress}`),
+    );
   }
   const all = options.acceptances ? withAcceptances(found, options.acceptances.current("crypto", now), filter.accepted) : found;
   const scoped = all.filter((finding) => matches(finding, { ...filter, severity: undefined, rule: undefined }));

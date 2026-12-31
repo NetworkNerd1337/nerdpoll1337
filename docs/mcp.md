@@ -147,7 +147,7 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 | `list_networks` | user | Every network: ID, kind, site, device count, last and next scan, and whether crypto scans are allowed. | None |
 | `get_network` | user | One network's [whole configuration](api.md#network-fields). Credentials are IDs only. | **`id`** |
 | `search_devices` | user | A summary of each device that matches. | `query`, `networkId`, `site`, `status`, `vendor`, `platform`, `osVersion`, `role`, `hostKeyChanged`, `stale`, `newWithinHours`, `limit`, `page` |
-| `get_device` | user | One device: interfaces, VLANs, neighbors, routing peers, redundancy, spanning tree, links, hardware, a wireless controller's access points, and a virtualization host's virtual machines (at most 500 of each). | `id`, or `name`: its exact name, host name, or management address |
+| `get_device` | user | One device: interfaces, VLANs, neighbors, routing peers, redundancy, IPsec tunnels, spanning tree, links, hardware, a wireless controller's access points, and a virtualization host's virtual machines (at most 500 of each). | `id`, or `name`: its exact name, host name, or management address |
 | `find_address` | user | Which device, interface, switch port, or virtual machine holds an IP or MAC address. | **`address`**: IPv4, IPv6, or a MAC in any common form |
 | `list_device_filters` | user | The values in use for `site`, `vendor`, `platform`, `osVersion`, and `role`. | `networkId`, `platform` |
 | `list_interfaces` | user | [Interfaces of every device](api.md#interfaces-and-endpoints-of-every-device), such as each port that is down, or in a VLAN. | `search`, `networkId`, `deviceId`, `site`, `status` (`up`, `down`), `vlan`, `limit`, `page` |
@@ -191,7 +191,8 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 | `get_certificate` | user | One certificate, and every endpoint that sends it. | **`id`** |
 | `list_ssh_servers` | user | SSH servers and their algorithms. | `q`, `networkId`, `deviceId`, `postQuantum`, `legacy`, `algorithm`, `hostKeyType`, `limit`, `page` |
 | `list_vpn_tunnels` | user | Cloud VPN tunnels [checked from both ends](crypto.md#vpns-checked-from-both-ends). | `q`, `networkId`, `deviceId`, `status`, `limit`, `page` |
-| `list_known_crypto` | user | What discovery alone knows: SNMP protocols, SSH host keys, and IPsec settings. | `networkId`, `deviceId`, `kind` (`snmp`, `sshHostKey`, `ipsec`), `limit`, `page` |
+| `list_ipsec_tunnels` | user | The [IPsec tunnels](crypto.md#tunnels-between-devices) routers and firewalls list, each once with both ends: whether it is up, what it runs with, and what of that is weak. | `q`, `networkId`, `site`, `deviceId`, `state`, `limit`, `page` |
+| `list_known_crypto` | user | What discovery alone knows: SNMP protocols, SSH host keys, and the IPsec tunnels of clouds and devices. | `networkId`, `deviceId`, `kind` (`snmp`, `sshHostKey`, `ipsec`), `limit`, `page` |
 | `list_crypto_scans` | user | Crypto scans, newest first. | `networkId`, `limit`, `page` |
 | `get_crypto_scan` | user | One crypto scan, what changed since the one before, and the newest 500 lines of its log. | **`id`** |
 | `get_crypto_scan_log` | user | A crypto scan's log, line by line. | **`id`**, `q`, `problems`, `last`, `limit` (10 to 500), `page` |

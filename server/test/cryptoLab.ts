@@ -12,6 +12,8 @@ import { LDAP_STARTTLS_REQUEST, MSSQL_PRELOGIN, MYSQL_SSL_REQUEST, POSTGRES_SSL_
 import { makeCertificate, type MadeCertificate } from "./certs.js";
 import { dtlsServer } from "./dtlsLab.js";
 import { ikeResponder } from "./ikeLab.js";
+import { quicServer } from "./quicLab.js";
+import { sshHybridServer, type SshHybridSpec } from "./sshHybridLab.js";
 
 const DAY = 86_400_000;
 
@@ -147,6 +149,13 @@ export function sshPacket(payload: Buffer): Buffer {
   return Buffer.concat([header, payload, Buffer.alloc(padding)]);
 }
 
+/** The public half of a private host key, as a server sends it. */
+export function publicHostKey(pem: string): Buffer {
+  const key = ssh2.utils.parseKey(pem);
+  if (key instanceof Error) throw key;
+  return (Array.isArray(key) ? key[0]! : key).getPublicSSH();
+}
+
 /**
  * An Ed25519 host key made now, in the OpenSSH format ssh2's server reads. ssh2 before 2.0 made a key it could
  * not read itself about once in 250 (`Malformed OpenSSH private key`), which failed a lab start now and then:
@@ -208,6 +217,7 @@ type Spec = { address: string; port: number } & (
   | { tls: TlsOptions }
   | { banner: string }
   | { raw: Buffer }
+  | { hybrid: SshHybridSpec }
   | { ssh: ssh2.ServerConfig }
   | { starttls: StartTlsSpec }
   | { legacyTls: LegacyTlsSpec }
@@ -392,7 +402,7 @@ function startTlsServer(spec: StartTlsSpec): Server {
  *  - dist1 (192.0.2.11) also has SSH on 22 with legacy algorithms: SHA-1 key exchange, CBC and 3DES, HMAC-MD5
  *    and HMAC-SHA1, and only an ssh-rsa host key of 1024 bits.
  *  - fw1 (192.0.2.254) also has SSH on 22 that offers only post-quantum key exchange (ML-KEM and sntrup761
- *    hybrids), which NerdPoll's SSH client cannot do, so its host key cannot be read.
+ *    hybrids), which NerdPoll's SSH client cannot do: its Ed25519 host key is read by hand (#333).
  *  - ups1 (192.0.2.250) also has SSH on 22 whose KEXINIT is malformed: a name-list runs past the packet.
  *  - edge1 (203.0.113.10, the browser lab's Edge network) has SSH on 22 with an Ed25519 key made now, which is
  *    not the placeholder key discovery pins for it: a host key that changed since discovery signed in.
@@ -492,18 +502,13 @@ export async function startCryptoLab(): Promise<CryptoLab> {
     {
       address: "192.0.2.254",
       port: 22,
-      raw: Buffer.concat([
-        Buffer.from("SSH-2.0-OpenSSH_10.0\r\n"),
-        sshPacket(
-          kexinitPayload({
-            // ssh2 has mlkem768x25519-sha256 and none of these, so the host key stays unread.
-            kex: ["mlkem768nistp256-sha256", "sntrup761x25519-sha512", "sntrup761x25519-sha512@openssh.com", "kex-strict-s-v00@openssh.com"],
-            hostKey: ["ssh-ed25519"],
-            ciphers: ["chacha20-poly1305@openssh.com", "aes256-gcm@openssh.com"],
-            macs: ["hmac-sha2-256-etm@openssh.com"],
-          }),
-        ),
-      ]),
+      // ssh2 has mlkem768x25519-sha256 and none of these.
+      hybrid: {
+        kex: ["mlkem768nistp256-sha256", "sntrup761x25519-sha512", "sntrup761x25519-sha512@openssh.com", "kex-strict-s-v00@openssh.com"],
+        keys: { "ssh-ed25519": publicHostKey(ed25519HostKey()) },
+        ciphers: ["chacha20-poly1305@openssh.com", "aes256-gcm@openssh.com"],
+        macs: ["hmac-sha2-256-etm@openssh.com"],
+      },
     },
     {
       address: "203.0.113.10",
@@ -572,7 +577,9 @@ export async function startCryptoLab(): Promise<CryptoLab> {
       continue;
     }
     const server: Server =
-      "legacyTls" in spec
+      "hybrid" in spec
+        ? sshHybridServer(spec.hybrid)
+        : "legacyTls" in spec
         ? legacyTlsServer(spec.legacyTls)
         : "starttls" in spec
         ? startTlsServer(spec.starttls)
@@ -597,13 +604,18 @@ export async function startCryptoLab(): Promise<CryptoLab> {
     (table[spec.address] ??= {})[spec.port] = local;
     servers.push(server);
   }
-  // UDP (#93). fw1: a modern VPN gateway, IKEv2 only with ML-KEM, on 500 and 4500, and DTLS 1.2 and 1.3 on 4433.
+  // UDP (#93). fw1: a modern VPN gateway, IKEv2 only with ML-KEM, on 500 and 4500, DTLS 1.2 and 1.3 on 4433, and HTTP/3 with ML-KEM on 443 (#332).
   // dist1: an old gateway that still takes 3DES, SHA-1, and MODP-1024, and IKEv1. access1: IKEv1 only, with DES and MD5.
   // access2: a Remote Desktop gateway with DTLS 1.0 and CBC suites on 3391. wan-rtr1: the AWS VPN's customer gateway, IKEv1 only.
   const fw1Ike = { encr: ["AES-GCM-16-256", "AES-GCM-16-128"], prf: ["HMAC-SHA2-512", "HMAC-SHA2-384", "HMAC-SHA2-256"], integ: [], ke: [31, 20, 19], addke: [36], cookie: true };
   const udpSpecs: { address: string; port: number; start: () => Promise<{ close: () => void; address: () => { port: number } }> }[] = [
     { address: "192.0.2.254", port: 500, start: () => ikeResponder({ v2: fw1Ike }) },
     { address: "192.0.2.254", port: 4500, start: () => ikeResponder({ v2: fw1Ike, natT: true }) },
+    {
+      address: "192.0.2.254",
+      port: 443,
+      start: () => quicServer({ versions: [0x00000001, 0x6b3343cf], suites: [0x1302, 0x1301, 0x1303], groups: [0x11ec, 0x001d, 0x0017], alpn: ["h3"], chain: [edge.der, ca.der], retry: true }),
+    },
     {
       address: "192.0.2.254",
       port: 4433,

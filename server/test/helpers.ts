@@ -57,6 +57,8 @@ export type FakeAgent = {
   community: string;
   values: Map<string, SnmpValue>;
   vlanViews?: Map<number, Map<string, SnmpValue>>;
+  /** What the agent answers in each of its SNMPv3 contexts. With it, a context that is not here is silent. */
+  contextViews?: Map<string, Map<string, SnmpValue>>;
   /** A busy device (#107): after `rows` rows of the table under `oid`, it stops answering anything for the rest of that poll. */
   quietAfter?: { oid: string; rows: number };
   /** Tables the agent never answers for, while it still answers the rest (an agent that lacks them and drops the request). */
@@ -366,7 +368,8 @@ export function fakeSnmpFactory(agents: Record<string, FakeAgent>, calls: string
     const found = agents[host];
     // community@vlan (v2c) or the context vlan-N (v3) reads one VLAN's view, where the agent has one.
     const vlanName = credential.kind === "snmp_v3" ? /^vlan-(\d+)$/.exec(credential.context ?? "")?.[1] : found && credential.community.startsWith(`${found.community}@`) ? credential.community.slice(found.community.length + 1) : undefined;
-    const values = vlanName === undefined ? found?.values : found?.vlanViews?.get(Number(vlanName));
+    const context = credential.kind === "snmp_v3" && vlanName === undefined ? (credential.context ?? "") : "";
+    const values = context && found?.contextViews ? found.contextViews.get(context) : vlanName === undefined ? found?.values : found?.vlanViews?.get(Number(vlanName));
     const allowed = found !== undefined && values !== undefined && (credential.kind === "snmp_v3" || vlanName !== undefined || credential.community === found.community);
     const agent = { values: values ?? new Map<string, SnmpValue>() };
     const sorted = [...agent.values.keys()].sort(compareOids);

@@ -125,7 +125,7 @@ An administrator chooses **Set rules** (then **Edit rules**):
 
 | Rule | What it does |
 | --- | --- |
-| **Oldest TLS version** | TLS 1.2 or 1.3. DTLS follows the same number. |
+| **Oldest TLS version** | TLS 1.2 or 1.3. DTLS follows the same number, and QUIC is always TLS 1.3. |
 | **Smallest RSA key** | For certificates, host keys, and RSA key transport. |
 | **Longest certificate, in days** | From its start to its end, for a server's own certificate and not a CA's. |
 | **Key exchange must be post-quantum** | Key exchange without ML-KEM or another post-quantum algorithm is not allowed. |

@@ -280,7 +280,7 @@ export type NetworkInput = {
   cryptoScheduleEnabled: boolean;
   cryptoScheduleMinutes: number;
   cryptoScheduleScope: CryptoScope;
-  /** Also try IKE on UDP 500 and 4500 and DTLS on 4433, 3391, and 5684 (#93); off by default. */
+  /** Also try IKE on UDP 500 and 4500 DTLS on 4433, 3391, and 5684 (#93), and QUIC on 443 and 853 (#332); off by default. */
   cryptoUdp: boolean;
   /** gNMI polling (#156): the mode, the port (9339 by default), and the gNMI credentials, tried in order. */
   gnmiMode: GnmiMode;
@@ -483,6 +483,21 @@ export type VirtualMachine = {
 /** An access point a wireless controller manages (#295). NerdPoll does not poll it. */
 export type AccessPoint = { mac: string; ethernetMac: string; name: string; model: string; serial: string; ip: string; osVersion: string; location: string; status: "up" | "down" | "" };
 
+export type TunnelEnd = { deviceId: number; deviceName: string; networkId: number | null; networkName: string; name: string; interface: string; address: string; state: "up" | "down" | "unknown" };
+/** An IPsec tunnel a device lists (#334), with its far end where one device holds the address. */
+export type DeviceTunnel = {
+  id: number;
+  a: TunnelEnd;
+  b: (TunnelEnd & { listed: boolean; cloud: boolean }) | null;
+  remoteAddress: string;
+  state: "up" | "down" | "unknown";
+  ikeVersion: 0 | 1 | 2;
+  ike: { encryption: string; integrity: string; group: string };
+  esp: { encryption: string; integrity: string };
+  weak: string[];
+};
+export type DeviceTunnels = Paged<DeviceTunnel> & { counts: { all: number; up: number; down: number; weak: number } };
+
 type RedundancyRole = "active" | "standby" | "";
 /** A device's place in a gateway group, a firewall pair (#296), or an MLAG pair (#301). others: members NerdPoll does not poll, as far as this one names them. */
 export type DeviceRedundancy = {
@@ -529,7 +544,7 @@ export type RoutingPeer = {
 };
 
 export type DeviceLink = {
-  kind: "cloud" | "cdp" | "lldp" | "ospf" | "bgp" | "eigrp" | "isis" | "mac" | "subnet";
+  kind: "cloud" | "cdp" | "lldp" | "ipsec" | "ospf" | "bgp" | "eigrp" | "isis" | "mac" | "subnet";
   label: string;
   inferred: boolean;
   localInterface: string;
@@ -1348,7 +1363,7 @@ export type CryptoPortTier = "default" | "extended" | "custom" | "all";
 /** What changed since the crypto scan before (#92). */
 export type CryptoScanChange = { kind: "new" | "gone" | "certificate"; address: string; port: number; transport: Transport; service: string; detail: string; device: AddressHolder | null; heldBy: AddressHolder[] };
 
-/** TCP, or UDP for IKE and DTLS (#93). */
+/** TCP, or UDP for IKE, DTLS (#93), and QUIC (#332). */
 export type Transport = "tcp" | "udp";
 
 export type CryptoScan = {
@@ -1371,11 +1386,12 @@ export type CryptoScan = {
   sshEndpoints: number;
   starttlsEndpoints: number;
   certificates: number;
-  /** UDP (#93): the UDP ports it tried on each address (0 without UDP), the datagrams it sent, and the IKE and DTLS endpoints it found. */
+  /** UDP (#93): the UDP ports it tried on each address (0 without UDP), the datagrams it sent, and the IKE, DTLS, and QUIC endpoints it found. */
   udpPorts: number;
   datagrams: number;
   ikeEndpoints: number;
   dtlsEndpoints: number;
+  quicEndpoints: number;
   error: string;
   createdAt: string;
   startedAt: string | null;
@@ -1435,7 +1451,7 @@ export type CryptoEndpoint = {
   networkName: string;
   address: string;
   port: number;
-  /** udp for IKE and DTLS (#93). */
+  /** udp for IKE, DTLS (#93), and QUIC (#332). */
   transport: Transport;
   service: string;
   servername: string;
@@ -1470,6 +1486,8 @@ export type CryptoEndpoint = {
   starttls: { protocol: string; label: string; status: "upgraded" | "notOffered" | "refused"; detail: string; sent: string[] } | null;
   /** On an IKE port (#93): what the VPN gateway takes; null elsewhere. */
   ike: IkeFound | null;
+  /** On a QUIC port (#332): its versions, such as QUICv1; null elsewhere. */
+  quic: string[] | null;
   lastScanId: number | null;
   firstSeenAt: string;
   lastSeenAt: string;
@@ -1544,11 +1562,12 @@ export type CryptoSummary = {
   starttlsEndpoints: number;
   starttlsUpgraded: number;
   starttlsMissing: number;
-  /** UDP (#93): IKE endpoints, those that take ML-KEM, those that still take IKEv1, and DTLS endpoints. */
+  /** UDP (#93): IKE endpoints, those that take ML-KEM, those that still take IKEv1, and DTLS and QUIC endpoints. */
   ikeEndpoints: number;
   ikePostQuantum: number;
   ikeV1: number;
   dtlsEndpoints: number;
+  quicEndpoints: number;
   findings: FindingCounts;
   readiness: {
     keyExchange: { endpoints: number; postQuantum: number };

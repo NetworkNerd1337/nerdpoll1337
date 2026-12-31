@@ -219,7 +219,7 @@ The [MCP server](mcp.md) is off until an administrator turns it on.
 Discovery only reads. The one thing NerdPoll ever changes on a device is a [polling agent](#polling-agents) that an administrator installs, updates, or removes.
 
 - **SNMP** is GET and walk; it never sets a value.
-- **SSH** runs only read-only `show`, `display`, and `get` commands, and RouterOS `print` commands, chosen for the device's platform. A RouterOS [configuration backup](#configuration-backups) uses `/export terse`. A test checks every command NerdPoll can send against that rule. See [Command sets](discovery.md#command-sets).
+- **SSH** runs only read-only `show`, `display`, and `get` commands, and RouterOS `print` commands, chosen for the device's platform. The exceptions are the two FortiOS commands that list LLDP neighbors, `diagnose lldprx neighbor details` and `diagnose lldp rx neighbor details`, which only print. A RouterOS [configuration backup](#configuration-backups) uses `/export terse`. A test checks every command NerdPoll can send against that rule. See [Command sets](discovery.md#command-sets).
 - **gNMI** uses only the `Capabilities` and `Get` calls. See [gNMI](#gnmi).
 - **Scan logs** name the credential that was tried, never its secret.
 
@@ -278,6 +278,7 @@ Tell your security team first. Have them allowlist the NerdPoll address rather t
 
 - sends the first message of IKE, with the Vendor ID `NerdPoll_crypto`: IKE_SA_INIT to UDP 500 and 4500, and IKEv1 Main Mode to UDP 500;
 - sends DTLS ClientHellos to 4433, 3391, and 5684;
+- opens QUIC on 443 and 853, up to the server's certificate, and never finishes the handshake;
 - stops at the first answer. It never sends IKE_AUTH, so no IKE SA or tunnel is made, though VPN gateways log each as a failed negotiation.
 
 **It never sends** a request after a handshake, a client certificate, or a credential, and it never tries an SSH login.

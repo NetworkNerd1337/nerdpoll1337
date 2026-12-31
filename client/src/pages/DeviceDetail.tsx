@@ -8,6 +8,7 @@ import { ConfigCard } from "../components/ConfigCard";
 import { HardwareCard } from "../components/HardwareCard";
 import { AccessPointsCard } from "../components/AccessPointsCard";
 import { VirtualMachineOn, VirtualMachinesCard } from "../components/VirtualMachinesCard";
+import { IpsecTunnelsCard } from "../components/DeviceTunnels";
 import { RedundancyCard } from "../components/RedundancyCard";
 import { SpanningTreeCard } from "../components/SpanningTreeCard";
 import { ChangeTable } from "../components/ChangeTable";
@@ -22,7 +23,7 @@ import { pillClass, place } from "../lib/crypto";
 import { carriesVlan, dateTime, duration, isLinkLocal, peerProtocol, relativeTime, speed, switchportText } from "../lib/format";
 import { useSession } from "../lib/session";
 import { usePaged } from "../lib/paging";
-import type { CableCheck, CableFinding, PlanCheck, ChangeList, CloudDetails, CryptoEndpoint, KnownCrypto, Device, DeviceInterface, DeviceLink, DeviceNeighbor, DeviceRedundancy, DeviceSpanningTree, Endpoint, RoutingPeer, Vlan } from "../lib/types";
+import type { CableCheck, CableFinding, PlanCheck, ChangeList, CloudDetails, CryptoEndpoint, KnownCrypto, Device, DeviceInterface, DeviceLink, DeviceNeighbor, DeviceRedundancy, DeviceTunnel, DeviceSpanningTree, Endpoint, RoutingPeer, Vlan } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 type Detail = {
@@ -33,6 +34,7 @@ type Detail = {
   neighbors: DeviceNeighbor[];
   routingPeers: RoutingPeer[];
   redundancy: DeviceRedundancy[];
+  ipsecTunnels: DeviceTunnel[];
   spanningTree: DeviceSpanningTree | null;
   links: DeviceLink[];
   /** How many NerdGram connections draw the device's network (#131). */
@@ -49,7 +51,7 @@ type Detail = {
   credentials: { id: number; name: string; kind: string }[];
 };
 
-const LINK_KIND: Record<DeviceLink["kind"], string> = { cloud: "Cloud", cdp: "CDP", lldp: "LLDP", ospf: "OSPF", bgp: "BGP", eigrp: "EIGRP", isis: "IS-IS", mac: "MAC address", subnet: "Shared subnet" };
+const LINK_KIND: Record<DeviceLink["kind"], string> = { cloud: "Cloud", cdp: "CDP", lldp: "LLDP", ipsec: "IPsec", ospf: "OSPF", bgp: "BGP", eigrp: "EIGRP", isis: "IS-IS", mac: "MAC address", subnet: "Shared subnet" };
 
 const READ_BY: Record<Device["polledVia"], string> = { snmp: "SNMP", ssh: "SSH only (no SNMP answer)", gnmi: "gNMI (OpenConfig)", aws: "AWS", azure: "Azure", gcp: "GCP", unifi: CONTROLLERS.unifi.readBy, meraki: CONTROLLERS.meraki.readBy, mist: CONTROLLERS.mist.readBy, aruba_central: CONTROLLERS.aruba_central.readBy, catalyst_center: CONTROLLERS.catalyst_center.readBy, vcenter: CONTROLLERS.vcenter.readBy, proxmox: CONTROLLERS.proxmox.readBy };
 
@@ -329,6 +331,7 @@ export function DeviceDetailPage() {
       <NerdGramFactsCard device={device} connections={data.nerdgramConnections} isAdmin={isAdmin} />
       {data.componentCount > 0 ? <HardwareCard deviceId={device.id} count={data.componentCount} gnmi={device.polledVia === "gnmi"} /> : null}
       {data.redundancy.length > 0 ? <RedundancyCard deviceId={device.id} items={data.redundancy} /> : null}
+      {data.ipsecTunnels.length > 0 ? <IpsecTunnelsCard deviceId={device.id} items={data.ipsecTunnels} /> : null}
       {data.spanningTree ? <SpanningTreeCard deviceId={device.id} tree={data.spanningTree} /> : null}
       {data.accessPointCount > 0 ? <AccessPointsCard deviceId={device.id} count={data.accessPointCount} down={data.accessPointsDown} /> : null}
       {data.virtualMachineCount > 0 ? <VirtualMachinesCard deviceId={device.id} count={data.virtualMachineCount} down={data.virtualMachinesDown} /> : null}

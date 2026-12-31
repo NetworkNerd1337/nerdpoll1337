@@ -9,6 +9,8 @@ import {
   v1Text,
   v1Tone,
   DTLS_VERSIONS,
+  QUIC_TLS_VERSIONS,
+  quicLabel,
   expiryText,
   expiryTone,
   hostKeyText,
@@ -551,15 +553,22 @@ export function CertificateDetail({ certificateId, onClose, onEndpoint }: { cert
   );
 }
 
-// --- UDP: IKE and DTLS (#93) ---------------------------------------------------------
+// --- UDP: IKE, DTLS, and QUIC (#93), QUIC (#332) --------------------------------------------
 
-/** A UDP endpoint's protocol as a pill: IKE (with NAT-T on 4500) or DTLS. */
-export function UdpPill({ endpoint }: { endpoint: Pick<CryptoEndpoint, "transport" | "ike" | "tls"> }) {
+/** A UDP endpoint's protocol as a pill: IKE (with NAT-T on 4500), QUIC, or DTLS. */
+export function UdpPill({ endpoint }: { endpoint: Pick<CryptoEndpoint, "transport" | "ike" | "quic" | "tls"> }) {
   if (endpoint.transport !== "udp") return null;
   if (endpoint.ike) {
     return (
       <span className="pill pill-udp crypto-proto" title={endpoint.ike.natT ? "IKE on UDP 4500, after the non-ESP marker (NAT traversal)" : "IKE on UDP"}>
         UDP · IKE{endpoint.ike.natT ? " NAT-T" : ""}
+      </span>
+    );
+  }
+  if (endpoint.quic) {
+    return (
+      <span className="pill pill-udp crypto-proto" title={`QUIC, which carries TLS 1.3 (RFC 9000, RFC 9001)${endpoint.quic.length ? `: ${endpoint.quic.map(quicLabel).join(", ")}` : ""}`}>
+        UDP · QUIC
       </span>
     );
   }
@@ -770,12 +779,18 @@ export function EndpointDetail({ endpointId, onClose }: { endpointId: number; on
                 </dd>
               </>
             ) : null}
-            {endpoint.tls && endpoint.transport === "udp" ? (
+            {(endpoint.tls && endpoint.transport === "udp") || endpoint.quic ? (
               <>
                 <dt>Protocol</dt>
                 <dd>
                   <UdpPill endpoint={endpoint} />
                 </dd>
+              </>
+            ) : null}
+            {endpoint.quic?.length ? (
+              <>
+                <dt>QUIC versions</dt>
+                <dd>{endpoint.quic.map(quicLabel).join(", ")}</dd>
               </>
             ) : null}
             {endpoint.tls ? (
@@ -823,7 +838,7 @@ export function EndpointDetail({ endpointId, onClose }: { endpointId: number; on
               <section className="crypto-section">
                 <h3>Protocol versions</h3>
                 <div className="crypto-version-grid">
-                  {(endpoint.transport === "udp" ? DTLS_VERSIONS : ALL_VERSIONS).map((version) => {
+                  {(endpoint.quic ? QUIC_TLS_VERSIONS : endpoint.transport === "udp" ? DTLS_VERSIONS : ALL_VERSIONS).map((version) => {
                     const on = endpoint.tlsVersions.includes(version);
                     return (
                       <div key={version} className={`crypto-version-tile${on ? ` on tone-${versionTone(version) || "plain"}` : ""}`}>

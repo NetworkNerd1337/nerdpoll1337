@@ -7,7 +7,7 @@
  * Its components:
  * - one `protocol` per TLS version and per SSH server at each endpoint, with
  *   its cipher suites and the algorithms, certificates, and keys it uses; DTLS
- *   (#93) at `address:port/udp`, and IKEv2 and IKEv1 (#93) as `ike`, IKEv2
+ *   (#93) and QUIC (#332) at `address:port/udp`, and IKEv2 and IKEv1 (#93) as `ike`, IKEv2
  *   with each transform it takes by type (`ikev2TransformTypes`); the cloud
  *   side of each IPsec tunnel whose gateway these networks scanned (#136) as
  *   `ike` too, at `<cloud gateway> <tunnel>`, with how it matches the gateway;
@@ -411,17 +411,19 @@ function tls(builder: Builder, endpoint: PublicCryptoEndpoint & { chain: PublicC
         ...(exchange.groups.length > 0 ? { tlsGroups: exchange.groups } : {}),
       };
     });
-    const ref = protocolRef(endpoint, slug(version));
+    // QUIC carries TLS 1.3 (#332): one component, named by the versions of QUIC.
+    const quic = endpoint.quic ? endpoint.quic.filter((name) => name.startsWith("QUICv")).map((name) => name.slice(5)).join(", ") : null;
+    const ref = protocolRef(endpoint, quic === null ? slug(version) : "quic");
     for (const algorithm of used) builder.occur(algorithm, location, context);
     builder.add({
       type: "cryptographic-asset",
       "bom-ref": ref,
-      name: `${known.label} at ${location}`,
+      name: `${quic === null ? known.label : `QUIC ${quic}`} at ${location}`,
       cryptoProperties: {
         assetType: "protocol",
         protocolProperties: {
-          type: version.startsWith("DTLS") ? "dtls" : "tls",
-          version: known.version,
+          type: quic !== null ? "quic" : version.startsWith("DTLS") ? "dtls" : "tls",
+          version: quic ?? known.version,
           ...(cipherSuites.length > 0 ? { cipherSuites } : {}),
           relatedCryptographicAssets: related([
             ...[...groupRefs.values()].map((item): [string, string] => ["algorithm", item]),
@@ -433,6 +435,7 @@ function tls(builder: Builder, endpoint: PublicCryptoEndpoint & { chain: PublicC
         ...endpointProperties(endpoint),
         ...properties([
           ["starttls", endpoint.starttls?.protocol],
+          ["tlsVersion", quic === null ? undefined : known.label],
           ["negotiated", endpoint.negotiated?.version === version ? "true" : undefined],
           ["trusted", endpoint.negotiated || leaf ? endpoint.trusted : undefined],
         ]),
@@ -709,7 +712,7 @@ export type CbomOptions = {
   findings?: CryptoFinding[];
 };
 
-/** The CBOM of these networks: every TLS, DTLS, SSH, and IKE endpoint their crypto scans found, the cloud tunnels to their gateways, the devices that run them, and what is wrong. */
+/** The CBOM of these networks: every TLS, DTLS, QUIC, SSH, and IKE endpoint their crypto scans found, the cloud tunnels to their gateways, the devices that run them, and what is wrong. */
 export function buildCbom(store: CryptoStore, networks: CbomNetwork[], options: CbomOptions): Cbom {
   const builder = new Builder();
   const now = options.now ?? new Date();
