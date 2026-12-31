@@ -5,6 +5,7 @@ import { LogView } from "../components/LogView";
 import { OpenInNerdGram } from "../components/NerdGramLinks";
 import { Banner, ExportLink, ConfirmButton, Empty, PageHead, Pager, ResumedTag, StatusPill, When, useBusy, Dash } from "../components/ui";
 import { errorText, get, post, query } from "../lib/api";
+import { startedBy } from "../lib/deviceMessages";
 import { CONTROLLERS, isController } from "../lib/controllers";
 import { useSession } from "../lib/session";
 import { useKeepPage, usePageState } from "../lib/paging";
@@ -239,7 +240,7 @@ export function ScansPage() {
                     <td>
                       <When at={run.startedAt ?? run.createdAt} />
                     </td>
-                    <td className="small">{run.trigger === "schedule" ? "Schedule" : run.requestedBy}</td>
+                    <td className="small">{startedBy(run)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -296,7 +297,7 @@ export function ScanDetailPage() {
 
   return (
     <>
-      <PageHead title={`Scan of ${run.networkName}`} docs="scan" lead={`Run ${run.id} · ${run.trigger === "schedule" ? "scheduled" : `started by ${run.requestedBy}`}`}>
+      <PageHead title={`Scan of ${run.networkName}`} docs="scan" lead={`Run ${run.id} · ${run.trigger === "schedule" ? "scheduled" : run.trigger === "message" ? `started by a device message (${run.requestedBy}), for that device alone` : `started by ${run.requestedBy}`}`}>
         <StatusPill status={run.status} />
         <ResumedTag resumes={run.resumes} />
         {canControl && active ? (

@@ -130,7 +130,7 @@ export function DashboardPage() {
                   <tr key={run.id}>
                     <td>
                       <Link to={`/scans/${run.id}`}>{run.networkName}</Link>
-                      <div className="muted small">{run.trigger === "schedule" ? "Scheduled" : `By ${run.requestedBy}`}</div>
+                      <div className="muted small">{run.trigger === "schedule" ? "Scheduled" : run.trigger === "message" ? `Device message: ${run.requestedBy}` : `By ${run.requestedBy}`}</div>
                     </td>
                     <td>
                       <StatusPill status={run.status} />

@@ -62,6 +62,7 @@ import type { SecretBox } from "./security/secretBox.js";
 import { SessionStore } from "./security/sessions.js";
 import { HttpsService } from "./https/service.js";
 import { HttpsStore } from "./https/store.js";
+import { DeviceMessages, type MessageTimings } from "./messages/service.js";
 import { SettingsStore } from "./settings/store.js";
 import { endedDetail, McpSessions } from "./mcp/sessions.js";
 import { UserStore } from "./users/store.js";
@@ -100,6 +101,8 @@ export type AppContext = {
   configTexts: ConfigTexts;
   configRules: ConfigRules;
   discovery: DiscoveryService;
+  /** SNMP traps and syslog as a reason to read a device again (#309). */
+  messages: DeviceMessages;
   /** The crypto inventory (#88): what crypto scans found, and the scans. */
   crypto: CryptoStore;
   cryptoScans: CryptoScanService;
@@ -131,7 +134,7 @@ export function createContext(
   config: AppConfig,
   db: Database,
   box: SecretBox,
-  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; tcpProbe?: TcpProbe; gnmiFactory?: GnmiClientFactory; cryptoProbe?: CryptoProbe; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory; gcpApi?: GcpApiFactory; controllerGet?: ControllerGet; controllerSignIn?: ControllerSignIn; aiApi?: AiApiFactory; clusterTimings?: ClusterTimings; agentFile?: AgentPackage; deviceAccess?: DeviceAccess; installerTimings?: InstallerTimings; nodeWaitMs?: number } = {},
+  seams: { snmpFactory?: SnmpClientFactory; sshRunner?: SshRunner; resolver?: Resolver; tcpProbe?: TcpProbe; gnmiFactory?: GnmiClientFactory; cryptoProbe?: CryptoProbe; awsApi?: AwsApiFactory; azureApi?: AzureApiFactory; gcpApi?: GcpApiFactory; controllerGet?: ControllerGet; controllerSignIn?: ControllerSignIn; aiApi?: AiApiFactory; clusterTimings?: ClusterTimings; agentFile?: AgentPackage; deviceAccess?: DeviceAccess; installerTimings?: InstallerTimings; nodeWaitMs?: number; messageTimings?: MessageTimings } = {},
 ): AppContext {
   const users = new UserStore(db, box);
   const oidc = new OidcStore(db, box);
@@ -268,9 +271,11 @@ export function createContext(
       // A scan that failed or was cancelled can have kept backups too.
       configRules.afterScan(run);
       if (run.status !== "completed") return undefined;
+      // One device read again (#309) with nothing changed is nothing to send.
+      if (run.only_devices && !run.change_count) return undefined;
       feeds.afterScan(run.network_id);
       netbox.afterScan(run.network_id);
-      ai.afterScan(run.network_id, "discovery");
+      if (!run.only_devices) ai.afterScan(run.network_id, "discovery");
       return consumers.afterScan(run.network_id, run.id);
     },
   });
@@ -326,12 +331,14 @@ export function createContext(
       cryptoScans.nodesChanged();
     },
     onActive: () => {
+      void messages.sync();
       discovery.resumeInterrupted();
       cryptoScans.resumeInterrupted();
       aiStore.closeInterrupted();
       agentInstalls.closeInterrupted();
     },
     onPassive: async () => {
+      void messages.sync();
       await Promise.all([discovery.halt(), cryptoScans.halt(), ai.stop(), agents.stop()]);
     },
     onEvent: (event) => void webhooks.notify({ network: null, run: null, events: [event] }),
@@ -342,8 +349,17 @@ export function createContext(
     busy: () => scans.anyActive() || crypto.anyActive(),
     ...(seams.clusterTimings ? { timings: seams.clusterTimings } : {}),
   });
+  const messages: DeviceMessages = new DeviceMessages({
+    db,
+    settings,
+    discovery,
+    inCharge: () => cluster.active,
+    busy: (networkId) => scans.active(networkId) !== undefined || crypto.activeScan(networkId) !== undefined,
+    host: config.messagesHost,
+    ...(seams.messageTimings ? { timings: seams.messageTimings } : {}),
+  });
   const agentFile = seams.agentFile ?? new AgentPackage({ version: config.version, runtime: config.agentRuntime ?? findRuntime(REPO_ROOT, config.install), app: REPO_ROOT, dist: join(REPO_ROOT, "server", "dist") });
   const agentInstalls = new InstallStore(db);
   const agents: AgentInstaller = new AgentInstaller({ store: agentInstalls, cluster, credentials, devices, audit, file: agentFile, access: seams.deviceAccess ?? ssh2Access, ...(seams.installerTimings ? { timings: seams.installerTimings } : {}) });
-  return { config, db, box, users, sessions, oidc, oidcService, audit, acceptances, addressing: new AddressingService(db), mcp, credentials, mibs, networks, scans, devices, changes, settings, https, consumers, feeds, netbox, configs, configTexts, configRules, discovery, crypto, cryptoScans, cryptoPolicy, cryptoPlan: new PlanStore(db), cryptoSnapshots, cryptoHistory, cryptoImports: new ImportStore(db), aiStore, attention, ai, certificateExpiry, webhooks, tokens, metrics, cluster, agentFile, agentInstalls, agents };
+  return { config, db, box, users, sessions, oidc, oidcService, audit, acceptances, addressing: new AddressingService(db), mcp, credentials, mibs, networks, scans, devices, changes, settings, https, consumers, feeds, netbox, configs, configTexts, configRules, discovery, messages, crypto, cryptoScans, cryptoPolicy, cryptoPlan: new PlanStore(db), cryptoSnapshots, cryptoHistory, cryptoImports: new ImportStore(db), aiStore, attention, ai, certificateExpiry, webhooks, tokens, metrics, cluster, agentFile, agentInstalls, agents };
 }

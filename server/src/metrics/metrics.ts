@@ -20,6 +20,7 @@ import type { HttpsStatus } from "../https/service.js";
 import type { SnapshotCounts } from "../crypto/snapshots.js";
 import type { AppConfig } from "../config.js";
 import type { Database } from "../db/database.js";
+import { MESSAGE_RESULTS, type MessageStatus } from "../messages/service.js";
 
 export const METRICS_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8";
 
@@ -131,7 +132,7 @@ export class Metrics {
   }
 
   /** The whole exposition, for one scrape. */
-  render(db: Database, config: Pick<AppConfig, "version" | "commit" | "install">, crypto?: CryptoMetricsSource, inCharge = true, cluster: ClusterMetrics | null = null, https: Pick<HttpsStatus, "on" | "certificate"> | null = null): string {
+  render(db: Database, config: Pick<AppConfig, "version" | "commit" | "install">, crypto?: CryptoMetricsSource, inCharge = true, cluster: ClusterMetrics | null = null, https: Pick<HttpsStatus, "on" | "certificate"> | null = null, messages: Pick<MessageStatus, "listeners" | "counts" | "scans"> | null = null): string {
     const out = new Exposition();
     const networks = db
       .all<{ id: number; name: string; kind: string; created_at: string }>("SELECT id, name, kind, created_at FROM networks ORDER BY name COLLATE NOCASE, id")
@@ -213,12 +214,25 @@ export class Metrics {
       out.sample("nerdpoll_scan_duration_seconds_count", { network: network.name }, counts?.count ?? 0);
     }
 
+    // Traps and syslog as a reason to read a device again (#309).
+    if (messages) {
+      out.family("nerdpoll_device_messages_listening", "gauge", "1 if NerdPoll listens for SNMP traps or syslog, 0 if its port could not be opened. Absent while it is off.");
+      out.family("nerdpoll_device_messages_total", "counter", "SNMP traps and syslog messages received since NerdPoll started, by what came of them: rescan, ignored, unknown, or dropped.");
+      out.family("nerdpoll_device_message_scans_total", "counter", "Scans of single devices that messages started, since NerdPoll started.");
+      for (const protocol of ["trap", "syslog"] as const) {
+        const { state } = messages.listeners[protocol];
+        if (state !== "off") out.sample("nerdpoll_device_messages_listening", { protocol }, state === "open" ? 1 : 0);
+        for (const result of MESSAGE_RESULTS) out.sample("nerdpoll_device_messages_total", { protocol, result }, messages.counts[protocol][result]);
+      }
+      out.sample("nerdpoll_device_message_scans_total", {}, messages.scans);
+    }
+
     // The last scan of each network, from scan history, so it holds across restarts.
     const last = new Map(
       db
         .all<{ network_id: number; status: string }>(
           `SELECT network_id, status FROM scan_runs WHERE id IN (
-             SELECT MAX(id) FROM scan_runs WHERE status IN ('completed', 'failed') GROUP BY network_id)`,
+             SELECT MAX(id) FROM scan_runs WHERE only_devices = '' AND status IN ('completed', 'failed') GROUP BY network_id)`,
         )
         .map((row) => [row.network_id, row.status]),
     );
@@ -226,7 +240,7 @@ export class Metrics {
       db
         .all<{ network_id: number; started_at: string | null; finished_at: string | null }>(
           `SELECT network_id, started_at, finished_at FROM scan_runs WHERE id IN (
-             SELECT MAX(id) FROM scan_runs WHERE status = 'completed' GROUP BY network_id)`,
+             SELECT MAX(id) FROM scan_runs WHERE only_devices = '' AND status = 'completed' GROUP BY network_id)`,
         )
         .map((row) => [row.network_id, { started: epochSeconds(row.started_at), finished: epochSeconds(row.finished_at) }]),
     );

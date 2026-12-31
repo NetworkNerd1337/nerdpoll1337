@@ -299,6 +299,24 @@ agents[HARDWARE] = hwSw(false);
 // {switched: true} makes the other vPC switch the primary and the root of the spanning tree.
 Object.assign(agents, depthDevices(LAB_COMMUNITY));
 
+// Device messages (#309): two switches side by side. POST /lab/message {down: true, protocol, text} takes mg-sw1's uplink down and mg-sw2 off
+// the network, and has NerdPoll receive the message from mg-sw1's address. {} puts both back, and sends nothing.
+function messageDevices(down: boolean): void {
+  add("203.0.113.35", {
+    sysName: "mg-sw1.example.com", sysObjectId: "1.3.6.1.4.1.9.1.2588", sysDescr: IOSXE("17.9.4a"), model: "C9300-48P", serial: "LAB0000V001",
+    interfaces: [{ ifIndex: 1, name: "GigabitEthernet1/0/1" }, { ifIndex: 100, name: "Vlan100", ip: "203.0.113.35" }],
+    lldp: down ? [] : [{ localPort: 1, remoteName: "mg-sw2.example.com", remotePort: "GigabitEthernet1/0/1", remoteIp: "203.0.113.36" }],
+  });
+  if (down) delete agents["203.0.113.36"];
+  else {
+    add("203.0.113.36", {
+      sysName: "mg-sw2.example.com", sysObjectId: "1.3.6.1.4.1.9.1.2588", sysDescr: IOSXE("17.9.4a"), model: "C9300-48P", serial: "LAB0000V002",
+      interfaces: [{ ifIndex: 1, name: "GigabitEthernet1/0/1" }, { ifIndex: 100, name: "Vlan100", ip: "203.0.113.36" }],
+    });
+  }
+}
+messageDevices(false);
+
 // Makers' own agents (#282 to #284): devices that sysObjectID and sysDescr alone name wrongly or not in full. Each has
 // its model, version, or serial number in its maker's MIB only.
 const MAKERS = "1.3.6.1.4.1";
@@ -771,6 +789,8 @@ const ctx = createContext(config, db, new SecretBox(Buffer.alloc(32, 11)), {
   controllerGet,
   controllerSignIn,
   aiApi: httpAiFactory({ hosts: { anthropic: `${LAB_AI}/ai-cloud/anthropic`, openai: `${LAB_AI}/ai-cloud/openai`, xai: `${LAB_AI}/ai-cloud/xai` } }),
+  // A browser test does not wait 15 seconds for a device to finish talking, or minutes for its next scan.
+  messageTimings: { settleMs: 1500, minuteMs: 1000 },
 });
 await ctx.users.ensureBuiltinAdmin(dataDir, LAB_ADMIN_PASSWORD);
 const stopScheduler = startScheduler(ctx);
@@ -934,6 +954,13 @@ const nerdgram = createServer((req, res) => {
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { failover?: boolean; gone?: boolean; switched?: boolean };
       Object.assign(agents, depthDevices(LAB_COMMUNITY, { failover: body.failover === true, gone: body.gone === true, switched: body.switched === true }));
       res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    if (req.method === "POST" && url === "/lab/message") {
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { down?: boolean; protocol?: "trap" | "syslog"; text?: string };
+      messageDevices(body.down === true);
+      const result = body.text ? ctx.messages.receive(body.protocol ?? "syslog", "203.0.113.35", Buffer.from(body.text)) : null;
+      res.end(JSON.stringify({ ok: true, result }));
       return;
     }
     if (req.method === "POST" && url === "/lab/nerdgram/lint") {

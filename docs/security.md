@@ -288,6 +288,16 @@ Tell your security team first. Have them allowlist the NerdPoll address rather t
 
 **Scheduled crypto scans** are off until an administrator turns them on. They need the same authorization, and stop when it is revoked.
 
+### Device messages
+
+[Device messages](discovery.md#device-messages) are off by default, as a whole and for each network. While on, NerdPoll takes SNMP traps and syslog over UDP, on ports an administrator chose.
+
+- **Anyone who reaches the port can send one, with any source address.** NerdPoll never believes a message. All it can do is start a scan of a device NerdPoll scans anyway, with the credentials of its network, to the address NerdPoll already has.
+- **How often:** at most once in 5 minutes for each device, or as you set it. NerdPoll looks at no more than 1,000 messages a second, and drops the rest.
+- **Not kept:** the text of a message, its values, and its SNMP community. NerdPoll does not log them either. A scan's log says only what the message was about, such as `link`.
+- **No answer:** NerdPoll sends nothing back.
+- **Who can reach it:** let only your devices reach the two ports, with a firewall. The community in a trap goes over the network in the clear, so use one for traps that opens nothing else.
+
 ### Endpoint collection
 
 [Endpoint collection](discovery.md#endpoints) (off by default, per network) stores the MAC and IP addresses of the hosts on your switches' access ports: people's computers and phones. That can be personal data.

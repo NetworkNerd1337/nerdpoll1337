@@ -8,6 +8,7 @@ import { AiCard } from "../components/AiCard";
 import { FeedsCard } from "../components/FeedsCard";
 import { FoldCard, ListStatus } from "../components/FoldCard";
 import { HttpsCard } from "../components/HttpsCard";
+import { MessagesCard } from "../components/MessagesCard";
 import { McpCard } from "../components/McpCard";
 import { OpenInNerdGram } from "../components/NerdGramLinks";
 import { NetboxCard } from "../components/NetboxCard";
@@ -22,7 +23,7 @@ import { useLoad } from "../lib/useLoad";
 export function SettingsPage() {
   return (
     <>
-      <PageHead title="Settings & outputs" docs="settings" lead="How browsers and scripts reach NerdPoll (HTTPS), where NerdPoll sends what it discovers (NerdGram diagrams, HTTP feeds, and NetBox), who it tells about changes, what assistants may read over MCP, whether an AI model helps identify hosts, and how scans behave." />
+      <PageHead title="Settings & outputs" docs="settings" lead="How browsers and scripts reach NerdPoll (HTTPS), where NerdPoll sends what it discovers (NerdGram diagrams, HTTP feeds, and NetBox), who it tells about changes, what assistants may read over MCP, whether an AI model helps identify hosts, how scans behave, and whether a device's own messages start one." />
       <CardLinks />
       <div className="settings-cards">
         <HttpsCard on="settings" />
@@ -33,6 +34,7 @@ export function SettingsPage() {
         <McpCard />
         <AiCard />
         <AppSettingsCard />
+        <MessagesCard />
         <CryptoSettingsCard />
       </div>
     </>
@@ -49,6 +51,7 @@ const CARDS = [
   { id: "mcp", label: "MCP" },
   { id: "ai", label: "AI" },
   { id: "scanning", label: "Scanning" },
+  { id: "messages", label: "Device messages" },
   { id: "crypto-scans", label: "Crypto scans" },
 ];
 
@@ -773,8 +776,8 @@ function AppSettingsCard() {
       setMessage("");
       setSaveError("");
       try {
-        // Only this card's fields: the Crypto scans and MCP server cards save their own.
-        const { cryptoConnectionsPerSecond: _rate, cryptoMaxInFlight: _open, cryptoPerHost: _perHost, cryptoTimeoutMs: _timeout, cryptoExpiryWarningDays: _expiry, mcpEnabled: _mcp, mcpChanges: _changes, ...mine } = form;
+        // Only this card's fields: the Crypto scans, MCP server, and Device messages cards save their own.
+        const { cryptoConnectionsPerSecond: _rate, cryptoMaxInFlight: _open, cryptoPerHost: _perHost, cryptoTimeoutMs: _timeout, cryptoExpiryWarningDays: _expiry, mcpEnabled: _mcp, mcpChanges: _changes, deviceMessages: _messages, trapPort: _trap, syslogPort: _syslog, messageRescanMinutes: _again, ...mine } = form;
         const res = await put<{ settings: Settings }>("/settings", mine);
         setForm(res.settings);
         setMessage("Saved settings.");

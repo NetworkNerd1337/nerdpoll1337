@@ -320,6 +320,7 @@ These are left out on purpose, whatever the token's role. Do them in NerdPoll, o
 | Users, profiles, API tokens, single sign-on, and changes to the cluster | They decide who has access |
 | Installing, updating, or removing a [polling agent](agent.md) | It changes the configuration of a switch, and lets a machine into the cluster |
 | Turning the MCP server or its changes on, and letting viewers scan | They decide what the assistant itself may do |
+| Turning [device messages](discovery.md#device-messages) on, and their ports | It opens NerdPoll to the network |
 | Choosing the AI provider, its key, and what it may be sent | An administrator decides where clues about your network go |
 | Naming an unknown host: by hand, from an IP plan, or by accepting, correcting, or rejecting what a model says | A person decides, not a model |
 | Accepting a finding or a plan difference | A person decides what may stand |

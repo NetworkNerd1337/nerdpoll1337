@@ -136,6 +136,9 @@ Times are in seconds since 1970. A metric about the last scan, sync, or delivery
 | `nerdpoll_last_scan_success` | gauge | `network` | 1 if the network's last scan completed, 0 if it failed. Cancelled scans are skipped. |
 | `nerdpoll_last_successful_scan_timestamp_seconds` | gauge | `network` | When the network's last completed scan finished. |
 | `nerdpoll_last_scan_duration_seconds` | gauge | `network` | How long the network's last completed scan ran. |
+| `nerdpoll_device_messages_listening` | gauge | `protocol` | 1 if NerdPoll listens for SNMP traps (`trap`) or `syslog`, 0 if the port could not be opened. Absent while [device messages](discovery.md#device-messages) are off. |
+| `nerdpoll_device_messages_total` | counter | `protocol`, `result` | Traps and syslog messages received: `rescan` (about a change), `ignored` (about something else), `unknown` (from no device's address), or `dropped` (more than 1,000 a second). |
+| `nerdpoll_device_message_scans_total` | counter | | Scans of single devices that messages started. The other scan metrics leave them out. |
 
 ### Cloud reads
 

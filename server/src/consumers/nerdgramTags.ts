@@ -52,7 +52,8 @@ export function deviceTags(db: Database, devices: FactDevice[], facts: TagFact[]
   if (on.has("changed") && networkIds.length > 0) {
     const rows = db.all<{ device_id: number | null; other_device_id: number | null }>(
       `SELECT c.device_id, c.other_device_id FROM change_events c
-        WHERE c.run_id IN (SELECT MAX(r.id) FROM scan_runs r WHERE r.status = 'completed' AND r.network_id IN (${networkIds.map(() => "?").join(", ")}) GROUP BY r.network_id)`,
+        WHERE c.run_id IN (SELECT s.id FROM scan_runs s WHERE s.status = 'completed' AND s.network_id IN (${networkIds.map(() => "?").join(", ")})
+          AND s.id >= COALESCE((SELECT MAX(r.id) FROM scan_runs r WHERE r.network_id = s.network_id AND r.only_devices = '' AND r.status = 'completed'), 0))`,
       networkIds,
     );
     for (const row of rows) {

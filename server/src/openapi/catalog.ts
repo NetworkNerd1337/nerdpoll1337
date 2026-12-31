@@ -261,7 +261,7 @@ export const CATALOG: CatalogRoute[] = [
   { method: "POST", path: "/api/netbox/:id/test", who: "admin", tag: "NetBox", summary: "Read NetBox's version and one device with the token. Writes nothing. Answers {ok, version, message, connection}.", body: consumersNetboxRoutes.NoBody, bodyOptional: true },
   { method: "POST", path: "/api/netbox/:id/dry-run", who: "admin", tag: "NetBox", summary: "What a sync would do, without writing. Works on a connection that is turned off.", body: consumersNetboxRoutes.NoBody, bodyOptional: true },
   { method: "POST", path: "/api/netbox/:id/sync", who: "admin", tag: "NetBox", summary: "Sync now, with the same answer as the dry run. 409 for a connection that is turned off.", body: consumersNetboxRoutes.NoBody, bodyOptional: true },
-  { method: "GET", path: "/api/settings", who: "user", tag: "Settings", summary: "The scan settings." },
+  { method: "GET", path: "/api/settings", who: "user", tag: "Settings", summary: "The scan settings, and the state of device messages." },
   { method: "PUT", path: "/api/settings", who: "admin", tag: "Settings", summary: "Change scan settings. A field left out keeps its value.", body: settingsStore.SettingsSchema.partial().strict() },
   { method: "GET", path: "/api/settings/oidc", who: "admin", tag: "Settings", summary: "The single sign-on settings, {settings, redirectUri}. Not with an API token." },
   { method: "PUT", path: "/api/settings/oidc", who: "admin", tag: "Settings", summary: "Change the single sign-on fields. Not with an API token.", body: authOidcStore.OidcSettingsBody },

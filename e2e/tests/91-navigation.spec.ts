@@ -105,7 +105,7 @@ test("E15 Settings at the foot of the menu opens the settings pages, with tabs f
 
 test("E16 each settings card folds to its name and state, stays as it was left, and opens from its address", async ({ page }) => {
   await page.goto("/settings");
-  const ids = ["https", "nerdgram", "feeds", "netbox", "webhooks", "mcp", "ai", "scanning", "crypto-scans"];
+  const ids = ["https", "nerdgram", "feeds", "netbox", "webhooks", "mcp", "ai", "scanning", "messages", "crypto-scans"];
   for (const id of ids) {
     await expect(card(page, id).locator("h2 button"), id).toHaveAttribute("aria-expanded", "false");
     await expect(page.locator(`#${id}-body`), id).toBeHidden();

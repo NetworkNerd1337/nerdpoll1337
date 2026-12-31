@@ -106,6 +106,8 @@ export const NetworkBody = z
     gnmiCredentialIds: z.array(z.number().int().positive()).max(20).optional(),
     /** The nodes of a cluster that poll it (#163): node ids, `master`, or `all` alone. Left out: as it is (a new network: the master). */
     pollNodes: z.array(z.string().min(1).max(60)).min(1, "Choose at least one node.").max(200).optional(),
+    /** Read a device again when it sends a trap or a syslog message about a change (#309). Left out: as it is (a new network: off). */
+    rescanOnMessages: z.boolean().optional(),
   })
   .strict();
 
@@ -167,6 +169,7 @@ function cryptoSettings(sent: z.infer<typeof NetworkBody>, existing?: NetworkRow
     gnmiMode: sent.gnmiMode ?? existing?.gnmi_mode ?? "off",
     gnmiPort: sent.gnmiPort ?? existing?.gnmi_port ?? GNMI_DEFAULT_PORT,
     gnmiCredentialIds: sent.gnmiCredentialIds ?? (existing ? (JSON.parse(existing.gnmi_credential_ids) as number[]) : []),
+    rescanOnMessages: sent.rescanOnMessages ?? (sent.kind === "devices" && existing?.rescan_on_messages === 1),
     pollNodes: sent.pollNodes ?? (existing ? (JSON.parse(existing.poll_nodes) as string[]) : ["master"]),
   };
 }
@@ -178,6 +181,7 @@ function validateNetwork(ctx: AppContext, sent: z.infer<typeof NetworkBody>, exi
   if (body.kind !== "devices") {
     if (body.cryptoScheduleEnabled) httpFail("invalid", "cryptoScheduleEnabled: Only a network of devices has addresses a crypto scan reads.");
     if (body.cryptoUdp) httpFail("invalid", "cryptoUdp: Only a network of devices has addresses a crypto scan reads.");
+    if (body.rescanOnMessages) httpFail("invalid", "rescanOnMessages: Only a network of devices has devices that send messages.");
     if (body.gnmiMode !== "off") httpFail("invalid", "gnmiMode: Only a network of devices is polled over gNMI.");
     return {
       ...(isController(body.kind) ? validateControllerNetwork(ctx, body, body.kind) : validateCloudNetwork(ctx, body)),
@@ -539,8 +543,8 @@ export function networkRoutes(ctx: AppContext): Router {
     requireAdmin,
     route((req, res) => {
       const id = parseWith(IdParam, req.params.id);
-      const active = ctx.scans.active(id);
-      if (active) ctx.discovery.cancel(active.id);
+      // The ones that wait first, so that none starts when the running one stops.
+      for (const run of ctx.scans.allActive(id).reverse()) ctx.discovery.cancel(run.id);
       ctx.cryptoScans.cancelNetwork(id);
       const row = ctx.networks.delete(id);
       // Its crypto endpoints went with it; certificates no other network's endpoints send go too.
@@ -1667,24 +1671,33 @@ export const AuditExportQuery = z.object({ search: z.string().trim().max(100).op
 
 export function settingsRoutes(ctx: AppContext): Router {
   const router = Router();
+  /** Whether NerdPoll listens for traps and syslog (#309), and what came of them. An address that is no device's is an administrator's to see. */
+  const messageStatus = (req: Request) => {
+    const status = ctx.messages.status();
+    return req.auth!.user.role === "admin" ? status : { ...status, lastUnknown: "" };
+  };
   router.get(
     "/",
-    route((_req, res) => {
-      res.json({ settings: ctx.settings.get() });
+    route((req, res) => {
+      res.json({ settings: ctx.settings.get(), deviceMessages: messageStatus(req) });
     }),
   );
   router.put(
     "/",
     requireAdmin,
-    route((req, res) => {
+    route(async (req, res) => {
       const patch = parseWith(SettingsSchema.partial().strict(), req.body);
+      const next = { ...ctx.settings.get(), ...patch };
+      if (next.trapPort !== 0 && next.trapPort === next.syslogPort) httpFail("invalid", "syslogPort: Traps and syslog need a port each.");
+      if (next.deviceMessages && next.trapPort === 0 && next.syslogPort === 0) httpFail("invalid", "trapPort: Give a port for SNMP traps, for syslog, or for both.");
       const settings = ctx.settings.update(patch);
       ctx.audit.record(req, "settings.update", "", `fields: ${Object.keys(patch).join(", ")}`);
       // A longer warning takes in certificates now, not at the next tick.
       if (patch.cryptoExpiryWarningDays !== undefined) ctx.certificateExpiry.check();
       // Turning the MCP server off (#139) ends its open sessions at once.
       if (patch.mcpEnabled === false) ctx.mcp.closeAll();
-      res.json({ settings });
+      await ctx.messages.sync();
+      res.json({ settings, deviceMessages: messageStatus(req) });
     }),
   );
   return router;

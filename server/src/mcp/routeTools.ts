@@ -1101,8 +1101,8 @@ const configuration: ToolDefinition[] = [
     group: "configuration",
     who: "admin",
     effect: { changes: true, destructive: true, repeatable: true },
-    description: "Change scan settings; one left out keeps its value. A shorter retention deletes older history. What viewers may do and what MCP may do are changed only in NerdPoll itself.",
-    input: SettingsSchema.omit({ mcpEnabled: true, mcpChanges: true, allowUserScans: true })
+    description: "Change scan settings; one left out keeps its value. A shorter retention deletes older history. What viewers may do, what MCP may do, and the ports NerdPoll listens on are changed only in NerdPoll itself.",
+    input: SettingsSchema.omit({ mcpEnabled: true, mcpChanges: true, allowUserScans: true, deviceMessages: true, trapPort: true, syslogPort: true })
       .partial()
       .strict()
       .refine((args) => Object.keys(args).length > 0, "Give at least one setting."),

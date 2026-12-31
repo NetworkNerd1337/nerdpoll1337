@@ -24,6 +24,7 @@ Problems you may meet when starting NerdPoll, signing in, scanning, or sending d
   - [SSH neighbor collection](#ssh-neighbor-collection)
   - [gNMI](#gnmi)
   - [A scan waits or does not start](#a-scan-waits-or-does-not-start)
+  - [Device messages](#device-messages)
   - [Controller scans](#controller-scans)
   - [AWS scans](#aws-scans)
   - [Azure scans](#azure-scans)
@@ -264,6 +265,20 @@ These appear in the scan log, and as the result of **Test** on a gNMI credential
 | Starting a scan shows an older run | The network is already scanning. NerdPoll shows that run instead of starting a second. | Wait for it, or cancel it. |
 | Scheduled scans do not run | The schedule is off, or the scheduler is. It checks every 30 seconds. | Check that the network's schedule is on and has a next run time, and that `NERDPOLL_SCHEDULER` is not `off`. |
 | `Starting a scan needs an administrator.` | Viewers can start and cancel scans only when an administrator allows it. | Turn on **Let viewers (non-admin users) start and cancel scans** in **Settings & outputs**. |
+
+### Device messages
+
+A device sent a trap or a syslog message, and no scan came. **Settings & outputs** › **Device messages** counts what arrives. See [Device messages](discovery.md#device-messages).
+
+| What the card says | Cause | Fix |
+| --- | --- | --- |
+| Every count stays 0 | Nothing arrives. | Check the address and the port on the device, the firewall, and in Docker that the port is published with `/udp`. |
+| **Not from a device here** goes up | The address it came from is no device's, or two devices have it. Or its network does not use device messages. | Compare the address the card names with the device's addresses. Set the source interface on the device, or tick the option on the network. |
+| The same, with the address of a router or of Docker | A NAT is on the way. | Send past it. Docker Desktop always does this: run NerdPoll on Linux, or with Node.js. |
+| **About something else** goes up | The message says nothing that NerdPoll reads, or the trap is encrypted or an inform. | See [What starts a scan](discovery.md#what-starts-a-scan). |
+| **About a change** goes up, and there is no scan yet | NerdPoll waits 15 seconds, and 5 minutes between two scans of a device. | Wait, or lower **Minutes between two scans of a device**. |
+| **Not listening**: `NerdPoll may not open a port below 1024.` | NerdPoll does not run as root. | Keep the port above 1023, and [send the usual port on to it](discovery.md#the-usual-ports). |
+| **Not listening**: `Another program has it.` | A syslog or trap server runs on the same machine. | Choose another port. |
 
 ### Controller scans
 

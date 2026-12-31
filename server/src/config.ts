@@ -27,6 +27,8 @@ export type AppConfig = {
   clusterPort: number;
   /** The address the cluster listener binds to; every address of the host when unset. */
   clusterHost: string | undefined;
+  /** The address the ports for SNMP traps and syslog bind to (#309); every address of the host when unset. */
+  messagesHost: string | undefined;
   /** Where the other nodes reach this one, for an HA master that joins by itself (#165). */
   clusterAddress: string | undefined;
   /** A join token, for a node that joins a cluster on its first start without a browser. */
@@ -95,6 +97,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = "0.0.
     scheduler: env.NERDPOLL_SCHEDULER !== "off",
     clusterPort: intFrom(env.NERDPOLL_CLUSTER_PORT, 8791, 1, 65535),
     clusterHost: blankToUndefined(env.NERDPOLL_CLUSTER_HOST),
+    messagesHost: blankToUndefined(env.NERDPOLL_MESSAGES_HOST),
     clusterAddress: blankToUndefined(env.NERDPOLL_CLUSTER_ADDRESS),
     joinToken: blankToUndefined(env.NERDPOLL_JOIN),
     agentRuntime: blankToUndefined(env.NERDPOLL_AGENT_RUNTIME),

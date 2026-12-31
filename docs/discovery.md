@@ -25,6 +25,11 @@ Administrators set up credentials and networks. Everyone can browse the results.
   - [Command sets](#command-sets)
   - [Neighbor crawl](#neighbor-crawl)
   - [Schedule](#schedule)
+  - [Device messages](#device-messages)
+    - [Turn on device messages](#turn-on-device-messages)
+    - [What starts a scan](#what-starts-a-scan)
+    - [What such a scan does](#what-such-a-scan-does)
+    - [The usual ports](#the-usual-ports)
 - [3. Scan](#3-scan)
 - [How a scan works](#how-a-scan-works)
   - [A device that stops answering partway](#a-device-that-stops-answering-partway)
@@ -466,6 +471,82 @@ Turn on **Scan on a schedule** and pick **How often**: every 15 minutes, 30 minu
 - A due network that is already scanning is skipped until its next interval.
 - Scheduled scans show **Schedule** as their trigger.
 - `NERDPOLL_SCHEDULER=off` stops all scheduled scans, and the other work of that check too (see [Environment variables](configuration.md#environment-variables)). On-demand scans still run.
+
+### Device messages
+
+A device can tell NerdPoll that something changed, with an SNMP trap or a syslog message. NerdPoll then scans that device again, and no other. A change shows within about a minute, instead of at the next scheduled scan.
+
+The message only says which device to read. NerdPoll does not store, show, or alert on messages, so it does not take the place of your syslog server. Keep a schedule too: a message over UDP can get lost.
+
+It is off by default, as a whole and for each network.
+
+#### Turn on device messages
+
+1. On **Settings & outputs** › **Device messages**, choose **Turn on**. NerdPoll opens UDP port 1162 for SNMP traps and 1514 for syslog. You can change either, or set it to 0 to leave it out.
+2. On **Networks**, edit each network that should use it, and tick **Read a device again when it says that something changed**.
+3. Let UDP from your devices reach those ports. In Docker, publish them: see [The usual ports](#the-usual-ports).
+4. On the devices, add NerdPoll as a trap receiver, a syslog server, or both. One of them is enough. In a [cluster](distributed.md), send to the master, and to the HA master if you have one.
+
+On Cisco IOS XE, for example, with NerdPoll at 192.0.2.50:
+
+```text
+snmp-server enable traps snmp linkdown linkup
+snmp-server host 192.0.2.50 version 2c <community> udp-port 1162
+logging host 192.0.2.50 transport udp port 1514
+```
+
+The card counts what arrives: messages about a change, about something else, from an address that is no device's, and too many at once. It names the last address that is no device's.
+
+#### What starts a scan
+
+| A message about | Examples |
+| --- | --- |
+| A link | `linkDown` and `linkUp`; `%LINK-3-UPDOWN`, `%ETHPORT-5-IF_DOWN`, Junos `SNMP_TRAP_LINK_DOWN` |
+| A neighbor | LLDP, OSPF, and BGP traps; `%OSPF-5-ADJCHG`, `%BGP-5-ADJCHANGE`, `%DUAL-5-NBRCHANGE` |
+| The configuration | The configuration traps of Cisco, Juniper, Huawei, H3C, and Fortinet; `%SYS-5-CONFIG_I`, Junos `UI_COMMIT` |
+| Redundancy | HSRP, VRRP, and FortiGate high-availability traps; `%HSRP-5-STATECHANGE` |
+| Spanning tree | A new root |
+| Hardware | A module or power supply put in or taken out |
+| A restart | `coldStart` and `warmStart`; `%SYS-5-RESTART` |
+
+- **Traps** can be SNMPv1, SNMPv2c, or SNMPv3 without encryption. NerdPoll does not check the community. It ignores encrypted traps, since it has no key for them, and informs, which wait for an answer.
+- **Syslog** is over UDP. NerdPoll knows the usual messages of Cisco, Arista, Juniper, Fortinet, H3C, Huawei, ArubaOS-CX, and MikroTik.
+- **The device** is the one that has the address the message came from: its management address, or one of its interfaces'. If two devices have that address, NerdPoll chooses neither. If a NAT is on the way, the address is not the device's, and nothing is scanned.
+
+#### What such a scan does
+
+- NerdPoll waits 15 seconds, so that several messages make one scan.
+- It scans a device at most once in 5 minutes. A device that keeps sending gets its next scan when the time is over. Change it with **Minutes between two scans of a device**.
+- It waits while a scan or a crypto scan of the network runs.
+- It reads everything the network's settings say, configuration backups too, of that device alone. It does not follow neighbors. No other device becomes unreachable or stale, and the schedule stays as it is.
+- **Scans** lists it with **Device message** and what the message was about. If nothing changed, NerdPoll sends nothing to your outputs.
+
+#### The usual ports
+
+Devices send traps to UDP 162 and syslog to UDP 514. Many let you choose another port, as in the example above. For one that does not, send the usual ports on to NerdPoll's. NerdPoll then needs no root, which ports below 1024 usually ask for.
+
+**Docker:** publish them in a `compose.override.yaml` next to `compose.yaml`, then run `docker compose up -d`:
+
+```yaml
+services:
+  nerdpoll:
+    ports:
+      - "162:1162/udp"
+      - "514:1514/udp"
+```
+
+Docker Desktop, on macOS and Windows, hides the address a message came from. NerdPoll then finds no device for it. Run NerdPoll on Linux, or with Node.js.
+
+**Node.js on Linux:** redirect them on the machine:
+
+```bash
+sudo iptables -t nat -A PREROUTING -p udp --dport 162 -j REDIRECT --to-ports 1162
+sudo iptables -t nat -A PREROUTING -p udp --dport 514 -j REDIRECT --to-ports 1514
+```
+
+These rules are gone after a restart of the machine. Save them the way your distribution does.
+
+To listen on one address of the machine only, set [`NERDPOLL_MESSAGES_HOST`](configuration.md#environment-variables).
 
 ## 3. Scan
 

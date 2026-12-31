@@ -60,6 +60,7 @@ A tour of every screen in NerdPoll, what it shows, and who can use it.
   - [MCP server](#mcp-server)
   - [AI identification](#ai-identification)
   - [Scanning](#scanning)
+  - [Device messages](#device-messages)
   - [Crypto scans](#crypto-scans)
 - [Cluster](#cluster)
 - [Users](#users)
@@ -800,6 +801,7 @@ For a network of devices, the form has:
 - [gNMI](discovery.md#gnmi-polling): never, for devices that do not answer SNMP, or first, with the port and the gNMI credentials;
 - neighbor crawling, and [endpoints](discovery.md#endpoints);
 - [configuration backups](discovery.md#configuration-backups), which need an SSH credential;
+- [device messages](discovery.md#device-messages): whether a trap or a syslog message starts a scan of the device that sent it;
 - the schedule;
 - **Polled by**, on the master of a cluster: one node, several that share the addresses, or every node. They run the network's crypto scans too. See [Choose which nodes poll a network](distributed.md#choose-which-nodes-poll-a-network).
 
@@ -886,7 +888,7 @@ Choose a [NetBox connection](integrations.md#import-networks-from-netbox) and th
 | Progress | How far it is. A running scan shows the time left, from its rate so far (`about 12 min left`). See [How long a scan takes](discovery.md#how-long-a-scan-takes). |
 | Devices | How many answered, and how many were new. |
 | Changes | What changed since the scan before, such as `1 device found, 1 link lost`, or **None**. A dash while it runs, and for scans from before change history. |
-| Started and trigger | When it started, and who or what started it: a user name, or **Schedule**. |
+| Started and trigger | When it started, and who or what started it: a user name, **Schedule**, or **Device message** with what it was about. See [Device messages](discovery.md#device-messages). |
 
 A scan's status is one of:
 
@@ -1095,7 +1097,7 @@ See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-
 
 ## Settings and outputs
 
-**Settings & outputs** is for administrators. Choose **Settings** in the menu. Its nine cards start folded, each with its state beside its name:
+**Settings & outputs** is for administrators. Choose **Settings** in the menu. Its ten cards start folded, each with its state beside its name:
 
 | Card | What it sets |
 | --- | --- |
@@ -1107,11 +1109,12 @@ See [MIBs](discovery.md#mibs) and [Vendor and platform](discovery.md#vendor-and-
 | [MCP server](#mcp-server) | Whether an assistant may read the inventory, and change it |
 | [AI identification](#ai-identification) | Whether an AI model may suggest what unknown hosts are |
 | [Scanning](#scanning) | How scans behave, and what NerdPoll keeps |
+| [Device messages](#device-messages) | Whether a device's SNMP trap or syslog message starts a scan of it |
 | [Crypto scans](#crypto-scans) | How hard a crypto scan may push |
 
 - Select a card's name to open or fold it. **Expand all** and **Collapse all** do it for every card. This browser remembers which are open.
 - The links above the cards stay in view as you scroll. Each opens its card and goes to it.
-- An address with a card's name opens that card, for a bookmark or a link: `/settings#nerdgram`. The names are `https`, `nerdgram`, `feeds`, `netbox`, `webhooks`, `mcp`, `ai`, `scanning`, and `crypto-scans`.
+- An address with a card's name opens that card, for a bookmark or a link: `/settings#nerdgram`. The names are `https`, `nerdgram`, `feeds`, `netbox`, `webhooks`, `mcp`, `ai`, `scanning`, `messages`, and `crypto-scans`.
 
 ![Settings & outputs: the tabs of the settings pages, the links to each card, and the cards folded to their names, states, and one line each.](images/settings.png)
 
@@ -1241,6 +1244,19 @@ See [AI identification](ai.md) for the setup of each provider and what is sent.
 
 Choose **Save settings**. The settings take effect at once and are kept in the database.
 
+### Device messages
+
+Opens the ports for SNMP traps and syslog, and counts what arrives. See [Device messages](discovery.md#device-messages) for the setup, and what starts a scan.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **Turn on**, **Turn off** | Off | Whether NerdPoll listens. |
+| **SNMP trap port (UDP)** | 1162 | 0 leaves traps out. |
+| **Syslog port (UDP)** | 1514 | 0 leaves syslog out. |
+| **Minutes between two scans of a device** | 5 | 1 to 1440. |
+
+If a port does not open, the card says **Not listening**, and why.
+
 ### Crypto scans
 
 These limits apply to every [crypto scan](crypto.md), and are the same every time. The people who watch the network then know what to expect. **Save crypto limits** saves them. See [Limits and settings](crypto.md#limits-and-settings).
@@ -1344,7 +1360,7 @@ Every inventory list downloads as a file, with the list's search and filters and
 | **Devices** | **Export**: devices (CSV or JSON), interfaces, endpoints | `nerdpoll-devices.csv`, `.json`, `nerdpoll-interfaces.csv`, `nerdpoll-endpoints.csv` |
 | A device's page | **Export CSV** on Hardware, Neighbors, Access points, Redundancy, Routing peers, Links, VLANs, Interfaces, and Endpoints | `nerdpoll-<device>-<table>.csv`: every row of that table, whatever its filter |
 | **Map** | **Download SVG**, **Download JSON** | The drawing, and the topology it is drawn from |
-| **Networks** | **Export CSV** | `nerdpoll-networks.csv`: each network's kind, site, targets, exclusions, credentials by name, schedule, last scan, device count, and crypto settings |
+| **Networks** | **Export CSV** | `nerdpoll-networks.csv`: each network's kind, site, targets, exclusions, credentials by name, schedule, last scan, device count, crypto settings, and whether [device messages](#device-messages) scan its devices |
 | **Scans** | **Export CSV** | `nerdpoll-scans.csv`: every run the network filter matches, newest first |
 | **Subnets & VLANs** | **Export CSV** on each tab | `nerdpoll-subnets.csv`, `nerdpoll-vlans.csv`, `nerdpoll-duplicate-addresses.csv` |
 | **Configurations** | **Export CSV** on each tab | `nerdpoll-configuration-search.csv`, `nerdpoll-configuration-rules.csv` |
