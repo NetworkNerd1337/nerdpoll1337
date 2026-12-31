@@ -8,7 +8,7 @@ import { createServer as createTcpServer, type Server, type Socket } from "node:
 import { createSecureContext, createServer as createTlsServer, TLSSocket, type TlsOptions } from "node:tls";
 import ssh2 from "ssh2";
 import { redirectCryptoProbe, type CryptoProbe } from "../src/crypto/probe.js";
-import { LDAP_STARTTLS_REQUEST, POSTGRES_SSL_REQUEST, RDP_CONNECTION_REQUEST, type StartTlsProtocol } from "../src/crypto/starttls.js";
+import { LDAP_STARTTLS_REQUEST, MSSQL_PRELOGIN, MYSQL_SSL_REQUEST, POSTGRES_SSL_REQUEST, RDP_CONNECTION_REQUEST, tdsTunnel, type StartTlsProtocol } from "../src/crypto/starttls.js";
 import { makeCertificate, type MadeCertificate } from "./certs.js";
 import { dtlsServer } from "./dtlsLab.js";
 import { ikeResponder } from "./ikeLab.js";
@@ -55,13 +55,22 @@ export function parseClientHello(data: Buffer): ClientHelloRead | null {
   return { recordVersion: data.readUInt16BE(1), version, suites, servername, extensions };
 }
 
+export type LegacyTlsSpec = { versions: number[]; suites: number[]; chain?: Buffer[] };
+
+/** A Certificate message of TLS 1.2 and older. */
+function certificateMessage(chain: Buffer[]): Buffer {
+  const sized = (body: Buffer) => Buffer.concat([Buffer.from([body.length >> 16, (body.length >> 8) & 0xff, body.length & 0xff]), body]);
+  return Buffer.concat([Buffer.from([11]), sized(sized(Buffer.concat(chain.map(sized))))]);
+}
+
 /**
  * An old TLS stack, by hand: it speaks only the versions and suites it is
  * given, which Node's OpenSSL cannot offer, so it answers OpenSSL's
  * handshakes with an alert, and a hand-built ClientHello with a ServerHello.
- * It never goes past the ServerHello: NerdPoll closes there.
+ * With a chain, its certificates follow the ServerHello (#328), split over two
+ * records as a large chain is; without one it goes no further.
  */
-export function legacyTlsServer(spec: { versions: number[]; suites: number[] }): Server {
+export function legacyTlsServer(spec: LegacyTlsSpec): Server {
   return createTcpServer((socket) => {
     socket.on("error", () => undefined);
     let data = Buffer.alloc(0);
@@ -97,6 +106,11 @@ export function legacyTlsServer(spec: { versions: number[]; suites: number[] }):
       const out = record(0x16, version, handshake);
       socket.write(out.subarray(0, 7));
       setTimeout(() => socket.write(out.subarray(7)), 5);
+      if (spec.chain) {
+        const certificates = certificateMessage(spec.chain);
+        setTimeout(() => socket.write(record(0x16, version, certificates.subarray(0, 100))), 10);
+        setTimeout(() => socket.write(record(0x16, version, Buffer.concat([certificates.subarray(100), Buffer.from([14, 0, 0, 0])]))), 15);
+      }
       socket.setTimeout(5000, () => socket.destroy());
     });
   });
@@ -162,7 +176,7 @@ export type CryptoLab = {
   table: Record<string, Record<number, number>>;
   /** The same for UDP (#93): IKE and DTLS. */
   udpTable: Record<string, Record<number, number>>;
-  certs: Record<"ca" | "core" | "dist" | "access" | "edge" | "ups" | "mail" | "rdp" | "app" | "appRenewed", MadeCertificate>;
+  certs: Record<"ca" | "core" | "dist" | "access" | "edge" | "ups" | "mail" | "rdp" | "app" | "appRenewed" | "db" | "gateway", MadeCertificate>;
   /**
    * What changes on app1 between two crypto scans (#92): HTTPS on 443 stops answering, and the RabbitMQ
    * console on 15671 sends a renewed certificate. undo puts both back.
@@ -183,6 +197,10 @@ const LOOPBACK_ADDRESS = "198.51.100.182";
 /** Hosts nobody polls (#201): a NAS, a firewall, a Linux server, and one that gives nothing away. */
 export const UNKNOWN_HOSTS = { nas: "198.51.100.52", firewall: "198.51.100.53", server: "198.51.100.54", blank: "198.51.100.55" } as const;
 
+/** db1 and db2 (#327): MySQL and SQL Server with TLS, and without. No network targets them but their own. */
+export const DB_ADDRESS = "198.51.100.186";
+export const DB_PLAIN_ADDRESS = "198.51.100.187";
+
 /** A service that upgrades plain text to TLS: upgrade does; none offers no STARTTLS; refuse offers it and says no. */
 type StartTlsSpec = { protocol: StartTlsProtocol; mode: "upgrade" | "none" | "refuse"; tls: TlsOptions };
 
@@ -192,8 +210,21 @@ type Spec = { address: string; port: number } & (
   | { raw: Buffer }
   | { ssh: ssh2.ServerConfig }
   | { starttls: StartTlsSpec }
-  | { legacyTls: { versions: number[]; suites: number[] } }
+  | { legacyTls: LegacyTlsSpec }
 );
+
+/** MySQL's greeting, version 10: CLIENT_SSL among its capabilities only when it takes TLS. */
+export function mysqlGreeting(tls: boolean): Buffer {
+  const capabilities = Buffer.from([0xff, tls ? 0xff : 0xf7]);
+  const body = Buffer.concat([Buffer.from("\n8.4.3\0", "latin1"), Buffer.from([9, 0, 0, 0]), Buffer.from("abcdefgh\0", "latin1"), capabilities, Buffer.from([0xff, 0x02, 0x00, 0xff, 0xdf, 21]), Buffer.alloc(10), Buffer.from("ijklmnopqrst\0caching_sha2_password\0", "latin1")]);
+  return Buffer.concat([Buffer.from([body.length, 0, 0, 0]), body]);
+}
+
+/** SQL Server's answer to a PRELOGIN: its version and what it says of encryption. */
+export function mssqlAnswer(encryption: number): Buffer {
+  const body = Buffer.from([0x00, 0x00, 0x0b, 0x00, 0x06, 0x01, 0x00, 0x11, 0x00, 0x01, 0xff, 0x10, 0x00, 0x03, 0xe8, 0x00, 0x00, encryption]);
+  return Buffer.concat([Buffer.from([0x04, 0x01, 0x00, body.length + 8, 0x00, 0x00, 0x01, 0x00]), body]);
+}
 
 /**
  * A plain-text server for one STARTTLS protocol, as small as the dialogue
@@ -213,7 +244,8 @@ function startTlsServer(spec: StartTlsSpec): Server {
     const upgrade = () => {
       upgraded = true;
       socket.removeAllListeners("data");
-      const secure = new TLSSocket(socket, { isServer: true, secureContext: context });
+      // SQL Server's handshake travels inside its own packets; TLSSocket takes any stream, whatever its type says.
+      const secure = new TLSSocket(spec.protocol === "mssql" ? (tdsTunnel(socket) as Socket) : socket, { isServer: true, secureContext: context });
       secure.on("error", () => undefined);
       secure.on("secure", () => secure.end());
     };
@@ -234,7 +266,10 @@ function startTlsServer(spec: StartTlsSpec): Server {
       ldap: "",
       postgres: "",
       rdp: "",
+      mysql: "",
+      mssql: "",
     };
+    if (spec.protocol === "mysql") socket.write(mysqlGreeting(offer));
     if (greet[spec.protocol]) say(greet[spec.protocol]);
     socket.on("data", (chunk: Buffer) => {
       if (upgraded) return;
@@ -254,6 +289,22 @@ function startTlsServer(spec: StartTlsSpec): Server {
         socket.write(Buffer.from([0x03, 0x00, 0x00, 0x13, 0x0e, 0xd0, 0x00, 0x00, 0x12, 0x34, 0x00, ...answer, 0x00, 0x00, 0x00]));
         if (spec.mode === "upgrade") upgrade();
         else socket.end();
+        return;
+      }
+      if (spec.protocol === "mysql") {
+        // The SSLRequest is cut off before the user name; TLS follows it with no answer.
+        if (buffered.length < MYSQL_SSL_REQUEST.length || !offer) return;
+        // The ClientHello may have come with it: TLS reads it from here.
+        const hello = buffered.subarray(MYSQL_SSL_REQUEST.length);
+        socket.pause();
+        if (hello.length > 0) socket.unshift(hello);
+        upgrade();
+        return;
+      }
+      if (spec.protocol === "mssql") {
+        if (buffered.length < MSSQL_PRELOGIN.length) return;
+        socket.write(mssqlAnswer(offer ? 1 : 2));
+        if (offer) upgrade();
         return;
       }
       if (spec.protocol === "postgres") {
@@ -350,7 +401,8 @@ function startTlsServer(spec: StartTlsSpec): Server {
  *  - fw1 (192.0.2.254): HTTPS on 443 and an SSL VPN on 10443, TLS 1.3 only, the same EC P-384 certificate on
  *    both, from the lab CA, expiring in 20 days.
  *  - ups1 (192.0.2.250): HTTPS with TLS 1.0 and 1.1 only; and Telnet over TLS on 992 from an old stack that speaks
- *    only SSL 3.0 and TLS 1.0 with RC4 and 3DES, which only a hand-built ClientHello (#91) finds.
+ *    only SSL 3.0 and TLS 1.0 with RC4 and 3DES, which only a hand-built ClientHello (#91) finds. It sends
+ *    no certificate.
  *  - access2 (192.0.2.22) runs the lab's mail, file, chat, directory, and database services, so one address shows
  *    every STARTTLS protocol, with an EC P-256 certificate from the lab CA: SMTP on 25 (TLS 1.2 and 1.3), IMAP on
  *    143 (TLS 1.3), FTP on 21 (TLS 1.2), XMPP on 5222, LDAP on 389 (TLS 1.0 to 1.2), and PostgreSQL on 5432
@@ -358,11 +410,14 @@ function startTlsServer(spec: StartTlsSpec): Server {
  *    offers STLS and refuses it. Remote Desktop on 3389 chooses TLS in its X.224 answer, with its own self-signed
  *    RSA 2048 certificate.
  *  - 198.51.100.182 and .185: addresses of the lab's lo-rtr1 and of both lo-gw1 and lo-gw2, not their management addresses
- *    (#253): HTTPS with TLS 1.2 only, and with TLS 1.0 and SSL 3.0.
+ *    (#253): HTTPS with TLS 1.2 only, and with TLS 1.0 and SSL 3.0, which only a hand-built ClientHello finds, with a
+ *    self-signed RSA 1024 certificate (#328).
  *  - app1 (198.51.100.40), an application server no lab network targets but its own (#92): HTTPS on 443 (the default
  *    list), a RabbitMQ console on 15671 (only the extended list has it), and a metrics endpoint on 8050 (no list has
  *    it: only a custom range finds it), all TLS 1.2 and 1.3 with one EC P-256 certificate from the lab CA, valid for
  *    three years. changeApp() stops 443, there and on lo-rtr1, and renews the certificate on 15671.
+ *  - db1 (198.51.100.186) and db2 (198.51.100.187), outside every network but their own (#327): on db1, MySQL on 3306
+ *    and SQL Server on 1433 take TLS 1.2 and 1.3 with an EC P-256 certificate from the lab CA; on db2 neither does.
  *  - Four hosts outside every network but their own, which answer no SNMP (#201, UNKNOWN_HOSTS): a NAS whose own
  *    certificate names Synology, a firewall whose certificates name Fortinet, a server whose SSH banner names Ubuntu,
  *    and one that says nothing of what it is.
@@ -392,6 +447,8 @@ export async function startCryptoLab(): Promise<CryptoLab> {
   const rdp = makeCertificate({ commonName: "access2.example.com", key: { type: "rsa", bits: 2048 } });
   const app = makeCertificate({ commonName: "app1.example.com", dnsNames: ["app1.example.com"], issuer: ca, notAfter: new Date(Date.now() + 3 * 365 * DAY) });
   const appRenewed = makeCertificate({ commonName: "app1.example.com", dnsNames: ["app1.example.com"], issuer: ca, notAfter: new Date(Date.now() + 4 * 365 * DAY) });
+  const gateway = makeCertificate({ commonName: "lo-gw.example.com", key: { type: "rsa", bits: 1024 } });
+  const db = makeCertificate({ commonName: "db1.example.com", dnsNames: ["db1.example.com"], ipAddresses: [DB_ADDRESS], issuer: ca });
   const nas = makeCertificate({ commonName: "synology", organization: "Synology Inc.", dnsNames: ["synology"] });
   const firewall = makeCertificate({ commonName: "FGT60F-PLACEHOLDER-00012345", organization: "Fortinet" });
   const blank = makeCertificate({ commonName: "service.example.com", dnsNames: ["service.example.com"] });
@@ -404,7 +461,7 @@ export async function startCryptoLab(): Promise<CryptoLab> {
   malformed.writeUInt32BE(5000, 17);
   const specs: Spec[] = [
     { address: LOOPBACK_ADDRESS, port: 443, tls: { key: dist.key, cert: dist.cert, minVersion: "TLSv1.2", maxVersion: "TLSv1.2" } },
-    { address: "198.51.100.185", port: 443, legacyTls: { versions: [0x0300, 0x0301], suites: [0x0005, 0x000a] } },
+    { address: "198.51.100.185", port: 443, legacyTls: { versions: [0x0300, 0x0301], suites: [0x0005, 0x000a], chain: [gateway.der] } },
     { address: "192.0.2.1", port: 443, tls: { key: core.key, cert: chain(core), ALPNProtocols: ["h2", "http/1.1"] } },
     {
       address: "192.0.2.1",
@@ -490,6 +547,10 @@ export async function startCryptoLab(): Promise<CryptoLab> {
     })),
     { address: "192.0.2.22", port: 3389, starttls: { protocol: "rdp", mode: "upgrade", tls: { key: rdp.key, cert: rdp.cert, minVersion: "TLSv1.2" } } },
     ...[443, 15671, 8050].map((port) => ({ address: APP_ADDRESS, port, tls: { key: app.key, cert: chain(app), minVersion: "TLSv1.2" as const } })),
+    ...([[3306, "mysql"], [1433, "mssql"]] as const).flatMap(([port, protocol]) => [
+      { address: DB_ADDRESS, port, starttls: { protocol, mode: "upgrade" as const, tls: { key: db.key, cert: chain(db), minVersion: "TLSv1.2" as const } } },
+      { address: DB_PLAIN_ADDRESS, port, starttls: { protocol, mode: "none" as const, tls: {} } },
+    ]),
     { address: APP_RENEWED_ADDRESS, port: 15671, tls: { key: appRenewed.key, cert: chain(appRenewed), minVersion: "TLSv1.2" } },
   ];
 
@@ -576,7 +637,7 @@ export async function startCryptoLab(): Promise<CryptoLab> {
     probe: redirectCryptoProbe(table, [ca.cert], udpTable),
     table,
     udpTable,
-    certs: { ca, core, dist, access, edge, ups, mail, rdp, app, appRenewed },
+    certs: { ca, core, dist, access, edge, ups, mail, rdp, app, appRenewed, db, gateway },
     changeApp: () => {
       const ports = table[APP_ADDRESS]!;
       delete ports[443];

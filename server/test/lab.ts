@@ -31,7 +31,7 @@ import { SnmpTimeoutError, type SnmpClientFactory } from "../src/discovery/snmp.
 import { HostKeyMismatchError, type SshRunner } from "../src/discovery/ssh.js";
 import { SecretBox } from "../src/security/secretBox.js";
 import { fakeAwsFactory, labAwsAccount } from "./fakeAws.js";
-import { fakeAzureFactory, labAzureTenant } from "./fakeAzure.js";
+import { fakeAzureFactory, labAzureGovTenant, labAzureTenant } from "./fakeAzure.js";
 import { fakeControllers } from "./fakeControllers.js";
 import { fakeGcpFactory, labGcpAccount } from "./fakeGcp.js";
 import { careful, FakeAi } from "./fakeAi.js";
@@ -758,7 +758,7 @@ const db = openDataDatabase(dataDir);
 // AWS: one account (see fakeAws.ts). us-east-1 reads; eu-west-1 refuses.
 const awsApi = fakeAwsFactory([labAwsAccount()]);
 // Azure: one tenant (see fakeAzure.ts). lab-connectivity reads; lab-locked refuses.
-const azureApi = fakeAzureFactory([labAzureTenant()]);
+const azureApi = fakeAzureFactory([labAzureTenant(), labAzureGovTenant()]);
 // GCP: one service account (see fakeGcp.ts), which signs in with any RSA key. lab-network-01 reads; lab-locked-01 refuses.
 const gcpApi = fakeGcpFactory([labGcpAccount()]);
 // A UniFi console, the Meraki dashboard, Mist, Aruba Central, Catalyst Center, vCenter, and Proxmox VE (see fakeControllers.ts).

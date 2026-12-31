@@ -434,7 +434,7 @@ function tls(builder: Builder, endpoint: PublicCryptoEndpoint & { chain: PublicC
         ...properties([
           ["starttls", endpoint.starttls?.protocol],
           ["negotiated", endpoint.negotiated?.version === version ? "true" : undefined],
-          ["trusted", endpoint.negotiated ? endpoint.trusted : undefined],
+          ["trusted", endpoint.negotiated || leaf ? endpoint.trusted : undefined],
         ]),
       ],
     });

@@ -1,6 +1,7 @@
 import { X509Certificate } from "node:crypto";
 import { getCiphers } from "node:tls";
-import type { StartTlsProtocol } from "./starttls.js";
+import { verifyChain } from "./dtls.js";
+import { BRIEF_NOTE, BRIEF_PROTOCOLS, type StartTlsProtocol } from "./starttls.js";
 import { helloSuite, LEGACY_SUITES, SSL3_CBC_SUITES, type LegacyVersion } from "./hello.js";
 import { OFFER_ALL, type CryptoProbe, type HelloAttempt, type HelloOutcome, type TlsAttempt, type TlsGroup, type TlsOutcome, type TlsSuccess, type TlsVersion } from "./probe.js";
 
@@ -18,11 +19,13 @@ import { OFFER_ALL, type CryptoProbe, type HelloAttempt, type HelloOutcome, type
  * 6. What Node's OpenSSL cannot offer (#91), with hand-built ClientHellos:
  *    SSL 3.0, then RC4, 3DES, DES, export, and NULL suites up to TLS 1.2,
  *    again until the server refuses. Each connection ends at the server's
- *    first answer.
+ *    first answer. When no handshake gave a certificate, one of them waits for
+ *    the chain the server sends after it (#328).
  *
  * On a STARTTLS port (#90) every handshake follows the protocol's upgrade
  * dialogue, and ALPN, which mail and directory protocols do not use, is not
- * offered.
+ * offered. A server that shuts out who asks too often is asked for steps 1 and
+ * 2 alone (BRIEF_PROTOCOLS).
  *
  * About 30 handshakes for a typical server. Every one goes through `take`,
  * the scan's rate limit, and a server that speaks only what OpenSSL cannot
@@ -162,7 +165,7 @@ export async function inventoryTls(
     }
     return outcome;
   };
-  const hello = async (spec: Pick<HelloAttempt, "version" | "suites">): Promise<HelloOutcome | null> => {
+  const hello = async (spec: Pick<HelloAttempt, "version" | "suites" | "certificate">): Promise<HelloOutcome | null> => {
     if (stopped || silent >= 3) return null;
     if (!(await options.take())) {
       stopped = true;
@@ -184,12 +187,16 @@ export async function inventoryTls(
   const legacy = async () => {
     const ask = async (version: LegacyVersion, offer: number[]) => {
       for (let round = 0; round < MAX_LEGACY_ROUNDS && offer.length > 0; round += 1) {
-        const outcome = await hello({ version, suites: offer });
+        const outcome = await hello({ version, suites: offer, certificate: result.chain.length === 0 });
         if (!outcome?.ok) return;
         const suite = helloSuite(outcome.suite);
         // A server that picks a suite it was not offered is not one to ask further.
         if (!suite || !offer.includes(outcome.suite)) return;
         if (version === "SSLv3" && outcome.version !== "SSLv3") return;
+        if (result.chain.length === 0 && outcome.chain?.length) {
+          result.chain = outcome.chain;
+          Object.assign(result, verifyChain(outcome.chain, probe.extraCa));
+        }
         versions.add(outcome.version);
         const key = `${outcome.version} ${suite.standardName}`;
         if (!suites.has(key)) suites.set(key, { version: outcome.version, name: suite.name, standardName: suite.standardName });
@@ -238,6 +245,7 @@ export async function inventoryTls(
     result.note = !first ? "No answer" : first.reason === "notTls" ? "Not TLS" : first.reason === "alert" ? `TLS handshake refused (${first.detail.replace(/^Alert: /, "")})` : first.detail;
     if (first && !first.ok && first.reason === "alert") {
       result.tls = true;
+      if (starttls && BRIEF_PROTOCOLS.has(starttls)) return result;
       // A server that refuses every modern handshake may still take what OpenSSL cannot offer.
       await legacy();
       finishVersions();
@@ -267,6 +275,13 @@ export async function inventoryTls(
       addSuite(outcome);
       addGroup(outcome);
     }
+  }
+
+  if (starttls && BRIEF_PROTOCOLS.has(starttls)) {
+    result.starttls!.detail = BRIEF_NOTE;
+    finishVersions();
+    result.groups = [...groups.values()];
+    return result;
   }
 
   // 3. Suites.

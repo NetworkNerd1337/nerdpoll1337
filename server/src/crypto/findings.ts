@@ -458,7 +458,7 @@ export function endpointFindings(endpoint: PublicCryptoEndpoint): { rule: string
     if (older.length > 0 && !versions.includes("TLSv1.3") && !versions.includes("DTLSv1.3") && older.every((suite) => suiteKind(suite) === "CBC")) {
       out.push({ rule: "tls-cbc-only", detail: `${older.length} CBC suite${older.length === 1 ? "" : "s"}, no AES-GCM or ChaCha20-Poly1305` });
     }
-    if (endpoint.negotiated && endpoint.certificate) {
+    if (endpoint.certificate) {
       if (!endpoint.trusted) out.push({ rule: "tls-untrusted", detail: endpoint.trustError || "It does not verify" });
       // Only a name NerdPoll sent can be checked: reached by address alone, a certificate need not name the address.
       if (!endpoint.nameMatches && endpoint.servername) {

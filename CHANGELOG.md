@@ -27,6 +27,10 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 - **Added:** a page for each node of a cluster, with all its IP addresses, what it runs on, how long it has run, its latest warnings and errors, and its history in the cluster. See [The page of a node](docs/distributed.md#the-page-of-a-node).
 - **Added:** **Compare the copies** and **Copy again** for the two masters of a cluster. The first says whether the HA master's copy is the same as the master's, and the second makes a whole new one. See [Compare the copies, or copy again](docs/distributed.md#compare-the-copies-or-copy-again).
 - **Added:** an **About** button on every page. It opens a pop-up with the version, code name, and install type, and links to the project, the releases, and the license. See [The About button](docs/features.md#the-about-button).
+- **Added:** crypto scans read TLS on MySQL, MariaDB, and Microsoft SQL Server: versions, suites, and certificate, or that the server takes none. NerdPoll sends no login. MySQL blocks a host after many connections without a login, so NerdPoll keeps those few. See [STARTTLS](docs/crypto.md#starttls).
+- **Added:** the certificate of a server that takes only SSL 3.0 or legacy cipher suites. It is in the inventory, the findings, and the CBOM as any other.
+- **Added:** BGP sessions inside a VRF on Cisco IOS and IOS-XE devices polled over SSH alone. A read-only account that is limited to certain commands needs the two new ones in [Command sets](docs/discovery.md#command-sets).
+- **Added:** Azure Government and Azure China. Choose the **Cloud** on the Azure credential. See [Reading clouds](docs/cloud.md#azure-2-add-the-azure-credential).
 - **Changed:** the **Cluster** page has more room and a clearer order on every screen size.
 - **Changed:** an address that gateways share on purpose is no longer listed as a duplicate address.
 

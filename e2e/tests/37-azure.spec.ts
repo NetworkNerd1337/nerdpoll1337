@@ -7,6 +7,7 @@ test.describe.configure({ mode: "serial" });
 
 // The lab's placeholders (server/test/fakeAzure.ts). Not real IDs or keys.
 const TENANT = "aaaaaaaa-0000-4000-8000-000000000001";
+const GOV_TENANT = "aaaaaaaa-0000-4000-8000-000000000002";
 const CLIENT = "bbbbbbbb-0000-4000-8000-000000000001";
 const SECRET = "placeholder-azure-client-secret-0001";
 const PSK = "placeholder-azure-psk-never-stored-0001";
@@ -69,6 +70,41 @@ test("Z1 Add Azure saves a service principal with a label on every field, shows 
   await expect(modal.getByLabel("Client secret")).toHaveAttribute("placeholder", "Stored. Leave empty to keep it.");
   await expect(modal.getByLabel("Directory (tenant) ID")).toHaveValue(TENANT);
   await page.keyboard.press("Escape");
+});
+
+test("Z6 an Azure credential for Azure Government signs in there, and another cloud needs the client secret again", async ({ page }) => {
+  await page.goto("/credentials");
+  await addCredential(page, "Add Azure");
+  const modal = page.locator(".modal");
+  await expect(modal.getByLabel("Cloud")).toHaveValue("public");
+  await modal.getByLabel("Name", { exact: true }).fill("Lab Azure Gov");
+  await modal.getByLabel("Cloud").selectOption({ label: "Azure Government (US)" });
+  await modal.getByLabel("Directory (tenant) ID").fill(GOV_TENANT);
+  await modal.getByLabel("Application (client) ID").fill(CLIENT);
+  await modal.getByLabel("Client secret").fill(SECRET);
+  await modal.getByRole("button", { name: /^Save/ }).click();
+  await expect(modal).toHaveCount(0);
+  const row = page.locator("tr", { hasText: "Lab Azure Gov" });
+  await expect(row).toContainText(`Azure Government · tenant ${GOV_TENANT}`);
+
+  await row.getByRole("button", { name: "Test" }).click();
+  await expect(modal).toContainText("NerdPoll signs in to Azure Government now");
+  await modal.getByRole("button", { name: "Run test" }).click();
+  await expect(modal.locator(".banner").first()).toHaveText(`Signed in to Azure Government tenant ${GOV_TENANT}. The credential can read 1 subscription.`);
+  await modal.locator(".form-actions").getByRole("button", { name: "Close" }).click();
+
+  await row.getByRole("button", { name: "Edit" }).click();
+  await expect(modal.getByLabel("Cloud")).toHaveValue("usgovernment");
+  await modal.getByLabel("Cloud").selectOption("china");
+  await expect(modal).toContainText("Enter the client secret again");
+  await modal.getByRole("button", { name: /^Save/ }).click();
+  await expect(modal.locator(".banner-error")).toContainText("NerdPoll does not send a stored one to another cloud.");
+  await page.keyboard.press("Escape");
+
+  // The rows after this one choose from the Azure credentials there are.
+  const client = api(page.request);
+  const saved = (await client.get("/credentials")).body.items.find((item: { name: string }) => item.name === "Lab Azure Gov");
+  expect((await client.del(`/credentials/${saved.id}`)).status).toBe(200);
 });
 
 test("Z2 an Azure network asks for an Azure credential and optional subscription IDs instead of targets, refuses one that is not a GUID, and reads every subscription when none is listed", async ({ page }) => {

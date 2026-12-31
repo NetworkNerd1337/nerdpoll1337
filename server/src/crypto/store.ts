@@ -432,6 +432,9 @@ function endpointScope(filter: { networkId?: number; site?: string }): { sql: st
   return { sql: where.length > 0 ? `WHERE ${where.join(" AND ")}` : "", params };
 }
 
+/** An endpoint whose certificate the trust check judged: a handshake finished, or a legacy server sent its chain (#328). */
+const JUDGED = `(e.negotiated <> '{}' OR EXISTS (SELECT 1 FROM crypto_endpoint_certificates ec WHERE ec.endpoint_id = e.id))`;
+
 export class CryptoStore {
   /** Each crypto scan's log, line by line (#109). */
   readonly log: ScanLog;
@@ -1004,7 +1007,7 @@ export class CryptoStore {
       );
     }
     if (filter.trusted !== undefined) {
-      where.push(filter.trusted ? "e.tls = 1 AND e.trusted = 1" : "e.tls = 1 AND e.negotiated <> '{}' AND e.trusted = 0");
+      where.push(filter.trusted ? "e.tls = 1 AND e.trusted = 1" : `e.tls = 1 AND ${JUDGED} AND e.trusted = 0`);
     }
     if (filter.keyType) {
       where.push("c.key_type = ?");
@@ -1252,7 +1255,7 @@ export class CryptoStore {
             COALESCE(SUM(CASE WHEN e.tls = 1 AND EXISTS (SELECT 1 FROM json_each(e.tls_versions) WHERE value IN ('SSLv3', 'TLSv1', 'TLSv1.1', 'DTLSv1')) THEN 1 ELSE 0 END), 0) AS legacy,
             COALESCE(SUM(CASE WHEN EXISTS (SELECT 1 FROM json_each(e.groups) WHERE json_extract(value, '$.postQuantum') = 1) THEN 1 ELSE 0 END), 0) AS pq,
             COALESCE(SUM(CASE WHEN EXISTS (SELECT 1 FROM json_each(e.tls_versions) WHERE value = 'TLSv1.3') THEN 1 ELSE 0 END), 0) AS tls13,
-            COALESCE(SUM(CASE WHEN e.tls = 1 AND e.negotiated <> '{}' AND e.trusted = 0 THEN 1 ELSE 0 END), 0) AS untrusted,
+            COALESCE(SUM(CASE WHEN e.tls = 1 AND ${JUDGED} AND e.trusted = 0 THEN 1 ELSE 0 END), 0) AS untrusted,
             COALESCE(SUM(e.ssh), 0) AS ssh,
             COALESCE(SUM(CASE WHEN e.ssh = 1 AND e.ssh_post_quantum = 1 THEN 1 ELSE 0 END), 0) AS sshPq,
             COALESCE(SUM(CASE WHEN e.ssh = 1 AND e.ssh_legacy <> '[]' THEN 1 ELSE 0 END), 0) AS sshLegacy,

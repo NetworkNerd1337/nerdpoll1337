@@ -285,8 +285,13 @@ The output has three values the credential needs:
 
 - **Several subscriptions:** add a scope after `--scopes` for each one. Or give the role on a management group, to cover every subscription under it.
 - **Expiry:** a client secret expires, by default after one year with the CLI. Add a new secret before it does, and update the credential.
-- **Hosts:** NerdPoll signs in to `login.microsoftonline.com` and reads from `management.azure.com`, both over HTTPS. It needs no other host.
-- **Not supported yet:** national clouds (Azure Government, Azure China).
+- **Hosts:** NerdPoll signs in to one host and reads from another, both over HTTPS. It needs no other. Which two depends on the cloud your subscriptions are in:
+
+| Cloud | Sign-in | Resource Manager | Azure CLI, before the command above |
+| --- | --- | --- | --- |
+| Azure (worldwide) | `login.microsoftonline.com` | `management.azure.com` | Nothing |
+| Azure Government (US) | `login.microsoftonline.us` | `management.usgovcloudapi.net` | `az cloud set --name AzureUSGovernment`, then `az login` |
+| Azure China (21Vianet) | `login.partner.microsoftonline.cn` | `management.chinacloudapi.cn` | `az cloud set --name AzureChinaCloud`, then `az login` |
 
 ## Azure 2. Add the Azure credential
 
@@ -294,6 +299,7 @@ On **Credentials**, choose **Add credential**, then **Add Azure**.
 
 | Field | What to enter |
 | --- | --- |
+| **Cloud** | **Azure (worldwide)**, **Azure Government (US)**, or **Azure China (21Vianet)**. Each is separate, with its own tenants. To change it later, enter the client secret again: NerdPoll never sends a stored one to another cloud. |
 | **Directory (tenant) ID** | The Microsoft Entra tenant, a GUID. |
 | **Application (client) ID** | The service principal's application, a GUID. |
 | **Client secret** | The secret's value, not its ID. It is encrypted at rest and never shown again. |

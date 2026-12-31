@@ -812,17 +812,18 @@ function describeEndpoint(
   const without = found.starttls?.protocol === "rdp" ? `${label} without TLS` : `${label} in plain text only`;
   if (found.starttls?.status === "notOffered") return `${place} ${service}: ${without}. ${found.starttls.detail}.`;
   if (found.starttls?.status === "refused") return `${place} ${service}: ${without}. It refused ${found.starttls.protocol === "rdp" ? "TLS" : "STARTTLS"}: ${found.starttls.detail}.`;
+  const certificate = (cert: CertificateFacts) =>
+    `certificate ${cert.subjectCn || cert.subject || "(no name)"}, ${cert.keyType}${cert.keyCurve ? ` ${cert.keyCurve}` : cert.keyBits ? ` ${cert.keyBits}` : ""}, expires ${cert.notAfter.slice(0, 10)}${found.trusted ? ", verifies" : cert.selfSigned ? ", self-signed" : ", does not verify"}`;
   if (found.tls && !found.negotiated && found.versions.length > 0) {
-    return `${place} ${service}: ${protocol}, legacy only. ${found.note}; ${found.suites.length} suite${found.suites.length === 1 ? "" : "s"}${found.incomplete ? "; incomplete: some handshakes got no answer" : ""}.`;
+    return `${place} ${service}: ${protocol}, legacy only. ${found.note}; ${found.suites.length} suite${found.suites.length === 1 ? "" : "s"}${leaf ? `; ${certificate(leaf)}` : ""}${found.incomplete ? "; incomplete: some handshakes got no answer" : ""}.`;
   }
   if (!found.tls || !found.negotiated) return `${place} ${service}: open, ${found.note ? found.note.charAt(0).toLowerCase() + found.note.slice(1) : `not ${protocol}`}.`;
   const parts = [
     found.versions.map(versionLabel).join(", "),
     `${found.suites.length} suite${found.suites.length === 1 ? "" : "s"}`,
     found.groups.length ? `groups ${found.groups.map((group) => group.name).join(", ")}` : "",
-    leaf
-      ? `certificate ${leaf.subjectCn || leaf.subject || "(no name)"}, ${leaf.keyType}${leaf.keyCurve ? ` ${leaf.keyCurve}` : leaf.keyBits ? ` ${leaf.keyBits}` : ""}, expires ${leaf.notAfter.slice(0, 10)}${found.trusted ? ", verifies" : leaf.selfSigned ? ", self-signed" : ", does not verify"}`
-      : "no certificate",
+    leaf ? certificate(leaf) : "no certificate",
+    found.starttls?.detail ?? "",
     found.incomplete ? "incomplete: some handshakes got no answer" : "",
   ].filter(Boolean);
   return `${place} ${service}: ${found.starttls ? "TLS after STARTTLS" : protocol}. ${parts.join("; ")}.`;

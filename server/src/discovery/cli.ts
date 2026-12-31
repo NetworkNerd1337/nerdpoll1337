@@ -699,6 +699,41 @@ export function parseBgpSummary(text: string): RoutingPeerSnapshot[] {
   return out;
 }
 
+/**
+ * Cisco IOS and IOS-XE `show ip bgp vpnv4 all neighbors` and `show bgp vpnv6 unicast all neighbors` (#329),
+ * whole or cut to the lines read here. These are the sessions IOS's summaries leave out: those inside a VRF
+ * ("BGP neighbor is 203.0.113.2,  vrf CUST-A,  remote AS 64500, external link"). One with no VRF is a session of the
+ * default table that carries VPN routes. A dynamic neighbor has "*" before its address.
+ */
+export function parseBgpNeighbors(text: string): RoutingPeerSnapshot[] {
+  const out: RoutingPeerSnapshot[] = [];
+  let last: RoutingPeerSnapshot | null = null;
+  for (const line of lines(text)) {
+    const head = /^\s*BGP neighbor is \*?([^\s,]+),(?:\s*vrf ([^\s,]+),)?\s*remote AS ([\d.]+)/i.exec(line);
+    if (head || /^\s*BGP neighbor is /i.test(line)) {
+      last = null;
+      const as = head ? asNumber(head[3]!) : null;
+      if (!head || isIP(head[1]!) === 0 || as === null) continue;
+      const address = isIP(head[1]!) === 6 ? canonicalIp(head[1]!) : head[1]!;
+      last = { protocol: "bgp", source: "ssh", localInterface: "", localAddress: "", remoteAddress: address, remoteId: "", localId: "", remoteAs: as, state: "", up: false, vrf: vrfName(head[2] ?? "") };
+      out.push(last);
+      continue;
+    }
+    if (!last) continue;
+    const id = /remote router ID (\d+\.\d+\.\d+\.\d+)/i.exec(line);
+    // A session that is not up has the router ID 0.0.0.0.
+    if (id && id[1] !== "0.0.0.0") last.remoteId = id[1]!;
+    const state = /BGP state = (\w+)/i.exec(line);
+    if (state) {
+      last.state = state[1]!;
+      last.up = /^Established$/i.test(state[1]!);
+    }
+    const local = /^\s*Local host: ([^\s,]+)/i.exec(line);
+    if (local && isIP(local[1]!) !== 0) last.localAddress = isIP(local[1]!) === 6 ? canonicalIp(local[1]!) : local[1]!;
+  }
+  return out;
+}
+
 /** What a version command says. role is set where the platform says what the device is (a firewall), else "". */
 export type VersionFacts = { platform: string; vendor: string; osVersion: string; hostname: string; model: string; serial: string; role: string };
 

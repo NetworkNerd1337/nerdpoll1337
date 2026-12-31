@@ -7,7 +7,7 @@ import { pillClass } from "../lib/crypto";
 import { KIND_LABEL } from "../lib/format";
 import { useSession } from "../lib/session";
 import { usePaged } from "../lib/paging";
-import type { ClusterStatus, Credential, CredentialKind, SecretField, SnmpLevel } from "../lib/types";
+import type { AzureCloud, ClusterStatus, Credential, CredentialKind, SecretField, SnmpLevel } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 const AUTH = ["sha", "sha256", "sha384", "sha512", "sha224", "md5"];
@@ -135,7 +135,8 @@ export function CredentialsPage() {
                         ) : null}
                         {credential.kind === "azure" ? (
                           <>
-                            Tenant <span className="mono">{credential.tenantId}</span> · app <span className="mono">{credential.username}</span>
+                            {credential.cloud && credential.cloud !== "public" ? `${azureCloudName(credential.cloud)} · tenant ` : "Tenant "}
+                            <span className="mono">{credential.tenantId}</span> · app <span className="mono">{credential.username}</span>
                             {credential.has?.secret ? " · client secret stored" : ""}
                           </>
                         ) : null}
@@ -206,6 +207,14 @@ export function CredentialsPage() {
     </>
   );
 }
+
+/** Azure's clouds (#330): each signs in at a host of its own. */
+const AZURE_CLOUDS: { value: AzureCloud; label: string; name: string }[] = [
+  { value: "public", label: "Azure (worldwide)", name: "Azure" },
+  { value: "usgovernment", label: "Azure Government (US)", name: "Azure Government" },
+  { value: "china", label: "Azure China (21Vianet)", name: "Azure China" },
+];
+const azureCloudName = (cloud: AzureCloud | null | undefined) => AZURE_CLOUDS.find((item) => item.value === cloud)?.name ?? "Azure";
 
 const isCloud = (credential: Credential) => ["aws", "azure", "gcp"].includes(credential.kind);
 
@@ -302,6 +311,7 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
   const [context, setContext] = useState(credential?.context ?? "");
   const [roleArn, setRoleArn] = useState(credential?.roleArn ?? "");
   const [tenantId, setTenantId] = useState(credential?.tenantId ?? "");
+  const [cloud, setCloud] = useState<AzureCloud>(credential?.cloud ?? "public");
   const [url, setUrl] = useState(credential?.controller?.url ?? (isController(kind) ? (REGIONS[kind]?.[0]?.url ?? "") : ""));
   const [caCertificate, setCaCertificate] = useState(credential?.gnmi?.caCertificate ?? credential?.controller?.caCertificate ?? "");
   const [clientCertificate, setClientCertificate] = useState(credential?.gnmi?.clientCertificate ?? "");
@@ -320,6 +330,7 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
   const [busy, setBusy] = useState(false);
   const has = credential?.has;
   // A stored key goes to the address it was entered for, and to no other: another address needs it again.
+  const movedCloud = kind === "azure" && !!credential && cloud !== (credential.cloud ?? "public");
   const moved = !!credential?.controller && url.trim().replace(/\/$/, "") !== credential.controller.url;
   const setSecret = (field: SecretField) => (value: string) => setSecrets((current) => ({ ...current, [field]: value }));
   const setClear = (field: SecretField) => (value: boolean) => setCleared((current) => ({ ...current, [field]: value }));
@@ -354,7 +365,7 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
           : kind === "aws"
             ? { kind, name, description, username: username.trim(), roleArn: roleArn.trim(), secrets: secretPayload(["secret", "externalId"]) }
             : kind === "azure"
-              ? { kind, name, description, tenantId: tenantId.trim(), username: username.trim(), secrets: secretPayload(["secret"]) }
+              ? { kind, name, description, cloud, tenantId: tenantId.trim(), username: username.trim(), secrets: secretPayload(["secret"]) }
               : kind === "gcp"
                 ? { kind, name, description, secrets: secretPayload(["secret"]) }
                 : isController(kind)
@@ -430,13 +441,22 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
           ) : null}
           {kind === "azure" ? (
             <>
+              <Field label="Cloud" hint="Where the subscriptions are. Azure Government and Azure China are separate from the worldwide Azure, each with its own sign-in.">
+                <select value={cloud} onChange={(event) => setCloud(event.target.value as AzureCloud)}>
+                  {AZURE_CLOUDS.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
               <Field label="Directory (tenant) ID" hint="The Microsoft Entra tenant the service principal is in.">
                 <input value={tenantId} onChange={(event) => setTenantId(event.target.value)} required maxLength={36} autoComplete="off" spellCheck={false} placeholder="00000000-0000-0000-0000-000000000000" />
               </Field>
               <Field label="Application (client) ID" hint="The app registration of a service principal with the Reader role.">
                 <input value={username} onChange={(event) => setUsername(event.target.value)} required maxLength={36} autoComplete="off" spellCheck={false} placeholder="00000000-0000-0000-0000-000000000000" />
               </Field>
-              <SecretInput label="Client secret" hint="The secret's value, not its ID." stored={!!has?.secret} value={secrets.secret} onChange={setSecret("secret")} cleared={false} />
+              <SecretInput label="Client secret" hint={movedCloud ? "Enter the client secret again: NerdPoll sends a stored one only to the cloud it was saved for." : "The secret's value, not its ID."} stored={!!has?.secret && !movedCloud} value={secrets.secret} onChange={setSecret("secret")} cleared={false} />
             </>
           ) : null}
           {kind === "gcp" ? (
@@ -698,7 +718,7 @@ function TestCredential({ credential, onClose }: { credential: Credential; onClo
           : credential.kind === "aws"
           ? "NerdPoll signs in to AWS now with this credential, and shows the account and identity it signs in as."
           : credential.kind === "azure"
-            ? "NerdPoll signs in to Azure now with this credential, and lists the subscriptions it can read."
+            ? `NerdPoll signs in to ${azureCloudName(credential.cloud)} now with this credential, and lists the subscriptions it can read.`
             : credential.kind === "gcp"
               ? "NerdPoll signs in to GCP now with this service account, and lists the VPC networks in its key's project."
               : credential.kind === "gnmi"

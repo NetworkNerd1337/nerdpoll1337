@@ -1,6 +1,7 @@
 import { canonicalInterface } from "../devices/links.js";
 import {
   parseArp,
+  parseBgpNeighbors,
   parseBgpSummary,
   parseComwareAggregation,
   parseComwareBrief,
@@ -94,6 +95,8 @@ export type SshProfile = {
   /** OSPFv3 neighbors, and the IPv6 BGP summary where the IPv4 one does not list IPv6 sessions. */
   ospfv3: RoutingCommand | null;
   bgpv6: RoutingCommand | null;
+  /** BGP sessions the summaries leave out: IOS's inside a VRF (#329). */
+  bgpVrfs?: RoutingCommand[];
   /** The command that lists port-channel (LAG) members. */
   bundles: { command: string; parse: (text: string) => BundleMember[] } | null;
   /** The command that lists the interfaces in each VRF. */
@@ -121,6 +124,9 @@ const CDP_DETAIL = { command: "show cdp neighbors detail", parse: parseCdpDetail
 const LLDP_DETAIL = { command: "show lldp neighbors detail", parse: parseLldpDetail };
 const ciscoVlans = (trunk: string) => ({ commands: ["show vlan brief", trunk], parse: ([brief, trunks]: string[]) => parseCiscoStyleVlans(brief ?? "", trunks ?? "") });
 
+/** The lines of IOS's neighbor details that name a session: the whole output has about 80 for each. */
+const IOS_BGP_LINES = "| include BGP neighbor is|remote router ID|BGP state|Local host:";
+
 /** Comware's one list of every port, routed or switched. */
 const COMWARE_BRIEF = "display interface brief";
 /** FortiOS's settings of every interface: its only read-only command that says a VLAN's number, a VRF, or an aggregate's ports. */
@@ -142,6 +148,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     bgp: bgp("show ip bgp summary"),
     ospfv3: ospfv3("show ipv6 ospf neighbor"),
     bgpv6: bgp("show bgp ipv6 unicast summary"),
+    bgpVrfs: ["show ip bgp vpnv4 all neighbors", "show bgp vpnv6 unicast all neighbors"].map((command) => ({ command: `${command} ${IOS_BGP_LINES}`, parse: parseBgpNeighbors })),
     bundles: { command: "show etherchannel summary", parse: parseEtherchannelSummary },
     vrfs: { command: "show ip vrf interfaces", parse: parseIosVrfInterfaces },
     vlans: ciscoVlans("show interfaces trunk"),
@@ -350,6 +357,29 @@ export function applyMlag(snapshot: DeviceSnapshot, profile: SshProfile, outputs
 /** What a full poll over SSH asks for beside what it always does. platform is what the version output named. */
 export type PollReads = { arp: boolean; fdb?: boolean; platform?: string };
 
+/** Every command that lists routing peers, in the order they are sent and read. */
+function routingCommands(profile: SshProfile): RoutingCommand[] {
+  return [profile.ospf, profile.bgp, profile.ospfv3, profile.bgpv6, ...(profile.bgpVrfs ?? [])].filter((item) => item !== null);
+}
+
+/** A BGP session two commands list, once: the first one's, with what only the other says. */
+function oncePerSession(peers: RoutingPeerSnapshot[]): RoutingPeerSnapshot[] {
+  const sessions = new Map<string, RoutingPeerSnapshot>();
+  return peers.filter((peer) => {
+    if (peer.protocol !== "bgp") return true;
+    const key = `${peer.vrf ?? ""} ${peer.remoteAddress}`;
+    const known = sessions.get(key);
+    if (!known) {
+      sessions.set(key, peer);
+      return true;
+    }
+    known.remoteId ||= peer.remoteId;
+    known.localAddress ||= peer.localAddress;
+    known.localId ||= peer.localId;
+    return false;
+  });
+}
+
 /** The commands for a full poll over SSH, after the version command picked the profile. */
 export function pollCommands(profile: SshProfile, options: PollReads): string[] {
   const commands = [
@@ -362,7 +392,7 @@ export function pollCommands(profile: SshProfile, options: PollReads): string[] 
     ...(options.fdb && profile.macs ? [profile.macs.command] : []),
     ...(profile.accessPoints?.platform.test(options.platform ?? "") ? [profile.accessPoints.command] : []),
     ...(profile.mlag?.commands ?? []),
-    ...[profile.ospf, profile.bgp, profile.ospfv3, profile.bgpv6].flatMap((item) => (item ? [item.command] : [])),
+    ...routingCommands(profile).map((item) => item.command),
     ...(profile.bundles ? [profile.bundles.command] : []),
     ...(profile.vrfs ? [profile.vrfs.command] : []),
     ...(profile.vlans ? profile.vlans.commands : []),
@@ -454,7 +484,7 @@ export function snapshotFromSsh(ip: string, profile: SshProfile, versionText: st
   applyPortVlans(interfaces, vlanReading.ports);
   const routingPeers = placePeers(
     interfaces,
-    [profile.ospf, profile.bgp, profile.ospfv3, profile.bgpv6].flatMap((item) => (item ? item.parse(outputs[item.command] ?? "") : [])),
+    oncePerSession(routingCommands(profile).flatMap((item) => item.parse(outputs[item.command] ?? ""))),
   );
   const descr = versionText
     .replace(/\r/g, "")

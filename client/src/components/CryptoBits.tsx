@@ -846,8 +846,8 @@ export function EndpointDetail({ endpointId, onClose }: { endpointId: number; on
                   </p>
                 ) : (
                   <p className="muted small">
-                    A modern client is refused. NerdPoll found these with ClientHellos it builds itself, which stop at the server's first answer, so no
-                    certificate or key exchange group was read.
+                    A modern client is refused. NerdPoll found these with ClientHellos it builds itself, which stop before any key exchange, so no
+                    group was read.{endpoint.certificate ? "" : " It sent no certificate."}
                   </p>
                 )}
               </section>

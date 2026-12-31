@@ -386,7 +386,7 @@ NerdPoll reads [VMware vCenter and Proxmox VE](virtualization.md) with a user or
 ### Azure
 
 - **Access:** NerdPoll reads Azure with Azure Resource Graph queries it builds from a fixed list of resource types (see [What NerdPoll reads in Azure](cloud.md#what-nerdpoll-reads-in-azure)). Give its service principal the built-in **Reader** role and nothing more.
-- **The client secret** is sent only to Microsoft Entra ID (`login.microsoftonline.com`), over HTTPS, to get a token for Azure Resource Manager (`management.azure.com`). NerdPoll turns off Entra ID's instance discovery, so it contacts no other host.
+- **The client secret** is sent only to Microsoft Entra ID (`login.microsoftonline.com`), over HTTPS, to get a token for Azure Resource Manager (`management.azure.com`). For Azure Government these are `login.microsoftonline.us` and `management.usgovcloudapi.net`, and for Azure China `login.partner.microsoftonline.cn` and `management.chinacloudapi.cn`. A credential cannot name another host, and its cloud changes only with the secret entered again. NerdPoll turns off Entra ID's instance discovery, so it contacts no other host.
 - **The token** is kept in memory for the scan and never stored.
 - **Key material:** Resource Graph returns whole resources. Some hold a VPN connection's shared key, an ExpressRoute authorization or service key, or a VM's admin password.
 - **What is removed:** the Azure adapter removes every property whose name is a key, secret, or password as each row arrives. None is stored, returned, or logged; a test checks this.

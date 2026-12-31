@@ -201,7 +201,7 @@ See [Two-factor sign-in](users.md#two-factor-sign-in).
 
 ### Can I sign in with LDAP, Active Directory, or SSO?
 
-With SSO, yes: NerdPoll signs people in through any OpenID Connect provider, such as Microsoft Entra ID, Okta, Keycloak, Authentik, or Google. Groups at the provider decide who is an administrator and who is a viewer. See [Single sign-on](users.md#single-sign-on).
+With SSO, yes: NerdPoll signs people in through any OpenID Connect provider, such as Microsoft Entra ID, Okta, Keycloak, Authentik, or Google. Groups at the provider decide who is an administrator, an operator, or a viewer. See [Single sign-on](users.md#single-sign-on).
 
 NerdPoll does not talk to LDAP or Active Directory itself. Use an OpenID Connect provider that reads your directory.
 
@@ -227,7 +227,7 @@ Either. Docker is simplest and the most locked down. Node.js suits a host withou
 
 ### Can more than one person use it?
 
-Yes. Administrators add users with the administrator or viewer role. See [Users](users.md).
+Yes. Administrators add users with the administrator, operator, or viewer role. See [Users](users.md).
 
 ### Can I run more than one NerdPoll on the same data?
 

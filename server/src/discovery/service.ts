@@ -3,7 +3,7 @@ import type { AwsApiFactory } from "../cloud/aws/api.js";
 import { collectAwsRegion } from "../cloud/aws/collect.js";
 import { stsRegion } from "../cloud/aws/regions.js";
 import { collectAzure } from "../cloud/azure/collect.js";
-import { AZURE_NETWORK_TYPES, AZURE_TYPES, type AzureApiFactory } from "../cloud/azure/api.js";
+import { AZURE_CLOUDS, AZURE_NETWORK_TYPES, AZURE_TYPES, type AzureApiFactory } from "../cloud/azure/api.js";
 import { GCP_LISTS, GCP_NETWORK_LISTS, type GcpApi, type GcpApiFactory, type GcpList } from "../cloud/gcp/api.js";
 import { collectGcp, gcpId, type GcpProjectData } from "../cloud/gcp/collect.js";
 import type { CloudResource } from "../cloud/model.js";
@@ -993,9 +993,9 @@ export class DiscoveryService {
       .split("\n")
       .map((line) => line.trim().toLowerCase())
       .filter(Boolean);
-    log(`Signing in to Azure tenant ${credential.tenantId} with ${credential.name}.`);
+    log(`Signing in to ${AZURE_CLOUDS[credential.cloud].label} tenant ${credential.tenantId} with ${credential.name}.`);
     flush();
-    const api = this.deps.azureApi({ tenantId: credential.tenantId, clientId: credential.clientId, clientSecret: credential.clientSecret });
+    const api = this.deps.azureApi({ cloud: credential.cloud, tenantId: credential.tenantId, clientId: credential.clientId, clientSecret: credential.clientSecret });
     try {
       let visible: { id: string; name: string; state: string }[];
       try {
@@ -1238,12 +1238,12 @@ export class DiscoveryService {
       }
     }
     if (credential.kind === "azure") {
-      const api = this.deps.azureApi({ tenantId: credential.tenantId, clientId: credential.clientId, clientSecret: credential.clientSecret });
+      const api = this.deps.azureApi({ cloud: credential.cloud, tenantId: credential.tenantId, clientId: credential.clientId, clientSecret: credential.clientSecret });
       try {
         const subscriptions = await api.subscriptions();
         return {
           ok: true,
-          message: `Signed in to Azure tenant ${credential.tenantId}. The credential can read ${count(subscriptions.length, "subscription")}.`,
+          message: `Signed in to ${AZURE_CLOUDS[credential.cloud].label} tenant ${credential.tenantId}. The credential can read ${count(subscriptions.length, "subscription")}.`,
           details: Object.fromEntries(subscriptions.slice(0, 50).map((item) => [item.name || item.id, item.id])),
         };
       } catch (error) {

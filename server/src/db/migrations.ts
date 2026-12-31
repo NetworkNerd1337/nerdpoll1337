@@ -2366,4 +2366,12 @@ ALTER TABLE networks ADD COLUMN rescan_on_messages INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE scan_runs ADD COLUMN only_devices TEXT NOT NULL DEFAULT '';
 `,
   },
+  {
+    id: 74,
+    // Azure's national clouds (#330): which one an Azure credential signs in to. Every credential there is signs in to the worldwide one.
+    name: "azure clouds",
+    sql: `
+ALTER TABLE credentials ADD COLUMN azure_cloud TEXT NOT NULL DEFAULT 'public' CHECK (azure_cloud IN ('public', 'usgovernment', 'china'));
+`,
+  },
 ];

@@ -12,7 +12,7 @@ import { Database } from "../src/db/database.js";
 import { MIGRATIONS } from "../src/db/migrations.js";
 import { deriveLinks, vrfCompatible } from "../src/devices/links.js";
 import type { DeviceRow, InterfaceRow, RoutingPeerRow } from "../src/devices/store.js";
-import { parseBgpSummary, parseIosVrfInterfaces, parseJunosInstances, parseNxosVrfInterface, parseVpnInstance, parseVrfTable } from "../src/discovery/cli.js";
+import { parseBgpNeighbors, parseBgpSummary, parseIosVrfInterfaces, parseJunosInstances, parseNxosVrfInterface, parseVpnInstance, parseVrfTable } from "../src/discovery/cli.js";
 import { collectInterfaces, collectRoutingPeers, vrfName } from "../src/discovery/collect.js";
 import type { SshRunner } from "../src/discovery/ssh.js";
 import { pollCommands, PROFILES, READ_ONLY, snapshotFromSsh, VERSION_COMMANDS } from "../src/discovery/sshProfiles.js";
@@ -283,6 +283,58 @@ describe("VRFs over SSH", () => {
     expect(snapshot.routingPeers.map((peer) => [peer.protocol, peer.remoteAddress, peer.localInterface, peer.vrf])).toEqual([
       ["ospf", "203.0.113.10", "Tunnel10", "CUST-A"],
       ["bgp", "203.0.113.2", "GigabitEthernet0/0/1", ""],
+    ]);
+  });
+
+  it("reads the BGP sessions inside IOS VRFs, which its summaries leave out (#329)", () => {
+    const vpnv4 = [
+      "BGP neighbor is 203.0.113.2,  vrf CUST-A,  remote AS 64500, external link",
+      "  BGP version 4, remote router ID 192.0.2.99",
+      "  BGP state = Established, up for 1d02h",
+      "Local host: 203.0.113.1, Local port: 179",
+      "BGP neighbor is *203.0.113.2,  vrf CUST-B,  remote AS 65000.10, local AS 64999, external link",
+      "  BGP version 4, remote router ID 0.0.0.0",
+      "  BGP state = Idle, down for never",
+      "BGP neighbor is 192.0.2.80,  remote AS 65010, internal link",
+      "  BGP version 4, remote router ID 192.0.2.80",
+      "  BGP state = Established, up for 3w4d",
+      "Local host: 192.0.2.35, Local port: 24410",
+      "BGP neighbor is unreadable",
+      "  BGP state = Established, up for 3w4d",
+    ].join("\n");
+    const vpnv6 = [
+      "BGP neighbor is 2001:DB8:70::2,  vrf CUST-A,  remote AS 64500, external link",
+      "  BGP version 4, remote router ID 192.0.2.99",
+      "  BGP state = Active",
+      // The same session as above, which carries both kinds of routes.
+      "BGP neighbor is 192.0.2.80,  remote AS 65010, internal link",
+      "  BGP state = Established, up for 3w4d",
+    ].join("\n");
+    expect(parseBgpNeighbors(vpnv4).map((peer) => [peer.remoteAddress, peer.vrf, peer.remoteAs, peer.state, peer.up, peer.remoteId, peer.localAddress])).toEqual([
+      ["203.0.113.2", "CUST-A", 64500, "Established", true, "192.0.2.99", "203.0.113.1"],
+      ["203.0.113.2", "CUST-B", 4259840010, "Idle", false, "", ""],
+      ["192.0.2.80", "", 65010, "Established", true, "192.0.2.80", "192.0.2.35"],
+    ]);
+    expect(parseBgpNeighbors("% Command accepted but obsolete, unreleased or unsupported; see documentation.\n% BGP not active\n")).toEqual([]);
+
+    const [four, six] = PROFILES.ios.bgpVrfs!;
+    const { snapshot } = snapshotFromSsh("192.0.2.35", PROFILES.ios, "Cisco IOS Software, ISR4000 Software, Version 17.6.5\npe35 uptime is 1 week", {
+      "show interfaces": "GigabitEthernet0/0/1 is up, line protocol is up\n  Internet address is 203.0.113.1/30\nGigabitEthernet0/0/2 is up, line protocol is up\n  Internet address is 203.0.113.1/30\n",
+      "show ip vrf interfaces": IOS_VRF_INTERFACES,
+      "show ip bgp summary": [
+        "BGP router identifier 192.0.2.35, local AS number 65010",
+        "Neighbor        V           AS MsgRcvd MsgSent   TblVer  InQ OutQ Up/Down  State/PfxRcd",
+        "192.0.2.80      4        65010      10      10        1    0    0 00:10:00        3",
+      ].join("\n"),
+      [four!.command]: vpnv4,
+      [six!.command]: vpnv6,
+    });
+    // The session both commands list is there once, with the identifiers of each.
+    expect(snapshot.routingPeers.map((peer) => [peer.remoteAddress, peer.vrf, peer.localInterface, peer.localId, peer.remoteId])).toEqual([
+      ["192.0.2.80", "", "", "192.0.2.35", "192.0.2.80"],
+      ["203.0.113.2", "CUST-A", "GigabitEthernet0/0/1", "", "192.0.2.99"],
+      ["203.0.113.2", "CUST-B", "GigabitEthernet0/0/2", "", ""],
+      ["2001:db8:70::2", "CUST-A", "", "", "192.0.2.99"],
     ]);
   });
 

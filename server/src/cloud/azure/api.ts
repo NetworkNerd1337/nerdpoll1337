@@ -9,7 +9,18 @@
  */
 
 /** A service principal with a client secret. */
-export type AzureCredential = { tenantId: string; clientId: string; clientSecret: string };
+/**
+ * Azure's clouds (#330): each is on its own, with its own sign-in and its own Resource Manager. These are the only
+ * hosts the adapter talks to, and a credential's secret goes to its own cloud's sign-in alone.
+ */
+export const AZURE_CLOUDS = {
+  public: { label: "Azure", signIn: "login.microsoftonline.com", manager: "management.azure.com" },
+  usgovernment: { label: "Azure Government", signIn: "login.microsoftonline.us", manager: "management.usgovcloudapi.net" },
+  china: { label: "Azure China", signIn: "login.partner.microsoftonline.cn", manager: "management.chinacloudapi.cn" },
+} as const;
+export type AzureCloud = keyof typeof AZURE_CLOUDS;
+
+export type AzureCredential = { cloud: AzureCloud; tenantId: string; clientId: string; clientSecret: string };
 
 export type AzureSubscription = { id: string; name: string; state: string };
 

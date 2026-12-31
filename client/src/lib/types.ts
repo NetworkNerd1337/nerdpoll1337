@@ -198,6 +198,8 @@ export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh" | "aws" | "azure" | 
 export type SnmpLevel = "noAuthNoPriv" | "authNoPriv" | "authPriv";
 export type SecretField = "secret" | "authKey" | "privKey" | "privateKey" | "passphrase" | "externalId";
 
+export type AzureCloud = "public" | "usgovernment" | "china";
+
 export type Credential = {
   id: number;
   name: string;
@@ -212,6 +214,8 @@ export type Credential = {
   roleArn?: string;
   /** Azure: the directory (tenant) ID. The application (client) ID is username. */
   tenantId?: string;
+  /** Azure: the cloud it signs in to (#330). */
+  cloud?: AzureCloud | null;
   /** GCP: the project of the service account's key file. The service account's email is username. */
   projectId?: string;
   /** gNMI (#155): how it connects. The client key is only reported as set (has.privateKey). */

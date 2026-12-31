@@ -6,8 +6,9 @@ import { randomBytes } from "node:crypto";
  * them would look as if it refused them. NerdPoll builds a ClientHello itself
  * for these: an ordinary first message, as any client of that era would send,
  * listing only the suites it asks about. It reads the server's first answer,
- * a ServerHello or an alert, and closes the connection. No key exchange
- * starts, no certificate is read, and nothing more is sent.
+ * a ServerHello or an alert, and once the certificate the server sends after
+ * it in clear text (#328). Then it closes the connection. No key exchange
+ * starts, and nothing more is sent.
  *
  * RFC 6101 (SSL 3.0), RFC 2246 (TLS 1.0), RFC 4346 (TLS 1.1), RFC 5246 (TLS 1.2).
  */
@@ -190,6 +191,53 @@ export function readServerHello(received: Buffer, offered: LegacyVersion): Serve
     if (message.length < 4 + size) continue;
     return parseServerHello(message.subarray(4, 4 + size), offered);
   }
+}
+
+/** The most bytes read for a certificate chain. */
+export const CERTIFICATE_MAX_BYTES = 128 * 1024;
+
+/** The certificates of a Certificate message (up to TLS 1.2): a 3-byte length, then each certificate with its own. */
+export function certificatesOf(body: Buffer): Buffer[] {
+  const chain: Buffer[] = [];
+  if (body.length < 3) return chain;
+  const end = Math.min(3 + body.readUIntBE(0, 3), body.length);
+  let at = 3;
+  while (at + 3 <= end && chain.length < 10) {
+    const size = body.readUIntBE(at, 3);
+    if (size === 0 || at + 3 + size > end) break;
+    chain.push(Buffer.from(body.subarray(at + 3, at + 3 + size)));
+    at += 3 + size;
+  }
+  return chain;
+}
+
+/**
+ * The chain a server of TLS 1.2 or older sends right after its ServerHello:
+ * null while more is needed, and empty when it sends none.
+ */
+export function readCertificates(received: Buffer): Buffer[] | null {
+  const parts: Buffer[] = [];
+  let at = 0;
+  while (received.length >= at + 5) {
+    const length = received.readUInt16BE(at + 3);
+    if (received[at] !== 0x16 || received[at + 1] !== 3) return [];
+    if (received.length < at + 5 + length) break;
+    parts.push(received.subarray(at + 5, at + 5 + length));
+    at += 5 + length;
+  }
+  const handshake = Buffer.concat(parts);
+  let message = 0;
+  while (handshake.length >= message + 4) {
+    const size = handshake.readUIntBE(message + 1, 3);
+    if (size > CERTIFICATE_MAX_BYTES) return [];
+    if (handshake.length < message + 4 + size) return null;
+    const type = handshake[message];
+    if (type === 11) return certificatesOf(handshake.subarray(message + 4, message + 4 + size));
+    // Anything but the ServerHello before it: this server sends no certificate.
+    if (type !== 2) return [];
+    message += 4 + size;
+  }
+  return null;
 }
 
 function parseServerHello(body: Buffer, offered: LegacyVersion): ServerHelloReply {

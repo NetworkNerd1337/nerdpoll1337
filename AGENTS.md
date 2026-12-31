@@ -40,7 +40,7 @@ The first consumer is NerdGram1337 (`NetworkNerd1337/nerdgram1337`), a Mermaid n
 - Controllers: the seam only sends `GET`. The one exception is `ControllerSignIn`, a `POST` to an address of `SIGN_INS` (`controllers/signIn.ts`) that gives a token and changes nothing. The calls are the fixed lists `UNIFI_CALLS`, `MERAKI_CALLS`, `MIST_CALLS`, `ARUBA_CENTRAL_CALLS`, `CATALYST_CENTER_CALLS`, `VCENTER_CALLS`, and `PROXMOX_CALLS`, `docs/controllers.md` and `docs/virtualization.md` list exactly them, and `controllers.test.ts` fails otherwise. The key goes to the credential's own host only, and Aruba Central's client also to HPE's sign-in. Collectors copy only the fields they map: a UniFi answer holds the devices' keys, and a virtual machine's settings can hold a password.
 - AWS: the adapter copies only the fields the collector maps. A VPN pre-shared key never leaves it.
 - Azure and GCP: the adapters run `scrubKeys` (`server/src/cloud/build.ts`) on every item as it arrives.
-- Azure queries are built only from the fixed type list `AZURE_TYPES`. A new type goes in that list and in `docs/cloud.md`, and `azure.test.ts` fails otherwise.
+- Azure queries are built only from the fixed type list `AZURE_TYPES`. A new type goes in that list and in `docs/cloud.md`, and `azure.test.ts` fails otherwise. The hosts are the fixed list `AZURE_CLOUDS` (#330), and a stored secret never goes to another cloud than the one it was saved for.
 - GCP calls and their IAM permissions are the fixed list `GCP_LISTS` in `server/src/cloud/gcp/api.ts`. The custom role in `docs/cloud.md` must list exactly `GCP_PERMISSIONS`, and `gcp.test.ts` fails otherwise.
 - AI: the adapter (`server/src/ai/http.ts`) lists models and asks one question. It gives a model no tools. No test calls a real provider: `server/test/fakeAi.ts` answers.
 - Never commit a private key, not even a placeholder. GCP tests make their keys at run time.
@@ -204,7 +204,7 @@ server/src/
   networks/, scans/, devices/    the neutral model and its stores; devices/addresses.ts is the one lookup from an address to the device that holds it; devices/subnets.ts works out the subnets, VLANs, and duplicate addresses in use (#274)
   crypto/                        crypto scans (#88 to #93) and the CBOM page (#185 to #189)
     probe.ts, reader.ts          the CryptoProbe seam with its UDP side; the reader of one port on whichever node, at its share of the scan's rate (the limits are totals for the scan, never per node)
-    tls.ts, hello.ts, starttls.ts, ssh.ts   the TLS inventory, hand-built ClientHellos for SSL 3.0 and legacy suites, STARTTLS dialogues, SSH parsing
+    tls.ts, hello.ts, starttls.ts, ssh.ts   the TLS inventory, hand-built ClientHellos for SSL 3.0 and legacy suites, STARTTLS dialogues (MySQL gets few connections, or it blocks the host), SSH parsing
     ike.ts, dtls.ts              IKEv2 IKE_SA_INIT and IKEv1 Main Mode; DTLS ClientHellos
     known.ts, ports.ts           known crypto from discovery; the port lists and tiers
     findings.ts, expiry.ts, csv.ts   findings and their rules, certificate expiry alerts, CSV exports
