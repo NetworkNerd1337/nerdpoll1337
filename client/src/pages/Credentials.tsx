@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useRef, useState, type FormEvent } from "re
 import { Link, useSearchParams } from "react-router-dom";
 import { Banner, ChoiceMenu, ExportLink, ConfirmButton, Empty, Field, Modal, PageHead, Pager, When, Dash } from "../components/ui";
 import { del, errorText, get, post, put, query } from "../lib/api";
-import { CONTROLLER_KINDS, CONTROLLERS, hostIn, isController, MERAKI_REGIONS } from "../lib/controllers";
+import { CONTROLLER_KINDS, CONTROLLERS, hostIn, inSentence, isController, REGIONS, type ControllerKind } from "../lib/controllers";
 import { pillClass } from "../lib/crypto";
 import { KIND_LABEL } from "../lib/format";
 import { useSession } from "../lib/session";
@@ -69,7 +69,7 @@ export function CredentialsPage() {
         docs="credentials"
         lead={
           isAdmin
-            ? "SNMP communities, SNMPv3 users, SSH logins, gNMI logins and certificates, UniFi and Meraki API keys, AWS access keys, Azure service principals, and GCP service accounts. Secrets are encrypted at rest and never shown again after you save them."
+            ? "SNMP communities, SNMPv3 users, SSH logins, gNMI logins and certificates, API keys and logins of network controllers, AWS access keys, Azure service principals, and GCP service accounts. Secrets are encrypted at rest and never shown again after you save them."
             : "Credentials NerdPoll can use. Only administrators can see their details or change them."
         }
       >
@@ -145,10 +145,15 @@ export function CredentialsPage() {
                             {credential.has?.secret ? " · key stored" : ""}
                           </>
                         ) : null}
-                        {credential.controller ? (
+                        {credential.controller && isController(credential.kind) ? (
                           <>
+                            {CONTROLLERS[credential.kind].username ? (
+                              <>
+                                {CONTROLLERS[credential.kind].username!.short} <span className="mono">{credential.username}</span> ·{" "}
+                              </>
+                            ) : null}
                             <span className="mono">{hostIn(credential.controller.url)}</span>
-                            {credential.has?.secret ? " · API key stored" : ""}
+                            {credential.has?.secret ? ` · ${inSentence(CONTROLLERS[credential.kind].secret.label)} stored` : ""}
                             {credential.controller.caCertificate ? " · own certificate" : ""}
                           </>
                         ) : null}
@@ -297,7 +302,7 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
   const [context, setContext] = useState(credential?.context ?? "");
   const [roleArn, setRoleArn] = useState(credential?.roleArn ?? "");
   const [tenantId, setTenantId] = useState(credential?.tenantId ?? "");
-  const [url, setUrl] = useState(credential?.controller?.url ?? (kind === "meraki" ? MERAKI_REGIONS[0]!.url : ""));
+  const [url, setUrl] = useState(credential?.controller?.url ?? (isController(kind) ? (REGIONS[kind]?.[0]?.url ?? "") : ""));
   const [caCertificate, setCaCertificate] = useState(credential?.gnmi?.caCertificate ?? credential?.controller?.caCertificate ?? "");
   const [clientCertificate, setClientCertificate] = useState(credential?.gnmi?.clientCertificate ?? "");
   const [tlsServerName, setTlsServerName] = useState(credential?.gnmi?.tlsServerName ?? credential?.controller?.tlsServerName ?? "");
@@ -352,10 +357,16 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
               ? { kind, name, description, tenantId: tenantId.trim(), username: username.trim(), secrets: secretPayload(["secret"]) }
               : kind === "gcp"
                 ? { kind, name, description, secrets: secretPayload(["secret"]) }
-                : kind === "unifi"
-                ? { kind, name, description, url: url.trim(), caCertificate, tlsServerName: tlsServerName.trim(), secrets: secretPayload(["secret"]) }
-                : kind === "meraki"
-                ? { kind, name, description, url, secrets: secretPayload(["secret"]) }
+                : isController(kind)
+                ? {
+                    kind,
+                    name,
+                    description,
+                    url: url.trim(),
+                    ...(CONTROLLERS[kind].username ? { username: username.trim() } : {}),
+                    ...(CONTROLLERS[kind].address ? { caCertificate, tlsServerName: tlsServerName.trim() } : {}),
+                    secrets: secretPayload(["secret"]),
+                  }
                 : kind === "gnmi"
                   ? {
                       kind,
@@ -446,38 +457,22 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
               />
             </div>
           ) : null}
-          {kind === "unifi" ? (
-            <>
-              <Field label="Console address" hint="The UniFi console's or self-hosted server's own address, such as https://192.0.2.1, with its port when it is not 443.">
-                <input value={url} onChange={(event) => setUrl(event.target.value)} required maxLength={300} autoComplete="off" spellCheck={false} placeholder="https://unifi.example.com" />
-              </Field>
-              <ControllerKey kind={kind} stored={!!has?.secret} moved={moved} value={secrets.secret} onChange={setSecret("secret")} />
-              <div className="wide">
-                <Field
-                  label="Certificate"
-                  hint="The PEM certificate the console shows, or that of the CA that signed it. A console makes its own until you give it one, and NerdPoll does not send the key before it has checked the certificate. Empty checks it against the system's trusted roots."
-                >
-                  <textarea value={caCertificate} onChange={(event) => setCaCertificate(event.target.value)} spellCheck={false} placeholder="-----BEGIN CERTIFICATE-----" />
-                </Field>
-              </div>
-              <Field label="TLS name" hint="Optional. The name in the certificate, when it is not the address above. A console's own certificate usually says unifi.local.">
-                <input value={tlsServerName} onChange={(event) => setTlsServerName(event.target.value)} maxLength={253} spellCheck={false} placeholder="unifi.local" />
-              </Field>
-            </>
-          ) : null}
-          {kind === "meraki" ? (
-            <>
-              <Field label="Region" hint="Where the dashboard account is. NerdPoll sends the key to this address only.">
-                <select value={url} onChange={(event) => setUrl(event.target.value)}>
-                  {MERAKI_REGIONS.map((region) => (
-                    <option key={region.url} value={region.url}>
-                      {region.label}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <ControllerKey kind={kind} stored={!!has?.secret} moved={moved} value={secrets.secret} onChange={setSecret("secret")} />
-            </>
+          {isController(kind) ? (
+            <ControllerFields
+              kind={kind}
+              stored={!!has?.secret}
+              moved={moved}
+              url={url}
+              onUrl={setUrl}
+              username={username}
+              onUsername={setUsername}
+              secret={secrets.secret}
+              onSecret={setSecret("secret")}
+              caCertificate={caCertificate}
+              onCaCertificate={setCaCertificate}
+              tlsServerName={tlsServerName}
+              onTlsServerName={setTlsServerName}
+            />
           ) : null}
           {kind === "gnmi" ? (
             <>
@@ -605,9 +600,69 @@ function CredentialForm({ credential, kind, onClose, onSaved }: { credential: Cr
   );
 }
 
-/** A controller's API key. A stored one is kept only while the address stays the same. */
-function ControllerKey({ kind, stored, moved, value, onChange }: { kind: "unifi" | "meraki"; stored: boolean; moved: boolean; value: string; onChange: (value: string) => void }) {
-  return <SecretInput label="API key" hint={moved ? "Enter the key again: NerdPoll sends a stored key only to the address it was saved for." : CONTROLLERS[kind].keyHint} stored={stored && !moved} value={value} onChange={onChange} cleared={false} />;
+type ControllerFieldsProps = {
+  kind: ControllerKind;
+  stored: boolean;
+  moved: boolean;
+  url: string;
+  onUrl: (value: string) => void;
+  username: string;
+  onUsername: (value: string) => void;
+  secret: string;
+  onSecret: (value: string) => void;
+  caCertificate: string;
+  onCaCertificate: (value: string) => void;
+  tlsServerName: string;
+  onTlsServerName: (value: string) => void;
+};
+
+/** A controller's address, who signs in, and the secret. A stored secret is kept only while the address stays the same. */
+function ControllerFields({ kind, stored, moved, url, onUrl, username, onUsername, secret, onSecret, caCertificate, onCaCertificate, tlsServerName, onTlsServerName }: ControllerFieldsProps) {
+  const { address, region, username: user, secret: field } = CONTROLLERS[kind];
+  return (
+    <>
+      {address ? (
+        <Field label={address.label} hint={address.hint}>
+          <input value={url} onChange={(event) => onUrl(event.target.value)} required maxLength={300} autoComplete="off" spellCheck={false} placeholder={address.placeholder} />
+        </Field>
+      ) : (
+        <Field label="Region" hint={region}>
+          <select value={url} onChange={(event) => onUrl(event.target.value)}>
+            {REGIONS[kind]?.map((item) => (
+              <option key={item.url} value={item.url}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+      {user ? (
+        <Field label={user.label} hint={user.hint}>
+          <input value={username} onChange={(event) => onUsername(event.target.value)} required maxLength={user.maxLength} autoComplete="off" spellCheck={false} placeholder={user.placeholder} />
+        </Field>
+      ) : null}
+      <SecretInput
+        label={field.label}
+        hint={moved ? `Enter the ${inSentence(field.label)} again: NerdPoll sends a stored one only to the address it was saved for.` : field.hint}
+        stored={stored && !moved}
+        value={secret}
+        onChange={onSecret}
+        cleared={false}
+      />
+      {address ? (
+        <>
+          <div className="wide">
+            <Field label="Certificate" hint={address.certificateHint}>
+              <textarea value={caCertificate} onChange={(event) => onCaCertificate(event.target.value)} spellCheck={false} placeholder="-----BEGIN CERTIFICATE-----" />
+            </Field>
+          </div>
+          <Field label="TLS name" hint={address.tlsNameHint}>
+            <input value={tlsServerName} onChange={(event) => onTlsServerName(event.target.value)} maxLength={253} spellCheck={false} placeholder={address.tlsNamePlaceholder} />
+          </Field>
+        </>
+      ) : null}
+    </>
+  );
 }
 
 function TestCredential({ credential, onClose }: { credential: Credential; onClose: () => void }) {

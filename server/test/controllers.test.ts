@@ -9,6 +9,10 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { ControllerError, controllerReader, httpsGet, type ControllerGet } from "../src/controllers/http.js";
 import { MERAKI_CALLS, merakiApi, nextPage } from "../src/controllers/meraki.js";
+import { ARUBA_CENTRAL_CALLS } from "../src/controllers/arubaCentral.js";
+import { CATALYST_CENTER_CALLS } from "../src/controllers/catalystCenter.js";
+import { MIST_CALLS } from "../src/controllers/mist.js";
+import { SIGN_INS } from "../src/controllers/signIn.js";
 import { UNIFI_CALLS, unifiApi } from "../src/controllers/unifi.js";
 import { makeCertificate } from "./certs.js";
 import { fakeControllers, LAB_MERAKI_KEY, LAB_MERAKI_URL, LAB_UNIFI_DEVICE_SECRET, LAB_UNIFI_KEY, LAB_UNIFI_URL, merakiMac, merakiSerial, unifiMac, type FakeControllers } from "./fakeControllers.js";
@@ -109,7 +113,9 @@ describe("the controller seam", () => {
   it("lists in the guide every call it makes, and no other", () => {
     const guide = readFileSync(new URL("../../docs/controllers.md", import.meta.url), "utf8");
     const listed = [...guide.matchAll(/^\| `GET (\/[^`]+)` \|/gm)].map((match) => match[1]!);
-    expect(listed.sort()).toEqual([...Object.values(UNIFI_CALLS), ...Object.values(MERAKI_CALLS)].sort());
+    expect(listed.sort()).toEqual([UNIFI_CALLS, MERAKI_CALLS, MIST_CALLS, ARUBA_CENTRAL_CALLS, CATALYST_CENTER_CALLS].flatMap((calls) => Object.values(calls)).sort());
+    // The sign-ins are the only POSTs, and the guide names both.
+    expect([...guide.matchAll(/one `POST` to `([^`]+)`/g)].map((match) => match[1])).toEqual(Object.values(SIGN_INS));
   });
 });
 

@@ -984,7 +984,7 @@ const configuration: ToolDefinition[] = [
     group: "configuration",
     who: "admin",
     effect: { changes: true },
-    description: "Add a network of devices, a network a UniFi or Meraki controller manages, or a cloud account, for NerdPoll to poll. A network of devices needs targets and at least one credential from list_credentials; NerdPoll offers those credentials to every address in targets, so name only addresses the person gave you. Check targets with estimate_scan first. It is not scanned until start_scan or its schedule. Crypto scans stay off: an administrator allows them in NerdPoll.",
+    description: "Add a network of devices, a network that a controller such as UniFi or Catalyst Center manages, or a cloud account, for NerdPoll to poll. A network of devices needs targets and at least one credential from list_credentials; NerdPoll offers those credentials to every address in targets, so name only addresses the person gave you. Check targets with estimate_scan first. It is not scanned until start_scan or its schedule. Crypto scans stay off: an administrator allows them in NerdPoll.",
     input: NEW_NETWORK,
     call: (body) => ({ method: "POST", path: "/networks", body }),
   }),

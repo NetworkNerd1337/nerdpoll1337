@@ -102,7 +102,7 @@ The lab is the real NerdPoll on `127.0.0.1`, with fakes in place of everything i
 - a fake AWS account behind the AWS seam
 - a fake Azure tenant behind the Azure seam
 - a fake GCP service account behind the GCP seam
-- a fake UniFi console and Meraki dashboard behind the controllers' seam
+- a fake UniFi console, Meraki dashboard, Juniper Mist, Aruba Central, and Catalyst Center behind the controllers' seam
 - fake gNMI devices behind the gNMI seam
 - a fake NerdGram, which is also a webhook endpoint
 
@@ -415,6 +415,22 @@ Project lab-locked-01 refuses with `PERMISSION_DENIED`.
 | Example Retail | In Store 1: st1-mx1 and st1-mx2 (a warm spare pair), st1-sw1, st1-ap1, and a camera. In Store 2: st2-mx1, which is offline |
 | Example Labs | The key may not read it |
 
+**Juniper Mist** has two organizations.
+
+| Organization | Devices |
+| --- | --- |
+| Example Campus | In Headquarters: mi-gw1 (a gateway), mi-sw1 (a switch with two hosts), and an access point. In Depot: mi-sw2, which is offline. A Mist Edge |
+| Example Partner | The token may not read it |
+
+**Aruba Central** has two sites, and an access point in none.
+
+| Site | Devices |
+| --- | --- |
+| Plant 1 | ar-sw1 (a stack of two), ar-gw1 (a gateway), ar-mc1 (a wireless controller), and ar-ap1 |
+| Plant 2 | ar-sw2, which is offline |
+
+**Catalyst Center** has cc-core1.example.com, cc-acc1, and the wireless controller cc-wlc1 in Building A, cc-ap1 on its Floor 2, and the router cc-rtr1, which does not answer, in no site.
+
 ### gNMI devices
 
 They are local gNMI servers (`server/test/gnmiLab.ts`). Every other address refuses gNMI at once. A CA that the lab makes at start signs their certificates.
@@ -680,7 +696,7 @@ It is scanned three times. The second scan marks age-sw1 stale, and the third re
 | K68 | In **Devices**, gnmi1.example.com has a `gNMI` tag beside its platform (Arista EOS), and br-rtr1 has none.<br>Its page says **Read by** `gNMI (OpenConfig)` and **gNMI** `with Lab gNMI`. It shows vendor Arista, version 4.32.1F, and model DCS-7050SX3-48YC8.<br>**Interfaces (7)** shows:<br>Port-Channel10 with `2 members` and `Trunk 10,20,30-32 · native 1`.<br>Ethernet3 `Member of Port-Channel10`.<br>Ethernet2 `Access 10 (USERS)`.<br>Management1 in VRF MGMT.<br>**VLANs** lists USERS. **Links** has an LLDP link from Ethernet1 to br-rtr1.example.com ge-0/0/2. **Routing peers (2)** shows one Established.<br>The hardware lists serial LAB0000G231 and says `From OpenConfig /components over gNMI at each scan.` | openconfig › OpenConfig from four device families › reads an Arista switch: system, interfaces, switch ports, a LAG, a VRF, BGP, LLDP, and hardware<br>› reads a Cisco IOS XR router answered one entry per update: a subinterface in a VRF, OSPF, and BGP in the VRF<br>› reads a Juniper router answered one container per update, with no hardware<br>› reads a Nokia SR Linux switch<br>scans over gNMI › joins gNMI and SNMP devices by LLDP into one network for consumers |
 | K69 | `SNMP and gNMI` has the target `198.51.100.233`, **Lab v2c**, and gNMI `For devices that do not answer SNMP` on port `57400` with **Lab gNMI**.<br>It scans to 1 device, leaf2.example.com, read by SNMP. Its log never says `over gNMI`, it has no `gNMI` tag, and its page says `with Lab v2c`.<br>**Edit** shows port `57400`. Choosing `First, then SNMP for devices that do not answer gNMI` says `Saved SNMP and gNMI.`<br>The next scan says `gNMI on port 57400 first (1 gNMI credential)` and `198.51.100.233: leaf2.example.com, Nokia SR Linux, over gNMI, 2 interfaces, 1 neighbor.`<br>It is still 1 device with the same page, now tagged `gNMI`. It shows Nokia SR Linux, `v24.10.1`, serial `LAB0000N233`, and **Read by** `gNMI (OpenConfig)` `with Lab gNMI`.<br>Its neighbors include br-sw1.example.com `ge-0/0/46`. | openconfig › scans over gNMI › prefer: a device that does not answer gNMI is read over SNMP<br>› fallback: SNMP first<br>gNMI only for the device SNMP does not answer, and quietly where nothing listens<br>› a device that answers both is read by whichever the mode puts first, and stays one device |
 | K70 | **Map** of `gNMI fabric` draws each device that `GET /api/topology` has for it once: gnmi1 read by `gnmi`, br-rtr1 by `snmp`.<br>It draws each link once. One is the LLDP link between gnmi1.example.com and br-rtr1.example.com.<br>The hover text of gnmi1 starts `gnmi1.example.com: `, and a click opens its page. | openconfig › scans over gNMI › joins gNMI and SNMP devices by LLDP into one network for consumers |
-| K87 | **Add credential** opens nine choices, each with a line on what it is: SNMP v2c, SNMP v3, SSH, gNMI, UniFi, Meraki, AWS, Azure, and GCP.<br>Escape closes it, back on its button. **Add SNMP v3** opens that form. | — |
+| K87 | **Add credential** opens twelve choices, each with a line on what it is: SNMP v2c, SNMP v3, SSH, gNMI, UniFi, Meraki, Juniper Mist, Aruba Central, Catalyst Center, AWS, Azure, and GCP.<br>Escape closes it, back on its button. **Add SNMP v3** opens that form. | — |
 | K95 | **Credentials** has **Devices** and **Protection**. Lab v2c is `Unprotected`, with what to use instead, and its count opens **Devices** with as many, marked `Credential: Lab v2c`. A credential that a network lists and no device answers to has an amber `0`.<br>**Edit** and **Delete** say how many devices last answered to it.<br>On core1's page and on its SNMP finding, `Lab v2c` opens **Credentials** at that row. **Export CSV** has the count and the rating.<br>A viewer sees names, kinds, and descriptions, and no links. | attention › the devices of a credential › counts devices for SNMP, SSH, and gNMI, and cloud resources, as the list it opens does<br>rates an SNMP credential as Crypto inventory rates the devices that answer to it<br>exports the count and the rating, and no secret<br>shows a viewer what they saw before: name, kind, and description, and no credential's devices |
 
 ## Cloud accounts
@@ -713,6 +729,10 @@ See [Reading network controllers](controllers.md).
 | D47 | **Add network** with **Kind** set to **UniFi console** asks for a **UniFi credential** (only UniFi ones are offered) and optional **Sites** instead of targets and SNMP, and has **Collect endpoints**.<br>With none listed, the saved network shows a UniFi pill and `Every site`. | controllers › the network form's rules takes a credential of the product, and none of a polled network's settings |
 | D48 | With mk-usw1 already polled over SNMP, a scan of the UniFi network completes with **Sites read** `3/3` and **Devices found** `6`. Its log says that Warehouse could not be read, and that `UniFi SNMP already has mk-usw1.example.com.`<br>ug-sw1's page says **Read by** `UniFi controller`, **UniFi site** `Campus`, and its MAC address. It has LLDP links to ug-gw1, ug-ap1, and mk-usw1, which opens the device polled over SNMP, and **Endpoints (2)**. LAG 5 has `2 members`.<br>ub-gw1 and ug-gw1 have the same address, and neither links to the other site. ug-sw2 is unreachable. | controllers › a UniFi network stores the sites' devices, their links, and hosts, and keeps what a site it cannot read has<br>links to a device NerdPoll polls itself instead of storing it twice |
 | D49 | A scan of a Meraki network limited to `Example Retail / Store 1` finds 4 devices, and logs that 1 camera, sensor, or other device was left out.<br>st1-mx1 has **Redundancy** with a warm spare pair and st1-mx2 as the other member. st1-sw1's Port 1 is a trunk with VLANs 1 and 30 to 32, and links to st1-ap1.<br>**Map** draws each of the 4 once. | controllers › a Meraki network stores an organization's networks as sites, with the warm spare pair<br>the Meraki collector reads one network of an organization, and names it with a slash |
+| D50 | **Add Juniper Mist** has 12 regions and an **API token**. **Add Aruba Central** has 15 regions, a **Client ID**, and a **Client secret**. **Add Catalyst Center** has an address, a **User name**, a **Password**, and a certificate. Every field has a label.<br>Saving lists each with its host and `API token stored`, `client secret stored`, or `password stored`, never the secret. Another address asks for the password again.<br>**Run test** lists 2 organizations for Mist, and 3 sites for each of the others. A wrong password says `Catalyst Center: catalyst.example.com refused the user (HTTP 401).` | campusControllers › signing in for a token<br>credentials and networks of the three stores what is read, only by the listed calls, and no secret |
+| D51 | A network of the kind **Juniper Mist organizations**, limited to `Example Campus`, finds 4 devices, and logs `Example Campus: 4 devices (1 gateway, 2 switches, 1 access point), 1 offline.`<br>mi-sw1's page says **Read by** `Juniper Mist` and **Mist site** `Headquarters`. It links to mi-gw1 and the access point, and has **Endpoints (2)**. mi-sw2 is unreachable. | campusControllers › the Mist collector |
+| D52 | A network of the kind **Aruba Central account** completes with **Sites read** `3/3` and **Devices found** `6`.<br>ar-sw1, a stack, is one device with ports of both members. Its 1/1/2 is an access port in VLAN 10, and it links to ar-ap1 and ar-gw1. ar-ap2 has no site. | campusControllers › the Aruba Central collector |
+| D53 | A network of the kind **Cisco Catalyst Center**, limited to `Campus East`, reads the 2 sites below it and finds 4 devices.<br>cc-acc1 links to cc-core1.example.com and cc-ap1, and cc-ap1 is in `Campus East/Building A/Floor 2`. **Map** draws each of the 4 once. | campusControllers › the Catalyst Center collector |
 
 ## Hybrid links
 

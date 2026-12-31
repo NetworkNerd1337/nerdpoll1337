@@ -5,7 +5,7 @@ import { z } from "zod";
 import { requireAdmin } from "../auth/middleware.js";
 import { isControllerCredential } from "../controllers/open.js";
 import { NodeLostError } from "../cluster/work.js";
-import { MERAKI_HOSTS } from "../controllers/products.js";
+import { CONTROLLERS, isController, REGION_HOSTS } from "../controllers/products.js";
 import type { AppContext } from "../context.js";
 import { httpFail, parseWith, route } from "../http.js";
 import { parseGcpKey } from "../cloud/gcp/key.js";
@@ -203,11 +203,38 @@ const controllerUrl = z
 /** UniFi (#305): a console's address and an API key made on it. */
 const Unifi = Base.extend({ kind: z.literal("unifi"), url: controllerUrl, caCertificate: certificates("The certificate"), tlsServerName: tlsName, secrets: apiKey }).strict();
 
+/** The host of a product's region: one of a fixed list, the first when none is given. */
+const regionUrl = (kind: keyof typeof REGION_HOSTS) =>
+  controllerUrl.refine((url) => REGION_HOSTS[kind].some((host) => url === `https://${host}`), `Choose one of ${REGION_HOSTS[kind].join(", ")}.`).default(`https://${REGION_HOSTS[kind][0]}`);
+
 /** Meraki (#306): a dashboard API key, and the region's host it is for. */
-const Meraki = Base.extend({
-  kind: z.literal("meraki"),
-  url: controllerUrl.refine((url) => MERAKI_HOSTS.some((host) => url === `https://${host}`), `Choose one of ${MERAKI_HOSTS.join(", ")}.`).default(`https://${MERAKI_HOSTS[0]}`),
-  secrets: apiKey,
+const Meraki = Base.extend({ kind: z.literal("meraki"), url: regionUrl("meraki"), secrets: apiKey }).strict();
+
+/** Juniper Mist (#307): an API token, and the cloud it is for. */
+const Mist = Base.extend({ kind: z.literal("mist"), url: regionUrl("mist"), secrets: apiKey }).strict();
+
+/** Aruba Central (#307): the ID and secret of an API client, and the cluster the account is on. */
+const ArubaCentral = Base.extend({
+  kind: z.literal("aruba_central"),
+  url: regionUrl("aruba_central"),
+  username: z.string().trim().min(8, "The client ID is longer than that.").max(200).regex(/^[\w.-]+$/, "The client ID uses letters, digits, and . _ - only."),
+  secrets: z
+    .object({ secret: secret(512, "The client secret", 8) })
+    .strict()
+    .default({}),
+}).strict();
+
+/** Catalyst Center (#307): its address, and a user with the observer role. A user name in Basic authentication has no colon. */
+const CatalystCenter = Base.extend({
+  kind: z.literal("catalyst_center"),
+  url: controllerUrl,
+  username: printable(64, "The user name").min(1).regex(/^[^:]*$/, "The user name has no colon."),
+  caCertificate: certificates("The certificate"),
+  tlsServerName: tlsName,
+  secrets: z
+    .object({ secret: secret(256, "The password") })
+    .strict()
+    .default({}),
 }).strict();
 
 /**
@@ -231,7 +258,7 @@ const Gnmi = Base.extend({
     .default({}),
 }).strict();
 
-export const CredentialBody = z.discriminatedUnion("kind", [SnmpV2c, SnmpV3, Ssh, Aws, Azure, Gcp, Gnmi, Unifi, Meraki]);
+export const CredentialBody = z.discriminatedUnion("kind", [SnmpV2c, SnmpV3, Ssh, Aws, Azure, Gcp, Gnmi, Unifi, Meraki, Mist, ArubaCentral, CatalystCenter]);
 const IdParam = z.coerce.number().int().positive();
 /** host is the device to try; a cloud credential needs none. */
 /** How long a test on another node may take: longer than any one protocol's own limit. */
@@ -244,7 +271,9 @@ function toInput(body: z.infer<typeof CredentialBody>): CredentialInput {
   if (body.kind === "aws") return { ...base, username: body.username, roleArn: body.roleArn, secrets: body.secrets };
   if (body.kind === "azure") return { ...base, username: body.username, tenantId: body.tenantId, secrets: body.secrets };
   if (body.kind === "unifi") return { ...base, controller: { url: body.url, caCertificate: body.caCertificate, tlsServerName: body.tlsServerName }, secrets: body.secrets };
-  if (body.kind === "meraki") return { ...base, controller: { url: body.url }, secrets: body.secrets };
+  if (body.kind === "meraki" || body.kind === "mist") return { ...base, controller: { url: body.url }, secrets: body.secrets };
+  if (body.kind === "aruba_central") return { ...base, username: body.username, controller: { url: body.url }, secrets: body.secrets };
+  if (body.kind === "catalyst_center") return { ...base, username: body.username, controller: { url: body.url, caCertificate: body.caCertificate, tlsServerName: body.tlsServerName }, secrets: body.secrets };
   if (body.kind === "gcp") {
     const file = body.secrets.secret;
     if (typeof file !== "string") return { ...base, secrets: { secret: file } };
@@ -356,7 +385,7 @@ export function credentialRoutes(ctx: AppContext): Router {
       const input = toInput(body);
       // A stored key goes only to the controller it was entered for: another address needs the key again.
       if (input.controller && input.controller.url !== existing.controller_url && typeof input.secrets.secret !== "string") {
-        httpFail("invalid", "secrets.secret: Enter the API key again. NerdPoll does not send a stored key to another address.");
+        httpFail("invalid", `secrets.secret: Enter the ${isController(body.kind) ? CONTROLLERS[body.kind].secret : "secret"} again. NerdPoll does not send a stored one to another address.`);
       }
       const row = ctx.credentials.update(id, input);
       const changedSecrets = Object.entries(input.secrets)

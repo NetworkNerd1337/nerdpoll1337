@@ -194,7 +194,7 @@ export type OidcTest = {
   message: string;
 };
 
-export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh" | "aws" | "azure" | "gcp" | "gnmi" | "unifi" | "meraki";
+export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh" | "aws" | "azure" | "gcp" | "gnmi" | "unifi" | "meraki" | "mist" | "aruba_central" | "catalyst_center";
 export type SnmpLevel = "noAuthNoPriv" | "authNoPriv" | "authPriv";
 export type SecretField = "secret" | "authKey" | "privKey" | "privateKey" | "passphrase" | "externalId";
 
@@ -231,13 +231,13 @@ export type Credential = {
 export type SshMode = "off" | "fallback" | "always";
 /** gNMI polling (#156): off, only for devices that do not answer SNMP, or before SNMP. */
 export type GnmiMode = "off" | "fallback" | "prefer";
-export type NetworkKind = "devices" | "aws" | "azure" | "gcp" | "unifi" | "meraki";
+export type NetworkKind = "devices" | "aws" | "azure" | "gcp" | "unifi" | "meraki" | "mist" | "aruba_central" | "catalyst_center";
 
 export type NetworkInput = {
   name: string;
   kind: NetworkKind;
   cloudCredentialId: number | null;
-  /** AWS: regions, one per line. Azure: subscription IDs, one per line, or "" for every subscription the credential can read. GCP: project IDs, one per line. UniFi: sites; Meraki: organizations, or their networks; "" for all. */
+  /** AWS: regions, one per line. Azure: subscription IDs, one per line, or "" for every subscription the credential can read. GCP: project IDs, one per line. A controller: sites, or organizations and what is in them; "" for all. */
   cloudScope: string;
   includeInstances: boolean;
   description: string;
@@ -378,7 +378,7 @@ export type Device = {
   snmpCredentialName: string;
   /** For a device read over gNMI: the gNMI credential that answered (#156). */
   gnmiCredentialName: string;
-  polledVia: "snmp" | "ssh" | "gnmi" | "aws" | "azure" | "gcp" | "unifi" | "meraki";
+  polledVia: "snmp" | "ssh" | "gnmi" | "aws" | "azure" | "gcp" | "unifi" | "meraki" | "mist" | "aruba_central" | "catalyst_center";
   /** Read through a controller (#305): the site, or the network of an organization, it is in; and the MAC address the controller knows it by. */
   controllerSite: string;
   baseMac: string;

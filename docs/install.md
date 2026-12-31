@@ -49,7 +49,7 @@ Outbound, from NerdPoll:
 | UDP 161 | Your devices | SNMP |
 | TCP 22 | Your devices | SSH |
 | TCP 22, 443, and 830 | Your devices | Telling a device with no management access from one that is down |
-| TCP 443 by default | Your UniFi console, or the Meraki dashboard on the internet | [Controllers](controllers.md), on networks that use them |
+| TCP 443 by default | Your UniFi console or Catalyst Center, or Meraki, Juniper Mist, or Aruba Central on the internet | [Controllers](controllers.md), on networks that use them |
 | TCP 9339 by default | Your devices | [gNMI](discovery.md#gnmi-polling), on networks that use it |
 | HTTPS | The cloud providers' APIs | Cloud networks |
 | HTTPS | Your outputs: NerdGram, HTTP feeds, NetBox, webhooks | The outputs you add |

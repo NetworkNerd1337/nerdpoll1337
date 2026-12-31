@@ -28,7 +28,7 @@ The first consumer is NerdGram1337 (`NetworkNerd1337/nerdgram1337`), a Mermaid n
 | `SnmpClientFactory`, `SshRunner` | `server/src/discovery/` |
 | `TcpProbe` | `server/src/discovery/tcp.ts` |
 | `GnmiClientFactory` | `server/src/discovery/gnmi.ts` |
-| `ControllerGet` | `server/src/controllers/http.ts` |
+| `ControllerGet`, `ControllerSignIn` | `server/src/controllers/http.ts` |
 | `AwsApiFactory` | `server/src/cloud/aws/api.ts` |
 | `AzureApiFactory` | `server/src/cloud/azure/api.ts` |
 | `GcpApiFactory` | `server/src/cloud/gcp/api.ts` |
@@ -37,7 +37,7 @@ The first consumer is NerdGram1337 (`NetworkNerd1337/nerdgram1337`), a Mermaid n
 
 **A seam exposes only read calls, and an adapter keeps no key material.**
 
-- Controllers: the seam only sends `GET`. The calls are the fixed lists `UNIFI_CALLS` and `MERAKI_CALLS`, `docs/controllers.md` lists exactly them, and `controllers.test.ts` fails otherwise. The key goes to the credential's own host only. Collectors copy only the fields they map: a UniFi answer holds the devices' keys.
+- Controllers: the seam only sends `GET`. The one exception is `ControllerSignIn`, a `POST` to an address of `SIGN_INS` (`controllers/signIn.ts`) that gives a token and changes nothing. The calls are the fixed lists `UNIFI_CALLS`, `MERAKI_CALLS`, `MIST_CALLS`, `ARUBA_CENTRAL_CALLS`, and `CATALYST_CENTER_CALLS`, `docs/controllers.md` lists exactly them, and `controllers.test.ts` fails otherwise. The key goes to the credential's own host only, and Aruba Central's client also to HPE's sign-in. Collectors copy only the fields they map: a UniFi answer holds the devices' keys.
 - AWS: the adapter copies only the fields the collector maps. A VPN pre-shared key never leaves it.
 - Azure and GCP: the adapters run `scrubKeys` (`server/src/cloud/build.ts`) on every item as it arrives.
 - Azure queries are built only from the fixed type list `AZURE_TYPES`. A new type goes in that list and in `docs/cloud.md`, and `azure.test.ts` fails otherwise.
@@ -71,7 +71,7 @@ Every plan below is built, unless its row says that it is under way. Each step w
 | #231 to #234, the interface | The menu, the settings pages, and the dashboard in NerdGram's pattern (`components/Sidebar.tsx`, `lib/menu.ts`, `components/FoldCard.tsx`), one look for the same feature on every page |
 | #286, vendor MIBs | A MIB reader of our own in place of net-snmp's, which froze the server and refused correct files. Import in any order after a review, replace, and delete with what loses its name. Vendors and models named from MIBs, never over NerdPoll's own table |
 | #294 to #297, depth over SNMP | Cisco's other platforms, access points behind wireless controllers (`discovery/accessPoints.ts`, `devices/accessPoints.ts`), HSRP, VRRP, and firewall pairs (`discovery/redundancy.ts`, `devices/redundancy.ts`), EIGRP, IS-IS, and Cisco's VRFs. An access point is part of its controller, never a device. A pair's peer that the firewall does not name is said to be unknown, never guessed |
-| #310, new ways to discover (under way) | IPv6 neighbors, spanning tree (`discovery/spanningTree.ts`, `devices/spanningTree.ts`), and MLAG pairs, a kind of redundancy (#299 to #301). MAC address tables, access points, and Arista MLAG over SSH (`discovery/cliTables.ts`), VLANs and VRFs of Comware, FortiOS, and RouterOS, and endpoints, VRRP, and IS-IS over gNMI (#302 to #304). UniFi and Meraki through their controllers (#305, #306, `server/src/controllers/`): what a controller does not say is not guessed. `show system interface` can print a password: take only the settings `cliPlatforms.ts` lists |
+| #310, new ways to discover (under way) | IPv6 neighbors, spanning tree (`discovery/spanningTree.ts`, `devices/spanningTree.ts`), and MLAG pairs, a kind of redundancy (#299 to #301). MAC address tables, access points, and Arista MLAG over SSH (`discovery/cliTables.ts`), VLANs and VRFs of Comware, FortiOS, and RouterOS, and endpoints, VRRP, and IS-IS over gNMI (#302 to #304). UniFi, Meraki, Mist, Aruba Central, and Catalyst Center through their controllers (#305 to #307, `server/src/controllers/`): what a controller does not say is not guessed. `show system interface` can print a password: take only the settings `cliPlatforms.ts` lists |
 | #243, the guides in the app | The **Docs** button on every page and the docs tab, as in NerdGram, with a Markdown renderer of our own |
 
 ### Polling agents
@@ -192,7 +192,7 @@ server/src/
   mibs/                          MIB import and OID translation (#286): reader.ts reads a file, index.ts numbers the names across files, store.ts checks, imports, replaces, and deletes, archive.ts makes the .zip. The browser unpacks an uploaded .zip (client/src/lib/mibFiles.ts), never the server. vendors.ts and platforms.ts, the rules that say what a device is. models.ts, the models known by sysObjectID (#291), which scripts/build-model-names.mjs writes: change the script, never the file. The vendors' own objects NerdPoll reads are in discovery/vendorFacts.ts: facts only, never a vendor's MIB file
   discovery/                     targets, SNMP, SSH, and gNMI seams (gnmi.ts; its protos are vendored in server/proto/ and embedded in gnmiProto.ts by scripts/embed-gnmi-proto.mjs), collectors, the scan service (service.ts: queue, crawl, storing; it touches no device), and the poller that reads one address on whichever node (poller.ts: jobs and answers are plain JSON, every job only reads)
   cloud/                         the cloud model and shared builders (scrubKeys); aws/, azure/, gcp/: each seam, SDK adapter, collector
-  controllers/                   controllers that manage devices (#305, #306): products.ts lists them, http.ts the seam and the paced reader, model.ts what a collector answers, unifi.ts, meraki.ts, open.ts. DeviceStore.syncController stores them, by controller_id, and never twice a device NerdPoll polls itself
+  controllers/                   controllers that manage devices (#305 to #307): products.ts lists them, http.ts the seams and the paced reader, signIn.ts the sign-ins for a token, model.ts what a collector answers and shares, unifi.ts, meraki.ts, mist.ts, arubaCentral.ts, catalystCenter.ts, open.ts. DeviceStore.syncController stores them, by controller_id, and never twice a device NerdPoll polls itself
   networks/, scans/, devices/    the neutral model and its stores; devices/addresses.ts is the one lookup from an address to the device that holds it; devices/subnets.ts works out the subnets, VLANs, and duplicate addresses in use (#274)
   crypto/                        crypto scans (#88 to #93) and the CBOM page (#185 to #189)
     probe.ts, reader.ts          the CryptoProbe seam with its UDP side; the reader of one port on whichever node, at its share of the scan's rate (the limits are totals for the scan, never per node)

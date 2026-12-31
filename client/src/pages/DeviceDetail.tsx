@@ -48,7 +48,7 @@ type Detail = {
 
 const LINK_KIND: Record<DeviceLink["kind"], string> = { cloud: "Cloud", cdp: "CDP", lldp: "LLDP", ospf: "OSPF", bgp: "BGP", eigrp: "EIGRP", isis: "IS-IS", subnet: "Shared subnet" };
 
-const READ_BY: Record<Device["polledVia"], string> = { snmp: "SNMP", ssh: "SSH only (no SNMP answer)", gnmi: "gNMI (OpenConfig)", aws: "AWS", azure: "Azure", gcp: "GCP", unifi: "UniFi controller", meraki: "Meraki dashboard" };
+const READ_BY: Record<Device["polledVia"], string> = { snmp: "SNMP", ssh: "SSH only (no SNMP answer)", gnmi: "gNMI (OpenConfig)", aws: "AWS", azure: "Azure", gcp: "GCP", unifi: CONTROLLERS.unifi.readBy, meraki: CONTROLLERS.meraki.readBy, mist: CONTROLLERS.mist.readBy, aruba_central: CONTROLLERS.aruba_central.readBy, catalyst_center: CONTROLLERS.catalyst_center.readBy };
 
 /** An interface the Active only switch keeps: up, or with an address. */
 const isActive = (item: DeviceInterface) => item.operStatus === "up" || item.ipv4.length > 0 || item.ipv6.length > 0;
@@ -238,7 +238,7 @@ export function DeviceDetailPage() {
             </dd>
             {isController(device.polledVia) ? (
               <>
-                <dt>{device.polledVia === "meraki" ? "Meraki network" : `${CONTROLLERS[device.polledVia].name} site`}</dt>
+                <dt>{CONTROLLERS[device.polledVia].place}</dt>
                 <dd>{device.controllerSite || <Dash />}</dd>
                 <dt>MAC address</dt>
                 <dd className="mono">{device.baseMac || <Dash />}</dd>

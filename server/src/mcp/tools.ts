@@ -94,7 +94,7 @@ const READ_TOOLS = [
     title: "List networks",
     group: "inventory",
     who: "user",
-    description: "Every network NerdPoll polls: terrestrial networks of devices, networks a UniFi or Meraki controller manages, and cloud accounts. Each with its id (for the other tools), kind, site, device count, and its last and next scan.",
+    description: "Every network NerdPoll polls: terrestrial networks of devices, networks that a controller such as UniFi or Catalyst Center manages, and cloud accounts. Each with its id (for the other tools), kind, site, device count, and its last and next scan.",
     input: z.object({}).strict(),
     run(ctx) {
       const items = ctx.networks.list().map((row) => {

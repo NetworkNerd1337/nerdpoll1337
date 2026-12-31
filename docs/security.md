@@ -30,7 +30,7 @@ Every secret below, and every [configuration backup](#configuration-backups), is
 
 - **SNMP:** community strings, and SNMPv3 authentication and privacy passphrases.
 - **SSH and gNMI:** passwords, private keys, and their passphrases.
-- **Controllers:** UniFi and Meraki API keys.
+- **Controllers:** API keys of UniFi and Meraki, API tokens of Juniper Mist, client secrets of Aruba Central, and passwords of Catalyst Center.
 - **Cloud:** AWS secret access keys and external IDs, Azure client secrets, and GCP service account private keys.
 - **Outputs:** NerdGram tokens, NetBox API tokens, and the addresses and signing secrets of webhooks and HTTP feeds.
 - **AI identification:** the API key of each provider.
@@ -345,12 +345,13 @@ A device's configuration holds its secrets: passwords and their hashes, SNMP com
 
 ## Network controllers
 
-NerdPoll reads [UniFi and Meraki](controllers.md) with an API key.
+NerdPoll reads [UniFi, Meraki, Juniper Mist, Aruba Central, and Catalyst Center](controllers.md) with an API key, a token, an API client, or a user.
 
-- **Access:** only `GET` calls, from the fixed lists in [the UniFi calls](controllers.md#the-calls-nerdpoll-makes-to-unifi) and [the Meraki calls](controllers.md#the-calls-nerdpoll-makes-to-meraki). Give Meraki the key of a read-only administrator.
-- **Where the key goes:** only to the address in the credential, over HTTPS, after its certificate is checked. NerdPoll follows no redirect and no link to another host. A changed address needs the key again.
+- **Access:** only `GET` calls, from the fixed lists for [UniFi](controllers.md#the-calls-nerdpoll-makes-to-unifi), [Meraki](controllers.md#the-calls-nerdpoll-makes-to-meraki), [Juniper Mist](controllers.md#the-calls-nerdpoll-makes-to-mist), [Aruba Central](controllers.md#the-calls-nerdpoll-makes-to-aruba-central), and [Catalyst Center](controllers.md#the-calls-nerdpoll-makes-to-catalyst-center). Aruba Central and Catalyst Center give a token for one `POST` that signs in, and that is the only `POST`.
+- **Rights:** give Meraki the key of a read-only administrator, Mist a token with the access level Observer, Aruba Central a client of a user who can only view, and Catalyst Center a user with OBSERVER-ROLE.
+- **Where the secret goes:** only to the address in the credential, over HTTPS, and for Aruba Central to HPE's sign-in at `sso.common.cloud.hpe.com`, after its certificate is checked. NerdPoll follows no redirect and no link to another host. A changed address needs the secret again.
 - **What is dropped:** a UniFi console's answers hold the keys its devices use with it. NerdPoll takes only the fields it stores. None of those keys is stored, logged, or returned.
-- **Offline machines:** a Meraki network needs the internet. A UniFi network needs only the console.
+- **Offline machines:** Meraki, Juniper Mist, and Aruba Central networks need the internet. UniFi and Catalyst Center networks need only the console or the server.
 
 ## Cloud accounts
 

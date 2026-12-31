@@ -20,7 +20,7 @@ Guides for installing NerdPoll1337, using it, and working on it. They ship with 
 | --- | --- |
 | [Features](features.md) | A tour of every screen |
 | [Discovering networks](discovery.md) | Credentials, targets, SNMP, SSH, gNMI, neighbors, schedules, MIBs, and what a scan reads |
-| [Reading network controllers](controllers.md) | UniFi and Meraki: the API key each needs, what is read, and how it maps |
+| [Reading network controllers](controllers.md) | UniFi, Meraki, Juniper Mist, Aruba Central, and Catalyst Center: the sign-in each needs, what is read, and how it maps |
 | [Reading cloud accounts](cloud.md) | AWS, Azure, and GCP: the read-only access each needs, what is read, and how it maps |
 | [Crypto inventory](crypto.md) | Allow and run crypto scans, read the findings, and what a scan sends |
 | [Configurations](configurations.md) | Search every configuration backup, and check devices against your own rules |

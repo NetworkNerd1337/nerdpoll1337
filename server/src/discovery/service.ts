@@ -7,7 +7,7 @@ import { AZURE_NETWORK_TYPES, AZURE_TYPES, type AzureApiFactory } from "../cloud
 import { GCP_LISTS, GCP_NETWORK_LISTS, type GcpApi, type GcpApiFactory, type GcpList } from "../cloud/gcp/api.js";
 import { collectGcp, gcpId, type GcpProjectData } from "../cloud/gcp/collect.js";
 import type { CloudResource } from "../cloud/model.js";
-import { ControllerError, type ControllerGet } from "../controllers/http.js";
+import { ControllerError, type ControllerGet, type ControllerSignIn } from "../controllers/http.js";
 import type { ControllerScope } from "../controllers/model.js";
 import { openController, type ControllerCredential } from "../controllers/open.js";
 import { CONTROLLERS, isController, type ControllerKind } from "../controllers/products.js";
@@ -69,6 +69,7 @@ export type DiscoveryDeps = PollerDeps & {
   azureApi: AzureApiFactory;
   /** Asks a controller (#305). */
   controllerGet: ControllerGet;
+  controllerSignIn: ControllerSignIn;
   /** Opens the Compute Engine API for a GCP service account. */
   gcpApi: GcpApiFactory;
   /** Hands a scan's webhook events (#42) to the webhook store. */
@@ -1086,12 +1087,12 @@ export class DiscoveryService {
 
   /** Sign in to a cloud account with a credential, for the Credentials page. */
   async testController(credential: ControllerCredential): Promise<CredentialTestResult> {
-    const { name, scope } = CONTROLLERS[credential.kind];
+    const { name, scope, who } = CONTROLLERS[credential.kind];
     try {
-      const scopes = await openController(credential, this.deps.controllerGet).scopes();
+      const scopes = await openController(credential, { get: this.deps.controllerGet, signIn: this.deps.controllerSignIn }).scopes();
       return {
         ok: scopes.length > 0,
-        message: `Signed in to ${name} at ${new URL(credential.url).host}. The key can read ${count(scopes.length, scope)}${scopes.length > 0 ? `: ${scopes.slice(0, 20).map((item) => item.name).join(", ")}${scopes.length > 20 ? ", …" : ""}` : ""}.`,
+        message: `Signed in to ${name} at ${new URL(credential.url).host}. The ${who} can read ${count(scopes.length, scope)}${scopes.length > 0 ? `: ${scopes.slice(0, 20).map((item) => item.name).join(", ")}${scopes.length > 20 ? ", …" : ""}` : ""}.`,
         details: Object.fromEntries(scopes.slice(0, 50).map((item) => [item.name || item.id, item.id])),
       };
     } catch (error) {
@@ -1104,10 +1105,10 @@ export class DiscoveryService {
    * network names, or all of them. One that cannot be read is logged and skipped, and what NerdPoll has of it stays.
    */
   private async scanController(scan: ActiveScan, run: ScanRunRow, network: NetworkRow, kind: ControllerKind, log: (line: string) => void, flush: () => void): Promise<void> {
-    const { name, scope: noun } = CONTROLLERS[kind];
+    const { name, scope: noun, who } = CONTROLLERS[kind];
     const credential = network.cloud_credential_id === null ? undefined : this.deps.credentials.resolve(network.cloud_credential_id);
     if (credential?.kind !== kind) throw new Error(`The network has no ${name} credential. Choose one on the network's form.`);
-    const api = openController(credential as ControllerCredential, this.deps.controllerGet, { stopped: () => scan.cancelled || this.#stopped });
+    const api = openController(credential as ControllerCredential, { get: this.deps.controllerGet, signIn: this.deps.controllerSignIn }, { stopped: () => scan.cancelled || this.#stopped });
     log(`Reading ${name} at ${new URL((credential as ControllerCredential).url).host} with ${credential.name}.`);
     flush();
     const lines = network.cloud_scope.split("\n").map((line) => line.trim()).filter(Boolean);
@@ -1115,13 +1116,13 @@ export class DiscoveryService {
     let targets: ControllerScope[];
     try {
       scopes = await api.scopes();
-      log(`Signed in. The key can read ${count(scopes.length, noun)}.`);
+      log(`Signed in. The ${who} can read ${count(scopes.length, noun)}.`);
       targets = scopes;
       if (lines.length > 0) {
         const { chosen, unknown } = await api.choose(lines, scopes);
         targets = chosen;
         for (const line of unknown) {
-          log(`${line}: could not be read: the key sees no such ${noun}. NerdPoll keeps what it found there before.`);
+          log(`${line}: could not be read: the ${who} sees no such ${noun}. NerdPoll keeps what it found there before.`);
           scan.unread.push(line);
         }
       }
@@ -1129,7 +1130,7 @@ export class DiscoveryService {
       if (scan.cancelled) return;
       throw new Error(`${name}: ${controllerProblem(error)}`, { cause: error });
     }
-    if (targets.length === 0) throw new Error(lines.length > 0 ? `The key can read none of what the network lists.` : `The key can read no ${noun}.`);
+    if (targets.length === 0) throw new Error(lines.length > 0 ? `The ${who} can read none of what the network lists.` : `The ${who} can read no ${noun}.`);
     this.deps.scans.start(run.id, targets.length);
     const settings = this.deps.settings.get();
     const endpoints = network.collect_endpoints === 1;
@@ -1158,8 +1159,11 @@ export class DiscoveryService {
         for (const key of ["found", "added", "offline", "endpoints"] as const) totals[key] += stored[key];
         for (const item of stored.elsewhere) elsewhere.set(item.network, [...(elsewhere.get(item.network) ?? []), item.name]);
         const roles = new Map<string, number>();
-        for (const device of devices) roles.set(device.identity.role, (roles.get(device.identity.role) ?? 0) + 1);
-        const parts = [...roles].map(([role, n]) => count(n, CONTROLLER_NOUN[role] ?? "other device", role === "switch" ? "switches" : undefined));
+        for (const device of devices) {
+          const called = device.noun ?? CONTROLLER_NOUN[device.identity.role] ?? "other device";
+          roles.set(called, (roles.get(called) ?? 0) + 1);
+        }
+        const parts = [...roles].map(([called, n]) => count(n, called, called === "switch" ? "switches" : undefined));
         log(`${target.name}: ${count(devices.length, "device")}${parts.length > 0 ? ` (${parts.join(", ")})` : ""}${stored.offline > 0 ? `, ${stored.offline} offline` : ""}.`);
       } catch (error) {
         if (scan.cancelled) break;
@@ -1181,7 +1185,8 @@ export class DiscoveryService {
       const pruned = this.deps.devices.pruneEndpoints(settings.endpointRetentionDays);
       if (pruned > 0) log(`${count(pruned, "endpoint")} not seen for ${count(settings.endpointRetentionDays, "day")} ${pruned === 1 ? "was" : "were"} deleted.`);
     }
-    const removed = this.deps.devices.removeGoneFromController(network.id, kind, whole, seen);
+    // Everything was read: a device of a site that no longer exists, or that the controller no longer lists, is gone too.
+    const removed = this.deps.devices.removeGoneFromController(network.id, kind, lines.length === 0 && read === targets.length ? null : whole, seen);
     if (removed > 0) log(`${count(removed, "device")} no longer in ${name} ${removed === 1 ? "was" : "were"} removed.`);
     log(`Done: ${count(read, noun)} of ${targets.length} read, ${count(totals.found, "device")}, ${totals.added} new.`);
   }

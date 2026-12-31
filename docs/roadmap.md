@@ -56,7 +56,7 @@ See [Discovering networks](discovery.md).
 
 ### Network controllers
 
-- **UniFi and Meraki:** gateways, switches, and access points with their ports, VLANs, neighbors, and hosts, through the controller's API. See [Reading network controllers](controllers.md).
+- **UniFi, Meraki, Juniper Mist, Aruba Central, and Catalyst Center:** gateways, switches, and access points with their ports, VLANs, neighbors, and hosts, through the controller's API. See [Reading network controllers](controllers.md).
 
 ### Cloud accounts
 
@@ -328,7 +328,7 @@ More from the ways NerdPoll reads devices now, then sources it does not use yet 
 1. **More over SNMP** (built): IPv6 neighbors (#299), spanning tree (#300), and vPC pairs (#301).
 2. **More over SSH and gNMI** (built): Arista MLAG pairs (#301), endpoints and access points over SSH (#302), VLANs and VRFs on Fortinet and MikroTik, and more from Comware (#303), and endpoints, IS-IS, and VRRP over gNMI (#304).
 3. **Network controllers** (built): [UniFi and Meraki](controllers.md) (#305, #306).
-4. **More controllers** (#307): Juniper Mist, Aruba Central, and Cisco Catalyst Center.
+4. **More controllers** (built): [Juniper Mist, Aruba Central, and Cisco Catalyst Center](controllers.md) (#307).
 5. **Virtualization hosts** (#308): VMware vCenter and Proxmox VE.
 6. **A rescan on a trap or a syslog message** (#309): the message only says which device to read again. NerdPoll keeps no messages and raises no alerts from them.
 
