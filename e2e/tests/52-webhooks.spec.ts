@@ -63,7 +63,7 @@ test("O1 Add webhook refuses plain HTTP until it is allowed, warns about it, sav
   }
   for (const label of ["A new device is found", "A device turns stale", "A device is removed", "A link is lost", "A routing session that was down is up again", "A device's OS version changes", "A device's hardware changes: a part is added, removed, or replaced"]) await expect(modal.getByLabel(label), label).not.toBeChecked();
   await modal.getByRole("button", { name: "Save webhook" }).click();
-  await expect(modal.locator(".banner-error")).toHaveText("url: Use an https:// address, or turn on Allow plain HTTP for this endpoint.");
+  await expect(modal.locator(".banner-error")).toHaveText("Use an https:// address, or turn on Allow plain HTTP for this endpoint.");
 
   await expect(modal.locator(".banner-warn")).toHaveCount(0);
   await modal.getByLabel("Allow plain HTTP for this endpoint").check();

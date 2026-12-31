@@ -102,7 +102,7 @@ export function LogView({ kind, id, running, label, filename }: { kind: "discove
           {data.dropped > 0 ? ` ${data.dropped.toLocaleString()} lines from the middle were not kept: a scan keeps its first 45,000 and its newest 5,000.` : ""}
         </p>
       ) : null}
-      <pre className="log scan-log" aria-label={label}>
+      <pre className={`log scan-log${items.length === 0 ? " log-none" : ""}`} aria-label={label}>
         {!data
           ? "Loading the log…"
           : items.length === 0

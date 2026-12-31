@@ -1362,7 +1362,7 @@ Platforms recognized include:
 - **Firewalls:** FortiOS, PAN-OS, Check Point Gaia, Sophos Firewall, Zyxel, SonicOS, pfSense, and OPNsense.
 - **Servers and load balancers:** VMware ESXi, Windows, FreeBSD, Linux, Supermicro BMC, F5 BIG-IP, and F5OS.
 
-The role is router, switch, firewall, wireless, server, load balancer, phone, or power. It comes from the platform when the platform implies one, and otherwise from the SNMP sysServices value. An administrator can change it on the device's page.
+The role is router, switch, firewall, wireless, server, load balancer, phone, or power. It comes from the platform when the platform implies one. Cisco IOS and Junos run on routers, switches, and firewalls alike, so for a Catalyst, EX, QFX, or SRX that NerdPoll knows, it comes from the model. Otherwise it comes from the SNMP sysServices value. An administrator can change it on the device's page.
 
 A UPS or PDU management card from one of the power vendors above is `power`: its sysServices would otherwise call it a router.
 

@@ -264,7 +264,7 @@ export function NetworksPage() {
                         <NerdGramCell networkId={network.id} networkName={network.name} consumers={consumers} diagrams={nerdgram.data?.diagrams ?? []} />
                       </td>
                     ) : null}
-                    <td className="actions wrap">
+                    <td className="actions wrap pairs">
                       {canScan ? (
                         <button
                           type="button"
@@ -369,7 +369,8 @@ function NodePicker({ nodes, selected, onChange }: { nodes: ClusterNode[]; selec
 
 /** What a network scans: its targets, or a cloud network's regions or subscriptions. */
 function scopeOf(network: Network): string[] {
-  return (network.kind === "devices" ? network.targets : network.cloudScope).split(/\n/).filter(Boolean);
+  // Targets take commas too; a controller's or a cloud's names can have one in them.
+  return (network.kind === "devices" ? network.targets.split(/[\n,]/) : network.cloudScope.split("\n")).map((part) => part.trim()).filter(Boolean);
 }
 
 function NetworkForm({ network, nodes, onClose, onSaved }: { network: Network | null; nodes: ClusterNode[] | null; onClose: () => void; onSaved: (name: string) => void }) {

@@ -114,6 +114,22 @@ describe("vendor identification", () => {
     expect(identify("1.3.6.1.4.1.99999.1", "Unknown box", 2).role).toBe("switch");
     expect(identify("1.3.6.1.4.1.99999.1", "Unknown box").vendor).toBe("Enterprise 99999");
   });
+
+  it("calls a known switch or firewall what its model is, though it says that it routes (#348)", () => {
+    const ios = "Cisco IOS Software, IOS-XE Software, Version 17.9.4a";
+    const role = (oid: string, descr: string) => identify(oid, descr, 6).role;
+    expect(role("1.3.6.1.4.1.9.1.2494", ios)).toBe("switch"); // Catalyst 9300 stack
+    expect(role("1.3.6.1.4.1.9.1.2440", ios)).toBe("switch"); // C9300-48P
+    expect(role("1.3.6.1.4.1.9.1.1208", "Cisco IOS Software, Version 15.2(7)E")).toBe("switch"); // Catalyst 29xx stack
+    expect(role("1.3.6.1.4.1.9.1.1041", "Cisco IOS Software, Version 15.7(3)M")).toBe("router"); // 3945
+    expect(role("1.3.6.1.4.1.9.1.202", "Cisco IOS Software, Version 12.1")).toBe("router"); // Catalyst 8540msr
+    expect(role("1.3.6.1.4.1.9.1.2530", "Cisco IOS Software, C9800 Software, Version 17.9.4")).toBe("wireless"); // C9800-40-K9
+    const junos = "Juniper Networks, Inc. kernel JUNOS 21.4R3";
+    expect(role("1.3.6.1.4.1.2636.1.1.1.2.63", junos)).toBe("switch"); // EX4300
+    expect(role("1.3.6.1.4.1.2636.1.1.1.2.84", junos)).toBe("switch"); // QFX3000
+    expect(role("1.3.6.1.4.1.2636.1.1.1.2.135", junos)).toBe("firewall"); // SRX340
+    expect(role("1.3.6.1.4.1.2636.1.1.1.2.29", junos)).toBe("router"); // MX240
+  });
 });
 
 describe("CLI neighbor parsers", () => {

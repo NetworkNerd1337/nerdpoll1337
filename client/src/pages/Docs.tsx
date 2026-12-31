@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
 import { Navigate, NavigationType, useLocation, useNavigationType, useParams } from "react-router-dom";
 import { AboutButton } from "../components/About";
 import { Brand } from "../components/Brand";
@@ -8,6 +8,7 @@ import { Banner, Empty } from "../components/ui";
 import { get } from "../lib/api";
 import { loadedGuide, loadGuide } from "../lib/docs";
 import { guideHref, PAGE_DOCS } from "../lib/docsLinks";
+import { usePageTitle } from "../lib/pageTitle";
 import { useLoad } from "../lib/useLoad";
 
 /** The docs tab (#243), as in NerdGram: a guide that ships with this version, with the brand above it and no menu. */
@@ -24,13 +25,7 @@ function Guide({ path }: { path: string }) {
   const version = about.data?.version ?? "";
   const article = useRef<HTMLElement>(null);
   usePlace(article, markdown !== undefined);
-  useEffect(() => {
-    const before = document.title;
-    document.title = "Docs · NerdPoll1337";
-    return () => {
-      document.title = before;
-    };
-  }, []);
+  usePageTitle("Docs");
   return (
     <div className="docs-page">
       <header className="docs-top">

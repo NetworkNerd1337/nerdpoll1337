@@ -18,6 +18,7 @@ test("U1 Add user creates a viewer, an operator, or an administrator; a generate
   const warning = page.locator(".banner-warn");
   await expect(warning).toContainText("One-time password for uma:");
   expect((await warning.locator("code").innerText()).length).toBeGreaterThanOrEqual(12);
+  await expect(warning.getByRole("button", { name: "Copy" })).toBeVisible();
   await warning.getByRole("button", { name: "Done" }).click();
   await expect(warning).toHaveCount(0);
   await expect(row(page, "uma")).toContainText("Viewer");

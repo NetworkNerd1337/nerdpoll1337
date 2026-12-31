@@ -3,6 +3,7 @@ import { Brand } from "../components/Brand";
 import { Banner, CopyButton, Field, useBusy } from "../components/ui";
 import { errorText, post } from "../lib/api";
 import { qrDataUrl } from "../lib/qr";
+import { usePageTitle } from "../lib/pageTitle";
 import { useSession } from "../lib/session";
 import type { User } from "../lib/types";
 
@@ -12,6 +13,7 @@ import type { User } from "../lib/types";
  * sign-in. The server refuses every other page's requests until it is done.
  */
 export function SetupTwoFactorPage() {
+  usePageTitle("Set up two-factor sign-in");
   const { setUser, signOut } = useSession();
   const { busy, submit: guard } = useBusy();
   const [stage, setStage] = useState<"password" | "scan" | "codes">("password");

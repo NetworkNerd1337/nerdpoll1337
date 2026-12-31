@@ -602,7 +602,8 @@ function Drawing({
         >
           <g className="map-bands">
             {placed.layers.map((band) => (
-              <text key={band.name} className="map-band" x={12} y={band.y - 44}>
+              // A layer has its name once for each row of groups, so its place is part of the key (#339).
+              <text key={`${band.name} ${band.y}`} className="map-band" x={12} y={band.y - 44}>
                 {band.name}
               </text>
             ))}

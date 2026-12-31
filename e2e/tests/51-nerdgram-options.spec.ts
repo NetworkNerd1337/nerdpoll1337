@@ -35,7 +35,7 @@ test("G8 A NerdGram connection needs Allow plain HTTP for an http:// address, an
   await modal.getByLabel("Folder in NerdGram").fill(FOLDER);
   await expect(modal.locator(".banner-warn")).toHaveText("This is a plain HTTP address. Use https://, or tick Allow plain HTTP if NerdGram is on this machine or a network you control.");
   await modal.getByRole("button", { name: "Save connection" }).click();
-  await expect(modal.locator(".banner-error")).toHaveText("baseUrl: Use an https:// address, or turn on Allow plain HTTP for this connection.");
+  await expect(modal.locator(".banner-error")).toHaveText("Use an https:// address, or turn on Allow plain HTTP for this connection.");
   await modal.getByLabel("Allow plain HTTP for this connection").check();
   await expect(modal.locator(".banner-warn")).toContainText("Over plain HTTP, the read-write token and every device name, address, and interface cross the network unencrypted");
 
@@ -101,7 +101,7 @@ test("G9 Sync now sends only the connection's networks, with its layout, and ref
   // A network the connection does not send is refused by name.
   await card.getByRole("combobox").selectOption({ label: "only Never scanned" });
   await row.getByRole("button", { name: "Sync now" }).click();
-  await expect(card.locator(".banner-error")).toHaveText("networkId: This connection does not send Never scanned. Edit it to add the network.");
+  await expect(card.locator(".banner-error")).toHaveText("This connection does not send Never scanned. Edit it to add the network.");
   await card.getByRole("combobox").selectOption({ label: "every network it sends" });
 
   // Leave the settings as the files after this one expect.
@@ -127,7 +127,7 @@ test("G22 A NerdGram connection's Address for links is where its links open, and
 
   await links.fill("ftp://nerdgram.example.com");
   await modal.getByRole("button", { name: "Save connection" }).click();
-  await expect(modal.locator(".banner-error")).toHaveText(/^linkUrl: /);
+  await expect(modal.locator(".banner-error")).toHaveText("Use an http:// or https:// address.");
   await links.fill("https://nerdgram.example.com/");
   await modal.getByRole("button", { name: "Save connection" }).click();
   await expect(modal).toHaveCount(0);

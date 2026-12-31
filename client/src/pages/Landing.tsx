@@ -5,6 +5,7 @@ import { LandingTour } from "../components/LandingTour";
 import { Banner, Field } from "../components/ui";
 import { errorText, get, post } from "../lib/api";
 import { accountsText } from "../lib/cluster";
+import { usePageTitle } from "../lib/pageTitle";
 import { useSession } from "../lib/session";
 import { codeStepEnded, keepSignInNotice, recoveryWarning } from "../lib/signIn";
 import type { OidcPublic, User } from "../lib/types";
@@ -46,7 +47,8 @@ function PulseMap() {
 }
 
 export function LandingPage() {
-  const { setUser } = useSession();
+  const { setUser, ended } = useSession();
+  usePageTitle("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -159,6 +161,7 @@ export function LandingPage() {
               : "Enter the six-digit code from your authenticator app, or one of your recovery codes."}
           </p>
           {step === "password" && accounts ? <Banner kind="info">{accounts}</Banner> : null}
+          {step === "password" && ended && !error ? <Banner kind="info">Your session ended. Sign in to go on where you were.</Banner> : null}
           <Banner>{error || (step === "password" ? ssoError : "")}</Banner>
           {step === "password" && sso?.enabled ? (
             <div className="sso-block">

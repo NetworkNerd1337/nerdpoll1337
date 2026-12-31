@@ -16,7 +16,7 @@ import { CertificateCell, EndpointDetail, HostKeysCell, NegotiatedCell, VersionC
 import { credentialAt } from "../components/CredentialLink";
 import { GuideLink } from "../components/DocsButton";
 import { IdentifiedAs } from "../components/AiBits";
-import { Banner, ExportLink, ConfirmButton, Empty, Field, Modal, PageHead, Pager, StatusPill, When, useBusy, Dash } from "../components/ui";
+import { Banner, ExportLink, ConfirmButton, Empty, Field, MissingPage, Modal, PageHead, Pager, StatusPill, When, useBusy, Dash } from "../components/ui";
 import { del, errorText, get, patch, post, query } from "../lib/api";
 import { CONTROLLERS, isController } from "../lib/controllers";
 import { pillClass, place } from "../lib/crypto";
@@ -78,7 +78,12 @@ export function DeviceDetailPage() {
   const vlanPages = usePaged(data?.vlans);
   const interfacePages = usePaged(data ? (onlyActive ? data.interfaces.filter(isActive) : data.interfaces) : undefined, undefined, [onlyActive]);
 
-  if (error && !data) return <Banner>{error}</Banner>;
+  if (error && !data)
+    return (
+      <MissingPage title="Device" docs="device" error={error}>
+        It may have been deleted, or removed after it stopped answering. <Link to="/devices">See all devices</Link>
+      </MissingPage>
+    );
   if (!data) return <Empty>Loading device…</Empty>;
   const { device, cloud, interfaces, vlans, neighbors, routingPeers, links } = data;
   const isCloud = cloud !== null;

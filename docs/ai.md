@@ -430,7 +430,7 @@ Your settings, and suggestions nobody decided on, are kept for when you turn it 
 | `Could not connect to Ollama ... (ECONNREFUSED)` | Check that Ollama runs. From Docker or another computer, it must accept connections from the network: see [Ollama on another computer](#ollama-on-another-computer). |
 | `NerdPoll runs in a container, where localhost is the container itself` | Use `http://host.docker.internal:11434`. |
 | `Could not connect ... (ENOTFOUND)` with `host.docker.internal` | Docker on Linux does not know the name. Add `extra_hosts`: see [Connect NerdPoll](#connect-nerdpoll). |
-| `url: Use an https:// address, or turn on Allow plain HTTP` | The server is on another computer. Tick **Allow plain HTTP to this server**, on a network you control. |
+| `Use an https:// address, or turn on Allow plain HTTP` | The server is on another computer. Tick **Allow plain HTTP to this server**, on a network you control. |
 | `It answered, but has no model yet` | Download one with `ollama pull`, then choose **Load models** again. |
 | The answer takes too long | Raise **Seconds to wait for an answer**, or choose a smaller model. The first question also loads the model, which can take a minute. |
 | `did not recognize the sample host` | The model works, but is weak at this. Try a larger one. |

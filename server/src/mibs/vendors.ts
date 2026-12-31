@@ -1,3 +1,4 @@
+import { modelNamed } from "./models.js";
 import { capture, enterpriseOf, isGenericAgent, PLATFORM_RULES, ruleFor } from "./platforms.js";
 
 /**
@@ -116,6 +117,19 @@ export function roleFromCapabilities(capabilities: string): string {
   return "";
 }
 
+/** Cisco's switches by their models' names: Catalyst but for its 8000 routers and its wireless (5700, 9100, 9800), Catalyst 1000 to 1300, IE, and Business. */
+const CISCO_SWITCH = /^(?:Catalyst (?!8\d{3}|57|9[18]\d\d)|WS-?C(?!6\d+-?(?:SVC|FWM))|C9[2-6]\d\d|C1[023]00-|C29\d\d|C3[568]\d\d|C4[59]\d\d|C6[58]\d\d|IE-?\d|CBS\d)/i;
+
+/** The role of a model NerdPoll knows by sysObjectID, for a platform that runs on routers, switches, and firewalls alike; "" when the model does not say. */
+export function roleOfModel(sysObjectId: string): string {
+  const model = modelNamed(sysObjectId);
+  const enterprise = enterpriseOf(sysObjectId);
+  if (enterprise === 9 && CISCO_SWITCH.test(model)) return "switch";
+  if (enterprise === 2636 && /^(?:EX|QFX)\d/i.test(model)) return "switch";
+  if (enterprise === 2636 && /^SRX\d/i.test(model)) return "firewall";
+  return "";
+}
+
 export function identify(sysObjectId: string, sysDescr: string, sysServices?: number | null): Identity {
   const enterprise = enterpriseOf(sysObjectId);
   const descr = sysDescr.replace(/\s+/g, " ").trim();
@@ -129,7 +143,8 @@ export function identify(sysObjectId: string, sysDescr: string, sysServices?: nu
   let role = rule?.role ?? "";
   if (!role && sysServices !== null && sysServices !== undefined) {
     // sysServices bit 2 (value 4) is the internet layer, bit 1 (value 2) is datalink.
-    if (sysServices & 4) role = "router";
+    // IOS and Junos say that a switch routes, whether it does or not: a model NerdPoll knows says what it is (#348).
+    if (sysServices & 4) role = roleOfModel(sysObjectId) || "router";
     else if (sysServices & 2) role = "switch";
   }
   return { vendor: vendor || (platform ? platform.split(" ")[0]! : ""), platform, osVersion, role, enterprise, ...(model ? { model } : {}) };

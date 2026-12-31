@@ -86,6 +86,36 @@ export function query(params: Record<string, string | number | undefined | null>
   return text ? `?${text}` : "";
 }
 
+/** What a form calls a field, where that is not what the API's name for it reads as. */
+const FIELD_LABELS: Record<string, string> = {
+  linkUrl: "Address for links",
+  url: "Address",
+  baseUrl: "Address",
+  snmpTimeoutMs: "Timeout (ms)",
+  snmpRetries: "Retries",
+  snmpPort: "Port",
+  concurrency: "Hosts at once",
+};
+
+/** A field of the API in words: `secrets.authKey` is Auth key, `pollNodes.0` is Poll nodes. */
+function fieldLabel(field: string): string {
+  const name = field.split(".").filter((part) => !/^\d+$/.test(part)).at(-1) ?? field;
+  const words = name.replace(/([a-z\d])([A-Z])/g, "$1 $2").toLowerCase();
+  return FIELD_LABELS[name] ?? words.replace(/\b(snmp|ssh|gnmi|udp|url|ip|id)(s?)\b/g, (_, word: string, s: string) => word.toUpperCase() + s).replace(/^./, (first) => first.toUpperCase());
+}
+
+/** A refusal that does not say which field it is about. */
+const UNNAMED = /^(Invalid |Too (?:big|small)|Unknown field|Use (?!an? https?:)|Enter a valid |Give it )/;
+
+/**
+ * An error in words for a person. The API puts its own name of a field before what is wrong with it
+ * (`targets: 10.0.0.0/33 is not …`), which scripts want and no form shows (#340). What is wrong
+ * mostly says itself which field it means; where it does not, the field's label goes first.
+ */
 export function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  const text = error instanceof Error ? error.message : String(error);
+  const named = error instanceof ApiError && error.code === "invalid" ? /^([a-z]\w*(?:\.\w+)*): (.+)$/s.exec(text) : null;
+  if (!named) return text;
+  const [, field, wrong] = named as unknown as [string, string, string];
+  return UNNAMED.test(wrong) ? `${fieldLabel(field)}: ${wrong}` : wrong;
 }

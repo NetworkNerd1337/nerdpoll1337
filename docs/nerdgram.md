@@ -213,7 +213,7 @@ A connection sends every network, including ones added later, unless you choose 
 
 - **Sync now**, the **Sync sends** picker, and syncs after scans all follow the choice.
 - A scan of a network the connection does not send sends it nothing, and leaves its last sync as it was.
-- Choosing such a network in **Sync sends** is refused: `networkId: This connection does not send Lab. Edit it to add the network.`
+- Choosing such a network in **Sync sends** is refused: `This connection does not send Lab. Edit it to add the network.`
 - The connection's row says `Every network` or `Only HQ, Branch`.
 - A network you delete drops out of the list. With none left, **Sync now** says `This connection has no network to send. Edit it and choose one.`
 
@@ -854,7 +854,7 @@ A failed sync never fails the scan. The scan's devices are kept, and the next sy
 | `NerdGram answered 409 ...` | A diagram that was not generated from data already exists at that path in NerdGram. Rename or move it in NerdGram, or choose another **Folder in NerdGram**. |
 | `The network ... has the same diagram, ... Rename one of them.` | Two networks' names give one diagram path. Rename one network. See [Where diagrams go](#where-diagrams-go). |
 | `The network ... has the same diagram, so the combined diagram was not sent.` | A network has the combined diagram's name. Rename one of them. See [Combined diagrams](#combined-diagrams). |
-| `networkId: This connection does not send ...` | The connection sends only the networks it was given. Edit it and tick the network, or choose another under **Sync sends**. |
+| `This connection does not send ...` | The connection sends only the networks it was given. Edit it and tick the network, or choose another under **Sync sends**. |
 | `Could not set NerdPoll tags: This NerdGram cannot tag devices.` | The diagram was sent. NerdGram is older than 3.5.0. Update it, or untick **Tag diagrams with NerdPoll facts**. |
 
 ### Cabling and IP plan checks

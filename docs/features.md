@@ -83,6 +83,8 @@ Everyone who is not signed in sees the landing page: the sign-in form, and under
 
 With single sign-on turned on, **Sign in with …** comes first and signs you in through your organization's identity provider. The password form is under it, as **Sign in with password**.
 
+After you sign in, NerdPoll opens the page you asked for, such as a link from an alert, or the dashboard. A session ends by itself after a time. The sign-in page then says `Your session ended. Sign in to go on where you were.`, and signing in brings you back. After **Sign out**, you start at the dashboard.
+
 A failed sign-in always says `Sign-in failed. Check the username and password, or ask an administrator.` It never says which part was wrong. See [Users, roles, and sign-in](users.md).
 
 ## The menu
@@ -179,6 +181,10 @@ NerdPoll asks first before an action that deletes something or cannot be undone.
 - The dialog is NerdPoll's own, in the current theme. It says what will happen, and its confirm button repeats the action's name.
 - Focus starts on **Cancel**, so pressing Enter alone does nothing.
 - **Cancel**, Escape, or ✕ closes it without doing anything. A click outside it does not close it.
+
+### Forms
+
+A form closes on **Cancel**, Escape, or ✕. A click outside it closes it only while you have entered nothing, so a slip of the mouse does not lose what you typed.
 
 ### Times
 

@@ -23,6 +23,8 @@ test("K96 an accepted finding leaves the list and its counts, says who and why, 
     const dialog = page.getByRole("dialog", { name: "Accept this finding" });
     await expect(dialog).toContainText("core1.example.com");
     await expect(dialog.getByRole("button", { name: "Accept" })).toBeDisabled();
+    // The dialog opens from a table's cell, and its text still wraps inside it.
+    expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
     await dialog.getByLabel("Reason").fill("Replaced in the spring");
     const day = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
     await dialog.getByLabel("Last day").fill(day);

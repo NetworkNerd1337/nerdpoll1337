@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Layout } from "./components/Layout";
 import { slaveHasPage } from "./lib/cluster";
+import { forgetPage, rememberedPage, SignInFirst } from "./lib/returnTo";
 import { SessionProvider, useSession } from "./lib/session";
 import type { User } from "./lib/types";
 import { AuditPage } from "./pages/Audit";
@@ -32,9 +33,9 @@ import { UsersPage } from "./pages/Users";
 
 function Gate({ children, admin }: { children: ReactNode; admin?: boolean }) {
   const { user, isAdmin, nodeRole } = useSession();
-  const { pathname } = useLocation();
+  const { pathname, search, hash } = useLocation();
   if (user === undefined) return <div className="center-page muted">Loading…</div>;
-  if (user === null) return <Navigate to="/" replace />;
+  if (user === null) return <SignInFirst path={`${pathname}${search}${hash}`} />;
   if (user.mustChangePassword) return <Navigate to="/change-password" replace />;
   if (user.mfaSetupRequired) return <Navigate to="/setup-two-factor" replace />;
   if (nodeRole === null) return <div className="center-page muted">Loading…</div>;
@@ -47,8 +48,15 @@ function Gate({ children, admin }: { children: ReactNode; admin?: boolean }) {
 function Home() {
   const { user } = useSession();
   if (user === undefined) return <div className="center-page muted">Loading…</div>;
-  if (user) return <Navigate to={firstStep(user) ?? "/dashboard"} replace />;
+  if (user) return <GoOn step={firstStep(user)} />;
   return <LandingPage />;
+}
+
+/** After signing in: the step a first sign-in still has, else the page that was asked for (#342), else the dashboard. */
+function GoOn({ step }: { step: string | null }) {
+  const [to] = useState(() => step ?? (rememberedPage() || "/dashboard"));
+  useEffect(() => forgetPage(), []);
+  return <Navigate to={to} replace />;
 }
 
 function ForcedChange() {
