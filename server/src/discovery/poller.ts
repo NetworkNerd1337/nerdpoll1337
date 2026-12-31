@@ -22,7 +22,7 @@ import { ReadTracker } from "./reads.js";
 import type { Resolver } from "./resolve.js";
 import { SnmpTimeoutError, type SnmpClientFactory, type SnmpCredential, type SnmpOptions } from "./snmp.js";
 import { HostKeyMismatchError, isUnreachable, type SshCredential, type SshRunner } from "./ssh.js";
-import { neighborCommands, parseNeighbors, pollCommands, profileFor, snapshotFromSsh, VERSION_PROBES, type SshProfile } from "./sshProfiles.js";
+import { applyMlag, neighborCommands, parseNeighbors, pollCommands, profileFor, snapshotFromSsh, VERSION_PROBES, type SshProfile } from "./sshProfiles.js";
 import { probeManagementPorts, sshListens, type TcpProbe } from "./tcp.js";
 import { identifyDevice } from "./vendorFacts.js";
 
@@ -201,7 +201,8 @@ export class HostPoller {
             sshCredentialId = ssh.credentialId;
             sshHostKey = ssh.hostKey;
             snapshot.neighbors = mergeNeighbors(snapshot.neighbors, ssh.neighbors);
-          }
+            applyMlag(snapshot, profile, ssh.outputs);
+          } else applyMlag(snapshot, profile, {});
         }
         return { kind: "device", snapshot, identity, snmpCredentialId: credential.id, sshCredentialId, sshHostKey, gnmiCredentialId: null };
       } catch (error) {
@@ -254,7 +255,7 @@ export class HostPoller {
           return null;
         }
         if (missing.length > 0) log(`${address}: over gNMI, no answer for ${missing.join(", ")}; read the rest.`);
-        const { snapshot, identity: read } = snapshotFromGnmi(address, mergeUpdates(updates), capabilities);
+        const { snapshot, identity: read } = snapshotFromGnmi(address, mergeUpdates(updates), capabilities, job.reads);
         const identity: Identity = { vendor: read.vendor, platform: read.platform, osVersion: read.osVersion, role: read.role, enterprise: null };
         return { kind: "device", snapshot, identity, snmpCredentialId: null, sshCredentialId: null, sshHostKey: "", gnmiCredentialId: credential.id };
       } catch (error) {
@@ -299,10 +300,10 @@ export class HostPoller {
           return null;
         }
         const profile = profileFor(platform);
-        const rest = await runner.run(address, 22, credential, pollCommands(profile, { arp: job.reads.arp }), hostKey, SSH_TIMEOUT_MS, SSH_CONNECT_TIMEOUT_MS);
+        const rest = await runner.run(address, 22, credential, pollCommands(profile, { ...job.reads, platform }), hostKey, SSH_TIMEOUT_MS, SSH_CONNECT_TIMEOUT_MS);
         const { snapshot, facts } = snapshotFromSsh(address, profile, versionText, rest.outputs);
         log(`${address}: no SNMP answer; signed in over SSH with ${credential.name} and read it with the ${profile.label} commands.`);
-        const role = facts.role || (snapshot.routingPeers.length > 0 ? "router" : "");
+        const role = facts.role || (snapshot.accessPoints?.length ? "wireless" : "") || (snapshot.routingPeers.length > 0 ? "router" : "");
         return {
           kind: "device",
           snapshot,
@@ -326,15 +327,15 @@ export class HostPoller {
     return null;
   }
 
-  async #sshNeighbors(job: PollJob, profile: SshProfile, run: Run): Promise<{ credentialId: number; hostKey: string; neighbors: NeighborSnapshot[] } | null> {
+  async #sshNeighbors(job: PollJob, profile: SshProfile, run: Run): Promise<{ credentialId: number; hostKey: string; neighbors: NeighborSnapshot[]; outputs: Record<string, string> } | null> {
     const { address } = job;
     const { log } = run;
     for (const credential of job.ssh) {
       try {
-        const result = await this.deps.sshRunner.run(address, 22, credential, neighborCommands(profile), job.hostKey, SSH_TIMEOUT_MS);
+        const result = await this.deps.sshRunner.run(address, 22, credential, [...neighborCommands(profile), ...(profile.mlag?.commands ?? [])], job.hostKey, SSH_TIMEOUT_MS);
         const neighbors = parseNeighbors(profile, result.outputs);
         log(`${address}: SSH with ${credential.name} (${profile.label} commands) found ${count(neighbors.length, "neighbor")}.`);
-        return { credentialId: credential.id, hostKey: result.hostKey, neighbors };
+        return { credentialId: credential.id, hostKey: result.hostKey, neighbors, outputs: result.outputs };
       } catch (error) {
         if (error instanceof HostKeyMismatchError) {
           log(`${address}: ${error.message}`);

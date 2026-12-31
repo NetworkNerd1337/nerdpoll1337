@@ -1,3 +1,4 @@
+import { canonicalInterface } from "../devices/links.js";
 import { underAny } from "../mibs/platforms.js";
 import { identify } from "../mibs/vendors.js";
 import { bytesToIpv6 } from "./ip.js";
@@ -250,6 +251,15 @@ export const PAIR_SOURCES: readonly PairSource[] = [
 const VPC = `${E}.9.9.807.1`;
 /** cVpcRoleStatus: what the device is now, whatever it was set up as. A primary that yielded its role is an operational secondary. */
 const VPC_ROLES: Record<number, string> = { 1: "Secondary", 2: "Primary", 3: "Primary", 4: "Secondary", 5: "No peer" };
+
+/** The switch CDP or LLDP sees at the far end of an MLAG pair's peer link, or "" when it sees none, or several. */
+export function peerLinkNeighbor(interfaces: { name: string; memberOf?: string }[], neighbors: Neighbors, peerLink: string): string {
+  if (!peerLink) return "";
+  const ends = new Set([peerLink, ...interfaces.filter((item) => item.memberOf === peerLink).map((item) => item.name)].map(canonicalInterface));
+  const names = new Set(neighbors.filter((item) => ends.has(canonicalInterface(item.localInterface))).map((item) => item.remoteName.replace(/\(.*\)$/, "").trim()).filter(Boolean));
+  return names.size === 1 ? [...names][0]! : "";
+}
+
 async function vpc(client: SnmpClient, interfaces: Interfaces, neighbors: Neighbors): Promise<RedundancySnapshot[] | null> {
   const roles = await readColumn(client, `${VPC}.2.1.1.2`, 64);
   if (!roles?.size) return roles && [];
@@ -259,11 +269,8 @@ async function vpc(client: SnmpClient, interfaces: Interfaces, neighbors: Neighb
     if (!Number.isInteger(domain) || domain === 0) return [];
     const linkIndex = numberCell(read.peerLink.get(index)) ?? 0;
     const peerLink = linkIndex > 0 ? nameOf(interfaces, linkIndex) : "";
-    // The switch at the far end of the peer link is the peer, by the name CDP or LLDP gives it.
-    const ends = new Set([peerLink, ...interfaces.filter((item) => peerLink !== "" && item.memberOf === peerLink).map((item) => item.name)]);
-    const names = new Set(neighbors.filter((item) => peerLink !== "" && ends.has(item.localInterface)).map((item) => item.remoteName.replace(/\(.*\)$/, "").trim()).filter(Boolean));
     const state = VPC_ROLES[numberCell(value) ?? 0] ?? "";
-    const name = names.size === 1 ? [...names][0]! : "";
+    const name = peerLinkNeighbor(interfaces, neighbors, peerLink);
     const address = addressCell(read.address.get(index));
     const ports = [...read.shared].filter(([key]) => key.startsWith(`${index}.`)).map(([, port]) => numberCell(port) ?? 0).filter((port) => port > 0).map((port) => nameOf(interfaces, port));
     return [

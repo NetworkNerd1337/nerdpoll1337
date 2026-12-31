@@ -250,7 +250,7 @@ describe("VRFs over SSH", () => {
     expect(pollCommands(PROFILES.eos, { arp: false })).toEqual(expect.arrayContaining(["show vrf", "show ip bgp summary vrf all"]));
     expect(pollCommands(PROFILES.junos, { arp: false })).toContain("show route instance detail");
     expect(pollCommands(PROFILES.vrp, { arp: false })).toContain("display ip vpn-instance verbose");
-    expect(PROFILES.comware.vrfs).toBeNull();
+    expect(PROFILES.comware.vrfs?.command).toBe("display ip interface brief");
     expect(PROFILES.generic.vrfs).toBeNull();
     for (const profile of Object.values(PROFILES)) for (const command of pollCommands(profile, { arp: true })) expect(command).toMatch(READ_ONLY);
 

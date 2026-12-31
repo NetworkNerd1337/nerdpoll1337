@@ -303,19 +303,27 @@ describe("command sets for FortiOS, PAN-OS, and RouterOS", () => {
     expect(PROFILES.fortios.identity[0]).toBe(VERSION_COMMANDS.fortios);
     expect(PROFILES.panos.identity[0]).toBe(VERSION_COMMANDS.panos);
     expect(PROFILES.routeros.identity[0]).toBe(VERSION_COMMANDS.routeros);
-    expect(pollCommands(PROFILES.fortios, { arp: true })).toEqual(["get system interface physical", "get system arp", "get router info ospf neighbor", "get router info bgp summary"]);
+    expect(pollCommands(PROFILES.fortios, { arp: true })).toEqual(["get system interface physical", "show system interface", "get system arp", "get router info ospf neighbor", "get router info bgp summary"]);
     // show interface all serves the interfaces, the aggregate groups, and the virtual routers: it is asked once.
     expect(pollCommands(PROFILES.panos, { arp: false })).toEqual(["show interface all", "show lldp neighbors all", "show routing protocol bgp summary"]);
     expect(pollCommands(PROFILES.routeros, { arp: true })).toEqual([
       "/system identity print",
       "/system routerboard print",
       "/ip address print terse",
+      "/interface print terse",
       "/ip neighbor print detail",
       "/ip arp print terse",
+      "/ipv6 neighbor print terse",
       "/routing ospf neighbor print",
       "/routing bgp session print",
+      "/interface bonding print terse",
+      "/ip vrf print terse",
+      "/interface bridge print terse",
+      "/interface bridge vlan print terse",
+      "/interface bridge port print terse",
+      "/interface vlan print terse",
     ]);
-    for (const profile of Object.values(PROFILES)) for (const command of [...profile.identity, ...pollCommands(profile, { arp: true })]) expect(command).toMatch(READ_ONLY);
+    for (const profile of Object.values(PROFILES)) for (const command of [...profile.identity, ...pollCommands(profile, { arp: true, fdb: true, platform: "Cisco IOS-XE" })]) expect(command).toMatch(READ_ONLY);
     for (const command of VERSION_PROBES) expect(command).toMatch(READ_ONLY);
     // What READ_ONLY refuses: anything that is not show, display, get, or a RouterOS print.
     for (const command of ["configure terminal", "execute reboot", "/system reboot", "/ip address add address=192.0.2.1/24 interface=ether1", "/ip address print; /system reboot", "request restart system", "set cli pager off", "show version; reload"]) {

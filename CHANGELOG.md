@@ -14,6 +14,11 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 - **Added:** spanning tree over SNMP. A switch's page names the root and lists the ports it blocks, and the Map marks a blocked link at the end that blocks it. A new root, or a port that starts or stops blocking, is a change in the history. See [Spanning tree](docs/discovery.md#spanning-tree).
 - **Added:** Cisco vPC pairs: the domain, which switch is the primary, the peer link, and the port-channels both share. They are where other redundancy is. See [Redundancy](docs/discovery.md#redundancy).
 - **Added:** IPv6 neighbor tables over SNMP. A host with only an IPv6 address has it in the endpoints, and the crawl can find a neighbor by it.
+- **Added:** endpoints from devices polled over SSH alone or over gNMI. A network with **Collect endpoints** no longer needs an SNMP credential. See [Endpoints](docs/discovery.md#endpoints).
+- **Added:** the access points of a Catalyst 9800 polled over SSH alone.
+- **Added:** Arista MLAG pairs over SSH: the domain, which switch is the primary, the peer link, and the port-channels both share. For a switch polled over SNMP, set **SSH neighbors for SNMP devices** to **Always**. See [Redundancy](docs/discovery.md#redundancy).
+- **Added:** VLANs, VRFs, and port-channels of H3C and HPE Comware, Fortinet, and MikroTik devices polled over SSH alone, and every interface, not only those with an address. A read-only account that is limited to certain commands needs the new ones in [Command sets](docs/discovery.md#command-sets).
+- **Added:** VRRP groups and IS-IS neighbors over gNMI, and the addresses of VLAN interfaces.
 - **Changed:** an address that gateways share on purpose is no longer listed as a duplicate address.
 
 ## 1.8.0 "Spyglass" - 2026-12-30

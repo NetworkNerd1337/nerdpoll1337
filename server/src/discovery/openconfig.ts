@@ -4,8 +4,9 @@
 // update into one tree by its path, with YANG module prefixes taken off the keys, so each reader below sees one shape.
 import type { GnmiCapabilities, GnmiUpdate } from "./gnmi.js";
 import { parseGnmiPath } from "./gnmi.js";
-import type { ComponentClass, ComponentSnapshot, DeviceSnapshot, InterfaceSnapshot, NeighborSnapshot, RoutingPeerSnapshot } from "./collect.js";
-import { canonicalIp, ipFamily, normalizeMac } from "./ip.js";
+import type { RedundancySnapshot } from "./redundancy.js";
+import type { ArpEntry, FdbEntry, ComponentClass, ComponentSnapshot, DeviceSnapshot, InterfaceSnapshot, NeighborSnapshot, RoutingPeerSnapshot } from "./collect.js";
+import { canonicalIp, ipFamily, isLocalOnly, normalizeMac } from "./ip.js";
 import { isVlanId, type Switchport, type VlanSnapshot } from "./vlans.js";
 
 /** The paths a gNMI poll reads, each in a Get of its own, so one a device lacks does not cost the others. */
@@ -193,6 +194,8 @@ export function interfacesOf(tree: Tree): InterfaceSnapshot[] {
     const enabled = leaf(entry, "enabled");
     const subinterfaces = list(obj(entry.subinterfaces).subinterface);
     const base = subinterfaces.find((sub) => num(leaf(sub, "index")) === 0);
+    // A VLAN's own interface has its addresses in routed-vlan, not in a subinterface.
+    const routed = obj(entry["routed-vlan"]);
     const snapshot: InterfaceSnapshot = {
       ifIndex: num(state.ifindex) ?? 0,
       name,
@@ -204,8 +207,8 @@ export function interfacesOf(tree: Tree): InterfaceSnapshot[] {
       mac: normalizeMac(text(leaf(ethernet, "mac-address") ?? leaf(ethernet, "hw-mac-address") ?? state["hardware-address"])),
       adminStatus: enabled === false || text(state["admin-status"]).toUpperCase() === "DOWN" ? "down" : "up",
       operStatus: operStatus === "lower_layer_down" ? "lowerLayerDown" : operStatus === "not_present" ? "notPresent" : operStatus || "unknown",
-      ipv4: base ? addresses(base.ipv4) : [],
-      ipv6: base ? addresses(base.ipv6) : [],
+      ipv4: [...(base ? addresses(base.ipv4) : []), ...addresses(routed.ipv4)],
+      ipv6: [...(base ? addresses(base.ipv6) : []), ...addresses(routed.ipv6)],
     };
     const aggregate = text(leaf(ethernet, "aggregate-id"));
     if (aggregate) snapshot.memberOf = aggregate;
@@ -240,6 +243,56 @@ export function interfacesOf(tree: Tree): InterfaceSnapshot[] {
     out.push(item);
   }
   return out;
+}
+
+/** Each interface's IP containers, with the name interfacesOf gives it: the interface's own, a subinterface's, and a VLAN interface's. */
+function* ipContainers(tree: Tree): Generator<{ name: string; ip: Tree }> {
+  for (const entry of list(obj(tree.interfaces).interface)) {
+    const name = text(leaf(entry, "name"));
+    if (!name) continue;
+    for (const sub of list(obj(entry.subinterfaces).subinterface)) {
+      const index = num(leaf(sub, "index"));
+      if (index === null) continue;
+      for (const family of ["ipv4", "ipv6"]) yield { name: index === 0 ? name : text(obj(sub.state).name) || `${name}.${index}`, ip: obj(sub[family]) };
+    }
+    for (const family of ["ipv4", "ipv6"]) yield { name, ip: obj(obj(entry["routed-vlan"])[family]) };
+  }
+}
+
+/** The ARP table and the IPv6 neighbors (#304). Link-local addresses are left out, as over SNMP. */
+export function addressTableOf(tree: Tree): ArpEntry[] {
+  const out: ArpEntry[] = [];
+  for (const { name, ip } of ipContainers(tree)) {
+    for (const neighbor of list(obj(ip.neighbors).neighbor)) {
+      const address = canonicalIp(text(leaf(neighbor, "ip")));
+      const mac = normalizeMac(text(leaf(neighbor, "link-layer-address")));
+      if (mac && ipFamily(address) !== 0 && !isLocalOnly(address)) out.push({ ip: address, mac, interface: name });
+    }
+  }
+  return out;
+}
+
+/**
+ * VRRP groups (#304), one for each virtual router ID on an interface. OpenConfig has the shared addresses and the
+ * priority, and no word for which router is the master now, so the role stays unknown.
+ */
+export function vrrpOf(tree: Tree): RedundancySnapshot[] {
+  const groups = new Map<string, RedundancySnapshot>();
+  for (const { name, ip } of ipContainers(tree)) {
+    for (const address of list(obj(ip.addresses).address)) {
+      for (const entry of list(obj(address.vrrp)["vrrp-group"])) {
+        const group = num(leaf(entry, "virtual-router-id"));
+        if (group === null) continue;
+        const shared = [leaf(entry, "virtual-address")].flat().map((value) => canonicalIp(text(value))).filter((value) => ipFamily(value) !== 0);
+        const family = ipFamily(shared[0] ?? text(leaf(address, "ip")));
+        const key = `${name} ${group} ${family}`;
+        const known = groups.get(key);
+        if (known) known.addresses = [...new Set([...known.addresses, ...shared])];
+        else groups.set(key, { kind: "vrrp", interface: name, group, addresses: [...new Set(shared)], role: "", state: "", priority: num(leaf(entry, "current-priority")) ?? num(leaf(entry, "priority")), unit: "", mode: "", peers: [] });
+      }
+    }
+  }
+  return [...groups.values()];
 }
 
 // --- LLDP -----------------------------------------------------------------------------------------------------
@@ -282,11 +335,33 @@ export type InstanceReading = { vrfs: Map<string, string>; vlans: VlanSnapshot[]
 const BGP_STATES: Record<string, string> = {
   IDLE: "Idle", CONNECT: "Connect", ACTIVE: "Active", OPENSENT: "OpenSent", OPENCONFIRM: "OpenConfirm", ESTABLISHED: "Established",
 };
+const ISIS_STATES: Record<string, string> = { UP: "Up", DOWN: "Down", INIT: "Initializing", INITIALIZING: "Initializing", FAILED: "Failed" };
+
+/** The system ID in a NET, whose last byte is the selector: 49.0001.1920.0000.2031.00 → 1920.0000.2031. */
+const systemIdOfNet = (net: string): string => /([0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4})\.[0-9a-f]{2}$/i.exec(net)?.[1]?.toLowerCase() ?? "";
+
+/** The MAC addresses a switch learned (#304), from each instance's fdb. The interface is in interface-ref, under state or config. */
+export function forwardingOf(tree: Tree, interfaces: InterfaceSnapshot[]): FdbEntry[] {
+  const known = new Set(interfaces.map((item) => item.name));
+  const out: FdbEntry[] = [];
+  for (const instance of list(obj(tree["network-instances"])["network-instance"])) {
+    for (const entry of list(obj(obj(obj(instance.fdb)["mac-table"]).entries).entry)) {
+      const mac = normalizeMac(text(leaf(entry, "mac-address")));
+      const reference = obj(obj(entry.interface)["interface-ref"]);
+      const name = text(leaf(reference, "interface"));
+      if (!mac || !known.has(name) || identity(leaf(entry, "entry-type")).toUpperCase() === "STATIC") continue;
+      const vlan = num(leaf(entry, "vlan"));
+      out.push({ mac, interface: name, vlan: isVlanId(vlan) ? vlan : 0 });
+    }
+  }
+  return out;
+}
+
 const OSPF_STATES: Record<string, string> = {
   DOWN: "Down", ATTEMPT: "Attempt", INIT: "Init", TWO_WAY: "2-Way", EXSTART: "ExStart", EXCHANGE: "Exchange", LOADING: "Loading", FULL: "Full",
 };
 
-/** VRFs (interface → VRF), VLANs, and BGP and OSPF neighbors, from /network-instances. */
+/** VRFs (interface → VRF), VLANs, and BGP, OSPF, and IS-IS neighbors, from /network-instances. */
 export function instancesOf(tree: Tree): InstanceReading {
   const vrfs = new Map<string, string>();
   const vlans = new Map<number, string>();
@@ -330,6 +405,28 @@ export function instancesOf(tree: Tree): InstanceReading {
             vrf,
           });
         }
+      }
+      if (kind === "ISIS") {
+        const isis = obj(protocol.isis);
+        const nets = [leaf(obj(isis.global), "net")].flat().map((net) => systemIdOfNet(text(net)));
+        const localId = nets.find(Boolean) ?? "";
+        const found = new Map<string, RoutingPeerSnapshot>();
+        for (const port of list(obj(isis.interfaces).interface)) {
+          for (const level of list(obj(port.levels).level)) {
+            for (const adjacency of list(obj(level.adjacencies).adjacency)) {
+              const remoteId = text(leaf(adjacency, "system-id")).toLowerCase();
+              const addressed = [leaf(adjacency, "neighbor-ipv4-address"), leaf(adjacency, "neighbor-ipv6-address")].map((value) => canonicalIp(text(value))).find((value) => ipFamily(value) !== 0 && !/^(?:0\.0\.0\.0|::)$/.test(value)) ?? "";
+              if (!remoteId && !addressed) continue;
+              const state = ISIS_STATES[identity(leaf(adjacency, "adjacency-state")).toUpperCase()] ?? text(leaf(adjacency, "adjacency-state"));
+              const localInterface = text(leaf(port, "interface-id"));
+              // Level 1 and level 2 on one circuit are two adjacencies with the same router.
+              const key = `${localInterface} ${remoteId || addressed}`;
+              if (found.get(key)?.up) continue;
+              found.set(key, { protocol: "isis", source: "gnmi", localInterface, localAddress: "", remoteAddress: addressed, remoteId, localId, remoteAs: null, state, up: state === "Up", vrf });
+            }
+          }
+        }
+        peers.push(...found.values());
       }
       if (kind === "OSPF") {
         const ospf = obj(protocol.ospfv2);
@@ -408,7 +505,7 @@ export function componentsOf(tree: Tree): { components: ComponentSnapshot[]; mod
 // --- The snapshot ---------------------------------------------------------------------------------------------
 
 /** What a gNMI poll read, as the neutral model's snapshot, with the device's own words for its platform. */
-export function snapshotFromGnmi(ip: string, tree: Tree, capabilities: GnmiCapabilities | null): { snapshot: DeviceSnapshot; identity: GnmiIdentity } {
+export function snapshotFromGnmi(ip: string, tree: Tree, capabilities: GnmiCapabilities | null, reads: { arp: boolean; fdb: boolean } = { arp: false, fdb: false }): { snapshot: DeviceSnapshot; identity: GnmiIdentity } {
   const system = obj(obj(tree.system).state);
   const identityRead = identifyGnmi(capabilities, tree);
   const interfaces = interfacesOf(tree);
@@ -439,8 +536,11 @@ export function snapshotFromGnmi(ip: string, tree: Tree, capabilities: GnmiCapab
       interfaces,
       neighbors: lldpNeighborsOf(tree),
       routingPeers: instances.peers,
-      arp: [],
+      arp: reads.arp ? addressTableOf(tree) : [],
       vlans: instances.vlans,
+      // Only for a network that collects endpoints, and only when the device answered for its instances.
+      ...(reads.fdb && tree["network-instances"] ? { fdb: forwardingOf(tree, interfaces) } : {}),
+      ...(tree.interfaces ? { redundancy: { items: vrrpOf(tree), unanswered: ["hsrp", "ha", "mlag"] } } : {}),
     },
   };
 }

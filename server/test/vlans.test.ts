@@ -385,13 +385,13 @@ describe("VLANs over SSH", () => {
     expect(canonicalInterface("ge-0/0/1")).toBe("ge-0/0/1");
   });
 
-  it("asks each command set for its VLAN commands, and none on Comware or the generic set", () => {
+  it("asks each command set for its VLAN commands, and none on the generic set", () => {
     expect(PROFILES.ios.vlans?.commands).toEqual(["show vlan brief", "show interfaces trunk"]);
     expect(PROFILES.nxos.vlans?.commands).toEqual(["show vlan brief", "show interface trunk"]);
     expect(PROFILES.eos.vlans?.commands).toEqual(["show vlan brief", "show interfaces trunk"]);
     expect(PROFILES.junos.vlans?.commands).toEqual(["show vlans extensive"]);
     expect(PROFILES.vrp.vlans?.commands).toEqual(["display vlan"]);
-    expect(PROFILES.comware.vlans).toBeNull();
+    expect(PROFILES.comware.vlans?.commands).toEqual(["display vlan brief", "display interface brief", "display port trunk", "display port hybrid"]);
     expect(PROFILES.generic.vlans).toBeNull();
     expect(pollCommands(PROFILES.junos, { arp: false })).toContain("show vlans extensive");
   });

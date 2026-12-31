@@ -39,7 +39,7 @@ See [Discovering networks](discovery.md).
 - **Polling:** SNMP v2c and v3, and [gNMI with OpenConfig](discovery.md#gnmi-polling) beside SNMP or instead of it. Devices that answer only SSH work too (Cisco, Arista, Juniper, Huawei, H3C, Fortinet, Palo Alto Networks, MikroTik).
 - **Neighbors:** CDP and LLDP over SNMP or SSH, and OSPF, BGP, EIGRP, and IS-IS neighbors, OSPFv3 and IPv6 BGP included.
 - **Wireless:** the [access points](discovery.md#access-points) of Cisco and Aruba wireless controllers.
-- **Redundancy:** which gateway of an HSRP or VRRP group, and which firewall of a pair, is active, and vPC pairs. See [Redundancy](discovery.md#redundancy).
+- **Redundancy:** which gateway of an HSRP or VRRP group, and which firewall of a pair, is active, and vPC and Arista MLAG pairs. See [Redundancy](discovery.md#redundancy).
 - **Crawling:** NerdPoll follows neighbors, over IPv6 too, with ARP, IPv6 neighbor, and DNS lookups for neighbors without an address.
 - **Links:** inferred routed and subnet links, and port-channels drawn as one link.
 - **Layer 2 and VRFs:** VRFs on interfaces and routing peers, and VLANs on switches and switch ports, and the spanning tree with the links it blocks.
@@ -322,7 +322,7 @@ What devices say over SNMP that NerdPoll did not read yet (built):
 More from the ways NerdPoll reads devices now, then sources it does not use yet (#310, under way). The steps come in this order:
 
 1. **More over SNMP** (built): IPv6 neighbors (#299), spanning tree (#300), and vPC pairs (#301).
-2. **More over SSH and gNMI:** endpoints and access points over SSH (#302), VLANs and VRFs on Fortinet and MikroTik, and more from Comware (#303), and endpoints, IS-IS, and VRRP over gNMI (#304).
+2. **More over SSH and gNMI** (built): Arista MLAG pairs (#301), endpoints and access points over SSH (#302), VLANs and VRFs on Fortinet and MikroTik, and more from Comware (#303), and endpoints, IS-IS, and VRRP over gNMI (#304).
 3. **Network controllers:** UniFi (#305) and Meraki (#306).
 4. **More controllers** (#307): Juniper Mist, Aruba Central, and Cisco Catalyst Center.
 5. **Virtualization hosts** (#308): VMware vCenter and Proxmox VE.
